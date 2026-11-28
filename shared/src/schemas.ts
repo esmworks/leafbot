@@ -31,8 +31,63 @@ export const ACP_AGENTS = [
 export type AcpAgentId = (typeof ACP_AGENTS)[number]['id'];
 
 /** One of the coding agents, and whether its tool is installed where the server runs. */
-export const AcpAgentState = z.object({ id: z.string(), name: z.string(), installed: z.boolean() });
+export const AcpAgentState = z.object({
+  id: z.string(),
+  name: z.string(),
+  installed: z.boolean(),
+  /** Set for an agent the person added from the registry; its version is the one installed. */
+  added: z.boolean().optional(),
+  version: z.string().optional(),
+});
 export type AcpAgentState = z.infer<typeof AcpAgentState>;
+
+/** How an agent from the registry is put on the computer. */
+export const ACP_INSTALL_KINDS = ['binary', 'npx', 'uvx'] as const;
+export type AcpInstallKind = (typeof ACP_INSTALL_KINDS)[number];
+
+/** One agent of the public ACP registry that can run on this computer. */
+export const AcpCatalogAgent = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  /** The registry's current version. */
+  version: z.string(),
+  license: z.string().optional(),
+  licenseUrl: z.string().optional(),
+  repository: z.string().optional(),
+  website: z.string().optional(),
+  how: z.enum(ACP_INSTALL_KINDS),
+  /** The tool this computer lacks and the install needs. */
+  needs: z.enum(['npm', 'uv']).optional(),
+  /** The registry gives a checksum the download is checked against. */
+  checksummed: z.boolean(),
+  hasIcon: z.boolean(),
+  /** The version added here, when one is. */
+  addedVersion: z.string().optional(),
+});
+export type AcpCatalogAgent = z.infer<typeof AcpCatalogAgent>;
+
+/** The install that runs or ran last: one at a time. */
+export const AcpCatalogInstall = z.object({
+  id: z.string(),
+  version: z.string(),
+  status: z.enum(['running', 'done', 'failed']),
+  /** Which part is under way: the download, its check, unpacking, or the package manager. */
+  step: z.enum(['download', 'verify', 'unpack', 'install']),
+  /** Why it failed, in the person's language. */
+  error: z.string().optional(),
+});
+export type AcpCatalogInstall = z.infer<typeof AcpCatalogInstall>;
+
+export const AcpCatalog = z.object({
+  agents: z.array(AcpCatalogAgent),
+  /** When the registry was last read, ISO; null when it has not been. */
+  fetchedAt: z.string().nullable(),
+  /** The list comes from the kept copy because the registry could not be reached. */
+  stale: z.boolean(),
+  install: AcpCatalogInstall.nullable(),
+});
+export type AcpCatalog = z.infer<typeof AcpCatalog>;
 
 /**
  * How freely a bot acts: `readonly` only reads, `ask` asks before each change, `auto` goes ahead by

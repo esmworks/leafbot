@@ -121,6 +121,11 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'POST /api/setup-import': 'owner',
   'POST /api/backup': 'owner',
   'GET /api/acp-agents': 'owner',
+  // Adding coding agents from the registry puts programs on the owner's computer: the owner's alone.
+  'GET /api/acp-registry': 'owner',
+  'POST /api/acp-registry/:id/install': 'owner',
+  'DELETE /api/acp-registry/:id': 'owner',
+  'GET /api/acp-registry/:id/icon': 'owner',
   'GET /api/tailscale': 'owner',
   'POST /api/tailscale': 'owner',
   'GET /api/account-host': 'owner',

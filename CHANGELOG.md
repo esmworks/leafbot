@@ -7,6 +7,13 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- A "More agents…" catalog beside a bot's connection list adds coding agents from the public Agent Client Protocol
+  registry, only where the server runs on your own computer and only when you press Add. The registry (kept on disk,
+  read again every few hours, usable offline) lists the agents that can run on your platform with their version,
+  license and how they are installed; each is put under the server's data folder, one at a time. A program is checked
+  against the registry's sha256 when it gives one and is refused on a mismatch, an archive with a path that leaves its
+  folder or a link is refused, and packages are installed with their install scripts off. An added agent can be
+  updated to the registry's newer version or removed, and is then offered when you pick a bot's agent.
 - The ChatGPT plan's usage windows (five hours and weekly) show beside Claude's: in the plan meter beside the chat of
   Codex bots and bots on your ChatGPT sign-in, in the meter's list, and in Usage. They come from the Codex tool's own
   usage answer for its login, so they appear where the server runs on your own computer with Codex installed and

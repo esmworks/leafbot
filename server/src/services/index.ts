@@ -60,6 +60,7 @@ import { UnusedService } from './unused';
 import { readCodexWindows } from './chatgptPlan';
 import { SubscriptionService } from './subscriptions';
 import { ProviderKeyService } from './keys';
+import { AcpAgentService } from './acp-agents';
 import { ModelCatalogService } from './model-catalog';
 import { ImageService } from './images';
 import { VideoService } from './videos';
@@ -106,6 +107,7 @@ export class Services {
   readonly botImport: BotImportService;
   readonly keys: ProviderKeyService;
   readonly modelCatalog: ModelCatalogService;
+  readonly acpAgents: AcpAgentService;
   readonly images: ImageService;
   readonly videos: VideoService;
   readonly tailscale: TailscaleService;
@@ -181,6 +183,7 @@ export class Services {
       ...this.keys.builtIn(),
       ...this.subscriptions.providers(),
     ]);
+    this.acpAgents = new AcpAgentService(ctx);
     this.keys = new ProviderKeyService(ctx, this.vault, fetch, this.subscriptions, this.modelCatalog);
     this.images = new ImageService(this.keys);
     this.videos = new VideoService(this.keys);

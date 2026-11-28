@@ -31,6 +31,7 @@ import {
 import { ACP_AGENTS, type AcpAgentId, type Effort } from '@leafbot/shared';
 import { z } from 'zod';
 import { translator, type T } from '../i18n';
+import type { AddedCommand } from '../services/acp-agents';
 import {
   resultImages,
   resultText,
@@ -126,7 +127,13 @@ export interface AcpProcess {
 
 export interface AcpEngineOptions {
   /** Starts the agent for a turn; tests give an agent of their own. */
-  start?(agent: AcpAgentId, cwd: string): AcpProcess;
+  start?(agent: string, cwd: string): AcpProcess;
+  /**
+   * How an agent the person added from the registry starts, by id; null when the id is not one.
+   * An added agent stands before a built-in one of the same id. The engine never takes a command
+   * from a request: the model names only an id.
+   */
+  added?(id: string): Promise<AddedCommand | null>;
   /** The variables the tool starts with; the server's own secrets are left out. */
   env?: NodeJS.ProcessEnv;
   /** How long a stopped agent has before it is ended; `CANCEL_GRACE_MS` unless a test says. */
@@ -176,9 +183,13 @@ function openCodeConfig(own: string | undefined): string {
   });
 }
 
-export function agentEnv(env: NodeJS.ProcessEnv, agent?: AcpAgentId): NodeJS.ProcessEnv {
+/** OpenCode by any id: the built-in one and the registry's. */
+const OPENCODE_ID = /^opencode(-v\d+)?$/;
+
+export function agentEnv(env: NodeJS.ProcessEnv, agent?: string): NodeJS.ProcessEnv {
   const out = Object.fromEntries(Object.entries(env).filter(([k]) => !PRIVATE_ENV.test(k)));
-  if (agent === 'opencode') out.OPENCODE_CONFIG_CONTENT = openCodeConfig(env.OPENCODE_CONFIG_CONTENT);
+  if (agent && OPENCODE_ID.test(agent))
+    out.OPENCODE_CONFIG_CONTENT = openCodeConfig(env.OPENCODE_CONFIG_CONTENT);
   return out;
 }
 
@@ -469,13 +480,18 @@ export class AcpEngine implements Engine {
 
   constructor(private opts: AcpEngineOptions) {}
 
-  private command(agent: AcpAgentId) {
-    return this.opts.commands?.[agent] ?? ACP_COMMANDS[agent];
+  private command(agent: string, added: AddedCommand | null) {
+    if (added) return { command: added.command, args: added.args };
+    const own = (c: Partial<Record<string, { command: string; args: string[] }>> | undefined) =>
+      c && Object.hasOwn(c, agent) ? c[agent] : undefined;
+    return own(this.opts.commands) ?? own(ACP_COMMANDS) ?? { command: agent, args: [] };
   }
 
   async run(req: TurnRequest): Promise<TurnOutcome> {
     const t = translator(req.locale);
-    const agent = ACP_AGENTS.find((a) => a.id === req.model);
+    const added = await this.opts.added?.(req.model).catch(() => null);
+    const builtIn = ACP_AGENTS.find((a) => a.id === req.model);
+    const agent = added ? { id: req.model, name: added.name } : builtIn;
     type Failed = Extract<TurnOutcome, { ok: false }>;
     const fail = (message: string, extra: Partial<Failed> = {}): Failed => ({
       ok: false,
@@ -494,7 +510,10 @@ export class AcpEngine implements Engine {
       const env = this.opts.env ?? { ...process.env, PATH: await shellPath() };
       proc = this.opts.start
         ? this.opts.start(agent.id, req.sandbox.cwd)
-        : startProcess(this.command(agent.id), req.sandbox.cwd, agentEnv(env, agent.id));
+        : startProcess(this.command(agent.id, added ?? null), req.sandbox.cwd, {
+            ...agentEnv(env, agent.id),
+            ...added?.env,
+          });
     } catch (err) {
       return fail(t('engine.acpMissing', { agent: agent.name, detail: (err as Error).message }));
     }
@@ -691,7 +710,12 @@ export class AcpEngine implements Engine {
       }
       const e = err;
       if (e.code === 'ENOENT')
-        return fail(t('engine.acpMissing', { agent: agent.name, detail: this.command(agent.id).command }));
+        return fail(
+          t('engine.acpMissing', {
+            agent: agent.name,
+            detail: this.command(agent.id, added ?? null).command,
+          }),
+        );
       // Not `auth`: that is Claude's own login, which this says nothing about.
       if (e.code === AUTH_REQUIRED) return fail(t('engine.acpLogin', { agent: agent.name }));
       if (req.signal.aborted)
