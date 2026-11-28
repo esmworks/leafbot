@@ -3,6 +3,41 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## 0.10.4 — 2026-11-29
+
+### Added
+
+- Bots learn from the person's corrections. When the person puts a bot right, the memory review may keep a lesson,
+  a note on what to do differently, and it has to name the person's own message it rests on; the bot's words,
+  outside text and refused cards are never one. Lessons come only from a person's own conversation, never from a
+  room, a team channel or a stretch where a stranger spoke. A lesson from a stretch with outside text is kept
+  unverified, so the bot takes no instruction from it until the person confirms it in the memory screen.
+- A memory note counts how often it turned out wrong: when it is corrected after a wrong flag, or the tidy-up finds
+  its source says otherwise. The app and the phone show the count on the note.
+- On the phone, the person button in the sidebar opens a menu of the account's servers, with adding a server, the
+  profile and the connection settings under them. Settings › Connection lists the account's servers first, the open
+  one with its version, and both ask the account again each time they open, so a server added on the website shows
+  without a restart.
+
+### Changed
+
+- The desktop app keeps what an account server's screens showed last, encrypted with the system's keychain, and
+  draws it at once when the server opens, reading it again behind. Once the page is live, the main conversations of
+  the three bots written in last are read ahead. Nothing is kept without the keychain or while nobody is signed in;
+  the website keeps nothing.
+- While a server opens, the bots run in under the Leaf Bot wordmark and stay until the app has something to show,
+  instead of a small spinner followed by a second loading screen. With reduced motion they are simply there.
+- Opening a tunnel asks the account for its second ticket while WebRTC sets up instead of after, so it opens sooner.
+- Skill suggestions leave out the steps of a turn that the person refused or that failed.
+- The Chrome extension carries the Chrome Web Store item's id, and the server lets only that id in. An extension
+  loaded unpacked from an earlier build has to be removed and loaded again from a new build.
+
+### Fixed
+
+- In the desktop app, replies show live again over the account tunnel; the window had stayed "connecting" and
+  replies arrived only after a restart.
+- The desktop app no longer waits about 25 seconds at "Connecting" after every start.
+
 ## 0.10.3 — 2026-11-28
 
 ### Added
