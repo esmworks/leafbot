@@ -11,16 +11,24 @@
 #           reach the server. The host's own firewall still decides after these rules.
 #
 # Two chains, because the kernel sends a container's packet down one of two paths:
-#   LEAFBOT-EGRESS (from DOCKER-USER, in FORWARD): packets routed on to another machine.
-#   LEAFBOT-INPUT (from INPUT): packets for one of the host's own addresses (the bridge's gateway, the
+#   LEAFBOT-OUT-<bridge> (from DOCKER-USER, in FORWARD): packets routed on to another machine.
+#   LEAFBOT-IN-<bridge> (from INPUT): packets for one of the host's own addresses (the bridge's gateway, the
 #     host's LAN or public address). Without it a bot could reach services the host runs on 0.0.0.0, such
 #     as a local model server, a database or an admin panel. The containers need nothing from the host:
 #     names are resolved by Docker's resolver inside each container (127.0.0.11), which asks the
 #     upstream servers itself, so only answers to connections the host opened are let through.
+# Each bridge has chains of its own, so installations on one host (each with its own bridge) keep their own
+# HOST_PORTS, and one installation's run never empties the chains another is using.
 # No globbing: HOST_PORTS is split into words unquoted.
 set -euf
 BRIDGE=${BRIDGE:-leafbot0}
 HOST_PORTS=${HOST_PORTS:-}
+
+# A bridge name is at most 15 characters, which keeps the chain names within iptables' 28.
+printf '%s\n' "$BRIDGE" | grep -Eq '^[A-Za-z0-9_.-]{1,15}$' ||
+  { echo "BRIDGE: '$BRIDGE' en çok 15 harf, rakam ya da _ . - olmalı" >&2; exit 1; }
+OUT=LEAFBOT-OUT-$BRIDGE
+IN=LEAFBOT-IN-$BRIDGE
 
 # Checked before any rule changes, so a typo cannot leave the bridge half set up.
 for entry in $HOST_PORTS; do
@@ -47,8 +55,8 @@ chain() {
 }
 
 for cmd in iptables ip6tables; do
-  chain "$cmd" LEAFBOT-EGRESS DOCKER-USER
-  chain "$cmd" LEAFBOT-INPUT INPUT
+  chain "$cmd" "$OUT" DOCKER-USER
+  chain "$cmd" "$IN" INPUT
 done
 
 # Private, shared (carrier-grade NAT, Tailscale), loopback, link-local (cloud metadata), "this network",
@@ -56,7 +64,7 @@ done
 # with the broadcast address (240.0.0.0/4).
 for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8 100.64.0.0/10 169.254.0.0/16 0.0.0.0/8 \
   224.0.0.0/4 192.0.0.0/24 198.18.0.0/15 240.0.0.0/4; do
-  iptables -A LEAFBOT-EGRESS -d "$net" -j REJECT
+  iptables -A "$OUT" -d "$net" -j REJECT
 done
 # Unique local, link-local, loopback, multicast and IPv4-mapped addresses, the local-use NAT64 prefix,
 # and the well-known NAT64 prefix (64:ff9b::/96) where it carries one of the private IPv4 ranges above:
@@ -65,33 +73,34 @@ for net in fc00::/7 fe80::/10 ::1/128 ::/128 ff00::/8 ::ffff:0:0/96 64:ff9b:1::/
   64:ff9b::a00:0/104 64:ff9b::ac10:0/108 64:ff9b::c0a8:0/112 64:ff9b::7f00:0/104 64:ff9b::6440:0/106 \
   64:ff9b::a9fe:0/112 64:ff9b::/104 64:ff9b::e000:0/100 64:ff9b::c000:0/120 64:ff9b::c612:0/111 \
   64:ff9b::f000:0/100; do
-  ip6tables -A LEAFBOT-EGRESS -d "$net" -j REJECT
+  ip6tables -A "$OUT" -d "$net" -j REJECT
 done
 
 # IPv6 needs neighbour discovery with the gateway to reach anything at all, and multicast listener
 # reports (131, 143) keep the bridge delivering it; none of these leave the link.
 for type in neighbour-solicitation neighbour-advertisement router-solicitation 131 143; do
-  ip6tables -A LEAFBOT-INPUT -p ipv6-icmp --icmpv6-type "$type" -j RETURN
+  ip6tables -A "$IN" -p ipv6-icmp --icmpv6-type "$type" -j RETURN
 done
 for entry in $HOST_PORTS; do
   for cmd in iptables ip6tables; do
-    $cmd -A LEAFBOT-INPUT -p "${entry%%/*}" --dport "${entry#*/}" -j RETURN
+    $cmd -A "$IN" -p "${entry%%/*}" --dport "${entry#*/}" -j RETURN
   done
 done
-iptables -A LEAFBOT-INPUT -j REJECT
-ip6tables -A LEAFBOT-INPUT -j REJECT
+iptables -A "$IN" -j REJECT
+ip6tables -A "$IN" -j REJECT
 
-# Before 0.7.0 the chains were named YUMAKBOT-EGRESS and YUMAKBOT-INPUT, and an upgraded host keeps them
-# until it restarts. They hold the same rules as the chains above, so they protect nothing more, but a
-# packet for the host passes them after LEAFBOT-INPUT and their REJECT undoes HOST_PORTS. They go only
-# now that the new chains are in place, so the bridge is never left without rules; a chain another bridge
-# still uses stays until that bridge's own run removes its link.
+# Chains every bridge shared: YUMAKBOT-EGRESS and YUMAKBOT-INPUT before 0.7.0, then LEAFBOT-EGRESS and
+# LEAFBOT-INPUT. Each run emptied and refilled them with its own HOST_PORTS, so the last installation to
+# run decided the host ports of all of them. They hold the same blocks as this bridge's chains, so they
+# protect nothing more, but a packet for the host passes them after this bridge's chain and their REJECT
+# undoes HOST_PORTS. This bridge's links to them go only now that its own chains are in place, so it is
+# never left without rules; a chain another bridge still uses stays until that bridge's own run.
 for cmd in iptables ip6tables; do
-  while $cmd -D DOCKER-USER -i "$BRIDGE" -j YUMAKBOT-EGRESS 2>/dev/null; do :; done
-  while $cmd -D INPUT -i "$BRIDGE" -j YUMAKBOT-INPUT 2>/dev/null; do :; done
-  for old in YUMAKBOT-EGRESS YUMAKBOT-INPUT; do
-    $cmd -S "$old" >/dev/null 2>&1 || continue
-    $cmd -S | grep -q -- "-j $old\$" || { $cmd -F "$old" && $cmd -X "$old"; }
+  for old in YUMAKBOT-EGRESS:DOCKER-USER YUMAKBOT-INPUT:INPUT LEAFBOT-EGRESS:DOCKER-USER LEAFBOT-INPUT:INPUT; do
+    name=${old%%:*}
+    while $cmd -D "${old#*:}" -i "$BRIDGE" -j "$name" 2>/dev/null; do :; done
+    $cmd -S "$name" >/dev/null 2>&1 || continue
+    $cmd -S | grep -q -- "-j $name\$" || { $cmd -F "$name" && $cmd -X "$name"; }
   done
 done
 

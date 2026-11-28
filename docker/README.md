@@ -486,8 +486,10 @@ Panel güvenlik duvarını kurmaz. Yayından sonra her kurulum için, kendi köp
 sudo BRIDGE=leafbot0 /etc/dokploy/compose/<uygulama>/code/docker/firewall.sh
 ```
 
-Kurallar köprüye göre eklenir; iki kurulumun kuralları birbirini silmez, başka kapsayıcıların trafiğine de
-dokunmaz. Yeniden başlatmadan sonra da kalmaları için her kuruluma bir servis yazın; Docker yeniden
+Her köprünün kendi zincirleri vardır (`LEAFBOT-OUT-<köprü>`, `LEAFBOT-IN-<köprü>`); iki kurulumun kuralları ve
+`HOST_PORTS` değerleri birbirini silmez, başka kapsayıcıların trafiğine de dokunmaz. Önceki sürümlerin bütün
+köprülerin paylaştığı `LEAFBOT-EGRESS` ve `LEAFBOT-INPUT` zincirleri, her kurulumun betiği yeni sürümle bir kez
+çalışınca o köprüden ayrılır; hiçbir köprü kullanmayınca silinir. Yeniden başlatmadan sonra da kalmaları için her kuruluma bir servis yazın; Docker yeniden
 başladığında da çalışır, panel yeniden yayınlayınca köprü aynı adla geri geldiği için kurallar geçerli kalır:
 
 ```bash

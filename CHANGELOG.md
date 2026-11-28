@@ -3,6 +3,16 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## Unreleased
+
+### Fixed
+
+- Several installations on one host no longer share their egress firewall chains. Each run of `docker/firewall.sh`
+  emptied the shared chains and refilled them with its own `HOST_PORTS`, so the last installation to run decided
+  which host ports all of them could reach, and one without `HOST_PORTS` cut the others off from a TURN server on
+  the same host. Each bridge now has chains of its own; the shared ones are left once every installation has run
+  the new script.
+
 ## 0.10.4 — 2026-11-29
 
 ### Added
