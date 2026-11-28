@@ -361,7 +361,9 @@ export class ServerProcess extends EventEmitter {
         ...(this.opts.appDir ? { LEAFBOT_APP_DIR: this.opts.appDir } : {}),
         ...this.opts.env,
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      // The fourth is a private channel the server sends where the bot's pointer goes on (it only
+      // sends; nothing is read from the desktop app on it).
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });
     this.child = child;
     this.stderr = '';
@@ -377,6 +379,9 @@ export class ServerProcess extends EventEmitter {
     createInterface({ input: child.stderr! }).on('line', (line) => {
       this.stderr = (this.stderr + '\n' + line).slice(-4000);
       log('warn', line);
+    });
+    child.on('message', (m) => {
+      if (this.child === child) this.emit('message', m);
     });
     child.on('exit', (code, signal) => {
       // A child given up on (start timeout) or replaced is not the server any more.

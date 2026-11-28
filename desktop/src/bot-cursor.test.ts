@@ -8,6 +8,7 @@ import {
   type CursorView,
   displayIndexFor,
   glideMs,
+  handleAimMessage,
 } from './bot-cursor';
 
 const frame = (id: string, x: number, y: number, width: number, height: number) => ({
@@ -189,5 +190,37 @@ describe('the pointer through a bot’s steps', () => {
     await vi.advanceTimersByTimeAsync(200);
     await expect(done).resolves.toBeUndefined();
     expect(() => broken.end()).not.toThrow();
+  });
+});
+
+describe('messages from this computer’s own server', () => {
+  const make = () => {
+    const calls: unknown[] = [];
+    return {
+      calls,
+      cursor: {
+        aim: async (points: unknown, bot: string) => void calls.push(['aim', points, bot]),
+        end: () => void calls.push(['end']),
+      },
+    };
+  };
+  const tag = { channel: 'leafbot:cursor' };
+
+  it('aims for a valid message and hides for the end', () => {
+    const { calls, cursor } = make();
+    handleAimMessage({ ...tag, message: { type: 'aim', bot: 'Muhasebe', points: [{ x: 1, y: 2 }] } }, cursor);
+    handleAimMessage({ ...tag, message: { type: 'end' } }, cursor);
+    expect(calls).toEqual([['aim', [{ x: 1, y: 2 }], 'Muhasebe'], ['end']]);
+  });
+
+  it('ignores whatever is not a valid message of the pointer’s channel', () => {
+    const { calls, cursor } = make();
+    handleAimMessage(null, cursor);
+    handleAimMessage('end', cursor);
+    handleAimMessage({ message: { type: 'end' } }, cursor);
+    handleAimMessage({ channel: 'other', message: { type: 'end' } }, cursor);
+    handleAimMessage({ ...tag, message: { type: 'aim', bot: 'B', points: [{ x: 1e12, y: 0 }] } }, cursor);
+    handleAimMessage({ ...tag, message: { type: 'aim', bot: 'B', points: [] } }, cursor);
+    expect(calls).toEqual([]);
   });
 });

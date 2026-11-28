@@ -9,6 +9,9 @@ import type { Define } from './index';
 /** Lets the screen redraw after an action before the bot looks at it again. */
 const SETTLE_MS = 500;
 
+/** A window with fewer elements to press or fill than this is probably drawn, not made of elements. */
+const FEW = 3;
+
 export function personComputerErrorText(err: unknown, t: T): string {
   if (err instanceof PersonComputerError) {
     if (err.code === 'accessibility') return t('personComputer.accessibility');
@@ -99,6 +102,8 @@ export function personComputerTools(opts: {
     ];
     if (r.texts.length)
       parts.push(t('personComputer.elementsTexts', { texts: r.texts.map((x) => quote(x)).join(' ; ') }));
+    // Web content in a browser or an Electron app often shows next to nothing: the picture is then the way.
+    if (r.elements.filter((e) => e.action).length < FEW) parts.push(t('personComputer.elementsFew'));
     if (r.truncated) parts.push(t('personComputer.elementsCut'));
     return parts.join('\n');
   };

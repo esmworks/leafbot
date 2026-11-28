@@ -1,4 +1,4 @@
-import type { MacElement, MacRequest } from '@leafbot/shared/mac';
+import { MAC_AIM_CHANNEL, MacAimMessage } from '@leafbot/shared/mac';
 
 /**
  * The pointer a bot shows while it uses the person's computer: it glides to where a step is about
@@ -7,10 +7,9 @@ import type { MacElement, MacRequest } from '@leafbot/shared/mac';
  * aim; the window that draws it (`bot-cursor-window.ts`) only does what it is told.
  */
 
-export interface Point {
-  x: number;
-  y: number;
-}
+export type { AimPoint as Point } from '@leafbot/shared/mac';
+import type { AimPoint as Point } from '@leafbot/shared/mac';
+export { aimPoints } from '@leafbot/shared/mac';
 
 /** How a bot is marked on its pointer: the initial of its name, on a colour its name gives. */
 export interface BotMark {
@@ -25,31 +24,6 @@ export function botMark(name: string): BotMark {
   let hash = 0;
   for (const ch of trimmed) hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) >>> 0;
   return { initial: first ? first.toLocaleUpperCase() : '•', color: `hsl(${hash % 360} 60% 42%)` };
-}
-
-/**
- * Where a request is about to land on the screen, in the helper's coordinates: the point of a
- * click or scroll, both ends of a drag, the centre of the element a press or a text goes to (from
- * the last listing, `frames`). Null for a step that has no place: keys, typed text, pictures.
- */
-export function aimPoints(req: MacRequest, frames: ReadonlyMap<string, MacElement>): Point[] | null {
-  switch (req.op) {
-    case 'click':
-    case 'scroll':
-      return [{ x: req.x, y: req.y }];
-    case 'drag':
-      return [
-        { x: req.fromX, y: req.fromY },
-        { x: req.toX, y: req.toY },
-      ];
-    case 'press':
-    case 'set_text': {
-      const e = frames.get(req.element);
-      return e ? [{ x: e.x + e.width / 2, y: e.y + e.height / 2 }] : null;
-    }
-    default:
-      return null;
-  }
 }
 
 /** How long a glide of `distance` points takes: quick for a short one, never slow; none if the person asked for less motion. */
@@ -169,4 +143,16 @@ export class BotCursor {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
+}
+
+/**
+ * Acts on a message from this computer's own server (see `MacAimMessage`): aims the pointer, or
+ * hides it. Anything that is not a valid message is ignored, as it comes from another process.
+ */
+export function handleAimMessage(raw: unknown, cursor: Pick<BotCursor, 'aim' | 'end'>): void {
+  if (!raw || typeof raw !== 'object' || (raw as { channel?: unknown }).channel !== MAC_AIM_CHANNEL) return;
+  const parsed = MacAimMessage.safeParse((raw as { message?: unknown }).message);
+  if (!parsed.success) return;
+  if (parsed.data.type === 'end') cursor.end();
+  else void cursor.aim(parsed.data.points, parsed.data.bot);
 }
