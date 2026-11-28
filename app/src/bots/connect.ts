@@ -3,6 +3,7 @@ import { connectPeer } from '@leafbot/client/webrtc';
 import { useLocale } from '@/i18n';
 import { account, type ServerEntry } from './account';
 import { loadDevice } from './device';
+import { openingTickets } from './tickets';
 
 /** The relay browsers and servers find each other through; another one only for development. */
 export const RELAY_URL: string =
@@ -20,11 +21,12 @@ export async function openServer(server: ServerEntry, onEnd: (code: TunnelEndCod
     if (t.publicKey !== server.publicKey) throw new TunnelError('host-proof');
     return t.ticket;
   };
-  const peer = await connectPeer({ relayUrl: RELAY_URL, ticket });
+  const tickets = openingTickets(ticket);
+  const peer = await connectPeer({ relayUrl: RELAY_URL, ticket: tickets.forRelay });
   return Tunnel.open({
     peer,
     device,
-    ticket,
+    ticket: tickets.forProof,
     hostKey: server.publicKey,
     language: useLocale.getState().locale,
     onEnd,
