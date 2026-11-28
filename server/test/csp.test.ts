@@ -55,6 +55,13 @@ describe('içerik güvenlik politikası', () => {
       mkdirSync(join(appDir, 'assets'));
       writeFileSync(join(appDir, 'index.html'), PAGE);
       writeFileSync(join(appDir, 'assets', 'index.js'), 'export {};');
+      // The speech detector's files, as the app's build writes them.
+      mkdirSync(join(appDir, 'vad'));
+      for (const name of ['vad.worklet.bundle.min.js', 'ort-wasm-simd-threaded.mjs']) {
+        writeFileSync(join(appDir, 'vad', name), 'export {};');
+      }
+      writeFileSync(join(appDir, 'vad', 'ort-wasm-simd-threaded.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d]));
+      writeFileSync(join(appDir, 'vad', 'silero_vad_v5.onnx'), 'model');
       t = await testServer({ appDir });
     });
     afterEach(async () => {
@@ -79,6 +86,23 @@ describe('içerik güvenlik politikası', () => {
       );
       expect((await get('/')).headers['cache-control']).toBe('no-cache');
       expect((await get('/bot/abc')).headers['cache-control']).toBe('no-cache');
+    });
+
+    it('konuşma algılayıcının dosyalarını doğru türle, politikasız ve kısa süreli önbellekle verir', async () => {
+      const type = async (name: string) => {
+        const res = await get(`/vad/${name}`);
+        expect(res.statusCode, name).toBe(200);
+        expect(res.headers['content-security-policy'], name).toBeUndefined();
+        expect(res.headers['cache-control'], name).toBe('public, max-age=3600');
+        return String(res.headers['content-type']);
+      };
+      // A module script needs a JavaScript type, and the browser streams WebAssembly only by its own.
+      expect(await type('ort-wasm-simd-threaded.mjs')).toMatch(/javascript/);
+      expect(await type('vad.worklet.bundle.min.js')).toMatch(/javascript/);
+      expect(await type('ort-wasm-simd-threaded.wasm')).toBe('application/wasm');
+      await type('silero_vad_v5.onnx');
+      // A file that is not there stays a 404, not the page.
+      expect((await get('/vad/missing.wasm')).statusCode).toBe(404);
     });
 
     it('bağlantı dönüş sayfası betik çalıştıramaz', async () => {

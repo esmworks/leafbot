@@ -43,19 +43,36 @@ const ECHO_COUPLING = 0.5;
 const ECHO_MARGIN = 1.5;
 /** Someone cutting in is at least this loud compared with how they usually sound. */
 const OWN_VOICE_FRACTION = 0.35;
+/**
+ * The most that is ever asked, so that someone speaking at their usual level can always cut in:
+ * a share of that level when it is known, else a fixed level. Where the words are checked
+ * afterwards the level only has to filter out the obvious, so the share is lower; without that
+ * check it is the whole of their usual level.
+ */
+const CAP_OWN_VERIFIED = 0.8;
+const CAP_OWN_UNVERIFIED = 1;
+const CAP_FIXED_VERIFIED = 0.1;
+const CAP_FIXED_UNVERIFIED = 0.12;
 
 /**
  * How loud the microphone has to be for speech to count as someone cutting in: above what the
  * reading itself puts into it (`output`, its level, or null when it cannot be measured), and near
- * how loud this person usually speaks (`own`, or null while not yet known).
+ * how loud this person usually speaks (`own`, or null while not yet known). `verified`: what is
+ * heard is checked against the answer afterwards, which lets the level be asked for less.
  */
-export function requiredLevel(output: number | null, own: number | null): number {
+export function requiredLevel(output: number | null, own: number | null, verified = true): number {
   const echo =
     output === null
       ? UNKNOWN_OUTPUT_LEVEL
       : Math.max(LOUDNESS_THRESHOLD * 2, output * ECHO_COUPLING * ECHO_MARGIN);
   const voice = own === null ? 0 : own * OWN_VOICE_FRACTION;
-  return Math.max(echo, voice);
+  const cap =
+    own === null
+      ? verified
+        ? CAP_FIXED_VERIFIED
+        : CAP_FIXED_UNVERIFIED
+      : own * (verified ? CAP_OWN_VERIFIED : CAP_OWN_UNVERIFIED);
+  return Math.max(Math.min(echo, cap), voice);
 }
 
 /** How loud this person speaks, from the turns they sent: the previous estimate moves toward the new turn. */
@@ -206,7 +223,7 @@ export class CutIn {
       return;
     }
     if (now < this.cooldownUntil) return;
-    const event = this.detector.feed(frame, requiredLevel(output, this.own()), now);
+    const event = this.detector.feed(frame, requiredLevel(output, this.own(), !!this.a.check), now);
     if (event === 'maybe') this.a.begin();
     else if (event === 'lost') this.a.discard();
     else if (event === 'candidate') {

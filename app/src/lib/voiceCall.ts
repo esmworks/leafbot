@@ -434,11 +434,12 @@ export function useVoiceCall(opts: {
     };
     begin();
 
-    // Talking over the answer is heard through a microphone of our own beside the recognition,
-    // which is stopped while the answer is read. Without one (not granted, not there) the answer
-    // just plays out, as before. Nothing is written out here to compare, so speech clearly above
-    // the answer's echo is enough, and what is said after that is recognised as the next message.
-    const detector = new TurnDetector();
+    // Talking over the answer is heard through a microphone of our own, opened only while the
+    // answer is read, when the recognition is stopped anyway: a browser may not take two users of
+    // the microphone at once, and the call must not break for it. Without one (not granted, not
+    // there) the answer just plays out, as before. Nothing is written out here to compare, so
+    // speech clearly above the answer's echo is enough, and what is said after that is
+    // recognised as the next message.
     const cutIn = new CutIn(
       {
         begin() {},
@@ -455,34 +456,46 @@ export function useVoiceCall(opts: {
     let monitor: MicMonitor | null = null;
     let mic: MediaStream | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
+    // Which opening of the microphone is wanted: one granted after it was released is dropped.
+    let opening = 0;
     const tick = () => {
       const now = Date.now();
       const frame = monitor!.read(now);
       setLevel(frame.level);
-      const s = stateRef.current;
-      if (s === 'speaking') cutIn.feed(frame, monitor!.output(), now);
-      else if (s === 'listening' || s === 'hearing') {
-        if (detector.feed(frame, now) === 'end') {
-          ownLevel.current = learnOwnLevel(ownLevel.current, detector.lastLevel);
-        }
-      }
+      // Until it is known what tells speech (the model loading), no loudness alone cuts in.
+      if (stateRef.current === 'speaking' && monitor!.settled) cutIn.feed(frame, monitor!.output(), now);
     };
-    void navigator.mediaDevices
-      ?.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
-      .then(
-        (stream) => {
-          if (no !== callNo.current || !on) return stream.getTracks().forEach((t) => t.stop());
-          mic = stream;
-          monitor = openMicMonitor(stream);
-          timer = setInterval(tick, FRAME_MS);
-        },
-        () => {},
-      );
+    const release = () => {
+      opening++;
+      clearInterval(timer);
+      timer = undefined;
+      mic?.getTracks().forEach((t) => t.stop());
+      monitor?.close();
+      mic = null;
+      monitor = null;
+    };
+    const overhear = () => {
+      const mine = ++opening;
+      void navigator.mediaDevices
+        ?.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+        .then(
+          (stream) => {
+            if (mine !== opening || no !== callNo.current || !on) {
+              return stream.getTracks().forEach((t) => t.stop());
+            }
+            mic = stream;
+            monitor = openMicMonitor(stream);
+            timer = setInterval(tick, FRAME_MS);
+          },
+          () => {},
+        );
+    };
 
     call.current = {
       listen() {
+        // Released before the recognition starts, so the two never hold the microphone together.
+        release();
         paused = false;
-        detector.reset();
         cutIn.reset();
         set('listening');
         begin();
@@ -491,13 +504,12 @@ export function useVoiceCall(opts: {
         paused = true;
         cutIn.reset();
         halt();
+        overhear();
       },
       stop() {
         on = false;
-        clearInterval(timer);
+        release();
         cutIn.reset();
-        mic?.getTracks().forEach((t) => t.stop());
-        monitor?.close();
         halt();
         stopSpeech();
       },

@@ -96,13 +96,32 @@ describe('mikrofon izleyicisi', () => {
     m.close();
   });
 
-  it('uzun süredir haber vermeyen model kullanılmaz', async () => {
+  it('uzun süredir haber vermeyen model çağrıyı sağır etmez: ses yüksekliği devreye girer', async () => {
     const model = modelLoads();
     const m = openMicMonitor(stream);
     await Promise.resolve();
     model.report(0.95);
+    micLevel = 0.5;
+    expect(m.read(Date.now() + 5000).speech).toBe(true);
+    micLevel = 0.001;
     expect(m.read(Date.now() + 5000).speech).toBe(false);
     m.close();
+  });
+
+  it('neyin karar verdiği, model yüklenince ya da yüklenemeyince belli olur', async () => {
+    vi.mocked(loadVad).mockResolvedValue(null);
+    const failed = openMicMonitor(stream);
+    expect(failed.settled).toBe(false);
+    await Promise.resolve();
+    expect(failed.settled).toBe(true);
+    expect(failed.modelled).toBe(false);
+    failed.close();
+    modelLoads();
+    const loaded = openMicMonitor(stream);
+    await Promise.resolve();
+    expect(loaded.settled).toBe(true);
+    expect(loaded.modelled).toBe(true);
+    loaded.close();
   });
 
   it('kapanınca modeli bırakır; model kapandıktan sonra yüklenirse de bırakır', async () => {

@@ -5,7 +5,7 @@ import { loadVad, type VadHandle } from './vad';
 /** A frame is speech once the model is this sure, and stays speech until it falls below the lower mark. */
 const SPEECH_ON = 0.5;
 const SPEECH_OFF = 0.35;
-/** A model that has not reported for this long (stalled, or the page was busy) is not trusted. */
+/** A model that has not reported for this long is not trusted: loudness decides until it does. */
 const STALE_MS = 500;
 /** What is left of the reading's level per look, so a pause between two words does not read as silence. */
 const OUTPUT_DECAY = 0.9;
@@ -17,6 +17,8 @@ export interface MicMonitor {
   output(): number | null;
   /** Whether a voice-activity model, not loudness, decides what is speech. */
   readonly modelled: boolean;
+  /** Whether it is known what decides: the model has loaded, or has failed to and loudness is what is left. */
+  readonly settled: boolean;
   close(): void;
 }
 
@@ -34,6 +36,7 @@ export function openMicMonitor(stream: MediaStream): MicMonitor {
 
   let closed = false;
   let vad: VadHandle | null = null;
+  let settled = false;
   let probability = 0;
   let probabilityAt = 0;
   let speaking = false;
@@ -43,6 +46,7 @@ export function openMicMonitor(stream: MediaStream): MicMonitor {
   }).then((handle) => {
     if (closed) handle?.stop();
     else vad = handle;
+    settled = true;
   });
 
   // The reading's own level, taken where the server's voice enters the audio graph. It is routed
@@ -76,12 +80,15 @@ export function openMicMonitor(stream: MediaStream): MicMonitor {
     get modelled() {
       return vad !== null;
     },
+    get settled() {
+      return settled;
+    },
     read(now) {
       analyser.getFloatTimeDomainData(frame);
       const level = loudness(frame);
-      if (!vad) return { level, speech: level >= LOUDNESS_THRESHOLD };
-      const fresh = now - probabilityAt <= STALE_MS;
-      speaking = fresh && probability >= (speaking ? SPEECH_OFF : SPEECH_ON);
+      // A model that has stopped reporting (stalled, or its worklet died) would leave the call deaf.
+      if (!vad || now - probabilityAt > STALE_MS) return { level, speech: level >= LOUDNESS_THRESHOLD };
+      speaking = probability >= (speaking ? SPEECH_OFF : SPEECH_ON);
       return { level, speech: speaking };
     },
     output() {
