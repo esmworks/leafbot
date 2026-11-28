@@ -1,6 +1,6 @@
 import type { ComputerPermission } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleCheck, Monitor, MousePointer2, RefreshCw } from 'lucide-react';
+import { CircleCheck, Keyboard, Monitor, MousePointer2, RefreshCw } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -14,10 +14,11 @@ import { Card, Row } from './SettingsPage';
 const PERMISSIONS: { id: ComputerPermission; icon: React.ReactNode }[] = [
   { id: 'screen', icon: <Monitor /> },
   { id: 'accessibility', icon: <MousePointer2 /> },
+  { id: 'input', icon: <Keyboard /> },
 ];
 
 /**
- * The computer the bots may use, in one place: which of macOS's two permissions it has, and a way
+ * The computer the bots may use, in one place: which of macOS's permissions it has, and a way
  * to each in System Settings. macOS asks its own question only once, so after a no these buttons
  * are the way left; the same buttons manage a permission already given.
  */
@@ -72,8 +73,8 @@ export function ComputerTab() {
         </Card>
       ) : (
         <Card title={t('computerUse.permissions')}>
-          {PERMISSIONS.map(({ id, icon }) => {
-            const granted = data[id];
+          {PERMISSIONS.filter(({ id }) => id !== 'input' || data.input !== undefined).map(({ id, icon }) => {
+            const granted = !!data[id];
             return (
               <div key={id} className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-muted-foreground [&_svg]:size-4">

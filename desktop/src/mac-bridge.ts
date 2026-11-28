@@ -69,6 +69,8 @@ export class MacGate {
   /** The elements of the last listing, by id, to know where a press or a text goes. */
   private frames = new Map<string, MacElement>();
   private asking: Promise<boolean> | null = null;
+  /** The person's actions are being written down for a lesson; ends with the use that allowed it. */
+  private watching = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private lastStepAt: number | null = null;
   private coolUntil = 0;
@@ -95,6 +97,12 @@ export class MacGate {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.frames = new Map();
+    // Writing down what the person does lasts only as long as the use they allowed: a Stop in the
+    // menu bar, a lost connection or a use that timed out ends it, and nothing recorded is kept.
+    if (this.watching) {
+      this.watching = false;
+      void this.o.driver.send({ op: 'watch_stop' }).catch(() => undefined);
+    }
     if (!this.use) return;
     this.use = null;
     this.o.onChange?.(false);
@@ -190,6 +198,8 @@ export class MacGate {
       }
       const answer = await this.o.driver.send(req);
       if (req.op === 'elements' && answer.ok === true) this.remember(answer.elements);
+      if (req.op === 'watch_start' && answer.ok === true) this.watching = this.active();
+      if (req.op === 'watch_stop') this.watching = false;
       return answer;
     } catch {
       return { ok: false, error: 'failed' };

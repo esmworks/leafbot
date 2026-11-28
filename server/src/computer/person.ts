@@ -10,11 +10,14 @@ import {
   MAC_KEY_CODES,
   MAC_TEXT_CHARS,
   MAC_TEXTS_MAX,
+  MAC_WATCH_MAX_MS,
   type MacElement,
   type MacDriver,
   type MacPicture,
   type MacShot,
   parseMacElement,
+  parseMacWatchAnswer,
+  type MacWatchAnswer,
 } from '@leafbot/shared/mac';
 import { startHelper } from '@leafbot/shared/windows';
 
@@ -27,7 +30,8 @@ export { helperDriver };
  * administrator, or from its sign-in or UAC screen. For elements: `stale`, the id is from an older
  * listing (or its element has gone); `noWindow`, no window to list; `noAction`, the element has no
  * action to press; `disabled`, it is switched off; `notEditable`, it takes no text; `secure`, it is a
- * password field, which stays the person's.
+ * password field, which stays the person's. For writing down what the person does: `inputMonitoring`,
+ * macOS has not allowed it under Privacy & Security → Input Monitoring.
  */
 export type PersonComputerCode =
   | 'accessibility'
@@ -42,6 +46,7 @@ export type PersonComputerCode =
   | 'disabled'
   | 'notEditable'
   | 'secure'
+  | 'inputMonitoring'
   | 'failed';
 
 export class PersonComputerError extends Error {
@@ -67,6 +72,7 @@ export function failureOf(r: Record<string, unknown>): PersonComputerError {
     'disabled',
     'notEditable',
     'secure',
+    'inputMonitoring',
   ];
   const code = known.find((c) => c === r.error) ?? 'failed';
   return new PersonComputerError(code, String(r.error ?? 'failed'));
@@ -80,6 +86,8 @@ export interface PersonComputerStatus {
   accessibility: boolean;
   /** Allowed under Privacy & Security → Screen Recording: may see other apps' windows. */
   screen: boolean;
+  /** Allowed under Privacy & Security → Input Monitoring; not said by a helper that predates it, or on Windows. */
+  input?: boolean;
   width: number;
   height: number;
 }
@@ -269,6 +277,8 @@ export class PersonComputer {
   private holder: { botId: string; until: number } | null = null;
   private running = 0;
   private lastUsedAt: number | null = null;
+  /** The bot whose lesson is being recorded, and from when. */
+  private watching: { botId: string; since: number } | null = null;
   /** The elements of the last listing, by id: where a pressed one is, for a click when it has no action. */
   private listed = new Map<string, PersonElement>();
 
@@ -338,6 +348,12 @@ export class PersonComputer {
    * from afar is asked first, on its own screen, whether `botName` may use it.
    */
   async use<R>(botId: string, fn: () => Promise<R>, now = Date.now(), botName = ''): Promise<R> {
+    // While the person is being recorded, a bot's own steps would be written into the lesson.
+    if (this.watching && !this.watchExpired(now)) throw new PersonComputerError('busy');
+    return this.enter(botId, fn, now, botName);
+  }
+
+  private async enter<R>(botId: string, fn: () => Promise<R>, now: number, botName: string): Promise<R> {
     if (this.holder && this.holder.botId !== botId && this.holder.until > now) {
       throw new PersonComputerError('busy');
     }
@@ -369,6 +385,67 @@ export class PersonComputer {
   idleMs(now = Date.now()): number | null {
     if (this.running > 0) return 0;
     return this.lastUsedAt === null ? null : Math.max(0, now - this.lastUsedAt);
+  }
+
+  private watchExpired(now: number): boolean {
+    // The helper ends a recording by itself at its limit; a page that never came back for it must
+    // not keep the computer from the bots for good.
+    return !!this.watching && now - this.watching.since > MAC_WATCH_MAX_MS + 30_000;
+  }
+
+  /** Whether `botId`'s lesson is being recorded now. */
+  isWatching(botId: string, now = Date.now()): boolean {
+    return this.watching?.botId === botId && !this.watchExpired(now);
+  }
+
+  /**
+   * Starts writing down what the person does, for the lesson of `botId`. Refused while another bot
+   * holds the computer, and the computer stays the person's own until `stopWatch`: no bot steps
+   * meanwhile. A Mac that has not allowed Input Monitoring answers `inputMonitoring`.
+   */
+  async startWatch(botId: string, botName = ''): Promise<void> {
+    if (this.watching && !this.watchExpired(Date.now())) throw new PersonComputerError('busy');
+    await this.enter(
+      botId,
+      async () => {
+        const s = await this.status();
+        if (!s.accessibility) throw new PersonComputerError('accessibility');
+        if (s.input === false) throw new PersonComputerError('inputMonitoring');
+        await this.call({ op: 'watch_start' });
+      },
+      Date.now(),
+      botName,
+    );
+    this.watching = { botId, since: Date.now() };
+  }
+
+  /** What has been written down so far, while the recording goes on. */
+  async readWatch(botId: string, botName = ''): Promise<MacWatchAnswer> {
+    if (!this.isWatching(botId)) throw new PersonComputerError('failed', 'not recording');
+    return this.enter(
+      botId,
+      async () => parseMacWatchAnswer(await this.call({ op: 'watch_read' })),
+      Date.now(),
+      botName,
+    );
+  }
+
+  /**
+   * Ends the recording and gives its steps; the helper keeps nothing. The computer goes back to
+   * the bots even when the helper can no longer answer (its use ended, which stops it as well).
+   */
+  async stopWatch(botId: string, botName = ''): Promise<MacWatchAnswer> {
+    if (!this.isWatching(botId)) throw new PersonComputerError('failed', 'not recording');
+    try {
+      return await this.enter(
+        botId,
+        async () => parseMacWatchAnswer(await this.call({ op: 'watch_stop' })),
+        Date.now(),
+        botName,
+      );
+    } finally {
+      this.watching = null;
+    }
   }
 
   /** A picture of the main screen, scaled to `shotSize`. */
@@ -460,6 +537,7 @@ export class PersonComputer {
   }
 
   close() {
+    this.watching = null;
     if (this.quiet) clearTimeout(this.quiet);
     this.say({ type: 'end' });
     this.driver.close();
@@ -471,6 +549,7 @@ function toStatus(r: Record<string, unknown>): PersonComputerStatus {
     os: r.os === 'windows' ? 'windows' : 'macos',
     accessibility: r.accessibility === true,
     screen: r.screen === true,
+    ...(typeof r.input === 'boolean' && { input: r.input }),
     width: Number(r.width) || 0,
     height: Number(r.height) || 0,
   };

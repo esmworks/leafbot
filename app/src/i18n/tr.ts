@@ -760,6 +760,17 @@ export const tr = {
   'teach.skillWhen': 'Ne zaman kullanılır',
   'teach.save': 'Beceriyi kaydet',
   'teach.saved': 'Kaydedildi; beceri artık {bot} botunda',
+  'teach.whereBrowser': 'Botun tarayıcısında',
+  'teach.whereComputer': 'Bu bilgisayarda',
+  'teach.hintComputer':
+    'İşi bu bilgisayardaki herhangi bir uygulamada bir kez yap. Her tıklama, kaydırma, yazılan metin ve tuş, yapıldığı uygulama ve pencereyle birlikte kaydedilir. Leaf Bot’un kendi pencereleri kaydedilmez, şifre alanlarına yazdıkların da asla. Kayıt 14 dakika ya da 200 adımdan sonra biter; istediğin an bitirebilirsin.',
+  'teach.recordingComputer': 'Bu bilgisayar kaydediliyor · {count} adım',
+  'teach.computerNote': 'Şifreler asla kaydedilmez. İşin bitince Bitir’e bas.',
+  'teach.nothingYet': 'Henüz kaydedilen bir şey yok.',
+  'teach.ended': 'Kayıt sınırına gelip durdu. Kaydedileni tutmak için Bitir’e bas.',
+  'teach.lost': 'Bilgisayara ulaşılamadı, bu yüzden kayıt kayboldu.',
+  'teach.inputMissing':
+    'Yaptıklarını kaydetmek için Giriş İzleme izni gerekir: Ayarlar → Bilgisayar’dan ver.',
   'replay.run': 'AI olmadan çalıştır: gösterilen adımları yeniden yap',
   'replay.runNamed': '{name} becerisini AI olmadan çalıştır',
   'replay.running': '{name} gösterilen adımlarla çalışıyor…',
@@ -2171,6 +2182,9 @@ export const tr = {
   'computerUse.screenHint': 'Botlar senin istediğin işlerde ekranına bakabilir.',
   'computerUse.accessibility': 'Erişilebilirlik',
   'computerUse.accessibilityHint': 'Botlar fareyi ve klavyeyi kullanabilir.',
+  'computerUse.input': 'Giriş İzleme',
+  'computerUse.inputHint':
+    'Bir botu göstererek öğretirken yaptıklarını yazmasına izin verir; yalnızca o sırada çalışır.',
   'computerUse.granted': 'İzin verildi',
   'computerUse.grant': 'İzin ver',
   'computerUse.manage': 'Yönet',

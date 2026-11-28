@@ -328,6 +328,11 @@ export const MacRequest = z.discriminatedUnion('op', [
   z.object({ op: z.literal('press'), element: elementId }),
   z.object({ op: z.literal('set_text'), element: elementId, text: z.string().max(5000) }),
   z.object({ op: z.literal('scroll'), x: coord, y: coord, dx: shift, dy: shift }),
+  // Writing down what the person does on this computer, to show a bot a task: started, looked at
+  // while it goes on, and stopped, which gives the steps. Never what goes into a password field.
+  z.object({ op: z.literal('watch_start') }),
+  z.object({ op: z.literal('watch_read') }),
+  z.object({ op: z.literal('watch_stop') }),
   z.object({ op: z.literal('drag'), fromX: coord, fromY: coord, toX: coord, toY: coord }),
   // The folder a command would run in, as the computer resolves it, before anyone is asked.
   z.object({ op: z.literal('where'), cwd: z.string().max(1000) }),
@@ -356,6 +361,9 @@ export const MAC_TOUCHES: ReadonlySet<MacRequest['op']> = new Set([
   'elements',
   'press',
   'set_text',
+  'watch_start',
+  'watch_read',
+  'watch_stop',
 ]);
 
 /**
@@ -407,6 +415,113 @@ export function parseMacElement(raw: unknown): MacElement | null {
     enabled: r.enabled !== false,
     action: r.action === 'press' || r.action === 'edit' ? r.action : null,
   };
+}
+
+/**
+ * What a recording keeps at most. A lesson longer than this is better taught in parts, and the
+ * answer stays far under the socket's 1 MB. The helper keeps to these; the server trims again.
+ * The recording ends by itself after `MAC_WATCH_MAX_MS`, a little before a use the person allowed
+ * ends (`MAC_MAX_MS` in the desktop app), and when nobody has looked at it for `MAC_WATCH_QUIET_MS`,
+ * so a page that was closed does not leave a computer being recorded.
+ */
+export const MAC_WATCH_STEPS = 200;
+export const MAC_WATCH_TEXT = 500;
+export const MAC_WATCH_MAX_MS = 14 * 60_000;
+export const MAC_WATCH_QUIET_MS = 90_000;
+
+/** Which keys, by the name the bots' tools know, a recorded key press carries. */
+const macKeyNames = new Map(Object.entries(MAC_KEY_CODES).map(([name, code]) => [code, name]));
+
+/** One step the person did, as a helper records it. Every text is the helper's own; trimmed here. */
+export type MacWatched =
+  | { kind: 'click'; button: 'left' | 'right' | 'middle'; count: number; place: MacWatchPlace }
+  | { kind: 'drag'; place: MacWatchPlace }
+  | { kind: 'scroll'; direction: 'up' | 'down' | 'left' | 'right'; place: MacWatchPlace }
+  | { kind: 'type'; text: string; secret: boolean; place: MacWatchPlace }
+  | { kind: 'key'; keys: string; place: MacWatchPlace };
+
+/** What a step was done to and where: the app, its window, and the element's role and words. */
+export interface MacWatchPlace {
+  app: string;
+  window: string;
+  /** The accessibility role without the platform's prefix: Button, TextField, MenuItem… */
+  role: string;
+  label: string;
+}
+
+/** The names of modifiers in the order a shortcut is written, and the words the bots' tools take. */
+const SHORTCUT_MODIFIERS: [string, string][] = [
+  ['command', 'cmd'],
+  ['control', 'ctrl'],
+  ['option', 'alt'],
+  ['shift', 'shift'],
+  ['fn', 'fn'],
+];
+
+/** A key press written the way a bot's key tool takes it: `cmd+shift+s`, `return`. Null for a key with no name. */
+export function watchedKeys(code: number, modifiers: readonly string[]): string | null {
+  const name = macKeyNames.get(code);
+  if (!name) return null;
+  const held = SHORTCUT_MODIFIERS.filter(([m]) => modifiers.includes(m)).map(([, word]) => word);
+  return [...held, name].join('+');
+}
+
+/**
+ * Tidies one step of a helper's answer; null when it is not one, or a key with no name. A typed
+ * text with `secret` set carries no text at all, whatever the helper sent.
+ */
+export function parseMacWatched(raw: unknown): MacWatched | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const place: MacWatchPlace = {
+    app: text(r.app, 100).trim(),
+    window: text(r.window, MAC_TEXT_CHARS).trim(),
+    role: text(r.role, 40).trim() || 'Element',
+    label: text(r.label, MAC_TEXT_CHARS).trim(),
+  };
+  switch (r.kind) {
+    case 'click': {
+      const button = r.button === 'right' || r.button === 'middle' ? r.button : 'left';
+      const count = typeof r.count === 'number' && r.count >= 2 ? Math.min(3, Math.floor(r.count)) : 1;
+      return { kind: 'click', button, count, place };
+    }
+    case 'drag':
+      return { kind: 'drag', place };
+    case 'scroll': {
+      const direction = ['up', 'down', 'left', 'right'].find((d) => d === r.direction);
+      return direction ? { kind: 'scroll', direction: direction as 'up', place } : null;
+    }
+    case 'type': {
+      const secret = r.secret === true;
+      return { kind: 'type', text: secret ? '' : text(r.text, MAC_WATCH_TEXT), secret, place };
+    }
+    case 'key': {
+      const mods = Array.isArray(r.modifiers) ? r.modifiers.map(String) : [];
+      const keys = typeof r.code === 'number' ? watchedKeys(r.code, mods) : null;
+      return keys ? { kind: 'key', keys, place } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** What a `watch_read` or `watch_stop` answer holds, tidied: the steps and whether it still records. */
+export interface MacWatchAnswer {
+  steps: MacWatched[];
+  recording: boolean;
+  /** The recording stopped at its limit of steps or of time. */
+  full: boolean;
+}
+
+export function parseMacWatchAnswer(r: Record<string, unknown>): MacWatchAnswer {
+  const steps: MacWatched[] = [];
+  for (const raw of Array.isArray(r.steps) ? r.steps : []) {
+    const step = parseMacWatched(raw);
+    if (step) steps.push(step);
+    if (steps.length >= MAC_WATCH_STEPS) break;
+  }
+  return { steps, recording: r.recording === true, full: r.full === true };
 }
 
 /** Requests that run commands: each needs "Bots may run commands" on in the desktop app. */

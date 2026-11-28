@@ -100,6 +100,8 @@ import {
   ContactDetailsUpdate,
   PersonComputerRequest,
   type PersonComputerState,
+  TeachStart,
+  type TeachStatus,
   ACP_AGENTS,
   type AcpAgentState,
   RoutineWebhookSecret,
@@ -186,7 +188,9 @@ import { bundlePage } from './tools/page-bundle';
 import { isJsxPage, isPageFile, jsxPage, PAGE_KIT_PATH, pageHead, pageKit } from './page-kit';
 import { PageCall, pageCalls } from './page-calls';
 import { replaySteps } from './browser/replay';
-import { stepsText } from './browser/teach';
+import { stepLines, stepsText } from './browser/teach';
+import { PersonComputerError } from './computer/person';
+import { ComputerTeaching } from './computer/teach';
 import { findLinkedFile, workspacePaths } from './workspace';
 import { uniqueName, zip } from './zip';
 import { thumbnail } from './engine/fit-image';
@@ -319,6 +323,21 @@ function browserHttpError(err: unknown): unknown {
     default:
       return new HttpError(409, 'browser.windowUnavailable');
   }
+}
+
+/** How many of a computer lesson's latest lines the page gets while it is recorded. */
+const MAX_LINES = 60;
+
+/** A person's computer that could not start a lesson, as the error the page shows. */
+function teachComputerError(err: unknown): Error {
+  if (!(err instanceof PersonComputerError)) return err instanceof Error ? err : new Error(String(err));
+  const key = {
+    accessibility: 'error.teachAccessibility',
+    inputMonitoring: 'error.teachInputMonitoring',
+    busy: 'error.teachComputerBusy',
+    refused: 'error.teachComputerRefused',
+  } as const;
+  return new HttpError(409, key[err.code as keyof typeof key] ?? 'error.teachComputerLost');
 }
 
 export function registerRoutes(app: FastifyInstance, d: Deps) {
@@ -1069,33 +1088,91 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     return s.contentSeal.status();
   });
 
-  // Teaching a task by showing it in the bot's browser; the steps come back as a skill draft.
+  /**
+   * The asker's own Mac: the one the server runs on for the owner, else the one their desktop app
+   * offers from afar. `device` names the latter.
+   */
+  const macOf = (req: FastifyRequest) => {
+    const { userId } = me(req);
+    const local = userId === OWNER_ID ? (s.ctx.personComputer ?? null) : null;
+    if (local) return { computer: local, device: null };
+    const computer = s.ctx.macs?.for(userId) ?? null;
+    return computer ? { computer, device: s.ctx.macs?.device(userId) ?? null } : null;
+  };
+  // Teaching a task by showing it, in the bot's browser or in any app on the person's own
+  // computer; the steps come back as a skill draft.
+  const computerTeaching = new ComputerTeaching();
+  const trOf = async () => {
+    const t = await s.settings.translator();
+    return { t, tr: t as unknown as (key: string, params?: Record<string, string | number>) => string };
+  };
   app.post('/api/bots/:id/teach', async (req) => {
     const bot = await s.bots.get(IdParams.parse(req.params).id);
+    const { where } = TeachStart.parse(req.body ?? {});
+    const { userId } = me(req);
+    if (d.services.ctx.browser.teaching(bot.id) !== null || computerTeaching.active(bot.id, userId))
+      throw new HttpError(409, 'error.teachActive');
+    if (where === 'computer') {
+      const mac = macOf(req);
+      if (!mac) throw new HttpError(409, 'error.teachNoComputer');
+      // A bot at work would take the same screen the person is about to show.
+      if (s.turns.botWorking(bot.id)) throw new HttpError(409, 'error.teachBotBusy');
+      try {
+        await computerTeaching.start(bot.id, bot.name, userId, mac.computer);
+      } catch (err) {
+        throw teachComputerError(err);
+      }
+      return { steps: 0 };
+    }
     if (!d.services.ctx.browser.available) throw new HttpError(409, 'error.teachNoBrowser');
     await d.services.ctx.browser.startTeaching(bot.id);
     return { steps: 0 };
   });
-  app.get('/api/bots/:id/teach', async (req) => ({
-    steps: d.services.ctx.browser.teaching(IdParams.parse(req.params).id),
-  }));
+  app.get('/api/bots/:id/teach', async (req): Promise<TeachStatus> => {
+    const id = IdParams.parse(req.params).id;
+    const { userId } = me(req);
+    if (computerTeaching.active(id, userId)) {
+      const lesson = await computerTeaching.read(id, userId);
+      if (!lesson) return { steps: null, where: null };
+      // The recording was lost with its computer: said once, and nothing of it is kept.
+      if (lesson.lost) return { steps: null, where: null, lost: true };
+      const { tr } = await trOf();
+      return {
+        steps: lesson.steps.length,
+        where: 'computer',
+        lines: stepLines(lesson.steps, tr).slice(-MAX_LINES),
+        ...(lesson.ended && { ended: true }),
+      };
+    }
+    const steps = d.services.ctx.browser.teaching(id);
+    return { steps, where: steps === null ? null : 'browser' };
+  });
   app.post('/api/bots/:id/teach/stop', async (req) => {
     const bot = await s.bots.get(IdParams.parse(req.params).id);
     const { goal } = z.object({ goal: z.string().trim().max(500).default('') }).parse(req.body ?? {});
-    const steps = d.services.ctx.browser.stopTeaching(bot.id);
-    if (!steps?.length) throw new HttpError(409, 'error.teachNothing');
-    const t = await s.settings.translator();
-    const tr = t as unknown as (key: string, params?: Record<string, string | number>) => string;
+    const { userId } = me(req);
+    const onComputer = computerTeaching.active(bot.id, userId);
+    const steps = onComputer
+      ? await computerTeaching.stop(bot.id, userId)
+      : d.services.ctx.browser.stopTeaching(bot.id);
+    if (!steps?.length)
+      throw new HttpError(409, onComputer ? 'error.teachNothingComputer' : 'error.teachNothing');
+    const { t, tr } = await trOf();
     const description = goal || t('teach.defaultGoal');
     return {
       name: skillSlug(goal) || 'taught-task',
       description,
-      body: [t('teach.intro', { goal: description }), '', stepsText(steps, tr), '', t('teach.outro')].join(
-        '\n',
-      ),
+      body: [
+        t(onComputer ? 'teach.appIntro' : 'teach.intro', { goal: description }),
+        '',
+        stepsText(steps, tr),
+        '',
+        t('teach.outro'),
+      ].join('\n'),
       steps: steps.length,
-      // Kept with the skill, so the task can be replayed without the model.
-      taught: steps,
+      // Kept with the skill, so the task can be replayed without the model: only what was shown in
+      // the bot's browser, which is what a replay drives.
+      taught: onComputer ? [] : steps,
     };
   });
   // Does a taught skill again in the bot's browser without the model; the answer says where it
@@ -1581,17 +1658,6 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       })),
     );
   });
-  /**
-   * The asker's own Mac: the one the server runs on for the owner, else the one their desktop app
-   * offers from afar. `device` names the latter.
-   */
-  const macOf = (req: FastifyRequest) => {
-    const { userId } = me(req);
-    const local = userId === OWNER_ID ? (s.ctx.personComputer ?? null) : null;
-    if (local) return { computer: local, device: null };
-    const computer = s.ctx.macs?.for(userId) ?? null;
-    return computer ? { computer, device: s.ctx.macs?.device(userId) ?? null } : null;
-  };
   const NO_MAC: PersonComputerState = { available: false, accessibility: false, screen: false };
   app.get('/api/person-computer', async (req): Promise<PersonComputerState> => {
     const mac = macOf(req);
@@ -1601,6 +1667,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       available: true,
       accessibility: st?.accessibility ?? false,
       screen: st?.screen ?? false,
+      ...(st?.input !== undefined && { input: st.input }),
       ...(st && { os: st.os }),
       remote: !!mac.device,
       device: mac.device,
@@ -1615,6 +1682,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       available: true,
       accessibility: st.accessibility,
       screen: st.screen,
+      ...(st.input !== undefined && { input: st.input }),
       os: st.os,
       remote: !!mac.device,
       device: mac.device,

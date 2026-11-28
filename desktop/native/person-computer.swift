@@ -9,9 +9,14 @@
 // macOS lets a program post input only once the person allowed it under Privacy & Security →
 // Accessibility. Without that the events would be dropped silently, so every op that posts one
 // checks first and answers `accessibility` instead.
+//
+// The same helper writes down what the person does when they show a bot a task (`watch_start`,
+// `watch_read`, `watch_stop`). That listens through an event tap that only reads, which macOS
+// allows under Privacy & Security → Input Monitoring, and answers `inputMonitoring` without it.
 
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 import Foundation
 
 struct Failure: Error {
@@ -32,6 +37,7 @@ func screenInfo() -> [String: Any] {
   return [
     "accessibility": AXIsProcessTrusted(),
     "screen": CGPreflightScreenCaptureAccess(),
+    "input": CGPreflightListenEventAccess(),
     "width": Double(bounds.width),
     "height": Double(bounds.height),
     "scale": Double(NSScreen.main?.backingScaleFactor ?? 1),
@@ -377,6 +383,505 @@ func fillElement(_ el: AXUIElement, _ text: String) throws {
   if AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, text as CFString) != .success { throw Failure(code: "failed") }
 }
 
+// MARK: Watching
+//
+// Teaching a task by showing it: while the person works, each click, drag, scroll, typed text and
+// key press is written down with what it was done to (a button's words, a field's label) and the
+// app and window it happened in, so the steps can be read back as a skill. The tap only reads.
+//
+// What is typed while a password field has the focus is never kept: not the characters, not their
+// count. macOS itself turns secure event input on while a password field is focused, and then does
+// not hand the keys to a tap at all; the check of the focused element is a second one on top of it.
+// Events of Leaf Bot's own windows, and events this helper posted itself, are left out.
+
+let watchStepsMax = 200
+let watchTextMax = 500
+let watchMaxSeconds = 14.0 * 60
+let watchQuietSeconds = 90.0
+/// A pause this long ends the text being typed: the next keys are a new step.
+let typingPause = 3.0
+/// The longest a lookup in another app may hold up the person's input.
+let lookupSeconds = 0.25
+
+/// Where a step happened and what it was done to.
+struct Place {
+  var app = ""
+  var window = ""
+  var role = "Element"
+  var label = ""
+  var pid: pid_t = 0
+}
+
+final class Box<T> {
+  let lock = NSLock()
+  var value: T?
+}
+
+let lookupQueue = DispatchQueue(label: "leafbot.lookup")
+
+/// Runs `work` where a hung app cannot stall the tap: the answer comes back within `seconds` or is nil.
+func bounded<T>(_ seconds: Double, _ work: @escaping () -> T?) -> T? {
+  let box = Box<T>()
+  let done = DispatchSemaphore(value: 0)
+  lookupQueue.async {
+    let v = work()
+    box.lock.lock()
+    box.value = v
+    box.lock.unlock()
+    done.signal()
+  }
+  if done.wait(timeout: .now() + seconds) == .timedOut { return nil }
+  box.lock.lock()
+  defer { box.lock.unlock() }
+  return box.value
+}
+
+func parentPid(_ pid: pid_t) -> pid_t? {
+  var info = kinfo_proc()
+  var size = MemoryLayout<kinfo_proc>.stride
+  var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+  guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
+  return info.kp_eproc.e_ppid
+}
+
+/// The processes this helper runs under: the server, and the desktop app that started it.
+func ancestorPids() -> Set<pid_t> {
+  var pids = Set<pid_t>()
+  var pid = getppid()
+  while pid > 1, !pids.contains(pid) {
+    pids.insert(pid)
+    guard let up = parentPid(pid) else { break }
+    pid = up
+  }
+  return pids
+}
+
+var ownPids = Set<pid_t>()
+
+func isOwn(_ pid: pid_t) -> Bool {
+  if pid == getpid() || ownPids.contains(pid) { return true }
+  // A desktop app of this project that did not start this helper, a development copy for one.
+  return (NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "").hasPrefix("com.esmworks.leafbot")
+}
+
+func appName(_ pid: pid_t) -> String {
+  clip(NSRunningApplication(processIdentifier: pid)?.localizedName ?? "")
+}
+
+func elementPid(_ el: AXUIElement) -> pid_t {
+  var pid: pid_t = 0
+  _ = AXUIElementGetPid(el, &pid)
+  return pid
+}
+
+func windowTitleOf(_ el: AXUIElement, pid: pid_t) -> String {
+  if stringAttr(el, kAXRoleAttribute) == "AXWindow" { return clip(stringAttr(el, kAXTitleAttribute)) }
+  if let w = attr(el, kAXWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID() {
+    return clip(stringAttr(w as! AXUIElement, kAXTitleAttribute))
+  }
+  let app = AXUIElementCreateApplication(pid)
+  if let w = attr(app, kAXFocusedWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID() {
+    return clip(stringAttr(w as! AXUIElement, kAXTitleAttribute))
+  }
+  return ""
+}
+
+let wrapperRoles: Set<String> = ["AXStaticText", "AXImage", "AXGroup", "AXUnknown", "AXCell", "AXRow", "AXLayoutArea", "AXScrollArea"]
+
+/// What an element is, as a person would name it: its own words, or those of the nearest thing
+/// around it that has some (the button an icon or a caption belongs to). A field is named by its
+/// label only, never by what is in it.
+func describeElement(_ start: AXUIElement) -> (role: String, label: String) {
+  var el = start
+  let first = stringAttr(el, kAXRoleAttribute)
+  if editableRoles.contains(first) || isSecure(el) {
+    return (String(first.dropFirst(2)), isSecure(el) ? "" : labelOf(el))
+  }
+  for _ in 0..<5 {
+    let role = stringAttr(el, kAXRoleAttribute)
+    var label = labelOf(el)
+    if label.isEmpty && role == "AXStaticText" { label = clip(stringAttr(el, kAXValueAttribute)) }
+    if !label.isEmpty || (!wrapperRoles.contains(role) && !role.isEmpty) {
+      return (String(role.dropFirst(2)), label)
+    }
+    guard let parent = attr(el, kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+    el = parent as! AXUIElement
+  }
+  return (String(first.dropFirst(2)), "")
+}
+
+func placeOf(_ el: AXUIElement) -> Place {
+  let pid = elementPid(el)
+  let (role, label) = describeElement(el)
+  return Place(app: appName(pid), window: windowTitleOf(el, pid: pid), role: role.isEmpty ? "Element" : role, label: label, pid: pid)
+}
+
+func frontPlace() -> Place {
+  guard let app = NSWorkspace.shared.frontmostApplication else { return Place() }
+  return Place(app: appName(app.processIdentifier), window: "", role: "Element", label: "", pid: app.processIdentifier)
+}
+
+/// The element under a point, named; the front app when the system cannot say.
+func placeAt(_ p: CGPoint) -> Place {
+  bounded(lookupSeconds) { () -> Place? in
+    var found: AXUIElement?
+    if AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &found) == .success, let found {
+      return placeOf(found)
+    }
+    return nil
+  } ?? frontPlace()
+}
+
+/// The element with the keyboard focus, named, and whether it is a password field.
+func focusPlace() -> (place: Place, secure: Bool) {
+  bounded(lookupSeconds) { () -> (place: Place, secure: Bool)? in
+    guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+    var focused = attr(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute)
+    if focused == nil { focused = attr(AXUIElementCreateApplication(app.processIdentifier), kAXFocusedUIElementAttribute) }
+    guard let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+    let el = focused as! AXUIElement
+    return (placeOf(el), isSecure(el))
+  } ?? (frontPlace(), false)
+}
+
+func placeDict(_ p: Place) -> [String: Any] {
+  ["app": p.app, "window": p.window, "role": p.role, "label": p.label]
+}
+
+/// Text being typed, not yet a step.
+struct Typing {
+  var place: Place
+  var secure: Bool
+  var text = ""
+  var lastAt = Date()
+}
+
+final class Recorder {
+  private let lock = NSLock()
+  private var steps: [[String: Any]] = []
+  private var typing: Typing?
+  private var recording = false
+  private var full = false
+  private var startedAt = Date()
+  private var touchedAt = Date()
+  private var tap: CFMachPort?
+  private var loop: CFRunLoop?
+  private var watchdog: DispatchSourceTimer?
+  // The mouse button going down names the element; its release decides click or drag.
+  private var down: (place: Place, at: CGPoint, dragged: Bool, own: Bool)?
+  // A burst of keys keeps the focus it started with: asking the focused app on every key would
+  // slow typing, and a key that moves the focus ends the burst anyway.
+  private var focus: (place: Place, secure: Bool)?
+
+  func start() throws -> [String: Any] {
+    stopCapture()
+    lock.lock()
+    steps = []
+    typing = nil
+    full = false
+    down = nil
+    focus = nil
+    startedAt = Date()
+    touchedAt = Date()
+    lock.unlock()
+    ownPids = ancestorPids()
+
+    let types: [CGEventType] = [.leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .otherMouseDown, .scrollWheel, .keyDown]
+    let mask: CGEventMask = types.reduce(0) { $0 | (CGEventMask(1) << CGEventMask($1.rawValue)) }
+    let ready = DispatchSemaphore(value: 0)
+    let thread = Thread { [self] in
+      guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: mask, callback: watchCallback, userInfo: nil) else {
+        ready.signal()
+        return
+      }
+      let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
+      let run = CFRunLoopGetCurrent()
+      CFRunLoopAddSource(run, source, .commonModes)
+      CGEvent.tapEnable(tap: tap, enable: true)
+      lock.lock()
+      self.tap = tap
+      loop = run
+      recording = true
+      lock.unlock()
+      ready.signal()
+      CFRunLoopRun()
+      CFRunLoopRemoveSource(run, source, .commonModes)
+      CFMachPortInvalidate(tap)
+    }
+    thread.name = "leafbot.watch"
+    thread.start()
+    _ = ready.wait(timeout: .now() + 2)
+    lock.lock()
+    let made = recording
+    lock.unlock()
+    if !made { throw Failure(code: "inputMonitoring") }
+
+    // The recording ends by itself when its time is up or when nobody has looked at it for a while,
+    // so a page that was closed does not leave the computer being recorded.
+    let timer = DispatchSource.makeTimerSource(queue: .global())
+    timer.schedule(deadline: .now() + 5, repeating: 5)
+    timer.setEventHandler { [self] in
+      lock.lock()
+      let tooLong = Date().timeIntervalSince(startedAt) > watchMaxSeconds
+      let quiet = Date().timeIntervalSince(touchedAt) > watchQuietSeconds
+      if recording && tooLong { full = true }
+      let over = recording && (tooLong || quiet)
+      lock.unlock()
+      if over { stopCapture() }
+    }
+    timer.resume()
+    lock.lock()
+    watchdog = timer
+    lock.unlock()
+    return ["recording": true]
+  }
+
+  /// Ends the listening; what was written down stays until `stop` hands it over.
+  func stopCapture() {
+    lock.lock()
+    let run = loop
+    let timer = watchdog
+    loop = nil
+    tap = nil
+    watchdog = nil
+    recording = false
+    lock.unlock()
+    timer?.cancel()
+    if let run { CFRunLoopStop(run) }
+  }
+
+  func reenable() {
+    lock.lock()
+    let t = tap
+    lock.unlock()
+    if let t { CGEvent.tapEnable(tap: t, enable: true) }
+  }
+
+  private func snapshot(final: Bool) -> [String: Any] {
+    lock.lock()
+    defer { lock.unlock() }
+    let paused = typing.map { Date().timeIntervalSince($0.lastAt) > typingPause } ?? false
+    if final || paused { flushTyping() }
+    var out = steps
+    if let t = typing { out.append(typingStep(t)) }
+    return ["steps": out, "recording": recording, "full": full]
+  }
+
+  /// What has been written down so far, while it goes on.
+  func read() -> [String: Any] {
+    lock.lock()
+    touchedAt = Date()
+    lock.unlock()
+    return snapshot(final: false)
+  }
+
+  /// Ends the recording and hands over its steps; nothing is kept.
+  func stop() -> [String: Any] {
+    stopCapture()
+    let out = snapshot(final: true)
+    lock.lock()
+    steps = []
+    typing = nil
+    lock.unlock()
+    return out
+  }
+
+  // The rest runs on the tap's thread; the lock is held wherever the steps are touched.
+
+  private func typingStep(_ t: Typing) -> [String: Any] {
+    var d = placeDict(t.place)
+    d["kind"] = "type"
+    d["secret"] = t.secure
+    d["text"] = t.secure ? "" : t.text
+    return d
+  }
+
+  /// Caller holds the lock.
+  private func flushTyping() {
+    guard let t = typing else { return }
+    typing = nil
+    // A text deleted again with Backspace leaves no step; a password leaves one that says so.
+    if t.secure || !t.text.isEmpty { add(typingStep(t)) }
+  }
+
+  /// Caller holds the lock.
+  private func add(_ step: [String: Any]) {
+    if steps.count >= watchStepsMax {
+      full = true
+      return
+    }
+    steps.append(step)
+    if steps.count >= watchStepsMax {
+      full = true
+      DispatchQueue.global().async { [self] in stopCapture() }
+    }
+  }
+
+  func handle(_ type: CGEventType, _ event: CGEvent) {
+    // What this helper posts for a bot is not the person's.
+    if event.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid()) { return }
+    switch type {
+    case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+      mouseDown(type, event)
+    case .leftMouseDragged:
+      lock.lock()
+      if var d = down, !d.dragged {
+        let p = event.location
+        if hypot(p.x - d.at.x, p.y - d.at.y) > 6 {
+          d.dragged = true
+          down = d
+        }
+      }
+      lock.unlock()
+    case .leftMouseUp:
+      lock.lock()
+      let d = down
+      down = nil
+      if let d, !d.own, d.dragged {
+        flushTyping()
+        var step = placeDict(d.place)
+        step["kind"] = "drag"
+        add(step)
+      }
+      lock.unlock()
+    case .scrollWheel:
+      scroll(event)
+    case .keyDown:
+      key(event)
+    default:
+      break
+    }
+  }
+
+  private func mouseDown(_ type: CGEventType, _ event: CGEvent) {
+    let at = event.location
+    let place = placeAt(at)
+    let own = isOwn(place.pid)
+    lock.lock()
+    defer { lock.unlock() }
+    focus = nil
+    if type == .leftMouseDown { down = (place, at, false, own) }
+    if own { return }
+    flushTyping()
+    if type == .leftMouseDown {
+      let state = Int(event.getIntegerValueField(.mouseEventClickState))
+      // The second and third click of a double or triple click make the first one's count grow.
+      if state >= 2, let last = steps.last, last["kind"] as? String == "click", last["button"] as? String == "left" {
+        steps[steps.count - 1]["count"] = min(state, 3)
+        return
+      }
+    }
+    var step = placeDict(place)
+    step["kind"] = "click"
+    step["button"] = type == .rightMouseDown ? "right" : (type == .otherMouseDown ? "middle" : "left")
+    step["count"] = 1
+    add(step)
+  }
+
+  private func scroll(_ event: CGEvent) {
+    // The glide a trackpad goes on with after the fingers left is not another scroll.
+    if event.getIntegerValueField(.scrollWheelEventMomentumPhase) != 0 { return }
+    let dy = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
+    let dx = event.getIntegerValueField(.scrollWheelEventDeltaAxis2)
+    let direction: String
+    if dy != 0 && abs(dy) >= abs(dx) { direction = dy > 0 ? "up" : "down" }
+    else if dx != 0 { direction = dx > 0 ? "left" : "right" }
+    else { return }
+    lock.lock()
+    // A run of scrolls the same way is one step, however long.
+    let same = typing == nil && (steps.last?["kind"] as? String == "scroll") && (steps.last?["direction"] as? String == direction)
+    lock.unlock()
+    if same { return }
+    let place = placeAt(event.location)
+    if isOwn(place.pid) { return }
+    lock.lock()
+    flushTyping()
+    var step = placeDict(place)
+    step["kind"] = "scroll"
+    step["direction"] = direction
+    add(step)
+    lock.unlock()
+  }
+
+  /// Keys that are never text: they end what is being typed and are steps of their own.
+  private static let namedKeys: Set<Int64> = [36, 76, 48, 53, 117, 115, 119, 116, 121, 123, 124, 125, 126, 122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
+
+  private func key(_ event: CGEvent) {
+    if let app = NSWorkspace.shared.frontmostApplication, isOwn(app.processIdentifier) { return }
+    let code = event.getIntegerValueField(.keyboardEventKeycode)
+    let flags = event.flags
+    var modifiers: [String] = []
+    if flags.contains(.maskCommand) { modifiers.append("command") }
+    if flags.contains(.maskControl) { modifiers.append("control") }
+    if flags.contains(.maskAlternate) { modifiers.append("option") }
+    if flags.contains(.maskShift) { modifiers.append("shift") }
+
+    var units = [UniChar](repeating: 0, count: 8)
+    var length = 0
+    event.keyboardGetUnicodeString(maxStringLength: 8, actualStringLength: &length, unicodeString: &units)
+    let character = String(utf16CodeUnits: units, count: min(length, 8))
+    let isText = !Recorder.namedKeys.contains(code) && code != 51 && !flags.contains(.maskCommand) && !flags.contains(.maskControl)
+      && !character.isEmpty && character.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value != 0x7f && !(0xF700...0xF8FF).contains($0.value) }
+    let secureInput = IsSecureEventInputEnabled()
+    let now = Date()
+
+    // Backspace edits the text being typed; with none, or in a password, it is a key press.
+    if code == 51 {
+      lock.lock()
+      defer { lock.unlock() }
+      if var t = typing, !t.secure, !t.text.isEmpty {
+        t.text.removeLast()
+        t.lastAt = now
+        typing = t
+        return
+      }
+    }
+
+    // The focused field is looked up when a burst of keys starts, with no lock held: the app asked
+    // may be slow.
+    lock.lock()
+    var at = focus
+    let fresh = typing.map { now.timeIntervalSince($0.lastAt) <= typingPause } ?? false
+    lock.unlock()
+    if at == nil || !fresh || !isText {
+      at = focusPlace()
+    }
+    let focused = at!
+    lock.lock()
+    defer { lock.unlock() }
+    focus = isText ? focused : nil
+    if !isText {
+      flushTyping()
+      var step = placeDict(focused.place)
+      step["kind"] = "key"
+      step["code"] = Int(code)
+      step["modifiers"] = modifiers
+      add(step)
+      return
+    }
+    let secure = focused.secure || secureInput
+    if let t = typing, !fresh || t.secure != secure || t.place.label != focused.place.label || t.place.role != focused.place.role {
+      flushTyping()
+    }
+    if typing == nil { typing = Typing(place: focused.place, secure: secure) }
+    typing!.lastAt = now
+    // Once a password's keys have started a text, none of it is kept.
+    if secure { typing!.secure = true; typing!.text = "" }
+    else if !typing!.secure && typing!.text.count < watchTextMax { typing!.text += character }
+  }
+}
+
+let recorder = Recorder()
+
+let watchCallback: CGEventTapCallBack = { _, type, event, _ in
+  if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+    recorder.reenable()
+  } else {
+    recorder.handle(type, event)
+  }
+  return Unmanaged.passUnretained(event)
+}
+
 func handle(_ req: [String: Any]) throws -> [String: Any] {
   switch req["op"] as? String {
   case "status":
@@ -392,6 +897,9 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     case "screen":
       _ = CGRequestScreenCaptureAccess()
       openPane("Privacy_ScreenCapture")
+    case "input":
+      _ = CGRequestListenEventAccess()
+      openPane("Privacy_ListenEvent")
     case nil:
       askAccessibility()
       _ = CGRequestScreenCaptureAccess()
@@ -429,6 +937,14 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     try requireAccess()
     guard let text = req["text"] as? String else { throw Failure(code: "badRequest") }
     try fillElement(try resolve(req), text)
+  case "watch_start":
+    try requireAccess()
+    return try recorder.start()
+  case "watch_read":
+    try requireAccess()
+    return recorder.read()
+  case "watch_stop":
+    return recorder.stop()
   default:
     throw Failure(code: "badRequest")
   }
