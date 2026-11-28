@@ -3,7 +3,9 @@
  *
  * - `key` is the public half of the extension's key: it fixes the id, so the server can let
  *   exactly this extension's pages in (`CHROME_EXTENSION_ID` in `shared/src/chrome.ts`). A test
- *   checks that the two agree.
+ *   checks that the two agree. It is the Chrome Web Store item's public key, so a build loaded
+ *   unpacked has the same id as the one installed from the store. The store refuses a new item
+ *   whose manifest has a `key`, but takes it in updates when it matches.
  * - At install only the Leaf Bot account's host is reachable (`host_permissions`): the panel signs
  *   in there and asks it for tickets; servers are reached through the tunnel, never by address.
  *   Each site a bot may read is asked for one at a time with Chrome's own prompt
@@ -12,7 +14,7 @@
  *   of a page the person allowed.
  */
 export const EXTENSION_KEY =
-  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApiYww+7DNO/8rSZLXuHCFHjsuEFupdrdwH2KhWToCP/K020D9WpbZOxss5ewBWPNfvTe2eG10plYQ0z3stW3iVuWMJ0hzIAipgPAjXAJlREzCmpDuNuGFaBpzPYOL61/FRrHu0syG9U9chWO/DRZ9H1Po1HHiaaMlX+KUFm7OC8BfUyM30JRgcv8TgjFvDeao1enDUuhXxOMZHZ9NvhQd6ANnCQjHHWtBbH/XX9iag1PyO1Yqrh/RaQMlKmEKvcy428PBYvLUyOpv+Yyt/53Vh5JI6QxhlOSEFztccvkr2ySXJGbJLQbSF+M6P0Y+McT41kqDGfmMgcFGE2BWARlWwIDAQAB';
+  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA08H3Vk75Fgl3YnMe2oxDjIKLvg2+0U/NkU3f35GWfPM6N6urCIiT7OXNigcqrGMtDLc/Ji16xRFIoaGgS8COAX66973LZFbPp49JlhEvxDUs4XML4hx3YBaJUd2ywQPNFM8ljiEuFzbv3N7lRh815HTnhD6ReeMMSHsM9J93hRE40a+f5Rpt8bLDa3kZzTjlrNmi4koEo4z5ViSHcUkwqTzdvP7eyARKDz2DrrNeLmSNB/Cn57M1WiagUAk1/tnYIffcz2QFdBLuzvCzLuXfk1ZTLvh04ZVsoetpoxj2GPQdh7WuAcsxgsNikqcHGhr5yqhK6kfC7Hc3T5e1FRB6zwIDAQAB';
 
 export function manifest(version: string) {
   return {

@@ -10,7 +10,7 @@ import { z } from 'zod';
  * The extension's id, fixed by the public key in its manifest, so the server can let exactly its
  * pages in (see `checkHostOrigin`). Any other extension id is refused like any other origin.
  */
-export const CHROME_EXTENSION_ID = 'jiookhggigofoigogpclmhamkbaapkei';
+export const CHROME_EXTENSION_ID = 'hpfchdohofeihlakkipacokgnkaegkbd';
 export const CHROME_EXTENSION_ORIGIN = `chrome-extension://${CHROME_EXTENSION_ID}`;
 
 /** At most this many tabs are listed. */
