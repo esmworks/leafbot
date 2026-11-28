@@ -328,10 +328,16 @@ export class ProviderKeyService {
   }
 
   /**
-   * What the engine's requests to a provider carry: a saved key first, then a sign-in with the
-   * person's plan (with the address it gives), then the stand-in for an endpoint that takes none.
+   * What the engine's requests to a provider carry: the plan sign-in a bot chose, else a saved
+   * key, then the default sign-in with the person's plan (with the address it gives), then the
+   * stand-in for an endpoint that takes none.
    */
-  async auth(provider: string): Promise<ModelAuth | null> {
+  async auth(provider: string, chosen?: string | null): Promise<ModelAuth | null> {
+    // A plan sign-in the bot chose is its own choice, which a saved key does not outrank.
+    if (chosen && (await this.plans?.has(provider, chosen))) {
+      const own = await this.plans!.auth(provider, chosen);
+      if (own?.apiKey) return own;
+    }
     const key = await this.get(provider);
     if (key) return { apiKey: key };
     const plan = await this.plans?.auth(provider);

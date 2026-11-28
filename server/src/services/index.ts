@@ -10,6 +10,7 @@ import { ApprovalService } from './approvals';
 import { InstructionDocService } from './instruction-docs';
 import { BotImportService } from './bot-import';
 import { BotService } from './bots';
+import { AiAccountService } from './ai-accounts';
 import { ClaudeAuthService } from './claude-auth';
 import { ConnectionService } from './connections';
 import { DiscordChannel } from '../channels/discord';
@@ -90,6 +91,7 @@ export class Services {
   readonly passwordManagers: PasswordManagerService;
   readonly cards: PaymentCardService;
   readonly contacts: ContactDetailsService;
+  readonly accounts: AiAccountService;
   readonly claudeAuth: ClaudeAuthService;
   readonly connections: ConnectionService;
   readonly memory: MemoryService;
@@ -169,7 +171,8 @@ export class Services {
     this.vault.useOthers(this.passwordManagers);
     this.cards = new PaymentCardService(ctx, this.vault);
     this.contacts = new ContactDetailsService(ctx, this.vault);
-    this.claudeAuth = new ClaudeAuthService(ctx, this.vault);
+    this.accounts = new AiAccountService(ctx, this.vault);
+    this.claudeAuth = new ClaudeAuthService(this.accounts);
     this.connections = new ConnectionService(ctx, this.vault);
     this.approvals = new ApprovalService(ctx, this.vault, this.threads);
     this.actions = new ActionService(ctx);
@@ -178,7 +181,7 @@ export class Services {
     this.push = new PushService(ctx, this.vault);
     this.settings = new SettingsService(ctx);
     this.botImport = new BotImportService(ctx, this.settings);
-    this.subscriptions = new SubscriptionService(ctx, this.vault);
+    this.subscriptions = new SubscriptionService(ctx, this.vault, undefined, this.accounts);
     this.modelCatalog = new ModelCatalogService(ctx, () => [
       ...this.keys.builtIn(),
       ...this.subscriptions.providers(),
@@ -202,6 +205,10 @@ export class Services {
     this.turns.onFinished((t, o) => this.rooms.onTurnFinished(t, o));
     this.reactions = new ReactionNotifier(ctx, this);
     this.usage = new UsageService(ctx, this.settings, clock);
+    this.usage.claudeAccounts = {
+      defaultId: async () => (await this.accounts.defaultOf('claude'))?.id ?? null,
+      forBot: async (botId) => (await this.claudeAuth.accountFor(botId))?.id ?? null,
+    };
     // The Codex tool's own login is read only where the server runs on the person's own computer,
     // as for the coding agents; after a turn of a Codex bot or a bot on the ChatGPT sign-in.
     if (ctx.config.onUserComputer) this.usage.chatgptRead = () => readCodexWindows();

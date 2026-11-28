@@ -126,6 +126,9 @@ import type {
   PrivateBots,
   ProfileFocus,
   ProfileHelp,
+  AiAccount,
+  AiAccountCreate,
+  AiAccountUpdate,
   ClaudeAuthSet,
   ClaudeAuthStatus,
   ClaudeModel,
@@ -309,6 +312,14 @@ export function endpoints(send: Transport, base = '') {
     setClaudeAuth: (b: ClaudeAuthSet) => http.put<ServerInfo['claude']>('/api/claude/auth', b),
     clearClaudeAuth: () => http.del<ServerInfo['claude']>('/api/claude/auth'),
     claudeModels: () => http.get<ClaudeModel[]>('/api/claude/models'),
+    /** Every account of every AI the server signs in to; each with a hint of its secret, never the secret. */
+    accounts: () => http.get<AiAccount[]>('/api/accounts'),
+    /** Adds a Claude token or key as another account and tries it with one real request. */
+    addAccount: (b: AiAccountCreate) =>
+      http.post<{ account: AiAccount; status: ServerInfo['claude'] }>('/api/accounts', b),
+    updateAccount: (id: string, b: AiAccountUpdate) =>
+      http.patch<AiAccount>(`/api/accounts/${encodeURIComponent(id)}`, b),
+    removeAccount: (id: string) => http.del<{ ok: true }>(`/api/accounts/${encodeURIComponent(id)}`),
     /** Starts signing in to Claude with the person's own account; follow it with `claudeSignIn`. */
     startClaudeSignIn: () => http.post<ProviderSignIn>('/api/claude/sign-in', {}),
     claudeSignIn: (id: string) => http.get<ProviderSignIn>(`/api/claude/sign-in/${id}`),
@@ -388,8 +399,15 @@ export function endpoints(send: Transport, base = '') {
       ),
     removeProviderKey: (id: string) => http.del<{ ok: true }>(`/api/providers/${encodeURIComponent(id)}/key`),
     /** Starts signing in to a provider with the person's plan; follow it with `signIn`. */
-    startSignIn: (provider: string, enterprise?: string) =>
-      http.post<ProviderSignIn>(`/api/providers/${encodeURIComponent(provider)}/sign-in`, { enterprise }),
+    startSignIn: (
+      provider: string,
+      enterprise?: string,
+      which?: { add?: { label: string }; account?: string },
+    ) =>
+      http.post<ProviderSignIn>(`/api/providers/${encodeURIComponent(provider)}/sign-in`, {
+        enterprise,
+        ...which,
+      }),
     signIn: (id: string) => http.get<ProviderSignIn>(`/api/sign-ins/${id}`),
     pasteSignIn: (id: string, input: string) =>
       http.post<ProviderSignIn>(`/api/sign-ins/${id}/paste`, { input }),
@@ -478,7 +496,11 @@ export function endpoints(send: Transport, base = '') {
       http.put<Routine>(`/api/routines/${id}/webhook-secret`, { secret }),
     usage: (days: UsageRange, botId?: string) =>
       http.get<UsageReport>(`/api/usage?days=${days}${botId ? `&bot=${encodeURIComponent(botId)}` : ''}`),
-    planUsage: () => http.get<{ plan: UsageReport['plan'] | null }>('/api/usage/plan'),
+    /** With `bot`, the Claude windows are those of the account that bot runs on. */
+    planUsage: (bot?: string) =>
+      http.get<{ plan: UsageReport['plan'] | null }>(
+        bot ? `/api/usage/plan?bot=${encodeURIComponent(bot)}` : '/api/usage/plan',
+      ),
     storage: () => http.get<StorageReport>('/api/storage'),
     openBrowserWindow: (botId: string, url?: string) =>
       http.post<{ ok: true }>(`/api/bots/${botId}/browser/window`, { url }),

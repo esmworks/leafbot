@@ -207,6 +207,11 @@ export const Bot = z.object({
    * connected provider. Null is none. Missing on older servers.
    */
   reviewer: z.string().nullable().optional(),
+  /**
+   * The AI account the bot runs on, by id; null takes the provider's default. An id of an account
+   * that was removed reads as the default. Missing on older servers.
+   */
+  account: z.string().nullable().optional(),
   projectDir: z.string().nullable(),
   /** Whether the bot reads and keeps memory; off, it sees none and gets no memory tools. */
   memory: z.boolean(),
@@ -345,6 +350,8 @@ export const BotCreate = z.object({
     .regex(/^(?:claude|[^/\s]+\/\S+)$/)
     .nullable()
     .default(null),
+  /** The AI account the bot runs on (an id from the account list); null is the provider's default. */
+  account: Id.nullable().default(null),
   projectDir: z.string().max(1000).nullable().default(null),
   memory: z.boolean().default(true),
   effort: z.union([z.enum(['low', 'medium', 'high', 'xhigh', 'max']), z.literal('')]).default(''),
@@ -1708,6 +1715,10 @@ export type ProviderSignIn = z.infer<typeof ProviderSignIn>;
 export const ProviderSignInStart = z.object({
   /** A GitHub Enterprise domain for Copilot; empty for github.com. */
   enterprise: z.string().trim().max(200).optional(),
+  /** Keeps what is signed in already and adds this sign-in as another account, with this name. */
+  add: z.object({ label: z.string().trim().min(1).max(60) }).optional(),
+  /** Signs an account in again (its token ran out or was revoked) instead of adding one. */
+  account: Id.optional(),
 });
 export const ProviderKeyInput = z.object({ key: z.string().min(1).max(1000) });
 
@@ -1769,6 +1780,35 @@ export interface ClaudeAuthStatus {
   /** The gateway an API key is sent to, when one was given. */
   baseUrl?: string | null;
 }
+
+/** One sign-in of an AI the server uses: a Claude token or key, or a ChatGPT or Copilot plan sign-in. */
+export interface AiAccount {
+  id: string;
+  /** `claude`, or the provider a plan sign-in opens (`openai`, `github-copilot`). */
+  provider: string;
+  /** What the person named it; empty for the sign-in that was there before accounts. */
+  label: string;
+  /** How it signs in: a Claude token or API key, or a plan's sign-in. */
+  kind: 'token' | 'apiKey' | 'plan';
+  /** The last characters of a token or key; null for a plan sign-in. The secret never leaves the server. */
+  hint: string | null;
+  /** The gateway an API key is sent to, when one was given. */
+  baseUrl?: string | null;
+  /** Where bots that chose no account go; at most one per provider. */
+  isDefault: boolean;
+  createdAt: string;
+}
+
+/** Adds a Claude token or API key as another account. */
+export const AiAccountCreate = ClaudeAuthSet.extend({ label: z.string().trim().min(1).max(60) });
+export type AiAccountCreate = z.infer<typeof AiAccountCreate>;
+
+/** Renames an account or makes it the default of its provider. */
+export const AiAccountUpdate = z.object({
+  label: z.string().trim().min(1).max(60).optional(),
+  isDefault: z.literal(true).optional(),
+});
+export type AiAccountUpdate = z.infer<typeof AiAccountUpdate>;
 
 /** A Claude model the server can use, with the effort levels it accepts. */
 export interface ClaudeModel {
@@ -1911,6 +1951,12 @@ export type PlanProvider = (typeof PLAN_PROVIDERS)[number];
 export const PlanWindow = z.object({
   /** Whose plan the window belongs to; missing (older data) means Claude. */
   provider: z.enum(PLAN_PROVIDERS).optional(),
+  /**
+   * The Claude account whose plan the window is; missing means the default account (windows kept
+   * before there were accounts) or, where none is saved, the machine's login. The ChatGPT windows
+   * come from the Codex tool's own login, which is not one of these accounts.
+   */
+  account: z.string().max(100).optional(),
   kind: z.string().max(60),
   label: z.string().max(60).optional(),
   used: z.number().min(0).max(1).nullable(),
@@ -1935,8 +1981,8 @@ export function planProviderOf(w: Pick<PlanWindow, 'provider'>): PlanProvider {
 }
 
 /** Where a window is kept: the same kind of two plans is two windows. */
-export function planWindowKey(w: Pick<PlanWindow, 'provider' | 'kind'>): string {
-  return `${planProviderOf(w)}:${w.kind}`;
+export function planWindowKey(w: Pick<PlanWindow, 'provider' | 'kind' | 'account'>): string {
+  return w.account ? `${planProviderOf(w)}:${w.account}:${w.kind}` : `${planProviderOf(w)}:${w.kind}`;
 }
 
 /**

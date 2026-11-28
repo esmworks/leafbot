@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { schema } from '../db';
 import { HttpError, newId } from '../util';
+import { AiAccountService, type AccountRow } from './ai-accounts';
 import type { VaultService } from './vault';
 
 /**
@@ -18,8 +19,9 @@ import type { VaultService } from './vault';
  * pastes back the address the browser ended on.
  *
  * The tokens are sealed with the vault key like API keys, and refreshed here when they run out.
+ * A provider may have several sign-ins (accounts); a request runs on the one the bot chose, else
+ * on the provider's default.
  */
-const PREFIX = 'secret.oauth.';
 const DEVICE_ID = 'install.device-id';
 /** The name the person sees on the provider's consent page. */
 const AGENT_NAME = 'Leaf Bot';
@@ -49,14 +51,18 @@ interface Session extends ProviderSignIn {
 
 export class SubscriptionService {
   private sessions = new Map<string, Session>();
-  /** One refresh at a time per provider: a refresh token may only be spent once. */
+  /** One refresh at a time per account: a refresh token may only be spent once. */
   private refreshing = new Map<string, Promise<OAuthCredential | null>>();
+  readonly accounts: AiAccountService;
 
   constructor(
     private ctx: Ctx,
     private vault: VaultService,
     private flows: SubscriptionFlows = defaultFlows(),
-  ) {}
+    accounts?: AiAccountService,
+  ) {
+    this.accounts = accounts ?? new AiAccountService(ctx, vault);
+  }
 
   providers(): string[] {
     return Object.keys(this.flows);
@@ -68,36 +74,41 @@ export class SubscriptionService {
     return flow;
   }
 
-  /** The stored sign-in, or null. One that cannot be opened (the vault key changed) reads as none. */
-  async credential(provider: string): Promise<OAuthCredential | null> {
-    const [row] = await this.ctx.db
-      .select()
-      .from(schema.kv)
-      .where(eq(schema.kv.key, PREFIX + provider))
-      .limit(1);
+  private parse(row: AccountRow | null): OAuthCredential | null {
     if (!row) return null;
     try {
-      return JSON.parse(this.vault.open(String(row.value))) as OAuthCredential;
+      return JSON.parse(this.accounts.open(row) ?? '') as OAuthCredential;
     } catch {
       return null;
     }
   }
 
-  private async save(provider: string, credential: OAuthCredential) {
-    const value = this.vault.seal(JSON.stringify(credential));
-    await this.ctx.db
-      .insert(schema.kv)
-      .values({ key: PREFIX + provider, value })
-      .onConflictDoUpdate({ target: schema.kv.key, set: { value } });
+  /**
+   * The stored sign-in of the account chosen (the default's when none, or one that is gone), or
+   * null. One that cannot be opened (the vault key changed) reads as none.
+   */
+  async credential(provider: string, chosen?: string | null): Promise<OAuthCredential | null> {
+    return this.parse(await this.accounts.resolve(provider, chosen));
+  }
+
+  /** Whether the account is one of this provider's: only then does a bot's choice beat a saved key. */
+  async has(provider: string, accountId: string | null | undefined): Promise<boolean> {
+    return !!accountId && (await this.accounts.list(provider)).some((a) => a.id === accountId);
+  }
+
+  private async save(row: AccountRow, credential: OAuthCredential) {
+    await this.accounts.replaceSecret(row.id, JSON.stringify(credential));
   }
 
   async signedIn(provider: string): Promise<boolean> {
-    return !!(await this.credential(provider));
+    return (await this.accounts.list(provider)).length > 0;
   }
 
+  /** Signs out the default account, as the single sign-in used to go; the others stay. */
   async signOut(provider: string) {
     this.flow(provider);
-    await this.ctx.db.delete(schema.kv).where(eq(schema.kv.key, PREFIX + provider));
+    const current = await this.accounts.defaultOf(provider);
+    if (current) await this.accounts.remove(current.id, true);
     this.ctx.bus.refresh({ scope: 'info' });
   }
 
@@ -106,34 +117,35 @@ export class SubscriptionService {
    * out), and for Copilot the address of the person's own plan. Null when not signed in, or when
    * the provider no longer takes the sign-in (it was revoked): the person signs in again.
    */
-  async auth(provider: string): Promise<ModelAuth | null> {
+  async auth(provider: string, chosen?: string | null): Promise<ModelAuth | null> {
     const flow = this.flows[provider];
     if (!flow) return null;
-    let credential = await this.credential(provider);
-    if (!credential) return null;
+    const row = await this.accounts.resolve(provider, chosen);
+    let credential = this.parse(row);
+    if (!row || !credential) return null;
     if (credential.expires - REFRESH_EARLY_MS <= Date.now()) {
-      credential = await this.refresh(provider, flow, credential);
+      credential = await this.refresh(row, flow, credential);
       if (!credential) return null;
     }
     return flow.toAuth(credential);
   }
 
-  private refresh(provider: string, flow: OAuthAuth, stale: OAuthCredential) {
-    const running = this.refreshing.get(provider);
+  private refresh(row: AccountRow, flow: OAuthAuth, stale: OAuthCredential) {
+    const running = this.refreshing.get(row.id);
     if (running) return running;
     const work = (async () => {
       try {
         const fresh = await flow.refresh({ ...stale, type: 'oauth' }, AbortSignal.timeout(30_000));
-        await this.save(provider, fresh);
+        await this.save(row, fresh);
         return fresh;
       } catch (err) {
-        console.warn(`Refreshing the ${provider} sign-in failed: ${String(err)}`);
+        console.warn(`Refreshing the ${row.provider} sign-in failed: ${String(err)}`);
         return null;
       } finally {
-        this.refreshing.delete(provider);
+        this.refreshing.delete(row.id);
       }
     })();
-    this.refreshing.set(provider, work);
+    this.refreshing.set(row.id, work);
     return work;
   }
 
@@ -154,8 +166,15 @@ export class SubscriptionService {
   }
 
   /** Starts signing in; the app follows it with `status` until it is done. */
-  async start(provider: string, opts: { enterprise?: string } = {}): Promise<ProviderSignIn> {
+  async start(
+    provider: string,
+    opts: { enterprise?: string; add?: { label: string }; account?: string } = {},
+  ): Promise<ProviderSignIn> {
     const flow = this.flow(provider);
+    // Signing an account in again: it must be one of this provider's.
+    if (opts.account && !(await this.has(provider, opts.account))) {
+      throw new HttpError(404, 'error.accountNotFound');
+    }
     // One sign-in per provider at a time: ChatGPT's waits on a fixed local port.
     for (const s of this.sessions.values()) if (s.provider === provider) this.end(s, 'cancelled');
     const deviceId = await this.deviceId();
@@ -208,7 +227,7 @@ export class SubscriptionService {
       .login(interaction, { agentName: AGENT_NAME, getDeviceId: () => deviceId })
       .then(async (credential) => {
         if (session.status === 'cancelled') return;
-        await this.save(provider, credential);
+        await this.keep(provider, credential, opts);
         this.end(session, 'done');
         this.ctx.bus.refresh({ scope: 'info' });
       })
@@ -218,6 +237,29 @@ export class SubscriptionService {
         this.end(session, 'error');
       });
     return this.view(session);
+  }
+
+  /**
+   * Keeps a finished sign-in: on the account it signed in again, as another account when asked
+   * to add one, otherwise on the default account (the only one, as it used to be).
+   */
+  private async keep(
+    provider: string,
+    credential: OAuthCredential,
+    opts: { add?: { label: string }; account?: string },
+  ) {
+    const secret = JSON.stringify(credential);
+    if (opts.account) {
+      const row = await this.accounts.get(opts.account);
+      if (row) return this.accounts.replaceSecret(row.id, secret);
+    }
+    if (opts.add) {
+      await this.accounts.add(provider, opts.add.label, secret, { firstIsDefault: true });
+      return;
+    }
+    const current = await this.accounts.defaultOf(provider);
+    if (current) await this.accounts.replaceSecret(current.id, secret);
+    else await this.accounts.add(provider, '', secret, { asDefault: true });
   }
 
   private end(session: Session, status: 'done' | 'error' | 'cancelled') {

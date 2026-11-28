@@ -420,8 +420,11 @@ export interface ClaudeCredential {
 export interface ClaudeEngineOptions {
   /** Per-account Claude config dir; unset = the default ~/.claude login. */
   configDir?: string | null;
-  /** The token or key saved in Settings, read for every run; null uses the machine's login. */
-  credential?: () => Promise<ClaudeCredential | null>;
+  /**
+   * The token or key saved in Settings, read for every run: the account the bot chose, else the
+   * default one; null uses the machine's login. Without a bot it is the default's.
+   */
+  credential?: (botId?: string, account?: string) => Promise<ClaudeCredential | null>;
   /** Further variables for the CLI process. */
   env?: Record<string, string>;
   executable?: string | null;
@@ -452,8 +455,11 @@ export class ClaudeEngine implements Engine {
   private loaded = new LoadedTools();
   constructor(private opts: ClaudeEngineOptions = {}) {}
 
-  private async baseOptions(): Promise<{ options: Partial<Options>; credential: ClaudeCredential | null }> {
-    const credential = (await this.opts.credential?.()) ?? null;
+  private async baseOptions(
+    botId?: string,
+    account?: string,
+  ): Promise<{ options: Partial<Options>; credential: ClaudeCredential | null }> {
+    const credential = (await this.opts.credential?.(botId, account)) ?? null;
     const options: Partial<Options> = {
       settingSources: [],
       env: engineEnv({
@@ -501,7 +507,7 @@ export class ClaudeEngine implements Engine {
       (tool, count) => req.onRepeatedFailure?.(tool, count),
       (tool, input) => req.onToolFailure?.(tool, input),
     );
-    const { options: base, credential } = await this.baseOptions();
+    const { options: base, credential } = await this.baseOptions(req.botId);
     // A key sent to another Anthropic-compatible service: its errors name that service, not Claude,
     // so an empty balance there is not looked for in Claude's own account.
     const provider = gatewayName(credential) ?? 'Claude';
@@ -944,7 +950,7 @@ export class ClaudeEngine implements Engine {
     const home = this.opts.home ?? homedir();
     const hidden = [home, ...(this.opts.hidden ?? [])];
     if (this.opts.configDir) hidden.push(this.opts.configDir);
-    const base = (await this.baseOptions()).options;
+    const base = (await this.baseOptions(req.botId)).options;
     const sandboxed = sandboxOptions(req.sandbox, hidden, null);
     const q = query({
       prompt: '/compact',
@@ -994,9 +1000,13 @@ export class ClaudeEngine implements Engine {
   }
 
   /** Starts a CLI without tools, runs `ask` against it and closes it. */
-  private async withCli<T>(ask: (q: ReturnType<typeof query>) => Promise<T>, ms = 20_000): Promise<T> {
+  private async withCli<T>(
+    ask: (q: ReturnType<typeof query>) => Promise<T>,
+    ms = 20_000,
+    account?: string,
+  ): Promise<T> {
     const input = inbox();
-    const { options } = await this.baseOptions();
+    const { options } = await this.baseOptions(undefined, account);
     const q = query({
       prompt: input,
       options: { ...options, settings: CLI_SETTINGS, tools: [] },
@@ -1010,10 +1020,10 @@ export class ClaudeEngine implements Engine {
   }
 
   /** Login check without reading tokens: ask the CLI who is signed in. */
-  async account(): Promise<AccountStatus> {
-    const credential = (await this.opts.credential?.()) ?? null;
+  async account(accountId?: string): Promise<AccountStatus> {
+    const credential = (await this.opts.credential?.(undefined, accountId)) ?? null;
     try {
-      const info = await this.withCli((q) => q.accountInfo());
+      const info = await this.withCli((q) => q.accountInfo(), undefined, accountId);
       if (info.tokenSource === 'none' && !info.apiKeySource?.length)
         return { status: 'logged-out', detail: null };
       if (info.apiKeySource && info.apiKeySource !== 'none') {
@@ -1033,11 +1043,11 @@ export class ClaudeEngine implements Engine {
    * The login check, then one short reply from the cheapest model: a token or key the CLI accepts
    * locally can still be refused by Anthropic, and only a request shows that.
    */
-  async probe(): Promise<AccountStatus> {
-    const account = await this.account();
+  async probe(accountId?: string): Promise<AccountStatus> {
+    const account = await this.account(accountId);
     if (account.status !== 'ok') return account;
     const input = inbox();
-    const { options } = await this.baseOptions();
+    const { options } = await this.baseOptions(undefined, accountId);
     const q = query({
       prompt: input,
       options: {

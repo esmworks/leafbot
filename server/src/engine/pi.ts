@@ -94,7 +94,7 @@ export interface PiEngineOptions {
    * What requests to a provider carry, when it is more than a key: a sign-in with the person's
    * plan gives a token and, for Copilot, the address of that plan. Preferred over `apiKey`.
    */
-  auth?(provider: string): Promise<ModelAuth | null>;
+  auth?(provider: string, botId?: string): Promise<ModelAuth | null>;
   /** Whether `auth` would have something for the provider, without refreshing a sign-in; `apiKey` when unset. */
   hasAuth?(provider: string): Promise<boolean>;
   /** Tests swap these for an offline provider. */
@@ -382,9 +382,10 @@ export class PiEngine implements Engine {
   private async authorize(
     provider: string,
     model: Model<string>,
+    botId?: string,
   ): Promise<{ apiKey: string; model: Model<string> } | null> {
     const auth: ModelAuth | null = this.opts.auth
-      ? await this.opts.auth(provider)
+      ? await this.opts.auth(provider, botId)
       : await this.opts.apiKey(provider).then((k) => (k ? { apiKey: k } : null));
     if (!auth?.apiKey) return null;
     return {
@@ -505,7 +506,7 @@ export class PiEngine implements Engine {
     if (!target) return fail('engine', t('engine.modelFormat', { model: req.model }), '', req.sessionId);
     const found = await this.resolve(target.provider, target.id);
     if (!found) return fail('engine', t('engine.modelNotFound', { model: req.model }), '', req.sessionId);
-    const authorized = await this.authorize(target.provider, found);
+    const authorized = await this.authorize(target.provider, found, req.botId);
     if (!authorized) {
       return fail('engine', t('engine.noApiKey', { provider: target.provider }), '', req.sessionId);
     }
@@ -953,7 +954,7 @@ export class PiEngine implements Engine {
     ): Promise<string> => {
       const found = await this.resolve(ref.provider, ref.id);
       if (!found) throw new Error(t('engine.modelNotFound', { model: `${ref.provider}/${ref.id}` }));
-      const authorized = await this.authorize(ref.provider, found);
+      const authorized = await this.authorize(ref.provider, found, req.botId);
       if (!authorized) throw new Error(t('engine.noApiKey', { provider: ref.provider }));
       const room = Math.max(
         8_000,

@@ -1,0 +1,76 @@
+import type { AiAccount } from '@leafbot/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { AccountPicker } from './AccountPicker';
+
+const account = (id: string, provider: string, label: string, isDefault = false): AiAccount => ({
+  id,
+  provider,
+  label,
+  kind: 'token',
+  hint: null,
+  isDefault,
+  createdAt: '2026-11-18T00:00:00.000Z',
+});
+
+function show(
+  accounts: AiAccount[],
+  opts: { provider?: string | null; role?: string; value?: string; hadAccount?: boolean } = {},
+) {
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  qc.setQueryData(['accounts'], accounts);
+  qc.setQueryData(['session'], { user: { id: 'u', role: opts.role ?? 'owner' } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <AccountPicker
+        provider={opts.provider === undefined ? 'claude' : opts.provider}
+        value={opts.value ?? ''}
+        hadAccount={opts.hadAccount ?? false}
+        onChange={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+}
+
+describe('the bot form’s account picker', () => {
+  afterEach(cleanup);
+
+  it('is not shown while the provider has one account, or none', () => {
+    show([account('a', 'claude', 'Work', true)]);
+    expect(screen.queryByText('Account')).toBeNull();
+    cleanup();
+    show([]);
+    expect(screen.queryByText('Account')).toBeNull();
+  });
+
+  it('is shown once the bot’s provider has two accounts, with the default named', () => {
+    show([account('a', 'claude', 'Work', true), account('b', 'claude', 'Personal')]);
+    expect(screen.getByText('Account')).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Account' }).textContent).toBe('Default (Work)');
+  });
+
+  it('counts only the bot’s own provider: two Claude accounts do not show for a ChatGPT bot, nor for a coding agent', () => {
+    const two = [account('a', 'claude', 'Work', true), account('b', 'claude', 'Personal')];
+    show(two, { provider: 'openai' });
+    expect(screen.queryByText('Account')).toBeNull();
+    cleanup();
+    show(two, { provider: null });
+    expect(screen.queryByText('Account')).toBeNull();
+  });
+
+  it('is for those who look after the server: the accounts are the server’s', () => {
+    show([account('a', 'claude', 'Work', true), account('b', 'claude', 'Personal')], { role: 'member' });
+    expect(screen.queryByText('Account')).toBeNull();
+  });
+
+  it('shows the chosen account, and says so when the one chosen before was removed', () => {
+    const two = [account('a', 'claude', 'Work', true), account('b', 'claude', 'Personal')];
+    show(two, { value: 'b', hadAccount: true });
+    expect(screen.getByRole('combobox', { name: 'Account' }).textContent).toBe('Personal');
+    cleanup();
+    show(two, { value: 'gone', hadAccount: true });
+    expect(screen.getByRole('combobox', { name: 'Account' }).textContent).toBe('Default (Work)');
+    expect(screen.getByText(/was removed; this bot runs on the default account/)).toBeTruthy();
+  });
+});

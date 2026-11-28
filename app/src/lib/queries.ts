@@ -30,6 +30,13 @@ export const useClaudeAuth = () =>
     queryFn: () =>
       api.claudeAuth().catch((e) => (e instanceof ApiError && e.status === 404 ? null : Promise.reject(e))),
   });
+/** Every account of every AI the server signs in to; empty on a server older than accounts. */
+export const useAccounts = () =>
+  useQuery({
+    queryKey: ['accounts'],
+    queryFn: () =>
+      api.accounts().catch((e) => (e instanceof ApiError && e.status === 404 ? [] : Promise.reject(e))),
+  });
 export const useClaudeModels = (enabled = true) =>
   useQuery({
     queryKey: ['claude-models'],
@@ -122,13 +129,13 @@ export const useUnused = () => useQuery({ queryKey: ['unused'], queryFn: api.unu
  * The Claude plan's usage windows, as the last Claude turn heard them. A turn that hears new ones
  * pushes a refresh; the slow poll keeps a page left open from showing a reset as still to come.
  */
-export const usePlanUsage = () =>
+export const usePlanUsage = (botId?: string) =>
   useQuery({
-    queryKey: ['plan-usage'],
+    queryKey: ['plan-usage', botId ?? null],
     // A server older than the meter has no such route: nothing to show, nothing to retry.
     queryFn: () =>
       api
-        .planUsage()
+        .planUsage(botId)
         .then((r) => r.plan)
         .catch((e) => (e instanceof ApiError && e.status === 404 ? null : Promise.reject(e))),
     staleTime: 60_000,

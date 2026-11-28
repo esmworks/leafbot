@@ -312,7 +312,18 @@ export function AddProviderForm({ onAdded }: { onAdded?: () => void }) {
  * does in their browser: open a page and type a code (Copilot), or sign in on a page that comes
  * back by itself on this computer, or whose final address is pasted here from elsewhere (ChatGPT).
  */
-export function PlanSignIn({ plan, onDone }: { plan: (typeof PLANS)[number]; onDone?: () => void }) {
+export function PlanSignIn({
+  plan,
+  onDone,
+  add,
+  onStart,
+}: {
+  plan: (typeof PLANS)[number];
+  onDone?: () => void;
+  /** Signs in as another account with this name, keeping the one signed in already. */
+  add?: { label: string };
+  onStart?: () => void;
+}) {
   const t = useT();
   const qc = useQueryClient();
   const [session, setSession] = useState<ProviderSignIn | null>(null);
@@ -320,8 +331,12 @@ export function PlanSignIn({ plan, onDone }: { plan: (typeof PLANS)[number]; onD
   const [pasted, setPasted] = useState('');
   const copilot = plan.provider === 'github-copilot';
   const start = useMutation({
-    mutationFn: () => api.startSignIn(plan.provider, copilot ? enterprise.trim() : undefined),
-    onSuccess: setSession,
+    mutationFn: () =>
+      api.startSignIn(plan.provider, copilot ? enterprise.trim() : undefined, add ? { add } : undefined),
+    onSuccess: (s) => {
+      setSession(s);
+      onStart?.();
+    },
     onError: (e) => toast.error((e as Error).message),
   });
   const live = session && (session.status === 'starting' || session.status === 'waiting');
@@ -336,6 +351,7 @@ export function PlanSignIn({ plan, onDone }: { plan: (typeof PLANS)[number]; onD
     if (now?.status !== 'done') return;
     toast.success(t('provider.signInDone', { provider: plan.name }));
     void qc.invalidateQueries({ queryKey: ['providers'] });
+    void qc.invalidateQueries({ queryKey: ['accounts'] });
     onDone?.();
   }, [now?.status, plan.name, qc, t, onDone]);
   // Ends a sign-in left half-way when the form closes or another provider is picked.
