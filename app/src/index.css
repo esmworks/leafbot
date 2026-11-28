@@ -476,7 +476,7 @@
   }
 }
 /* Hops while running, leaning into the run; brakes, squashes on landing and stands up. The hops
-   come early, while the run is still fast. */
+   come early, while the run is still fast, and are as high as the bot is large. */
 .bot-run {
   animation-name: bot-run;
   animation-timing-function: linear;
@@ -488,19 +488,19 @@
     transform: translateY(0) rotate(10deg);
   }
   9% {
-    transform: translateY(-14px) rotate(10deg);
+    transform: translateY(-22%) rotate(10deg);
   }
   18% {
     transform: translateY(0) rotate(10deg);
   }
   28% {
-    transform: translateY(-11px) rotate(8deg);
+    transform: translateY(-17%) rotate(8deg);
   }
   38% {
     transform: translateY(0) rotate(8deg);
   }
   50% {
-    transform: translateY(-7px) rotate(5deg);
+    transform: translateY(-11%) rotate(5deg);
   }
   62% {
     transform: translateY(0) rotate(3deg);
@@ -509,7 +509,7 @@
     transform: translateY(0) rotate(-6deg) scale(1.08, 0.9);
   }
   88% {
-    transform: translateY(-3px) rotate(1deg) scale(0.97, 1.04);
+    transform: translateY(-5%) rotate(1deg) scale(0.97, 1.04);
   }
   100% {
     transform: none;
