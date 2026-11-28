@@ -62,6 +62,7 @@ import { MemoryGate, type Seat } from './memory';
 import { maxTurnsCap } from '../services/settings';
 import { elicitContent, elicitQuestions } from '../connections/elicit';
 import { askPerson } from '../tools';
+import { outgoingFile } from '../tools/files';
 import { sandboxFor, workspacePaths } from '../workspace';
 import { placeOf } from '../services/memory';
 import { buildSystemPrompt, HANDOFF_MESSAGES, handoffPrompt, nowLine, postedText } from './prompt';
@@ -1811,6 +1812,7 @@ export class TurnManager {
           return true;
         },
         keepToolFile(paths.threadDir),
+        async (path) => outgoingFile(this.ctx.config.dataDir, bot, thread.id, path, t),
       )),
     ];
     const connectionNames = await this.services.connections.names();

@@ -47,6 +47,7 @@ import {
   toolKind,
   type MailTarget,
 } from '../connections/mail';
+import { runXTool, withXTools } from '../connections/x';
 import { inlinePictures } from '../connections/mail-signature';
 import type { Ctx } from '../context';
 import { schema } from '../db';
@@ -827,7 +828,11 @@ export class ConnectionService {
       if (mailRow) await checkMailAccount(this.mailTarget(row), AbortSignal.timeout(MAIL_CHECK_MS));
       const tools = mailRow
         ? mailTools(row.tools)
-        : withGmailTools(row.url, await listTools(this.target(row), row.tools), row.tools);
+        : withXTools(
+            row.url,
+            withGmailTools(row.url, await listTools(this.target(row), row.tools), row.tools),
+            row.tools,
+          );
       await this.ctx.db
         .update(schema.connections)
         .set({ tools, status: 'connected', error: null, updatedAt: new Date() })
@@ -1388,6 +1393,8 @@ export class ConnectionService {
     showSignIn?: ShowSignIn,
     /** Keeps a file a tool fetched (a mail's attachment) in the conversation folder; returns where. */
     keepFile?: KeepFile,
+    /** Finds a file a tool sends out (a video to X) in the bot's own or group folder. */
+    openFile?: OpenFile,
   ): Promise<AppTool[]> {
     const chosen = this.ctx.db
       .select({ id: schema.botConnections.connectionId })
@@ -1427,7 +1434,19 @@ export class ConnectionService {
       const tools = row.tools.filter((x) => x.enabled && !x.appOnly);
       for (const tool of tools)
         out.push(
-          this.appTool(row, tool, names.get(tool.name)!, t, signal, elicit, keep, showApp, signIn, keepFile),
+          this.appTool(
+            row,
+            tool,
+            names.get(tool.name)!,
+            t,
+            signal,
+            elicit,
+            keep,
+            showApp,
+            signIn,
+            keepFile,
+            openFile,
+          ),
         );
     }
     return out;
@@ -1444,6 +1463,7 @@ export class ConnectionService {
     showApp?: ShowApp,
     showSignIn?: ShowSignIn,
     keepFile?: KeepFile,
+    openFile?: OpenFile,
   ): AppTool {
     const kind = toolKind(tool);
     const about = [tool.title, tool.description].filter(Boolean).join(' — ');
@@ -1470,18 +1490,20 @@ export class ConnectionService {
           const result =
             tool.local === 'mail'
               ? await runMailTool(this.mailTarget(current), tool.name, args, signal, { saveFile: keepFile })
-              : tool.local
-                ? await runGmailTool(this.target(current), tool.name, args, signal, { saveFile: keepFile })
-                : serviceText(
-                    current,
-                    await callTool(
-                      this.target(current),
-                      tool.name,
-                      sent,
-                      signal,
-                      elicit && ((form) => elicit(form, row.name)),
-                    ),
-                  );
+              : tool.local === 'x'
+                ? await runXTool(this.target(current), tool.name, args, signal, { openFile })
+                : tool.local
+                  ? await runGmailTool(this.target(current), tool.name, args, signal, { saveFile: keepFile })
+                  : serviceText(
+                      current,
+                      await callTool(
+                        this.target(current),
+                        tool.name,
+                        sent,
+                        signal,
+                        elicit && ((form) => elicit(form, row.name)),
+                      ),
+                    );
           // That view is the form itself: shown after the call, sending it would make the change twice.
           if (tool.ui && current.showApps && showApp && !result.isError && sent === args) {
             // The tool's own view joins the conversation; the bot's answer does not wait on it.
@@ -1569,6 +1591,9 @@ export type KeepResult = (name: string, text: string) => Promise<string>;
 
 /** Keeps a file's bytes in the conversation folder under a free name made from `name`; gives back its path. */
 export type KeepFile = (name: string, data: Buffer) => Promise<string>;
+
+/** The file at a path a bot gave, in its own or its group's folder; throws for any other path. */
+export type OpenFile = (path: string) => Promise<{ full: string }>;
 
 /**
  * A tool's answer as text (and pictures) for the model. An answer longer than the model should
