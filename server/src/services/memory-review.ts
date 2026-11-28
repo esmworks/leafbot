@@ -1,5 +1,20 @@
 import { outsideIn, type Bot, type Memory } from '@leafbot/shared';
-import { and, count, desc, eq, gt, gte, inArray, isNotNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { z } from 'zod';
 import type { Ctx } from '../context';
 import { schema } from '../db';
@@ -16,6 +31,7 @@ import { siteOf } from './vault';
 
 type TurnRow = typeof schema.turns.$inferSelect;
 type ThreadRow = typeof schema.threads.$inferSelect;
+type RefusedCard = { toolName: string; summary: string; createdAt: Date };
 
 /** The most messages one review reads; a longer stretch is read from its newest end. */
 const MAX_MESSAGES = 200;
@@ -25,6 +41,8 @@ const SPAN_CHARS = 48_000;
 /** What of the notes goes into one request; a note left out is one the review cannot touch. */
 const NOTE_CHARS = 400;
 const NOTES_CHARS = 30_000;
+/** The most refused step cards one review is shown. */
+const MAX_REFUSED = 20;
 /** The most changes one review makes. */
 const MAX_OPERATIONS = 20;
 /** A conversation that was reset is looked at early when this many turns had not been reviewed. */
@@ -46,7 +64,17 @@ const ResolveOperation = z.object({
   flag: z.string().min(1).max(100),
   content: z.string().max(5000),
 });
-const Operation = z.union([NoteOperation, ResolveOperation]);
+/**
+ * What the bot should do differently from now on, as the person said in the conversation when they
+ * put it right. `from` is the number of the person's own message it rests on (see `request`).
+ */
+const LessonOperation = z.object({
+  op: z.literal('lesson'),
+  scope: z.enum(['bot', 'user']),
+  content: z.string().max(5000),
+  from: z.coerce.number().int().min(1),
+});
+const Operation = z.union([NoteOperation, ResolveOperation, LessonOperation]);
 type Operation = z.infer<typeof Operation>;
 
 /** The changes in the model's answer: a list, or an object holding one; anything unclear is none. */
@@ -291,7 +319,13 @@ export class MemoryReviewService {
     const flags = outside
       ? []
       : await this.services.memoryFlags.forReview(bot.id, team ? null : person, place);
-    const request = this.request(t, { team, member, place, notes, span, outside, flags });
+    // A lesson changes what the bot does from now on, so it is taken only from a stretch whose every
+    // line the person wrote or the bot answered: no outside text that could pass for the person, no
+    // stranger, and only in the person's own conversation; in a room or a team channel anyone there,
+    // with or without a say over the bot, would set it for everyone.
+    const lessons = thread.kind === 'user' && !outside && botNotes;
+    const refused = lessons ? await this.refusedCards(thread, span, latest) : [];
+    const request = this.request(t, { team, member, place, notes, span, outside, flags, lessons, refused });
     const controller = new AbortController();
     this.current = controller;
     let text: string;
@@ -319,8 +353,49 @@ export class MemoryReviewService {
       botNotes,
       flags: new Map(flags.filter((f) => request.flagsShown.has(f.id)).map((f) => [f.id, f])),
       outside,
+      lessons,
+      member,
+      citable: request.citable,
     });
     if (changed) this.ctx.bus.refresh({ scope: 'memory' });
+  }
+
+  /**
+   * The step cards a person refused in the stretch, as the bot asked them (tool and summary, never
+   * the input). A refusal by a rule, one a manager bot gave for the person, or one asked in a run
+   * outside text started says nothing about what the person wants, and is left out.
+   */
+  private async refusedCards(
+    thread: ThreadRow,
+    span: { createdAt: Date }[],
+    latest: { createdAt: Date },
+  ): Promise<RefusedCard[]> {
+    if (!span.length) return [];
+    // A minute before the first message: a card can be asked a moment before its turn's messages.
+    const from = new Date(span[0]!.createdAt.getTime() - 60_000);
+    const rows = await this.ctx.db
+      .select({
+        toolName: schema.approvals.toolName,
+        summary: schema.approvals.summary,
+        createdAt: schema.approvals.createdAt,
+      })
+      .from(schema.approvals)
+      .where(
+        and(
+          eq(schema.approvals.threadId, thread.id),
+          eq(schema.approvals.kind, 'tool'),
+          eq(schema.approvals.status, 'denied'),
+          inArray(schema.approvals.decidedBy, ['person', 'typed']),
+          eq(schema.approvals.outside, false),
+          isNull(schema.approvals.answeredViaBotId),
+          gte(schema.approvals.createdAt, from),
+          lte(schema.approvals.createdAt, latest.createdAt),
+        ),
+      )
+      .orderBy(desc(schema.approvals.createdAt))
+      .limit(MAX_REFUSED);
+    // The newest, as for the messages, in the order they came.
+    return rows.reverse();
   }
 
   /** Whether someone with no account here spoke in the stretch. */
@@ -380,9 +455,12 @@ export class MemoryReviewService {
       member: boolean;
       place: string | null;
       notes: Memory[];
-      span: { role: string; text: string; props: unknown }[];
+      span: { role: string; text: string; props: unknown; createdAt: Date }[];
       outside: boolean;
       flags: FlagRow[];
+      /** Whether lessons may be kept from this stretch (see `read`). */
+      lessons: boolean;
+      refused: RefusedCard[];
     },
   ) {
     const scopes = [
@@ -401,6 +479,7 @@ export class MemoryReviewService {
         today: new Date().toISOString().slice(0, 10),
       }),
       ...(o.flags.length ? [t('memoryReview.flagsRule')] : []),
+      ...(o.lessons ? [t('memoryReview.lessonsRule')] : []),
     ].join('\n\n');
     const shown = new Set<string>();
     let used = 0;
@@ -422,22 +501,53 @@ export class MemoryReviewService {
         const target = f.memoryId ? ` note=${f.memoryId}` : '';
         return `[${f.id}] (${f.kind}${target}) ${data(truncate(f.about, NOTE_CHARS))}${f.seen ? ` | ${data(truncate(f.seen, NOTE_CHARS))}` : ''}`;
       });
-    // The newest messages that fit; an older one is dropped whole.
-    const kept: string[] = [];
+    // The messages, with the refused cards among them in the order they came; the newest that fit,
+    // an older one dropped whole. Each message is numbered so a lesson can name the person's
+    // message it rests on; only one the person wrote, with no outside mark, can be named. A card
+    // has no number.
+    type Line = { at: Date; text: (n: number) => string; citable: boolean; numbered: boolean };
+    const stretch: Line[] = [
+      ...o.span.map((m): Line => {
+        const outside = outsideIn((m.props ?? {}) as Record<string, unknown>);
+        const body = data(truncate(m.text, MESSAGE_CHARS));
+        const mark = outside ? ' outside="true"' : '';
+        return {
+          at: m.createdAt,
+          text: (n) => `<m role="${m.role}" n="${n}"${mark}>${body}</m>`,
+          citable: o.lessons && m.role === 'user' && !outside,
+          numbered: true,
+        };
+      }),
+      ...o.refused.map((card): Line => {
+        const tool = card.toolName.replace(/[^\w.:-]/g, '');
+        const summary = data(truncate(redactSecrets(card.summary, t('memory.redacted')).text, NOTE_CHARS));
+        const line = `<card refused="true" tool="${tool}">${summary}</card>`;
+        return { at: card.createdAt, text: () => line, citable: false, numbered: false };
+      }),
+    ].sort((a, b) => a.at.getTime() - b.at.getTime());
+    const fit: Line[] = [];
     let size = 0;
-    for (const m of [...o.span].reverse()) {
-      const outsideMark = outsideIn((m.props ?? {}) as Record<string, unknown>) ? ' outside="true"' : '';
-      const line = `<m role="${m.role}"${outsideMark}>${data(truncate(m.text, MESSAGE_CHARS))}</m>`;
-      if (size + line.length > SPAN_CHARS) break;
-      size += line.length;
-      kept.unshift(line);
+    for (const line of [...stretch].reverse()) {
+      // Measured with the longest number it could get.
+      const length = line.text(stretch.length).length;
+      if (size + length > SPAN_CHARS) break;
+      size += length;
+      fit.unshift(line);
     }
+    const citable = new Set<number>();
+    let n = 0;
+    const kept = fit.map((line) => {
+      if (!line.numbered) return line.text(0);
+      n += 1;
+      if (line.citable) citable.add(n);
+      return line.text(n);
+    });
     const user = [
       `<notes>\n${lines.length ? lines.join('\n') : t('memoryReview.noNotes')}\n</notes>`,
       ...(flagLines.length ? [`<flags>\n${flagLines.join('\n')}\n</flags>`] : []),
       `<conversation>\n${kept.join('\n')}\n</conversation>`,
     ].join('\n');
-    return { system, user, shown, flagsShown };
+    return { system, user, shown, flagsShown, citable };
   }
 
   /**
@@ -461,6 +571,11 @@ export class MemoryReviewService {
       flags: Map<string, FlagRow>;
       /** Whether outside text was in the stretch: what it writes is marked (see `memories.unverified`). */
       outside: boolean;
+      /** Whether lessons may be kept, and the numbers of the person's messages one may rest on. */
+      lessons: boolean;
+      citable: Set<number>;
+      /** A person who only talks with the bot: their lessons are their own notes, not the bot's. */
+      member: boolean;
     },
   ): Promise<boolean> {
     let changed = false;
@@ -479,6 +594,12 @@ export class MemoryReviewService {
     const { bot, thread } = c;
     const actor = `bot:${bot.id}`;
     if (op.op === 'resolve') return this.resolve(op, c);
+    if (op.op === 'lesson') {
+      // Only from the person's own words: a refused card, the bot's line or outside text is no lesson.
+      if (!c.lessons || !c.citable.has(op.from)) return false;
+      const scope = c.member ? 'user' : op.scope;
+      return this.applyOne({ op: 'write', scope, content: op.content }, c);
+    }
     const content = op.content?.trim();
     if (op.op !== 'forget' && (!content || content.length > 2000)) return false;
     const clean = content ? redactSecrets(content, c.t('memory.redacted')) : null;

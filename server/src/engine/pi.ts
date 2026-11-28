@@ -716,7 +716,10 @@ export class PiEngine implements Engine {
     });
     const plain = tools.slice();
     // For the bot's own calls the turn ends after more of the same failure.
-    const failures = failureStreak((tool, count) => req.onRepeatedFailure?.(tool, count));
+    const failures = failureStreak(
+      (tool, count) => req.onRepeatedFailure?.(tool, count),
+      (tool, input) => req.onToolFailure?.(tool, input),
+    );
     tools.splice(0, tools.length, ...plain.map((tool) => counted(tool, failures)));
 
     const systemPrompt = left.length
@@ -866,10 +869,13 @@ export class PiEngine implements Engine {
     const helperSteps = Math.min(MAX_STEPS, req.maxSteps ?? MAX_STEPS);
     const runHelper: HelperRun = async (task, signal, onStep) => {
       let keptFailing = false;
-      const failures = failureStreak(() => {
-        keptFailing = true;
-        helper.abort();
-      });
+      const failures = failureStreak(
+        () => {
+          keptFailing = true;
+          helper.abort();
+        },
+        (tool, input) => req.onToolFailure?.(tool, input),
+      );
       const helper = new Agent({
         initialState: {
           systemPrompt: `${systemPrompt}\n\n${t('engine.subagentSystem')}`,

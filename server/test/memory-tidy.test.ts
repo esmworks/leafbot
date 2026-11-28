@@ -1,6 +1,8 @@
 import type { Memory, UsageReport } from '@leafbot/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { schema } from '../src/db';
 import { noteSets, parseTidy, parseVerdict, servedText, TIDY_ACTOR } from '../src/services/memory-tidy';
+import { newId } from '../src/util';
 import { testServer, type TestServer } from './helpers';
 
 describe('haftalık hafıza düzenlemesi: tekrar eden ve çelişen notları toparlama', () => {
@@ -47,6 +49,16 @@ describe('haftalık hafıza düzenlemesi: tekrar eden ve çelişen notları topa
         { op: 'forget', id: c!.id },
         { op: 'update', id: d!.id, content: 'Fiyat 120 TL (güncel)' },
       );
+    await t.services.memory.markWrong(a!.id, 2);
+    // A bot had also flagged d as wrong: the one correction still counts once.
+    await t.services.ctx.db.insert(schema.memoryFlags).values({
+      id: newId(),
+      kind: 'wrong',
+      scope: 'bot',
+      botId: bot.id,
+      memoryId: d!.id,
+      about: 'Fiyat',
+    });
     await tidyNow();
     expect(await contents(bot.id)).toEqual([
       'Fiyat 120 TL (güncel)',
@@ -55,6 +67,9 @@ describe('haftalık hafıza düzenlemesi: tekrar eden ve çelişen notları topa
     ]);
     // The merged note is the newer one of the two, with the new words.
     expect((await t.services.memory.get(b!.id)).content).toBe('Teslimatlar salı günü yapılır');
+    // The kept note carries the wrong count of the ones merged into it; a note put right counts once.
+    expect((await t.services.memory.get(b!.id)).wrongCount).toBe(2);
+    expect((await t.services.memory.get(d!.id)).wrongCount).toBe(1);
 
     // One call, with every note of the set, its id, date and words, as data.
     expect(t.engine.completions).toHaveLength(1);
@@ -259,7 +274,11 @@ describe('haftalık hafıza düzenlemesi: tekrar eden ve çelişen notları topa
       expect(asked.user).toContain('Kalem fiyatı: 12 TL');
       expect(asked.user).not.toContain('<p>');
       const after = await t.services.memory.get(m.id);
-      expect(after).toMatchObject({ content: 'Kalem 12 TL', sourceUrl: 'https://ornek.com/kalem#fiyat' });
+      expect(after).toMatchObject({
+        content: 'Kalem 12 TL',
+        sourceUrl: 'https://ornek.com/kalem#fiyat',
+        wrongCount: 1,
+      });
       const hist = (await t.api<{ actor: string; action: string }[]>('GET', '/api/memory-history')).body;
       expect(hist.at(-1)).toMatchObject({ actor: TIDY_ACTOR, action: 'update' });
       const usage = (await t.api<UsageReport>('GET', '/api/usage?days=7')).body;
@@ -291,7 +310,7 @@ describe('haftalık hafıza düzenlemesi: tekrar eden ve çelişen notları topa
       verdict({ verdict: 'changed', content: 'Kalem 99 TL' });
       later(31);
       await tidyNow();
-      expect((await t.services.memory.get(same.id)).content).toBe('Kalem 10 TL');
+      expect(await t.services.memory.get(same.id)).toMatchObject({ content: 'Kalem 10 TL', wrongCount: 0 });
     });
 
     it('internete kapalı botun, kişinin yazdığı ya da sabitlediği notun sayfasına bakmaz', async () => {

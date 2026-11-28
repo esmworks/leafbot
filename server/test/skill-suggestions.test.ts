@@ -67,6 +67,17 @@ describe('beceri önerileri: tekrar tekrar yaptırılan çok adımlı işten bec
     expect(turns.filter((x) => x.steps === null)).toHaveLength(1);
   });
 
+  it('a step that failed is marked on the turn and is no work step', async () => {
+    const bot = await t.bot({ name: 'Rapor' });
+    const th = await main(bot.id);
+    await say(th, `oku [araç:memory_update {"id":"yok-boyle-bir-not","content":"x"}] ${work}`);
+    const [turn] = await t.db.db.select().from(schema.turns).where(eq(schema.turns.threadId, th));
+    const steps = turn!.steps!;
+    expect(steps.find((s) => s.tool === 'memory_update')?.outcome).toBe('failed');
+    expect(steps.filter((s) => s.tool !== 'memory_update').every((s) => !s.outcome)).toBe(true);
+    expect(workSteps(steps).map((s) => s.tool)).not.toContain('memory_update');
+  });
+
   it('aynı çok adımlı iş üç kez, iki günde istenince adımlar ve düzeltmeyle beceri önerir; eklenince bota açılır', async () => {
     const bot = await t.bot({ name: 'Rapor' });
     await reports(bot.id);

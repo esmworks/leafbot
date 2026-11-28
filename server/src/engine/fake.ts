@@ -411,10 +411,13 @@ export class FakeEngine implements Engine {
         req.onActivity?.({ id: `fake-${name}`, name: toolPermName(tool), running: true });
         try {
           const r = await tool.handler(input);
+          // As the real engines do, a call that failed is reported.
+          if ((r as { isError?: boolean }).isError) req.onToolFailure?.(toolPermName(tool), input);
           for (const added of req.steering?.() ?? []) parts.push(`Ek: ${added}`);
           const images = resultImages(r).length;
           parts.push(`${name}: ${resultText(r)}${images ? ` [${images} görüntü]` : ''}`);
         } catch (e) {
+          req.onToolFailure?.(toolPermName(tool), input);
           parts.push(`${name}: hata: ${(e as Error).message}`);
         } finally {
           req.onActivity?.({ id: `fake-${name}`, name: toolPermName(tool), running: false });

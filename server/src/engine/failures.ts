@@ -14,7 +14,11 @@ export const FAILURE_STOP = 5;
  * works, or a different call, starts the count again; a poll that keeps succeeding with the same
  * output is never counted.
  */
-export function failureStreak(onStop?: (toolName: string, count: number) => void) {
+export function failureStreak(
+  onStop?: (toolName: string, count: number) => void,
+  /** Told of every failure, the first included. */
+  onFail?: (toolName: string, toolInput: unknown) => void,
+) {
   let last = '';
   let count = 0;
   let stopped = false;
@@ -24,6 +28,7 @@ export function failureStreak(onStop?: (toolName: string, count: number) => void
       count = 0;
     },
     note(toolName: string, toolInput: unknown, error: string): string | null {
+      onFail?.(toolName, toolInput);
       const key = JSON.stringify([toolName, toolInput, error.slice(0, 2000)]);
       count = key === last ? count + 1 : 1;
       last = key;
