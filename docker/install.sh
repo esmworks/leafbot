@@ -469,9 +469,40 @@ port_taken() {
   ss -ltnH 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$1\$"
 }
 
+# The compose project this installation runs as: compose.yml names it leafbot, and one from before the
+# rename keeps yumakbot (see migrate_old_install).
+project_name() {
+  local project
+  project=$(get_env COMPOSE_PROJECT_NAME)
+  printf '%s' "${project:-leafbot}"
+}
+
+# This installation's containers of one service (-a: stopped ones too), found by the labels Docker
+# Compose puts on them. Not through compose: it answers nothing when it cannot read the settings, and an
+# installation would then take its own Caddy for another program.
+own_containers() {
+  local service=$1
+  shift
+  docker ps -q "$@" --filter "label=com.docker.compose.project=$(project_name)" \
+    --filter "label=com.docker.compose.project.working_dir=$DIR/docker" \
+    --filter "label=com.docker.compose.service=$service" 2>/dev/null || true
+}
+
+# Compose knows a project by its name only, and compose.yml fixes the name. Containers of that name
+# started from another folder (a server set up by hand, or from another clone) would be taken for this
+# installation's and replaced, database included, so the install stops instead.
+check_project_free() {
+  local dirs
+  dirs=$(docker ps -a --filter "label=com.docker.compose.project=$(project_name)" \
+    --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | sort -u | grep -vx "$DIR/docker" || true)
+  [ -z "$dirs" ] ||
+    die "Bu makinede '$(project_name)' adlı Leaf Bot kurulumu başka bir klasörden çalışıyor ($(printf '%s' "$dirs" | tr '\n' ' ')). Bu kurulum onu kendi kapsayıcıları sanıp veritabanıyla birlikte yeniden oluştururdu; hiçbir şeye dokunulmadı. O kurulumu kendi klasöründe güncelleyin ya da kaldırın." \
+      "A Leaf Bot installation named '$(project_name)' runs on this machine from another folder ($(printf '%s' "$dirs" | tr '\n' ' ')). This install would take its containers for its own and recreate them, database included; nothing was touched. Update that installation in its own folder, or remove it."
+}
+
 # Whether ports 80 and 443 can go to this installation's Caddy: free, or held by that Caddy already.
 web_ports_free() {
-  [ -z "$(compose ps -q caddy 2>/dev/null)" ] || return 0
+  [ -z "$(own_containers caddy)" ] || return 0
   ! port_taken 80 && ! port_taken 443
 }
 
@@ -486,7 +517,7 @@ choose_edge() {
   case $EDGE in caddy | none) ;; *) EDGE= ;; esac
   [ -z "$WEB" ] || EDGE=$WEB
   if [ -z "$EDGE" ]; then
-    if [ -n "$(compose ps -a -q caddy 2>/dev/null)" ] || web_ports_free; then
+    if [ -n "$(own_containers caddy -a)" ] || web_ports_free; then
       EDGE=caddy
     elif [ -n "$DOMAIN" ]; then
       die "80 ya da 443 numaralı bağlantı noktasını başka bir program kullanıyor (ör. Dokploy, Coolify, nginx), bu yüzden $DOMAIN adresi bu kurulumdan sunulamaz. --domain olmadan kurun: sunucuya Leaf Bot hesabınızdan ulaşırsınız. Alan adını panelinizden bağlamak için bkz. docker/README.md." \
@@ -622,11 +653,10 @@ write_env() {
 # name can belong to one network only. A server that has run keeps its own, which the check would
 # otherwise see as taken.
 claim_port_and_bridge() {
-  [ -z "$(compose ps -a -q leafbot 2>/dev/null)" ] || return 0
-  local port n bridge project
+  [ -z "$(own_containers leafbot -a)" ] || return 0
+  local port n bridge
   # Networks outlive containers removed by hand; the bridge of this installation's own is not taken.
-  project=$(get_env COMPOSE_PROJECT_NAME)
-  ! docker network inspect "${project:-leafbot}_egress" >/dev/null 2>&1 || return 0
+  ! docker network inspect "$(project_name)_egress" >/dev/null 2>&1 || return 0
   port=$(get_env LEAFBOT_PORT)
   if port_taken "${port:=4319}"; then
     local taken=$port
@@ -865,6 +895,7 @@ main() {
   IMAGE_TAG=${IMAGE_TAG//\//-}
   check_resources
   ensure_docker
+  check_project_free
   choose_edge
   choose_domain
   write_env

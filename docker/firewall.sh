@@ -100,7 +100,8 @@ for cmd in iptables ip6tables; do
     name=${old%%:*}
     while $cmd -D "${old#*:}" -i "$BRIDGE" -j "$name" 2>/dev/null; do :; done
     $cmd -S "$name" >/dev/null 2>&1 || continue
-    $cmd -S | grep -q -- "-j $name\$" || { $cmd -F "$name" && $cmd -X "$name"; }
+    # Another bridge's run may delete it at the same moment; this bridge's own rules are in place either way.
+    $cmd -S | grep -q -- "-j $name\$" || { $cmd -F "$name" && $cmd -X "$name"; } 2>/dev/null || true
   done
 done
 
