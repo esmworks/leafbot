@@ -2,7 +2,7 @@ import { BRAND_COLOR, isLocale } from '@leafbot/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Plus } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AppMascot } from '@/components/AppMascot';
 import { Wallpaper } from '@/components/Wallpaper';
 import { Button } from '@/components/ui/button';
@@ -26,6 +26,7 @@ import { usePreview } from '@/features/previewStore';
 import { Sidebar } from '@/features/Sidebar';
 import { useLocale, useT } from '@/i18n';
 import { api, setUnauthorizedHandler } from '@/lib/api';
+import { loadingShown } from '@/lib/appLoading';
 import { pageAppWindowOf } from '@/lib/pageAppWindow';
 import { isQuickView } from '@/lib/quick';
 import { screenBotOf } from '@/lib/screen';
@@ -115,6 +116,8 @@ export function App({ signedOut }: { signedOut?: ReactNode } = {}) {
 }
 
 function Loading() {
+  // Before paint, so the page around the app never shows this between its own waiting screen and it.
+  useLayoutEffect(() => loadingShown(), []);
   return (
     <div className="flex h-full items-center justify-center">
       <Loader2 className="size-6 animate-spin text-muted-foreground" />

@@ -1,19 +1,21 @@
 import { deviceKeysSupported, TunnelError, type Tunnel, type TunnelEndCode } from '@leafbot/client/tunnel';
 import { ConnectError } from '@leafbot/client/webrtc';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, ExternalLink, Loader2, Server } from 'lucide-react';
+import { ChevronRight, ExternalLink, Server } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { App } from '@/App';
 import { AppMascot } from '@/components/AppMascot';
 import { Button } from '@/components/ui/button';
 import { useT, type MessageKey } from '@/i18n';
+import { appStarting, useAppLoading } from '@/lib/appLoading';
 import { desktop } from '@/lib/desktop';
 import { keepQueries, restoreKept } from '@/lib/keptQueries';
 import { useUi } from '@/lib/store';
 import { catchServerLinks, dropServerFiles } from '@/lib/server-files';
 import { useServerHost } from '@/lib/serverSwitch';
 import { setMissingFeatureHandler, setTunnel } from '@/lib/transport';
+import { ArrivingBots } from './ArrivingBots';
 import { account, AccountError, desktopAccount, openWebsite, signInUrl, type ServerEntry } from './account';
 import { openServer } from './connect';
 import { passing, reconnect } from './reconnect';
@@ -136,6 +138,7 @@ export function BotsApp() {
   const t = useT();
   const [view, setView] = useState<View>({ at: 'checking' });
   const qc = useQueryClient();
+  const appPhase = useAppLoading((s) => s.phase);
   /** Stops keeping the open server's screens, dropping a write still waiting. */
   const stopKeeping = useRef<(() => void) | null>(null);
 
@@ -199,6 +202,7 @@ export function BotsApp() {
           leave();
           opened = true;
           setTunnel(tunnel);
+          appStarting();
           // What the server's screens showed last is drawn at once and read again behind it.
           restoreKept(qc, copy);
           if (kept) stopKeeping.current = keepQueries(qc, (text) => kept.write(server.id, text));
@@ -304,54 +308,79 @@ export function BotsApp() {
     setView({ at: 'servers', servers });
   };
 
-  if (view.at === 'open')
-    return <App key={view.server.id} signedOut={<NoAccess onChoose={() => choose(view.servers)} />} />;
-
-  return (
-    <div className="flex min-h-full flex-col">
-      {/* In the desktop app's window without a title bar, the top edge moves the window. */}
+  const arriving = view.at === 'checking' || view.at === 'connecting';
+  // The bots stay over the app until it has something to show, so its own loading screen never
+  // comes between them and it. Always first among what is drawn, so they run in only once.
+  const bots = (arriving || (view.at === 'open' && appPhase !== 'ready')) && (
+    <div className="fixed inset-0 z-50 flex flex-col overflow-x-clip bg-background">
       <div className="window-drag hidden h-10 shrink-0 frameless:block" />
-      <div className="flex flex-1 flex-col items-center justify-center p-6">
-        <div className="w-full max-w-sm space-y-6">
-          <div className="flex flex-col items-center gap-3 text-center">
-            <AppMascot className="size-14" />
-            {view.at === 'servers' && <h1 className="text-xl font-semibold">{t('bots.title')}</h1>}
-            {view.at === 'signIn' && <h1 className="text-xl font-semibold">{t('bots.signIn.title')}</h1>}
-          </div>
-          {view.at === 'signIn' && (
-            <SignIn waiting={view.waiting} failed={view.failed} onSignIn={() => void signIn()} />
-          )}
-          {view.at === 'checking' && <Waiting text={t('bots.checking')} />}
-          {view.at === 'connecting' && <Waiting text={t('bots.connecting', { name: view.server.name })} />}
-          {view.at === 'accountDown' && (
-            <Notice text={t('bots.accountDown')}>
-              <Button
-                onClick={() => {
-                  setView({ at: 'checking' });
-                  void load();
-                }}
-              >
-                {t('bots.retry')}
-              </Button>
-            </Notice>
-          )}
-          {view.at === 'unsupported' && <Notice text={t('bots.unsupported')} />}
-          {view.at === 'problem' && (
-            <Notice text={t(`bots.error.${view.problem}`, { name: view.server.name })}>
-              <Button onClick={() => open(view.servers, view.server)}>{t('bots.retry')}</Button>
-              {view.servers.length > 1 && (
-                <Button variant="secondary" onClick={() => choose(view.servers)}>
-                  {t('bots.otherServer')}
-                </Button>
-              )}
-            </Notice>
-          )}
-          {view.at === 'servers' && (
-            <ServerList servers={view.servers} onOpen={(s) => open(view.servers, s)} />
-          )}
-        </div>
+      <div className="flex flex-1 items-center justify-center p-6">
+        <ArrivingBots
+          text={
+            view.at === 'connecting' || view.at === 'open'
+              ? t('bots.connecting', { name: view.server.name })
+              : t('bots.checking')
+          }
+        />
       </div>
     </div>
+  );
+  if (view.at === 'open')
+    return (
+      <>
+        {bots}
+        <App key={view.server.id} signedOut={<NoAccess onChoose={() => choose(view.servers)} />} />
+      </>
+    );
+
+  return (
+    <>
+      {bots}
+      <div className="flex min-h-full flex-col">
+        {/* In the desktop app's window without a title bar, the top edge moves the window. */}
+        <div className="window-drag hidden h-10 shrink-0 frameless:block" />
+        <div className="flex flex-1 flex-col items-center justify-center p-6">
+          <div className="w-full max-w-sm space-y-6">
+            {!arriving && (
+              <div className="flex flex-col items-center gap-3 text-center">
+                <AppMascot className="size-14" />
+                {view.at === 'servers' && <h1 className="text-xl font-semibold">{t('bots.title')}</h1>}
+                {view.at === 'signIn' && <h1 className="text-xl font-semibold">{t('bots.signIn.title')}</h1>}
+              </div>
+            )}
+            {view.at === 'signIn' && (
+              <SignIn waiting={view.waiting} failed={view.failed} onSignIn={() => void signIn()} />
+            )}
+            {view.at === 'accountDown' && (
+              <Notice text={t('bots.accountDown')}>
+                <Button
+                  onClick={() => {
+                    setView({ at: 'checking' });
+                    void load();
+                  }}
+                >
+                  {t('bots.retry')}
+                </Button>
+              </Notice>
+            )}
+            {view.at === 'unsupported' && <Notice text={t('bots.unsupported')} />}
+            {view.at === 'problem' && (
+              <Notice text={t(`bots.error.${view.problem}`, { name: view.server.name })}>
+                <Button onClick={() => open(view.servers, view.server)}>{t('bots.retry')}</Button>
+                {view.servers.length > 1 && (
+                  <Button variant="secondary" onClick={() => choose(view.servers)}>
+                    {t('bots.otherServer')}
+                  </Button>
+                )}
+              </Notice>
+            )}
+            {view.at === 'servers' && (
+              <ServerList servers={view.servers} onOpen={(s) => open(view.servers, s)} />
+            )}
+          </div>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -394,15 +423,6 @@ function SignIn({
           {t('bots.signIn.create')}
         </Button>
       </div>
-    </div>
-  );
-}
-
-function Waiting({ text }: { text: string }) {
-  return (
-    <div className="flex flex-col items-center gap-3 text-center text-sm text-muted-foreground" role="status">
-      <Loader2 className="size-5 animate-spin" />
-      {text}
     </div>
   );
 }
