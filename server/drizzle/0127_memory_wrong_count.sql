@@ -1,0 +1,1 @@
+ALTER TABLE "memories" ADD COLUMN "wrong_count" integer DEFAULT 0 NOT NULL;

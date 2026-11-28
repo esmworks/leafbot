@@ -151,6 +151,7 @@ export const toMemory = (r: Row<typeof schema.memories>): Memory => ({
   source: r.source,
   lastUsedAt: r.lastUsedAt?.toISOString() ?? null,
   useCount: r.useCount,
+  wrongCount: r.wrongCount,
   threadId: r.threadId,
   sourceUrl: r.sourceUrl,
   place: r.place,

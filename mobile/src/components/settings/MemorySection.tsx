@@ -141,6 +141,7 @@ function NoteLine({
         [
           m.pinned ? t('memory.pinned') : null,
           m.unverified ? t('memory.unverifiedShort') : null,
+          m.wrongCount ? t('memory.wrongCount', { count: m.wrongCount }) : null,
           detail,
           ends,
         ]

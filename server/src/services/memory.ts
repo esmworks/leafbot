@@ -289,6 +289,19 @@ export class MemoryService {
       .where(inArray(schema.memories.id, ids));
   }
 
+  /**
+   * Counts the note as having turned out wrong `times` more times (see `memories.wrongCount`):
+   * called only where it is known, never for a change of words alone. No change to the note: no
+   * history line, no new `updatedAt`.
+   */
+  async markWrong(id: string, times = 1) {
+    if (times < 1) return;
+    await this.ctx.db
+      .update(schema.memories)
+      .set({ wrongCount: sql`${schema.memories.wrongCount} + ${times}` })
+      .where(eq(schema.memories.id, id));
+  }
+
   /** The notes no bot uses any more (see `staleNotes`), the longest unused first; with `reach`, one person's. */
   async stale(now = new Date(), reach?: MemoryReach): Promise<Memory[]> {
     const [all, bots] = await Promise.all([
@@ -776,7 +789,11 @@ export class MemoryService {
       .returning();
     const owner = noteOwner(before);
     if (content !== undefined) await this.log(id, 'update', before.content, row!.content, actor, owner);
-    if (content !== undefined && content !== before.content) await settleNoteFlags(this.ctx.db, [id]);
+    if (content !== undefined && content !== before.content) {
+      // A bot had flagged the note as wrong, and its words changed: it was.
+      const wrong = await settleNoteFlags(this.ctx.db, [id]);
+      if (wrong.length) await this.markWrong(id);
+    }
     if (pinned !== undefined && pinned !== !!before.pinned)
       await this.log(id, pinned ? 'pin' : 'unpin', null, null, actor, owner);
     this.ctx.bus.refresh({ scope: 'memory' });

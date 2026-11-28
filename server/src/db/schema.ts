@@ -608,6 +608,12 @@ export const memories = pgTable(
      */
     lastUsedAt: ts('last_used_at'),
     useCount: integer('use_count').notNull().default(0),
+    /**
+     * How many times the note turned out wrong: it was corrected after a bot flagged it as wrong, or
+     * the tidy-up corrected it against its page or a newer note. A change of words alone is no
+     * count: the person adding to a note is no sign it was wrong.
+     */
+    wrongCount: integer('wrong_count').notNull().default(0),
     /** The note's meaning as numbers, for search by meaning; null until it is indexed. */
     embedding: real('embedding').array(),
     /** Which model and words the embedding is of; a new model or a changed note indexes it again. */

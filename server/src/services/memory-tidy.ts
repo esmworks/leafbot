@@ -476,6 +476,8 @@ export class MemoryTidyService {
         { content, expectedUpdatedAt: m.updatedAt, unverified: true },
         TIDY_ACTOR,
       );
+      // The page says otherwise now: what the note said is no longer so.
+      await this.services.memory.markWrong(m.id);
       return true;
     } catch (err) {
       if (err instanceof HttpError && err.status === 409) return false;
@@ -643,7 +645,11 @@ export class MemoryTidyService {
           const content = words(op.content);
           if (!m || !content || content === m.content) continue;
           touched.add(m.id);
-          if (await rewrite(m, content)) count.updated++;
+          // An update only brings a note in line with a newer one it contradicted: it was wrong.
+          if (await rewrite(m, content)) {
+            count.updated++;
+            await memory.markWrong(m.id);
+          }
         } else {
           const ids = [...new Set(op.ids)];
           const notes = ids.map(free);
@@ -662,6 +668,11 @@ export class MemoryTidyService {
           await memory.removeMany(
             rest.map((m) => m.id),
             TIDY_ACTOR,
+          );
+          // The note that stays carries the count of those folded into it.
+          await memory.markWrong(
+            keep!.id,
+            rest.reduce((n, m) => n + (m.wrongCount ?? 0), 0),
           );
           deletesLeft -= rest.length;
           count.merged += rest.length;
