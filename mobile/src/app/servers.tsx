@@ -3,20 +3,17 @@ import { Page, Row, Section } from '@/components/page';
 import { Hint, Rows } from '@/components/settings/common/controls';
 import { t } from '@/i18n';
 import { useServer } from '@/lib/server';
+import { serverLine, useSwitchServer } from '@/lib/serverChoice';
 
 /**
  * The servers of the person's account, one to open. The choice is remembered; an account with a
- * single server never shows this screen, and Settings brings it back for those with several.
+ * single server never shows this screen. Later the sidebar's menu and the connection settings move
+ * the phone to another; a server that does not answer leads here.
  */
 export default function Servers() {
-  const { ready, phase, servers, server, choose, refresh } = useServer();
+  const { ready, phase, servers, server, refresh } = useServer();
+  const pick = useSwitchServer();
   if (ready && (phase === 'signedOut' || phase === 'loading')) return <Redirect href="/" />;
-  const pick = async (id: string) => {
-    await choose(id);
-    // Start over from the first screen, which opens the tunnel to the chosen server.
-    if (router.canDismiss()) router.dismissAll();
-    router.replace('/');
-  };
   return (
     <Page
       title={t('servers.title')}
@@ -30,7 +27,8 @@ export default function Servers() {
               key={s.id}
               icon={server?.id === s.id ? 'check' : 'server'}
               label={s.name}
-              detail={t(`people.role.${s.role}`)}
+              // Reached when the open server may not answer, so no version is asked of it here.
+              detail={serverLine(s, server?.id === s.id)}
               onPress={() => void pick(s.id)}
             />
           ))}
