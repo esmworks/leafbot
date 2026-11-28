@@ -2,7 +2,7 @@ import { BRAND_COLOR, isLocale } from '@leafbot/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Plus } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppMascot } from '@/components/AppMascot';
 import { Wallpaper } from '@/components/Wallpaper';
 import { Button } from '@/components/ui/button';
@@ -32,7 +32,8 @@ import { screenBotOf } from '@/lib/screen';
 import { takeLinkedThread } from '@/lib/threadLink';
 import { desktop } from '@/lib/desktop';
 import { useLayout } from '@/lib/layout';
-import { useBots, useRooms, useSession, useSettings } from '@/lib/queries';
+import { chatsToPrefetch, prefetchChats } from '@/lib/prefetchChats';
+import { useBots, useRooms, useSession, useSettings, useSummaries } from '@/lib/queries';
 import { connectRealtime } from '@/lib/realtime';
 import { viaTunnel } from '@/lib/transport';
 import { PANEL_WIDTH, useUi } from '@/lib/store';
@@ -251,6 +252,16 @@ function Workspace() {
   useUnreadTracking();
   // Once the first screen is up, a page served from afar fetches the rest while idle.
   useEffect(() => preloadWhenIdle(LAZY_SCREENS), []);
+  // Over the tunnel, the conversations a click is likeliest to open next are read ahead once the
+  // page is live, so they open at once rather than after their answer comes back.
+  const live = useUi((s) => s.connection.kind === 'live');
+  const { data: summaries } = useSummaries();
+  const stopPrefetch = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (stopPrefetch.current || !live || !summaries || !viaTunnel()) return;
+    stopPrefetch.current = prefetchChats(qc, chatsToPrefetch(summaries, useUi.getState().botId));
+  }, [live, summaries, qc]);
+  useEffect(() => () => stopPrefetch.current?.(), []);
   // ⌘, opens the settings; their own page takes over once it is loaded, and until then this does.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { encodeRt } from '@leafbot/shared/tunnel';
 import type { Channel } from './channel';
 import { RtSocket } from './rt';
 
@@ -40,5 +41,25 @@ describe('RtSocket', () => {
     } finally {
       process.off('unhandledRejection', unhandled);
     }
+  });
+
+  it('opens before it passes on a message that came while the channel opened', async () => {
+    const ch: Channel = {
+      label: 'rt',
+      bufferedAmount: 0,
+      send() {},
+      close() {},
+      // The channel kept Engine.IO's open packet and hands it over to the first listener.
+      onMessage: (cb) => {
+        for (const piece of encodeRt('0{"sid":"a"}')) cb(piece);
+      },
+      onClose() {},
+      onDrain() {},
+    };
+    const seen: string[] = [];
+    const socket = new RtSocket(() => Promise.resolve(ch));
+    socket.onopen = () => seen.push('open');
+    socket.onmessage = () => seen.push('message');
+    await vi.waitFor(() => expect(seen).toEqual(['open', 'message']));
   });
 });

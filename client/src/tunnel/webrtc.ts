@@ -56,10 +56,22 @@ export function sdpFingerprint(sdp: string | undefined): string {
   return m[1]!;
 }
 
-/** One `RTCDataChannel` as a `Channel`; resolves once it is open. */
+/**
+ * One `RTCDataChannel` as a `Channel`; resolves once it is open. The server speaks first on some
+ * channels (Socket.IO's open packet on `rt`), and the browser may hand over that message before
+ * the channel's `open` event, so before anyone listens: messages are kept until the first listener
+ * comes. Lost, Socket.IO would wait out its 20-second timeout before trying again.
+ */
 export function dataChannel(dc: RTCDataChannel): Promise<Channel> {
   dc.binaryType = 'arraybuffer';
   dc.bufferedAmountLowThreshold = BUFFER_LOW;
+  const early: (string | Uint8Array)[] = [];
+  let listeners: ((m: string | Uint8Array) => void)[] | null = null;
+  dc.addEventListener('message', (e: MessageEvent<string | ArrayBuffer>) => {
+    const m = typeof e.data === 'string' ? e.data : new Uint8Array(e.data);
+    if (!listeners) early.push(m);
+    else for (const cb of listeners) cb(m);
+  });
   const ch: Channel = {
     label: dc.label,
     get bufferedAmount() {
@@ -70,10 +82,11 @@ export function dataChannel(dc: RTCDataChannel): Promise<Channel> {
       else dc.send(d as Uint8Array<ArrayBuffer>);
     },
     close: () => dc.close(),
-    onMessage: (cb) =>
-      dc.addEventListener('message', (e: MessageEvent<string | ArrayBuffer>) =>
-        cb(typeof e.data === 'string' ? e.data : new Uint8Array(e.data)),
-      ),
+    onMessage: (cb) => {
+      if (listeners) return void listeners.push(cb);
+      listeners = [cb];
+      for (const m of early.splice(0)) cb(m);
+    },
     onClose: (cb) => dc.addEventListener('close', () => cb()),
     onDrain: (cb) => dc.addEventListener('bufferedamountlow', () => cb()),
   };

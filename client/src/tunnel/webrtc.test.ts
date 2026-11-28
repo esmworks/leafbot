@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { connectPeer, remoteCandidate } from './webrtc';
+import { connectPeer, dataChannel, remoteCandidate } from './webrtc';
 
 /** The relay's side of the signalling socket: what the browser sent, and a way to answer. */
 class FakeSocket extends EventTarget {
@@ -182,5 +182,21 @@ describe('remote candidates', () => {
       code: 'failed',
       detail: 'answer: Failed to set remote answer sdp',
     });
+  });
+});
+
+describe('data channels', () => {
+  it('keeps a message that came before the channel opened for the first listener', async () => {
+    const dc = new FakeChannel('rt');
+    const opening = dataChannel(dc as unknown as RTCDataChannel);
+    // The server's first word, handed over by the browser ahead of the open event.
+    dc.dispatchEvent(new MessageEvent('message', { data: new Uint8Array([1, 2]).buffer }));
+    dc.readyState = 'open';
+    dc.dispatchEvent(new Event('open'));
+    const ch = await opening;
+    const got: (string | Uint8Array)[] = [];
+    ch.onMessage((m) => got.push(m));
+    dc.dispatchEvent(new MessageEvent('message', { data: 'next' }));
+    expect(got).toEqual([new Uint8Array([1, 2]), 'next']);
   });
 });

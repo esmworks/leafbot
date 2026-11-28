@@ -32,8 +32,15 @@ export class RtSocket {
   private attach(ch: Channel) {
     if (this.readyState !== 0) return ch.close();
     this.ch = ch;
+    // Open before the first message, as a WebSocket is: the channel hands over the messages that
+    // came while it opened as soon as it is listened to, and Engine.IO, given its open packet
+    // before `onopen`, holds back its reply until the next ping, 25 seconds later.
+    this.readyState = 1;
+    this.onopen?.();
+    if (this.readyState !== 1) return;
     const pieces = new RtAssembler();
     ch.onMessage((raw) => {
+      if (this.readyState !== 1) return;
       let m: string | Uint8Array | null;
       try {
         if (typeof raw === 'string') throw new Error('text piece');
@@ -46,8 +53,6 @@ export class RtSocket {
       this.onmessage?.({ data });
     });
     ch.onClose(() => this.finish());
-    this.readyState = 1;
-    this.onopen?.();
   }
 
   send(data: Data) {

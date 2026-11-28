@@ -56,6 +56,8 @@ interface DesktopBridge {
   account?: DesktopAccount;
   /** On the page of the account's servers only: this computer, for the bots of the server shown. Missing in older shells. */
   computer?: DesktopComputer;
+  /** On the page of the account's servers only: what it showed last of each server, kept encrypted. Missing in older shells. */
+  kept?: DesktopKept;
 }
 
 /**
@@ -68,6 +70,13 @@ export type DesktopComputerState = {
   server: string | null;
   on: boolean;
 };
+
+/** What the page of an account server showed last, kept by the desktop app while someone is signed in. */
+export interface DesktopKept {
+  read(serverId: string): Promise<string | null>;
+  write(serverId: string, text: string): Promise<boolean>;
+  forget(serverId: string): Promise<void>;
+}
 
 export interface DesktopComputer {
   state(): Promise<DesktopComputerState | null>;
