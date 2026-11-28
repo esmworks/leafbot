@@ -20,7 +20,6 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { schema } from '../db';
-import type { TurnStep } from '../db/schema';
 import { atLeast } from '../services/access';
 import { redactSecrets } from '../services/secrets';
 import { saveUpload } from '../uploads';
@@ -67,6 +66,7 @@ import { catastrophic, readsOnlyLine } from './safety';
 import { confinedWrite, ownBoxStep } from './own-box';
 import { SubagentCards } from './subagent-cards';
 import { isRehearsalRead } from './rehearsal';
+import { KeptSteps } from './kept-steps';
 import { TurnWatchdog, type Stall } from './watchdog';
 import type { Services } from '../services';
 import { OWNER_ID } from '../users';
@@ -1640,8 +1640,13 @@ export class TurnManager {
       board,
       canary: canaryToken,
     });
+    // The steps of the turn as they are kept on its row (see `keepStep` below), each marked once
+    // it is known to have been refused or to have failed.
+    const kept = new KeptSteps(MAX_KEPT_STEPS);
+    const steps = kept.list;
     const allTools = [
       ...this.services.tools.forTurn({
+        onToolError: (name, input) => kept.mark(toolPermName({ name }), input, 'failed'),
         bot,
         thread,
         turn,
@@ -1791,7 +1796,6 @@ export class TurnManager {
     /** The reason to refuse a step when it trips a wire (or one already did); null to go on. */
     // The steps of the turn as they are kept on its row, for reading later how the bot goes about
     // a kind of task. What a step was given is cut short and loses anything that looks like a secret.
-    const steps: TurnStep[] = [];
     const keepStep = (ask: { toolName: string; input: Record<string, unknown> }) => {
       if (steps.length >= MAX_KEPT_STEPS) return;
       const tool = ask.toolName.split('__').at(-1) || ask.toolName;
@@ -1804,7 +1808,7 @@ export class TurnManager {
       const detail = said.detail
         ? redactSecrets(truncate(said.detail, STEP_DETAIL_CHARS), t('memory.redacted')).text
         : '';
-      steps.push({ tool, step: said.step, ...(detail && { detail }) });
+      kept.keep(ask.toolName, ask.input, { tool, step: said.step, ...(detail && { detail }) });
     };
     const screen = async (ask: { toolName: string; input: Record<string, unknown> }) => {
       if (tripped) return t('turn.canaryRefused');
@@ -2476,6 +2480,7 @@ export class TurnManager {
           const refused = await screen(ask);
           if (refused) return { behavior: 'deny', message: refused };
           const { let: letThrough, ...answer } = await canUseTool(ask);
+          if (answer.behavior === 'deny') kept.mark(ask.toolName, ask.input, 'refused');
           // A step that changes something goes into the bot's list, with what let it through.
           if (answer.behavior === 'allow' && letThrough) {
             const step = ask.toolName === 'mcp__leafbot__run_command' ? 'Bash' : ask.toolName;
@@ -2539,6 +2544,7 @@ export class TurnManager {
           looped ??= { tool, count };
           controller.abort();
         },
+        onToolFailure: (tool, input) => kept.mark(tool, input, 'failed'),
         onActivity: (tool) => {
           watchdog.activity(tool);
           if (tool) {

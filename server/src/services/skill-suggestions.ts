@@ -97,8 +97,12 @@ interface Task extends Request {
   steps: TurnStep[];
 }
 
-/** The working steps of a turn: those that are not the bot's own bookkeeping. */
-export const workSteps = (steps: readonly TurnStep[]) => steps.filter((s) => !BOOKKEEPING.has(s.tool));
+/**
+ * The working steps of a turn: those that are not the bot's own bookkeeping, and that were not
+ * refused or failed, so a skill is written from the steps that did the work.
+ */
+export const workSteps = (steps: readonly TurnStep[]) =>
+  steps.filter((s) => !BOOKKEEPING.has(s.tool) && !s.outcome);
 
 /** The skill the model wrote from the examples; anything unclear is none. */
 export function parseSkill(text: string): { name: string; description: string; body: string } | null {

@@ -497,7 +497,10 @@ export class ClaudeEngine implements Engine {
     }
     const hidden = [home, ...(this.opts.hidden ?? [])];
     if (this.opts.configDir) hidden.push(this.opts.configDir);
-    const failures = failureStreak((tool, count) => req.onRepeatedFailure?.(tool, count));
+    const failures = failureStreak(
+      (tool, count) => req.onRepeatedFailure?.(tool, count),
+      (tool, input) => req.onToolFailure?.(tool, input),
+    );
     const { options: base, credential } = await this.baseOptions();
     // A key sent to another Anthropic-compatible service: its errors name that service, not Claude,
     // so an empty balance there is not looked for in Claude's own account.
