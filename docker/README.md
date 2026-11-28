@@ -2,7 +2,8 @@
 
 ## Tek komutla kurulum
 
-Boş bir Ubuntu (22.04 ve sonrası) ya da Debian (12 ve sonrası) sunucuda, en az 2 GB bellekle (4 GB önerilir):
+Ubuntu (22.04 ve sonrası) ya da Debian (12 ve sonrası) bir sunucuda, en az 2 GB bellekle (4 GB önerilir). Sunucu boş
+olabilir ya da Dokploy, Coolify gibi bir panel çalıştırıyor olabilir (bkz. "Panelin olduğu sunucuda"):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/esmworks/leafbot/main/docker/install.sh | sudo bash -s -- --lang tr
@@ -17,9 +18,10 @@ curl -fsSL https://raw.githubusercontent.com/esmworks/leafbot/main/docker/instal
 5. Hazır imajları indirir; o sürümün imajı yoksa sunucuda derler (10–20 dakika, 4 GB'tan az bellekte yarıda
    kalabilir).
 6. Kapsayıcıları `compose.yml` ile `compose.vps.yml` birlikte başlatır. İkincisi Caddy'yi ekler; Caddy 80 ve 443
-   numaralı bağlantı noktalarında dinler ve Let's Encrypt sertifikasını kendisi alıp yeniler.
+   numaralı bağlantı noktalarında dinler ve Let's Encrypt sertifikasını kendisi alıp yeniler. Bu portları başka
+   bir program kullanıyorsa Caddy başlatılmaz (bkz. "Panelin olduğu sunucuda").
 7. `firewall.sh` kurallarını uygular ve her açılışta ve Docker her yeniden başladığında yeniden uygulayan
-   `leafbot-firewall` systemd servisini kurar. `ufw` açıksa 80 ve 443'e izin verir.
+   `leafbot-firewall` systemd servisini kurar. Caddy varsa ve `ufw` açıksa 80 ve 443'e izin verir.
 8. Adresi ve erişim anahtarını yazar.
 
 Alan adı verilmezse sunucunun genel IP adresinden bir ad kullanılır: `203.0.113.7` için `203-0-113-7.sslip.io`. Kurulu
@@ -31,6 +33,7 @@ bir sunucu güncellemede adını korur. Kendi alan adınız varsa önce DNS kayd
 | `--domain AD`          | Sunucunun alan adı                                                      |
 | `--version vX.Y.Z`     | Kurulacak sürüm (varsayılan: en son sürüm)                              |
 | `--computer`           | Botların bilgisayarını açar (8 GB önerilir); `--no-computer` kapatır    |
+| `--no-web`             | Caddy'siz, web sayfasız kurar; `--web` Caddy'yi açar                    |
 | `--access-key ANAHTAR` | Erişim anahtarını siz seçin (en az 24 karakter: harf, rakam, `- _ . ~`) |
 | `--dir KLASÖR`         | Kurulum klasörü (varsayılan: `/opt/leafbot`)                            |
 | `--lang tr`            | İletiler Türkçe                                                         |
@@ -69,6 +72,24 @@ bağlanır. Kurulu bir sunucu da aynı yolla bağlanabilir: `echo KOD | sudo lea
 dist/index.mjs login --code` ve ardından `sudo leafbot restart`.
 
 `update` seçenek alır: `sudo leafbot update --computer` botların bilgisayarını sonradan açar.
+
+### Panelin olduğu sunucuda
+
+Dokploy, Coolify ya da bir web sunucusu (nginx, Apache) 80 ve 443 numaralı bağlantı noktalarını kullanıyorsa aynı
+komut (hesaptan kurulum koduyla olanı da) Leaf Bot'u o programın yanına, ona dokunmadan kurar:
+
+- Caddy başlatılmaz ve sunucunun web sayfası olmaz. Uygulama, telefon ve www.leafbot.app/bots sunucuya Leaf Bot
+  hesabı üzerinden ulaşır; bunun için port açılmaz, alan adı da gerekmez. Bu yüzden `--domain` bu durumda kurulumu
+  durdurur; alan adını panelden bağlamak için bkz. "Dokploy ve benzeri paneller".
+- Sunucu daha önce hiç başlamadıysa, makinedeki başka kurulumların kullanmadığı bir port (`127.0.0.1:4319`, doluysa
+  4329, 4339, …) ve köprü (`leafbot0`, doluysa `leafbot1`, …) seçer ve bunları `docker/.env`'e yazar. Panelden
+  kurulmuş başka Leaf Bot sunucuları olan bir makinede de böyle çakışmaz.
+- Kurulum klasörü `/opt/leafbot`'tur ve panel bu kurulumu görmez; güncelleme panelden değil `sudo leafbot update` ile
+  yapılır.
+
+Seçim `docker/.env` içinde `LEAFBOT_EDGE` (`caddy` ya da `none`) olarak saklanır ve güncellemelerde korunur. Portlara
+bakmadan seçmek için `--no-web` ya da `--web` verin; `--web` portlar doluyken kurulumu durdurur. Bu seçenekleri
+yalnızca onları tanıyan sürümler kabul eder; daha eski bir `--version` ile vermeyin.
 
 ### Sunucuyu oluştururken (cloud-init)
 
@@ -486,8 +507,10 @@ Panel güvenlik duvarını kurmaz. Yayından sonra her kurulum için, kendi köp
 sudo BRIDGE=leafbot0 /etc/dokploy/compose/<uygulama>/code/docker/firewall.sh
 ```
 
-Kurallar köprüye göre eklenir; iki kurulumun kuralları birbirini silmez, başka kapsayıcıların trafiğine de
-dokunmaz. Yeniden başlatmadan sonra da kalmaları için her kuruluma bir servis yazın; Docker yeniden
+Her köprünün kendi zincirleri vardır (`LEAFBOT-OUT-<köprü>`, `LEAFBOT-IN-<köprü>`); iki kurulumun kuralları ve
+`HOST_PORTS` değerleri birbirini silmez, başka kapsayıcıların trafiğine de dokunmaz. Önceki sürümlerin bütün
+köprülerin paylaştığı `LEAFBOT-EGRESS` ve `LEAFBOT-INPUT` zincirleri, her kurulumun betiği yeni sürümle bir kez
+çalışınca o köprüden ayrılır; hiçbir köprü kullanmayınca silinir. Yeniden başlatmadan sonra da kalmaları için her kuruluma bir servis yazın; Docker yeniden
 başladığında da çalışır, panel yeniden yayınlayınca köprü aynı adla geri geldiği için kurallar geçerli kalır:
 
 ```bash

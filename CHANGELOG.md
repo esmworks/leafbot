@@ -3,6 +3,25 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## Unreleased
+
+### Changed
+
+- The one-line server install (`docker/install.sh`, and the command on the account's "Add a server" page) also
+  works on a server that runs a hosting panel such as Dokploy or Coolify, or a web server. When another program
+  holds ports 80 and 443, it installs without Caddy and without a web page of the server's own, leaving that
+  program alone; the app, the phone and www.leafbot.app reach the server through the account as before. A server
+  that has never started takes a loopback port and a network bridge no other installation on the host uses.
+  `--no-web` and `--web` make the choice instead of the ports, and an installation keeps it on updates.
+
+### Fixed
+
+- Several installations on one host no longer share their egress firewall chains. Each run of `docker/firewall.sh`
+  emptied the shared chains and refilled them with its own `HOST_PORTS`, so the last installation to run decided
+  which host ports all of them could reach, and one without `HOST_PORTS` cut the others off from a TURN server on
+  the same host. Each bridge now has chains of its own; the shared ones are left once every installation has run
+  the new script.
+
 ## 0.10.4 — 2026-11-29
 
 ### Added

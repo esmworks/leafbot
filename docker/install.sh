@@ -9,6 +9,12 @@
 #
 # Without --domain the server gets an sslip.io name made from its public IPv4 address.
 #
+# On a server where another program already answers on ports 80 and 443, such as the proxy of a hosting
+# panel (Dokploy, Coolify) or a web server, it installs without Caddy and without a web page of its own:
+# the app, the phone and www.leafbot.app reach the server through the Leaf Bot account, which needs no
+# port. It also takes a loopback port and a network bridge that no other installation on the host uses.
+# --web and --no-web make that choice instead of the ports.
+#
 # The account's "Add a server" page gives the same command with an install code in a line before the
 # script, so the server joins the account at the end of the install and nobody types anything:
 #
@@ -32,6 +38,9 @@ COMMAND=install
 DOMAIN=
 VERSION=
 COMPUTER=
+# caddy or none, from --web or --no-web; EDGE is the choice this run makes (see choose_edge).
+WEB=
+EDGE=
 ACCESS_KEY=
 STAGE2=
 REF=
@@ -77,6 +86,10 @@ Seçenekler:
   --version vX.Y.Z   Kurulacak sürüm (varsayılan: en son sürüm)
   --computer         Botların bilgisayarını açar (8 GB bellek önerilir)
   --no-computer      Botların bilgisayarını kapatır
+  --no-web           Caddy'siz ve web sayfasız kurar; sunucuya Leaf Bot hesabınızdan ulaşırsınız.
+                     80 ya da 443'ü başka bir program (ör. Dokploy, Coolify) kullanıyorsa kendiliğinden
+                     böyle kurulur.
+  --web              Caddy ile 80 ve 443'te web sayfası açar (boş sunucuda varsayılan)
   --access-key ANAHTAR
                      Erişim anahtarını siz verin (en az 24 karakter; harf, rakam, - _ . ~).
                      Verilmezse rastgele üretilir.
@@ -108,6 +121,10 @@ Options:
   --version vX.Y.Z   Release to install (default: the latest release)
   --computer         Turn on the bots' desktops (8 GB of memory recommended)
   --no-computer      Turn off the bots' desktops
+  --no-web           Install without Caddy and without a web page; you reach the server through your
+                     Leaf Bot account. Chosen by itself when another program (e.g. Dokploy, Coolify)
+                     uses port 80 or 443.
+  --web              Serve a web page through Caddy on ports 80 and 443 (the default on a bare server)
   --access-key KEY   Choose the access key yourself (at least 24 characters: letters, digits, - _ . ~).
                      Without it, a random one is made.
   --dir FOLDER       Installation folder (default: /opt/leafbot)
@@ -155,6 +172,14 @@ parse_args() {
         ;;
       --no-computer)
         COMPUTER=0
+        shift
+        ;;
+      --web)
+        WEB=caddy
+        shift
+        ;;
+      --no-web)
+        WEB=none
         shift
         ;;
       --sslip)
@@ -239,6 +264,8 @@ compose_base() {
 compose() {
   compose_base
   local args=("${BASE[@]}")
+  # Caddy runs unless the installation was made without a web page; one from before the setting has it.
+  [ "$(get_env LEAFBOT_EDGE)" = none ] || args+=(--profile caddy)
   [ "$(get_env LEAFBOT_COMPUTER)" != 1 ] || args+=(--profile computer)
   [ "$(get_env LEAFBOT_WARP)" != 1 ] || args+=(--profile warp)
   docker compose "${args[@]}" "$@"
@@ -262,7 +289,12 @@ manage() {
       local port
       port=$(get_env LEAFBOT_PORT)
       if curl -fsS --max-time 5 "http://127.0.0.1:${port:-4319}/api/health" >/dev/null 2>&1; then
-        say "Sunucu yanıt veriyor: https://$(get_env LEAFBOT_DOMAIN)" "The server answers: https://$(get_env LEAFBOT_DOMAIN)"
+        if [ "$(get_env LEAFBOT_EDGE)" = none ]; then
+          say "Sunucu yanıt veriyor (web sayfası yok; hesabınızdan ulaşılır)." \
+            "The server answers (no web page; reached through your account)."
+        else
+          say "Sunucu yanıt veriyor: https://$(get_env LEAFBOT_DOMAIN)" "The server answers: https://$(get_env LEAFBOT_DOMAIN)"
+        fi
       else
         warn "Sunucu yanıt vermiyor; kayıtlara bakın: leafbot logs" "The server does not answer; see the logs: leafbot logs"
       fi
@@ -433,24 +465,103 @@ public_ipv4() {
   [ -n "$ip" ] && ! is_private_ipv4 "$ip" && printf '%s' "$ip"
 }
 
+port_taken() {
+  ss -ltnH 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$1\$"
+}
+
+# The compose project this installation runs as: compose.yml names it leafbot, and one from before the
+# rename keeps yumakbot (see migrate_old_install).
+project_name() {
+  local project
+  project=$(get_env COMPOSE_PROJECT_NAME)
+  printf '%s' "${project:-leafbot}"
+}
+
+# This installation's containers of one service (-a: stopped ones too), found by the labels Docker
+# Compose puts on them. Not through compose: it answers nothing when it cannot read the settings, and an
+# installation would then take its own Caddy for another program.
+own_containers() {
+  local service=$1
+  shift
+  docker ps -q "$@" --filter "label=com.docker.compose.project=$(project_name)" \
+    --filter "label=com.docker.compose.project.working_dir=$DIR/docker" \
+    --filter "label=com.docker.compose.service=$service" 2>/dev/null || true
+}
+
+# Compose knows a project by its name only, and compose.yml fixes the name. Containers of that name
+# started from another folder (a server set up by hand, or from another clone) would be taken for this
+# installation's and replaced, database included, so the install stops instead.
+check_project_free() {
+  local dirs
+  dirs=$(docker ps -a --filter "label=com.docker.compose.project=$(project_name)" \
+    --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | sort -u | grep -vx "$DIR/docker" || true)
+  [ -z "$dirs" ] ||
+    die "Bu makinede '$(project_name)' adlı Leaf Bot kurulumu başka bir klasörden çalışıyor ($(printf '%s' "$dirs" | tr '\n' ' ')). Bu kurulum onu kendi kapsayıcıları sanıp veritabanıyla birlikte yeniden oluştururdu; hiçbir şeye dokunulmadı. O kurulumu kendi klasöründe güncelleyin ya da kaldırın." \
+      "A Leaf Bot installation named '$(project_name)' runs on this machine from another folder ($(printf '%s' "$dirs" | tr '\n' ' ')). This install would take its containers for its own and recreate them, database included; nothing was touched. Update that installation in its own folder, or remove it."
+}
+
+# Whether ports 80 and 443 can go to this installation's Caddy: free, or held by that Caddy already.
+web_ports_free() {
+  [ -z "$(own_containers caddy)" ] || return 0
+  ! port_taken 80 && ! port_taken 443
+}
+
+# EDGE=caddy: the server's own web page, through Caddy on ports 80 and 443 with a Let's Encrypt
+# certificate. EDGE=none: no web page; the app, the phone and www.leafbot.app reach the server through the
+# Leaf Bot account, which needs no port, so it can sit beside a hosting panel whose proxy holds 80 and 443.
+# The choice is saved, so an update keeps it. An installation from before the setting has a Caddy
+# container and keeps it; a fresh one, or one whose first install stopped before anything started, goes by
+# whether the ports are free.
+choose_edge() {
+  EDGE=$(get_env LEAFBOT_EDGE)
+  case $EDGE in caddy | none) ;; *) EDGE= ;; esac
+  [ -z "$WEB" ] || EDGE=$WEB
+  if [ -z "$EDGE" ]; then
+    if [ -n "$(own_containers caddy -a)" ] || web_ports_free; then
+      EDGE=caddy
+    elif [ -n "$DOMAIN" ]; then
+      die "80 ya da 443 numaralı bağlantı noktasını başka bir program kullanıyor (ör. Dokploy, Coolify, nginx), bu yüzden $DOMAIN adresi bu kurulumdan sunulamaz. --domain olmadan kurun: sunucuya Leaf Bot hesabınızdan ulaşırsınız. Alan adını panelinizden bağlamak için bkz. docker/README.md." \
+        "Another program uses port 80 or 443 (e.g. Dokploy, Coolify, nginx), so this installation cannot serve $DOMAIN. Install without --domain: you reach the server through your Leaf Bot account. To route the domain from your panel, see docker/README.md."
+    else
+      EDGE=none
+    fi
+  fi
+  if [ "$EDGE" = none ]; then
+    [ -z "$DOMAIN" ] ||
+      die "--domain web sayfası ister; --no-web ile birlikte verilmez." "--domain needs the web page; it does not go with --no-web."
+    say "Web sayfası olmadan kuruluyor (80 ve 443'e dokunulmaz); sunucuya Leaf Bot hesabınızdan ulaşırsınız." \
+      "Installing without a web page (ports 80 and 443 are left alone); you reach the server through your Leaf Bot account."
+  elif ! web_ports_free; then
+    die "80 ya da 443 numaralı bağlantı noktasını başka bir program kullanıyor (ör. Dokploy, Coolify, nginx). Onu kapatın ya da web sayfası olmadan kurun: --no-web" \
+      "Another program uses port 80 or 443 (e.g. Dokploy, Coolify, nginx). Stop it, or install without a web page: --no-web"
+  fi
+}
+
 choose_domain() {
   # An installed server keeps the address its apps and links already use.
   DOMAIN=${DOMAIN:-$(get_env LEAFBOT_DOMAIN)}
   local ip
   ip=$(public_ipv4 || true)
   if [ -z "$DOMAIN" ]; then
-    [ -n "$ip" ] ||
+    if [ -n "$ip" ]; then
+      DOMAIN="${ip//./-}.sslip.io"
+    elif [ "$EDGE" = none ]; then
+      # Without a web page the name only labels the server in the account.
+      DOMAIN=$(hostname)
+    else
       die "Bu sunucunun genel IPv4 adresi bulunamadı (NAT arkasında olabilir). --domain ile bu sunucuyu gösteren bir ad verin; alan adınız yoksa genel adresinizden: 1-2-3-4.sslip.io gibi." \
         "Could not find this server's public IPv4 address (it may be behind NAT). Give a name that points at it with --domain; without a domain, one made from the public address works: like 1-2-3-4.sslip.io."
-    DOMAIN="${ip//./-}.sslip.io"
+    fi
   fi
   DOMAIN=$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')
   DOMAIN=${DOMAIN#https://}
   DOMAIN=${DOMAIN#http://}
   DOMAIN=${DOMAIN%%/*}
   local name='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
+  [ "$EDGE" = caddy ] || name='^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$'
   [[ $DOMAIN =~ $name ]] ||
     die "Geçersiz alan adı: $DOMAIN" "Not a valid domain name: $DOMAIN"
+  [ "$EDGE" = caddy ] || return 0
   if [ -n "$ip" ] && command -v getent >/dev/null 2>&1; then
     local resolved
     resolved=$( (getent ahostsv4 "$DOMAIN" 2>/dev/null || true) | awk '{print $1}' | sort -u | tr '\n' ' ')
@@ -512,9 +623,18 @@ write_env() {
   # longer runs. Such a server keeps its name; the token for renewing it is of no use any more.
   [ -z "$(get_env LEAFBOT_NAME_TOKEN)" ] || set_env LEAFBOT_NAME_TOKEN ''
   [ -z "$(get_env LEAFBOT_NAMES_URL)" ] || set_env LEAFBOT_NAMES_URL ''
-  set_env LEAFBOT_PUBLIC_URL "https://$DOMAIN"
-  set_env LEAFBOT_ALLOWED_HOSTS "$DOMAIN"
-  set_env LEAFBOT_SECURE_COOKIES 1
+  set_env LEAFBOT_EDGE "$EDGE"
+  if [ "$EDGE" = caddy ]; then
+    set_env LEAFBOT_PUBLIC_URL "https://$DOMAIN"
+    set_env LEAFBOT_ALLOWED_HOSTS "$DOMAIN"
+    set_env LEAFBOT_SECURE_COOKIES 1
+  elif [ "$(get_env LEAFBOT_PUBLIC_URL)" = "https://$DOMAIN" ]; then
+    # The address an earlier run wrote for Caddy, which does not run now. One the person set (a domain
+    # routed from their panel) stays.
+    set_env LEAFBOT_PUBLIC_URL ''
+    set_env LEAFBOT_ALLOWED_HOSTS ''
+    set_env LEAFBOT_SECURE_COOKIES 0
+  fi
   [ -n "$(get_env LEAFBOT_PORT)" ] || set_env LEAFBOT_PORT 4319
   set_env LEAFBOT_VERSION "$IMAGE_TAG"
   local computer
@@ -528,21 +648,57 @@ write_env() {
   set_env LEAFBOT_INSTALL_LANG "$UI"
 }
 
-# Ports 80 and 443 must be free for Caddy, unless it is this installation's Caddy holding them.
-check_ports() {
-  [ -z "$(compose ps -q caddy 2>/dev/null)" ] || return 0
-  if ss -ltnH 2>/dev/null | awk '{print $4}' | grep -Eq '[:.](80|443)$'; then
-    die "80 ya da 443 numaralı bağlantı noktasını başka bir program kullanıyor (ör. nginx, Apache). Onu kapatın ya da Leaf Bot'u docker/README.md'deki elle kurulumla kendi ters vekilinizin arkasına koyun." \
-      "Another program uses port 80 or 443 (e.g. nginx, Apache). Stop it, or put Leaf Bot behind your own reverse proxy with the manual setup in docker/README.md."
+# A server that has never started takes a loopback port and a bridge no one else on the host uses: beside
+# a hosting panel, an installation run from the panel may already hold 4319 and leafbot0, and a bridge
+# name can belong to one network only. A server that has run keeps its own, which the check would
+# otherwise see as taken.
+claim_port_and_bridge() {
+  [ -z "$(own_containers leafbot -a)" ] || return 0
+  local port n bridge
+  # Networks outlive containers removed by hand; the bridge of this installation's own is not taken.
+  ! docker network inspect "$(project_name)_egress" >/dev/null 2>&1 || return 0
+  port=$(get_env LEAFBOT_PORT)
+  if port_taken "${port:=4319}"; then
+    local taken=$port
+    port=
+    for n in $(seq 4319 10 4419); do
+      port_taken "$n" || {
+        port=$n
+        break
+      }
+    done
+    [ -n "$port" ] ||
+      die "4319-4419 arasında boş bağlantı noktası yok; docker/.env içinde LEAFBOT_PORT verin." \
+        "No free port between 4319 and 4419; set LEAFBOT_PORT in docker/.env."
+    say "$taken numaralı bağlantı noktası kullanılıyor; sunucu 127.0.0.1:$port üzerinde dinleyecek." \
+      "Port $taken is in use; the server will listen on 127.0.0.1:$port."
+    set_env LEAFBOT_PORT "$port"
   fi
+  bridge=$(get_env LEAFBOT_BRIDGE)
+  bridge=${bridge:-leafbot0}
+  if ip link show "$bridge" >/dev/null 2>&1; then
+    bridge=
+    for n in $(seq 0 9); do
+      ip link show "leafbot$n" >/dev/null 2>&1 || {
+        bridge=leafbot$n
+        break
+      }
+    done
+    [ -n "$bridge" ] ||
+      die "leafbot0-leafbot9 köprülerinin hepsi kullanılıyor; docker/.env içinde LEAFBOT_BRIDGE verin." \
+        "The bridges leafbot0-leafbot9 are all in use; set LEAFBOT_BRIDGE in docker/.env."
+  fi
+  set_env LEAFBOT_BRIDGE "$bridge"
 }
 
 start_containers() {
   local server=ghcr.io/esmworks/leafbot-server:$IMAGE_TAG
   local computer=ghcr.io/esmworks/leafbot-computer:$IMAGE_TAG
   local build=()
+  local pull=(db)
+  [ "$EDGE" = none ] || pull+=(caddy)
   step "İmajlar indiriliyor" "Pulling the images"
-  compose pull --quiet db caddy
+  compose pull --quiet "${pull[@]}"
   if [[ $REF =~ ^v[0-9] ]] && docker pull --quiet "$server" >/dev/null 2>&1 &&
     { [ "$(get_env LEAFBOT_COMPUTER)" != 1 ] || docker pull --quiet "$computer" >/dev/null 2>&1; }; then
     :
@@ -551,10 +707,14 @@ start_containers() {
     warn "$REF için hazır imaj yok; imajlar bu sunucuda derleniyor. Bu 10-20 dakika sürer ve 4 GB'tan az bellekte yarıda kalabilir." \
       "There is no ready-made image for $REF; the images are built on this server. This takes 10-20 minutes and can fail with less than 4 GB of memory."
   fi
+  compose_base
   if [ "$(get_env LEAFBOT_COMPUTER)" != 1 ]; then
     # A desktop service left from an earlier installation with --computer.
-    compose_base
     docker compose "${BASE[@]}" --profile computer rm --stop --force computer >/dev/null 2>&1 || true
+  fi
+  if [ "$EDGE" = none ]; then
+    # Caddy left from an earlier installation with a web page, now made with --no-web.
+    docker compose "${BASE[@]}" --profile caddy rm --stop --force caddy >/dev/null 2>&1 || true
   fi
   step "Kapsayıcılar başlatılıyor" "Starting the containers"
   # --remove-orphans: the server's service was called yumakbot before the rename, and its old
@@ -624,7 +784,7 @@ EOF
   systemctl enable --quiet leafbot-firewall.service
   # The bridge exists only once the containers are up, so start_containers runs first.
   systemctl restart leafbot-firewall.service
-  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+  if [ "$EDGE" = caddy ] && command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
     ufw allow 80/tcp >/dev/null
     ufw allow 443/tcp >/dev/null
     ufw allow 443/udp >/dev/null
@@ -671,7 +831,12 @@ link_account() {
 summary() {
   printf '\n'
   say "Leaf Bot hazır." "Leaf Bot is ready."
-  say "  Adres:          https://$DOMAIN" "  Address:     https://$DOMAIN"
+  if [ "$EDGE" = caddy ]; then
+    say "  Adres:          https://$DOMAIN" "  Address:     https://$DOMAIN"
+  else
+    say "  Web sayfası:    yok; sunucuya Leaf Bot hesabınızdan ulaşırsınız" \
+      "  Web page:    none; you reach the server through your Leaf Bot account"
+  fi
   # Shown only on a terminal: when run from cloud-init the output lands in a log file.
   if [ -t 1 ]; then
     say "  Erişim anahtarı: $(get_env LEAFBOT_ACCESS_KEY)" "  Access key:  $(get_env LEAFBOT_ACCESS_KEY)"
@@ -730,16 +895,18 @@ main() {
   IMAGE_TAG=${IMAGE_TAG//\//-}
   check_resources
   ensure_docker
+  check_project_free
+  choose_edge
   choose_domain
   write_env
+  claim_port_and_bridge
   setup_apparmor
-  check_ports
   start_containers
   wait_healthy
   setup_host
   # Before the certificate: the code's 15 minutes are not spent waiting for it.
   link_account
-  wait_https
+  [ "$EDGE" = none ] || wait_https
   summary
 }
 
