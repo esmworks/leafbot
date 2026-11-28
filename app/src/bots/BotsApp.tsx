@@ -2,12 +2,14 @@ import { deviceKeysSupported, TunnelError, type Tunnel, type TunnelEndCode } fro
 import { ConnectError } from '@leafbot/client/webrtc';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, ExternalLink, Loader2, Server } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { App } from '@/App';
 import { AppMascot } from '@/components/AppMascot';
 import { Button } from '@/components/ui/button';
 import { useT, type MessageKey } from '@/i18n';
+import { desktop } from '@/lib/desktop';
+import { keepQueries, restoreKept } from '@/lib/keptQueries';
 import { useUi } from '@/lib/store';
 import { catchServerLinks, dropServerFiles } from '@/lib/server-files';
 import { useServerHost } from '@/lib/serverSwitch';
@@ -17,6 +19,9 @@ import { openServer } from './connect';
 import { passing, reconnect } from './reconnect';
 
 const LAST = 'leafbot.web.server';
+
+/** What a server's screens showed last, kept by the desktop app; the website keeps nothing. */
+const kept = desktop?.kept ?? null;
 
 /** Why a sign-in in the browser did not finish, as the desktop app says it. */
 type SignInFailure = 'expired' | 'rejected' | 'unreachable' | 'failed';
@@ -131,9 +136,13 @@ export function BotsApp() {
   const t = useT();
   const [view, setView] = useState<View>({ at: 'checking' });
   const qc = useQueryClient();
+  /** Stops keeping the open server's screens, dropping a write still waiting. */
+  const stopKeeping = useRef<(() => void) | null>(null);
 
   /** Leaves the server: nothing it answered stays for the next one. */
   const leave = useCallback(() => {
+    stopKeeping.current?.();
+    stopKeeping.current = null;
     setTunnel(null);
     dropServerFiles();
     qc.clear();
@@ -146,10 +155,14 @@ export function BotsApp() {
       const current = () => attempt.current === n;
       remember(server.id);
       setView({ at: 'connecting', servers, server });
+      // Read while the tunnel opens, which takes far longer.
+      const keptCopy = kept ? kept.read(server.id).catch(() => null) : Promise.resolve(null);
       const fail = (err: unknown, opened: boolean) => {
         if (!current()) return;
         if (opened) leave();
         const p = problemOf(err, opened);
+        // A server this person may no longer open keeps nothing of what it showed them.
+        if (p === 'access' || p === 'revoked') void kept?.forget(server.id).catch(() => undefined);
         if (p === 'signIn') toSignIn(setView);
         else if (p === 'accountDown') setView({ at: 'accountDown' });
         else setView({ at: 'problem', servers, server, problem: p });
@@ -180,17 +193,21 @@ export function BotsApp() {
         });
       };
       openServer(server, ended).then(
-        (tunnel) => {
+        async (tunnel) => {
+          const copy = await keptCopy;
           if (!current()) return tunnel.close();
           leave();
           opened = true;
           setTunnel(tunnel);
+          // What the server's screens showed last is drawn at once and read again behind it.
+          restoreKept(qc, copy);
+          if (kept) stopKeeping.current = keepQueries(qc, (text) => kept.write(server.id, text));
           setView({ at: 'open', servers, server, tunnel });
         },
         (err: unknown) => fail(err, false),
       );
     },
-    [leave],
+    [leave, qc],
   );
 
   const start = useCallback(
