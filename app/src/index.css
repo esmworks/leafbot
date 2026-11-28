@@ -460,6 +460,68 @@
   }
 }
 
+/* While a server opens, the bots run in from the left and stop side by side (see ArrivingBots).
+   Each one starts a full window to the left of its place, so it comes in from off screen. */
+.bot-arrive {
+  animation-name: bot-arrive;
+  animation-timing-function: cubic-bezier(0.22, 0.75, 0.32, 1);
+  animation-fill-mode: both;
+}
+@keyframes bot-arrive {
+  from {
+    transform: translateX(-100vw);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+/* Hops while running, leaning into the run; brakes, squashes on landing and stands up. The hops
+   come early, while the run is still fast. */
+.bot-run {
+  animation-name: bot-run;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  transform-origin: 50% 100%;
+}
+@keyframes bot-run {
+  0% {
+    transform: translateY(0) rotate(10deg);
+  }
+  9% {
+    transform: translateY(-14px) rotate(10deg);
+  }
+  18% {
+    transform: translateY(0) rotate(10deg);
+  }
+  28% {
+    transform: translateY(-11px) rotate(8deg);
+  }
+  38% {
+    transform: translateY(0) rotate(8deg);
+  }
+  50% {
+    transform: translateY(-7px) rotate(5deg);
+  }
+  62% {
+    transform: translateY(0) rotate(3deg);
+  }
+  76% {
+    transform: translateY(0) rotate(-6deg) scale(1.08, 0.9);
+  }
+  88% {
+    transform: translateY(-3px) rotate(1deg) scale(0.97, 1.04);
+  }
+  100% {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-arrive,
+  .bot-run {
+    animation: none !important;
+  }
+}
+
 /* A message the search led to. */
 ::highlight(chat-find) {
   background-color: color-mix(in oklab, #facc15 55%, transparent);
