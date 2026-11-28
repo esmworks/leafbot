@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eventWindow, eventWindows, planWindows } from '../src/engine/claude';
 import { testServer, type TestServer } from './helpers';
 
+const NOW0 = '2026-11-18T00:00:00.000Z';
+
 describe('Claude planının kullanım pencereleri', () => {
   it('CLI cevabındaki yüzdeleri 0–1 arasına çevirir, bilinmeyen biçimi boş sayar', () => {
     expect(
@@ -136,8 +138,8 @@ describe('Claude planının kullanım pencereleri', () => {
       ]);
       let report = (await t.api<UsageReport>('GET', '/api/usage?days=7')).body;
       expect(report.plan?.windows).toEqual([
-        { kind: 'five_hour', used: 0.5, resetsAt: '2026-11-18T02:00:00.000Z' },
-        { kind: 'seven_day', used: 0.1, resetsAt: '2026-11-20T00:00:00.000Z' },
+        { kind: 'five_hour', used: 0.5, resetsAt: '2026-11-18T02:00:00.000Z', seenAt: NOW0 },
+        { kind: 'seven_day', used: 0.1, resetsAt: '2026-11-20T00:00:00.000Z', seenAt: NOW0 },
       ]);
 
       t.now.value = new Date('2026-11-18T03:00:00.000Z');
@@ -155,8 +157,40 @@ describe('Claude planının kullanım pencereleri', () => {
       const res = await member.api<{ plan: UsageReport['plan'] }>('GET', '/api/usage/plan');
       expect(res.status).toBe(200);
       expect(res.body.plan?.windows).toEqual([
-        { kind: 'five_hour', used: 0.25, resetsAt: '2026-11-18T02:00:00.000Z' },
+        { kind: 'five_hour', used: 0.25, resetsAt: '2026-11-18T02:00:00.000Z', seenAt: NOW0 },
       ]);
+    });
+
+    it('ChatGPT penceresi Claude’unkinin yanında durur, onu silmez; sınırlı sıklıkta okunur', async () => {
+      await t.services.usage.notePlan([
+        { kind: 'five_hour', used: 0.3, resetsAt: '2026-11-18T02:00:00.000Z' },
+      ]);
+      let asked = 0;
+      let token: string | null = 'jeton';
+      t.services.usage.chatgptToken = async () => token;
+      t.services.usage.chatgptFetch = (async () => {
+        asked++;
+        return new Response(
+          JSON.stringify({
+            rate_limit: {
+              primary_window: { used_percent: 60, limit_window_seconds: 18000, reset_after_seconds: 7200 },
+            },
+          }),
+        );
+      }) as unknown as typeof fetch;
+      await t.services.usage.refreshChatgpt();
+      await t.services.usage.refreshChatgpt();
+      expect(asked).toBe(1);
+      const res = await t.api<{ plan: UsageReport['plan'] }>('GET', '/api/usage/plan');
+      expect(res.body.plan?.windows.map((w) => [w.provider ?? 'claude', w.kind, w.used])).toEqual([
+        ['claude', 'five_hour', 0.3],
+        ['chatgpt', 'five_hour', 0.6],
+      ]);
+      // Signed out: nothing is asked.
+      token = null;
+      t.now.value = new Date('2026-11-18T01:00:00.000Z');
+      await t.services.usage.refreshChatgpt();
+      expect(asked).toBe(1);
     });
 
     it('aynı anda çalışacak tur sayısını ayardan alır, 0 sunucunun sayısıdır', async () => {

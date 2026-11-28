@@ -367,6 +367,8 @@ export const tr = {
   'usage.offers.checks': '{count} sohbete bakıldı; maliyeti {cost}; yapılan öneri: {found}',
   'usage.parallel': 'Aynı anda çalışan',
   'usage.plan': 'Claude planı',
+  'usage.plan.chatgpt': 'ChatGPT planı',
+  'usage.plan.window': '{minutes} dakikalık pencere',
   'usage.plan.five_hour': '5 saatlik pencere',
   'usage.plan.seven_day': 'Haftalık',
   'usage.plan.seven_day_opus': 'Haftalık, Opus',
@@ -376,9 +378,11 @@ export const tr = {
   'usage.plan.hint':
     'Çizgi pencerenin ne kadarının geçtiğini gösterir; çubuk çizgiyi geçtiyse plan, pencere bitmeden dolacak hızda kullanılıyor.',
   'usage.plan.seen': 'Son Claude turundaki bilgi: {time}',
+  'usage.plan.seen.chatgpt': 'ChatGPT’den son okunan: {time}',
   'planMeter.used': '%{percent} kullanıldı',
   'planMeter.none': 'Sınıra ulaşıldı',
   'planMeter.label': 'Claude planı: %{percent} kullanıldı ({window})',
+  'planMeter.label.chatgpt': 'ChatGPT planı: %{percent} kullanıldı ({window})',
   'usage.parallel.hint':
     'Botların aynı anda en fazla kaç işi yürüttüğü. Azı harcamayı yavaşlatır, fazlası daha çok işi birlikte bitirir; geri kalanlar sırada bekler.',
   'usage.parallel.default': 'Varsayılan ({count})',

@@ -1,5 +1,6 @@
 import {
   PlanWindow,
+  planWindowKey,
   type Bot,
   wallClock,
   zonedTime,
@@ -14,6 +15,7 @@ import type { Ctx } from '../context';
 import { schema } from '../db';
 import { BACKGROUND_CALLS } from '../db/schema';
 import { newId } from '../util';
+import { fetchChatgptWindows } from './chatgptPlan';
 import type { SettingsService } from './settings';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -167,8 +169,8 @@ export class UsageService {
   private async writePlan(windows: PlanWindow[]) {
     const now = this.clock().toISOString();
     const before = await this.plan(false);
-    const byKind = new Map((before?.windows ?? []).map((w) => [w.kind, w]));
-    for (const w of windows) byKind.set(w.kind, PlanWindow.parse(w));
+    const byKind = new Map((before?.windows ?? []).map((w) => [planWindowKey(w), w]));
+    for (const w of windows) byKind.set(planWindowKey(w), PlanWindow.parse({ ...w, seenAt: now }));
     const value = { at: now, windows: [...byKind.values()].slice(0, 12) };
     await this.ctx.db
       .insert(schema.kv)
@@ -176,6 +178,32 @@ export class UsageService {
       .onConflictDoUpdate({ target: schema.kv.key, set: { value } });
     // The chat's plan meter shows what is left as it changes.
     this.ctx.bus.refresh({ scope: 'plan' });
+  }
+
+  /** The ChatGPT sign-in's token, or null when not signed in; set where the services are joined. */
+  chatgptToken: () => Promise<string | null> = async () => null;
+  /** Fetches the ChatGPT plan's usage; replaceable in tests. */
+  chatgptFetch: typeof fetch = (...a) => fetch(...a);
+  private chatgptAskedAt = 0;
+  private static readonly CHATGPT_EVERY_MS = 5 * 60_000;
+
+  /**
+   * Reads the ChatGPT plan's usage windows with the person's sign-in and keeps them beside
+   * Claude's, at most every few minutes (also when the answer was empty, so a token the service
+   * does not take is not asked again and again). Never throws: a turn does not wait for it.
+   */
+  async refreshChatgpt(force = false): Promise<void> {
+    try {
+      const now = this.clock().getTime();
+      if (!force && now - this.chatgptAskedAt < UsageService.CHATGPT_EVERY_MS) return;
+      const token = await this.chatgptToken();
+      if (!token) return;
+      this.chatgptAskedAt = now;
+      const windows = await fetchChatgptWindows(token, this.chatgptFetch);
+      if (windows.length) await this.notePlan(windows);
+    } catch (err) {
+      console.warn(`Could not read the ChatGPT plan's usage: ${String(err)}`);
+    }
   }
 
   /**

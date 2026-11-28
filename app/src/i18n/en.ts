@@ -388,6 +388,8 @@ export const en: Catalog<MessageKey> = {
   },
   'usage.parallel': 'Working at once',
   'usage.plan': 'Claude plan',
+  'usage.plan.chatgpt': 'ChatGPT plan',
+  'usage.plan.window': '{minutes}-minute window',
   'usage.plan.five_hour': '5-hour window',
   'usage.plan.seven_day': 'Weekly',
   'usage.plan.seven_day_opus': 'Weekly, Opus',
@@ -397,9 +399,11 @@ export const en: Catalog<MessageKey> = {
   'usage.plan.hint':
     'The line shows how much of the window has passed; a bar past it uses the plan up before the window ends.',
   'usage.plan.seen': 'As the last Claude turn saw it: {time}',
+  'usage.plan.seen.chatgpt': 'As last read from ChatGPT: {time}',
   'planMeter.used': '{percent}% used',
   'planMeter.none': 'Limit reached',
   'planMeter.label': 'Claude plan: {percent}% used ({window})',
+  'planMeter.label.chatgpt': 'ChatGPT plan: {percent}% used ({window})',
   'usage.parallel.hint':
     'The most work the bots carry on at the same time. Fewer spends more slowly, more gets more done together; the rest waits in line.',
   'usage.parallel.default': 'Default ({count})',

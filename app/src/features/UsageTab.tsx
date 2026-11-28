@@ -5,6 +5,8 @@ import {
   TURN_STEPS,
   USAGE_RANGES,
   type Bot,
+  type PlanProvider,
+  type PlanWindow,
   type StorageReport,
   type UsageRange,
   type UsageReport,
@@ -18,7 +20,7 @@ import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useT } from '@/i18n';
 import { useFormat } from '@/lib/format';
-import { PLAN_TONE_BAR, planLabel } from '@/lib/planUsage';
+import { PLAN_TONE_BAR, planLabel, seenAtOf, windowsOf } from '@/lib/planUsage';
 import { useBots, useSettings, useStorage, useUsage } from '@/lib/queries';
 import { withSaved } from '@/lib/savedChoice';
 import { useUi } from '@/lib/store';
@@ -328,15 +330,29 @@ function BackgroundNet({ calls }: { calls?: UsageReport['background'] }) {
  * past its line spends the plan faster than the window lasts.
  */
 function PlanUsage({ plan }: { plan?: UsageReport['plan'] }) {
+  if (!plan?.windows.length) return null;
+  return (
+    <>
+      {(['claude', 'chatgpt'] as const).map((provider) => {
+        const windows = windowsOf(plan.windows, provider);
+        return windows.length ? (
+          <PlanCard key={provider} provider={provider} windows={windows} at={seenAtOf(windows, plan.at)} />
+        ) : null;
+      })}
+    </>
+  );
+}
+
+function PlanCard({ provider, windows, at }: { provider: PlanProvider; windows: PlanWindow[]; at: string }) {
   const t = useT();
   const f = useFormat();
   // The time the page opened: the marks stay put while it is read.
   const [now] = useState(() => Date.now());
-  if (!plan?.windows.length) return null;
+  const chatgpt = provider === 'chatgpt';
   return (
-    <Card title={t('usage.plan')}>
+    <Card title={t(chatgpt ? 'usage.plan.chatgpt' : 'usage.plan')}>
       <div className="space-y-4 px-4 py-4">
-        {plan.windows.map((w) => {
+        {windows.map((w) => {
           const pace = planPace(w, now);
           const used = w.used ?? 0;
           return (
@@ -365,7 +381,9 @@ function PlanUsage({ plan }: { plan?: UsageReport['plan'] }) {
           );
         })}
         <p className="text-xs text-muted-foreground">{t('usage.plan.hint')}</p>
-        <p className="text-xs text-muted-foreground">{t('usage.plan.seen', { time: f.dayLabel(plan.at) })}</p>
+        <p className="text-xs text-muted-foreground">
+          {t(chatgpt ? 'usage.plan.seen.chatgpt' : 'usage.plan.seen', { time: f.dayLabel(at) })}
+        </p>
       </div>
     </Card>
   );

@@ -1850,17 +1850,38 @@ export type UsageRange = (typeof USAGE_RANGES)[number];
  * One window of a Claude plan's usage limit: `five_hour`, `seven_day`, a model's weekly window
  * (`seven_day_opus`) or one the account names itself (`label`). `used` runs from 0 to 1.
  */
+export const PLAN_PROVIDERS = ['claude', 'chatgpt'] as const;
+export type PlanProvider = (typeof PLAN_PROVIDERS)[number];
+
 export const PlanWindow = z.object({
+  /** Whose plan the window belongs to; missing (older data) means Claude. */
+  provider: z.enum(PLAN_PROVIDERS).optional(),
   kind: z.string().max(60),
   label: z.string().max(60).optional(),
   used: z.number().min(0).max(1).nullable(),
   resetsAt: z.string().nullable(),
+  /** When the window was last read; missing on windows kept before it was noted. */
+  seenAt: z.string().optional(),
 });
 export type PlanWindow = z.infer<typeof PlanWindow>;
 
 /** How long a plan window lasts, for the mark of how much of it has passed. */
 export function planWindowMs(kind: string): number {
-  return kind === 'five_hour' ? 5 * 3_600_000 : 7 * 86_400_000;
+  if (kind === 'five_hour') return 5 * 3_600_000;
+  // A window of another length is named by its minutes.
+  const minutes = /^minutes:(\d+)$/.exec(kind);
+  if (minutes && Number(minutes[1]) > 0) return Number(minutes[1]) * 60_000;
+  return 7 * 86_400_000;
+}
+
+/** The plan a window belongs to; windows kept before there were two are Claude's. */
+export function planProviderOf(w: Pick<PlanWindow, 'provider'>): PlanProvider {
+  return w.provider ?? 'claude';
+}
+
+/** Where a window is kept: the same kind of two plans is two windows. */
+export function planWindowKey(w: Pick<PlanWindow, 'provider' | 'kind'>): string {
+  return `${planProviderOf(w)}:${w.kind}`;
 }
 
 /**
@@ -1898,9 +1919,14 @@ export function currentPlanWindows(windows: readonly PlanWindow[], now: number):
  * whose use is known, the fuller one. A model's own weekly window is left out, as it holds back
  * only the bots on that model; null when neither is known.
  */
-export function planHeadline(windows: readonly PlanWindow[], now: number): PlanWindow | null {
+export function planHeadline(
+  windows: readonly PlanWindow[],
+  now: number,
+  provider: PlanProvider = 'claude',
+): PlanWindow | null {
   let fullest: PlanWindow | null = null;
   for (const w of currentPlanWindows(windows, now)) {
+    if (planProviderOf(w) !== provider) continue;
     if ((w.kind !== 'five_hour' && w.kind !== 'seven_day') || w.used === null) continue;
     if (!fullest || w.used > (fullest.used ?? 0)) fullest = w;
   }

@@ -198,6 +198,9 @@ export class Services {
     this.turns.onFinished((t, o) => this.rooms.onTurnFinished(t, o));
     this.reactions = new ReactionNotifier(ctx, this);
     this.usage = new UsageService(ctx, this.settings, clock);
+    this.usage.chatgptToken = async () => (await this.subscriptions.auth('openai'))?.apiKey ?? null;
+    // After a turn the ChatGPT plan's windows are read again (a few minutes apart at most).
+    this.turns.onFinished(async () => this.usage.refreshChatgpt());
     this.botApi = new BotApi(ctx, this);
     this.inbox = new Inbox(ctx, this);
     this.pageApps = new PageAppService(ctx);
