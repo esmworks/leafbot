@@ -18,6 +18,9 @@ const queryClient = new QueryClient({
     queries: { staleTime: 30_000, refetchOnWindowFocus: false, retry: 1 },
   },
 });
+// Conversations kept from the last visit or read ahead of a click stay in memory until they are
+// opened, rather than going after the usual five minutes unopened.
+for (const key of ['messages', 'main-thread']) queryClient.setQueryDefaults([key], { gcTime: 30 * 60_000 });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

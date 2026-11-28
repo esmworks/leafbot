@@ -36,6 +36,17 @@ const computer = {
     ipcRenderer.invoke('leafbot:computer-offer', serverId),
 };
 
+/**
+ * What the page showed last of each server, kept encrypted by this app while someone is signed in
+ * and forgotten when that changes.
+ */
+const kept = {
+  read: (serverId: string): Promise<string | null> => ipcRenderer.invoke('leafbot:kept-read', serverId),
+  write: (serverId: string, text: string): Promise<boolean> =>
+    ipcRenderer.invoke('leafbot:kept-write', serverId, text),
+  forget: (serverId: string): Promise<void> => ipcRenderer.invoke('leafbot:kept-forget', serverId),
+};
+
 const bridge = {
   framelessTitleBar: process.platform === 'darwin',
   /** The page of an account server signs in through the account, never with a key of this computer. */
@@ -44,5 +55,6 @@ const bridge = {
   setUnread: (count: number): Promise<void> => ipcRenderer.invoke('leafbot:set-unread', count),
   account,
   computer,
+  kept,
 };
 contextBridge.exposeInMainWorld('leafbotDesktop', bridge);
