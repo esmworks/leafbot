@@ -57,6 +57,7 @@ import { RoutineHealthService } from './routine-health';
 import { CheckInService } from './check-ins';
 import { PersonJobService } from './person-jobs';
 import { UnusedService } from './unused';
+import { readCodexWindows } from './chatgptPlan';
 import { SubscriptionService } from './subscriptions';
 import { ProviderKeyService } from './keys';
 import { ModelCatalogService } from './model-catalog';
@@ -198,9 +199,18 @@ export class Services {
     this.turns.onFinished((t, o) => this.rooms.onTurnFinished(t, o));
     this.reactions = new ReactionNotifier(ctx, this);
     this.usage = new UsageService(ctx, this.settings, clock);
-    this.usage.chatgptToken = async () => (await this.subscriptions.auth('openai'))?.apiKey ?? null;
-    // After a turn the ChatGPT plan's windows are read again (a few minutes apart at most).
-    this.turns.onFinished(async () => this.usage.refreshChatgpt());
+    // The Codex tool's own login is read only where the server runs on the person's own computer,
+    // as for the coding agents; after a turn of a Codex bot or a bot on the ChatGPT sign-in.
+    if (ctx.config.onUserComputer) this.usage.chatgptRead = () => readCodexWindows();
+    this.turns.onFinished(async (t) => {
+      const bot = await this.bots.get(t.botId).catch(() => null);
+      if (
+        bot &&
+        ((bot.engine === 'acp' && bot.model === 'codex') ||
+          (bot.engine === 'pi' && bot.model.startsWith('openai/')))
+      )
+        await this.usage.refreshChatgpt();
+    });
     this.botApi = new BotApi(ctx, this);
     this.inbox = new Inbox(ctx, this);
     this.pageApps = new PageAppService(ctx);

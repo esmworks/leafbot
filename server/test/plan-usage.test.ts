@@ -166,18 +166,10 @@ describe('Claude planının kullanım pencereleri', () => {
         { kind: 'five_hour', used: 0.3, resetsAt: '2026-11-18T02:00:00.000Z' },
       ]);
       let asked = 0;
-      let token: string | null = 'jeton';
-      t.services.usage.chatgptToken = async () => token;
-      t.services.usage.chatgptFetch = (async () => {
+      t.services.usage.chatgptRead = async () => {
         asked++;
-        return new Response(
-          JSON.stringify({
-            rate_limit: {
-              primary_window: { used_percent: 60, limit_window_seconds: 18000, reset_after_seconds: 7200 },
-            },
-          }),
-        );
-      }) as unknown as typeof fetch;
+        return [{ provider: 'chatgpt', kind: 'five_hour', used: 0.6, resetsAt: '2026-11-18T02:00:00.000Z' }];
+      };
       await t.services.usage.refreshChatgpt();
       await t.services.usage.refreshChatgpt();
       expect(asked).toBe(1);
@@ -186,11 +178,14 @@ describe('Claude planının kullanım pencereleri', () => {
         ['claude', 'five_hour', 0.3],
         ['chatgpt', 'five_hour', 0.6],
       ]);
-      // Signed out: nothing is asked.
-      token = null;
+      // After the wait it is read again; where it cannot be read at all, nothing is asked.
+      t.now.value = new Date('2026-11-18T00:06:00.000Z');
+      await t.services.usage.refreshChatgpt();
+      expect(asked).toBe(2);
+      t.services.usage.chatgptRead = null;
       t.now.value = new Date('2026-11-18T01:00:00.000Z');
       await t.services.usage.refreshChatgpt();
-      expect(asked).toBe(1);
+      expect(asked).toBe(2);
     });
 
     it('aynı anda çalışacak tur sayısını ayardan alır, 0 sunucunun sayısıdır', async () => {

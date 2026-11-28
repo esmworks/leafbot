@@ -15,7 +15,6 @@ import type { Ctx } from '../context';
 import { schema } from '../db';
 import { BACKGROUND_CALLS } from '../db/schema';
 import { newId } from '../util';
-import { fetchChatgptWindows } from './chatgptPlan';
 import type { SettingsService } from './settings';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -180,29 +179,33 @@ export class UsageService {
     this.ctx.bus.refresh({ scope: 'plan' });
   }
 
-  /** The ChatGPT sign-in's token, or null when not signed in; set where the services are joined. */
-  chatgptToken: () => Promise<string | null> = async () => null;
-  /** Fetches the ChatGPT plan's usage; replaceable in tests. */
-  chatgptFetch: typeof fetch = (...a) => fetch(...a);
+  /**
+   * Reads the ChatGPT plan's windows; null where it cannot be read (the server is not on the
+   * person's own computer). Set where the services are joined.
+   */
+  chatgptRead: (() => Promise<PlanWindow[]>) | null = null;
   private chatgptAskedAt = 0;
+  private chatgptReading = false;
   private static readonly CHATGPT_EVERY_MS = 5 * 60_000;
 
   /**
-   * Reads the ChatGPT plan's usage windows with the person's sign-in and keeps them beside
-   * Claude's, at most every few minutes (also when the answer was empty, so a token the service
-   * does not take is not asked again and again). Never throws: a turn does not wait for it.
+   * Keeps the ChatGPT plan's usage windows beside Claude's, read at most every few minutes (also
+   * when the answer was empty, so a tool that is missing or signed out is not started again and
+   * again) and one read at a time. Never throws: a turn does not wait for it.
    */
   async refreshChatgpt(force = false): Promise<void> {
+    if (!this.chatgptRead || this.chatgptReading) return;
+    const now = this.clock().getTime();
+    if (!force && now - this.chatgptAskedAt < UsageService.CHATGPT_EVERY_MS) return;
+    this.chatgptAskedAt = now;
+    this.chatgptReading = true;
     try {
-      const now = this.clock().getTime();
-      if (!force && now - this.chatgptAskedAt < UsageService.CHATGPT_EVERY_MS) return;
-      const token = await this.chatgptToken();
-      if (!token) return;
-      this.chatgptAskedAt = now;
-      const windows = await fetchChatgptWindows(token, this.chatgptFetch);
+      const windows = await this.chatgptRead();
       if (windows.length) await this.notePlan(windows);
     } catch (err) {
       console.warn(`Could not read the ChatGPT plan's usage: ${String(err)}`);
+    } finally {
+      this.chatgptReading = false;
     }
   }
 
