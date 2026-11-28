@@ -1,6 +1,8 @@
 import {
   currentPlanWindows,
   planHeadline,
+  planProviderOf,
+  type PlanProvider,
   planUsedPercent,
   planTone,
   type PlanWindow,
@@ -10,7 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useT } from '@/i18n';
 import { useFormat } from '@/lib/format';
-import { PLAN_TONE_BAR, PLAN_TONE_TEXT, planLabel } from '@/lib/planUsage';
+import { PLAN_TONE_BAR, PLAN_TONE_TEXT, planLabel, seenAtOf, windowsOf } from '@/lib/planUsage';
 import { usePlanUsage } from '@/lib/queries';
 import { useMinuteClock } from '@/lib/snooze';
 import { cn } from '@/lib/utils';
@@ -54,18 +56,26 @@ function UsedRing({ used }: { used: number }) {
  * the fuller of the five-hour and weekly windows, and every window with its reset on a click.
  * Nothing shows until a Claude turn has heard the plan's usage (an API key never does).
  */
-export function PlanMeter() {
+export function PlanMeter({ provider = 'claude' }: { provider?: PlanProvider }) {
   const t = useT();
   const f = useFormat();
   const now = useMinuteClock();
   const { data: plan } = usePlanUsage();
   if (!plan) return null;
-  const head = planHeadline(plan.windows, now);
+  const head = planHeadline(plan.windows, now, provider);
   if (!head) return null;
   const used = planUsedPercent(head);
   const tone = planTone(head, now);
-  const label = t('planMeter.label', { percent: used, window: planLabel(head, t) });
-  const windows = currentPlanWindows(plan.windows, now).filter((w) => w.used !== null);
+  const label = t(provider === 'chatgpt' ? 'planMeter.label.chatgpt' : 'planMeter.label', {
+    percent: used,
+    window: planLabel(head, t),
+  });
+  const current = currentPlanWindows(plan.windows, now).filter((w) => w.used !== null);
+  // Both plans are listed when both are known, the one beside this chat first.
+  const groups = (['claude', 'chatgpt'] as const)
+    .map((p) => ({ provider: p, windows: windowsOf(current, p) }))
+    .filter((g) => g.windows.length)
+    .sort((x, y) => Number(y.provider === provider) - Number(x.provider === provider));
   return (
     <Popover>
       <Tooltip>
@@ -91,13 +101,21 @@ export function PlanMeter() {
       </Tooltip>
       <PopoverContent align="end" className="w-80 max-w-[calc(100vw-2rem)] rounded-2xl">
         <div className="space-y-3">
-          <div className="text-sm font-semibold">{t('usage.plan')}</div>
-          {windows.map((w) => (
-            <PlanRow key={w.kind} w={w} now={now} />
+          {groups.map((g) => (
+            <div key={g.provider} className="space-y-3" data-plan-provider={g.provider}>
+              <div className="text-sm font-semibold">
+                {t(g.provider === 'chatgpt' ? 'usage.plan.chatgpt' : 'usage.plan')}
+              </div>
+              {g.windows.map((w) => (
+                <PlanRow key={`${planProviderOf(w)}:${w.kind}`} w={w} now={now} />
+              ))}
+              <p className="text-xs text-muted-foreground">
+                {t(g.provider === 'chatgpt' ? 'usage.plan.seen.chatgpt' : 'usage.plan.seen', {
+                  time: f.dayLabel(seenAtOf(g.windows, plan.at)),
+                })}
+              </p>
+            </div>
           ))}
-          <p className="text-xs text-muted-foreground">
-            {t('usage.plan.seen', { time: f.dayLabel(plan.at) })}
-          </p>
         </div>
       </PopoverContent>
     </Popover>
