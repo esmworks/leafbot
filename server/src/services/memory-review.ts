@@ -319,11 +319,13 @@ export class MemoryReviewService {
     const flags = outside
       ? []
       : await this.services.memoryFlags.forReview(bot.id, team ? null : person, place);
-    // A lesson changes what the bot does from now on, so it is taken only from a stretch whose every
-    // line the person wrote or the bot answered: no outside text that could pass for the person, no
-    // stranger, and only in the person's own conversation; in a room or a team channel anyone there,
-    // with or without a say over the bot, would set it for everyone.
-    const lessons = thread.kind === 'user' && !outside && botNotes;
+    // A lesson changes what the bot does from now on, so it is taken only where the person is the
+    // one who speaks: no stranger, and only in the person's own conversation; in a room or a team
+    // channel anyone there, with or without a say over the bot, would set it for everyone. A stretch
+    // with outside text in it still teaches, from the person's own message, but the lesson is
+    // written unverified (`memories.unverified`, as every note from such a stretch): its words may
+    // echo that text, so the bot takes no instruction from it until the person says it is right.
+    const lessons = thread.kind === 'user' && botNotes;
     const refused = lessons ? await this.refusedCards(thread, span, latest) : [];
     const request = this.request(t, { team, member, place, notes, span, outside, flags, lessons, refused });
     const controller = new AbortController();
