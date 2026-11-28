@@ -29,7 +29,7 @@ export function BottomBar() {
   const c = useColors();
   const { data: settings } = useSettings();
   const connected = useConnected();
-  const { server, servers, user } = useServer();
+  const { server, servers, user, refresh } = useServer();
   const { data: info } = useInfo();
   const switchTo = useSwitchServer();
   const [menu, setMenu] = useState(false);
@@ -57,7 +57,11 @@ export function BottomBar() {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t('sidebar.account')}
-        onPress={() => setMenu(true)}
+        onPress={() => {
+          // The account's list as it is now: when each server was last heard from, and one just added.
+          refresh();
+          setMenu(true);
+        }}
         style={({ pressed }) => [styles.profile, pressed && { backgroundColor: c.accent }]}
       >
         <View style={[styles.disc, { backgroundColor: c.muted }]}>
