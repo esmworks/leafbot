@@ -61,17 +61,37 @@ describe('araya girmenin adayı', () => {
 
 describe('gereken seviye', () => {
   it('okumanın kendi seviyesi ölçülebiliyorsa onun üstünde, ölçülemiyorsa sabit ve yüksek bir pay ister', () => {
-    expect(requiredLevel(0.2, null)).toBeCloseTo(0.15);
-    expect(requiredLevel(0.4, null)).toBeGreaterThan(requiredLevel(0.2, null));
+    expect(requiredLevel(0.1, null)).toBeCloseTo(0.075);
+    expect(requiredLevel(0.08, null)).toBeLessThan(requiredLevel(0.1, null));
     // Silence between two sentences does not let any quiet sound through.
     expect(requiredLevel(0, null)).toBeGreaterThanOrEqual(0.04);
     // Unknown output: a higher fixed margin than the loudness threshold.
     expect(requiredLevel(null, null)).toBeGreaterThan(0.04);
   });
 
-  it('kişinin kendi ses seviyesine yakın olmayanı geçirmez', () => {
+  it('kişinin kendi sesine yakın olmayanı geçirmez', () => {
     expect(requiredLevel(0.05, 0.3)).toBeCloseTo(0.105);
-    expect(requiredLevel(0.05, 0.02)).toBeCloseTo(requiredLevel(0.05, null));
+    // A very quiet speaker is still let through: never more than their own level is asked.
+    expect(requiredLevel(0.05, 0.02)).toBeCloseTo(0.016);
+  });
+
+  it('kendi normal seviyesinde konuşan biri, okuma ne kadar yüksek olursa olsun, her zaman araya girebilir', () => {
+    for (const verified of [true, false]) {
+      for (const own of [0.02, 0.05, 0.08, 0.15, 0.3, 0.6]) {
+        for (const output of [null, 0, 0.05, 0.2, 0.5, 1]) {
+          expect(requiredLevel(output, own, verified), `${own} ${output} ${verified}`).toBeLessThanOrEqual(
+            own,
+          );
+        }
+      }
+    }
+    // Not yet known how loud they speak: a fixed ceiling, not the reading's whole level.
+    expect(requiredLevel(1, null)).toBeLessThanOrEqual(0.1);
+    expect(requiredLevel(1, null, false)).toBeLessThanOrEqual(0.12);
+  });
+
+  it('sözcük denetimi yoksa seviyeden daha çok şey ister', () => {
+    expect(requiredLevel(0.5, 0.2, false)).toBeGreaterThan(requiredLevel(0.5, 0.2, true));
   });
 
   it('gönderilen konuşmalardan kişinin seviyesini öğrenir; sessiz turları saymaz', () => {

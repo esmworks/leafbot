@@ -278,6 +278,7 @@ class FakeRecorder extends EventTarget {
 const mic = {
   frame: { level: 0, speech: false },
   output: null as number | null,
+  settled: true,
   close: vi.fn(),
 };
 const TALK = { level: 0.3, speech: true };
@@ -290,6 +291,7 @@ describe('okurken araya girme (kanca)', () => {
   beforeEach(() => {
     mic.frame = QUIET;
     mic.output = null;
+    mic.settled = true;
     mic.close.mockClear();
     stopTrack.mockClear();
     FakeRecorder.all = [];
@@ -297,6 +299,9 @@ describe('okurken araya girme (kanca)', () => {
       read: () => mic.frame,
       output: () => mic.output,
       modelled: true,
+      get settled() {
+        return mic.settled;
+      },
       close: mic.close,
     });
     Object.defineProperty(navigator, 'mediaDevices', {
@@ -342,16 +347,21 @@ describe('okurken araya girme (kanca)', () => {
     const { hook, send } = setup(transcribe);
     await waitFor(() => expect(hook.result.current.supported).toBe(true));
     vi.useFakeTimers();
-    vi.mocked(speakAndWait).mockReturnValue(new Promise<void>(() => {}));
+    let finish!: () => void;
+    vi.mocked(speakAndWait).mockReturnValue(new Promise<void>((r) => (finish = r)));
     act(() => hook.result.current.start());
     await settle();
-    expect(openMicMonitor).toHaveBeenCalledTimes(1);
+    // With the server's speech-to-text the microphone is held for the whole call; with the
+    // browser's recognition only while an answer is read.
+    expect(openMicMonitor).toHaveBeenCalledTimes(transcribe ? 1 : 0);
     hook.rerender({
       messages: [msg('a0', 'assistant'), msg('a2', 'assistant', 'Sabah özeti hazır. Üç toplantınız var.')],
       busy: false,
     });
     expect(hook.result.current.state).toBe('speaking');
-    return { hook, send };
+    await settle();
+    expect(openMicMonitor).toHaveBeenCalledTimes(1);
+    return { hook, send, finish };
   }
 
   it('ses sunucusunda: yüksek ama konuşma olmayan ses (vantilatör) okumayı ne durdurur ne kısar', async () => {
@@ -456,8 +466,33 @@ describe('okurken araya girme (kanca)', () => {
     expect(api.transcribe).not.toHaveBeenCalled();
     expect(hook.result.current.state).toBe('listening');
     expect(rec.listening).toBe(true);
+    // The microphone of our own is let go before the recognition holds it again.
+    expect(mic.close).toHaveBeenCalledTimes(1);
+    expect(stopTrack).toHaveBeenCalled();
     act(() => rec.hear('Bir saniye'));
     expect(send).toHaveBeenCalledWith('Bir saniye');
+  });
+
+  it('tarayıcı tanımasında neyin konuşma sayılacağı belli olmadan (model yükleniyor) yalnız ses yüksekliği araya girmez', async () => {
+    mic.settled = false;
+    const { hook } = await reading(false);
+    show(TALK, 2000);
+    expect(stopSpeech).not.toHaveBeenCalled();
+    expect(hook.result.current.state).toBe('speaking');
+    mic.settled = true;
+    show(TALK, 400);
+    expect(stopSpeech).toHaveBeenCalledTimes(1);
+  });
+
+  it('tarayıcı tanımasında okuma kendiliğinden biterse mikrofon bırakılır ve tanıma yeniden başlar', async () => {
+    const { hook, finish } = await reading(false);
+    const rec = FakeRecognition.last!;
+    expect(mic.close).not.toHaveBeenCalled();
+    expect(rec.listening).toBe(false);
+    await act(async () => finish());
+    expect(hook.result.current.state).toBe('listening');
+    expect(mic.close).toHaveBeenCalledTimes(1);
+    expect(rec.listening).toBe(true);
   });
 
   it('tarayıcı tanımasında mikrofon verilmezse okuma eskisi gibi sonuna kadar sürer', async () => {
