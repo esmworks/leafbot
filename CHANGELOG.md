@@ -3,6 +3,13 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## Unreleased
+
+### Fixed
+
+- The desktop app's window kept saying "Connecting…" at the bottom of the sidebar on an account server, and new
+  replies did not come in live: its live connection asked the server for the wrong channel and never opened.
+
 ## 0.10.2 — 2026-11-28
 
 ### Added

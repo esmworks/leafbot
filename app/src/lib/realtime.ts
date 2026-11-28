@@ -20,6 +20,9 @@ import { restartTyping } from './typewriter';
 import { currentTunnel } from './transport';
 import { serverBuild } from './update';
 
+/** Stands for the server at the other end of the tunnel; `.invalid` is never a real host. */
+export const TUNNEL_ADDRESS = 'wss://tunnel.invalid';
+
 /**
  * Realtime channel. Pushes only say what changed; lasting state is always refetched over HTTP.
  * The session cookie authenticates the connection (same origin).
@@ -27,9 +30,11 @@ import { serverBuild } from './update';
 export function connectRealtime(qc: QueryClient, opts: { notices?: boolean } = {}): () => void {
   const tunnel = currentTunnel();
   // Through the tunnel each connection is a channel of its own; the server never sees this
-  // origin's address or cookies.
+  // origin's address or cookies. The address given here is never dialled: without one Socket.IO
+  // reads it from the page's, and the desktop app's page (`leafbot-app://bots`) is not one it
+  // can read, so it would ask for a namespace that does not exist and never connect.
   const s: Socket<ServerToClientEvents, ClientToServerEvents> = tunnel
-    ? io({
+    ? io(TUNNEL_ADDRESS, {
         path: '/socket.io',
         transports: [
           class TunnelTransport extends WebSocketTransport {
