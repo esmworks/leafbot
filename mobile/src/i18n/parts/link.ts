@@ -19,7 +19,8 @@ export const tr = {
   'connect.cameraDenied': 'Kamera erişimi kapalı. Taramak için Ayarlar’dan izin ver ya da kodu yaz.',
   'connect.openSettings': 'Ayarları aç',
   'servers.title': 'Sunucu seç',
-  'servers.intro': 'Bu telefonun açacağı sunucuyu seç. Sonra Ayarlar’dan değiştirebilirsin.',
+  'servers.intro':
+    'Bu telefonun açacağı sunucuyu seç. Sonra kenar çubuğundaki hesap düğmesinden değiştirebilirsin.',
   'start.accountDown.title': 'Hesaba ulaşılamadı',
   'start.accountDown.text': 'Leaf Bot hesabı yanıt vermiyor. İnternet bağlantını denetleyip tekrar dene.',
   'start.noServers.title': 'Hesabında henüz sunucu yok',
@@ -70,7 +71,8 @@ export const en: Record<keyof typeof tr, string> = {
   'connect.cameraDenied': 'Camera access is off. Allow it in Settings to scan, or type the code.',
   'connect.openSettings': 'Open Settings',
   'servers.title': 'Choose a server',
-  'servers.intro': 'Pick the server this phone opens. You can change it later in Settings.',
+  'servers.intro':
+    'Pick the server this phone opens. You can change it later from the account button in the sidebar.',
   'start.accountDown.title': 'Could not reach your account',
   'start.accountDown.text':
     'The Leaf Bot account is not answering. Check your internet connection and try again.',

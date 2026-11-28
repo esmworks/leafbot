@@ -15,6 +15,10 @@ export const tr = {
   'push.blocked': 'Bildirimler kapalı',
   'push.blockedHint': "iPhone Ayarları'nda Leaf Bot için bildirimlere izin verin.",
   'push.testSent': 'Gönderildi; birkaç saniye içinde gelmeli.',
+  'connection.serversPhoneHint':
+    'Leaf Bot hesabınızdaki sunucular. Bir sunucunun ayarları o sunucu bu telefonda açıkken değişir; başka birine dokunmak telefonu ona geçirir.',
+  'connection.accountSignOutPhoneHint':
+    'Bu telefon hesabınızdan çıkar; yeniden açmak için leafbot.app ile giriş yapmanız ya da bir bağlantı kodu girmeniz gerekir.',
   'phone.title': 'Bu telefon',
   'phone.hint':
     'Açtıklarınızı botlar yalnız sizin mesajınızla başlayan işte ve ilk seferde size sorarak okur, uygulama açık ve bağlıyken. Telefonda hiçbir şey değiştirilmez.',
@@ -57,6 +61,10 @@ export const en: Record<keyof typeof tr, string> = {
   'push.blocked': 'Notifications are off',
   'push.blockedHint': 'Allow notifications for Leaf Bot in the iPhone Settings.',
   'push.testSent': 'Sent; it should arrive in a few seconds.',
+  'connection.serversPhoneHint':
+    'The servers in your Leaf Bot account. A server’s settings change while it is open on this phone; tapping another moves the phone to it.',
+  'connection.accountSignOutPhoneHint':
+    'This phone signs out of your account; to open it again, sign in with leafbot.app or type a connect code.',
   'phone.title': 'This phone',
   'phone.hint':
     'Bots read what you turn on only in work your own message started, asking you the first time, while the app is open and connected. Nothing on the phone is changed.',

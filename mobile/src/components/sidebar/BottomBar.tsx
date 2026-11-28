@@ -1,12 +1,15 @@
 import { INTL_LOCALE } from '@leafbot/shared/i18n';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { IconButton } from '@/components/page';
+import { IconButton, Sheet, type SheetItem } from '@/components/page';
 import { locale, t } from '@/i18n';
 import { nav } from '@/lib/nav';
-import { useSettings } from '@/lib/queries';
+import { useInfo, useSettings } from '@/lib/queries';
 import { useConnected } from '@/lib/realtime';
+import { useServer } from '@/lib/server';
+import { addServer, serverLine, useSwitchServer } from '@/lib/serverChoice';
 import { useColors } from '@/lib/theme';
 
 /** Up to two letters from a name, as the web app's profile disc shows them. */
@@ -17,18 +20,44 @@ function initials(name: string): string {
   return (first + second).toLocaleUpperCase(INTL_LOCALE[locale]);
 }
 
-/** The profile with the connection dot, and the buttons for Today, Apps and Settings. */
+/**
+ * The person and the server the phone has open, with the connection dot, and the buttons for
+ * Today, Dashboards, Apps and Settings. The person opens a menu of the account's servers, to move
+ * the phone to another, with the profile and the connection settings under them.
+ */
 export function BottomBar() {
   const c = useColors();
   const { data: settings } = useSettings();
   const connected = useConnected();
+  const { server, servers, user } = useServer();
+  const { data: info } = useInfo();
+  const switchTo = useSwitchServer();
+  const [menu, setMenu] = useState(false);
   const userName = settings?.userName || t('sidebar.defaultUser');
+  const items: SheetItem[] = [
+    ...servers.map((s) => {
+      const open = s.id === server?.id;
+      return {
+        icon: 'server' as const,
+        label: s.name,
+        detail: serverLine(s, open, info?.version),
+        selected: open,
+        onPress: () => {
+          if (!open) void switchTo(s.id);
+        },
+      };
+    }),
+    { icon: 'plus', label: t('connection.addServer'), onPress: addServer },
+    { icon: 'user', label: t('profile.open'), onPress: () => nav.settings('profile') },
+    { icon: 'link', label: t('settings.tab.connection'), onPress: () => nav.settings('connection') },
+  ];
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.bar, { borderTopColor: c.border }]}>
+      <Sheet open={menu} onClose={() => setMenu(false)} title={user?.email} items={items} />
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={t('profile.open')}
-        onPress={() => nav.settings('profile')}
+        accessibilityLabel={t('sidebar.account')}
+        onPress={() => setMenu(true)}
         style={({ pressed }) => [styles.profile, pressed && { backgroundColor: c.accent }]}
       >
         <View style={[styles.disc, { backgroundColor: c.muted }]}>
@@ -41,7 +70,11 @@ export function BottomBar() {
           <View style={styles.status}>
             <View style={[styles.statusDot, { backgroundColor: connected ? c.success : c.amber }]} />
             <Text style={[styles.statusText, { color: c.mutedForeground }]} numberOfLines={1}>
-              {connected ? t('sidebar.connected') : t('sidebar.connecting')}
+              {connected
+                ? server
+                  ? `${server.name} · ${t(`people.role.${server.role}`)}`
+                  : t('sidebar.connected')
+                : t('sidebar.connecting')}
             </Text>
           </View>
         </View>

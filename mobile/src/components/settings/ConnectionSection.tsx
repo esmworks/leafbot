@@ -11,13 +11,22 @@ import { Pad, Rows, Status } from './common/controls';
 import { t } from '@/i18n';
 import { useInfo, useManagesServer } from '@/lib/queries';
 import { useApi, useServer } from '@/lib/server';
+import { addServer, serverLine, useSwitchServer } from '@/lib/serverChoice';
 
-/** The "connection" settings section's content, under the section's own title bar. */
+/**
+ * The "connection" settings section's content, under the section's own title bar: the account's
+ * servers, then the settings of the one this phone has open, then the account itself.
+ *
+ * A server's settings come from that server over the phone's one tunnel, so only the open server's
+ * show here; tapping another moves the phone to it, as the sidebar's menu does.
+ */
 export function ConnectionSection() {
   const { server, servers, user, signOut } = useServer();
   const { data: info } = useInfo();
+  const switchTo = useSwitchServer();
   // The server's environment and the push key are for those who look after the server.
   const manages = useManagesServer();
+  const several = servers.length > 1;
   const [leaving, setLeaving] = useState(false);
   // Signs out of the Leaf Bot account on this phone: the service ends the session, and the phone forgets it.
   const logout = async () => {
@@ -28,6 +37,39 @@ export function ConnectionSection() {
   };
   return (
     <>
+      {several ? (
+        <Section title={t('connection.servers')} footer={t('connection.serversPhoneHint')}>
+          <Rows>
+            {servers.map((s) => {
+              const open = s.id === server?.id;
+              return (
+                <Row
+                  key={s.id}
+                  icon={open ? 'check' : 'server'}
+                  label={s.name}
+                  detail={serverLine(s, open, info?.version)}
+                  onPress={open ? undefined : () => void switchTo(s.id)}
+                />
+              );
+            })}
+            <Row icon="plus" label={t('connection.addServer')} onPress={addServer} />
+          </Rows>
+        </Section>
+      ) : null}
+      <Section title={several && server ? server.name : t('connection.server')}>
+        <Rows>
+          {!several ? (
+            <Row
+              label={t('link.connectedTo')}
+              value={server?.name ?? '…'}
+              detail={server ? t(`people.role.${server.role}`) : null}
+            />
+          ) : null}
+          <Row label={t('connection.version')} value={info?.version ?? '…'} />
+          <Row label={t('connection.how')} detail={t('connection.viaAccount')} detailLines={0} />
+          {!several ? <Row icon="plus" label={t('connection.addServer')} onPress={addServer} /> : null}
+        </Rows>
+      </Section>
       {manages ? (
         <Section title={t('connection.environment')}>
           <Rows>
@@ -36,21 +78,14 @@ export function ConnectionSection() {
           </Rows>
         </Section>
       ) : null}
-      <Section title={t('connection.server')}>
+      {manages ? <ApnsCard /> : null}
+      <Section title={t('link.account')}>
         <Rows>
-          <Row label={t('link.connectedTo')} value={server?.name ?? '…'} />
-          <Row label={t('connection.version')} value={info?.version ?? '…'} />
-          <Row
-            label={t('link.account')}
-            value={user?.name || user?.email || null}
-            detail={user?.name ? user.email : null}
-          />
-          {servers.length > 1 ? (
-            <Row icon="repeat" label={t('link.otherServer')} onPress={() => router.push('/servers')} />
-          ) : null}
+          <Row icon="user" label={user?.name || user?.email || '…'} detail={user?.name ? user.email : null} />
           <Row
             icon="log-out"
-            label={t('connection.logoutHere')}
+            label={t('connection.accountSignOut')}
+            detail={t('connection.accountSignOutPhoneHint')}
             destructive
             chevron={false}
             busy={leaving}
@@ -58,7 +93,6 @@ export function ConnectionSection() {
           />
         </Rows>
       </Section>
-      {manages ? <ApnsCard /> : null}
     </>
   );
 }

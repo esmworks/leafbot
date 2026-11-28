@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { base64url, codeOfReturn, connectPageUrl, newPkce } from './webSignIn';
+import { base64url, codeOfReturn, connectPageUrl, newPkce, websitePageUrl } from './webSignIn';
 
 describe('web sign-in', () => {
   it('makes a verifier and its S256 challenge as RFC 7636 does (its appendix B example)', async () => {
@@ -27,6 +27,10 @@ describe('web sign-in', () => {
     expect(connectPageUrl('https://www.leafbot.app', 'de', 'abc')).toBe(
       'https://www.leafbot.app/connect?challenge=abc',
     );
+    expect(websitePageUrl('https://www.leafbot.app', 'tr', '/setup')).toBe(
+      'https://www.leafbot.app/tr/setup',
+    );
+    expect(websitePageUrl('https://www.leafbot.app', 'en', '/setup')).toBe('https://www.leafbot.app/setup');
   });
 
   it('takes the code from the address the browser closed on, and nothing else', () => {
