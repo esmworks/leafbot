@@ -5,6 +5,15 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ## Unreleased
 
+### Changed
+
+- The one-line server install (`docker/install.sh`, and the command on the account's "Add a server" page) also
+  works on a server that runs a hosting panel such as Dokploy or Coolify, or a web server. When another program
+  holds ports 80 and 443, it installs without Caddy and without a web page of the server's own, leaving that
+  program alone; the app, the phone and www.leafbot.app reach the server through the account as before. A server
+  that has never started takes a loopback port and a network bridge no other installation on the host uses.
+  `--no-web` and `--web` make the choice instead of the ports, and an installation keeps it on updates.
+
 ### Fixed
 
 - Several installations on one host no longer share their egress firewall chains. Each run of `docker/firewall.sh`

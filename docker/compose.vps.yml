@@ -1,6 +1,6 @@
 # Additions to compose.yml for a server set up with docker/install.sh: ready-made images instead of a
 # build on the server, HTTPS through Caddy, and the bots' desktops only when they were asked for.
-#   docker compose -f docker/compose.yml -f docker/compose.vps.yml --env-file docker/.env up -d
+#   docker compose -f docker/compose.yml -f docker/compose.vps.yml --env-file docker/.env --profile caddy up -d
 # The installer's `leafbot` command runs compose with these files and options.
 services:
   leafbot:
@@ -20,6 +20,9 @@ services:
     profiles: [computer]
 
   caddy:
+    # Started with `--profile caddy`, which the installer adds unless the server was installed without a
+    # web page (LEAFBOT_EDGE=none) because another program, such as a hosting panel's proxy, holds 80 and 443.
+    profiles: [caddy]
     # Pinned like the images in compose.yml.
     image: caddy:${CADDY_VERSION:-2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0}
     restart: unless-stopped
