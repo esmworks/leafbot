@@ -2,7 +2,7 @@ import type { ApnsSet, ServerInfo } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { toastError } from '@/components/overlay';
 import { PillButton, Row, Section } from '@/components/page';
@@ -21,7 +21,9 @@ import { addServer, serverLine, useSwitchServer } from '@/lib/serverChoice';
  * show here; tapping another moves the phone to it, as the sidebar's menu does.
  */
 export function ConnectionSection() {
-  const { server, servers, user, signOut } = useServer();
+  const { server, servers, user, signOut, refresh } = useServer();
+  // The account's list as it is now, with a server added on the website since the phone opened.
+  useEffect(refresh, [refresh]);
   const { data: info } = useInfo();
   const switchTo = useSwitchServer();
   // The server's environment and the push key are for those who look after the server.
