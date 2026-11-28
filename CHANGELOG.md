@@ -7,6 +7,11 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- A voice call tells speech from noise by a speech model that runs in the browser (loaded only when a call starts, from
+  the app's own server), not by loudness: a fan, a keyboard or a TV no longer ends your turn or cuts the answer off.
+  Talking over an answer is checked before it stops: you need to speak for a moment above the answer's own echo, the
+  answer is turned down while the first second of it is written out, and it stops only when those words are not the
+  answer's own. Where the model cannot run, the call goes by loudness as before.
 - Bots use apps on the person's own computer by their elements, not only by pixels. They list the front window's
   buttons, fields and menu bar items with their texts (a calculator's display), then press an element or put text
   into a field by its id through macOS accessibility or Windows UI Automation: the person's pointer does not move, a
