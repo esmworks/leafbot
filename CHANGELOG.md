@@ -7,9 +7,10 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
-- The ChatGPT plan's usage windows (five hours and weekly) show beside Claude's: in the chat's plan meter for bots on
-  your ChatGPT sign-in, in the meter's list, and in Usage. They are read from ChatGPT's own usage answer with your own
-  sign-in, at most every few minutes and after a turn; where ChatGPT does not answer, nothing is shown.
+- The ChatGPT plan's usage windows (five hours and weekly) show beside Claude's: in the plan meter beside the chat of
+  Codex bots and bots on your ChatGPT sign-in, in the meter's list, and in Usage. They come from the Codex tool's own
+  usage answer for its login, so they appear where the server runs on your own computer with Codex installed and
+  signed in; they are read at most every few minutes and after a turn.
 - A voice call tells speech from noise by a speech model that runs in the browser (loaded only when a call starts, from
   the app's own server), not by loudness: a fan, a keyboard or a TV no longer ends your turn or cuts the answer off.
   Talking over an answer is checked before it stops: you need to speak for a moment above the answer's own echo, the

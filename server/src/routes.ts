@@ -954,11 +954,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.get('/api/storage', async () => storageReport(s.ctx));
   // The plan's windows alone, for the meter beside the chat: everyone who talks with a Claude bot
   // spends the same plan, and its limit warnings already reach their conversations.
-  app.get('/api/usage/plan', async () => {
-    // The ChatGPT windows are read in the background when stale; this answer is not held up.
-    void s.usage.refreshChatgpt();
-    return { plan: (await s.usage.plan()) ?? null };
-  });
+  app.get('/api/usage/plan', async () => ({ plan: (await s.usage.plan()) ?? null }));
   app.get('/api/today', async (req) => {
     // Every bot's level is read once, for what the person may talk with and what they may change.
     const levels = [...(await s.access.levels(me(req)))];

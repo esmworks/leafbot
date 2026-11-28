@@ -1,22 +1,20 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { PlanWindow } from '@leafbot/shared';
+import { onPath, shellPath } from '../engine/acp';
 
 /**
- * The usage windows of a ChatGPT plan, the ones its Codex service counts: a short one (five hours)
- * and a weekly one. They are read from the service's own usage answer with the person's sign-in,
- * so nothing but what the plan itself says is shown. Every field is optional: an answer of another
- * shape gives fewer windows, never an error.
+ * The usage windows of a ChatGPT plan, as the Codex command-line tool reports them for the
+ * person's own login. The tool's app server answers `account/rateLimits/read` over stdio; that is
+ * the tool's own, documented way to tell a client how much of the plan is left. Every field is
+ * optional: an answer of another shape gives fewer windows, never an error.
  */
-
-/** The service the sign-in's token is for. */
-export const CHATGPT_BACKEND = 'https://chatgpt.com/backend-api';
 
 const FIVE_HOURS_MIN = 300;
 const WEEK_MIN = 10_080;
+/** How long the tool may take to answer before it is stopped. */
+const READ_TIMEOUT_MS = 5000;
 
-const num = (v: unknown): number | null => {
-  const n = typeof v === 'string' && v.trim() ? Number(v) : v;
-  return typeof n === 'number' && Number.isFinite(n) ? n : null;
-};
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /** The window's kind from its length: the known two by name, any other by its minutes. */
 export function chatgptKind(minutes: number | null, fallback: 'five_hour' | 'seven_day'): string {
@@ -26,122 +24,130 @@ export function chatgptKind(minutes: number | null, fallback: 'five_hour' | 'sev
   return `minutes:${Math.round(minutes)}`;
 }
 
-function window(
-  usedPercent: unknown,
-  minutes: unknown,
-  resetAtSeconds: unknown,
-  resetAfterSeconds: unknown,
-  fallback: 'five_hour' | 'seven_day',
-  now: number,
-): PlanWindow | null {
-  const percent = num(usedPercent);
+function windowOf(raw: unknown, fallback: 'five_hour' | 'seven_day'): PlanWindow | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const percent = num(o.usedPercent);
   if (percent === null) return null;
-  const mins = num(minutes);
-  const at = num(resetAtSeconds);
-  const after = num(resetAfterSeconds);
-  const resetMs =
-    at !== null && at > 0 ? at * 1000 : after !== null && after >= 0 ? now + after * 1000 : null;
+  const at = num(o.resetsAt);
+  const resets = at !== null && at > 0 ? new Date(at * 1000) : null;
   return {
     provider: 'chatgpt',
-    kind: chatgptKind(mins, fallback),
+    kind: chatgptKind(num(o.windowDurationMins), fallback),
     used: Math.min(1, Math.max(0, percent / 100)),
-    resetsAt:
-      resetMs !== null && Number.isFinite(new Date(resetMs).getTime())
-        ? new Date(resetMs).toISOString()
-        : null,
+    resetsAt: resets && Number.isFinite(resets.getTime()) ? resets.toISOString() : null,
   };
 }
 
-/** The windows of the usage answer (`rate_limit.primary_window` and `secondary_window`). */
-export function chatgptWindowsFromUsage(raw: unknown, now = Date.now()): PlanWindow[] {
-  const limit = (raw as { rate_limit?: unknown } | null)?.rate_limit;
-  if (!limit || typeof limit !== 'object') return [];
-  const l = limit as Record<string, unknown>;
-  const out: PlanWindow[] = [];
-  for (const [key, fallback] of [
-    ['primary_window', 'five_hour'],
-    ['secondary_window', 'seven_day'],
-  ] as const) {
-    const w = l[key];
-    if (!w || typeof w !== 'object') continue;
-    const o = w as Record<string, unknown>;
-    const seconds = num(o.limit_window_seconds);
-    const parsed = window(
-      o.used_percent,
-      seconds === null ? null : seconds / 60,
-      o.reset_at,
-      o.reset_after_seconds,
-      fallback,
-      now,
-    );
-    if (parsed) out.push(parsed);
+/**
+ * The windows of an `account/rateLimits/read` answer: the `codex` bucket when the answer has
+ * buckets by id, else the single `rateLimits` view. `resetsAt` is in seconds since 1970.
+ */
+export function chatgptWindowsFromAnswer(raw: unknown): PlanWindow[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const a = raw as { rateLimits?: unknown; rateLimitsByLimitId?: unknown };
+  const byId =
+    a.rateLimitsByLimitId && typeof a.rateLimitsByLimitId === 'object'
+      ? (a.rateLimitsByLimitId as Record<string, unknown>).codex
+      : undefined;
+  const snapshot = byId && typeof byId === 'object' ? byId : a.rateLimits;
+  if (!snapshot || typeof snapshot !== 'object') return [];
+  const s = snapshot as { primary?: unknown; secondary?: unknown };
+  return [windowOf(s.primary, 'five_hour'), windowOf(s.secondary, 'seven_day')].filter(
+    (w): w is PlanWindow => w !== null,
+  );
+}
+
+/** What the tool is started with: its own login folder and what a command needs, no secrets of ours. */
+function toolEnv(env: NodeJS.ProcessEnv, path: string): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = { PATH: path };
+  for (const k of ['HOME', 'USER', 'LOGNAME', 'TMPDIR', 'LANG', 'SHELL', 'TZ', 'CODEX_HOME']) {
+    if (env[k] !== undefined) out[k] = env[k];
   }
   return out;
 }
 
-/** The windows of a response's `x-codex-primary-*` and `x-codex-secondary-*` headers. */
-export function chatgptWindowsFromHeaders(
-  headers: Record<string, string | undefined> | Headers,
-  now = Date.now(),
-): PlanWindow[] {
-  const get = (name: string) =>
-    headers instanceof Headers ? (headers.get(name) ?? undefined) : lowerGet(headers, name);
-  const out: PlanWindow[] = [];
-  for (const [side, fallback] of [
-    ['primary', 'five_hour'],
-    ['secondary', 'seven_day'],
-  ] as const) {
-    const w = window(
-      get(`x-codex-${side}-used-percent`),
-      get(`x-codex-${side}-window-minutes`),
-      get(`x-codex-${side}-reset-at`),
-      get(`x-codex-${side}-reset-after-seconds`),
-      fallback,
-      now,
-    );
-    if (w) out.push(w);
-  }
-  return out;
-}
-
-function lowerGet(headers: Record<string, string | undefined>, name: string): string | undefined {
-  for (const [k, v] of Object.entries(headers)) if (k.toLowerCase() === name) return v;
-  return undefined;
-}
-
-/** The account id the sign-in's token names, which the service wants beside the token; null if none. */
-export function chatgptAccountId(token: string): string | null {
-  try {
-    const part = token.split('.')[1];
-    if (!part) return null;
-    const payload = JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as Record<string, unknown>;
-    const auth = payload['https://api.openai.com/auth'] as { chatgpt_account_id?: unknown } | undefined;
-    return typeof auth?.chatgpt_account_id === 'string' && auth.chatgpt_account_id
-      ? auth.chatgpt_account_id
-      : null;
-  } catch {
-    return null;
-  }
+export interface CodexReadOptions {
+  /** Starts the tool; replaceable in tests. */
+  spawnFn?: (command: string, args: string[], env: NodeJS.ProcessEnv) => ChildProcessWithoutNullStreams;
+  /** Whether the tool is installed, given the PATH; replaceable in tests. */
+  installed?: (command: string, path: string) => Promise<boolean>;
+  path?: string;
+  timeoutMs?: number;
+  env?: NodeJS.ProcessEnv;
 }
 
 /**
- * Asks the service for the plan's usage with the person's token; empty when it cannot say (the
- * token is not for this service, no answer in time, another shape). The token goes only into the
- * request's header, never into a message.
+ * Asks the Codex tool, signed in as the person, for the plan's usage windows: start its app
+ * server, greet it, ask once, end it. Empty when the tool is not installed, not signed in, does
+ * not know the question, or does not answer in time; the process is always ended.
  */
-export async function fetchChatgptWindows(
-  token: string,
-  fetchFn: typeof fetch = fetch,
-  base = CHATGPT_BACKEND,
-): Promise<PlanWindow[]> {
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
-  const account = chatgptAccountId(token);
-  if (account) headers['chatgpt-account-id'] = account;
-  try {
-    const res = await fetchFn(`${base}/wham/usage`, { headers, signal: AbortSignal.timeout(5000) });
-    if (!res.ok) return [];
-    return chatgptWindowsFromUsage(await res.json());
-  } catch {
-    return [];
-  }
+export async function readCodexWindows(opts: CodexReadOptions = {}): Promise<PlanWindow[]> {
+  const path = opts.path ?? (await shellPath());
+  if (!(await (opts.installed ?? onPath)('codex', path))) return [];
+  const env = toolEnv(opts.env ?? process.env, path);
+  const start =
+    opts.spawnFn ??
+    ((command, args, e) =>
+      spawn(command, args, { env: e, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams);
+  return new Promise<PlanWindow[]>((resolve) => {
+    let child: ChildProcessWithoutNullStreams;
+    try {
+      child = start('codex', ['app-server'], env);
+    } catch {
+      return resolve([]);
+    }
+    let settled = false;
+    let buffer = '';
+    const finish = (windows: PlanWindow[]) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // Already gone.
+      }
+      resolve(windows);
+    };
+    const timer = setTimeout(() => finish([]), opts.timeoutMs ?? READ_TIMEOUT_MS);
+    const send = (message: object) => {
+      try {
+        child.stdin.write(`${JSON.stringify(message)}\n`);
+      } catch {
+        finish([]);
+      }
+    };
+    child.stdin.on('error', () => finish([]));
+    child.stderr.on('data', () => {});
+    child.once('error', () => finish([]));
+    child.once('exit', () => finish([]));
+    child.stdout.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString();
+      let at: number;
+      while ((at = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, at).trim();
+        buffer = buffer.slice(at + 1);
+        if (!line) continue;
+        let msg: { id?: unknown; result?: unknown; error?: unknown };
+        try {
+          msg = JSON.parse(line) as typeof msg;
+        } catch {
+          continue;
+        }
+        if (msg.id === 1) {
+          if (msg.error) return finish([]);
+          send({ method: 'initialized' });
+          send({ id: 2, method: 'account/rateLimits/read', params: null });
+        } else if (msg.id === 2) {
+          return finish(msg.error ? [] : chatgptWindowsFromAnswer(msg.result));
+        }
+      }
+    });
+    send({
+      id: 1,
+      method: 'initialize',
+      params: { clientInfo: { name: 'leafbot', title: 'Leaf Bot', version: '1' } },
+    });
+  });
 }

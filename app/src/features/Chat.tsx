@@ -700,7 +700,8 @@ function Header({
         {thread && <ActionLogDialog threadId={thread.id} open={logOpen} onOpenChange={setLogOpen} />}
         <div className="pointer-events-auto flex items-center justify-end gap-1">
           {bot.engine === 'claude' && <PlanMeter />}
-          {bot.engine === 'pi' && bot.model.startsWith('openai/') && <PlanMeter provider="chatgpt" />}
+          {((bot.engine === 'pi' && bot.model.startsWith('openai/')) ||
+            (bot.engine === 'acp' && bot.model === 'codex')) && <PlanMeter provider="chatgpt" />}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
