@@ -16,7 +16,9 @@ describe('içerik güvenlik politikası', () => {
   it('satır içi betiklerin özetini çıkarır; dosyadan yüklenen betiği saymaz', () => {
     expect(inlineScriptHashes(PAGE)).toEqual([sha(THEME)]);
     const policy = appPolicy(PAGE);
-    expect(policy).toContain(`script-src 'self' ${sha(THEME)}`);
+    expect(policy).toContain(`script-src 'self' 'wasm-unsafe-eval' ${sha(THEME)}`);
+    // WebAssembly for the speech detector, and nothing else: no eval of strings.
+    expect(policy).not.toMatch(/(?<!wasm-)'unsafe-eval'/);
     expect(policy).toContain("img-src 'self' data: blob:");
     expect(policy).toContain("object-src 'none'");
     expect(policy).not.toContain('https:');

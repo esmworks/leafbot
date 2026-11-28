@@ -2,12 +2,15 @@ import { INTL_LOCALE, type Locale, type Message } from '@leafbot/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
+import { CutIn, DUCK_VOLUME, judgeHeard, learnOwnLevel, type Frame } from '@/lib/bargeIn';
 import { dictationError, type DictationError } from '@/lib/dictation';
-import { speakAndWait, stopSpeech } from '@/lib/speech';
+import { openMicMonitor, type MicMonitor } from '@/lib/micMonitor';
+import { duckSpeech, speakAndWait, stopSpeech } from '@/lib/speech';
 
 /**
  * Talking with a bot like on a call: the app listens, sends what was said once the person stops,
- * reads the bot's answer aloud and listens again. Talking over the answer stops it.
+ * reads the bot's answer aloud and listens again. Talking over the answer stops it, once what is
+ * heard is shown to be someone speaking words the answer did not just say (see `CutIn`).
  *
  * - `listening`: waiting for the person to speak
  * - `hearing`: they are speaking
@@ -17,63 +20,78 @@ import { speakAndWait, stopSpeech } from '@/lib/speech';
  */
 export type CallState = 'off' | 'listening' | 'hearing' | 'sending' | 'waiting' | 'speaking';
 
-/** How loud the microphone is: the root mean square of a frame of samples, 0 to 1. */
-export function loudness(samples: Float32Array): number {
-  let sum = 0;
-  for (const s of samples) sum += s * s;
-  return samples.length ? Math.sqrt(sum / samples.length) : 0;
-}
+export { loudness } from '@/lib/bargeIn';
 
 export interface DetectorOptions {
-  /** Louder than this is speech. */
-  threshold: number;
   /** Quiet this long after speech ends what was said. */
   silenceMs: number;
   /** Speech shorter than this (a cough, a door) is not taken as something said. */
   minSpeechMs: number;
 }
 
-export const DEFAULT_DETECTOR: DetectorOptions = { threshold: 0.02, silenceMs: 900, minSpeechMs: 250 };
+export const DEFAULT_DETECTOR: DetectorOptions = { silenceMs: 900, minSpeechMs: 250 };
 
 /**
- * Tells from the microphone's loudness, frame by frame, when someone starts speaking and when
- * they have finished: `start` once speech has lasted `minSpeechMs`, `end` once it is followed by
- * `silenceMs` of quiet.
+ * Tells from the microphone's frames when someone starts speaking and when they have finished:
+ * `start` once speech has lasted `minSpeechMs`, `end` once it is followed by `silenceMs` without.
+ * What is speech is the frame's own say (`speech`), so a loud fan is not; the level is only kept to
+ * learn how loud the person speaks.
  */
 export class TurnDetector {
-  private loudSince: number | null = null;
+  private speechSince: number | null = null;
   private quietSince: number | null = null;
   private speaking = false;
+  private levelSum = 0;
+  private levelCount = 0;
+  /** The average level of the speech in the turn that ended last. */
+  lastLevel = 0;
 
   constructor(private o: DetectorOptions = DEFAULT_DETECTOR) {}
 
-  feed(level: number, now: number): 'start' | 'end' | null {
-    const loud = level >= this.o.threshold;
+  feed(frame: Frame, now: number): 'start' | 'end' | null {
     if (!this.speaking) {
-      if (!loud) {
-        this.loudSince = null;
+      if (!frame.speech) {
+        this.speechSince = null;
+        this.levelSum = 0;
+        this.levelCount = 0;
         return null;
       }
-      this.loudSince ??= now;
-      if (now - this.loudSince < this.o.minSpeechMs) return null;
+      this.speechSince ??= now;
+      this.take(frame);
+      if (now - this.speechSince < this.o.minSpeechMs) return null;
       this.speaking = true;
       this.quietSince = null;
       return 'start';
     }
-    if (loud) {
+    if (frame.speech) {
       this.quietSince = null;
+      this.take(frame);
       return null;
     }
     this.quietSince ??= now;
     if (now - this.quietSince < this.o.silenceMs) return null;
+    this.lastLevel = this.levelCount ? this.levelSum / this.levelCount : 0;
     this.reset();
     return 'end';
   }
 
+  /** The person is known to be speaking already (they cut in on the answer): only their end is awaited. */
+  begin() {
+    this.reset();
+    this.speaking = true;
+  }
+
   reset() {
-    this.loudSince = null;
+    this.speechSince = null;
     this.quietSince = null;
     this.speaking = false;
+    this.levelSum = 0;
+    this.levelCount = 0;
+  }
+
+  private take(frame: Frame) {
+    this.levelSum += frame.level;
+    this.levelCount++;
   }
 }
 
@@ -100,8 +118,6 @@ export function answerAfter(
 const FRAME_MS = 50;
 /** A recording with nothing said is started again after this long, so it does not grow. */
 const IDLE_RESTART_MS = 20_000;
-/** The answer is read aloud while this much louder than the threshold counts as talking over it. */
-const OVER_ANSWER = 3;
 
 function recordingType(): string | undefined {
   if (typeof MediaRecorder === 'undefined') return undefined;
@@ -170,6 +186,10 @@ export function useVoiceCall(opts: {
   // What the running call holds, released on hang-up.
   const call = useRef<{ stop(): void; listen(): void; pause(): void } | null>(null);
   const before = useRef<ReadonlySet<string>>(new Set());
+  // The answer being read aloud, to tell its echo from the person's words; and how loud this
+  // person speaks, learned from the turns they sent.
+  const reading = useRef('');
+  const ownLevel = useRef<number | null>(null);
   // Which call is running: work that comes back after its call ended (a microphone granted late,
   // speech written out after hang-up) sees a different number and is dropped.
   const callNo = useRef(0);
@@ -181,6 +201,7 @@ export function useVoiceCall(opts: {
   /** Reads an answer aloud, then the call listens again. */
   const speak = (answer: Message) => {
     set('speaking');
+    reading.current = answer.text;
     call.current?.pause();
     void speakAndWait(answer.id, answer.text, latest.current.locale, latest.current.serverVoice).then(() => {
       if (stateRef.current === 'speaking') call.current?.listen();
@@ -240,16 +261,8 @@ export function useVoiceCall(opts: {
       stream.getTracks().forEach((t) => t.stop());
       return;
     }
-    const audio = new AudioContext();
-    const analyser = audio.createAnalyser();
-    analyser.fftSize = 1024;
-    audio.createMediaStreamSource(stream).connect(analyser);
-    const frame = new Float32Array(analyser.fftSize);
+    const monitor = openMicMonitor(stream);
     const detector = new TurnDetector();
-    const over = new TurnDetector({
-      ...DEFAULT_DETECTOR,
-      threshold: DEFAULT_DETECTOR.threshold * OVER_ANSWER,
-    });
     const type = recordingType();
     let recorder: { r: MediaRecorder; chunks: Blob[] } | null = null;
     let since = Date.now();
@@ -289,28 +302,64 @@ export function useVoiceCall(opts: {
         : null;
       r.stop();
     };
+    /** What the running recording holds so far, without ending it: the start of a webm file is one itself. */
+    const snapshot = (): Promise<Blob | null> => {
+      const held = recorder;
+      if (!held || held.r.state !== 'recording') return Promise.resolve(null);
+      return new Promise((resolve) => {
+        held.r.addEventListener(
+          'dataavailable',
+          () => resolve(new Blob(held.chunks, { type: held.r.mimeType || type || 'audio/webm' })),
+          { once: true },
+        );
+        held.r.requestData();
+      });
+    };
+
+    // Talking over the answer: the first words are recorded from the moment they may be a cut-in;
+    // once it is a candidate the answer is turned down and the recording's start is written out. If
+    // those words are not the answer's own, the answer stops and the recording goes on as the
+    // person's next message.
+    const cutIn = new CutIn(
+      {
+        begin: () => {
+          if (!recorder) record();
+        },
+        discard: () => finish(false),
+        duck: () => void duckSpeech(DUCK_VOLUME),
+        restore: () => void duckSpeech(1),
+        check: async () => {
+          const blob = await snapshot();
+          if (!blob) return false;
+          const { text } = await api.transcribe(blob, latest.current.locale);
+          return judgeHeard(text, reading.current).novel;
+        },
+        stop: () => {
+          stopSpeech();
+          if (!recorder) record();
+          detector.begin();
+          set('hearing');
+        },
+      },
+      () => ownLevel.current,
+    );
 
     const timer = setInterval(() => {
-      analyser.getFloatTimeDomainData(frame);
       const now = Date.now();
-      const l = loudness(frame);
-      setLevel(l);
+      const frame = monitor.read(now);
+      setLevel(frame.level);
       const s = stateRef.current;
       if (s === 'speaking') {
-        // Talking over the answer stops it, and what is said now is the next message.
-        if (over.feed(l, now) === 'start') {
-          stopSpeech();
-          detector.reset();
-          record();
-          set('hearing');
-        }
+        cutIn.feed(frame, monitor.output(), now);
         return;
       }
       if (s !== 'listening' && s !== 'hearing') return;
-      const event = detector.feed(l, now);
+      const event = detector.feed(frame, now);
       if (event === 'start') set('hearing');
-      else if (event === 'end') finish(true);
-      else if (s === 'listening' && now - since > IDLE_RESTART_MS) {
+      else if (event === 'end') {
+        ownLevel.current = learnOwnLevel(ownLevel.current, detector.lastLevel);
+        finish(true);
+      } else if (s === 'listening' && now - since > IDLE_RESTART_MS) {
         finish(false);
         record();
       }
@@ -319,21 +368,23 @@ export function useVoiceCall(opts: {
     call.current = {
       listen() {
         detector.reset();
-        over.reset();
+        cutIn.reset();
         if (!recorder) record();
         set('listening');
       },
       // The microphone stays on while the answer is read, to hear the person talk over it; only the
       // recording stops, so the answer's own voice is not sent back as something said.
       pause() {
+        cutIn.reset();
         finish(false);
       },
       stop() {
         clearInterval(timer);
+        cutIn.reset();
         finish(false);
         stopSpeech();
         stream.getTracks().forEach((t) => t.stop());
-        void audio.close();
+        monitor.close();
       },
     };
     call.current.listen();
@@ -382,18 +433,71 @@ export function useVoiceCall(opts: {
       begin();
     };
     begin();
+
+    // Talking over the answer is heard through a microphone of our own beside the recognition,
+    // which is stopped while the answer is read. Without one (not granted, not there) the answer
+    // just plays out, as before. Nothing is written out here to compare, so speech clearly above
+    // the answer's echo is enough, and what is said after that is recognised as the next message.
+    const detector = new TurnDetector();
+    const cutIn = new CutIn(
+      {
+        begin() {},
+        discard() {},
+        duck() {},
+        restore() {},
+        stop: () => {
+          stopSpeech();
+          call.current?.listen();
+        },
+      },
+      () => ownLevel.current,
+    );
+    let monitor: MicMonitor | null = null;
+    let mic: MediaStream | null = null;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const tick = () => {
+      const now = Date.now();
+      const frame = monitor!.read(now);
+      setLevel(frame.level);
+      const s = stateRef.current;
+      if (s === 'speaking') cutIn.feed(frame, monitor!.output(), now);
+      else if (s === 'listening' || s === 'hearing') {
+        if (detector.feed(frame, now) === 'end') {
+          ownLevel.current = learnOwnLevel(ownLevel.current, detector.lastLevel);
+        }
+      }
+    };
+    void navigator.mediaDevices
+      ?.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+      .then(
+        (stream) => {
+          if (no !== callNo.current || !on) return stream.getTracks().forEach((t) => t.stop());
+          mic = stream;
+          monitor = openMicMonitor(stream);
+          timer = setInterval(tick, FRAME_MS);
+        },
+        () => {},
+      );
+
     call.current = {
       listen() {
         paused = false;
+        detector.reset();
+        cutIn.reset();
         set('listening');
         begin();
       },
       pause() {
         paused = true;
+        cutIn.reset();
         halt();
       },
       stop() {
         on = false;
+        clearInterval(timer);
+        cutIn.reset();
+        mic?.getTracks().forEach((t) => t.stop());
+        monitor?.close();
         halt();
         stopSpeech();
       },
@@ -421,6 +525,7 @@ export function useVoiceCall(opts: {
     if (stateRef.current !== 'off') return;
     const no = ++callNo.current;
     heard.current = new Set(answerIds(latest.current.messages));
+    ownLevel.current = null;
     set('listening');
     if (server) void startServer(no);
     else if (Browser) startBrowser(no);

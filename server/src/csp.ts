@@ -11,11 +11,15 @@ export function inlineScriptHashes(html: string): string[] {
  * The web app's Content-Security-Policy. The page loads code, images and connections only from this
  * server: a reply or file the page shows cannot run a script or reach another address by itself.
  * Images also come from `data:` (avatars) and `blob:` (screens and file previews).
+ *
+ * `'wasm-unsafe-eval'` lets the page compile WebAssembly, which the voice call's speech detector
+ * runs on (a model served from this server, like every other file). It allows only WebAssembly:
+ * `eval` and strings turned into code stay blocked.
  */
 export function appPolicy(html: string): string {
   return [
     "default-src 'self'",
-    ["script-src 'self'", ...inlineScriptHashes(html)].join(' '),
+    ["script-src 'self' 'wasm-unsafe-eval'", ...inlineScriptHashes(html)].join(' '),
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "media-src 'self' blob:",
