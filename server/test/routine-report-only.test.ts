@@ -67,6 +67,14 @@ describe('a routine that only tells', () => {
     expect(report).toMatch(/routine_create: reddedildi/);
     expect(report).toMatch(/memory_write: (?!reddedildi|araç yok|hata)/);
     expect(await t.services.routines.list(bot.id)).toHaveLength(1);
+    // The turn's kept steps say which ones never ran.
+    const [turn] = await turns(bot.id);
+    const outcome = Object.fromEntries((turn!.steps ?? []).map((s) => [s.tool, s.outcome ?? 'none']));
+    expect(outcome).toMatchObject({
+      ticket_create: 'refused',
+      routine_create: 'refused',
+      memory_write: 'none',
+    });
   });
 
   it('hands no work to another bot, whose answer would come back as an unheld turn of the run', async () => {

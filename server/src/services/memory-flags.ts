@@ -48,21 +48,27 @@ const OPEN = ['open', 'proposed'] as const;
 
 /**
  * Flags whose note just changed or went: whoever changed it settled what the flag was about, or
- * took the note away. Called by the memory service for every change of a note's words.
+ * took the note away. Called by the memory service for every change of a note's words. Returns
+ * the notes among them that a bot had flagged as wrong.
  */
-export async function settleNoteFlags(db: Db, memoryIds: string[]): Promise<void> {
-  if (!memoryIds.length) return;
+export async function settleNoteFlags(db: Db, memoryIds: string[]): Promise<string[]> {
+  if (!memoryIds.length) return [];
   const settled = await db
     .update(schema.memoryFlags)
     .set({ status: 'resolved', resolvedBy: 'note-changed', resolvedAt: new Date() })
     .where(
       and(inArray(schema.memoryFlags.memoryId, memoryIds), inArray(schema.memoryFlags.status, [...OPEN])),
     )
-    .returning({ changeId: schema.memoryFlags.changeId });
+    .returning({
+      changeId: schema.memoryFlags.changeId,
+      kind: schema.memoryFlags.kind,
+      memoryId: schema.memoryFlags.memoryId,
+    });
   // A page's answer waiting for the person was read against the note's old words: taking it now
   // would undo the change just made.
   const stale = settled.flatMap((f) => (f.changeId ? [f.changeId] : []));
   if (stale.length) await db.delete(schema.memoryChanges).where(inArray(schema.memoryChanges.id, stale));
+  return [...new Set(settled.flatMap((f) => (f.kind === 'wrong' && f.memoryId ? [f.memoryId] : [])))];
 }
 
 /**

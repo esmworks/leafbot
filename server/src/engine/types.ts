@@ -241,6 +241,8 @@ export interface TurnRequest {
    * was told to stop: the turn ends instead of spending more on it.
    */
   onRepeatedFailure?(toolName: string, count: number): void;
+  /** A tool call ran and failed, with the name and input the call had. */
+  onToolFailure?(toolName: string, input: unknown): void;
   /** A note for the conversation the person should read once, such as tools the engine went without. */
   onNote?(text: string): void;
   /** Aborted when the user stops the turn. */

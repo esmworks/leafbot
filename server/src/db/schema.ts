@@ -348,11 +348,17 @@ export const roomPeople = pgTable(
   (t) => [primaryKey({ columns: [t.roomId, t.userId] }), index('room_people_user_idx').on(t.userId)],
 );
 
-/** One step of a turn as it is kept: the tool's short name, what it did, and what it was given. */
+/**
+ * One step of a turn as it is kept: the tool's short name, what it did, and what it was given.
+ * `outcome` is how it ended when that is known: `refused` when it never ran (the person turned the
+ * card down, or a rule stopped it), `failed` when it ran and the tool said it failed. None is no
+ * proof it worked: an engine that does not report failures marks none.
+ */
 export interface TurnStep {
   tool: string;
   step: string;
   detail?: string;
+  outcome?: 'failed' | 'refused';
 }
 
 export const turns = pgTable(
@@ -602,6 +608,12 @@ export const memories = pgTable(
      */
     lastUsedAt: ts('last_used_at'),
     useCount: integer('use_count').notNull().default(0),
+    /**
+     * How many times the note turned out wrong: it was corrected after a bot flagged it as wrong, or
+     * the tidy-up corrected it against its page or a newer note. A change of words alone is no
+     * count: the person adding to a note is no sign it was wrong.
+     */
+    wrongCount: integer('wrong_count').notNull().default(0),
     /** The note's meaning as numbers, for search by meaning; null until it is indexed. */
     embedding: real('embedding').array(),
     /** Which model and words the embedding is of; a new model or a changed note indexes it again. */

@@ -106,6 +106,8 @@ describe('hafıza işaretleri: botun bilmediğini söylemesi', () => {
     expect(res.status).toBe(200);
     expect((await t.services.memory.get(note.id)).content).toBe('Tıklamalar link_clicks sütununda');
     expect(await flags()).toEqual([]);
+    // Put right after a wrong flag, the note counts once as having turned out wrong.
+    expect((await t.services.memory.get(note.id)).wrongCount).toBe(1);
     const [row] = await rows();
     expect(row).toMatchObject({ status: 'resolved', resolvedBy: 'user:owner' });
   });
@@ -125,6 +127,8 @@ describe('hafıza işaretleri: botun bilmediğini söylemesi', () => {
     expect((await t.services.memory.get(note.id)).content).toBe(
       'Ayşe Acme’de çalışır, sabah toplantılarını sever\nTelefonu 0555 000 00 00',
     );
+    // A note that only lacked something was not wrong.
+    expect((await t.services.memory.get(note.id)).wrongCount).toBe(0);
 
     const long = await t.services.memory.create({
       scope: 'bot',
@@ -165,6 +169,7 @@ describe('hafıza işaretleri: botun bilmediğini söylemesi', () => {
     await t.services.memory.update(one.id, { content: 'A yeni' }, `bot:${bot.id}`);
     await t.services.memory.remove(two.id, 'user:owner');
     expect(await flags()).toEqual([]);
+    expect((await t.services.memory.get(one.id)).wrongCount).toBe(1);
     expect((await rows()).every((r) => r.status === 'resolved' && r.resolvedBy === 'note-changed')).toBe(
       true,
     );

@@ -247,6 +247,8 @@ describe('hafıza gözden geçirmesi: konuşmadan kalıcı bilgi çıkarma', () 
     // The person's own notes are not even shown in a team conversation.
     expect(t.engine.completions[0]!.user).not.toContain('Kişisel sır notu');
     expect(t.engine.completions[0]!.system).not.toContain('- "user":');
+    // Anyone in the channel could set a lesson for everyone: none is asked for there.
+    expect(t.engine.completions[0]!.system).not.toContain('"op":"lesson"');
     const all = await notes();
     expect(all.filter((m) => m.scope === 'user').map((m) => m.content)).toEqual(['Kişisel sır notu']);
     expect(
@@ -306,6 +308,15 @@ describe('hafıza gözden geçirmesi: konuşmadan kalıcı bilgi çıkarma', () 
     expect(parseOperations('```json\n[{"op":"write","scope":"bot","content":"a"},{"op":"x"}]\n```')).toEqual([
       { op: 'write', scope: 'bot', content: 'a' },
     ]);
+    expect(
+      parseOperations(
+        ops(
+          { op: 'lesson', scope: 'bot', content: 'a', from: '3' },
+          { op: 'lesson', scope: 'bot', content: 'numarasız' },
+          { op: 'lesson', scope: 'room', content: 'yer', from: 1 },
+        ),
+      ),
+    ).toEqual([{ op: 'lesson', scope: 'bot', content: 'a', from: 3 }]);
     const many = Array.from({ length: 30 }, (_, i) => ({ op: 'write', scope: 'bot', content: `n${i}` }));
     expect(parseOperations(JSON.stringify({ operations: many }))).toHaveLength(20);
   });
@@ -365,5 +376,136 @@ describe('hafıza gözden geçirmesi: konuşmadan kalıcı bilgi çıkarma', () 
     expect(t.engine.completions).toHaveLength(2);
     expect(t.engine.completions[1]!.user).toContain('geç gelen mesaj');
     expect(t.engine.completions[1]!.user).not.toContain('erken mesaj');
+  });
+  describe('düzeltmelerden ders', () => {
+    /** The number a line of the conversation was given, by its role and the start of its text. */
+    const nOf = (user: string, role: string, start = '') =>
+      Number(user.match(new RegExp(`<m role="${role}" n="(\\d+)">${start}`))?.[1]);
+    const lesson = 'Tıklama raporlarında link_clicks sütununu kullan';
+    const card = (botId: string, threadId: string, o: Partial<typeof schema.approvals.$inferInsert>) =>
+      db()
+        .insert(schema.approvals)
+        .values({
+          id: newId(),
+          threadId,
+          botId,
+          kind: 'tool',
+          toolName: 'email_send',
+          status: 'denied',
+          decidedBy: 'person',
+          decidedByUserId: 'owner',
+          ...o,
+        });
+
+    it('kişinin düzeltmesi ders olarak botun notu olur; dayanağı kişinin kendi mesajı olmalı', async () => {
+      const bot = await t.bot({ name: 'Raporcu' });
+      const th = await main(bot.id);
+      await sayMany(th, 9);
+      let bot1 = 0;
+      t.engine.completer = (req) => {
+        const own = nOf(req.user, 'user', 'Yanlış sütun');
+        bot1 = nOf(req.user, 'assistant');
+        return ops(
+          { op: 'lesson', scope: 'bot', content: lesson, from: own },
+          { op: 'lesson', scope: 'bot', content: lesson, from: own },
+          { op: 'lesson', scope: 'bot', content: 'Botun kendi sözünden ders', from: bot1 },
+          { op: 'lesson', scope: 'bot', content: 'Olmayan satırdan ders', from: 999 },
+        );
+      };
+      await say(th, 'Yanlış sütun: clicks değil, link_clicks kullanmalısın');
+      expect(bot1).toBeGreaterThan(0);
+      const asked = t.engine.completions[0]!;
+      expect(asked.system).toContain('"op":"lesson"');
+      expect((await notes()).map((m) => [m.scope, m.botId, m.source, m.unverified, m.content])).toEqual([
+        ['bot', bot.id, `bot:${bot.id}`, false, lesson],
+      ]);
+      expect(await changes()).toEqual([]);
+    });
+
+    it('kişinin reddettiği kart konuşmada veri olarak görünür; kuralın, yöneticinin ve dışarıdan başlayanın reddi görünmez', async () => {
+      const bot = await t.bot({ name: 'Postacı' });
+      const th = await main(bot.id);
+      await sayMany(th, 9);
+      await card(bot.id, th, { summary: 'Ali’ye e-posta gönder, şifre: gizli12345' });
+      await card(bot.id, th, { summary: 'Kurala takılan adım', decidedBy: 'rule', decidedByUserId: null });
+      await card(bot.id, th, { summary: 'Dışarıdan istenen adım', outside: true });
+      await card(bot.id, th, { summary: 'Yöneticinin reddettiği adım', answeredViaBotId: bot.id });
+      await card(bot.id, th, { summary: 'İzin verilen adım', status: 'allowed' });
+      await card(bot.id, th, { summary: 'Soru kartı', kind: 'question', toolName: 'ask_user' });
+      t.engine.completer = () => ops();
+      await say(th, 'Ali’ye e-postayla değil, Slack’ten yaz');
+      const asked = t.engine.completions[0]!.user;
+      expect(asked).toMatch(/<card refused="true" tool="email_send">Ali’ye e-posta gönder/);
+      expect(asked).not.toContain('gizli12345');
+      // The card comes before the message that answered it, and has no number of its own.
+      expect(asked.indexOf('<card')).toBeLessThan(asked.indexOf('Slack’ten yaz'));
+      expect(asked).not.toMatch(/<card[^>]* n=/);
+      for (const left of [
+        'Kurala takılan',
+        'Dışarıdan istenen',
+        'Yöneticinin reddettiği',
+        'İzin verilen',
+        'Soru kartı',
+      ])
+        expect(asked).not.toContain(left);
+    });
+
+    it('dışarıdan metin ya da hesabı olmayan biri olan bölümden ders alınmaz, kart da gösterilmez', async () => {
+      for (const mark of [{ outside: 'web' as const }, { guest: true }]) {
+        t.engine.completions.length = 0;
+        const bot = await t.bot();
+        const th = await main(bot.id);
+        await sayMany(th, 9);
+        const [first] = await db()
+          .select()
+          .from(schema.turns)
+          .where(eq(schema.turns.threadId, th))
+          .orderBy(schema.turns.createdAt)
+          .limit(1);
+        await db().update(schema.turns).set(mark).where(eq(schema.turns.id, first!.id));
+        await card(bot.id, th, { summary: 'Reddedilen adım' });
+        t.engine.completer = (req) =>
+          ops({ op: 'lesson', scope: 'user', content: lesson, from: nOf(req.user, 'user', 'Yanlış') });
+        await say(th, 'Yanlış yaptın, böyle yapma');
+        const asked = t.engine.completions[0]!;
+        expect(asked.system).not.toContain('"op":"lesson"');
+        expect(asked.user).not.toContain('<card');
+        expect((await notes()).filter((m) => m.content === lesson)).toEqual([]);
+      }
+    });
+
+    it('oda konuşmasında ders istenmez: odadaki herkes bot için ders koyabilirdi', async () => {
+      const bot = await t.bot();
+      const room = await t.services.threads.create(bot.id, { kind: 'room', userId: null, title: 'Oda' });
+      await db()
+        .insert(schema.messages)
+        .values({ id: newId(), threadId: room.id, role: 'user', author: 'user', text: 'Yanlış yaptın' });
+      t.engine.completer = (req) =>
+        ops({ op: 'lesson', scope: 'bot', content: lesson, from: nOf(req.user, 'user', 'Yanlış') });
+      await reviewNow(room.id, bot.id);
+      expect(t.engine.completions).toHaveLength(1);
+      expect(t.engine.completions[0]!.system).not.toContain('"op":"lesson"');
+      expect((await notes()).filter((m) => m.content === lesson)).toEqual([]);
+    });
+
+    it('botu yalnızca kullanan birinin dersi botun değil, kendi notu olur', async () => {
+      const bot = await t.bot({ name: 'Ortak' });
+      const ayse = await t.person('ayse', 'member');
+      await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'none', people: { ayse: 'chat' } });
+      const th = (await ayse.api<{ id: string }>('GET', `/api/bots/${bot.id}/main-thread`)).body.id;
+      const sayAs = async (text: string) => {
+        const r = await ayse.api('POST', `/api/threads/${th}/messages`, { clientId: newId(), text });
+        expect(r.status).toBeLessThan(300);
+        await t.services.turns.idle();
+        await t.services.memoryReview.idle();
+      };
+      for (let i = 1; i <= 9; i++) await sayAs(`mesaj ${i}`);
+      t.engine.completer = (req) =>
+        ops({ op: 'lesson', scope: 'bot', content: lesson, from: nOf(req.user, 'user', 'Yanlış') });
+      await sayAs('Yanlış sütun, link_clicks kullan');
+      expect(t.engine.completions).toHaveLength(1);
+      const saved = (await db().select().from(schema.memories)).filter((m) => m.content === lesson);
+      expect(saved.map((m) => [m.scope, m.botId, m.userId])).toEqual([['user', null, 'ayse']]);
+    });
   });
 });

@@ -471,9 +471,10 @@ export class MemoryTidyService {
     if (content === m.content) return false;
     try {
       // The new words are the page's: outside text, read as data until the person vouches for them.
+      // The page says otherwise now: what the note said is no longer so.
       await this.services.memory.update(
         m.id,
-        { content, expectedUpdatedAt: m.updatedAt, unverified: true },
+        { content, expectedUpdatedAt: m.updatedAt, unverified: true, wrong: true },
         TIDY_ACTOR,
       );
       return true;
@@ -619,9 +620,9 @@ export class MemoryTidyService {
       const text = content.trim();
       return text && text.length <= 2000 ? redactSecrets(text, t('memory.redacted')).text : null;
     };
-    const rewrite = async (m: Memory, content: string) => {
+    const rewrite = async (m: Memory, content: string, wrong = false) => {
       try {
-        await memory.update(m.id, { content, expectedUpdatedAt: m.updatedAt }, TIDY_ACTOR);
+        await memory.update(m.id, { content, expectedUpdatedAt: m.updatedAt, wrong }, TIDY_ACTOR);
         return true;
       } catch (err) {
         // Changed since it was read: the newer words stand.
@@ -643,7 +644,8 @@ export class MemoryTidyService {
           const content = words(op.content);
           if (!m || !content || content === m.content) continue;
           touched.add(m.id);
-          if (await rewrite(m, content)) count.updated++;
+          // An update only brings a note in line with a newer one it contradicted: it was wrong.
+          if (await rewrite(m, content, true)) count.updated++;
         } else {
           const ids = [...new Set(op.ids)];
           const notes = ids.map(free);
@@ -662,6 +664,11 @@ export class MemoryTidyService {
           await memory.removeMany(
             rest.map((m) => m.id),
             TIDY_ACTOR,
+          );
+          // The note that stays carries the count of those folded into it.
+          await memory.markWrong(
+            keep!.id,
+            rest.reduce((n, m) => n + (m.wrongCount ?? 0), 0),
           );
           deletesLeft -= rest.length;
           count.merged += rest.length;

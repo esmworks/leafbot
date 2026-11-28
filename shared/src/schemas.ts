@@ -1303,6 +1303,11 @@ export const Memory = z.object({
   lastUsedAt: z.string().nullable(),
   /** How many times a bot looked the note up. */
   useCount: z.number().int(),
+  /**
+   * How many times the note turned out wrong and was corrected (after a bot flagged it, or by the
+   * tidy-up against its page or a newer note). Missing from older servers.
+   */
+  wrongCount: z.number().int().optional(),
   /** The conversation a bot last wrote the note in; null for notes written by hand. Missing from older servers. */
   threadId: Id.nullable().optional(),
   /** The page the fact came from, as the bot gave it. Missing from older servers. */
