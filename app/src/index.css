@@ -515,7 +515,22 @@
     transform: none;
   }
 }
+/* The name above them comes up as they arrive. */
+.bot-sign {
+  animation: bot-sign 600ms ease-out 250ms both;
+}
+@keyframes bot-sign {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
+  .bot-sign,
   .bot-arrive,
   .bot-run {
     animation: none !important;

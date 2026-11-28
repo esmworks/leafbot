@@ -1,4 +1,4 @@
-import { OBJECT_AVATARS } from '@leafbot/shared';
+import { BRAND_COLOR, OBJECT_AVATARS } from '@leafbot/shared';
 import { useState } from 'react';
 import { BotAvatar } from '@/components/BotAvatar';
 
@@ -37,7 +37,8 @@ export function pickRunners(count = ARRIVING_COUNT, random: () => number = Math.
     }
     return out;
   };
-  const objects = shuffle(OBJECT_AVATARS);
+  // The chat bot is the wordmark's own; it does not run in as well.
+  const objects = shuffle(OBJECT_AVATARS.filter((id) => id !== 'chat'));
   const colors = shuffle(COLORS);
   return objects.slice(0, Math.min(count, objects.length)).map((id, i) => ({
     id,
@@ -68,12 +69,42 @@ export function arrivingSize(count: number, width: number): number {
  * blink as they do in the app. With reduced motion they are simply there. They say nothing: what the
  * page is waiting for is told only to a screen reader.
  */
+/**
+ * The name as the website writes it: heavy, tight letters, with the chat bot standing in for the
+ * "o". Still while the bots run, it fades in as they come, so the eye stays on them.
+ */
+function Wordmark({ size }: { size: number }) {
+  return (
+    <div
+      className="bot-sign font-extrabold whitespace-nowrap text-foreground select-none"
+      style={{ fontSize: size, lineHeight: 0.8, letterSpacing: '-0.025em' }}
+      aria-hidden="true"
+    >
+      Leaf B
+      <span
+        className="inline-block"
+        style={{ width: '0.7em', height: '0.7em', margin: '0 0.02em 0 0.04em', verticalAlign: '-0.13em' }}
+      >
+        <BotAvatar
+          avatar="object:chat"
+          color={BRAND_COLOR}
+          seed="wordmark"
+          activity="idle"
+          size={Math.round(size * 0.7)}
+        />
+      </span>
+      t
+    </div>
+  );
+}
+
 export function ArrivingBots({ text }: { text: string }) {
   // Picked once: the same bots stay on screen while the page goes from the account to the server.
   const [row] = useState(() => pickRunners());
   const size = arrivingSize(row.length, window.innerWidth);
   return (
-    <div className="flex w-full flex-col items-center" role="status">
+    <div className="flex w-full flex-col items-center" role="status" style={{ gap: Math.round(size * 0.7) }}>
+      <Wordmark size={Math.round(size * 1.1)} />
       <div
         className="flex max-w-full items-end justify-center"
         style={{ gap: Math.round(size / 4), minHeight: size }}
