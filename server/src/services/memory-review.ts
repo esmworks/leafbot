@@ -1,7 +1,6 @@
 import { outsideIn, type Bot, type Memory } from '@leafbot/shared';
 import {
   and,
-  asc,
   count,
   desc,
   eq,
@@ -322,8 +321,9 @@ export class MemoryReviewService {
       : await this.services.memoryFlags.forReview(bot.id, team ? null : person, place);
     // A lesson changes what the bot does from now on, so it is taken only from a stretch whose every
     // line the person wrote or the bot answered: no outside text that could pass for the person, no
-    // stranger, and no team conversation, where anyone in the channel would set it for everyone.
-    const lessons = !team && !outside && botNotes;
+    // stranger, and only in the person's own conversation; in a room or a team channel anyone there,
+    // with or without a say over the bot, would set it for everyone.
+    const lessons = thread.kind === 'user' && !outside && botNotes;
     const refused = lessons ? await this.refusedCards(thread, span, latest) : [];
     const request = this.request(t, { team, member, place, notes, span, outside, flags, lessons, refused });
     const controller = new AbortController();
@@ -392,9 +392,10 @@ export class MemoryReviewService {
           lte(schema.approvals.createdAt, latest.createdAt),
         ),
       )
-      .orderBy(asc(schema.approvals.createdAt))
+      .orderBy(desc(schema.approvals.createdAt))
       .limit(MAX_REFUSED);
-    return rows;
+    // The newest, as for the messages, in the order they came.
+    return rows.reverse();
   }
 
   /** Whether someone with no account here spoke in the stretch. */

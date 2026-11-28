@@ -756,6 +756,8 @@ export class MemoryService {
        * a pin, no change of the words: `updatedAt` stays, the date the prompt gives the fact.
        */
       unverified?: boolean;
+      /** The new words put right what the note said: it counts as having turned out wrong. */
+      wrong?: boolean;
     },
     actor: string,
   ): Promise<Memory> {
@@ -766,7 +768,15 @@ export class MemoryService {
     ) {
       throw new HttpError(409, 'error.memoryChanged');
     }
-    const { expectedUpdatedAt: _seen, content: written, pinned, validUntil, unverified, ...source } = patch;
+    const {
+      expectedUpdatedAt: _seen,
+      content: written,
+      pinned,
+      validUntil,
+      unverified,
+      wrong: putRight,
+      ...source
+    } = patch;
     const content = written === undefined ? undefined : scrubCanary(written);
     const nowPinned = pinned ?? !!before.pinned;
     if (
@@ -790,9 +800,10 @@ export class MemoryService {
     const owner = noteOwner(before);
     if (content !== undefined) await this.log(id, 'update', before.content, row!.content, actor, owner);
     if (content !== undefined && content !== before.content) {
-      // A bot had flagged the note as wrong, and its words changed: it was.
-      const wrong = await settleNoteFlags(this.ctx.db, [id]);
-      if (wrong.length) await this.markWrong(id);
+      // A bot had flagged the note as wrong, and its words changed: it was. Counted once, however
+      // many say so.
+      const flagged = await settleNoteFlags(this.ctx.db, [id]);
+      if (flagged.length || putRight) await this.markWrong(id);
     }
     if (pinned !== undefined && pinned !== !!before.pinned)
       await this.log(id, pinned ? 'pin' : 'unpin', null, null, actor, owner);

@@ -474,6 +474,20 @@ describe('hafıza gözden geçirmesi: konuşmadan kalıcı bilgi çıkarma', () 
       }
     });
 
+    it('oda konuşmasında ders istenmez: odadaki herkes bot için ders koyabilirdi', async () => {
+      const bot = await t.bot();
+      const room = await t.services.threads.create(bot.id, { kind: 'room', userId: null, title: 'Oda' });
+      await db()
+        .insert(schema.messages)
+        .values({ id: newId(), threadId: room.id, role: 'user', author: 'user', text: 'Yanlış yaptın' });
+      t.engine.completer = (req) =>
+        ops({ op: 'lesson', scope: 'bot', content: lesson, from: nOf(req.user, 'user', 'Yanlış') });
+      await reviewNow(room.id, bot.id);
+      expect(t.engine.completions).toHaveLength(1);
+      expect(t.engine.completions[0]!.system).not.toContain('"op":"lesson"');
+      expect((await notes()).filter((m) => m.content === lesson)).toEqual([]);
+    });
+
     it('botu yalnızca kullanan birinin dersi botun değil, kendi notu olur', async () => {
       const bot = await t.bot({ name: 'Ortak' });
       const ayse = await t.person('ayse', 'member');
