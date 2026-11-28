@@ -100,6 +100,8 @@ export class BotService {
         .update(schema.bots)
         .set({
           ...patch,
+          // An account belongs to one provider: a bot that moves to another engine starts on its default.
+          ...(leaves && patch.account === undefined && { account: null }),
           ...(relinked && {
             instructionsPending: null,
             instructionsDocHash: null,

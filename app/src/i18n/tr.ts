@@ -416,6 +416,11 @@ export const tr = {
   'bot.toolsInvalid': 'Her satıra bir ad: harf, rakam, _ . - ve en fazla sonda bir *',
   'bot.memory': 'Hafıza',
   'bot.reviewer': 'Denetçi',
+  'bot.account': 'Hesap',
+  'bot.accountHint': 'Bu botun hangi kayıtlı hesapla çalışacağı.',
+  'bot.accountDefault': 'Varsayılan ({name})',
+  'bot.accountDefaultLogin': 'Varsayılan (sunucunun makinesindeki Claude girişi)',
+  'bot.accountGone': 'Önce seçilen hesap kaldırılmış; bu bot varsayılan hesapla çalışıyor.',
   'bot.reviewerHint':
     'Bir mail gitmek ya da bir adım veriyi dışarı göndermek üzereyken, kart beklerken başka bir model ona bakar; bir şey ters görünürse karta bir satır ekler. Hiçbir zaman karar vermez, botu bekletmez. Adım, mailin metniyle birlikte denetçinin sağlayıcısına da gider. Botun kendisinden farklı aileden bir model daha çok şey yakalar. Her bakış kısa bir mesaj kadar ücretlenir. Satır uygulamada ve telefonda görünür; sohbet uygulamaları (Telegram, Slack…) yalnızca kart oraya gönderilmeden önce geldiyse gösterir.',
   'bot.reviewerOff': 'Yok',
@@ -3084,6 +3089,23 @@ export const tr = {
   'claude.body':
     'Botların çalışması için bir yapay zekâ modeli gerekir. Claude ile ya da başka bir sağlayıcının API anahtarıyla bağlanın.',
   'claude.usingLogin': 'Sunucunun makinesindeki Claude girişi',
+  'accounts.title': 'Hesaplar',
+  'accounts.hint':
+    'İş ve kişisel plan gibi birden çok girişi kaydet; her bot için hangisiyle çalışacağını seç. Hesap seçmeyen botlar varsayılanı kullanır.',
+  'accounts.default': 'Varsayılan',
+  'accounts.makeDefault': 'Varsayılan yap',
+  'accounts.rename': 'Yeniden adlandır',
+  'accounts.add': 'Başka hesap ekle',
+  'accounts.name': 'Ad, örneğin İş ya da Kişisel',
+  'accounts.kind.token': 'Abonelik belirteci',
+  'accounts.kind.apiKey': 'API anahtarı',
+  'accounts.kind.plan': 'Plan girişi',
+  'accounts.removeConfirm':
+    '"{name}" hesabı kaldırılsın mı? Onu kullanan botlar varsayılan hesapla devam eder.',
+  'accounts.loginFallback':
+    'Varsayılan hesap yok: hesap seçmeyen botlar sunucunun makinesindeki Claude girişini kullanır.',
+  'accounts.loginName': 'Makinedeki giriş',
+  'usage.plan.account': 'Claude planı · {account}',
   'claude.usingToken': 'Claude abonelik belirteci ({hint})',
   'claude.gateway': 'Ağ geçidi adresi',
   'claude.gatewayPlaceholder': 'Ağ geçidi adresi (isteğe bağlı), ör. https://llm.sirket.com',

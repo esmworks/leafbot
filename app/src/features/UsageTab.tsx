@@ -21,7 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useT } from '@/i18n';
 import { useFormat } from '@/lib/format';
 import { PLAN_TONE_BAR, planLabel, seenAtOf, windowsOf } from '@/lib/planUsage';
-import { useBots, useSettings, useStorage, useUsage } from '@/lib/queries';
+import { useAccounts, useBots, useSettings, useStorage, useUsage } from '@/lib/queries';
 import { withSaved } from '@/lib/savedChoice';
 import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
@@ -330,27 +330,69 @@ function BackgroundNet({ calls }: { calls?: UsageReport['background'] }) {
  * past its line spends the plan faster than the window lasts.
  */
 function PlanUsage({ plan }: { plan?: UsageReport['plan'] }) {
+  const t = useT();
+  const { data: accounts } = useAccounts();
   if (!plan?.windows.length) return null;
+  const claudeAccounts = (accounts ?? []).filter((a) => a.provider === 'claude');
+  // One card per Claude account that has windows, named when there is more than one account.
+  const claude = windowsOf(plan.windows, 'claude');
+  const groups =
+    claudeAccounts.length > 1
+      ? [
+          ...claudeAccounts.map((a) => ({
+            id: a.id,
+            label: a.label,
+            windows: claude.filter((w) => w.account === a.id),
+          })),
+          // Windows read while the machine's login carried the turns.
+          { id: '', label: t('accounts.loginName'), windows: claude.filter((w) => !w.account) },
+        ]
+      : [{ id: 'claude', label: undefined, windows: claude }];
   return (
     <>
-      {(['claude', 'chatgpt'] as const).map((provider) => {
-        const windows = windowsOf(plan.windows, provider);
+      {groups.map(({ id, label, windows }) =>
+        windows.length ? (
+          <PlanCard
+            key={id}
+            provider="claude"
+            windows={windows}
+            at={seenAtOf(windows, plan.at)}
+            account={label}
+          />
+        ) : null,
+      )}
+      {(() => {
+        const windows = windowsOf(plan.windows, 'chatgpt');
         return windows.length ? (
-          <PlanCard key={provider} provider={provider} windows={windows} at={seenAtOf(windows, plan.at)} />
+          <PlanCard provider="chatgpt" windows={windows} at={seenAtOf(windows, plan.at)} />
         ) : null;
-      })}
+      })()}
     </>
   );
 }
 
-function PlanCard({ provider, windows, at }: { provider: PlanProvider; windows: PlanWindow[]; at: string }) {
+function PlanCard({
+  provider,
+  windows,
+  at,
+  account,
+}: {
+  provider: PlanProvider;
+  windows: PlanWindow[];
+  at: string;
+  account?: string;
+}) {
   const t = useT();
   const f = useFormat();
   // The time the page opened: the marks stay put while it is read.
   const [now] = useState(() => Date.now());
   const chatgpt = provider === 'chatgpt';
   return (
-    <Card title={t(chatgpt ? 'usage.plan.chatgpt' : 'usage.plan')}>
+    <Card
+      title={
+        account ? t('usage.plan.account', { account }) : t(chatgpt ? 'usage.plan.chatgpt' : 'usage.plan')
+      }
+    >
       <div className="space-y-4 px-4 py-4">
         {windows.map((w) => {
           const pace = planPace(w, now);

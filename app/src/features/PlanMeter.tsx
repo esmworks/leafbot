@@ -13,7 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useT } from '@/i18n';
 import { useFormat } from '@/lib/format';
 import { PLAN_TONE_BAR, PLAN_TONE_TEXT, planLabel, seenAtOf, windowsOf } from '@/lib/planUsage';
-import { usePlanUsage } from '@/lib/queries';
+import { useAccounts, usePlanUsage } from '@/lib/queries';
 import { useMinuteClock } from '@/lib/snooze';
 import { cn } from '@/lib/utils';
 
@@ -56,11 +56,14 @@ function UsedRing({ used }: { used: number }) {
  * the fuller of the five-hour and weekly windows, and every window with its reset on a click.
  * Nothing shows until a Claude turn has heard the plan's usage (an API key never does).
  */
-export function PlanMeter({ provider = 'claude' }: { provider?: PlanProvider }) {
+export function PlanMeter({ provider = 'claude', botId }: { provider?: PlanProvider; botId?: string }) {
   const t = useT();
   const f = useFormat();
   const now = useMinuteClock();
-  const { data: plan } = usePlanUsage();
+  // With a bot, the server sends the windows of the Claude account that bot runs on, so two
+  // accounts' plans are never read as one.
+  const { data: plan } = usePlanUsage(botId);
+  const { data: accounts } = useAccounts();
   if (!plan) return null;
   const head = planHeadline(plan.windows, now, provider);
   if (!head) return null;
@@ -104,7 +107,9 @@ export function PlanMeter({ provider = 'claude' }: { provider?: PlanProvider }) 
           {groups.map((g) => (
             <div key={g.provider} className="space-y-3" data-plan-provider={g.provider}>
               <div className="text-sm font-semibold">
-                {t(g.provider === 'chatgpt' ? 'usage.plan.chatgpt' : 'usage.plan')}
+                {g.provider === 'claude' && claudeAccountName(accounts, g.windows)
+                  ? t('usage.plan.account', { account: claudeAccountName(accounts, g.windows)! })
+                  : t(g.provider === 'chatgpt' ? 'usage.plan.chatgpt' : 'usage.plan')}
               </div>
               {g.windows.map((w) => (
                 <PlanRow key={`${planProviderOf(w)}:${w.kind}`} w={w} now={now} />
@@ -120,6 +125,16 @@ export function PlanMeter({ provider = 'claude' }: { provider?: PlanProvider }) 
       </PopoverContent>
     </Popover>
   );
+}
+
+/** The name of the Claude account a group of windows is for, when the server has more than one. */
+function claudeAccountName(
+  accounts: readonly { id: string; provider: string; label: string }[] | undefined,
+  windows: readonly PlanWindow[],
+): string | null {
+  const claude = (accounts ?? []).filter((a) => a.provider === 'claude');
+  const id = windows[0]?.account;
+  return claude.length > 1 && id ? (claude.find((a) => a.id === id)?.label ?? null) : null;
 }
 
 function PlanRow({ w, now }: { w: PlanWindow; now: number }) {

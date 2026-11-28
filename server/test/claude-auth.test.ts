@@ -1,5 +1,5 @@
 import type { Thread } from '@leafbot/shared';
-import { like } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '../src/db';
 import { testServer, type TestServer } from './helpers';
@@ -33,9 +33,13 @@ describe('Claude bağlantısı', () => {
     for (const url of ['/api/claude/auth', '/api/settings', '/api/info']) {
       expect(JSON.stringify((await t.api('GET', url)).body)).not.toContain(TOKEN.slice(20));
     }
-    const rows = await t.db.db.select().from(schema.kv).where(like(schema.kv.key, 'secret.claude%'));
+    const rows = await t.db.db
+      .select()
+      .from(schema.aiAccounts)
+      .where(eq(schema.aiAccounts.provider, 'claude'));
     expect(rows).toHaveLength(1);
-    expect(JSON.stringify(rows[0]!.value)).not.toContain(TOKEN.slice(20));
+    expect(rows[0]!.secret).toMatch(/^v1:/);
+    expect(rows[0]!.secret).not.toContain(TOKEN.slice(20));
   });
 
   it('API anahtarını kaydeder; kaldırınca makinedeki girişe döner', async () => {

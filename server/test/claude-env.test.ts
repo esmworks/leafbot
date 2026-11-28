@@ -57,6 +57,19 @@ describe('Claude motorunun ortamı', () => {
     expect(calls.at(-1)!.options.effort).toBe('high');
   });
 
+  it('hesabı botun kimliğiyle ister, böylece her bot kendi hesabıyla çalışır', async () => {
+    const asked: (string | undefined)[] = [];
+    const engine = new ClaudeEngine({
+      credential: async (botId) => {
+        asked.push(botId);
+        return { kind: 'token', value: botId === 'b' ? 'sk-ant-oat01-is' : 'sk-ant-oat01-varsayilan' };
+      },
+    });
+    await engine.run(request());
+    expect(asked).toEqual(['b']);
+    expect(envOf().CLAUDE_CODE_OAUTH_TOKEN).toBe('sk-ant-oat01-is');
+  });
+
   it('kayıtlı belirteci ya da anahtarı tek başına geçirir', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-ant-api03-sunucunun';
     await new ClaudeEngine({ credential: async () => ({ kind: 'token', value: 'sk-ant-oat01-x' }) }).run(

@@ -27,6 +27,8 @@ import {
   BotMove,
   BotUpdate,
   newBotEngine,
+  AiAccountCreate,
+  AiAccountUpdate,
   ApnsSet,
   ClaudeAuthSet,
   LiveActivitySet,
@@ -237,6 +239,10 @@ interface Deps {
     /** Saves the token or key, then checks it with one real request. */
     set(input: ClaudeAuthSet): Promise<ServerInfo['claude']>;
     clear(): Promise<ServerInfo['claude']>;
+    /** Saves a token or key as another account and checks it with one real request. */
+    add(input: AiAccountCreate): Promise<{ id: string; status: ServerInfo['claude'] }>;
+    /** The default account changed or went: the server's Claude status is read again. */
+    defaultChanged(): Promise<ServerInfo['claude']>;
     models(): Promise<ClaudeModel[]>;
     /** Signing in with the person's own Claude account, run by the Claude Code the server brings. */
     signIn: Pick<ClaudeSignInService, 'start' | 'status' | 'paste' | 'cancel'>;
@@ -614,6 +620,41 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.put('/api/claude/auth', async (req) => d.claude.set(ClaudeAuthSet.parse(req.body)));
   app.delete('/api/claude/auth', async () => d.claude.clear());
   app.get('/api/claude/models', async () => d.claude.models());
+  // Several accounts of one AI, each named; bots choose one, the default takes the rest. Responses
+  // carry a hint of each secret, never the secret.
+  const accountView = async (id: string) => {
+    const row = (await s.accounts.get(id))!;
+    return s.accounts.view(row, translator(await s.settings.locale())('account.main'));
+  };
+  app.get('/api/accounts', async () => {
+    const main = translator(await s.settings.locale())('account.main');
+    return (await s.accounts.list()).map((r) => s.accounts.view(r, main));
+  });
+  app.post('/api/accounts', async (req) => {
+    const added = await d.claude.add(AiAccountCreate.parse(req.body));
+    return { account: await accountView(added.id), status: added.status };
+  });
+  app.patch('/api/accounts/:id', async (req) => {
+    const id = IdParams.parse(req.params).id;
+    const patch = AiAccountUpdate.parse(req.body);
+    const row = await s.accounts.get(id);
+    if (!row) throw new HttpError(404, 'error.accountNotFound');
+    if (patch.label) await s.accounts.rename(id, patch.label);
+    if (patch.isDefault) {
+      await s.accounts.makeDefault(id);
+      if (row.provider === 'claude') await d.claude.defaultChanged();
+    }
+    return accountView(id);
+  });
+  app.delete('/api/accounts/:id', async (req) => {
+    const id = IdParams.parse(req.params).id;
+    const row = await s.accounts.get(id);
+    if (!row) throw new HttpError(404, 'error.accountNotFound');
+    // A plan has no fallback to land on: another account is made the default first.
+    await s.accounts.remove(id, row.provider !== 'claude');
+    if (row.provider === 'claude' && row.isDefault) await d.claude.defaultChanged();
+    return { ok: true };
+  });
   // Signing in to Claude with the person's own account; the app follows the sign-in it starts.
   app.post('/api/claude/sign-in', async () => d.claude.signIn.start());
   app.get('/api/claude/sign-in/:id', async (req) => d.claude.signIn.status(IdParams.parse(req.params).id));
@@ -794,9 +835,33 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   const checkPersonComputer = (req: FastifyRequest) => {
     if (s.ctx.personComputer && me(req).role !== 'owner') throw new HttpError(403, 'error.ownerOnly');
   };
+  // The accounts are the server's, one subscription or key each: only those who look after the server
+  // choose which one a bot runs on, and it must be one of the bot's own provider.
+  const checkAccount = async (
+    req: FastifyRequest,
+    bot: { engine: Bot['engine']; model: string },
+    account: string | null | undefined,
+    current: string | null,
+  ) => {
+    if (account === undefined || (account ?? null) === current) return;
+    requireAdmin(me(req));
+    if (!account) return;
+    const row = await s.accounts.get(account);
+    if (!row) throw new HttpError(404, 'error.accountNotFound');
+    const provider =
+      bot.engine === 'claude'
+        ? 'claude'
+        : bot.engine === 'pi' && bot.model.includes('/')
+          ? bot.model.slice(0, bot.model.indexOf('/'))
+          : null;
+    if (bot.engine === 'acp' || (provider && provider !== row.provider)) {
+      throw new HttpError(400, 'error.accountBot');
+    }
+  };
   // A bot linked to a document reads it right away, so its text waits for the person at once.
   app.post('/api/bots', async (req) => {
     const body = BotCreate.parse(req.body);
+    await checkAccount(req, body, body.account, null);
     if (body.personComputer) checkPersonComputer(req);
     await checkAgent(req, body.engine, body.model);
     checkProjectDir(req, body.projectDir);
@@ -819,6 +884,12 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const id = IdParams.parse(req.params).id;
     const before = await s.bots.get(id);
     const patch = BotUpdate.parse(req.body);
+    await checkAccount(
+      req,
+      { engine: patch.engine ?? before.engine, model: patch.model ?? before.model },
+      patch.account,
+      before.account ?? null,
+    );
     if (patch.projectDir !== undefined && patch.projectDir !== before.projectDir) {
       checkProjectDir(req, patch.projectDir);
     }
@@ -956,7 +1027,11 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.get('/api/storage', async () => storageReport(s.ctx));
   // The plan's windows alone, for the meter beside the chat: everyone who talks with a Claude bot
   // spends the same plan, and its limit warnings already reach their conversations.
-  app.get('/api/usage/plan', async () => ({ plan: (await s.usage.plan()) ?? null }));
+  // With `bot`, the Claude windows are those of the account that bot runs on.
+  app.get('/api/usage/plan', async (req) => {
+    const q = z.object({ bot: z.string().min(1).max(64).optional() }).parse(req.query);
+    return { plan: (await s.usage.plan(true, q.bot)) ?? null };
+  });
   app.get('/api/today', async (req) => {
     // Every bot's level is read once, for what the person may talk with and what they may change.
     const levels = [...(await s.access.levels(me(req)))];

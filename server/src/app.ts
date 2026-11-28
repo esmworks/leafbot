@@ -11,6 +11,7 @@ import {
   pickLocale,
   type Bot,
   type ClaudeAuthKind,
+  type AiAccountCreate,
   type ClaudeAuthSet,
   type ClaudeModel,
   type ClientToServerEvents,
@@ -277,7 +278,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     configDir: process.env.CLAUDE_CONFIG_DIR ?? null,
     hidden: [config.dataDir, process.env.CLAUDE_CONFIG_DIR].filter((d): d is string => !!d),
     // Created before the services it reads from; only called once a turn runs.
-    credential: () => services.claudeAuth.credential(),
+    credential: (botId, account) => services.claudeAuth.credential(botId, account),
   });
   // Created before the services it reads keys from; only called once a turn runs.
   // API-key bots' commands keep their turn's settings, home and temporary files here, inside the data
@@ -287,7 +288,8 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   const pi = new PiEngine({
     sessionsDir: join(config.dataDir, 'pi-sessions'),
     apiKey: (provider) => services.keys.credential(provider),
-    auth: (provider) => services.keys.auth(provider),
+    // The sign-in the bot chose for this provider, if it chose one; else the provider's default.
+    auth: async (provider, botId) => services.keys.auth(provider, await services.accounts.chosenBy(botId)),
     hasAuth: (provider) => services.keys.hasAuth(provider),
     customModel: (provider, id) => services.keys.customModel(provider, id),
     takesTools: (provider, id) => services.keys.takesTools(provider, id),
@@ -371,13 +373,15 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     // A saved token or key would come before the new login: the person chose to sign in instead.
     // When Claude does not answer with the login, the token or key goes back as it was.
     async onSignedIn() {
-      const saved = await services.claudeAuth.credential();
+      // The default account only: the others stay, and bots on them keep running on them. When it
+      // is put back it is the same account, so the bots that chose it still find it.
+      const saved = await services.accounts.defaultOf('claude');
       await services.claudeAuth.clear();
       models = null;
       const status = await checkClaude(true);
       if (status.status === 'ok') return null;
       if (saved) {
-        await services.claudeAuth.set(saved);
+        await services.accounts.restore(saved);
         await checkClaude();
       }
       return status.detail ?? status.reason ?? status.status;
@@ -396,18 +400,32 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       models = null;
       return checkClaude();
     },
+    /** Saves a token or key as another account and tries it with one real request. */
+    async add(input: AiAccountCreate) {
+      const row = await services.claudeAuth.add(input);
+      const status = await (claudeEngine().probe?.(row.id) ??
+        Promise.resolve({ status: 'ok' as const, detail: null }));
+      return { id: row.id, status };
+    },
+    /** The default account changed or went: the server's Claude status and model list are read again. */
+    async defaultChanged() {
+      models = null;
+      return checkClaude();
+    },
     models: claudeModels,
   };
   // A failed turn for lack of login updates the status without polling the CLI.
-  const markSignedOut = () => {
+  // The status is the default account's: another account's expired sign-in is not the server's.
+  const markSignedOut = async (botId: string) => {
+    if (!(await services.claudeAuth.usesDefault(botId))) return;
     claudeStatus = { status: 'logged-out', detail: null };
     bus.refresh({ scope: 'info' });
   };
-  services.turns.onFinished(async (_t, o) => {
-    if (!o.ok && o.kind === 'auth') markSignedOut();
+  services.turns.onFinished(async (t, o) => {
+    if (!o.ok && o.kind === 'auth') await markSignedOut(t.botId);
   });
   // A backup model may carry the turn, so its outcome alone would hide the expired sign-in.
-  services.turns.onSignedOut(markSignedOut);
+  services.turns.onSignedOut((botId) => void markSignedOut(botId).catch(() => {}));
 
   let shellSandbox: ServerInfo['shellSandbox'] = { status: 'unknown', detail: null };
   if (!opts.engine && !fake) {

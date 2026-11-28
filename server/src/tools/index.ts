@@ -3637,6 +3637,7 @@ export class ToolFactory {
               // The person's Mac is theirs to open to a bot, never a manager bot's.
               personComputer: false,
               reviewer: null,
+              account: null,
               projectDir: null,
               memory: true,
               effort: a.effort ?? '',

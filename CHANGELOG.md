@@ -7,6 +7,13 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- More than one account of the same AI, chosen per bot. Under Settings → Providers, Claude (a subscription token or an
+  API key) and the ChatGPT and GitHub Copilot plan sign-ins each list their accounts with a name, so a work and a
+  personal plan can both be saved; accounts can be added, renamed, made the default and removed. A bot's form shows an
+  Account picker (to those who look after the server) once its provider has more than one; bots that choose none keep
+  running on the default exactly as before, and the single token or sign-in already saved becomes the first account by
+  itself. A removed account falls back to the default and the form says so. The plan meter and Usage keep each Claude
+  account's windows apart. API keys of other providers still hold one key each.
 - A "More agents…" catalog beside a bot's connection list adds coding agents from the public Agent Client Protocol
   registry, only where the server runs on your own computer and only when you press Add. The registry (kept on disk,
   read again every few hours, usable offline) lists the agents that can run on your platform with their version,

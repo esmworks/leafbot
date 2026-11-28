@@ -53,7 +53,8 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   sign-ins and your own devices stay with you); bot-to-bot messages are guarded against loops.
 - **Engines** — Claude through the Claude Agent SDK (with a Claude subscription token or an Anthropic API key), or
   models from other providers through the Pi engine: with your own key, or by signing in with your ChatGPT or GitHub
-  Copilot plan. In the desktop app a bot can also run on a coding agent installed on your computer (Gemini CLI, Codex,
+  Copilot plan; a work and a personal Claude plan (or two ChatGPT sign-ins) can both be saved by name, and each bot
+  picks which one it runs on. In the desktop app a bot can also run on a coding agent installed on your computer (Gemini CLI, Codex,
   OpenCode, Kimi Code) over the Agent Client Protocol, for your own messages only; more agents from the public ACP
   registry can be added from the bot form, one at a time, when you ask. Claude and Pi bots can hand the
   independent pieces of a task to helper agents that run side by side, shown together on one card.

@@ -237,6 +237,7 @@ function refresh(qc: QueryClient, e: RefreshScope) {
     case 'info':
       inv('info');
       inv('providers');
+      inv('accounts');
       // The model catalog came in: lists fill in with names and new models.
       inv('provider-models');
       break;

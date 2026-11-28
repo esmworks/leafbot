@@ -5,6 +5,7 @@ import {
   describeAction,
   INTL_LOCALE,
   LOCALES,
+  planProviderOf,
   selectsTools,
   toolPicker,
   type Bot,
@@ -380,7 +381,7 @@ export class TurnManager {
   private hooks: TurnFinishedHook[] = [];
   /** What hears of a rehearsal's turn ending; the other hooks never see one. */
   private rehearsalHooks: TurnFinishedHook[] = [];
-  private signedOutHooks: (() => void)[] = [];
+  private signedOutHooks: ((botId: string) => void)[] = [];
   private scheduling: Promise<void> = Promise.resolve();
   private stopped = false;
 
@@ -410,7 +411,7 @@ export class TurnManager {
    * Called when a turn finds the Claude sign-in expired, even if a backup model then carries the
    * turn: the finished outcome would only show the backup's result.
    */
-  onSignedOut(hook: () => void) {
+  onSignedOut(hook: (botId: string) => void) {
     this.signedOutHooks.push(hook);
   }
 
@@ -2600,9 +2601,17 @@ export class TurnManager {
         onPlan: (items) => void showPlan(items),
         onSubagent: (sub) => void subagentCards.show(sub),
         onLimitNear: (info) => void this.warnLimit(turn, info),
+        // A Claude window belongs to the account the bot ran on, so two accounts' windows stay apart.
         onPlanUsage: (windows) =>
-          void this.services.usage
-            .notePlan(windows)
+          void this.services.claudeAuth
+            .accountFor(bot.id)
+            .then((account) =>
+              this.services.usage.notePlan(
+                account
+                  ? windows.map((w) => (planProviderOf(w) === 'claude' ? { ...w, account: account.id } : w))
+                  : windows,
+              ),
+            )
             .catch((err: unknown) => console.warn(`Could not keep the plan's usage: ${String(err)}`)),
         onNote: (text) =>
           void threads.addMessage({
@@ -2742,7 +2751,7 @@ export class TurnManager {
           outcome.refused === true) &&
         !acted;
       // The sign-in is expired whoever carries the turn next: the account status must say so.
-      if (!outcome.ok && outcome.kind === 'auth') for (const hook of this.signedOutHooks) hook();
+      if (!outcome.ok && outcome.kind === 'auth') for (const hook of this.signedOutHooks) hook(bot.id);
       if (!outcome.ok && blocked && backup && backup !== model && !controller.signal.aborted) {
         // The usage limit is spent: the backup model carries this turn with the recent exchange, so
         // the work goes on instead of waiting for the limit to lift. The thread keeps its own session.

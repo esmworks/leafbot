@@ -48,6 +48,7 @@ import {
 import { settingsMatch } from '@/lib/settingsMatch';
 import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
+import { AiAccounts } from './AiAccounts';
 import { ClaudeConnect } from './ClaudeConnect';
 import { ModelDefaults } from './ModelDefaults';
 import {
@@ -879,6 +880,7 @@ function ClaudePage({ checking }: { checking: boolean }) {
           <ClaudeConnect checking={checking} />
         </section>
       )}
+      {auth !== null && <AiAccounts provider="claude" />}
       {settings?.defaultModel !== undefined && (
         <Card title={t('model.title')}>
           <div className="px-4 py-4">
@@ -1118,6 +1120,7 @@ function KeyPage({ provider: p }: { provider: ProviderInfo }) {
           </div>
         )}
       </Card>
+      {plan && p.signIn?.signedIn && <AiAccounts provider={p.id} />}
       <ModelList provider={p} />
     </>
   );
