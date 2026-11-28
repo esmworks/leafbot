@@ -32,8 +32,12 @@ class FakeHelper implements PersonComputerDriver {
   sent: Record<string, unknown>[] = [];
   accessibility = true;
   screen = true;
+  /** What the helper answers to an op, instead of a plain yes. */
+  answers: Record<string, Record<string, unknown>> = {};
   async send(req: Record<string, unknown>) {
     this.sent.push(req);
+    const custom = this.answers[String(req.op)];
+    if (custom && this.accessibility) return custom;
     const status = { accessibility: this.accessibility, screen: this.screen, width: 1512, height: 982 };
     if (req.op === 'status' || req.op === 'request') return { ok: true, ...status };
     if (!this.accessibility) return { ok: false, error: 'accessibility' };
@@ -103,6 +107,123 @@ describe('kişinin Mac’i: tuşlar ve koordinatlar', () => {
     expect(toScreen({ x: shot.width / 2, y: shot.height / 2 }, screen)).toEqual({ x: 756, y: 491 });
     // A small screen is not made bigger.
     expect(shotSize({ width: 1024, height: 768 })).toEqual({ width: 1024, height: 768 });
+  });
+});
+
+/** A listing as the helper answers it: a calculator's display, a field, two buttons. */
+const LISTING = {
+  ok: true,
+  app: 'Hesap Makinesi',
+  window: 'Hesap Makinesi',
+  elements: [
+    {
+      id: '4.1',
+      role: 'Button',
+      label: '7',
+      value: '',
+      x: 100,
+      y: 200,
+      width: 40,
+      height: 40,
+      enabled: true,
+      action: 'press',
+    },
+    {
+      id: '4.2',
+      role: 'TextField',
+      label: 'Ara',
+      value: 'x'.repeat(500),
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 20,
+      enabled: true,
+      action: 'edit',
+    },
+    {
+      id: '4.3',
+      role: 'StaticImage',
+      label: 'Logo',
+      value: '',
+      x: 10,
+      y: 10,
+      width: 8,
+      height: 8,
+      enabled: false,
+      action: null,
+    },
+    { id: 'kötü', role: 'Button', label: 'atılır', x: 1, y: 1, width: 1, height: 1 },
+  ],
+  texts: ['1.234', '  ', 42, 'Sonuç'],
+  truncated: false,
+};
+
+describe('kişinin Mac’i: pencere öğeleri', () => {
+  it('öğeleri kimlikleri ve görüntüdeki merkezleriyle verir, bozuk olanı atar', async () => {
+    const helper = new FakeHelper();
+    helper.answers.elements = LISTING;
+    const { mac } = fakeMac(helper);
+    const r = await mac.elements('Hesap Makinesi');
+    expect(helper.ops()).toEqual([{ op: 'elements', app: 'Hesap Makinesi' }]);
+    expect(r.app).toBe('Hesap Makinesi');
+    expect(r.elements.map((e) => e.id)).toEqual(['4.1', '4.2', '4.3']);
+    // Screen 1512x982 is shown in a 1232x800 picture: the centre (120, 220) lands at (98, 179).
+    expect(r.elements[0]!.centre).toEqual({ x: 98, y: 179 });
+    expect(r.elements[1]!.value).toHaveLength(200);
+    expect(r.texts).toEqual(['1.234', 'Sonuç']);
+    expect(mac.centreOf('4.1')).toEqual({ x: 98, y: 179 });
+    expect(mac.centreOf('9.9')).toBeNull();
+    await mac.elements();
+    expect(helper.ops().at(-1)).toEqual({ op: 'elements' });
+  });
+
+  it('listeyi sınırda keser; yeni liste eski kimlikleri unutturur', async () => {
+    const helper = new FakeHelper();
+    helper.answers.elements = {
+      ok: true,
+      elements: Array.from({ length: 400 }, (_, i) => ({
+        id: `1.${i + 1}`,
+        role: 'Button',
+        label: String(i),
+        x: 0,
+        y: 0,
+        width: 2,
+        height: 2,
+      })),
+      texts: Array.from({ length: 100 }, (_, i) => `t${i}`),
+    };
+    const { mac } = fakeMac(helper);
+    const r = await mac.elements();
+    expect(r.elements).toHaveLength(300);
+    expect(r.texts).toHaveLength(60);
+    helper.answers.elements = { ok: true, elements: [], texts: [] };
+    await mac.elements();
+    expect(mac.centreOf('1.1')).toBeNull();
+  });
+
+  it('basar ve yazar; eski kimliği, parola alanını ve eylemsiz öğeyi hata koduyla bildirir', async () => {
+    const helper = new FakeHelper();
+    const { mac } = fakeMac(helper);
+    await mac.press('4.1');
+    await mac.setText('4.2', 'merhaba');
+    expect(helper.ops()).toEqual([
+      { op: 'press', element: '4.1' },
+      { op: 'set_text', element: '4.2', text: 'merhaba' },
+    ]);
+    for (const code of ['stale', 'noAction', 'secure', 'notEditable', 'noWindow', 'disabled']) {
+      helper.answers.press = { ok: false, error: code };
+      await expect(mac.press('4.1')).rejects.toMatchObject({ code });
+    }
+    helper.answers.press = { ok: false, error: 'bilinmeyen' };
+    await expect(mac.press('4.1')).rejects.toMatchObject({ code: 'failed' });
+  });
+
+  it('erişilebilirlik izni yoksa listelemez', async () => {
+    const helper = new FakeHelper();
+    helper.accessibility = false;
+    const { mac } = fakeMac(helper);
+    await expect(mac.elements()).rejects.toMatchObject({ code: 'accessibility' });
+    expect(helper.ops()).toEqual([]);
   });
 });
 
@@ -315,6 +436,44 @@ describe('kişinin Mac’i: botlar ve onay', () => {
     await t.api('POST', `/api/approvals/${second.id}`, { decision: 'deny' });
     await t.services.turns.idle();
     expect(helper.ops().map((o) => o.op)).toEqual(['click', 'type']);
+  });
+
+  it('öğeleri listeler, kimlikle basar ve yazar; eylemi olmayan öğe için merkezine tıklamayı söyler', async () => {
+    helper.answers.elements = LISTING;
+    const bot = await t.bot({ permissionMode: 'auto', personComputer: true });
+    const thread = await main(bot.id);
+    await t.send(
+      thread.id,
+      '[araç:person_computer_elements] [araç:person_computer_press {"element":"4.1"}] [araç:person_computer_set_text {"element":"4.2","text":"şğü"}]',
+    );
+    const card = await waitFor(async () => (await pending())[0]);
+    expect(card.toolName).toBe('mcp__leafbot__person_computer_elements');
+    await t.api('POST', `/api/approvals/${card.id}`, { decision: 'allow' });
+    await t.services.turns.idle();
+    expect(helper.ops()).toEqual([
+      { op: 'elements' },
+      { op: 'press', element: '4.1' },
+      { op: 'set_text', element: '4.2', text: 'şğü' },
+    ]);
+    const reply = (await t.messages(thread.id)).at(-1)!.text;
+    expect(reply).toContain('4.1 | Button | "7" |  | 98,179 | press');
+    expect(reply).toContain('4.3 | StaticImage | "Logo" |  | 11,11 | kapalı');
+    expect(reply).toContain('"1.234" ; "Sonuç"');
+
+    helper.answers.press = { ok: false, error: 'noAction' };
+    await t.send(thread.id, '[araç:person_computer_press {"element":"4.1"}]');
+    const again = await waitFor(async () => (await pending())[0]);
+    await t.api('POST', `/api/approvals/${again.id}`, { decision: 'allow' });
+    await t.services.turns.idle();
+    expect((await t.messages(thread.id)).at(-1)!.text).toContain('person_computer_click x=98, y=179');
+
+    // A password field is not filled, and the bot is told why.
+    helper.answers.set_text = { ok: false, error: 'secure' };
+    await t.send(thread.id, '[araç:person_computer_set_text {"element":"4.2","text":"x"}]');
+    const last = await waitFor(async () => (await pending())[0]);
+    await t.api('POST', `/api/approvals/${last.id}`, { decision: 'allow' });
+    await t.services.turns.idle();
+    expect((await t.messages(thread.id)).at(-1)!.text).toContain('parola');
   });
 
   it('rutinde, yani kişinin kendi mesajı başlatmadığı işte açılmaz', async () => {

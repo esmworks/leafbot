@@ -1,7 +1,7 @@
 import './old-env';
 import { copyFileSync, existsSync, lstatSync, readFileSync, readlinkSync, renameSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
-import { hostname } from 'node:os';
+import { hostname, release } from 'node:os';
 import * as nodePath from 'node:path';
 import { dirname, join } from 'node:path';
 import {
@@ -21,6 +21,7 @@ import {
   screen,
   session,
   shell,
+  systemPreferences,
   Tray,
   type IpcMainInvokeEvent,
 } from 'electron';
@@ -52,6 +53,8 @@ import {
 } from './desktop-config';
 import { canInstall, createInstaller, isAppId, type InstallEnv, type Installer } from './app-install';
 import { appWindowUrl, readAppWindowSize, writeAppWindowSize } from './app-windows';
+import { BotCursor, cursorSupported } from './bot-cursor';
+import { windowCursorView } from './bot-cursor-window';
 import { createCrashGuard, isCrash } from './crash-guard';
 import { DISPLAY_POLL_MS, DisplayHold, keepDisplayOn } from './display-awake';
 import { startEgress } from './egress';
@@ -1543,8 +1546,11 @@ function startMac() {
     shot: helper.shot,
     ask: (bot, signal) => askForMac(bot, serverLabel(), signal),
     commands: readCommandsOn(userData) ? commandJobs(serverLabel()) : null,
+    aim: botCursor ? (points, bot) => botCursor!.aim(points, bot) : undefined,
     onChange: (active) => {
       macInUse = active;
+      // The bot's pointer goes with the use.
+      if (!active) botCursor?.end();
       // A sleeping display makes the bot's screenshots black: kept on while the use goes on, which
       // ends by itself after a quiet while.
       display.set('mac', active);
@@ -1555,6 +1561,22 @@ function startMac() {
   macGate = bridge.gate;
   stopMac = bridge.stop;
 }
+
+/**
+ * The pointer a bot shows on this computer while it uses it; none where a window cannot be kept out
+ * of the bot's own pictures (see `cursorSupported`).
+ */
+const botCursor: BotCursor | null = cursorSupported(process.platform, release())
+  ? new BotCursor(windowCursorView(), {
+      reducedMotion: () => {
+        try {
+          return systemPreferences.getAnimationSettings().prefersReducedMotion;
+        } catch {
+          return false;
+        }
+      },
+    })
+  : null;
 
 /** The commands bots run here; made once, so jobs outlive a connection that drops. */
 let jobs: CommandJobs | null = null;

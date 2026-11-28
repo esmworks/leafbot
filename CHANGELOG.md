@@ -3,6 +3,19 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## Unreleased
+
+### Added
+
+- Bots use apps on the person's own computer by their elements, not only by pixels. They list the front window's
+  buttons, fields and menu bar items with their texts (a calculator's display), then press an element or put text
+  into a field by its id through macOS accessibility or Windows UI Automation: the person's pointer does not move, a
+  stale id is refused so the bot lists again, and password fields are never filled. Clicking a point in a picture
+  stays for canvases, games, maps and elements with no action.
+- While a bot uses the computer, a small pointer marked with the bot's initial glides to where each step lands and
+  goes away when the use ends or the bot is quiet. It is drawn in a window the bot's own pictures cannot capture, so
+  it appears on macOS and Windows 10 2004 or later; with reduced motion it simply appears.
+
 ## 0.10.4 — 2026-11-29
 
 ### Added
