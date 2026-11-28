@@ -468,3 +468,60 @@ export function secretPlace(...texts: string[]): string | null {
   for (const text of texts) for (const [re, name] of SECRET_PLACES) if (re.test(text)) return name;
   return null;
 }
+
+/** A point on the screen, in the helper's coordinates. */
+export interface AimPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * Where a request is about to land on the screen: the point of a click or scroll, both ends of a
+ * drag, the centre of the element a press or a text goes to (from the last listing, `frames`). Null
+ * for a step that has no place: keys, typed text, pictures. The pointer a bot shows aims by this,
+ * whether the desktop app gets the request itself or its own server tells it.
+ */
+export function aimPoints(req: MacRequest, frames: ReadonlyMap<string, MacElement>): AimPoint[] | null {
+  switch (req.op) {
+    case 'click':
+    case 'scroll':
+      return [{ x: req.x, y: req.y }];
+    case 'drag':
+      return [
+        { x: req.fromX, y: req.fromY },
+        { x: req.toX, y: req.toY },
+      ];
+    case 'press':
+    case 'set_text': {
+      const e = frames.get(req.element);
+      return e ? [{ x: e.x + e.width / 2, y: e.y + e.height / 2 }] : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * What a server started by the desktop app tells it over their private channel, so the bot's
+ * pointer shows on the person's screen for the server's own computer use: where a step lands, and
+ * that the use is over. It comes from another process, so the desktop app checks it with this and
+ * nothing outside it is acted on.
+ */
+const aimNumber = z.number().min(-100_000).max(100_000);
+export const MacAimMessage = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('aim'),
+      bot: z.string().max(200),
+      points: z
+        .array(z.object({ x: aimNumber, y: aimNumber }).strict())
+        .min(1)
+        .max(2),
+    })
+    .strict(),
+  z.object({ type: z.literal('end') }).strict(),
+]);
+export type MacAimMessage = z.infer<typeof MacAimMessage>;
+
+/** The channel's messages carry this tag, so one that is not the pointer's is ignored. */
+export const MAC_AIM_CHANNEL = 'leafbot:cursor';

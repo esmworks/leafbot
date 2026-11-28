@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { jpegShot, MAC_TOUCHES, MacRequest, parseMacElement } from './mac';
+import { jpegShot, MAC_TOUCHES, MacAimMessage, MacRequest, parseMacElement } from './mac';
 
 /** A 1x1 PNG. */
 const PNG = Buffer.from(
@@ -104,5 +104,29 @@ describe('the elements of a window', () => {
     expect(parseMacElement({ ...full, id: 'x' })).toBeNull();
     expect(parseMacElement({ ...full, x: 'left' })).toBeNull();
     expect(parseMacElement(null)).toBeNull();
+  });
+});
+
+describe('what a server tells the desktop app about its pointer', () => {
+  it('takes one or two points and a bot, or the end, and nothing more', () => {
+    const point = { x: 1, y: 2 };
+    expect(MacAimMessage.safeParse({ type: 'aim', bot: 'B', points: [point] }).success).toBe(true);
+    expect(MacAimMessage.safeParse({ type: 'aim', bot: 'B', points: [point, point] }).success).toBe(true);
+    expect(MacAimMessage.safeParse({ type: 'end' }).success).toBe(true);
+    expect(MacAimMessage.safeParse({ type: 'aim', bot: 'B', points: [] }).success).toBe(false);
+    expect(MacAimMessage.safeParse({ type: 'aim', bot: 'B', points: [point, point, point] }).success).toBe(
+      false,
+    );
+    expect(MacAimMessage.safeParse({ type: 'aim', bot: 'x'.repeat(201), points: [point] }).success).toBe(
+      false,
+    );
+    expect(MacAimMessage.safeParse({ type: 'aim', bot: 'B', points: [{ x: 1e9, y: 0 }] }).success).toBe(
+      false,
+    );
+    expect(MacAimMessage.safeParse({ type: 'aim', bot: 'B', points: [{ x: NaN, y: 0 }] }).success).toBe(
+      false,
+    );
+    expect(MacAimMessage.safeParse({ type: 'aim', bot: 'B', points: [point], extra: 1 }).success).toBe(false);
+    expect(MacAimMessage.safeParse({ type: 'run', command: 'ls' }).success).toBe(false);
   });
 });

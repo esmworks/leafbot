@@ -1,7 +1,11 @@
 import type { ComputerPermission } from '@leafbot/shared';
 import {
+  aimPoints,
   helperDriver,
   localShot,
+  MAC_AIM_CHANNEL,
+  type MacAimMessage,
+  type MacRequest,
   MAC_ELEMENTS_MAX,
   MAC_KEY_CODES,
   MAC_TEXT_CHARS,
@@ -248,6 +252,11 @@ export type PersonComputerDriver = MacDriver & {
   begin?(bot: string): Promise<Record<string, unknown>>;
 };
 
+/** How long a step waits for the bot's pointer to get to where it lands. */
+const AIM_WAIT_MS = 400;
+/** After this long without a step the pointer is told the use is over. */
+const AIM_QUIET_MS = 5000;
+
 /** How long a bot keeps the person's computer to itself after its last step. */
 const HOLD_MS = 2 * 60_000;
 
@@ -263,18 +272,50 @@ export class PersonComputer {
   /** The elements of the last listing, by id: where a pressed one is, for a click when it has no action. */
   private listed = new Map<string, PersonElement>();
 
+  private botName = '';
+  private quiet: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * `tell`, when given, hears where each step lands before it does (the server started by the
+   * desktop app passes its channel to the app, which draws the bot's pointer); a step then waits
+   * `aimWaitMs` for the pointer to get there.
+   */
   constructor(
     private driver: PersonComputerDriver,
     private shoot: MacShot = localShot(),
+    private tell?: (message: MacAimMessage) => void,
+    private aimWaitMs = AIM_WAIT_MS,
   ) {}
 
   /** The helper of the computer the server runs on: the macOS program or the Windows script. */
   static start(helper: string): PersonComputer {
     const { driver, shot } = startHelper(helper, 'png');
-    return new PersonComputer(driver, shot);
+    const send = process.send?.bind(process);
+    return new PersonComputer(
+      driver,
+      shot,
+      send
+        ? (message) => void send({ channel: MAC_AIM_CHANNEL, message }, undefined, undefined, () => {})
+        : undefined,
+    );
+  }
+
+  private say(message: MacAimMessage) {
+    try {
+      this.tell?.(message);
+    } catch {
+      // A pointer that cannot be told is no reason to hold a step back.
+    }
   }
 
   private async call(req: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (this.tell) {
+      const points = aimPoints(req as MacRequest, this.listed);
+      if (points) {
+        this.say({ type: 'aim', bot: this.botName, points });
+        await new Promise((r) => setTimeout(r, this.aimWaitMs));
+      }
+    }
     const r = await this.driver.send(req);
     if (r.ok === true) return r;
     throw failureOf(r);
@@ -301,6 +342,8 @@ export class PersonComputer {
       throw new PersonComputerError('busy');
     }
     this.holder = { botId, until: now + HOLD_MS };
+    this.botName = botName;
+    if (this.quiet) clearTimeout(this.quiet);
     this.running++;
     try {
       if (this.driver.begin) {
@@ -311,6 +354,10 @@ export class PersonComputer {
     } finally {
       this.running--;
       this.lastUsedAt = Date.now();
+      if (this.tell && this.running === 0) {
+        this.quiet = setTimeout(() => this.say({ type: 'end' }), AIM_QUIET_MS);
+        this.quiet.unref?.();
+      }
       this.holder = { botId, until: Date.now() + HOLD_MS };
     }
   }
@@ -413,6 +460,8 @@ export class PersonComputer {
   }
 
   close() {
+    if (this.quiet) clearTimeout(this.quiet);
+    this.say({ type: 'end' });
     this.driver.close();
   }
 }

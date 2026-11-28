@@ -104,6 +104,14 @@ describe('sunucu süreci yaşam döngüsü (sahte süreçle)', () => {
     await settle();
   }
 
+  it('passes on what the server says over its channel', () => {
+    const seen: unknown[] = [];
+    proc.on('message', (m) => seen.push(m));
+    proc.start();
+    children[0]!.emit('message', { channel: 'leafbot:cursor' });
+    expect(seen).toEqual([{ channel: 'leafbot:cursor' }]);
+  });
+
   it('does not start a child nobody owns when stopped while waiting to restart', async () => {
     const started = proc.start();
     await ready(children[0]!);

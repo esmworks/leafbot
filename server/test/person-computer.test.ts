@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Approval, Bot, Message, PersonComputerState, Routine, Thread } from '@leafbot/shared';
 import { localShot } from '@leafbot/shared/mac';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   helperDriver,
   keyPresses,
@@ -224,6 +224,83 @@ describe('kişinin Mac’i: pencere öğeleri', () => {
     const { mac } = fakeMac(helper);
     await expect(mac.elements()).rejects.toMatchObject({ code: 'accessibility' });
     expect(helper.ops()).toEqual([]);
+  });
+});
+
+describe('kişinin Mac’i: imleç için haber', () => {
+  const withTell = (helper: FakeHelper) => {
+    const told: unknown[] = [];
+    const mac = new PersonComputer(helper, undefined, (m) => void told.push(m), 0);
+    return { mac, told };
+  };
+
+  it('adım inmeden önce yerini söyler: tıklama noktası, sürükleme uçları, öğenin merkezi', async () => {
+    const helper = new FakeHelper();
+    helper.answers.elements = LISTING;
+    const { mac, told } = withTell(helper);
+    await mac.use(
+      'b1',
+      async () => {
+        await mac.act({ type: 'click', x: 616, y: 400, button: 'left', count: 1 });
+        await mac.act({ type: 'drag', from: { x: 0, y: 0 }, to: { x: 616, y: 400 } });
+        await mac.elements();
+        await mac.press('4.1');
+        await mac.act({ type: 'key', presses: keyPresses('Tab')! });
+      },
+      Date.now(),
+      'Muhasebe',
+    );
+    expect(told).toEqual([
+      { type: 'aim', bot: 'Muhasebe', points: [{ x: 756, y: 491 }] },
+      {
+        type: 'aim',
+        bot: 'Muhasebe',
+        points: [
+          { x: 0, y: 0 },
+          { x: 756, y: 491 },
+        ],
+      },
+      { type: 'aim', bot: 'Muhasebe', points: [{ x: 120, y: 220 }] },
+    ]);
+  });
+
+  it('kullanım sessiz kalınca ve kapanınca bittiğini söyler', async () => {
+    vi.useFakeTimers();
+    try {
+      const helper = new FakeHelper();
+      const { mac, told } = withTell(helper);
+      await mac.use('b1', async () => 1);
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(told).toEqual([{ type: 'end' }]);
+      mac.close();
+      expect(told.at(-1)).toEqual({ type: 'end' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('haber verilemezse adım durmaz', async () => {
+    const helper = new FakeHelper();
+    {
+      const broken = new PersonComputer(
+        helper,
+        undefined,
+        () => {
+          throw new Error('kanal kapalı');
+        },
+        0,
+      );
+      await expect(
+        broken.act({ type: 'click', x: 1, y: 1, button: 'left', count: 1 }),
+      ).resolves.toBeUndefined();
+    }
+  });
+
+  it('haber kanalı yoksa hiçbir şey beklemez', async () => {
+    const helper = new FakeHelper();
+    const { mac } = fakeMac(helper);
+    await mac.act({ type: 'click', x: 1, y: 1, button: 'left', count: 1 });
+    expect(helper.ops()).toHaveLength(1);
   });
 });
 
@@ -459,6 +536,9 @@ describe('kişinin Mac’i: botlar ve onay', () => {
     expect(reply).toContain('4.1 | Button | "7" |  | 98,179 | press');
     expect(reply).toContain('4.3 | StaticImage | "Logo" |  | 11,11 | kapalı');
     expect(reply).toContain('"1.234" ; "Sonuç"');
+
+    // Two elements to act on are few: the bot is told to look at the screen and click points.
+    expect(reply).toContain('person_computer_screenshot ile ekrana bak');
 
     helper.answers.press = { ok: false, error: 'noAction' };
     await t.send(thread.id, '[araç:person_computer_press {"element":"4.1"}]');

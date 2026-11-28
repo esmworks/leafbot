@@ -1972,6 +1972,8 @@ const tr = {
     '{app} uygulamasının "{window}" penceresi ({count} öğe). Her satır: kimlik | rol | ad | değer | ekran görüntüsündeki merkez x,y | yapılabilen. press yazanlara person_computer_press, edit yazanlara person_computer_set_text ile kimliğiyle işlem yap.',
   'personComputer.elementsNone':
     '{app} uygulamasının "{window}" penceresinde işlem yapılabilir öğe bulunamadı.',
+  'personComputer.elementsFew':
+    'Bu pencerede basılabilir ya da yazılabilir öğe yok denecek kadar az (web içeriği ya da çizilmiş bir görünüm olabilir). Bu pencere için person_computer_screenshot ile ekrana bak ve person_computer_click ile noktalara tıkla; yazmak için tıkladıktan sonra person_computer_type kullan.',
   'personComputer.elementsOff': 'kapalı',
   'personComputer.elementsTexts': 'Pencerenin yazıları: {texts}',
   'personComputer.elementsCut':
@@ -4593,6 +4595,8 @@ const en: Catalog<ServerKey> = {
   'personComputer.elements':
     '{app}, window "{window}" ({count} elements). Each line: id | role | name | value | centre x,y in the screen picture | what can be done. Act on the ones marked press with person_computer_press and on the ones marked edit with person_computer_set_text, by id.',
   'personComputer.elementsNone': 'No element to act on was found in the window "{window}" of {app}.',
+  'personComputer.elementsFew':
+    'This window has next to no element to press or fill (it may be web content or a drawn view). For this window, look at the screen with person_computer_screenshot and click points with person_computer_click; to type, click first and then use person_computer_type.',
   'personComputer.elementsOff': 'off',
   'personComputer.elementsTexts': "The window's texts: {texts}",
   'personComputer.elementsCut':

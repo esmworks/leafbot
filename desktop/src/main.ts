@@ -53,7 +53,7 @@ import {
 } from './desktop-config';
 import { canInstall, createInstaller, isAppId, type InstallEnv, type Installer } from './app-install';
 import { appWindowUrl, readAppWindowSize, writeAppWindowSize } from './app-windows';
-import { BotCursor, cursorSupported } from './bot-cursor';
+import { BotCursor, cursorSupported, handleAimMessage } from './bot-cursor';
 import { windowCursorView } from './bot-cursor-window';
 import { createCrashGuard, isCrash } from './crash-guard';
 import { DISPLAY_POLL_MS, DisplayHold, keepDisplayOn } from './display-awake';
@@ -594,6 +594,10 @@ async function startLocal() {
     },
   });
   server = proc;
+  // This computer's own server says where its bots' steps land, for the pointer.
+  proc.on('message', (m: unknown) => {
+    if (server === proc && botCursor) handleAimMessage(m, botCursor);
+  });
   proc.on('restarted', (url: string) => {
     if (server !== proc) return;
     localOrigin = url;

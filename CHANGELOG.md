@@ -14,7 +14,7 @@ version is 0.x, a minor release may change the data format or the API; the serve
   stays for canvases, games, maps and elements with no action.
 - While a bot uses the computer, a small pointer marked with the bot's initial glides to where each step lands and
   goes away when the use ends or the bot is quiet. It is drawn in a window the bot's own pictures cannot capture, so
-  it appears on macOS and Windows 10 2004 or later; with reduced motion it simply appears.
+  it appears on macOS and Windows 10 2004 or later, also when the desktop app's own server runs the steps; with reduced motion it simply appears.
 
 ## 0.10.4 — 2026-11-29
 
