@@ -1,5 +1,5 @@
 import { keepEarlier, refreshLimit, type Message, type ModelInfo, type UsageRange } from '@leafbot/shared';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from './api';
 import { useServerFeature } from './transport';
 
@@ -137,8 +137,11 @@ export const usePlanUsage = () =>
 
 export const useThreads = (botId: string | null) =>
   useQuery({ queryKey: ['threads', botId], queryFn: () => api.threads(botId!), enabled: !!botId });
+/** A bot's main conversation, the one its chat opens to. */
+export const mainThreadQuery = (botId: string) =>
+  queryOptions({ queryKey: ['main-thread', botId], queryFn: () => api.mainThread(botId) });
 export const useMainThread = (botId: string | null) =>
-  useQuery({ queryKey: ['main-thread', botId], queryFn: () => api.mainThread(botId!), enabled: !!botId });
+  useQuery({ ...mainThreadQuery(botId ?? ''), enabled: !!botId });
 export const useMessages = (threadId: string | null) =>
   useQuery({ queryKey: ['messages', threadId], queryFn: () => api.messages(threadId!), enabled: !!threadId });
 
@@ -148,7 +151,12 @@ export const useMessages = (threadId: string | null) =>
  */
 export const useChatMessages = (threadId: string) => {
   const qc = useQueryClient();
-  return useQuery({
+  return useQuery(chatMessagesQuery(qc, threadId));
+};
+
+/** How a conversation's messages on screen are read; read ahead of a click the same way. */
+export const chatMessagesQuery = (qc: QueryClient, threadId: string) =>
+  queryOptions({
     queryKey: ['messages', threadId],
     queryFn: async () => {
       const key = ['messages', threadId];
@@ -158,7 +166,6 @@ export const useChatMessages = (threadId: string) => {
       return keepEarlier(qc.getQueryData<Message[]>(key) ?? [], latest);
     },
   });
-};
 export const useJob = (jobId: string | null) =>
   useQuery({ queryKey: ['job', jobId], queryFn: () => api.job(jobId!), enabled: !!jobId });
 export const useLibrary = (botId: string | null) =>
