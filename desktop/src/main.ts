@@ -38,6 +38,7 @@ import {
   contentType,
   pageOrigin,
 } from './bots-page';
+import { forgetKept, readKept, writeKept } from './kept';
 import { BrowserSignIn, readSession, writeSession, type SessionFile } from './sign-in';
 import { helperState, macMenuShape, offerStep } from './computer-offer';
 import {
@@ -361,6 +362,9 @@ async function boot() {
   loadLocale(userData, app.getPreferredSystemLanguages());
   config = readDesktopConfig(userData);
   accountToken = readSession(userData, sessionFile);
+  // Signed out while the app was closed, or a session the keychain no longer opens: nothing of the
+  // one before stays.
+  if (!accountToken) forgetKept(userData);
   launchMark('config');
   // This computer's server takes the longest to come up, so it starts before the rest is set up
   // and before the window, which it does not need; the window is ready long before it is.
@@ -1309,6 +1313,19 @@ function registerIpc() {
     return computerState();
   });
   ipcMain.handle('leafbot:account-connect-code', (e) => answer(e, () => account.connectCode(), false));
+  // What an account server's page showed last, for drawing it at once the next time it opens; kept
+  // only while someone is signed in, and gone when that changes (setAccountSession).
+  ipcMain.handle('leafbot:kept-read', (e, serverId: unknown) =>
+    fromBotsPage(e) && accountToken ? readKept(userData, serverId, sessionFile, app.getVersion()) : null,
+  );
+  ipcMain.handle('leafbot:kept-write', (e, serverId: unknown, text: unknown) =>
+    fromBotsPage(e) && accountToken
+      ? writeKept(userData, serverId, sessionFile, app.getVersion(), text)
+      : false,
+  );
+  ipcMain.handle('leafbot:kept-forget', (e, serverId: unknown) => {
+    if (fromBotsPage(e)) forgetKept(userData, serverId);
+  });
   ipcMain.handle('leafbot:account-sign-in', (e) =>
     fromBotsPage(e) ? browserSignIn.start() : { ok: false, reason: 'failed' },
   );
@@ -1581,6 +1598,12 @@ async function signInReturned(url: string) {
 function setAccountSession(token: string | null) {
   if (token === accountToken) return;
   accountToken = token;
+  // What the pages of the one signed in before showed is theirs: it goes with the change.
+  try {
+    forgetKept(userData);
+  } catch (err) {
+    log.warn('account: the kept screens could not be removed', err);
+  }
   try {
     writeSession(userData, sessionFile, token);
   } catch (err) {
