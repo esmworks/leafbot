@@ -1,5 +1,6 @@
-import { BRAND_COLOR, OBJECT_AVATARS } from '@leafbot/shared';
+import { OBJECT_AVATARS } from '@leafbot/shared';
 import { useState } from 'react';
+import { MASCOT_COLOR } from '@/components/AppMascot';
 import { BotAvatar } from '@/components/BotAvatar';
 
 /** How many run in: one row that still fits a narrow window. */
@@ -37,8 +38,8 @@ export function pickRunners(count = ARRIVING_COUNT, random: () => number = Math.
     }
     return out;
   };
-  // The chat bot is the wordmark's own; it does not run in as well.
-  const objects = shuffle(OBJECT_AVATARS.filter((id) => id !== 'chat'));
+  // The round bot is the wordmark's own; it does not run in as well.
+  const objects = shuffle(OBJECT_AVATARS.filter((id) => id !== 'circle'));
   const colors = shuffle(COLORS);
   return objects.slice(0, Math.min(count, objects.length)).map((id, i) => ({
     id,
@@ -70,8 +71,8 @@ export function arrivingSize(count: number, width: number): number {
  * page is waiting for is told only to a screen reader.
  */
 /**
- * The name as the website writes it: heavy, tight letters, with the chat bot standing in for the
- * "o". Still while the bots run, it fades in as they come, so the eye stays on them.
+ * The name in heavy, tight letters, with the app's own round green bot, the one on its icon,
+ * standing in for the "o". Still while the bots run, it fades in as they come, so the eye stays on them.
  */
 function Wordmark({ size }: { size: number }) {
   return (
@@ -83,11 +84,11 @@ function Wordmark({ size }: { size: number }) {
       Leaf B
       <span
         className="inline-block"
-        style={{ width: '0.7em', height: '0.7em', margin: '0 0.02em 0 0.04em', verticalAlign: '-0.13em' }}
+        style={{ width: '0.7em', height: '0.7em', margin: '0 0.02em 0 0.04em', verticalAlign: '-0.1em' }}
       >
         <BotAvatar
-          avatar="object:chat"
-          color={BRAND_COLOR}
+          avatar="object:circle"
+          color={MASCOT_COLOR}
           seed="wordmark"
           activity="idle"
           size={Math.round(size * 0.7)}
