@@ -9,13 +9,13 @@ import { AppMascot } from '@/components/AppMascot';
 import { Button } from '@/components/ui/button';
 import { useT, type MessageKey } from '@/i18n';
 import { desktop } from '@/lib/desktop';
-import { keepQueries, keptBots, restoreKept, type KeptBot } from '@/lib/keptQueries';
+import { keepQueries, restoreKept } from '@/lib/keptQueries';
 import { useUi } from '@/lib/store';
 import { catchServerLinks, dropServerFiles } from '@/lib/server-files';
 import { useServerHost } from '@/lib/serverSwitch';
 import { cn } from '@/lib/utils';
 import { setMissingFeatureHandler, setTunnel } from '@/lib/transport';
-import { ArrivingBots, TEAM } from './ArrivingBots';
+import { ArrivingBots } from './ArrivingBots';
 import { account, AccountError, desktopAccount, openWebsite, signInUrl, type ServerEntry } from './account';
 import { openServer } from './connect';
 import { passing, reconnect } from './reconnect';
@@ -122,28 +122,6 @@ function remembered(): string | null {
   }
 }
 
-/**
- * The kept copy of the server opened last, read as the page starts: the bots it lists run in while
- * the server opens, and the opening uses it rather than reading it again.
- */
-let early: { id: string; copy: Promise<string | null> } | null = (() => {
-  const id = kept ? remembered() : null;
-  return kept && id ? { id, copy: kept.read(id).catch(() => null) } : null;
-})();
-
-function keptCopyOf(id: string): Promise<string | null> {
-  if (!kept) return Promise.resolve(null);
-  if (early?.id === id) {
-    const { copy } = early;
-    early = null;
-    return copy;
-  }
-  return kept.read(id).catch(() => null);
-}
-
-/** How long the page waits for the kept bots before the website's team runs in instead. */
-const KEPT_BOTS_WAIT_MS = 400;
-
 function remember(id: string) {
   try {
     localStorage.setItem(LAST, id);
@@ -159,8 +137,6 @@ function remember(id: string) {
 export function BotsApp() {
   const t = useT();
   const [view, setView] = useState<View>({ at: 'checking' });
-  /** Who runs in while the server opens: this person's bots once known, else the website's team. */
-  const [arrivals, setArrivals] = useState<readonly KeptBot[] | null>(null);
   const qc = useQueryClient();
   /** Stops keeping the open server's screens, dropping a write still waiting. */
   const stopKeeping = useRef<(() => void) | null>(null);
@@ -182,12 +158,7 @@ export function BotsApp() {
       remember(server.id);
       setView({ at: 'connecting', servers, server });
       // Read while the tunnel opens, which takes far longer.
-      const keptCopy = keptCopyOf(server.id);
-      // The bots of the server being opened, should it be another than the one opened last.
-      void keptCopy.then((raw) => {
-        const bots = keptBots(raw);
-        if (bots && current()) setArrivals(bots);
-      });
+      const keptCopy = kept ? kept.read(server.id).catch(() => null) : Promise.resolve(null);
       const fail = (err: unknown, opened: boolean) => {
         if (!current()) return;
         if (opened) leave();
@@ -259,17 +230,6 @@ export function BotsApp() {
       attempt.current++;
     };
   }, [start]);
-
-  useEffect(() => {
-    let live = true;
-    const wait = new Promise<null>((resolve) => setTimeout(() => resolve(null), KEPT_BOTS_WAIT_MS));
-    void Promise.race([early?.copy ?? Promise.resolve(null), wait]).then((raw) => {
-      if (live) setArrivals((now) => now ?? keptBots(raw) ?? TEAM);
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
 
   // In the desktop app the person may sign in or out from the menu bar: the page starts again.
   useEffect(
@@ -359,7 +319,6 @@ export function BotsApp() {
           {arriving ? (
             // One place for both, so the bots keep running when the page goes on to open the server.
             <ArrivingBots
-              bots={arrivals ?? []}
               text={
                 view.at === 'connecting'
                   ? t('bots.connecting', { name: view.server.name })

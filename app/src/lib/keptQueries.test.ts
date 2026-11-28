@@ -5,7 +5,6 @@ import {
   KEPT_MAX_CHARS,
   KEPT_THREADS,
   keepQueries,
-  keptBots,
   pickKept,
   restoreKept,
   serializeKept,
@@ -77,22 +76,6 @@ describe('kept screens', () => {
     expect(restoreKept(qc, JSON.stringify({ format: 99, state: { queries: [], mutations: [] } }))).toBe(
       false,
     );
-  });
-
-  it('names the bots a kept copy lists, and none from what is no kept copy', () => {
-    const qc = new QueryClient();
-    qc.setQueryData(
-      ['bots'],
-      [{ id: 'b1', name: 'Ivy', avatar: 'object:chat', color: '#2b8152', material: 'flat' }],
-    );
-    expect(keptBots(serializeKept(pickKept(qc)))).toEqual([
-      { id: 'b1', avatar: 'object:chat', color: '#2b8152', material: 'flat' },
-    ]);
-    expect(keptBots(null)).toBeNull();
-    expect(keptBots('not json')).toBeNull();
-    const empty = new QueryClient();
-    empty.setQueryData(['bots'], []);
-    expect(keptBots(serializeKept(pickKept(empty)))).toBeNull();
   });
 
   it('writes once after a burst of answers, and nothing after it stopped', async () => {

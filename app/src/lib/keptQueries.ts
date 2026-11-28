@@ -1,4 +1,4 @@
-import { CHAT_PAGE, type BotMaterial } from '@leafbot/shared';
+import { CHAT_PAGE } from '@leafbot/shared';
 import { dehydrate, hydrate, type DehydratedState, type QueryClient } from '@tanstack/react-query';
 
 /**
@@ -76,39 +76,6 @@ export function restoreKept(qc: QueryClient, raw: string | null): boolean {
     return true;
   } catch {
     return false;
-  }
-}
-
-/** How a bot is drawn, as the kept bot list has it. */
-export interface KeptBot {
-  id: string;
-  avatar: string;
-  color: string;
-  material?: BotMaterial;
-}
-
-/** The bots a kept copy lists, to draw while the server opens; null when it lists none. */
-export function keptBots(raw: string | null): KeptBot[] | null {
-  if (!raw) return null;
-  try {
-    const kept = JSON.parse(raw) as { format?: number; state?: DehydratedState };
-    if (kept.format !== FORMAT) return null;
-    const list = kept.state?.queries.find((q) => q.queryKey[0] === 'bots' && q.queryKey.length === 1)?.state
-      .data;
-    if (!Array.isArray(list)) return null;
-    const bots = list.filter(
-      (b): b is KeptBot =>
-        !!b &&
-        typeof b === 'object' &&
-        typeof (b as KeptBot).id === 'string' &&
-        typeof (b as KeptBot).avatar === 'string' &&
-        typeof (b as KeptBot).color === 'string',
-    );
-    return bots.length
-      ? bots.map(({ id, avatar, color, material }) => ({ id, avatar, color, material }))
-      : null;
-  } catch {
-    return null;
   }
 }
 
