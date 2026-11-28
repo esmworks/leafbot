@@ -348,11 +348,17 @@ export const roomPeople = pgTable(
   (t) => [primaryKey({ columns: [t.roomId, t.userId] }), index('room_people_user_idx').on(t.userId)],
 );
 
-/** One step of a turn as it is kept: the tool's short name, what it did, and what it was given. */
+/**
+ * One step of a turn as it is kept: the tool's short name, what it did, and what it was given.
+ * `outcome` is how it ended when that is known: `refused` when it never ran (the person turned the
+ * card down, or a rule stopped it), `failed` when it ran and the tool said it failed. None is no
+ * proof it worked: an engine that does not report failures marks none.
+ */
 export interface TurnStep {
   tool: string;
   step: string;
   detail?: string;
+  outcome?: 'failed' | 'refused';
 }
 
 export const turns = pgTable(

@@ -469,7 +469,11 @@ const GUEST_OFF = new Set<string>([
 
 /** Tool builder for one turn: descriptions and results are written in the turn's language. */
 const definer =
-  (t: T) =>
+  (
+    t: T,
+    /** Told of a call that failed: input the tool does not take, or an error it threw. */
+    onFail?: (name: ToolName, raw: Record<string, unknown>) => void,
+  ) =>
   <S extends z.ZodRawShape>(
     name: ToolName,
     input: S,
@@ -495,11 +499,13 @@ const definer =
         if (!parsed.success) {
           // A shared schema's own message is a key into the catalog.
           const issues = parsed.error.issues.map((i) => (isServerKey(i.message) ? t(i.message) : i.message));
+          onFail?.(name, raw);
           return t('tool.invalidInput', { issues: issues.join('; ') });
         }
         try {
           return await handler(parsed.data);
         } catch (err) {
+          onFail?.(name, raw);
           return t('tool.error', { message: errorText(err, t) });
         }
       },
@@ -749,6 +755,8 @@ export class ToolFactory {
     contact?: 'route' | 'door';
     /** A room with more than one person in it: no one's own notes, apps or sign-ins. */
     shared?: boolean;
+    /** Told of a call of these tools that failed, with the tool's name and the input it had. */
+    onToolError?: (name: string, input: Record<string, unknown>) => void;
   }): AppTool[] {
     const { bot, thread, turn, signal, t, plan } = opts;
     const reads = () => opts.outside?.() ?? null;
@@ -758,7 +766,7 @@ export class ToolFactory {
       if (kind) await opts.readOutside?.(kind);
     };
     const skills = opts.skills ?? [];
-    const def = definer(t);
+    const def = definer(t, opts.onToolError);
     // Conversations this turn opened; a few at most, so a looping bot cannot fill the list.
     let opened = 0;
     const s = this.services;
@@ -3252,20 +3260,30 @@ export class ToolFactory {
     }
     if (bot.isManager && !team) {
       tools.push(
-        ...this.managerTools(bot, signal, t, unattended, person, (ref) => reachBot(ref, 'edit'), journal, {
-          // The person's own words, in their own conversation, with nothing from outside read yet:
-          // only then does the manager answer cards for them without asking first.
-          clean: () =>
-            turn.source === 'user' &&
-            !turn.guest &&
-            !turn.rehearsalId &&
-            thread.kind === 'user' &&
-            thread.userId === person &&
-            !reads(),
-          shows: async (kind) => {
-            await opts.readOutside?.(kind);
+        ...this.managerTools(
+          bot,
+          signal,
+          t,
+          unattended,
+          person,
+          (ref) => reachBot(ref, 'edit'),
+          journal,
+          opts.onToolError,
+          {
+            // The person's own words, in their own conversation, with nothing from outside read yet:
+            // only then does the manager answer cards for them without asking first.
+            clean: () =>
+              turn.source === 'user' &&
+              !turn.guest &&
+              !turn.rehearsalId &&
+              thread.kind === 'user' &&
+              thread.userId === person &&
+              !reads(),
+            shows: async (kind) => {
+              await opts.readOutside?.(kind);
+            },
           },
-        }),
+        ),
       );
       // A manager also reads and tidies the other bots' own notes.
       for (const x of tools) {
@@ -3297,6 +3315,7 @@ export class ToolFactory {
     reach: (ref: string) => Promise<Bot>,
     /** Puts a change into the journal that takes the turn back. */
     note: (c: ChangeNote) => Promise<void>,
+    onToolError: ((name: string, input: Record<string, unknown>) => void) | undefined,
     inbox: {
       /** Whether the turn may answer the person's cards without a card of its own. */
       clean: () => boolean;
@@ -3304,7 +3323,7 @@ export class ToolFactory {
       shows: (kind: OutsideTrigger) => Promise<void>;
     },
   ): AppTool[] {
-    const def = definer(t);
+    const def = definer(t, onToolError);
     const s = this.services;
     const audit = async (action: string, targetId: string, before: unknown, after: unknown) => {
       await this.ctx.db.insert(schema.auditLog).values({
