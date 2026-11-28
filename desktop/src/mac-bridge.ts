@@ -9,11 +9,14 @@ import {
   MAC_NAMESPACE,
   MAC_TOUCHES,
   type MacDriver,
+  type MacElement,
   MacRequest,
   type MacShot,
+  parseMacElement,
 } from '@leafbot/shared/mac';
 import type { Socket } from 'socket.io-client';
 import type { CommandJobs } from './commands';
+import { aimPoints, type Point } from './bot-cursor';
 import { tunnelSocket, type Carrier, type TunnelListener } from './tunnel-socket';
 
 /**
@@ -44,6 +47,12 @@ export interface MacGateOptions {
   ask(bot: string, signal: AbortSignal): Promise<boolean>;
   /** Told when a use starts or ends, for the menu bar to show it. */
   onChange?(active: boolean): void;
+  /**
+   * Told where a step is about to land (the points of a click, a drag's two ends, the centre of an
+   * element pressed or filled) and by which bot, before it does; the step waits for it. The bot's
+   * pointer on the screen hangs on this.
+   */
+  aim?(points: Point[], bot: string): Promise<void> | void;
   /** Runs commands, when the person lets bots run them on this computer; null when not. */
   commands?: CommandJobs | null;
 }
@@ -55,6 +64,10 @@ export interface MacGateOptions {
  */
 export class MacGate {
   private use: { startedAt: number; lastAt: number } | null = null;
+  /** The bot the use was allowed for, as the server named it with `begin`. */
+  private bot = '';
+  /** The elements of the last listing, by id, to know where a press or a text goes. */
+  private frames = new Map<string, MacElement>();
   private asking: Promise<boolean> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private lastStepAt: number | null = null;
@@ -81,6 +94,7 @@ export class MacGate {
   end() {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.frames = new Map();
     if (!this.use) return;
     this.use = null;
     this.o.onChange?.(false);
@@ -104,6 +118,7 @@ export class MacGate {
 
   private async begin(bot: string): Promise<Record<string, unknown>> {
     if (this.active()) {
+      this.bot = bot;
       this.touched(Date.now());
       return { ok: true };
     }
@@ -131,12 +146,21 @@ export class MacGate {
       return { ok: false, error: 'refused' };
     }
     const now = Date.now();
+    this.bot = bot;
     if (!this.use) {
       this.use = { startedAt: now, lastAt: now };
       this.o.onChange?.(true);
     }
     this.touched(now);
     return { ok: true };
+  }
+
+  private remember(raw: unknown) {
+    this.frames = new Map();
+    for (const item of Array.isArray(raw) ? raw : []) {
+      const e = parseMacElement(item);
+      if (e) this.frames.set(e.id, e);
+    }
   }
 
   /** Answers one request from the server. */
@@ -156,7 +180,17 @@ export class MacGate {
     }
     try {
       if (req.op === 'screenshot') return { ok: true, ...(await this.o.shot(req)) };
-      return await this.o.driver.send(req);
+      const points = this.o.aim ? aimPoints(req, this.frames) : null;
+      if (points) {
+        try {
+          await this.o.aim?.(points, this.bot);
+        } catch {
+          // A pointer that cannot move is no reason to hold the step back.
+        }
+      }
+      const answer = await this.o.driver.send(req);
+      if (req.op === 'elements' && answer.ok === true) this.remember(answer.elements);
+      return answer;
     } catch {
       return { ok: false, error: 'failed' };
     } finally {

@@ -11,6 +11,26 @@ const fakeHelper = () => {
     sent,
     send: async (req: Record<string, unknown>) => {
       sent.push(req);
+      if (req.op === 'elements') {
+        return {
+          ok: true,
+          elements: [
+            {
+              id: '5.1',
+              role: 'Button',
+              label: 'OK',
+              value: '',
+              x: 100,
+              y: 40,
+              width: 60,
+              height: 20,
+              enabled: true,
+              action: 'press',
+            },
+          ],
+          texts: [],
+        };
+      }
       return req.op === 'status'
         ? { ok: true, accessibility: true, screen: true, width: 800, height: 600 }
         : { ok: true };
@@ -147,6 +167,77 @@ describe('this Mac offered to a remote server', () => {
     expect(asked).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(MAC_COOL_MS + 1);
     expect(await gate.handle({ op: 'begin', bot: 'A' })).toEqual({ ok: true });
+  });
+
+  it('keeps the window’s elements behind the same yes as clicks, and limits their ids', async () => {
+    expect(await gate.handle({ op: 'elements' })).toEqual({ ok: false, error: 'refused' });
+    expect(await gate.handle({ op: 'press', element: '5.1' })).toEqual({ ok: false, error: 'refused' });
+    expect(await gate.handle({ op: 'set_text', element: '5.1', text: 'a' })).toEqual({
+      ok: false,
+      error: 'refused',
+    });
+    expect(helper.sent).toEqual([]);
+    await gate.handle({ op: 'begin', bot: 'Muhasebe' });
+    expect(await gate.handle({ op: 'press', element: 'drop table' })).toEqual({
+      ok: false,
+      error: 'badRequest',
+    });
+    expect(await gate.handle({ op: 'elements', app: 'Calculator' })).toMatchObject({ ok: true });
+    expect(await gate.handle({ op: 'press', element: '5.1' })).toEqual({ ok: true });
+    expect(await gate.handle({ op: 'set_text', element: '5.1', text: 'a' })).toEqual({ ok: true });
+    expect(helper.sent.map((r) => r.op)).toEqual(['elements', 'press', 'set_text']);
+  });
+
+  it('tells where a step is about to land, before it does, and by which bot', async () => {
+    const order: string[] = [];
+    const aims: { points: unknown; bot: string }[] = [];
+    const seen = new MacGate({
+      driver: {
+        send: async (req) => {
+          order.push(String(req.op));
+          return req.op === 'elements' ? await helper.send(req) : { ok: true };
+        },
+        close: () => undefined,
+      },
+      shot: async () => ({ data: '', mimeType: 'image/jpeg' }),
+      ask: async () => true,
+      aim: async (points, bot) => {
+        order.push('aim');
+        aims.push({ points, bot });
+      },
+    });
+    await seen.handle({ op: 'begin', bot: 'Muhasebe' });
+    await seen.handle({ op: 'click', x: 10, y: 20, button: 'left', count: 1 });
+    await seen.handle({ op: 'elements' });
+    await seen.handle({ op: 'press', element: '5.1' });
+    // An id that is not in the last listing has no place; a screenshot and a key have none either.
+    await seen.handle({ op: 'press', element: '9.9' });
+    await seen.handle({ op: 'screenshot', width: 4, height: 4 });
+    await seen.handle({ op: 'key', code: 36, modifiers: [] });
+    expect(order).toEqual(['aim', 'click', 'elements', 'aim', 'press', 'press', 'key']);
+    expect(aims).toEqual([
+      { points: [{ x: 10, y: 20 }], bot: 'Muhasebe' },
+      { points: [{ x: 130, y: 50 }], bot: 'Muhasebe' },
+    ]);
+    // A listing is forgotten when the use ends: its ids no longer say where to aim.
+    seen.end();
+    await seen.handle({ op: 'begin', bot: 'Muhasebe' });
+    order.length = 0;
+    await seen.handle({ op: 'press', element: '5.1' });
+    expect(order).toEqual(['press']);
+  });
+
+  it('goes on with a step when the pointer cannot move', async () => {
+    const g = new MacGate({
+      driver: helper,
+      shot: async () => ({ data: '', mimeType: 'image/jpeg' }),
+      ask: async () => true,
+      aim: async () => {
+        throw new Error('no window');
+      },
+    });
+    await g.handle({ op: 'begin', bot: 'B' });
+    expect(await g.handle({ op: 'click', x: 1, y: 1, button: 'left', count: 1 })).toEqual({ ok: true });
   });
 
   it('keeps the switch off until the person turns it on', () => {

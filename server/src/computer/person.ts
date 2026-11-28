@@ -2,10 +2,15 @@ import type { ComputerPermission } from '@leafbot/shared';
 import {
   helperDriver,
   localShot,
+  MAC_ELEMENTS_MAX,
   MAC_KEY_CODES,
+  MAC_TEXT_CHARS,
+  MAC_TEXTS_MAX,
+  type MacElement,
   type MacDriver,
   type MacPicture,
   type MacShot,
+  parseMacElement,
 } from '@leafbot/shared/mac';
 import { startHelper } from '@leafbot/shared/windows';
 
@@ -15,10 +20,25 @@ export { helperDriver };
  * Why the person's computer could not be used. `offline`: a computer offered from afar is not
  * connected now, or went away during a step; `refused`: the person did not allow the use on the
  * computer itself; `blocked`: Windows kept the step from the window in front, which runs as
- * administrator, or from its sign-in or UAC screen.
+ * administrator, or from its sign-in or UAC screen. For elements: `stale`, the id is from an older
+ * listing (or its element has gone); `noWindow`, no window to list; `noAction`, the element has no
+ * action to press; `disabled`, it is switched off; `notEditable`, it takes no text; `secure`, it is a
+ * password field, which stays the person's.
  */
 export type PersonComputerCode =
-  'accessibility' | 'screen' | 'busy' | 'offline' | 'refused' | 'blocked' | 'failed';
+  | 'accessibility'
+  | 'screen'
+  | 'busy'
+  | 'offline'
+  | 'refused'
+  | 'blocked'
+  | 'stale'
+  | 'noWindow'
+  | 'noAction'
+  | 'disabled'
+  | 'notEditable'
+  | 'secure'
+  | 'failed';
 
 export class PersonComputerError extends Error {
   constructor(
@@ -32,7 +52,18 @@ export class PersonComputerError extends Error {
 
 /** The error a failed answer from the helper or a Mac across the network stands for. */
 export function failureOf(r: Record<string, unknown>): PersonComputerError {
-  const known: PersonComputerCode[] = ['accessibility', 'offline', 'refused', 'blocked'];
+  const known: PersonComputerCode[] = [
+    'accessibility',
+    'offline',
+    'refused',
+    'blocked',
+    'stale',
+    'noWindow',
+    'noAction',
+    'disabled',
+    'notEditable',
+    'secure',
+  ];
   const code = known.find((c) => c === r.error) ?? 'failed';
   return new PersonComputerError(code, String(r.error ?? 'failed'));
 }
@@ -72,6 +103,33 @@ export function toScreen(
     x: clamp(Math.round((p.x * screen.width) / shot.width), screen.width),
     y: clamp(Math.round((p.y * screen.height) / shot.height), screen.height),
   };
+}
+
+/** A point on the screen, as a point in the bot's picture: the way back of `toScreen`. */
+export function toPicture(
+  p: { x: number; y: number },
+  screen: { width: number; height: number },
+): { x: number; y: number } {
+  const shot = shotSize(screen);
+  return {
+    x: Math.round((p.x * shot.width) / screen.width),
+    y: Math.round((p.y * shot.height) / screen.height),
+  };
+}
+
+/** An element of the front window, with its centre in the bot's picture, where a click would land. */
+export interface PersonElement extends MacElement {
+  centre: { x: number; y: number };
+}
+
+/** The window's elements and the texts it shows, as a bot gets them. */
+export interface PersonElements {
+  app: string;
+  window: string;
+  elements: PersonElement[];
+  texts: string[];
+  /** The listing stopped at its limits: more is on the screen than it holds. */
+  truncated: boolean;
 }
 
 /** Other names bots use for the same keys (xdotool's among them). */
@@ -202,6 +260,8 @@ export class PersonComputer {
   private holder: { botId: string; until: number } | null = null;
   private running = 0;
   private lastUsedAt: number | null = null;
+  /** The elements of the last listing, by id: where a pressed one is, for a click when it has no action. */
+  private listed = new Map<string, PersonElement>();
 
   constructor(
     private driver: PersonComputerDriver,
@@ -272,6 +332,51 @@ export class PersonComputer {
     if (!s.screen) throw new PersonComputerError('screen');
     const size = shotSize(s);
     return { ...(await this.shoot(size)), ...size, os: s.os };
+  }
+
+  /**
+   * The useful elements of the front window (or of the front window of `app`) and its texts. Each
+   * has an id for `press` and `setText`; the ids belong to this listing alone, and a new one makes
+   * the old ones stale.
+   */
+  async elements(app?: string): Promise<PersonElements> {
+    const s = await this.status();
+    if (!s.accessibility) throw new PersonComputerError('accessibility');
+    const r = await this.call(app ? { op: 'elements', app } : { op: 'elements' });
+    const elements: PersonElement[] = [];
+    for (const raw of Array.isArray(r.elements) ? r.elements : []) {
+      const e = parseMacElement(raw);
+      if (!e) continue;
+      elements.push({ ...e, centre: toPicture({ x: e.x + e.width / 2, y: e.y + e.height / 2 }, s) });
+      if (elements.length >= MAC_ELEMENTS_MAX) break;
+    }
+    this.listed = new Map(elements.map((e) => [e.id, e]));
+    const texts = (Array.isArray(r.texts) ? r.texts : [])
+      .filter((t): t is string => typeof t === 'string' && t.trim() !== '')
+      .map((t) => t.slice(0, MAC_TEXT_CHARS))
+      .slice(0, MAC_TEXTS_MAX);
+    return {
+      app: typeof r.app === 'string' ? r.app.slice(0, 100) : '',
+      window: typeof r.window === 'string' ? r.window.slice(0, MAC_TEXT_CHARS) : '',
+      elements,
+      texts,
+      truncated: r.truncated === true,
+    };
+  }
+
+  /** Where the element `id` of the last listing is, in the bot's picture; null for an id not in it. */
+  centreOf(id: string): { x: number; y: number } | null {
+    return this.listed.get(id)?.centre ?? null;
+  }
+
+  /** Presses the element `id` with its own action, the pointer where it is. */
+  async press(id: string): Promise<void> {
+    await this.call({ op: 'press', element: id });
+  }
+
+  /** Puts `text` into the field `id`, the pointer and keys untouched; a password field is refused. */
+  async setText(id: string, text: string): Promise<void> {
+    await this.call({ op: 'set_text', element: id, text });
   }
 
   async act(action: PersonAction): Promise<void> {

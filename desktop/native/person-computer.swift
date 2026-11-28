@@ -1,4 +1,5 @@
-// Moves the mouse and types on the person's own Mac for a bot they allowed to use it.
+// Moves the mouse and types on the person's own Mac for a bot they allowed to use it, and reads
+// and presses the elements of its windows through the accessibility tree.
 //
 // The server starts this once and talks to it over stdin/stdout, one JSON object per line each
 // way: a request carries an `id` and an `op`, and the answer carries the same `id` with `ok` and
@@ -152,6 +153,230 @@ func type(_ text: String) throws {
   }
 }
 
+// MARK: Elements
+//
+// A bot that lists a window's elements presses and fills them by id, so a button is pressed without
+// the person's pointer moving and without a guess from a picture. An id belongs to one snapshot:
+// `elements` numbers its answer anew each time and forgets the last, so an id from an older listing
+// is refused as stale and the bot lists again.
+
+let elementsMax = 300
+let textsMax = 60
+let textChars = 200
+let walkNodesMax = 4000
+let walkDepthMax = 14
+let walkSeconds = 3.0
+
+var generation = 0
+var snapshot: [String: AXUIElement] = [:]
+
+func attr(_ el: AXUIElement, _ name: String) -> AnyObject? {
+  var v: CFTypeRef?
+  return AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success ? (v as AnyObject?) : nil
+}
+
+func stringAttr(_ el: AXUIElement, _ name: String) -> String {
+  if let s = attr(el, name) as? String { return s }
+  if let n = attr(el, name) as? NSNumber { return n.stringValue }
+  return ""
+}
+
+func clip(_ s: String) -> String {
+  let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+  return t.count > textChars ? String(t.prefix(textChars)) : t
+}
+
+func actions(_ el: AXUIElement) -> [String] {
+  var names: CFArray?
+  guard AXUIElementCopyActionNames(el, &names) == .success, let list = names as? [String] else { return [] }
+  return list
+}
+
+func isSecure(_ el: AXUIElement) -> Bool {
+  stringAttr(el, kAXSubroleAttribute) == "AXSecureTextField" || stringAttr(el, kAXRoleAttribute) == "AXSecureTextField"
+}
+
+func isSettable(_ el: AXUIElement, _ name: String) -> Bool {
+  var settable = DarwinBoolean(false)
+  return AXUIElementIsAttributeSettable(el, name as CFString, &settable) == .success && settable.boolValue
+}
+
+let editableRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+
+func isEditable(_ el: AXUIElement, role: String) -> Bool {
+  editableRoles.contains(role) && !isSecure(el) && isSettable(el, kAXValueAttribute)
+}
+
+func pressAction(_ el: AXUIElement) -> String? {
+  let names = actions(el)
+  return ["AXPress", "AXConfirm", "AXPick"].first { names.contains($0) }
+}
+
+func frame(_ el: AXUIElement) -> CGRect? {
+  var p = CGPoint.zero
+  var s = CGSize.zero
+  guard let pv = attr(el, kAXPositionAttribute), CFGetTypeID(pv) == AXValueGetTypeID(),
+    AXValueGetValue(pv as! AXValue, .cgPoint, &p),
+    let sv = attr(el, kAXSizeAttribute), CFGetTypeID(sv) == AXValueGetTypeID(),
+    AXValueGetValue(sv as! AXValue, .cgSize, &s)
+  else { return nil }
+  return CGRect(origin: p, size: s)
+}
+
+/// What names an element: its title, else its description, else its placeholder.
+func labelOf(_ el: AXUIElement) -> String {
+  for name in [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute as String] {
+    let s = clip(stringAttr(el, name))
+    if !s.isEmpty { return s }
+  }
+  if let titled = attr(el, kAXTitleUIElementAttribute), CFGetTypeID(titled) == AXUIElementGetTypeID() {
+    let s = clip(stringAttr(titled as! AXUIElement, kAXValueAttribute))
+    if !s.isEmpty { return s }
+  }
+  return ""
+}
+
+// Containers and decoration that say nothing alone; their children are walked all the same.
+let quietRoles: Set<String> = [
+  "AXGroup", "AXSplitGroup", "AXScrollArea", "AXUnknown", "AXLayoutArea", "AXLayoutItem", "AXSplitter",
+  "AXScrollBar", "AXOutline", "AXTable", "AXList", "AXBrowser", "AXToolbar", "AXTabGroup", "AXMatte",
+  "AXGrowArea", "AXRuler", "AXColumn", "AXCell", "AXWebArea", "AXSheet", "AXDrawer", "AXValueIndicator",
+  "AXWindow", "AXImage",
+]
+
+struct Found {
+  let el: AXUIElement
+  let role: String
+  let label: String
+  let value: String
+  let rect: CGRect
+  let enabled: Bool
+  let action: String?
+}
+
+func frontApp(_ name: String?) throws -> NSRunningApplication {
+  let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+  if let name {
+    let wanted = name.lowercased()
+    if let app = apps.first(where: { ($0.localizedName ?? "").lowercased() == wanted || ($0.bundleIdentifier ?? "").lowercased() == wanted }) { return app }
+    throw Failure(code: "noWindow")
+  }
+  guard let app = NSWorkspace.shared.frontmostApplication else { throw Failure(code: "noWindow") }
+  return app
+}
+
+func listElements(_ appName: String?) throws -> [String: Any] {
+  let app = try frontApp(appName)
+  let root = AXUIElementCreateApplication(app.processIdentifier)
+  let window = (attr(root, kAXFocusedWindowAttribute) ?? attr(root, kAXMainWindowAttribute) ?? (attr(root, kAXWindowsAttribute) as? [AnyObject])?.first)
+    .flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
+  guard let window else { throw Failure(code: "noWindow") }
+
+  var found: [Found] = []
+  var texts: [(CGFloat, CGFloat, String)] = []
+  var queue: [(AXUIElement, Int)] = [(window, 0)]
+  var visited = 0
+  var cutShort = false
+  let deadline = Date().addingTimeInterval(walkSeconds)
+
+  // The menu bar: its top-level items only, never their submenus, which would fill the list.
+  if let bar = attr(root, kAXMenuBarAttribute), CFGetTypeID(bar) == AXUIElementGetTypeID() {
+    for item in (attr(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement]) ?? [] {
+      guard let rect = frame(item), rect.width > 0 else { continue }
+      let label = labelOf(item)
+      if label.isEmpty { continue }
+      found.append(Found(el: item, role: "MenuBarItem", label: label, value: "", rect: rect, enabled: true, action: pressAction(item) == nil ? nil : "press"))
+    }
+  }
+
+  var next = 0
+  while next < queue.count {
+    if visited >= walkNodesMax || Date() > deadline { cutShort = true; break }
+    let (el, depth) = queue[next]
+    next += 1
+    visited += 1
+    let role = stringAttr(el, kAXRoleAttribute)
+    let rect = frame(el)
+    if role == "AXStaticText" {
+      let t = clip(stringAttr(el, kAXValueAttribute).isEmpty ? stringAttr(el, kAXTitleAttribute) : stringAttr(el, kAXValueAttribute))
+      if !t.isEmpty { texts.append((rect?.minY ?? 0, rect?.minX ?? 0, t)) }
+    } else if let rect, rect.width > 0, rect.height > 0, role != "AXMenuBar" {
+      let secure = isSecure(el)
+      let editable = isEditable(el, role: role)
+      let press = pressAction(el) != nil
+      let label = labelOf(el)
+      let value = secure ? "" : clip(stringAttr(el, kAXValueAttribute))
+      let quiet = quietRoles.contains(role) && !press && !editable
+      if !quiet && (press || editable || !label.isEmpty || !value.isEmpty) {
+        let enabled = (attr(el, kAXEnabledAttribute) as? NSNumber)?.boolValue ?? true
+        found.append(Found(el: el, role: String(role.dropFirst(2)), label: label, value: value, rect: rect, enabled: enabled, action: editable ? "edit" : (press ? "press" : nil)))
+      }
+    }
+    if depth < walkDepthMax, role != "AXMenuBar" {
+      for child in (attr(el, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { queue.append((child, depth + 1)) }
+    }
+  }
+
+  // The ones that can be pressed or filled come first, each group in reading order.
+  func reading(_ a: Found, _ b: Found) -> Bool {
+    a.rect.minY != b.rect.minY ? a.rect.minY < b.rect.minY : a.rect.minX < b.rect.minX
+  }
+  let doable = found.filter { $0.action != nil && $0.enabled }.sorted(by: reading)
+  let rest = found.filter { !($0.action != nil && $0.enabled) }.sorted(by: reading)
+  let all = doable + rest
+  if all.count > elementsMax { cutShort = true }
+  let chosen = all.prefix(elementsMax)
+
+  generation += 1
+  snapshot = [:]
+  var out: [[String: Any]] = []
+  for (i, f) in chosen.enumerated() {
+    let id = "\(generation).\(i + 1)"
+    snapshot[id] = f.el
+    var item: [String: Any] = [
+      "id": id, "role": f.role, "label": f.label, "value": f.value,
+      "x": Double(f.rect.minX), "y": Double(f.rect.minY), "width": Double(f.rect.width), "height": Double(f.rect.height),
+      "enabled": f.enabled,
+    ]
+    item["action"] = f.action ?? NSNull()
+    out.append(item)
+  }
+  var seen = Set<String>()
+  let shownTexts = texts.sorted { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1 < $1.1 }.map { $0.2 }.filter { seen.insert($0).inserted }.prefix(textsMax)
+  return [
+    "app": app.localizedName ?? "",
+    "window": clip(stringAttr(window, kAXTitleAttribute)),
+    "elements": out,
+    "texts": Array(shownTexts),
+    "truncated": cutShort,
+  ]
+}
+
+/// The element an id stands for, or a stale error when the id is from an older listing or the
+/// element has gone since.
+func resolve(_ req: [String: Any]) throws -> AXUIElement {
+  guard let id = req["element"] as? String else { throw Failure(code: "badRequest") }
+  guard let el = snapshot[id], id.hasPrefix("\(generation).") else { throw Failure(code: "stale") }
+  var role: CFTypeRef?
+  if AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &role) == .invalidUIElement { throw Failure(code: "stale") }
+  return el
+}
+
+func pressElement(_ el: AXUIElement) throws {
+  guard let action = pressAction(el) else { throw Failure(code: "noAction") }
+  if let enabled = attr(el, kAXEnabledAttribute) as? NSNumber, !enabled.boolValue { throw Failure(code: "disabled") }
+  if AXUIElementPerformAction(el, action as CFString) != .success { throw Failure(code: "failed") }
+}
+
+/// Puts text into a field through its value, so the pointer and the keys stay the person's. A
+/// password field is refused: passwords are the person's own to type.
+func fillElement(_ el: AXUIElement, _ text: String) throws {
+  if isSecure(el) { throw Failure(code: "secure") }
+  guard isSettable(el, kAXValueAttribute) else { throw Failure(code: "notEditable") }
+  _ = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+  if AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, text as CFString) != .success { throw Failure(code: "failed") }
+}
+
 func handle(_ req: [String: Any]) throws -> [String: Any] {
   switch req["op"] as? String {
   case "status":
@@ -194,6 +419,16 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     try requireAccess()
     let code = CGKeyCode(try number(req["code"]))
     try press(code: code, modifiers: req["modifiers"] as? [String] ?? [])
+  case "elements":
+    try requireAccess()
+    return try listElements(req["app"] as? String)
+  case "press":
+    try requireAccess()
+    try pressElement(try resolve(req))
+  case "set_text":
+    try requireAccess()
+    guard let text = req["text"] as? String else { throw Failure(code: "badRequest") }
+    try fillElement(try resolve(req), text)
   default:
     throw Failure(code: "badRequest")
   }
@@ -204,6 +439,9 @@ func answer(_ obj: [String: Any]) {
   guard let data = try? JSONSerialization.data(withJSONObject: obj), let line = String(data: data, encoding: .utf8) else { return }
   FileHandle.standardOutput.write((line + "\n").data(using: .utf8)!)
 }
+
+// A window that does not answer must not hold the helper for long.
+AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.0)
 
 while let line = readLine() {
   guard let data = line.data(using: .utf8),

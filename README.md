@@ -128,7 +128,11 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
 - **A computer per bot** (Docker) — an optional sandboxed Linux desktop for each bot with a browser, terminal, file
   manager and LibreOffice, viewable from the app.
 - **Your own computer** (desktop app, macOS and Windows) — let a bot look at your screen and use the mouse and
-  keyboard for work in apps that only run there; it asks on a card before its first step in each piece of work. With
+  keyboard for work in apps that only run there; it asks on a card before its first step in each piece of work. A bot
+  lists a window's buttons and fields and presses or fills them by name through the system's accessibility
+  interface, which leaves your pointer alone and never fills a password field; it clicks points in a picture only in
+  canvases, games and maps. A small pointer marked with the bot's initial glides to where its step lands (macOS and
+  Windows 10 2004 or later) and stays out of the bot's own pictures. With
   the server elsewhere, each person's desktop app can offer their computer from the Leaf Bot icon's menu; that
   computer then asks on its own screen before a bot first uses it. On Windows the helper is a PowerShell script, so
   nothing extra is installed. With "Bots may run commands" also on in that menu, a bot can run commands there (tests,

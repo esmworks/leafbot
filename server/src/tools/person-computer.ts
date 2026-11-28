@@ -17,12 +17,19 @@ export function personComputerErrorText(err: unknown, t: T): string {
     if (err.code === 'offline') return t('personComputer.offline');
     if (err.code === 'refused') return t('personComputer.refused');
     if (err.code === 'blocked') return t('personComputer.blocked');
+    if (err.code === 'stale') return t('personComputer.stale');
+    if (err.code === 'noWindow') return t('personComputer.noWindow');
+    if (err.code === 'disabled') return t('personComputer.disabled');
+    if (err.code === 'notEditable') return t('personComputer.notEditable');
+    if (err.code === 'secure') return t('personComputer.secure');
+    if (err.code === 'noAction') return t('personComputer.noAction', { click: '' });
   }
   return t('personComputer.failed', { message: (err as Error).message });
 }
 
 /**
- * The person's own Mac: look at the screen, use the mouse and type. Every one of these goes
+ * The person's own Mac: look at the screen, use the mouse and type, and press or fill the elements of
+ * its windows by id. Every one of these goes
  * through the turn's permission check, which asks once in a turn at every level (the name prefix
  * `person_computer_` marks them), so the person says yes before a bot first sees or touches their
  * screen in a piece of work.
@@ -69,6 +76,33 @@ export function personComputerTools(opts: {
       return look();
     });
 
+  /** One line per element, for the bot to read: what it is, where its centre is, what can be done. */
+  const listing = async (app?: string): Promise<ToolResult> => {
+    const r = await computer.elements(app);
+    const head = { app: r.app, window: r.window };
+    const quote = (v: string) => (v ? `"${v.replace(/\s+/g, ' ')}"` : '');
+    const lines = r.elements.map((e) =>
+      [
+        e.id,
+        e.role,
+        quote(e.label),
+        quote(e.value),
+        `${e.centre.x},${e.centre.y}`,
+        e.enabled ? (e.action ?? '') : t('personComputer.elementsOff'),
+      ].join(' | '),
+    );
+    const parts = [
+      lines.length
+        ? t('personComputer.elements', { ...head, count: lines.length })
+        : t('personComputer.elementsNone', head),
+      ...lines,
+    ];
+    if (r.texts.length)
+      parts.push(t('personComputer.elementsTexts', { texts: r.texts.map((x) => quote(x)).join(' ; ') }));
+    if (r.truncated) parts.push(t('personComputer.elementsCut'));
+    return parts.join('\n');
+  };
+
   // Coordinates are in the last picture; its size depends on the screen, so the limit is checked
   // by the computer, which keeps a point inside the screen.
   const coord = z.number().int().min(0).max(4000);
@@ -84,6 +118,34 @@ export function personComputerTools(opts: {
         count: z.number().int().min(1).max(3).default(1),
       },
       async (a) => act({ type: 'click', x: a.x, y: a.y, button: a.button, count: a.count }),
+    ),
+    def('person_computer_elements', { app: z.string().min(1).max(200).optional() }, async (a) =>
+      guard(() => listing(a.app)),
+    ),
+    def('person_computer_press', { element: z.string().min(1).max(20) }, async (a) =>
+      guard(async () => {
+        try {
+          await computer.press(a.element);
+        } catch (err) {
+          // Nothing to press: the element's centre is where a click would do the same.
+          const centre =
+            err instanceof PersonComputerError && err.code === 'noAction'
+              ? computer.centreOf(a.element)
+              : null;
+          if (!centre) throw err;
+          return t('personComputer.noAction', { click: t('personComputer.noActionClick', centre) });
+        }
+        return t('personComputer.pressed');
+      }),
+    ),
+    def(
+      'person_computer_set_text',
+      { element: z.string().min(1).max(20), text: z.string().max(5000) },
+      async (a) =>
+        guard(async () => {
+          await computer.setText(a.element, a.text);
+          return t('personComputer.filled');
+        }),
     ),
     def('person_computer_type', { text: z.string().min(1).max(5000) }, async (a) =>
       act({ type: 'type', text: a.text }),

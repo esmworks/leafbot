@@ -283,6 +283,12 @@ export const MAC_ASK_MS = 55_000;
 const coord = z.number().int().min(0).max(20_000);
 const shift = z.number().int().min(-30).max(30);
 
+/**
+ * An element's id from the helper's last `elements` answer: the snapshot's number, a dot, the
+ * element's place in it. It names that snapshot only; a later listing makes every older id stale.
+ */
+const elementId = z.string().regex(/^\d{1,9}\.\d{1,4}$/);
+
 /** A job's id: the server makes it, so it stays the same across reconnects. */
 const jobId = z.string().regex(/^[\w-]{1,64}$/);
 
@@ -316,6 +322,11 @@ export const MacRequest = z.discriminatedUnion('op', [
     code: z.number().int().min(0).max(127),
     modifiers: z.array(z.enum(['command', 'control', 'option', 'shift', 'fn'])).max(5),
   }),
+  // The front window's useful elements (or those of the front window of the app named), to press
+  // or fill by id instead of by a point in a picture.
+  z.object({ op: z.literal('elements'), app: z.string().min(1).max(200).optional() }),
+  z.object({ op: z.literal('press'), element: elementId }),
+  z.object({ op: z.literal('set_text'), element: elementId, text: z.string().max(5000) }),
   z.object({ op: z.literal('scroll'), x: coord, y: coord, dx: shift, dy: shift }),
   z.object({ op: z.literal('drag'), fromX: coord, fromY: coord, toX: coord, toY: coord }),
   // The folder a command would run in, as the computer resolves it, before anyone is asked.
@@ -342,7 +353,61 @@ export const MAC_TOUCHES: ReadonlySet<MacRequest['op']> = new Set([
   'key',
   'scroll',
   'drag',
+  'elements',
+  'press',
+  'set_text',
 ]);
+
+/**
+ * What an `elements` answer holds at most: elements, window texts, and the characters of an
+ * element's label or value or of one text. The helper keeps to these; the server trims again, so a
+ * helper that says more still costs a bot no more.
+ */
+export const MAC_ELEMENTS_MAX = 300;
+export const MAC_TEXTS_MAX = 60;
+export const MAC_TEXT_CHARS = 200;
+
+/** One element of a window, as the helper lists it: its frame is in the screen's points. */
+export interface MacElement {
+  id: string;
+  /** The accessibility role without the platform's prefix: Button, TextField, MenuItem… */
+  role: string;
+  label: string;
+  value: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  enabled: boolean;
+  /** What can be done to it by id: press it, or put text into it. */
+  action: 'press' | 'edit' | null;
+}
+
+/** Tidies one element of a helper's answer; null when it is not one. */
+export function parseMacElement(raw: unknown): MacElement | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const x = num(r.x);
+  const y = num(r.y);
+  const width = num(r.width);
+  const height = num(r.height);
+  if (typeof r.id !== 'string' || !elementId.safeParse(r.id).success) return null;
+  if (x === null || y === null || width === null || height === null) return null;
+  const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, MAC_TEXT_CHARS) : '');
+  return {
+    id: r.id,
+    role: text(r.role).slice(0, 40) || 'Element',
+    label: text(r.label),
+    value: text(r.value),
+    x,
+    y,
+    width,
+    height,
+    enabled: r.enabled !== false,
+    action: r.action === 'press' || r.action === 'edit' ? r.action : null,
+  };
+}
 
 /** Requests that run commands: each needs "Bots may run commands" on in the desktop app. */
 export const MAC_COMMANDS: ReadonlySet<MacRequest['op']> = new Set(['where', 'run', 'stop', 'jobs']);

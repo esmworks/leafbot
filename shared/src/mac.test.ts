@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { jpegShot, MacRequest } from './mac';
+import { jpegShot, MAC_TOUCHES, MacRequest, parseMacElement } from './mac';
 
 /** A 1x1 PNG. */
 const PNG = Buffer.from(
@@ -61,5 +61,48 @@ describe('what a server may ask of a Mac', () => {
     );
     // Without a pane it is the request older servers send.
     expect(MacRequest.parse({ op: 'request' })).toEqual({ op: 'request' });
+  });
+});
+
+describe('the elements of a window', () => {
+  it('lists, presses and fills by an id of one listing, within limits', () => {
+    expect(MacRequest.safeParse({ op: 'elements' }).success).toBe(true);
+    expect(MacRequest.safeParse({ op: 'elements', app: 'Calculator' }).success).toBe(true);
+    expect(MacRequest.safeParse({ op: 'elements', app: '' }).success).toBe(false);
+    expect(MacRequest.safeParse({ op: 'press', element: '12.34' }).success).toBe(true);
+    expect(MacRequest.safeParse({ op: 'press', element: '../etc' }).success).toBe(false);
+    expect(MacRequest.safeParse({ op: 'press', element: 12 }).success).toBe(false);
+    expect(MacRequest.safeParse({ op: 'set_text', element: '1.2', text: '' }).success).toBe(true);
+    expect(MacRequest.safeParse({ op: 'set_text', element: '1.2', text: 'x'.repeat(5001) }).success).toBe(
+      false,
+    );
+    expect(MacRequest.safeParse({ op: 'set_text', text: 'x' }).success).toBe(false);
+  });
+
+  it('needs the use the person allowed, as every step that touches the screen does', () => {
+    for (const op of ['elements', 'press', 'set_text'] as const) expect(MAC_TOUCHES.has(op)).toBe(true);
+  });
+
+  it('keeps what a helper says to its limits and drops what is not an element', () => {
+    const full = {
+      id: '1.2',
+      role: 'Button',
+      label: 'OK',
+      value: 'v'.repeat(500),
+      x: 1,
+      y: 2,
+      width: 3,
+      height: 4,
+    };
+    expect(parseMacElement(full)).toMatchObject({ id: '1.2', enabled: true, action: null });
+    expect(parseMacElement(full)!.value).toHaveLength(200);
+    expect(parseMacElement({ ...full, action: 'edit', enabled: false })).toMatchObject({
+      action: 'edit',
+      enabled: false,
+    });
+    expect(parseMacElement({ ...full, action: 'rm' })!.action).toBeNull();
+    expect(parseMacElement({ ...full, id: 'x' })).toBeNull();
+    expect(parseMacElement({ ...full, x: 'left' })).toBeNull();
+    expect(parseMacElement(null)).toBeNull();
   });
 });
