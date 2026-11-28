@@ -1,11 +1,6 @@
-import {
-  type ClientToServerEvents,
-  type RefreshScope,
-  type ServerToClientEvents,
-  streamEnded,
-} from '@leafbot/shared';
+import { type RefreshScope, streamEnded } from '@leafbot/shared';
 import type { QueryClient } from '@tanstack/react-query';
-import { io, type Socket, WebSocket as WebSocketTransport } from 'socket.io-client';
+import { io } from 'socket.io-client';
 import { toast } from 'sonner';
 import { getT } from '@/i18n';
 import { stepConnection } from './connection';
@@ -18,6 +13,7 @@ import { watchOutbox } from './outbox';
 import { type StreamPiece, useUi } from './store';
 import { restartTyping } from './typewriter';
 import { currentTunnel } from './transport';
+import { type AppSocket, tunnelSocket } from './tunnelSocket';
 import { serverBuild } from './update';
 
 /**
@@ -26,21 +22,8 @@ import { serverBuild } from './update';
  */
 export function connectRealtime(qc: QueryClient, opts: { notices?: boolean } = {}): () => void {
   const tunnel = currentTunnel();
-  // Through the tunnel each connection is a channel of its own; the server never sees this
-  // origin's address or cookies.
-  const s: Socket<ServerToClientEvents, ClientToServerEvents> = tunnel
-    ? io({
-        path: '/socket.io',
-        transports: [
-          class TunnelTransport extends WebSocketTransport {
-            override createSocket() {
-              // The tunnel in use now: after a dropped one is opened again, reconnects go through the
-              // new one. Until then the old one refuses, and Socket.IO keeps backing off.
-              return (currentTunnel() ?? tunnel).realtime() as unknown as WebSocket;
-            }
-          },
-        ],
-      })
+  const s: AppSocket = tunnel
+    ? tunnelSocket(tunnel)
     : io({
         path: '/socket.io',
         transports: ['websocket'],
