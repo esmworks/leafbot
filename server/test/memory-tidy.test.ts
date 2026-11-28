@@ -1,6 +1,8 @@
 import type { Memory, UsageReport } from '@leafbot/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { schema } from '../src/db';
 import { noteSets, parseTidy, parseVerdict, servedText, TIDY_ACTOR } from '../src/services/memory-tidy';
+import { newId } from '../src/util';
 import { testServer, type TestServer } from './helpers';
 
 describe('haftalık hafıza düzenlemesi: tekrar eden ve çelişen notları toparlama', () => {
@@ -48,6 +50,15 @@ describe('haftalık hafıza düzenlemesi: tekrar eden ve çelişen notları topa
         { op: 'update', id: d!.id, content: 'Fiyat 120 TL (güncel)' },
       );
     await t.services.memory.markWrong(a!.id, 2);
+    // A bot had also flagged d as wrong: the one correction still counts once.
+    await t.services.ctx.db.insert(schema.memoryFlags).values({
+      id: newId(),
+      kind: 'wrong',
+      scope: 'bot',
+      botId: bot.id,
+      memoryId: d!.id,
+      about: 'Fiyat',
+    });
     await tidyNow();
     expect(await contents(bot.id)).toEqual([
       'Fiyat 120 TL (güncel)',
