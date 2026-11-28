@@ -70,7 +70,7 @@ const ALLOWED_TEXT: { file: string; text: string; reason: string }[] = [
   {
     file: 'app/src/bots/ArrivingBots.tsx',
     text: 'Leaf B',
-    reason: 'product name, its "o" drawn as the chat bot',
+    reason: 'product name, its "o" drawn as the app\'s round bot',
   },
   {
     file: 'app/src/features/SettingsPage.tsx',
