@@ -3803,6 +3803,7 @@ export const tr = {
     'Doğrulanmamış: bir bot bunu dış metin (bir sayfa, bir e-posta, bir komut çıktısı) okunan bir sohbette yazdı. Botlar onu dış veri olarak okur.',
   'memory.verify': 'Doğru, doğrula',
   'memory.unverifiedShort': 'Doğrulanmamış',
+  'memory.wrongCount': 'Yanlış çıkıp düzeltildi: {count} kez',
   'memory.viewList': 'Liste',
   'memory.viewMap': 'Harita',
   'memory.mapTitle': 'Notların haritası',

@@ -130,6 +130,11 @@ export function NoteRow({
         </div>
         {hint && <div className="text-xs text-muted-foreground">{hint}</div>}
         {m.unverified && <div className="text-xs text-muted-foreground">{t('memory.unverified')}</div>}
+        {!!m.wrongCount && (
+          <div className="text-xs text-muted-foreground">
+            {t('memory.wrongCount', { count: m.wrongCount })}
+          </div>
+        )}
         {m.validUntil && (
           <div className="text-xs text-muted-foreground">
             {t(noteExpired(m) ? 'memory.expiredOn' : 'memory.validUntilOn', {
