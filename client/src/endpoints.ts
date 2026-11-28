@@ -9,6 +9,8 @@ import type {
   ComputerPermission,
   PersonComputerState,
   AcpAgentState,
+  AcpCatalog,
+  AcpCatalogInstall,
   TurnChanges,
   TurnFileDiff,
   TurnLogEntry,
@@ -582,6 +584,14 @@ export function endpoints(send: Transport, base = '') {
     removeMessage: (id: string) => http.del<{ ok: true }>(`/api/messages/${id}`),
     retryMessage: (id: string) => http.post<{ ok: true; turnId: string }>(`/api/messages/${id}/retry`),
     acpAgents: () => http.get<AcpAgentState[]>('/api/acp-agents'),
+    /** The agents of the public ACP registry that run here; `refresh` reads the registry again. */
+    acpCatalog: (refresh = false) => http.get<AcpCatalog>(`/api/acp-registry${refresh ? '?refresh=1' : ''}`),
+    /** Adds the registry's current version of an agent, or updates it to that; runs in the background. */
+    installAcpAgent: (id: string) =>
+      http.post<AcpCatalogInstall>(`/api/acp-registry/${encodeURIComponent(id)}/install`, {}),
+    removeAcpAgent: (id: string) => http.del<{ ok: true }>(`/api/acp-registry/${encodeURIComponent(id)}`),
+    acpAgentIcon: (id: string) =>
+      http.get<{ svg: string }>(`/api/acp-registry/${encodeURIComponent(id)}/icon`),
     personComputer: () => http.get<PersonComputerState>('/api/person-computer'),
     requestPersonComputer: (pane?: ComputerPermission) =>
       http.post<PersonComputerState>('/api/person-computer/request', pane ? { pane } : {}),

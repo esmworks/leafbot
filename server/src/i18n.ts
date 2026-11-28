@@ -704,6 +704,26 @@ const tr = {
     'Bu bot bilgisayardaki bir kodlama ajanıyla çalışıyor; uygulama bir ajanı yalnızca okumaya tutamaz. Botun izin düzeyini "Önce sor" ya da üstü yapın.',
   'engine.acpOff':
     'Kodlama ajanları yalnızca sunucu, sahibinin kendi bilgisayarında çalışırken kullanılabilir (masaüstü uygulaması).',
+  'acpAgent.registryDown':
+    'ACP ajan kayıt defterine ulaşılamadı ve bilgisayarda saklanmış bir kopyası yok. İnternet bağlantısını kontrol edip yeniden deneyin.',
+  'acpAgent.busy': 'Başka bir ajan kuruluyor ya da kaldırılıyor; bitmesini bekleyin.',
+  'acpAgent.notListed': '"{agent}" kayıt defterinde yok ya da bu bilgisayarda çalışmıyor.',
+  'acpAgent.needsTool': 'Bu ajanı kurmak için bu bilgisayarda {tool} gerekiyor.',
+  'acpAgent.current': '{agent} zaten kayıt defterindeki güncel sürümde.',
+  'acpAgent.notAdded': '"{agent}" bu bilgisayara eklenmiş bir ajan değil.',
+  'acpAgent.failed': 'Kurulum başarısız oldu: {detail}',
+  'acpAgent.checksum':
+    'İndirilen dosya kayıt defterindeki sağlama toplamıyla (sha256) uyuşmuyor; kurulum durduruldu ve dosya silindi.',
+  'acpAgent.unsafeArchive':
+    'İndirilen arşiv güvenli değil (klasörün dışına çıkan bir yol ya da bağlantı içeriyor); kurulum durduruldu.',
+  'acpAgent.noCommand': 'Kurulumdan sonra ajanın çalıştırılacak programı ("{command}") bulunamadı.',
+  'acpAgent.download': 'Ajan indirilemedi: {detail}',
+  'acpAgent.tooLarge': 'İndirilen dosya izin verilen boyutu aşıyor; kurulum durduruldu.',
+  'acpAgent.unpack': 'Arşiv açılamadı: {detail}',
+  'acpAgent.npm':
+    'npm paketi kurulamadı: {detail}. Paket kurulum betikleri güvenlik için çalıştırılmaz; ajan onlara ihtiyaç duyuyorsa buradan kurulamaz.',
+  'acpAgent.uv':
+    'Python paketi kurulamadı: {detail}. Yalnızca hazır paketler (wheel) kurulur; kaynaktan derleme yapılmaz.',
   'engine.modelError': 'Model hatası',
   'engine.noResponse': 'Model yanıt vermedi',
   'engine.providerKey':
@@ -3354,6 +3374,26 @@ const en: Catalog<ServerKey> = {
     'This bot runs on a coding agent on the computer, and the app cannot hold an agent to only reading. Set the bot\'s level to "Ask first" or above.',
   'engine.acpOff':
     "Coding agents can be used only while the server runs on the owner's own computer (the desktop app).",
+  'acpAgent.registryDown':
+    'The ACP agent registry could not be reached and there is no kept copy on this computer. Check the connection and try again.',
+  'acpAgent.busy': 'Another agent is being installed or removed; wait for it to finish.',
+  'acpAgent.notListed': '"{agent}" is not in the registry or does not run on this computer.',
+  'acpAgent.needsTool': 'Installing this agent needs {tool} on this computer.',
+  'acpAgent.current': "{agent} is already at the registry's current version.",
+  'acpAgent.notAdded': '"{agent}" is not an agent added to this computer.',
+  'acpAgent.failed': 'The install failed: {detail}',
+  'acpAgent.checksum':
+    "The downloaded file does not match the registry's checksum (sha256); the install was stopped and the file deleted.",
+  'acpAgent.unsafeArchive':
+    'The downloaded archive is not safe (it holds a path that leaves the folder, or a link); the install was stopped.',
+  'acpAgent.noCommand': 'After the install the agent\'s program ("{command}") was not found.',
+  'acpAgent.download': 'The agent could not be downloaded: {detail}',
+  'acpAgent.tooLarge': 'The download is larger than allowed; the install was stopped.',
+  'acpAgent.unpack': 'The archive could not be unpacked: {detail}',
+  'acpAgent.npm':
+    "The npm package could not be installed: {detail}. A package's install scripts are not run, for safety; an agent that needs them cannot be installed from here.",
+  'acpAgent.uv':
+    'The Python package could not be installed: {detail}. Only prebuilt packages (wheels) are installed; nothing is built from source.',
   'engine.modelError': 'Model error',
   'engine.noResponse': 'The model did not respond',
   'engine.providerKey': '{provider} did not accept the API key; check it in Settings → Connection → API keys',

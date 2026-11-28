@@ -32,6 +32,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useT } from '@/i18n';
 import { TelegramPanel } from './TelegramPanel';
 import { BotSharing } from './BotSharing';
+import { AgentCatalog } from './AgentCatalog';
 import { api } from '@/lib/api';
 import { useFormat } from '@/lib/format';
 import { newBotEngine, splitPiModel, type BotEngine } from '@/lib/new-bot';
@@ -775,6 +776,7 @@ function ModelPicker({
     retry: false,
     staleTime: 60_000,
   });
+  const [catalog, setCatalog] = useState(false);
   const acp = value.engine === 'acp';
   const agent = acp ? agents.find((a) => a.id === value.model) : undefined;
   const agentName = agent?.name ?? value.model;
@@ -835,6 +837,19 @@ function ModelPicker({
         </p>
         {providersLoaded && connections.length === 0 && (
           <p className="text-xs text-muted-foreground">{t('bot.connectionHint')}</p>
+        )}
+        {/* Only the owner on their own computer gets an agent list, and so the catalog. */}
+        {agents.length > 0 && (
+          <>
+            <button
+              type="button"
+              className="w-fit text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+              onClick={() => setCatalog(true)}
+            >
+              {t('agents.more')}
+            </button>
+            <AgentCatalog open={catalog} onOpenChange={setCatalog} />
+          </>
         )}
       </Field>
       {acp ? (

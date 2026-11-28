@@ -298,7 +298,9 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     shellDir,
   });
   // Coding agents on the computer, only where the server runs on the owner's own computer.
-  const acp = config.onUserComputer ? new AcpEngine({ version: '0.10.4' }) : null;
+  const acp = config.onUserComputer
+    ? new AcpEngine({ version: '0.10.4', added: (id) => services.acpAgents.resolve(id) })
+    : null;
   const engineFor = (bot: Bot): Engine =>
     opts.engine ??
     fake ??

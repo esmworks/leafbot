@@ -104,6 +104,8 @@ import {
   type TeachStatus,
   ACP_AGENTS,
   type AcpAgentState,
+  type AcpCatalog,
+  type AcpCatalogInstall,
   RoutineWebhookSecret,
   PasswordManagerUpdate,
   VaultImport,
@@ -776,11 +778,11 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
    * A coding agent runs on the server's computer with the owner's own logins: only the owner puts a
    * bot on one, only where the server runs on their computer, and only on an agent the app knows.
    */
-  const checkAgent = (req: FastifyRequest, engine: string | undefined, model: string | undefined) => {
+  const checkAgent = async (req: FastifyRequest, engine: string | undefined, model: string | undefined) => {
     if (engine !== 'acp') return;
     if (me(req).role !== 'owner') throw new HttpError(403, 'error.ownerOnly');
     if (!s.ctx.config.onUserComputer) throw new HttpError(400, 'engine.acpOff');
-    if (!ACP_AGENTS.some((a) => a.id === model))
+    if (!ACP_AGENTS.some((a) => a.id === model) && !(model && (await s.acpAgents.has(model))))
       throw new HttpError(400, 'engine.acpUnknown', { agent: model || '-' });
   };
   /**
@@ -796,7 +798,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.post('/api/bots', async (req) => {
     const body = BotCreate.parse(req.body);
     if (body.personComputer) checkPersonComputer(req);
-    checkAgent(req, body.engine, body.model);
+    await checkAgent(req, body.engine, body.model);
     checkProjectDir(req, body.projectDir);
     await s.access.checkPlace(me(req), body.groupId, me(req).userId, true);
     const bot = await s.bots.create(body, me(req).userId);
@@ -826,7 +828,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if (patch.engine !== undefined || patch.model !== undefined) {
       const engine = patch.engine ?? before.engine;
       if (engine === 'acp' && (engine !== before.engine || (patch.model ?? before.model) !== before.model))
-        checkAgent(req, engine, patch.model ?? before.model);
+        await checkAgent(req, engine, patch.model ?? before.model);
     }
     const bot = await s.bots.update(id, patch);
     if (moved) await placeChanged();
@@ -1650,13 +1652,62 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.get('/api/acp-agents', async (): Promise<AcpAgentState[]> => {
     if (!s.ctx.config.onUserComputer) return [];
     const path = await shellPath();
-    return Promise.all(
-      ACP_AGENTS.map(async (a) => ({
+    const added = new Map((await s.acpAgents.added()).map((a) => [a.id, a]));
+    const builtIn = await Promise.all(
+      ACP_AGENTS.map(async (a): Promise<AcpAgentState> => {
+        const own = added.get(a.id);
+        return {
+          id: a.id,
+          name: a.name,
+          installed: !!own || (await onPath(ACP_COMMANDS[a.id].command, path)),
+          ...(own && { added: true, version: own.version }),
+        };
+      }),
+    );
+    const extra = [...added.values()]
+      .filter((a) => !ACP_AGENTS.some((b) => b.id === a.id))
+      .map((a): AcpAgentState => ({
         id: a.id,
         name: a.name,
-        installed: await onPath(ACP_COMMANDS[a.id].command, path),
-      })),
-    );
+        installed: true,
+        added: true,
+        version: a.version,
+      }));
+    return [...builtIn, ...extra];
+  });
+  // The registry's coding agents that run here, and adding, updating and removing them.
+  const registryOn = () => {
+    if (!s.ctx.config.onUserComputer) throw new HttpError(400, 'engine.acpOff');
+  };
+  const AgentParams = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/) });
+  const catalog = async (refresh: boolean): Promise<AcpCatalog> => {
+    const { error, ...rest } = await s.acpAgents.catalog(refresh);
+    const t = await s.settings.translator();
+    return {
+      ...rest,
+      install: rest.install && error ? { ...rest.install, error: t(error.key, error.params) } : rest.install,
+    };
+  };
+  app.get('/api/acp-registry', async (req): Promise<AcpCatalog> => {
+    registryOn();
+    return catalog(z.object({ refresh: z.string().optional() }).parse(req.query).refresh === '1');
+  });
+  app.post('/api/acp-registry/:id/install', async (req, reply): Promise<AcpCatalogInstall> => {
+    registryOn();
+    const job = await s.acpAgents.start(AgentParams.parse(req.params).id);
+    reply.code(202);
+    return job;
+  });
+  app.delete('/api/acp-registry/:id', async (req) => {
+    registryOn();
+    await s.acpAgents.remove(AgentParams.parse(req.params).id);
+    return { ok: true };
+  });
+  app.get('/api/acp-registry/:id/icon', async (req) => {
+    registryOn();
+    const svg = await s.acpAgents.registry.icon(AgentParams.parse(req.params).id);
+    if (!svg) throw new HttpError(404, 'error.notFound');
+    return { svg };
   });
   const NO_MAC: PersonComputerState = { available: false, accessibility: false, screen: false };
   app.get('/api/person-computer', async (req): Promise<PersonComputerState> => {

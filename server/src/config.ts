@@ -128,6 +128,11 @@ export interface Config {
    * list lacks, and adds models released since; null keeps to the engine's list (tests, offline).
    */
   modelCatalogUrl: string | null;
+  /**
+   * The public ACP agent registry the "More agents" catalog reads; null leaves the catalog to the
+   * copy kept on disk (tests, offline).
+   */
+  acpRegistryUrl: string | null;
 }
 
 const list = (v: string | undefined) =>
@@ -248,6 +253,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     teamsOpenId: 'https://login.botframework.com/v1/.well-known/openidconfiguration',
     channelsEnabled: true,
     modelCatalogUrl: modelCatalogUrl(env.LEAFBOT_MODEL_CATALOG_URL),
+    acpRegistryUrl: acpRegistryUrl(env.LEAFBOT_ACP_REGISTRY_URL),
     aiEndpoints: aiEndpointsFrom(env),
     webSearchUrl: webSearchUrl(env.WEB_SEARCH_URL),
     ...overrides,
@@ -271,6 +277,13 @@ function modelCatalogUrl(raw: string | undefined): string | null {
   const v = raw?.trim();
   if (v === 'off' || v === '0') return null;
   return v || 'https://models.dev/api.json';
+}
+
+/** The ACP project's own registry unless the environment names another address; `off` turns it off. */
+function acpRegistryUrl(raw: string | undefined): string | null {
+  const v = raw?.trim();
+  if (v === 'off' || v === '0') return null;
+  return v || 'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';
 }
 
 export interface EnvAiEndpoint {
