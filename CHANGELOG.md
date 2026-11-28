@@ -12,6 +12,13 @@ version is 0.x, a minor release may change the data format or the API; the serve
   into a field by its id through macOS accessibility or Windows UI Automation: the person's pointer does not move, a
   stale id is refused so the bot lists again, and password fields are never filled. Clicking a point in a picture
   stays for canvases, games, maps and elements with no action.
+- A task can be taught by showing it in any app on your own computer, not only in the bot's browser: pick "On this
+  computer" in Teach a task, do the task once and finish. Each click, drag, scroll, typed text and shortcut is
+  written down with what it was done to ("the button “Save” in TextEdit – Untitled") and shown as it goes; the steps
+  come back as a skill to look over. What is typed into a password field is never recorded, Leaf Bot's own windows
+  are left out, and recording ends after 14 minutes, 200 steps, when the page is closed, or when the use you allowed
+  on the computer ends. macOS asks for Input Monitoring for this (Settings → Computer has its button); Windows asks
+  for nothing. A skill taught on the computer is text for the bot; it has no steps to replay without the model.
 - While a bot uses the computer, a small pointer marked with the bot's initial glides to where each step lands and
   goes away when the use ends or the bot is quiet. It is drawn in a window the bot's own pictures cannot capture, so
   it appears on macOS and Windows 10 2004 or later, also when the desktop app's own server runs the steps; with reduced motion it simply appears.

@@ -1,6 +1,20 @@
 import { writeFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { jpegShot, MAC_TOUCHES, MacAimMessage, MacRequest, parseMacElement } from './mac';
+import {
+  jpegShot,
+  MAC_KEY_CODES,
+  MAC_TOUCHES,
+  MAC_WATCH_MAX_MS,
+  MAC_WATCH_STEPS,
+  MAC_WATCH_TEXT,
+  MacAimMessage,
+  MacRequest,
+  parseMacElement,
+  parseMacWatchAnswer,
+  parseMacWatched,
+  watchedKeys,
+} from './mac';
+import { PersonComputerRequest } from './schemas';
 
 /** A 1x1 PNG. */
 const PNG = Buffer.from(
@@ -53,9 +67,11 @@ describe('what a server may ask of a Mac', () => {
     expect(MacRequest.safeParse({ op: 'type', text: '' }).success).toBe(false);
   });
 
-  it('opens only the two privacy lists by name, never an address the server gives', () => {
+  it('opens only the three privacy lists by name, never an address the server gives', () => {
     expect(MacRequest.safeParse({ op: 'request', pane: 'screen' }).success).toBe(true);
     expect(MacRequest.safeParse({ op: 'request', pane: 'accessibility' }).success).toBe(true);
+    expect(MacRequest.safeParse({ op: 'request', pane: 'input' }).success).toBe(true);
+    expect(PersonComputerRequest.safeParse({ pane: 'input' }).success).toBe(true);
     expect(MacRequest.safeParse({ op: 'request', pane: 'x-apple.systempreferences:other' }).success).toBe(
       false,
     );
@@ -128,5 +144,79 @@ describe('what a server tells the desktop app about its pointer', () => {
     );
     expect(MacAimMessage.safeParse({ type: 'aim', bot: 'B', points: [point], extra: 1 }).success).toBe(false);
     expect(MacAimMessage.safeParse({ type: 'run', command: 'ls' }).success).toBe(false);
+  });
+});
+
+describe('writing down what the person does', () => {
+  it('takes the three recording requests, with nothing to choose, and each needs the allowed use', () => {
+    for (const op of ['watch_start', 'watch_read', 'watch_stop'] as const) {
+      expect(MacRequest.safeParse({ op }).success).toBe(true);
+      expect(MAC_TOUCHES.has(op)).toBe(true);
+    }
+    // What is recorded is whatever the person does: a server cannot ask for more, or for a place to send it.
+    expect(MacRequest.parse({ op: 'watch_start', url: 'https://example.test' })).toEqual({
+      op: 'watch_start',
+    });
+  });
+
+  it('ends a recording before the use the person allowed ends', () => {
+    // The desktop app's use ends after 15 minutes however busy.
+    expect(MAC_WATCH_MAX_MS).toBeLessThan(15 * 60_000);
+  });
+
+  it('writes a key press the way the bots’ key tool takes it', () => {
+    expect(watchedKeys(MAC_KEY_CODES.s!, ['shift', 'command'])).toBe('cmd+shift+s');
+    expect(watchedKeys(MAC_KEY_CODES.return!, [])).toBe('return');
+    expect(watchedKeys(MAC_KEY_CODES.tab!, ['control', 'option'])).toBe('ctrl+alt+tab');
+    expect(watchedKeys(999, [])).toBeNull();
+  });
+
+  it('tidies a step, and never keeps text typed into a password field', () => {
+    const place = { app: 'TextEdit', window: 'Untitled', role: 'Button', label: 'Save' };
+    expect(parseMacWatched({ kind: 'click', button: 'right', count: 2, ...place })).toEqual({
+      kind: 'click',
+      button: 'right',
+      count: 2,
+      place,
+    });
+    expect(parseMacWatched({ kind: 'click', count: 9, ...place })).toMatchObject({
+      button: 'left',
+      count: 3,
+    });
+    expect(parseMacWatched({ kind: 'type', secret: true, text: 'hunter2', ...place })).toEqual({
+      kind: 'type',
+      secret: true,
+      text: '',
+      place,
+    });
+    expect(parseMacWatched({ kind: 'type', text: 'x'.repeat(MAC_WATCH_TEXT + 50), ...place })).toMatchObject({
+      secret: false,
+      text: 'x'.repeat(MAC_WATCH_TEXT),
+    });
+    expect(parseMacWatched({ kind: 'scroll', direction: 'down', ...place })).toMatchObject({
+      direction: 'down',
+    });
+    expect(parseMacWatched({ kind: 'scroll', direction: 'sideways', ...place })).toBeNull();
+    expect(
+      parseMacWatched({ kind: 'key', code: MAC_KEY_CODES.s!, modifiers: ['command'], ...place }),
+    ).toMatchObject({
+      keys: 'cmd+s',
+    });
+    expect(parseMacWatched({ kind: 'key', code: 999, modifiers: [], ...place })).toBeNull();
+    expect(parseMacWatched({ kind: 'shell', ...place })).toBeNull();
+    expect(parseMacWatched(null)).toBeNull();
+    // A step with no words says only that it was an element.
+    expect(parseMacWatched({ kind: 'drag' })).toEqual({
+      kind: 'drag',
+      place: { app: '', window: '', role: 'Element', label: '' },
+    });
+  });
+
+  it('keeps an answer to the most steps a lesson holds, and drops what is not a step', () => {
+    const steps = Array.from({ length: MAC_WATCH_STEPS + 20 }, () => ({ kind: 'drag', app: 'A' }));
+    const r = parseMacWatchAnswer({ steps: [{ kind: 'nope' }, ...steps], recording: true, full: false });
+    expect(r.steps).toHaveLength(MAC_WATCH_STEPS);
+    expect(r).toMatchObject({ recording: true, full: false });
+    expect(parseMacWatchAnswer({})).toEqual({ steps: [], recording: false, full: false });
   });
 });

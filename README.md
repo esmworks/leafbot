@@ -128,7 +128,10 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
 - **A computer per bot** (Docker) — an optional sandboxed Linux desktop for each bot with a browser, terminal, file
   manager and LibreOffice, viewable from the app.
 - **Your own computer** (desktop app, macOS and Windows) — let a bot look at your screen and use the mouse and
-  keyboard for work in apps that only run there; it asks on a card before its first step in each piece of work. A bot
+  keyboard for work in apps that only run there; it asks on a card before its first step in each piece of work. You
+  can also teach a bot a task by doing it once in any app: the steps are written down with the app and window they
+  happened in, never what goes into a password field, and come back as a skill to look over (macOS asks for Input
+  Monitoring for this). A bot
   lists a window's buttons and fields and presses or fills them by name through the system's accessibility
   interface, which leaves your pointer alone and never fills a password field; it clicks points in a picture only in
   canvases, games and maps. A small pointer marked with the bot's initial glides to where its step lands (macOS and

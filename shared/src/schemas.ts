@@ -1940,7 +1940,12 @@ export const PersonComputerState = z.object({
   available: z.boolean(),
   accessibility: z.boolean(),
   screen: z.boolean(),
-  /** The computer's system, while one is available: Windows asks for neither permission. */
+  /**
+   * Allowed under Privacy & Security → Input Monitoring: may write down what the person does, for
+   * teaching a task by showing it. Absent from a helper that predates it and on Windows.
+   */
+  input: z.boolean().optional(),
+  /** The computer's system, while one is available: Windows asks for none of the permissions. */
   os: z.enum(['macos', 'windows']).optional(),
   /**
    * The Mac is (or would be) offered from afar by the person's desktop app, rather than being the
@@ -1952,8 +1957,11 @@ export const PersonComputerState = z.object({
 });
 export type PersonComputerState = z.infer<typeof PersonComputerState>;
 
-/** The two permissions macOS asks for before a bot may see the screen or use the mouse and keyboard. */
-export const ComputerPermission = z.enum(['accessibility', 'screen']);
+/**
+ * The permissions macOS asks for: before a bot may see the screen or use the mouse and keyboard,
+ * and before what the person does can be written down to show a bot a task (`input`).
+ */
+export const ComputerPermission = z.enum(['accessibility', 'screen', 'input']);
 export type ComputerPermission = z.infer<typeof ComputerPermission>;
 
 /**
@@ -2315,6 +2323,26 @@ export const TaughtStep = z.discriminatedUnion('kind', [
 ]);
 export type TaughtStep = z.infer<typeof TaughtStep>;
 export const TaughtSteps = z.array(TaughtStep).max(200);
+
+/** Where a task is taught by showing it: in the bot's browser, or in any app on the person's own computer. */
+export const TeachWhere = z.enum(['browser', 'computer']);
+export type TeachWhere = z.infer<typeof TeachWhere>;
+export const TeachStart = z.object({ where: TeachWhere.default('browser') });
+
+/**
+ * A lesson being recorded: its steps so far (null when none is), where it is recorded, and for a
+ * computer the steps as the skill will read them. `ended` says a recording on the computer stopped by
+ * itself (limit of steps or time, or the computer went away); `lost` says the person's computer was
+ * lost and nothing of it is kept.
+ */
+export const TeachStatus = z.object({
+  steps: z.number().int().nullable(),
+  where: TeachWhere.nullable(),
+  lines: z.array(z.string()).optional(),
+  ended: z.boolean().optional(),
+  lost: z.boolean().optional(),
+});
+export type TeachStatus = z.infer<typeof TeachStatus>;
 
 /** How a replay of taught steps went: how far it got, and the step that did not fit if it stopped. */
 export const ReplayResult = z.object({

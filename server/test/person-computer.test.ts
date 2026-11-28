@@ -32,13 +32,21 @@ class FakeHelper implements PersonComputerDriver {
   sent: Record<string, unknown>[] = [];
   accessibility = true;
   screen = true;
+  /** Input Monitoring; not said at all while undefined, as a helper that predates it. */
+  input: boolean | undefined = undefined;
   /** What the helper answers to an op, instead of a plain yes. */
   answers: Record<string, Record<string, unknown>> = {};
   async send(req: Record<string, unknown>) {
     this.sent.push(req);
     const custom = this.answers[String(req.op)];
     if (custom && this.accessibility) return custom;
-    const status = { accessibility: this.accessibility, screen: this.screen, width: 1512, height: 982 };
+    const status = {
+      accessibility: this.accessibility,
+      screen: this.screen,
+      ...(this.input !== undefined && { input: this.input }),
+      width: 1512,
+      height: 982,
+    };
     if (req.op === 'status' || req.op === 'request') return { ok: true, ...status };
     if (!this.accessibility) return { ok: false, error: 'accessibility' };
     return { ok: true };
@@ -586,5 +594,207 @@ describe('kişinin Mac’i: botlar ve onay', () => {
     const made = await member.api('POST', '/api/bots', { name: 'Yeni', personComputer: true });
     expect(made.status).toBe(403);
     expect((await member.api('POST', '/api/bots', { name: 'Yeni' })).status).toBe(200);
+  });
+});
+
+describe('kişinin bilgisayarı: yaptıklarını yazmak', () => {
+  const place = { app: 'TextEdit', window: 'Untitled', role: 'Button', label: 'Save' };
+
+  it('kayıt sürerken botların adımlarını geri çevirir; bitince bilgisayarı bırakır', async () => {
+    const helper = new FakeHelper();
+    helper.answers.watch_read = { ok: true, recording: true, steps: [{ kind: 'drag', ...place }] };
+    helper.answers.watch_stop = {
+      ok: true,
+      recording: false,
+      steps: [{ kind: 'click', count: 1, ...place }],
+    };
+    const { mac } = fakeMac(helper);
+    await mac.startWatch('b1', 'Muhasebe');
+    expect(mac.isWatching('b1')).toBe(true);
+    expect(helper.ops()).toEqual([{ op: 'watch_start' }]);
+
+    // A bot's own steps would be written into the lesson.
+    await expect(mac.use('b2', async () => 1)).rejects.toMatchObject({ code: 'busy' });
+    await expect(mac.use('b1', async () => 1)).rejects.toMatchObject({ code: 'busy' });
+    await expect(mac.startWatch('b2')).rejects.toMatchObject({ code: 'busy' });
+
+    expect((await mac.readWatch('b1')).steps).toHaveLength(1);
+    const stopped = await mac.stopWatch('b1');
+    expect(stopped.steps[0]).toMatchObject({ kind: 'click', place });
+    expect(mac.isWatching('b1')).toBe(false);
+    await expect(mac.use('b1', async () => 1)).resolves.toBe(1);
+    await expect(mac.stopWatch('b1')).rejects.toBeInstanceOf(PersonComputerError);
+  });
+
+  it('Giriş İzleme izni yoksa başlamaz ve yardımcıya kayıt isteği göndermez', async () => {
+    const helper = new FakeHelper();
+    helper.input = false;
+    const { mac } = fakeMac(helper);
+    await expect(mac.startWatch('b1')).rejects.toMatchObject({ code: 'inputMonitoring' });
+    expect(helper.ops()).toEqual([]);
+    expect(mac.isWatching('b1')).toBe(false);
+
+    helper.accessibility = false;
+    helper.input = true;
+    await expect(mac.startWatch('b1')).rejects.toMatchObject({ code: 'accessibility' });
+    expect(helper.ops().map((r) => r.op)).not.toContain('watch_start');
+  });
+
+  it('yardımcının izin hatasını kodlarına çevirir ve durumda izni bildirir', async () => {
+    const helper = new FakeHelper();
+    helper.input = true;
+    helper.answers.watch_start = { ok: false, error: 'inputMonitoring' };
+    const { mac } = fakeMac(helper);
+    expect(await mac.status()).toMatchObject({ input: true });
+    await expect(mac.startWatch('b1')).rejects.toMatchObject({ code: 'inputMonitoring' });
+    expect(mac.isWatching('b1')).toBe(false);
+    helper.input = undefined;
+    expect(await mac.status()).not.toHaveProperty('input');
+  });
+
+  it('sayfası dönmeyen kayıt, yardımcının süresinden sonra bilgisayarı botlara bırakır', async () => {
+    const helper = new FakeHelper();
+    const { mac } = fakeMac(helper);
+    await mac.startWatch('b1');
+    const later = Date.now() + 16 * 60_000;
+    expect(mac.isWatching('b1', later)).toBe(false);
+    await expect(mac.use('b2', async () => 1, later)).resolves.toBe(1);
+  });
+});
+
+describe('göstererek öğretme: kişinin bilgisayarında', () => {
+  let t: TestServer;
+  let helper: FakeHelper;
+  beforeEach(async () => {
+    t = await testServer({ personComputer: '/nonexistent/person-computer' });
+    helper = new FakeHelper();
+    helper.input = true;
+    t.services.ctx.personComputer = fakeMac(helper).mac;
+  });
+  afterEach(() => t.dispose());
+
+  const place = { app: 'TextEdit', window: 'Untitled', role: 'Button', label: 'Save' };
+  const start = (botId: string, body?: unknown) =>
+    t.api<{ steps: number }>('POST', `/api/bots/${botId}/teach`, body);
+
+  it('yeri gövde seçer: gövdesiz istek tarayıcıdır, bilgisayar seçilince kayıt orada başlar', async () => {
+    const bot = await t.bot();
+    // The browser is not on in the tests; asking with no body is the old request.
+    expect((await start(bot.id)).status).toBe(409);
+    expect((await start(bot.id, { where: 'moon' })).status).toBe(400);
+    expect(helper.ops()).toEqual([]);
+
+    expect((await start(bot.id, { where: 'computer' })).status).toBe(200);
+    expect(helper.ops()).toEqual([{ op: 'watch_start' }]);
+    expect((await start(bot.id, { where: 'computer' })).status).toBe(409);
+  });
+
+  it('bilgisayar yoksa bilgisayar seçimini reddeder', async () => {
+    const bot = await t.bot();
+    t.services.ctx.personComputer = null;
+    const r = await start(bot.id, { where: 'computer' });
+    expect(r.status).toBe(409);
+    expect(JSON.stringify(r.body)).toContain('bilgisayar');
+    expect((await t.api<{ steps: null; where: null }>('GET', `/api/bots/${bot.id}/teach`)).body).toEqual({
+      steps: null,
+      where: null,
+    });
+  });
+
+  it('Giriş İzleme izni yokken başlatmaz ve nedenini söyler', async () => {
+    const bot = await t.bot();
+    helper.input = false;
+    const r = await start(bot.id, { where: 'computer' });
+    expect(r.status).toBe(409);
+    expect(JSON.stringify(r.body)).toContain('Giriş İzleme');
+    expect(helper.ops()).toEqual([]);
+  });
+
+  it('kaydı satır satır gösterir, bitirince beceri taslağını verir; şifre taslağa girmez', async () => {
+    const bot = await t.bot();
+    await start(bot.id, { where: 'computer' });
+    helper.answers.watch_read = {
+      ok: true,
+      recording: true,
+      steps: [{ kind: 'click', button: 'left', count: 1, ...place }],
+    };
+    const live = await t.api<{ steps: number; where: string; lines: string[] }>(
+      'GET',
+      `/api/bots/${bot.id}/teach`,
+    );
+    expect(live.body).toMatchObject({ steps: 1, where: 'computer' });
+    expect(live.body.lines).toEqual(['TextEdit – Untitled içinde tıkla: “Save” düğme.']);
+
+    helper.answers.watch_stop = {
+      ok: true,
+      recording: false,
+      steps: [
+        { kind: 'click', button: 'left', count: 2, ...place },
+        {
+          kind: 'type',
+          secret: false,
+          text: 'rapor',
+          app: 'Safari',
+          window: 'Giriş',
+          role: 'TextField',
+          label: 'Ad',
+        },
+        {
+          kind: 'type',
+          secret: true,
+          text: 'hunter2',
+          app: 'Safari',
+          window: 'Giriş',
+          role: 'TextField',
+          label: 'Şifre',
+        },
+        { kind: 'key', code: 36, modifiers: [], app: 'Safari', window: 'Giriş', role: 'Element', label: '' },
+      ],
+    };
+    const done = await t.api<{ body: string; steps: number; taught: unknown[]; name: string }>(
+      'POST',
+      `/api/bots/${bot.id}/teach/stop`,
+      { goal: 'Raporu kaydet' },
+    );
+    expect(done.status).toBe(200);
+    expect(done.body.steps).toBe(4);
+    expect(done.body.taught).toEqual([]);
+    expect(done.body.body).toContain('TextEdit – Untitled içinde çift tıkla: “Save” düğme.');
+    expect(done.body.body).toContain('Safari – Giriş içinde “rapor” yaz: “Ad” alan.');
+    expect(done.body.body).toContain('Safari – Giriş içinde şifreyi gir: “Şifre” alan');
+    expect(done.body.body).toContain('Safari – Giriş içinde return tuşuna bas.');
+    expect(done.body.body).not.toContain('hunter2');
+    // The recording is over: the computer is the bots' again, and another lesson can start.
+    expect(helper.ops().map((r) => r.op)).toEqual(['watch_start', 'watch_read', 'watch_stop']);
+    expect((await start(bot.id, { where: 'computer' })).status).toBe(200);
+  });
+
+  it('kayıtsız bitirmek ve boş kayıt hata verir', async () => {
+    const bot = await t.bot();
+    expect((await t.api('POST', `/api/bots/${bot.id}/teach/stop`, {})).status).toBe(409);
+    await start(bot.id, { where: 'computer' });
+    helper.answers.watch_stop = { ok: true, recording: false, steps: [] };
+    expect((await t.api('POST', `/api/bots/${bot.id}/teach/stop`, {})).status).toBe(409);
+  });
+
+  it('bilgisayara ulaşılamayınca kaydı kaybolmuş sayar ve bilgisayarı bırakır', async () => {
+    const bot = await t.bot();
+    await start(bot.id, { where: 'computer' });
+    helper.answers.watch_read = { ok: false, error: 'offline' };
+    const r = await t.api<{ steps: null; lost?: boolean }>('GET', `/api/bots/${bot.id}/teach`);
+    expect(r.body).toMatchObject({ steps: null, lost: true });
+    expect((await t.api('GET', `/api/bots/${bot.id}/teach`)).body).toEqual({ steps: null, where: null });
+  });
+
+  it('başka kişi başkasının kaydını görmez ve bitiremez', async () => {
+    const bot = await t.bot();
+    await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'edit', people: {} });
+    await start(bot.id, { where: 'computer' });
+    const member = await t.person('ayse');
+    expect((await member.api('GET', `/api/bots/${bot.id}/teach`)).body).toEqual({ steps: null, where: null });
+    expect((await member.api('POST', `/api/bots/${bot.id}/teach/stop`, {})).status).toBe(409);
+    expect((await member.api('POST', `/api/bots/${bot.id}/teach`, { where: 'computer' })).status).toBe(409);
+    // Still the owner's recording.
+    expect((await t.api<{ where: string }>('GET', `/api/bots/${bot.id}/teach`)).body.where).toBe('computer');
   });
 });

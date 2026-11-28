@@ -188,6 +188,36 @@ describe('this Mac offered to a remote server', () => {
     expect(helper.sent.map((r) => r.op)).toEqual(['elements', 'press', 'set_text']);
   });
 
+  it('writes down what the person does only inside a use they allowed, and stops when it ends', async () => {
+    for (const op of ['watch_start', 'watch_read', 'watch_stop'] as const) {
+      expect(await gate.handle({ op })).toEqual({ ok: false, error: 'refused' });
+    }
+    expect(helper.sent).toEqual([]);
+
+    await gate.handle({ op: 'begin', bot: 'Muhasebe' });
+    expect(await gate.handle({ op: 'watch_start' })).toEqual({ ok: true });
+    expect(await gate.handle({ op: 'watch_read' })).toEqual({ ok: true });
+    // Stop in the menu bar ends the use; recording must not outlive it.
+    gate.stop();
+    expect(helper.sent.map((r) => r.op)).toEqual(['watch_start', 'watch_read', 'watch_stop']);
+
+    // A recording the server ended itself is not stopped twice when the use ends later.
+    await vi.advanceTimersByTimeAsync(MAC_COOL_MS + 1);
+    helper.sent.length = 0;
+    await gate.handle({ op: 'begin', bot: 'Muhasebe' });
+    await gate.handle({ op: 'watch_start' });
+    await gate.handle({ op: 'watch_stop' });
+    gate.end();
+    expect(helper.sent.map((r) => r.op)).toEqual(['watch_start', 'watch_stop']);
+  });
+
+  it('a recording ends with a use that went quiet', async () => {
+    await gate.handle({ op: 'begin', bot: 'A' });
+    await gate.handle({ op: 'watch_start' });
+    await vi.advanceTimersByTimeAsync(MAC_IDLE_MS + 100);
+    expect(helper.sent.map((r) => r.op)).toEqual(['watch_start', 'watch_stop']);
+  });
+
   it('tells where a step is about to land, before it does, and by which bot', async () => {
     const order: string[] = [];
     const aims: { points: unknown; bot: string }[] = [];

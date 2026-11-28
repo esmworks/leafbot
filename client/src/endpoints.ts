@@ -20,6 +20,8 @@ import type {
   DoctorReport,
   ReplayResult,
   TaughtStep,
+  TeachStatus,
+  TeachWhere,
   PermissionSuggestions,
   BotTable,
   DashboardSummary,
@@ -784,8 +786,9 @@ export function endpoints(send: Transport, base = '') {
     /** A page the bot made, served to run in the app's sandboxed frame. */
     pageUrl: (botId: string, path: string, height?: number, theme?: 'light' | 'dark') =>
       `${base}/api/bots/${botId}/library/page?path=${encodeURIComponent(path)}${height ? `&h=${height}` : ''}${theme ? `&theme=${theme}` : ''}`,
-    teachStatus: (botId: string) => http.get<{ steps: number | null }>(`/api/bots/${botId}/teach`),
-    startTeaching: (botId: string) => http.post<{ steps: number }>(`/api/bots/${botId}/teach`),
+    teachStatus: (botId: string) => http.get<TeachStatus>(`/api/bots/${botId}/teach`),
+    startTeaching: (botId: string, where: TeachWhere = 'browser') =>
+      http.post<{ steps: number }>(`/api/bots/${botId}/teach`, { where }),
     stopTeaching: (botId: string, goal: string) =>
       http.post<{ name: string; description: string; body: string; steps: number; taught: TaughtStep[] }>(
         `/api/bots/${botId}/teach/stop`,
