@@ -20,17 +20,33 @@ export const TEAM: readonly KeptBot[] = [
 /** How long one bot takes to run in, and how far apart they set off. */
 const RUN_MS = 950;
 const GAP_MS = 110;
+/** How large a bot is drawn at most and at least; the space between them is a quarter of that. */
+const MAX_SIZE = 96;
+const MIN_SIZE = 40;
+
+/** As large as the row lets them be across the window, up to `MAX_SIZE`. */
+export function arrivingSize(count: number, width: number): number {
+  if (count <= 0) return MAX_SIZE;
+  // n bots and n - 1 gaps of a quarter bot, inside the page's side padding.
+  const fit = Math.floor((width - 64) / (count + (count - 1) / 4));
+  return Math.max(MIN_SIZE, Math.min(MAX_SIZE, fit));
+}
 
 /**
  * While a server opens: the bots run in from the left and stop side by side in the middle, the one
  * going furthest setting off first so that none runs through another. Once there they breathe and
- * blink as they do in the app. With reduced motion they are simply there.
+ * blink as they do in the app. With reduced motion they are simply there. They say nothing: what the
+ * page is waiting for is told only to a screen reader.
  */
 export function ArrivingBots({ bots, text }: { bots: readonly KeptBot[]; text: string }) {
   const row = bots.slice(0, ARRIVING_MAX);
+  const size = arrivingSize(row.length, window.innerWidth);
   return (
-    <div className="flex w-full flex-col items-center gap-8 text-center" role="status">
-      <div className="flex min-h-16 max-w-full items-end justify-center gap-3 sm:gap-4">
+    <div className="flex w-full flex-col items-center" role="status">
+      <div
+        className="flex max-w-full items-end justify-center"
+        style={{ gap: Math.round(size / 4), minHeight: size }}
+      >
         {row.map((bot, i) => (
           <span
             key={bot.id}
@@ -50,13 +66,13 @@ export function ArrivingBots({ bots, text }: { bots: readonly KeptBot[]; text: s
                 material={bot.material}
                 seed={bot.id}
                 activity="idle"
-                size={64}
+                size={size}
               />
             </span>
           </span>
         ))}
       </div>
-      <p className="text-sm text-muted-foreground">{text}</p>
+      <span className="sr-only">{text}</span>
     </div>
   );
 }

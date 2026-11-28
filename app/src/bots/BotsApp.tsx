@@ -355,7 +355,7 @@ export function BotsApp() {
       {/* In the desktop app's window without a title bar, the top edge moves the window. */}
       <div className="window-drag hidden h-10 shrink-0 frameless:block" />
       <div className="flex flex-1 flex-col items-center justify-center p-6">
-        <div className={cn('w-full space-y-6', arriving ? 'max-w-3xl' : 'max-w-sm')}>
+        <div className={cn('w-full space-y-6', arriving ? 'max-w-none' : 'max-w-sm')}>
           {arriving ? (
             // One place for both, so the bots keep running when the page goes on to open the server.
             <ArrivingBots
