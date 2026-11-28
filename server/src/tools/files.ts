@@ -63,6 +63,23 @@ export function botFile(
 }
 
 /**
+ * A file a connection's tool sends out of the server (a picture or video to X), by the path the
+ * bot gave: only its own folder and its group's, the folders the person can see in the library.
+ * Its project folder stays on this machine.
+ */
+export function outgoingFile(
+  dataDir: string,
+  bot: Pick<Bot, 'id' | 'groupId' | 'projectDir'>,
+  threadId: string,
+  rawPath: string,
+  t: T,
+): { full: string; size: number } {
+  const f = botFile(dataDir, bot, threadId, rawPath, t);
+  if (!f.served) throw new Error(t('files.outside', { path: rawPath }));
+  return { full: f.full, size: f.size };
+}
+
+/**
  * Where a file the bot sends must be, and where the person can download it from. The library
  * serves the bot's own folder and its group's; a file elsewhere (its project folder) is copied
  * into the conversation folder first.

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { MAX_UPLOAD_BYTES, type MailSender } from '@leafbot/shared';
 import type { StoredConnectionTool } from '../db/schema';
 import { fetchSignedIn, type ClientTarget } from './client';
+import { xToolKind } from './x';
 import {
   addressesIn,
   forwardHeader,
@@ -1217,11 +1218,12 @@ export function withGmailTools(
 /**
  * Whether a connection's tool reads or changes, as the bot's turn treats it. A tool this server
  * adds that sends or changes mail is always a change, whatever the person set it to: only its
- * card stands between the bot and the account.
+ * card stands between the bot and the account. So is one it adds for X that uploads.
  */
 export function toolKind(
   t: Pick<StoredConnectionTool, 'name' | 'kind' | 'hinted' | 'local'>,
 ): 'read' | 'write' {
+  if (t.local === 'x') return xToolKind(t.name) === 'read' ? 'read' : 'write';
   if (t.local && BY_NAME.get(t.name)?.kind !== 'read') return 'write';
   return t.kind ?? t.hinted;
 }
