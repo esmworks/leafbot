@@ -23,10 +23,15 @@ export async function newPkce(
   return { verifier, challenge };
 }
 
-/** The website's page that signs the app in, in the phone's language where the site has it. */
-export function connectPageUrl(website: string, locale: string, challenge: string): string {
+/** A page of the website, in the phone's language where the site has it. */
+export function websitePageUrl(website: string, locale: string, path: string): string {
   const prefix = locale === 'tr' ? '/tr' : '';
-  return `${website}${prefix}/connect?challenge=${encodeURIComponent(challenge)}`;
+  return `${website}${prefix}${path}`;
+}
+
+/** The website's page that signs the app in. */
+export function connectPageUrl(website: string, locale: string, challenge: string): string {
+  return websitePageUrl(website, locale, `/connect?challenge=${encodeURIComponent(challenge)}`);
 }
 
 /** The code in the address the sign-in browser closed on, or null when it brought none. */

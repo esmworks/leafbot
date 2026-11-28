@@ -421,6 +421,8 @@ export function PillButton({
 export interface SheetItem {
   icon?: IconName;
   label: string;
+  /** A second, quieter line under the label. */
+  detail?: string;
   onPress: () => void;
   destructive?: boolean;
   /** Shown with a check, for the current choice in a list. */
@@ -478,12 +480,19 @@ export function Sheet({
                     color={item.destructive ? c.destructive : c.foreground}
                   />
                 ) : null}
-                <Text
-                  style={[styles.sheetLabel, { color: item.destructive ? c.destructive : c.foreground }]}
-                  numberOfLines={2}
-                >
-                  {item.label}
-                </Text>
+                <View style={styles.sheetText}>
+                  <Text
+                    style={[styles.sheetLabel, { color: item.destructive ? c.destructive : c.foreground }]}
+                    numberOfLines={2}
+                  >
+                    {item.label}
+                  </Text>
+                  {item.detail ? (
+                    <Text style={[styles.sheetDetail, { color: c.mutedForeground }]} numberOfLines={1}>
+                      {item.detail}
+                    </Text>
+                  ) : null}
+                </View>
                 {item.selected ? <Feather name="check" size={22} color={c.foreground} /> : null}
               </Pressable>
             ))}
@@ -598,7 +607,9 @@ const styles = StyleSheet.create({
   grabber: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, marginBottom: 8 },
   sheetTitle: { fontSize: 15, paddingHorizontal: 20, paddingBottom: 8 },
   sheetItem: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 50, paddingHorizontal: 20 },
-  sheetLabel: { flex: 1, fontSize: 17 },
+  sheetText: { flex: 1, minWidth: 0, paddingVertical: 6 },
+  sheetLabel: { fontSize: 17 },
+  sheetDetail: { fontSize: 14, marginTop: 1 },
   empty: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 32 },
   emptyText: { fontSize: 16, lineHeight: 22, textAlign: 'center' },
   note: { fontSize: 15, lineHeight: 20, paddingHorizontal: 4 },
