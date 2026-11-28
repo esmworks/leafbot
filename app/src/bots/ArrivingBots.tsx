@@ -84,7 +84,7 @@ function Wordmark({ size }: { size: number }) {
       Leaf B
       <span
         className="inline-block"
-        style={{ width: '0.7em', height: '0.7em', margin: '0 0.02em 0 0.04em', verticalAlign: '-0.1em' }}
+        style={{ width: '0.7em', height: '0.7em', margin: '0 -0.07em 0 -0.06em', verticalAlign: '-0.1em' }}
       >
         <BotAvatar
           avatar="object:circle"
