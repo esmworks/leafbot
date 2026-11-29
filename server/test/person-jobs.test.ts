@@ -343,8 +343,14 @@ describe('commands on the person’s own computer', () => {
     const mine = await thread(ayse);
     await sendAs(ayse, mine.id, run({ command: 'npm run dev', cwd: '~/shop', keep_running: true }));
     const card = await waitFor(async () => (await pending())[0]);
-    await ayse.api('POST', `/api/approvals/${card.id}`, { decision: 'allow' });
+    // The card says it keeps running, and offers no "always allow": a yes for a command that ends
+    // is not one for a server.
+    expect(card.input).toMatchObject({ keep: true });
+    await ayse.api('POST', `/api/approvals/${card.id}`, { decision: 'allow', remember: true });
     expect(await said(mine.id, 'durdurulana kadar')).toContain('http://localhost:5173');
+    expect(
+      await t.db.db.select().from(schema.permissionRules).where(eq(schema.permissionRules.botId, bot.id)),
+    ).toEqual([]);
     expect(desk.sent.at(-1)).toMatchObject({ op: 'run', keep: true });
     const [job] = await jobs();
     // Nothing wakes for it: it ends when someone stops it.
@@ -367,9 +373,22 @@ describe('commands on the person’s own computer', () => {
     await t.services.personJobs.sweep();
     expect((await jobs())[0]!.status).toBe('running');
 
-    // The bot sees it in its list.
+    // The bot sees it in its list, and not what another bot runs on the same computer.
+    const other = await t.bot({ name: 'Başka' });
+    await t.db.db.insert(schema.personJobs).values({
+      id: 'baskasi',
+      userId: 'ayse',
+      botId: other.id,
+      threadId: mine.id,
+      device: 'Mac',
+      command: 'gizli-komut',
+      cwd: '/',
+      startedAt: t.now.value,
+    });
     await sendAs(ayse, mine.id, '[araç:person_command_list {}]');
-    expect(await said(mine.id, 'sunucu')).toContain('localhost:24678');
+    const listed = await said(mine.id, 'sunucu');
+    expect(listed).toContain('localhost:24678');
+    expect(listed).not.toContain('gizli-komut');
 
     // Deleting the bot stops what it left running.
     await t.api('POST', `/api/bots/${bot.id}/archive`);
@@ -400,6 +419,12 @@ describe('commands on the person’s own computer', () => {
     const next = await waitFor(async () => (await pending())[0]);
     await ayse.api('POST', `/api/approvals/${next.id}`, { decision: 'allow' });
     expect(await said(mine.id, 'zaten 4 komut')).toBeTruthy();
+
+    // A server left for a week is stopped, so it does not hold one of the places for good.
+    const server = (await jobs()).find((j) => j.keep)!;
+    t.now.value = new Date(t.now.value.getTime() + 8 * 24 * 60 * 60_000);
+    await t.services.personJobs.sweep();
+    expect(desk.sent).toContainEqual({ op: 'stop', id: server.id });
   });
 
   it('keeps a command card with the person, out of a manager’s reach', () => {

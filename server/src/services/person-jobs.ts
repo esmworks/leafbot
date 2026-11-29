@@ -22,6 +22,11 @@ type Row = typeof schema.personJobs.$inferSelect;
 const CARD_EVERY_MS = 10_000;
 /** How long past the computer's own limit a job may stay running here before it counts as lost. */
 const LOST_AFTER_MS = MAC_JOB_MAX_MS + 10 * 60_000;
+/**
+ * How long a server meant to keep running may run before it is stopped: a server forgotten, or one
+ * whose computer never came back to say it ended, would otherwise hold one of the few places for good.
+ */
+const SERVER_MAX_MS = 7 * 24 * 60 * 60_000;
 /** How long the answer to a run may take beyond the wait: the computer may first ask its person. */
 const RUN_SLACK_MS = 60_000;
 /**
@@ -112,12 +117,18 @@ export class PersonJobService {
     return r?.n ?? 0;
   }
 
-  /** The person's jobs that still run, newest first: what a bot can look at or stop. */
-  async list(userId: string): Promise<Row[]> {
+  /** What a bot left running on the person's computers, newest first: what it can look at or stop. */
+  async list(userId: string, botId: string): Promise<Row[]> {
     return this.ctx.db
       .select()
       .from(schema.personJobs)
-      .where(and(eq(schema.personJobs.userId, userId), eq(schema.personJobs.status, 'running')))
+      .where(
+        and(
+          eq(schema.personJobs.userId, userId),
+          eq(schema.personJobs.botId, botId),
+          eq(schema.personJobs.status, 'running'),
+        ),
+      )
       .orderBy(sql`${schema.personJobs.startedAt} desc`)
       .limit(20);
   }
@@ -380,6 +391,19 @@ export class PersonJobService {
 
   /** Jobs past the computer's own time limit that never said how they ended: the computer went away. */
   async sweep() {
+    const now = this.clock().getTime();
+    const servers = await this.ctx.db
+      .select({ id: schema.personJobs.id, userId: schema.personJobs.userId })
+      .from(schema.personJobs)
+      .where(
+        and(
+          eq(schema.personJobs.status, 'running'),
+          eq(schema.personJobs.keep, true),
+          lt(schema.personJobs.startedAt, new Date(now - SERVER_MAX_MS)),
+        ),
+      );
+    // Its computer stops it when it is there; when none is, it counts as lost (see `stop`).
+    for (const r of servers) await this.stop(r.id, r.userId).catch(() => false);
     const rows = await this.ctx.db
       .select({ id: schema.personJobs.id, userId: schema.personJobs.userId, tail: schema.personJobs.tail })
       .from(schema.personJobs)
@@ -388,7 +412,7 @@ export class PersonJobService {
           eq(schema.personJobs.status, 'running'),
           // A server has no time limit on the computer; the computer's own list tells of its end.
           eq(schema.personJobs.keep, false),
-          lt(schema.personJobs.startedAt, new Date(this.clock().getTime() - LOST_AFTER_MS)),
+          lt(schema.personJobs.startedAt, new Date(now - LOST_AFTER_MS)),
         ),
       );
     for (const r of rows)

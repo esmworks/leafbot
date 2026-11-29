@@ -100,11 +100,14 @@ export function personCommandTools(o: {
         const secret = secretPlace(a.command, cwd);
         const may = await mayRun(a.command, cwd, secret);
         if (may.refused) return may.refused;
-        if (may.card) {
-          const input = { command: a.command, cwd, device: computer.device };
-          // A place keys are kept: this time only, no "always allow". After outside text it is still
-          // offered: the card shows the very command and folder it would keep, nothing wider.
-          const once = !!secret;
+        // A server that keeps running asks every time, even for a command allowed before: that yes
+        // was for a command that ends.
+        const keep = a.keep_running === true;
+        if (may.card || keep) {
+          const input = { command: a.command, cwd, device: computer.device, ...(keep && { keep }) };
+          // A place keys are kept, or a server: this time only, no "always allow". After outside text
+          // it is still offered: the card shows the very command and folder it would keep, nothing wider.
+          const once = !!secret || keep;
           const r = await s.approvals.ask({
             threadId: o.threadId,
             botId: o.bot.id,
@@ -193,7 +196,7 @@ export function personCommandTools(o: {
       'person_command_list',
       {},
       async () => {
-        const rows = await s.personJobs.list(o.person);
+        const rows = await s.personJobs.list(o.person, o.bot.id);
         if (!rows.length) return t('personJob.noneRunning');
         return rows
           .map((r) =>
