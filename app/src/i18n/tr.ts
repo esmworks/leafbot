@@ -2229,6 +2229,8 @@ export const tr = {
   'computerUse.checkAgain': 'Tekrar kontrol et',
   'computerUse.macosHint':
     "Bu izinleri macOS yönetir. Düğme Sistem Ayarları'nı ilgili listede açar; orada Leaf Bot'un anahtarını aç. Ekran Kaydı'nı açınca macOS Leaf Bot'u yeniden açmak isteyebilir; izin ondan sonra burada görünür.",
+  'computerUse.otherCopyHint':
+    "Leaf Bot'un anahtarı orada zaten açıkken burada hâlâ “İzin ver” yazıyorsa o anahtar Leaf Bot'un başka bir kopyasına, örneğin eski bir derlemeye ait. Listede Leaf Bot'u seçip eksi düğmesiyle kaldır, sonra buradaki “İzin ver”e yeniden bas.",
   'computerUse.botsHint':
     'Bir bot bu bilgisayarı yalnızca kendi ayarlarında “Bilgisayarımı kullanabilir” açıksa kullanır ve her işte ilk adımdan önce sorar.',
   'computerUse.notConnected': 'Botların kullanabileceği bir bilgisayar yok',
