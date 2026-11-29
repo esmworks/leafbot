@@ -154,6 +154,8 @@ dmg:
   # them. This one is shorter and puts the icons and the arrow in the middle of what Finder shows
   # (the window's height includes its title bar, so about 30 at the bottom of the image is hidden).
   # The window takes the image's size; background@2x.png next to it is used on Retina screens.
+  # The soft glows and the arrow are drawn round the icon positions in `contents`, so a change to
+  # those positions is made in background.svg too.
   # The PNGs are drawn from background.svg:
   #   rsvg-convert -w 540 -h 280 dmg/background.svg -o dmg/background.png
   #   rsvg-convert -w 1080 -h 560 dmg/background.svg -o dmg/background@2x.png
