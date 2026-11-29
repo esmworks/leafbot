@@ -1147,6 +1147,7 @@ export const en: Catalog<MessageKey> = {
   'bots.pick': 'Pick the server to open.',
   'bots.none': 'Your account has no server yet.',
   'bots.addServer': 'Add a server',
+  'bots.addByCommand': 'Install with a command',
   'bots.connecting': 'Connecting to {name}…',
   'bots.role.owner': 'Owner',
   'bots.role.admin': 'Admin',
@@ -1437,6 +1438,8 @@ export const en: Catalog<MessageKey> = {
   'question.send': 'Send',
   'question.secretPlaceholder': 'Type the secret answer',
   'question.secretGiven': 'Secret answer given',
+  'question.secretLines': 'Pasted, {count} lines',
+  'question.secretClear': 'Clear what was pasted',
 
   'mode.readonly': 'Read-only',
   'mode.ask': 'Ask first',
@@ -3221,6 +3224,9 @@ export const en: Catalog<MessageKey> = {
   'server.body': 'Your bots run on a server; the app connects to it.',
   'server.local': 'On this computer',
   'server.localHint': 'Nothing to install. Bots stop while the computer is off.',
+  'server.setup': 'On a server of mine, set up together',
+  'server.setupHint':
+    'After you connect an AI, a setup bot connects to your Linux server or its Dokploy or Coolify panel over SSH and installs Leaf Bot, asking before each step.',
   'server.remote': 'Servers in your Leaf Bot account',
   'server.remoteHint': 'Sign in to your account to open a server you own or were invited to.',
   'onboarding.later': 'Set up later',

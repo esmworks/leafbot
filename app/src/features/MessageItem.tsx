@@ -2089,7 +2089,7 @@ export function Detail({ text }: { text: string }) {
  * Questions from a bot, one page each. While open the options are buttons; once answered the
  * card stays, showing each question with the answer that was given.
  */
-function QuestionCard({ a, color }: { a: Approval; color: string }) {
+export function QuestionCard({ a, color }: { a: Approval; color: string }) {
   const t = useT();
   const { title, items } = questionItems(a);
   const answered = a.status === 'allowed';
@@ -2099,6 +2099,9 @@ function QuestionCard({ a, color }: { a: Approval; color: string }) {
   );
   const [writing, setWriting] = useState(false);
   const [draft, setDraft] = useState('');
+  // A secret pasted over several lines (a private key), kept whole: a password field drops the
+  // line breaks the key needs, and it is never shown.
+  const [pasted, setPasted] = useState('');
   const decide = useMutation({
     mutationFn: (d: { decision: 'allow' | 'deny'; answer?: string; answers?: string[] }) =>
       api.answer(a.id, d),
@@ -2129,6 +2132,7 @@ function QuestionCard({ a, color }: { a: Approval; color: string }) {
     setAnswers(next);
     setWriting(false);
     setDraft('');
+    setPasted('');
     if (!many) decide.mutate({ decision: 'allow', answer: value });
     else if (!last) setPage(page + 1);
   };
@@ -2137,6 +2141,7 @@ function QuestionCard({ a, color }: { a: Approval; color: string }) {
     setPage(to);
     setWriting(false);
     setDraft('');
+    setPasted('');
   };
   const current = shown[page] ?? '';
   const optionIndex = item.options.indexOf(current);
@@ -2225,21 +2230,51 @@ function QuestionCard({ a, color }: { a: Approval; color: string }) {
                 className="flex gap-2 pt-1"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (draft.trim()) choose(draft.trim());
+                  const value = pasted || draft.trim();
+                  if (value) choose(value);
                 }}
               >
-                <input
-                  autoFocus
-                  type={item.secret ? 'password' : 'text'}
-                  autoComplete={item.secret ? 'off' : undefined}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  // The Enter that picks an input method's candidate is not a send.
-                  onKeyDown={(e) => e.key === 'Enter' && e.nativeEvent.isComposing && e.preventDefault()}
-                  placeholder={t(item.secret ? 'question.secretPlaceholder' : 'question.placeholder')}
-                  className="h-9 flex-1 rounded-full bg-secondary px-4 text-sm outline-none"
-                />
-                <Button size="sm" className="h-9 rounded-full" disabled={!draft.trim() || decide.isPending}>
+                {pasted ? (
+                  <div className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full bg-secondary ps-4 pe-1.5 text-sm">
+                    <KeyRound className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1 truncate">
+                      {t('question.secretLines', { count: pasted.trim().split(/\r?\n/).length })}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={t('question.secretClear')}
+                      onClick={() => setPasted('')}
+                      className="flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-accent"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    autoFocus
+                    type={item.secret ? 'password' : 'text'}
+                    autoComplete={item.secret ? 'off' : undefined}
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onPaste={(e) => {
+                      if (!item.secret) return;
+                      const text = e.clipboardData.getData('text');
+                      if (!/[\r\n]/.test(text.trim())) return;
+                      e.preventDefault();
+                      setPasted(text);
+                      setDraft('');
+                    }}
+                    // The Enter that picks an input method's candidate is not a send.
+                    onKeyDown={(e) => e.key === 'Enter' && e.nativeEvent.isComposing && e.preventDefault()}
+                    placeholder={t(item.secret ? 'question.secretPlaceholder' : 'question.placeholder')}
+                    className="h-9 flex-1 rounded-full bg-secondary px-4 text-sm outline-none"
+                  />
+                )}
+                <Button
+                  size="sm"
+                  className="h-9 rounded-full"
+                  disabled={!(pasted || draft.trim()) || decide.isPending}
+                >
                   {t('question.ok')}
                 </Button>
               </form>

@@ -22,6 +22,7 @@ import { useLocale, useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { desktop } from '@/lib/desktop';
 import { newBotEngine } from '@/lib/new-bot';
+import { openSetupBot } from '@/lib/setupBot';
 import { isSpace, placeOf, SHARED } from '@/lib/places';
 import {
   useBots,
@@ -57,11 +58,15 @@ const EMPTY: Answers = { name: '', addressAs: '', roles: [], roleText: '', helpW
 
 type Step = 'language' | 'server' | 'ai' | 'model' | 'welcome' | 'about' | 'bots';
 type EngineKind = 'claude' | 'pi';
+/** Where the bots will run: this computer, or a server the setup bot installs over SSH. */
+type Where = 'local' | 'setup';
 
 /**
  * First run on an empty server: a full-window page without the sidebar. It picks the language,
  * where the server runs (desktop app), how Claude signs in, the default model and effort, asks who
- * the person is, saves the answers to the profile and sets up starter bots from them. Someone
+ * the person is, saves the answers to the profile and sets up starter bots from them. With a
+ * server to install, the setup bot's chat opens after the AI and model steps instead: the starter
+ * bots belong on that server, not on this computer. Someone
  * invited to the server skips the AI and model steps, which set up the server for everyone, and
  * makes no starter bots: they are welcomed to the server and its team spaces instead, then asked
  * who they are, which they may skip.
@@ -70,6 +75,8 @@ export function Onboarding({ onDone }: { onDone(): void }) {
   const t = useT();
   const manages = useManagesServer();
   const [step, setStep] = useState<Step>('language');
+  const [where, setWhere] = useState<Where>('local');
+  const qc = useQueryClient();
   // The AI connected on the AI step; the model step asks for a model of that one.
   const [engine, setEngine] = useState<EngineKind>('claude');
   // The name the account gave, when the person signed in to it first, is not asked again.
@@ -85,6 +92,16 @@ export function Onboarding({ onDone }: { onDone(): void }) {
     onError: (e) => toast.error((e as Error).message),
   });
   // Someone invited keeps what they told about themselves and goes to the bots shared with them.
+  // A server to install: the setup bot's chat, which greets and asks where to install.
+  const setup = useMutation({
+    mutationFn: async () => {
+      await openSetupBot(qc);
+      await api.updateSettings({ onboarded: true });
+    },
+    onSuccess: onDone,
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const afterModel = () => (where === 'setup' ? setup.mutate() : setStep('about'));
   const finishMember = useMutation({
     mutationFn: async () => {
       await saveAnswers(answers, t);
@@ -111,7 +128,12 @@ export function Onboarding({ onDone }: { onDone(): void }) {
         <LanguageStep onNext={() => setStep(desktop?.openAccount ? 'server' : manages ? 'ai' : 'welcome')} />
       )}
       {step === 'server' && (
-        <ServerStep onBack={() => setStep('language')} onNext={() => setStep(manages ? 'ai' : 'welcome')} />
+        <ServerStep
+          where={where}
+          onPick={setWhere}
+          onBack={() => setStep('language')}
+          onNext={() => setStep(manages ? 'ai' : 'welcome')}
+        />
       )}
       {step === 'welcome' && (
         <WelcomeStep
@@ -124,15 +146,16 @@ export function Onboarding({ onDone }: { onDone(): void }) {
           onBack={() => setStep(desktop?.openAccount ? 'server' : 'language')}
           onNext={(connected) => {
             if (connected) setEngine(connected);
-            setStep(connected ? 'model' : 'about');
+            if (connected) setStep('model');
+            else afterModel();
           }}
         />
       )}
       {step === 'model' &&
         (engine === 'pi' ? (
-          <PiModelStep onBack={() => setStep('ai')} onNext={() => setStep('about')} />
+          <PiModelStep onBack={() => setStep('ai')} onNext={afterModel} />
         ) : (
-          <ModelStep onBack={() => setStep('ai')} onNext={() => setStep('about')} />
+          <ModelStep onBack={() => setStep('ai')} onNext={afterModel} />
         ))}
       {step === 'about' && (
         <AboutStep
@@ -270,13 +293,42 @@ function StepPage({
 }
 
 /**
- * Desktop app only: the server on this computer is the one shown here; the servers of the person's
- * Leaf Bot account open in the window as the website's page, where they sign in.
+ * Desktop app only: the server on this computer is the one shown here, or the setup bot installs
+ * one on a server of the person's over SSH; the servers of the person's Leaf Bot account open in
+ * the window as the website's page, where they sign in.
  */
-function ServerStep({ onBack, onNext }: { onBack(): void; onNext(): void }) {
+function ServerStep({
+  where,
+  onPick,
+  onBack,
+  onNext,
+}: {
+  where: Where;
+  onPick(where: Where): void;
+  onBack(): void;
+  onNext(): void;
+}) {
   const t = useT();
+  const manages = useManagesServer();
   const options = [
-    { id: 'local', on: true, title: t('server.local'), hint: t('server.localHint'), pick: () => undefined },
+    {
+      id: 'local',
+      on: where === 'local',
+      title: t('server.local'),
+      hint: t('server.localHint'),
+      pick: () => onPick('local'),
+    },
+    ...(manages
+      ? [
+          {
+            id: 'setup',
+            on: where === 'setup',
+            title: t('server.setup'),
+            hint: t('server.setupHint'),
+            pick: () => onPick('setup'),
+          },
+        ]
+      : []),
     {
       id: 'account',
       on: false,

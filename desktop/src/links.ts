@@ -13,7 +13,8 @@ export const LINK_SCHEME = 'leafbot';
 export const LINK_SCHEMES = [LINK_SCHEME, 'yumakbot'];
 
 export interface AppLink {
-  kind: 'thread' | 'bot' | 'room' | 'app';
+  /** `setup` opens the setup bot; the app's own menu and pages ask for it, never a link from outside. */
+  kind: 'thread' | 'bot' | 'room' | 'app' | 'setup';
   id: string;
 }
 

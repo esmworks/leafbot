@@ -272,6 +272,13 @@ function phraseFor(name: string, input: Record<string, unknown>): Phrase {
   if (name.startsWith(PERSON_COMPUTER)) {
     return { tr: ['bilgisayarını', 'bilgisayarını', USE], en: ['use your computer', 'use your computer'] };
   }
+  // A step the setup bot takes on a server it installs (see the server's tools/servers.ts).
+  if (name === 'server_change') {
+    return {
+      tr: ['sunucunda bir komut', 'bu komutu sunucunda', RUN],
+      en: ['run a command on your server', 'run this command on your server', 'run commands on your server'],
+    };
+  }
   if (name === PERSON_COMMAND_RUN) {
     return {
       tr: ['bilgisayarında bir komut', 'bu komutu bilgisayarında', RUN],
@@ -617,6 +624,12 @@ function detailFor(name: string, input: Record<string, unknown>, locale: Locale)
       where && `${locale === 'tr' ? 'Klasör' : 'Folder'}: ${where}`,
       device && `${locale === 'tr' ? 'Bilgisayar' : 'Computer'}: ${device}`,
     ]
+      .filter(Boolean)
+      .join('\n');
+  }
+  if (name === 'server_change') {
+    const server = str(input.server);
+    return [str(input.command), server && `${locale === 'tr' ? 'Sunucu' : 'Server'}: ${server}`]
       .filter(Boolean)
       .join('\n');
   }

@@ -20,6 +20,8 @@ const account = {
   signOut: (): Promise<void> => ipcRenderer.invoke('leafbot:account-sign-out'),
   /** Opens a page of the website (adding a server, say) in the person's browser. */
   openWebsite: (path: string): Promise<void> => ipcRenderer.invoke('leafbot:account-website', path),
+  /** Moves the window to this computer's server and opens its setup bot. */
+  setupServer: (): Promise<void> => ipcRenderer.invoke('leafbot:setup-server'),
   /** Calls `fn` when the person signs in or out from the menu bar; returns a function that stops it. */
   onChange: (fn: () => void): (() => void) => {
     const listener = () => fn();

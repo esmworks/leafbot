@@ -16,7 +16,16 @@ import { catchServerLinks, dropServerFiles } from '@/lib/server-files';
 import { useServerHost } from '@/lib/serverSwitch';
 import { setMissingFeatureHandler, setTunnel } from '@/lib/transport';
 import { ArrivingBots } from './ArrivingBots';
-import { account, AccountError, desktopAccount, openWebsite, signInUrl, type ServerEntry } from './account';
+import {
+  account,
+  AccountError,
+  addServer,
+  desktopAccount,
+  openWebsite,
+  setupByBot,
+  signInUrl,
+  type ServerEntry,
+} from './account';
 import { openServer } from './connect';
 import { passing, reconnect } from './reconnect';
 
@@ -291,7 +300,7 @@ export function BotsApp() {
           open(servers, next);
           tunnel.close();
         },
-        add: () => openWebsite('/setup'),
+        add: addServer,
       },
     });
     return () => useServerHost.setState({ host: null });
@@ -441,7 +450,12 @@ function ServerList({ servers, onOpen }: { servers: ServerEntry[]; onOpen: (s: S
   if (servers.length === 0) {
     return (
       <Notice text={t('bots.none')}>
-        <Button onClick={() => openWebsite('/setup')}>{t('bots.addServer')}</Button>
+        <Button onClick={addServer}>{t('bots.addServer')}</Button>
+        {setupByBot && (
+          <Button variant="ghost" onClick={() => openWebsite('/setup')}>
+            {t('bots.addByCommand')}
+          </Button>
+        )}
       </Notice>
     );
   }
