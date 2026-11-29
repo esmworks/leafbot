@@ -67,6 +67,10 @@ export interface AccountClient {
   installCode(name: string): Promise<{ code: string }>;
   /** Ends this app's session at the service. */
   signOut(): Promise<void>;
+  /** Mails a six-digit code to the address; the service answers alike whether or not it has an account. */
+  emailStart(email: string): Promise<void>;
+  /** Spends the mailed code: a session for this app, for the account the address has or a new one. */
+  emailVerify(email: string, code: string): Promise<{ token: string }>;
 }
 
 export function accountClient(d: AccountDeps): AccountClient {
@@ -105,6 +109,17 @@ export function accountClient(d: AccountDeps): AccountClient {
     connectCode: () => call<{ code: string; expiresAt: number; url: string }>('POST', '/connect-codes', {}),
     installCode: (name) => call<{ code: string }>('POST', '/servers/install-codes', { name }),
     signOut: () => call<unknown>('POST', '/auth/signout').then(() => undefined),
+    emailStart: (email) => call<unknown>('POST', '/auth/email/start', { email }, false).then(() => undefined),
+    emailVerify: async (email, code) => {
+      const r = await call<{ token?: unknown }>(
+        'POST',
+        '/auth/email/verify',
+        { email, code, client: 'desktop' },
+        false,
+      );
+      if (typeof r?.token !== 'string' || !r.token) throw new AccountError(502, 'bad_answer');
+      return { token: r.token };
+    },
   };
 }
 

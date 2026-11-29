@@ -1,12 +1,13 @@
 import { deviceKeysSupported, TunnelError, type Tunnel, type TunnelEndCode } from '@leafbot/client/tunnel';
 import { ConnectError } from '@leafbot/client/webrtc';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, ExternalLink, Server } from 'lucide-react';
+import { ChevronRight, ExternalLink, Loader2, Server } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { App } from '@/App';
 import { AppMascot } from '@/components/AppMascot';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { useT, type MessageKey } from '@/i18n';
 import { appStarting, useAppLoading } from '@/lib/appLoading';
 import { desktop } from '@/lib/desktop';
@@ -443,9 +444,23 @@ function toSignIn(setView: (v: View) => void) {
   else location.assign(signInUrl());
 }
 
+type CodeProblem = 'invalidEmail' | 'invalidCode' | 'tooMany' | 'mail' | 'unreachable' | 'failed';
+
+/** What went wrong with a code, in a word the page turns into text. */
+function codeProblemOf(err: unknown): CodeProblem {
+  if (!(err instanceof AccountError)) return 'failed';
+  if (err.code === 'invalid_email') return 'invalidEmail';
+  if (err.code === 'invalid_code') return 'invalidCode';
+  if (err.status === 429) return 'tooMany';
+  if (err.code === 'mail_unavailable' || err.code === 'mail_failed') return 'mail';
+  if (err.status === 0 || err.status >= 500) return 'unreachable';
+  return 'failed';
+}
+
 /**
- * The desktop app's sign-in: the person signs in in their browser, where their passwords and their
- * Google or Apple sign-in are, and the browser sends them back to the app.
+ * The desktop app's sign-in, which comes before any server opens: a code mailed to the person's
+ * address, typed here; an address with no account gets one. Google and Apple stay in the person's
+ * browser, which sends them back to the app.
  */
 function SignIn({
   waiting,
@@ -457,23 +472,135 @@ function SignIn({
   onSignIn: () => void;
 }) {
   const t = useT();
+  const [email, setEmail] = useState('');
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<CodeProblem | null>(null);
+  const start = desktopAccount?.emailStart;
+  const verify = desktopAccount?.emailVerify;
+
+  const send = async (to: string) => {
+    if (!start) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const a = await start(to);
+      if (!a.ok) throw new AccountError(a.status, a.code);
+      setSentTo(to);
+      setCode('');
+    } catch (err) {
+      setProblem(codeProblemOf(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const check = async () => {
+    if (!verify || !sentTo) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const a = await verify(sentTo, code.trim());
+      if (!a.ok) throw new AccountError(a.status, a.code);
+      // Signed in: the app says so (onChange) and the page starts again from there.
+    } catch (err) {
+      setProblem(codeProblemOf(err));
+      setBusy(false);
+    }
+  };
+
   return (
-    <div className="space-y-4 text-center">
-      <p className="text-sm text-muted-foreground">
-        {waiting ? t('bots.signIn.waiting') : t('bots.signIn.lead')}
-      </p>
-      {failed && (
-        <p className="text-sm text-destructive" role="alert">
-          {t(`bots.signIn.failed.${failed}`)}
-        </p>
+    <div className="space-y-4">
+      {start && verify && (
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (sentTo) void check();
+            else void send(email.trim());
+          }}
+        >
+          <p className="text-center text-sm text-muted-foreground">
+            {sentTo ? t('bots.signIn.codeSent', { email: sentTo }) : t('bots.signIn.lead')}
+          </p>
+          {sentTo ? (
+            <Input
+              key="code"
+              aria-label={t('bots.signIn.code')}
+              placeholder={t('bots.signIn.code')}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              autoFocus
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+              className="h-11 text-center text-lg tracking-[0.4em]"
+            />
+          ) : (
+            <Input
+              key="email"
+              type="email"
+              aria-label={t('bots.signIn.email')}
+              placeholder={t('bots.signIn.email')}
+              autoComplete="email"
+              autoFocus
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="h-11"
+            />
+          )}
+          {problem && (
+            <p className="text-center text-sm text-destructive" role="alert">
+              {t(`bots.signIn.error.${problem}`)}
+            </p>
+          )}
+          <Button
+            type="submit"
+            className="h-11 w-full"
+            disabled={busy || (sentTo ? code.length !== 6 : !email.trim())}
+          >
+            {busy && <Loader2 className="animate-spin" />}
+            {sentTo ? t('bots.signIn.verify') : t('bots.signIn.sendCode')}
+          </Button>
+          {sentTo && (
+            <div className="flex justify-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => void send(sentTo)}
+              >
+                {t('bots.signIn.resend')}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setSentTo(null);
+                  setProblem(null);
+                }}
+              >
+                {t('bots.signIn.otherEmail')}
+              </Button>
+            </div>
+          )}
+        </form>
       )}
-      <div className="flex flex-col gap-2">
-        <Button onClick={onSignIn}>
+      <div className="space-y-2 border-t pt-4 text-center">
+        <p className="text-sm text-muted-foreground">
+          {waiting ? t('bots.signIn.waiting') : start ? t('bots.signIn.orBrowser') : t('bots.signIn.lead')}
+        </p>
+        {failed && (
+          <p className="text-sm text-destructive" role="alert">
+            {t(`bots.signIn.failed.${failed}`)}
+          </p>
+        )}
+        <Button variant={start ? 'secondary' : 'default'} className="w-full" onClick={onSignIn}>
           <ExternalLink />
           {waiting ? t('bots.signIn.again') : t('bots.signIn.button')}
-        </Button>
-        <Button variant="ghost" onClick={() => openWebsite('/setup')}>
-          {t('bots.signIn.create')}
         </Button>
       </div>
     </div>

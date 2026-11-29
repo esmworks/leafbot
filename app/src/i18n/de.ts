@@ -19,8 +19,6 @@ export const de: Partial<Catalog<MessageKey>> = {
   'date.yesterday': 'Gestern {time}',
   'date.yesterdayShort': 'Gestern',
   'login.unreachable': 'Server nicht erreichbar',
-  'login.serverHere': 'Server dieses Computers',
-  'login.savedKey': 'Auf diesem Computer anmelden',
   'welcome.title': 'Willkommen bei Leaf Bot',
   'welcome.body':
     'Jeder Bot arbeitet in seinem eigenen Ordner, führt sein eigenes Gedächtnis und spricht bei Bedarf mit anderen Bots.',

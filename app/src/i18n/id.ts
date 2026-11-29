@@ -19,8 +19,6 @@ export const id: Partial<Catalog<MessageKey>> = {
   'date.yesterday': 'Kemarin {time}',
   'date.yesterdayShort': 'Kemarin',
   'login.unreachable': 'Tidak dapat menghubungi server',
-  'login.serverHere': 'Server di komputer ini',
-  'login.savedKey': 'Masuk di komputer ini',
   'welcome.title': 'Selamat datang di Leaf Bot',
   'welcome.body':
     'Setiap bot bekerja di foldernya sendiri, menyimpan memorinya sendiri, dan berbicara dengan bot lain saat perlu.',

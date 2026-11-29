@@ -942,6 +942,12 @@ function createMainWindow() {
  * so the app opens there; until that server is up, it waits.
  */
 function openLaunchedApp(id: string) {
+  // Nothing opens before the person signs in: the window asks first.
+  if (!accountToken) {
+    pendingApp = null;
+    showWindow();
+    return;
+  }
   if (localOrigin) {
     pendingApp = null;
     openAppWindow(id, localOrigin);
@@ -1153,6 +1159,8 @@ function registerQuickKey() {
 function toggleQuick() {
   // The quick window is a page of this computer's own server and needs the bridge to put itself away.
   if (!localOrigin) return;
+  // Nothing opens before the person signs in: the window asks first.
+  if (!accountToken) return showWindow();
   if (quickWin && !quickWin.isDestroyed() && quickWin.isVisible() && quickWin.isFocused()) {
     quickWin.hide();
     return;
@@ -1390,6 +1398,28 @@ function registerIpc() {
   );
   ipcMain.handle('leafbot:kept-forget', (e, serverId: unknown) => {
     if (fromBotsPage(e)) forgetKept(userData, serverId);
+  });
+  // Signing in with a code mailed to the person, in the app's own window: the email, then the code.
+  const isEmail = (v: unknown): v is string =>
+    typeof v === 'string' && v.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(v);
+  ipcMain.handle('leafbot:account-email-start', (e, email: unknown) =>
+    isEmail(email)
+      ? answer(e, () => account.emailStart(email.trim()), false)
+      : { ok: false, status: 400, code: 'invalid_email' },
+  );
+  ipcMain.handle('leafbot:account-email-verify', (e, email: unknown, code: unknown) => {
+    if (!isEmail(email) || typeof code !== 'string' || !/^\d{6}$/.test(code.trim()))
+      return { ok: false, status: 400, code: 'invalid_code' };
+    return answer(
+      e,
+      async () => {
+        const { token } = await account.emailVerify(email.trim(), code.trim());
+        browserSignIn.cancel();
+        setAccountSession(token);
+        return null;
+      },
+      false,
+    );
   });
   ipcMain.handle('leafbot:account-sign-in', (e) =>
     fromBotsPage(e) ? browserSignIn.start() : { ok: false, reason: 'failed' },
@@ -1694,8 +1724,13 @@ function setAccountSession(token: string | null) {
   } catch (err) {
     log.warn('account: the session is not kept for the next start', err);
   }
-  // Commands started for the one signed in before are theirs: they stop with the change.
+  // Commands started for the one signed in before are theirs: they stop with the change. Signed
+  // out, the quick window and saved apps' windows go too, as nothing opens before a sign-in.
   jobs?.stopAll();
+  if (!token) {
+    closeQuick();
+    closeAppWindows();
+  }
   void link?.signInChanged();
   void refreshAccountServers();
   if (win && !win.isDestroyed()) win.webContents.send('leafbot:account-changed');

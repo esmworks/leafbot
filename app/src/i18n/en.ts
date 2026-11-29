@@ -32,8 +32,6 @@ export const en: Catalog<MessageKey> = {
   'phone.orType': 'Or type this code in the phone app:',
   'phone.left': 'Works for {minutes}:{seconds} more',
   'phone.failed': 'Could not get a code. Is this server linked to your Leaf Bot account?',
-  'login.serverHere': "This computer's server",
-  'login.savedKey': 'Sign in on this computer',
   'accountGate.title': 'Sign in with your Leaf Bot account',
   'accountGate.hint':
     "Your account keeps your name and lets you reach this computer's bots from your phone and the web. We'll send a code to your email.",
@@ -1138,12 +1136,26 @@ export const en: Catalog<MessageKey> = {
   'bots.title': 'Your servers',
   'bots.signIn.title': 'Sign in to Leaf Bot',
   'bots.signIn.lead':
-    'Sign in with your Leaf Bot account to open your servers. Sign-in opens in your browser, then brings you back here.',
+    "Sign in with your email to use Leaf Bot. We'll send a 6-digit code to your address; if you have no account yet, one is made for it.",
+  'bots.signIn.email': 'Email address',
+  'bots.signIn.sendCode': 'Send the code',
+  'bots.signIn.codeSent': "We sent a 6-digit code to {email}. If it isn't there, look in your spam folder.",
+  'bots.signIn.code': 'Code',
+  'bots.signIn.verify': 'Sign in',
+  'bots.signIn.resend': 'Send the code again',
+  'bots.signIn.otherEmail': 'Use another address',
+  'bots.signIn.orBrowser': 'To sign in with Google or Apple:',
+  'bots.signIn.error.invalidEmail': "That doesn't look like an email address.",
+  'bots.signIn.error.invalidCode': 'That code is wrong or has expired. Try again, or ask for a new one.',
+  'bots.signIn.error.tooMany': 'Too many tries. Wait a little and try again.',
+  'bots.signIn.error.mail': "The code couldn't be sent. Try again in a little while.",
+  'bots.signIn.error.unreachable':
+    "The Leaf Bot account service can't be reached. Check your internet connection.",
+  'bots.signIn.error.failed': "That sign-in didn't work. Try again.",
   'bots.signIn.button': 'Sign in with your browser',
   'bots.signIn.waiting':
     'Finish signing in in your browser. Leaf Bot opens your servers as soon as you approve.',
   'bots.signIn.again': 'Open the browser again',
-  'bots.signIn.create': 'Create an account',
   'bots.signIn.failed.expired': 'That sign-in took too long. Start it again.',
   'bots.signIn.failed.rejected': "That sign-in didn't work. Start it again.",
   'bots.signIn.failed.unreachable':

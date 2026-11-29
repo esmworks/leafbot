@@ -16,6 +16,12 @@ const account = {
   /** Opens the sign-in in the browser; resolves once the browser sent the person back, or it ended. */
   signIn: (): Promise<{ ok: true } | { ok: false; reason: string }> =>
     ipcRenderer.invoke('leafbot:account-sign-in'),
+  /** Mails a six-digit sign-in code to the address. */
+  emailStart: (email: string): Promise<Answer<unknown>> =>
+    ipcRenderer.invoke('leafbot:account-email-start', email),
+  /** Signs in with the mailed code; `onChange` follows. */
+  emailVerify: (email: string, code: string): Promise<Answer<unknown>> =>
+    ipcRenderer.invoke('leafbot:account-email-verify', email, code),
   /** Signs out of the account, as the menu bar's item does; `onChange` follows. */
   signOut: (): Promise<void> => ipcRenderer.invoke('leafbot:account-sign-out'),
   /** Opens a page of the website (adding a server, say) in the person's browser. */
