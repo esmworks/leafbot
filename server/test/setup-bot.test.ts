@@ -61,7 +61,10 @@ describe('the desktop app’s setup bot', () => {
 
     await t.send(first.body.threadId, 'sunucu kuralım');
     await t.services.turns.idle();
-    const names = (t.engine.requests.at(-1)?.tools ?? []).map((x) => x.name);
+    const request = t.engine.requests.at(-1)!;
+    // The greeting asked where to install; the first answer is read with it.
+    expect(request.prompt).toContain(said[0]!.text);
+    const names = (request.tools ?? []).map((x) => x.name);
     expect(names).toContain('server_connect');
     expect(names).toContain('ask_user');
     const others = names.filter((n) => !n.startsWith('server_'));
@@ -81,6 +84,15 @@ describe('the desktop app’s setup bot', () => {
       .where(eq(schema.bots.id, first.body.bot.id));
     const next = await open(t);
     expect(next.body.bot.id).not.toBe(first.body.bot.id);
+  });
+
+  it('is each person’s own, as their servers are', async () => {
+    t = await testServer();
+    const mine = await open(t);
+    const admin = await t.person('ayse', 'admin');
+    const theirs = await admin.api<{ bot: Bot }>('POST', '/api/setup-bot');
+    expect(theirs.status).toBe(200);
+    expect(theirs.body.bot.id).not.toBe(mine.body.bot.id);
   });
 
   it('is only on the desktop app’s own server, for those who look after it', async () => {

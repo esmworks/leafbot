@@ -22,7 +22,7 @@ import { toBot, toGroup } from './mappers';
 
 type Tx = Parameters<Parameters<Ctx['db']['transaction']>[0]>[0];
 
-/** Where the setup bot's id is kept (see `setupBot`). */
+/** Where a person's setup bot's id is kept, after a colon and their id (see `setupBot`). */
 const SETUP_BOT = 'setup-bot';
 
 export class BotService {
@@ -71,12 +71,13 @@ export class BotService {
 
   /** A new bot of `ownerUserId`'s, shared with nobody else yet. */
   /**
-   * The desktop app's setup bot, made the first time it is asked for and the same one after, so
-   * it remembers the servers it installed and looks after them later. One archived or deleted is
-   * made again.
+   * The desktop app's setup bot of one person, made the first time they ask for it and the same one
+   * after, so it remembers the servers it installed and looks after them later. Each person has
+   * their own, as their servers are their own. One archived or deleted is made again.
    */
   async setupBot(make: () => BotCreate, ownerUserId: string): Promise<{ bot: Bot; made: boolean }> {
-    const [kept] = await this.ctx.db.select().from(schema.kv).where(eq(schema.kv.key, SETUP_BOT));
+    const key = `${SETUP_BOT}:${ownerUserId}`;
+    const [kept] = await this.ctx.db.select().from(schema.kv).where(eq(schema.kv.key, key));
     if (typeof kept?.value === 'string') {
       const bot = await this.get(kept.value).catch(() => null);
       if (bot && !bot.archivedAt) return { bot, made: false };
@@ -84,7 +85,7 @@ export class BotService {
     const bot = await this.create(make(), ownerUserId);
     await this.ctx.db
       .insert(schema.kv)
-      .values({ key: SETUP_BOT, value: bot.id })
+      .values({ key, value: bot.id })
       .onConflictDoUpdate({ target: schema.kv.key, set: { value: bot.id } });
     return { bot, made: true };
   }
