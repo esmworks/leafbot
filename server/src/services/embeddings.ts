@@ -13,6 +13,27 @@ export const MIN_SCORE = 0.45;
 /** Why a call to the embedding service failed, in its own words. */
 export class EmbeddingError extends Error {}
 
+/**
+ * The address and the network's own reason when the service gave no answer at all. Node reports
+ * every such failure as a bare "fetch failed" and keeps the reason (refused, name not found, a
+ * certificate) in `cause`, so the log and the Test button said nothing about what to fix; an
+ * address like 127.0.0.1 that points inside the server's container shows up here as refused.
+ */
+function unreachable(baseUrl: string, err: unknown): string {
+  const e = err as { name?: string; message?: string; cause?: { code?: string; message?: string } };
+  let host = baseUrl;
+  try {
+    host = new URL(baseUrl).host;
+  } catch {
+    // Not a URL: the address as it was saved.
+  }
+  const reason =
+    e?.name === 'TimeoutError'
+      ? 'timeout'
+      : (e?.cause?.code ?? e?.cause?.message ?? e?.message ?? String(err));
+  return `${host}: ${reason}`;
+}
+
 const keyOf = (model: string, text: string) => createHash('sha256').update(`${model}\n${text}`).digest('hex');
 
 function normalize(v: number[]): number[] {
@@ -56,12 +77,17 @@ export class EmbeddingService {
   async embed(texts: string[], service?: AiService): Promise<number[][]> {
     const s = service ?? (await this.ai.get('embeddings'));
     if (!s) throw new EmbeddingError('off');
-    const res = await this.fetcher(`${s.baseUrl}/embeddings`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...authHeaders(s) },
-      body: JSON.stringify({ model: s.model, input: texts }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    let res: Response;
+    try {
+      res = await this.fetcher(`${s.baseUrl}/embeddings`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...authHeaders(s) },
+        body: JSON.stringify({ model: s.model, input: texts }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (err) {
+      throw new EmbeddingError(unreachable(s.baseUrl, err));
+    }
     const body = (await res.json().catch(() => null)) as {
       data?: { embedding?: unknown; index?: number }[];
       error?: { message?: string } | string;
