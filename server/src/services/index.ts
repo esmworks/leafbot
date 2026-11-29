@@ -11,6 +11,7 @@ import { InstructionDocService } from './instruction-docs';
 import { BotImportService } from './bot-import';
 import { BotService } from './bots';
 import { AiAccountService } from './ai-accounts';
+import { RemoteServerService } from './remote-servers';
 import { ClaudeAuthService } from './claude-auth';
 import { ConnectionService } from './connections';
 import { DiscordChannel } from '../channels/discord';
@@ -92,6 +93,8 @@ export class Services {
   readonly cards: PaymentCardService;
   readonly contacts: ContactDetailsService;
   readonly accounts: AiAccountService;
+  /** Servers a person gave the desktop app over SSH, for the setup bot. */
+  readonly remoteServers: RemoteServerService;
   readonly claudeAuth: ClaudeAuthService;
   readonly connections: ConnectionService;
   readonly memory: MemoryService;
@@ -172,6 +175,7 @@ export class Services {
     this.cards = new PaymentCardService(ctx, this.vault);
     this.contacts = new ContactDetailsService(ctx, this.vault);
     this.accounts = new AiAccountService(ctx, this.vault);
+    this.remoteServers = new RemoteServerService(ctx, this.vault);
     this.claudeAuth = new ClaudeAuthService(this.accounts);
     this.connections = new ConnectionService(ctx, this.vault);
     this.approvals = new ApprovalService(ctx, this.vault, this.threads);

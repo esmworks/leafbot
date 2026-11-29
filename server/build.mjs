@@ -32,6 +32,8 @@ await build({
     // Loaded only once 1Password is connected; its core is a WebAssembly file read from its package.
     '@1password/sdk',
     '@1password/sdk-core',
+    // SSH for the desktop's setup bot: it tries its optional native parts from its own package first.
+    'ssh2',
   ],
   banner: {
     js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);",

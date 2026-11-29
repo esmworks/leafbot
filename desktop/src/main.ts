@@ -29,6 +29,7 @@ import { pathToFileURL } from 'node:url';
 import log from 'electron-log/main';
 import { autoUpdater } from 'electron-updater';
 import { accountClient, AccountError, isConnectLink, WEBSITE, type ServerEntry } from './account';
+import { answerDesk, deskQuestion } from './desk';
 import {
   BOTS_HOST,
   BOTS_ORIGIN,
@@ -594,9 +595,25 @@ async function startLocal() {
     },
   });
   server = proc;
-  // This computer's own server says where its bots' steps land, for the pointer.
+  // This computer's own server says where its bots' steps land, for the pointer, and asks for what
+  // only the app holds (see desk.ts).
   proc.on('message', (m: unknown) => {
-    if (server === proc && botCursor) handleAimMessage(m, botCursor);
+    if (server !== proc) return;
+    const question = deskQuestion(m);
+    if (question) {
+      void answerDesk(question, {
+        installCode: async (name) => (await account.installCode(name)).code,
+        signedIn: () => !!accountToken,
+        openAtLogin: () => app.getLoginItemSettings().openAtLogin,
+        setOpenAtLogin: (on) => {
+          app.setLoginItemSettings({ openAtLogin: on });
+          rebuildMenu();
+        },
+        platform: process.platform,
+      }).then((reply) => proc.post(reply));
+      return;
+    }
+    if (botCursor) handleAimMessage(m, botCursor);
   });
   proc.on('restarted', (url: string) => {
     if (server !== proc) return;

@@ -75,6 +75,7 @@ import { imageTool } from './images';
 import { videoTool } from './videos';
 import { slidesTool } from './slides';
 import { apiTools } from './api';
+import { serverTools } from './servers';
 import { emailTools } from './email';
 import { pickGroup, whatsappRoots, whatsappTools } from './whatsapp';
 import { dashboardTools } from './dashboards';
@@ -417,6 +418,18 @@ const TEAM_OFF = new Set<string>([
   'browser_card',
   'browser_contact',
   'credential_request',
+  // The person's own servers, with logins they typed for themselves.
+  'server_list',
+  'server_connect',
+  'server_check',
+  'server_panel_projects',
+  'server_install',
+  'server_job',
+  'server_leafbot',
+  'server_command',
+  'server_restrict',
+  'server_forget',
+  'this_computer',
   'routine_create',
   'routine_read',
   'routine_update',
@@ -465,6 +478,18 @@ const GUEST_OFF = new Set<string>([
   // The cards waiting on the person are theirs to see and answer, not a stranger's.
   'cards_waiting',
   'cards_answer',
+  // The person's own servers, with logins they typed for themselves.
+  'server_list',
+  'server_connect',
+  'server_check',
+  'server_panel_projects',
+  'server_install',
+  'server_job',
+  'server_leafbot',
+  'server_command',
+  'server_restrict',
+  'server_forget',
+  'this_computer',
 ]);
 
 /** Tool builder for one turn: descriptions and results are written in the turn's language. */
@@ -553,6 +578,17 @@ export type ToolName =
   | 'api_request'
   | 'api_operations'
   | 'api_call'
+  | 'server_list'
+  | 'server_connect'
+  | 'server_check'
+  | 'server_panel_projects'
+  | 'server_install'
+  | 'server_job'
+  | 'server_leafbot'
+  | 'server_command'
+  | 'server_restrict'
+  | 'server_forget'
+  | 'this_computer'
   | 'tickets_list'
   | 'ticket_read'
   | 'ticket_create'
@@ -2773,6 +2809,25 @@ export class ToolFactory {
           unattended,
           t,
           sources: opts.apiSources,
+        }),
+      );
+    }
+    // Installing Leaf Bot on the person's servers over SSH: only on the desktop app's own server,
+    // whose person gave the logins, and in their own conversation. Not tied to the internet switch:
+    // the connection is the server's own, to an address the person typed, as the setup bot needs.
+    if (this.ctx.config.onUserComputer && own && !guest) {
+      tools.push(
+        ...serverTools({
+          def,
+          services: s,
+          bot,
+          thread,
+          turn,
+          own,
+          signal,
+          unattended,
+          t,
+          readOutside: opts.readOutside,
         }),
       );
     }

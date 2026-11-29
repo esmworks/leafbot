@@ -63,6 +63,8 @@ export interface AccountClient {
   ticket(serverId: string, jkt: string): Promise<Ticket>;
   /** A one-time code that signs a phone in to this account. */
   connectCode(): Promise<{ code: string; expiresAt: number; url: string }>;
+  /** A one-time code a new server's install redeems to join this account, under the name given. */
+  installCode(name: string): Promise<{ code: string }>;
   /** Ends this app's session at the service. */
   signOut(): Promise<void>;
 }
@@ -101,6 +103,7 @@ export function accountClient(d: AccountDeps): AccountClient {
     ticket: (serverId, jkt) =>
       call<Ticket>('POST', `/servers/${encodeURIComponent(serverId)}/ticket`, { jkt }),
     connectCode: () => call<{ code: string; expiresAt: number; url: string }>('POST', '/connect-codes', {}),
+    installCode: (name) => call<{ code: string }>('POST', '/servers/install-codes', { name }),
     signOut: () => call<unknown>('POST', '/auth/signout').then(() => undefined),
   };
 }

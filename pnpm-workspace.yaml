@@ -14,6 +14,9 @@ allowBuilds:
   '@google/genai': false
   protobufjs: false
   '@whiskeysockets/baileys': false
+  # ssh2 runs on plain JavaScript; its native speed-up would need a compiler on every build machine.
+  cpu-features: false
+  ssh2: false
 minimumReleaseAgeExclude:
   - '@hookform/resolvers@7.0.6'
   - electron@45.3.1

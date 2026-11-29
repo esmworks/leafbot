@@ -1,4 +1,5 @@
 import type { Skill, SkillChange, SkillCreate, SkillUpdate } from '@leafbot/shared';
+import { createHash } from 'node:crypto';
 import { asc, and, eq, isNull, sql } from 'drizzle-orm';
 import { canAdminister } from '../auth';
 import type { Ctx } from '../context';
@@ -6,6 +7,8 @@ import { schema } from '../db';
 import { HttpError, isUniqueViolation, newId, notFound } from '../util';
 
 type Row = typeof schema.skills.$inferSelect;
+
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
 const toSkill = (r: Row, botIds: string[]): Skill => ({
   id: r.id,
@@ -114,6 +117,72 @@ export class SkillService {
         .where(and(eq(schema.botSkills.botId, botId), eq(schema.botSkills.skillId, skillId)));
     }
     if (notify) this.changed();
+  }
+
+  /**
+   * Puts a skill the server ships in place, in the server's language. The first time it is turned
+   * on for every bot (BotService turns it on for new ones); a bot may have it turned off after
+   * that. A new release's text is written over the old one only when nobody changed the skill; a
+   * changed skill keeps the person's text, and the new one waits as a change they may accept.
+   */
+  async seedBuiltIn(
+    key: string,
+    text: { name: string; description: string; body: string; reason: string },
+  ): Promise<void> {
+    const hash = sha256(text.body);
+    const [row] = await this.ctx.db.select().from(schema.skills).where(eq(schema.skills.builtIn, key));
+    if (!row) {
+      const id = newId();
+      try {
+        await this.ctx.db.insert(schema.skills).values({
+          id,
+          name: text.name,
+          description: text.description,
+          body: text.body,
+          builtIn: key,
+          builtInHash: hash,
+        });
+      } catch (err) {
+        // The person already has a skill of that name: theirs stays, and this one is not added.
+        if (isUniqueViolation(err)) return;
+        throw err;
+      }
+      const bots = await this.ctx.db.select({ id: schema.bots.id }).from(schema.bots);
+      if (bots.length) {
+        await this.ctx.db
+          .insert(schema.botSkills)
+          .values(bots.map((b) => ({ botId: b.id, skillId: id })))
+          .onConflictDoNothing();
+      }
+      this.changed();
+      return;
+    }
+    if (row.builtInHash === hash) return;
+    if (sha256(row.body) === row.builtInHash) {
+      await this.ctx.db
+        .update(schema.skills)
+        .set({ description: text.description, body: text.body, builtInHash: hash, updatedAt: new Date() })
+        .where(eq(schema.skills.id, row.id));
+      this.changed();
+      return;
+    }
+    await this.ctx.db.update(schema.skills).set({ builtInHash: hash }).where(eq(schema.skills.id, row.id));
+    // A change is put forward by a bot; one that has the skill does.
+    const [holder] = await this.ctx.db
+      .select({ botId: schema.botSkills.botId })
+      .from(schema.botSkills)
+      .where(eq(schema.botSkills.skillId, row.id))
+      .limit(1);
+    if (!holder) return;
+    await this.propose({
+      skillId: row.id,
+      description: text.description,
+      body: text.body,
+      reason: text.reason,
+      proposedBy: holder.botId,
+      userId: null,
+      threadId: null,
+    });
   }
 
   /** Who decides on skills, for a person by id. */
