@@ -14,3 +14,7 @@ PRD.md
 TASKS.md
 docs/notes/
 .claude/launch.json
+
+# pnpm's package store when it is kept inside the checkout, and the extension's packed upload
+.pnpm-store/
+extension/dist.zip
