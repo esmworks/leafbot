@@ -19,9 +19,15 @@ import {
   type Locale,
 } from '@leafbot/shared';
 import { OWNER_ID } from '../users';
+import { MAX_TURNS } from '../runtime/memory';
 
-/** The most turns the person may let run at the same time. */
-export const MAX_TURNS_LIMIT = 10;
+/** The most turns the person may let run at the same time, on any server. */
+export const MAX_TURNS_LIMIT = MAX_TURNS;
+/** Where nothing holds a turn back for memory (the person's own computer), fewer may be chosen. */
+const UNGATED_MAX_TURNS = 10;
+
+/** The most turns the person may choose on this server; a saved number above it counts as it. */
+export const maxTurnsCap = (memoryGate: boolean) => (memoryGate ? MAX_TURNS_LIMIT : UNGATED_MAX_TURNS);
 
 export const Settings = z.object({
   userName: z.string().max(80).default(''),

@@ -58,6 +58,8 @@ import { markedOutside, outsideRead, outsideSource, resembledSite } from './outs
 import { worthReview } from '../services/reviewer';
 import { MAX_SOURCES } from '../services/canary';
 import { ownerWords, requestedBy } from './owner-words';
+import { MemoryGate } from './memory';
+import { maxTurnsCap } from '../services/settings';
 import { elicitContent, elicitQuestions } from '../connections/elicit';
 import { askPerson } from '../tools';
 import { sandboxFor, workspacePaths } from '../workspace';
@@ -276,6 +278,8 @@ const IDLE_FULL = 0.7;
 const IDLE_AFTER_MS = 30 * 60_000;
 /** How often quiet conversations are looked for, and how many are folded at each look. */
 const SWEEP_MS = 5 * 60_000;
+/** How soon turns held back for memory are looked at again; a finished turn looks at once. */
+const ROOM_RECHECK_MS = 5_000;
 const SWEEP_MAX = 3;
 /** Conversations looked at for each sweep, past those that cannot be folded now. */
 const SWEEP_LOOK = 50;
@@ -384,12 +388,20 @@ export class TurnManager {
   private signedOutHooks: ((botId: string) => void)[] = [];
   private scheduling: Promise<void> = Promise.resolve();
   private stopped = false;
+  /** Holds a new turn back while the memory has no room for it; null where the server does not. */
+  gate: MemoryGate | null;
+  /** Conversations whose next turn waits for memory, with their bot; shown as such to their people. */
+  private held = new Map<string, string>();
+  private recheck: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private ctx: Ctx,
     private services: Services,
     private engineFor: (bot: Bot) => Engine,
   ) {
+    this.gate = ctx.config.memoryGate
+      ? new MemoryGate({ turnBytes: ctx.config.turnMemoryMb * 1024 * 1024 })
+      : null;
     // A card no turn waits on (a WhatsApp draft) is asked and answered with no turn event: its
     // conversation kept showing "waiting for your approval" after the person answered it, until a
     // run happened to start there.
@@ -1185,6 +1197,8 @@ export class TurnManager {
     this.stopped = true;
     if (this.upkeep) clearInterval(this.upkeep);
     this.upkeep = null;
+    if (this.recheck) clearTimeout(this.recheck);
+    this.recheck = null;
     for (const timer of this.retries.values()) clearTimeout(timer);
     this.retries.clear();
     for (const f of this.folding.values()) f.controller.abort();
@@ -1201,6 +1215,48 @@ export class TurnManager {
   /** How many turns are running now. */
   runningCount() {
     return this.running.size;
+  }
+
+  /** Turns that run at once now: the person's number, within the cap, or the server's own. */
+  async maxTurns() {
+    const chosen = await this.services.settings.get('maxTurns');
+    return chosen
+      ? Math.min(chosen, maxTurnsCap(this.ctx.config.memoryGate))
+      : this.ctx.config.maxConcurrentTurns;
+  }
+
+  /** Conversations whose next turn waits for memory now, with their bot. */
+  heldForMemory(): ReadonlyMap<string, string> {
+    return this.held;
+  }
+
+  /** Tells each waiting conversation's people again that it waits for memory. */
+  restateHeld() {
+    for (const [threadId, botId] of this.held) this.emitState(threadId, botId);
+  }
+
+  /**
+   * Marks the conversations whose next turn the memory held back this time, tells the ones that
+   * changed, and looks again shortly while any wait: nothing else may wake the queue, since a
+   * held turn's own start is what would have.
+   */
+  private holdForMemory(now: Map<string, string>) {
+    for (const [threadId, botId] of this.held)
+      if (!now.has(threadId)) {
+        this.held.delete(threadId);
+        this.emitState(threadId, botId);
+      }
+    for (const [threadId, botId] of now)
+      if (!this.held.has(threadId)) {
+        this.held.set(threadId, botId);
+        this.emitState(threadId, botId);
+      }
+    if (!this.held.size || this.recheck || this.stopped) return;
+    this.recheck = setTimeout(() => {
+      this.recheck = null;
+      this.schedule();
+    }, ROOM_RECHECK_MS);
+    this.recheck.unref?.();
   }
 
   /** Wait until nothing is running or queued (tests). */
@@ -1225,9 +1281,10 @@ export class TurnManager {
 
   private async fill() {
     if (this.stopped) return;
-    const max = (await this.services.settings.get('maxTurns')) || this.ctx.config.maxConcurrentTurns;
+    const max = await this.maxTurns();
     const free = max - this.running.size;
-    if (free <= 0) return;
+    // A full queue says nothing of the memory: what waited for it waits for a slot now.
+    if (free <= 0) return this.holdForMemory(new Map());
     const queued = await this.ctx.db
       .select()
       .from(schema.turns)
@@ -1239,11 +1296,18 @@ export class TurnManager {
     );
     const busy = new Set([...[...this.running.values()].map((r) => r.turn.threadId), ...this.folding.keys()]);
     const held = await this.holdPaused(queued);
+    const waiting = new Map<string, string>();
     let slots = free;
     for (const t of queued) {
       if (slots <= 0 || this.stopped) break;
       if (held.has(t.id) || busy.has(t.threadId)) continue;
       busy.add(t.threadId);
+      // The turns behind it wait too, in order, for as many slots as are free.
+      if (waiting.size || (this.gate && !this.gate.admit(this.running.size))) {
+        waiting.set(t.threadId, t.botId);
+        slots--;
+        continue;
+      }
       try {
         const [started] = await this.ctx.db
           .update(schema.turns)
@@ -1259,6 +1323,7 @@ export class TurnManager {
         if (!isUniqueViolation(err)) throw err;
       }
     }
+    this.holdForMemory(waiting);
   }
 
   /**
@@ -3112,7 +3177,13 @@ export class TurnManager {
         const live = (running || this.folding.has(threadId)) && state === 'idle' ? 'running' : state;
         if (live === 'waiting') this.shownWaiting.set(threadId, botId);
         else this.shownWaiting.delete(threadId);
-        this.ctx.bus.turn({ threadId, botId, state: live, turnId: running?.turn.id ?? null });
+        this.ctx.bus.turn({
+          threadId,
+          botId,
+          state: live,
+          turnId: running?.turn.id ?? null,
+          ...(live === 'queued' && this.held.has(threadId) && { held: 'memory' as const }),
+        });
       })
       .catch((err) => {
         if (!this.stopped) console.error('turn state', err);

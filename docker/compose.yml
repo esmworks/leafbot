@@ -45,6 +45,13 @@ services:
       # The proxy the browsers this server starts itself (no computer service) leave through; see
       # "Tarayıcının çıkış adresi" in docker/README.md.
       LEAFBOT_EGRESS_PROXY: ${LEAFBOT_EGRESS_PROXY:-}
+      # How much runs at once. Unset, the server works it out from the memory below; see
+      # "Kaynak sınırları" in docker/README.md.
+      LEAFBOT_MAX_TURNS: ${LEAFBOT_MAX_TURNS:-}
+      LEAFBOT_MAX_BROWSERS: ${LEAFBOT_MAX_BROWSERS:-}
+      LEAFBOT_TURN_MEMORY_MB: ${LEAFBOT_TURN_MEMORY_MB:-}
+      LEAFBOT_MEMORY_GATE: ${LEAFBOT_MEMORY_GATE:-}
+      LEAFBOT_COMPUTER_MAX: ${LEAFBOT_COMPUTER_MAX:-3}
     # Only on the host's loopback; put a TLS reverse proxy in front for remote use.
     ports: ['127.0.0.1:${LEAFBOT_PORT:-4319}:4319']
     volumes:
@@ -75,10 +82,12 @@ services:
       # Hosts that restrict user namespaces through AppArmor (Ubuntu 23.10 and later) need the
       # leafbot-userns profile; see "AppArmor" in docker/README.md.
       - 'apparmor=${LEAFBOT_APPARMOR:-docker-default}'
-    mem_limit: 4g
-    memswap_limit: 4g
-    cpus: 2
-    pids_limit: 512
+    # docker/install.sh sizes these to the machine (LEAFBOT_SIZING=manual keeps your own); a
+    # compose run by hand gets the numbers they always had.
+    mem_limit: ${LEAFBOT_SERVER_MEM:-4g}
+    memswap_limit: ${LEAFBOT_SERVER_MEM:-4g}
+    cpus: ${LEAFBOT_SERVER_CPUS:-2}
+    pids_limit: ${LEAFBOT_SERVER_PIDS:-512}
 
   # The bots' desktops. Each bot gets its own sandboxed session in here; see "Botların bilgisayarı"
   # in docker/README.md. Not on the database network.
@@ -93,6 +102,8 @@ services:
       # The proxy the desktops' browsers leave through; see "Tarayıcının çıkış adresi" in
       # docker/README.md.
       LEAFBOT_EGRESS_PROXY: ${LEAFBOT_EGRESS_PROXY:-}
+      # Desktops that run at once; docker/install.sh sets it from this service's memory.
+      LEAFBOT_COMPUTER_MAX: ${LEAFBOT_COMPUTER_MAX:-3}
     volumes:
       # Only the bots' folders, at the same path the server sees. `subpath` needs Docker Engine 26+.
       - type: volume
@@ -116,10 +127,10 @@ services:
       - 'seccomp=./seccomp.json'
       - 'systempaths=unconfined'
       - 'apparmor=${LEAFBOT_APPARMOR:-docker-default}'
-    mem_limit: 6g
-    memswap_limit: 6g
-    cpus: 3
-    pids_limit: 2048
+    mem_limit: ${LEAFBOT_COMPUTER_MEM:-6g}
+    memswap_limit: ${LEAFBOT_COMPUTER_MEM:-6g}
+    cpus: ${LEAFBOT_COMPUTER_CPUS:-3}
+    pids_limit: ${LEAFBOT_COMPUTER_PIDS:-2048}
     # Chromium and office programs use shared memory.
     shm_size: 512m
 

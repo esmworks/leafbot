@@ -79,7 +79,7 @@ export function connectRealtime(qc: QueryClient, opts: { notices?: boolean } = {
   s.on('turn', (e) => {
     // The turn's own words are shown before its end is.
     deltas.flush();
-    ui().setState(e.threadId, e.state);
+    ui().setState(e.threadId, e.state, e.held === 'memory');
     if (e.state !== 'running') ui().setTool(e.threadId, null);
     void qc.invalidateQueries({ queryKey: ['summaries'] });
     void qc.invalidateQueries({ queryKey: ['threads', e.botId] });

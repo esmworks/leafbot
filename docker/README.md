@@ -308,6 +308,39 @@ docker compose -f docker/compose.yml --env-file docker/.env exec -it leafbot sh 
   (`127.0.0.11`) çözer, bunun için ana makinede açık bir port gerekmez. Bir botun ana makinedeki bir
   servise gerçekten ulaşması gerekiyorsa o servisi bir Docker ağına koyun; kuralı gevşetmeyin.
 
+## Kaynak sınırları
+
+Kurulum betiği kapsayıcıların bellek, işlemci ve süreç sınırlarını makineye göre `docker/.env`'ye yazar ve her
+kurulum ya da güncellemede yeniden hesaplar; daha büyük bir makineye taşınan sunucu onunla birlikte büyür.
+
+- Bir gigabayt sistem, Docker ve Caddy için kalır. Sunucu (`leafbot`, veritabanı içinde çalışır) kalanın hepsini alır; botların
+  bilgisayarı açıksa kalanın yarısını sunucu, yarısını `computer` kapsayıcısı alır.
+- Sunucu, kendi bellek sınırından aynı anda kaç bot turu çalıştıracağını hesaplar: yaklaşık 768 MB kendi payı,
+  her tur için 600 MB, en az 3, en çok 16. 2 GB'lık bir sunucu 3 turda kalır, 8 GB'lık bir sunucu
+  (masaüstleri kapalı) 10 tur çalıştırır. Kişinin kendi bilgisayarında bu sayı 3'tür.
+- **Bellek kapısı:** Linux sunucuda, bellekte yeni bir tura yer yoksa tur kuyrukta bekler ve sohbette
+  "Sunucunun belleğini bekliyor" yazar. Hiçbir tur çalışmıyorsa ilk tur her durumda başlar. Kapı belleğin
+  onda birini (en az 320 MB) boş bırakır, son 90 saniyede başlayan turları henüz büyümemiş sayıp yer ayırır ve
+  çekilebilir dosya önbelleğini boş sayar.
+- Masaüstü sayısı `computer` kapsayıcısının belleğinden gelir: her gigabayta bir masaüstü, en çok 16.
+- Ayarlar → Kullanım'daki "aynı anda" seçimi, bellek kapısı açıkken 16'ya, kapalıyken 10'a kadar gider.
+
+Değerleri elle vermek için `docker/.env`'ye `LEAFBOT_SIZING=manual` yazın; betik o zaman aşağıdakilere
+dokunmaz. Sunucuyu ayarlayan değerler kendi başına da verilebilir; verilmeyen makineden hesaplanır.
+
+| Değişken                                                                 | Ne yapar                                                        |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| `LEAFBOT_SERVER_MEM`, `LEAFBOT_SERVER_CPUS`, `LEAFBOT_SERVER_PIDS`       | Sunucu kapsayıcısının bellek (`3072m`), işlemci ve süreç sınırı |
+| `LEAFBOT_COMPUTER_MEM`, `LEAFBOT_COMPUTER_CPUS`, `LEAFBOT_COMPUTER_PIDS` | Botların bilgisayarının bellek, işlemci ve süreç sınırı         |
+| `LEAFBOT_COMPUTER_MAX`                                                   | Aynı anda açık masaüstü sayısı                                  |
+| `LEAFBOT_MAX_TURNS`                                                      | Aynı anda çalışan bot turu                                      |
+| `LEAFBOT_MAX_BROWSERS`                                                   | Aynı anda açık tarayıcı                                         |
+| `LEAFBOT_TURN_MEMORY_MB`                                                 | Bir turun bellek tahmini (varsayılan 600)                       |
+| `LEAFBOT_MEMORY_GATE`                                                    | `0` bellek kapısını kapatır                                     |
+
+Docker'sız kurulumda (`--native`) kapsayıcı yoktur; sunucu makinenin belleğine bakar ve son dört değişken aynı
+işi görür.
+
 ## Kişi başında değilken
 
 Rutinlerin ve başka botların başlattığı turlarda açılan izin kartı ve soru, `LEAFBOT_UNATTENDED_HOURS` saat
@@ -664,8 +697,9 @@ dışarı çıkışı yoktur.
   klasörünü bağlar (`volume.subpath`); eski sürümlerde bu seçenek tanınmaz. Klasörü sunucu ilk açılışta
   oluşturur; bu yüzden `computer` kapsayıcısı sunucu sağlıklı olduktan sonra başlar.
 - **Kaynak kullanımı:** boştaki bir masaüstü yaklaşık 70–140 MB bellek tutar, açık bir tarayıcı yaklaşık 200 MB
-  daha ekler. Kapsayıcı en çok 6 GB belleğe ve 3 işlemciye sınırlıdır; aynı anda en çok 3 masaüstü
-  çalışır (`LEAFBOT_COMPUTER_MAX`). Sınır dolunca yeni masaüstü açılmaz.
+  daha ekler. Kapsayıcının belleği, işlemcisi ve aynı anda açılan masaüstü sayısı (`LEAFBOT_COMPUTER_MAX`)
+  makineden hesaplanır (bkz. "Kaynak sınırları"); elle çalıştırılan bir compose 6 GB, 3 işlemci ve 3 masaüstü
+  verir. Sınır dolunca yeni masaüstü açılmaz.
 - **Masaüstlerinin interneti açıktır.** Oturumlar kapsayıcının ağını paylaşır, yani `firewall.sh`
   kuralları onlar için de geçerlidir. Bir oturumun ekranına başka bir oturum bağlanamaz (her ekranın
   kendi X yetki çerezi vardır), ama ağ düzeyinde oturumlar birbirinden ayrı değildir.

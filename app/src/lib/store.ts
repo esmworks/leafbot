@@ -167,6 +167,8 @@ export interface UiState {
   cardCuts: Record<string, number>;
   /** Live turn state per thread from the realtime channel. */
   states: Record<string, TurnState>;
+  /** Threads whose queued turn waits for the server's memory rather than only for its turn. */
+  held: Record<string, true>;
   /** Threads whose answer text arrived within the last moment. */
   writing: Record<string, true>;
   /** The tool each thread's running turn is using now, as the engine names it. */
@@ -225,7 +227,7 @@ export interface UiState {
   dropStream(threadId: string, turnId?: string): void;
   /** Notes where cards were asked in their turn's text; a card's first note stays. */
   markCards(cuts: Record<string, number>): void;
-  setState(threadId: string, state: TurnState): void;
+  setState(threadId: string, state: TurnState, held?: boolean): void;
   setTool(threadId: string, tool: string | null): void;
   /** Notes that answer text just arrived; it counts as writing until the text pauses. */
   markWriting(threadId: string): void;
@@ -299,6 +301,7 @@ export const useUi = create<UiState>((set, get) => ({
   streams: {},
   cardCuts: {},
   states: {},
+  held: {},
   writing: {},
   tools: {},
   setAuthed: (authed) => set({ authed }),
@@ -475,14 +478,16 @@ export const useUi = create<UiState>((set, get) => ({
       const { [threadId]: _, ...tools } = s.tools;
       return { tools: tool ? { ...tools, [threadId]: tool } : tools };
     }),
-  setState: (threadId, state) =>
+  setState: (threadId, state, isHeld = false) =>
     set((s) => {
+      const { [threadId]: _held, ...others } = s.held;
+      const held = isHeld && state === 'queued' ? { ...others, [threadId]: true as const } : others;
       if (state !== 'running' && s.writing[threadId]) {
         stopWriting(threadId);
         const { [threadId]: _, ...writing } = s.writing;
-        return { states: { ...s.states, [threadId]: state }, writing };
+        return { states: { ...s.states, [threadId]: state }, held, writing };
       }
-      return { states: { ...s.states, [threadId]: state } };
+      return { states: { ...s.states, [threadId]: state }, held };
     }),
   markWriting: (threadId) => {
     stopWriting(threadId);
@@ -501,7 +506,7 @@ export const useUi = create<UiState>((set, get) => ({
   },
   resetLive: () => {
     for (const id of [...writingTimers.keys()]) stopWriting(id);
-    set({ streams: {}, cardCuts: {}, states: {}, writing: {}, tools: {} });
+    set({ streams: {}, cardCuts: {}, states: {}, held: {}, writing: {}, tools: {} });
   },
 }));
 

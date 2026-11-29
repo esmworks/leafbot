@@ -438,8 +438,13 @@ function Parallel({ parallel }: { parallel?: UsageReport['parallel'] }) {
   const save = useSaveSettings();
   // A server older than the setting does not offer it.
   if (!parallel || settings?.maxTurns === undefined) return null;
-  const value = settings.maxTurns;
-  const choices = withSaved(PARALLEL_CHOICES, value);
+  // A server older than the cap allowed 10; a number saved above this server's cap runs as the cap.
+  const cap = parallel.cap ?? 10;
+  const value = Math.min(settings.maxTurns, cap);
+  const choices = withSaved(
+    PARALLEL_CHOICES.filter((n) => n <= cap),
+    value,
+  );
   return (
     <Card title={t('usage.parallel')}>
       <Row label={t('usage.parallel')} hint={t('usage.parallel.hint')}>
@@ -461,7 +466,7 @@ function Parallel({ parallel }: { parallel?: UsageReport['parallel'] }) {
 }
 
 /** 0 is the server's own number. */
-const PARALLEL_CHOICES = [0, 1, 2, 3, 4, 5, 6, 8, 10];
+const PARALLEL_CHOICES = [0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16];
 
 /** How many model calls one turn may make before it stops; 0 leaves it to the engine. */
 function Steps() {

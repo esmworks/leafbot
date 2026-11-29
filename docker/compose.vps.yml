@@ -15,7 +15,7 @@ services:
 
   computer:
     image: ghcr.io/esmworks/leafbot-computer:${LEAFBOT_VERSION:?LEAFBOT_VERSION gerekli}
-    # Needs about 6 GB of memory of its own, more than a small server has; started only with
+    # Takes half of the server's memory, which a small server cannot spare; started only with
     # `--profile computer`.
     profiles: [computer]
 

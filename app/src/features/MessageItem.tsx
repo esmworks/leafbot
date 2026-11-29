@@ -1092,6 +1092,8 @@ function QueuedMessage({ m, tint, hasFiles }: { m: Message; tint?: string; hasFi
     onError: (e) => toast.error((e as Error).message),
   });
   const steering = m.props.steering === true;
+  // The server has no room for one more turn now; the message goes once it has.
+  const forMemory = useUi((s) => s.held[m.threadId] === true);
   if (editing) {
     return (
       <form
@@ -1155,7 +1157,9 @@ function QueuedMessage({ m, tint, hasFiles }: { m: Message; tint?: string; hasFi
       )}
       <div className="flex items-center gap-1 px-2 text-xs text-muted-foreground">
         <Clock className="size-3" />
-        <span>{steering ? t('message.steering') : t('message.queued')}</span>
+        <span>
+          {steering ? t('message.steering') : forMemory ? t('message.queuedMemory') : t('message.queued')}
+        </span>
         {!steering && (
           <>
             <span aria-hidden>·</span>

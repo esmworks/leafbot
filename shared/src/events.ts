@@ -86,6 +86,11 @@ export interface TurnEvent {
    * while the bot was busy, or right after a stop). Missing from older servers.
    */
   turnId?: string | null;
+  /**
+   * Why a queued turn has not started: `memory` while the server has no room for one more. Missing
+   * when it only waits its turn, and on older servers.
+   */
+  held?: 'memory';
 }
 
 /** What a running turn has shown of its reply so far, for a client that missed some of it. */

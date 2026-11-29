@@ -506,8 +506,8 @@ check_resources() {
     warn "${mem_mb} MB bellek: çalışır, ama botların tarayıcıları için 4 GB önerilir." \
       "${mem_mb} MB of memory: it works, but 4 GB is recommended for the bots' browsers."
   if [ "$(effective_computer)" = 1 ] && [ "$mem_mb" -lt 7400 ]; then
-    warn "Botların bilgisayarı tek başına 6 GB'a kadar bellek kullanır; 8 GB önerilir." \
-      "The bots' desktops alone use up to 6 GB of memory; 8 GB is recommended."
+    warn "Botların bilgisayarı belleğin yarısını alır; 8 GB önerilir, daha azında aynı anda daha az masaüstü açılır." \
+      "The bots' desktops take half of the memory; 8 GB is recommended, and with less fewer of them run at once."
   fi
   disk_gb=$(($(df -Pk / | awk 'NR==2 {print $4}') / 1024 / 1024))
   [ "$disk_gb" -ge 10 ] ||
@@ -517,6 +517,44 @@ check_resources() {
 
 effective_computer() {
   if [ -n "$COMPUTER" ]; then printf '%s' "$COMPUTER"; else printf '%s' "$(get_env LEAFBOT_COMPUTER)"; fi
+}
+
+# The containers' memory, processor and process limits, and how many desktops run at once, from this
+# machine. A gigabyte stays for the system, Docker and Caddy; the server, whose database runs inside it,
+# gets the rest, or half of it when the bots' desktops take the other half. On a small machine the
+# minimums may add up to more than it has; the server works out from its own limit how many turns it
+# runs at once and holds a turn back while the memory has no room for it. Worked out again at every
+# install and update, so a server moved to a bigger machine grows with it; LEAFBOT_SIZING=manual in
+# docker/.env keeps numbers set there by hand.
+size_containers() {
+  [ "$(get_env LEAFBOT_SIZING)" != manual ] || return 0
+  local mem_mb cpus usable server computer desktops
+  mem_mb=$(($(sed -n 's/^MemTotal:[[:space:]]*\([0-9]*\).*/\1/p' /proc/meminfo) / 1024))
+  cpus=$(nproc 2>/dev/null || echo 1)
+  case "$cpus" in '' | *[!0-9]* | 0) cpus=1 ;; esac
+  usable=$((mem_mb - 1024))
+  [ "$usable" -ge 1024 ] || usable=1024
+  if [ "$(effective_computer)" = 1 ]; then
+    computer=$((usable / 2))
+    [ "$computer" -ge 2048 ] || computer=2048
+    server=$((usable - computer))
+    [ "$server" -ge 1536 ] || server=1536
+    # A desktop with its browser open takes about 350 MB; a gigabyte each leaves room for more tabs.
+    desktops=$((computer / 1024))
+    [ "$desktops" -le 16 ] || desktops=16
+    set_env LEAFBOT_COMPUTER_MEM "${computer}m"
+    # Docker refuses a limit above the machine's processors; one stays for the server.
+    set_env LEAFBOT_COMPUTER_CPUS "$((cpus > 1 ? cpus - 1 : 1))"
+    set_env LEAFBOT_COMPUTER_PIDS "$((desktops * 700 > 2048 ? desktops * 700 : 2048))"
+    set_env LEAFBOT_COMPUTER_MAX "$desktops"
+  else
+    server=$usable
+    [ "$server" -ge 1536 ] || server=1536
+  fi
+  set_env LEAFBOT_SERVER_MEM "${server}m"
+  set_env LEAFBOT_SERVER_CPUS "$cpus"
+  # Each turn runs an engine, the tools it starts and their threads, which all count here.
+  set_env LEAFBOT_SERVER_PIDS "$((server / 3 > 512 ? server / 3 : 512))"
 }
 
 ensure_docker() {
@@ -1309,8 +1347,10 @@ write_server_env() {
       printf 'HOME=%s\n' "$home/home"
       printf 'PATH=%s\n' "$(runtime_dir)/node/bin:/usr/local/bin:/usr/bin:/bin"
       [ -z "$browser" ] || printf 'LEAFBOT_BROWSER=%s\n' "$browser"
+      # Without a container the server sizes itself from the machine; these set it by hand.
       for key in LEAFBOT_ACCESS_KEY LEAFBOT_ALLOWED_HOSTS LEAFBOT_SECURE_COOKIES LEAFBOT_PUBLIC_URL \
-        LEAFBOT_PROXY_SECRET WEB_SEARCH_URL LEAFBOT_EGRESS_PROXY; do
+        LEAFBOT_PROXY_SECRET WEB_SEARCH_URL LEAFBOT_EGRESS_PROXY LEAFBOT_MAX_TURNS LEAFBOT_MAX_BROWSERS \
+        LEAFBOT_TURN_MEMORY_MB LEAFBOT_MEMORY_GATE; do
         value=$(get_env "$key")
         [ -z "$value" ] || printf '%s=%s\n' "$key" "$value"
       done
@@ -1904,6 +1944,7 @@ main() {
   choose_edge
   choose_domain
   write_env
+  size_containers
   claim_port_and_bridge
   setup_apparmor
   start_containers
