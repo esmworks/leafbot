@@ -5,7 +5,12 @@
  * handed never reach a bot.
  */
 import { createHash } from 'node:crypto';
-import { Client, utils } from 'ssh2';
+import ssh2, { type Client as SshClient } from 'ssh2';
+
+// ssh2 is CommonJS and stays outside the server's bundle: Node gives such a package to an ES module
+// only as its default export, so named imports of it fail when the bundled server starts.
+const { Client, utils } = ssh2;
+type Client = SshClient;
 
 export interface SshLogin {
   host: string;
