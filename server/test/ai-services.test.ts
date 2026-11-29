@@ -154,6 +154,10 @@ describe('yapay zekâ servisleri', () => {
     expect((await t.services.memory.search([], OWNER_ID, 'Arabam')).map((m) => m.content)).toEqual([
       'Arabam kırmızı',
     ]);
+    // The test names the address and the network's reason, not a bare "fetch failed".
+    expect(
+      (await t.api<{ ok: boolean; detail: string }>('POST', '/api/ai-endpoints/embeddings/test')).body,
+    ).toEqual({ ok: false, detail: `${new URL(base).host}: ECONNREFUSED` });
     svc = fakeService();
   });
 
