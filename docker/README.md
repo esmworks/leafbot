@@ -28,15 +28,16 @@ Alan adı verilmezse sunucunun genel IP adresinden bir ad kullanılır: `203.0.1
 bir sunucu güncellemede adını korur. Kendi alan adınız varsa önce DNS kaydını sunucuya yönlendirin, sonra
 `--domain bot.example.com` verin. Sağlayıcının güvenlik duvarında 80 ve 443 açık olmalıdır.
 
-| Seçenek                | Anlamı                                                                  |
-| ---------------------- | ----------------------------------------------------------------------- |
-| `--domain AD`          | Sunucunun alan adı                                                      |
-| `--version vX.Y.Z`     | Kurulacak sürüm (varsayılan: en son sürüm)                              |
-| `--computer`           | Botların bilgisayarını açar (8 GB önerilir); `--no-computer` kapatır    |
-| `--no-web`             | Caddy'siz, web sayfasız kurar; `--web` Caddy'yi açar                    |
-| `--access-key ANAHTAR` | Erişim anahtarını siz seçin (en az 24 karakter: harf, rakam, `- _ . ~`) |
-| `--dir KLASÖR`         | Kurulum klasörü (varsayılan: `/opt/leafbot`)                            |
-| `--lang tr`            | İletiler Türkçe                                                         |
+| Seçenek                | Anlamı                                                                   |
+| ---------------------- | ------------------------------------------------------------------------ |
+| `--domain AD`          | Sunucunun alan adı                                                       |
+| `--version vX.Y.Z`     | Kurulacak sürüm (varsayılan: en son sürüm)                               |
+| `--computer`           | Botların bilgisayarını açar (8 GB önerilir); `--no-computer` kapatır     |
+| `--no-web`             | Caddy'siz, web sayfasız kurar; `--web` Caddy'yi açar                     |
+| `--native`             | Docker'sız kurar (bkz. "Docker'sız kurulum"); `--docker` Docker'la kurar |
+| `--access-key ANAHTAR` | Erişim anahtarını siz seçin (en az 24 karakter: harf, rakam, `- _ . ~`)  |
+| `--dir KLASÖR`         | Kurulum klasörü (varsayılan: `/opt/leafbot`)                             |
+| `--lang tr`            | İletiler Türkçe                                                          |
 
 Kurulumdan sonra aynı betik `leafbot` komutuyla çalışır:
 
@@ -48,6 +49,9 @@ sudo leafbot access-key    # erişim anahtarı
 sudo leafbot login         # Leaf Bot hesabınıza girip sunucuyu hesaba bağlar
 sudo leafbot phone         # telefon uygulamasını ya da Chrome eklentisini bağlayan QR kod
 sudo leafbot compose ...   # bu kurulumun dosyalarıyla docker compose
+sudo leafbot rollback      # güncellemeden önce alınan son yedeği ve o sürümü geri koyar
+sudo leafbot export [DOSYA] # sunucuyu başka makineye taşımak için dışa aktarır
+sudo leafbot import DOSYA  # dışa aktarılan sunucuyu bu kuruluma alır
 ```
 
 `sudo leafbot login`, masaüstü uygulamasının ilk açılışta yaptığı girişi terminalde yapar: e-posta adresinizi sorar,
@@ -99,6 +103,60 @@ komut (hesaptan kurulum koduyla olanı da) Leaf Bot'u o programın yanına, ona 
 Seçim `docker/.env` içinde `LEAFBOT_EDGE` (`caddy` ya da `none`) olarak saklanır ve güncellemelerde korunur. Portlara
 bakmadan seçmek için `--no-web` ya da `--web` verin; `--web` portlar doluyken kurulumu durdurur. Bu seçenekleri
 yalnızca onları tanıyan sürümler kabul eder; daha eski bir `--version` ile vermeyin.
+
+### Docker'sız kurulum
+
+Yalnızca Leaf Bot'un çalıştığı küçük bir sunucuda Docker, PostgreSQL ve imajları gereksiz bellek ve bakım demektir.
+`--native` ile sunucu Docker'sız kurulur:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/esmworks/leafbot/main/docker/install.sh | sudo bash -s -- --lang tr --native
+```
+
+- Sunucu, kendi `leafbot` kullanıcısıyla çalışan `leafbot.service` adlı bir systemd servisidir ve yalnızca
+  `127.0.0.1`'de dinler. Veritabanı (PGlite) veri klasörüne gömülüdür: her şey `/var/lib/leafbot/data` altındadır.
+- Sürümün dosyaları sürümle birlikte yayımlanan sunucu paketinden gelir; paket yoksa (bir dal kurarken) sunucuda
+  derlenir. Node 22 nodejs.org'dan indirilir ve SHA-256 listesine göre denetlenir. Bunlar ve botların Chromium'u
+  `/opt/leafbot/runtime` altındadır ve root'a aittir; servis yalnızca kendi klasörüne yazabilir.
+- Güvenlik duvarı köprü yerine servisin kullanıcısına uygulanır (`leafbot-firewall`): özel ve yerel adreslere
+  çıkamaz; makinenin kendisinde yalnızca ad sunucularına, kendi portuna ve kendi yardımcılarının dinlediği geçici
+  portlara ulaşır.
+- Web sayfası ve botların bilgisayarı yoktur: sunucuya Leaf Bot hesabınızdan ulaşırsınız; `--computer` ve `--domain`
+  Docker ister.
+- `status`, `logs`, `restart`, `login`, `phone`, `update`, `rollback`, `export` ve `import` aynı çalışır; `compose`
+  yoktur. `sudo leafbot login` girişi yaparken sunucuyu kısa süre durdurur, çünkü gömülü veritabanını aynı anda tek
+  süreç açabilir.
+
+Seçim `docker/.env` içinde `LEAFBOT_RUNTIME` olarak saklanır ve yerinde değiştirilemez; Docker'lı bir sunucu
+Docker'sıza (ya da tersi) "Sunucuyu taşıma"daki gibi taşınır.
+
+### Güncellemeden önceki yedek ve geri dönüş
+
+`sudo leafbot update` yeni sürümü indirdikten sonra sunucuyu durdurur ve verilerini, ayarlarını ve hangi sürümle
+çalıştığını `/var/backups/leafbot/<proje>/` altına yedekler (Docker'da `data` ve `db` birimleri, Docker'sızda veri
+klasörü). Yeni sürüm üç dakika içinde yanıt vermezse (başarısız bir veritabanı geçişi, açılmayan bir sunucu) ya da
+güncelleme yedekten sonra herhangi bir yerde durursa yedek kendiliğinden geri konur: veriler, yeni sürüm onları
+değiştirmiş olabileceği için yedekteki haliyle, sürüm de onları yazan sürümle. Yedek için diskte verinin boyutu
+artı 512 MB yer gerekir; yoksa güncelleme sunucuyu durdurmadan durur.
+
+Yeni sürüm çalışıyor ama bir sorun sonradan çıktıysa `sudo leafbot rollback` son yedeği elle geri koyar; o zamandan
+beri sunucuda değişen her şey kaybolur, bu yüzden onay ister (`--yes` sormaz). En yeni üç yedek saklanır. Docker'sız
+kurulumda geri konmadan önceki veri klasörü `data.failed` olarak bir sonraki geri dönüşe kadar kalır.
+
+### Sunucuyu taşıma
+
+`sudo leafbot export [DOSYA]` sunucuyu başka bir makineye taşımak için paketler, yeni makinede
+`sudo leafbot import DOSYA` onu alır. Yeni makinede önce Leaf Bot kurulur (hesap bağlantısı gerekmez).
+
+- Docker'sız bir sunucu veri klasörünün tamamı olarak taşınır (`leafbot-export-*.tar.gz`): hesap bağlantısı,
+  Claude girişi ve botların tarayıcılarındaki girişler de gelir. Paketlerken sunucu kısa süre durur. Alındıktan
+  sonra eski makinedeki sunucuyu kapatın (`sudo systemctl disable --now leafbot.service`), çünkü ikisi aynı hesap
+  bağlantısını kullanır. Paket yalnızca Docker'sız bir kuruluma alınır ve alan sunucu en az paketin sürümünde
+  olmalıdır; almadan önce mevcut veriler yedeklenir ve `sudo leafbot rollback` onları geri koyar.
+- Docker'lı bir sunucu, uygulamadaki şifreli tam yedekle taşınır (`leafbot-backup-*.ybk`; şifresi bir kez
+  gösterilir): veritabanı, botların klasörleri ve şifre kasasının anahtarı. Docker'lı ya da Docker'sız bir sunucuya
+  alınabilir. Claude girişi, botların tarayıcılarındaki girişler ve hesap bağlantısı gelmez; aldıktan sonra
+  `sudo leafbot login` çalıştırıp Claude'a ve sitelere yeniden girin.
 
 ### Sunucuyu oluştururken (cloud-init)
 
