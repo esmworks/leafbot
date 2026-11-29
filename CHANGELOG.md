@@ -31,6 +31,10 @@ version is 0.x, a minor release may change the data format or the API; the serve
   It links this computer's server to that account by itself, so the email is asked once. The sign-in with the
   server's access key in the app is gone; the key stays in the desktop app, which gives the window a one-time pass
   instead.
+- A server removed from the account no longer goes on as if it were linked: once the account refuses its machine
+  token it lets the link go, keeping its id and everything on it, and the desktop app links its own server again,
+  at the latest on its next start. The desktop app's own server also tells the account that the app runs it, so the
+  account's site offers only to remove it for a computer no longer in use, instead of "Delete this server".
 - Work offers come as the suggested next message: a piece of work the bot noticed shows faded in the message box
   ("Draft the dispute email too") instead of as a card under its answer, from the same single call. The offer cards
   and the "Let bots offer work" switch are gone; cards already in a conversation can still be taken or turned down.

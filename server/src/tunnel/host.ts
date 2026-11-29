@@ -320,10 +320,11 @@ export class AccountHost {
     const res = await this.fetcher(`${this.deps.config.issuer}/v1/host/ticket`, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: '{}',
+      // Said with every ticket too, so a server linked before the account kept it is marked as well.
+      body: JSON.stringify(this.deps.desktop ? { desktop: true } : {}),
     });
     // The machine token no longer works: the owner removed this server from the account.
-    if (res.status === 401) this.forgotten();
+    if (res.status === 401) this.forgotten(token);
     const body = (await res.json().catch(() => null)) as { ticket?: string } | null;
     if (!res.ok || !body?.ticket) throw new Error(`host ticket: ${res.status}`);
     return body.ticket;
@@ -336,13 +337,18 @@ export class AccountHost {
    * says it is not linked instead of trying a dead token for good. Linking it again (the desktop
    * app does so by itself for its own server) brings back the same server; nothing here is lost.
    */
-  private forgotten() {
+  private forgotten(refused: string) {
     if (this.forgetting) return;
     this.forgetting = true;
     // After the relay client's own call has ended: unlinking stops that client.
     setImmediate(() => {
-      void this.unlink()
-        .then(() => this.deps.onForgotten?.())
+      void (async () => {
+        // Only while the refused token is still the one kept: a client left from before the server
+        // was linked again may still be asking with the old one.
+        if ((await this.secrets())?.token !== refused) return;
+        await this.unlink();
+        this.deps.onForgotten?.();
+      })()
         .catch(() => {})
         .finally(() => {
           this.forgetting = false;
