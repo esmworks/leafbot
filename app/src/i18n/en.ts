@@ -2933,6 +2933,18 @@ export const en: Catalog<MessageKey> = {
   'import.chat.noMatch': 'No chat came over: the Grok Bot app has no bot by this name.',
   'import.chat.ambiguous': 'No chat came over: several bots in the Grok Bot app have this name.',
   'import.chat.empty': 'No chat came over: the Grok Bot app has none saved for this bot.',
+  'whatsNew.title': "What's new",
+  'whatsNew.body': 'A few changes in this version worth knowing about.',
+  'whatsNew.close': 'Got it',
+  'whatsNew.item.backupAccounts.title': 'Backup Claude accounts',
+  'whatsNew.item.backupAccounts.body':
+    "When a bot's Claude account hits its usage limit, the turn can go on with another saved account in the same conversation. Pick them in the bot's settings, under Backup accounts.",
+  'whatsNew.item.planMeter.title': 'A plan meter that stays current',
+  'whatsNew.item.planMeter.body':
+    'The usage meter beside the chat now reads the plan when you look at it, without waiting for a bot to run and without spending anything.',
+  'whatsNew.item.ask.title': 'leafbot ask',
+  'whatsNew.item.ask.body':
+    'On a Linux server, a script can message a bot and wait for its reply with one command: leafbot ask --bot <name> --wait "…".',
   'grokMove.offer.title': 'Move from Grok Bot',
   'grokMove.offer.body': 'Bring your bots here, with their skills, routines, memories and chats.',
   'grokMove.offer.start': "Let's start",

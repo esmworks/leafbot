@@ -5,6 +5,7 @@ import { schema } from '../db';
 import { translator, type T } from '../i18n';
 import {
   CLAUDE_ADVISORS,
+  LATEST_ANNOUNCEMENT,
   DEFAULT_LOCALE,
   EFFORTS,
   isLocale,
@@ -156,6 +157,11 @@ export const Settings = z.object({
   checkIns: z.boolean().default(true),
   /** The person has seen the offer to move their bots from Grok Bot; it shows once. */
   grokMoveOffered: z.boolean().default(false),
+  /**
+   * The newest release highlight (`ANNOUNCEMENTS`) the person has seen in the What's new window;
+   * null for none yet. Their first run marks the newest as seen, so a newcomer is not told of it.
+   */
+  seenAnnouncement: z.string().max(100).nullable().default(null),
   /** The time of day, in the person's time zone, that a reminder of their own promise arrives. */
   promiseRemindAt: z
     .string()
@@ -239,6 +245,7 @@ export const PERSONAL_SETTINGS = [
   'routineSuggestions',
   'checkIns',
   'grokMoveOffered',
+  'seenAnnouncement',
   // The language the app and the bots speak with the person.
   'language',
 ] as const satisfies readonly (keyof Settings)[];
@@ -255,6 +262,7 @@ const Profile = Settings.pick({
   routineSuggestions: true,
   checkIns: true,
   grokMoveOffered: true,
+  seenAnnouncement: true,
   language: true,
 });
 
@@ -351,6 +359,11 @@ export class SettingsService {
   /** Saves settings: the personal ones for `userId`, the rest for the server. */
   async update(patch: Partial<Settings>, userId: string = OWNER_ID): Promise<Settings> {
     const valid = patchOf(Settings).parse(patch);
+    // The first run ends: what is new so far is not new to someone who just started.
+    if (valid.onboarded === true && valid.seenAnnouncement === undefined) {
+      const before = await this.all(userId);
+      if (!before.onboarded && before.seenAnnouncement === null) valid.seenAnnouncement = LATEST_ANNOUNCEMENT;
+    }
     const personal = Object.fromEntries(
       Object.entries(valid).filter(([k, v]) => isPersonal(k) && v !== undefined),
     );

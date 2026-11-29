@@ -271,6 +271,8 @@ export interface Settings {
   checkIns?: boolean;
   /** The person has seen the offer to move their bots from Grok Bot; missing on older servers. */
   grokMoveOffered?: boolean;
+  /** The newest release highlight the person has seen (null: none yet); missing on older servers. */
+  seenAnnouncement?: string | null;
   /** The promise safety net after a bot's reply; missing on older servers. */
   promiseKeeper?: boolean;
   /** The time of day a reminder of the person's own promise arrives (HH:MM); missing on older servers. */

@@ -2881,6 +2881,18 @@ export const tr = {
   'import.chat.noMatch': 'Sohbet gelmedi: Grok Bot uygulamasında bu adla bir bot yok.',
   'import.chat.ambiguous': 'Sohbet gelmedi: Grok Bot uygulamasında bu adla birden fazla bot var.',
   'import.chat.empty': 'Sohbet gelmedi: Grok Bot uygulamasında bu bot için kayıtlı sohbet yok.',
+  'whatsNew.title': 'Yenilikler',
+  'whatsNew.body': 'Bu sürümde bilmeye değer birkaç değişiklik.',
+  'whatsNew.close': 'Anladım',
+  'whatsNew.item.backupAccounts.title': 'Yedek Claude hesapları',
+  'whatsNew.item.backupAccounts.body':
+    'Bir botun Claude hesabı kullanım sınırına takılınca tur, aynı sohbette kayıtlı başka bir hesapla sürebilir. Botun ayarlarında Yedek hesaplar altından seç.',
+  'whatsNew.item.planMeter.title': 'Güncel kalan plan göstergesi',
+  'whatsNew.item.planMeter.body':
+    'Sohbetin yanındaki kullanım göstergesi artık bir botun çalışmasını beklemeden, baktığında ve hiçbir şey harcamadan planı okuyor.',
+  'whatsNew.item.ask.title': 'leafbot ask',
+  'whatsNew.item.ask.body':
+    'Linux sunucusunda bir betik, tek komutla bir bota yazıp cevabını bekleyebilir: leafbot ask --bot <ad> --wait "…".',
   'grokMove.offer.title': "Grok Bot'tan taşının",
   'grokMove.offer.body': 'Botlarınızı becerileri, rutinleri, hafızaları ve sohbetleriyle buraya getirin.',
   'grokMove.offer.start': 'Başlayalım',
