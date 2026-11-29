@@ -66,8 +66,11 @@ services:
       LEAFBOT_TURN_MEMORY_MB: ${LEAFBOT_TURN_MEMORY_MB:-}
       LEAFBOT_MEMORY_GATE: ${LEAFBOT_MEMORY_GATE:-}
       LEAFBOT_COMPUTER_MAX: ${LEAFBOT_COMPUTER_MAX:-3}
-    # Only on the host's loopback; put a TLS reverse proxy in front for remote use.
-    ports: ['127.0.0.1:${LEAFBOT_PORT:-4319}:4319']
+    # Only on the host's loopback; put a TLS reverse proxy in front for remote use. LEAFBOT_PORT fixes the
+    # port (the installer always sets it, for its Caddy); unset, Docker takes a free one, so a hosting
+    # panel, which reaches the server over its own network, runs several installations on one host
+    # without a port chosen for each.
+    ports: ['127.0.0.1:${LEAFBOT_PORT:-}:4319']
     volumes:
       - data:/data
     networks:

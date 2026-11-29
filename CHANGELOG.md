@@ -68,6 +68,9 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Changed
 
+- A server in Docker without `LEAFBOT_PORT` answers on a free loopback port Docker picks, instead of 4319, so a
+  hosting panel runs a second installation on the same host without a port set for it; the panel reaches the
+  server over its own network. The installer and `docker/.env.example` still set the port.
 - The server in Docker keeps its database embedded in its data volume, as a desktop and a server without Docker do:
   no PostgreSQL container runs beside it, and its data is backed up and put back as one volume. An installation
   from an earlier version moves its rows out of PostgreSQL on its first start: every table is copied as it is,
