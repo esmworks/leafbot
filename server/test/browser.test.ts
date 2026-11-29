@@ -371,6 +371,39 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
           <script>document.getElementById('b').onclick = () => {
             document.getElementById('out').textContent = 'Tıklandı'; };</script>`);
       }
+      if (req.url === '/cerez') {
+        // A long page with a consent box drawn last, as consent tools do, and a fixed menu and a
+        // small chat button that are not boxes to close.
+        const items = Array.from(
+          { length: 1500 },
+          (_, i) => `<li><a href="/x${i}">Ürün ${i + 1}</a></li>`,
+        ).join('');
+        return res.end(`<title>Çerez</title>
+          <nav style="position:fixed;top:0;left:0;right:0;height:60px;background:#fff"><a href="/a">Ana sayfa</a></nav>
+          <h1>Liste</h1><ul>${items}</ul>
+          <button aria-label="Sohbet" style="position:fixed;right:10px;bottom:10px;width:50px;height:50px">?</button>
+          <div style="position:fixed;inset:0;background:rgba(0,0,0,.5)"></div>
+          <div id="izin" style="position:fixed;top:30%;left:25%;width:50%;height:200px;background:#fff">
+            <h2>Bu site çerez kullanır</h2>
+            <button>Tümünü kabul et</button><button id="red">Tümünü reddet</button></div>
+          <script>document.getElementById('red').onclick = () => document.getElementById('izin').remove();</script>`);
+      }
+      if (req.url === '/cerceve') {
+        // A page's own fixed frame: a header with a search field and buttons, and a sidebar.
+        return res.end(`<title>Çerçeve</title>
+          <div style="position:fixed;top:0;left:0;right:0;height:70px;background:#fff">
+            <input aria-label="Ara"><button>Giriş</button><button>Sepet</button></div>
+          <div style="position:fixed;top:0;left:0;bottom:0;width:200px;background:#eee">
+            <button>Filtrele</button><button>Sırala</button></div>
+          <h1 style="margin:100px 0 0 220px">İçerik</h1>`);
+      }
+      if (req.url === '/golge') {
+        // A consent box drawn inside a shadow root, as some consent tools do.
+        return res.end(`<title>Gölge</title><h1>Sayfa</h1><div id="host"></div>
+          <script>const r = document.getElementById('host').attachShadow({ mode: 'open' });
+            r.innerHTML = '<div><div role="dialog" aria-label="Gizlilik" style="position:fixed;bottom:0;left:0;right:0;height:180px;background:#fff">'
+              + '<p>Gizlilik ayarları</p><button>Reddet</button></div></div>';</script>`);
+      }
       if (req.url === '/kutular') {
         // Checkboxes drawn by their label, as most styled forms do: the label lies over the box.
         return res.end(`<title>Kutular</title>
@@ -864,6 +897,46 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
     expect(after).toContain('Çerezleri kabul ediyor musun?');
     const out = await t.services.ctx.browser.use(bot.id, (p) => p.textContent('#out'));
     expect(out).toBe('-');
+  });
+
+  it('puts a box shown over the page at the top of the outline, with refs that work, until it is closed', async () => {
+    const bot = await t.bot();
+    const thread = await main(bot.id);
+    await t.send(thread.id, `[araç:browser_open {"url":"${base}/cerez"}]`);
+    await t.services.turns.idle();
+    const first = await text('browser_snapshot', {});
+    // The box is last on a long page, past the first part, yet the bot reads it at the top.
+    expect(first).toContain('part: 2');
+    const top = first.slice(0, first.indexOf('parçasından'));
+    expect(top).toContain('Şu an sayfanın üstünde bir kutu açık');
+    expect(top).toContain('Bu site çerez kullanır');
+    expect(top).not.toContain('Ana sayfa');
+    expect(top).not.toContain('Sohbet');
+    const after = await text('browser_click', {
+      ref: refOf(top, 'button "Tümünü reddet"'),
+      element: 'Tümünü reddet',
+    });
+    expect(after).not.toContain('Şu an sayfanın üstünde bir kutu açık');
+    expect(after).not.toContain('Bu site çerez kullanır');
+  });
+
+  it('does not take a page’s own fixed header or sidebar for a box over it', async () => {
+    const bot = await t.bot();
+    const thread = await main(bot.id);
+    await t.send(thread.id, `[araç:browser_open {"url":"${base}/cerceve"}]`);
+    await t.services.turns.idle();
+    expect(await text('browser_snapshot', {})).not.toContain('Şu an sayfanın üstünde bir kutu açık');
+  });
+
+  it('finds a box drawn inside a shadow root', async () => {
+    const bot = await t.bot();
+    const thread = await main(bot.id);
+    await t.send(thread.id, `[araç:browser_open {"url":"${base}/golge"}]`);
+    await t.services.turns.idle();
+    const outline = await text('browser_snapshot', {});
+    const top = outline.slice(0, outline.indexOf('heading "Sayfa"'));
+    expect(top).toContain('Şu an sayfanın üstünde bir kutu açık');
+    expect(top).toContain('button "Reddet"');
   });
 
   it('still clicks a checkbox its own label is drawn over', async () => {

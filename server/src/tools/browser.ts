@@ -40,6 +40,8 @@ import { HIDDEN_TEXT_SCRIPT, plantedIn } from '../runtime/hidden-text';
 
 /** Longest page outline handed to the model; a long page is cut and the bot is told so. */
 export const MAX_SNAPSHOT = 40_000;
+/** Longest outline of one box over the page put at the top; the whole box is still in the outline. */
+const MAX_BOX = 3_000;
 /** Most lines a search of the outline gives back, besides the lines they sit under. */
 const MAX_FOUND = 50;
 /** How long a step waits for a download it set off before answering. */
@@ -617,6 +619,115 @@ const coverInfo = (node: unknown): string | null => {
   return outer.tagName.toLowerCase() + (label ? ` "${label.slice(0, 80)}"` : '');
 };
 
+/**
+ * Runs in the page: the boxes shown over it that a person would close before going on (a cookie
+ * notice, a sign-up or newsletter box, an opened chat), at most three. The outline lists the whole
+ * page in its own order, where such a box usually comes last, often in a part the bot never reads,
+ * and nothing in it says the box covers the rest: the bot read on under it while the person
+ * watching saw the box stay. A box is the outermost fixed layer, or dialog, at points across the
+ * screen that has a control to press and is big enough to be in the way; a page's own fixed header,
+ * menu or sidebar is not one. A dialog the bot's own step opened (a form, a question) is one too:
+ * the note says to work in that rather than close it. Each is given as CSS paths, one per shadow root on the way down to it.
+ */
+const layersOver = (): string[][] => {
+  type El = {
+    tagName: string;
+    id: string;
+    parentElement: El | null;
+    shadowRoot: { elementFromPoint(x: number, y: number): El | null } | null;
+    children: ArrayLike<El>;
+    hasAttribute(name: string): boolean;
+    getAttribute(name: string): string | null;
+    getRootNode(): { host?: El; children?: ArrayLike<El> };
+    getBoundingClientRect(): { top: number; left: number; right: number; width: number; height: number };
+    querySelectorAll(selector: string): ArrayLike<El>;
+    querySelector(selector: string): El | null;
+  };
+  const g = globalThis as unknown as {
+    innerWidth: number;
+    innerHeight: number;
+    document: { elementFromPoint(x: number, y: number): El | null; documentElement: El; body: El | null };
+    getComputedStyle(e: El): { position: string };
+    CSS: { escape(s: string): string };
+  };
+  const W = g.innerWidth;
+  const H = g.innerHeight;
+  const up = (e: El): El | null => e.parentElement ?? e.getRootNode().host ?? null;
+  const dialog = (e: El) => {
+    const role = (e.getAttribute('role') || '').toLowerCase();
+    return (
+      (e.tagName === 'DIALOG' && e.hasAttribute('open')) ||
+      role === 'dialog' ||
+      role === 'alertdialog' ||
+      e.getAttribute('aria-modal') === 'true'
+    );
+  };
+  const within = (outer: El, inner: El) => {
+    for (let c: El | null = inner; c; c = up(c)) if (c === outer) return true;
+    return false;
+  };
+  const found: El[] = [];
+  for (const fx of [0.1, 0.3, 0.5, 0.7, 0.9])
+    for (const fy of [0.1, 0.3, 0.5, 0.7, 0.9, 0.98]) {
+      if (found.length === 3) break;
+      let hit = g.document.elementFromPoint(fx * W, fy * H);
+      // Into open shadow roots, where some consent tools draw their box.
+      for (let inner = hit?.shadowRoot?.elementFromPoint(fx * W, fy * H); inner && inner !== hit;) {
+        hit = inner;
+        inner = hit.shadowRoot?.elementFromPoint(fx * W, fy * H);
+      }
+      let layer: El | null = null;
+      for (let c: El | null = hit; c; c = up(c)) {
+        if (c === g.document.body || c === g.document.documentElement) break;
+        if (dialog(c) || g.getComputedStyle(c).position === 'fixed') layer = c;
+      }
+      if (!layer || found.some((f) => within(f, layer!) || within(layer!, f))) continue;
+      const role = (layer.getAttribute('role') || '').toLowerCase();
+      const menu =
+        ['HEADER', 'NAV'].includes(layer.tagName) ||
+        ['banner', 'navigation', 'menubar'].includes(role) ||
+        !!layer.querySelector('nav,[role=navigation]');
+      const links = layer.querySelectorAll('a[href]').length;
+      const presses = layer.querySelectorAll('button,[role=button],input,select,iframe').length;
+      const box = layer.getBoundingClientRect();
+      const big = box.width * box.height >= 0.02 * W * H;
+      // A bar across the top and a column down one side are the page's own frame (a header with a
+      // search field, a sidebar), there on every page with nothing to close.
+      const frame =
+        !dialog(layer) &&
+        ((box.top <= 1 && box.width >= 0.9 * W && box.height < 0.25 * H) ||
+          ((box.left <= 1 || box.right >= W - 1) && box.height >= 0.8 * H && box.width < 0.35 * W));
+      if (
+        menu ||
+        frame ||
+        !big ||
+        presses + links === 0 ||
+        (!dialog(layer) && links >= 4 && links >= 2 * presses)
+      )
+        continue;
+      found.push(layer);
+    }
+  // Within the document or shadow root it is in; the locator looks into shadow roots by itself.
+  const pathIn = (e: El): string => {
+    const steps: string[] = [];
+    for (let c: El | null = e; c; c = c.parentElement) {
+      const tag = c.tagName.toLowerCase();
+      if (c.id) {
+        steps.unshift(`#${g.CSS.escape(c.id)}`);
+        break;
+      }
+      const siblings = c.parentElement?.children ?? c.getRootNode().children;
+      steps.unshift(siblings ? `${tag}:nth-child(${Array.from(siblings).indexOf(c) + 1})` : tag);
+    }
+    return steps.join(' > ');
+  };
+  return found.map((e) => {
+    const paths: string[] = [];
+    for (let c: El | undefined = e; c; c = c.getRootNode().host) paths.unshift(pathIn(c));
+    return paths;
+  });
+};
+
 /** Lets the page settle after an action: navigation, scripts redrawing the page. */
 async function settle(page: Page) {
   await page.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
@@ -688,6 +799,25 @@ export function browserTools(opts: {
   /** Runs on the bot's page; waits while a person has the browser, until the turn stops. */
   const use = <R>(fn: (page: Page, waited: boolean) => Promise<R>) => browser.use(bot.id, fn, signal);
   /**
+   * The outline of each box shown over the page (see `layersOver`), each cut short; none when the
+   * page cannot be looked at. A box that cannot be read is left out rather than holding the step.
+   */
+  const boxesOver = async (page: Page): Promise<string[]> => {
+    const found = await page.evaluate(layersOver).catch(() => [] as string[][]);
+    const out: string[] = [];
+    for (const paths of Array.isArray(found) ? found : []) {
+      if (!paths.length) continue;
+      let at = page.locator(paths[0]!);
+      for (const p of paths.slice(1)) at = at.locator(p);
+      const text = await at
+        .first()
+        .ariaSnapshot({ mode: 'ai', timeout: 2_000 })
+        .catch(() => '');
+      if (text.trim()) out.push(text.length > MAX_BOX ? `${text.slice(0, MAX_BOX)}\n…` : text);
+    }
+    return out;
+  };
+  /**
    * The page's outline for the bot. It is always read whole, so the refs of every part stay valid
    * (the page keeps only the refs of its last read); `view` picks what of it the bot gets: one part
    * of a long page, the section under one ref, or the lines with some words.
@@ -696,6 +826,9 @@ export function browserTools(opts: {
     page: Page,
     view: { part?: number; find?: string; ref?: string } = {},
   ): Promise<string> => {
+    // Read before the page's outline: an element keeps its ref from one read to the next, and the
+    // page keeps only the refs of its last read, so the boxes' refs stay valid once it is read.
+    const over = await boxesOver(page);
     const [title, raw, typed, hidden] = await Promise.all([
       page.title().catch(() => ''),
       page.ariaSnapshot({ mode: 'ai', timeout: 10_000 }).catch(() => ''),
@@ -745,6 +878,7 @@ export function browserTools(opts: {
         ...(planted.length
           ? ['', t('browser.planted', { site, quotes: planted.map((q) => `"${q}"`).join('; ') })]
           : []),
+        ...(over.length ? ['', t('browser.over'), ...over] : []),
         '',
         body || t('browser.emptyPage'),
       ].join('\n'),

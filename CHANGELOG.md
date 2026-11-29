@@ -35,6 +35,9 @@ version is 0.x, a minor release may change the data format or the API; the serve
   as one message instead of ending half written.
 - A shell command that runs out of time tells the bot that how much of it ran is unknown, and to check what it
   changed before running it again, instead of only that it was stopped.
+- A bot closes a cookie notice, sign-up box or other box shown over a web page instead of leaving it open on the
+  screen. Such a box usually comes last in the page's outline, often past the part the bot reads, so the bot never
+  knew it was there; it is now put at the top of every read, with the buttons to close it.
 
 ## 0.11.0 — 2026-11-29
 
