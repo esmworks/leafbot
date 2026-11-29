@@ -2396,6 +2396,7 @@ const tr = {
   'log.shuttingDown': '{signal} alındı, kapanıyor',
   'log.dbMoveStart': "Veritabanı PostgreSQL'den veri klasöründeki gömülü veritabanına taşınıyor (bir kez)…",
   'log.dbMoveDone': 'Veritabanı taşındı: {tables} tablo, {rows} satır. Eski PostgreSQL olduğu gibi duruyor.',
+  'log.dbMoveBackupsLeft': "Elle alınmış yedek tablolar taşınmadı, PostgreSQL'de duruyor: {tables}",
   'error.dbMoveNoSource':
     "Veritabanı PostgreSQL'den taşınacak ama PostgreSQL'e ulaşılamıyor. Eski veritabanı kapsayıcısını bir kez başlatın: compose komutuna --profile postgres ekleyin ya da ortama COMPOSE_PROFILES=postgres yazın. Veriler yerinde; boş bir sunucu açılmadı.",
   'error.dbMoveUnknownTables':
@@ -5088,6 +5089,7 @@ const en: Catalog<ServerKey> = {
   'log.dbMoveStart':
     'Moving the database from PostgreSQL into the embedded database in the data folder (once)…',
   'log.dbMoveDone': 'Database moved: {tables} tables, {rows} rows. The old PostgreSQL is left as it was.',
+  'log.dbMoveBackupsLeft': 'Backup tables made by hand were not moved; they stay in PostgreSQL: {tables}',
   'error.dbMoveNoSource':
     'The database is to be moved from PostgreSQL, but PostgreSQL cannot be reached. Start the old database container once: add --profile postgres to the compose command, or set COMPOSE_PROFILES=postgres in the environment. The data is in place; no empty server was started.',
   'error.dbMoveUnknownTables':

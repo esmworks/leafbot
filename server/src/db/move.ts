@@ -163,6 +163,9 @@ async function reachPostgres(
   };
 }
 
+/** A table named as a backup copy: `backup` or `bak` as one of its words. */
+export const isBackup = (name: string) => /(^|_)(backup|bak)(_|$)/i.test(name);
+
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /** The columns rows are read in a stable order by: the primary key, or where each row lies. */
@@ -191,9 +194,14 @@ export async function moveRows(
 ): Promise<MoveResult> {
   const tables = tablesInOrder();
   const known = new Set(tables.map((table) => getTableName(table)));
-  const unknown = (await source.tables()).filter((name) => !known.has(name));
-  // A table this version does not know would be left behind; nothing is moved then.
+  const others = (await source.tables()).filter((name) => !known.has(name));
+  // A table this version does not know would be left behind; nothing is moved then. A copy someone
+  // made by hand before a change (`bots_backup_20261118`) is no version's table and was never read
+  // by the server: it stays in PostgreSQL, which is left as it was, and the log names it.
+  const unknown = others.filter((name) => !isBackup(name));
   if (unknown.length) throw new Error(t('error.dbMoveUnknownTables', { tables: unknown.join(', ') }));
+  const backups = others.filter(isBackup);
+  if (backups.length) console.warn(t('log.dbMoveBackupsLeft', { tables: backups.join(', ') }));
   const columns = (table: PgTable) =>
     Object.values(getTableColumns(table))
       .map((c) => quote(c.name))
