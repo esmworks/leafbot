@@ -19,6 +19,7 @@ import { SearchDialog } from '@/features/SearchDialog';
 import { ShortcutsDialog } from '@/features/ShortcutsDialog';
 import { ActionCards } from '@/features/ActionCards';
 import { GrokMoveOffer } from '@/features/GrokMoveOffer';
+import { ShareAsk } from '@/features/ShareAsk';
 import { PageAppWindow } from '@/features/PageApps';
 import { PageCallQuestion } from '@/features/PageBridge';
 import { useOpenedRoutine } from '@/features/openedRoutine';
@@ -420,6 +421,7 @@ function Workspace() {
         {dashboardsMounted && <DashboardsDialog />}
         <PageCallQuestion />
         <GrokMoveOffer />
+        <ShareAsk />
       </div>
       {settingsMounted && <SettingsPage />}
     </>

@@ -2877,6 +2877,11 @@ export const tr = {
   'grokMove.offer.body': 'Botlarınızı becerileri, rutinleri, hafızaları ve sohbetleriyle buraya getirin.',
   'grokMove.offer.start': 'Başlayalım',
   'grokMove.offer.notNow': 'Şimdi değil',
+  'shareAsk.title': "Leaf Bot'u sevdiniz mi?",
+  'shareAsk.body':
+    'Bir gönderiyle başkalarına anlatın. Kullananların sözü bize her reklamdan çok yardım eder.',
+  'shareAsk.on': '{network} üzerinde paylaş',
+  'shareAsk.post': 'Kendi yapay zekâ asistanlarımı Leaf Bot ile, kendi bilgisayarımda çalıştırıyorum.',
   'grokMove.copied': 'Kopyalandı',
   'grokMove.copyFailed': 'Kopyalanamadı',
   'grokMove.connect.title': "Grok Bot'u bağlayın",
