@@ -23,6 +23,12 @@ const RECOVER_WAKE_MS = 24 * 60 * 60 * 1000;
  * thread for that peer, and the reply comes back to the sender as a new turn.
  */
 export class JobService {
+  /**
+   * Requests the person stopped from the conversation that made them, until their target's turn
+   * has ended: the sender then reads that the person stopped it, not a bare failure it might retry.
+   */
+  private stoppedByPerson = new Set<string>();
+
   constructor(
     private ctx: Ctx,
     private services: Services,
@@ -228,10 +234,18 @@ export class JobService {
     const said = outcome.text.trim();
     // A request the restart cut short says so, under whatever was written before it: the asker
     // would otherwise read the bare stop as the target having no answer, and answer in its place.
-    const reply =
-      !outcome.ok && outcome.kind === 'interrupted' && outcome.restarted
-        ? [said, t('job.restartedReply')].filter(Boolean).join('\n\n')
-        : said || (outcome.ok ? t('job.emptyReply') : t('job.failedReply', { message: outcome.message }));
+    const byPerson = this.stoppedByPerson.delete(job.id);
+    const cut =
+      outcome.ok || outcome.kind !== 'interrupted'
+        ? null
+        : outcome.restarted
+          ? 'job.restartedReply'
+          : byPerson
+            ? 'job.stoppedByPersonReply'
+            : null;
+    const reply = cut
+      ? [said, t(cut)].filter(Boolean).join('\n\n')
+      : said || (outcome.ok ? t('job.emptyReply') : t('job.failedReply', { message: outcome.message }));
     const status = outcome.ok ? 'done' : outcome.kind === 'interrupted' ? 'stopped' : 'error';
     await this.ctx.db
       .update(schema.jobs)
@@ -691,5 +705,19 @@ export class JobService {
     }
     await this.halt(job);
     return job;
+  }
+
+  /**
+   * The person stops one request a bot of their conversation made, with what it started; the
+   * conversation and its other requests go on, and its bot reads that the person stopped it.
+   * Returns how many bots stopped.
+   */
+  async stopByPerson(jobId: string): Promise<number> {
+    const job = await this.get(jobId);
+    if (job.status === 'pending') this.stoppedByPerson.add(job.id);
+    const stopped = await this.halt(job);
+    // Nothing of it was running: no turn end is coming to read the mark.
+    if (!stopped) this.stoppedByPerson.delete(job.id);
+    return stopped;
   }
 }

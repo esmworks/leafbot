@@ -2188,6 +2188,10 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const job = await s.jobs.get(IdParams.parse(req.params).id);
     return { job, messages: await s.jobs.exchange(job) };
   });
+  // Stops that one request and what it started; the conversation that made it goes on.
+  app.post('/api/jobs/:id/stop', async (req) => ({
+    stopped: (await s.jobs.stopByPerson(IdParams.parse(req.params).id)) > 0,
+  }));
   app.get('/api/bots/:id/conversations', async (req) => {
     const id = IdParams.parse(req.params).id;
     const rows = await s.ctx.db.select().from(schema.threads).where(eq(schema.threads.peerBotId, id));

@@ -14,13 +14,18 @@ version is 0.x, a minor release may change the data format or the API; the serve
   offer card waits for an answer.
   Claude bots write it with Haiku and others with their own model; it counts in usage as "Suggested next
   messages" and is switched off under Settings → General → Bots.
+- Work one bot hands to another can be stopped on its own from the chat where it began. Its line in the chat has a
+  Stop next to it while the other bot works, and while any such work runs a row over the message box lists each
+  ("Ali ⇄ Ayşe · working…") with its own Stop; clicking a row opens that exchange. Stopping one leaves the
+  conversation and its other hand-offs going, and the asking bot reads that the person stopped it, so it does not
+  send it again unasked. The server has `POST /api/jobs/:id/stop` for it, allowed to whoever may stop the
+  conversation the work came from.
 
 ### Changed
 
 - Work offers come as the suggested next message: a piece of work the bot noticed shows faded in the message box
   ("Draft the dispute email too") instead of as a card under its answer, from the same single call. The offer cards
   and the "Let bots offer work" switch are gone; cards already in a conversation can still be taken or turned down.
-
 - While a bot waits on a question card that takes words, the message box says "Answer {bot}'s question" instead of
   "Message {bot}": what is typed there answers the card, as it already did.
 
