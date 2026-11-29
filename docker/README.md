@@ -171,15 +171,20 @@ veri klasörüne taşınır:
 `sudo leafbot export [DOSYA]` sunucuyu başka bir makineye taşımak için paketler, yeni makinede
 `sudo leafbot import DOSYA` onu alır. Yeni makinede önce Leaf Bot kurulur (hesap bağlantısı gerekmez).
 
-- Docker'sız bir sunucu veri klasörünün tamamı olarak taşınır (`leafbot-export-*.tar.gz`): hesap bağlantısı,
-  Claude girişi ve botların tarayıcılarındaki girişler de gelir. Paketlerken sunucu kısa süre durur. Alındıktan
-  sonra eski makinedeki sunucuyu kapatın (`sudo systemctl disable --now leafbot.service`), çünkü ikisi aynı hesap
-  bağlantısını kullanır. Paket yalnızca Docker'sız bir kuruluma alınır ve alan sunucu en az paketin sürümünde
-  olmalıdır; almadan önce mevcut veriler yedeklenir ve `sudo leafbot rollback` onları geri koyar.
-- Docker'lı bir sunucu, uygulamadaki şifreli tam yedekle taşınır (`leafbot-backup-*.ybk`; şifresi bir kez
-  gösterilir): veritabanı, botların klasörleri ve şifre kasasının anahtarı. Docker'lı ya da Docker'sız bir sunucuya
-  alınabilir. Claude girişi, botların tarayıcılarındaki girişler ve hesap bağlantısı gelmez; aldıktan sonra
-  `sudo leafbot login` çalıştırıp Claude'a ve sitelere yeniden girin.
+- Sunucu veri klasörünün tamamı olarak taşınır (`leafbot-export-*.tar.gz`); Docker'da bu, veri birimidir ve
+  veritabanı PostgreSQL'den taşındıktan sonra onun içindedir. Hesap bağlantısı, Claude girişi ve botların
+  tarayıcılarındaki girişler de gelir. Paketlerken sunucu (Docker'da bütün kapsayıcılar) kısa süre durur. Alındıktan
+  sonra eski makinedeki sunucuyu kapatın (`sudo systemctl disable --now leafbot.service`, Docker'da
+  `sudo leafbot compose stop`), çünkü ikisi aynı hesap bağlantısını kullanır. Paket aynı türden bir kuruluma alınır
+  (Docker'lıdan Docker'lıya, Docker'sızdan Docker'sıza) ve alan sunucu en az paketin sürümünde olmalıdır; almadan
+  önce mevcut veriler yedeklenir, sunucu açılmazsa kendiliğinden, sonra da `sudo leafbot rollback` ile geri konur.
+  Dışarıdaki bir PostgreSQL'i (`DATABASE_URL`) kullanan ya da veritabanı henüz taşınmamış bir kuruluma paket
+  alınmaz.
+- Öbür türden bir kuruluma, dışarıdaki bir PostgreSQL'i kullanan ya da veritabanı henüz taşınmamış bir sunucudan
+  ise uygulamadaki şifreli tam yedekle taşınır: dosya adını `.ybk` ile bitirin
+  (`sudo leafbot export /root/leafbot.ybk`; şifresi bir kez gösterilir). Veritabanı, botların klasörleri ve şifre
+  kasasının anahtarı gelir; Claude girişi, botların tarayıcılarındaki girişler ve hesap bağlantısı gelmez, aldıktan
+  sonra `sudo leafbot login` çalıştırıp Claude'a ve sitelere yeniden girin.
 
 ### Sunucuyu oluştururken (cloud-init)
 

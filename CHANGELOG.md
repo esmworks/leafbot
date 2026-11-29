@@ -22,9 +22,10 @@ version is 0.x, a minor release may change the data format or the API; the serve
 - Every update of an installed server, with or without Docker, first stops it and keeps its data, settings and
   version in `/var/backups/leafbot`. When the new version does not come up, or the update stops after that point,
   the snapshot is put back by itself; `leafbot rollback` puts the newest back by hand. The three newest are kept.
-- `leafbot export` and `leafbot import` move a server to another machine: one without Docker as its whole data
-  folder, account link and sign-ins included; one in Docker as the app's sealed full backup, which a server of
-  either kind restores.
+- `leafbot export` and `leafbot import` move a server to another machine as its whole data folder, account link and
+  sign-ins included, into an installation of the same kind; in Docker that is the data volume, once the database has
+  moved into it. A file name ending in `.ybk` takes the app's sealed full backup instead, which a server of either
+  kind restores; a server on an outside PostgreSQL, or one whose database has not moved yet, always exports that.
 - More than one account of the same AI, chosen per bot. Under Settings → Providers, Claude (a subscription token or an
   API key) and the ChatGPT and GitHub Copilot plan sign-ins each list their accounts with a name, so a work and a
   personal plan can both be saved; accounts can be added, renamed, made the default and removed. A bot's form shows an

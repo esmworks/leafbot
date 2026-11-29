@@ -1183,8 +1183,8 @@ summary() {
     say "Yedek: uygulamadaki şifreli tam yedek, sudo leafbot export ya da $(native_data) klasörü ile $DIR/docker/.env." \
       "Backups: the password-sealed full backup in the app, sudo leafbot export, or $(native_data) together with $DIR/docker/.env."
   else
-    say "Yedek: uygulamadaki şifreli tam yedek ya da $DIR/docker/.env dosyası ile Docker birimleri." \
-      "Backups: the password-sealed full backup in the app, or $DIR/docker/.env together with the Docker volumes."
+    say "Yedek: uygulamadaki şifreli tam yedek, sudo leafbot export ya da $DIR/docker/.env dosyası ile Docker birimleri." \
+      "Backups: the password-sealed full backup in the app, sudo leafbot export, or $DIR/docker/.env together with the Docker volumes."
   fi
   say "Güncellemeden önceki yedekler: $(backup_root) (geri koymak için: sudo leafbot rollback)" \
     "Snapshots taken before updates: $(backup_root) (to put one back: sudo leafbot rollback)"
@@ -1636,8 +1636,8 @@ on_exit() {
   local status=$?
   [ -n "$SAVED_ENV" ] && rm -f "$SAVED_ENV"
   if [ -n "$STOPPED" ] && [ -z "$ARMED" ]; then
-    warn "Yedek alınamadı; sunucu önceki haliyle yeniden başlatılıyor." \
-      "The snapshot could not be taken; the server is started again as it was."
+    warn "İşlem yarıda kaldı; sunucu önceki haliyle yeniden başlatılıyor." \
+      "It stopped halfway; the server is started again as it was."
     if [ "$STOPPED" = native ]; then systemctl start "$(server_unit)" || true; else compose start >/dev/null || true; fi
     return 0
   fi
@@ -1803,11 +1803,14 @@ rollback() {
 }
 
 # --- Moving a server to another machine ---------------------------------------------------------------------
-# `leafbot export [FILE]` and `leafbot import FILE`. An installation without Docker moves as its whole data
-# folder, sign-ins to Claude and the bots' browser profiles included, and the account sees the same server.
-# One in Docker moves as the app's sealed full backup (database, the bots' folders, the vault key), which a
-# server of either kind restores and which also works before its database moved out of PostgreSQL:
-# sign-ins to Claude and to sites in the bots' browsers are made again, and the server is linked again.
+# `leafbot export [FILE]` and `leafbot import FILE`. A server whose database is in its data folder (always
+# without Docker; in Docker once it moved out of PostgreSQL) moves as that whole folder, sign-ins to Claude
+# and the bots' browser profiles included, and the account sees the same server. The package goes into an
+# installation of the same kind: the folder lies elsewhere in the other, and what the bots' sessions keep
+# is filed under where it lay. Otherwise, and for the other kind (a FILE ending in .ybk), a server moves as
+# the app's sealed full backup (database, the bots' folders, the vault key), which a server of either kind
+# restores: sign-ins to Claude and to sites in the bots' browsers are made again, and the server is linked
+# again.
 
 # The server's API as its owner, from where the access key counts: inside the server's container in
 # Docker (from the host a request crosses the bridge and is not local), over the loopback address without
@@ -1870,25 +1873,68 @@ server_api() {
   fi
 }
 
+# Whether the database is in the data folder, so the folder alone carries it.
+db_in_data() { [ -z "$(get_env DATABASE_URL)" ] && ! db_move_pending; }
+
+# The image the server's container ran, which has GNU tar and sh, for reading and writing its data volume.
+server_image() {
+  local id
+  id=$(own_containers leafbot -a | head -n 1)
+  [ -n "$id" ] && docker inspect -f '{{.Image}}' "$id"
+}
+
+# How the server is stopped for good, once another machine runs it.
+stop_for_good() {
+  if [ "$(get_env LEAFBOT_RUNTIME)" = native ]; then
+    printf 'sudo systemctl disable --now %s' "$(server_unit)"
+  else
+    printf 'sudo leafbot compose stop'
+  fi
+}
+
 export_server() {
   local file=${REST[0]:-} version stamp
   version=$(get_env LEAFBOT_VERSION)
   stamp=$(date -u +%Y%m%d-%H%M%S)
-  if [ "$(get_env LEAFBOT_RUNTIME)" = native ]; then
+  if [[ $file != *.ybk ]] && db_in_data; then
     file=${file:-/root/leafbot-export-$stamp.tar.gz}
-    local data work
-    data=$(native_data)
+    local work runtime=docker image=
+    [ "$(get_env LEAFBOT_RUNTIME)" != native ] || runtime=native
+    if [ "$runtime" = docker ]; then
+      image=$(server_image) || die "Sunucu kapsayıcısı yok; kurulum çalışıyor mu? sudo leafbot status" \
+        "There is no server container; is the installation running? sudo leafbot status"
+    fi
     work=$(mktemp -d)
-    printf 'format=leafbot-export\nversion=%s\ncreated=%s\n' "$version" "$(date -u +%FT%TZ)" >"$work/export-info"
+    printf 'format=leafbot-export\nruntime=%s\nversion=%s\ncreated=%s\n' "$runtime" "$version" "$(date -u +%FT%TZ)" \
+      >"$work/export-info"
     step "Sunucu durduruluyor ve verileri paketleniyor" "Stopping the server and packing its data"
-    systemctl stop "$(server_unit)"
-    (umask 077 && tar -czf "$file" --numeric-owner --transform 's,^\./,data/,S' -C "$work" export-info -C "$data" .) ||
-      { systemctl start "$(server_unit)"; rm -rf "$work"; die "Paketlenemedi." "Could not pack the data."; }
+    if [ "$runtime" = native ]; then
+      STOPPED=native
+      systemctl stop "$(server_unit)"
+      (umask 077 && tar -czf "$file" --numeric-owner --transform 's,^\./,data/,S' -C "$work" export-info -C "$(native_data)" .) ||
+        { rm -rf "$work" "$file"; die "Paketlenemedi." "Could not pack the data."; }
+      systemctl start "$(server_unit)"
+    else
+      # Everything stops: the desktops write into the data volume too.
+      STOPPED=docker
+      compose stop >/dev/null
+      (umask 077 && docker run --rm -u 0 --network none --entrypoint tar -v "$(project_name)_data:/v:ro" -v "$work:/i:ro" \
+        "$image" -czf - --numeric-owner --transform 's,^\./,data/,S' -C /i export-info -C /v . >"$file") ||
+        { rm -rf "$work" "$file"; die "Paketlenemedi." "Could not pack the data."; }
+      compose start >/dev/null
+    fi
+    STOPPED=
     rm -rf "$work"
-    systemctl start "$(server_unit)"
     say "Dışa aktarıldı: $file" "Exported: $file"
-    say "Yeni makinede: sudo leafbot import $file — sonra bu sunucuyu kapatın (ikisi aynı hesap bağlantısını kullanır): sudo systemctl disable --now $(server_unit)" \
-      "On the new machine: sudo leafbot import $file — then stop this server (both use the same account link): sudo systemctl disable --now $(server_unit)"
+    say "Yeni makinede: sudo leafbot import $file — sonra bu sunucuyu kapatın (ikisi aynı hesap bağlantısını kullanır): $(stop_for_good)" \
+      "On the new machine: sudo leafbot import $file — then stop this server (both use the same account link): $(stop_for_good)"
+    if [ "$runtime" = native ]; then
+      say "Paket Docker'sız bir kuruluma alınır; Docker'lı bir kuruluma: sudo leafbot export /root/leafbot.ybk" \
+        "The package goes into an installation without Docker; for one in Docker: sudo leafbot export /root/leafbot.ybk"
+    else
+      say "Paket Docker'lı bir kuruluma alınır; Docker'sız bir kuruluma: sudo leafbot export /root/leafbot.ybk" \
+        "The package goes into an installation in Docker; for one without Docker: sudo leafbot export /root/leafbot.ybk"
+    fi
   else
     file=${file:-/root/leafbot-backup-$stamp.ybk}
     local password id
@@ -1913,41 +1959,99 @@ newer_version() {
     [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
 }
 
+# A package into an installation without Docker; the data there is kept first, and put back if the
+# server does not come up with what was brought in.
+import_native() {
+  local file=$1 data dir
+  data=$(native_data)
+  check_room "$(du -sk "$data" | cut -f1)"
+  save_env_early
+  dir=$(new_snapshot_dir import)
+  step "Mevcut veriler yedekleniyor ($dir)" "Keeping the current data ($dir)"
+  STOPPED=native
+  systemctl stop "$(server_unit)"
+  tar -czf "$dir/data.tar.gz" --numeric-owner -C "$data" .
+  cp -p "$SAVED_ENV" "$dir/env"
+  cp -p "$(runtime_dir)/server.env" "$dir/server.env"
+  printf 'runtime=native\nversion=%s\ncommit=%s\nrelease=%s\ncreated=%s\n' "$(get_env LEAFBOT_VERSION)" \
+    "$(get_env LEAFBOT_INSTALLED_COMMIT)" "$(basename "$(readlink "$(runtime_dir)/current")")" "$(date -u +%FT%TZ)" >"$dir/info"
+  ARMED=$dir
+  STOPPED=
+  step "Veriler alınıyor" "Bringing the data in"
+  find "$data" -mindepth 1 -delete
+  tar -xzf "$file" --numeric-owner -C "$data" --strip-components 1 data
+  chown -R "$(native_name):$(native_name)" "$data"
+  systemctl start "$(server_unit)"
+  wait_healthy_status || die "Sunucu alınan verilerle açılmadı." "The server did not start with the data brought in."
+  ARMED=
+}
+
+# The same into an installation in Docker, whose data volume then holds the database: not one that runs
+# on an outside PostgreSQL, which would not read it, nor one whose first start would still copy its old
+# PostgreSQL's rows over it.
+import_docker() {
+  local file=$1 volume image dir
+  volume=$(project_name)_data
+  [ -z "$(get_env DATABASE_URL)" ] ||
+    die "Bu kurulum dışarıdaki bir PostgreSQL'i kullanıyor (DATABASE_URL); paketteki veritabanı okunmaz. Eski makinede şifreli tam yedek alın: sudo leafbot export /root/leafbot.ybk" \
+      "This installation uses an outside PostgreSQL (DATABASE_URL), which would not read the package's database. On the old machine, take the sealed full backup: sudo leafbot export /root/leafbot.ybk"
+  ! db_move_pending ||
+    die "Bu kurulumun veritabanı henüz PostgreSQL'den taşınmadı; ilk açılışı alınan verilerin üstüne yazar. Önce güncelleyin: sudo leafbot update" \
+      "This installation's database has not moved out of PostgreSQL yet; its first start would write over the data brought in. Update it first: sudo leafbot update"
+  image=$(server_image) || die "Sunucu kapsayıcısı yok; önce kurulumu tamamlayın." "There is no server container; finish the installation first."
+  check_room "$(docker run --rm -u 0 --network none --entrypoint du -v "$volume:/v:ro" "$image" -sk /v | cut -f1)"
+  save_env_early
+  dir=$(new_snapshot_dir import)
+  step "Mevcut veriler yedekleniyor ($dir)" "Keeping the current data ($dir)"
+  STOPPED=docker
+  compose stop >/dev/null
+  volume_tar "$image" "$volume" "$dir" save
+  cp -p "$SAVED_ENV" "$dir/env"
+  printf 'runtime=docker\nversion=%s\ncommit=%s\nimage=%s\nvolumes=%s\ncreated=%s\n' "$(get_env LEAFBOT_VERSION)" \
+    "$(get_env LEAFBOT_INSTALLED_COMMIT)" "$image" "$volume" "$(date -u +%FT%TZ)" >"$dir/info"
+  ARMED=$dir
+  STOPPED=
+  step "Veriler alınıyor" "Bringing the data in"
+  # Owned by the containers' user. A package that never had PostgreSQL gets the note a move leaves, so a
+  # server here whose settings still name its old PostgreSQL does not go looking for it.
+  # shellcheck disable=SC2016
+  docker run -i --rm -u 0 --network none --entrypoint sh -v "$volume:/v" "$image" -c '
+    find /v -mindepth 1 -delete &&
+      tar -xzf - --numeric-owner -C /v --strip-components 1 data &&
+      { [ -e /v/db-moved ] || printf "{\"from\":\"import\",\"at\":\"%s\"}\n" "$(date -u +%FT%TZ)" >/v/db-moved; } &&
+      chown -R 10001:10001 /v' <"$file" ||
+    die "Veriler alınamadı." "Could not bring the data in."
+  compose start >/dev/null
+  wait_healthy_status || die "Sunucu alınan verilerle açılmadı. Kayıtlar: leafbot logs" \
+    "The server did not start with the data brought in. Logs: leafbot logs"
+  ARMED=
+}
+
 import_server() {
   local file=${REST[0]:-} installed
   [ -n "$file" ] && [ -f "$file" ] || die "Dosya verin: sudo leafbot import DOSYA" "Give a file: sudo leafbot import FILE"
   installed=$(get_env LEAFBOT_VERSION)
   if tar -tzf "$file" export-info >/dev/null 2>&1; then
-    [ "$(get_env LEAFBOT_RUNTIME)" = native ] ||
-      die "Bu dosya Docker'sız bir kurulumun verisi; Docker'sız bir kuruluma (--native) alınır." \
-        "This file is the data of an installation without Docker; it goes into one (--native)."
-    local info version data dir
+    local info version runtime here=docker
+    [ "$(get_env LEAFBOT_RUNTIME)" != native ] || here=native
     info=$(tar -xzOf "$file" export-info)
     version=$(printf '%s\n' "$info" | sed -n 's/^version=//p')
+    runtime=$(printf '%s\n' "$info" | sed -n 's/^runtime=//p')
+    # Packages from before the line was written came only from installations without Docker.
+    runtime=${runtime:-native}
+    if [ "$runtime" != "$here" ]; then
+      if [ "$runtime" = native ]; then
+        die "Bu paket Docker'sız bir kurulumun verisi; Docker'sız bir kuruluma (--native) alınır. Docker'lı bir kuruluma taşımak için eski makinede: sudo leafbot export /root/leafbot.ybk" \
+          "This package is the data of an installation without Docker; it goes into one (--native). To move to one in Docker, on the old machine: sudo leafbot export /root/leafbot.ybk"
+      else
+        die "Bu paket Docker'lı bir kurulumun verisi; Docker'lı bir kuruluma alınır. Docker'sız bir kuruluma taşımak için eski makinede: sudo leafbot export /root/leafbot.ybk" \
+          "This package is the data of an installation in Docker; it goes into one in Docker. To move to one without Docker, on the old machine: sudo leafbot export /root/leafbot.ybk"
+      fi
+    fi
     ! newer_version "$version" "$installed" ||
       die "Dosya daha yeni bir sürümden ($version); önce bu sunucuyu güncelleyin: sudo leafbot update" \
         "The file comes from a newer version ($version); update this server first: sudo leafbot update"
-    data=$(native_data)
-    check_room "$(du -sk "$data" | cut -f1)"
-    save_env_early
-    dir=$(new_snapshot_dir import)
-    step "Mevcut veriler yedekleniyor ($dir)" "Keeping the current data ($dir)"
-    STOPPED=native
-    systemctl stop "$(server_unit)"
-    tar -czf "$dir/data.tar.gz" --numeric-owner -C "$data" .
-    cp -p "$SAVED_ENV" "$dir/env"
-    cp -p "$(runtime_dir)/server.env" "$dir/server.env"
-    printf 'runtime=native\nversion=%s\ncommit=%s\nrelease=%s\ncreated=%s\n' "$installed" \
-      "$(get_env LEAFBOT_INSTALLED_COMMIT)" "$(basename "$(readlink "$(runtime_dir)/current")")" "$(date -u +%FT%TZ)" >"$dir/info"
-    ARMED=$dir
-    STOPPED=
-    step "Veriler alınıyor" "Bringing the data in"
-    find "$data" -mindepth 1 -delete
-    tar -xzf "$file" --numeric-owner -C "$data" --strip-components 1 data
-    chown -R "$(native_name):$(native_name)" "$data"
-    systemctl start "$(server_unit)"
-    wait_healthy_status || die "Sunucu alınan verilerle açılmadı." "The server did not start with the data brought in."
-    ARMED=
+    if [ "$here" = native ]; then import_native "$file"; else import_docker "$file"; fi
     say "Alındı. Sunucu aynı hesap bağlantısıyla çalışıyor; eski makinedeki sunucuyu kapatın." \
       "Done. The server runs with the same account link; stop the server on the old machine."
   else
