@@ -911,6 +911,13 @@
       "when": 1795953192724,
       "tag": "0129_remote_servers",
       "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1795981841592,
+      "tag": "0130_bot_reads",
+      "breakpoints": true
     }
   ]
 }

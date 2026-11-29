@@ -1,6 +1,7 @@
 import type { BotSummary } from '@leafbot/shared';
 import { useEffect } from 'react';
 import { create } from 'zustand';
+import { api } from './api';
 import { desktop } from './desktop';
 import { useLayout } from './layout';
 import { useSummaries } from './queries';
@@ -8,7 +9,10 @@ import { useUi } from './store';
 
 const KEY = 'leafbot.seen';
 
-/** Per bot, the time of the latest reply the person has seen on this device ('' for none). */
+/**
+ * Per bot, the time of the latest reply the person has seen ('' for none): on every device when the
+ * server keeps the marks, on this one otherwise.
+ */
 export type Seen = Record<string, string>;
 
 function read(): Seen | null {
@@ -61,39 +65,86 @@ export function titleWithCount(base: string, count: number): string {
   return count > 0 ? `(${badgeCount(count)}) ${base}` : base;
 }
 
+/** Per bot, the marks this page has sent to the server and not yet heard back about. */
+const pending = new Map<string, string>();
+
+/**
+ * The person's marks as the server keeps them for all their devices, with those still on their way
+ * there on top, so a list fetched meanwhile does not show a bot read a moment ago as unread.
+ */
+export function sharedSeen(
+  summaries: readonly Pick<BotSummary, 'botId' | 'readAt'>[],
+  sending: ReadonlyMap<string, string> = new Map(),
+): Seen {
+  return Object.fromEntries(summaries.map((s) => [s.botId, sending.get(s.botId) ?? s.readAt ?? '']));
+}
+
+function sameSeen(a: Seen | null, b: Seen): boolean {
+  if (!a) return false;
+  const keys = Object.keys(b);
+  return keys.length === Object.keys(a).length && keys.every((k) => a[k] === b[k]);
+}
+
+/** Sends marks to the server, which tells the person's other devices. */
+function send(marks: { botId: string; at: string | null }[]) {
+  if (!marks.length) return;
+  for (const m of marks) pending.set(m.botId, m.at ?? '');
+  const done = () => {
+    for (const m of marks) if (pending.get(m.botId) === (m.at ?? '')) pending.delete(m.botId);
+  };
+  // A mark that does not get through shows as the server has it at the next list.
+  api.markRead(marks).then(done, done);
+}
+
 export const useSeen = create<{
   seen: Seen | null;
+  /** Whether the server keeps the marks for every device; older servers leave them to each page. */
+  shared: boolean;
   sync(summaries: readonly BotSummary[]): void;
   markSeen(botId: string, at: string): void;
   markUnread(botId: string): void;
   markAllSeen(summaries: readonly BotSummary[]): void;
 }>((set, get) => ({
   seen: read(),
+  shared: false,
   sync: (summaries) => {
-    const before = get().seen;
+    if (summaries.some((s) => s.readAt !== undefined)) {
+      const seen = sharedSeen(summaries, pending);
+      if (!get().shared || !sameSeen(get().seen, seen)) set({ seen, shared: true });
+      return;
+    }
+    // This page's own marks, also when it showed a server that keeps them a moment ago.
+    const before = get().shared ? read() : get().seen;
     const seen = nextSeen(before, summaries);
-    if (before && Object.keys(before).length === Object.keys(seen).length) return;
+    if (!get().shared && before && Object.keys(before).length === Object.keys(seen).length) return;
     write(seen);
-    set({ seen });
+    set({ seen, shared: false });
   },
   markSeen: (botId, at) => {
     const seen = get().seen ?? {};
     if ((seen[botId] ?? '') >= at) return;
     const next = { ...seen, [botId]: at };
-    write(next);
     set({ seen: next });
+    if (get().shared) send([{ botId, at }]);
+    else write(next);
   },
   markAllSeen: (summaries) => {
     const next = { ...(get().seen ?? {}) };
+    const marks: { botId: string; at: string }[] = [];
     for (const s of summaries)
-      if (s.repliedAt && (next[s.botId] ?? '') < s.repliedAt) next[s.botId] = s.repliedAt;
-    write(next);
+      if (s.repliedAt && (next[s.botId] ?? '') < s.repliedAt) {
+        next[s.botId] = s.repliedAt;
+        marks.push({ botId: s.botId, at: s.repliedAt });
+      }
     set({ seen: next });
+    if (get().shared) send(marks);
+    else write(next);
   },
   markUnread: (botId) => {
     const next = { ...(get().seen ?? {}), [botId]: '' };
-    write(next);
     set({ seen: next });
+    if (get().shared) send([{ botId, at: null }]);
+    else write(next);
   },
 }));
 

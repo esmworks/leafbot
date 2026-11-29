@@ -1083,6 +1083,26 @@ export const accountLinks = pgTable('account_links', {
 });
 
 /**
+ * How far each person has read each bot: the time of the bot's latest reply they had in front of
+ * them. Kept on the server so a reply read on one device, or before moving to another server and
+ * back, shows read everywhere. A null mark is nothing read yet, or a bot set back to unread.
+ */
+export const botReads = pgTable(
+  'bot_reads',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    botId: text('bot_id')
+      .notNull()
+      .references(() => bots.id, { onDelete: 'cascade' }),
+    readAt: ts('read_at'),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.botId] })],
+);
+
+/**
  * Phones that want notifications while the app is closed. A device belongs to the session that
  * registered it: once that session ends, the device gets nothing more.
  */

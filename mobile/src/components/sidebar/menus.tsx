@@ -120,7 +120,7 @@ export function useSidebarMenus({
         !!repliedAt && {
           icon: 'mail',
           label: t('sidebarMenu.markRead'),
-          onPress: () => markSeen(origin!, bot.id, repliedAt),
+          onPress: () => markSeen(origin!, bot.id, repliedAt, api.markRead),
         },
       isMuted(mutes, bot.id)
         ? {
@@ -245,7 +245,7 @@ export function useSidebarMenus({
         icon: 'mail',
         label: t('sidebarMenu.markGroupRead'),
         onPress: () => {
-          for (const s of unread) if (s.repliedAt) markSeen(origin!, s.botId, s.repliedAt);
+          for (const s of unread) if (s.repliedAt) markSeen(origin!, s.botId, s.repliedAt, api.markRead);
         },
       },
       !!prevId && { icon: 'arrow-up', label: t('sidebarMenu.moveUp'), onPress: () => reorder(prevId) },
@@ -293,7 +293,7 @@ export function useSidebarMenus({
         icon: 'mail',
         label: t('sidebarMenu.markAllRead'),
         onPress: () => {
-          for (const s of unread) if (s.repliedAt) markSeen(origin!, s.botId, s.repliedAt);
+          for (const s of unread) if (s.repliedAt) markSeen(origin!, s.botId, s.repliedAt, api.markRead);
         },
       },
       { icon: 'log-out', label: t('bots.logout'), onPress: logout },

@@ -54,6 +54,7 @@ import { SkillSuggestionService } from './skill-suggestions';
 import { FollowUpService } from './follow-ups';
 import { CallService } from './calls';
 import { PushService } from './push';
+import { ReadService } from './reads';
 import { RoutineService } from './routines';
 import { RehearsalService } from './rehearsals';
 import { RoutineHealthService } from './routine-health';
@@ -109,6 +110,8 @@ export class Services {
   readonly calls: CallService;
   readonly meetings: MeetingService;
   readonly push: PushService;
+  /** How far each person has read each bot, the same on all their devices. */
+  readonly reads: ReadService;
   readonly settings: SettingsService;
   readonly botImport: BotImportService;
   readonly keys: ProviderKeyService;
@@ -185,6 +188,7 @@ export class Services {
     this.changes = new TurnChangeService(ctx, this);
     this.memory = new MemoryService(ctx);
     this.push = new PushService(ctx, this.vault);
+    this.reads = new ReadService(ctx);
     this.settings = new SettingsService(ctx);
     this.botImport = new BotImportService(ctx, this.settings);
     this.subscriptions = new SubscriptionService(ctx, this.vault, undefined, this.accounts);
