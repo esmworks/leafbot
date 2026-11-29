@@ -913,6 +913,15 @@ wait_db_move() {
 # Once a start after the move answered, the old database container goes; its volume stays.
 finish_db_move() {
   db_move_pending || return 0
+  # An answering server is not yet proof the rows moved: the server's own note says so.
+  case $(compose exec -T leafbot cat /data/db-moved 2>/dev/null || true) in
+    *'"from":"postgres"'* | *'"empty":true'*) ;;
+    *)
+      warn "Sunucu veritabanının taşındığını yazmadı; PostgreSQL kapsayıcısı yerinde bırakıldı. Kayıtlar: leafbot logs" \
+        "The server did not note that the database moved; the PostgreSQL container is left in place. Logs: leafbot logs"
+      return 0
+      ;;
+  esac
   set_env LEAFBOT_DB_MOVED 1
   compose_base
   docker compose "${BASE[@]}" --profile postgres rm --stop --force db >/dev/null 2>&1 || true

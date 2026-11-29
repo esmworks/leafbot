@@ -64,13 +64,19 @@ export async function openServerDb(
   if (config.databaseUrl || config.memoryDb || !config.moveDbFrom) return openDb(dbOpts);
   if (existsSync(join(config.dataDir, MOVED_FILE))) return openDb(dbOpts);
   const t = translator(pickLocale([process.env.LC_ALL, process.env.LC_MESSAGES, process.env.LANG]));
-  // A data folder no server has used holds nothing to move, whatever PostgreSQL is named.
-  if (!ranBefore(config.dataDir)) {
+  // PostgreSQL is asked first; only when it cannot be reached does the data folder decide. One no
+  // server has used holds nothing to move, so it is not waited for long; one an earlier server used
+  // is, and without PostgreSQL the server does not start rather than start empty.
+  const fresh = !ranBefore(config.dataDir);
+  let source: MoveSource;
+  try {
+    source = await reachPostgres(config.moveDbFrom, t, fresh ? 0 : (opts.sourceWaitMs ?? SOURCE_WAIT_MS));
+  } catch (e) {
+    if (!fresh) throw e;
     const handle = await openDb(dbOpts);
     markMoved(config.dataDir, { fresh: true });
     return handle;
   }
-  const source = await reachPostgres(config.moveDbFrom, t, opts.sourceWaitMs ?? SOURCE_WAIT_MS);
   try {
     if (!(await source.isSetUp())) {
       markMoved(config.dataDir, { empty: true });
