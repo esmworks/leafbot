@@ -168,8 +168,8 @@ docker/     Compose setup, seccomp and AppArmor profiles, firewall script
 docs/       Notes on languages, screenshots and social images
 ```
 
-The server stores everything in PostgreSQL. With `DATABASE_URL` unset it uses embedded PGlite under the data folder,
-so a local install needs no database server.
+The server keeps its database embedded (PGlite) under the data folder, on a desktop, on a server without Docker and
+in Docker alike, so no install needs a database server; `DATABASE_URL` names an outside PostgreSQL instead.
 
 ## Installing from scratch
 
@@ -359,7 +359,7 @@ docker compose -f docker/compose.yml --env-file docker/.env up -d --build
 sudo ./docker/firewall.sh
 ```
 
-This starts PostgreSQL, the Leaf Bot server and the computer service with a read-only root file system, all
+This starts the Leaf Bot server (its database embedded in its data volume) and the computer service with a read-only root file system, all
 capabilities dropped and resource limits. The server listens only on `127.0.0.1:4319`. To reach it from elsewhere
 without opening a port, add `--profile cloudflare` (a Cloudflare Tunnel, with `CLOUDFLARE_TUNNEL_TOKEN`) or
 `--profile tailscale` (your tailnet, with `TAILSCALE_AUTHKEY`) and set `LEAFBOT_PUBLIC_URL` and
@@ -372,22 +372,25 @@ To sign the phone app or the Chrome extension in, run `leafbot phone` on the ser
 Connect another device on a device already signed in) and scan the QR code or type the code; it works once, for two
 minutes.
 
-To link the server to your Leaf Bot account from the terminal, run the `login` command in its container:
+To link the server to your Leaf Bot account from the terminal, stop it and run the `login` command in a container of
+its own, since only one process may open its embedded database:
 
 ```bash
-docker compose -f docker/compose.yml --env-file docker/.env exec -e LEAFBOT_SERVER_NAME=bot.example.com leafbot node dist/index.mjs login
+docker compose -f docker/compose.yml --env-file docker/.env stop leafbot
 ```
 
 ```bash
-docker compose -f docker/compose.yml --env-file docker/.env restart leafbot
+docker compose -f docker/compose.yml --env-file docker/.env run --rm --no-deps -e LEAFBOT_SERVER_NAME=bot.example.com leafbot node dist/index.mjs login
+```
+
+```bash
+docker compose -f docker/compose.yml --env-file docker/.env start leafbot
 ```
 
 It asks for your email, the code mailed to it and, when the account has none, your name; the server reaches the
-account once it has restarted. `LEAFBOT_SERVER_NAME` is what the account lists the server as; without it the account
-shows the container's id. The command works on the server's data folder (`LEAFBOT_DATA_DIR`) and its database,
-so it also runs before the server's first start. A server on the embedded database (no `DATABASE_URL`) must be stopped
-first, because only one process may open that database: `docker run --rm -it -v <data volume>:/data <image> node
-dist/index.mjs login`, then start the server again. From a checkout, `pnpm --filter ./server run login` does the same with
+account once it has started again. `LEAFBOT_SERVER_NAME` is what the account lists the server as; without it the
+account shows the container's id. The command works on the server's data folder (`LEAFBOT_DATA_DIR`) and its database,
+so it also runs before the server's first start. From a checkout, `pnpm --filter ./server run login` does the same with
 `server/data`.
 
 [docker/README.md](docker/README.md) covers the details (in Turkish): signing in to Claude, the browser and password

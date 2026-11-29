@@ -72,8 +72,9 @@ Kurulum bittiğinde sunucu kodu kullanıp kendiliğinden o hesaba bağlanır; e-
 sayfası yeni sunucuyu gösterir. Kod 15 dakika geçerlidir ve bir kez kullanılır. Kod komut satırına argüman ya da sudo
 değişkeni olarak yazılmaz, çünkü sudo kaydı ve `ps` ikisini de gösterir; betikten önceki satır onu betiği çalıştıran
 kabuğa verir. Süresi dolmuş ya da geçersiz bir kod kurulumu durdurmaz; sunucu kurulur ve `sudo leafbot login` ile
-bağlanır. Kurulu bir sunucu da aynı yolla bağlanabilir: `echo KOD | sudo leafbot compose exec -T leafbot node
-dist/index.mjs login --code` ve ardından `sudo leafbot restart`.
+bağlanır. Kurulu bir sunucu da aynı yolla bağlanabilir; gömülü veritabanını aynı anda tek süreç açabildiği için
+sunucu bu sırada durur: `sudo leafbot compose stop leafbot`, `echo KOD | sudo leafbot compose run --rm --no-deps -T
+leafbot node dist/index.mjs login --code`, ardından `sudo leafbot restart`.
 
 `update` seçenek alır: `sudo leafbot update --computer` botların bilgisayarını sonradan açar.
 
@@ -106,8 +107,8 @@ yalnızca onları tanıyan sürümler kabul eder; daha eski bir `--version` ile 
 
 ### Docker'sız kurulum
 
-Yalnızca Leaf Bot'un çalıştığı küçük bir sunucuda Docker, PostgreSQL ve imajları gereksiz bellek ve bakım demektir.
-`--native` ile sunucu Docker'sız kurulur:
+Yalnızca Leaf Bot'un çalıştığı küçük bir sunucuda Docker ve imajları gereksiz bellek ve bakım demektir. `--native`
+ile sunucu Docker'sız kurulur:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/esmworks/leafbot/main/docker/install.sh | sudo bash -s -- --lang tr --native
@@ -133,8 +134,8 @@ Docker'sıza (ya da tersi) "Sunucuyu taşıma"daki gibi taşınır.
 ### Güncellemeden önceki yedek ve geri dönüş
 
 `sudo leafbot update` yeni sürümü indirdikten sonra sunucuyu durdurur ve verilerini, ayarlarını ve hangi sürümle
-çalıştığını `/var/backups/leafbot/<proje>/` altına yedekler (Docker'da `data` ve `db` birimleri, Docker'sızda veri
-klasörü). Yeni sürüm üç dakika içinde yanıt vermezse (başarısız bir veritabanı geçişi, açılmayan bir sunucu) ya da
+çalıştığını `/var/backups/leafbot/<proje>/` altına yedekler (Docker'da `data` birimi, veritabanı henüz taşınmadıysa
+`db` birimi de; Docker'sızda veri klasörü). Yeni sürüm üç dakika içinde yanıt vermezse (başarısız bir veritabanı geçişi, açılmayan bir sunucu) ya da
 güncelleme yedekten sonra herhangi bir yerde durursa yedek kendiliğinden geri konur: veriler, yeni sürüm onları
 değiştirmiş olabileceği için yedekteki haliyle, sürüm de onları yazan sürümle. Yedek için diskte verinin boyutu
 artı 512 MB yer gerekir; yoksa güncelleme sunucuyu durdurmadan durur.
@@ -142,6 +143,26 @@ artı 512 MB yer gerekir; yoksa güncelleme sunucuyu durdurmadan durur.
 Yeni sürüm çalışıyor ama bir sorun sonradan çıktıysa `sudo leafbot rollback` son yedeği elle geri koyar; o zamandan
 beri sunucuda değişen her şey kaybolur, bu yüzden onay ister (`--yes` sormaz). En yeni üç yedek saklanır. Docker'sız
 kurulumda geri konmadan önceki veri klasörü `data.failed` olarak bir sonraki geri dönüşe kadar kalır.
+
+### PostgreSQL'den taşıma
+
+Sunucu veritabanını veri klasöründe, gömülü olarak (PGlite) tutar; Docker'da da ayrı bir PostgreSQL kapsayıcısı
+çalışmaz. Önceki sürümlerle kurulmuş bir sunucunun verisi `db` birimindeki PostgreSQL'dedir ve ilk açılışta bir kez
+veri klasörüne taşınır:
+
+- `sudo leafbot update` bunu kendisi yapar: eski veritabanını yalnızca bu açılış için başlatır (`postgres`
+  profili), sunucu her tabloyu kopyalayıp iki taraf aynı mı diye satır satır karşılaştırır ve ancak öyleyse açılır.
+  Büyük bir veritabanında bu birkaç dakika sürebilir; betik bekler. Sonra PostgreSQL kapsayıcısı kaldırılır, `db`
+  birimi olduğu gibi kalır. Gerek kalmadığında `docker volume rm <proje>_db` ile silebilirsiniz.
+- Güncellemeden önceki yedek `db` birimini de içerir; `sudo leafbot rollback` önceki sürümü PostgreSQL'iyle geri
+  koyar. Taşımadan sonra yazılanlar o zaman PostgreSQL'de olmaz.
+- Panelden kurulmuş bir sunucuda (Dokploy, Coolify) panel compose'u kendisi çalıştırır: yeni sürümü yayınlamadan önce
+  ortam değişkenlerine `COMPOSE_PROFILES=postgres` ekleyin (`gateway` de varsa `COMPOSE_PROFILES=gateway,postgres`).
+  Taşıma bittikten sonra (kayıtlarda "Veritabanı taşındı") `postgres`'i çıkarıp yeniden yayınlayın. Eklenmezse
+  sunucu boş açılmak yerine durur ve kayıtlarda bunu söyler; veriler yerindedir.
+- Taşındığı, veri klasöründeki `db-moved` dosyasından bilinir; sunucu PostgreSQL'e bir daha bakmaz. Taşımadan sonra
+  daha eski bir sürüm yayınlamak onu donmuş PostgreSQL verisiyle açar.
+- Kendi PostgreSQL sunucunuzu kullanmak isterseniz `DATABASE_URL` verin; o zaman taşıma yapılmaz.
 
 ### Sunucuyu taşıma
 
@@ -522,6 +543,9 @@ Profil Ubuntu 24.04'te denendi. SELinux'un kapsayıcı politikası da bubblewrap
 bir sunucuda denenmedi.
 
 #### Dokploy ve benzeri paneller
+
+Önceki bir sürümden güncelliyorsanız önce "PostgreSQL'den taşıma"ya bakın: ilk yayında `COMPOSE_PROFILES`'a
+`postgres` eklenmelidir.
 
 Panel her yayında depoyu yeniden indirir ve `docker/.env` dosyasını kendi ayarlarından yeniden yazar; bu
 yüzden `--env` kullanmayın. Sunucuya SSH ile bağlanıp betiği panelin indirdiği kopyadan çalıştırın
