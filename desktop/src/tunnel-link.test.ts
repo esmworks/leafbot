@@ -2,7 +2,7 @@ import { TunnelError } from '@leafbot/client/tunnel';
 import { ConnectError } from '@leafbot/client/webrtc';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccountError, type AccountClient, type ServerEntry } from './account';
-import { passing, reconnectDelay, ServerLink, type Live } from './tunnel-link';
+import { encodedIceServers, passing, reconnectDelay, ServerLink, type Live } from './tunnel-link';
 
 const server: ServerEntry = { id: 's1', name: 'Ofis', role: 'owner', publicKey: 'k', seenAt: 1 };
 
@@ -147,5 +147,25 @@ describe('sunucuya açık tünel', () => {
     expect(opens[0]!.live.closed).toBe(true);
     await vi.advanceTimersByTimeAsync(120_000);
     expect(opens).toHaveLength(1);
+  });
+});
+
+describe('TURN bilgisi', () => {
+  it('kullanıcı adını ve şifreyi URL için kodlar, iki nokta ve base64 bozulmasın', () => {
+    const config = encodedIceServers({
+      iceServers: [
+        { urls: ['stun:turn.example:3478'] },
+        { urls: ['turn:turn.example:3478?transport=udp'], username: '1795940316:abc', credential: 'a+b/c=' },
+      ],
+    });
+    expect(config?.iceServers).toEqual([
+      { urls: ['stun:turn.example:3478'] },
+      {
+        urls: ['turn:turn.example:3478?transport=udp'],
+        username: '1795940316%3Aabc',
+        credential: 'a%2Bb%2Fc%3D',
+      },
+    ]);
+    expect(encodedIceServers(undefined)).toBeUndefined();
   });
 });
