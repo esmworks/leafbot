@@ -10,9 +10,11 @@ version is 0.x, a minor release may change the data format or the API; the serve
 - A server runs as much at once as its machine holds. The installer sizes the containers' memory, processors and
   processes, and the number of the bots' desktops, from the machine at every install and update
   (`LEAFBOT_SIZING=manual` keeps numbers set by hand), and the server works out from its own memory how many bot
-  turns and browsers run at once: 3 on a 2 GB server as before, 10 on an 8 GB one, at most 16. On a Linux server a
-  new turn waits while the memory has no room for it, and the chat says "Waiting for the server’s memory"; the first
-  turn always starts. Settings → Usage offers up to 16 at once where the server holds turns back this way.
+  turns run at once: 3 on a 2 GB server as before, 10 on an 8 GB one, at most 16, with as many browsers as fit beside
+  them. On a Linux server a new turn waits while the memory has no room for it, and the chat says "Waiting for the
+  server’s memory"; the first turn always starts. The limit read is the one the server runs under, a container's or,
+  without Docker, its service's, whose process limit now grows with the memory too. Settings → Usage offers up to 16
+  at once where the server holds turns back this way.
 - The server installs without Docker on a small server that runs only Leaf Bot: `install.sh --native` runs the
   release's server bundle (now attached to each release for amd64 and arm64) as a systemd service of its own user,
   with the embedded database in its data folder, Node 22 checked against nodejs.org's SHA-256 list, the bots'

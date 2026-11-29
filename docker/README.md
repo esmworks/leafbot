@@ -337,12 +337,19 @@ kurulum ya da güncellemede yeniden hesaplar; daha büyük bir makineye taşına
 - Bir gigabayt sistem, Docker ve Caddy için kalır. Sunucu (`leafbot`, veritabanı içinde çalışır) kalanın hepsini alır; botların
   bilgisayarı açıksa kalanın yarısını sunucu, yarısını `computer` kapsayıcısı alır.
 - Sunucu, kendi bellek sınırından aynı anda kaç bot turu çalıştıracağını hesaplar: yaklaşık 768 MB kendi payı,
-  her tur için 600 MB, en az 3, en çok 16. 2 GB'lık bir sunucu 3 turda kalır, 8 GB'lık bir sunucu
-  (masaüstleri kapalı) 10 tur çalıştırır. Kişinin kendi bilgisayarında bu sayı 3'tür.
+  her tur için 600 MB, en az 3, en çok 16. Küçük bir sunucuda tur başına tahmin, kalan belleğin üçte birine
+  (en az 256 MB) iner; 2 GB'lık bir sunucu bellek yettikçe 3 tur çalıştırır, 8 GB'lık bir sunucu (masaüstleri
+  kapalı) 10 tur. Kişinin kendi bilgisayarında bu sayı 3'tür.
+- Aynı anda açık tarayıcı sayısı, her birine bir tarayıcıyla sığan tur sayısıdır (tarayıcı başına yaklaşık
+  350 MB; en az 2, en çok tur sayısı kadar): 8 GB'lık bir sunucuda 6. Sınır dolunca en uzun süredir
+  kullanılmayan boştaki tarayıcı kapanır.
+- Sınır, sunucunun gerçekten bağlı olduğu cgroup'tan okunur: kapsayıcının `mem_limit`'i ya da Docker'sız
+  kurulumda servisin `MemoryMax`'ı (belleğin %80'i).
 - **Bellek kapısı:** Linux sunucuda, bellekte yeni bir tura yer yoksa tur kuyrukta bekler ve sohbette
-  "Sunucunun belleğini bekliyor" yazar. Hiçbir tur çalışmıyorsa ilk tur her durumda başlar. Kapı belleğin
-  onda birini (en az 320 MB) boş bırakır, son 90 saniyede başlayan turları henüz büyümemiş sayıp yer ayırır ve
-  çekilebilir dosya önbelleğini boş sayar.
+  "Sunucunun belleğini bekliyor" yazar. Hiçbir tur ya da konuşma özetlemesi çalışmıyorsa ilk tur her durumda
+  başlar. Kapı belleğin yüzde beşini (en az 128 MB) boş bırakır, son 90 saniyede başlayan turları henüz
+  büyümemiş sayıp yer ayırır (biten ya da başlamayan turun yeri hemen geri verilir) ve çekilebilir dosya
+  önbelleğini boş sayar.
 - Masaüstü sayısı `computer` kapsayıcısının belleğinden gelir: her gigabayta bir masaüstü, en çok 16.
 - Ayarlar → Kullanım'daki "aynı anda" seçimi, bellek kapısı açıkken 16'ya, kapalıyken 10'a kadar gider.
 
@@ -359,8 +366,8 @@ dokunmaz. Sunucuyu ayarlayan değerler kendi başına da verilebilir; verilmeyen
 | `LEAFBOT_TURN_MEMORY_MB`                                                 | Bir turun bellek tahmini (varsayılan 600)                       |
 | `LEAFBOT_MEMORY_GATE`                                                    | `0` bellek kapısını kapatır                                     |
 
-Docker'sız kurulumda (`--native`) kapsayıcı yoktur; sunucu makinenin belleğine bakar ve son dört değişken aynı
-işi görür.
+Docker'sız kurulumda (`--native`) kapsayıcı yoktur; sunucu servisin sınırına bakar, son dört değişken aynı işi
+görür ve servisin süreç sınırı (`TasksMax`) da bellekten hesaplanır.
 
 ## Kişi başında değilken
 

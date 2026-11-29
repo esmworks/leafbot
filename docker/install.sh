@@ -1419,9 +1419,27 @@ write_server_env() {
 # The firewall first, then the server, which does not start without it. The hardening leaves user
 # namespaces and /proc alone: the bots' sandboxes need both (ProtectKernelTunables and the like put
 # mounts over /proc that keep a sandbox from mounting its own).
+# Processes and threads the native service may have: the same measure as the Docker server's
+# (a third of its memory in megabytes), since the server runs as many turns as its memory holds and
+# each turn's engine, tools and browser count here; LEAFBOT_SIZING=manual with LEAFBOT_SERVER_PIDS
+# set keeps a number of one's own.
+native_tasks() {
+  local mem_mb tasks
+  tasks=$(get_env LEAFBOT_SERVER_PIDS)
+  if [ "$(get_env LEAFBOT_SIZING)" = manual ] && [ -n "$tasks" ]; then
+    printf '%s' "$tasks"
+    return
+  fi
+  mem_mb=$(($(sed -n 's/^MemTotal:[[:space:]]*\([0-9]*\).*/\1/p' /proc/meminfo) / 1024))
+  # The service may use 80% of the memory (MemoryMax below).
+  tasks=$((mem_mb * 8 / 10 / 3))
+  printf '%s' "$((tasks > 512 ? tasks : 512))"
+}
+
 write_native_units() {
-  local name unit fw rt home apparmor host_ports
+  local name unit fw rt home apparmor host_ports tasks
   name=$(native_name)
+  tasks=$(native_tasks)
   unit=$(server_unit)
   fw=$(firewall_unit)
   rt=$(runtime_dir)
@@ -1467,7 +1485,7 @@ Restart=always
 RestartSec=5
 TimeoutStopSec=60
 MemoryMax=80%
-TasksMax=512
+TasksMax=$tasks
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict

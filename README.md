@@ -545,40 +545,40 @@ Agents that speak MCP (Claude Code, Claude Desktop and others) can reach the bot
 
 The server reads these environment variables:
 
-| Variable                        | Default             | Purpose                                                                 |
-| ------------------------------- | ------------------- | ----------------------------------------------------------------------- |
-| `LEAFBOT_HOST`                  | `127.0.0.1`         | Address to listen on                                                    |
-| `LEAFBOT_PORT`                  | `4319`              | Port to listen on                                                       |
-| `LEAFBOT_DATA_DIR`              | `./data`            | Bot workspaces, access key, vault key and the embedded database         |
-| `DATABASE_URL`                  | —                   | `postgres://…` connection string; unset means embedded PGlite           |
-| `LEAFBOT_ACCESS_KEY`            | generated           | Key for signing in and scripts on the server's own computer             |
-| `LEAFBOT_ALLOWED_HOSTS`         | —                   | Comma-separated host names accepted besides loopback                    |
-| `LEAFBOT_ALLOWED_ORIGINS`       | —                   | Comma-separated extra browser origins                                   |
-| `LEAFBOT_SECURE_COOKIES`        | `0`                 | `1` when served over HTTPS                                              |
-| `LEAFBOT_PUBLIC_URL`            | —                   | Public address for routine webhooks and sign-in callbacks               |
-| `LEAFBOT_PROXY_SECRET`          | —                   | Secret the reverse proxy sends, so its `X-Forwarded-For` is trusted     |
-| `LEAFBOT_APP_DIR`               | `app/dist` if built | Built web UI to serve                                                   |
-| `LEAFBOT_CLAUDE_MODEL`          | —                   | Default Claude model                                                    |
-| `LEAFBOT_MAX_TURNS`             | from memory         | Bot turns running at once; 3 on a person's own computer                 |
-| `LEAFBOT_TURN_MEMORY_MB`        | `600`               | Memory one turn is reckoned to take, for sizing and the memory gate     |
-| `LEAFBOT_MEMORY_GATE`           | on (Linux server)   | `0` stops holding new turns while the server's memory has no room       |
-| `LEAFBOT_UNATTENDED_HOURS`      | `12`                | How long an approval opened by a routine or another bot waits (max 576) |
-| `LEAFBOT_MCP_TIMEOUT_SECONDS`   | `300`               | How long a connected app's tool call may run (10–3600)                  |
-| `LEAFBOT_TURN_STALL_MINUTES`    | `10`                | How long a bot may stay silent before its turn is stopped (2–240)       |
-| `LEAFBOT_BROWSER`               | detected            | Chrome, Edge or Chromium executable for the bots' browsers              |
-| `LEAFBOT_BROWSER_SANDBOX`       | `1`                 | `0` turns off Chromium's own sandbox where it cannot start              |
-| `LEAFBOT_MAX_BROWSERS`          | from memory         | Browsers open at once; 3 on a person's own computer                     |
-| `LEAFBOT_BROWSER_LOCAL_HOSTS`   | —                   | Private-network hosts the bots' browsers may reach (comma-separated)    |
-| `LEAFBOT_EGRESS_PROXY`          | —                   | Proxy the bots' browsers go out through, such as `socks5://host:1080`   |
-| `LEAFBOT_COMPUTER_URL`          | —                   | URL of the computer service; unset means no per-bot desktops            |
-| `LEAFBOT_COMPUTER_TOKEN`        | —                   | Shared secret with the computer service (at least 32 characters)        |
-| `LEAFBOT_COMPUTER_IDLE_MINUTES` | `15`                | An unwatched, unused desktop goes to sleep after this long              |
-| `LEAFBOT_TELEGRAM_API`          | Telegram's own      | Address of a self-hosted Telegram Bot API server, if one is used        |
-| `LEAFBOT_SLACK_API`             | Slack's own         | Address of Slack's Web API; only tests change it                        |
-| `LEAFBOT_DISCORD_API`           | Discord's own       | Address of Discord's API with its version; only tests change it         |
-| `LEAFBOT_MODEL_CATALOG_URL`     | models.dev          | Public model catalog for model names and new models; `off` turns it off |
-| `LEAFBOT_LOG`                   | —                   | `1` turns on request logging                                            |
-| `LEAFBOT_SERVER_NAME`           | the computer's name | What your Leaf Bot account lists the server as when it signs in         |
+| Variable                        | Default                       | Purpose                                                                       |
+| ------------------------------- | ----------------------------- | ----------------------------------------------------------------------------- |
+| `LEAFBOT_HOST`                  | `127.0.0.1`                   | Address to listen on                                                          |
+| `LEAFBOT_PORT`                  | `4319`                        | Port to listen on                                                             |
+| `LEAFBOT_DATA_DIR`              | `./data`                      | Bot workspaces, access key, vault key and the embedded database               |
+| `DATABASE_URL`                  | —                             | `postgres://…` connection string; unset means embedded PGlite                 |
+| `LEAFBOT_ACCESS_KEY`            | generated                     | Key for signing in and scripts on the server's own computer                   |
+| `LEAFBOT_ALLOWED_HOSTS`         | —                             | Comma-separated host names accepted besides loopback                          |
+| `LEAFBOT_ALLOWED_ORIGINS`       | —                             | Comma-separated extra browser origins                                         |
+| `LEAFBOT_SECURE_COOKIES`        | `0`                           | `1` when served over HTTPS                                                    |
+| `LEAFBOT_PUBLIC_URL`            | —                             | Public address for routine webhooks and sign-in callbacks                     |
+| `LEAFBOT_PROXY_SECRET`          | —                             | Secret the reverse proxy sends, so its `X-Forwarded-For` is trusted           |
+| `LEAFBOT_APP_DIR`               | `app/dist` if built           | Built web UI to serve                                                         |
+| `LEAFBOT_CLAUDE_MODEL`          | —                             | Default Claude model                                                          |
+| `LEAFBOT_MAX_TURNS`             | from memory                   | Bot turns running at once; 3 on a person's own computer                       |
+| `LEAFBOT_TURN_MEMORY_MB`        | `600`, less on a small server | Memory one turn is reckoned to take, for sizing and the memory gate           |
+| `LEAFBOT_MEMORY_GATE`           | on (Linux server)             | `0` stops holding new turns while the server's memory has no room             |
+| `LEAFBOT_UNATTENDED_HOURS`      | `12`                          | How long an approval opened by a routine or another bot waits (max 576)       |
+| `LEAFBOT_MCP_TIMEOUT_SECONDS`   | `300`                         | How long a connected app's tool call may run (10–3600)                        |
+| `LEAFBOT_TURN_STALL_MINUTES`    | `10`                          | How long a bot may stay silent before its turn is stopped (2–240)             |
+| `LEAFBOT_BROWSER`               | detected                      | Chrome, Edge or Chromium executable for the bots' browsers                    |
+| `LEAFBOT_BROWSER_SANDBOX`       | `1`                           | `0` turns off Chromium's own sandbox where it cannot start                    |
+| `LEAFBOT_MAX_BROWSERS`          | from memory                   | Browsers open at once (turns that fit with one each); 3 on one's own computer |
+| `LEAFBOT_BROWSER_LOCAL_HOSTS`   | —                             | Private-network hosts the bots' browsers may reach (comma-separated)          |
+| `LEAFBOT_EGRESS_PROXY`          | —                             | Proxy the bots' browsers go out through, such as `socks5://host:1080`         |
+| `LEAFBOT_COMPUTER_URL`          | —                             | URL of the computer service; unset means no per-bot desktops                  |
+| `LEAFBOT_COMPUTER_TOKEN`        | —                             | Shared secret with the computer service (at least 32 characters)              |
+| `LEAFBOT_COMPUTER_IDLE_MINUTES` | `15`                          | An unwatched, unused desktop goes to sleep after this long                    |
+| `LEAFBOT_TELEGRAM_API`          | Telegram's own                | Address of a self-hosted Telegram Bot API server, if one is used              |
+| `LEAFBOT_SLACK_API`             | Slack's own                   | Address of Slack's Web API; only tests change it                              |
+| `LEAFBOT_DISCORD_API`           | Discord's own                 | Address of Discord's API with its version; only tests change it               |
+| `LEAFBOT_MODEL_CATALOG_URL`     | models.dev                    | Public model catalog for model names and new models; `off` turns it off       |
+| `LEAFBOT_LOG`                   | —                             | `1` turns on request logging                                                  |
+| `LEAFBOT_SERVER_NAME`           | the computer's name           | What your Leaf Bot account lists the server as when it signs in               |
 
 Model provider keys and the Claude token are entered in the app, stored encrypted in the database and never read from
 the server's environment.
