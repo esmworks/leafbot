@@ -37,14 +37,19 @@ export function useWaitingCards(every: number) {
   return { waiting, loaded: query.data !== undefined, refetch: query.refetch };
 }
 
-export type CardAnswer = { id: string; decision: 'allow' | 'deny'; answer?: string };
+/** `answers` holds one answer per question on a card that asks several. */
+export type CardAnswer = { id: string; decision: 'allow' | 'deny'; answer?: string; answers?: string[] };
 
 /** Answers a card; the list is fetched again once the server took it. A failure is a toast unless `onError` shows it. */
 export function useAnswerCard(onDone?: () => void, onError?: (e: Error) => void) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (d: CardAnswer) =>
-      api.answer(d.id, { decision: d.decision, ...(d.answer !== undefined && { answer: d.answer }) }),
+      api.answer(d.id, {
+        decision: d.decision,
+        ...(d.answer !== undefined && { answer: d.answer }),
+        ...(d.answers !== undefined && { answers: d.answers }),
+      }),
     onSuccess: () => {
       onDone?.();
       return qc.invalidateQueries({ queryKey: ['approvals'] });
