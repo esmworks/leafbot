@@ -95,6 +95,13 @@ export const LOCAL_SERVERS = [
 ] as const;
 /** A local server answers at once or not at all. */
 const PROBE_TIMEOUT = 1_500;
+/** Loading a large model from a slow disk takes a while; the request after it would wait as long. */
+const LOAD_TIMEOUT = 180_000;
+/** How long the window an Ollama model runs with is trusted before it is asked again. */
+const WINDOW_TTL = 60_000;
+
+/** An Ollama model name as `/api/ps` and `/v1/models` give it, with the default tag left off. */
+const bareModel = (v: unknown) => (typeof v === 'string' && v ? v.replace(/:latest$/, '') : null);
 
 /** `https://host/v1/` → `https://host/v1`; null for anything but an http(s) address. */
 export function endpointUrl(raw: string): string | null {
@@ -129,6 +136,9 @@ export function keySafeAt(baseUrl: string): boolean {
  * a short hint, no app tool reads them, and the engine passes a key only to its own provider.
  */
 export class ProviderKeyService {
+  /** The window each Ollama model was last seen running with, by endpoint address and model. */
+  private windows = new Map<string, { window: number | null; at: number }>();
+
   constructor(
     private ctx: Ctx,
     private vault: VaultService,
@@ -570,6 +580,63 @@ export class ProviderKeyService {
   async takesTools(provider: string, id: string): Promise<boolean> {
     const e = await this.endpoint(provider);
     return e?.meta?.[id]?.tools !== false;
+  }
+
+  /**
+   * The context window an Ollama model runs with, as the server reports it once the model is in
+   * memory; null for any other server, or an Ollama too old to say. Ollama picks the window when it
+   * loads a model (4k, 32k or 256k by the graphics memory, unless `OLLAMA_CONTEXT_LENGTH` or the
+   * model sets one), and its OpenAI-compatible API has no field to ask for another. A longer request
+   * is not refused: Ollama drops the oldest messages, or cuts the start of the prompt, and says so
+   * only in its own log. Finding out loads the model, which the request after it would do anyway,
+   * so this is asked only right before a request.
+   */
+  async liveWindow(provider: string, id: string): Promise<number | null> {
+    const e = await this.endpoint(provider);
+    // Ollama serves plain http on the person's own machine or network; hosted providers are not asked.
+    if (!e?.baseUrl.startsWith('http://')) return null;
+    const key = `${e.baseUrl}\n${id}`;
+    const kept = this.windows.get(key);
+    if (kept && Date.now() - kept.at < WINDOW_TTL) return kept.window;
+    const window = await this.readWindow(e.baseUrl.replace(/\/v1$/, ''), id).catch(() => null);
+    this.windows.set(key, { window, at: Date.now() });
+    return window;
+  }
+
+  private async readWindow(root: string, id: string): Promise<number | null> {
+    const ask = (path: string, timeout: number, body?: unknown) =>
+      this.fetcher(`${root}${path}`, {
+        ...(body !== undefined && {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+        signal: AbortSignal.timeout(timeout),
+        redirect: 'error',
+      });
+    // The model as the server has it in memory; false when it is not loaded, null when the server is no Ollama.
+    const running = async () => {
+      const res = await ask('/api/ps', PROBE_TIMEOUT);
+      const body = res.ok ? ((await res.json().catch(() => null)) as { models?: unknown } | null) : null;
+      if (!Array.isArray(body?.models)) return null;
+      const want = bareModel(id);
+      return (
+        (body.models as Record<string, unknown>[]).find(
+          (m) => bareModel(m?.name) === want || bareModel(m?.model) === want,
+        ) ?? false
+      );
+    };
+    let found = await running();
+    if (found === null) return null;
+    if (found === false) {
+      // An empty prompt only loads the model, with the window a chat request through `/v1` gets too.
+      const load = await ask('/api/generate', LOAD_TIMEOUT, { model: id, prompt: '', stream: false });
+      await load.text().catch(() => '');
+      if (!load.ok) return null;
+      found = await running();
+      if (!found) return null;
+    }
+    return posInt(found.context_length) ?? null;
   }
 
   /**
