@@ -149,9 +149,6 @@ gerçek bir panelde denenmedi.
 
 ### Panelin olduğu sunucuda
 
-Bu bölüm 0.10.4'ten sonraki ilk sürümle gelir. Komut her zaman en son sürümü kurar; o sürüm çıkana kadar 80 ve 443
-doluyken kurulum durur ve `--no-web` tanınmaz.
-
 Dokploy, Coolify ya da bir web sunucusu (nginx, Apache) 80 ve 443 numaralı bağlantı noktalarını kullanıyorsa ve
 Docker'a kurulursa aynı komut (hesaptan kurulum koduyla olanı da) Leaf Bot'u o programın yanına, ona dokunmadan
 kurar:
