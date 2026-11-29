@@ -14,8 +14,8 @@ import { ApiError } from '@/lib/api';
 import { nav } from '@/lib/nav';
 import { useViewingThread } from '@/lib/push';
 import { useBots, useMainThread, useSummaries, useThreads } from '@/lib/queries';
-import { useSeen, markSeen } from '@/lib/seen';
-import { useServer } from '@/lib/server';
+import { markSeen, syncSeen, useSeen } from '@/lib/seen';
+import { useApi, useServer } from '@/lib/server';
 import { useColors } from '@/lib/theme';
 
 /** A bot's conversation: its main one, or the one the route names. */
@@ -63,14 +63,19 @@ export default function Chat() {
 
   // What the person had read of this bot when its chat opened: the line above the first reply
   // after it marks where the new ones start. Taken once, before opening marks them read.
+  const api = useApi();
   const seen = useSeen(origin!);
   const loaded = seen !== undefined;
   const [readUntil, setReadUntil] = useState<string | null | undefined>(undefined);
   if (loaded && readUntil === undefined) setReadUntil(seen?.[botId] ?? null);
   useEffect(() => {
     // Replies that arrive while the conversation is open count as read.
-    if (loaded && repliedAt) markSeen(origin!, botId, repliedAt);
-  }, [loaded, repliedAt, origin, botId]);
+    // Opened straight from a notice, the bot list may not have run yet: the marks are brought in
+    // here too, so this one reaches the server when it keeps them.
+    if (!loaded || !repliedAt || !summaries.data) return;
+    syncSeen(origin!, summaries.data);
+    markSeen(origin!, botId, repliedAt, api.markRead);
+  }, [loaded, repliedAt, summaries.data, origin, botId, api]);
 
   const retry = () => {
     void bots.refetch();

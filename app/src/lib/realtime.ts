@@ -161,6 +161,10 @@ function refresh(qc: QueryClient, e: RefreshScope) {
     case 'memory':
       inv('memory');
       break;
+    case 'reads':
+      // Read, or set back to unread, on another device of the person.
+      inv('summaries');
+      break;
     case 'routineMade': {
       // Set up while the person may be reading something else; the routine is a click away.
       const open = useUi.getState().routine;

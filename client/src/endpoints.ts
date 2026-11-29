@@ -481,6 +481,9 @@ export function endpoints(send: Transport, base = '') {
     deleteBot: (id: string) => http.del<{ ok: true }>(`/api/bots/${id}`),
     moveBot: (id: string, to: BotMove) => http.post<Bot>(`/api/bots/${id}/move`, to),
     summaries: () => http.get<BotSummary[]>('/api/summaries'),
+    /** Marks bots read up to a reply, or back to unread (null), on every device of the person. */
+    markRead: (marks: { botId: string; at: string | null }[]) =>
+      http.post<{ ok: true }>('/api/reads', { marks }),
     skills: () => http.get<Skill[]>('/api/skills'),
     createSkill: (input: SkillCreate) => http.post<Skill>('/api/skills', input),
     updateSkill: (id: string, patch: SkillUpdate) => http.patch<Skill>(`/api/skills/${id}`, patch),

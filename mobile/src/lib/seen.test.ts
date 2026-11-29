@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: {} }));
 
-const { isUnread, markRead, nextSeen, unreadBots } = await import('./seen');
+const { isUnread, markRead, nextSeen, sharedSeen, unreadBots } = await import('./seen');
 
 describe('seen', () => {
   it('marks a bot unread only after a reply the person has not seen', () => {
@@ -41,5 +41,15 @@ describe('seen', () => {
     expect(unreadBots(list, null)).toEqual([]);
     expect(unreadBots(list, { b1: 'a', b2: 'a' })).toEqual(['b1']);
     expect(unreadBots(list, {})).toEqual(['b1', 'b2']);
+  });
+
+  it("uses the server's marks for every device, with those still being sent on top", () => {
+    const list = [
+      { botId: 'b1', repliedAt: 'y', readAt: 'x' },
+      { botId: 'b2', repliedAt: 'y', readAt: null },
+    ];
+    expect(sharedSeen(list)).toEqual({ b1: 'x', b2: '' });
+    expect(sharedSeen(list, new Map([['b2', 'y']]))).toEqual({ b1: 'x', b2: 'y' });
+    expect(unreadBots(list, sharedSeen(list))).toEqual(['b1', 'b2']);
   });
 });

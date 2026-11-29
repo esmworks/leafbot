@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badgeCount, isUnread, nextSeen, replyElsewhere, titleWithCount } from './unread';
+import { badgeCount, isUnread, nextSeen, replyElsewhere, sharedSeen, titleWithCount } from './unread';
 
 const s = (botId: string, repliedAt: string | null) => ({ botId, repliedAt });
 
@@ -41,5 +41,19 @@ describe('okunmamış yanıtlar', () => {
     expect(replyElsewhere(reply, { id: 'ana', updatedAt: '2026-11-16T10:05:00.000Z' }, {})).toBeNull();
     expect(replyElsewhere({ repliedAt: null, repliedThreadId: null }, open, {})).toBeNull();
     expect(replyElsewhere(undefined, open, {})).toBeNull();
+  });
+
+  it('sunucunun tuttuğu işaretleri kullanır, yolda olanı üstüne koyar', () => {
+    const list = [
+      { botId: 'a', readAt: '2026-11-01T10:00:00.000Z' },
+      { botId: 'b', readAt: null },
+    ];
+    expect(sharedSeen(list)).toEqual({ a: '2026-11-01T10:00:00.000Z', b: '' });
+    expect(sharedSeen(list, new Map([['b', '2026-11-01T11:00:00.000Z']]))).toEqual({
+      a: '2026-11-01T10:00:00.000Z',
+      b: '2026-11-01T11:00:00.000Z',
+    });
+    // Set back to unread here while the server still has it read.
+    expect(sharedSeen(list, new Map([['a', '']]))).toEqual({ a: '', b: '' });
   });
 });

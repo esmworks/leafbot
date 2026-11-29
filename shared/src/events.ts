@@ -33,7 +33,9 @@ export type RefreshScope =
   | { scope: 'info' }
   | { scope: 'people' }
   /** The Claude plan's usage windows changed, as a turn heard them. */
-  | { scope: 'plan' };
+  | { scope: 'plan' }
+  /** The person read a bot, or set one back to unread, on one of their devices. Sent to them alone. */
+  | { scope: 'reads'; userId: string };
 
 export interface HelloEvent {
   bootId: string;
