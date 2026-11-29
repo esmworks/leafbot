@@ -52,6 +52,16 @@ The release tagged 0.11.1 was never published: a check failed on its tag before 
 
 ### Changed
 
+- On a Mac, the bots of this computer's server browse in the desktop app's own Chromium instead of a headless Chrome
+  the server starts. Each bot's browser is a hidden window of the app with storage of its own, which sites see as a browser
+  with a window: it names itself as Chrome of the same version (no Electron or app name), sends the client-hint
+  headers its pages report (and the high-entropy ones a site asks for with `Accept-CH`), keeps `navigator.webdriver`
+  false, and is driven as the bots' desktops are, without the DevTools Runtime domain and with the server's scripts in
+  an isolated world. It leaves through the server's own proxy, this computer's addresses too. "Open in a window" now
+  shows that same window, with its tabs and sign-ins, for signing in by hand; closing it or pressing Done hides it
+  again. Removing a bot forgets its browser's storage in the app. While the window is shown, a sign-in pop-up opens in front too. Sign-ins kept in the bots' earlier
+  Chrome profiles do not carry over. A server not started by the app, or an app whose browser does not answer, starts Chrome itself
+  as before.
 - The desktop app has one window for every server. This computer's server is the first in the list, as "This
   computer", above the account's other servers, and opens on this computer directly (no relay or account in between),
   so it works offline too. The menu bar's "This computer" and "Account servers" items are gone.
