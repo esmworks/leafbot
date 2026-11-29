@@ -159,6 +159,68 @@ describe('botlar arası', () => {
     expect(job.body.job.status).toBe('stopped');
   });
 
+  it('kişi tek bir işi durdurunca yalnız o iş durur; aynı turdaki öbür iş sürer ve gönderen kişinin durdurduğunu okur', async () => {
+    const g = await group('Ekip');
+    const a = await t.bot({ name: 'Ali', groupId: g.id });
+    const b = await t.bot({ name: 'Ayşe', groupId: g.id });
+    const c = await t.bot({ name: 'Can', groupId: g.id });
+    const ta = await main(a.id);
+    await t.send(
+      ta.id,
+      '[araç:bot_send {"bot":"Ayşe","message":"[bekle:5000] uzun iş"}] [araç:bot_send {"bot":"Can","message":"[bekle:800] kısa iş"}]',
+    );
+    await waitFor(async () => t.engine.requests.some((r) => r.botId === b.id));
+    await waitFor(async () => t.engine.requests.some((r) => r.botId === c.id));
+    const markers = (await t.messages(ta.id)).filter((m) => m.role === 'marker');
+    const jobOf = (botId: string) =>
+      (markers.find((m) => m.props.peerBotId === botId)!.props as { jobId: string }).jobId;
+
+    const r = await t.api<{ stopped: boolean }>('POST', `/api/jobs/${jobOf(b.id)}/stop`);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ stopped: true });
+    await waitFor(async () => (await t.services.jobs.get(jobOf(b.id))).status === 'stopped');
+    // Can's request goes on: the stop reached only Ayşe's.
+    expect((await t.services.jobs.get(jobOf(c.id))).status).toBe('pending');
+
+    await t.services.turns.idle(5000);
+    expect((await t.services.jobs.get(jobOf(c.id))).status).toBe('done');
+    // Ali reads both answers in one turn, and that the person stopped Ayşe's.
+    const replies = t.engine.requests.filter((x) => x.botId === a.id && x.prompt.includes('cevap verdi'));
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!.prompt).toContain('kişi bu isteği sohbetten durdurdu');
+    expect(replies[0]!.prompt).toContain('Can cevap verdi');
+  });
+
+  it('bir işi yalnız geldiği sohbeti durdurabilen durdurur; hedefin tarafını gören durduramaz', async () => {
+    const mert = await t.person('mert');
+    const outsider = await t.person('zeynep');
+    // Mert's bot asks, in the owner's conversation with it, so the exchange is kept for Mert.
+    const a = (await mert.api<Bot>('POST', '/api/bots', { name: 'Ali' })).body;
+    await mert.api('PUT', `/api/bots/${a.id}/access`, { everyone: 'chat', people: {} });
+    const b = await t.bot({ name: 'Ayşe' });
+    const ta = await main(a.id);
+    const job = await t.services.jobs.send({
+      from: a,
+      to: b,
+      fromThreadId: ta.id,
+      parentJobId: null,
+      text: '[bekle:5000] uzun iş',
+      kind: 'send',
+    });
+    await waitFor(async () => t.engine.requests.some((r) => r.botId === b.id));
+
+    // Mert reads the exchange from Ayşe's side but cannot stop it: the asking conversation is not his.
+    expect((await mert.api('GET', `/api/jobs/${job.id}`)).status).toBe(200);
+    expect((await mert.api('POST', `/api/jobs/${job.id}/stop`)).status).toBe(404);
+    expect((await outsider.api('POST', `/api/jobs/${job.id}/stop`)).status).toBe(404);
+    expect((await t.services.jobs.get(job.id)).status).toBe('pending');
+
+    const r = await t.api<{ stopped: boolean }>('POST', `/api/jobs/${job.id}/stop`);
+    expect(r.body).toEqual({ stopped: true });
+    await t.services.turns.idle(3000);
+    expect((await t.services.jobs.get(job.id)).status).toBe('stopped');
+  });
+
   it('cevap beklemeyen bildirim hedefe ulaşır ama cevabı gönderene dönmez', async () => {
     const g = await group('Ekip');
     const a = await t.bot({ name: 'Ali', groupId: g.id });

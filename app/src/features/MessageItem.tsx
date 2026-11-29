@@ -101,6 +101,7 @@ import { ChatCard } from './ChatCard';
 import { McpAppView } from './McpAppView';
 import { EmailApprovalCard } from './EmailApproval';
 import { PersonJobCard } from './PersonJobCard';
+import { HandOffOpener, StopHandOff, type HandOffProps } from './HandOffs';
 import { speechSupported, toggleSpeech, useServerVoice, useSpeech } from '@/lib/speech';
 import { useOutbox } from '@/lib/outbox';
 import { useUi } from '@/lib/store';
@@ -1614,8 +1615,18 @@ function Marker({ m, bots }: { m: Message; bots: Map<string, Bot> }) {
   const t = useT();
   const dock = useContext(CardDock);
   const [chosen, setChosen] = useState<boolean | null>(null);
-  const props = m.props as { jobId?: string; peerBotId?: string; count?: number; replied?: boolean };
+  const props = m.props as HandOffProps;
   const peer = props.peerBotId ? bots.get(props.peerBotId) : undefined;
+  // Asked from the row over the message box, the line opens; the conversation scrolls to it. Only
+  // an ask made while the line is shown opens it: one made before (the person left the conversation
+  // and came back, or the line was drawn again) is already answered.
+  const ask = useContext(HandOffOpener);
+  const asked = ask && ask.jobId === props.jobId ? ask.n : 0;
+  const [opened, setOpened] = useState(asked);
+  if (asked && asked !== opened) {
+    setOpened(asked);
+    setChosen(true);
+  }
   const { data: approvals } = useApprovals();
   // While the other bot works on it and has a card waiting somewhere, the exchange is read anyway:
   // the card may be in there.
@@ -1649,35 +1660,41 @@ function Marker({ m, bots }: { m: Message; bots: Map<string, Bot> }) {
   // counted the pair's whole history.
   const said = job.data?.messages.filter((x) => x.role === 'user' || x.role === 'assistant').length;
   return (
-    <div className="flex flex-col items-center">
-      <button
-        onClick={() => setChosen(!open)}
-        className="wallpaper-chip flex items-center gap-2 rounded-full px-3 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-      >
-        <span>{t('message.count', { count: said || props.count || 1 })}</span>
-        <span>·</span>
-        {peer && (
-          <BotAvatar
-            avatar={peer.avatar}
-            material={peer.material}
-            color={peer.color}
-            seed={peer.id}
-            size={18}
-          />
+    <div className="flex flex-col items-center" data-job-id={props.jobId}>
+      <div className="flex items-center gap-1">
+        <button
+          onClick={() => setChosen(!open)}
+          className="wallpaper-chip flex items-center gap-2 rounded-full px-3 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <span>{t('message.count', { count: said || props.count || 1 })}</span>
+          <span>·</span>
+          {peer && (
+            <BotAvatar
+              avatar={peer.avatar}
+              material={peer.material}
+              color={peer.color}
+              seed={peer.id}
+              size={18}
+            />
+          )}
+          <span className="font-medium">{peer?.name ?? t('common.bot')}</span>
+          {waiting > 0 ? (
+            <span
+              className="flex size-4 items-center justify-center rounded-full bg-amber-500 text-[10px] font-bold text-black"
+              aria-label={t('chat.waitingCards', { count: waiting })}
+            >
+              {waiting}
+            </span>
+          ) : (
+            !props.replied && <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
+          )}
+          <ChevronDown className={cn('size-4 transition-transform', open && 'rotate-180')} />
+        </button>
+        {/* Stops only this hand-off; the conversation it came from goes on. */}
+        {props.jobId && !props.replied && (
+          <StopHandOff jobId={props.jobId} name={peer?.name ?? t('common.bot')} className="wallpaper-chip" />
         )}
-        <span className="font-medium">{peer?.name ?? t('common.bot')}</span>
-        {waiting > 0 ? (
-          <span
-            className="flex size-4 items-center justify-center rounded-full bg-amber-500 text-[10px] font-bold text-black"
-            aria-label={t('chat.waitingCards', { count: waiting })}
-          >
-            {waiting}
-          </span>
-        ) : (
-          !props.replied && <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
-        )}
-        <ChevronDown className={cn('size-4 transition-transform', open && 'rotate-180')} />
-      </button>
+      </div>
       <AnimatePresence initial={false}>
         {open && (
           <motion.div
