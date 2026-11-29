@@ -1,15 +1,22 @@
-import { cardPlace, questionItems, type Approval, type Bot } from '@leafbot/shared';
-import { Check, ChevronLeft, ChevronRight, ArrowUp } from 'lucide-react';
+import { cardPlace, joinPicks, questionItems, splitPicks, type Approval, type Bot } from '@leafbot/shared';
+import { Check, ChevronLeft, ChevronRight, ArrowUp, X } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { BotAvatar } from '@/components/BotAvatar';
 import { useLocale, useT } from '@/i18n';
 import { desktop } from '@/lib/desktop';
-import { islandLayout, islandShapeOf, newArrivals, type IslandMode } from '@/lib/island';
+import {
+  afterAnswer,
+  islandCardKind,
+  islandLayout,
+  islandShapeOf,
+  newArrivals,
+  type IslandMode,
+} from '@/lib/island';
 import { useBots } from '@/lib/queries';
 import { cn } from '@/lib/utils';
-import { cardOf, cardText, useAnswerCard, useWaitingCards } from './waitingCards';
+import { cardText, useAnswerCard, useWaitingCards } from './waitingCards';
 
 /** How long a card that just arrived is shown in the small shape before it folds back. */
 const PEEK_MS = 6000;
@@ -38,7 +45,6 @@ export function Island() {
   const { waiting, loaded, refetch } = useWaitingCards(POLL_MS);
   const [mode, setMode] = useState<IslandMode>('compact');
   const [index, setIndex] = useState(0);
-  const [draft, setDraft] = useState('');
   const [peekId, setPeekId] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const seen = useRef<Set<string> | null>(null);
@@ -143,7 +149,6 @@ export function Island() {
 
   const answer = useAnswerCard(
     () => {
-      setDraft('');
       setFailed(false);
       if (waiting.length <= 1) {
         setMode('sent');
@@ -163,7 +168,6 @@ export function Island() {
     void desktop?.islandRelease?.();
   };
   const move = (by: number) => {
-    setDraft('');
     setFailed(false);
     setIndex((i) => Math.max(0, Math.min(waiting.length - 1, i + by)));
   };
@@ -171,12 +175,9 @@ export function Island() {
     fold();
     void desktop?.openThread?.(cardPlace(a).threadId);
   };
-  const choose = (a: Approval, option: string) =>
-    answer.mutate({ id: a.id, decision: 'allow', answer: option });
   const decide = (a: Approval, decision: 'allow' | 'deny') => answer.mutate({ id: a.id, decision });
-  const send = (a: Approval) => {
-    if (draft.trim()) answer.mutate({ id: a.id, decision: 'allow', answer: draft.trim() });
-  };
+  const reply = (a: Approval, d: { answer?: string; answers?: string[] }) =>
+    answer.mutate({ id: a.id, decision: 'allow', ...d });
 
   useEffect(() => {
     if (mode !== 'open') return;
@@ -184,7 +185,7 @@ export function Island() {
       const typing = document.activeElement === inputRef.current;
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (typing && draft) inputRef.current?.blur();
+        if (typing && inputRef.current?.value) inputRef.current.blur();
         else fold();
         return;
       }
@@ -195,19 +196,15 @@ export function Island() {
         move(e.key === 'ArrowRight' ? 1 : -1);
         return;
       }
-      const card = cardOf(current);
+      // A question's own keys are taken by its card (`QuestionSteps`).
+      const kind = islandCardKind(current.kind);
       const n = Number(e.key);
-      if (card.kind === 'tool' && (n === 1 || n === 2)) {
+      if (kind === 'tool' && (n === 1 || n === 2)) {
         e.preventDefault();
         decide(current, n === 1 ? 'allow' : 'deny');
-      } else if (card.kind === 'question' && n >= 1 && n <= card.options) {
+      } else if (kind === 'open' && e.key === 'Enter') {
         e.preventDefault();
-        const option = questionItems(current).items[0]?.options[n - 1];
-        if (option !== undefined) choose(current, option);
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        if (card.kind === 'question') inputRef.current?.focus();
-        else openInApp(current);
+        openInApp(current);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -257,15 +254,12 @@ export function Island() {
                       bar={shape.bar}
                       notch={shape.notch}
                       locale={locale}
-                      draft={draft}
-                      setDraft={setDraft}
                       inputRef={inputRef}
                       busy={answer.isPending}
                       failed={failed}
                       onMove={move}
-                      onChoose={(o) => choose(current, o)}
                       onDecide={(d) => decide(current, d)}
-                      onSend={() => send(current)}
+                      onReply={(d) => reply(current, d)}
                       onOpen={() => openInApp(current)}
                       onLater={fold}
                     />
@@ -334,15 +328,12 @@ function OpenCard({
   bar,
   notch,
   locale,
-  draft,
-  setDraft,
   inputRef,
   busy,
   failed,
   onMove,
-  onChoose,
   onDecide,
-  onSend,
+  onReply,
   onOpen,
   onLater,
 }: {
@@ -353,22 +344,18 @@ function OpenCard({
   bar: number;
   notch: boolean;
   locale: Parameters<typeof cardText>[2];
-  draft: string;
-  setDraft(v: string): void;
   inputRef: React.RefObject<HTMLInputElement | null>;
   busy: boolean;
   failed: boolean;
   onMove(by: number): void;
-  onChoose(option: string): void;
   onDecide(d: 'allow' | 'deny'): void;
-  onSend(): void;
+  onReply(d: { answer?: string; answers?: string[] }): void;
   onOpen(): void;
   onLater(): void;
 }) {
   const t = useT();
   const botName = bot?.name ?? t('common.bot');
-  const card = cardOf(a);
-  const question = a.kind === 'question' ? questionItems(a).items[0] : undefined;
+  const kind = islandCardKind(a.kind);
   const text = cardText(a, botName, locale, (summary) => t('quick.login', { summary }));
   const verb =
     a.kind === 'tool' ? t('island.wants') : a.kind === 'login' ? t('island.signIn') : t('island.asks');
@@ -404,56 +391,15 @@ function OpenCard({
       </div>
 
       <div className="min-h-0 overflow-y-auto px-4 pt-1 pb-3">
-        <p dir="auto" className="text-[15px] leading-snug break-words whitespace-pre-wrap text-white">
-          {text}
-        </p>
-
-        {card.kind === 'question' && question && (
-          <div className="mt-3 space-y-1">
-            {question.options.slice(0, 9).map((o, i) => (
-              <button
-                key={o}
-                type="button"
-                disabled={busy}
-                onClick={() => onChoose(o)}
-                className="group flex w-full items-center gap-3 rounded-xl bg-white/[0.06] px-3 py-2 text-start transition-colors hover:bg-white/[0.12] disabled:opacity-50"
-              >
-                <KeyCap>{i + 1}</KeyCap>
-                <span dir="auto" className="min-w-0 break-words">
-                  {o}
-                </span>
-              </button>
-            ))}
-            <form
-              className="mt-2 flex items-center gap-2 rounded-xl bg-white/[0.06] py-1 ps-3 pe-1 focus-within:bg-white/[0.1]"
-              onSubmit={(e) => {
-                e.preventDefault();
-                onSend();
-              }}
-            >
-              <input
-                ref={inputRef}
-                dir="auto"
-                value={draft}
-                disabled={busy}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder={t('island.writePlaceholder')}
-                className="min-w-0 flex-1 bg-transparent py-1.5 text-white outline-none placeholder:text-white/40"
-              />
-              <button
-                type="submit"
-                disabled={busy || !draft.trim()}
-                aria-label={t('island.send')}
-                title={t('island.send')}
-                className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-black transition-opacity disabled:opacity-25"
-              >
-                <ArrowUp className="size-4" />
-              </button>
-            </form>
-          </div>
+        {kind === 'question' ? (
+          <QuestionSteps key={a.id} a={a} busy={busy} inputRef={inputRef} onReply={onReply} />
+        ) : (
+          <p dir="auto" className="text-[15px] leading-snug break-words whitespace-pre-wrap text-white">
+            {text}
+          </p>
         )}
 
-        {card.kind === 'tool' && (
+        {kind === 'tool' && (
           <div className="mt-3 grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -493,7 +439,7 @@ function OpenCard({
           onClick={onOpen}
           className={cn(
             'rounded-lg px-3 py-1.5 transition-colors',
-            card.kind === 'open'
+            kind === 'open'
               ? 'bg-white font-medium text-black hover:opacity-90'
               : 'text-white/80 hover:bg-white/[0.08] hover:text-white',
           )}
@@ -502,6 +448,250 @@ function OpenCard({
         </button>
       </div>
     </motion.div>
+  );
+}
+
+/**
+ * A question card answered in the strip, one question at a time: an option is a click or its
+ * number, an answer of one's own is typed, a question that takes several picks ticks them and goes
+ * on with a button. A secret is typed out of sight and never shown back. Each question is answered
+ * before the card is sent, and an earlier one can be gone back to.
+ */
+function QuestionSteps({
+  a,
+  busy,
+  inputRef,
+  onReply,
+}: {
+  a: Approval;
+  busy: boolean;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  onReply(d: { answer?: string; answers?: string[] }): void;
+}) {
+  const t = useT();
+  const { title, items } = useMemo(() => questionItems(a), [a]);
+  const [step, setStep] = useState(0);
+  const [answers, setAnswers] = useState<string[]>(() => items.map(() => ''));
+  const [draft, setDraft] = useState('');
+  // A secret pasted over several lines (a private key), kept whole: the field would drop the line breaks.
+  const [pasted, setPasted] = useState('');
+  const item = items[step]!;
+  const many = items.length > 1;
+  const given = answers[step] ?? '';
+  const options = item.secret ? [] : item.options.slice(0, 9);
+  const picks = item.multi ? splitPicks(given) : [];
+
+  // A question with nothing to pick is answered by typing, so the field is ready for it; one with
+  // options leaves the field, so their numbers pick them.
+  useEffect(() => {
+    if (!options.length) inputRef.current?.focus();
+    else if (document.activeElement === inputRef.current) inputRef.current?.blur();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
+
+  // A typed draft never follows to another question, so a secret one cannot show in plain sight;
+  // an answer of one's own comes back into the field to be changed.
+  const go = (to: number) => {
+    const back = items[to]!;
+    const kept = answers[to] ?? '';
+    setStep(to);
+    setPasted('');
+    setDraft(!back.secret && !back.multi && !back.options.includes(kept) ? kept : '');
+  };
+  const settle = (value: string) => {
+    const { answers: next, next: open } = afterAnswer(answers, step, value);
+    setAnswers(next);
+    if (open !== null) go(open);
+    else onReply(many ? { answers: next } : { answer: next[0]! });
+  };
+  const setPicks = (next: string[]) => setAnswers(answers.map((x, i) => (i === step ? joinPicks(next) : x)));
+  const choose = (o: string) => {
+    if (busy) return;
+    if (!item.multi) return settle(o);
+    setPicks(picks.includes(o) ? picks.filter((p) => p !== o) : [...picks, o]);
+  };
+  const write = () => {
+    if (busy) return;
+    const value = pasted || draft.trim();
+    if (item.multi) {
+      // Words written beside the ticked options join them; with nothing typed, it goes on.
+      if (value && !picks.includes(value)) setPicks([...picks, value]);
+      else if (!value && given) settle(given);
+      setDraft('');
+      return;
+    }
+    if (value) settle(value);
+    else if (given) settle(given);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (document.activeElement === inputRef.current || busy || e.metaKey || e.ctrlKey || e.altKey) return;
+      const n = Number(e.key);
+      if (n >= 1 && n <= options.length) {
+        e.preventDefault();
+        choose(options[n - 1]!);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (item.multi && given) settle(given);
+        else inputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const placeholder = item.secret
+    ? t(given ? 'question.secretGiven' : 'question.secretPlaceholder')
+    : t(options.length ? 'island.writePlaceholder' : 'question.placeholder');
+  const last = afterAnswer(answers, step, given || ' ').next === null;
+
+  return (
+    <>
+      {title && (
+        <p dir="auto" className="mb-1 text-xs text-white/55">
+          {title}
+        </p>
+      )}
+      <p dir="auto" className="text-[15px] leading-snug break-words whitespace-pre-wrap text-white">
+        {item.question}
+      </p>
+      {item.context && (
+        <p dir="auto" className="mt-1 text-[13px] leading-snug break-words whitespace-pre-wrap text-white/55">
+          {item.context}
+        </p>
+      )}
+      <div className="mt-3 space-y-1">
+        {options.map((o, i) => {
+          const on = item.multi ? picks.includes(o) : given === o;
+          return (
+            <button
+              key={o}
+              type="button"
+              disabled={busy}
+              aria-pressed={item.multi ? on : undefined}
+              onClick={() => choose(o)}
+              className={cn(
+                'group flex w-full items-center gap-3 rounded-xl px-3 py-2 text-start transition-colors disabled:opacity-50',
+                on ? 'bg-white/[0.16]' : 'bg-white/[0.06] hover:bg-white/[0.12]',
+              )}
+            >
+              <KeyCap>{i + 1}</KeyCap>
+              <span dir="auto" className="min-w-0 flex-1 break-words">
+                {o}
+              </span>
+              {on && <Check className="size-4 shrink-0 text-white/80" />}
+            </button>
+          );
+        })}
+        {item.multi &&
+          picks
+            .filter((p) => !item.options.includes(p))
+            .map((p) => (
+              <button
+                key={p}
+                type="button"
+                disabled={busy}
+                aria-pressed
+                onClick={() => setPicks(picks.filter((x) => x !== p))}
+                className="flex w-full items-center gap-3 rounded-xl bg-white/[0.16] px-3 py-2 text-start disabled:opacity-50"
+              >
+                <span dir="auto" className="min-w-0 flex-1 break-words">
+                  {p}
+                </span>
+                <Check className="size-4 shrink-0 text-white/80" />
+              </button>
+            ))}
+        <form
+          className="mt-2 flex items-center gap-2 rounded-xl bg-white/[0.06] py-1 ps-3 pe-1 focus-within:bg-white/[0.1]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            write();
+          }}
+        >
+          {pasted ? (
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-white/70">
+              {t('question.secretLines', { count: pasted.trim().split(/\r?\n/).length })}
+              <button
+                type="button"
+                onClick={() => setPasted('')}
+                aria-label={t('question.secretClear')}
+                title={t('question.secretClear')}
+                className="flex size-5 items-center justify-center rounded-md text-white/60 hover:bg-white/[0.1] hover:text-white"
+              >
+                <X className="size-3.5" />
+              </button>
+            </span>
+          ) : (
+            <input
+              ref={inputRef}
+              dir="auto"
+              type={item.secret ? 'password' : 'text'}
+              autoComplete={item.secret ? 'off' : undefined}
+              value={draft}
+              disabled={busy}
+              onChange={(e) => setDraft(e.target.value)}
+              onPaste={(e) => {
+                const text = e.clipboardData.getData('text');
+                if (!item.secret || !/\r?\n/.test(text.trim())) return;
+                e.preventDefault();
+                setDraft('');
+                setPasted(text);
+              }}
+              placeholder={placeholder}
+              className="min-w-0 flex-1 bg-transparent py-1.5 text-white outline-none placeholder:text-white/40"
+            />
+          )}
+          <button
+            type="submit"
+            disabled={busy || !(pasted || draft.trim() || (!item.multi && given))}
+            aria-label={t('island.send')}
+            title={t('island.send')}
+            className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-black transition-opacity disabled:opacity-25"
+          >
+            <ArrowUp className="size-4" />
+          </button>
+        </form>
+      </div>
+      {(many || item.multi) && (
+        <div className="mt-3 flex items-center gap-2">
+          {many && (
+            <span className="flex gap-1.5">
+              {items.map((_, i) => (
+                <span
+                  key={i}
+                  className={cn(
+                    'size-1.5 rounded-full',
+                    i === step ? 'bg-white' : answers[i] ? 'bg-white/50' : 'bg-white/20',
+                  )}
+                />
+              ))}
+            </span>
+          )}
+          <span className="flex-1" />
+          {many && step > 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => go(step - 1)}
+              className="rounded-lg px-2 py-1 text-white/70 transition-colors hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
+            >
+              {t('question.back')}
+            </button>
+          )}
+          {item.multi && (
+            <button
+              type="button"
+              disabled={busy || !given}
+              onClick={() => settle(given)}
+              className="rounded-lg bg-white px-3 py-1 font-medium text-black transition-opacity hover:opacity-90 disabled:opacity-25"
+            >
+              {t(last ? 'question.send' : 'question.next')}
+            </button>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 

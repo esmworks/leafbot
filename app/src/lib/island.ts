@@ -55,3 +55,25 @@ export function newArrivals(before: ReadonlySet<string> | null, ids: string[]): 
 export function isIslandView(search = typeof location === 'undefined' ? '' : location.search): boolean {
   return new URLSearchParams(search).get('island') === '1';
 }
+
+/**
+ * How a card is answered in the strip: a step is allowed or refused, every question is answered
+ * there one at a time, and a sign-in opens the chat, which has the page to sign in on.
+ */
+export function islandCardKind(kind: 'tool' | 'question' | 'login'): 'tool' | 'question' | 'open' {
+  return kind === 'login' ? 'open' : kind;
+}
+
+/**
+ * Where answering question `step` of a card leads: the next one still open, after this one first,
+ * or, with all of them answered, the answers to send.
+ */
+export function afterAnswer(
+  answers: readonly string[],
+  step: number,
+  value: string,
+): { answers: string[]; next: number | null } {
+  const next = answers.map((x, i) => (i === step ? value : x));
+  const open = next.map((x, i) => (x ? -1 : i)).filter((i) => i >= 0);
+  return { answers: next, next: open.find((i) => i > step) ?? open[0] ?? null };
+}

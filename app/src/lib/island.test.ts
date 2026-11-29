@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { isIslandView, islandLayout, islandShapeOf, newArrivals } from './island';
+import {
+  afterAnswer,
+  isIslandView,
+  islandCardKind,
+  islandLayout,
+  islandShapeOf,
+  newArrivals,
+} from './island';
 
 describe('islandShapeOf', () => {
   it('reads the bar and the notch the shell measured', () => {
@@ -41,5 +48,29 @@ describe('isIslandView', () => {
   it('is the page the shell opens for the strip', () => {
     expect(isIslandView('?island=1&bar=37')).toBe(true);
     expect(isIslandView('?quick=1')).toBe(false);
+  });
+});
+
+describe('islandCardKind', () => {
+  it('answers steps and questions in place and sends sign-ins to the chat', () => {
+    expect(islandCardKind('tool')).toBe('tool');
+    expect(islandCardKind('question')).toBe('question');
+    expect(islandCardKind('login')).toBe('open');
+  });
+});
+
+describe('afterAnswer', () => {
+  it('goes on to the next question', () => {
+    expect(afterAnswer(['', '', ''], 0, 'a')).toEqual({ answers: ['a', '', ''], next: 1 });
+  });
+
+  it('sends once every question has its answer', () => {
+    expect(afterAnswer(['a', ''], 1, 'b')).toEqual({ answers: ['a', 'b'], next: null });
+    expect(afterAnswer([''], 0, 'only')).toEqual({ answers: ['only'], next: null });
+  });
+
+  it('goes back to one left open after a question answered again earlier on', () => {
+    expect(afterAnswer(['a', 'b', ''], 0, 'c')).toEqual({ answers: ['c', 'b', ''], next: 2 });
+    expect(afterAnswer(['', 'b', 'c'], 2, 'd')).toEqual({ answers: ['', 'b', 'd'], next: 0 });
   });
 });
