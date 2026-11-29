@@ -22,6 +22,8 @@ await build({
 await build({ ...common, entryPoints: ['src/preload.ts'], outfile: 'dist/preload.cjs' });
 // The bridge of the page of the account's servers (see src/bots-page.ts).
 await build({ ...common, entryPoints: ['src/preload-bots.ts'], outfile: 'dist/preload-bots.cjs' });
+// The strip at the top of the screen's own bridge.
+await build({ ...common, entryPoints: ['src/preload-island.ts'], outfile: 'dist/preload-island.cjs' });
 
 // On macOS, the small helper that moves the mouse and types for a bot allowed to use this Mac.
 // Swift ships with Xcode's command-line tools; without them the app builds anyway and the feature

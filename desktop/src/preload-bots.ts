@@ -64,8 +64,12 @@ const local = {
   here: (): Promise<{ hostId: string | null } | null> => ipcRenderer.invoke('leafbot:local-here'),
   connection: (): Promise<{ origin: string; pass: string } | null> =>
     ipcRenderer.invoke('leafbot:local-connection'),
-  /** Says whether the page shows this computer's server now, so its saved apps and links work. */
-  shown: (on: boolean): Promise<void> => ipcRenderer.invoke('leafbot:local-shown', on),
+  /**
+   * Says whether the page shows this computer's server now, so its saved apps and links work, and
+   * which server it shows, so a conversation the strip opened on that server reaches it.
+   */
+  shown: (on: boolean, serverId?: string): Promise<void> =>
+    ipcRenderer.invoke('leafbot:local-shown', on, serverId),
   /** Whether a link waits for this computer's server, so the page opens that one first. */
   wanted: (): Promise<boolean> => ipcRenderer.invoke('leafbot:local-wanted'),
   /** Calls `fn` when a link for this computer's server arrives while the page shows another one. */
@@ -73,6 +77,16 @@ const local = {
     const listener = () => fn();
     ipcRenderer.on('leafbot:local-wanted', listener);
     return () => ipcRenderer.removeListener('leafbot:local-wanted', listener);
+  },
+  /** The account server a conversation the strip opened waits on, or null. */
+  wantedServer: (): Promise<string | null> => ipcRenderer.invoke('leafbot:server-wanted'),
+  /** Calls `fn` with an account server whose conversation the strip opened while the page shows another. */
+  onServerWanted: (fn: (serverId: string) => void): (() => void) => {
+    const listener = (_e: unknown, serverId: unknown) => {
+      if (typeof serverId === 'string') fn(serverId);
+    };
+    ipcRenderer.on('leafbot:server-wanted', listener);
+    return () => ipcRenderer.removeListener('leafbot:server-wanted', listener);
   },
 };
 
