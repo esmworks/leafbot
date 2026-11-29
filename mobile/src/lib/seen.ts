@@ -2,10 +2,13 @@ import type { BotSummary } from '@leafbot/shared';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useSyncExternalStore } from 'react';
 
-/** Per bot, the time of the latest reply the person has seen on this phone ('' for none). */
+/**
+ * Per bot, the time of the latest reply the person has seen ('' for none): on every device when the
+ * server keeps the marks, on this phone otherwise.
+ */
 export type Seen = Readonly<Record<string, string>>;
 
-type Summary = Pick<BotSummary, 'botId' | 'repliedAt'>;
+type Summary = Pick<BotSummary, 'botId' | 'repliedAt' | 'readAt'>;
 
 /**
  * Whether the bot wrote after the person last looked. A phone that never kept marks (`seen` null)
@@ -69,16 +72,61 @@ export function useSeen(origin: string): Seen | null | undefined {
   return useSyncExternalStore(subscribe, () => loaded.get(origin));
 }
 
+/**
+ * The person's marks as the server keeps them for all their devices, with those still on their way
+ * there on top, so a list fetched meanwhile does not show a bot read a moment ago as unread.
+ */
+export function sharedSeen(summaries: readonly Summary[], sending?: ReadonlyMap<string, string>): Seen {
+  return Object.fromEntries(summaries.map((s) => [s.botId, sending?.get(s.botId) ?? s.readAt ?? '']));
+}
+
+function sameSeen(a: Seen | null | undefined, b: Seen): boolean {
+  if (!a) return false;
+  const keys = Object.keys(b);
+  return keys.length === Object.keys(a).length && keys.every((k) => a[k] === b[k]);
+}
+
+// The servers that keep the marks for every device; older ones leave them to each phone.
+const shared = new Set<string>();
+// Per server, per bot, the marks sent and not yet answered.
+const pending = new Map<string, Map<string, string>>();
+
+/** How marks reach the server: the chosen server's `markRead`. */
+export type MarkSender = (marks: { botId: string; at: string | null }[]) => Promise<unknown>;
+
+function send(origin: string, marks: { botId: string; at: string | null }[], sender: MarkSender) {
+  if (!marks.length) return;
+  const sending = pending.get(origin) ?? new Map<string, string>();
+  pending.set(origin, sending);
+  for (const m of marks) sending.set(m.botId, m.at ?? '');
+  const done = () => {
+    for (const m of marks) if (sending.get(m.botId) === (m.at ?? '')) sending.delete(m.botId);
+  };
+  // A mark that does not get through shows as the server has it at the next list.
+  sender(marks).then(done, done);
+}
+
 /** Brings the marks up to date with a new bot list once they have been read. */
 export function syncSeen(origin: string, summaries: readonly Summary[]) {
+  if (summaries.some((s) => s.readAt !== undefined)) {
+    shared.add(origin);
+    const next = sharedSeen(summaries, pending.get(origin));
+    if (!sameSeen(loaded.get(origin), next)) set(origin, next);
+    return;
+  }
+  shared.delete(origin);
   if (!loaded.has(origin)) return;
   set(origin, nextSeen(loaded.get(origin) ?? null, summaries));
 }
 
-export function markSeen(origin: string, botId: string, at: string) {
+/** Marks the bot read up to `at`; on a server that keeps marks, for every device of the person. */
+export function markSeen(origin: string, botId: string, at: string, sender: MarkSender) {
   const seen = loaded.get(origin);
   if (!seen) return;
-  set(origin, markRead(seen, botId, at));
+  const next = markRead(seen, botId, at);
+  if (next === seen) return;
+  set(origin, next);
+  if (shared.has(origin)) send(origin, [{ botId, at }], sender);
 }
 
 /** The bots with replies not yet read, which the number on the app's icon counts. */

@@ -484,6 +484,23 @@ export class PushService {
     return row?.unread ? row.unread.length : null;
   }
 
+  /**
+   * Takes bots the person read somewhere else out of their phones' unread lists, so the number the
+   * next notice puts on the icon does not count them. Nothing is sent now.
+   */
+  async readElsewhere(userId: string, botIds: readonly string[]): Promise<void> {
+    if (!botIds.length) return;
+    const devices = (await this.liveDevices()).filter((d) => d.userId === userId && d.unread?.length);
+    for (const d of devices) {
+      const left = d.unread!.filter((id) => !botIds.includes(id));
+      if (left.length === d.unread!.length) continue;
+      await this.ctx.db
+        .update(schema.pushDevices)
+        .set({ unread: left })
+        .where(eq(schema.pushDevices.token, d.token));
+    }
+  }
+
   /** A notification to one registered phone right now, so the person sees what they will get. */
   async test(token: string, userId: string): Promise<void> {
     const [device] = await this.ctx.db

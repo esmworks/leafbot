@@ -374,6 +374,10 @@ function refresh(origin: string, e: RefreshScope, inv: (...key: unknown[]) => vo
     case 'memory':
       inv('memory', origin);
       break;
+    case 'reads':
+      // Read, or set back to unread, on another device of the person.
+      inv('summaries', origin);
+      break;
     case 'routines':
       inv('routines', origin);
       inv('routine-health', origin);

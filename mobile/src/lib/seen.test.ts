@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@react-native-async-storage/async-storage', () => ({ default: {} }));
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: { setItem: () => Promise.resolve(), getItem: () => Promise.resolve(null) },
+}));
 
-const { isUnread, markRead, nextSeen, unreadBots } = await import('./seen');
+const { isUnread, markRead, markSeen, nextSeen, sharedSeen, syncSeen, unreadBots } = await import('./seen');
 
 describe('seen', () => {
   it('marks a bot unread only after a reply the person has not seen', () => {
@@ -41,5 +43,42 @@ describe('seen', () => {
     expect(unreadBots(list, null)).toEqual([]);
     expect(unreadBots(list, { b1: 'a', b2: 'a' })).toEqual(['b1']);
     expect(unreadBots(list, {})).toEqual(['b1', 'b2']);
+  });
+
+  it("uses the server's marks for every device, with those still being sent on top", () => {
+    const list = [
+      { botId: 'b1', repliedAt: 'y', readAt: 'x' },
+      { botId: 'b2', repliedAt: 'y', readAt: null },
+    ];
+    expect(sharedSeen(list)).toEqual({ b1: 'x', b2: '' });
+    expect(sharedSeen(list, new Map([['b2', 'y']]))).toEqual({ b1: 'x', b2: 'y' });
+    expect(unreadBots(list, sharedSeen(list))).toEqual(['b1', 'b2']);
+  });
+
+  it('sends a read to a server that keeps marks, and a list fetched meanwhile does not undo it', async () => {
+    const origin = 'https://kept.example';
+    const sent: unknown[] = [];
+    let answer: () => void = () => {};
+    const sender = (marks: unknown) => {
+      sent.push(marks);
+      return new Promise<void>((resolve) => (answer = resolve));
+    };
+    const stale = [{ botId: 'b1', repliedAt: 'y', readAt: 'x' }];
+    syncSeen(origin, stale);
+    markSeen(origin, 'b1', 'y', sender);
+    markSeen(origin, 'b1', 'y', sender);
+    expect(sent).toEqual([[{ botId: 'b1', at: 'y' }]]);
+
+    // The list asked for before the mark got there still has the old one: the bot stays read here,
+    // so opening it again sends nothing more.
+    syncSeen(origin, stale);
+    markSeen(origin, 'b1', 'y', sender);
+    expect(sent).toHaveLength(1);
+
+    answer();
+    await new Promise((r) => setTimeout(r, 0));
+    syncSeen(origin, [{ botId: 'b1', repliedAt: 'z', readAt: 'y' }]);
+    markSeen(origin, 'b1', 'z', sender);
+    expect(sent).toEqual([[{ botId: 'b1', at: 'y' }], [{ botId: 'b1', at: 'z' }]]);
   });
 });

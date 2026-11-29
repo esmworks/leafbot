@@ -494,6 +494,12 @@ export const BotSummary = z.object({
   repliedAt: z.string().nullable(),
   /** The conversation that reply is in, which may not be the one the bot opens to. */
   repliedThreadId: Id.nullable(),
+  /**
+   * How far the person reading the list has read the bot, on any device: the reply time they last
+   * had in front of them; null for nothing yet. Missing on older servers, where each device keeps
+   * its own.
+   */
+  readAt: z.string().nullable().optional(),
   state: TurnState,
   pendingApprovals: z.number(),
   /** A routine of the bot whose latest run failed, by name; null when none did. */

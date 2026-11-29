@@ -223,6 +223,7 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'POST /api/bots/:id/library/page-call': chat(),
   'POST /api/page-apps/:id/call': 'self',
   'GET /api/summaries': 'self',
+  'POST /api/reads': 'self',
   'GET /api/search': 'self',
   'GET /api/today': 'self',
   // A person's own promises; the handler keeps each person to theirs, admins included.
