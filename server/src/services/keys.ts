@@ -97,8 +97,11 @@ export const LOCAL_SERVERS = [
 const PROBE_TIMEOUT = 1_500;
 /** Loading a large model from a slow disk takes a while; the request after it would wait as long. */
 const LOAD_TIMEOUT = 180_000;
-/** How long the window an Ollama model runs with is trusted before it is asked again. */
-const WINDOW_TTL = 60_000;
+/**
+ * How long the window an Ollama model runs with is trusted before it is asked again: long enough
+ * for one turn's few requests, short enough that restarting Ollama with a larger window counts.
+ */
+const WINDOW_TTL = 5_000;
 
 /** An Ollama model name as `/api/ps` and `/v1/models` give it, with the default tag left off. */
 const bareModel = (v: unknown) => (typeof v === 'string' && v ? v.replace(/:latest$/, '') : null);
@@ -587,23 +590,25 @@ export class ProviderKeyService {
    * memory; null for any other server, or an Ollama too old to say. Ollama picks the window when it
    * loads a model (4k, 32k or 256k by the graphics memory, unless `OLLAMA_CONTEXT_LENGTH` or the
    * model sets one), and its OpenAI-compatible API has no field to ask for another. A longer request
-   * is not refused: Ollama drops the oldest messages, or cuts the start of the prompt, and says so
-   * only in its own log. Finding out loads the model, which the request after it would do anyway,
-   * so this is asked only right before a request.
+   * is not refused: Ollama drops the oldest messages and, when even the instructions do not fit,
+   * cuts the start of the prompt (a model that reads pictures is refused instead), saying so only
+   * in its own log. Finding out loads the model, which the request after it would do anyway, so
+   * this is asked only right before a request; `signal` stops the wait for a load.
    */
-  async liveWindow(provider: string, id: string): Promise<number | null> {
+  async liveWindow(provider: string, id: string, signal?: AbortSignal): Promise<number | null> {
     const e = await this.endpoint(provider);
     // Ollama serves plain http on the person's own machine or network; hosted providers are not asked.
     if (!e?.baseUrl.startsWith('http://')) return null;
     const key = `${e.baseUrl}\n${id}`;
     const kept = this.windows.get(key);
     if (kept && Date.now() - kept.at < WINDOW_TTL) return kept.window;
-    const window = await this.readWindow(e.baseUrl.replace(/\/v1$/, ''), id).catch(() => null);
+    const window = await this.readWindow(e.baseUrl.replace(/\/v1$/, ''), id, signal).catch(() => null);
+    if (signal?.aborted) return null;
     this.windows.set(key, { window, at: Date.now() });
     return window;
   }
 
-  private async readWindow(root: string, id: string): Promise<number | null> {
+  private async readWindow(root: string, id: string, signal?: AbortSignal): Promise<number | null> {
     const ask = (path: string, timeout: number, body?: unknown) =>
       this.fetcher(`${root}${path}`, {
         ...(body !== undefined && {
@@ -611,7 +616,9 @@ export class ProviderKeyService {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(body),
         }),
-        signal: AbortSignal.timeout(timeout),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(timeout)])
+          : AbortSignal.timeout(timeout),
         redirect: 'error',
       });
     // The model as the server has it in memory; false when it is not loaded, null when the server is no Ollama.
