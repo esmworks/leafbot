@@ -791,6 +791,9 @@ function ThreadGroup({
   );
 }
 
+/** How far below the conversation's top a hand-off opened from the row is put: under its top bar. */
+const HAND_OFF_TOP = 72;
+
 /** Scrolls the conversation itself and keeps where to, so its scroll is not taken for the person's. */
 function placeScroll(placed: React.RefObject<number | null>, el: HTMLElement, top: number) {
   el.scrollTop = top;
@@ -1000,8 +1003,22 @@ function Conversation({
   }, [rows.length]);
   const busy = state === 'running' || state === 'queued';
   const activity = useThreadActivity(bot.id, threadId, state);
-  // A hand-off the person asked to see from the row over the message box.
+  // A hand-off the person asked to see from the row over the message box: its line opens, and the
+  // conversation stops following the end and puts the line at the top.
   const [handOffAsk, setHandOffAsk] = useState<HandOffAsk | null>(null);
+  const openHandOff = (jobId: string) => {
+    stick.current = false;
+    setHandOffAsk((a) => ({ jobId, n: (a?.n ?? 0) + 1 }));
+  };
+  useEffect(() => {
+    if (!handOffAsk) return;
+    const box = scroller.current;
+    const el = box?.querySelector<HTMLElement>(`[data-job-id="${CSS.escape(handOffAsk.jobId)}"]`);
+    if (!box || !el) return;
+    const view = box.getBoundingClientRect();
+    // Below the bar over the conversation, as far as the line's opening needs room under it.
+    placeScroll(placed, box, box.scrollTop + el.getBoundingClientRect().top - view.top - HAND_OFF_TOP);
+  }, [handOffAsk]);
 
   // The reply the conversation ends with, if it does: a long one is followed only until its start
   // reaches the top, so it can be read from its first line. The person's own message, a card or
@@ -1316,11 +1333,7 @@ function Conversation({
       )}
       {elsewhere}
       <PausedBar bot={bot} />
-      <HandOffsBar
-        messages={messages}
-        bots={botMap}
-        onOpen={(jobId) => setHandOffAsk((a) => ({ jobId, n: (a?.n ?? 0) + 1 }))}
-      />
+      <HandOffsBar messages={messages} bots={botMap} onOpen={openHandOff} />
       <Composer
         key={threadId}
         bot={bot}
