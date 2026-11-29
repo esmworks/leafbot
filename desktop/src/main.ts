@@ -557,6 +557,24 @@ function serverLabel(id = config.server): string {
   );
 }
 
+/** How long the page waits for this computer's server to come up before it shows it cannot. */
+const LOCAL_WAIT_MS = 60_000;
+
+/** This computer's server's id at the account when it is linked to one, so the page lists it once. */
+async function localHostId(at: string, key: string): Promise<string | null> {
+  try {
+    const res = await fetch(new URL('/api/account-host', at), {
+      headers: { authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) return null;
+    const state = (await res.json()) as { linked?: unknown; hostId?: unknown };
+    return state.linked === true && typeof state.hostId === 'string' ? state.hostId : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The account's servers, for the menu; empty while the person is signed out of the account. */
 async function refreshAccountServers() {
   try {
@@ -1346,6 +1364,17 @@ function registerIpc() {
     else await apply((c) => chooseServer(c, serverId), true);
     rebuildMenu();
     return computerState();
+  });
+  // This computer's own server for the page of the account's servers, which opens it on loopback
+  // with the key instead of through the account. It may still be starting when the page asks.
+  ipcMain.handle('leafbot:local-connection', async (e) => {
+    if (!fromBotsPage(e) || !config.local) return null;
+    for (let waited = 0; !(localOrigin && localKey) && waited < LOCAL_WAIT_MS; waited += 250)
+      await new Promise((done) => setTimeout(done, 250));
+    const at = localOrigin;
+    const key = localKey;
+    if (!at || !key) return null;
+    return { origin: at, key, hostId: await localHostId(at, key) };
   });
   ipcMain.handle('leafbot:account-connect-code', (e) => answer(e, () => account.connectCode(), false));
   // What an account server's page showed last, for drawing it at once the next time it opens; kept

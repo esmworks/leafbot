@@ -1,9 +1,36 @@
-import { Tunnel, TunnelError, type TunnelEndCode } from '@leafbot/client/tunnel';
+import { localPeer, Tunnel, TunnelError, type TunnelEndCode } from '@leafbot/client/tunnel';
 import { connectPeer } from '@leafbot/client/webrtc';
 import { useLocale } from '@/i18n';
+import { desktop } from '@/lib/desktop';
 import { account, type ServerEntry } from './account';
 import { loadDevice } from './device';
 import { openingTickets } from './tickets';
+
+/** This computer's own server in the list, in the desktop app; no account server has this id. */
+export const THIS_COMPUTER = 'this-computer';
+
+/** This computer's own server where the desktop app runs one, with its id at the account if linked. */
+export async function thisComputer(
+  name: string,
+): Promise<{ entry: ServerEntry; hostId: string | null } | null> {
+  const c = await desktop?.local?.connection().catch(() => null);
+  if (!c) return null;
+  return { entry: { id: THIS_COMPUTER, name, role: 'owner', publicKey: '', seenAt: 0 }, hostId: c.hostId };
+}
+
+/**
+ * Opens this computer's own server on the desktop app's local way in: on loopback with the access
+ * key the app keeps, with no ticket, relay or account. Asked again on each open, as the server's
+ * port can change when it restarts.
+ */
+async function openThisComputer(onEnd: (code: TunnelEndCode) => void): Promise<Tunnel> {
+  const c = await desktop?.local?.connection().catch(() => null);
+  if (!c) throw new TunnelError('closed');
+  return Tunnel.openLocal({
+    peer: localPeer({ origin: c.origin, key: c.key, language: useLocale.getState().locale }),
+    onEnd,
+  });
+}
 
 /** The relay browsers and servers find each other through; another one only for development. */
 export const RELAY_URL: string =
@@ -15,6 +42,7 @@ export const RELAY_URL: string =
  * must hold the key the account service lists for it; a ticket naming another key is refused.
  */
 export async function openServer(server: ServerEntry, onEnd: (code: TunnelEndCode) => void): Promise<Tunnel> {
+  if (server.id === THIS_COMPUTER) return openThisComputer(onEnd);
   const device = await loadDevice();
   const ticket = async () => {
     const t = await account.ticket(server.id, device.jkt);

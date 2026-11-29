@@ -49,6 +49,15 @@ const kept = {
   forget: (serverId: string): Promise<void> => ipcRenderer.invoke('leafbot:kept-forget', serverId),
 };
 
+/**
+ * This computer's own server, reached on loopback with its access key rather than through the
+ * account: where it is and its key, once it is up, and its id at the account when it is linked to one.
+ */
+const local = {
+  connection: (): Promise<{ origin: string; key: string; hostId: string | null } | null> =>
+    ipcRenderer.invoke('leafbot:local-connection'),
+};
+
 const bridge = {
   framelessTitleBar: process.platform === 'darwin',
   /** The page of an account server signs in through the account, never with a key of this computer. */
@@ -58,5 +67,6 @@ const bridge = {
   account,
   computer,
   kept,
+  local,
 };
 contextBridge.exposeInMainWorld('leafbotDesktop', bridge);

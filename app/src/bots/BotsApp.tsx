@@ -26,7 +26,7 @@ import {
   signInUrl,
   type ServerEntry,
 } from './account';
-import { openServer } from './connect';
+import { openServer, THIS_COMPUTER, thisComputer } from './connect';
 import { passing, reconnect } from './reconnect';
 
 const LAST = 'leafbot.web.server';
@@ -92,22 +92,36 @@ type Start =
   | { at: 'unsupported' | 'accountDown' | 'signIn' }
   | { at: 'servers'; servers: ServerEntry[]; pick?: ServerEntry };
 
-/** What the page starts with: the person's servers, or why there are none to show. */
-async function discover(): Promise<Start> {
+/**
+ * What the page starts with: the person's servers, or why there are none to show. In the desktop
+ * app this computer's own server comes first, once (the account lists it too when it is linked), and
+ * opens with no account in reach; signed out, nothing opens.
+ */
+async function discover(hereName: string): Promise<Start> {
   if (!(await deviceKeysSupported())) return { at: 'unsupported' };
+  const hereAsked = thisComputer(hereName);
+  let fromAccount: ServerEntry[];
   try {
     await account.session();
-    const servers = await account.servers();
-    const named = namedServer();
-    forgetNamed();
-    // A link that names a server opens that one; one the account cannot reach shows the list.
-    const pick = named
-      ? servers.find((s) => s.id === named)
-      : (servers.find((s) => s.id === remembered()) ?? (servers.length === 1 ? servers[0] : undefined));
-    return { at: 'servers', servers, ...(pick ? { pick } : {}) };
+    fromAccount = await account.servers();
   } catch (err) {
-    return { at: err instanceof AccountError && err.status === 401 ? 'signIn' : 'accountDown' };
+    if (err instanceof AccountError && err.status === 401) return { at: 'signIn' };
+    const here = await hereAsked;
+    if (!here) return { at: 'accountDown' };
+    fromAccount = [];
   }
+  const here = await hereAsked;
+  const servers = here ? [here.entry, ...fromAccount.filter((s) => s.id !== here.hostId)] : fromAccount;
+  const named = namedServer();
+  forgetNamed();
+  // This computer's server named by its id at the account opens on loopback all the same.
+  const asked = here && named && named === here.hostId ? THIS_COMPUTER : named;
+  // A link that names a server opens that one; one the account cannot reach shows the list.
+  const pick = asked
+    ? servers.find((s) => s.id === asked)
+    : (servers.find((s) => s.id === remembered()) ??
+      (here?.entry || (servers.length === 1 ? servers[0] : undefined)));
+  return { at: 'servers', servers, ...(pick ? { pick } : {}) };
 }
 
 /** The server a link named, as the account page's Open does: `/bots/?server=<id>`. */
@@ -233,13 +247,16 @@ export function BotsApp() {
     [open],
   );
 
-  const load = useCallback(() => discover().then(start), [start]);
+  const hereName = t('connection.thisComputer');
+  const load = useCallback(() => discover(hereName).then(start), [start, hereName]);
 
   useEffect(() => {
-    void discover().then(start);
+    void discover(hereName).then(start);
     return () => {
       attempt.current++;
     };
+    // The name follows the language without starting the page again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start]);
 
   // In the desktop app the person may sign in or out from the menu bar: the page starts again.
@@ -249,9 +266,9 @@ export function BotsApp() {
         attempt.current++;
         leave();
         setView({ at: 'checking' });
-        void discover().then(start);
+        void discover(hereName).then(start);
       }),
-    [leave, start],
+    [leave, start, hereName],
   );
 
   /** Signs in in the person's browser; the desktop app brings them back here. */

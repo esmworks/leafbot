@@ -58,6 +58,17 @@ interface DesktopBridge {
   computer?: DesktopComputer;
   /** On the page of the account's servers only: what it showed last of each server, kept encrypted. Missing in older shells. */
   kept?: DesktopKept;
+  /** On the page of the account's servers only: this computer's own server. Missing in older shells. */
+  local?: DesktopLocal;
+}
+
+/**
+ * This computer's own server on the desktop app's local way in: its address and access key once it
+ * is up (null when it does not run), and its id at the account when it is linked to one, so the page
+ * lists it once.
+ */
+export interface DesktopLocal {
+  connection(): Promise<{ origin: string; key: string; hostId: string | null } | null>;
 }
 
 /**

@@ -37,7 +37,7 @@ import { useLayout } from '@/lib/layout';
 import { chatsToPrefetch, prefetchChats } from '@/lib/prefetchChats';
 import { useBots, useRooms, useSession, useSettings, useSummaries } from '@/lib/queries';
 import { connectRealtime } from '@/lib/realtime';
-import { viaTunnel } from '@/lib/transport';
+import { viaAccount, viaTunnel } from '@/lib/transport';
 import { PANEL_WIDTH, useUi } from '@/lib/store';
 import { useUnreadTracking } from '@/lib/unread';
 import { useChatWidth, useFont } from '@/lib/density';
@@ -141,7 +141,7 @@ function Authed() {
   // never by asking the account service, so the app opens without it once linked. Through the
   // account the person is already signed in; an older server without the route asks nothing.
   const session = useSession();
-  const mayLink = session.data?.user?.role === 'owner' && !viaTunnel();
+  const mayLink = session.data?.user?.role === 'owner' && !viaAccount();
   const role = session.data?.user?.role;
   // Until the session says otherwise, the person is taken to look after the server, as with one account.
   const manages = !role || role === 'owner' || role === 'admin';
