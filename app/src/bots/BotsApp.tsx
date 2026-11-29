@@ -112,6 +112,9 @@ async function discover(hereName: string): Promise<Start> {
   }
   const here = await hereAsked;
   const servers = here ? [here.entry, ...fromAccount.filter((s) => s.id !== here.hostId)] : fromAccount;
+  // A link to one of this computer's chats waits for its server: that one opens first.
+  if (here && (await desktop?.local?.wanted?.().catch(() => false)))
+    return { at: 'servers', servers, pick: here.entry };
   const named = namedServer();
   forgetNamed();
   // This computer's server named by its id at the account opens on loopback all the same.
@@ -325,6 +328,27 @@ export function BotsApp() {
     });
     return () => useServerHost.setState({ host: null });
   }, [openNow, open, leave]);
+
+  // A link to this computer's server while the page shows another one: the page moves to it, and the
+  // app there takes the link when it starts.
+  const viewNow = useRef(view);
+  useEffect(() => {
+    viewNow.current = view;
+  }, [view]);
+  useEffect(
+    () =>
+      desktop?.local?.onWanted?.(() => {
+        const v = viewNow.current;
+        if (!('servers' in v)) return;
+        const here = v.servers.find((s) => s.id === THIS_COMPUTER);
+        if (!here || ('server' in v && v.server.id === THIS_COMPUTER)) return;
+        const tunnel = v.at === 'open' ? v.tunnel : null;
+        leave();
+        open(v.servers, here);
+        tunnel?.close();
+      }),
+    [leave, open],
+  );
 
   const choose = (servers: ServerEntry[]) => {
     attempt.current++;
