@@ -3,7 +3,9 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
-## 0.11.1 — 2026-11-29
+## 0.11.2 — 2026-11-29
+
+The release tagged 0.11.1 was never published: a check failed on its tag before its images were built.
 
 ### Added
 
