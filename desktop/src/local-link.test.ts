@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { localLinker, type LocalLinkDeps } from './local-link';
+import { accountNamer, localLinker, type LocalLinkDeps } from './local-link';
 
 function setup(opts: { linked?: boolean; session?: string | null; refuse?: boolean; fail?: boolean } = {}) {
   const calls: string[] = [];
@@ -77,5 +77,84 @@ describe('bu bilgisayarın sunucusunu hesaba bağlama', () => {
     const t = setup();
     expect(await Promise.all([t.hostId(), t.hostId()])).toEqual(['host-1', 'host-1']);
     expect(t.calls.filter((c) => c.startsWith('link:'))).toHaveLength(1);
+  });
+});
+
+function namer(
+  opts: {
+    name?: string | null;
+    session?: string | null;
+    refuse?: boolean;
+    hang?: boolean;
+    named?: boolean;
+    waitMs?: number;
+  } = {},
+) {
+  const calls: string[] = [];
+  let session = opts.session === undefined ? 'tok-1' : opts.session;
+  const name = accountNamer(
+    {
+      session: () => session,
+      accountName: async () => {
+        calls.push('me');
+        if (opts.hang) await new Promise(() => {});
+        return opts.name === undefined ? 'Ayşe Yılmaz' : opts.name;
+      },
+      send: async (n) => {
+        calls.push(`send:${n}`);
+        return !opts.refuse;
+      },
+      unnamed: async () => !opts.named,
+      warn: (m) => calls.push(`warn:${m}`),
+    },
+    opts.waitMs ?? 20,
+  );
+  return { calls, name, signIn: (s: string | null) => (session = s) };
+}
+
+describe('hesabın adını bu bilgisayarın sunucusuna verme', () => {
+  it('oturum varsa hesabın adını bir kez sunucuya verir', async () => {
+    const t = namer();
+    await t.name();
+    await t.name();
+    expect(t.calls).toEqual(['me', 'send:Ayşe Yılmaz']);
+  });
+
+  it('yeni oturumda yeniden verir', async () => {
+    const t = namer();
+    await t.name();
+    t.signIn('tok-2');
+    await t.name();
+    expect(t.calls.filter((c) => c.startsWith('send:'))).toHaveLength(2);
+  });
+
+  it('oturum yokken ya da hesabın adı yokken bir şey göndermez', async () => {
+    const out = namer({ session: null });
+    await out.name();
+    expect(out.calls).toEqual([]);
+    const unnamed = namer({ name: '  ' });
+    await unnamed.name();
+    expect(unnamed.calls).toEqual(['me']);
+  });
+
+  it('sunucu almazsa uyarır', async () => {
+    const t = namer({ refuse: true });
+    await t.name();
+    expect(t.calls.some((c) => c.startsWith('warn:'))).toBe(true);
+  });
+
+  it('hesaba ulaşılamazsa sayfayı bekletmez', async () => {
+    const t = namer({ hang: true });
+    await t.name();
+    expect(t.calls).toEqual(['me']);
+  });
+
+  it('sunucu sahibine bir ad veriyorsa hesabı beklemez, adı arkadan gönderir', async () => {
+    // A minute's wait would time the test out: only a server with no name waits.
+    expect(await namer({ named: true, hang: true, waitMs: 60_000 }).name()).toBeUndefined();
+    const t = namer({ named: true });
+    await t.name();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(t.calls).toEqual(['me', 'send:Ayşe Yılmaz']);
   });
 });

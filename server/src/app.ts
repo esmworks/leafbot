@@ -160,6 +160,8 @@ const TUNNEL_REFUSED = new Set([
   '/api/account-host/email',
   '/api/account-host/verify',
   '/api/account-host/name',
+  // Over a tunnel the ticket brings the account's name itself.
+  '/api/account-host/account-name',
   // The owner's account would be handed to whoever holds a tunnel; over one, the account makes it.
   '/api/account-host/phone-code',
 ]);
