@@ -7,6 +7,16 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- The desktop app installs Leaf Bot on a server with a "Server setup" bot. Chosen on the first run, from "Add a
+  server" or from Servers → Set up a server… in the menu bar, it connects over SSH with a login typed into a card in
+  the chat (kept encrypted in the vault, never shown to the AI; a private key may be pasted), looks at the server with
+  the installer's new `detect`, asks where and how to install (Docker, without Docker, or into a Dokploy or Coolify
+  project, listed with `panel-projects`), runs the install in the background on the server with an install code from
+  the desktop's account, and follows it. Every step that changes the server asks on a card of its own, whatever the
+  bot's mode. Afterwards it switches to a key that may run only `leafbot status`, `logs`, `update`, `restart` and
+  `detect` (`install.sh grant-access`) and deletes the root login. A built-in "Server setup" skill, given to every
+  bot, says how to install, update and fix an installation; a new release updates it, or proposes the new text when
+  it was edited. `leafbot logs` without a terminal prints the last lines instead of following them.
 - The installer installs into a hosting panel. Run from a terminal without options, it asks where Leaf Bot goes: into
   the Dokploy or Coolify it finds on the machine, into Docker without a panel, or straight onto the server without
   Docker (`--dokploy`, `--coolify`, `--docker` and `--native` choose without the question). In a panel it makes the
