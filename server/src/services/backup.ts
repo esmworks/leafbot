@@ -11,12 +11,13 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { PassThrough, Readable, Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
-import { and, eq, getTableColumns, getTableName, inArray, is, isNull, notInArray, sql } from 'drizzle-orm';
-import { getTableConfig, PgTable } from 'drizzle-orm/pg-core';
+import { and, eq, getTableColumns, getTableName, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+import type { PgTable } from 'drizzle-orm/pg-core';
 import type { Ctx } from '../context';
 import { contentSealed, setSealing } from '../db/sealed';
 import { schema, schemaVersion, type Db } from '../db';
 import { renameOldToolNames } from '../db/old-tool-names';
+import { tablesInOrder } from '../db/tables';
 import { adoptLegacyAccount, OWNER_ID } from '../users';
 import { HttpError, newId } from '../util';
 import { BOUND_FILE } from './vault';
@@ -122,30 +123,6 @@ function readCost(bytes: Buffer): Cost | null {
   if (logN < 10 || logN > 24 || r < 1 || p < 1 || p > 16) return null;
   const cost = { N: 2 ** logN, r, p };
   return 128 * cost.N * cost.r <= MAX_SCRYPT_MEMORY ? cost : null;
-}
-
-/** Every table, parents before the tables whose rows point at them. */
-export function tablesInOrder(): PgTable[] {
-  const tables = (Object.values(schema) as unknown[]).filter((x): x is PgTable => is(x, PgTable));
-  const parents = new Map(
-    tables.map((t) => [
-      t,
-      new Set(
-        getTableConfig(t)
-          .foreignKeys.map((fk) => fk.reference().foreignTable)
-          .filter((p) => p !== t),
-      ),
-    ]),
-  );
-  const out: PgTable[] = [];
-  const placed = new Set<PgTable>();
-  while (out.length < tables.length) {
-    const next = tables.find((t) => !placed.has(t) && [...parents.get(t)!].every((p) => placed.has(p)));
-    if (!next) throw new Error('backup: the tables refer to each other in a circle');
-    out.push(next);
-    placed.add(next);
-  }
-  return out;
 }
 
 /**
