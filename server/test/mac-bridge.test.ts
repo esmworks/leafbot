@@ -108,6 +108,15 @@ describe('uzaktaki Mac: köprü', () => {
     expect(ran).toBe(false);
     expect(d.ops()).toEqual(['begin']);
   });
+
+  it('bir derse kayıt başlatırken Mac’e bunun kayıt olduğunu söyler', async () => {
+    const d = new FakeDesktop();
+    const macs = bridgeWith({ s1: d });
+    macs.offer('s1', 'ayse', 'A');
+    await macs.for('ayse')!.startWatch('bot-1', 'Muhasebe');
+    expect(d.sent[0]).toEqual({ op: 'begin', bot: 'Muhasebe', record: true });
+    expect(d.ops()).toContain('watch_start');
+  });
 });
 
 describe('uzaktaki Mac: botlar', () => {

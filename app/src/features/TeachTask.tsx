@@ -1,7 +1,7 @@
-import type { Bot, TaughtStep } from '@leafbot/shared';
+import type { Bot, TaughtStep, TeachWhere } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Circle, GraduationCap } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -9,17 +9,25 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
+import { useUi } from '@/lib/store';
+import { usePersonComputer } from './PersonComputer';
 
 /**
  * Teaching a task by showing it: the person names the result, does the task in the bot's browser
- * while it records, and gets the steps back as a skill to look over and save for the bot. What is
- * typed into a password field is never recorded.
+ * (or in any app on their own computer, where there is one for the bots) while it records, and gets
+ * the steps back as a skill to look over and save for the bot. What is typed into a password field
+ * is never recorded. On the computer the steps show as they are recorded, so the person sees what
+ * is being kept.
  */
 export function TeachTask({ bot }: { bot: Bot }) {
   const t = useT();
   const qc = useQueryClient();
   const [goal, setGoal] = useState('');
   const [asking, setAsking] = useState(false);
+  const [picked, setWhere] = useState<TeachWhere>('browser');
+  const computer = usePersonComputer().data;
+  // A computer that went away since it was picked leaves the browser.
+  const where: TeachWhere = computer?.available ? picked : 'browser';
   const { data } = useQuery({
     queryKey: ['teach', bot.id],
     queryFn: () => api.teachStatus(bot.id),
@@ -27,8 +35,14 @@ export function TeachTask({ bot }: { bot: Bot }) {
   });
   const steps = data?.steps ?? null;
   const [draft, setDraft] = useState<Draft | null>(null);
+  // A recording that vanished without Finish: its computer was lost, and nothing of it is kept.
+  const recording = useRef(false);
+  useEffect(() => {
+    if (data?.lost && recording.current) toast.error(t('teach.lost'));
+    recording.current = steps !== null;
+  }, [data, steps, t]);
   const start = useMutation({
-    mutationFn: () => api.startTeaching(bot.id),
+    mutationFn: () => api.startTeaching(bot.id, where),
     onSuccess: () => {
       setAsking(false);
       void qc.invalidateQueries({ queryKey: ['teach', bot.id] });
@@ -49,12 +63,40 @@ export function TeachTask({ bot }: { bot: Bot }) {
   return (
     <>
       {steps !== null ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-red-500/10 px-3 py-2 text-sm">
-          <Circle className="size-3 animate-pulse fill-red-500 text-red-500" />
-          <span className="min-w-0 flex-1">{t('teach.recording', { count: steps })}</span>
-          <Button size="sm" className="rounded-full" disabled={stop.isPending} onClick={() => stop.mutate()}>
-            {t('teach.finish')}
-          </Button>
+        <div className="flex flex-col gap-2 rounded-2xl bg-red-500/10 px-3 py-2 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <Circle className="size-3 animate-pulse fill-red-500 text-red-500" />
+            <span className="min-w-0 flex-1">
+              {t(data?.where === 'computer' ? 'teach.recordingComputer' : 'teach.recording', {
+                count: steps,
+              })}
+            </span>
+            <Button
+              size="sm"
+              className="rounded-full"
+              disabled={stop.isPending}
+              onClick={() => stop.mutate()}
+            >
+              {t('teach.finish')}
+            </Button>
+          </div>
+          {data?.where === 'computer' && (
+            <>
+              {data.lines?.length ? (
+                <ol className="max-h-40 list-none space-y-0.5 overflow-y-auto text-xs text-muted-foreground">
+                  {data.lines.map((line, i) => (
+                    // The list only grows at its end, so the position names a line.
+                    <li key={i}>{line}</li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-xs text-muted-foreground">{t('teach.nothingYet')}</p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                {data.ended ? t('teach.ended') : t('teach.computerNote')}
+              </p>
+            </>
+          )}
         </div>
       ) : asking ? (
         <form
@@ -83,7 +125,41 @@ export function TeachTask({ bot }: { bot: Bot }) {
           >
             {t('common.cancel')}
           </Button>
-          <p className="w-full px-1 text-xs text-muted-foreground">{t('teach.hint')}</p>
+          {computer?.available && (
+            <div className="flex w-full flex-wrap gap-1.5" role="radiogroup">
+              {(['browser', 'computer'] as const).map((w) => (
+                <Button
+                  key={w}
+                  type="button"
+                  size="sm"
+                  role="radio"
+                  aria-checked={where === w}
+                  variant={where === w ? 'default' : 'secondary'}
+                  className="rounded-full"
+                  onClick={() => setWhere(w)}
+                >
+                  {t(w === 'browser' ? 'teach.whereBrowser' : 'teach.whereComputer')}
+                </Button>
+              ))}
+            </div>
+          )}
+          <p className="w-full px-1 text-xs text-muted-foreground">
+            {t(where === 'computer' ? 'teach.hintComputer' : 'teach.hint')}
+          </p>
+          {where === 'computer' && computer?.input === false && (
+            <div className="flex w-full flex-wrap items-center gap-2 px-1">
+              <span className="text-xs text-muted-foreground">{t('teach.inputMissing')}</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="rounded-full"
+                onClick={() => useUi.getState().openSettings('computer')}
+              >
+                {t('bot.personComputerSettings')}
+              </Button>
+            </div>
+          )}
         </form>
       ) : (
         <Button size="sm" variant="secondary" className="w-fit rounded-full" onClick={() => setAsking(true)}>
@@ -111,7 +187,14 @@ function SaveTaught({ bot, draft, onClose }: { bot: Bot; draft: Draft; onClose()
   const [body, setBody] = useState(draft.body);
   const save = useMutation({
     // The steps go with the skill, so it can be replayed without the model.
-    mutationFn: () => api.createSkill({ name, description, body, steps: draft.taught, botIds: [bot.id] }),
+    mutationFn: () =>
+      api.createSkill({
+        name,
+        description,
+        body,
+        ...(draft.taught.length && { steps: draft.taught }),
+        botIds: [bot.id],
+      }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['skills'] });
       toast.success(t('teach.saved', { bot: bot.name }));

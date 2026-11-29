@@ -53,8 +53,10 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   sign-ins and your own devices stay with you); bot-to-bot messages are guarded against loops.
 - **Engines** — Claude through the Claude Agent SDK (with a Claude subscription token or an Anthropic API key), or
   models from other providers through the Pi engine: with your own key, or by signing in with your ChatGPT or GitHub
-  Copilot plan. In the desktop app a bot can also run on a coding agent installed on your computer (Gemini CLI, Codex,
-  OpenCode, Kimi Code) over the Agent Client Protocol, for your own messages only. Claude and Pi bots can hand the
+  Copilot plan; a work and a personal Claude plan (or two ChatGPT sign-ins) can both be saved by name, and each bot
+  picks which one it runs on. In the desktop app a bot can also run on a coding agent installed on your computer (Gemini CLI, Codex,
+  OpenCode, Kimi Code) over the Agent Client Protocol, for your own messages only; more agents from the public ACP
+  registry can be added from the bot form, one at a time, when you ask. Claude and Pi bots can hand the
   independent pieces of a task to helper agents that run side by side, shown together on one card.
 - **Live chat** — streamed replies, file attachments, stop at any time, and turns that pick up where they left off
   after a server restart. Unread marks, find in a conversation (⌘F), `/` commands, quick replies, a goal per
@@ -128,7 +130,14 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
 - **A computer per bot** (Docker) — an optional sandboxed Linux desktop for each bot with a browser, terminal, file
   manager and LibreOffice, viewable from the app.
 - **Your own computer** (desktop app, macOS and Windows) — let a bot look at your screen and use the mouse and
-  keyboard for work in apps that only run there; it asks on a card before its first step in each piece of work. With
+  keyboard for work in apps that only run there; it asks on a card before its first step in each piece of work. You
+  can also teach a bot a task by doing it once in any app: the steps are written down with the app and window they
+  happened in, never what goes into a password field, and come back as a skill to look over (macOS asks for Input
+  Monitoring for this). A bot
+  lists a window's buttons and fields and presses or fills them by name through the system's accessibility
+  interface, which leaves your pointer alone and never fills a password field; it clicks points in a picture only in
+  canvases, games and maps. A small pointer marked with the bot's initial glides to where its step lands (macOS and
+  Windows 10 2004 or later) and stays out of the bot's own pictures. With
   the server elsewhere, each person's desktop app can offer their computer from the Leaf Bot icon's menu; that
   computer then asks on its own screen before a bot first uses it. On Windows the helper is a PowerShell script, so
   nothing extra is installed. With "Bots may run commands" also on in that menu, a bot can run commands there (tests,

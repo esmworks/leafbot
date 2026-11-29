@@ -111,6 +111,11 @@ export const bots = pgTable('bots', {
   personComputer: boolean('person_computer').notNull().default(false),
   /** The second model that reads outgoing mail and data on a card: `claude` or `provider/model`; null is none. */
   reviewer: text('reviewer'),
+  /**
+   * The AI account (`ai_accounts`) the bot runs on; null takes the provider's default. An id whose
+   * account was removed stays here and reads as the default, so the form can say so.
+   */
+  account: text('account'),
   projectDir: text('project_dir'),
   /** Whether the bot reads and keeps memory; off, it works from each conversation alone. */
   memory: boolean('memory').notNull().default(true),
@@ -1205,6 +1210,32 @@ export const kv = pgTable('kv', {
   key: text('key').primaryKey(),
   value: jsonb('value').notNull(),
 });
+
+/**
+ * More than one sign-in of the same AI: a Claude token or key, a ChatGPT or Copilot plan sign-in.
+ * `secret` is sealed with the vault key (the same JSON the single entry held before); the app only
+ * ever gets a hint. At most one account per provider is the default; none means the provider's
+ * own fallback (Claude: the machine's login).
+ */
+export const aiAccounts = pgTable(
+  'ai_accounts',
+  {
+    id: text('id').primaryKey(),
+    /** `claude`, or the provider a plan sign-in opens (`openai`, `github-copilot`). */
+    provider: text('provider').notNull(),
+    /** What the person named it; empty for the entry that was there before accounts. */
+    label: text('label').notNull().default(''),
+    secret: text('secret').notNull(),
+    isDefault: boolean('is_default').notNull().default(false),
+    createdAt: created(),
+  },
+  (t) => [
+    index('ai_accounts_provider_idx').on(t.provider),
+    uniqueIndex('ai_accounts_default_uq')
+      .on(t.provider)
+      .where(sql`${t.isDefault}`),
+  ],
+);
 
 /**
  * Remote MCP servers bots may use. `secrets` is sealed with the vault key (token, OAuth tokens and

@@ -53,6 +53,7 @@ export const toBot = (r: Row<typeof schema.bots>): Bot => ({
   internet: r.internet,
   personComputer: r.personComputer,
   reviewer: r.reviewer,
+  account: r.account,
   projectDir: r.projectDir,
   memory: r.memory,
   effort: r.effort,

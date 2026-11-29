@@ -659,6 +659,9 @@ export type ToolName =
   | 'person_computer_key'
   | 'person_computer_scroll'
   | 'person_computer_drag'
+  | 'person_computer_elements'
+  | 'person_computer_press'
+  | 'person_computer_set_text'
   | 'person_command_run'
   | 'person_command_status'
   | 'person_command_stop'
@@ -3634,6 +3637,7 @@ export class ToolFactory {
               // The person's Mac is theirs to open to a bot, never a manager bot's.
               personComputer: false,
               reviewer: null,
+              account: null,
               projectDir: null,
               memory: true,
               effort: a.effort ?? '',

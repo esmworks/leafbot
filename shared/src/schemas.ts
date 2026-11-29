@@ -31,8 +31,63 @@ export const ACP_AGENTS = [
 export type AcpAgentId = (typeof ACP_AGENTS)[number]['id'];
 
 /** One of the coding agents, and whether its tool is installed where the server runs. */
-export const AcpAgentState = z.object({ id: z.string(), name: z.string(), installed: z.boolean() });
+export const AcpAgentState = z.object({
+  id: z.string(),
+  name: z.string(),
+  installed: z.boolean(),
+  /** Set for an agent the person added from the registry; its version is the one installed. */
+  added: z.boolean().optional(),
+  version: z.string().optional(),
+});
 export type AcpAgentState = z.infer<typeof AcpAgentState>;
+
+/** How an agent from the registry is put on the computer. */
+export const ACP_INSTALL_KINDS = ['binary', 'npx', 'uvx'] as const;
+export type AcpInstallKind = (typeof ACP_INSTALL_KINDS)[number];
+
+/** One agent of the public ACP registry that can run on this computer. */
+export const AcpCatalogAgent = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  /** The registry's current version. */
+  version: z.string(),
+  license: z.string().optional(),
+  licenseUrl: z.string().optional(),
+  repository: z.string().optional(),
+  website: z.string().optional(),
+  how: z.enum(ACP_INSTALL_KINDS),
+  /** The tool this computer lacks and the install needs. */
+  needs: z.enum(['npm', 'uv']).optional(),
+  /** The registry gives a checksum the download is checked against. */
+  checksummed: z.boolean(),
+  hasIcon: z.boolean(),
+  /** The version added here, when one is. */
+  addedVersion: z.string().optional(),
+});
+export type AcpCatalogAgent = z.infer<typeof AcpCatalogAgent>;
+
+/** The install that runs or ran last: one at a time. */
+export const AcpCatalogInstall = z.object({
+  id: z.string(),
+  version: z.string(),
+  status: z.enum(['running', 'done', 'failed']),
+  /** Which part is under way: the download, its check, unpacking, or the package manager. */
+  step: z.enum(['download', 'verify', 'unpack', 'install']),
+  /** Why it failed, in the person's language. */
+  error: z.string().optional(),
+});
+export type AcpCatalogInstall = z.infer<typeof AcpCatalogInstall>;
+
+export const AcpCatalog = z.object({
+  agents: z.array(AcpCatalogAgent),
+  /** When the registry was last read, ISO; null when it has not been. */
+  fetchedAt: z.string().nullable(),
+  /** The list comes from the kept copy because the registry could not be reached. */
+  stale: z.boolean(),
+  install: AcpCatalogInstall.nullable(),
+});
+export type AcpCatalog = z.infer<typeof AcpCatalog>;
 
 /**
  * How freely a bot acts: `readonly` only reads, `ask` asks before each change, `auto` goes ahead by
@@ -152,6 +207,11 @@ export const Bot = z.object({
    * connected provider. Null is none. Missing on older servers.
    */
   reviewer: z.string().nullable().optional(),
+  /**
+   * The AI account the bot runs on, by id; null takes the provider's default. An id of an account
+   * that was removed reads as the default. Missing on older servers.
+   */
+  account: z.string().nullable().optional(),
   projectDir: z.string().nullable(),
   /** Whether the bot reads and keeps memory; off, it sees none and gets no memory tools. */
   memory: z.boolean(),
@@ -290,6 +350,8 @@ export const BotCreate = z.object({
     .regex(/^(?:claude|[^/\s]+\/\S+)$/)
     .nullable()
     .default(null),
+  /** The AI account the bot runs on (an id from the account list); null is the provider's default. */
+  account: Id.nullable().default(null),
   projectDir: z.string().max(1000).nullable().default(null),
   memory: z.boolean().default(true),
   effort: z.union([z.enum(['low', 'medium', 'high', 'xhigh', 'max']), z.literal('')]).default(''),
@@ -1653,6 +1715,10 @@ export type ProviderSignIn = z.infer<typeof ProviderSignIn>;
 export const ProviderSignInStart = z.object({
   /** A GitHub Enterprise domain for Copilot; empty for github.com. */
   enterprise: z.string().trim().max(200).optional(),
+  /** Keeps what is signed in already and adds this sign-in as another account, with this name. */
+  add: z.object({ label: z.string().trim().min(1).max(60) }).optional(),
+  /** Signs an account in again (its token ran out or was revoked) instead of adding one. */
+  account: Id.optional(),
 });
 export const ProviderKeyInput = z.object({ key: z.string().min(1).max(1000) });
 
@@ -1714,6 +1780,35 @@ export interface ClaudeAuthStatus {
   /** The gateway an API key is sent to, when one was given. */
   baseUrl?: string | null;
 }
+
+/** One sign-in of an AI the server uses: a Claude token or key, or a ChatGPT or Copilot plan sign-in. */
+export interface AiAccount {
+  id: string;
+  /** `claude`, or the provider a plan sign-in opens (`openai`, `github-copilot`). */
+  provider: string;
+  /** What the person named it; empty for the sign-in that was there before accounts. */
+  label: string;
+  /** How it signs in: a Claude token or API key, or a plan's sign-in. */
+  kind: 'token' | 'apiKey' | 'plan';
+  /** The last characters of a token or key; null for a plan sign-in. The secret never leaves the server. */
+  hint: string | null;
+  /** The gateway an API key is sent to, when one was given. */
+  baseUrl?: string | null;
+  /** Where bots that chose no account go; at most one per provider. */
+  isDefault: boolean;
+  createdAt: string;
+}
+
+/** Adds a Claude token or API key as another account. */
+export const AiAccountCreate = ClaudeAuthSet.extend({ label: z.string().trim().min(1).max(60) });
+export type AiAccountCreate = z.infer<typeof AiAccountCreate>;
+
+/** Renames an account or makes it the default of its provider. */
+export const AiAccountUpdate = z.object({
+  label: z.string().trim().min(1).max(60).optional(),
+  isDefault: z.literal(true).optional(),
+});
+export type AiAccountUpdate = z.infer<typeof AiAccountUpdate>;
 
 /** A Claude model the server can use, with the effort levels it accepts. */
 export interface ClaudeModel {
@@ -1850,17 +1945,44 @@ export type UsageRange = (typeof USAGE_RANGES)[number];
  * One window of a Claude plan's usage limit: `five_hour`, `seven_day`, a model's weekly window
  * (`seven_day_opus`) or one the account names itself (`label`). `used` runs from 0 to 1.
  */
+export const PLAN_PROVIDERS = ['claude', 'chatgpt'] as const;
+export type PlanProvider = (typeof PLAN_PROVIDERS)[number];
+
 export const PlanWindow = z.object({
+  /** Whose plan the window belongs to; missing (older data) means Claude. */
+  provider: z.enum(PLAN_PROVIDERS).optional(),
+  /**
+   * The Claude account whose plan the window is; missing means the default account (windows kept
+   * before there were accounts) or, where none is saved, the machine's login. The ChatGPT windows
+   * come from the Codex tool's own login, which is not one of these accounts.
+   */
+  account: z.string().max(100).optional(),
   kind: z.string().max(60),
   label: z.string().max(60).optional(),
   used: z.number().min(0).max(1).nullable(),
   resetsAt: z.string().nullable(),
+  /** When the window was last read; missing on windows kept before it was noted. */
+  seenAt: z.string().optional(),
 });
 export type PlanWindow = z.infer<typeof PlanWindow>;
 
 /** How long a plan window lasts, for the mark of how much of it has passed. */
 export function planWindowMs(kind: string): number {
-  return kind === 'five_hour' ? 5 * 3_600_000 : 7 * 86_400_000;
+  if (kind === 'five_hour') return 5 * 3_600_000;
+  // A window of another length is named by its minutes.
+  const minutes = /^minutes:(\d+)$/.exec(kind);
+  if (minutes && Number(minutes[1]) > 0) return Number(minutes[1]) * 60_000;
+  return 7 * 86_400_000;
+}
+
+/** The plan a window belongs to; windows kept before there were two are Claude's. */
+export function planProviderOf(w: Pick<PlanWindow, 'provider'>): PlanProvider {
+  return w.provider ?? 'claude';
+}
+
+/** Where a window is kept: the same kind of two plans is two windows. */
+export function planWindowKey(w: Pick<PlanWindow, 'provider' | 'kind' | 'account'>): string {
+  return w.account ? `${planProviderOf(w)}:${w.account}:${w.kind}` : `${planProviderOf(w)}:${w.kind}`;
 }
 
 /**
@@ -1898,9 +2020,14 @@ export function currentPlanWindows(windows: readonly PlanWindow[], now: number):
  * whose use is known, the fuller one. A model's own weekly window is left out, as it holds back
  * only the bots on that model; null when neither is known.
  */
-export function planHeadline(windows: readonly PlanWindow[], now: number): PlanWindow | null {
+export function planHeadline(
+  windows: readonly PlanWindow[],
+  now: number,
+  provider: PlanProvider = 'claude',
+): PlanWindow | null {
   let fullest: PlanWindow | null = null;
   for (const w of currentPlanWindows(windows, now)) {
+    if (planProviderOf(w) !== provider) continue;
     if ((w.kind !== 'five_hour' && w.kind !== 'seven_day') || w.used === null) continue;
     if (!fullest || w.used > (fullest.used ?? 0)) fullest = w;
   }
@@ -1940,7 +2067,12 @@ export const PersonComputerState = z.object({
   available: z.boolean(),
   accessibility: z.boolean(),
   screen: z.boolean(),
-  /** The computer's system, while one is available: Windows asks for neither permission. */
+  /**
+   * Allowed under Privacy & Security → Input Monitoring: may write down what the person does, for
+   * teaching a task by showing it. Absent from a helper that predates it and on Windows.
+   */
+  input: z.boolean().optional(),
+  /** The computer's system, while one is available: Windows asks for none of the permissions. */
   os: z.enum(['macos', 'windows']).optional(),
   /**
    * The Mac is (or would be) offered from afar by the person's desktop app, rather than being the
@@ -1952,8 +2084,11 @@ export const PersonComputerState = z.object({
 });
 export type PersonComputerState = z.infer<typeof PersonComputerState>;
 
-/** The two permissions macOS asks for before a bot may see the screen or use the mouse and keyboard. */
-export const ComputerPermission = z.enum(['accessibility', 'screen']);
+/**
+ * The permissions macOS asks for: before a bot may see the screen or use the mouse and keyboard,
+ * and before what the person does can be written down to show a bot a task (`input`).
+ */
+export const ComputerPermission = z.enum(['accessibility', 'screen', 'input']);
 export type ComputerPermission = z.infer<typeof ComputerPermission>;
 
 /**
@@ -2315,6 +2450,26 @@ export const TaughtStep = z.discriminatedUnion('kind', [
 ]);
 export type TaughtStep = z.infer<typeof TaughtStep>;
 export const TaughtSteps = z.array(TaughtStep).max(200);
+
+/** Where a task is taught by showing it: in the bot's browser, or in any app on the person's own computer. */
+export const TeachWhere = z.enum(['browser', 'computer']);
+export type TeachWhere = z.infer<typeof TeachWhere>;
+export const TeachStart = z.object({ where: TeachWhere.default('browser') });
+
+/**
+ * A lesson being recorded: its steps so far (null when none is), where it is recorded, and for a
+ * computer the steps as the skill will read them. `ended` says a recording on the computer stopped by
+ * itself (limit of steps or time, or the computer went away); `lost` says the person's computer was
+ * lost and nothing of it is kept.
+ */
+export const TeachStatus = z.object({
+  steps: z.number().int().nullable(),
+  where: TeachWhere.nullable(),
+  lines: z.array(z.string()).optional(),
+  ended: z.boolean().optional(),
+  lost: z.boolean().optional(),
+});
+export type TeachStatus = z.infer<typeof TeachStatus>;
 
 /** How a replay of taught steps went: how far it got, and the step that did not fit if it stopped. */
 export const ReplayResult = z.object({

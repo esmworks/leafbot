@@ -1,7 +1,7 @@
 import './old-env';
 import { copyFileSync, existsSync, lstatSync, readFileSync, readlinkSync, renameSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
-import { hostname } from 'node:os';
+import { hostname, release } from 'node:os';
 import * as nodePath from 'node:path';
 import { dirname, join } from 'node:path';
 import {
@@ -21,6 +21,7 @@ import {
   screen,
   session,
   shell,
+  systemPreferences,
   Tray,
   type IpcMainInvokeEvent,
 } from 'electron';
@@ -52,6 +53,8 @@ import {
 } from './desktop-config';
 import { canInstall, createInstaller, isAppId, type InstallEnv, type Installer } from './app-install';
 import { appWindowUrl, readAppWindowSize, writeAppWindowSize } from './app-windows';
+import { BotCursor, cursorSupported, handleAimMessage } from './bot-cursor';
+import { windowCursorView } from './bot-cursor-window';
 import { createCrashGuard, isCrash } from './crash-guard';
 import { DISPLAY_POLL_MS, DisplayHold, keepDisplayOn } from './display-awake';
 import { startEgress } from './egress';
@@ -591,6 +594,10 @@ async function startLocal() {
     },
   });
   server = proc;
+  // This computer's own server says where its bots' steps land, for the pointer.
+  proc.on('message', (m: unknown) => {
+    if (server === proc && botCursor) handleAimMessage(m, botCursor);
+  });
   proc.on('restarted', (url: string) => {
     if (server !== proc) return;
     localOrigin = url;
@@ -1541,10 +1548,13 @@ function startMac() {
     device: deviceName(),
     driver: helper.driver,
     shot: helper.shot,
-    ask: (bot, signal) => askForMac(bot, serverLabel(), signal),
+    ask: (bot, signal, record) => askForMac(bot, serverLabel(), signal, record),
     commands: readCommandsOn(userData) ? commandJobs(serverLabel()) : null,
+    aim: botCursor ? (points, bot) => botCursor!.aim(points, bot) : undefined,
     onChange: (active) => {
       macInUse = active;
+      // The bot's pointer goes with the use.
+      if (!active) botCursor?.end();
       // A sleeping display makes the bot's screenshots black: kept on while the use goes on, which
       // ends by itself after a quiet while.
       display.set('mac', active);
@@ -1555,6 +1565,22 @@ function startMac() {
   macGate = bridge.gate;
   stopMac = bridge.stop;
 }
+
+/**
+ * The pointer a bot shows on this computer while it uses it; none where a window cannot be kept out
+ * of the bot's own pictures (see `cursorSupported`).
+ */
+const botCursor: BotCursor | null = cursorSupported(process.platform, release())
+  ? new BotCursor(windowCursorView(), {
+      reducedMotion: () => {
+        try {
+          return systemPreferences.getAnimationSettings().prefersReducedMotion;
+        } catch {
+          return false;
+        }
+      },
+    })
+  : null;
 
 /** The commands bots run here; made once, so jobs outlive a connection that drops. */
 let jobs: CommandJobs | null = null;
@@ -1660,7 +1686,7 @@ function stopMacOffer() {
  * not the page's, so the server cannot answer it; the bot's name comes from the server and is shown
  * with the server's address.
  */
-async function askForMac(bot: string, host: string, signal: AbortSignal): Promise<boolean> {
+async function askForMac(bot: string, host: string, signal: AbortSignal, record = false): Promise<boolean> {
   const name =
     bot
       .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
@@ -1669,8 +1695,8 @@ async function askForMac(bot: string, host: string, signal: AbortSignal): Promis
   app.focus({ steal: true });
   const { response } = await dialog.showMessageBox({
     type: 'question',
-    message: t('mac.askTitle', { bot: name, host }),
-    detail: t('mac.askDetail'),
+    message: t(record ? 'mac.askRecordTitle' : 'mac.askTitle', { bot: name, host }),
+    detail: t(record ? 'mac.askRecordDetail' : 'mac.askDetail'),
     buttons: [t('mac.allow'), t('mac.deny')],
     defaultId: 1,
     cancelId: 1,

@@ -109,6 +109,9 @@ const tr = {
   'mac.askTitle': '{host} üzerindeki {bot} bu bilgisayarı kullanmak istiyor',
   'mac.askDetail':
     'İzin verirsen bot ekranını görür, fareyi kullanır ve yazar. Ekran görüntüleri sunucuya gider. İzin 2 dakika boyunca bir şey yapılmazsa ya da en geç 15 dakika sonra biter; Leaf Bot simgesinin menüsündeki "Bilgisayarı kullanan botu durdur" ile hemen bitirebilirsin.',
+  'mac.askRecordTitle': '{host} üzerindeki {bot} bu bilgisayarda yaptıklarını izleyip öğrenmek istiyor',
+  'mac.askRecordDetail':
+    'İzin verirsen tıkladığın yerler, bastığın tuşlar ve yazdıkların kaydedilir ve sunucuya gider; şifre alanlarına yazılanlar kaydedilmez. Kayıt sen durdurana, 2 dakika boyunca bir şey yapılmayana ya da en geç 15 dakika sonrasına kadar sürer; Leaf Bot simgesinin menüsündeki "Bilgisayarı kullanan botu durdur" ile hemen bitirebilirsin.',
   'mac.allow': 'İzin ver',
   'mac.deny': 'Reddet',
   'mac.commands': 'Botlar bu bilgisayarda komut çalıştırabilir',
@@ -220,6 +223,9 @@ const en: Catalog<DesktopKey> = {
   'mac.askTitle': '{bot} on {host} wants to use this computer',
   'mac.askDetail':
     'If you allow it, the bot sees your screen, uses the mouse and types. Screenshots go to the server. The permission ends after 2 minutes with nothing done, or after 15 minutes at the latest; "Stop the bot using this computer" in the menu of the Leaf Bot icon ends it at once.',
+  'mac.askRecordTitle': '{bot} on {host} wants to watch what you do on this computer and learn from it',
+  'mac.askRecordDetail':
+    'If you allow it, where you click, the keys you press and what you type are recorded and go to the server; what is typed into password fields is not recorded. Recording lasts until you stop it, 2 minutes pass with nothing done, or 15 minutes at the latest; "Stop the bot using this computer" in the menu of the Leaf Bot icon ends it at once.',
   'mac.allow': 'Allow',
   'mac.deny': "Don't allow",
   'mac.commands': 'Bots may run commands on this computer',
