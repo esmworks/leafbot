@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fastifyCookie from '@fastify/cookie';
 import { MAC_EVENT, MAC_JOB_EVENT, MAC_JOBS_EVENT, MAC_NAMESPACE } from '@leafbot/shared/mac';
+import { LOCAL_TUNNEL_PASS_PATH } from '@leafbot/shared/tunnel';
 import fastifyStatic from '@fastify/static';
 import {
   BrowserControlEvent,
@@ -83,7 +84,7 @@ import { AccountLinks } from './tunnel/links';
 import { AccountSignIn } from './tunnel/signin';
 import { tunnelIdentity } from './tunnel/identity';
 import { LocalTunnelGateway } from './tunnel/gateway';
-import { serveLocalTunnel } from './tunnel/local';
+import { LocalPasses, serveLocalTunnel } from './tunnel/local';
 import type { RtcFactory } from './tunnel/signal';
 import { launchMark, launchSpan } from './launch-timings';
 
@@ -626,22 +627,21 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       void services.push.newcomer(userId);
     },
   });
-  // This computer's own way in, for the desktop app's page: the tunnel's channels on loopback with
-  // the access key, served as the owner, with no account or relay (see `tunnel/local.ts`).
+  // This computer's own way in, for the desktop app's page: the tunnel's channels on loopback with a
+  // pass the desktop app asked for with the access key, served as the owner, with no account or
+  // relay (see `tunnel/local.ts`).
   const localTunnel = new LocalTunnelGateway({ server: app.server, host: accountHostConfig(config).webHost });
+  const localPasses = new LocalPasses();
   const stopLocalTunnel = serveLocalTunnel({
     server: app.server,
     gateway: localTunnel,
-    signIn: async (req, key) => {
-      const address = req.socket.remoteAddress ?? '';
-      if (!isLocalRequest(req.headers, address, config)) return null;
-      return auth.authenticate(
-        { authorization: `Bearer ${key}` },
-        undefined,
-        clientAddress(req.headers, address, config),
-        true,
-      );
-    },
+    passes: localPasses,
+    isLocal: (req) => isLocalRequest(req.headers, req.socket.remoteAddress ?? '', config),
+  });
+  app.post(LOCAL_TUNNEL_PASS_PATH, async (req) => {
+    // Only the access key gets a pass, so a pass is never more than the key that asked for it.
+    if (req.principal?.via !== 'key') throw new HttpError(403, 'error.accessKeyRequired');
+    return { pass: localPasses.issue(req.principal.userId) };
   });
   const accountSignIn = new AccountSignIn({
     issuer: accountHostConfig(config).issuer,

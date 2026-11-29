@@ -1,7 +1,7 @@
 import {
   BUFFER_LOW,
   CHANNEL,
-  LOCAL_TUNNEL_KEY_PREFIX,
+  LOCAL_TUNNEL_PASS_PREFIX,
   LOCAL_TUNNEL_PATH,
   LOCAL_TUNNEL_PROTOCOL,
 } from '@leafbot/shared/tunnel';
@@ -11,8 +11,8 @@ import { randomB64url } from './device';
 export interface LocalPeerOptions {
   /** This computer's server as the desktop app reaches it, e.g. `http://127.0.0.1:4318`. */
   origin: string;
-  /** The server's access key, which the desktop app keeps. */
-  key: string;
+  /** A pass onto the local way in, which the desktop app asks for with the access key it keeps. */
+  pass: string;
   /** The page's languages, so the server answers Socket.IO messages in them. */
   language?: string;
   /** The WebSocket to use; the runtime's own by default. */
@@ -24,8 +24,9 @@ const DRAIN_POLL_MS = 20;
 
 /**
  * A connection to this computer's own server on the local way in (`LOCAL_TUNNEL_PATH`): each
- * channel is a WebSocket on loopback that carries the access key, joined into one connection by a
- * random id. It ends when its `ctl` channel does, as a WebRTC connection ends with its peer.
+ * channel is a WebSocket on loopback that carries the pass, joined into one connection by a random
+ * id. It ends when its `ctl` channel does, as a WebRTC connection ends with its peer. A pass opens
+ * one connection, so a new one needs a new pass.
  */
 export function localPeer(opts: LocalPeerOptions): Peer {
   const WS = opts.WebSocket ?? WebSocket;
@@ -50,7 +51,7 @@ export function localPeer(opts: LocalPeerOptions): Peer {
       url.searchParams.set('peer', id);
       url.searchParams.set('label', label);
       if (label === CHANNEL.ctl && opts.language) url.searchParams.set('lang', opts.language);
-      const ws = new WS(url, [LOCAL_TUNNEL_PROTOCOL, `${LOCAL_TUNNEL_KEY_PREFIX}${opts.key}`]);
+      const ws = new WS(url, [LOCAL_TUNNEL_PROTOCOL, `${LOCAL_TUNNEL_PASS_PREFIX}${opts.pass}`]);
       ws.binaryType = 'arraybuffer';
       sockets.add(ws);
       return new Promise<Channel>((resolve, reject) => {

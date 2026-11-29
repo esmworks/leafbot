@@ -23,13 +23,19 @@ export const CHANNEL = { ctl: 'ctl', rt: 'rt', http: 'http' } as const;
 /**
  * This computer's own way into its server, for the desktop app: the same channels over WebSockets on
  * loopback instead of WebRTC, one WebSocket per channel, grouped into one connection by `peer` in
- * the address. The access key comes as a second protocol, `key.<key>`, since a page's WebSocket
- * cannot send headers; the server answers with `LOCAL_TUNNEL_PROTOCOL`. No relay, ticket or
+ * the address. Each channel carries a pass as a second protocol, `pass.<pass>`, since a page's
+ * WebSocket cannot send headers; the server answers with `LOCAL_TUNNEL_PROTOCOL`. No relay or
  * account takes part, so it works offline and on a server linked to no account.
+ *
+ * The pass comes from `LOCAL_TUNNEL_PASS_PATH`, which the desktop app asks with the access key, so
+ * the key itself stays in the app and never reaches the page, which also shows other people's
+ * servers. A pass opens one connection within a minute of being issued, and is then good only for
+ * that connection's other channels.
  */
 export const LOCAL_TUNNEL_PATH = '/api/tunnel/local';
+export const LOCAL_TUNNEL_PASS_PATH = '/api/tunnel/local/pass';
 export const LOCAL_TUNNEL_PROTOCOL = 'leafbot-local';
-export const LOCAL_TUNNEL_KEY_PREFIX = 'key.';
+export const LOCAL_TUNNEL_PASS_PREFIX = 'pass.';
 
 /** Socket.IO channels one connection may hold open; each reconnect opens a fresh one. */
 export const MAX_RT_CHANNELS = 4;
@@ -316,7 +322,7 @@ const Ok = z.object({
   features: z.array(FeatureName).max(64).optional(),
 });
 /**
- * On the local way in (`LOCAL_TUNNEL_PATH`) the access key already proved who it is: the server says
+ * On the local way in (`LOCAL_TUNNEL_PATH`) the pass already proved who it is: the server says
  * so once `ctl` opens, with what it offers, and asks for no proof or fresh ticket afterwards.
  */
 const Local = z.object({

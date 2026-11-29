@@ -63,12 +63,14 @@ interface DesktopBridge {
 }
 
 /**
- * This computer's own server on the desktop app's local way in: its address and access key once it
- * is up (null when it does not run), and its id at the account when it is linked to one, so the page
- * lists it once.
+ * This computer's own server on the desktop app's local way in. `here` says whether one runs here
+ * (null when not) with its id at the account when it is linked to one, so the page lists it once;
+ * `connection` waits for it to be up and gives its address with a pass that opens one connection.
+ * The access key stays in the desktop app.
  */
 export interface DesktopLocal {
-  connection(): Promise<{ origin: string; key: string; hostId: string | null } | null>;
+  here(): Promise<{ hostId: string | null } | null>;
+  connection(): Promise<{ origin: string; pass: string } | null>;
   /** Says whether the page shows this computer's server now, so its saved apps and links work. */
   shown?(on: boolean): Promise<void>;
   /** Whether a link waits for this computer's server, so the page opens that one first. */

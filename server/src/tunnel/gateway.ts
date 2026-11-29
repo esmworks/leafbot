@@ -158,12 +158,14 @@ export class LocalTunnelGateway {
   }
 
   /**
-   * Takes over a connection on behalf of `userId`, the person the access key signs in as, with the
-   * page's languages for the Socket.IO connections opened in its name.
+   * Takes over a connection on behalf of `userId`, the person its pass was issued to, with the
+   * page's languages for the Socket.IO connections opened in its name and the loopback address the
+   * page reached this server at, which links made for it (a sign-in's way back) must name.
    */
-  accept(peer: TunnelPeer, userId: string, language?: string): void {
+  accept(peer: TunnelPeer, userId: string, page: { language?: string; host?: string } = {}): void {
     const s = new TunnelSession(peer, this.opts, () => this.sessions.delete(s), userId);
-    s.language = language;
+    s.language = page.language;
+    s.host = page.host ?? this.opts.host;
     this.sessions.add(s);
   }
 
@@ -193,15 +195,18 @@ class TunnelSession {
   private readonly hostPublic: string;
   /** The page's Accept-Language, for the Socket.IO connections opened in its name. */
   language: string | undefined;
+  /** The Host its requests carry. */
+  host: string;
 
   constructor(
     private peer: TunnelPeer,
     private opts: TunnelServing & Partial<GatewayOptions>,
     private onEnd: () => void,
-    /** On the local way in, the person the access key proved; null where a ticket must prove it. */
+    /** On the local way in, the person the pass proved; null where a ticket must prove it. */
     private readonly local: string | null,
   ) {
     this.hostPublic = opts.hostKey ? (createPublicKey(opts.hostKey).export({ format: 'jwk' }).x ?? '') : '';
+    this.host = opts.host;
     peer.onChannel((ch) => this.channel(ch));
     peer.onClose(() => this.end(null));
     if (local)
@@ -233,7 +238,7 @@ class TunnelSession {
     if (!id) return ch.close();
     if (ch.label === CHANNEL.rt && this.rt < MAX_RT_CHANNELS) return this.realtime(ch);
     if (ch.label === CHANNEL.http && !this.http) {
-      this.http = new HttpStreams(ch, this.opts.host, () => this.connect());
+      this.http = new HttpStreams(ch, this.host, () => this.connect());
       this.owned.add(this.http);
       return;
     }
@@ -311,7 +316,7 @@ class TunnelSession {
   /** One Socket.IO connection: each WebSocket message travels as one or more pieces (`encodeRt`). */
   private realtime(ch: TunnelChannel) {
     this.rt++;
-    const ws = new WebSocket(`ws://${this.opts.host}/socket.io/?EIO=4&transport=websocket`, {
+    const ws = new WebSocket(`ws://${this.host}/socket.io/?EIO=4&transport=websocket`, {
       createConnection: (() => this.connect()) as never,
       perMessageDeflate: false,
       ...(this.language && { headers: { 'accept-language': this.language } }),
