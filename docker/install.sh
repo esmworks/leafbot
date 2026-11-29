@@ -302,7 +302,7 @@ manage() {
     logs) compose logs -f --tail 200 "${REST[@]:-leafbot}" ;;
     restart)
       compose restart
-      ! systemctl is-enabled --quiet leafbot-firewall.service 2>/dev/null || systemctl restart leafbot-firewall.service
+      ! systemctl is-enabled --quiet "$(firewall_unit)" 2>/dev/null || systemctl restart "$(firewall_unit)"
       ;;
     access-key) get_env LEAFBOT_ACCESS_KEY ;;
     login)
@@ -314,7 +314,7 @@ manage() {
         # The running server reaches the account only after it starts again.
         say "Sunucu yeniden başlatılıyor." "Restarting the server."
         compose restart leafbot
-        ! systemctl is-enabled --quiet leafbot-firewall.service 2>/dev/null || systemctl restart leafbot-firewall.service
+        ! systemctl is-enabled --quiet "$(firewall_unit)" 2>/dev/null || systemctl restart "$(firewall_unit)"
       else
         # Stopped, or starting again after a failure: a container of its own asks, and the server
         # reads the link at its next start.
@@ -465,8 +465,24 @@ public_ipv4() {
   [ -n "$ip" ] && ! is_private_ipv4 "$ip" && printf '%s' "$ip"
 }
 
+# Whether port PORT of PROTO (tcp or udp) is in use on the host: by a listening socket, or published by a
+# container. With Docker's userland proxy turned off a published port holds no socket, and Docker still
+# refuses to publish it twice.
 port_taken() {
-  ss -ltnH 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$1\$"
+  local proto=$1 port=$2 flag=t
+  [ "$proto" = tcp ] || flag=u
+  if ss -l${flag}nH 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$port\$"; then
+    return 0
+  fi
+  # Entries such as 127.0.0.1:4319->4319/tcp or 0.0.0.0:49152-65535->49152-65535/udp.
+  docker ps --format '{{.Ports}}' 2>/dev/null | tr ',' '\n' |
+    awk -v port="$port" -v proto="$proto" '
+      match($0, /:[0-9]+(-[0-9]+)?->/) && $0 ~ ("/" proto "[ \t]*$") {
+        n = split(substr($0, RSTART + 1, RLENGTH - 3), r, "-")
+        if (n == 1) r[2] = r[1]
+        if (port + 0 >= r[1] + 0 && port + 0 <= r[2] + 0) found = 1
+      }
+      END { exit !found }'
 }
 
 # The compose project this installation runs as: compose.yml names it leafbot, and one from before the
@@ -492,18 +508,27 @@ own_containers() {
 # started from another folder (a server set up by hand, or from another clone) would be taken for this
 # installation's and replaced, database included, so the install stops instead.
 check_project_free() {
-  local dirs
+  local dirs dir gone=1
   dirs=$(docker ps -a --filter "label=com.docker.compose.project=$(project_name)" \
     --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | sort -u | grep -vx "$DIR/docker" || true)
-  [ -z "$dirs" ] ||
-    die "Bu makinede '$(project_name)' adlı Leaf Bot kurulumu başka bir klasörden çalışıyor ($(printf '%s' "$dirs" | tr '\n' ' ')). Bu kurulum onu kendi kapsayıcıları sanıp veritabanıyla birlikte yeniden oluştururdu; hiçbir şeye dokunulmadı. O kurulumu kendi klasöründe güncelleyin ya da kaldırın." \
-      "A Leaf Bot installation named '$(project_name)' runs on this machine from another folder ($(printf '%s' "$dirs" | tr '\n' ' ')). This install would take its containers for its own and recreate them, database included; nothing was touched. Update that installation in its own folder, or remove it."
+  [ -n "$dirs" ] || return 0
+  for dir in $dirs; do
+    [ -e "$dir" ] && gone=
+  done
+  if [ -n "$gone" ]; then
+    # Most likely this installation, moved to another folder. Its data is in Docker volumes named after
+    # the project, so stopping the old containers loses nothing and the install then finds the volumes.
+    die "Bu makinede '$(project_name)' adlı Leaf Bot kapsayıcıları artık olmayan bir klasörden başlatılmış ($(printf '%s' "$dirs" | tr '\n' ' ')); hiçbir şeye dokunulmadı. Kurulumu bu klasöre taşıdıysanız eski kapsayıcıları durdurun ve yeniden çalıştırın; veriler Docker birimlerinde kalır: docker compose -p $(project_name) down" \
+      "Leaf Bot containers named '$(project_name)' on this machine were started from a folder that no longer exists ($(printf '%s' "$dirs" | tr '\n' ' ')); nothing was touched. If you moved the installation to this folder, stop the old containers and run this again; the data stays in the Docker volumes: docker compose -p $(project_name) down"
+  fi
+  die "Bu makinede '$(project_name)' adlı Leaf Bot kurulumu başka bir klasörden çalışıyor ($(printf '%s' "$dirs" | tr '\n' ' ')). Bu kurulum onu kendi kapsayıcıları sanıp veritabanıyla birlikte yeniden oluştururdu; hiçbir şeye dokunulmadı. O kurulumu kendi klasöründe güncelleyin ya da kaldırın." \
+    "A Leaf Bot installation named '$(project_name)' runs on this machine from another folder ($(printf '%s' "$dirs" | tr '\n' ' ')). This install would take its containers for its own and recreate them, database included; nothing was touched. Update that installation in its own folder, or remove it."
 }
 
 # Whether ports 80 and 443 can go to this installation's Caddy: free, or held by that Caddy already.
 web_ports_free() {
   [ -z "$(own_containers caddy)" ] || return 0
-  ! port_taken 80 && ! port_taken 443
+  ! port_taken tcp 80 && ! port_taken tcp 443
 }
 
 # EDGE=caddy: the server's own web page, through Caddy on ports 80 and 443 with a Let's Encrypt
@@ -546,8 +571,10 @@ choose_domain() {
     if [ -n "$ip" ]; then
       DOMAIN="${ip//./-}.sslip.io"
     elif [ "$EDGE" = none ]; then
-      # Without a web page the name only labels the server in the account.
-      DOMAIN=$(hostname)
+      # Without a web page the name only labels the server in the account. A host name may hold
+      # characters a name here may not, such as _; they become -.
+      DOMAIN=$( (hostname 2>/dev/null || true) | tr -c 'A-Za-z0-9.\n' '-' | sed 's/^[.-]*//; s/[.-]*$//')
+      DOMAIN=${DOMAIN:-leafbot}
     else
       die "Bu sunucunun genel IPv4 adresi bulunamadı (NAT arkasında olabilir). --domain ile bu sunucuyu gösteren bir ad verin; alan adınız yoksa genel adresinizden: 1-2-3-4.sslip.io gibi." \
         "Could not find this server's public IPv4 address (it may be behind NAT). Give a name that points at it with --domain; without a domain, one made from the public address works: like 1-2-3-4.sslip.io."
@@ -651,18 +678,19 @@ write_env() {
 # A server that has never started takes a loopback port and a bridge no one else on the host uses: beside
 # a hosting panel, an installation run from the panel may already hold 4319 and leafbot0, and a bridge
 # name can belong to one network only. A server that has run keeps its own, which the check would
-# otherwise see as taken.
+# otherwise see as taken. A container whose start failed, for instance because its port was taken
+# meanwhile, holds nothing, so it does not count as having run.
 claim_port_and_bridge() {
-  [ -z "$(own_containers leafbot -a)" ] || return 0
-  local port n bridge
-  # Networks outlive containers removed by hand; the bridge of this installation's own is not taken.
-  ! docker network inspect "$(project_name)_egress" >/dev/null 2>&1 || return 0
+  local port n bridge id
+  for id in $(own_containers leafbot -a); do
+    [ "$(docker inspect -f '{{.State.StartedAt}}' "$id" 2>/dev/null)" = 0001-01-01T00:00:00Z ] || return 0
+  done
   port=$(get_env LEAFBOT_PORT)
-  if port_taken "${port:=4319}"; then
+  if port_taken tcp "${port:=4319}"; then
     local taken=$port
     port=
     for n in $(seq 4319 10 4419); do
-      port_taken "$n" || {
+      port_taken tcp "$n" || {
         port=$n
         break
       }
@@ -674,6 +702,9 @@ claim_port_and_bridge() {
       "Port $taken is in use; the server will listen on 127.0.0.1:$port."
     set_env LEAFBOT_PORT "$port"
   fi
+  # Networks outlive containers that never started or were removed by hand; the bridge of this
+  # installation's own network is not taken.
+  ! docker network inspect "$(project_name)_egress" >/dev/null 2>&1 || return 0
   bridge=$(get_env LEAFBOT_BRIDGE)
   bridge=${bridge:-leafbot0}
   if ip link show "$bridge" >/dev/null 2>&1; then
@@ -753,18 +784,57 @@ setup_apparmor() {
   sh "$DIR/docker/apparmor.sh" --env "$(ENV_FILE)" >/dev/null
 }
 
+# The firewall unit of this installation. Installations on one host differ by compose project (see
+# check_project_free), so the unit is named after it; the usual project keeps the name it always had.
+firewall_unit() {
+  case $(project_name) in
+    leafbot | yumakbot) printf 'leafbot-firewall.service' ;;
+    *) printf 'leafbot-firewall-%s.service' "$(project_name)" ;;
+  esac
+}
+
+# Ports on the host the bots' containers may connect to (firewall.sh's HOST_PORTS), kept in .env as
+# LEAFBOT_HOST_PORTS. The firewall turns away every connection to the host itself, which on a host that
+# also runs a TURN server (coturn, often beside a hosting panel) includes the server's own way to TURN:
+# browsers then cannot reach the server. TURN's ports are open to everyone anyway, so when something
+# listens on 3478 and the setting was never written, they are opened with coturn's default relay range.
+# A value the person wrote, empty included, stays.
+choose_host_ports() {
+  local entry entries
+  if ! grep -q '^[[:space:]]*LEAFBOT_HOST_PORTS=' "$(ENV_FILE)" &&
+    { port_taken udp 3478 || port_taken tcp 3478; }; then
+    set_env LEAFBOT_HOST_PORTS 'udp/3478 tcp/3478 udp/49152:65535'
+    say "Bu makinede bir TURN sunucusu (3478) çalışıyor; botların kapsayıcılarına onun portları açıldı. Değiştirmek için: docker/.env içinde LEAFBOT_HOST_PORTS" \
+      "A TURN server (3478) runs on this machine; its ports were opened to the bots' containers. To change them: LEAFBOT_HOST_PORTS in docker/.env"
+  fi
+  # Checked here too, so a typo stops the install with a reason instead of a failed unit.
+  read -ra entries <<<"$(get_env LEAFBOT_HOST_PORTS)"
+  for entry in ${entries[@]+"${entries[@]}"}; do
+    [[ $entry =~ ^(tcp|udp)/[0-9]{1,5}(:[0-9]{1,5})?$ ]] ||
+      die "LEAFBOT_HOST_PORTS: '$entry' tcp/PORT, udp/PORT ya da udp/İLK:SON olmalı" \
+        "LEAFBOT_HOST_PORTS: '$entry' must be tcp/PORT, udp/PORT or udp/FIRST:LAST"
+  done
+}
+
 setup_host() {
   step "Güvenlik duvarı ayarlanıyor" "Setting up the firewall"
   # Docker starts the containers again after a reboot; this service puts the egress rules back each
   # time, and again whenever Docker restarts (Docker keeps the chain but the rules go with a reboot).
-  # The unit was named after Yumak Bot before the rename.
-  if [ -f /etc/systemd/system/yumakbot-firewall.service ]; then
-    systemctl disable --now --quiet yumakbot-firewall.service 2>/dev/null || true
-    rm -f /etc/systemd/system/yumakbot-firewall.service
-  fi
-  local bridge
+  # The unit was named after Yumak Bot before the rename, and every installation used the name
+  # leafbot-firewall before units were named after their compose project. An old unit goes only when it
+  # runs this installation's script; one of another installation on the host stays.
+  local unit old bridge host_ports
+  unit=$(firewall_unit)
+  for old in yumakbot-firewall.service leafbot-firewall.service; do
+    [ "$old" != "$unit" ] && [ -f "/etc/systemd/system/$old" ] || continue
+    grep -qF "ExecStart=$DIR/docker/firewall.sh" "/etc/systemd/system/$old" || continue
+    systemctl disable --now --quiet "$old" 2>/dev/null || true
+    rm -f "/etc/systemd/system/$old"
+  done
   bridge=$(get_env LEAFBOT_BRIDGE)
-  cat >/etc/systemd/system/leafbot-firewall.service <<EOF
+  choose_host_ports
+  host_ports=$(get_env LEAFBOT_HOST_PORTS)
+  cat >"/etc/systemd/system/$unit" <<EOF
 [Unit]
 Description=Leaf Bot egress firewall (keeps the bots' containers away from private addresses)
 After=docker.service
@@ -775,15 +845,16 @@ PartOf=docker.service
 Type=oneshot
 RemainAfterExit=yes
 Environment=BRIDGE=${bridge:-leafbot0}
+Environment="HOST_PORTS=$host_ports"
 ExecStart=$DIR/docker/firewall.sh --wait
 
 [Install]
 WantedBy=multi-user.target docker.service
 EOF
   systemctl daemon-reload
-  systemctl enable --quiet leafbot-firewall.service
+  systemctl enable --quiet "$unit"
   # The bridge exists only once the containers are up, so start_containers runs first.
-  systemctl restart leafbot-firewall.service
+  systemctl restart "$unit"
   if [ "$EDGE" = caddy ] && command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
     ufw allow 80/tcp >/dev/null
     ufw allow 443/tcp >/dev/null
@@ -821,7 +892,7 @@ link_account() {
     LINKED=1
     # The running server reaches the account only after it starts again.
     compose restart leafbot >/dev/null
-    ! systemctl is-enabled --quiet leafbot-firewall.service 2>/dev/null || systemctl restart leafbot-firewall.service
+    ! systemctl is-enabled --quiet "$(firewall_unit)" 2>/dev/null || systemctl restart "$(firewall_unit)"
   else
     warn "Sunucu hesabınıza bağlanamadı. Kurulum tamam; bağlamak için: sudo leafbot login" \
       "The server could not be linked to your account. The install is complete; to link it: sudo leafbot login"
