@@ -58,7 +58,7 @@ import { markedOutside, outsideRead, outsideSource, resembledSite } from './outs
 import { worthReview } from '../services/reviewer';
 import { MAX_SOURCES } from '../services/canary';
 import { ownerWords, requestedBy } from './owner-words';
-import { MemoryGate } from './memory';
+import { MemoryGate, type Seat } from './memory';
 import { maxTurnsCap } from '../services/settings';
 import { elicitContent, elicitQuestions } from '../connections/elicit';
 import { askPerson } from '../tools';
@@ -1230,11 +1230,6 @@ export class TurnManager {
     return this.held;
   }
 
-  /** Tells each waiting conversation's people again that it waits for memory. */
-  restateHeld() {
-    for (const [threadId, botId] of this.held) this.emitState(threadId, botId);
-  }
-
   /**
    * Marks the conversations whose next turn the memory held back this time, tells the ones that
    * changed, and looks again shortly while any wait: nothing else may wake the queue, since a
@@ -1302,12 +1297,16 @@ export class TurnManager {
       if (slots <= 0 || this.stopped) break;
       if (held.has(t.id) || busy.has(t.threadId)) continue;
       busy.add(t.threadId);
-      // The turns behind it wait too, in order, for as many slots as are free.
-      if (waiting.size || (this.gate && !this.gate.admit(this.running.size))) {
+      // The turns behind it wait too, in order, for as many slots as are free. A conversation
+      // being folded runs an engine as well, so it counts among the runs under way.
+      const seat = waiting.size ? null : (this.gate?.admit(this.running.size + this.folding.size) ?? null);
+      if (waiting.size || (this.gate && !seat)) {
         waiting.set(t.threadId, t.botId);
         slots--;
         continue;
       }
+      // A turn that does not start after all gives its room back at once.
+      let launched = false;
       try {
         const [started] = await this.ctx.db
           .update(schema.turns)
@@ -1318,9 +1317,12 @@ export class TurnManager {
         slots--;
         const turn = started.source === 'user' ? await this.gather(started) : started;
         await this.services.threads.startedOn(turn.id, turn.threadId);
-        this.launch(turn);
+        this.launch(turn, seat);
+        launched = true;
       } catch (err) {
         if (!isUniqueViolation(err)) throw err;
+      } finally {
+        if (!launched) seat?.release();
       }
     }
     this.holdForMemory(waiting);
@@ -1373,7 +1375,8 @@ export class TurnManager {
     return new Set(theirs.map((q) => q.id));
   }
 
-  private launch(turn: TurnRow) {
+  /** Runs a started turn; its seat in the memory gate, if any, is given back when it ends. */
+  private launch(turn: TurnRow, seat: Seat | null = null) {
     const controller = new AbortController();
     const entry: Running = {
       turn,
@@ -1407,6 +1410,7 @@ export class TurnManager {
       })
       .finally(() => {
         this.running.delete(turn.id);
+        seat?.release();
         // What was not handed over stays waiting and gets its own turn.
         for (const s of entry.steers) void this.services.threads.markSteering(s.messageId, false);
         this.emitState(turn.threadId, turn.botId);

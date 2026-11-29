@@ -802,8 +802,17 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     // Live events of a conversation go to its people's rooms.
     if (viewer) void socket.join(personRoom(viewer.userId));
     socket.emit('hello', { bootId, buildId });
-    // A page that opens while turns wait for memory learns it now, not only when that changes.
-    if (viewer) services.turns.restateHeld();
+    // A page that opens while turns wait for memory learns it now, not only when that changes; the
+    // others already know, so only this socket hears it.
+    if (viewer)
+      for (const [threadId, botId] of services.turns.heldForMemory())
+        void services.access
+          .threadAudience(threadId)
+          .then((people) => {
+            if (people.includes(viewer.userId))
+              socket.emit('turn', { threadId, botId, state: 'queued', turnId: null, held: 'memory' });
+          })
+          .catch(() => {});
     // The phone app says what its person lets bots read from it; only a signed-in person's socket.
     socket.on('phone:offer', (kinds) => {
       if (viewer) phones.offer(socket.id, viewer.userId, kinds);
