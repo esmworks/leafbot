@@ -17,16 +17,16 @@ import type { Services } from '../services';
 import { managesServer } from '../services/access';
 import type { RemoteServer } from '../services/remote-servers';
 import { redactSecrets } from '../services/secrets';
-import { askPerson, type Define } from './index';
+import { askPerson, LEAFBOT_VERSION, type Define } from './index';
 
 /**
- * The installer these tools run, from the repository as the install page's command fetches it.
- * `detect`, `panel-projects` and `grant-access` came after release 0.10.4, so until a release that
- * has them, the main branch; LEAFBOT_INSTALLER_REF picks another branch or tag.
+ * The release these tools install, and whose installer they run: this app's own, so the installer
+ * has the commands they call (`detect`, `panel-projects` and `grant-access` came in 0.11.0).
+ * LEAFBOT_INSTALLER_REF picks another tag, or the main branch.
  */
-export const INSTALLER_REF = process.env.LEAFBOT_INSTALLER_REF || 'main';
+export const installerRef = () => process.env.LEAFBOT_INSTALLER_REF || `v${LEAFBOT_VERSION}`;
 const installerUrl = () =>
-  `https://raw.githubusercontent.com/esmworks/leafbot/${INSTALLER_REF}/docker/install.sh`;
+  `https://raw.githubusercontent.com/esmworks/leafbot/${installerRef()}/docker/install.sh`;
 /** Where a long job keeps its output on the server, root's alone (see `startJob`). */
 const JOBS = '/var/lib/leafbot-desktop/jobs';
 /** The user and command `install.sh grant-access` sets up for the app's own key. */
@@ -407,7 +407,7 @@ export function serverTools(opts: {
           '--dir',
           cleanDir(dir ?? DEFAULT_DIR),
           '--version',
-          INSTALLER_REF,
+          installerRef(),
           '--lang',
           await lang(),
         ];
@@ -467,7 +467,7 @@ export function serverTools(opts: {
           dir,
           `--${input.runtime}`,
           '--version',
-          input.version ?? INSTALLER_REF,
+          input.version ?? installerRef(),
           ...(input.domain ? ['--domain', input.domain] : []),
           ...(input.web === true ? ['--web'] : input.web === false ? ['--no-web'] : []),
           ...(input.computer === true ? ['--computer'] : input.computer === false ? ['--no-computer'] : []),
