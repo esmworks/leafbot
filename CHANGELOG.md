@@ -22,9 +22,10 @@ version is 0.x, a minor release may change the data format or the API; the serve
   folder or a link is refused, and packages are installed with their install scripts off. An added agent can be
   updated to the registry's newer version or removed, and is then offered when you pick a bot's agent.
 - The ChatGPT plan's usage windows (five hours and weekly) show beside Claude's: in the plan meter beside the chat of
-  Codex bots and bots on your ChatGPT sign-in, in the meter's list, and in Usage. They come from the Codex tool's own
-  usage answer for its login, so they appear where the server runs on your own computer with Codex installed and
-  signed in; they are read at most every few minutes and after a turn.
+  Codex bots, in the meter's list, and in Usage. They come from the Codex tool's own usage answer for its login, so
+  they appear where the server runs on your own computer with Codex installed and signed in; they are read at most
+  every few minutes and after a Codex bot's turn. Bots on the server's ChatGPT sign-in show none, as that may be
+  another account.
 - A voice call tells speech from noise by a speech model that runs in the browser (loaded only when a call starts, from
   the app's own server), not by loudness: a fan, a keyboard or a TV no longer ends your turn or cuts the answer off.
   Talking over an answer is checked before it stops: you need to speak for a moment above the answer's own echo, the

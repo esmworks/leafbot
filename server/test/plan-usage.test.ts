@@ -9,6 +9,7 @@ import {
 } from '@leafbot/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eventWindow, eventWindows, planWindows } from '../src/engine/claude';
+import { PLAN_WINDOWS_MAX } from '../src/services/usage';
 import { testServer, type TestServer } from './helpers';
 
 const NOW0 = '2026-11-18T00:00:00.000Z';
@@ -145,6 +146,23 @@ describe('Claude planının kullanım pencereleri', () => {
       t.now.value = new Date('2026-11-18T03:00:00.000Z');
       report = (await t.api<UsageReport>('GET', '/api/usage?days=7')).body;
       expect(report.plan?.windows.map((w) => w.kind)).toEqual(['seven_day']);
+    });
+
+    it('pencere sınırı dolunca en uzun zamandır duyulmayanlar çıkar, yeni duyulan kalır', async () => {
+      const resetsAt = '2026-11-25T00:00:00.000Z';
+      await t.services.usage.notePlan(
+        Array.from({ length: PLAN_WINDOWS_MAX }, (_, i) => ({
+          account: `claude-${i}`,
+          kind: 'seven_day',
+          used: 0.1,
+          resetsAt,
+        })),
+      );
+      t.now.value = new Date('2026-11-18T01:00:00.000Z');
+      await t.services.usage.notePlan([{ provider: 'chatgpt', kind: 'five_hour', used: 0.2, resetsAt }]);
+      const windows = (await t.api<UsageReport>('GET', '/api/usage?days=7')).body.plan?.windows ?? [];
+      expect(windows).toHaveLength(PLAN_WINDOWS_MAX);
+      expect(windows.some((w) => w.provider === 'chatgpt')).toBe(true);
     });
 
     it('planın pencereleri, raporu göremeyen bir üyeye de sohbetteki gösterge için verilir', async () => {

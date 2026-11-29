@@ -315,6 +315,26 @@ describe('kayıt defterinden ajan kurma', () => {
     await expect(svc.start('demo')).rejects.toMatchObject({ status: 409 });
   });
 
+  it('aynı anda basılan iki Ekle düğmesinden yalnızca biri kurar', async () => {
+    const archive = tarGz([{ name: 'demo', data: 'x' }]);
+    const { svc } = await setup([binaryAgent(URL_TGZ, sha(archive))], { [URL_TGZ]: archive });
+    const both = await Promise.allSettled([svc.start('demo'), svc.start('demo')]);
+    expect(both.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(both.find((r) => r.status === 'rejected')).toMatchObject({ reason: { status: 409 } });
+    await svc.settled();
+  });
+
+  it('üzerinde bot çalışan ajanı kaldırmaz; botlar başka yere geçince kaldırır', async () => {
+    const archive = tarGz([{ name: 'demo', data: 'x' }]);
+    const { svc } = await setup([binaryAgent(URL_TGZ, sha(archive))], { [URL_TGZ]: archive });
+    await finish(svc);
+    const bot = await t.bot({ engine: 'acp', model: 'demo' });
+    await expect(svc.remove('demo')).rejects.toMatchObject({ status: 409, key: 'acpAgent.inUse' });
+    await t.services.bots.update(bot.id, { engine: 'claude', model: 'sonnet' });
+    await svc.remove('demo');
+    expect(await svc.has('demo')).toBe(false);
+  });
+
   it('günceller: yeni sürüm kaydedildikten sonra eskisini siler; kaldırınca her şey gider', async () => {
     const v1 = tarGz([{ name: 'demo', data: 'bir' }]);
     const v2 = tarGz([{ name: 'demo', data: 'iki' }]);

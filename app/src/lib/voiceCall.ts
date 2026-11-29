@@ -312,7 +312,14 @@ export function useVoiceCall(opts: {
           () => resolve(new Blob(held.chunks, { type: held.r.mimeType || type || 'audio/webm' })),
           { once: true },
         );
-        held.r.requestData();
+        // A recording stopped or broken meanwhile gives no more data: the check then has nothing.
+        held.r.addEventListener('stop', () => resolve(null), { once: true });
+        held.r.addEventListener('error', () => resolve(null), { once: true });
+        try {
+          held.r.requestData();
+        } catch {
+          resolve(null);
+        }
       });
     };
 
@@ -330,7 +337,8 @@ export function useVoiceCall(opts: {
         restore: () => void duckSpeech(1),
         check: async () => {
           const blob = await snapshot();
-          if (!blob) return false;
+          // Nothing to check the words by: the person spoke, so they are let in.
+          if (!blob) return true;
           const { text } = await api.transcribe(blob, latest.current.locale);
           return judgeHeard(text, reading.current).novel;
         },

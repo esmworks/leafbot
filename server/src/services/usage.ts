@@ -64,6 +64,8 @@ export function csvCell(v: string | number | null): string {
 }
 
 const PLAN_KEY = 'usage.plan';
+/** The most plan windows kept. */
+export const PLAN_WINDOWS_MAX = 40;
 const StoredPlan = z.object({ at: z.string(), windows: z.array(PlanWindow) });
 
 /** What the bots cost and did over a period, read from the finished turns. */
@@ -171,8 +173,12 @@ export class UsageService {
     const before = await this.plan(false);
     const byKind = new Map((before?.windows ?? []).map((w) => [planWindowKey(w), w]));
     for (const w of windows) byKind.set(planWindowKey(w), PlanWindow.parse({ ...w, seenAt: now }));
-    // Room for the windows of several Claude accounts and the ChatGPT plan.
-    const value = { at: now, windows: [...byKind.values()].slice(0, 40) };
+    // Room for the windows of several Claude accounts and the ChatGPT plan. Past that, the windows
+    // heard of longest ago give way (an account removed, a kind no longer reported), never the
+    // ones just heard of.
+    const seen = (w: PlanWindow) => (w.seenAt ? Date.parse(w.seenAt) : 0);
+    const kept = [...byKind.values()].sort((a, b) => seen(b) - seen(a)).slice(0, PLAN_WINDOWS_MAX);
+    const value = { at: now, windows: kept };
     await this.ctx.db
       .insert(schema.kv)
       .values({ key: PLAN_KEY, value })

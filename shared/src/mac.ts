@@ -303,7 +303,9 @@ export const MacRequest = z.discriminatedUnion('op', [
   // With `pane`, that permission alone is asked for and its place in System Settings opened: macOS
   // shows its own question only once, so after a no the settings are the way left.
   z.object({ op: z.literal('request'), pane: ComputerPermission.optional() }),
-  z.object({ op: z.literal('begin'), bot: z.string().max(200) }),
+  // `record`: the use asked for writes down what the person does, for a lesson; the Mac asks
+  // about that in its own words, since a use to see and click does not cover it.
+  z.object({ op: z.literal('begin'), bot: z.string().max(200), record: z.boolean().optional() }),
   z.object({
     op: z.literal('screenshot'),
     width: z.number().int().min(1).max(2000),

@@ -42,6 +42,7 @@ const fakeHelper = () => {
 describe('this Mac offered to a remote server', () => {
   let helper: ReturnType<typeof fakeHelper>;
   let asked: string[];
+  let records: boolean[];
   let answer: boolean | 'never';
   let changes: boolean[];
   let gate: MacGate;
@@ -49,13 +50,15 @@ describe('this Mac offered to a remote server', () => {
     vi.useFakeTimers();
     helper = fakeHelper();
     asked = [];
+    records = [];
     answer = true;
     changes = [];
     gate = new MacGate({
       driver: helper,
       shot: async (size) => ({ data: `jpg-${size.width}x${size.height}`, mimeType: 'image/jpeg' }),
-      ask: (bot, signal) => {
+      ask: (bot, signal, record) => {
         asked.push(bot);
+        records.push(record);
         if (answer !== 'never') return Promise.resolve(answer);
         return new Promise((resolve) => signal.addEventListener('abort', () => resolve(true)));
       },
@@ -194,7 +197,7 @@ describe('this Mac offered to a remote server', () => {
     }
     expect(helper.sent).toEqual([]);
 
-    await gate.handle({ op: 'begin', bot: 'Muhasebe' });
+    await gate.handle({ op: 'begin', bot: 'Muhasebe', record: true });
     expect(await gate.handle({ op: 'watch_start' })).toEqual({ ok: true });
     expect(await gate.handle({ op: 'watch_read' })).toEqual({ ok: true });
     // Stop in the menu bar ends the use; recording must not outlive it.
@@ -204,15 +207,36 @@ describe('this Mac offered to a remote server', () => {
     // A recording the server ended itself is not stopped twice when the use ends later.
     await vi.advanceTimersByTimeAsync(MAC_COOL_MS + 1);
     helper.sent.length = 0;
-    await gate.handle({ op: 'begin', bot: 'Muhasebe' });
+    await gate.handle({ op: 'begin', bot: 'Muhasebe', record: true });
     await gate.handle({ op: 'watch_start' });
     await gate.handle({ op: 'watch_stop' });
     gate.end();
     expect(helper.sent.map((r) => r.op)).toEqual(['watch_start', 'watch_stop']);
   });
 
-  it('a recording ends with a use that went quiet', async () => {
+  it('asks again, in its own words, before a use to see and click writes down what the person does', async () => {
     await gate.handle({ op: 'begin', bot: 'A' });
+    expect(await gate.handle({ op: 'watch_start' })).toEqual({ ok: false, error: 'refused' });
+    expect(await gate.handle({ op: 'begin', bot: 'A', record: true })).toEqual({ ok: true });
+    expect(records).toEqual([false, true]);
+    expect(await gate.handle({ op: 'watch_start' })).toEqual({ ok: true });
+    // A lesson allowed covers the plain steps too.
+    await gate.handle({ op: 'begin', bot: 'A' });
+    await gate.handle({ op: 'begin', bot: 'A', record: true });
+    expect(records).toHaveLength(2);
+
+    // While a plain question is on the screen, a lesson waits for it and asks its own.
+    gate.end();
+    records.length = 0;
+    const plain = gate.handle({ op: 'begin', bot: 'B' });
+    const lesson = gate.handle({ op: 'begin', bot: 'B', record: true });
+    expect(await plain).toEqual({ ok: true });
+    expect(await lesson).toEqual({ ok: true });
+    expect(records).toEqual([false, true]);
+  });
+
+  it('a recording ends with a use that went quiet', async () => {
+    await gate.handle({ op: 'begin', bot: 'A', record: true });
     await gate.handle({ op: 'watch_start' });
     await vi.advanceTimersByTimeAsync(MAC_IDLE_MS + 100);
     expect(helper.sent.map((r) => r.op)).toEqual(['watch_start', 'watch_stop']);

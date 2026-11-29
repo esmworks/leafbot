@@ -715,6 +715,8 @@ const tr = {
   'acpAgent.needsTool': 'Bu ajanı kurmak için bu bilgisayarda {tool} gerekiyor.',
   'acpAgent.current': '{agent} zaten kayıt defterindeki güncel sürümde.',
   'acpAgent.notAdded': '"{agent}" bu bilgisayara eklenmiş bir ajan değil.',
+  'acpAgent.inUse':
+    'Bu ajanda çalışan botlar var ({bots}). Önce onları başka bir ajana ya da motora geçirin.',
   'acpAgent.failed': 'Kurulum başarısız oldu: {detail}',
   'acpAgent.checksum':
     'İndirilen dosya kayıt defterindeki sağlama toplamıyla (sha256) uyuşmuyor; kurulum durduruldu ve dosya silindi.',
@@ -3389,6 +3391,7 @@ const en: Catalog<ServerKey> = {
   'acpAgent.needsTool': 'Installing this agent needs {tool} on this computer.',
   'acpAgent.current': "{agent} is already at the registry's current version.",
   'acpAgent.notAdded': '"{agent}" is not an agent added to this computer.',
+  'acpAgent.inUse': 'Some bots run on this agent ({bots}). Move them to another agent or engine first.',
   'acpAgent.failed': 'The install failed: {detail}',
   'acpAgent.checksum':
     "The downloaded file does not match the registry's checksum (sha256); the install was stopped and the file deleted.",

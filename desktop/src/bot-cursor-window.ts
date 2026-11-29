@@ -45,6 +45,12 @@ export function windowCursorView(): CursorView {
   let win: BrowserWindow | null = null;
   let ready: Promise<void> = Promise.resolve();
   let displayId: number | null = null;
+  /** The window's hiding after a fade, cancelled when the pointer is shown again meanwhile. */
+  let hiding: ReturnType<typeof setTimeout> | null = null;
+  const keepShown = () => {
+    if (hiding) clearTimeout(hiding);
+    hiding = null;
+  };
 
   const toDip = (p: Point): Point => (process.platform === 'win32' ? screen.screenToDipPoint(p) : p);
 
@@ -102,6 +108,7 @@ export function windowCursorView(): CursorView {
 
   return {
     show(at, mark: BotMark) {
+      keepShown();
       const local = place(at);
       run(
         `window.cursor.show(${local.x},${local.y},${JSON.stringify(mark.initial)},${JSON.stringify(mark.color)})`,
@@ -109,6 +116,9 @@ export function windowCursorView(): CursorView {
       win?.showInactive();
     },
     glide(to, ms) {
+      keepShown();
+      // A glide after a hide that has not finished yet brings the window back.
+      if (win && !win.isDestroyed() && !win.isVisible()) win.showInactive();
       const before = displayId;
       const local = place(to);
       // Onto another display the pointer appears there instead of gliding across the gap.
@@ -119,9 +129,12 @@ export function windowCursorView(): CursorView {
       run('window.cursor.hide()');
       // Hidden after its fade, so the window does not stay over the screen doing nothing.
       const w = win;
-      setTimeout(() => {
+      keepShown();
+      hiding = setTimeout(() => {
+        hiding = null;
         if (w && !w.isDestroyed()) w.hide();
-      }, 250).unref();
+      }, 250);
+      hiding.unref?.();
     },
   };
 }

@@ -11,6 +11,7 @@ import {
   MAC_TEXT_CHARS,
   MAC_TEXTS_MAX,
   MAC_WATCH_MAX_MS,
+  MAC_WATCH_QUIET_MS,
   type MacElement,
   type MacDriver,
   type MacPicture,
@@ -255,9 +256,10 @@ export type PersonComputerDriver = MacDriver & {
   /**
    * Asks the Mac itself for a use by `bot` before a step sees or touches the screen, for a Mac
    * offered from afar; the Mac answers at once while a use it allowed goes on. Absent for the
-   * server's own Mac, where the bot's card is the one question.
+   * server's own Mac, where the bot's card is the one question. `record`: the use is for writing
+   * down what the person does, which the Mac asks about on its own.
    */
-  begin?(bot: string): Promise<Record<string, unknown>>;
+  begin?(bot: string, record?: boolean): Promise<Record<string, unknown>>;
 };
 
 /** How long a step waits for the bot's pointer to get to where it lands. */
@@ -278,7 +280,7 @@ export class PersonComputer {
   private running = 0;
   private lastUsedAt: number | null = null;
   /** The bot whose lesson is being recorded, and from when. */
-  private watching: { botId: string; since: number } | null = null;
+  private watching: { botId: string; since: number; readAt: number } | null = null;
   /** The elements of the last listing, by id: where a pressed one is, for a click when it has no action. */
   private listed = new Map<string, PersonElement>();
 
@@ -353,7 +355,13 @@ export class PersonComputer {
     return this.enter(botId, fn, now, botName);
   }
 
-  private async enter<R>(botId: string, fn: () => Promise<R>, now: number, botName: string): Promise<R> {
+  private async enter<R>(
+    botId: string,
+    fn: () => Promise<R>,
+    now: number,
+    botName: string,
+    record = false,
+  ): Promise<R> {
     if (this.holder && this.holder.botId !== botId && this.holder.until > now) {
       throw new PersonComputerError('busy');
     }
@@ -363,7 +371,7 @@ export class PersonComputer {
     this.running++;
     try {
       if (this.driver.begin) {
-        const r = await this.driver.begin(botName);
+        const r = await this.driver.begin(botName, record);
         if (r.ok !== true) throw failureOf(r);
       }
       return await fn();
@@ -390,7 +398,13 @@ export class PersonComputer {
   private watchExpired(now: number): boolean {
     // The helper ends a recording by itself at its limit; a page that never came back for it must
     // not keep the computer from the bots for good.
-    return !!this.watching && now - this.watching.since > MAC_WATCH_MAX_MS + 30_000;
+    // Nor a page that was closed mid-lesson: the helper stops recording once nobody reads it for
+    // `MAC_WATCH_QUIET_MS`, and the bots get the computer back soon after rather than at the limit.
+    return (
+      !!this.watching &&
+      (now - this.watching.since > MAC_WATCH_MAX_MS + 30_000 ||
+        now - this.watching.readAt > MAC_WATCH_QUIET_MS + 15_000)
+    );
   }
 
   /** Whether `botId`'s lesson is being recorded now. */
@@ -415,19 +429,22 @@ export class PersonComputer {
       },
       Date.now(),
       botName,
+      true,
     );
-    this.watching = { botId, since: Date.now() };
+    this.watching = { botId, since: Date.now(), readAt: Date.now() };
   }
 
   /** What has been written down so far, while the recording goes on. */
   async readWatch(botId: string, botName = ''): Promise<MacWatchAnswer> {
     if (!this.isWatching(botId)) throw new PersonComputerError('failed', 'not recording');
-    return this.enter(
+    const answer = await this.enter(
       botId,
       async () => parseMacWatchAnswer(await this.call({ op: 'watch_read' })),
       Date.now(),
       botName,
     );
+    if (this.watching?.botId === botId) this.watching.readAt = Date.now();
+    return answer;
   }
 
   /**

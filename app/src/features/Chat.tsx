@@ -700,8 +700,9 @@ function Header({
         {thread && <ActionLogDialog threadId={thread.id} open={logOpen} onOpenChange={setLogOpen} />}
         <div className="pointer-events-auto flex items-center justify-end gap-1">
           {bot.engine === 'claude' && <PlanMeter botId={bot.id} />}
-          {((bot.engine === 'pi' && bot.model.startsWith('openai/')) ||
-            (bot.engine === 'acp' && bot.model === 'codex')) && <PlanMeter provider="chatgpt" />}
+          {/* The ChatGPT windows are read from the Codex tool's own sign-in, which is the account a
+              Codex bot runs on; a bot on the server's ChatGPT sign-in may be on another account. */}
+          {bot.engine === 'acp' && bot.model === 'codex' && <PlanMeter provider="chatgpt" />}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
