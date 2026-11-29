@@ -16,7 +16,7 @@ import {
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import {
   ACP_AGENTS,
   type AcpCatalog,
@@ -156,6 +156,8 @@ export class AcpAgentService {
   private job: AcpCatalogInstall | null = null;
   private jobError: { key: ServerKey; params?: Record<string, string> } | null = null;
   private running: Promise<void> | null = null;
+  /** An install is being prepared: between the request and `running`. */
+  private starting = false;
   readonly registry: AcpRegistry;
   private fetcher: typeof fetch;
   private runner: Runner;
@@ -290,7 +292,18 @@ export class AcpAgentService {
    * the progress is in `install`. Refuses while another install runs.
    */
   async start(id: string): Promise<AcpCatalogInstall> {
-    if (this.running) throw new HttpError(409, 'acpAgent.busy');
+    // Taken before the first wait: a second Add pressed meanwhile would otherwise pass the check too
+    // and unpack into the same folder at the same time.
+    if (this.running || this.starting) throw new HttpError(409, 'acpAgent.busy');
+    this.starting = true;
+    try {
+      return await this.begin(id);
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  private async begin(id: string): Promise<AcpCatalogInstall> {
     const read = await this.registry.read();
     const agent = read.agents.find((a) => a.id === id);
     const plan = agent ? await this.plan(agent) : null;
@@ -527,9 +540,17 @@ export class AcpAgentService {
 
   /** Removes an added agent and its files. */
   async remove(id: string): Promise<void> {
-    if (this.running) throw new HttpError(409, 'acpAgent.busy');
+    if (this.running || this.starting) throw new HttpError(409, 'acpAgent.busy');
     const list = await this.added();
     if (!list.some((a) => a.id === id)) throw new HttpError(404, 'acpAgent.notAdded', { agent: id });
+    // Bots on it would fail at their next message, and a turn running now would lose its program's
+    // files under it: they are moved to another agent first.
+    const users = await this.ctx.db
+      .select({ name: schema.bots.name })
+      .from(schema.bots)
+      .where(and(eq(schema.bots.engine, 'acp'), eq(schema.bots.model, id), isNull(schema.bots.archivedAt)));
+    if (users.length)
+      throw new HttpError(409, 'acpAgent.inUse', { bots: users.map((b) => b.name).join(', ') });
     await this.save(list.filter((a) => a.id !== id));
     await rm(join(this.dir, id), { recursive: true, force: true });
     if (this.job?.id === id) this.job = null;

@@ -78,7 +78,7 @@ export class MacBridge {
     };
     const driver: PersonComputerDriver = {
       send: (req) => ask(req, this.requestMs),
-      begin: (bot) => ask({ op: 'begin', bot }, this.beginMs),
+      begin: (bot, record) => ask({ op: 'begin', bot, ...(record ? { record } : {}) }, this.beginMs),
       close: () => undefined,
     };
     const computer = new PersonComputer(driver, async (size) => {

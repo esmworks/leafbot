@@ -1548,7 +1548,7 @@ function startMac() {
     device: deviceName(),
     driver: helper.driver,
     shot: helper.shot,
-    ask: (bot, signal) => askForMac(bot, serverLabel(), signal),
+    ask: (bot, signal, record) => askForMac(bot, serverLabel(), signal, record),
     commands: readCommandsOn(userData) ? commandJobs(serverLabel()) : null,
     aim: botCursor ? (points, bot) => botCursor!.aim(points, bot) : undefined,
     onChange: (active) => {
@@ -1686,7 +1686,7 @@ function stopMacOffer() {
  * not the page's, so the server cannot answer it; the bot's name comes from the server and is shown
  * with the server's address.
  */
-async function askForMac(bot: string, host: string, signal: AbortSignal): Promise<boolean> {
+async function askForMac(bot: string, host: string, signal: AbortSignal, record = false): Promise<boolean> {
   const name =
     bot
       .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
@@ -1695,8 +1695,8 @@ async function askForMac(bot: string, host: string, signal: AbortSignal): Promis
   app.focus({ steal: true });
   const { response } = await dialog.showMessageBox({
     type: 'question',
-    message: t('mac.askTitle', { bot: name, host }),
-    detail: t('mac.askDetail'),
+    message: t(record ? 'mac.askRecordTitle' : 'mac.askTitle', { bot: name, host }),
+    detail: t(record ? 'mac.askRecordDetail' : 'mac.askDetail'),
     buttons: [t('mac.allow'), t('mac.deny')],
     defaultId: 1,
     cancelId: 1,

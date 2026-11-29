@@ -210,16 +210,13 @@ export class Services {
       forBot: async (botId) => (await this.claudeAuth.accountFor(botId))?.id ?? null,
     };
     // The Codex tool's own login is read only where the server runs on the person's own computer,
-    // as for the coding agents; after a turn of a Codex bot or a bot on the ChatGPT sign-in.
+    // as for the coding agents; after a turn of a Codex bot.
     if (ctx.config.onUserComputer) this.usage.chatgptRead = () => readCodexWindows();
     this.turns.onFinished(async (t) => {
       const bot = await this.bots.get(t.botId).catch(() => null);
-      if (
-        bot &&
-        ((bot.engine === 'acp' && bot.model === 'codex') ||
-          (bot.engine === 'pi' && bot.model.startsWith('openai/')))
-      )
-        await this.usage.refreshChatgpt();
+      // Only a Codex bot runs on the account the Codex tool is signed in to; a bot on the server's
+      // own ChatGPT sign-in may be on another, whose usage this would not be.
+      if (bot && bot.engine === 'acp' && bot.model === 'codex') await this.usage.refreshChatgpt();
     });
     this.botApi = new BotApi(ctx, this);
     this.inbox = new Inbox(ctx, this);

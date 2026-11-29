@@ -27,6 +27,8 @@ export const CANDIDATE_MS = 300;
 export const CHECK_MS = 1200;
 /** What the reading is turned down to while the candidate is checked. */
 export const DUCK_VOLUME = 0.25;
+/** How long the words heard are waited for before the person is let in anyway. */
+export const CHECK_GIVE_UP_MS = 4000;
 /** After a check found only echo, the next one waits this long. */
 export const COOLDOWN_MS = 2000;
 /** Speech has gaps between words; a candidate survives a gap this long. */
@@ -205,7 +207,7 @@ export interface CutInActions {
  */
 export class CutIn {
   private detector = new BargeInDetector();
-  private checking: { at: number; asked: boolean } | null = null;
+  private checking: { at: number; asked: boolean; giveUpAt: number } | null = null;
   private cooldownUntil = 0;
   private round = 0;
   private now = 0;
@@ -220,6 +222,9 @@ export class CutIn {
     this.now = now;
     if (this.checking) {
       if (!this.checking.asked && now >= this.checking.at) this.ask();
+      // An answer that never comes would leave the reading turned down for good: the person did
+      // speak, so they are let in, as talking over the answer always did.
+      else if (this.checking.asked && now >= this.checking.giveUpAt) this.letIn();
       return;
     }
     if (now < this.cooldownUntil) return;
@@ -228,7 +233,8 @@ export class CutIn {
     else if (event === 'lost') this.a.discard();
     else if (event === 'candidate') {
       if (!this.a.check) return this.a.stop();
-      this.checking = { at: (this.detector.onset ?? now) + CHECK_MS, asked: false };
+      const at = (this.detector.onset ?? now) + CHECK_MS;
+      this.checking = { at, asked: false, giveUpAt: at + CHECK_GIVE_UP_MS };
       this.detector.reset();
       this.a.duck();
     }
@@ -247,7 +253,16 @@ export class CutIn {
       this.a.discard();
       this.cooldownUntil = this.now + COOLDOWN_MS;
     };
-    this.a.check!().then(done, () => done(false));
+    // A check that fails (the words could not be written out) must not keep the person from
+    // cutting in: they are let in, as before the words were checked at all.
+    this.a.check!().then(done, () => done(true));
+  }
+
+  /** Stops the reading without waiting for the check any longer; a late answer is dropped. */
+  private letIn() {
+    this.round++;
+    this.checking = null;
+    this.a.stop();
   }
 
   /** The reading started, ended or was stopped: whatever was being watched or checked is dropped. */

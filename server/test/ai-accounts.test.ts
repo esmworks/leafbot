@@ -85,11 +85,25 @@ describe('accounts of the same AI', () => {
       expect(await t.services.claudeAuth.credential(plain.id)).toEqual({ kind: 'token', value: WORK });
       expect(await t.services.claudeAuth.credential()).toEqual({ kind: 'token', value: WORK });
 
-      // Removed: the bot keeps pointing at it and falls back to the default.
+      // Removed: the bot no longer points at it and goes the default way.
       expect((await t.api('DELETE', `/api/accounts/${home.id}`)).status).toBe(200);
       expect(await t.services.claudeAuth.credential(bot.id)).toEqual({ kind: 'token', value: WORK });
-      expect((await t.api<Bot>('GET', `/api/bots/${bot.id}`)).body.account).toBe(home.id);
+      expect((await t.api<Bot>('GET', `/api/bots/${bot.id}`)).body.account).toBeNull();
       expect(await t.services.claudeAuth.usesDefault(bot.id)).toBe(true);
+    });
+
+    it("an account added later under a removed one's id does not take over the bots that chose it", async () => {
+      await t.api('PUT', '/api/claude/auth', { kind: 'token', value: WORK });
+      const bot = await t.bot({ account: 'claude-main' });
+      expect((await t.api('DELETE', '/api/accounts/claude-main')).status).toBe(200);
+      // The provider's first account again gets the fixed id.
+      const again = await t.services.accounts.add(
+        'claude',
+        'Other',
+        JSON.stringify({ kind: 'token', value: HOME }),
+      );
+      expect(again.id).toBe('claude-main');
+      expect((await t.api<Bot>('GET', `/api/bots/${bot.id}`)).body.account).toBeNull();
     });
 
     it('a bot can run on an API key account while the default is a token', async () => {
@@ -354,10 +368,13 @@ describe('accounts of the same AI', () => {
       const onHome = await t.bot({ account: home.id });
 
       const all = (await t.api<UsageReport>('GET', '/api/usage?days=7')).body.plan;
-      expect(all!.windows.map((w) => [w.account, w.used]).sort()).toEqual([
-        [home.id, 0.9],
-        [work.id, 0.2],
-      ]);
+      // Ids are random: compared as a set, not in an order they happen to sort in.
+      expect(all!.windows.map((w) => [w.account, w.used]).sort()).toEqual(
+        [
+          [home.id, 0.9],
+          [work.id, 0.2],
+        ].sort(),
+      );
       const plan = (id: string) =>
         t.api<{ plan: UsageReport['plan'] }>('GET', `/api/usage/plan?bot=${id}`).then((r) => r.body.plan);
       expect((await plan(onWork.id))!.windows.map((w) => w.used)).toEqual([0.2]);

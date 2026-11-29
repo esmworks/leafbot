@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   BargeInDetector,
+  CHECK_GIVE_UP_MS,
   CutIn,
   type CutInActions,
   type Frame,
@@ -202,10 +203,23 @@ describe('okurken araya girme kararı', () => {
     expect(calls.slice(4)).toEqual(['begin', 'duck']);
   });
 
-  it('denetim hata verirse kesmez, devam eder', async () => {
+  it('denetim hata verirse (sözler yazıya dökülemezse) kişiyi araya alır, okumayı durdurur', async () => {
     const { calls, cutIn } = setup(() => Promise.reject(new Error('offline')));
     speak(cutIn, 0, 1200);
-    await vi.waitFor(() => expect(calls).toEqual(['begin', 'duck', 'restore', 'discard']));
+    await vi.waitFor(() => expect(calls).toEqual(['begin', 'duck', 'stop']));
+  });
+
+  it('denetim hiç cevap vermezse okuma kısık kalmaz: bir süre sonra kişi araya alınır', async () => {
+    let answer!: (novel: boolean) => void;
+    const { calls, cutIn } = setup(() => new Promise<boolean>((r) => (answer = r)));
+    speak(cutIn, 0, 1200);
+    expect(calls).toEqual(['begin', 'duck']);
+    cutIn.feed(talk(), 0.05, 1300 + CHECK_GIVE_UP_MS);
+    expect(calls).toEqual(['begin', 'duck', 'stop']);
+    // A late answer changes nothing.
+    answer(false);
+    await Promise.resolve();
+    expect(calls).toEqual(['begin', 'duck', 'stop']);
   });
 
   it('okuma bitince ya da durunca bekleyen denetimin sonucu yok sayılır', async () => {

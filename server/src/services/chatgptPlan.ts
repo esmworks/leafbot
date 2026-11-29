@@ -89,7 +89,13 @@ export async function readCodexWindows(opts: CodexReadOptions = {}): Promise<Pla
   const start =
     opts.spawnFn ??
     ((command, args, e) =>
-      spawn(command, args, { env: e, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams);
+      spawn(command, args, {
+        env: e,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        // On Windows the tool is installed as a `codex.cmd` script, which only a shell starts; the
+        // command and its arguments are fixed words, so nothing reaches the shell from outside.
+        shell: process.platform === 'win32',
+      }) as ChildProcessWithoutNullStreams);
   return new Promise<PlanWindow[]>((resolve) => {
     let child: ChildProcessWithoutNullStreams;
     try {

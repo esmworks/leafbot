@@ -171,8 +171,8 @@ export class AiAccountService {
   }
 
   /**
-   * Takes an account away. Bots that chose it are left as they are and go the default way from
-   * then on. Removing the default leaves the provider without one, never promotes another: that
+   * Takes an account away. Bots that chose it go the default way from then on. Removing the
+   * default leaves the provider without one, never promotes another: that
    * would quietly move every bot on the default to a different plan. With `needDefault` (plans,
    * which have no fallback) that is refused while other accounts remain.
    */
@@ -181,7 +181,12 @@ export class AiAccountService {
     if (needDefault && row.isDefault && (await this.list(row.provider)).length > 1) {
       throw new HttpError(409, 'error.accountDefaultFirst');
     }
-    await this.ctx.db.delete(schema.aiAccounts).where(eq(schema.aiAccounts.id, id));
+    await this.ctx.db.transaction(async (tx) => {
+      await tx.delete(schema.aiAccounts).where(eq(schema.aiAccounts.id, id));
+      // The bots that chose it go the default way, and say so: an account added later under the
+      // same id (the provider's first one is always `<provider>-main`) must not take them over.
+      await tx.update(schema.bots).set({ account: null }).where(eq(schema.bots.account, id));
+    });
     this.ctx.bus.refresh({ scope: 'info' });
     return row;
   }

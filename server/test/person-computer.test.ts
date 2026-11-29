@@ -4,7 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Approval, Bot, Message, PersonComputerState, Routine, Thread } from '@leafbot/shared';
-import { localShot } from '@leafbot/shared/mac';
+import { localShot, MAC_WATCH_QUIET_MS } from '@leafbot/shared/mac';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   helperDriver,
@@ -624,6 +624,22 @@ describe('kişinin bilgisayarı: yaptıklarını yazmak', () => {
     expect(mac.isWatching('b1')).toBe(false);
     await expect(mac.use('b1', async () => 1)).resolves.toBe(1);
     await expect(mac.stopWatch('b1')).rejects.toBeInstanceOf(PersonComputerError);
+  });
+
+  it('sayfası kapanan ders bilgisayarı uzun süre tutmaz: okunmayınca botlara geri verir', async () => {
+    const helper = new FakeHelper();
+    helper.answers.watch_read = { ok: true, recording: true, steps: [] };
+    const { mac } = fakeMac(helper);
+    const start = Date.now();
+    await mac.startWatch('b1', 'Muhasebe');
+    // Still read now and then: the lesson goes on and the bots wait.
+    await mac.readWatch('b1');
+    await expect(mac.use('b2', async () => 1, start + 60_000)).rejects.toMatchObject({ code: 'busy' });
+    // Nobody read it for longer than the helper keeps recording without a reader, and the lesson's
+    // own hold on the computer (two minutes, as after any bot's step) has passed too.
+    const later = Date.now() + Math.max(MAC_WATCH_QUIET_MS + 20_000, 2 * 60_000 + 5_000);
+    expect(mac.isWatching('b1', later)).toBe(false);
+    await expect(mac.use('b2', async () => 1, later)).resolves.toBe(1);
   });
 
   it('Giriş İzleme izni yoksa başlamaz ve yardımcıya kayıt isteği göndermez', async () => {
