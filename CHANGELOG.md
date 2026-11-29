@@ -3,6 +3,17 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## Unreleased
+
+### Added
+
+- Work one bot hands to another can be stopped on its own from the chat where it began. Its line in the chat has a
+  Stop next to it while the other bot works, and while any such work runs a row over the message box lists each
+  ("Ali ⇄ Ayşe · working…") with its own Stop; clicking a row opens that exchange. Stopping one leaves the
+  conversation and its other hand-offs going, and the asking bot reads that the person stopped it, so it does not
+  send it again unasked. The server has `POST /api/jobs/:id/stop` for it, allowed to whoever may stop the
+  conversation the work came from.
+
 ## 0.11.0 — 2026-11-29
 
 ### Added

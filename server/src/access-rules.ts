@@ -8,7 +8,7 @@ import { HttpError, notFound } from './util';
 
 /** What a route's `:id` (or `:botId`) names, so the bot or conversation behind it can be found. */
 type BotVia = 'bot' | 'botParam' | 'table' | 'routine';
-type ThreadVia = 'thread' | 'message' | 'turn' | 'approval' | 'job';
+type ThreadVia = 'thread' | 'message' | 'turn' | 'approval' | 'job' | 'jobFrom';
 
 /**
  * Who may call a route:
@@ -350,6 +350,8 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'POST /api/rooms/:id/meetings/:meetingId/save': write(),
   'DELETE /api/rooms/:id/meetings/:meetingId': write(),
   'GET /api/jobs/:id': read('job'),
+  // Stopping one request is for whoever may stop the conversation it came from, not its target's.
+  'POST /api/jobs/:id/stop': read('jobFrom'),
   'GET /api/approvals': 'self',
   'GET /api/approvals/:id': read('approval'),
   'POST /api/approvals/:id': read('approval'),
@@ -557,6 +559,15 @@ async function threadsOf(s: Services, req: FastifyRequest, via: ThreadVia): Prom
         .limit(1);
       if (!row) throw notFound('job');
       return [row.from, row.to];
+    }
+    case 'jobFrom': {
+      const [row] = await db
+        .select({ from: schema.jobs.fromThreadId })
+        .from(schema.jobs)
+        .where(eq(schema.jobs.id, id))
+        .limit(1);
+      if (!row) throw notFound('job');
+      return [row.from];
     }
   }
 }

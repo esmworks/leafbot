@@ -675,6 +675,8 @@ export function endpoints(send: Transport, base = '') {
       ),
     stop: (threadId: string) => http.post<{ stopped: boolean }>(`/api/threads/${threadId}/stop`),
     job: (id: string) => http.get<JobView>(`/api/jobs/${id}`),
+    /** Stops one request a bot of the conversation handed to another, and what it started. */
+    stopJob: (id: string) => http.post<{ stopped: boolean }>(`/api/jobs/${id}/stop`),
     /** Stops a command a bot runs on the person's own computer. */
     stopPersonJob: (id: string) => http.post<{ stopped: boolean }>(`/api/person-jobs/${id}/stop`),
 

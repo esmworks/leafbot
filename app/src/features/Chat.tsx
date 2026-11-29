@@ -103,6 +103,7 @@ import { useLiveCatchUp } from '@/lib/liveCatchUp';
 import { useUi } from '@/lib/store';
 import { replyElsewhere, useSeen, useThreadSeen } from '@/lib/unread';
 import { FileLinks } from '@/lib/fileLink';
+import { HandOffOpener, HandOffsBar, type HandOffAsk } from './HandOffs';
 import { continueList } from '@/lib/listContinue';
 import { keyAction, useSendKey } from '@/lib/sendKey';
 import { pickSkill, skillQuery } from '@/lib/skillTag';
@@ -999,6 +1000,8 @@ function Conversation({
   }, [rows.length]);
   const busy = state === 'running' || state === 'queued';
   const activity = useThreadActivity(bot.id, threadId, state);
+  // A hand-off the person asked to see from the row over the message box.
+  const [handOffAsk, setHandOffAsk] = useState<HandOffAsk | null>(null);
 
   // The reply the conversation ends with, if it does: a long one is followed only until its start
   // reaches the top, so it can be read from its first line. The person's own message, a card or
@@ -1205,90 +1208,94 @@ function Conversation({
       >
         <FileLinks.Provider value={fileLinks}>
           <CardDock.Provider value>
-            <div className="mx-auto flex max-w-(--chat-width) flex-col gap-4 px-3 pt-20 pb-6 sm:px-6">
-              {(thread?.goal || thread?.pinned) && (
-                <div className="sticky top-16 z-[5] flex flex-col gap-1.5">
-                  {thread.goal && <GoalBar threadId={threadId} botId={bot.id} goal={thread.goal} />}
-                  {thread.pinned && <PinnedBar threadId={threadId} botId={bot.id} pinned={thread.pinned} />}
-                </div>
-              )}
-              {!isLoading && messages.length === 0 && shown.length === 0 && <Empty bot={bot} />}
-              {hasOlder && (
-                <div ref={olderEdge} className="flex justify-center">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="rounded-full"
-                    disabled={loadOlder.isPending}
-                    onClick={() => loadOlder.mutate(CHAT_PAGE)}
-                  >
-                    {t('chat.loadOlder')}
-                  </Button>
-                </div>
-              )}
-              {rows.map((m, i) =>
-                i < hiddenRows ? null : (
-                  <Fragment key={m.clientId ?? m.id}>
-                    {needsDivider(rows[i - 1], m) && (
-                      <div className="py-2 text-center text-xs text-muted-foreground">
-                        <span className="wallpaper-chip rounded-lg px-2 py-0.5">{dayLabel(m.createdAt)}</span>
-                      </div>
-                    )}
-                    {m.id === firstNew && (
-                      <div
-                        className="flex items-center gap-3 text-xs font-medium text-sky-600 dark:text-sky-400"
-                        role="separator"
-                      >
-                        <span className="h-px flex-1 bg-sky-500/40" />
-                        <span className="wallpaper-chip rounded-lg px-2 py-0.5">{t('chat.newSince')}</span>
-                        <span className="h-px flex-1 bg-sky-500/40" />
-                      </div>
-                    )}
-                    <ErrorBoundary fallback={<BrokenMessage />}>
+            <HandOffOpener.Provider value={handOffAsk}>
+              <div className="mx-auto flex max-w-(--chat-width) flex-col gap-4 px-3 pt-20 pb-6 sm:px-6">
+                {(thread?.goal || thread?.pinned) && (
+                  <div className="sticky top-16 z-[5] flex flex-col gap-1.5">
+                    {thread.goal && <GoalBar threadId={threadId} botId={bot.id} goal={thread.goal} />}
+                    {thread.pinned && <PinnedBar threadId={threadId} botId={bot.id} pinned={thread.pinned} />}
+                  </div>
+                )}
+                {!isLoading && messages.length === 0 && shown.length === 0 && <Empty bot={bot} />}
+                {hasOlder && (
+                  <div ref={olderEdge} className="flex justify-center">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="rounded-full"
+                      disabled={loadOlder.isPending}
+                      onClick={() => loadOlder.mutate(CHAT_PAGE)}
+                    >
+                      {t('chat.loadOlder')}
+                    </Button>
+                  </div>
+                )}
+                {rows.map((m, i) =>
+                  i < hiddenRows ? null : (
+                    <Fragment key={m.clientId ?? m.id}>
+                      {needsDivider(rows[i - 1], m) && (
+                        <div className="py-2 text-center text-xs text-muted-foreground">
+                          <span className="wallpaper-chip rounded-lg px-2 py-0.5">
+                            {dayLabel(m.createdAt)}
+                          </span>
+                        </div>
+                      )}
+                      {m.id === firstNew && (
+                        <div
+                          className="flex items-center gap-3 text-xs font-medium text-sky-600 dark:text-sky-400"
+                          role="separator"
+                        >
+                          <span className="h-px flex-1 bg-sky-500/40" />
+                          <span className="wallpaper-chip rounded-lg px-2 py-0.5">{t('chat.newSince')}</span>
+                          <span className="h-px flex-1 bg-sky-500/40" />
+                        </div>
+                      )}
+                      <ErrorBoundary fallback={<BrokenMessage />}>
+                        <MessageItem
+                          m={m}
+                          bots={botMap}
+                          tint={bot.color}
+                          botId={bot.id}
+                          onReply={setReplyTo}
+                          canRetry={i === rows.length - 1 && activity === 'idle' && !shown.length}
+                          pending={waiting.has(m.clientId)}
+                        />
+                      </ErrorBoundary>
+                    </Fragment>
+                  ),
+                )}
+                {parts.map((p) =>
+                  p.kind === 'text' ? (
+                    <AssistantCard
+                      key={`text-${p.from}`}
+                      text={p.text}
+                      turnId={p.live ? stream?.turnId : undefined}
+                      streaming={p.live}
+                      replyKey={p.live ? stream?.turnId : undefined}
+                    />
+                  ) : (
+                    <ErrorBoundary key={p.card.id} fallback={<BrokenMessage />}>
                       <MessageItem
-                        m={m}
+                        m={p.card}
                         bots={botMap}
                         tint={bot.color}
                         botId={bot.id}
                         onReply={setReplyTo}
-                        canRetry={i === rows.length - 1 && activity === 'idle' && !shown.length}
-                        pending={waiting.has(m.clientId)}
                       />
                     </ErrorBoundary>
-                  </Fragment>
-                ),
-              )}
-              {parts.map((p) =>
-                p.kind === 'text' ? (
-                  <AssistantCard
-                    key={`text-${p.from}`}
-                    text={p.text}
-                    turnId={p.live ? stream?.turnId : undefined}
-                    streaming={p.live}
-                    replyKey={p.live ? stream?.turnId : undefined}
-                  />
-                ) : (
-                  <ErrorBoundary key={p.card.id} fallback={<BrokenMessage />}>
-                    <MessageItem
-                      m={p.card}
-                      bots={botMap}
-                      tint={bot.color}
-                      botId={bot.id}
-                      onReply={setReplyTo}
-                    />
-                  </ErrorBoundary>
-                ),
-              )}
-              {/* Cards waiting in exchanges between bots, out of sight where they were asked. */}
-              {threadId && <ExchangeCards threadId={threadId} bots={botMap} />}
-              {away}
-              {activity !== 'idle' && !streamDone && (
-                <Working bot={bot} activity={activity} threadId={threadId ?? undefined} />
-              )}
-              {replies && activity === 'idle' && !shown.length && (
-                <QuickReplies options={replies} onPick={sendText} />
-              )}
-            </div>
+                  ),
+                )}
+                {/* Cards waiting in exchanges between bots, out of sight where they were asked. */}
+                {threadId && <ExchangeCards threadId={threadId} bots={botMap} />}
+                {away}
+                {activity !== 'idle' && !streamDone && (
+                  <Working bot={bot} activity={activity} threadId={threadId ?? undefined} />
+                )}
+                {replies && activity === 'idle' && !shown.length && (
+                  <QuickReplies options={replies} onPick={sendText} />
+                )}
+              </div>
+            </HandOffOpener.Provider>
           </CardDock.Provider>
         </FileLinks.Provider>
       </div>
@@ -1309,6 +1316,11 @@ function Conversation({
       )}
       {elsewhere}
       <PausedBar bot={bot} />
+      <HandOffsBar
+        messages={messages}
+        bots={botMap}
+        onOpen={(jobId) => setHandOffAsk((a) => ({ jobId, n: (a?.n ?? 0) + 1 }))}
+      />
       <Composer
         key={threadId}
         bot={bot}
