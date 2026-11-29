@@ -362,6 +362,7 @@ export const tr = {
   'usage.background.followUps': 'Yaklaşan işleri takibe alma',
   'usage.background.review': 'Denetçinin kartlara bakması',
   'usage.background.routineFix': 'Rutinler için önerilen düzeltmeler',
+  'usage.background.nextMessage': 'Önerilen sonraki mesajlar',
   'usage.background.line': '{count} çağrı; maliyeti {cost}',
   'usage.offers': 'İş önerileri',
   'usage.offers.checks': '{count} sohbete bakıldı; maliyeti {cost}; yapılan öneri: {found}',
@@ -1190,6 +1191,10 @@ export const tr = {
   'chat.uploadNotDone': 'Yüklenemedi',
   'chat.retryUpload': '{name} dosyasını yeniden yükle',
   'chat.replyPlaceholder': 'Yanıtla…',
+  'chat.answerPlaceholder': 'Cevabını yaz, {name} bekliyor',
+  'chat.suggestionKey': 'Tab',
+  'chat.suggestionUse': 'Kullan',
+  'chat.suggestionTake': 'Bu öneriyi kutuya koy (Tab ya da →)',
   'chat.cancelReply': 'Yanıtı iptal et',
 
   // Messages
@@ -2494,9 +2499,9 @@ export const tr = {
   'general.modelTitles': 'Sohbetlere model ad versin',
   'general.modelTitlesHint':
     'İlk cevaptan sonra botun modeli sohbete neyle ilgili olduğunu söyleyen kısa bir başlık yazar. Kapalıyken başlık ilk mesajın başı kalır; kendi verdiğin başlık hiç değişmez.',
-  'general.workOffers': 'Botlar fark ettikleri işi önersin',
-  'general.workOffersHint':
-    'Sana cevap verdikten sonra bot konuşmaya bir kez daha bakar ve üstlenebileceği bir sonraki işi, kabul edip geri çevirebileceğin bir kartla önerebilir. Göndermeyi, satın almayı ya da silmeyi asla önermez. Her bakış bir model çağrısıdır ve harcamaya yazılır.',
+  'general.nextMessage': 'Sonraki mesajımı öner',
+  'general.nextMessageHint':
+    'Bot sana cevap verdikten sonra modeli, büyük olasılıkla göndereceğin mesajı yazar: bir sonraki soru, bir onay ya da botun fark ettiği bir işi üstlenmesini isteyen bir cümle. Boş mesaj kutusunda soluk görünür; Tab ya da → onu kutuya koyar, sonra gönderebilir ya da değiştirebilirsin. Kendiliğinden asla gönderilmez; göndermeyi, satın almayı ya da silmeyi asla önermez. Her öneri kısa bir model çağrısıdır ve harcamaya yazılır.',
   'general.timezone': 'Saat dilimi',
   'general.timezoneHint': 'Rutinlerin ve botların kullandığı saat.',
 

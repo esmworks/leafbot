@@ -1759,9 +1759,6 @@ export const zh: Partial<Catalog<MessageKey>> = {
   'general.modelTitles': '让模型为会话命名',
   'general.modelTitlesHint':
     '首次回答后，机器人的模型会写一个简短标题说明会话内容。关闭时标题保持为第一条消息的开头文字；你给出的标题永远不会被更改。',
-  'general.workOffers': '允许机器人提议它注意到的工作',
-  'general.workOffersHint':
-    '回答你之后，机器人会再检查一遍会话，并可能在一张卡片上提议一项它可以接下来的工作，由你接受或拒绝。它绝不会提议发送、购买或删除。每次检查都是一次模型调用，计入用量。',
   'general.timezone': '时区',
   'general.timezoneHint': '例程和机器人使用的时钟。',
   'connection.claude': 'Claude',

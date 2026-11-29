@@ -1982,9 +1982,6 @@ export const pl: Partial<Catalog<MessageKey>> = {
   'general.modelTitles': 'Pozwól modelowi nazywać rozmowy',
   'general.modelTitlesHint':
     'Po pierwszej odpowiedzi model bota pisze krótki tytuł mówiący, o czym jest rozmowa. Gdy to jest wyłączone, tytuł pozostaje początkowymi słowami pierwszej wiadomości; tytuł nadany przez Ciebie nigdy się nie zmienia.',
-  'general.workOffers': 'Pozwól botom proponować pracę, którą zauważą',
-  'general.workOffersHint':
-    'Po odpowiedzi bot jeszcze raz przegląda rozmowę i może zaproponować jedną następną pracę, którą mógłby się zająć, na karcie, którą akceptujesz albo odrzucasz. Nigdy nie proponuje wysyłania, kupowania ani kasowania. Każde przejrzenie to wywołanie modelu, wliczane do zużycia.',
   'general.timezone': 'Strefa czasowa',
   'general.timezoneHint': 'Zegar, którego używają rutyny i boty.',
   'connection.claude': 'Claude',

@@ -1093,7 +1093,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       await services.skillSuggestions.shutdown();
       await services.titles.shutdown();
       await services.reviewer.shutdown();
-      await services.offers.shutdown();
+      await services.nextMessage.shutdown();
       await services.meetings.shutdown();
       await services.calls.shutdown();
       await browser.shutdown();

@@ -1926,9 +1926,6 @@ export const es: Partial<Catalog<MessageKey>> = {
   'general.modelTitles': 'Dejar que el modelo nombre las conversaciones',
   'general.modelTitlesHint':
     'Tras la primera respuesta, el modelo del bot escribe un título breve que dice de qué trata la conversación. Mientras esté desactivado, el título se queda con las primeras palabras del primer mensaje; un título que pongas tú nunca cambia.',
-  'general.workOffers': 'Dejar que los bots ofrezcan trabajo que detecten',
-  'general.workOffersHint':
-    'Después de responderte, el bot repasa la conversación una vez más y puede ofrecerte una siguiente tarea que podría asumir, en una tarjeta que aceptas o rechazas. Nunca ofrece enviar, comprar ni borrar. Cada repaso es una llamada al modelo y cuenta en el uso.',
   'general.timezone': 'Zona horaria',
   'general.timezoneHint': 'El reloj que usan las rutinas y los bots.',
   'connection.claude': 'Claude',

@@ -1846,9 +1846,6 @@ export const vi: Partial<Catalog<MessageKey>> = {
   'general.modelTitles': 'Để mô hình đặt tên cuộc trò chuyện',
   'general.modelTitlesHint':
     'Sau câu trả lời đầu tiên, mô hình của bot viết một tiêu đề ngắn cho biết cuộc trò chuyện nói về điều gì. Khi tắt, tiêu đề giữ nguyên những từ mở đầu của tin nhắn đầu tiên; tiêu đề bạn tự đặt không bao giờ bị đổi.',
-  'general.workOffers': 'Để bot đề xuất những việc chúng nhận thấy',
-  'general.workOffersHint':
-    'Sau khi trả lời bạn, bot xem lại cuộc trò chuyện một lần nữa và có thể đề xuất một việc tiếp theo nó có thể làm, trên một thẻ để bạn chấp nhận hoặc từ chối. Nó không bao giờ đề xuất gửi, mua hay xóa. Mỗi lần xem là một lần gọi mô hình, được tính vào mức dùng.',
   'general.timezone': 'Múi giờ',
   'general.timezoneHint': 'Đồng hồ mà quy trình và bot dùng.',
   'connection.claude': 'Claude',

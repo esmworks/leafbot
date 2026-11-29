@@ -1847,9 +1847,6 @@ export const id: Partial<Catalog<MessageKey>> = {
   'general.modelTitles': 'Biarkan model menamai obrolan',
   'general.modelTitlesHint':
     'Setelah jawaban pertama, model bot menulis judul pendek tentang isi obrolan. Selama ini mati, judulnya tetap kata pembuka pesan pertama; judul yang Anda berikan tidak pernah diubah.',
-  'general.workOffers': 'Biarkan bot menawarkan pekerjaan yang mereka temukan',
-  'general.workOffersHint':
-    'Setelah menjawab Anda, bot meninjau obrolan sekali lagi dan mungkin menawarkan satu pekerjaan berikutnya yang bisa diambilnya, dalam kartu yang Anda terima atau tolak. Bot tidak pernah menawarkan untuk mengirim, membeli, atau menghapus. Setiap tinjauan adalah panggilan model yang dihitung dalam pemakaian.',
   'general.timezone': 'Zona waktu',
   'general.timezoneHint': 'Jam yang dipakai rutin dan bot.',
   'connection.claude': 'Claude',

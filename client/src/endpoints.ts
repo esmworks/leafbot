@@ -278,7 +278,8 @@ export interface Settings {
   /** The bots' browsers go out through the person's own computer; missing on older servers. */
   browserViaComputer?: boolean;
   modelTitles?: boolean;
-  workOffers?: boolean;
+  /** A suggested next message in the empty message box after a reply; missing on older servers. */
+  nextMessage?: boolean;
   /** The domain bots receive mail at; empty when mail is off. Missing on older servers. */
   emailDomain?: string;
   /** Unset until a language is chosen; the app then stores the one it opened in. */

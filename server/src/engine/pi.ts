@@ -71,6 +71,8 @@ import {
   ENCRYPTED_REASONING,
   GO_ON,
   MAX_NUDGES,
+  CONTINUE_CUT,
+  MAX_CONTINUES,
   toolPermName,
   type AppTool,
   type CompleteRequest,
@@ -1035,12 +1037,26 @@ export class PiEngine implements Engine {
     req.signal.addEventListener('abort', onAbort, { once: true });
 
     let thrown: string | null = null;
+    // What the output limit cut off, kept so the reply reads as one message once the model goes on.
+    let cut = '';
     try {
       await agent.prompt(withContext(req));
       await agent.waitForIdle();
+      // A reply the output limit cut off (with no tool call in it, or the loop would have gone on
+      // itself) is asked to go on where it stopped, instead of reaching the person half written.
+      for (let n = 0; n < MAX_CONTINUES && !capped && !req.signal.aborted; n++) {
+        const said = [...agent.state.messages]
+          .reverse()
+          .find((m): m is AssistantMessage => m.role === 'assistant');
+        if (said?.stopReason !== 'length') break;
+        cut += replyText(agent.state.messages);
+        await agent.prompt(CONTINUE_CUT);
+        await agent.waitForIdle();
+      }
       // A model that says what it is about to do ("Let me check the file:") and stops there, with no
-      // call, is told to go on; a few times at most.
-      for (let n = 0; n < MAX_NUDGES && tools.length && !capped && !req.signal.aborted; n++) {
+      // call, is told to go on; a few times at most. A reply that ran past the output limit is an
+      // answer, not an announcement, and nudging would drop the part that went on.
+      for (let n = 0; n < MAX_NUDGES && tools.length && !cut && !capped && !req.signal.aborted; n++) {
         const said = [...agent.state.messages]
           .reverse()
           .find((m): m is AssistantMessage => m.role === 'assistant');
@@ -1059,7 +1075,7 @@ export class PiEngine implements Engine {
     const last = [...messages].reverse().find((m): m is AssistantMessage => m.role === 'assistant');
     const failed =
       last?.stopReason === 'error' && messages.indexOf(last) >= history.length ? last : undefined;
-    const text = replyText(messages);
+    const text = cut + replyText(messages);
     /**
      * Saves the history as it was before this turn: a broken exchange would poison the next turn.
      * A summary made on the way stays when it covers only that history, so it is not paid for again.

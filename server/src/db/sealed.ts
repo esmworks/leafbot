@@ -116,7 +116,7 @@ export const sealedJson = customType<{ data: unknown; driverData: string }>({
 });
 
 /**
- * Keys of a message's props that carry what was said: a quoted reply, a quote, a plan, quick replies, file names, a page, a card and its answer. They are sealed one by one; the other keys
+ * Keys of a message's props that carry what was said: a quoted reply, a quote, a plan, quick replies, a suggested next message, file names, a page, a card and its answer. They are sealed one by one; the other keys
  * are flags queries filter on (queued, steering, retryAt) and stay as they are.
  */
 export const CONTENT_PROPS = [
@@ -124,6 +124,7 @@ export const CONTENT_PROPS = [
   'quote',
   'plan',
   'quickReplies',
+  'nextMessage',
   'files',
   'page',
   'card',
