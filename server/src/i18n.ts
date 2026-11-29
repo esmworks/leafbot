@@ -2394,6 +2394,14 @@ const tr = {
   // Terminal
   'log.accessKey': 'Erişim anahtarı: {path}',
   'log.shuttingDown': '{signal} alındı, kapanıyor',
+  'log.dbMoveStart': "Veritabanı PostgreSQL'den veri klasöründeki gömülü veritabanına taşınıyor (bir kez)…",
+  'log.dbMoveDone': 'Veritabanı taşındı: {tables} tablo, {rows} satır. Eski PostgreSQL olduğu gibi duruyor.',
+  'error.dbMoveNoSource':
+    "Veritabanı PostgreSQL'den taşınacak ama PostgreSQL'e ulaşılamıyor. Eski veritabanı kapsayıcısını bir kez başlatın: compose komutuna --profile postgres ekleyin ya da ortama COMPOSE_PROFILES=postgres yazın. Veriler yerinde; boş bir sunucu açılmadı.",
+  'error.dbMoveUnknownTables':
+    "Veritabanı taşınmadı: PostgreSQL'de bu sürümün bilmediği tablolar var ({tables}). Bu tabloları yazan sürümü kurun.",
+  'error.dbMoveMismatch':
+    'Veritabanı taşınmadı: {table} tablosu kopyada aynı çıkmadı. Eski PostgreSQL olduğu gibi duruyor; sunucunun kayıtlarını paylaşın.',
   'cli.unknownCommand': 'Bilinmeyen komut: {command}. Komutlar: login, phone',
   'phone.startServer': 'Önce sunucuyu başlat: telefon, çalışan sunucuya Leaf Bot hesabın üzerinden bağlanır.',
   'phone.codeFailed':
@@ -5077,6 +5085,15 @@ const en: Catalog<ServerKey> = {
 
   'log.accessKey': 'Access key: {path}',
   'log.shuttingDown': '{signal} received, shutting down',
+  'log.dbMoveStart':
+    'Moving the database from PostgreSQL into the embedded database in the data folder (once)…',
+  'log.dbMoveDone': 'Database moved: {tables} tables, {rows} rows. The old PostgreSQL is left as it was.',
+  'error.dbMoveNoSource':
+    'The database is to be moved from PostgreSQL, but PostgreSQL cannot be reached. Start the old database container once: add --profile postgres to the compose command, or set COMPOSE_PROFILES=postgres in the environment. The data is in place; no empty server was started.',
+  'error.dbMoveUnknownTables':
+    'The database was not moved: PostgreSQL has tables this version does not know ({tables}). Install the version that wrote them.',
+  'error.dbMoveMismatch':
+    "The database was not moved: the {table} table did not come out the same in the copy. The old PostgreSQL is left as it was; share the server's logs.",
   'cli.unknownCommand': 'Unknown command: {command}. Commands: login, phone',
   'phone.startServer':
     'Start the server first: the phone reaches the running server through your Leaf Bot account.',

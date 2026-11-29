@@ -49,7 +49,8 @@ import { EgressHub, startLocalSocks } from './egress/hub';
 import type { Config } from './config';
 import { appPolicy, STRICT_TRANSPORT_SECURITY } from './csp';
 import type { Ctx } from './context';
-import { openDb, type DbHandle } from './db';
+import type { DbHandle } from './db';
+import { openServerDb } from './db/move';
 import { adoptLegacyAccount } from './users';
 import { atLeast, managesServer } from './services/access';
 import { enforceRule, ruleFor } from './access-rules';
@@ -161,9 +162,7 @@ const openRoute = (route: string) =>
   route.startsWith(`${MOVE_HOOK_PATH}/`);
 
 export async function createServer(config: Config, opts: ServerOptions = {}): Promise<LeafBotServer> {
-  const db = await launchSpan('db', () =>
-    openDb({ url: config.databaseUrl, dataDir: config.dataDir, memory: config.memoryDb }),
-  );
+  const db = await launchSpan('db', () => openServerDb(config));
   // The single account from before people came in becomes the owner's sign-in.
   await launchSpan('legacy account', () => adoptLegacyAccount(db.db));
   const bus = new Bus();
