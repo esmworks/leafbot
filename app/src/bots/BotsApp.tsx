@@ -112,7 +112,7 @@ async function discover(hereName: string): Promise<Start> {
     fromAccount = [];
   }
   const here = await hereAsked;
-  const servers = here ? [here.entry, ...fromAccount.filter((s) => s.id !== here.hostId)] : fromAccount;
+  const servers = withHere(here, fromAccount);
   // A link to one of this computer's chats waits for its server: that one opens first.
   if (here && (await desktop?.local?.wanted?.().catch(() => false)))
     return { at: 'servers', servers, pick: here.entry };
@@ -127,6 +127,38 @@ async function discover(hereName: string): Promise<Start> {
       (here?.entry || (servers.length === 1 ? servers[0] : undefined)));
   return { at: 'servers', servers, ...(pick ? { pick } : {}) };
 }
+
+/** This computer's server first, once: the account lists it too when it is linked. */
+function withHere(
+  here: { entry: ServerEntry; hostId: string | null } | null,
+  fromAccount: ServerEntry[],
+): ServerEntry[] {
+  return here ? [here.entry, ...fromAccount.filter((s) => s.id !== here.hostId)] : fromAccount;
+}
+
+/**
+ * The account's servers read again, for a list the page read when it started: a server linked since,
+ * by the setup bot or by `leafbot login` on the server, shows without starting the page again. Null
+ * when the account does not answer, so the list stays as it was.
+ */
+async function relist(shown: ServerEntry[], hereName: string): Promise<ServerEntry[] | null> {
+  const fromAccount = await account.servers().catch(() => null);
+  if (!fromAccount) return null;
+  const hereShown = shown.find((s) => s.id === THIS_COMPUTER);
+  const here = hereShown ? await thisComputer(hereShown.name || hereName) : null;
+  return withHere(here, fromAccount);
+}
+
+/** Whether two lists show the same servers, so an unchanged answer does not draw the page again. */
+const sameList = (a: ServerEntry[], b: ServerEntry[]) =>
+  a.length === b.length &&
+  a.every((s, i) => {
+    const o = b[i]!;
+    return s.id === o.id && s.name === o.name && s.role === o.role && s.seenAt === o.seenAt;
+  });
+
+/** A window coming to the front reads the list again at most this often. */
+const RELIST_GAP_MS = 15_000;
 
 /** The server a link named, as the account page's Open does: `/bots/?server=<id>`. */
 function namedServer(): string | null {
@@ -302,6 +334,52 @@ export function BotsApp() {
     };
   }, [isOpen, t]);
 
+  const viewNow = useRef(view);
+  useEffect(() => {
+    viewNow.current = view;
+  }, [view]);
+
+  // The list the page read when it started, read again: when the person looks at it (the sidebar's
+  // menu, the connection settings) and when the window comes back to the front. The server or the
+  // tunnel open meanwhile stay as they are; only the list changes.
+  const relisting = useRef(false);
+  const relistedAt = useRef(0);
+  const refreshServers = useCallback(
+    async (now: boolean) => {
+      const v = viewNow.current;
+      if (!('servers' in v) || relisting.current) return;
+      if (!now && Date.now() - relistedAt.current < RELIST_GAP_MS) return;
+      relisting.current = true;
+      relistedAt.current = Date.now();
+      try {
+        const next = await relist(v.servers, hereName);
+        if (!next) return;
+        setView((cur) =>
+          'servers' in cur && cur.servers === v.servers && !sameList(cur.servers, next)
+            ? { ...cur, servers: next }
+            : cur,
+        );
+      } finally {
+        relisting.current = false;
+      }
+    },
+    [hereName],
+  );
+  // One function for as long as the page lasts, so what reads the list when it shows does not read
+  // it again each time the list changes.
+  const refreshNow = useCallback(() => void refreshServers(true), [refreshServers]);
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState === 'visible') void refreshServers(false);
+    };
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, [refreshServers]);
+
   // The sidebar lists the account's servers while one is open and moves to another in place: the open
   // one's tunnel closes once the next attempt has started, so its end is not taken for a drop.
   const openNow = view.at === 'open' ? view : null;
@@ -325,17 +403,14 @@ export function BotsApp() {
           tunnel.close();
         },
         add: addServer,
+        refresh: refreshNow,
       },
     });
     return () => useServerHost.setState({ host: null });
-  }, [openNow, open, leave]);
+  }, [openNow, open, leave, refreshNow]);
 
   // A link to this computer's server while the page shows another one: the page moves to it, and the
   // app there takes the link when it starts.
-  const viewNow = useRef(view);
-  useEffect(() => {
-    viewNow.current = view;
-  }, [view]);
   useEffect(
     () =>
       desktop?.local?.onWanted?.(() => {

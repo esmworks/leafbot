@@ -30,8 +30,9 @@ const HOUR = 3600_000;
 function host(servers: ServerChoice[]) {
   const choose = vi.fn();
   const add = vi.fn();
-  useServerHost.setState({ host: { servers, choose, add } });
-  return { choose, add };
+  const refresh = vi.fn();
+  useServerHost.setState({ host: { servers, choose, add, refresh } });
+  return { choose, add, refresh };
 }
 
 const three: ServerChoice[] = [
@@ -61,6 +62,14 @@ describe('connection settings through the account', () => {
     expect(screen.getByText('another device card')).toBeTruthy();
     // A server's own settings wait for its page.
     expect(screen.queryByText('environment card')).toBeNull();
+  });
+
+  it('reads the servers from the account again when it opens, once', () => {
+    const { refresh } = host(three);
+    const { rerender } = render(<AccountConnection />);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    rerender(<AccountConnection />);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('opens the open server to its page, and moves the window to another one', () => {
