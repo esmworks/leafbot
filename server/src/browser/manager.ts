@@ -1193,7 +1193,9 @@ export class BrowserManager {
   private async showAppWindow(botId: string, address: string | null) {
     const l = await this.get(botId);
     if (l.busy) throw new BrowserError('busy');
-    if (this.windows.has(botId) || !l.remote) return;
+    if (this.windows.has(botId)) return;
+    // The app's browser did not answer and one was started here instead: it has no window to show.
+    if (!l.remote) throw new BrowserError('unavailable');
     let done!: () => void;
     const window: Window = { exited: new Promise<void>((r) => (done = r)) };
     this.windows.set(botId, window);

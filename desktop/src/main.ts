@@ -699,15 +699,18 @@ async function refreshAccountServers() {
 
 /**
  * The bots' browsers of this computer's server, inside this app (see bot-browser/host.ts); started
- * once, with the first server. Null when it could not start: the server then starts browsers of
- * its own, as it does without the app.
+ * once, with the first server. Null when it could not start, and on Windows and Linux, where it has
+ * not been tried yet: the server then starts browsers of its own, as it does without the app.
  */
 let botBrowsers: Promise<BotBrowserHost | null> | null = null;
 const botBrowserHost = () =>
-  (botBrowsers ??= startBotBrowserHost((level, line) => log[level](`[bot browser] ${line}`)).catch((err) => {
-    log.warn('the bots browser host did not start', err);
-    return null;
-  }));
+  (botBrowsers ??=
+    process.platform !== 'darwin'
+      ? Promise.resolve(null)
+      : startBotBrowserHost((level, line) => log[level](`[bot browser] ${line}`)).catch((err) => {
+          log.warn('the bots browser host did not start', err);
+          return null;
+        }));
 
 async function startLocal() {
   // A server still stopping holds the port and the data folder. With none stopping the server
