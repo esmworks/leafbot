@@ -1,4 +1,5 @@
 import mascot from '@/assets/mascot.webp';
+import { MASCOT_COLOR } from '@/lib/arriving';
 import { cn } from '@/lib/utils';
 
 /**
@@ -7,7 +8,7 @@ import { cn } from '@/lib/utils';
  * its own background; the tile behind it only shows until the picture has loaded.
  */
 const TILE = 'linear-gradient(180deg, #2b533d 0%, #28503b 100%)';
-export const MASCOT_COLOR = '#56b47f';
+export { MASCOT_COLOR };
 
 /**
  * Leaf Bot itself, drawn as its icon: the round green bot coming in from the bottom right corner of a
