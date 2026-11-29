@@ -126,7 +126,15 @@ export function ComputerButton({ bot }: { bot: Bot }) {
 
 /** Right panel: the bot's computer when it has one, else a small live picture of its browser. */
 export function ComputerCard({ bot }: { bot: Bot }) {
-  return useDesktopAvailable() ? <DesktopCard bot={bot} /> : <BrowserCard bot={bot} />;
+  const desktop = useDesktopAvailable();
+  return (
+    <div className="flex flex-col gap-3">
+      {desktop ? <DesktopCard bot={bot} /> : <BrowserCard bot={bot} />}
+      {/* Here and not only in the large view: the desktop's large view has no place for it, and
+          showing a task on this computer does not need the bot's own computer awake. */}
+      <TeachTask bot={bot} />
+    </div>
+  );
 }
 
 function BrowserCard({ bot }: { bot: Bot }) {

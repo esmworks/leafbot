@@ -82,6 +82,9 @@ version is 0.x, a minor release may change the data format or the API; the serve
   and Settings → Computer said the server could not see this computer.
 - The desktop app quits again from the menu bar and with ⌘Q. Quitting waited forever while Node tore down the
   connections of the tunnel to the server; they are now closed before the app ends.
+- "Teach a task" is under the bot's computer in the side panel, also while that computer sleeps. Where bots have a
+  desktop of their own it could not be found at all: only the browser view, which such a server does not show, had
+  it.
 
 ## 0.10.4 — 2026-11-29
 
