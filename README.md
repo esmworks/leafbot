@@ -231,6 +231,13 @@ then `sudo leafbot login`: it asks for your email, the code mailed to it and you
 it. `sudo leafbot update` later moves to the newest release and keeps settings and data. Back up with Settings →
 Import and backup, which seals the database, the vault key and the bots' folders into one password-protected file.
 
+On a small server that runs only Leaf Bot, add `--native` to the command to install without Docker: the server
+becomes a systemd service of its own user, with its embedded database in `/var/lib/leafbot/data`, and has no web
+page or bots' desktops. Every update, with or without Docker, first keeps a snapshot of the data and the version
+in `/var/backups/leafbot` and puts it back by itself when the new version does not come up; `sudo leafbot rollback`
+does that by hand. `sudo leafbot export` and `sudo leafbot import FILE` move a server to another machine. See
+[docker/README.md](docker/README.md) (in Turkish) for the details.
+
 ## Requirements
 
 - Node.js 24 or later

@@ -7,6 +7,16 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- The server installs without Docker on a small server that runs only Leaf Bot: `install.sh --native` runs the
+  release's server bundle (now attached to each release for amd64 and arm64) as a systemd service of its own user,
+  with the embedded database in its data folder, Node 22 checked against nodejs.org's SHA-256 list, the bots'
+  Chromium, and the egress firewall matched by the service's user. It has no web page and no bots' desktops.
+- Every update of an installed server, with or without Docker, first stops it and keeps its data, settings and
+  version in `/var/backups/leafbot`. When the new version does not come up, or the update stops after that point,
+  the snapshot is put back by itself; `leafbot rollback` puts the newest back by hand. The three newest are kept.
+- `leafbot export` and `leafbot import` move a server to another machine: one without Docker as its whole data
+  folder, account link and sign-ins included; one in Docker as the app's sealed full backup, which a server of
+  either kind restores.
 - More than one account of the same AI, chosen per bot. Under Settings → Providers, Claude (a subscription token or an
   API key) and the ChatGPT and GitHub Copilot plan sign-ins each list their accounts with a name, so a work and a
   personal plan can both be saved; accounts can be added, renamed, made the default and removed. A bot's form shows an
