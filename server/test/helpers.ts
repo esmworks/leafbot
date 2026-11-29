@@ -89,6 +89,7 @@ export async function testServer(
       routinesEnabled: false,
       reactionDelayMs: 10,
       browserPath: null,
+      desktopBrowser: null,
       ffmpegPath: null,
       appDir: null,
       port: 0,

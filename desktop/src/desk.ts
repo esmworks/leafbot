@@ -1,8 +1,9 @@
 /**
  * Answers this computer's own server when it asks the app for what only the app holds (see
  * server/src/remote/desktop.ts): an install code from the person's account for a server the setup
- * bot installs, and this computer's settings for the "this computer" setup. Each question carries
- * an id, and the answer goes back on the reply channel with the same id.
+ * bot installs, this computer's settings for the "this computer" setup, and the removal of a deleted
+ * bot's browser storage. Each question carries an id, and the answer goes back on the reply channel
+ * with the same id.
  */
 
 export const DESK_ASK = 'leafbot:desk';
@@ -15,6 +16,8 @@ export interface DeskDeps {
   openAtLogin(): boolean;
   setOpenAtLogin(on: boolean): void;
   platform: string;
+  /** Forgets what a removed bot's browser in this app kept: its sign-ins, site data and cache. */
+  forgetBrowser(botId: string): Promise<void>;
 }
 
 export interface DeskReply {
@@ -51,6 +54,10 @@ export async function answerDesk(
         if (typeof q.on !== 'boolean') throw new Error('on must be true or false');
         d.setOpenAtLogin(q.on);
         return reply({ openAtLogin: d.openAtLogin() });
+      case 'forgetBrowser':
+        if (typeof q.botId !== 'string' || !q.botId) throw new Error('botId is missing');
+        await d.forgetBrowser(q.botId);
+        return reply({ ok: true });
       default:
         throw new Error(`unknown question ${q.op}`);
     }
