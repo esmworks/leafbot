@@ -82,7 +82,7 @@ Komutlar:
   install       Kurar ya da kuruluysa günceller (varsayılan)
   update        En son sürüme günceller; ayarlar ve veriler kalır
   status        Kapsayıcıların durumu
-  logs [servis] Kayıtları izler (varsayılan: leafbot)
+  logs [servis] Kayıtları izler (varsayılan: leafbot); terminal yoksa son satırları yazar
   restart       Kapsayıcıları yeniden başlatır
   access-key    Erişim anahtarını gösterir
   login         Leaf Bot hesabınıza e-posta koduyla girip sunucuyu hesaba bağlar
@@ -91,6 +91,12 @@ Komutlar:
   rollback      Güncellemeden önce alınan son yedeği ve o sürümü geri koyar (--yes: sormadan)
   export [DOSYA] Sunucuyu başka makineye taşımak için dışa aktarır
   import DOSYA  export'un dosyasını bu kuruluma alır
+  detect        Sunucuyu yalnızca okuyup JSON yazar: sistem, bellek, disk, Docker, paneller, kurulumlar
+  panel-projects --dokploy|--coolify
+                Panelin API anahtarını oluşturur ve projelerini JSON olarak yazar
+  grant-access 'ssh-ed25519 ...'
+                Masaüstü uygulamasının anahtarına yalnızca status, update, restart, logs ve detect
+                komutlarını çalıştırabilen leafbot-admin kullanıcısını açar
 
 Seçenekler:
   --domain AD        Sunucunun alan adı (DNS kaydı bu sunucuyu göstermeli). Verilmezse
@@ -132,7 +138,7 @@ Commands:
   install       Install, or update when already installed (default)
   update        Update to the latest release; settings and data stay
   status        State of the containers
-  logs [service] Follow the logs (default: leafbot)
+  logs [service] Follow the logs (default: leafbot); without a terminal, print the last lines
   restart       Restart the containers
   access-key    Show the access key
   login         Sign in to your Leaf Bot account with an email code and link the server to it
@@ -141,6 +147,12 @@ Commands:
   rollback      Put back the newest snapshot taken before an update, with its version (--yes: no question)
   export [FILE] Export the server to move it to another machine
   import FILE   Bring an export's file into this installation
+  detect        Only read the server and print JSON: system, memory, disk, Docker, panels, installations
+  panel-projects --dokploy|--coolify
+                Make the panel's API key and print its projects as JSON
+  grant-access 'ssh-ed25519 ...'
+                Let the desktop app's key log in as leafbot-admin, which can run only status, update,
+                restart, logs and detect
 
 Options:
   --domain NAME      The server's domain name (its DNS record must point at this server).
@@ -181,8 +193,18 @@ need_value() { [ "$2" -ge 2 ] || die "$1 bir değer ister" "$1 needs a value"; }
 parse_args() {
   while [ $# -gt 0 ]; do
     case $1 in
-      install | update | status | restart | access-key | login | phone | rollback)
+      install | update | status | restart | access-key | login | phone | rollback | detect | panel-projects)
         COMMAND=$1
+        shift
+        ;;
+      grant-access)
+        need_value "$1" $#
+        COMMAND=$1
+        GRANT_KEY=$2
+        shift 2
+        ;;
+      --json)
+        # What detect, panel-projects and grant-access print anyway; taken so the commands read clearly.
         shift
         ;;
       logs | compose | export | import)
@@ -350,11 +372,24 @@ db_move_pending() {
     [ "$(get_env LEAFBOT_DB_MOVED)" != 1 ] && [ -z "$(get_env DATABASE_URL)" ]
 }
 
+# Whether a hosting panel runs on this server. Here rather than in docker/panel.sh: `detect` asks before
+# any release is fetched.
+dokploy_found() { docker ps --format '{{.Image}}' 2>/dev/null | grep -q '^dokploy/dokploy'; }
+coolify_found() { [ -n "$(docker ps -q --filter 'name=^coolify$' 2>/dev/null)" ]; }
+panel_found() {
+  command -v docker >/dev/null 2>&1 || return 1
+  case $1 in dokploy) dokploy_found ;; coolify) coolify_found ;; *) return 1 ;; esac
+}
+
 # Whether the installation runs in a hosting panel (see docker/panel.sh); RUNTIME, or the saved one.
 is_panel() {
   case ${1:-$(get_env LEAFBOT_RUNTIME)} in dokploy | coolify) return 0 ;; esac
   return 1
 }
+
+# Logs are followed at a terminal; without one (the desktop app over SSH) the last lines are printed and
+# the command returns.
+follow_flag() { [ ! -t 1 ] || printf -- -f; }
 
 compose() {
   # A panel owns its app's containers: compose here would make them again outside it.
@@ -427,7 +462,7 @@ manage() {
         warn "Sunucu yanıt vermiyor; kayıtlara bakın: leafbot logs" "The server does not answer; see the logs: leafbot logs"
       fi
       ;;
-    logs) compose logs -f --tail 200 "${REST[@]:-leafbot}" ;;
+    logs) compose logs $(follow_flag) --tail 200 "${REST[@]:-leafbot}" ;;
     restart)
       compose restart
       ! systemctl is-enabled --quiet "$(firewall_unit)" 2>/dev/null || systemctl restart "$(firewall_unit)"
@@ -473,7 +508,7 @@ manage_native() {
         warn "Sunucu yanıt vermiyor; kayıtlara bakın: leafbot logs" "The server does not answer; see the logs: leafbot logs"
       fi
       ;;
-    logs) journalctl -u "$unit" -f -n 200 ;;
+    logs) journalctl -u "$unit" --no-pager $(follow_flag) -n 200 ;;
     restart) systemctl restart "$unit" ;;
     access-key) get_env LEAFBOT_ACCESS_KEY ;;
     login)
@@ -2181,6 +2216,169 @@ install_native() {
   summary
 }
 
+# --- Asked by the desktop app over SSH --------------------------------------------------------------
+#
+# The desktop app's setup bot installs a server over SSH. `detect` tells it what the server has before
+# it asks anything; `grant-access` then lets the app manage the installation with a key of its own that
+# can run only a few leafbot commands, so the root password need not stay on the person's computer.
+# Both run in the first stage, before any release is fetched, and print one line of JSON.
+
+# A JSON string of $1. jq may not be installed yet.
+json_str() {
+  local s=$1
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\n'/\\n}
+  s=${s//$'\r'/\\r}
+  s=${s//$'\t'/\\t}
+  printf '"%s"' "$s"
+}
+json_bool() { if "$@" >/dev/null 2>&1; then printf true; else printf false; fi; }
+# The last value of KEY ($2) in the env file $1.
+env_in() { [ -f "$1" ] || return 0; sed -n "s/^[[:space:]]*$2=//p" "$1" | tail -n 1; }
+# Whether the env file $1 belongs to an installation, not only to `panel-projects`, which leaves the
+# panel's address and key behind for the install that follows.
+installed_env() {
+  [ -f "$1" ] || return 1
+  [ -n "$(env_in "$1" LEAFBOT_RUNTIME)$(env_in "$1" LEAFBOT_INSTALLED_COMMIT)$(env_in "$1" LEAFBOT_VERSION)" ]
+}
+
+os_supported() {
+  local id=$1 major=${2%%.*}
+  case $id in
+    ubuntu) [ "${major:-0}" -ge 22 ] ;;
+    debian) [ "${major:-0}" -ge 12 ] ;;
+    *) return 1 ;;
+  esac
+}
+
+# The JSON array of the arguments, which are JSON values already.
+json_list() {
+  local IFS=,
+  printf '[%s]' "$*"
+}
+
+detect() {
+  local id= version= name= mem_mb cpus disk_gb docker_version= d env runtime domain commit p current=
+  local panels=() installs=()
+  if [ -r /etc/os-release ]; then
+    # shellcheck disable=SC1091
+    id=$(. /etc/os-release && printf '%s' "${ID:-}")
+    # shellcheck disable=SC1091
+    version=$(. /etc/os-release && printf '%s' "${VERSION_ID:-}")
+    # shellcheck disable=SC1091
+    name=$(. /etc/os-release && printf '%s' "${PRETTY_NAME:-}")
+  fi
+  mem_mb=$(($(sed -n 's/^MemTotal:[[:space:]]*\([0-9]*\).*/\1/p' /proc/meminfo 2>/dev/null || true) / 1024))
+  cpus=$(nproc 2>/dev/null || echo 0)
+  disk_gb=$(($(df -Pk / 2>/dev/null | awk 'NR==2 {print $4}') / 1024 / 1024))
+  if command -v docker >/dev/null 2>&1; then
+    docker_version=$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)
+  fi
+  for p in dokploy coolify; do
+    ! panel_found "$p" || panels+=("$(json_str "$p")")
+  done
+  # The folder `leafbot` manages: the last installation made on this server.
+  [ ! -f /usr/local/bin/leafbot ] ||
+    current=$(sed -n 's/^exec bash "\(.*\)\/docker\/install.sh".*/\1/p' /usr/local/bin/leafbot | head -n 1)
+  for d in /opt/*/; do
+    d=${d%/}
+    env=$d/docker/.env
+    installed_env "$env" || continue
+    runtime=$(env_in "$env" LEAFBOT_RUNTIME)
+    domain=$(env_in "$env" LEAFBOT_PANEL_DOMAIN)
+    [ -n "$domain" ] || [ "$(env_in "$env" LEAFBOT_EDGE)" = none ] || domain=$(env_in "$env" LEAFBOT_DOMAIN)
+    commit=$(env_in "$env" LEAFBOT_INSTALLED_COMMIT)
+    installs+=("{\"dir\":$(json_str "$d"),\"runtime\":$(json_str "${runtime:-docker}"),\"version\":$(json_str "$(env_in "$env" LEAFBOT_VERSION)"),\"commit\":$(json_str "${commit:0:12}"),\"domain\":$(json_str "$domain"),\"project\":$(json_str "$(env_in "$env" COMPOSE_PROJECT_NAME)"),\"command\":$(json_bool test "$d" = "$current")}")
+  done
+  printf '{"os":{"id":%s,"version":%s,"name":%s,"supported":%s},' "$(json_str "$id")" "$(json_str "$version")" \
+    "$(json_str "$name")" "$(json_bool os_supported "$id" "$version")"
+  printf '"arch":%s,"memoryMb":%d,"cpus":%d,"diskFreeGb":%d,' "$(json_str "$(uname -m)")" "$mem_mb" "$cpus" "$disk_gb"
+  printf '"systemd":%s,' "$(json_bool test -d /run/systemd/system)"
+  printf '"docker":{"installed":%s,"version":%s},' "$(json_bool test -n "$docker_version")" "$(json_str "$docker_version")"
+  printf '"ports":{"80":%s,"443":%s},' "$(json_bool port_taken tcp 80)" "$(json_bool port_taken tcp 443)"
+  printf '"panels":%s,"installs":%s,' "$(json_list "${panels[@]}")" "$(json_list "${installs[@]}")"
+  printf '"restrictedUser":%s}\n' "$(json_bool id -u "$ADMIN_USER")"
+}
+
+# The user whose key the desktop app keeps, and the only program its key may start (see
+# admin_ssh_command). The commands it may run as root, each with exactly these arguments; logs prints
+# the last lines and returns, as nobody is at a terminal to stop it.
+ADMIN_USER=leafbot-admin
+ADMIN_SSH=/usr/local/bin/leafbot-admin-ssh
+ADMIN_COMMANDS=(status update restart logs detect)
+GRANT_KEY=
+
+admin_ssh_command() {
+  cat >"$ADMIN_SSH.new" <<'EOF'
+#!/bin/bash
+# Written by Leaf Bot's install.sh grant-access. The desktop app's key may run only this: its line in
+# authorized_keys starts this file instead of what the connection asks, and this passes on a sudo
+# command alone. sudo itself allows only the leafbot commands in /etc/sudoers.d/leafbot-admin-*.
+set -f
+read -r -a words <<<"${SSH_ORIGINAL_COMMAND:-}"
+if [ "${words[0]:-}" = sudo ] && [ "${words[1]:-}" = -n ] && [ "${words[2]:-}" = /usr/local/bin/leafbot ]; then
+  exec sudo -n "${words[@]:2}"
+fi
+echo "This key runs only: sudo -n /usr/local/bin/leafbot --dir FOLDER status|update|restart|logs|detect" >&2
+exit 1
+EOF
+  chmod 755 "$ADMIN_SSH.new"
+  mv "$ADMIN_SSH.new" "$ADMIN_SSH"
+}
+
+grant_access() {
+  local key=$GRANT_KEY body home name file tmp line c commands=() sshd
+  require_installed
+  [ -x /usr/local/bin/leafbot ] || die "leafbot komutu yok; önce kurulumu bitirin." "There is no leafbot command; finish the install first."
+  [[ $key =~ ^ssh-ed25519\ [A-Za-z0-9+/]+={0,2}(\ [A-Za-z0-9@._-]+)?$ ]] ||
+    die "grant-access bir ssh-ed25519 açık anahtarı ister." "grant-access takes an ssh-ed25519 public key."
+  # The folder goes into sudoers as written; a space or a comma would change the rule.
+  [[ $DIR =~ ^/[A-Za-z0-9/_.-]+$ ]] || die "Klasör adı sudoers için uygun değil: $DIR" "The folder's name does not suit sudoers: $DIR"
+  body=$(printf '%s' "$key" | cut -d' ' -f2)
+  if ! command -v visudo >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get update -qq >&2
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends sudo >/dev/null
+  fi
+  if ! id -u "$ADMIN_USER" >/dev/null 2>&1; then
+    useradd --create-home --shell /bin/bash --comment "Leaf Bot desktop app" "$ADMIN_USER"
+  fi
+  # No password to log in with, but not locked: sshd turns a locked account away even with a key.
+  usermod -p '*' "$ADMIN_USER"
+  home=$(getent passwd "$ADMIN_USER" | cut -d: -f6)
+  admin_ssh_command
+  install -d -m 700 -o "$ADMIN_USER" -g "$ADMIN_USER" "$home/.ssh"
+  file=$home/.ssh/authorized_keys
+  tmp=$(mktemp)
+  # Each desktop that asks keeps its own line; the same key asking again replaces its line. restrict
+  # turns off forwarding, which would otherwise reach the server's loopback port and the panel's API.
+  [ ! -f "$file" ] || grep -vF " $body" "$file" >"$tmp" || true
+  printf 'command="%s",restrict %s\n' "$ADMIN_SSH" "$key" >>"$tmp"
+  install -m 600 -o "$ADMIN_USER" -g "$ADMIN_USER" "$tmp" "$file"
+  # One file for each installation; sudo skips files whose names have a dot.
+  name=$(project_name)
+  name=${name//[^A-Za-z0-9_-]/_}
+  line="$ADMIN_USER ALL=(root) NOPASSWD:"
+  for c in "${ADMIN_COMMANDS[@]}"; do
+    [ "${line: -1}" = : ] || line+=","
+    line+=" /usr/local/bin/leafbot --dir $DIR $c"
+    commands+=("$(json_str "$c")")
+  done
+  {
+    printf '# Written by Leaf Bot install.sh grant-access: the leafbot commands the desktop app may run for %s.\n' "$DIR"
+    printf 'Defaults:%s !requiretty\n' "$ADMIN_USER"
+    printf '%s\n' "$line"
+  } >"$tmp"
+  # A broken file in sudoers.d breaks sudo for everyone, so it is checked before it goes there.
+  visudo -cqf "$tmp" >/dev/null || die "sudoers kuralı denetimden geçmedi." "The sudoers rule did not pass the check."
+  install -m 440 -o root -g root "$tmp" "/etc/sudoers.d/leafbot-admin-$name"
+  rm -f "$tmp"
+  # sshd may let only some users in; then the key cannot be used, and the app keeps the old login.
+  sshd=$(sshd -T 2>/dev/null | grep -Ei '^(allowusers|allowgroups) ' || true)
+  printf '{"user":%s,"dir":%s,"commands":%s,"sshdLimits":%s}\n' "$(json_str "$ADMIN_USER")" "$(json_str "$DIR")" \
+    "$(json_list "${commands[@]}")" "$(json_str "$sshd")"
+}
+
 main() {
   local args=("$@")
   parse_args "$@"
@@ -2189,6 +2387,31 @@ main() {
     DIR=/opt/yumakbot
   fi
   DIR=$(realpath -m "$DIR")
+  case $COMMAND in
+    detect)
+      require_root
+      detect
+      return
+      ;;
+    grant-access)
+      require_root
+      grant_access
+      return
+      ;;
+    panel-projects)
+      # Only the JSON goes to stdout; what the stages print on the way goes to stderr. The second stage
+      # finds the JSON's descriptor already open.
+      if [ -z "${LEAFBOT_JSON_FD:-}" ]; then
+        exec 3>&1 1>&2
+        export LEAFBOT_JSON_FD=3
+      fi
+      case $RUNTIME_FLAG in dokploy | coolify) ;; *) die "panel-projects --dokploy ya da --coolify ister." "panel-projects needs --dokploy or --coolify." ;; esac
+      # An installation in the folder keeps its checkout; listing projects is for a new one.
+      ! installed_env "$(ENV_FILE)" ||
+        die "$DIR altında zaten bir kurulum var; yeni kurulum için başka bir klasör verin: --dir /opt/leafbot2" \
+          "$DIR already holds an installation; for a new one give another folder: --dir /opt/leafbot2"
+      ;;
+  esac
   # Installing into a hosting panel; a checkout from before it has no such file.
   # shellcheck source=docker/panel.sh
   [ ! -f "$DIR/docker/panel.sh" ] || . "$DIR/docker/panel.sh"
@@ -2219,6 +2442,10 @@ main() {
   # A release's images carry its version without the v; a branch has none and is built here.
   IMAGE_TAG=${REF#v}
   IMAGE_TAG=${IMAGE_TAG//\//-}
+  if [ "$COMMAND" = panel-projects ]; then
+    panel_projects
+    return
+  fi
   save_env_early
   check_resources
   choose_runtime
