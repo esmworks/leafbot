@@ -25,9 +25,47 @@ export async function newDevice(): Promise<DeviceKey> {
  */
 export async function nodeRtc() {
   const { RTCPeerConnection } = createRequire(__filename)('node-datachannel/polyfill') as typeof Polyfill;
+  rtcLoaded = true;
+  class Connection extends RTCPeerConnection {
+    constructor(config?: RTCConfiguration) {
+      super(encodedIceServers(config));
+    }
+  }
   return {
-    RTCPeerConnection: RTCPeerConnection as unknown as typeof globalThis.RTCPeerConnection,
+    RTCPeerConnection: Connection as unknown as typeof globalThis.RTCPeerConnection,
     WebSocket: globalThis.WebSocket,
+  };
+}
+
+let rtcLoaded = false;
+
+/**
+ * Closes every WebRTC connection and channel node-datachannel holds, for quitting. Left to Node's
+ * own teardown at exit, a channel's finalizer waits on a lock forever, even for a connection closed
+ * long before, and the app hangs instead of quitting.
+ */
+export function endRtc() {
+  if (!rtcLoaded) return;
+  rtcLoaded = false;
+  (createRequire(__filename)('node-datachannel') as { cleanup(): void }).cleanup();
+}
+
+/**
+ * node-datachannel writes a TURN server's username and password into its URL as they are
+ * (`turn:<username>:<password>@host`), and libdatachannel splits that URL at the first colon, then
+ * decodes each part. The relay's usernames are `<expiry>:<session>` and its passwords base64, so
+ * both are encoded first; otherwise the TURN server hears only the expiry as the username, refuses
+ * every request, and no connection that needs TURN is ever made.
+ */
+export function encodedIceServers(config?: RTCConfiguration): RTCConfiguration | undefined {
+  if (!config?.iceServers) return config;
+  return {
+    ...config,
+    iceServers: config.iceServers.map((s) =>
+      s.username && typeof s.credential === 'string'
+        ? { ...s, username: encodeURIComponent(s.username), credential: encodeURIComponent(s.credential) }
+        : s,
+    ),
   };
 }
 

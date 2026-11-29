@@ -77,6 +77,11 @@ version is 0.x, a minor release may change the data format or the API; the serve
   which host ports all of them could reach, and one without `HOST_PORTS` cut the others off from a TURN server on
   the same host. Each bridge now has chains of its own; the shared ones are left once every installation has run
   the new script.
+- The desktop app reaches a server through the account again when that needs a TURN server (this computer behind a
+  VPN or a strict NAT). It gave the TURN server a username cut off at its first colon, every request was refused,
+  and Settings → Computer said the server could not see this computer.
+- The desktop app quits again from the menu bar and with ⌘Q. Quitting waited forever while Node tore down the
+  connections of the tunnel to the server; they are now closed before the app ends.
 
 ## 0.10.4 — 2026-11-29
 
