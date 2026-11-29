@@ -48,3 +48,9 @@ pnpm prettier --check app/src/example.ts
 ```
 
 The `*.real.test.ts` files run against a real Claude account and are skipped unless `LEAFBOT_REAL_CLAUDE=1` is set.
+`acp-conformance.real.test.ts` runs the coding agents installed on this computer and is skipped unless
+`LEAFBOT_REAL_ACP=1` is set; `docs/acp-agents.md` says what it checks.
+
+The `after-change` workflow (`.claude/workflows/after-change.js`) reviews a finished branch before it is merged: it
+runs the checks above on the changed files only, one at a time, has one reviewer per kind of problem, and keeps a
+finding only when a second agent could not refute it. It runs only when the person asks for a workflow.
