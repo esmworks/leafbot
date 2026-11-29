@@ -307,9 +307,18 @@ compose_base() {
   [ -z "$project" ] || BASE+=(-p "$project")
 }
 
+# Whether this installation's rows are still in its PostgreSQL container, for the server's next start to
+# move into the embedded database (server/src/db/move.ts). Settled once a start after the move answered.
+db_move_pending() {
+  [ "$(get_env LEAFBOT_RUNTIME)" != native ] && [ -n "$(get_env POSTGRES_PASSWORD)" ] &&
+    [ "$(get_env LEAFBOT_DB_MOVED)" != 1 ] && [ -z "$(get_env DATABASE_URL)" ]
+}
+
 compose() {
   compose_base
   local args=("${BASE[@]}")
+  # The old database runs only until the server has moved its rows out.
+  ! db_move_pending || args+=(--profile postgres)
   # Caddy runs unless the installation was made without a web page; one from before the setting has it.
   [ "$(get_env LEAFBOT_EDGE)" = none ] || args+=(--profile caddy)
   [ "$(get_env LEAFBOT_COMPUTER)" != 1 ] || args+=(--profile computer)
@@ -374,15 +383,15 @@ manage() {
       # lists the server by its address, as the container's own name is its id.
       local env=(-e LANG="$UI" -e LEAFBOT_SERVER_NAME="$(get_env LEAFBOT_DOMAIN)")
       if compose ps --status running --services 2>/dev/null | grep -qx leafbot; then
-        compose exec "${env[@]}" leafbot node dist/index.mjs login
-        # The running server reaches the account only after it starts again.
-        say "Sunucu yeniden başlatılıyor." "Restarting the server."
-        compose restart leafbot
-        ! systemctl is-enabled --quiet "$(firewall_unit)" 2>/dev/null || systemctl restart "$(firewall_unit)"
+        # The embedded database opens in one process only: the server stops while a container of its
+        # own asks, and starts again however the command ends, reading the link as it starts.
+        compose stop leafbot >/dev/null
+        trap 'compose start leafbot >/dev/null; ! systemctl is-enabled --quiet "$(firewall_unit)" 2>/dev/null || systemctl restart "$(firewall_unit)"' EXIT
+        say "Sunucu giriş bitene kadar durduruldu." "The server is stopped until the sign-in is done."
+        compose run --rm --no-deps "${env[@]}" leafbot node dist/index.mjs login || true
       else
-        # Stopped, or starting again after a failure: a container of its own asks, and the server
-        # reads the link at its next start.
-        compose run --rm "${env[@]}" leafbot node dist/index.mjs login
+        # Stopped, or starting again after a failure: the server reads the link at its next start.
+        compose run --rm --no-deps "${env[@]}" leafbot node dist/index.mjs login
         say "Sunucu çalışmıyor; başlatmak için: sudo leafbot restart" \
           "The server is not running; start it with: sudo leafbot restart"
       fi
@@ -725,9 +734,10 @@ write_env() {
     )
   fi
   chmod 600 "$file"
-  # Hex values: they go into DATABASE_URL and compose files as they are.
+  # Hex values: they go into compose files as they are. No PostgreSQL password for a new installation:
+  # the database is embedded in the data volume; one made before keeps its own until its rows moved.
   local key
-  for key in POSTGRES_PASSWORD LEAFBOT_COMPUTER_TOKEN LEAFBOT_PROXY_SECRET; do
+  for key in LEAFBOT_COMPUTER_TOKEN LEAFBOT_PROXY_SECRET; do
     [ -n "$(get_env "$key")" ] || set_env "$key" "$(random_hex)"
   done
   local allowed='^[A-Za-z0-9._~-]{24,}$'
@@ -827,10 +837,12 @@ start_containers() {
   local server=ghcr.io/esmworks/leafbot-server:$IMAGE_TAG
   local computer=ghcr.io/esmworks/leafbot-computer:$IMAGE_TAG
   local build=()
-  local pull=(db)
+  local pull=()
+  ! db_move_pending || pull+=(db)
   [ "$EDGE" = none ] || pull+=(caddy)
   step "İmajlar indiriliyor" "Pulling the images"
-  compose pull --quiet "${pull[@]}"
+  # With no service named compose would pull them all, the server's too.
+  [ ${#pull[@]} -eq 0 ] || compose pull --quiet "${pull[@]}"
   if [[ $REF =~ ^v[0-9] ]] && docker pull --quiet "$server" >/dev/null 2>&1 &&
     { [ "$(get_env LEAFBOT_COMPUTER)" != 1 ] || docker pull --quiet "$computer" >/dev/null 2>&1; }; then
     :
@@ -856,12 +868,12 @@ start_containers() {
   compose up -d --remove-orphans "${build[@]}"
 }
 
-# Whether the server answers within three minutes.
+# Whether the server answers within three minutes, or within TRIES two-second tries.
 wait_healthy_status() {
-  local port
+  local port tries=${1:-90}
   port=$(get_env LEAFBOT_PORT)
   step "Sunucunun açılması bekleniyor" "Waiting for the server to start"
-  for _ in $(seq 1 90); do
+  for _ in $(seq 1 "$tries"); do
     if curl -fsS --max-time 3 "http://127.0.0.1:${port:-4319}/api/health" >/dev/null 2>&1; then
       return 0
     fi
@@ -873,6 +885,39 @@ wait_healthy_status() {
 wait_healthy() {
   wait_healthy_status ||
     die "Sunucu 3 dakikada açılmadı. Kayıtlar: leafbot logs" "The server did not start within 3 minutes. Logs: leafbot logs"
+}
+
+# The first start after PostgreSQL moves its rows into the embedded database, which takes a while on a
+# large one: waited for up to an hour, unless the server keeps failing (it says why in its logs).
+wait_db_move() {
+  local port id i
+  port=$(get_env LEAFBOT_PORT)
+  step "Veritabanı veri klasörüne taşınıyor (bir kez; büyük bir veritabanında uzun sürebilir)" \
+    "Moving the database into the data folder (once; it can take a while for a large one)"
+  for i in $(seq 1 1800); do
+    if curl -fsS --max-time 3 "http://127.0.0.1:${port:-4319}/api/health" >/dev/null 2>&1; then
+      return 0
+    fi
+    if [ $((i % 5)) -eq 0 ]; then
+      id=$(own_containers leafbot -a | head -n 1)
+      if [ -n "$id" ] && [ "$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null || echo 0)" -ge 3 ]; then
+        die "Sunucu veritabanını taşırken durdu. Kayıtlar: leafbot logs" \
+          "The server stopped while moving the database. Logs: leafbot logs"
+      fi
+    fi
+    sleep 2
+  done
+  die "Veritabanı bir saatte taşınmadı. Kayıtlar: leafbot logs" "The database did not move within an hour. Logs: leafbot logs"
+}
+
+# Once a start after the move answered, the old database container goes; its volume stays.
+finish_db_move() {
+  db_move_pending || return 0
+  set_env LEAFBOT_DB_MOVED 1
+  compose_base
+  docker compose "${BASE[@]}" --profile postgres rm --stop --force db >/dev/null 2>&1 || true
+  say "Veritabanı veri klasörüne taşındı ve PostgreSQL kapsayıcısı kaldırıldı. Eski verisi $(project_name)_db biriminde duruyor; gerek kalmadığında: docker volume rm $(project_name)_db" \
+    "The database moved into the data folder and the PostgreSQL container was removed. Its old data stays in the $(project_name)_db volume; when you no longer need it: docker volume rm $(project_name)_db"
 }
 
 wait_https() {
@@ -1015,15 +1060,18 @@ link_account() {
   fi
   local env=(-e LANG="$UI" -e LEAFBOT_SERVER_NAME="$(get_env LEAFBOT_DOMAIN)")
   # Piped in, not passed as an argument, so `ps` does not show it.
-  if printf '%s\n' "$INSTALL_CODE" | compose exec -T "${env[@]}" leafbot node dist/index.mjs login --code; then
+  # The embedded database opens in one process only, so the server stops while a container of its own
+  # links it, and reads the link as it starts again.
+  compose stop leafbot >/dev/null
+  if printf '%s\n' "$INSTALL_CODE" | compose run --rm --no-deps -T "${env[@]}" leafbot node dist/index.mjs login --code; then
     LINKED=1
-    # The running server reaches the account only after it starts again.
-    compose restart leafbot >/dev/null
-    ! systemctl is-enabled --quiet "$(firewall_unit)" 2>/dev/null || systemctl restart "$(firewall_unit)"
   else
     warn "Sunucu hesabınıza bağlanamadı. Kurulum tamam; bağlamak için: sudo leafbot login" \
       "The server could not be linked to your account. The install is complete; to link it: sudo leafbot login"
   fi
+  compose start leafbot >/dev/null
+  ! systemctl is-enabled --quiet "$(firewall_unit)" 2>/dev/null || systemctl restart "$(firewall_unit)"
+  wait_healthy_status >/dev/null || true
 }
 
 summary() {
@@ -1066,8 +1114,8 @@ summary() {
 
 # --- Without Docker ---------------------------------------------------------------------------------------
 # docker/install.sh --native runs the server as a systemd service of its own user, with the embedded
-# database (PGlite) in its data folder instead of PostgreSQL: on a small server that runs only Leaf Bot,
-# Docker, a database server and their images are memory and upkeep the server does not need. What the
+# database (PGlite) in its data folder: on a small server that runs only Leaf Bot, Docker and its images
+# are memory and upkeep the server does not need. What the
 # containers gave is kept another way: the release's files belong to root and the service may write only
 # its own folder, user namespaces stay available for the bots' sandboxes, and the egress firewall matches
 # the service's user instead of a bridge (see docker/firewall.sh).
@@ -1547,6 +1595,8 @@ snapshot_docker() {
   # Nothing has run yet, so there is nothing to keep.
   [ -n "${image:-}" ] || return 0
   for volume in "$(project_name)_data" "$(project_name)_db"; do
+    # The old database's volume, once its rows moved into the data volume, holds nothing this version reads.
+    [ "$volume" != "$(project_name)_db" ] || [ "$(saved_env LEAFBOT_DB_MOVED)" != 1 ] || continue
     docker volume inspect "$volume" >/dev/null 2>&1 || continue
     volumes+=("$volume")
     kb=$(docker run --rm -u 0 --network none --entrypoint du -v "$volume:/v:ro" "$image" -sk /v | cut -f1)
@@ -1657,9 +1707,9 @@ rollback() {
 # --- Moving a server to another machine ---------------------------------------------------------------------
 # `leafbot export [FILE]` and `leafbot import FILE`. An installation without Docker moves as its whole data
 # folder, sign-ins to Claude and the bots' browser profiles included, and the account sees the same server.
-# One in Docker keeps its database in PostgreSQL, which another machine cannot open as files, so it moves as
-# the app's sealed full backup instead (database, the bots' folders, the vault key): sign-ins to Claude and
-# to sites in the bots' browsers are made again, and the server is linked to the account again.
+# One in Docker moves as the app's sealed full backup (database, the bots' folders, the vault key), which a
+# server of either kind restores and which also works before its database moved out of PostgreSQL:
+# sign-ins to Claude and to sites in the bots' browsers are made again, and the server is linked again.
 
 # The server's API as its owner, from where the access key counts: inside the server's container in
 # Docker (from the host a request crosses the bridge and is not local), over the loopback address without
@@ -1907,8 +1957,9 @@ main() {
   claim_port_and_bridge
   setup_apparmor
   start_containers
-  wait_healthy
+  if db_move_pending; then wait_db_move; else wait_healthy; fi
   ARMED=
+  finish_db_move
   record_install
   setup_host
   # Before the certificate: the code's 15 minutes are not spent waiting for it.
