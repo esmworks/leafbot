@@ -246,10 +246,12 @@ export function Island() {
                 borderBottomRightRadius: layout.radius,
               }}
               exit={{ width: layout.width * 0.6, height: shape.bar * 0.6, opacity: 0 }}
+              // The corners meet the screen's top edge on either side, inside the ltr wrapper above, so
+              // start and end are its left and right in every language.
               className={cn(
                 'pointer-events-auto relative bg-black text-[13px] text-white antialiased select-none',
-                'before:absolute before:top-0 before:-left-2.5 before:size-2.5 before:bg-[radial-gradient(circle_at_0_100%,transparent_9.5px,#000_10px)]',
-                'after:absolute after:top-0 after:-right-2.5 after:size-2.5 after:bg-[radial-gradient(circle_at_100%_100%,transparent_9.5px,#000_10px)]',
+                'before:absolute before:top-0 before:-start-2.5 before:size-2.5 before:bg-[radial-gradient(circle_at_0_100%,transparent_9.5px,#000_10px)]',
+                'after:absolute after:top-0 after:-end-2.5 after:size-2.5 after:bg-[radial-gradient(circle_at_100%_100%,transparent_9.5px,#000_10px)]',
                 mode === 'open' && 'shadow-[0_18px_50px_-12px_rgba(0,0,0,0.6)]',
               )}
               style={{ fontFamily: 'system-ui, -apple-system, sans-serif' }}
