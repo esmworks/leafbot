@@ -352,6 +352,9 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
 
   let claudeStatus: ServerInfo['claude'] = { status: 'unknown', detail: null };
   const claudeEngine = (): Engine => opts.engine ?? fake ?? claude;
+  // The plan meter reads a Claude account's windows with no turn running, when someone looks at it.
+  services.usage.claudeRead = async (account) =>
+    (await claudeEngine().planUsage?.(account ?? undefined)) ?? [];
   const checkClaude = async (probe = false): Promise<AccountStatus & { auth: ClaudeAuthKind }> => {
     const engine = claudeEngine();
     const r: AccountStatus =

@@ -218,6 +218,7 @@ export class Services {
     this.usage.claudeAccounts = {
       defaultId: async () => (await this.accounts.defaultOf('claude'))?.id ?? null,
       forBot: async (botId) => (await this.claudeAuth.accountFor(botId))?.id ?? null,
+      isApiKey: async (id) => (await this.claudeAuth.credential(undefined, id))?.kind === 'apiKey',
     };
     // The Codex tool's own login is read only where the server runs on the person's own computer,
     // as for the coding agents; after a turn of a Codex bot.
