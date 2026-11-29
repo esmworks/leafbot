@@ -41,6 +41,11 @@ COMPUTER=
 # caddy or none, from --web or --no-web; EDGE is the choice this run makes (see choose_edge).
 WEB=
 EDGE=
+# docker or native, from --docker or --native; RUNTIME is the choice this run makes (see choose_runtime).
+RUNTIME_FLAG=
+RUNTIME=
+RELEASE=
+YES=
 ACCESS_KEY=
 STAGE2=
 REF=
@@ -79,6 +84,9 @@ Komutlar:
   login         Leaf Bot hesabınıza e-posta koduyla girip sunucuyu hesaba bağlar
   phone         Telefon uygulamasını ya da Chrome eklentisini hesabınıza bağlayan QR kodu gösterir
   compose ...   docker compose'u bu kurulumun dosyalarıyla çalıştırır
+  rollback      Güncellemeden önce alınan son yedeği ve o sürümü geri koyar (--yes: sormadan)
+  export [DOSYA] Sunucuyu başka makineye taşımak için dışa aktarır
+  import DOSYA  export'un dosyasını bu kuruluma alır
 
 Seçenekler:
   --domain AD        Sunucunun alan adı (DNS kaydı bu sunucuyu göstermeli). Verilmezse
@@ -90,6 +98,9 @@ Seçenekler:
                      80 ya da 443'ü başka bir program (ör. Dokploy, Coolify) kullanıyorsa kendiliğinden
                      böyle kurulur.
   --web              Caddy ile 80 ve 443'te web sayfası açar (boş sunucuda varsayılan)
+  --native           Docker'sız kurar: sunucu kendi kullanıcısıyla bir systemd servisi olur, veritabanı
+                     veri klasöründe gömülüdür. Web sayfası ve botların bilgisayarı yoktur.
+  --docker           Docker'la kurar (varsayılan)
   --access-key ANAHTAR
                      Erişim anahtarını siz verin (en az 24 karakter; harf, rakam, - _ . ~).
                      Verilmezse rastgele üretilir.
@@ -114,6 +125,9 @@ Commands:
   login         Sign in to your Leaf Bot account with an email code and link the server to it
   phone         Show the QR code that signs the phone app or the Chrome extension in to your account
   compose ...   Run docker compose with this installation's files
+  rollback      Put back the newest snapshot taken before an update, with its version (--yes: no question)
+  export [FILE] Export the server to move it to another machine
+  import FILE   Bring an export's file into this installation
 
 Options:
   --domain NAME      The server's domain name (its DNS record must point at this server).
@@ -125,6 +139,9 @@ Options:
                      Leaf Bot account. Chosen by itself when another program (e.g. Dokploy, Coolify)
                      uses port 80 or 443.
   --web              Serve a web page through Caddy on ports 80 and 443 (the default on a bare server)
+  --native           Install without Docker: the server becomes a systemd service of its own user, with
+                     its database embedded in its data folder. No web page and no bots' desktops.
+  --docker           Install with Docker (the default)
   --access-key KEY   Choose the access key yourself (at least 24 characters: letters, digits, - _ . ~).
                      Without it, a random one is made.
   --dir FOLDER       Installation folder (default: /opt/leafbot)
@@ -142,11 +159,11 @@ need_value() { [ "$2" -ge 2 ] || die "$1 bir değer ister" "$1 needs a value"; }
 parse_args() {
   while [ $# -gt 0 ]; do
     case $1 in
-      install | update | status | restart | access-key | login | phone)
+      install | update | status | restart | access-key | login | phone | rollback)
         COMMAND=$1
         shift
         ;;
-      logs | compose)
+      logs | compose | export | import)
         COMMAND=$1
         shift
         REST=("$@")
@@ -180,6 +197,18 @@ parse_args() {
         ;;
       --no-web)
         WEB=none
+        shift
+        ;;
+      --native)
+        RUNTIME_FLAG=native
+        shift
+        ;;
+      --docker)
+        RUNTIME_FLAG=docker
+        shift
+        ;;
+      --yes)
+        YES=1
         shift
         ;;
       --sslip)
@@ -252,6 +281,23 @@ set_env() {
 
 random_hex() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 
+# Percent-encodes a string byte by byte, for a header that carries any text.
+uri_encode() {
+  local LC_ALL=C s=$1 i c n out=
+  for ((i = 0; i < ${#s}; i++)); do
+    c=${s:i:1}
+    case $c in
+      [A-Za-z0-9.~_-]) out+=$c ;;
+      # A byte above 127 can come out negative where char is signed; the mask keeps it one byte.
+      *)
+        printf -v n '%d' "'$c"
+        out+=$(printf '%%%02X' $((n & 255)))
+        ;;
+    esac
+  done
+  printf '%s' "$out"
+}
+
 # The files and settings every compose call uses. An installation made before the rename keeps its
 # project name (see migrate_old_install), so compose finds its containers and volumes.
 compose_base() {
@@ -283,6 +329,24 @@ require_installed() {
 
 manage() {
   require_installed
+  case $COMMAND in
+    export)
+      export_server
+      return
+      ;;
+    import)
+      import_server
+      return
+      ;;
+    rollback)
+      rollback
+      return
+      ;;
+  esac
+  if [ "$(get_env LEAFBOT_RUNTIME)" = native ]; then
+    manage_native
+    return
+  fi
   case $COMMAND in
     status)
       compose ps
@@ -328,6 +392,36 @@ manage() {
       compose exec -e LANG="$UI" leafbot node dist/index.mjs phone
       ;;
     compose) compose "${REST[@]}" ;;
+  esac
+}
+
+manage_native() {
+  local unit port
+  unit=$(server_unit)
+  case $COMMAND in
+    status)
+      systemctl --no-pager --lines 0 status "$unit" || true
+      port=$(get_env LEAFBOT_PORT)
+      if curl -fsS --max-time 5 "http://127.0.0.1:${port:-4319}/api/health" >/dev/null 2>&1; then
+        say "Sunucu yanıt veriyor (web sayfası yok; hesabınızdan ulaşılır)." \
+          "The server answers (no web page; reached through your account)."
+      else
+        warn "Sunucu yanıt vermiyor; kayıtlara bakın: leafbot logs" "The server does not answer; see the logs: leafbot logs"
+      fi
+      ;;
+    logs) journalctl -u "$unit" -f -n 200 ;;
+    restart) systemctl restart "$unit" ;;
+    access-key) get_env LEAFBOT_ACCESS_KEY ;;
+    login)
+      # The embedded database opens in one process only: the server stops while the command asks, and
+      # starts again however the command ends.
+      systemctl stop "$unit"
+      # Expanded now: the local name is gone by the time the script exits.
+      trap "systemctl start $unit" EXIT
+      native_node LANG="$UI" LEAFBOT_SERVER_NAME="$(get_env LEAFBOT_DOMAIN)" -- login || true
+      ;;
+    phone) native_node LANG="$UI" -- phone ;;
+    compose) die "Docker'sız kurulumda compose yok." "An installation without Docker has no compose." ;;
   esac
 }
 
@@ -651,6 +745,7 @@ write_env() {
   [ -z "$(get_env LEAFBOT_NAME_TOKEN)" ] || set_env LEAFBOT_NAME_TOKEN ''
   [ -z "$(get_env LEAFBOT_NAMES_URL)" ] || set_env LEAFBOT_NAMES_URL ''
   set_env LEAFBOT_EDGE "$EDGE"
+  set_env LEAFBOT_RUNTIME "$RUNTIME"
   if [ "$EDGE" = caddy ]; then
     set_env LEAFBOT_PUBLIC_URL "https://$DOMAIN"
     set_env LEAFBOT_ALLOWED_HOSTS "$DOMAIN"
@@ -682,9 +777,13 @@ write_env() {
 # meanwhile, holds nothing, so it does not count as having run.
 claim_port_and_bridge() {
   local port n bridge id
-  for id in $(own_containers leafbot -a); do
-    [ "$(docker inspect -f '{{.State.StartedAt}}' "$id" 2>/dev/null)" = 0001-01-01T00:00:00Z ] || return 0
-  done
+  if [ "$RUNTIME" = native ]; then
+    ! native_installed || return 0
+  else
+    for id in $(own_containers leafbot -a); do
+      [ "$(docker inspect -f '{{.State.StartedAt}}' "$id" 2>/dev/null)" = 0001-01-01T00:00:00Z ] || return 0
+    done
+  fi
   port=$(get_env LEAFBOT_PORT)
   if port_taken tcp "${port:=4319}"; then
     local taken=$port
@@ -702,6 +801,8 @@ claim_port_and_bridge() {
       "Port $taken is in use; the server will listen on 127.0.0.1:$port."
     set_env LEAFBOT_PORT "$port"
   fi
+  # Without Docker there is no bridge.
+  [ "$RUNTIME" != native ] || return 0
   # Networks outlive containers that never started or were removed by hand; the bridge of this
   # installation's own network is not taken.
   ! docker network inspect "$(project_name)_egress" >/dev/null 2>&1 || return 0
@@ -738,6 +839,8 @@ start_containers() {
     warn "$REF için hazır imaj yok; imajlar bu sunucuda derleniyor. Bu 10-20 dakika sürer ve 4 GB'tan az bellekte yarıda kalabilir." \
       "There is no ready-made image for $REF; the images are built on this server. This takes 10-20 minutes and can fail with less than 4 GB of memory."
   fi
+  # The images are in place, so the server stops only now, for the snapshot.
+  snapshot_docker
   compose_base
   if [ "$(get_env LEAFBOT_COMPUTER)" != 1 ]; then
     # A desktop service left from an earlier installation with --computer.
@@ -753,7 +856,8 @@ start_containers() {
   compose up -d --remove-orphans "${build[@]}"
 }
 
-wait_healthy() {
+# Whether the server answers within three minutes.
+wait_healthy_status() {
   local port
   port=$(get_env LEAFBOT_PORT)
   step "Sunucunun açılması bekleniyor" "Waiting for the server to start"
@@ -763,7 +867,12 @@ wait_healthy() {
     fi
     sleep 2
   done
-  die "Sunucu 3 dakikada açılmadı. Kayıtlar: leafbot logs" "The server did not start within 3 minutes. Logs: leafbot logs"
+  return 1
+}
+
+wait_healthy() {
+  wait_healthy_status ||
+    die "Sunucu 3 dakikada açılmadı. Kayıtlar: leafbot logs" "The server did not start within 3 minutes. Logs: leafbot logs"
 }
 
 wait_https() {
@@ -866,6 +975,11 @@ EOF
     rm -f /etc/systemd/system/leafbot-name.timer /etc/systemd/system/leafbot-name.service
     systemctl daemon-reload
   fi
+  install_command
+}
+
+# The `leafbot` command, which runs this script for the installation.
+install_command() {
   cat >/usr/local/bin/leafbot <<EOF
 #!/bin/sh
 # Manages the Leaf Bot installation in $DIR; see $DIR/docker/install.sh --help.
@@ -884,6 +998,19 @@ link_account() {
   step "Sunucu Leaf Bot hesabınıza bağlanıyor" "Linking the server to your Leaf Bot account"
   if ! [[ $INSTALL_CODE =~ ^[A-Za-z0-9]{5}(-?[A-Za-z0-9]{5}){3}$ ]]; then
     warn "Komuttaki kurulum kodu geçersiz." "The install code in the command is not valid."
+    return 0
+  fi
+  if [ "$RUNTIME" = native ]; then
+    # The embedded database opens in one process only, so the server stops while the command links it.
+    systemctl stop "$(server_unit)"
+    if printf '%s\n' "$INSTALL_CODE" |
+      native_node LANG="$UI" LEAFBOT_SERVER_NAME="$(get_env LEAFBOT_DOMAIN)" -- login --code; then
+      LINKED=1
+    else
+      warn "Sunucu hesabınıza bağlanamadı. Kurulum tamam; bağlamak için: sudo leafbot login" \
+        "The server could not be linked to your account. The install is complete; to link it: sudo leafbot login"
+    fi
+    systemctl start "$(server_unit)"
     return 0
   fi
   local env=(-e LANG="$UI" -e LEAFBOT_SERVER_NAME="$(get_env LEAFBOT_DOMAIN)")
@@ -924,10 +1051,810 @@ summary() {
   fi
   say "Telefon uygulamasını ya da Chrome eklentisini bağlamak için: sudo leafbot phone" \
     "To sign the phone app or the Chrome extension in: sudo leafbot phone"
-  say "Komutlar: leafbot status | logs | update | restart | access-key | login | phone" \
-    "Commands: leafbot status | logs | update | restart | access-key | login | phone"
-  say "Yedek: uygulamadaki şifreli tam yedek ya da $DIR/docker/.env dosyası ile Docker birimleri." \
-    "Backups: the password-sealed full backup in the app, or $DIR/docker/.env together with the Docker volumes."
+  say "Komutlar: leafbot status | logs | update | restart | access-key | login | phone | rollback | export | import" \
+    "Commands: leafbot status | logs | update | restart | access-key | login | phone | rollback | export | import"
+  if [ "$RUNTIME" = native ]; then
+    say "Yedek: uygulamadaki şifreli tam yedek, sudo leafbot export ya da $(native_data) klasörü ile $DIR/docker/.env." \
+      "Backups: the password-sealed full backup in the app, sudo leafbot export, or $(native_data) together with $DIR/docker/.env."
+  else
+    say "Yedek: uygulamadaki şifreli tam yedek ya da $DIR/docker/.env dosyası ile Docker birimleri." \
+      "Backups: the password-sealed full backup in the app, or $DIR/docker/.env together with the Docker volumes."
+  fi
+  say "Güncellemeden önceki yedekler: $(backup_root) (geri koymak için: sudo leafbot rollback)" \
+    "Snapshots taken before updates: $(backup_root) (to put one back: sudo leafbot rollback)"
+}
+
+# --- Without Docker ---------------------------------------------------------------------------------------
+# docker/install.sh --native runs the server as a systemd service of its own user, with the embedded
+# database (PGlite) in its data folder instead of PostgreSQL: on a small server that runs only Leaf Bot,
+# Docker, a database server and their images are memory and upkeep the server does not need. What the
+# containers gave is kept another way: the release's files belong to root and the service may write only
+# its own folder, user namespaces stay available for the bots' sandboxes, and the egress firewall matches
+# the service's user instead of a bridge (see docker/firewall.sh).
+#
+#   $DIR/runtime/node             Node 22 from nodejs.org, checked against its SHA-256 list
+#   $DIR/runtime/releases/<key>   the server's files: the release's bundle, or built from the checkout
+#   $DIR/runtime/current          the release that runs
+#   $DIR/runtime/browsers         the bots' Chromium
+#   $DIR/runtime/server.env       the server's settings, made from docker/.env
+#   /var/lib/<user>/data          everything the server keeps
+
+# docker or native; RUNTIME_FLAG is --docker or --native, RUNTIME the choice this run makes.
+choose_runtime() {
+  RUNTIME=$(get_env LEAFBOT_RUNTIME)
+  case $RUNTIME in docker | native) ;; *) RUNTIME= ;; esac
+  # An installation from before the setting runs in Docker.
+  [ -n "$RUNTIME" ] || [ -z "$(get_env LEAFBOT_VERSION)" ] || RUNTIME=docker
+  if [ -n "$RUNTIME_FLAG" ] && [ -n "$RUNTIME" ] && [ "$RUNTIME_FLAG" != "$RUNTIME" ]; then
+    die "Bu kurulum $RUNTIME ile çalışıyor; yerinde değiştirilemez. Taşımak için: sudo leafbot export, kurulumu kaldırın, --$RUNTIME_FLAG ile yeniden kurun, sudo leafbot import DOSYA" \
+      "This installation runs with $RUNTIME and cannot be switched in place. To move it: sudo leafbot export, remove the installation, install again with --$RUNTIME_FLAG, then sudo leafbot import FILE"
+  fi
+  RUNTIME=${RUNTIME:-${RUNTIME_FLAG:-docker}}
+  [ "$RUNTIME" = native ] || return 0
+  [ "$(effective_computer)" != 1 ] ||
+    die "Botların bilgisayarı yalnızca Docker'la çalışır; --native ile --computer birlikte verilmez." \
+      "The bots' desktops need Docker; --computer does not go with --native."
+  [ "$(get_env LEAFBOT_WARP)" != 1 ] ||
+    die "LEAFBOT_WARP yalnızca Docker'la çalışır." "LEAFBOT_WARP needs Docker."
+  [ "$WEB" != caddy ] && [ -z "$DOMAIN" ] ||
+    die "Docker'sız kurulumun web sayfası yok; sunucuya Leaf Bot hesabınızdan ulaşırsınız. --web ve --domain için Docker'lı kurun." \
+      "An installation without Docker has no web page; you reach the server through your Leaf Bot account. For --web and --domain, install with Docker."
+  WEB=none
+  # A Docker installation of the same folder would keep running beside this one, on the same port.
+  if command -v docker >/dev/null 2>&1 && [ -n "$(own_containers leafbot -a)" ]; then
+    die "Bu klasörde Docker'lı bir Leaf Bot kurulumu var. Docker'sıza geçmek için: sudo leafbot export, sonra o kurulumu kaldırıp --native ile kurun ve sudo leafbot import DOSYA" \
+      "This folder has a Leaf Bot installation in Docker. To move it off Docker: sudo leafbot export, then remove that installation, install with --native and sudo leafbot import FILE"
+  fi
+}
+
+# The service's user, its units and its folder; a second installation with its own compose project gets
+# names of its own, as its firewall unit does.
+native_name() {
+  case $(project_name) in
+    leafbot | yumakbot) printf 'leafbot' ;;
+    *) printf 'leafbot-%s' "$(project_name)" ;;
+  esac
+}
+server_unit() { printf '%s.service' "$(native_name)"; }
+native_home() { printf '/var/lib/%s' "$(native_name)"; }
+native_data() { printf '%s/data' "$(native_home)"; }
+runtime_dir() { printf '%s/runtime' "$DIR"; }
+native_installed() { [ -L "$(runtime_dir)/current" ] && [ -f "/etc/systemd/system/$(server_unit)" ]; }
+
+node_arch() {
+  case $(uname -m) in
+    x86_64) printf 'x64' ;;
+    aarch64 | arm64) printf 'arm64' ;;
+    *) die "Docker'sız kurulum x86_64 ya da arm64 ister; bu makine: $(uname -m)" \
+      "An installation without Docker needs x86_64 or arm64; this machine: $(uname -m)" ;;
+  esac
+}
+
+# What the image installs with apt, plus iptables, which a host without Docker may lack.
+native_packages() {
+  step "Gerekli paketler kuruluyor" "Installing the required packages"
+  DEBIAN_FRONTEND=noninteractive apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends bubblewrap socat ca-certificates \
+    git ripgrep poppler-utils ffmpeg iptables fonts-dejavu-core fonts-liberation fonts-noto-color-emoji \
+    fonts-noto-cjk >/dev/null
+}
+
+ensure_native_user() {
+  local name home
+  name=$(native_name)
+  home=$(native_home)
+  id -u "$name" >/dev/null 2>&1 ||
+    useradd --system --user-group --home-dir "$home" --shell /usr/sbin/nologin "$name"
+  mkdir -p "$home/data" "$home/home"
+  chown "$name:$name" "$home" "$home/data" "$home/home"
+  chmod 700 "$home" "$home/data" "$home/home"
+}
+
+sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
+
+# The newest Node 22, as the image's base has; kept until a newer one is in place.
+ensure_node() {
+  local rt arch sums line name sum version work
+  rt=$(runtime_dir)
+  arch=$(node_arch)
+  mkdir -p "$rt"
+  sums=$(curl -fsSL https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt) ||
+    { [ -x "$rt/node/bin/node" ] && return 0; die "Node 22 bulunamadı (nodejs.org)." "Could not find Node 22 (nodejs.org)."; }
+  line=$(printf '%s\n' "$sums" | grep -E "  node-v22\.[0-9]+\.[0-9]+-linux-$arch\.tar\.gz\$" | head -n 1)
+  [ -n "$line" ] || die "nodejs.org'da linux-$arch için Node 22 yok." "nodejs.org has no Node 22 for linux-$arch."
+  sum=${line%% *}
+  name=${line##* }
+  version=${name%-linux-*}
+  if [ ! -x "$rt/$version/bin/node" ]; then
+    step "Node ${version#node-} indiriliyor" "Downloading Node ${version#node-}"
+    work=$(mktemp -d)
+    curl -fsSL "https://nodejs.org/dist/latest-v22.x/$name" -o "$work/$name" ||
+      { rm -rf "$work"; die "Node indirilemedi." "Could not download Node."; }
+    [ "$(sha256_of "$work/$name")" = "$sum" ] ||
+      { rm -rf "$work"; die "İndirilen Node, nodejs.org'un listesindeki özetle uyuşmuyor." "The downloaded Node does not match the checksum nodejs.org lists."; }
+    mkdir -p "$rt/$version.tmp"
+    tar -xzf "$work/$name" -C "$rt/$version.tmp" --strip-components 1 --no-same-owner
+    rm -rf "$work" "$rt/$version"
+    mv "$rt/$version.tmp" "$rt/$version"
+  fi
+  ln -sfn "$version" "$rt/node"
+  # The two newest stay, so a release that is put back finds the Node it ran with.
+  find "$rt" -maxdepth 1 -name 'node-v22.*' -type d | sort -V | head -n -2 | while read -r old; do
+    [ "$old" = "$rt/$version" ] || rm -rf "$old"
+  done
+}
+
+# owner/name of the GitHub repository the checkout comes from, or nothing.
+github_repo() {
+  local url
+  url=$(git -C "$DIR" remote get-url origin 2>/dev/null) || return 0
+  case $url in
+    https://github.com/*) url=${url#https://github.com/} ;;
+    git@github.com:*) url=${url#git@github.com:} ;;
+    *) return 0 ;;
+  esac
+  url=${url%/}
+  printf '%s' "${url%.git}"
+}
+
+# A release's files are named after its version and the commit they came from, so a branch installed
+# twice does not take the earlier build for the new one.
+release_key() { printf '%s-%s' "$IMAGE_TAG" "$(git -C "$DIR" rev-parse --short=12 HEAD)"; }
+
+# Sets RELEASE to the folder with this run's server: the release's bundle, checked against its
+# SHA-256, or, for a branch or a release without one, built here from the checkout.
+fetch_bundle() {
+  local rt key repo file base work
+  rt=$(runtime_dir)
+  key=$(release_key)
+  RELEASE=$rt/releases/$key
+  [ ! -f "$RELEASE/.leafbot-release" ] || return 0
+  mkdir -p "$rt/releases"
+  rm -rf "$RELEASE.tmp"
+  mkdir -p "$RELEASE.tmp"
+  repo=$(github_repo)
+  file=leafbot-server-$IMAGE_TAG-linux-$(node_arch).tar.gz
+  base=https://github.com/$repo/releases/download/$REF
+  work=$(mktemp -d)
+  if [[ $REF =~ ^v[0-9] ]] && [ -n "$repo" ] && step "Sunucu indiriliyor ($REF)" "Downloading the server ($REF)" &&
+    curl -fsSL "$base/$file.sha256" -o "$work/sum" && curl -fsSL "$base/$file" -o "$work/$file"; then
+    [ "$(sha256_of "$work/$file")" = "$(cut -d' ' -f1 "$work/sum")" ] ||
+      { rm -rf "$work" "$RELEASE.tmp"; die "İndirilen sunucu, sürümdeki özetle uyuşmuyor." "The downloaded server does not match the release's checksum."; }
+    tar -xzf "$work/$file" -C "$RELEASE.tmp" --strip-components 1 --no-same-owner
+  else
+    rm -rf "$work"
+    build_bundle "$RELEASE.tmp"
+    work=
+  fi
+  [ -z "$work" ] || rm -rf "$work"
+  [ -f "$RELEASE.tmp/dist/index.mjs" ] || die "Sunucunun dosyaları eksik." "The server's files are incomplete."
+  printf 'ref=%s\ncommit=%s\n' "$REF" "$(git -C "$DIR" rev-parse HEAD)" >"$RELEASE.tmp/.leafbot-release"
+  chown -R root:root "$RELEASE.tmp"
+  chmod -R go-w "$RELEASE.tmp"
+  rm -rf "$RELEASE"
+  mv "$RELEASE.tmp" "$RELEASE"
+}
+
+# Builds the server as the Dockerfile does, as the service's user in a copy of the checkout without its
+# settings: the build runs the packages' install scripts, which have no business with root or .env.
+build_bundle() {
+  local out=$1 name work
+  warn "$REF için hazır sunucu paketi yok; sunucu bu makinede derleniyor. Bu 10-20 dakika sürer ve 4 GB'tan az bellekte yarıda kalabilir." \
+    "There is no ready-made server bundle for $REF; the server is built on this machine. This takes 10-20 minutes and can fail with less than 4 GB of memory."
+  name=$(native_name)
+  work=$(mktemp -d /var/tmp/leafbot-build.XXXXXX)
+  mkdir "$work/src"
+  tar -C "$DIR" --exclude=./runtime --exclude=./.git --exclude=./docker/.env --exclude='./docker/.env.*' -cf - . |
+    tar -C "$work/src" -xf -
+  chown -R "$name:$name" "$work"
+  # shellcheck disable=SC2016
+  if ! runuser -u "$name" -- env -i HOME="$work" PATH="$(runtime_dir)/node/bin:/usr/bin:/bin" CI=1 \
+    ELECTRON_SKIP_BINARY_DOWNLOAD=1 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 bash -ec '
+      cd "$HOME/src"
+      corepack pnpm install --frozen-lockfile --filter "@leafbot/server..." --filter "@leafbot/app..."
+      corepack pnpm --filter @leafbot/app build
+      corepack pnpm --filter @leafbot/server build
+      corepack pnpm --filter @leafbot/server deploy --prod --legacy "$HOME/out"
+      cp -r server/dist "$HOME/out/dist"
+      cp -r app/dist "$HOME/out/app"
+      cp LICENSE NOTICE "$HOME/out/"'; then
+    rm -rf "$work"
+    die "Sunucu derlenemedi." "The server could not be built."
+  fi
+  rm -rf "$out"
+  mv "$work/out" "$out"
+  rm -rf "$work"
+}
+
+# The bots' browser: Chromium as the server's Playwright fetches it, with the system libraries it needs.
+# Ubuntu's own chromium package is a snap a service cannot run. Without one the server runs, and the
+# bots go without a browser.
+install_browser() {
+  local rt cli
+  rt=$(runtime_dir)
+  cli=$RELEASE/node_modules/playwright-core/cli.js
+  step "Botların tarayıcısı kuruluyor" "Installing the bots' browser"
+  if [ -f "$cli" ] && PLAYWRIGHT_BROWSERS_PATH="$rt/browsers" "$rt/node/bin/node" "$cli" install --with-deps chromium \
+    >/dev/null 2>&1; then
+    chmod -R go+rX "$rt/browsers"
+  else
+    warn "Chromium kurulamadı; botlar tarayıcı kullanamaz. Yeniden denemek için: sudo leafbot update" \
+      "Chromium could not be installed; the bots cannot use a browser. To try again: sudo leafbot update"
+  fi
+}
+
+# Empty when the browser could not be installed; the server then runs without the bots' browser.
+browser_path() {
+  [ -d "$(runtime_dir)/browsers" ] || return 0
+  find "$(runtime_dir)/browsers" -type f -name chrome \( -path '*/chrome-linux/*' -o -path '*/chrome-linux64/*' \) \
+    2>/dev/null | sort -V | tail -n 1
+}
+
+# The server's settings: the ones compose.yml gives the container, from docker/.env, and where things are
+# on this host. No DATABASE_URL, so the server keeps its database in its data folder.
+write_server_env() {
+  local file key value browser home
+  file=$(runtime_dir)/server.env
+  home=$(native_home)
+  browser=$(browser_path)
+  (
+    umask 077
+    {
+      printf 'NODE_ENV=production\n'
+      printf 'LEAFBOT_HOST=127.0.0.1\n'
+      printf 'LEAFBOT_PORT=%s\n' "$(get_env LEAFBOT_PORT)"
+      printf 'LEAFBOT_DATA_DIR=%s\n' "$home/data"
+      printf 'LEAFBOT_APP_DIR=%s\n' "$(runtime_dir)/current/app"
+      printf 'CLAUDE_CONFIG_DIR=%s\n' "$home/data/claude"
+      printf 'HOME=%s\n' "$home/home"
+      printf 'PATH=%s\n' "$(runtime_dir)/node/bin:/usr/local/bin:/usr/bin:/bin"
+      [ -z "$browser" ] || printf 'LEAFBOT_BROWSER=%s\n' "$browser"
+      for key in LEAFBOT_ACCESS_KEY LEAFBOT_ALLOWED_HOSTS LEAFBOT_SECURE_COOKIES LEAFBOT_PUBLIC_URL \
+        LEAFBOT_PROXY_SECRET WEB_SEARCH_URL LEAFBOT_EGRESS_PROXY; do
+        value=$(get_env "$key")
+        [ -z "$value" ] || printf '%s=%s\n' "$key" "$value"
+      done
+    } >"$file.tmp"
+  )
+  mv "$file.tmp" "$file"
+}
+
+# The firewall first, then the server, which does not start without it. The hardening leaves user
+# namespaces and /proc alone: the bots' sandboxes need both (ProtectKernelTunables and the like put
+# mounts over /proc that keep a sandbox from mounting its own).
+write_native_units() {
+  local name unit fw rt home apparmor host_ports
+  name=$(native_name)
+  unit=$(server_unit)
+  fw=$(firewall_unit)
+  rt=$(runtime_dir)
+  home=$(native_home)
+  choose_host_ports
+  host_ports=$(get_env LEAFBOT_HOST_PORTS)
+  apparmor=$(get_env LEAFBOT_APPARMOR)
+  [ "$apparmor" = leafbot-userns ] || apparmor=
+  cat >"/etc/systemd/system/$fw" <<EOF
+[Unit]
+Description=Leaf Bot egress firewall (keeps the server's user away from private addresses)
+# After the network is up, so /etc/resolv.conf already names the name servers it lets through.
+Wants=network-online.target
+After=network-online.target
+Before=$unit
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=OWNER=$name
+Environment=SERVER_PORT=$(get_env LEAFBOT_PORT)
+Environment="HOST_PORTS=$host_ports"
+ExecStart=$DIR/docker/firewall.sh
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat >"/etc/systemd/system/$unit" <<EOF
+[Unit]
+Description=Leaf Bot server
+Wants=network-online.target
+After=network-online.target $fw
+Requires=$fw
+
+[Service]
+Type=simple
+User=$name
+Group=$name
+EnvironmentFile=$rt/server.env
+WorkingDirectory=$rt/current
+ExecStart=$rt/node/bin/node dist/index.mjs
+Restart=always
+RestartSec=5
+TimeoutStopSec=60
+MemoryMax=80%
+TasksMax=512
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=$home
+ProtectHome=yes
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+${apparmor:+AppArmorProfile=$apparmor}
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --quiet "$fw" "$unit"
+  systemctl restart "$fw"
+}
+
+# Runs the server's command line as the service's user with the service's settings, for login and phone.
+# Settings of its own go before --: native_node LANG=tr -- phone
+native_node() {
+  local rt envs=() extra=()
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do
+    extra+=("$1")
+    shift
+  done
+  shift
+  rt=$(runtime_dir)
+  mapfile -t envs <"$rt/server.env"
+  (cd "$rt/current" && runuser -u "$(native_name)" -- env -i "${envs[@]}" ${extra[@]+"${extra[@]}"} \
+    "$rt/node/bin/node" dist/index.mjs "$@")
+}
+
+# Old releases go once nothing points at them: the one that runs and the one before it stay, and so does
+# each release a kept snapshot would put back.
+prune_releases() {
+  local rt keep current
+  rt=$(runtime_dir)
+  current=$(readlink "$rt/current" 2>/dev/null || true)
+  keep=" ${current##*/} "
+  keep+="$(ls -1t "$rt/releases" 2>/dev/null | grep -v '\.tmp$' | head -n 2 | tr '\n' ' ')"
+  keep+=" $(cat "$(backup_root)"/*/info 2>/dev/null | sed -n 's/^release=//p' | tr '\n' ' ')"
+  local dir
+  for dir in "$rt"/releases/*; do
+    [ -d "$dir" ] || continue
+    [[ $keep == *" ${dir##*/} "* ]] || rm -rf "$dir"
+  done
+}
+
+# --- Snapshots before an update, and putting one back -------------------------------------------------------
+# An update stops the server, keeps its data, its settings and what it ran in a snapshot, then starts the
+# new version. When the new version does not answer within three minutes (a migration that fails, a
+# server that does not start), or the update stops anywhere after the snapshot, the snapshot is put back:
+# the data as it was, because the new version may have migrated it, with the version that wrote it.
+# The three newest snapshots stay; `leafbot rollback` puts the newest back by hand.
+
+backup_root() { printf '/var/backups/leafbot/%s' "$(project_name)"; }
+latest_snapshot() {
+  local dir
+  for dir in $(ls -1d "$(backup_root)"/*/ 2>/dev/null | sort -r); do
+    dir=${dir%/}
+    [ -f "$dir/info" ] && printf '%s' "$dir" && return 0
+  done
+  return 0
+}
+snapshot_info() { sed -n "s/^$2=//p" "$1/info" | tail -n 1; }
+
+prune_snapshots() {
+  local dir n=0
+  for dir in $(ls -1d "$(backup_root)"/*/ 2>/dev/null | sort -r); do
+    dir=${dir%/}
+    if [ -f "$dir/info" ]; then
+      n=$((n + 1))
+      [ "$n" -le 3 ] && continue
+    fi
+    rm -rf "$dir"
+  done
+}
+
+# Free space for a snapshot of KB kilobytes, with room to spare; checked before the server stops.
+check_room() {
+  local need=$1 free
+  mkdir -p "$(backup_root)"
+  chmod 700 /var/backups/leafbot "$(backup_root)"
+  free=$(df -Pk "$(backup_root)" | awk 'NR==2 {print $4}')
+  [ "$free" -ge $((need + 524288)) ] ||
+    die "Güncellemeden önceki yedek için diskte yer yok (gereken yaklaşık $((need / 1024 + 512)) MB, boş $((free / 1024)) MB). Yer açın ya da eski yedekleri silin: $(backup_root)" \
+      "There is no room on the disk for the snapshot before the update (about $((need / 1024 + 512)) MB needed, $((free / 1024)) MB free). Free some space, or delete old snapshots in $(backup_root)."
+}
+
+new_snapshot_dir() {
+  local dir
+  dir=$(backup_root)/$(date -u +%Y%m%d-%H%M%S)-$1
+  mkdir -p "$dir"
+  chmod 700 "$dir"
+  printf '%s' "$dir"
+}
+
+# The env file as this run found it, before any of it was rewritten.
+SAVED_ENV=
+save_env_early() {
+  [ -f "$(ENV_FILE)" ] || return 0
+  SAVED_ENV=$(mktemp)
+  cp -p "$(ENV_FILE)" "$SAVED_ENV"
+}
+# A setting as it was before write_env, which already holds the new version's.
+saved_env() { [ -z "$SAVED_ENV" ] || sed -n "s/^[[:space:]]*$1=//p" "$SAVED_ENV" | tail -n 1; }
+
+# Set once a snapshot is taken and the server stopped; until the update is done, leaving the script puts
+# the snapshot back.
+ARMED=
+ROLLING=
+# Set while the server is stopped for a snapshot that is not taken yet: leaving the script then starts the
+# version that was running again, untouched.
+STOPPED=
+on_exit() {
+  local status=$?
+  [ -n "$SAVED_ENV" ] && rm -f "$SAVED_ENV"
+  if [ -n "$STOPPED" ] && [ -z "$ARMED" ]; then
+    warn "Yedek alınamadı; sunucu önceki haliyle yeniden başlatılıyor." \
+      "The snapshot could not be taken; the server is started again as it was."
+    if [ "$STOPPED" = native ]; then systemctl start "$(server_unit)" || true; else compose start >/dev/null || true; fi
+    return 0
+  fi
+  [ "$status" -ne 0 ] && [ -n "$ARMED" ] && [ -z "$ROLLING" ] || return 0
+  warn "Güncelleme yarıda kaldı; önceki sürüm ve verileri geri konuyor." \
+    "The update stopped halfway; the previous version and its data are being put back."
+  restore_snapshot "$ARMED" || true
+}
+
+snapshot_native() {
+  local rt data dir size
+  rt=$(runtime_dir)
+  data=$(native_data)
+  size=$(du -sk "$data" | cut -f1)
+  check_room "$size"
+  dir=$(new_snapshot_dir "$(saved_env LEAFBOT_VERSION)")
+  step "Güncellemeden önce yedek alınıyor ($dir)" "Taking a snapshot before the update ($dir)"
+  STOPPED=native
+  systemctl stop "$(server_unit)"
+  tar -czf "$dir/data.tar.gz" --numeric-owner -C "$data" .
+  cp -p "$SAVED_ENV" "$dir/env"
+  cp -p "$rt/server.env" "$dir/server.env"
+  {
+    printf 'runtime=native\n'
+    printf 'version=%s\n' "$(saved_env LEAFBOT_VERSION)"
+    printf 'commit=%s\n' "$(saved_env LEAFBOT_INSTALLED_COMMIT)"
+    printf 'release=%s\n' "$(basename "$(readlink "$rt/current")")"
+    printf 'created=%s\n' "$(date -u +%FT%TZ)"
+  } >"$dir/info.tmp"
+  mv "$dir/info.tmp" "$dir/info"
+  ARMED=$dir
+  STOPPED=
+}
+
+# The image the server ran in, which has tar and sh, reads and writes the volumes.
+volume_tar() {
+  local image=$1 volume=$2 dir=$3 mode=$4
+  if [ "$mode" = save ]; then
+    docker run --rm -u 0 --network none --entrypoint tar -v "$volume:/v:ro" -v "$dir:/b" "$image" \
+      -czf "/b/$volume.tar.gz" --numeric-owner -C /v .
+  else
+    docker run --rm -u 0 --network none --entrypoint sh -v "$volume:/v" -v "$dir:/b:ro" "$image" \
+      -c "find /v -mindepth 1 -delete && tar -xzf /b/$volume.tar.gz --numeric-owner -C /v"
+  fi
+}
+
+snapshot_docker() {
+  local id image dir size=0 volume volumes=() kb
+  for id in $(own_containers leafbot -a); do
+    [ "$(docker inspect -f '{{.State.StartedAt}}' "$id" 2>/dev/null)" != 0001-01-01T00:00:00Z ] || continue
+    image=$(docker inspect -f '{{.Image}}' "$id")
+  done
+  # Nothing has run yet, so there is nothing to keep.
+  [ -n "${image:-}" ] || return 0
+  for volume in "$(project_name)_data" "$(project_name)_db"; do
+    docker volume inspect "$volume" >/dev/null 2>&1 || continue
+    volumes+=("$volume")
+    kb=$(docker run --rm -u 0 --network none --entrypoint du -v "$volume:/v:ro" "$image" -sk /v | cut -f1)
+    size=$((size + kb))
+  done
+  check_room "$size"
+  dir=$(new_snapshot_dir "$(saved_env LEAFBOT_VERSION)")
+  step "Güncellemeden önce yedek alınıyor ($dir)" "Taking a snapshot before the update ($dir)"
+  # The whole installation stops, so the database is written out before its files are copied.
+  STOPPED=docker
+  compose stop >/dev/null
+  for volume in "${volumes[@]}"; do volume_tar "$image" "$volume" "$dir" save; done
+  cp -p "$SAVED_ENV" "$dir/env"
+  {
+    printf 'runtime=docker\n'
+    printf 'version=%s\n' "$(saved_env LEAFBOT_VERSION)"
+    printf 'commit=%s\n' "$(saved_env LEAFBOT_INSTALLED_COMMIT)"
+    printf 'image=%s\n' "$image"
+    printf 'volumes=%s\n' "${volumes[*]}"
+    printf 'created=%s\n' "$(date -u +%FT%TZ)"
+  } >"$dir/info.tmp"
+  mv "$dir/info.tmp" "$dir/info"
+  ARMED=$dir
+  STOPPED=
+}
+
+# Puts the checkout back to what the snapshot's version ran from: the commit an install recorded, or the
+# release tag of an installation from before that.
+checkout_snapshot() {
+  local dir=$1 commit version
+  commit=$(snapshot_info "$dir" commit)
+  version=$(snapshot_info "$dir" version)
+  REPO=$(git -C "$DIR" remote get-url origin)
+  if [ -n "$commit" ]; then
+    git -C "$DIR" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$DIR" fetch --quiet --depth 1 origin "$commit" ||
+      return 1
+    git -C "$DIR" -c advice.detachedHead=false checkout --quiet --detach "$commit"
+  elif [[ $version =~ ^[0-9] ]]; then
+    checkout "v$version"
+  else
+    return 1
+  fi
+}
+
+restore_snapshot() {
+  local dir=$1 runtime volume image
+  ROLLING=1
+  ARMED=
+  runtime=$(snapshot_info "$dir" runtime)
+  step "Yedek geri konuyor ($dir)" "Putting the snapshot back ($dir)"
+  if [ "$runtime" = native ]; then
+    local rt data
+    rt=$(runtime_dir)
+    data=$(native_data)
+    systemctl stop "$(server_unit)" 2>/dev/null || true
+    # The data the failed version left stays aside until the next rollback, for a look at what went wrong.
+    rm -rf "$data.failed"
+    [ ! -d "$data" ] || mv "$data" "$data.failed"
+    mkdir -p "$data"
+    tar -xzf "$dir/data.tar.gz" --numeric-owner -C "$data"
+    chown "$(native_name):$(native_name)" "$data"
+    chmod 700 "$data"
+    cp -p "$dir/env" "$(ENV_FILE)"
+    cp -p "$dir/server.env" "$rt/server.env"
+    ln -sfn "releases/$(snapshot_info "$dir" release)" "$rt/current"
+    checkout_snapshot "$dir" ||
+      warn "Kurulum betiği önceki sürüme döndürülemedi; sunucu yine önceki sürümle çalışır." \
+        "The installer could not be put back to the previous version; the server still runs the previous version."
+    systemctl restart "$(server_unit)"
+  else
+    image=$(snapshot_info "$dir" image)
+    # A panel's image cleanup may have removed it; the image the server has now has tar and sh as well.
+    docker image inspect "$image" >/dev/null 2>&1 || image=$(compose images -q leafbot 2>/dev/null | head -n 1)
+    compose stop >/dev/null 2>&1 || true
+    for volume in $(snapshot_info "$dir" volumes); do volume_tar "$image" "$volume" "$dir" restore; done
+    cp -p "$dir/env" "$(ENV_FILE)"
+    checkout_snapshot "$dir" ||
+      die "Veriler geri kondu, ama önceki sürümün dosyaları alınamadı. Önceki sürümü kurun: sudo leafbot update --version v$(snapshot_info "$dir" version)" \
+        "The data is back, but the previous version's files could not be fetched. Install it: sudo leafbot update --version v$(snapshot_info "$dir" version)"
+    compose up -d --remove-orphans
+  fi
+  if wait_healthy_status; then
+    say "Önceki sürüm geri kondu ve çalışıyor." "The previous version is back and running."
+  else
+    warn "Önceki sürüm geri kondu ama yanıt vermiyor. Kayıtlar: leafbot logs" \
+      "The previous version is back but does not answer. Logs: leafbot logs"
+    return 1
+  fi
+}
+
+# `leafbot rollback`: the newest snapshot back, with the version that made it.
+rollback() {
+  local dir answer
+  dir=$(latest_snapshot)
+  [ -n "$dir" ] || die "Geri konacak yedek yok ($(backup_root))." "There is no snapshot to put back ($(backup_root))."
+  say "Yedek: $dir (sürüm $(snapshot_info "$dir" version), $(snapshot_info "$dir" created))" \
+    "Snapshot: $dir (version $(snapshot_info "$dir" version), $(snapshot_info "$dir" created))"
+  if [ -z "$YES" ]; then
+    [ -t 0 ] || die "Onay için --yes verin." "Give --yes to confirm."
+    printf '%s ' "$(t "O zamandan beri sunucuda değişen her şey kaybolur. Devam edilsin mi? [e/H]" "Everything the server changed since then is lost. Go on? [y/N]")"
+    read -r answer
+    case $answer in e | E | y | Y | evet | yes) ;; *) die "Vazgeçildi." "Cancelled." ;; esac
+  fi
+  [ "$(snapshot_info "$dir" runtime)" != docker ] || ensure_docker
+  restore_snapshot "$dir"
+}
+
+# --- Moving a server to another machine ---------------------------------------------------------------------
+# `leafbot export [FILE]` and `leafbot import FILE`. An installation without Docker moves as its whole data
+# folder, sign-ins to Claude and the bots' browser profiles included, and the account sees the same server.
+# One in Docker keeps its database in PostgreSQL, which another machine cannot open as files, so it moves as
+# the app's sealed full backup instead (database, the bots' folders, the vault key): sign-ins to Claude and
+# to sites in the bots' browsers are made again, and the server is linked to the account again.
+
+# The server's API as its owner, from where the access key counts: inside the server's container in
+# Docker (from the host a request crosses the bridge and is not local), over the loopback address without
+# Docker. ARGS: METHOD PATH [CONTENT-TYPE [password]]. With a content type the request body is standard
+# input; with "password" its first line is the x-backup-password header (URI-encoded) and the rest is the
+# body. The answer goes to standard output. Neither the key nor the password is on a command line.
+SERVER_API_JS='
+const { Readable } = require("node:stream");
+const [method, path, type, withPassword] = process.argv.slice(1);
+const headers = { authorization: "Bearer " + process.env.LEAFBOT_ACCESS_KEY };
+const port = process.env.LEAFBOT_PORT || "4319";
+(async () => {
+  const init = { method, headers };
+  if (type) {
+    headers["content-type"] = type;
+    const input = process.stdin[Symbol.asyncIterator]();
+    let first = Buffer.alloc(0);
+    if (withPassword) {
+      let nl;
+      while ((nl = first.indexOf(10)) < 0) {
+        const r = await input.next();
+        if (r.done) throw new Error("no password");
+        first = Buffer.concat([first, r.value]);
+      }
+      headers["x-backup-password"] = first.subarray(0, nl).toString();
+      first = first.subarray(nl + 1);
+    }
+    async function* rest() {
+      if (first.length) yield first;
+      for (;;) {
+        const r = await input.next();
+        if (r.done) return;
+        yield r.value;
+      }
+    }
+    init.body = Readable.toWeb(Readable.from(rest()));
+    init.duplex = "half";
+  }
+  const res = await fetch("http://127.0.0.1:" + port + path, init);
+  if (!res.ok) {
+    process.stderr.write(res.status + " " + (await res.text()) + "\n");
+    process.exit(1);
+  }
+  Readable.fromWeb(res.body).pipe(process.stdout);
+})().catch((err) => {
+  process.stderr.write(String(err) + "\n");
+  process.exit(1);
+});
+'
+server_api() {
+  if [ "$(get_env LEAFBOT_RUNTIME)" = native ]; then
+    (
+      LEAFBOT_ACCESS_KEY=$(get_env LEAFBOT_ACCESS_KEY)
+      LEAFBOT_PORT=$(get_env LEAFBOT_PORT)
+      export LEAFBOT_ACCESS_KEY LEAFBOT_PORT
+      exec "$(runtime_dir)/node/bin/node" -e "$SERVER_API_JS" "$@"
+    )
+  else
+    compose exec -T leafbot node -e "$SERVER_API_JS" "$@"
+  fi
+}
+
+export_server() {
+  local file=${REST[0]:-} version stamp
+  version=$(get_env LEAFBOT_VERSION)
+  stamp=$(date -u +%Y%m%d-%H%M%S)
+  if [ "$(get_env LEAFBOT_RUNTIME)" = native ]; then
+    file=${file:-/root/leafbot-export-$stamp.tar.gz}
+    local data work
+    data=$(native_data)
+    work=$(mktemp -d)
+    printf 'format=leafbot-export\nversion=%s\ncreated=%s\n' "$version" "$(date -u +%FT%TZ)" >"$work/export-info"
+    step "Sunucu durduruluyor ve verileri paketleniyor" "Stopping the server and packing its data"
+    systemctl stop "$(server_unit)"
+    (umask 077 && tar -czf "$file" --numeric-owner --transform 's,^\./,data/,S' -C "$work" export-info -C "$data" .) ||
+      { systemctl start "$(server_unit)"; rm -rf "$work"; die "Paketlenemedi." "Could not pack the data."; }
+    rm -rf "$work"
+    systemctl start "$(server_unit)"
+    say "Dışa aktarıldı: $file" "Exported: $file"
+    say "Yeni makinede: sudo leafbot import $file — sonra bu sunucuyu kapatın (ikisi aynı hesap bağlantısını kullanır): sudo systemctl disable --now $(server_unit)" \
+      "On the new machine: sudo leafbot import $file — then stop this server (both use the same account link): sudo systemctl disable --now $(server_unit)"
+  else
+    file=${file:-/root/leafbot-backup-$stamp.ybk}
+    local password id
+    password=$(random_hex | cut -c1-32)
+    step "Sunucudan tam yedek alınıyor" "Taking a full backup from the server"
+    id=$(printf '{"password":"%s"}' "$password" | server_api POST /api/backup application/json |
+      sed -n 's/.*"id":"\([A-Za-z0-9_-]*\)".*/\1/p') ||
+      die "Sunucu yedek almadı; çalışıyor mu? sudo leafbot status" "The server made no backup; is it running? sudo leafbot status"
+    [ -n "$id" ] || die "Sunucu yedek almadı." "The server made no backup."
+    (umask 077 && server_api GET "/api/backup/$id" </dev/null >"$file") ||
+      { rm -f "$file"; die "Yedek indirilemedi." "Could not download the backup."; }
+    say "Dışa aktarıldı: $file" "Exported: $file"
+    say "Yedeğin şifresi (yalnızca şimdi gösterilir): $password" "The backup's password (shown only now): $password"
+    say "Yeni makinede: sudo leafbot import $file — şifreyi sorar. Claude'a ve botların tarayıcılarındaki sitelere yeniden girilir." \
+      "On the new machine: sudo leafbot import $file — it asks for the password. Claude and the sites in the bots' browsers are signed in to again."
+  fi
+}
+
+# Whether version A is newer than version B; a branch (no number) is never taken for newer.
+newer_version() {
+  [[ $1 =~ ^[0-9] ]] && [[ $2 =~ ^[0-9] ]] && [ "$1" != "$2" ] &&
+    [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
+}
+
+import_server() {
+  local file=${REST[0]:-} installed
+  [ -n "$file" ] && [ -f "$file" ] || die "Dosya verin: sudo leafbot import DOSYA" "Give a file: sudo leafbot import FILE"
+  installed=$(get_env LEAFBOT_VERSION)
+  if tar -tzf "$file" export-info >/dev/null 2>&1; then
+    [ "$(get_env LEAFBOT_RUNTIME)" = native ] ||
+      die "Bu dosya Docker'sız bir kurulumun verisi; Docker'sız bir kuruluma (--native) alınır." \
+        "This file is the data of an installation without Docker; it goes into one (--native)."
+    local info version data dir
+    info=$(tar -xzOf "$file" export-info)
+    version=$(printf '%s\n' "$info" | sed -n 's/^version=//p')
+    ! newer_version "$version" "$installed" ||
+      die "Dosya daha yeni bir sürümden ($version); önce bu sunucuyu güncelleyin: sudo leafbot update" \
+        "The file comes from a newer version ($version); update this server first: sudo leafbot update"
+    data=$(native_data)
+    check_room "$(du -sk "$data" | cut -f1)"
+    save_env_early
+    dir=$(new_snapshot_dir import)
+    step "Mevcut veriler yedekleniyor ($dir)" "Keeping the current data ($dir)"
+    STOPPED=native
+    systemctl stop "$(server_unit)"
+    tar -czf "$dir/data.tar.gz" --numeric-owner -C "$data" .
+    cp -p "$SAVED_ENV" "$dir/env"
+    cp -p "$(runtime_dir)/server.env" "$dir/server.env"
+    printf 'runtime=native\nversion=%s\ncommit=%s\nrelease=%s\ncreated=%s\n' "$installed" \
+      "$(get_env LEAFBOT_INSTALLED_COMMIT)" "$(basename "$(readlink "$(runtime_dir)/current")")" "$(date -u +%FT%TZ)" >"$dir/info"
+    ARMED=$dir
+    STOPPED=
+    step "Veriler alınıyor" "Bringing the data in"
+    find "$data" -mindepth 1 -delete
+    tar -xzf "$file" --numeric-owner -C "$data" --strip-components 1 data
+    chown -R "$(native_name):$(native_name)" "$data"
+    systemctl start "$(server_unit)"
+    wait_healthy_status || die "Sunucu alınan verilerle açılmadı." "The server did not start with the data brought in."
+    ARMED=
+    say "Alındı. Sunucu aynı hesap bağlantısıyla çalışıyor; eski makinedeki sunucuyu kapatın." \
+      "Done. The server runs with the same account link; stop the server on the old machine."
+  else
+    local password
+    if [ -t 0 ]; then
+      printf '%s ' "$(t "Yedeğin şifresi:" "The backup's password:")"
+      read -rs password
+      printf '\n'
+    else
+      read -r password
+    fi
+    step "Tam yedek sunucuya geri yükleniyor" "Restoring the full backup on the server"
+    { printf '%s\n' "$(uri_encode "$password")" && cat "$file"; } |
+      server_api POST /api/backup/restore application/octet-stream password >/dev/null ||
+      die "Geri yükleme başarısız; şifreyi ve dosyayı denetleyin. Sunucunun kayıtları: leafbot logs" \
+        "The restore failed; check the password and the file. The server's logs: leafbot logs"
+    # The server starts itself again with the restored data.
+    sleep 3
+    wait_healthy_status || die "Sunucu geri yüklemeden sonra açılmadı. Kayıtlar: leafbot logs" "The server did not start after the restore. Logs: leafbot logs"
+    say "Geri yüklendi. Sunucuyu hesabınıza bağlayın: sudo leafbot login — Claude'a ve sitelere yeniden girin." \
+      "Restored. Link the server to your account: sudo leafbot login — then sign in to Claude and to sites again."
+  fi
+}
+
+# What a later snapshot needs to find this version's files again, and the snapshots beyond the newest three.
+record_install() {
+  set_env LEAFBOT_INSTALLED_COMMIT "$(git -C "$DIR" rev-parse HEAD)"
+  prune_snapshots
+}
+
+install_native() {
+  native_packages
+  ensure_native_user
+  choose_edge
+  choose_domain
+  write_env
+  claim_port_and_bridge
+  setup_apparmor
+  ensure_node
+  fetch_bundle
+  install_browser
+  # An installation that has run is updated: its data is kept before the new version touches it.
+  ! native_installed || snapshot_native
+  ln -sfn "releases/${RELEASE##*/}" "$(runtime_dir)/current"
+  write_server_env
+  write_native_units
+  step "Sunucu başlatılıyor" "Starting the server"
+  systemctl restart "$(server_unit)"
+  wait_healthy
+  ARMED=
+  record_install
+  prune_releases
+  install_command
+  link_account
+  summary
 }
 
 main() {
@@ -939,6 +1866,7 @@ main() {
   fi
   DIR=$(realpath -m "$DIR")
   require_root
+  trap on_exit EXIT
   migrate_old_install
   # An installed server keeps the language it was installed in, unless --lang says otherwise.
   if [ -z "$LANG_GIVEN" ]; then
@@ -947,7 +1875,7 @@ main() {
     [ -z "$saved" ] || UI=$saved
   fi
   case $COMMAND in
-    status | logs | restart | access-key | login | phone | compose)
+    status | logs | restart | access-key | login | phone | compose | export | import | rollback)
       manage
       return
       ;;
@@ -964,7 +1892,13 @@ main() {
   # A release's images carry its version without the v; a branch has none and is built here.
   IMAGE_TAG=${REF#v}
   IMAGE_TAG=${IMAGE_TAG//\//-}
+  save_env_early
   check_resources
+  choose_runtime
+  if [ "$RUNTIME" = native ]; then
+    install_native
+    return
+  fi
   ensure_docker
   check_project_free
   choose_edge
@@ -974,6 +1908,8 @@ main() {
   setup_apparmor
   start_containers
   wait_healthy
+  ARMED=
+  record_install
   setup_host
   # Before the certificate: the code's 15 minutes are not spent waiting for it.
   link_account

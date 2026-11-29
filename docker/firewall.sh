@@ -19,10 +19,20 @@
 #     upstream servers itself, so only answers to connections the host opened are let through.
 # Each bridge has chains of its own, so installations on one host (each with its own bridge) keep their own
 # HOST_PORTS, and one installation's run never empties the chains another is using.
+#
+# Without Docker (docker/install.sh --native) there is no bridge: the server runs as its own user on the
+# host, and OWNER names that user instead of BRIDGE. One chain, LEAFBOT-OWN-<user> from OUTPUT, then holds
+# the same blocks for every packet that user's processes send. Its traffic to the host itself goes out on
+# the loopback interface (also to the host's public address); of that, only the name servers in
+# /etc/resolv.conf, the server's own port (SERVER_PORT), the kernel's ephemeral ports on the loopback
+# address (where the server's own helpers listen, such as the shell sandbox's proxies) and HOST_PORTS
+# pass. Another program's ephemeral port on the loopback address is therefore not closed to the bots.
 # No globbing: HOST_PORTS is split into words unquoted.
 set -euf
 BRIDGE=${BRIDGE:-leafbot0}
 HOST_PORTS=${HOST_PORTS:-}
+OWNER=${OWNER:-}
+SERVER_PORT=${SERVER_PORT:-4319}
 
 # A bridge name is at most 15 characters, which keeps the chain names within iptables' 28.
 printf '%s\n' "$BRIDGE" | grep -Eq '^[A-Za-z0-9_.-]{1,15}$' ||
@@ -35,6 +45,51 @@ for entry in $HOST_PORTS; do
   printf '%s\n' "$entry" | grep -Eq '^(tcp|udp)/[0-9]{1,5}(:[0-9]{1,5})?$' ||
     { echo "HOST_PORTS: '$entry' tcp/PORT, udp/PORT ya da udp/İLK:SON olmalı" >&2; exit 1; }
 done
+
+# Private, shared (carrier-grade NAT, Tailscale), loopback, link-local (cloud metadata), "this network",
+# multicast, the IETF protocol block (192.0.0.0/24), benchmarking (198.18.0.0/15) and the reserved block
+# with the broadcast address (240.0.0.0/4).
+PRIVATE4='10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8 100.64.0.0/10 169.254.0.0/16 0.0.0.0/8
+  224.0.0.0/4 192.0.0.0/24 198.18.0.0/15 240.0.0.0/4'
+# Unique local, link-local, loopback, multicast and IPv4-mapped addresses, the local-use NAT64 prefix,
+# and the well-known NAT64 prefix (64:ff9b::/96) where it carries one of the private IPv4 ranges above:
+# on an IPv6-only host the NAT64 gateway would otherwise carry a packet on to the local IPv4 network.
+PRIVATE6='fc00::/7 fe80::/10 ::1/128 ::/128 ff00::/8 ::ffff:0:0/96 64:ff9b:1::/48
+  64:ff9b::a00:0/104 64:ff9b::ac10:0/108 64:ff9b::c0a8:0/112 64:ff9b::7f00:0/104 64:ff9b::6440:0/106
+  64:ff9b::a9fe:0/112 64:ff9b::/104 64:ff9b::e000:0/100 64:ff9b::c000:0/120 64:ff9b::c612:0/111
+  64:ff9b::f000:0/100'
+
+if [ -n "$OWNER" ]; then
+  uid=$(id -u "$OWNER" 2>/dev/null) || { echo "OWNER: '$OWNER' adlı kullanıcı yok" >&2; exit 1; }
+  printf '%s\n' "$SERVER_PORT" | grep -Eq '^[0-9]{1,5}$' || { echo "SERVER_PORT: '$SERVER_PORT' bir port değil" >&2; exit 1; }
+  printf '%s\n' "$OWNER" | grep -Eq '^[a-z_][a-z0-9_-]{0,15}$' || { echo "OWNER: '$OWNER' geçersiz" >&2; exit 1; }
+  OWN=LEAFBOT-OWN-$OWNER
+  ephemeral=$(tr -s ' \t' ':' </proc/sys/net/ipv4/ip_local_port_range)
+  servers=$(sed -n 's/^[[:space:]]*nameserver[[:space:]]\{1,\}\([^[:space:]%]*\).*/\1/p' /etc/resolv.conf 2>/dev/null || true)
+  for cmd in iptables ip6tables; do
+    $cmd -N "$OWN" 2>/dev/null || $cmd -F "$OWN"
+    $cmd -C OUTPUT -m owner --uid-owner "$uid" -j "$OWN" 2>/dev/null ||
+      $cmd -I OUTPUT -m owner --uid-owner "$uid" -j "$OWN"
+    $cmd -A "$OWN" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+  done
+  for server in $servers; do
+    case $server in *:*) cmd=ip6tables ;; *) cmd=iptables ;; esac
+    for proto in udp tcp; do $cmd -A "$OWN" -d "$server" -p $proto --dport 53 -j RETURN; done
+  done
+  for cmd in iptables ip6tables; do
+    $cmd -A "$OWN" -o lo -p tcp --dport "$SERVER_PORT" -j RETURN
+    for entry in $HOST_PORTS; do
+      $cmd -A "$OWN" -o lo -p "${entry%%/*}" --dport "${entry#*/}" -j RETURN
+    done
+  done
+  iptables -A "$OWN" -o lo -d 127.0.0.0/8 -p tcp --dport "$ephemeral" -j RETURN
+  ip6tables -A "$OWN" -o lo -d ::1/128 -p tcp --dport "$ephemeral" -j RETURN
+  for cmd in iptables ip6tables; do $cmd -A "$OWN" -o lo -j REJECT; done
+  for net in $PRIVATE4; do iptables -A "$OWN" -d "$net" -j REJECT; done
+  for net in $PRIVATE6; do ip6tables -A "$OWN" -d "$net" -j REJECT; done
+  echo "Leaf Bot çıkış kuralları kuruldu ($OWNER)."
+  exit 0
+fi
 
 if [ "${1:-}" = --wait ]; then
   i=0
@@ -59,20 +114,10 @@ for cmd in iptables ip6tables; do
   chain "$cmd" "$IN" INPUT
 done
 
-# Private, shared (carrier-grade NAT, Tailscale), loopback, link-local (cloud metadata), "this network",
-# multicast, the IETF protocol block (192.0.0.0/24), benchmarking (198.18.0.0/15) and the reserved block
-# with the broadcast address (240.0.0.0/4).
-for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8 100.64.0.0/10 169.254.0.0/16 0.0.0.0/8 \
-  224.0.0.0/4 192.0.0.0/24 198.18.0.0/15 240.0.0.0/4; do
+for net in $PRIVATE4; do
   iptables -A "$OUT" -d "$net" -j REJECT
 done
-# Unique local, link-local, loopback, multicast and IPv4-mapped addresses, the local-use NAT64 prefix,
-# and the well-known NAT64 prefix (64:ff9b::/96) where it carries one of the private IPv4 ranges above:
-# on an IPv6-only host the NAT64 gateway would otherwise carry a packet on to the local IPv4 network.
-for net in fc00::/7 fe80::/10 ::1/128 ::/128 ff00::/8 ::ffff:0:0/96 64:ff9b:1::/48 \
-  64:ff9b::a00:0/104 64:ff9b::ac10:0/108 64:ff9b::c0a8:0/112 64:ff9b::7f00:0/104 64:ff9b::6440:0/106 \
-  64:ff9b::a9fe:0/112 64:ff9b::/104 64:ff9b::e000:0/100 64:ff9b::c000:0/120 64:ff9b::c612:0/111 \
-  64:ff9b::f000:0/100; do
+for net in $PRIVATE6; do
   ip6tables -A "$OUT" -d "$net" -j REJECT
 done
 
