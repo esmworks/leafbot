@@ -62,6 +62,7 @@ import { startHelper } from '@leafbot/shared/windows';
 import { readMoveDeclined, runsFromTransientPlace, writeMoveDeclined } from './install-location';
 import { readSpellingOn, spellingEntries, spellingLanguages, writeSpellingOn } from './spelling';
 import { isLocale } from '@leafbot/shared/i18n';
+import { LOCAL_TUNNEL_PASS_PATH } from '@leafbot/shared/tunnel';
 import { loadLocale, locale, saveLocale, setLocale, t, type DesktopKey } from './i18n';
 import { LINK_SCHEMES, linkInArgs, parseLink, type AppLink } from './links';
 import { CommandJobs } from './commands';
@@ -505,7 +506,11 @@ let device: ReturnType<typeof newDevice> | null = null;
 let rtc: ReturnType<typeof nodeRtc> | null = null;
 
 /** The account service, with this app's own session. */
-const account = accountClient({ fetch: (input, init) => fetch(input, init), token: () => accountToken });
+const account = accountClient({
+  fetch: (input, init) => fetch(input, init),
+  token: () => accountToken,
+  language: () => locale(),
+});
 
 /**
  * Offers this computer to the account server the person chose: as the bots' way out to the web,
@@ -567,9 +572,36 @@ function serverLabel(id = config.server): string {
 
 /** How long the page waits for this computer's server to come up before it shows it cannot. */
 const LOCAL_WAIT_MS = 60_000;
+/**
+ * How long listing the servers waits for it: only for its id at the account, so a slow start does
+ * not hold up opening another server.
+ */
+const LOCAL_LIST_WAIT_MS = 5_000;
 
-/** This computer's server's id at the account when it is linked to one, so the page lists it once. */
-async function localHostId(at: string, key: string): Promise<string | null> {
+/**
+ * A pass onto this computer's server's local way in, which the page opens it with: the access key
+ * stays in this app, since the page also shows other people's servers.
+ */
+async function localPass(at: string, key: string): Promise<string | null> {
+  try {
+    const res = await fetch(new URL(LOCAL_TUNNEL_PASS_PATH, at), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) return null;
+    const { pass } = (await res.json()) as { pass?: unknown };
+    return typeof pass === 'string' ? pass : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether this computer's server is linked to an account, and its id there; null when it cannot say. */
+async function localHostState(
+  at: string,
+  key: string,
+): Promise<{ linked: boolean; hostId: string | null } | null> {
   try {
     const res = await fetch(new URL('/api/account-host', at), {
       headers: { authorization: `Bearer ${key}` },
@@ -577,10 +609,47 @@ async function localHostId(at: string, key: string): Promise<string | null> {
     });
     if (!res.ok) return null;
     const state = (await res.json()) as { linked?: unknown; hostId?: unknown };
-    return state.linked === true && typeof state.hostId === 'string' ? state.hostId : null;
+    const linked = state.linked === true;
+    return { linked, hostId: linked && typeof state.hostId === 'string' ? state.hostId : null };
   } catch {
     return null;
   }
+}
+
+let linkingLocal: Promise<string | null> | null = null;
+
+/**
+ * This computer's server's id at the account, so the page lists it once. One linked to no account
+ * is linked to the one this app is signed in to first, as the owner's sign-in on the server's own
+ * page would: the person signed in here already, and is not asked for their email a second time.
+ * Null when it stays unlinked; the server's page then asks.
+ */
+function linkedLocal(at: string, key: string): Promise<string | null> {
+  linkingLocal ??= (async () => {
+    const state = await localHostState(at, key);
+    if (!state || state.linked || !accountToken) return state?.hostId ?? null;
+    try {
+      const name = deviceName().slice(0, 80);
+      const { code } = await account.installCode(name);
+      const res = await fetch(new URL('/api/account-host', at), {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ code, name }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) {
+        log.warn(`account: this computer's server was not linked (${res.status})`);
+        return null;
+      }
+      return (await localHostState(at, key))?.hostId ?? null;
+    } catch (err) {
+      log.warn("account: this computer's server could not be linked", err);
+      return null;
+    }
+  })().finally(() => {
+    linkingLocal = null;
+  });
+  return linkingLocal;
 }
 
 /** The account's servers, for the menu; empty while the person is signed out of the account. */
@@ -1375,15 +1444,24 @@ function registerIpc() {
     return computerState();
   });
   // This computer's own server for the page of the account's servers, which opens it on loopback
-  // with the key instead of through the account. It may still be starting when the page asks.
+  // with a pass instead of through the account. It may still be starting when the page asks.
+  const localUp = async (ms: number) => {
+    for (let waited = 0; !(localOrigin && localKey) && waited < ms; waited += 250)
+      await new Promise((done) => setTimeout(done, 250));
+    return localOrigin && localKey ? { at: localOrigin, key: localKey } : null;
+  };
+  ipcMain.handle('leafbot:local-here', async (e) => {
+    if (!fromBotsPage(e) || !config.local) return null;
+    const up = await localUp(LOCAL_LIST_WAIT_MS);
+    return { hostId: up ? await linkedLocal(up.at, up.key) : null };
+  });
   ipcMain.handle('leafbot:local-connection', async (e) => {
     if (!fromBotsPage(e) || !config.local) return null;
-    for (let waited = 0; !(localOrigin && localKey) && waited < LOCAL_WAIT_MS; waited += 250)
-      await new Promise((done) => setTimeout(done, 250));
-    const at = localOrigin;
-    const key = localKey;
-    if (!at || !key) return null;
-    return { origin: at, key, hostId: await localHostId(at, key) };
+    const up = await localUp(LOCAL_WAIT_MS);
+    // Linked before the page opens it, so the page does not ask for the email again (linkedLocal).
+    if (up) await linkedLocal(up.at, up.key);
+    const pass = up && (await localPass(up.at, up.key));
+    return up && pass ? { origin: up.at, pass } : null;
   });
   ipcMain.handle('leafbot:account-connect-code', (e) => answer(e, () => account.connectCode(), false));
   // What an account server's page showed last, for drawing it at once the next time it opens; kept

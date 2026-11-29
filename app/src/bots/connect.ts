@@ -13,21 +13,21 @@ export const THIS_COMPUTER = 'this-computer';
 export async function thisComputer(
   name: string,
 ): Promise<{ entry: ServerEntry; hostId: string | null } | null> {
-  const c = await desktop?.local?.connection().catch(() => null);
+  const c = await desktop?.local?.here().catch(() => null);
   if (!c) return null;
   return { entry: { id: THIS_COMPUTER, name, role: 'owner', publicKey: '', seenAt: 0 }, hostId: c.hostId };
 }
 
 /**
- * Opens this computer's own server on the desktop app's local way in: on loopback with the access
- * key the app keeps, with no ticket, relay or account. Asked again on each open, as the server's
- * port can change when it restarts.
+ * Opens this computer's own server on the desktop app's local way in: on loopback with a pass the
+ * app asks for with the access key it keeps, with no ticket, relay or account. Asked again on each
+ * open, as a pass opens one connection and the server's port can change when it restarts.
  */
 async function openThisComputer(onEnd: (code: TunnelEndCode) => void): Promise<Tunnel> {
   const c = await desktop?.local?.connection().catch(() => null);
   if (!c) throw new TunnelError('closed');
   return Tunnel.openLocal({
-    peer: localPeer({ origin: c.origin, key: c.key, language: useLocale.getState().locale }),
+    peer: localPeer({ origin: c.origin, pass: c.pass, language: useLocale.getState().locale }),
     onEnd,
   });
 }

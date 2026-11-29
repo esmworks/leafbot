@@ -56,11 +56,13 @@ const kept = {
 };
 
 /**
- * This computer's own server, reached on loopback with its access key rather than through the
- * account: where it is and its key, once it is up, and its id at the account when it is linked to one.
+ * This computer's own server, reached on loopback rather than through the account: whether it runs
+ * here and its id at the account when it is linked to one, and, once it is up, where it is with a
+ * pass to open it. The access key itself stays in the app.
  */
 const local = {
-  connection: (): Promise<{ origin: string; key: string; hostId: string | null } | null> =>
+  here: (): Promise<{ hostId: string | null } | null> => ipcRenderer.invoke('leafbot:local-here'),
+  connection: (): Promise<{ origin: string; pass: string } | null> =>
     ipcRenderer.invoke('leafbot:local-connection'),
   /** Says whether the page shows this computer's server now, so its saved apps and links work. */
   shown: (on: boolean): Promise<void> => ipcRenderer.invoke('leafbot:local-shown', on),

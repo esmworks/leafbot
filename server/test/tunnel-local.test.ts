@@ -13,14 +13,13 @@ import { io as ioClient, WebSocket as WsTransport } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LocalTunnelGateway } from '../src/tunnel/gateway';
 import { tunnelIdentity } from '../src/tunnel/identity';
-import { serveLocalTunnel } from '../src/tunnel/local';
+import { LocalPasses, serveLocalTunnel } from '../src/tunnel/local';
 
 /**
  * This computer's own way in: the page's side (`localPeer`, `Tunnel.openLocal`) against the
  * server's real WebSocket entry and gateway, on a real loopback port.
  */
 
-const KEY = 'test-access-key_0123456789abcdef';
 const OWNER = 'user_owner';
 
 let app: FastifyInstance;
@@ -28,11 +27,15 @@ let io: IOServer;
 let gateway: LocalTunnelGateway;
 let stop: () => void;
 let origin: string;
-/** What the sign-in check was last asked with. */
-let asked: { key: string; address: string } | null;
+let passes: LocalPasses;
+let now: number;
+/** Whether the requests count as this computer's. */
+let fromHere: boolean;
 
 beforeEach(async () => {
-  asked = null;
+  now = 1_000_000;
+  fromHere = true;
+  passes = new LocalPasses(() => now);
   app = Fastify();
   app.get('/api/who', async (req) => {
     const id = tunnelIdentity(req.raw.socket);
@@ -40,6 +43,7 @@ beforeEach(async () => {
       userId: id?.userId ?? null,
       local: id?.local ?? false,
       lang: req.headers['accept-language'] ?? null,
+      host: req.headers.host ?? null,
     };
   });
   app.addContentTypeParser(
@@ -61,14 +65,7 @@ beforeEach(async () => {
     s.on('echo', (b: unknown, ack: (b: unknown) => void) => ack(b));
   });
   gateway = new LocalTunnelGateway({ server: app.server, host: 'local.invalid' });
-  stop = serveLocalTunnel({
-    server: app.server,
-    gateway,
-    signIn: async (req, key) => {
-      asked = { key, address: req.socket.remoteAddress ?? '' };
-      return key === KEY ? { userId: OWNER } : null;
-    },
-  });
+  stop = serveLocalTunnel({ server: app.server, gateway, passes, isLocal: () => fromHere });
   await app.listen({ host: '127.0.0.1', port: 0 });
   origin = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 });
@@ -80,10 +77,10 @@ afterEach(async () => {
   await app.close();
 });
 
-async function open(key = KEY) {
+async function open(pass = passes.issue(OWNER)) {
   const ended: string[] = [];
   const tunnel = await Tunnel.openLocal({
-    peer: localPeer({ origin, key, language: 'tr-TR,tr;q=0.9' }),
+    peer: localPeer({ origin, pass, language: 'tr-TR,tr;q=0.9' }),
     onEnd: (code) => ended.push(code),
   });
   return { tunnel, ended };
@@ -96,20 +93,58 @@ const code = (p: Promise<unknown>) =>
   );
 
 describe('the local way in', () => {
-  it('opens with the access key alone and asks as the owner, with what the server offers', async () => {
+  it('opens with a pass and asks as its owner, at the address the page used, with what the server offers', async () => {
     const { tunnel } = await open();
     expect(tunnel.local).toBe(true);
     expect(tunnel.version).toBe(TUNNEL_VERSION);
     expect([...tunnel.features]).toEqual([...SERVER_FEATURES]);
-    expect(asked).toEqual({ key: KEY, address: '127.0.0.1' });
     const res = await tunnel.fetch('/api/who');
-    expect(await res.json()).toEqual({ userId: OWNER, local: true, lang: null });
+    expect(await res.json()).toEqual({ userId: OWNER, local: true, lang: null, host: new URL(origin).host });
     tunnel.close();
   });
 
-  it('refuses a wrong key before any channel opens', async () => {
-    expect(await code(open('wrong-key'))).toBe('closed');
+  it('refuses an unknown, used or old pass, and a request from elsewhere', async () => {
+    expect(await code(open('not-a-pass'))).toBe('closed');
+    const pass = passes.issue(OWNER);
+    const first = await open(pass);
+    expect(await code(open(pass))).toBe('closed');
+    first.tunnel.close();
+    const old = passes.issue(OWNER);
+    now += 60_001;
+    expect(await code(open(old))).toBe('closed');
+    fromHere = false;
+    expect(await code(open())).toBe('closed');
+    await new Promise((r) => setTimeout(r, 50));
     expect(gateway.size).toBe(0);
+  });
+
+  it('lets a channel join only with the pass its connection opened with', async () => {
+    const pass = passes.issue(OWNER);
+    const { tunnel } = await open(pass);
+    const tryJoin = (p: string) =>
+      new Promise<string>((resolve) => {
+        const ws = new WebSocket(
+          `${origin.replace('http', 'ws')}${LOCAL_TUNNEL_PATH}?peer=nobody-opened-this&label=http`,
+          [LOCAL_TUNNEL_PROTOCOL, `pass.${p}`],
+        );
+        ws.onopen = () => {
+          ws.close();
+          resolve('opened');
+        };
+        ws.onerror = () => resolve('refused');
+      });
+    // The pass is spent on its own connection; it opens no channel for another one.
+    expect(await tryJoin(pass)).toBe('refused');
+    // Its own channels keep opening with it, long after the pass's minute.
+    now += 120_000;
+    expect((await tunnel.fetch('/api/who')).status).toBe(200);
+    const rt = tunnel.realtime();
+    await new Promise<void>((resolve, reject) => {
+      rt.onopen = () => resolve();
+      rt.onerror = () => reject(new Error('rt refused'));
+    });
+    rt.close();
+    tunnel.close();
   });
 
   it('refuses a channel that names no connection, and a second `ctl` for one', async () => {
@@ -117,7 +152,7 @@ describe('the local way in', () => {
       new Promise<string>((resolve) => {
         const ws = new WebSocket(`${origin.replace('http', 'ws')}${LOCAL_TUNNEL_PATH}?${query}`, [
           LOCAL_TUNNEL_PROTOCOL,
-          `key.${KEY}`,
+          `pass.${passes.issue(OWNER)}`,
         ]);
         ws.onopen = () => {
           ws.close();

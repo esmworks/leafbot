@@ -71,13 +71,15 @@ describe('hesap hizmeti', () => {
         ? { status: 204, body: null }
         : { body: { user: { id: 'u' }, token: 'mailed' } },
     );
-    const api = accountClient({ base: BASE, fetch: fetchFn, token: () => null });
+    const api = accountClient({ base: BASE, fetch: fetchFn, token: () => null, language: () => 'tr' });
     await api.emailStart('kisi@example.com');
     expect((await api.emailVerify('kisi@example.com', '123456')).token).toBe('mailed');
     expect(calls.map((c) => c.url)).toEqual([`${BASE}/v1/auth/email/start`, `${BASE}/v1/auth/email/verify`]);
     expect(calls[0]!.body).toEqual({ email: 'kisi@example.com' });
     expect(calls[1]!.body).toEqual({ email: 'kisi@example.com', code: '123456', client: 'desktop' });
     expect(calls.every((c) => c.headers.authorization === undefined)).toBe(true);
+    // The code's mail comes in the app's language.
+    expect(calls[0]!.headers['accept-language']).toBe('tr');
   });
 
   it('yanlış kodda hizmetin hata kodunu, oturumsuz cevapta hata verir', async () => {

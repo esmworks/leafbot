@@ -52,6 +52,8 @@ export interface AccountDeps {
   fetch: typeof fetch;
   /** This app's bearer token; null while the person is signed out. */
   token(): string | null;
+  /** The app's language, which the service writes the mails it sends in. */
+  language?(): string;
 }
 
 export interface AccountClient {
@@ -79,6 +81,8 @@ export function accountClient(d: AccountDeps): AccountClient {
   async function call<T>(method: string, path: string, body?: unknown, auth = true): Promise<T> {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (body !== undefined) headers['content-type'] = 'application/json';
+    const language = d.language?.();
+    if (language) headers['accept-language'] = language;
     if (auth) {
       const token = d.token();
       if (!token) throw new AccountError(401, 'unauthorized');
