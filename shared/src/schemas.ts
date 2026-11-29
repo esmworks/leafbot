@@ -918,6 +918,12 @@ export const ApprovalDecision = z.object({
    * refused from now on without asking.
    */
   remember: z.boolean().default(false),
+  /**
+   * With allow, on a card for a free command on the person's server: the same bot's next commands
+   * on that server in this conversation run without a card for a while. Narrower than `remember`,
+   * which would give the bot full access.
+   */
+  forChat: z.boolean().optional(),
   /** For sign-in cards: what the server types into the site; the bot never sees the password. */
   login: z
     .object({

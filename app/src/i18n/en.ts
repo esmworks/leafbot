@@ -1403,6 +1403,9 @@ export const en: Catalog<MessageKey> = {
   'approval.allowAlways': 'Always allow',
   'approval.allowAlwaysHint':
     'From now on this bot works without asking (Full access), and its waiting cards are allowed too. Your "Always ask" rules still ask.',
+  'approval.allowChat': 'Allow in this chat for 1 hour',
+  'approval.allowChatHint':
+    'This bot runs commands on this server in this conversation without asking for an hour; each command is written in the conversation. Steps such as an install or an update still ask.',
   'approval.deny': "Don't allow",
   'approval.never': 'Never allow',
   'email.kind.send': 'Email',
