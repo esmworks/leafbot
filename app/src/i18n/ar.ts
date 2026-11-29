@@ -19,8 +19,6 @@ export const ar: Partial<Catalog<MessageKey>> = {
   'date.yesterday': 'أمس {time}',
   'date.yesterdayShort': 'أمس',
   'login.unreachable': 'تعذّر الاتصال بالخادم',
-  'login.serverHere': 'خادم هذا الجهاز',
-  'login.savedKey': 'الدخول على هذا الجهاز',
   'welcome.title': 'مرحبًا بك في Leaf Bot',
   'welcome.body': 'كل بوت يعمل في مجلده الخاص، ويحتفظ بذاكرته الخاصة، ويتحدث مع البوتات الأخرى عند الحاجة.',
   'welcome.create': 'إنشاء بوت',

@@ -19,8 +19,6 @@ export const hi: Partial<Catalog<MessageKey>> = {
   'date.yesterday': 'कल {time}',
   'date.yesterdayShort': 'कल',
   'login.unreachable': 'सर्वर से संपर्क नहीं हो सका',
-  'login.serverHere': 'इस कंप्यूटर का सर्वर',
-  'login.savedKey': 'इस कंप्यूटर पर साइन इन करें',
   'welcome.title': 'Leaf Bot में आपका स्वागत है',
   'welcome.body': 'हर बॉट अपने फ़ोल्डर में काम करता है, अपनी स्मृति रखता है और ज़रूरत पड़ने पर दूसरे बॉट से बात करता है।',
   'welcome.create': 'बॉट बनाएँ',

@@ -19,8 +19,6 @@ export const vi: Partial<Catalog<MessageKey>> = {
   'date.yesterday': 'Hôm qua {time}',
   'date.yesterdayShort': 'Hôm qua',
   'login.unreachable': 'Không kết nối được với máy chủ',
-  'login.serverHere': 'Máy chủ trên máy tính này',
-  'login.savedKey': 'Đăng nhập trên máy tính này',
   'welcome.title': 'Chào mừng đến với Leaf Bot',
   'welcome.body':
     'Mỗi bot làm việc trong thư mục riêng, giữ bộ nhớ riêng và nói chuyện với các bot khác khi cần.',
