@@ -85,6 +85,16 @@ export interface JobLook {
   meta: string[];
 }
 
+/**
+ * What the login card says under its question. A user other than root installs only through sudo,
+ * and a key login cannot answer sudo's password, so the card says so where the person chooses what
+ * to type.
+ */
+export const loginContext = (t: T, fingerprint: string, username: string) => {
+  const base = t('tool.serverLoginContext', { fingerprint });
+  return username === 'root' ? base : `${base} ${t('tool.serverLoginSudo', { user: username })}`;
+};
+
 /** The bytes up to the last whole UTF-8 character: a character cut by the chunk waits for the next look. */
 export function wholeChars(b: Buffer): Buffer {
   for (let i = 1; i <= Math.min(4, b.length); i++) {
@@ -327,7 +337,7 @@ export function serverTools(opts: {
           items: [
             {
               question: t('tool.serverLoginQuestion', { user: username, host, port: String(port) }),
-              context: t('tool.serverLoginContext', { fingerprint }),
+              context: loginContext(t, fingerprint, username),
               options: [],
               secret: true,
             },

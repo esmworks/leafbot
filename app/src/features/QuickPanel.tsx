@@ -1,30 +1,16 @@
-import { cardPlace, describeAction, questionItems, type Approval, type Bot } from '@leafbot/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { cardPlace, questionItems, type Approval, type Bot } from '@leafbot/shared';
 import { CircleCheck, KeyRound, ShieldAlert, MessageCircleQuestion } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { BotAvatar } from '@/components/BotAvatar';
 import { useLocale, useT } from '@/i18n';
-import { api } from '@/lib/api';
 import { desktop } from '@/lib/desktop';
 import { useFormat } from '@/lib/format';
 import { useBots } from '@/lib/queries';
-import { quickAction, shortcutLabel, type QuickAction, type QuickCard } from '@/lib/quick';
+import { quickAction, shortcutLabel, type QuickAction } from '@/lib/quick';
 import { cn } from '@/lib/utils';
+import { cardOf, cardText, useAnswerCard, useWaitingCards } from './waitingCards';
 
 const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.userAgent);
-
-/** How a card can be answered in place; cards that need more (sign-ins, several questions, ticking several options) open the chat. */
-function cardOf(a: Approval): QuickCard {
-  if (a.kind === 'tool') return { kind: 'tool' };
-  if (a.kind === 'question') {
-    const { items } = questionItems(a);
-    const only = items.length === 1 ? items[0]! : null;
-    if (only && !only.secret && !only.multi)
-      return { kind: 'question', options: Math.min(only.options.length, 9) };
-  }
-  return { kind: 'open' };
-}
 
 /**
  * The desktop app's quick window: every card the bots wait on, oldest first, answered from the
@@ -32,23 +18,10 @@ function cardOf(a: Approval): QuickCard {
  */
 export function QuickPanel() {
   const t = useT();
-  const qc = useQueryClient();
   const { data: bots = [] } = useBots();
   const byId = useMemo(() => new Map(bots.map((b) => [b.id, b])), [bots]);
   // Asked for often: this window has no live connection, and it is only open for moments.
-  const { data: approvals, refetch } = useQuery({
-    queryKey: ['approvals'],
-    queryFn: api.approvals,
-    refetchInterval: 4000,
-  });
-  const pending = useMemo(
-    () =>
-      (approvals ?? [])
-        // A step that has its first yes waits for a second person, not for this card's buttons.
-        .filter((a) => a.status === 'pending' && !(a.needsSecond && a.firstAt))
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
-    [approvals],
-  );
+  const { waiting: pending, loaded, refetch } = useWaitingCards(4000);
   const [selected, setSelected] = useState(0);
   const [writing, setWriting] = useState(false);
   const [draft, setDraft] = useState('');
@@ -69,15 +42,9 @@ export function QuickPanel() {
     });
   }, [refetch]);
 
-  const answer = useMutation({
-    mutationFn: (d: { id: string; decision: 'allow' | 'deny'; answer?: string }) =>
-      api.answer(d.id, { decision: d.decision, ...(d.answer !== undefined && { answer: d.answer }) }),
-    onSuccess: () => {
-      setWriting(false);
-      setDraft('');
-      return qc.invalidateQueries({ queryKey: ['approvals'] });
-    },
-    onError: (e) => toast.error((e as Error).message),
+  const answer = useAnswerCard(() => {
+    setWriting(false);
+    setDraft('');
   });
 
   const close = () => void desktop?.quickHide?.();
@@ -133,7 +100,7 @@ export function QuickPanel() {
         )}
       </header>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-        {approvals === undefined ? null : pending.length === 0 ? (
+        {!loaded ? null : pending.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-muted-foreground">
             <CircleCheck className="size-6 text-emerald-500" />
             {t('quick.empty')}
@@ -205,12 +172,7 @@ function Card({
     if (selected) ref.current?.scrollIntoView({ block: 'nearest' });
   }, [selected]);
   const question = a.kind === 'question' ? questionItems(a).items[0] : undefined;
-  const text =
-    a.kind === 'tool'
-      ? describeAction(a.toolName, a.input, { bot: botName, locale }).want
-      : a.kind === 'login'
-        ? t('quick.login', { summary: a.summary })
-        : (question?.question ?? a.summary);
+  const text = cardText(a, botName, locale, (summary) => t('quick.login', { summary }));
   const Icon = a.kind === 'tool' ? ShieldAlert : a.kind === 'login' ? KeyRound : MessageCircleQuestion;
 
   return (

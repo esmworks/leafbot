@@ -5,9 +5,11 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '../src/db';
+import { translator } from '../src/i18n';
 import {
   grantedDir,
   jobLookScript,
+  loginContext,
   parseJobLook,
   serverText,
   startJobScript,
@@ -181,6 +183,20 @@ describe('the folder the restricted key is granted for', () => {
     expect(grantedDir(out)).toBe('/opt/yumakbot');
     expect(grantedDir('no json')).toBeNull();
     expect(grantedDir('{"dir":"/opt/x; rm -rf /"}')).toBeNull();
+  });
+});
+
+describe('the login card', () => {
+  it('tells a user other than root that the install needs sudo', () => {
+    for (const locale of ['tr', 'en'] as const) {
+      const t = translator(locale);
+      const asRoot = loginContext(t, 'SHA256:abc', 'root');
+      expect(asRoot).toBe(t('tool.serverLoginContext', { fingerprint: 'SHA256:abc' }));
+      const asOther = loginContext(t, 'SHA256:abc', 'deploy');
+      expect(asOther.startsWith(asRoot)).toBe(true);
+      expect(asOther).toContain('deploy');
+      expect(asOther).toContain('sudo');
+    }
   });
 });
 

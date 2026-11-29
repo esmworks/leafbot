@@ -54,6 +54,19 @@ const bridge = {
     ipcRenderer.on('leafbot:quick-shown', listener);
     return () => ipcRenderer.removeListener('leafbot:quick-shown', listener);
   },
+  /**
+   * The strip at the top of the screen: whether the pointer is over its shape, so the window takes
+   * clicks there and lets them through everywhere else.
+   */
+  islandPointer: (over: boolean): Promise<void> => ipcRenderer.invoke('leafbot:island-pointer', over),
+  /** The strip folded: the keyboard goes back to the app in front. */
+  islandRelease: (): Promise<void> => ipcRenderer.invoke('leafbot:island-release'),
+  /** Calls `fn` when the strip's window loses the keyboard; returns a function that stops it. */
+  onIslandBlur: (fn: () => void): (() => void) => {
+    const listener = () => fn();
+    ipcRenderer.on('leafbot:island-blur', listener);
+    return () => ipcRenderer.removeListener('leafbot:island-blur', listener);
+  },
   /** Calls `fn` when the menu bar's Settings item is chosen; returns a function that stops it. */
   onOpenSettings: (fn: () => void): (() => void) => {
     const listener = () => fn();
