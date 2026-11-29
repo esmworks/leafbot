@@ -7,7 +7,7 @@ import { account } from '@/bots/account';
 import { Button } from '@/components/ui/button';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
-import { viaTunnel } from '@/lib/transport';
+import { viaAccount } from '@/lib/transport';
 import { Card, Row } from './SettingsPage';
 
 type Code = { code: string; expiresAt: number; url: string; image: string };
@@ -20,7 +20,7 @@ type Code = { code: string; expiresAt: number; url: string; image: string };
  */
 export function ConnectPhone({ owner }: { owner: boolean }) {
   const t = useT();
-  const tunnel = viaTunnel();
+  const tunnel = viaAccount();
   const [made, setMade] = useState<Code | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const make = useMutation({

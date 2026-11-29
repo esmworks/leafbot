@@ -1,12 +1,13 @@
 import { deviceKeysSupported, TunnelError, type Tunnel, type TunnelEndCode } from '@leafbot/client/tunnel';
 import { ConnectError } from '@leafbot/client/webrtc';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, ExternalLink, Server } from 'lucide-react';
+import { ChevronRight, ExternalLink, Loader2, Server } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { App } from '@/App';
 import { AppMascot } from '@/components/AppMascot';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { useT, type MessageKey } from '@/i18n';
 import { appStarting, useAppLoading } from '@/lib/appLoading';
 import { desktop } from '@/lib/desktop';
@@ -26,7 +27,7 @@ import {
   signInUrl,
   type ServerEntry,
 } from './account';
-import { openServer } from './connect';
+import { openServer, THIS_COMPUTER, thisComputer } from './connect';
 import { passing, reconnect } from './reconnect';
 
 const LAST = 'leafbot.web.server';
@@ -92,22 +93,39 @@ type Start =
   | { at: 'unsupported' | 'accountDown' | 'signIn' }
   | { at: 'servers'; servers: ServerEntry[]; pick?: ServerEntry };
 
-/** What the page starts with: the person's servers, or why there are none to show. */
-async function discover(): Promise<Start> {
+/**
+ * What the page starts with: the person's servers, or why there are none to show. In the desktop
+ * app this computer's own server comes first, once (the account lists it too when it is linked), and
+ * opens with no account in reach; signed out, nothing opens.
+ */
+async function discover(hereName: string): Promise<Start> {
   if (!(await deviceKeysSupported())) return { at: 'unsupported' };
+  const hereAsked = thisComputer(hereName);
+  let fromAccount: ServerEntry[];
   try {
     await account.session();
-    const servers = await account.servers();
-    const named = namedServer();
-    forgetNamed();
-    // A link that names a server opens that one; one the account cannot reach shows the list.
-    const pick = named
-      ? servers.find((s) => s.id === named)
-      : (servers.find((s) => s.id === remembered()) ?? (servers.length === 1 ? servers[0] : undefined));
-    return { at: 'servers', servers, ...(pick ? { pick } : {}) };
+    fromAccount = await account.servers();
   } catch (err) {
-    return { at: err instanceof AccountError && err.status === 401 ? 'signIn' : 'accountDown' };
+    if (err instanceof AccountError && err.status === 401) return { at: 'signIn' };
+    const here = await hereAsked;
+    if (!here) return { at: 'accountDown' };
+    fromAccount = [];
   }
+  const here = await hereAsked;
+  const servers = here ? [here.entry, ...fromAccount.filter((s) => s.id !== here.hostId)] : fromAccount;
+  // A link to one of this computer's chats waits for its server: that one opens first.
+  if (here && (await desktop?.local?.wanted?.().catch(() => false)))
+    return { at: 'servers', servers, pick: here.entry };
+  const named = namedServer();
+  forgetNamed();
+  // This computer's server named by its id at the account opens on loopback all the same.
+  const asked = here && named && named === here.hostId ? THIS_COMPUTER : named;
+  // A link that names a server opens that one; one the account cannot reach shows the list.
+  const pick = asked
+    ? servers.find((s) => s.id === asked)
+    : (servers.find((s) => s.id === remembered()) ??
+      (here?.entry || (servers.length === 1 ? servers[0] : undefined)));
+  return { at: 'servers', servers, ...(pick ? { pick } : {}) };
 }
 
 /** The server a link named, as the account page's Open does: `/bots/?server=<id>`. */
@@ -156,6 +174,7 @@ export function BotsApp() {
     stopKeeping.current?.();
     stopKeeping.current = null;
     setTunnel(null);
+    void desktop?.local?.shown?.(false);
     dropServerFiles();
     qc.clear();
     useUi.setState({ authed: null });
@@ -196,6 +215,7 @@ export function BotsApp() {
             openServer(server, ended).then((tunnel) => {
               if (!current()) return tunnel.close();
               setTunnel(tunnel);
+              void desktop?.local?.shown?.(tunnel.local);
               setView({ at: 'open', servers, server, tunnel });
             }),
           current,
@@ -211,6 +231,7 @@ export function BotsApp() {
           leave();
           opened = true;
           setTunnel(tunnel);
+          void desktop?.local?.shown?.(tunnel.local);
           appStarting();
           // What the server's screens showed last is drawn at once and read again behind it.
           restoreKept(qc, copy);
@@ -233,13 +254,16 @@ export function BotsApp() {
     [open],
   );
 
-  const load = useCallback(() => discover().then(start), [start]);
+  const hereName = t('connection.thisComputer');
+  const load = useCallback(() => discover(hereName).then(start), [start, hereName]);
 
   useEffect(() => {
-    void discover().then(start);
+    void discover(hereName).then(start);
     return () => {
       attempt.current++;
     };
+    // The name follows the language without starting the page again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start]);
 
   // In the desktop app the person may sign in or out from the menu bar: the page starts again.
@@ -249,9 +273,9 @@ export function BotsApp() {
         attempt.current++;
         leave();
         setView({ at: 'checking' });
-        void discover().then(start);
+        void discover(hereName).then(start);
       }),
-    [leave, start],
+    [leave, start, hereName],
   );
 
   /** Signs in in the person's browser; the desktop app brings them back here. */
@@ -305,6 +329,27 @@ export function BotsApp() {
     });
     return () => useServerHost.setState({ host: null });
   }, [openNow, open, leave]);
+
+  // A link to this computer's server while the page shows another one: the page moves to it, and the
+  // app there takes the link when it starts.
+  const viewNow = useRef(view);
+  useEffect(() => {
+    viewNow.current = view;
+  }, [view]);
+  useEffect(
+    () =>
+      desktop?.local?.onWanted?.(() => {
+        const v = viewNow.current;
+        if (!('servers' in v)) return;
+        const here = v.servers.find((s) => s.id === THIS_COMPUTER);
+        if (!here || ('server' in v && v.server.id === THIS_COMPUTER)) return;
+        const tunnel = v.at === 'open' ? v.tunnel : null;
+        leave();
+        open(v.servers, here);
+        tunnel?.close();
+      }),
+    [leave, open],
+  );
 
   const choose = (servers: ServerEntry[]) => {
     attempt.current++;
@@ -399,9 +444,23 @@ function toSignIn(setView: (v: View) => void) {
   else location.assign(signInUrl());
 }
 
+type CodeProblem = 'invalidEmail' | 'invalidCode' | 'tooMany' | 'mail' | 'unreachable' | 'failed';
+
+/** What went wrong with a code, in a word the page turns into text. */
+function codeProblemOf(err: unknown): CodeProblem {
+  if (!(err instanceof AccountError)) return 'failed';
+  if (err.code === 'invalid_email') return 'invalidEmail';
+  if (err.code === 'invalid_code') return 'invalidCode';
+  if (err.status === 429) return 'tooMany';
+  if (err.code === 'mail_unavailable' || err.code === 'mail_failed') return 'mail';
+  if (err.status === 0 || err.status >= 500) return 'unreachable';
+  return 'failed';
+}
+
 /**
- * The desktop app's sign-in: the person signs in in their browser, where their passwords and their
- * Google or Apple sign-in are, and the browser sends them back to the app.
+ * The desktop app's sign-in, which comes before any server opens: a code mailed to the person's
+ * address, typed here; an address with no account gets one. Google and Apple stay in the person's
+ * browser, which sends them back to the app.
  */
 function SignIn({
   waiting,
@@ -413,23 +472,135 @@ function SignIn({
   onSignIn: () => void;
 }) {
   const t = useT();
+  const [email, setEmail] = useState('');
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<CodeProblem | null>(null);
+  const start = desktopAccount?.emailStart;
+  const verify = desktopAccount?.emailVerify;
+
+  const send = async (to: string) => {
+    if (!start) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const a = await start(to);
+      if (!a.ok) throw new AccountError(a.status, a.code);
+      setSentTo(to);
+      setCode('');
+    } catch (err) {
+      setProblem(codeProblemOf(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const check = async () => {
+    if (!verify || !sentTo) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const a = await verify(sentTo, code.trim());
+      if (!a.ok) throw new AccountError(a.status, a.code);
+      // Signed in: the app says so (onChange) and the page starts again from there.
+    } catch (err) {
+      setProblem(codeProblemOf(err));
+      setBusy(false);
+    }
+  };
+
   return (
-    <div className="space-y-4 text-center">
-      <p className="text-sm text-muted-foreground">
-        {waiting ? t('bots.signIn.waiting') : t('bots.signIn.lead')}
-      </p>
-      {failed && (
-        <p className="text-sm text-destructive" role="alert">
-          {t(`bots.signIn.failed.${failed}`)}
-        </p>
+    <div className="space-y-4">
+      {start && verify && (
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (sentTo) void check();
+            else void send(email.trim());
+          }}
+        >
+          <p className="text-center text-sm text-muted-foreground">
+            {sentTo ? t('bots.signIn.codeSent', { email: sentTo }) : t('bots.signIn.lead')}
+          </p>
+          {sentTo ? (
+            <Input
+              key="code"
+              aria-label={t('bots.signIn.code')}
+              placeholder={t('bots.signIn.code')}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              autoFocus
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+              className="h-11 text-center text-lg tracking-[0.4em]"
+            />
+          ) : (
+            <Input
+              key="email"
+              type="email"
+              aria-label={t('bots.signIn.email')}
+              placeholder={t('bots.signIn.email')}
+              autoComplete="email"
+              autoFocus
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="h-11"
+            />
+          )}
+          {problem && (
+            <p className="text-center text-sm text-destructive" role="alert">
+              {t(`bots.signIn.error.${problem}`)}
+            </p>
+          )}
+          <Button
+            type="submit"
+            className="h-11 w-full"
+            disabled={busy || (sentTo ? code.length !== 6 : !email.trim())}
+          >
+            {busy && <Loader2 className="animate-spin" />}
+            {sentTo ? t('bots.signIn.verify') : t('bots.signIn.sendCode')}
+          </Button>
+          {sentTo && (
+            <div className="flex justify-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => void send(sentTo)}
+              >
+                {t('bots.signIn.resend')}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setSentTo(null);
+                  setProblem(null);
+                }}
+              >
+                {t('bots.signIn.otherEmail')}
+              </Button>
+            </div>
+          )}
+        </form>
       )}
-      <div className="flex flex-col gap-2">
-        <Button onClick={onSignIn}>
+      <div className="space-y-2 border-t pt-4 text-center">
+        <p className="text-sm text-muted-foreground">
+          {waiting ? t('bots.signIn.waiting') : start ? t('bots.signIn.orBrowser') : t('bots.signIn.lead')}
+        </p>
+        {failed && (
+          <p className="text-sm text-destructive" role="alert">
+            {t(`bots.signIn.failed.${failed}`)}
+          </p>
+        )}
+        <Button variant={start ? 'secondary' : 'default'} className="w-full" onClick={onSignIn}>
           <ExternalLink />
           {waiting ? t('bots.signIn.again') : t('bots.signIn.button')}
-        </Button>
-        <Button variant="ghost" onClick={() => openWebsite('/setup')}>
-          {t('bots.signIn.create')}
         </Button>
       </div>
     </div>

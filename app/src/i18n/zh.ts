@@ -19,8 +19,6 @@ export const zh: Partial<Catalog<MessageKey>> = {
   'date.yesterday': '昨天 {time}',
   'date.yesterdayShort': '昨天',
   'login.unreachable': '无法连接服务器',
-  'login.serverHere': '本机上的服务器',
-  'login.savedKey': '在这台电脑上登录',
   'welcome.title': '欢迎使用 Leaf Bot',
   'welcome.body': '每个机器人在自己的文件夹里工作，保留自己的记忆，需要时与其他机器人交流。',
   'welcome.create': '创建一个机器人',

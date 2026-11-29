@@ -937,8 +937,8 @@ function General() {
 
 function Connection() {
   // Through the account's tunnel the page has no address of the server's and no session of its
-  // own: the account lists the servers and signs out.
-  const tunnel = useTransport((s) => !!s.tunnel);
+  // own: the account lists the servers and signs out. This computer's own server keeps its own.
+  const tunnel = useTransport((s) => !!s.tunnel && !s.tunnel.local);
   return tunnel ? <AccountConnection /> : <OwnConnection />;
 }
 

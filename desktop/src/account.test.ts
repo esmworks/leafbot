@@ -30,7 +30,8 @@ function service(reply: (c: Call) => { status?: number; body: unknown }) {
     };
     calls.push(c);
     const r = reply(c);
-    return new Response(JSON.stringify(r.body), { status: r.status ?? 200 });
+    // A 204 has no body, as the service sends it.
+    return new Response(r.status === 204 ? null : JSON.stringify(r.body), { status: r.status ?? 200 });
   }) as typeof fetch;
   return { calls, fetchFn };
 }
@@ -62,6 +63,35 @@ describe('hesap hizmeti', () => {
     expect(calls[0]!.url).toBe(`${BASE}/v1/connect-codes/redeem`);
     expect(calls[0]!.body).toEqual({ code: 'ABCDE-FGHJK', verifier: 'ver' });
     expect(calls[0]!.headers.authorization).toBeUndefined();
+  });
+
+  it('e-posta koduyla oturumsuz girer: kodu ister, sonra masaüstü oturumu alır', async () => {
+    const { calls, fetchFn } = service((c) =>
+      c.url.endsWith('/start')
+        ? { status: 204, body: null }
+        : { body: { user: { id: 'u' }, token: 'mailed' } },
+    );
+    const api = accountClient({ base: BASE, fetch: fetchFn, token: () => null, language: () => 'tr' });
+    await api.emailStart('kisi@example.com');
+    expect((await api.emailVerify('kisi@example.com', '123456')).token).toBe('mailed');
+    expect(calls.map((c) => c.url)).toEqual([`${BASE}/v1/auth/email/start`, `${BASE}/v1/auth/email/verify`]);
+    expect(calls[0]!.body).toEqual({ email: 'kisi@example.com' });
+    expect(calls[1]!.body).toEqual({ email: 'kisi@example.com', code: '123456', client: 'desktop' });
+    expect(calls.every((c) => c.headers.authorization === undefined)).toBe(true);
+    // The code's mail comes in the app's language.
+    expect(calls[0]!.headers['accept-language']).toBe('tr');
+  });
+
+  it('yanlış kodda hizmetin hata kodunu, oturumsuz cevapta hata verir', async () => {
+    const wrong = service(() => ({ status: 400, body: { error: 'invalid_code' } }));
+    const api = accountClient({ base: BASE, fetch: wrong.fetchFn, token: () => null });
+    await expect(api.emailVerify('kisi@example.com', '000000')).rejects.toMatchObject({
+      status: 400,
+      code: 'invalid_code',
+    });
+    const empty = service(() => ({ body: { user: { id: 'u' } } }));
+    const api2 = accountClient({ base: BASE, fetch: empty.fetchFn, token: () => null });
+    await expect(api2.emailVerify('kisi@example.com', '123456')).rejects.toBeInstanceOf(AccountError);
   });
 
   it('oturum yoksa istek göndermeden 401 verir', async () => {

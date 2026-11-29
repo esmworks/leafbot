@@ -52,6 +52,8 @@ export interface AccountDeps {
   fetch: typeof fetch;
   /** This app's bearer token; null while the person is signed out. */
   token(): string | null;
+  /** The app's language, which the service writes the mails it sends in. */
+  language?(): string;
 }
 
 export interface AccountClient {
@@ -67,6 +69,10 @@ export interface AccountClient {
   installCode(name: string): Promise<{ code: string }>;
   /** Ends this app's session at the service. */
   signOut(): Promise<void>;
+  /** Mails a six-digit code to the address; the service answers alike whether or not it has an account. */
+  emailStart(email: string): Promise<void>;
+  /** Spends the mailed code: a session for this app, for the account the address has or a new one. */
+  emailVerify(email: string, code: string): Promise<{ token: string }>;
 }
 
 export function accountClient(d: AccountDeps): AccountClient {
@@ -75,6 +81,8 @@ export function accountClient(d: AccountDeps): AccountClient {
   async function call<T>(method: string, path: string, body?: unknown, auth = true): Promise<T> {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (body !== undefined) headers['content-type'] = 'application/json';
+    const language = d.language?.();
+    if (language) headers['accept-language'] = language;
     if (auth) {
       const token = d.token();
       if (!token) throw new AccountError(401, 'unauthorized');
@@ -105,6 +113,17 @@ export function accountClient(d: AccountDeps): AccountClient {
     connectCode: () => call<{ code: string; expiresAt: number; url: string }>('POST', '/connect-codes', {}),
     installCode: (name) => call<{ code: string }>('POST', '/servers/install-codes', { name }),
     signOut: () => call<unknown>('POST', '/auth/signout').then(() => undefined),
+    emailStart: (email) => call<unknown>('POST', '/auth/email/start', { email }, false).then(() => undefined),
+    emailVerify: async (email, code) => {
+      const r = await call<{ token?: unknown }>(
+        'POST',
+        '/auth/email/verify',
+        { email, code, client: 'desktop' },
+        false,
+      );
+      if (typeof r?.token !== 'string' || !r.token) throw new AccountError(502, 'bad_answer');
+      return { token: r.token };
+    },
   };
 }
 

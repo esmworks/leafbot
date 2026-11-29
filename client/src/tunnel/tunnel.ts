@@ -45,6 +45,18 @@ export interface TunnelOptions {
   verify?: (hkey: string, message: Uint8Array, sig: string) => Promise<boolean>;
 }
 
+/**
+ * This computer's own server, on the desktop app's local way in (`localPeer`): the access key already
+ * proved who the page is, so there is no ticket, device key or server key to check.
+ */
+export interface LocalTunnelOptions {
+  peer: Peer;
+  /** How long the server has to answer, in ms. */
+  answerMs?: number;
+  /** Called once when the tunnel ends after it opened. */
+  onEnd?: (code: TunnelEndCode) => void;
+}
+
 type Ok = Extract<CtlToClient, { t: 'ok' }>;
 
 /** Reads `ctl` messages in order; a malformed one counts as the connection closing. */
@@ -159,7 +171,7 @@ export class Tunnel {
   private reproving = false;
 
   private constructor(
-    private opts: TunnelOptions,
+    private opts: LocalTunnelOptions & Partial<TunnelOptions>,
     private ctl: Channel,
     private reader: CtlReader,
     /** The server's latest challenge: what the next proof signs. */
@@ -168,6 +180,8 @@ export class Tunnel {
     readonly version: number,
     /** The parts of the app the server offers. */
     readonly features: ReadonlySet<string>,
+    /** Opened on this computer's local way in, where nothing is proven again. */
+    readonly local = false,
   ) {
     reader.onIdleEnd = (code) => this.end(code);
     opts.peer.onClose(() => this.end('closed'));
@@ -190,6 +204,22 @@ export class Tunnel {
     }
   }
 
+  /** Opens this computer's own server on the local way in: the server says what it offers, and that is all. */
+  static async openLocal(opts: LocalTunnelOptions): Promise<Tunnel> {
+    try {
+      const ctl = await opts.peer.open(CHANNEL.ctl);
+      const reader = new CtlReader(ctl);
+      const first = await reader.next(opts.answerMs ?? 15_000);
+      if (first.t === 'denied') throw new TunnelError(first.code);
+      if (first.t !== 'local') throw new TunnelError('closed');
+      if (first.v < TUNNEL_MIN_VERSION) throw new TunnelError('outdated');
+      return new Tunnel(opts, ctl, reader, '', first.v, new Set(first.features), true);
+    } catch (err) {
+      opts.peer.close();
+      throw err instanceof TunnelError ? err : new TunnelError('closed');
+    }
+  }
+
   get closed() {
     return this.over;
   }
@@ -206,11 +236,11 @@ export class Tunnel {
   }
 
   private async reprove() {
-    if (this.over || this.reproving) return;
+    if (this.over || this.reproving || this.local) return;
     this.reproving = true;
     this.reader.onIdleEnd = null;
     try {
-      const { ok, nonce } = await prove(this.opts, this.ctl, this.reader, this.nonce);
+      const { ok, nonce } = await prove(this.opts as TunnelOptions, this.ctl, this.reader, this.nonce);
       this.nonce = nonce;
       this.reader.onIdleEnd = (code) => this.end(code);
       this.schedule(ok.refreshIn);

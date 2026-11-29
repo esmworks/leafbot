@@ -33,10 +33,10 @@ describe('hesap sunucuları sayfası', () => {
     expect(pageOrigin('javascript:alert(1)')).toBeNull();
   });
 
-  it('güvenlik politikası yalnızca uygulamanın dosyalarına ve aktarıcıya izin verir', () => {
+  it('güvenlik politikası yalnızca uygulamanın dosyalarına, aktarıcıya ve bu bilgisayarın sunucusuna izin verir', () => {
     const p = botsPolicy('wss://signal.leafbot.app/v1/signal');
     expect(p).toContain("script-src 'self'");
-    expect(p).toContain("connect-src 'self' wss://signal.leafbot.app;");
+    expect(p).toContain("connect-src 'self' wss://signal.leafbot.app ws://127.0.0.1:*;");
     expect(p).toContain("frame-src 'none'");
     expect(p).not.toContain('unsafe-eval');
   });

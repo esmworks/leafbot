@@ -3,3 +3,4 @@ export * from './device';
 export * from './http';
 export * from './rt';
 export * from './tunnel';
+export * from './local';

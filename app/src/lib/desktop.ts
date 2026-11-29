@@ -58,6 +58,25 @@ interface DesktopBridge {
   computer?: DesktopComputer;
   /** On the page of the account's servers only: what it showed last of each server, kept encrypted. Missing in older shells. */
   kept?: DesktopKept;
+  /** On the page of the account's servers only: this computer's own server. Missing in older shells. */
+  local?: DesktopLocal;
+}
+
+/**
+ * This computer's own server on the desktop app's local way in. `here` says whether one runs here
+ * (null when not) with its id at the account when it is linked to one, so the page lists it once;
+ * `connection` waits for it to be up and gives its address with a pass that opens one connection.
+ * The access key stays in the desktop app.
+ */
+export interface DesktopLocal {
+  here(): Promise<{ hostId: string | null } | null>;
+  connection(): Promise<{ origin: string; pass: string } | null>;
+  /** Says whether the page shows this computer's server now, so its saved apps and links work. */
+  shown?(on: boolean): Promise<void>;
+  /** Whether a link waits for this computer's server, so the page opens that one first. */
+  wanted?(): Promise<boolean>;
+  /** Calls `fn` when a link for this computer's server arrives while the page shows another one. */
+  onWanted?(fn: () => void): () => void;
 }
 
 /**
@@ -96,6 +115,10 @@ export interface DesktopAccount {
   connectCode(): Promise<DesktopAnswer<unknown>>;
   /** Opens the sign-in in the browser; resolves once the browser sent the person back, or it ended. */
   signIn(): Promise<{ ok: true } | { ok: false; reason: string }>;
+  /** Mails a six-digit sign-in code to the address. Missing in older shells. */
+  emailStart?(email: string): Promise<DesktopAnswer<unknown>>;
+  /** Signs in with the mailed code; `onChange` follows. Missing in older shells. */
+  emailVerify?(email: string, code: string): Promise<DesktopAnswer<unknown>>;
   /** Signs out of the account, as the menu bar's item does; `onChange` follows. Missing in older shells. */
   signOut?(): Promise<void>;
   /** Opens a page of the website in the person's browser. */
