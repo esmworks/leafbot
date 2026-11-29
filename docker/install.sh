@@ -283,12 +283,16 @@ random_hex() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 
 # Percent-encodes a string byte by byte, for a header that carries any text.
 uri_encode() {
-  local LC_ALL=C s=$1 i c out=
+  local LC_ALL=C s=$1 i c n out=
   for ((i = 0; i < ${#s}; i++)); do
     c=${s:i:1}
     case $c in
       [A-Za-z0-9.~_-]) out+=$c ;;
-      *) out+=$(printf '%%%02X' "'$c") ;;
+      # A byte above 127 can come out negative where char is signed; the mask keeps it one byte.
+      *)
+        printf -v n '%d' "'$c"
+        out+=$(printf '%%%02X' $((n & 255)))
+        ;;
     esac
   done
   printf '%s' "$out"
@@ -1332,6 +1336,9 @@ write_native_units() {
   cat >"/etc/systemd/system/$fw" <<EOF
 [Unit]
 Description=Leaf Bot egress firewall (keeps the server's user away from private addresses)
+# After the network is up, so /etc/resolv.conf already names the name servers it lets through.
+Wants=network-online.target
+After=network-online.target
 Before=$unit
 
 [Service]
@@ -1476,9 +1483,18 @@ saved_env() { [ -z "$SAVED_ENV" ] || sed -n "s/^[[:space:]]*$1=//p" "$SAVED_ENV"
 # the snapshot back.
 ARMED=
 ROLLING=
+# Set while the server is stopped for a snapshot that is not taken yet: leaving the script then starts the
+# version that was running again, untouched.
+STOPPED=
 on_exit() {
   local status=$?
   [ -n "$SAVED_ENV" ] && rm -f "$SAVED_ENV"
+  if [ -n "$STOPPED" ] && [ -z "$ARMED" ]; then
+    warn "Yedek alınamadı; sunucu önceki haliyle yeniden başlatılıyor." \
+      "The snapshot could not be taken; the server is started again as it was."
+    if [ "$STOPPED" = native ]; then systemctl start "$(server_unit)" || true; else compose start >/dev/null || true; fi
+    return 0
+  fi
   [ "$status" -ne 0 ] && [ -n "$ARMED" ] && [ -z "$ROLLING" ] || return 0
   warn "Güncelleme yarıda kaldı; önceki sürüm ve verileri geri konuyor." \
     "The update stopped halfway; the previous version and its data are being put back."
@@ -1493,6 +1509,7 @@ snapshot_native() {
   check_room "$size"
   dir=$(new_snapshot_dir "$(saved_env LEAFBOT_VERSION)")
   step "Güncellemeden önce yedek alınıyor ($dir)" "Taking a snapshot before the update ($dir)"
+  STOPPED=native
   systemctl stop "$(server_unit)"
   tar -czf "$dir/data.tar.gz" --numeric-owner -C "$data" .
   cp -p "$SAVED_ENV" "$dir/env"
@@ -1506,6 +1523,7 @@ snapshot_native() {
   } >"$dir/info.tmp"
   mv "$dir/info.tmp" "$dir/info"
   ARMED=$dir
+  STOPPED=
 }
 
 # The image the server ran in, which has tar and sh, reads and writes the volumes.
@@ -1538,6 +1556,7 @@ snapshot_docker() {
   dir=$(new_snapshot_dir "$(saved_env LEAFBOT_VERSION)")
   step "Güncellemeden önce yedek alınıyor ($dir)" "Taking a snapshot before the update ($dir)"
   # The whole installation stops, so the database is written out before its files are copied.
+  STOPPED=docker
   compose stop >/dev/null
   for volume in "${volumes[@]}"; do volume_tar "$image" "$volume" "$dir" save; done
   cp -p "$SAVED_ENV" "$dir/env"
@@ -1551,6 +1570,7 @@ snapshot_docker() {
   } >"$dir/info.tmp"
   mv "$dir/info.tmp" "$dir/info"
   ARMED=$dir
+  STOPPED=
 }
 
 # Puts the checkout back to what the snapshot's version ran from: the commit an install recorded, or the
@@ -1598,6 +1618,8 @@ restore_snapshot() {
     systemctl restart "$(server_unit)"
   else
     image=$(snapshot_info "$dir" image)
+    # A panel's image cleanup may have removed it; the image the server has now has tar and sh as well.
+    docker image inspect "$image" >/dev/null 2>&1 || image=$(compose images -q leafbot 2>/dev/null | head -n 1)
     compose stop >/dev/null 2>&1 || true
     for volume in $(snapshot_info "$dir" volumes); do volume_tar "$image" "$volume" "$dir" restore; done
     cp -p "$dir/env" "$(ENV_FILE)"
@@ -1639,6 +1661,67 @@ rollback() {
 # the app's sealed full backup instead (database, the bots' folders, the vault key): sign-ins to Claude and
 # to sites in the bots' browsers are made again, and the server is linked to the account again.
 
+# The server's API as its owner, from where the access key counts: inside the server's container in
+# Docker (from the host a request crosses the bridge and is not local), over the loopback address without
+# Docker. ARGS: METHOD PATH [CONTENT-TYPE [password]]. With a content type the request body is standard
+# input; with "password" its first line is the x-backup-password header (URI-encoded) and the rest is the
+# body. The answer goes to standard output. Neither the key nor the password is on a command line.
+SERVER_API_JS='
+const { Readable } = require("node:stream");
+const [method, path, type, withPassword] = process.argv.slice(1);
+const headers = { authorization: "Bearer " + process.env.LEAFBOT_ACCESS_KEY };
+const port = process.env.LEAFBOT_PORT || "4319";
+(async () => {
+  const init = { method, headers };
+  if (type) {
+    headers["content-type"] = type;
+    const input = process.stdin[Symbol.asyncIterator]();
+    let first = Buffer.alloc(0);
+    if (withPassword) {
+      let nl;
+      while ((nl = first.indexOf(10)) < 0) {
+        const r = await input.next();
+        if (r.done) throw new Error("no password");
+        first = Buffer.concat([first, r.value]);
+      }
+      headers["x-backup-password"] = first.subarray(0, nl).toString();
+      first = first.subarray(nl + 1);
+    }
+    async function* rest() {
+      if (first.length) yield first;
+      for (;;) {
+        const r = await input.next();
+        if (r.done) return;
+        yield r.value;
+      }
+    }
+    init.body = Readable.toWeb(Readable.from(rest()));
+    init.duplex = "half";
+  }
+  const res = await fetch("http://127.0.0.1:" + port + path, init);
+  if (!res.ok) {
+    process.stderr.write(res.status + " " + (await res.text()) + "\n");
+    process.exit(1);
+  }
+  Readable.fromWeb(res.body).pipe(process.stdout);
+})().catch((err) => {
+  process.stderr.write(String(err) + "\n");
+  process.exit(1);
+});
+'
+server_api() {
+  if [ "$(get_env LEAFBOT_RUNTIME)" = native ]; then
+    (
+      LEAFBOT_ACCESS_KEY=$(get_env LEAFBOT_ACCESS_KEY)
+      LEAFBOT_PORT=$(get_env LEAFBOT_PORT)
+      export LEAFBOT_ACCESS_KEY LEAFBOT_PORT
+      exec "$(runtime_dir)/node/bin/node" -e "$SERVER_API_JS" "$@"
+    )
+  else
+    compose exec -T leafbot node -e "$SERVER_API_JS" "$@"
+  fi
+}
+
 export_server() {
   local file=${REST[0]:-} version stamp
   version=$(get_env LEAFBOT_VERSION)
@@ -1651,7 +1734,7 @@ export_server() {
     printf 'format=leafbot-export\nversion=%s\ncreated=%s\n' "$version" "$(date -u +%FT%TZ)" >"$work/export-info"
     step "Sunucu durduruluyor ve verileri paketleniyor" "Stopping the server and packing its data"
     systemctl stop "$(server_unit)"
-    (umask 077 && tar -czf "$file" --numeric-owner --transform 's,^\./,data/,' -C "$work" export-info -C "$data" .) ||
+    (umask 077 && tar -czf "$file" --numeric-owner --transform 's,^\./,data/,S' -C "$work" export-info -C "$data" .) ||
       { systemctl start "$(server_unit)"; rm -rf "$work"; die "Paketlenemedi." "Could not pack the data."; }
     rm -rf "$work"
     systemctl start "$(server_unit)"
@@ -1660,17 +1743,15 @@ export_server() {
       "On the new machine: sudo leafbot import $file — then stop this server (both use the same account link): sudo systemctl disable --now $(server_unit)"
   else
     file=${file:-/root/leafbot-backup-$stamp.ybk}
-    local password port id
-    port=$(get_env LEAFBOT_PORT)
+    local password id
     password=$(random_hex | cut -c1-32)
     step "Sunucudan tam yedek alınıyor" "Taking a full backup from the server"
-    id=$(curl -fsS --max-time 600 -H "authorization: Bearer $(get_env LEAFBOT_ACCESS_KEY)" \
-      -H 'content-type: application/json' --data-binary "{\"password\":\"$password\"}" \
-      "http://127.0.0.1:${port:-4319}/api/backup" | sed -n 's/.*"id":"\([A-Za-z0-9_-]*\)".*/\1/p') ||
+    id=$(printf '{"password":"%s"}' "$password" | server_api POST /api/backup application/json |
+      sed -n 's/.*"id":"\([A-Za-z0-9_-]*\)".*/\1/p') ||
       die "Sunucu yedek almadı; çalışıyor mu? sudo leafbot status" "The server made no backup; is it running? sudo leafbot status"
     [ -n "$id" ] || die "Sunucu yedek almadı." "The server made no backup."
-    (umask 077 && curl -fsS --max-time 3600 -H "authorization: Bearer $(get_env LEAFBOT_ACCESS_KEY)" \
-      "http://127.0.0.1:${port:-4319}/api/backup/$id" -o "$file") || die "Yedek indirilemedi." "Could not download the backup."
+    (umask 077 && server_api GET "/api/backup/$id" </dev/null >"$file") ||
+      { rm -f "$file"; die "Yedek indirilemedi." "Could not download the backup."; }
     say "Dışa aktarıldı: $file" "Exported: $file"
     say "Yedeğin şifresi (yalnızca şimdi gösterilir): $password" "The backup's password (shown only now): $password"
     say "Yeni makinede: sudo leafbot import $file — şifreyi sorar. Claude'a ve botların tarayıcılarındaki sitelere yeniden girilir." \
@@ -1703,6 +1784,7 @@ import_server() {
     save_env_early
     dir=$(new_snapshot_dir import)
     step "Mevcut veriler yedekleniyor ($dir)" "Keeping the current data ($dir)"
+    STOPPED=native
     systemctl stop "$(server_unit)"
     tar -czf "$dir/data.tar.gz" --numeric-owner -C "$data" .
     cp -p "$SAVED_ENV" "$dir/env"
@@ -1710,6 +1792,7 @@ import_server() {
     printf 'runtime=native\nversion=%s\ncommit=%s\nrelease=%s\ncreated=%s\n' "$installed" \
       "$(get_env LEAFBOT_INSTALLED_COMMIT)" "$(basename "$(readlink "$(runtime_dir)/current")")" "$(date -u +%FT%TZ)" >"$dir/info"
     ARMED=$dir
+    STOPPED=
     step "Veriler alınıyor" "Bringing the data in"
     find "$data" -mindepth 1 -delete
     tar -xzf "$file" --numeric-owner -C "$data" --strip-components 1 data
@@ -1720,8 +1803,7 @@ import_server() {
     say "Alındı. Sunucu aynı hesap bağlantısıyla çalışıyor; eski makinedeki sunucuyu kapatın." \
       "Done. The server runs with the same account link; stop the server on the old machine."
   else
-    local password port
-    port=$(get_env LEAFBOT_PORT)
+    local password
     if [ -t 0 ]; then
       printf '%s ' "$(t "Yedeğin şifresi:" "The backup's password:")"
       read -rs password
@@ -1730,9 +1812,8 @@ import_server() {
       read -r password
     fi
     step "Tam yedek sunucuya geri yükleniyor" "Restoring the full backup on the server"
-    curl -fsS --max-time 3600 -H "authorization: Bearer $(get_env LEAFBOT_ACCESS_KEY)" \
-      -H 'content-type: application/octet-stream' -H "x-backup-password: $(uri_encode "$password")" \
-      --data-binary "@$file" "http://127.0.0.1:${port:-4319}/api/backup/restore" >/dev/null ||
+    { printf '%s\n' "$(uri_encode "$password")" && cat "$file"; } |
+      server_api POST /api/backup/restore application/octet-stream password >/dev/null ||
       die "Geri yükleme başarısız; şifreyi ve dosyayı denetleyin. Sunucunun kayıtları: leafbot logs" \
         "The restore failed; check the password and the file. The server's logs: leafbot logs"
     # The server starts itself again with the restored data.
