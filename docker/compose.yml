@@ -1,4 +1,4 @@
-# Production-style setup: Leaf Bot server + PostgreSQL.
+# Production-style setup: the Leaf Bot server, with its database embedded in its data volume.
 #   cp docker/.env.example docker/.env   (fill in the values)
 #   docker compose -f docker/compose.yml up -d --build
 name: leafbot
@@ -6,14 +6,18 @@ name: leafbot
 # tried with, and a changed or taken-over tag cannot slip other code in. They move with Leaf Bot's
 # releases; the *_VERSION variables choose another version (a tag, with or without its digest).
 services:
+  # Where the database was kept before it moved into the server's data volume. Only started with the
+  # postgres profile, for the server's first start after the move (see "PostgreSQL'den taşıma" in
+  # docker/README.md); its volume is left in place.
   db:
+    profiles: [postgres]
     image: postgres:${POSTGRES_VERSION:-17.12-alpine@sha256:a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7}
     restart: unless-stopped
     environment:
       # An installation made before the rename keeps yumakbot here (docker/install.sh pins it in .env).
       POSTGRES_USER: ${POSTGRES_USER:-leafbot}
       POSTGRES_DB: ${POSTGRES_DB:-leafbot}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD gerekli}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     volumes:
       - db:/var/lib/postgresql/data
     networks: [internal]
@@ -28,13 +32,22 @@ services:
     build: { context: .., dockerfile: Dockerfile }
     restart: unless-stopped
     depends_on:
-      db: { condition: service_healthy }
+      # Only when the postgres profile is on: the server then moves its rows out of it once.
+      db: { condition: service_healthy, required: false }
+    # A first start that moves the database takes a while on a large one; the image's own check runs
+    # as usual after the first answer.
+    healthcheck:
+      start_period: 15m
+      start_interval: 5s
     environment:
       # The name exists only on the `computer` network; plain `computer` could resolve to its address
       # on `egress`, where containers cannot reach each other.
       LEAFBOT_COMPUTER_URL: http://computer-api:4320
       LEAFBOT_COMPUTER_TOKEN: ${LEAFBOT_COMPUTER_TOKEN:?LEAFBOT_COMPUTER_TOKEN gerekli}
-      DATABASE_URL: postgres://${POSTGRES_USER:-leafbot}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-leafbot}
+      # An outside PostgreSQL, when one is wanted instead of the embedded database.
+      DATABASE_URL: ${DATABASE_URL:-}
+      # The PostgreSQL of an installation from before the move: named only where it has a password.
+      LEAFBOT_MOVE_DB_FROM: ${POSTGRES_PASSWORD:+postgres://${POSTGRES_USER:-leafbot}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-leafbot}}
       LEAFBOT_ACCESS_KEY: ${LEAFBOT_ACCESS_KEY:?LEAFBOT_ACCESS_KEY gerekli}
       LEAFBOT_ALLOWED_HOSTS: ${LEAFBOT_ALLOWED_HOSTS:-}
       LEAFBOT_SECURE_COOKIES: ${LEAFBOT_SECURE_COOKIES:-0}
