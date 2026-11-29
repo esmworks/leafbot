@@ -82,6 +82,8 @@ import { AccountHost, accountHostConfig } from './tunnel/host';
 import { AccountLinks } from './tunnel/links';
 import { AccountSignIn } from './tunnel/signin';
 import { tunnelIdentity } from './tunnel/identity';
+import { LocalTunnelGateway } from './tunnel/gateway';
+import { serveLocalTunnel } from './tunnel/local';
 import type { RtcFactory } from './tunnel/signal';
 import { launchMark, launchSpan } from './launch-timings';
 
@@ -543,7 +545,8 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     const tunnel = tunnelIdentity(req.raw.socket);
     if (tunnel) {
       req.cookies = {};
-      if (TUNNEL_REFUSED.has(req.routeOptions.url ?? '')) {
+      // This computer's own way in is the owner with the access key, who may do what the key does.
+      if (!tunnel.local && TUNNEL_REFUSED.has(req.routeOptions.url ?? '')) {
         return sendError(req, reply, new HttpError(403, 'error.notOverTunnel'));
       }
       const principal = await auth.tunnelPrincipal(tunnel.userId);
@@ -623,6 +626,23 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       void services.push.newcomer(userId);
     },
   });
+  // This computer's own way in, for the desktop app's page: the tunnel's channels on loopback with
+  // the access key, served as the owner, with no account or relay (see `tunnel/local.ts`).
+  const localTunnel = new LocalTunnelGateway({ server: app.server, host: accountHostConfig(config).webHost });
+  const stopLocalTunnel = serveLocalTunnel({
+    server: app.server,
+    gateway: localTunnel,
+    signIn: async (req, key) => {
+      const address = req.socket.remoteAddress ?? '';
+      if (!isLocalRequest(req.headers, address, config)) return null;
+      return auth.authenticate(
+        { authorization: `Bearer ${key}` },
+        undefined,
+        clientAddress(req.headers, address, config),
+        true,
+      );
+    },
+  });
   const accountSignIn = new AccountSignIn({
     issuer: accountHostConfig(config).issuer,
     host: accountHost,
@@ -648,6 +668,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     dropSockets: (userId, cutOff) => {
       io.in(personRoom(userId)).disconnectSockets(true);
       accountHost.dropUser(userId, cutOff);
+      localTunnel.dropUser(userId, cutOff);
     },
     testModel,
   });
@@ -1073,6 +1094,8 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     },
     async close() {
       accountHost.stop();
+      stopLocalTunnel();
+      localTunnel.close();
       await services.routines.stop();
       await services.followUps.stop();
       await services.telegram.stop();

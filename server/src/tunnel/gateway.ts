@@ -62,14 +62,20 @@ export interface TunnelPeer {
   close(): void;
 }
 
-export interface GatewayOptions {
+/** What every tunnel connection is served with, whichever way it came in. */
+export interface TunnelServing {
   /** The HTTP server the app (Fastify and Socket.IO) runs on; requests are handed to it in-process. */
   server: Server;
+  /** The Host header tunnelled requests carry: the address the browser loaded the app from. */
+  host: string;
+  /** The parts of the app this server offers; all of `SERVER_FEATURES` unless told otherwise. */
+  features?: readonly string[];
+}
+
+export interface GatewayOptions extends TunnelServing {
   checker: TicketChecker;
   /** The person on this server the ticket's account is linked to, or null when it has no access here. */
   resolve(claims: TicketClaims): Promise<{ userId: string } | null>;
-  /** The Host header tunnelled requests carry: the address the browser loaded the app from. */
-  host: string;
   /**
    * This server's Ed25519 key. The account service holds its public half and names it in every
    * ticket (`hkey`); the server signs both fingerprints with it so the browser knows it reached
@@ -78,8 +84,6 @@ export interface GatewayOptions {
   hostKey: KeyObject;
   /** How long a proof holds before a fresh ticket is due, in seconds. */
   refreshS?: number;
-  /** The parts of the app this server offers; all of `SERVER_FEATURES` unless told otherwise. */
-  features?: readonly string[];
 }
 
 /**
@@ -107,7 +111,7 @@ export class TunnelGateway {
 
   /** Takes over a browser's connection. */
   accept(peer: TunnelPeer): void {
-    const s = new TunnelSession(peer, this.opts, () => this.sessions.delete(s));
+    const s = new TunnelSession(peer, this.opts, () => this.sessions.delete(s), null);
     this.sessions.add(s);
   }
 
@@ -140,6 +144,39 @@ export class TunnelGateway {
   }
 }
 
+/**
+ * Serves this computer's own way in (`tunnel/local.ts`): connections the access key already proved
+ * are the owner's, so they need no ticket, account or relay, and work on a server linked to none.
+ */
+export class LocalTunnelGateway {
+  private sessions = new Set<TunnelSession>();
+
+  constructor(private opts: TunnelServing) {}
+
+  get size() {
+    return this.sessions.size;
+  }
+
+  /**
+   * Takes over a connection on behalf of `userId`, the person the access key signs in as, with the
+   * page's languages for the Socket.IO connections opened in its name.
+   */
+  accept(peer: TunnelPeer, userId: string, language?: string): void {
+    const s = new TunnelSession(peer, this.opts, () => this.sessions.delete(s), userId);
+    s.language = language;
+    this.sessions.add(s);
+  }
+
+  /** A person changed on this server: their connections close, as on the account's way in. */
+  dropUser(userId: string, cutOff = true): void {
+    for (const s of [...this.sessions]) if (s.identity?.userId === userId) s.end(cutOff ? 'access' : null);
+  }
+
+  close(): void {
+    for (const s of [...this.sessions]) s.end('expired');
+  }
+}
+
 class TunnelSession {
   identity: TunnelIdentity | null = null;
   private readonly id = randomBytes(12).toString('base64url');
@@ -155,22 +192,33 @@ class TunnelSession {
   private over = false;
   private readonly hostPublic: string;
   /** The page's Accept-Language, for the Socket.IO connections opened in its name. */
-  private language: string | undefined;
+  language: string | undefined;
 
   constructor(
     private peer: TunnelPeer,
-    private opts: GatewayOptions,
+    private opts: TunnelServing & Partial<GatewayOptions>,
     private onEnd: () => void,
+    /** On the local way in, the person the access key proved; null where a ticket must prove it. */
+    private readonly local: string | null,
   ) {
-    this.hostPublic = createPublicKey(opts.hostKey).export({ format: 'jwk' }).x ?? '';
+    this.hostPublic = opts.hostKey ? (createPublicKey(opts.hostKey).export({ format: 'jwk' }).x ?? '') : '';
     peer.onChannel((ch) => this.channel(ch));
     peer.onClose(() => this.end(null));
+    if (local)
+      this.identity = { userId: local, accountUserId: '', sessionId: '', connection: this.id, local: true };
     // A browser that does not prove who it is within a ticket's life is let go.
-    this.refresh = setTimeout(() => this.end('expired'), 60_000);
+    else this.refresh = setTimeout(() => this.end('expired'), 60_000);
   }
 
   private channel(ch: TunnelChannel) {
     if (this.over) return ch.close();
+    if (ch.label === CHANNEL.ctl && !this.ctl && this.local) {
+      // Already proven: the page is told what this server offers, and nothing it sends is read.
+      this.ctl = ch;
+      ch.onClose(() => this.end(null));
+      send(ch, { t: 'local', v: TUNNEL_VERSION, features: [...(this.opts.features ?? SERVER_FEATURES)] });
+      return;
+    }
     if (ch.label === CHANNEL.ctl && !this.ctl) {
       this.ctl = ch;
       ch.onMessage((m) => {
@@ -194,14 +242,16 @@ class TunnelSession {
 
   private async auth(raw: string | Uint8Array) {
     if (this.over || !this.ctl) return;
+    const { checker, resolve, hostKey } = this.opts;
     try {
+      if (!checker || !resolve || !hostKey) throw new TunnelRefusal('ticket');
       let msg: CtlToServer;
       try {
         msg = CtlToServer.parse(JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw)));
       } catch {
         throw new TunnelRefusal('ticket');
       }
-      const claims = await this.opts.checker.check(msg.ticket);
+      const claims = await checker.check(msg.ticket);
       checkProof({
         claims,
         ticket: msg.ticket,
@@ -217,7 +267,7 @@ class TunnelSession {
         throw new TunnelRefusal('ticket');
       // A ticket naming another key would fail in the browser; say so here, where it is clear.
       if (claims.hkey !== this.hostPublic) throw new TunnelRefusal('ticket');
-      const local = await this.opts.resolve(claims);
+      const local = await resolve(claims);
       if (!local) throw new TunnelRefusal('access');
       if (was && was.userId !== local.userId) throw new TunnelRefusal('access');
       if (this.over) return;
@@ -240,7 +290,7 @@ class TunnelSession {
       send(this.ctl, {
         t: 'ok',
         refreshIn,
-        sig: sign(null, proof, this.opts.hostKey).toString('base64url'),
+        sig: sign(null, proof, hostKey).toString('base64url'),
         v: TUNNEL_VERSION,
         features: [...(this.opts.features ?? SERVER_FEATURES)],
       });
