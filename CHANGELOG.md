@@ -7,6 +7,14 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- The installer installs into a hosting panel. Run from a terminal without options, it asks where Leaf Bot goes: into
+  the Dokploy or Coolify it finds on the machine, into Docker without a panel, or straight onto the server without
+  Docker (`--dokploy`, `--coolify`, `--docker` and `--native` choose without the question). In a panel it makes the
+  panel's API key, lets you pick a project or name a new one, makes the app from the release's tag with its secrets,
+  a free port and bridge, AppArmor and the domain on the gateway, deploys it and waits, then sets up the egress
+  firewall and links the server to the account. `leafbot update` deploys the next release through the panel and keeps
+  the variables added there. Both panels are supported from their source code and tried against a stand-in API,
+  not yet on a real panel.
 - A server runs as much at once as its machine holds. The installer sizes the containers' memory, processors and
   processes, and the number of the bots' desktops, from the machine at every install and update
   (`LEAFBOT_SIZING=manual` keeps numbers set by hand), and the server works out from its own memory how many bot

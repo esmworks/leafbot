@@ -9,7 +9,12 @@ olabilir ya da Dokploy, Coolify gibi bir panel çalıştırıyor olabilir (bkz. 
 curl -fsSL https://raw.githubusercontent.com/esmworks/leafbot/main/docker/install.sh | sudo bash -s -- --lang tr
 ```
 
-`install.sh` sırasıyla:
+Komut bir terminalden ve seçeneksiz çalıştırılınca önce nereye kurulacağını sorar: makinede bulduğu Dokploy ya da
+Coolify paneline (bkz. "Panele kurulum"), panelsiz Docker'a ya da Docker'sız doğrudan sunucuya (bkz. "Docker'sız
+kurulum"). Cevap verecek kimse yoksa (cloud-init, `--yes`) Docker'a kurar. `--docker`, `--native`, `--dokploy` ya da
+`--coolify` soruyu atlar. Kurulu bir sunucu sormadan kendi kurulduğu yerde güncellenir.
+
+Docker'a kurarken `install.sh` sırasıyla:
 
 1. En son sürümü `/opt/leafbot` altına indirir ve işin geri kalanını o sürümün kendi betiğine bırakır.
 2. Docker'ı kurar (26 ya da sonrası gerekir).
@@ -35,6 +40,10 @@ bir sunucu güncellemede adını korur. Kendi alan adınız varsa önce DNS kayd
 | `--computer`           | Botların bilgisayarını açar (8 GB önerilir); `--no-computer` kapatır     |
 | `--no-web`             | Caddy'siz, web sayfasız kurar; `--web` Caddy'yi açar                     |
 | `--native`             | Docker'sız kurar (bkz. "Docker'sız kurulum"); `--docker` Docker'la kurar |
+| `--dokploy`            | Dokploy paneline uygulama olarak kurar (bkz. "Panele kurulum")           |
+| `--coolify`            | Coolify paneline uygulama olarak kurar (bkz. "Panele kurulum")           |
+| `--project AD`         | Panelde kurulacak proje; yoksa oluşturulur (varsayılan: `Leaf Bot`)      |
+| `--app AD`             | Paneldeki uygulamanın adı (varsayılan: `Leaf Bot`)                       |
 | `--access-key ANAHTAR` | Erişim anahtarını siz seçin (en az 24 karakter: harf, rakam, `- _ . ~`)  |
 | `--dir KLASÖR`         | Kurulum klasörü (varsayılan: `/opt/leafbot`)                             |
 | `--lang tr`            | İletiler Türkçe                                                          |
@@ -78,13 +87,52 @@ leafbot node dist/index.mjs login --code`, ardından `sudo leafbot restart`.
 
 `update` seçenek alır: `sudo leafbot update --computer` botların bilgisayarını sonradan açar.
 
+### Panele kurulum (Dokploy, Coolify)
+
+Makinede Dokploy ya da Coolify çalışıyorsa betik Leaf Bot'u o panele, panelin yönettiği bir uygulama olarak kurabilir.
+Sorudan panel seçilince (ya da `--dokploy` / `--coolify` ile) sırasıyla:
+
+1. Panelin API'si için bir anahtar oluşturur: Dokploy'da sahibin hesabına, panelin kendi veritabanına; Coolify'da
+   kök kullanıcıya, Coolify'ın kendi koduyla (API kapalıysa açar). Anahtar API'yi açmazsa siler ve panelde bir anahtar
+   oluşturup yapıştırmanızı ister (Dokploy: Settings > Profile > API/CLI; Coolify: Keys & Tokens > API tokens, `root`
+   yetkisiyle). Anahtar yalnızca root'un okuyabildiği `/opt/leafbot/docker/.env` içinde `LEAFBOT_PANEL_KEY` olarak
+   kalır.
+2. Paneldeki projeleri listeler: birini seçersiniz ya da yeni projenin adını yazarsınız. Sonra uygulamanın adını ve
+   web sayfası için bir alan adı sorar; alan adı boş kalırsa web sayfası olmaz, sunucuya Leaf Bot hesabınızdan
+   ulaşırsınız.
+3. Uygulamayı oluşturur: kaynak bu depo ve kurulan sürümün etiketi, dosya `docker/compose.yml`. Sürümün hazır
+   imajları varsa Dokploy derlemez, imajları indirir (`compose.images.yml`); Coolify şimdilik her yayında derler
+   (10–20 dakika).
+4. Ortam değişkenlerini yazar: erişim anahtarı ve öteki gizli değerler, makinedeki başka kurulumların kullanmadığı
+   bir port ve köprü, `LEAFBOT_APPARMOR`, kapsayıcıların boyutları; alan adı varsa `LEAFBOT_PUBLIC_URL`,
+   `COMPOSE_PROFILES=gateway` ve alan adı `gateway` servisinin `4319` portuna bağlanır (bkz. "Dokploy ve benzeri
+   paneller"). Sertifikayı panel alır.
+5. Yayınlar ve bitmesini bekler; sonra botların ağının beklenen köprüde olduğuna bakar. Panel ağın ayarını
+   değiştirmişse güvenlik duvarı o ağı tutamayacağı için uygulamayı durdurur ve kurulumu bitirmez.
+6. Güvenlik duvarı servisini (`leafbot-firewall-<uygulama>`) kurar, kurulum kodu varsa sunucuyu hesabınıza bağlar.
+
+Yarıda kalan bir kurulum yeniden çalıştırılınca aynı anahtar ve uygulamayla devam eder; ikinci bir uygulama
+oluşturmaz. `sudo leafbot update` yeni sürümün etiketini uygulamaya yazıp panelden yayınlar. Betiğin yazdığı
+değişkenler (anahtarlar, port, köprü, boyutlar, adres) her çalışmada `/opt/leafbot/docker/.env`'den yeniden yazılır;
+panelde eklediğiniz başka değişkenler (ör. `WEB_SEARCH_URL`) kalır. `leafbot status`, `logs`, `restart`, `login` ve
+`phone` panelin kapsayıcılarıyla çalışır; `compose`, `rollback`, `export` ve `import` panelde yoktur: yedek ve geri
+dönüş için panelin birim yedeklerini ya da uygulamadaki şifreli tam yedeği kullanın.
+
+Her klasörde bir kurulum olur. Aynı makineye ikinci bir sunucu kurmak için başka bir klasör verin
+(`--dir /opt/leafbot2`); `leafbot` komutu en son kurulanın klasörünü çalıştırır, öteki için
+`sudo bash /opt/leafbot/docker/install.sh --dir /opt/leafbot status` gibi kullanın.
+
+Dokploy (0.31) ve Coolify (4.x) desteği panellerin kaynak koduna göre yazıldı ve sahte bir API'yle denendi; henüz
+gerçek bir panelde denenmedi.
+
 ### Panelin olduğu sunucuda
 
 Bu bölüm 0.10.4'ten sonraki ilk sürümle gelir. Komut her zaman en son sürümü kurar; o sürüm çıkana kadar 80 ve 443
 doluyken kurulum durur ve `--no-web` tanınmaz.
 
-Dokploy, Coolify ya da bir web sunucusu (nginx, Apache) 80 ve 443 numaralı bağlantı noktalarını kullanıyorsa aynı
-komut (hesaptan kurulum koduyla olanı da) Leaf Bot'u o programın yanına, ona dokunmadan kurar:
+Dokploy, Coolify ya da bir web sunucusu (nginx, Apache) 80 ve 443 numaralı bağlantı noktalarını kullanıyorsa ve
+Docker'a kurulursa aynı komut (hesaptan kurulum koduyla olanı da) Leaf Bot'u o programın yanına, ona dokunmadan
+kurar:
 
 - Caddy başlatılmaz ve sunucunun web sayfası olmaz. Uygulama, telefon ve www.leafbot.app/bots sunucuya Leaf Bot
   hesabı üzerinden ulaşır; bunun için port açılmaz, alan adı da gerekmez. Bu yüzden `--domain` bu durumda kurulumu
@@ -590,6 +638,9 @@ Profil Ubuntu 24.04'te denendi. SELinux'un kapsayıcı politikası da bubblewrap
 bir sunucuda denenmedi.
 
 #### Dokploy ve benzeri paneller
+
+Dokploy ve Coolify'da aşağıdakileri `install.sh --dokploy` ya da `--coolify` kendisi yapar (bkz. "Panele kurulum");
+bu bölüm uygulamayı panelde elle kuranlar içindir.
 
 Önceki bir sürümden güncelliyorsanız önce "PostgreSQL'den taşıma"ya bakın: ilk yayında `COMPOSE_PROFILES`'a
 `postgres` eklenmelidir.
