@@ -20,6 +20,17 @@ import { z } from 'zod';
  */
 export const CHANNEL = { ctl: 'ctl', rt: 'rt', http: 'http' } as const;
 
+/**
+ * This computer's own way into its server, for the desktop app: the same channels over WebSockets on
+ * loopback instead of WebRTC, one WebSocket per channel, grouped into one connection by `peer` in
+ * the address. The access key comes as a second protocol, `key.<key>`, since a page's WebSocket
+ * cannot send headers; the server answers with `LOCAL_TUNNEL_PROTOCOL`. No relay, ticket or
+ * account takes part, so it works offline and on a server linked to no account.
+ */
+export const LOCAL_TUNNEL_PATH = '/api/tunnel/local';
+export const LOCAL_TUNNEL_PROTOCOL = 'leafbot-local';
+export const LOCAL_TUNNEL_KEY_PREFIX = 'key.';
+
 /** Socket.IO channels one connection may hold open; each reconnect opens a fresh one. */
 export const MAX_RT_CHANNELS = 4;
 
@@ -304,12 +315,21 @@ const Ok = z.object({
   v: z.number().int().nonnegative().optional(),
   features: z.array(FeatureName).max(64).optional(),
 });
+/**
+ * On the local way in (`LOCAL_TUNNEL_PATH`) the access key already proved who it is: the server says
+ * so once `ctl` opens, with what it offers, and asks for no proof or fresh ticket afterwards.
+ */
+const Local = z.object({
+  t: z.literal('local'),
+  v: z.number().int().nonnegative(),
+  features: z.array(FeatureName).max(64),
+});
 /** The proof was refused, or the connection is being closed; the channel closes after it. */
 const Denied = z.object({ t: z.literal('denied'), code: TunnelDenial });
 
 export const CtlToServer = Auth;
 export type CtlToServer = z.infer<typeof CtlToServer>;
-export const CtlToClient = z.discriminatedUnion('t', [Challenge, Ok, Denied]);
+export const CtlToClient = z.discriminatedUnion('t', [Challenge, Ok, Local, Denied]);
 export type CtlToClient = z.infer<typeof CtlToClient>;
 
 /**
