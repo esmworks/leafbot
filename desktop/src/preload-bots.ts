@@ -58,6 +58,14 @@ const local = {
     ipcRenderer.invoke('leafbot:local-connection'),
   /** Says whether the page shows this computer's server now, so its saved apps and links work. */
   shown: (on: boolean): Promise<void> => ipcRenderer.invoke('leafbot:local-shown', on),
+  /** Whether a link waits for this computer's server, so the page opens that one first. */
+  wanted: (): Promise<boolean> => ipcRenderer.invoke('leafbot:local-wanted'),
+  /** Calls `fn` when a link for this computer's server arrives while the page shows another one. */
+  onWanted: (fn: () => void): (() => void) => {
+    const listener = () => fn();
+    ipcRenderer.on('leafbot:local-wanted', listener);
+    return () => ipcRenderer.removeListener('leafbot:local-wanted', listener);
+  },
 };
 
 type InstalledApp = { id: string; name: string; desktop: boolean };
