@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { answerDesk, deskQuestion, DESK_ASK, DESK_REPLY, type DeskDeps } from './desk';
 
-function deps(over: Partial<DeskDeps> = {}): DeskDeps & { names: string[]; login: { on: boolean } } {
+function deps(
+  over: Partial<DeskDeps> = {},
+): DeskDeps & { names: string[]; login: { on: boolean }; forgotten: string[] } {
   const names: string[] = [];
   const login = { on: false };
+  const forgotten: string[] = [];
   return {
     names,
     login,
+    forgotten,
+    forgetBrowser: async (botId) => {
+      forgotten.push(botId);
+    },
     installCode: async (name) => {
       names.push(name);
       return 'ABCDE-FGHJK-LMNPQ-RSTUV';
@@ -53,6 +60,14 @@ describe('questions from this computer’s server', () => {
       openAtLogin: true,
     });
     expect(d.login.on).toBe(true);
+  });
+
+  it('forgets a removed bot’s browser storage, and needs the bot named', async () => {
+    const d = deps();
+    expect((await answerDesk({ id: 'g', op: 'forgetBrowser', botId: 'bot-1' }, d)).ok).toBe(true);
+    expect(d.forgotten).toEqual(['bot-1']);
+    expect((await answerDesk({ id: 'h', op: 'forgetBrowser' }, d)).ok).toBe(false);
+    expect(d.forgotten).toEqual(['bot-1']);
   });
 
   it('answers a failure with the same id', async () => {

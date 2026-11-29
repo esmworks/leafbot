@@ -77,6 +77,12 @@ export interface Config {
   personComputer: string | null;
   /** Chrome, Edge or Chromium program for the bots' browsers; null = bots have no browser. */
   browserPath: string | null;
+  /**
+   * The desktop app's own browser for the bots (`LEAFBOT_DESKTOP_BROWSER`, a WebSocket address on
+   * this computer the app gives the server it starts): each bot's browser is a hidden window of the
+   * app. Null when the server was not started by the app, or the app has none.
+   */
+  desktopBrowser: string | null;
   /** Chromium's own sandbox for web pages; turn off only where it cannot start (e.g. running as root). */
   browserSandbox: boolean;
   /** The ffmpeg program that encodes a page's frames into a video; null = bots make no page videos. */
@@ -239,6 +245,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
         ? env.LEAFBOT_PERSON_COMPUTER
         : null,
     browserPath: findBrowser(env),
+    desktopBrowser:
+      env.LEAFBOT_ON_USER_COMPUTER === '1' &&
+      /^ws:\/\/127\.0\.0\.1:\d+\/[0-9a-f]+$/.test(env.LEAFBOT_DESKTOP_BROWSER ?? '')
+        ? env.LEAFBOT_DESKTOP_BROWSER!
+        : null,
     browserSandbox: env.LEAFBOT_BROWSER_SANDBOX !== '0',
     ffmpegPath: findFfmpeg(env),
     maxBrowsers: 3,

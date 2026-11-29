@@ -78,6 +78,8 @@ import {
 import { islandBounds, islandShape, islandUrl, readIslandOn, writeIslandOn } from './island';
 import { claimQuickKey, isThreadId, quickBounds, quickUrl, readQuickOn, writeQuickOn } from './quick';
 import { ServerProcess } from './server-process';
+import { isBotContents } from './bot-browser/electron-host';
+import { startBotBrowserHost, type BotBrowserHost } from './bot-browser/host';
 import { APP_ID, bundleIdOf } from './local-build';
 import { endRtc, newDevice, nodeRtc, openServer, RELAY_URL, ServerLink } from './tunnel-link';
 import { compileCacheDir, pruneCompileCaches } from './compile-cache';
@@ -695,10 +697,24 @@ async function refreshAccountServers() {
   rebuildMenu();
 }
 
+/**
+ * The bots' browsers of this computer's server, inside this app (see bot-browser/host.ts); started
+ * once, with the first server. Null when it could not start: the server then starts browsers of
+ * its own, as it does without the app.
+ */
+let botBrowsers: Promise<BotBrowserHost | null> | null = null;
+const botBrowserHost = () =>
+  (botBrowsers ??= startBotBrowserHost((level, line) => log[level](`[bot browser] ${line}`)).catch((err) => {
+    log.warn('the bots browser host did not start', err);
+    return null;
+  }));
+
 async function startLocal() {
   // A server still stopping holds the port and the data folder. With none stopping the server
-  // starts before this returns, not a turn later, so the app's start can go on meanwhile.
+  // starts as soon as the bots' browsers have their address, so the app's start can go on meanwhile.
   if (localStopping) await localStopping;
+  if (server) return;
+  const browsers = await botBrowserHost();
   if (server) return;
   setStatus('status.serverStarting');
   const proc = new ServerProcess({
@@ -729,6 +745,8 @@ async function startLocal() {
       ...(helperSystem() && existsSync(personComputer())
         ? { LEAFBOT_PERSON_COMPUTER: personComputer() }
         : {}),
+      // The bots browse in this app's own Chromium, which sites see as a browser with a window.
+      ...(browsers ? { LEAFBOT_DESKTOP_BROWSER: browsers.url } : {}),
     },
   });
   server = proc;
@@ -747,6 +765,10 @@ async function startLocal() {
           rebuildMenu();
         },
         platform: process.platform,
+        forgetBrowser: async (botId) => {
+          const host = await botBrowserHost();
+          await host?.forget(botId);
+        },
       }).then((reply) => proc.post(reply));
       return;
     }
@@ -1809,6 +1831,8 @@ function hardenSessions() {
     cb(perm === 'media' && media.length > 0 && media.every((m) => m === 'audio'));
   });
   app.on('web-contents-created', (_e, contents) => {
+    // A bot's browser goes wherever its bot browses; its own rules are in bot-browser/.
+    if (isBotContents(contents)) return;
     contents.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//.test(url)) void shell.openExternal(url);
       return { action: 'deny' };
