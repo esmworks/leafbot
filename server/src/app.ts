@@ -1026,6 +1026,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       sendToThread(e.threadId, (to) => to.emit('refresh', e));
     else if (e.scope === 'threads' || e.scope === 'tables' || e.scope === 'actions')
       void toBotPeople(e.botId).then((to) => to.emit('refresh', e));
+    else if (e.scope === 'reads') toPeople([e.userId]).emit('refresh', e);
     else io.emit('refresh', e);
   });
   bus.on('delta', (e) => sendToThread(e.threadId, (to) => to.emit('delta', e)));

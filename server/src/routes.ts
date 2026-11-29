@@ -1060,7 +1060,41 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     return { ok: true };
   });
   app.get('/api/bots/:id/audit', async (req) => s.tools.auditFor(IdParams.parse(req.params).id));
-  app.get('/api/summaries', async (req) => s.threads.summaries(await s.access.summaryScope(me(req))));
+  app.get('/api/summaries', async (req) =>
+    s.reads.attach(me(req).userId, await s.threads.summaries(await s.access.summaryScope(me(req)))),
+  );
+  // Marks bots read up to the reply the person had in front of them, or back to unread (null), for
+  // every device of theirs. Bots they no longer reach are passed over.
+  app.post('/api/reads', async (req) => {
+    const body = z
+      .object({
+        marks: z
+          .array(
+            z.object({
+              botId: z.string().min(1).max(64),
+              at: z.string().datetime({ offset: true }).nullable(),
+            }),
+          )
+          .max(500),
+      })
+      .parse(req.body);
+    const { userId } = me(req);
+    const reach = new Set(await s.access.botIds(me(req)));
+    const changed = await s.reads.mark(
+      userId,
+      body.marks
+        .filter((m) => reach.has(m.botId))
+        .map((m) => ({ botId: m.botId, at: m.at ? new Date(m.at) : null })),
+    );
+    if (changed.length) {
+      s.ctx.bus.refresh({ scope: 'reads', userId });
+      const read = body.marks.filter((m) => m.at && changed.includes(m.botId)).map((m) => m.botId);
+      void s.push
+        .readElsewhere(userId, read)
+        .catch((err) => req.log.warn({ err }, 'could not update phone counts'));
+    }
+    return { ok: true };
+  });
   app.get('/api/search', async (req) => {
     const q = z
       .object({
