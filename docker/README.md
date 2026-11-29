@@ -69,6 +69,28 @@ başlatır (durdurulmuş bir sunucu bağlanır ama durmuş kalır). Ardından he
 açmadan ve sunucuya ayrı bir adres vermeden ulaşırsınız. Gelen kod yanlışsa yeniden yazılır; boş bırakıp Enter'a
 basmak yeni bir kod gönderir.
 
+### Masaüstü uygulamasının kurulum botu
+
+Masaüstü uygulamasındaki "Sunucu kurulumu" botu bu betiği sunucuya SSH ile bağlanıp çalıştırır. SSH girişi sohbetteki
+bir kartta alınır ve uygulamanın kasasında şifreli saklanır; yapay zekâ onu görmez. Sunucuda bir şey değiştiren her
+adım ayrı bir onay kartı açar. Bot betiğin şu komutlarını kullanır; elle de çalıştırılabilirler:
+
+```bash
+sudo bash install.sh detect                    # yalnızca okur ve tek satır JSON yazar
+sudo bash install.sh panel-projects --dokploy  # panelin API anahtarını oluşturur, projeleri JSON yazar (ya da --coolify)
+sudo bash install.sh grant-access 'ssh-ed25519 AAAA… leafbot-desktop'
+```
+
+- `detect` sistemi ve sürümünü, belleği, işlemciyi, boş diski, Docker'ı, bulunan panelleri, 80 ve 443'ün dolu olup
+  olmadığını ve `/opt/leafbot*` altındaki kurulumları yazar; bot sorularını buna göre sorar.
+- `panel-projects` panelin anahtarını kurulumun kullanacağı yere kaydeder; ardından gelen panel kurulumu onu kullanır.
+- `grant-access` kurulumdan sonra çalışır. `leafbot-admin` kullanıcısını parolasız açar, anahtarı onun
+  `~/.ssh/authorized_keys` dosyasına `command="/usr/local/bin/leafbot-admin-ssh",restrict` ile koyar ve
+  `/etc/sudoers.d/leafbot-admin-<proje>` dosyasına yalnızca o kurulumun `leafbot status`, `update`, `restart`, `logs`
+  ve `detect` komutlarını yazar (dosya `visudo -c` ile denenir). Uygulama bu anahtarla bağlanabildiğini gördükten
+  sonra root girişini kasasından siler. Erişimi geri almak için anahtarın satırını `authorized_keys`'ten ve sudoers
+  dosyasını silin.
+
 ### Hesaptan kurulum kodu ile
 
 www.leafbot.app'te hesabınızın "Sunucu ekle" sayfası, aynı kurulum komutunu bir kurulum koduyla verir:
