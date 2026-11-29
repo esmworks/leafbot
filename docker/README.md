@@ -75,6 +75,9 @@ dist/index.mjs login --code` ve ardından `sudo leafbot restart`.
 
 ### Panelin olduğu sunucuda
 
+Bu bölüm 0.10.4'ten sonraki ilk sürümle gelir. Komut her zaman en son sürümü kurar; o sürüm çıkana kadar 80 ve 443
+doluyken kurulum durur ve `--no-web` tanınmaz.
+
 Dokploy, Coolify ya da bir web sunucusu (nginx, Apache) 80 ve 443 numaralı bağlantı noktalarını kullanıyorsa aynı
 komut (hesaptan kurulum koduyla olanı da) Leaf Bot'u o programın yanına, ona dokunmadan kurar:
 
@@ -84,6 +87,12 @@ komut (hesaptan kurulum koduyla olanı da) Leaf Bot'u o programın yanına, ona 
 - Sunucu daha önce hiç başlamadıysa, makinedeki başka kurulumların kullanmadığı bir port (`127.0.0.1:4319`, doluysa
   4329, 4339, …) ve köprü (`leafbot0`, doluysa `leafbot1`, …) seçer ve bunları `docker/.env`'e yazar. Panelden
   kurulmuş başka Leaf Bot sunucuları olan bir makinede de böyle çakışmaz.
+- Makinede 3478'de dinleyen bir TURN sunucusu (coturn) varsa güvenlik duvarı botların kapsayıcılarına onun portlarını
+  açar (`udp/3478 tcp/3478 udp/49152:65535`); yoksa sunucu TURN'e ulaşamaz ve tarayıcılar ona bağlanamaz. Değer
+  `docker/.env` içinde `LEAFBOT_HOST_PORTS` olarak saklanır; coturn başka bir aralık kullanıyorsa onu yazıp
+  `sudo leafbot update` çalıştırın.
+- Güvenlik duvarı servisi `leafbot-firewall`'dır; `COMPOSE_PROJECT_NAME` verilmiş bir kurulumunki
+  `leafbot-firewall-<proje>`'dir, böylece aynı makinedeki iki kurulum birbirinin servisini ezmez.
 - Kurulum klasörü `/opt/leafbot`'tur ve panel bu kurulumu görmez; güncelleme panelden değil `sudo leafbot update` ile
   yapılır.
 
