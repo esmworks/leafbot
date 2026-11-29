@@ -2,7 +2,16 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { islandBounds, islandShape, islandUrl, readIslandOn, writeIslandOn } from './island';
+import {
+  islandBounds,
+  islandServerShown,
+  islandShape,
+  islandUrl,
+  readIsland,
+  readIslandOn,
+  writeIsland,
+  writeIslandOn,
+} from './island';
 
 const screen = (y: number, bar: number, x = 0) => ({
   bounds: { x, y, width: 1512, height: 982 },
@@ -47,6 +56,12 @@ describe('islandUrl', () => {
       'http://127.0.0.1:4319/?island=1&bar=24',
     );
   });
+
+  it('keeps the path of the page of the account servers, on the app scheme', () => {
+    expect(islandUrl('leafbot-app://bots/bots/', { bar: 37, notch: true })).toBe(
+      'leafbot-app://bots/bots/?island=1&bar=37&notch=1',
+    );
+  });
 });
 
 describe('the on and off setting', () => {
@@ -60,6 +75,43 @@ describe('the on and off setting', () => {
       expect(readIslandOn(dir)).toBe(true);
       writeFileSync(join(dir, 'island.json'), '{');
       expect(readIslandOn(dir)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the servers the strip shows', () => {
+  it('shows every server until one is turned off, and keeps the choices with the on and off', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'island-'));
+    try {
+      const first = readIsland(dir);
+      expect(islandServerShown(first, 'a')).toBe(true);
+      writeIsland(dir, { ...first, servers: { a: false } });
+      writeIslandOn(dir, false);
+      const later = readIsland(dir);
+      expect(later.on).toBe(false);
+      expect(islandServerShown(later, 'a')).toBe(false);
+      expect(islandServerShown(later, 'b')).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves out servers added later when the person says so, but not those chosen', () => {
+    const setting = { on: true, servers: { a: true }, newServers: false };
+    expect(islandServerShown(setting, 'a')).toBe(true);
+    expect(islandServerShown(setting, 'b')).toBe(false);
+  });
+
+  it('drops choices that are not yes or no', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'island-'));
+    try {
+      writeFileSync(
+        join(dir, 'island.json'),
+        JSON.stringify({ servers: { a: 'no', b: false }, newServers: 1 }),
+      );
+      expect(readIsland(dir)).toEqual({ on: true, servers: { b: false }, newServers: true });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

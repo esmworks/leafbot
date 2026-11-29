@@ -116,6 +116,10 @@ async function discover(hereName: string): Promise<Start> {
   // A link to one of this computer's chats waits for its server: that one opens first.
   if (here && (await desktop?.local?.wanted?.().catch(() => false)))
     return { at: 'servers', servers, pick: here.entry };
+  // So does a conversation opened from the strip on an account server.
+  const wantedId = await desktop?.local?.wantedServer?.().catch(() => null);
+  const wanted = wantedId ? servers.find((s) => s.id === wantedId) : undefined;
+  if (wanted) return { at: 'servers', servers, pick: wanted };
   const named = namedServer();
   forgetNamed();
   // This computer's server named by its id at the account opens on loopback all the same.
@@ -215,7 +219,7 @@ export function BotsApp() {
             openServer(server, ended).then((tunnel) => {
               if (!current()) return tunnel.close();
               setTunnel(tunnel);
-              void desktop?.local?.shown?.(tunnel.local);
+              void desktop?.local?.shown?.(tunnel.local, server.id);
               setView({ at: 'open', servers, server, tunnel });
             }),
           current,
@@ -231,7 +235,7 @@ export function BotsApp() {
           leave();
           opened = true;
           setTunnel(tunnel);
-          void desktop?.local?.shown?.(tunnel.local);
+          void desktop?.local?.shown?.(tunnel.local, server.id);
           appStarting();
           // What the server's screens showed last is drawn at once and read again behind it.
           restoreKept(qc, copy);
@@ -346,6 +350,22 @@ export function BotsApp() {
         const tunnel = v.at === 'open' ? v.tunnel : null;
         leave();
         open(v.servers, here);
+        tunnel?.close();
+      }),
+    [leave, open],
+  );
+  // A conversation opened from the strip on an account server the page does not show: it moves
+  // there, and the app takes the conversation once it starts on it.
+  useEffect(
+    () =>
+      desktop?.local?.onServerWanted?.((id) => {
+        const v = viewNow.current;
+        if (!('servers' in v)) return;
+        const wanted = v.servers.find((s) => s.id === id);
+        if (!wanted || ('server' in v && v.server.id === id)) return;
+        const tunnel = v.at === 'open' ? v.tunnel : null;
+        leave();
+        open(v.servers, wanted);
         tunnel?.close();
       }),
     [leave, open],
