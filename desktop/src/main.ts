@@ -75,6 +75,7 @@ import {
   writeCommandsOn,
   writeMacOn,
 } from './mac-bridge';
+import { islandBounds, islandShape, islandUrl, readIslandOn, writeIslandOn } from './island';
 import { claimQuickKey, isThreadId, quickBounds, quickUrl, readQuickOn, writeQuickOn } from './quick';
 import { ServerProcess } from './server-process';
 import { endRtc, newDevice, nodeRtc, openServer, RELAY_URL, ServerLink } from './tunnel-link';
@@ -171,6 +172,8 @@ let win: BrowserWindow | null = null;
 let quickWin: BrowserWindow | null = null;
 /** The global shortcut that opens it, or null when another app holds every one we try. */
 let quickKey: string | null = null;
+/** The strip at the top of the screen with what waits on the person; see `island.ts`. */
+let islandWin: BrowserWindow | null = null;
 let tray: Tray | null = null;
 /** This computer's own server, while it runs. */
 let server: ServerProcess | null = null;
@@ -399,6 +402,10 @@ async function boot() {
   registerLinks();
   createTray();
   registerQuickKey();
+  // The strip follows the main display: a display plugged in or out, or its menu bar changing.
+  screen.on('display-added', () => placeIsland());
+  screen.on('display-removed', () => placeIsland());
+  screen.on('display-metrics-changed', () => placeIsland());
   watchForUpdates();
   await connect(local);
   void offerMove();
@@ -710,6 +717,7 @@ async function startLocal() {
     // The page opens this computer's server again by itself, asking where it is now.
     localOrigin = url;
     setStatus('status.running');
+    placeIsland(true);
   });
   proc.on('exit', (e: { expected: boolean }) => {
     if (!e.expected && server === proc) setStatus('status.restarting');
@@ -731,6 +739,7 @@ async function startLocal() {
     localOrigin = url;
     localKey = readFileSync(join(dataDir, 'access-key'), 'utf8').trim();
     setStatus('status.running');
+    syncIsland();
     watchLocalWork();
     // Started from an app's launcher: that app opens, in its own window, rather than the chat.
     if (pendingApp) openLaunchedApp(pendingApp);
@@ -767,8 +776,9 @@ async function startLocal() {
 async function stopLocal() {
   const proc = server;
   server = null;
-  // The quick window and saved apps' windows are pages of this computer's server.
+  // The quick window, the strip and saved apps' windows are pages of this computer's server.
   closeQuick();
+  closeIsland();
   closeAppWindows();
   localOrigin = null;
   localKey = null;
@@ -1274,6 +1284,108 @@ function closeQuick() {
   quickWin = null;
 }
 
+/**
+ * Shows the strip at the top of the main display when it may be there: on a Mac, signed in, with
+ * this computer's server running (it is a page of that server) and not turned off in the menu.
+ * Otherwise it goes. Called again whenever one of those changes; an open strip is left as it is.
+ */
+function syncIsland() {
+  const may = process.platform === 'darwin' && !!localOrigin && !!accountToken && readIslandOn(userData);
+  if (!may) return closeIsland();
+  if (islandWin && !islandWin.isDestroyed()) return;
+  const display = screen.getPrimaryDisplay();
+  const w = new BrowserWindow({
+    ...islandBounds(display),
+    // A panel takes the keyboard when clicked without bringing the app to the front, and floats
+    // over full-screen apps.
+    type: 'panel',
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    show: false,
+    // The first click on the shape opens it; without this a Mac only brings the window forward.
+    acceptFirstMouse: true,
+    // A Mac keeps windows below the menu bar unless they may lie outside the visible screen.
+    enableLargerThanScreen: true,
+    title: 'Leaf Bot',
+    webPreferences: {
+      preload: join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: true,
+    },
+  });
+  // Above the menu bar, under the menus it opens.
+  w.setAlwaysOnTop(true, 'status');
+  // On every desktop and over full-screen apps; without skipping the transform the Dock icon would
+  // blink each time this is set.
+  w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  // Clicks pass through until the page says the pointer is over the shape. Each new page starts so
+  // again, and a page that crashed cannot leave a window that swallows clicks over the menu bar.
+  const passThrough = () => {
+    if (!w.isDestroyed()) w.setIgnoreMouseEvents(true, { forward: true });
+  };
+  passThrough();
+  // Each load is out of sight until the page has made itself see-through again.
+  w.webContents.on('did-start-loading', () => {
+    passThrough();
+    if (!w.isDestroyed()) w.hide();
+  });
+  w.webContents.on('render-process-gone', () => {
+    passThrough();
+    // Loaded again after a moment, so a page that keeps crashing does not spin.
+    setTimeout(() => {
+      if (!w.isDestroyed() && localOrigin) void w.loadURL(islandUrl(localOrigin, islandShape(display)));
+    }, 5000).unref();
+  });
+  w.on('blur', () => {
+    passThrough();
+    if (!w.isDestroyed()) w.webContents.send('leafbot:island-blur');
+  });
+  w.on('close', (e) => {
+    if (!quitting) e.preventDefault();
+  });
+  w.on('closed', () => {
+    if (islandWin === w) islandWin = null;
+  });
+  w.webContents.on('context-menu', (_e, params) => showContextMenu(w, params));
+  // Shown once the page has made itself see-through (its first word over the bridge), so a page
+  // still loading never stands as a block over the menu bar; then without taking the keyboard.
+  void w.loadURL(islandUrl(localOrigin!, islandShape(display)));
+  islandWin = w;
+}
+
+/**
+ * Moves the strip to the main display as it is now, and redraws it for that display's menu bar.
+ * `reload` loads the page again even when nothing about the display changed: after the server
+ * restarted, whose connection the page does not get back by itself.
+ */
+function placeIsland(reload = false) {
+  const w = islandWin;
+  if (!w || w.isDestroyed() || !localOrigin) return;
+  const display = screen.getPrimaryDisplay();
+  w.setBounds(islandBounds(display));
+  const url = islandUrl(localOrigin, islandShape(display));
+  if (reload || w.webContents.getURL() !== url) void w.loadURL(url);
+}
+
+function closeIsland() {
+  if (islandWin && !islandWin.isDestroyed()) {
+    quitting = true;
+    islandWin.close();
+    quitting = false;
+  }
+  islandWin = null;
+}
+
 /** The pages this app shows: this computer's own server's, and the page of the account's servers. */
 function isAppOrigin(url: string) {
   const at = pageOrigin(url);
@@ -1303,7 +1415,12 @@ function fromLocalPage(e: IpcMainInvokeEvent) {
     return false;
   }
   if (quickWin && !quickWin.isDestroyed() && e.sender === quickWin.webContents) return true;
+  if (fromIsland(e)) return true;
   return [...appWindows.values()].some((w) => !w.isDestroyed() && w.webContents === e.sender);
+}
+/** From the strip at the top of the screen. */
+function fromIsland(e: IpcMainInvokeEvent) {
+  return !!islandWin && !islandWin.isDestroyed() && e.sender === islandWin.webContents;
 }
 /** From a saved app's own window, showing the page of this computer's server. */
 function fromLocalAppWindow(e: IpcMainInvokeEvent) {
@@ -1370,6 +1487,25 @@ function registerIpc() {
     if (!fromLocalPage(e) || !isThreadId(id)) return;
     quickWin?.hide();
     openLink({ kind: 'thread', id });
+  });
+  // The strip takes clicks only where its shape is.
+  ipcMain.handle('leafbot:island-pointer', (e, over: unknown) => {
+    if (!fromIsland(e) || !islandWin) return;
+    if (!islandWin.isVisible()) {
+      islandWin.showInactive();
+      // Placed again once shown: a Mac moves a window shown at the top edge down below the bar.
+      islandWin.setBounds(islandBounds(screen.getPrimaryDisplay()));
+    }
+    if (over === true) islandWin.setIgnoreMouseEvents(false);
+    else islandWin.setIgnoreMouseEvents(true, { forward: true });
+  });
+  // Folded again, the strip gives the keyboard back to the app in front: put away and shown again
+  // without taking it, the window stops being the one that types.
+  ipcMain.handle('leafbot:island-release', (e) => {
+    const w = islandWin;
+    if (!fromIsland(e) || !w || !w.isFocused()) return;
+    w.hide();
+    w.showInactive();
   });
   ipcMain.handle('leafbot:quick-key', (e) => (fromLocalPage(e) || fromBotsPage(e) ? quickKey : null));
   // The page of this computer's server offers the way to the account's servers, which the window
@@ -1793,6 +1929,7 @@ function setAccountSession(token: string | null) {
     closeQuick();
     closeAppWindows();
   }
+  syncIsland();
   void link?.signInChanged();
   void refreshAccountServers();
   if (win && !win.isDestroyed()) win.webContents.send('leafbot:account-changed');
@@ -2131,6 +2268,19 @@ function rebuildMenu() {
           registerQuickKey();
         },
       },
+      ...(process.platform === 'darwin'
+        ? [
+            {
+              label: t('menu.island'),
+              type: 'checkbox' as const,
+              checked: readIslandOn(userData),
+              click: (item: Electron.MenuItem) => {
+                writeIslandOn(userData, item.checked);
+                syncIsland();
+              },
+            },
+          ]
+        : []),
       { type: 'separator' },
       { label: t(status.key, status.params), enabled: false },
       ...serverMenu(),
