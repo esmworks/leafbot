@@ -134,7 +134,9 @@ describe.skipIf(!enabled)('gerçek Claude: hafıza ölçüm seti', () => {
 
   it('tidy-up merges two notes that say the same thing', async () => {
     const b = await bot('Derli');
-    const write = (content: string) => api('POST', '/api/memory', { scope: 'bot', botId: b.id, content });
+    // The bot's own notes: the tidy-up reads a person's, and never changes them.
+    const write = (content: string) =>
+      s.services.memory.create({ scope: 'bot', botId: b.id, content, source: `bot:${b.id}` });
     // Five or more notes in one set: fewer are not looked at.
     await write('Kullanıcı kahveyi sütsüz ve şekersiz içer.');
     await write('Kullanıcı sade kahve sever; süt ve şeker istemez.');
