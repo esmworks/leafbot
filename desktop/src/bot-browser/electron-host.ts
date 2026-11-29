@@ -203,6 +203,8 @@ export class ElectronBotBrowser implements BotBrowser {
   private proxySet: Promise<void>;
   private p: Prepared;
   private listener: Listener | null = null;
+  /** The tab whose window the person was shown, until it hides again. */
+  private shown: WindowTab | null = null;
 
   constructor(
     readonly botId: string,
@@ -262,14 +264,19 @@ export class ElectronBotBrowser implements BotBrowser {
     }));
     wc.on('did-create-window', (child) => {
       void this.adopt(child, tab.targetId)
-        .then((t) => this.listener?.tabOpened(t))
+        .then((t) => {
+          this.listener?.tabOpened(t);
+          // While the person has the window, a sign-in pop-up it opens is theirs to see too.
+          if (this.shown?.win.isVisible() && !child.isDestroyed()) child.show();
+        })
         .catch(() => child.destroy());
     });
-    // A window the person was shown hides again when they close it; the bot's tab stays.
+    // The window the person was shown hides again when they close it; the bot's tab stays. Any
+    // other window (a pop-up that closes itself once signed in) closes for real.
     win.on('close', (e) => {
-      if (tab.closing || quitting || !win.isVisible()) return;
+      if (tab !== this.shown || tab.closing || quitting || !win.isVisible()) return;
       e.preventDefault();
-      win.hide();
+      this.hideAll();
       this.listener?.windowHidden();
     });
     win.on('closed', () => {
@@ -324,6 +331,7 @@ export class ElectronBotBrowser implements BotBrowser {
   async showWindow(targetId: string | undefined) {
     const tab = this.open.find((t) => t.targetId === targetId) ?? this.open.at(-1);
     if (!tab || tab.win.isDestroyed()) throw new Error('No tab to show');
+    this.shown = tab;
     tab.win.setContentSize(VIEWPORT.width, VIEWPORT.height);
     tab.win.center();
     tab.win.show();
@@ -332,6 +340,11 @@ export class ElectronBotBrowser implements BotBrowser {
   }
 
   async hideWindow() {
+    this.hideAll();
+  }
+
+  private hideAll() {
+    this.shown = null;
     for (const t of this.open) if (!t.win.isDestroyed() && t.win.isVisible()) t.win.hide();
   }
 
