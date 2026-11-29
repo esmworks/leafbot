@@ -88,6 +88,11 @@ import { launchMark, launchSpan } from './launch-timings';
 export interface ServerOptions {
   /** Replace every engine (tests). */
   engine?: Engine;
+  /**
+   * Put the skills the server ships in place as it starts; on unless turned off. Tests leave them
+   * out unless they look at them, so a bot's skills and prompt hold only what the test made.
+   */
+  builtInSkills?: boolean;
   clock?: () => Date;
   logger?: boolean;
   /**
@@ -1023,6 +1028,17 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       console.warn(`Could not start ${what}: ${String(err)}`);
     }
   };
+  if (opts.builtInSkills !== false) {
+    await begin('built-in skills', async () => {
+      const t = translator(await services.settings.locale());
+      await services.skills.seedBuiltIn('server-setup', {
+        name: t('skill.serverSetup.name'),
+        description: t('skill.serverSetup.description'),
+        body: t('skill.serverSetup.body'),
+        reason: t('skill.serverSetup.newVersion'),
+      });
+    });
+  }
   await begin('turn recovery', () => services.turns.recover());
   await begin('request recovery', () => services.jobs.recover());
   await begin('routine recovery', () => services.routines.recover());

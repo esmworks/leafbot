@@ -235,6 +235,14 @@ export class ServerProcess extends EventEmitter {
     super();
   }
 
+  /** Sends the running server a message on its IPC channel; false when none runs. */
+  post(message: unknown): boolean {
+    const child = this.child;
+    if (!child?.connected) return false;
+    child.send(message as Parameters<typeof child.send>[0]);
+    return true;
+  }
+
   get running() {
     return !!this.child && this.child.exitCode === null;
   }

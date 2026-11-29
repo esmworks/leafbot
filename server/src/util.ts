@@ -37,6 +37,7 @@ export type NotFoundKind =
   | 'job'
   | 'vault'
   | 'skill'
+  | 'remoteServer'
   | 'apiKey'
   | 'canaryAlarm'
   | 'apiSource'

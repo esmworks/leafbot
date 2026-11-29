@@ -22,6 +22,9 @@ import { toBot, toGroup } from './mappers';
 
 type Tx = Parameters<Parameters<Ctx['db']['transaction']>[0]>[0];
 
+/** Where the setup bot's id is kept (see `setupBot`). */
+const SETUP_BOT = 'setup-bot';
+
 export class BotService {
   constructor(private ctx: Ctx) {}
 
@@ -67,6 +70,25 @@ export class BotService {
   }
 
   /** A new bot of `ownerUserId`'s, shared with nobody else yet. */
+  /**
+   * The desktop app's setup bot, made the first time it is asked for and the same one after, so
+   * it remembers the servers it installed and looks after them later. One archived or deleted is
+   * made again.
+   */
+  async setupBot(make: () => BotCreate, ownerUserId: string): Promise<{ bot: Bot; made: boolean }> {
+    const [kept] = await this.ctx.db.select().from(schema.kv).where(eq(schema.kv.key, SETUP_BOT));
+    if (typeof kept?.value === 'string') {
+      const bot = await this.get(kept.value).catch(() => null);
+      if (bot && !bot.archivedAt) return { bot, made: false };
+    }
+    const bot = await this.create(make(), ownerUserId);
+    await this.ctx.db
+      .insert(schema.kv)
+      .values({ key: SETUP_BOT, value: bot.id })
+      .onConflictDoUpdate({ target: schema.kv.key, set: { value: bot.id } });
+    return { bot, made: true };
+  }
+
   async create(input: BotCreate, ownerUserId: string = OWNER_ID): Promise<Bot> {
     if (input.groupId) await this.getGroup(input.groupId);
     this.checkProjectDir(input.projectDir);
@@ -76,6 +98,17 @@ export class BotService {
       .insert(schema.bots)
       .values({ id: newId(), ...input, ownerUserId, pinned: input.isManager, position: (last?.n ?? -1) + 1 })
       .returning();
+    // The skills the server ships are on for a new bot; the person may turn one off.
+    const shipped = await this.ctx.db
+      .select({ id: schema.skills.id })
+      .from(schema.skills)
+      .where(isNotNull(schema.skills.builtIn));
+    if (shipped.length) {
+      await this.ctx.db
+        .insert(schema.botSkills)
+        .values(shipped.map((k) => ({ botId: row!.id, skillId: k.id })))
+        .onConflictDoNothing();
+    }
     this.ctx.bus.refresh({ scope: 'bots' });
     return toBot(row!);
   }

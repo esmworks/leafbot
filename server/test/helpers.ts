@@ -68,7 +68,13 @@ export const testGitAuthor: GitAuthorLookup = async (token) => {
 
 export async function testServer(
   overrides: Partial<Config> = {},
-  opts: { engine?: Engine; claudeExecutable?: string | null; gitAuthor?: GitAuthorLookup } = {},
+  opts: {
+    engine?: Engine;
+    claudeExecutable?: string | null;
+    gitAuthor?: GitAuthorLookup;
+    /** The skills the server ships; left out unless a test looks at them. */
+    builtInSkills?: boolean;
+  } = {},
 ): Promise<TestServer> {
   const dataDir = mkdtempSync(join(tmpdir(), 'leafbot-test-'));
   const pg = await freshDatabase();
@@ -104,6 +110,7 @@ export async function testServer(
     // No test runs the real Claude Code sign-in; its own tests hand it a stand-in.
     claudeExecutable: opts.claudeExecutable ?? null,
     gitAuthor: opts.gitAuthor ?? testGitAuthor,
+    builtInSkills: opts.builtInSkills ?? false,
   });
   // A model-written title would replace the first message's words that many tests read back; the
   // naming's own tests turn it on.

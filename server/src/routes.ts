@@ -161,7 +161,7 @@ import { PLAIN_PAGE_POLICY } from './csp';
 import { hiddenFromLibrary } from './library';
 import { translator } from './i18n';
 import { schema } from './db';
-import type { AccountStatus, ModelTest } from './engine/types';
+import { toolPermName, type AccountStatus, type ModelTest } from './engine/types';
 import type { Services } from './services';
 import { clientMetadata, clientMetadataUrlFor, OAUTH_CLIENT_PATH } from './connections/client';
 import { OAUTH_CALLBACK_PATH, oauthRedirectUrl } from './services/connections';
@@ -348,6 +348,25 @@ function teachComputerError(err: unknown): Error {
   } as const;
   return new HttpError(409, key[err.code as keyof typeof key] ?? 'error.teachComputerLost');
 }
+
+/** What the setup bot works with: the server tools, its skill, and talking to the person. */
+const SETUP_BOT_TOOLS = [
+  'server_list',
+  'server_connect',
+  'server_check',
+  'server_panel_projects',
+  'server_install',
+  'server_job',
+  'server_leafbot',
+  'server_command',
+  'server_restrict',
+  'server_forget',
+  'this_computer',
+  'skill_read',
+  'ask_user',
+  'show_card',
+  'plan_update',
+];
 
 export function registerRoutes(app: FastifyInstance, d: Deps) {
   const s = d.services;
@@ -869,6 +888,42 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     await s.access.checkPlace(me(req), body.groupId, me(req).userId, true);
     const bot = await s.bots.create(body, me(req).userId);
     return leveled(req, bot.instructionsUrl ? await s.instructionDocs.check(bot.id) : bot);
+  });
+  // The desktop app's setup bot, which installs Leaf Bot on this computer, a server or a panel over
+  // SSH (see tools/servers.ts). Only on the desktop's own server, for those who look after it; its
+  // tools are the server ones, and it asks before every step.
+  app.post('/api/setup-bot', async (req) => {
+    if (!s.ctx.config.onUserComputer) throw notFound('bot');
+    if (!managesServer(me(req).role)) throw new HttpError(403, 'error.adminOnly');
+    const t = translator(await s.settings.locale());
+    const settings = await s.settings.all();
+    const { bot, made } = await s.bots.setupBot(
+      () =>
+        BotCreate.parse({
+          name: t('setupBot.name'),
+          description: t('setupBot.description'),
+          instructions: t('setupBot.instructions'),
+          ...newBotEngine(settings),
+          permissionMode: 'ask',
+          internet: false,
+          toolSelection: {
+            only: true,
+            allow: SETUP_BOT_TOOLS.map((name) => toolPermName({ name })),
+            exclude: [],
+          },
+        }),
+      me(req).userId,
+    );
+    const thread = await s.threads.main(bot.id, me(req).userId);
+    if (made) {
+      await s.threads.addMessage({
+        threadId: thread.id,
+        role: 'assistant',
+        author: `bot:${bot.id}`,
+        text: t('setupBot.greeting'),
+      });
+    }
+    return { bot, threadId: thread.id };
   });
   // Moves the existing bots to what new bots start with, while its provider can still be reached
   // the way the engine reaches it: a key, a sign-in with a plan, or an endpoint that takes none.

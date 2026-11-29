@@ -1317,6 +1317,41 @@ export const connectionSignins = pgTable('connection_signins', {
 });
 
 /** Written instructions for a kind of task; a bot reads one when its task calls for it. */
+/**
+ * Servers a person gave the desktop app over SSH, for the setup bot to install Leaf Bot on and look
+ * after. The login (a password or a private key) is sealed with the vault key and bound to the row
+ * and its address; it reaches no bot, only the SSH connection the server makes itself. After the
+ * install it is replaced by a key of the app's own that can run only a few leafbot commands.
+ */
+export const remoteServers = pgTable(
+  'remote_servers',
+  {
+    id: text('id').primaryKey(),
+    /** Who gave it; it is listed in their conversations only. */
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    host: text('host').notNull(),
+    port: integer('port').notNull().default(22),
+    username: text('username').notNull(),
+    /** The host key's fingerprint the person confirmed (`SHA256:…`); another one is refused. */
+    hostKey: text('host_key').notNull(),
+    /** `password` or `key`. */
+    auth: text('auth').notNull(),
+    /** `{ password }` or `{ privateKey, passphrase? }` as JSON, sealed. */
+    secret: text('secret').notNull(),
+    /** The login is the app's own key, which may run only the leafbot commands of `installDir`. */
+    restricted: boolean('restricted').notNull().default(false),
+    /** Where Leaf Bot is installed there and how (`docker`, `native`, `dokploy`, `coolify`). */
+    installDir: text('install_dir'),
+    runtime: text('runtime'),
+    createdAt: created(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('remote_servers_address_uq').on(t.userId, t.host, t.port)],
+);
+
 export const skills = pgTable(
   'skills',
   {
@@ -1330,6 +1365,16 @@ export const skills = pgTable(
     createdByUserId: text('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
     /** How many times a bot read it for a task, so the library shows which methods carry the work. */
     uses: integer('uses').notNull().default(0),
+    /**
+     * The skill the server ships under this key (`server-setup`); null for one a person or a bot
+     * wrote. A new release brings a new text for it.
+     */
+    builtIn: text('built_in'),
+    /**
+     * The hash of the text the server last wrote into a shipped skill. A body that no longer has it
+     * was changed by a person, and a new text is then offered as a change instead of written over it.
+     */
+    builtInHash: text('built_in_hash'),
     lastUsedAt: ts('last_used_at'),
     createdAt: created(),
     updatedAt: ts('updated_at').notNull().defaultNow(),
