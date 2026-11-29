@@ -158,6 +158,7 @@ import {
 import { BrowserError } from './browser/manager';
 import type { Config } from './config';
 import { PLAIN_PAGE_POLICY } from './csp';
+import { hiddenFromLibrary } from './library';
 import { translator } from './i18n';
 import { schema } from './db';
 import type { AccountStatus, ModelTest } from './engine/types';
@@ -3163,11 +3164,15 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
         if (e.name.startsWith('.')) continue;
         const full = join(dir, e.name);
         if (e.isSymbolicLink()) continue;
-        if (e.isDirectory()) walk(full, depth + 1);
-        else if (e.isFile()) {
+        const path = relative(root, full);
+        if (e.isDirectory()) {
+          if (!hiddenFromLibrary(path, { dir: true, size: 0 })) walk(full, depth + 1);
+        } else if (e.isFile()) {
           const st = statSync(full);
+          // Left out before the cap, so they no longer push the person's files off the list.
+          if (hiddenFromLibrary(path, { dir: false, size: st.size })) continue;
           out.push({
-            path: relative(root, full),
+            path,
             name: e.name,
             size: st.size,
             modifiedAt: st.mtime.toISOString(),
