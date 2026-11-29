@@ -6,8 +6,10 @@ import {
   MAC_JOB_MAX_MS,
   MAC_JOB_TAIL,
   MAC_JOBS_MAX,
+  MAC_SERVICES_MAX,
   type MacJobEvent,
   type MacRequest,
+  portsIn,
   secretPlace,
   stripAnsi,
 } from '@leafbot/shared/mac';
@@ -53,7 +55,11 @@ interface Job {
   running: boolean;
   stopped: boolean;
   told: string;
-  timer: ReturnType<typeof setTimeout>;
+  timer: ReturnType<typeof setTimeout> | null;
+  /** A server meant to keep running: no time limit, counted apart. */
+  keep: boolean;
+  /** The local ports its output named so far. */
+  ports: number[];
 }
 
 export type RunRequest = Extract<MacRequest, { op: 'run' }>;
@@ -136,9 +142,16 @@ export class CommandJobs {
     return [...this.jobs.values()].filter((j) => j.running).map((j) => ({ id: j.id }));
   }
 
+  /** Whether another job of this kind may start: commands and servers have counts of their own. */
+  private full(keep: boolean): boolean {
+    const same = [...this.jobs.values()].filter((j) => j.running && j.keep === keep).length;
+    return same >= (keep ? MAC_SERVICES_MAX : MAC_JOBS_MAX);
+  }
+
   async run(req: RunRequest): Promise<Record<string, unknown>> {
     if (this.jobs.has(req.id)) return { ok: false, error: 'badRequest' };
-    if (this.running().length >= MAC_JOBS_MAX) return { ok: false, error: 'tooMany' };
+    const keep = req.keep === true;
+    if (this.full(keep)) return { ok: false, error: 'tooMany' };
     const at = await this.where(req.cwd);
     if (at.ok !== true) return at;
     const cwd = at.cwd as string;
@@ -148,7 +161,7 @@ export class CommandJobs {
       const yes = await this.o.ask(req.bot, req.command, place, signal).catch(() => false);
       if (!yes) return { ok: false, error: 'refused' };
       // Asked while others started: the limit still holds.
-      if (this.running().length >= MAC_JOBS_MAX) return { ok: false, error: 'tooMany' };
+      if (this.full(keep)) return { ok: false, error: 'tooMany' };
     }
     const { file, args } = (this.o.shell ?? systemShell)(req.command);
     const child = spawn(file, args, {
@@ -161,6 +174,9 @@ export class CommandJobs {
     const out = new TailBuffer(KEEP);
     let lastTold = 0;
     let pending: ReturnType<typeof setTimeout> | null = null;
+    // A server answers as soon as it says where it listens, rather than after the whole wait.
+    let listening: () => void = () => {};
+    const heard = new Promise<void>((r) => (listening = r));
     const job: Job = {
       id: req.id,
       child,
@@ -170,7 +186,9 @@ export class CommandJobs {
       stopped: false,
       told: '',
       ended: Promise.resolve(),
-      timer: setTimeout(() => this.kill(job, true), this.o.maxMs ?? MAC_JOB_MAX_MS),
+      timer: keep ? null : setTimeout(() => this.kill(job, true), this.o.maxMs ?? MAC_JOB_MAX_MS),
+      keep,
+      ports: [],
     };
     const tell = () => {
       pending = null;
@@ -179,10 +197,23 @@ export class CommandJobs {
       if (tail === job.told) return;
       job.told = tail;
       lastTold = Date.now();
-      this.send({ id: job.id, running: true, tail, exitCode: null });
+      this.send({ id: job.id, running: true, tail, exitCode: null, ...this.portsOf(job) });
     };
     const onData = (b: Buffer) => {
-      out.push(b.toString('utf8'));
+      const text = b.toString('utf8');
+      out.push(text);
+      if (keep) {
+        const fresh = portsIn(text).filter((p) => !job.ports.includes(p));
+        if (fresh.length) {
+          job.ports = [...job.ports, ...fresh].slice(0, 10);
+          listening();
+          // A new port is told at once: it is what the person wants to open.
+          if (pending) clearTimeout(pending);
+          job.told = '';
+          tell();
+          return;
+        }
+      }
       if (pending) return;
       pending = setTimeout(tell, Math.max(0, TELL_EVERY_MS - (Date.now() - lastTold)));
     };
@@ -193,7 +224,7 @@ export class CommandJobs {
         if (!job.running) return;
         job.running = false;
         job.exitCode = code;
-        clearTimeout(job.timer);
+        if (job.timer) clearTimeout(job.timer);
         if (pending) clearTimeout(pending);
         const event: MacJobEvent = {
           id: job.id,
@@ -201,6 +232,7 @@ export class CommandJobs {
           tail: this.tail(job),
           exitCode: code,
           ...(job.stopped && { stopped: true }),
+          ...this.portsOf(job),
         };
         if (!this.send(event)) this.unsent.set(job.id, event);
         // Kept a while for a late status question, then forgotten.
@@ -216,7 +248,7 @@ export class CommandJobs {
     });
     this.jobs.set(job.id, job);
     this.o.onChange?.();
-    await Promise.race([job.ended, new Promise((r) => setTimeout(r, req.waitMs))]);
+    await Promise.race([job.ended, new Promise((r) => setTimeout(r, req.waitMs)), ...(keep ? [heard] : [])]);
     return {
       ok: true,
       cwd,
@@ -225,7 +257,12 @@ export class CommandJobs {
       stopped: job.stopped,
       output: stripAnsi(out.value),
       truncated: out.truncated,
+      ports: job.ports,
     };
+  }
+
+  private portsOf(job: Job): { ports?: number[] } {
+    return job.ports.length ? { ports: job.ports } : {};
   }
 
   private tail(job: Job): string {

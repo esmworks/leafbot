@@ -1033,6 +1033,8 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if ((await s.bots.get(id)).archivedAt) await s.rooms.removeBot(id);
     // Work started after it was archived (a queued run, say) ends before its rows go.
     await s.turns.stopBots([id], 'archived');
+    // Servers it left running on people's computers stop with it; nothing else would stop them.
+    await s.personJobs.stopForBot(id).catch(() => {});
     await s.bots.purge(id);
     await s.ctx.browser.close(id).catch(() => {});
     // Its folders go with it: files, conversations, the browser profile.

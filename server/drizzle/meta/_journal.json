@@ -925,6 +925,13 @@
       "when": 1795987267319,
       "tag": "0131_bot_backup_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1795988181654,
+      "tag": "0132_person_job_servers",
+      "breakpoints": true
     }
   ]
 }

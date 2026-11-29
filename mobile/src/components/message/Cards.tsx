@@ -742,15 +742,14 @@ export function PersonJobCard({ job }: { job: PersonJob }) {
     job.status === 'done'
       ? t('personJob.done', { code: String(job.exitCode ?? '?') })
       : t(`personJob.${job.status}`);
+  const title = job.keep ? t('personJob.server') : t('personJob.title');
   return (
     <View
-      accessibilityLabel={t('personJob.title')}
+      accessibilityLabel={title}
       style={[styles.service, styles.plan, { borderColor: c.border, backgroundColor: c.card }]}
     >
       <View style={styles.planHead}>
-        <Text style={[styles.small, styles.medium, { color: c.mutedForeground }]}>
-          {t('personJob.title')}
-        </Text>
+        <Text style={[styles.small, styles.medium, { color: c.mutedForeground }]}>{title}</Text>
         <Text style={[styles.small, { color: c.mutedForeground }]}>{state}</Text>
       </View>
       <Text selectable style={[styles.small, styles.mono, { color: c.foreground }]}>
@@ -759,6 +758,12 @@ export function PersonJobCard({ job }: { job: PersonJob }) {
       <Text style={[styles.small, { color: c.mutedForeground }]}>
         {t('personJob.where', { device: job.device, cwd: job.cwd })}
       </Text>
+      {running && job.ports?.length ? (
+        // The address is on the person's computer, not on this phone: shown, not opened.
+        <Text selectable style={[styles.small, { color: c.mutedForeground }]}>
+          {`${t('personJob.listens')}: ${job.ports.map((p) => `localhost:${p}`).join(', ')}`}
+        </Text>
+      ) : null}
       {job.tail || running ? (
         <Text selectable style={[styles.small, styles.mono, { color: c.foreground }]}>
           {job.tail || t('personJob.noOutput')}

@@ -579,6 +579,10 @@ export const personJobs = pgTable(
     tail: sealedText('tail').notNull().default(''),
     /** Whether its bot is woken when it ends: the step that started it stopped waiting. */
     wake: boolean('wake').notNull().default(false),
+    /** A server meant to keep running (a dev server): no time limit, counted apart from the commands. */
+    keep: boolean('keep').notNull().default(false),
+    /** The local ports its output named, such as a dev server's 3000. */
+    ports: jsonb('ports').$type<number[]>().notNull().default([]),
     startedAt: ts('started_at').notNull().defaultNow(),
     endedAt: ts('ended_at'),
   },

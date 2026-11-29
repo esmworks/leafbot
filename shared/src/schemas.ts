@@ -1872,6 +1872,10 @@ export const PersonJobCard = z.object({
   tail: z.string(),
   startedAt: z.string(),
   endedAt: z.string().nullable(),
+  /** A server meant to keep running (a dev server): no time limit. Missing on older servers. */
+  keep: z.boolean().optional(),
+  /** The local ports its output named, such as a dev server's 3000. Missing on older servers. */
+  ports: z.array(z.number().int()).optional(),
 });
 export type PersonJobCard = z.infer<typeof PersonJobCard>;
 

@@ -701,6 +701,7 @@ export type ToolName =
   | 'person_command_run'
   | 'person_command_status'
   | 'person_command_stop'
+  | 'person_command_list'
   | 'person_phone_calendar'
   | 'person_phone_contacts'
   | 'person_phone_location'

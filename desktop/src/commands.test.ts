@@ -66,6 +66,42 @@ describe.runIf(posix)('commands a bot runs on this computer', () => {
     expect(await run('e', 'echo no', 0)).toEqual({ ok: false, error: 'tooMany' });
   });
 
+  it('a server meant to keep running answers once it names a port, has no time limit and its own count', async () => {
+    const serve = (id: string, command: string) =>
+      jobs.handle({ op: 'run', id, command, cwd: dir, bot: 'Yazar', waitMs: 5_000, keep: true });
+    const started = Date.now();
+    const r = await serve('s1', 'echo "ready on http://localhost:5173/"; sleep 30');
+    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(r).toMatchObject({ ok: true, running: true, ports: [5173] });
+    await until(() => events.some((e) => e.id === 's1' && e.ports?.includes(5173)));
+    // Four commands still run beside it; servers have a count of their own.
+    for (const id of ['a', 'b', 'c', 'd']) await run(id, 'sleep 30', 0);
+    expect(await serve('s2', 'sleep 30')).toMatchObject({ ok: true, running: true });
+    expect(await serve('s3', 'sleep 30')).toMatchObject({ ok: true, running: true });
+    expect(await serve('s4', 'sleep 30')).toEqual({ ok: false, error: 'tooMany' });
+  });
+
+  it('a server is not stopped by the time limit that stops a command', async () => {
+    jobs = new CommandJobs({ shell: sh, ask: async () => false, maxMs: 100 });
+    jobs.attach((e) => {
+      events.push(e);
+      return true;
+    });
+    await run('c1', 'sleep 30', 0);
+    await jobs.handle({
+      op: 'run',
+      id: 's1',
+      command: 'sleep 30',
+      cwd: dir,
+      bot: 'Yazar',
+      waitMs: 0,
+      keep: true,
+    });
+    await until(() => events.some((e) => e.id === 'c1' && !e.running));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(jobs.running()).toEqual([{ id: 's1' }]);
+  });
+
   it('asks on this computer before a command that names a place keys are kept, and a no runs nothing', async () => {
     expect(await run('s1', 'cat ~/.ssh/config')).toEqual({ ok: false, error: 'refused' });
     expect(asked).toEqual(['.ssh: cat ~/.ssh/config']);
