@@ -56,7 +56,11 @@ const kept = {
 const local = {
   connection: (): Promise<{ origin: string; key: string; hostId: string | null } | null> =>
     ipcRenderer.invoke('leafbot:local-connection'),
+  /** Says whether the page shows this computer's server now, so its saved apps and links work. */
+  shown: (on: boolean): Promise<void> => ipcRenderer.invoke('leafbot:local-shown', on),
 };
+
+type InstalledApp = { id: string; name: string; desktop: boolean };
 
 const bridge = {
   framelessTitleBar: process.platform === 'darwin',
@@ -68,5 +72,40 @@ const bridge = {
   computer,
   kept,
   local,
+  /** Whether the app opens at login; with `on`, sets it first. */
+  openAtLogin: (on?: boolean): Promise<boolean | null> => ipcRenderer.invoke('leafbot:open-at-login', on),
+  showLogs: (): Promise<void> => ipcRenderer.invoke('leafbot:show-logs'),
+  /** The page reached a stage of its start: its first screen, its sidebar or its chat. */
+  launchMark: (name: string, longTasks?: { count: number; totalMs: number }): Promise<void> =>
+    ipcRenderer.invoke('leafbot:launch-mark', name, longTasks),
+  /** The global shortcut that opens the quick window, or null when none was free. */
+  quickKey: (): Promise<string | null> => ipcRenderer.invoke('leafbot:quick-key'),
+  /** Calls `fn` when the menu bar's Settings item is chosen; returns a function that stops it. */
+  onOpenSettings: (fn: () => void): (() => void) => {
+    const listener = () => fn();
+    ipcRenderer.on('leafbot:open-settings', listener);
+    return () => ipcRenderer.removeListener('leafbot:open-settings', listener);
+  },
+  // This computer's server's own: they answer only while the page shows it (`local.shown`).
+  /** The chat a `leafbot://` link asked to open, once; null when there is none. */
+  takeLink: (): Promise<{ kind: 'thread' | 'bot' | 'room' | 'app' | 'setup'; id: string } | null> =>
+    ipcRenderer.invoke('leafbot:take-link'),
+  /** Calls `fn` when a link arrives while the page is open; returns a function that stops it. */
+  onOpenLink: (fn: () => void): (() => void) => {
+    const listener = () => fn();
+    ipcRenderer.on('leafbot:open-link', listener);
+    return () => ipcRenderer.removeListener('leafbot:open-link', listener);
+  },
+  /** Opens a saved app in a window of its own. */
+  openApp: (id: string): Promise<void> => ipcRenderer.invoke('leafbot:open-app', id),
+  /** The saved apps installed on this computer; null where launchers cannot be made here. */
+  appInstalls: (): Promise<InstalledApp[] | null> => ipcRenderer.invoke('leafbot:app-installs'),
+  /** Installs a saved app on this computer, or renames its launchers. */
+  installApp: (id: string, name: string): Promise<InstalledApp | null> =>
+    ipcRenderer.invoke('leafbot:app-install', id, name),
+  uninstallApp: (id: string): Promise<void> => ipcRenderer.invoke('leafbot:app-uninstall', id),
+  /** Puts an installed app on the Desktop, or takes it off; adding it installs it first. */
+  appOnDesktop: (id: string, name: string, on: boolean): Promise<InstalledApp | null> =>
+    ipcRenderer.invoke('leafbot:app-desktop', id, name, on),
 };
 contextBridge.exposeInMainWorld('leafbotDesktop', bridge);

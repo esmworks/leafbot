@@ -170,6 +170,7 @@ export function BotsApp() {
     stopKeeping.current?.();
     stopKeeping.current = null;
     setTunnel(null);
+    void desktop?.local?.shown?.(false);
     dropServerFiles();
     qc.clear();
     useUi.setState({ authed: null });
@@ -210,6 +211,7 @@ export function BotsApp() {
             openServer(server, ended).then((tunnel) => {
               if (!current()) return tunnel.close();
               setTunnel(tunnel);
+              void desktop?.local?.shown?.(tunnel.local);
               setView({ at: 'open', servers, server, tunnel });
             }),
           current,
@@ -225,6 +227,7 @@ export function BotsApp() {
           leave();
           opened = true;
           setTunnel(tunnel);
+          void desktop?.local?.shown?.(tunnel.local);
           appStarting();
           // What the server's screens showed last is drawn at once and read again behind it.
           restoreKept(qc, copy);

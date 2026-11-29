@@ -916,6 +916,10 @@ function createMainWindow() {
   win.webContents.on('did-finish-load', () => {
     if (win && !isLoadingPage(win.webContents.getURL())) launchMark('page-loaded');
   });
+  // A page loaded again shows no server until it says so.
+  win.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) botsShowLocal = false;
+  });
   win.webContents.on('context-menu', (_e, params) => showContextMenu(win!, params));
   // A dead page is reloaded; one that dies again and again is left to the person to decide.
   win.webContents.on('render-process-gone', (_e, details) => {
@@ -1268,6 +1272,13 @@ function fromLocalAppWindow(e: IpcMainInvokeEvent) {
     return false;
   }
 }
+/**
+ * Whether the page of the account's servers shows this computer's own server now, as it says: the
+ * calls about this computer's server (its saved apps, its links) are taken from it only then.
+ */
+let botsShowLocal = false;
+const fromBotsLocal = (e: IpcMainInvokeEvent) => fromBotsPage(e) && botsShowLocal;
+
 const isAppName = (v: unknown): v is string =>
   typeof v === 'string' && v.trim().length > 0 && v.length <= 120;
 
@@ -1277,24 +1288,31 @@ function registerIpc() {
   // from this computer's own server's page, whose apps they open.
   ipcMain.handle('leafbot:open-app', (e, id: unknown) => {
     if (fromMainPage(e) && origin && isAppId(id)) openAppWindow(id, origin);
+    else if (fromBotsLocal(e) && localOrigin && isAppId(id)) openAppWindow(id, localOrigin);
   });
   ipcMain.handle('leafbot:app-installs', (e) =>
-    fromMainPage(e) ? (appInstaller()?.installed() ?? null) : null,
+    fromMainPage(e) || fromBotsLocal(e) ? (appInstaller()?.installed() ?? null) : null,
   );
   ipcMain.handle('leafbot:app-install', async (e, id: unknown, name: unknown) => {
-    if (!fromMainPage(e) || !isAppId(id) || !isAppName(name)) return null;
+    if (!(fromMainPage(e) || fromBotsLocal(e)) || !isAppId(id) || !isAppName(name)) return null;
     return appInstaller()?.install(id, name.trim()) ?? null;
   });
   ipcMain.handle('leafbot:app-uninstall', async (e, id: unknown) => {
-    if (fromMainPage(e) && isAppId(id)) await appInstaller()?.uninstall(id);
+    if ((fromMainPage(e) || fromBotsLocal(e)) && isAppId(id)) await appInstaller()?.uninstall(id);
   });
   ipcMain.handle('leafbot:app-desktop', async (e, id: unknown, name: unknown, on: unknown) => {
-    if (!fromMainPage(e) || !isAppId(id) || !isAppName(name) || typeof on !== 'boolean') return null;
+    if (!(fromMainPage(e) || fromBotsLocal(e)) || !isAppId(id) || !isAppName(name) || typeof on !== 'boolean')
+      return null;
     return appInstaller()?.setDesktop(id, name.trim(), on) ?? null;
   });
-  // The chat a `leafbot://` link named, once: the page asks when it starts and when told to.
+  // The page of the account's servers says whether it shows this computer's own server now.
+  ipcMain.handle('leafbot:local-shown', (e, on: unknown) => {
+    if (fromBotsPage(e)) botsShowLocal = on === true;
+  });
+  // The chat a `leafbot://` link named, once: the page asks when it starts and when told to. The
+  // links name this computer's server's chats, so another server's page leaves them waiting.
   ipcMain.handle('leafbot:take-link', (e) => {
-    if (!fromMainPage(e)) return null;
+    if (!(fromMainPage(e) || fromBotsLocal(e))) return null;
     const link = pendingLink;
     pendingLink = null;
     return link;
@@ -1309,7 +1327,7 @@ function registerIpc() {
     quickWin?.hide();
     openLink({ kind: 'thread', id });
   });
-  ipcMain.handle('leafbot:quick-key', (e) => (fromMainPage(e) ? quickKey : null));
+  ipcMain.handle('leafbot:quick-key', (e) => (fromMainPage(e) || fromBotsPage(e) ? quickKey : null));
   // The page of this computer's server offers the way to the account's servers, which the window
   // then shows.
   ipcMain.handle('leafbot:open-account', async (e) => {
@@ -1427,7 +1445,7 @@ function registerIpc() {
   });
   // The page says when it drew its first screen, its sidebar and its chat, for the launch times.
   ipcMain.handle('leafbot:launch-mark', (e, name: unknown, longTasks?: unknown) => {
-    if (!fromMainPage(e) || typeof name !== 'string' || !PAGE_MARKS.has(name)) return;
+    if (!(fromMainPage(e) || fromBotsPage(e)) || typeof name !== 'string' || !PAGE_MARKS.has(name)) return;
     launchMark(`page-${name}`);
     if (
       longTasks &&
@@ -1446,7 +1464,7 @@ function registerIpc() {
     setAwake(busy === true);
   });
   ipcMain.handle('leafbot:open-at-login', (e, on?: unknown) => {
-    if (!fromMainPage(e)) return null;
+    if (!(fromMainPage(e) || fromBotsPage(e))) return null;
     if (typeof on === 'boolean') {
       app.setLoginItemSettings({ openAtLogin: on });
       rebuildMenu();
@@ -1454,7 +1472,7 @@ function registerIpc() {
     return app.getLoginItemSettings().openAtLogin;
   });
   ipcMain.handle('leafbot:show-logs', (e) => {
-    if (fromMainPage(e)) shell.showItemInFolder(log.transports.file.getFile().path);
+    if (fromMainPage(e) || fromBotsPage(e)) shell.showItemInFolder(log.transports.file.getFile().path);
   });
 }
 
