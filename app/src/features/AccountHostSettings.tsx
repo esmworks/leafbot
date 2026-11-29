@@ -19,7 +19,8 @@ export function AccountHostCard() {
   const t = useT();
   const qc = useQueryClient();
   const owner = useSession().data?.user?.role === 'owner';
-  const tunnel = useTransport((s) => s.tunnel);
+  // Linking is the owner's on the server's own page or this computer's own way in, never through the account.
+  const tunnel = useTransport((s) => !!s.tunnel && !s.tunnel.local);
   const [code, setCode] = useState('');
   const { data: state } = useQuery({
     queryKey: ['account-host'],

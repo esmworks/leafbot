@@ -14,6 +14,11 @@ export interface TunnelIdentity {
   sessionId: string;
   /** The tunnel connection this request travels on, to close everything it opened at once. */
   connection: string;
+  /**
+   * Came in on this computer's own way in with the access key (`tunnel/local.ts`), as the owner and
+   * through no account, so `accountUserId` and `sessionId` are empty.
+   */
+  local?: true;
 }
 
 /**

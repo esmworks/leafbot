@@ -23,6 +23,18 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Changed
 
+- The desktop app has one window for every server. This computer's server is the first in the list, as "This
+  computer", above the account's other servers, and opens on this computer directly (no relay or account in between),
+  so it works offline too. The menu bar's "This computer" and "Account servers" items are gone.
+- The desktop app asks everyone to sign in with their Leaf Bot account first: an email and the 6-digit code mailed to
+  it, in the app's window and in its language. Nothing opens before that; once signed in, the app stays signed in.
+  It links this computer's server to that account by itself, so the email is asked once. The sign-in with the
+  server's access key in the app is gone; the key stays in the desktop app, which gives the window a one-time pass
+  instead.
+- A server removed from the account no longer goes on as if it were linked: once the account refuses its machine
+  token it lets the link go, keeping its id and everything on it, and the desktop app links its own server again,
+  at the latest on its next start. The desktop app's own server also tells the account that the app runs it, so the
+  account's site offers only to remove it for a computer no longer in use, instead of "Delete this server".
 - Work offers come as the suggested next message: a piece of work the bot noticed shows faded in the message box
   ("Draft the dispute email too") instead of as a card under its answer, from the same single call. The offer cards
   and the "Let bots offer work" switch are gone; cards already in a conversation can still be taken or turned down.

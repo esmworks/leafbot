@@ -90,7 +90,8 @@ export function contentType(file: string): string {
 
 /**
  * The page's Content-Security-Policy, the one the website serves the same page with: code only from
- * the app's own files, connections only to the relay (the tunnel itself is WebRTC). What a server
+ * the app's own files, connections only to the relay (the tunnel itself is WebRTC) and, in this app,
+ * to this computer's own server on loopback, whose port can change as it restarts. What a server
  * sends through the tunnel is shown from `blob:` and `data:` addresses (pictures, files), and cannot
  * load a script, a frame or reach another address by itself. The page holds the bridge to the
  * person's account, so this matters more here.
@@ -104,7 +105,7 @@ export function botsPolicy(relayUrl: string): string {
     "img-src 'self' blob: data:",
     "media-src 'self' blob: data:",
     "font-src 'self' data:",
-    `connect-src 'self' ${relay}`,
+    `connect-src 'self' ${relay} ws://127.0.0.1:*`,
     "frame-src 'none'",
     "worker-src 'none'",
     "object-src 'none'",

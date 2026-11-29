@@ -30,6 +30,7 @@ import log from 'electron-log/main';
 import { autoUpdater } from 'electron-updater';
 import { accountClient, AccountError, isConnectLink, WEBSITE, type ServerEntry } from './account';
 import { answerDesk, deskQuestion } from './desk';
+import { localLinker } from './local-link';
 import {
   BOTS_HOST,
   BOTS_ORIGIN,
@@ -48,7 +49,6 @@ import {
   LOCAL_ONLY,
   readDesktopConfig,
   setLocal,
-  show,
   writeDesktopConfig,
   type DesktopConfig,
 } from './desktop-config';
@@ -63,6 +63,7 @@ import { startHelper } from '@leafbot/shared/windows';
 import { readMoveDeclined, runsFromTransientPlace, writeMoveDeclined } from './install-location';
 import { readSpellingOn, spellingEntries, spellingLanguages, writeSpellingOn } from './spelling';
 import { isLocale } from '@leafbot/shared/i18n';
+import { LOCAL_TUNNEL_PASS_PATH } from '@leafbot/shared/tunnel';
 import { loadLocale, locale, saveLocale, setLocale, t, type DesktopKey } from './i18n';
 import { LINK_SCHEMES, linkInArgs, parseLink, type AppLink } from './links';
 import { CommandJobs } from './commands';
@@ -86,7 +87,7 @@ import {
   writeHistory,
   type LaunchRecord,
 } from './launch-record';
-import { isLoadingPage, loadingPageUrl } from './loading-page';
+import { isLoadingPage } from './loading-page';
 import { startUpdates, type Updates } from './updates';
 import { MIN_SIZE, readWindowState, resolveWindowState, writeWindowState } from './window-state';
 
@@ -183,6 +184,11 @@ let config: DesktopConfig = LOCAL_ONLY;
  * `preload-bots.ts`).
  */
 let origin: string | null = null;
+/**
+ * Whether the page of the account's servers shows this computer's own server now, as it says: the
+ * calls about this computer's server (its saved apps, its links) are taken from it only then.
+ */
+let botsShowLocal = false;
 /** This app's session at the account service; null while the person is signed out. */
 let accountToken: string | null = null;
 /** The account server this computer is offered to, once the offers were started for it. */
@@ -248,7 +254,8 @@ function finishLaunch() {
       at: new Date().toISOString(),
       version: app.getVersion(),
       kind: kindOf(history, app.getVersion()),
-      shown: config.shown === 'local' ? 'local' : 'remote',
+      // The window shows one page for every server now; `local` is from the starts before.
+      shown: 'remote',
       marks: launch.marks,
       ...(launch.server ? { server: launch.server } : {}),
       ...(launch.pageLongTasks ? { pageLongTasks: launch.pageLongTasks } : {}),
@@ -302,10 +309,7 @@ const appWindows = new Map<string, BrowserWindow>();
  * window moves to this computer's server first, and its page opens the bot when it starts.
  */
 function setupServer() {
-  const link: AppLink = { kind: 'setup', id: 'server' };
-  if (config.shown === 'local') return openLink(link);
-  pendingLink = link;
-  void apply((c) => show(c, 'local'));
+  openLink({ kind: 'setup', id: 'server' });
 }
 
 /** Shows the chat a link names: the window comes forward and the page is told to open it. */
@@ -320,8 +324,12 @@ function openLink(link: AppLink | null) {
   }
   pendingLink = link;
   showWindow();
-  // A page already up takes it now; one still loading takes it when it starts.
-  if (win && !win.isDestroyed()) win.webContents.send('leafbot:open-link');
+  // A page already up takes it now; one still loading takes it when it starts. The link names this
+  // computer's server, so a page showing another one moves to it first.
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('leafbot:open-link');
+    if (!botsShowLocal) win.webContents.send('leafbot:local-wanted');
+  }
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -477,27 +485,33 @@ async function connect(started?: Promise<void>) {
     showWindow();
     return;
   }
-  // The account's page opens at once; this computer's own server comes up behind it.
-  if (config.shown !== 'local') showWindow();
-  // This computer's own is shown: the window opens now and says the server is starting.
-  else if (!pendingApp) showLoadingWindow();
+  // The page opens at once and this computer's own server comes up behind it; started from a saved
+  // app's launcher, only that app's window opens.
+  if (!pendingApp) showWindow();
   await (started ?? startLocal());
 }
 
-/** Points the window's origin at what it shows; no origin while this computer's server is not up. */
+/** Points the window at its one page, the page of the person's servers. */
 function pointAtShown() {
-  origin = config.shown === 'account' ? BOTS_ORIGIN : localOrigin;
+  origin = BOTS_ORIGIN;
 }
 
-/** The page the window loads: the account's servers, at the chosen one when there is one. */
-const windowUrl = () => (config.shown === 'account' ? botsUrl(config.server) : origin);
+/**
+ * The page the window loads. It opens the server it showed last (or this computer's own); one
+ * chosen in the menu bar since is named in the address once (`applyNow`).
+ */
+const windowUrl = () => botsUrl(null);
 
 /** The device key and WebRTC for the tunnels; made when the first one is needed, once per run. */
 let device: ReturnType<typeof newDevice> | null = null;
 let rtc: ReturnType<typeof nodeRtc> | null = null;
 
 /** The account service, with this app's own session. */
-const account = accountClient({ fetch: (input, init) => fetch(input, init), token: () => accountToken });
+const account = accountClient({
+  fetch: (input, init) => fetch(input, init),
+  token: () => accountToken,
+  language: () => locale(),
+});
 
 /**
  * Offers this computer to the account server the person chose: as the bots' way out to the web,
@@ -556,6 +570,71 @@ function serverLabel(id = config.server): string {
       .slice(0, 60) || 'Leaf Bot'
   );
 }
+
+/** How long the page waits for this computer's server to come up before it shows it cannot. */
+const LOCAL_WAIT_MS = 60_000;
+/**
+ * How long listing the servers waits for it: only for its id at the account, so a slow start does
+ * not hold up opening another server.
+ */
+const LOCAL_LIST_WAIT_MS = 5_000;
+
+/**
+ * A pass onto this computer's server's local way in, which the page opens it with: the access key
+ * stays in this app, since the page also shows other people's servers.
+ */
+async function localPass(at: string, key: string): Promise<string | null> {
+  try {
+    const res = await fetch(new URL(LOCAL_TUNNEL_PASS_PATH, at), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) return null;
+    const { pass } = (await res.json()) as { pass?: unknown };
+    return typeof pass === 'string' ? pass : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether this computer's server is linked to an account, and its id there; null when it cannot say. */
+async function localHostState(
+  at: string,
+  key: string,
+): Promise<{ linked: boolean; hostId: string | null } | null> {
+  try {
+    const res = await fetch(new URL('/api/account-host', at), {
+      headers: { authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) return null;
+    const state = (await res.json()) as { linked?: unknown; hostId?: unknown };
+    const linked = state.linked === true;
+    return { linked, hostId: linked && typeof state.hostId === 'string' ? state.hostId : null };
+  } catch {
+    return null;
+  }
+}
+
+/** This computer's server's id at the account, linked to the signed-in account first (local-link.ts). */
+const linkedLocal = localLinker({
+  state: () => (localOrigin && localKey ? localHostState(localOrigin, localKey) : Promise.resolve(null)),
+  session: () => accountToken,
+  installCode: async (name) => (await account.installCode(name)).code,
+  link: async (code, name) => {
+    if (!localOrigin || !localKey) return false;
+    const res = await fetch(new URL('/api/account-host', localOrigin), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${localKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ code, name }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    return res.ok;
+  },
+  name: () => deviceName().slice(0, 80),
+  warn: (message, err) => log.warn(message, ...(err === undefined ? [] : [err])),
+});
 
 /** The account's servers, for the menu; empty while the person is signed out of the account. */
 async function refreshAccountServers() {
@@ -628,11 +707,9 @@ async function startLocal() {
   });
   proc.on('restarted', (url: string) => {
     if (server !== proc) return;
+    // The page opens this computer's server again by itself, asking where it is now.
     localOrigin = url;
     setStatus('status.running');
-    if (config.shown !== 'local') return;
-    origin = url;
-    void win?.loadURL(url);
   });
   proc.on('exit', (e: { expected: boolean }) => {
     if (!e.expected && server === proc) setStatus('status.restarting');
@@ -655,10 +732,8 @@ async function startLocal() {
     localKey = readFileSync(join(dataDir, 'access-key'), 'utf8').trim();
     setStatus('status.running');
     watchLocalWork();
-    if (config.shown === 'local') pointAtShown();
     // Started from an app's launcher: that app opens, in its own window, rather than the chat.
     if (pendingApp) openLaunchedApp(pendingApp);
-    else if (config.shown === 'local') showWindow();
   } catch (err) {
     if (server !== proc) return;
     log.error('server failed to start', err);
@@ -692,6 +767,9 @@ async function startLocal() {
 async function stopLocal() {
   const proc = server;
   server = null;
+  // The quick window and saved apps' windows are pages of this computer's server.
+  closeQuick();
+  closeAppWindows();
   localOrigin = null;
   localKey = null;
   if (workTimer) clearInterval(workTimer);
@@ -728,15 +806,9 @@ async function applyNow(next: DesktopConfig, keepWindow = false) {
   saveConfig();
   startOffers();
   if (before.local && !next.local) await stopLocal();
-  const reshow =
-    !keepWindow &&
-    (before.shown !== next.shown || (next.shown === 'account' && before.server !== next.server));
-  if (reshow) {
-    // The old page belongs to another origin; start fresh. Apps of this computer's server stay.
-    closeQuick();
-    closeAppWindows(localOrigin);
-    closeWindow();
-    pointAtShown();
+  // A server chosen in the menu bar opens in the page, which starts again at it.
+  if (!keepWindow && next.server && before.server !== next.server) {
+    if (win && !win.isDestroyed()) void win.loadURL(botsUrl(next.server));
     showWindow();
   }
   if (!before.local && next.local) await startLocal();
@@ -841,22 +913,6 @@ function showWindow() {
   void win!.loadURL(target);
 }
 
-/** Opens the main window on a page that says this computer's server is starting. */
-function showLoadingWindow() {
-  if (win && !win.isDestroyed()) return;
-  const dark = nativeTheme.shouldUseDarkColors;
-  createMainWindow();
-  void win!.loadURL(
-    loadingPageUrl({
-      background: dark ? '#1b1b1b' : '#fafafa',
-      text: t('status.serverStarting'),
-      name: 'Leaf Bot',
-      dark,
-      frameless: process.platform === 'darwin',
-    }),
-  );
-}
-
 function createMainWindow() {
   const primary = screen.getPrimaryDisplay();
   const screens = [primary, ...screen.getAllDisplays().filter((d) => d.id !== primary.id)];
@@ -880,7 +936,7 @@ function createMainWindow() {
     webPreferences: {
       // The page of the account's servers gets its own bridge: the account calls, nothing of this
       // computer's server.
-      preload: join(__dirname, config.shown === 'local' ? 'preload.cjs' : 'preload-bots.cjs'),
+      preload: join(__dirname, 'preload-bots.cjs'),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
@@ -897,6 +953,10 @@ function createMainWindow() {
   });
   win.webContents.on('did-finish-load', () => {
     if (win && !isLoadingPage(win.webContents.getURL())) launchMark('page-loaded');
+  });
+  // A page loaded again shows no server until it says so.
+  win.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) botsShowLocal = false;
   });
   win.webContents.on('context-menu', (_e, params) => showContextMenu(win!, params));
   // A dead page is reloaded; one that dies again and again is left to the person to decide.
@@ -935,6 +995,12 @@ function createMainWindow() {
  * so the app opens there; until that server is up, it waits.
  */
 function openLaunchedApp(id: string) {
+  // Nothing opens before the person signs in: the window asks first.
+  if (!accountToken) {
+    pendingApp = null;
+    showWindow();
+    return;
+  }
   if (localOrigin) {
     pendingApp = null;
     openAppWindow(id, localOrigin);
@@ -985,7 +1051,7 @@ function openAppWindow(id: string, at: string) {
   void appWin.loadURL(appWindowUrl(at, id));
 }
 
-/** Closes every app window of a server whose page is no longer shown. */
+/** Closes the saved apps' windows, all of them or those of every server but `except`. */
 function closeAppWindows(except?: string | null) {
   for (const [key, w] of appWindows) {
     if (except && key.startsWith(`${except}#`)) continue;
@@ -1145,7 +1211,9 @@ function registerQuickKey() {
 /** Opens the quick window over whatever app is in front, or puts it away when it is already up. */
 function toggleQuick() {
   // The quick window is a page of this computer's own server and needs the bridge to put itself away.
-  if (!origin || config.shown !== 'local') return;
+  if (!localOrigin) return;
+  // Nothing opens before the person signs in: the window asks first.
+  if (!accountToken) return showWindow();
   if (quickWin && !quickWin.isDestroyed() && quickWin.isVisible() && quickWin.isFocused()) {
     quickWin.hide();
     return;
@@ -1187,7 +1255,7 @@ function toggleQuick() {
       quickWin?.show();
       quickWin?.focus();
     });
-    void quickWin.loadURL(quickUrl(origin));
+    void quickWin.loadURL(quickUrl(localOrigin));
     return;
   }
   quickWin.setBounds(bounds);
@@ -1218,27 +1286,24 @@ function fromBotsPage(e: IpcMainInvokeEvent) {
     !!win &&
     !win.isDestroyed() &&
     e.sender === win.webContents &&
-    config.shown === 'account' &&
     pageOrigin(e.senderFrame?.url ?? '') === BOTS_ORIGIN
   );
 }
 
 /**
- * From the page of this computer's own server, shown in the main window: the only page that may
- * use the bridge to this app. The page of the account's servers, shown in the same window, has a
- * bridge of its own (`preload-bots.ts`).
+ * From a page of this computer's own server in a window of its own: the quick window, or a saved
+ * app's window. The main window shows the page of the person's servers, which has a bridge of its
+ * own (`preload-bots.ts`).
  */
-function fromMainPage(e: IpcMainInvokeEvent) {
+function fromLocalPage(e: IpcMainInvokeEvent) {
+  if (!localOrigin) return false;
   try {
-    return (
-      config.shown === 'local' &&
-      !!localOrigin &&
-      origin === localOrigin &&
-      new URL(e.senderFrame?.url ?? '').origin === localOrigin
-    );
+    if (new URL(e.senderFrame?.url ?? '').origin !== localOrigin) return false;
   } catch {
     return false;
   }
+  if (quickWin && !quickWin.isDestroyed() && e.sender === quickWin.webContents) return true;
+  return [...appWindows.values()].some((w) => !w.isDestroyed() && w.webContents === e.sender);
 }
 /** From a saved app's own window, showing the page of this computer's server. */
 function fromLocalAppWindow(e: IpcMainInvokeEvent) {
@@ -1250,33 +1315,48 @@ function fromLocalAppWindow(e: IpcMainInvokeEvent) {
     return false;
   }
 }
+const fromBotsLocal = (e: IpcMainInvokeEvent) => fromBotsPage(e) && botsShowLocal;
+
 const isAppName = (v: unknown): v is string =>
   typeof v === 'string' && v.trim().length > 0 && v.length <= 120;
 
 function registerIpc() {
-  ipcMain.handle('leafbot:access-key', (e) => (fromMainPage(e) || fromLocalAppWindow(e) ? localKey : null));
+  ipcMain.handle('leafbot:access-key', (e) => (fromLocalPage(e) || fromLocalAppWindow(e) ? localKey : null));
   // Saved apps: a window of their own, from any server's page; launchers on this computer only
   // from this computer's own server's page, whose apps they open.
   ipcMain.handle('leafbot:open-app', (e, id: unknown) => {
-    if (fromMainPage(e) && origin && isAppId(id)) openAppWindow(id, origin);
+    if ((fromLocalPage(e) || fromBotsLocal(e)) && localOrigin && isAppId(id)) openAppWindow(id, localOrigin);
   });
   ipcMain.handle('leafbot:app-installs', (e) =>
-    fromMainPage(e) ? (appInstaller()?.installed() ?? null) : null,
+    fromLocalPage(e) || fromBotsLocal(e) ? (appInstaller()?.installed() ?? null) : null,
   );
   ipcMain.handle('leafbot:app-install', async (e, id: unknown, name: unknown) => {
-    if (!fromMainPage(e) || !isAppId(id) || !isAppName(name)) return null;
+    if (!(fromLocalPage(e) || fromBotsLocal(e)) || !isAppId(id) || !isAppName(name)) return null;
     return appInstaller()?.install(id, name.trim()) ?? null;
   });
   ipcMain.handle('leafbot:app-uninstall', async (e, id: unknown) => {
-    if (fromMainPage(e) && isAppId(id)) await appInstaller()?.uninstall(id);
+    if ((fromLocalPage(e) || fromBotsLocal(e)) && isAppId(id)) await appInstaller()?.uninstall(id);
   });
   ipcMain.handle('leafbot:app-desktop', async (e, id: unknown, name: unknown, on: unknown) => {
-    if (!fromMainPage(e) || !isAppId(id) || !isAppName(name) || typeof on !== 'boolean') return null;
+    if (
+      !(fromLocalPage(e) || fromBotsLocal(e)) ||
+      !isAppId(id) ||
+      !isAppName(name) ||
+      typeof on !== 'boolean'
+    )
+      return null;
     return appInstaller()?.setDesktop(id, name.trim(), on) ?? null;
   });
-  // The chat a `leafbot://` link named, once: the page asks when it starts and when told to.
+  // The page of the account's servers says whether it shows this computer's own server now.
+  ipcMain.handle('leafbot:local-shown', (e, on: unknown) => {
+    if (fromBotsPage(e)) botsShowLocal = on === true;
+  });
+  // Whether a link waits for this computer's server, so the page opens that one first.
+  ipcMain.handle('leafbot:local-wanted', (e) => fromBotsPage(e) && !!pendingLink);
+  // The chat a `leafbot://` link named, once: the page asks when it starts and when told to. The
+  // links name this computer's server's chats, so another server's page leaves them waiting.
   ipcMain.handle('leafbot:take-link', (e) => {
-    if (!fromMainPage(e)) return null;
+    if (!(fromLocalPage(e) || fromBotsLocal(e))) return null;
     const link = pendingLink;
     pendingLink = null;
     return link;
@@ -1284,18 +1364,18 @@ function registerIpc() {
   // The quick window: putting itself away, opening a conversation in the main window, and the
   // shortcut that opens it, for the app to show.
   ipcMain.handle('leafbot:quick-hide', (e) => {
-    if (fromMainPage(e)) quickWin?.hide();
+    if (fromLocalPage(e)) quickWin?.hide();
   });
   ipcMain.handle('leafbot:open-thread', (e, id: unknown) => {
-    if (!fromMainPage(e) || !isThreadId(id)) return;
+    if (!fromLocalPage(e) || !isThreadId(id)) return;
     quickWin?.hide();
     openLink({ kind: 'thread', id });
   });
-  ipcMain.handle('leafbot:quick-key', (e) => (fromMainPage(e) ? quickKey : null));
+  ipcMain.handle('leafbot:quick-key', (e) => (fromLocalPage(e) || fromBotsPage(e) ? quickKey : null));
   // The page of this computer's server offers the way to the account's servers, which the window
   // then shows.
   ipcMain.handle('leafbot:open-account', async (e) => {
-    if (fromMainPage(e)) await apply((c) => show(c, 'account'));
+    if (fromLocalPage(e)) showWindow();
   });
   // The page of the account's servers: the account calls, made here with this app's session, and
   // the sign-in in the person's browser. Answers are plain objects, so the page keeps the status.
@@ -1347,6 +1427,26 @@ function registerIpc() {
     rebuildMenu();
     return computerState();
   });
+  // This computer's own server for the page of the account's servers, which opens it on loopback
+  // with a pass instead of through the account. It may still be starting when the page asks.
+  const localUp = async (ms: number) => {
+    for (let waited = 0; !(localOrigin && localKey) && waited < ms; waited += 250)
+      await new Promise((done) => setTimeout(done, 250));
+    return localOrigin && localKey ? { at: localOrigin, key: localKey } : null;
+  };
+  ipcMain.handle('leafbot:local-here', async (e) => {
+    if (!fromBotsPage(e) || !config.local) return null;
+    const up = await localUp(LOCAL_LIST_WAIT_MS);
+    return { hostId: up ? await linkedLocal() : null };
+  });
+  ipcMain.handle('leafbot:local-connection', async (e) => {
+    if (!fromBotsPage(e) || !config.local) return null;
+    const up = await localUp(LOCAL_WAIT_MS);
+    // Linked before the page opens it, so the page does not ask for the email again (linkedLocal).
+    if (up) await linkedLocal();
+    const pass = up && (await localPass(up.at, up.key));
+    return up && pass ? { origin: up.at, pass } : null;
+  });
   ipcMain.handle('leafbot:account-connect-code', (e) => answer(e, () => account.connectCode(), false));
   // What an account server's page showed last, for drawing it at once the next time it opens; kept
   // only while someone is signed in, and gone when that changes (setAccountSession).
@@ -1360,6 +1460,28 @@ function registerIpc() {
   );
   ipcMain.handle('leafbot:kept-forget', (e, serverId: unknown) => {
     if (fromBotsPage(e)) forgetKept(userData, serverId);
+  });
+  // Signing in with a code mailed to the person, in the app's own window: the email, then the code.
+  const isEmail = (v: unknown): v is string =>
+    typeof v === 'string' && v.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(v);
+  ipcMain.handle('leafbot:account-email-start', (e, email: unknown) =>
+    isEmail(email)
+      ? answer(e, () => account.emailStart(email.trim()), false)
+      : { ok: false, status: 400, code: 'invalid_email' },
+  );
+  ipcMain.handle('leafbot:account-email-verify', (e, email: unknown, code: unknown) => {
+    if (!isEmail(email) || typeof code !== 'string' || !/^\d{6}$/.test(code.trim()))
+      return { ok: false, status: 400, code: 'invalid_code' };
+    return answer(
+      e,
+      async () => {
+        const { token } = await account.emailVerify(email.trim(), code.trim());
+        browserSignIn.cancel();
+        setAccountSession(token);
+        return null;
+      },
+      false,
+    );
   });
   ipcMain.handle('leafbot:account-sign-in', (e) =>
     fromBotsPage(e) ? browserSignIn.start() : { ok: false, reason: 'failed' },
@@ -1379,7 +1501,7 @@ function registerIpc() {
   });
   // The app reports its language so the menu and windows match it.
   ipcMain.handle('leafbot:set-locale', (e, next: unknown) => {
-    if (!(fromMainPage(e) || fromBotsPage(e)) || !isLocale(next) || next === locale()) return;
+    if (!(fromLocalPage(e) || fromBotsPage(e)) || !isLocale(next) || next === locale()) return;
     setLocale(next);
     try {
       saveLocale(userData, next);
@@ -1389,7 +1511,7 @@ function registerIpc() {
     rebuildMenu();
   });
   ipcMain.handle('leafbot:set-unread', (e, count: unknown) => {
-    if (!(fromMainPage(e) || fromBotsPage(e))) return;
+    if (!(fromLocalPage(e) || fromBotsPage(e))) return;
     const n =
       typeof count === 'number' && Number.isFinite(count) ? Math.min(999, Math.max(0, Math.trunc(count))) : 0;
     if (n === unread) return;
@@ -1398,7 +1520,7 @@ function registerIpc() {
   });
   // The page says when it drew its first screen, its sidebar and its chat, for the launch times.
   ipcMain.handle('leafbot:launch-mark', (e, name: unknown, longTasks?: unknown) => {
-    if (!fromMainPage(e) || typeof name !== 'string' || !PAGE_MARKS.has(name)) return;
+    if (!(fromLocalPage(e) || fromBotsPage(e)) || typeof name !== 'string' || !PAGE_MARKS.has(name)) return;
     launchMark(`page-${name}`);
     if (
       longTasks &&
@@ -1411,13 +1533,11 @@ function registerIpc() {
     }
     if (name === 'chat') finishLaunch();
   });
-  // The page of this computer's server says when its bots work (see `setAwake`).
-  ipcMain.handle('leafbot:set-busy', (e, busy: unknown) => {
-    if (!fromMainPage(e) || config.shown !== 'local') return;
-    setAwake(busy === true);
-  });
+  // This computer's server is asked whether its bots work (`watchLocalWork`); a page of an older
+  // server that still says so is not needed for it.
+  ipcMain.handle('leafbot:set-busy', () => undefined);
   ipcMain.handle('leafbot:open-at-login', (e, on?: unknown) => {
-    if (!fromMainPage(e)) return null;
+    if (!(fromLocalPage(e) || fromBotsPage(e))) return null;
     if (typeof on === 'boolean') {
       app.setLoginItemSettings({ openAtLogin: on });
       rebuildMenu();
@@ -1425,7 +1545,7 @@ function registerIpc() {
     return app.getLoginItemSettings().openAtLogin;
   });
   ipcMain.handle('leafbot:show-logs', (e) => {
-    if (fromMainPage(e)) shell.showItemInFolder(log.transports.file.getFile().path);
+    if (fromLocalPage(e) || fromBotsPage(e)) shell.showItemInFolder(log.transports.file.getFile().path);
   });
 }
 
@@ -1451,9 +1571,9 @@ function setAwake(busy: boolean) {
 function watchLocalWork() {
   if (workTimer) return;
   workTimer = setInterval(() => {
-    if (config.shown === 'local' || !server?.running) return;
+    if (!server?.running) return;
     void runningBotCount().then((count) => {
-      if (config.shown !== 'local' && server?.running) setAwake(count > 0);
+      if (server?.running) setAwake(count > 0);
     });
   }, LOCAL_WORK_POLL_MS);
 }
@@ -1666,8 +1786,13 @@ function setAccountSession(token: string | null) {
   } catch (err) {
     log.warn('account: the session is not kept for the next start', err);
   }
-  // Commands started for the one signed in before are theirs: they stop with the change.
+  // Commands started for the one signed in before are theirs: they stop with the change. Signed
+  // out, the quick window and saved apps' windows go too, as nothing opens before a sign-in.
   jobs?.stopAll();
+  if (!token) {
+    closeQuick();
+    closeAppWindows();
+  }
   void link?.signInChanged();
   void refreshAccountServers();
   if (win && !win.isDestroyed()) win.webContents.send('leafbot:account-changed');
@@ -1829,18 +1954,6 @@ function macMenu(): Electron.MenuItemConstructorOptions[] {
  */
 function serverMenu(): Electron.MenuItemConstructorOptions[] {
   return [
-    {
-      label: t('menu.thisComputer'),
-      type: 'radio',
-      checked: config.shown === 'local',
-      click: () => void apply((c) => show(c, 'local')),
-    },
-    {
-      label: t('menu.accountServers'),
-      type: 'radio',
-      checked: config.shown === 'account',
-      click: () => void apply((c) => show(c, 'account')),
-    },
     { label: t('menu.setupServer'), click: setupServer },
     {
       label: t('menu.accountServer'),
@@ -1876,7 +1989,7 @@ function serverMenu(): Electron.MenuItemConstructorOptions[] {
           label: t('menu.signIn'),
           click: () => {
             // The window's own sign-in screen says what happens; the browser opens from there too.
-            if (config.shown !== 'account') void apply((c) => show(c, 'account'));
+            showWindow();
             void browserSignIn.start();
           },
         },
@@ -1942,8 +2055,8 @@ function buildAppMenu() {
             label: t('menu.settings'),
             accelerator: 'CommandOrControl+,',
             click: openSettings,
-            // Settings are a page of this computer's own server; an account server's are in its page.
-            enabled: !!origin && config.shown === 'local',
+            // The settings of the server the page shows.
+            enabled: !!origin,
           },
           { type: 'separator' },
           // Without a label these read "Hide LeafBot", from the internal name.
@@ -2005,7 +2118,8 @@ function rebuildMenu() {
       {
         label: t('menu.quick'),
         click: () => toggleQuick(),
-        enabled: !!origin && config.shown === 'local',
+        // The quick window is a page of this computer's own server.
+        enabled: !!localOrigin,
         ...(quickKey && { accelerator: quickKey, registerAccelerator: false }),
       },
       {

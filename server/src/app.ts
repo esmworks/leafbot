@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fastifyCookie from '@fastify/cookie';
 import { MAC_EVENT, MAC_JOB_EVENT, MAC_JOBS_EVENT, MAC_NAMESPACE } from '@leafbot/shared/mac';
+import { LOCAL_TUNNEL_PASS_PATH } from '@leafbot/shared/tunnel';
 import fastifyStatic from '@fastify/static';
 import {
   BrowserControlEvent,
@@ -82,6 +83,9 @@ import { AccountHost, accountHostConfig } from './tunnel/host';
 import { AccountLinks } from './tunnel/links';
 import { AccountSignIn } from './tunnel/signin';
 import { tunnelIdentity } from './tunnel/identity';
+import { LocalTunnelGateway } from './tunnel/gateway';
+import { deskAvailable } from './remote/desktop';
+import { LocalPasses, serveLocalTunnel } from './tunnel/local';
 import type { RtcFactory } from './tunnel/signal';
 import { launchMark, launchSpan } from './launch-timings';
 
@@ -543,7 +547,8 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     const tunnel = tunnelIdentity(req.raw.socket);
     if (tunnel) {
       req.cookies = {};
-      if (TUNNEL_REFUSED.has(req.routeOptions.url ?? '')) {
+      // This computer's own way in is the owner with the access key, who may do what the key does.
+      if (!tunnel.local && TUNNEL_REFUSED.has(req.routeOptions.url ?? '')) {
         return sendError(req, reply, new HttpError(403, 'error.notOverTunnel'));
       }
       const principal = await auth.tunnelPrincipal(tunnel.userId);
@@ -615,6 +620,8 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     server: app.server,
     config: accountHostConfig(config),
     rtc: opts.rtc ?? null,
+    desktop: deskAvailable(),
+    onForgotten: () => bus.refresh({ scope: 'info' }),
     onNameChanged: () => bus.refresh({ scope: 'info' }),
     // Someone new waits for their team spaces: the apps of those who look after the server show
     // the card, and their phones are told.
@@ -622,6 +629,22 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       bus.refresh({ scope: 'people' });
       void services.push.newcomer(userId);
     },
+  });
+  // This computer's own way in, for the desktop app's page: the tunnel's channels on loopback with a
+  // pass the desktop app asked for with the access key, served as the owner, with no account or
+  // relay (see `tunnel/local.ts`).
+  const localTunnel = new LocalTunnelGateway({ server: app.server, host: accountHostConfig(config).webHost });
+  const localPasses = new LocalPasses();
+  const stopLocalTunnel = serveLocalTunnel({
+    server: app.server,
+    gateway: localTunnel,
+    passes: localPasses,
+    isLocal: (req) => isLocalRequest(req.headers, req.socket.remoteAddress ?? '', config),
+  });
+  app.post(LOCAL_TUNNEL_PASS_PATH, async (req) => {
+    // Only the access key gets a pass, so a pass is never more than the key that asked for it.
+    if (req.principal?.via !== 'key') throw new HttpError(403, 'error.accessKeyRequired');
+    return { pass: localPasses.issue(req.principal.userId) };
   });
   const accountSignIn = new AccountSignIn({
     issuer: accountHostConfig(config).issuer,
@@ -648,6 +671,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     dropSockets: (userId, cutOff) => {
       io.in(personRoom(userId)).disconnectSockets(true);
       accountHost.dropUser(userId, cutOff);
+      localTunnel.dropUser(userId, cutOff);
     },
     testModel,
   });
@@ -1073,6 +1097,8 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     },
     async close() {
       accountHost.stop();
+      stopLocalTunnel();
+      localTunnel.close();
       await services.routines.stop();
       await services.followUps.stop();
       await services.telegram.stop();
