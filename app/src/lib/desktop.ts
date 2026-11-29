@@ -69,6 +69,8 @@ interface DesktopBridge {
  */
 export interface DesktopLocal {
   connection(): Promise<{ origin: string; key: string; hostId: string | null } | null>;
+  /** Says whether the page shows this computer's server now, so its saved apps and links work. */
+  shown?(on: boolean): Promise<void>;
 }
 
 /**
