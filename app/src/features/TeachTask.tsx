@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { useUi } from '@/lib/store';
+import { cn } from '@/lib/utils';
 import { usePersonComputer } from './PersonComputer';
 
 /**
@@ -99,56 +100,53 @@ export function TeachTask({ bot }: { bot: Bot }) {
           )}
         </div>
       ) : asking ? (
+        // One column, so it reads the same in the narrow side panel as in the large view: where,
+        // what, the note on what is kept, then the buttons.
         <form
-          className="flex flex-wrap items-center gap-2"
+          className="flex flex-col gap-3 rounded-2xl border p-3"
           onSubmit={(e) => {
             e.preventDefault();
             start.mutate();
           }}
         >
+          <div className="flex items-center gap-2 text-sm font-medium">
+            <GraduationCap className="size-4 text-muted-foreground" />
+            {t('teach.open')}
+          </div>
+          {computer?.available && (
+            <div className="grid grid-cols-2 rounded-full bg-muted p-[3px]" role="radiogroup">
+              {(['browser', 'computer'] as const).map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  role="radio"
+                  aria-checked={where === w}
+                  className={cn(
+                    'h-8 truncate rounded-full px-2 text-xs font-medium transition-colors',
+                    where === w
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-foreground/60 hover:text-foreground',
+                  )}
+                  onClick={() => setWhere(w)}
+                >
+                  {t(w === 'browser' ? 'teach.whereBrowser' : 'teach.whereComputer')}
+                </button>
+              ))}
+            </div>
+          )}
           <Input
             autoFocus
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
             placeholder={t('teach.goalPlaceholder')}
-            className="h-9 min-w-48 flex-1 rounded-full text-sm"
+            className="h-9 rounded-full text-sm"
           />
-          <Button type="submit" size="sm" className="rounded-full" disabled={start.isPending}>
-            {t('teach.start')}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="rounded-full"
-            onClick={() => setAsking(false)}
-          >
-            {t('common.cancel')}
-          </Button>
-          {computer?.available && (
-            <div className="flex w-full flex-wrap gap-1.5" role="radiogroup">
-              {(['browser', 'computer'] as const).map((w) => (
-                <Button
-                  key={w}
-                  type="button"
-                  size="sm"
-                  role="radio"
-                  aria-checked={where === w}
-                  variant={where === w ? 'default' : 'secondary'}
-                  className="rounded-full"
-                  onClick={() => setWhere(w)}
-                >
-                  {t(w === 'browser' ? 'teach.whereBrowser' : 'teach.whereComputer')}
-                </Button>
-              ))}
-            </div>
-          )}
-          <p className="w-full px-1 text-xs text-muted-foreground">
+          <p className="px-1 text-xs leading-relaxed text-muted-foreground">
             {t(where === 'computer' ? 'teach.hintComputer' : 'teach.hint')}
           </p>
           {where === 'computer' && computer?.input === false && (
-            <div className="flex w-full flex-wrap items-center gap-2 px-1">
-              <span className="text-xs text-muted-foreground">{t('teach.inputMissing')}</span>
+            <div className="flex flex-col items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2">
+              <span className="text-xs text-amber-900 dark:text-amber-200">{t('teach.inputMissing')}</span>
               <Button
                 type="button"
                 size="sm"
@@ -160,6 +158,20 @@ export function TeachTask({ bot }: { bot: Bot }) {
               </Button>
             </div>
           )}
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="rounded-full"
+              onClick={() => setAsking(false)}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" size="sm" className="rounded-full" disabled={start.isPending}>
+              {t('teach.start')}
+            </Button>
+          </div>
         </form>
       ) : (
         <Button size="sm" variant="secondary" className="w-fit rounded-full" onClick={() => setAsking(true)}>
