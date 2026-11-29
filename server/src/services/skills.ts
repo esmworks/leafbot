@@ -1,4 +1,4 @@
-import type { Skill, SkillChange, SkillCreate, SkillUpdate } from '@leafbot/shared';
+import { SkillName, type Skill, type SkillChange, type SkillCreate, type SkillUpdate } from '@leafbot/shared';
 import { createHash } from 'node:crypto';
 import { asc, and, eq, isNull, sql } from 'drizzle-orm';
 import { canAdminister } from '../auth';
@@ -120,23 +120,25 @@ export class SkillService {
   }
 
   /**
-   * Puts a skill the server ships in place, in the server's language. The first time it is turned
-   * on for every bot (BotService turns it on for new ones); a bot may have it turned off after
-   * that. A new release's text is written over the old one only when nobody changed the skill; a
-   * changed skill keeps the person's text, and the new one waits as a change they may accept.
+   * Puts a skill the server ships in place, named by its key (a skill's name is what a bot reads
+   * it by, so it stays the same in every language) and written in the server's language. The
+   * first time it is turned on for every bot (BotService turns it on for new ones); a bot may have
+   * it turned off after that, and once the person deletes it, it is not put back. A new release's
+   * text is written over the old one only when nobody changed the skill; a changed skill keeps the
+   * person's text, and the new one waits as a change they may accept.
    */
-  async seedBuiltIn(
-    key: string,
-    text: { name: string; description: string; body: string; reason: string },
-  ): Promise<void> {
+  async seedBuiltIn(key: string, text: { description: string; body: string; reason: string }): Promise<void> {
     const hash = sha256(text.body);
+    const seeded = `built-in-skill:${key}`;
     const [row] = await this.ctx.db.select().from(schema.skills).where(eq(schema.skills.builtIn, key));
     if (!row) {
+      const [before] = await this.ctx.db.select().from(schema.kv).where(eq(schema.kv.key, seeded));
+      if (before) return;
       const id = newId();
       try {
         await this.ctx.db.insert(schema.skills).values({
           id,
-          name: text.name,
+          name: key,
           description: text.description,
           body: text.body,
           builtIn: key,
@@ -147,6 +149,10 @@ export class SkillService {
         if (isUniqueViolation(err)) return;
         throw err;
       }
+      await this.ctx.db
+        .insert(schema.kv)
+        .values({ key: seeded, value: true })
+        .onConflictDoNothing({ target: schema.kv.key });
       const bots = await this.ctx.db.select({ id: schema.bots.id }).from(schema.bots);
       if (bots.length) {
         await this.ctx.db
@@ -156,6 +162,16 @@ export class SkillService {
       }
       this.changed();
       return;
+    }
+    // A name no bot could read it by (one written before names were checked) takes the key.
+    if (!SkillName.safeParse(row.name).success) {
+      await this.ctx.db
+        .update(schema.skills)
+        .set({ name: key })
+        .where(eq(schema.skills.id, row.id))
+        .catch((err: unknown) => {
+          if (!isUniqueViolation(err)) throw err;
+        });
     }
     if (row.builtInHash === hash) return;
     if (sha256(row.body) === row.builtInHash) {

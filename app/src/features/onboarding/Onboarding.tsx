@@ -149,9 +149,18 @@ export function Onboarding({ onDone }: { onDone(): void }) {
         <AiStep
           onBack={() => setStep(desktop?.openAccount ? 'server' : 'language')}
           onNext={(connected) => {
-            if (connected) setEngine(connected);
-            if (connected) setStep('model');
-            else afterModel();
+            if (connected) {
+              setEngine(connected);
+              setStep('model');
+              return;
+            }
+            // The setup bot cannot answer without an AI: the first run goes on as for this
+            // computer, and the bot is there in the menu once an AI is connected.
+            if (where === 'setup') {
+              setWhere('local');
+              toast(t('onboarding.setupNeedsAi'));
+            }
+            setStep('about');
           }}
         />
       )}

@@ -69,7 +69,6 @@ export class BotService {
     if (problem) throw new HttpError(400, problem);
   }
 
-  /** A new bot of `ownerUserId`'s, shared with nobody else yet. */
   /**
    * The desktop app's setup bot of one person, made the first time they ask for it and the same one
    * after, so it remembers the servers it installed and looks after them later. Each person has
@@ -90,6 +89,7 @@ export class BotService {
     return { bot, made: true };
   }
 
+  /** A new bot of `ownerUserId`'s, shared with nobody else yet. */
   async create(input: BotCreate, ownerUserId: string = OWNER_ID): Promise<Bot> {
     if (input.groupId) await this.getGroup(input.groupId);
     this.checkProjectDir(input.projectDir);

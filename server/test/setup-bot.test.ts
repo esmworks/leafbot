@@ -21,12 +21,29 @@ describe('the server setup skill every bot knows', () => {
     expect((await t.services.skills.list()).filter((s) => s.name === row!.name)).toHaveLength(1);
   });
 
+  it('is named so a bot can read it, in any language', async () => {
+    t = await testServer({}, { builtInSkills: true });
+    expect((await builtIn(t))!.name).toBe('server-setup');
+    const bot = await t.bot();
+    const thread = (await t.api<{ id: string }>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+    await t.send(thread.id, '[araç:skill_read {"name":"server-setup"}]');
+    await t.services.turns.idle();
+    expect((await t.messages(thread.id)).at(-1)!.text).toContain('server_connect');
+  });
+
+  it('stays deleted once the person deletes it', async () => {
+    t = await testServer({}, { builtInSkills: true });
+    const row = (await builtIn(t))!;
+    await t.services.skills.remove(row.id);
+    await t.services.skills.seedBuiltIn('server-setup', { ...row, reason: 'restart' });
+    expect(await builtIn(t)).toBeUndefined();
+  });
+
   it('takes a new release’s text, or puts it forward when the person changed the skill', async () => {
     t = await testServer({}, { builtInSkills: true });
     const row = (await builtIn(t))!;
     await t.bot();
     const next = {
-      name: row.name,
       description: row.description,
       body: `${row.body}\n\nMore.`,
       reason: 'new',

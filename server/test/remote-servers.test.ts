@@ -5,7 +5,14 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '../src/db';
-import { jobLookScript, parseJobLook, serverText, startJobScript, wholeChars } from '../src/tools/servers';
+import {
+  grantedDir,
+  jobLookScript,
+  parseJobLook,
+  serverText,
+  startJobScript,
+  wholeChars,
+} from '../src/tools/servers';
 import { OWNER_ID } from '../src/users';
 import { testServer, waitFor, type TestServer } from './helpers';
 
@@ -164,6 +171,16 @@ describe('a long job on the person’s server', () => {
     expect(wholeChars(b.subarray(0, 2)).toString()).toBe('a');
     expect(wholeChars(b).toString()).toBe('ağ');
     expect(wholeChars(Buffer.from('abc')).toString()).toBe('abc');
+  });
+});
+
+describe('the folder the restricted key is granted for', () => {
+  it('is the one grant-access wrote into sudoers, from its last line', () => {
+    const out =
+      'apt…\n{"user":"leafbot-admin","dir":"/opt/yumakbot","commands":["status"],"sshdLimits":""}\n';
+    expect(grantedDir(out)).toBe('/opt/yumakbot');
+    expect(grantedDir('no json')).toBeNull();
+    expect(grantedDir('{"dir":"/opt/x; rm -rf /"}')).toBeNull();
   });
 });
 

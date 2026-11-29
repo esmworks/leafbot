@@ -14,7 +14,7 @@ version is 0.x, a minor release may change the data format or the API; the serve
   or Coolify project, listed with `panel-projects`), runs the install in the background on the server with an install
   code from the desktop's account, and follows it. Every step that changes the server asks on a card of its own,
   whatever the bot's mode. Afterwards it switches to a key that may run only `leafbot status`, `logs`, `update`,
-  `restart` and `detect` (`install.sh grant-access`) and deletes the root login. A built-in "Server setup" skill, given
+  `restart` and `detect` (`install.sh grant-access`) and deletes the root login. A built-in `server-setup` skill, given
   to every bot, says how to install, update and fix an installation; a new release updates it, or proposes the new text
   when it was edited. `leafbot logs` without a terminal prints the last lines instead of following them.
 - The installer installs into a hosting panel. Run from a terminal without options, it asks where Leaf Bot goes: into
