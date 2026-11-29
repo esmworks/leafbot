@@ -101,7 +101,11 @@ export function Onboarding({ onDone }: { onDone(): void }) {
     onSuccess: onDone,
     onError: (e) => toast.error((e as Error).message),
   });
-  const afterModel = () => (where === 'setup' ? setup.mutate() : setStep('about'));
+  const afterModel = () => {
+    if (where !== 'setup') setStep('about');
+    // A second click while the bot is being made would make another.
+    else if (!setup.isPending) setup.mutate();
+  };
   const finishMember = useMutation({
     mutationFn: async () => {
       await saveAnswers(answers, t);

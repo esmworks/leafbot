@@ -202,14 +202,14 @@ them on a server.
 ### On a Linux server, from the desktop app
 
 The desktop app can install the server for you. On its first run pick "On a server of mine, set up together"; later,
-"Add a server" on the account's servers page or Servers → Set up a server… in the menu bar. After the AI is connected,
-the "Server setup" bot asks for the server's address and connects over SSH. You type the password or private key into
-a card in the chat: it is kept encrypted in the app's vault, and the AI never sees it. The bot looks at the server
-first (system, memory, panels, ports in use), asks its questions one at a time, and runs the install script below in
-the background. Every step that changes the server opens its own approval card. Once the install is done it offers to
-switch to a key that can run only `leafbot status`, `logs`, `update`, `restart` and `detect`, and deletes the root
-login from your computer. Every bot has the "Server setup" skill too, so any bot can walk you through an install, and
-outside the desktop app it explains the one-line command below.
+"Add a server" on the account's servers page, or "Set up a server…" in the menu of Leaf Bot's icon in the menu bar (the
+system tray on Windows and Linux). After the AI is connected, the "Server setup" bot asks for the server's address and
+connects over SSH. You type the password or private key into a card in the chat: it is kept encrypted in the app's
+vault, and the AI never sees it. The bot looks at the server first (system, memory, panels, ports in use), asks its
+questions one at a time, and runs the install script below in the background. Every step that changes the server opens
+its own approval card. Once the install is done it offers to switch to a key that can run only `leafbot status`, `logs`,
+`update`, `restart` and `detect`, and deletes the root login from your computer. Every bot has the "Server setup" skill
+too, so any bot can walk you through an install, and outside the desktop app it explains the one-line command below.
 
 ### On a Linux server
 

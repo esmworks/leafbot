@@ -923,7 +923,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
         text: t('setupBot.greeting'),
       });
     }
-    return { bot, threadId: thread.id };
+    return { bot: await leveled(req, bot), threadId: thread.id };
   });
   // Moves the existing bots to what new bots start with, while its provider can still be reached
   // the way the engine reaches it: a key, a sign-in with a plan, or an endpoint that takes none.
