@@ -40,8 +40,10 @@ export function Island() {
   const locale = useLocale((s) => s.locale);
   const still = useReducedMotion() ?? false;
   const shape = useMemo(() => islandShapeOf(location.search), []);
-  const { data: bots = [] } = useBots();
+  const { data: bots = [], isSuccess: botsLoaded, refetch: refetchBots } = useBots();
   const byId = useMemo(() => new Map(bots.map((b) => [b.id, b])), [bots]);
+  // Bots whose list was fetched again for a card that named them, so one gone for good is asked once.
+  const sought = useRef(new Set<string>());
   const { waiting, loaded, refetch } = useWaitingCards(POLL_MS);
   const [mode, setMode] = useState<IslandMode>('compact');
   const [index, setIndex] = useState(0);
@@ -84,12 +86,24 @@ export function Island() {
     });
     s.on('refresh', (e: { scope?: string }) => {
       if (e?.scope === 'approvals') void refetch();
+      // A bot made or renamed while the strip is up; the page stays open for days.
+      if (e?.scope === 'bots') void refetchBots();
     });
     return () => {
       s.removeAllListeners();
       s.close();
     };
-  }, [refetch]);
+  }, [refetch, refetchBots]);
+
+  // A card from a bot the list does not have yet (made after it was fetched, with the event lost):
+  // fetched again, so the card shows who asks.
+  useEffect(() => {
+    if (!botsLoaded) return;
+    const missing = waiting.map((a) => a.botId).filter((id) => !byId.has(id) && !sought.current.has(id));
+    if (!missing.length) return;
+    missing.forEach((id) => sought.current.add(id));
+    void refetchBots();
+  }, [botsLoaded, waiting, byId, refetchBots]);
 
   // A card that arrives while the shape is small is shown for a moment; those there at the start are not.
   useEffect(() => {
