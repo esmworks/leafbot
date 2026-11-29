@@ -14,8 +14,8 @@ const ISSUER = 'https://accounts.example';
 const CODE = 'ABCDE-FGHJK-LMNPQ-RSTUV';
 
 /** The account service's two host routes, as far as linking and host tickets use them. */
-function fakeAccount(opts: { taken?: boolean; inviteError?: [number, string] } = {}) {
-  const claims: { hostId: string; publicKey: string; name: string }[] = [];
+function fakeAccount(opts: { taken?: boolean; inviteError?: [number, string]; forgot?: boolean } = {}) {
+  const claims: { hostId: string; publicKey: string; name: string; desktop?: unknown }[] = [];
   const tickets: string[] = [];
   const invites: { auth: string; body: Record<string, unknown>; id: string }[] = [];
   const members: { method: string; userId: string; body: unknown }[] = [];
@@ -30,7 +30,12 @@ function fakeAccount(opts: { taken?: boolean; inviteError?: [number, string] } =
       const ok = verify(null, claimMessage(b.hostId!, b.code!), key, Buffer.from(b.signature!, 'base64url'));
       if (!ok || b.code!.replace(/-/g, '') !== CODE.replace(/-/g, ''))
         return json(400, { error: 'invalid_code' });
-      claims.push({ hostId: b.hostId!, publicKey: b.publicKey!, name: b.name! });
+      claims.push({
+        hostId: b.hostId!,
+        publicKey: b.publicKey!,
+        name: b.name!,
+        desktop: (b as Record<string, unknown>).desktop,
+      });
       return json(201, {
         hostId: b.hostId,
         machineToken: `mt_${claims.length}_secret`,
@@ -82,6 +87,7 @@ function fakeAccount(opts: { taken?: boolean; inviteError?: [number, string] } =
     }
     if (url === `${ISSUER}/v1/host/ticket`) {
       tickets.push(new Headers(init?.headers).get('authorization') ?? '');
+      if (opts.forgot) return json(401, { error: 'unauthorized' });
       return json(200, { ticket: `host-ticket-${tickets.length}`, expiresAt: 0, epoch: 1 });
     }
     return json(404, { error: 'not_found' });
@@ -99,8 +105,13 @@ describe('linking the server to an account', () => {
     await t.dispose();
   });
 
-  const host = (account: ReturnType<typeof fakeAccount>, extra: { relayUrl?: string; rtc?: boolean } = {}) =>
+  const host = (
+    account: ReturnType<typeof fakeAccount>,
+    extra: { relayUrl?: string; rtc?: boolean; desktop?: boolean; onForgotten?: () => void } = {},
+  ) =>
     new AccountHost({
+      desktop: extra.desktop,
+      onForgotten: extra.onForgotten,
       db: t.services.ctx.db,
       vault: t.services.vault,
       server: t.app.server,
@@ -163,6 +174,37 @@ describe('linking the server to an account', () => {
     expect((await h.state()).running).toBe(true);
     h.stop();
     expect((await h.state()).running).toBe(false);
+    await new Promise<void>((r) => relay.close(() => r()));
+  });
+
+  it('tells the account it is the desktop app’s own server only when it is', async () => {
+    const plain = fakeAccount();
+    await host(plain).link(CODE, 'Office');
+    expect(plain.claims[0]!.desktop).toBeUndefined();
+    const desk = fakeAccount();
+    await host(desk, { desktop: true }).link(CODE, 'Mac');
+    expect(desk.claims[0]!.desktop).toBe(true);
+  });
+
+  it('lets the link go, keeping its id, once the account no longer knows it', async () => {
+    const relay = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    await new Promise((r) => relay.once('listening', r));
+    const port = (relay.address() as AddressInfo).port;
+    const account = fakeAccount({ forgot: true });
+    let told = 0;
+    const h = host(account, {
+      relayUrl: `ws://127.0.0.1:${port}/v1/signal`,
+      rtc: true,
+      onForgotten: () => told++,
+    });
+    await h.link(CODE, 'Office');
+    const id = account.claims[0]!.hostId;
+    for (let i = 0; i < 50 && told === 0; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(told).toBe(1);
+    expect(await h.state()).toMatchObject({ linked: false, running: false });
+    const [row] = await t.services.ctx.db.select().from(schema.kv).where(eq(schema.kv.key, 'account-host'));
+    expect(row?.value).toEqual({ hostId: id, linked: false });
+    h.stop();
     await new Promise<void>((r) => relay.close(() => r()));
   });
 
