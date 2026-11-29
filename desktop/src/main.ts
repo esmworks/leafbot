@@ -88,6 +88,7 @@ import {
 } from './island';
 import { claimQuickKey, isThreadId, quickBounds, quickUrl, readQuickOn, writeQuickOn } from './quick';
 import { ServerProcess } from './server-process';
+import { APP_ID, bundleIdOf } from './local-build';
 import { endRtc, newDevice, nodeRtc, openServer, RELAY_URL, ServerLink } from './tunnel-link';
 import { compileCacheDir, pruneCompileCaches } from './compile-cache';
 import {
@@ -309,6 +310,18 @@ const personComputer = () => {
   return app.isPackaged
     ? join(resources(), 'person-computer')
     : join(app.getAppPath(), 'dist', 'person-computer');
+};
+/**
+ * This app's own ID, which saved apps' launchers open: a build without the Developer ID has one of
+ * its own (see local-build.ts), and its launchers must not open the installed app instead.
+ */
+const ownBundleId = () => {
+  if (process.platform !== 'darwin' || !app.isPackaged) return APP_ID;
+  try {
+    return bundleIdOf(readFileSync(join(process.resourcesPath, '..', 'Info.plist'), 'utf8')) ?? APP_ID;
+  } catch {
+    return APP_ID;
+  }
 };
 /** This system has a helper for bots to use the computer. */
 const helperSystem = () => process.platform === 'darwin' || process.platform === 'win32';
@@ -1149,7 +1162,7 @@ function appInstaller(): Installer | null {
     dataHome: process.env.XDG_DATA_HOME,
     // An AppImage runs from a mount that changes each time: the launcher starts the file itself.
     executable: process.env.APPIMAGE ?? process.execPath,
-    hostBundleId: 'com.esmworks.leafbot',
+    hostBundleId: ownBundleId(),
     hostIcon: launcherIcon(),
     fs: fsp as unknown as InstallEnv['fs'],
     shell: process.platform === 'win32' ? shell : undefined,

@@ -2258,6 +2258,8 @@ export const en: Catalog<MessageKey> = {
   'computerUse.checkAgain': 'Check again',
   'computerUse.macosHint':
     "macOS manages these permissions. The button opens System Settings at the right list; turn Leaf Bot's switch on there. After Screen Recording is turned on, macOS may ask to reopen Leaf Bot; the permission shows here after that.",
+  'computerUse.otherCopyHint':
+    "If Leaf Bot's switch is already on there and this still says Allow, the switch belongs to another copy of Leaf Bot, such as an earlier build. Select Leaf Bot in that list, remove it with the minus button, then press Allow here again.",
   'computerUse.botsHint':
     'A bot uses this computer only when “Can use my computer” is on in its own settings, and it asks before its first step in each piece of work.',
   'computerUse.notConnected': 'No computer for the bots to use',
