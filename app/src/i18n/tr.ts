@@ -420,6 +420,9 @@ export const tr = {
   'bot.accountDefault': 'Varsayılan ({name})',
   'bot.accountDefaultLogin': 'Varsayılan (sunucunun makinesindeki Claude girişi)',
   'bot.accountGone': 'Önce seçilen hesap kaldırılmış; bu bot varsayılan hesapla çalışıyor.',
+  'bot.backupAccounts': 'Yedek hesaplar',
+  'bot.backupAccountsHint':
+    'Botun hesabı kullanım sınırına takılır, girişi düşer ya da bakiyesi biterse tur bunlarla, bu sırayla sürer. Kendi hesabı yeniden çalışınca bot ona döner.',
   'bot.reviewerHint':
     'Bir mail gitmek ya da bir adım veriyi dışarı göndermek üzereyken, kart beklerken başka bir model ona bakar; bir şey ters görünürse karta bir satır ekler. Hiçbir zaman karar vermez, botu bekletmez. Adım, mailin metniyle birlikte denetçinin sağlayıcısına da gider. Botun kendisinden farklı aileden bir model daha çok şey yakalar. Her bakış kısa bir mesaj kadar ücretlenir. Satır uygulamada ve telefonda görünür; sohbet uygulamaları (Telegram, Slack…) yalnızca kart oraya gönderilmeden önce geldiyse gösterir.',
   'bot.reviewerOff': 'Yok',

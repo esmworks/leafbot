@@ -1,5 +1,5 @@
 import type { AiAccount } from '@leafbot/shared';
-import { and, asc, eq, like, or } from 'drizzle-orm';
+import { and, asc, eq, like, or, sql } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { schema } from '../db';
 import { HttpError, newId } from '../util';
@@ -186,6 +186,11 @@ export class AiAccountService {
       // The bots that chose it go the default way, and say so: an account added later under the
       // same id (the provider's first one is always `<provider>-main`) must not take them over.
       await tx.update(schema.bots).set({ account: null }).where(eq(schema.bots.account, id));
+      // Nor does it stay in any bot's line of backups.
+      await tx
+        .update(schema.bots)
+        .set({ backupAccounts: sql`${schema.bots.backupAccounts} - ${id}::text` })
+        .where(sql`${schema.bots.backupAccounts} ? ${id}::text`);
     });
     this.ctx.bus.refresh({ scope: 'info' });
     return row;

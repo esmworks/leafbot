@@ -116,6 +116,8 @@ export const bots = pgTable('bots', {
    * account was removed stays here and reads as the default, so the form can say so.
    */
   account: text('account'),
+  /** Claude accounts, by id and in order, that carry a turn on when the one before is spent or signed out. */
+  backupAccounts: jsonb('backup_accounts').$type<string[]>().notNull().default([]),
   projectDir: text('project_dir'),
   /** Whether the bot reads and keeps memory; off, it works from each conversation alone. */
   memory: boolean('memory').notNull().default(true),

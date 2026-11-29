@@ -41,6 +41,8 @@ import {
  *   [giriş-yok]          fail as if logged out
  *   [sınır]              fail as if the usage limit were spent until 2026-11-16 09:00 UTC
  *   [sınır-sonra]        after the directives before it, fail as [sınır] does
+ *   [hesap-sınırı:a,b]   after the directives before it, fail as a limit that resets in an hour when
+ *                        the run's account is one of these (`kendi`: the bot's own)
  *   [adım-sınırı]        run out of steps mid-task
  *   [boş]                finish without any text
  *   [plan]               write a two-step plan, then move it on
@@ -290,7 +292,7 @@ export class FakeEngine implements Engine {
     const spent = cost ? Number(cost[1]) : 0;
     const parts: string[] = [];
     const directive =
-      /\[(izin|araç|dosya|uzun-araç|söz|bekle|hata|özet|meşgul-sonra|sınır-sonra|kesik|kesik-hep|çöktü|çöktü-hep)(?::([^\s\]]+))?(?:\s+(\{.*?\}))?\](?=\s|$)/g;
+      /\[(izin|araç|dosya|uzun-araç|söz|bekle|hata|özet|meşgul-sonra|sınır-sonra|hesap-sınırı|kesik|kesik-hep|çöktü|çöktü-hep)(?::([^\s\]]+))?(?:\s+(\{.*?\}))?\](?=\s|$)/g;
     for (const m of req.prompt.matchAll(directive)) {
       const [, kind, name, json] = m;
       if (req.signal.aborted) break;
@@ -312,6 +314,17 @@ export class FakeEngine implements Engine {
           text: '',
           sessionId,
           resetsAt: new Date('2026-11-16T09:00:00.000Z'),
+        };
+      }
+      // The limit of some accounts only: a backup account not among them carries the turn.
+      if (kind === 'hesap-sınırı' && name?.split(',').includes(req.account ?? 'kendi')) {
+        return {
+          ok: false,
+          kind: 'limit',
+          message: 'rate limited',
+          text: '',
+          sessionId,
+          resetsAt: new Date(Date.now() + 3_600_000),
         };
       }
       if (kind === 'kesik-hep' || (kind === 'kesik' && !this.cutTurns.has(req.turnId))) {

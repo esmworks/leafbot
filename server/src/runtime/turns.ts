@@ -446,6 +446,11 @@ export class TurnManager {
   private retries = new Map<string, ReturnType<typeof setTimeout>>();
   /** Turns that are themselves such a retry; they are not retried again. */
   private retried = new Set<string>();
+  /**
+   * Claude accounts resting after a limit, a lost sign-in or an empty balance, until when (ms): a
+   * bot with backup accounts starts its next turns on one that is not resting.
+   */
+  private accountRests = new Map<string, number>();
 
   /**
    * The person's message stopped by the usage limit runs again by itself once the limit resets, so
@@ -2510,6 +2515,30 @@ export class TurnManager {
     // Messages handed into the last run mid-way. They count as answered once taken, so a second try
     // of the request carries them, or a run cut before the model read them would leave them unanswered.
     let handedSteers: string[] = [];
+    // The Claude account this turn's runs use: the bot's own (unset), or a backup account that took
+    // over from it. Backup accounts are tried in order, each once, before the backup model.
+    const ownAccount =
+      bot.engine === 'claude' ? ((await this.services.claudeAuth.accountFor(bot.id))?.id ?? null) : null;
+    const backupAccounts = bot.engine === 'claude' ? (bot.backupAccounts ?? []) : [];
+    let account: string | undefined;
+    if (backupAccounts.length && ownAccount && this.resting(ownAccount)) {
+      const ready = backupAccounts.find((id) => !this.resting(id));
+      if (ready) {
+        account = ready;
+        await threads.addMessage({
+          threadId: thread.id,
+          role: 'system',
+          author: 'system',
+          text: t('turn.restingAccount', {
+            from: await this.accountName(ownAccount, t),
+            to: await this.accountName(ready, t),
+          }),
+          props: { kind: 'backupAccount' },
+          turnId: turn.id,
+          quiet: true,
+        });
+      }
+    }
     /** `backup`: a run on the backup model, which leaves the thread's own session alone. */
     const run = async (prompt: string, backup?: string) => {
       if (!backup) lastPrompt = prompt;
@@ -2518,6 +2547,7 @@ export class TurnManager {
         turnId: turn.id,
         threadId: thread.id,
         botId: bot.id,
+        ...(account && !backup && { account }),
         model: backup ?? model,
         // The bot's own effort wins over the setting for every bot; the setting is Claude's alone.
         ...(!backup && (bot.effort || (bot.engine === 'claude' && settings.effort))
@@ -2670,14 +2700,17 @@ export class TurnManager {
         onPlan: (items) => void showPlan(items),
         onSubagent: (sub) => void subagentCards.show(sub),
         onLimitNear: (info) => void this.warnLimit(turn, info),
-        // A Claude window belongs to the account the bot ran on, so two accounts' windows stay apart.
+        // A Claude window belongs to the account the run used, so two accounts' windows stay apart.
         onPlanUsage: (windows) =>
-          void this.services.claudeAuth
-            .accountFor(bot.id)
-            .then((account) =>
+          void (
+            account
+              ? Promise.resolve(account)
+              : this.services.claudeAuth.accountFor(bot.id).then((a) => a?.id)
+          )
+            .then((used) =>
               this.services.usage.notePlan(
-                account
-                  ? windows.map((w) => (planProviderOf(w) === 'claude' ? { ...w, account: account.id } : w))
+                used
+                  ? windows.map((w) => (planProviderOf(w) === 'claude' ? { ...w, account: used } : w))
                   : windows,
               ),
             )
@@ -2804,6 +2837,58 @@ export class TurnManager {
         restart = true;
         spent += outcome.costUsd ?? 0;
         outcome = await run([lastPrompt, ...handedSteers].join('\n\n'));
+      }
+      // The account is spent, signed out or out of credit: the next backup account that is not
+      // resting carries the same request on, in the same session (the accounts share the machine's
+      // sessions). Never after the turn changed something: that would be done twice.
+      const tried = new Set<string | null>([account ?? ownAccount]);
+      while (
+        !outcome.ok &&
+        backupAccounts.length &&
+        (outcome.kind === 'limit' || outcome.kind === 'auth' || outcome.billing === true) &&
+        !acted &&
+        !controller.signal.aborted
+      ) {
+        const spentAccount = account ?? ownAccount;
+        if (spentAccount)
+          this.rest(spentAccount, outcome.kind === 'limit' ? (outcome.resetsAt ?? null) : null);
+        const next = [ownAccount, ...backupAccounts].find(
+          (id): id is string => !!id && !tried.has(id) && !this.resting(id),
+        );
+        if (!next) break;
+        tried.add(next);
+        await threads.addMessage({
+          threadId: thread.id,
+          role: 'system',
+          author: 'system',
+          text: t(
+            outcome.kind === 'limit'
+              ? 'turn.backupAccount'
+              : outcome.kind === 'auth'
+                ? 'turn.backupAccountAuth'
+                : 'turn.backupAccountBilling',
+            {
+              from: spentAccount ? await this.accountName(spentAccount, t) : t('account.main'),
+              to: await this.accountName(next, t),
+            },
+          ),
+          props: { kind: 'backupAccount' },
+          turnId: turn.id,
+        });
+        account = next === ownAccount ? undefined : next;
+        streamed = '';
+        shown = 0;
+        restart = true;
+        spent += outcome.costUsd ?? 0;
+        outcome = await run([lastPrompt, ...handedSteers].join('\n\n'));
+        if (!outcome.ok && outcome.kind === 'lostSession') {
+          // The session could not be taken over on this account: a new one carries on.
+          session = null;
+          await saveSession(null);
+          spent += outcome.costUsd ?? 0;
+          outcome = await run(await settle(await handoff(), false));
+          if (!outcome.ok && outcome.kind === 'lostSession') outcome = { ...outcome, kind: 'engine' };
+        }
       }
       const backup = settings.backupModel;
       // A turn that already changed something is never run again from the start: the backup would
@@ -3091,6 +3176,29 @@ export class TurnManager {
   private warnedFor: number | null = null;
 
   /** Says once per usage window, in the conversation that hit it, that the limit is close. */
+  /** Whether a Claude account is resting after a limit or a refused sign-in. */
+  private resting(id: string): boolean {
+    const until = this.accountRests.get(id);
+    if (until === undefined) return false;
+    if (until > Date.now()) return true;
+    this.accountRests.delete(id);
+    return false;
+  }
+
+  /**
+   * Lets an account rest until its limit resets (with the retry's margin), or for an hour when it
+   * is not known when it will work again (a refused sign-in, an empty balance).
+   */
+  private rest(id: string, resetsAt: Date | null) {
+    this.accountRests.set(id, resetsAt ? resetsAt.getTime() + LIMIT_RETRY_DELAY_MS : Date.now() + 3_600_000);
+  }
+
+  /** The name the person gave an account, for the line that says which one carries the turn. */
+  private async accountName(id: string, t: T): Promise<string> {
+    const row = await this.services.accounts.get(id).catch(() => null);
+    return row ? this.services.accounts.view(row, t('account.main')).label : id;
+  }
+
   private async warnLimit(turn: TurnRow, info: { used: number | null; resetsAt: Date | null }) {
     const window = info.resetsAt?.getTime() ?? 0;
     if (this.warnedFor === window) return;

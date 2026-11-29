@@ -3693,6 +3693,7 @@ export class ToolFactory {
               personComputer: false,
               reviewer: null,
               account: null,
+              backupAccounts: [],
               projectDir: null,
               memory: true,
               effort: a.effort ?? '',

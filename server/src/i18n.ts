@@ -331,6 +331,7 @@ const tr = {
   'error.unknownProvider': 'Bilinmeyen sağlayıcı',
   'account.main': 'Ana hesap',
   'error.accountNotFound': 'Böyle bir hesap yok',
+  'error.backupAccount': 'Yedek hesaplardan biri yok ya da bir Claude hesabı değil',
   'error.accountDefaultFirst': 'Önce başka bir hesabı varsayılan yap; sonra bunu kaldırabilirsin.',
   'error.accountBot': 'Bu bot bu hesapla çalışamaz: hesap botun sağlayıcısına ait olmalı.',
   'export.folder': 'Proje klasörü',
@@ -656,6 +657,11 @@ const tr = {
   'elicit.no': 'Hayır',
   'turn.limit': 'Claude kullanım sınırı doldu. Sınır sıfırlanınca yeniden dene.',
   'turn.backupModel': 'Kullanım sınırı doldu; bu iş yedek model {model} ile sürüyor.',
+  'turn.backupAccount': '{from} hesabının kullanım sınırı doldu; bu iş {to} hesabıyla sürüyor.',
+  'turn.backupAccountAuth':
+    '{from} hesabının girişi artık geçerli değil; bu iş {to} hesabıyla sürüyor. Ayarlar → Bağlantı → Claude bölümünden yeniden giriş yap.',
+  'turn.backupAccountBilling': '{from} hesabının bakiyesi bitti; bu iş {to} hesabıyla sürüyor.',
+  'turn.restingAccount': '{from} hesabı sınırının sıfırlanmasını bekliyor; bu iş {to} hesabıyla yürüyor.',
   'turn.contextHandoff':
     'Sohbet modelin bağlamına sığmıyor; son konuşma yeni bir oturuma aktarılıp devam ediliyor.',
   'turn.toolsHandoff':
@@ -3204,6 +3210,7 @@ const en: Catalog<ServerKey> = {
   'error.unknownProvider': 'Unknown provider',
   'account.main': 'Main account',
   'error.accountNotFound': 'There is no such account',
+  'error.backupAccount': 'One of the backup accounts does not exist or is not a Claude account',
   'error.accountDefaultFirst': 'Make another account the default first, then remove this one.',
   'error.accountBot': 'This bot cannot run on that account: it must belong to the bot’s provider.',
   'export.folder': 'Project folder',
@@ -3531,6 +3538,11 @@ const en: Catalog<ServerKey> = {
   'elicit.no': 'No',
   'turn.limit': 'The Claude usage limit is used up. Try again once it resets.',
   'turn.backupModel': 'The usage limit is used up; this work goes on with the backup model {model}.',
+  'turn.backupAccount': 'The usage limit of {from} is used up; this work goes on with {to}.',
+  'turn.backupAccountAuth':
+    'The sign-in of {from} no longer works; this work goes on with {to}. Sign in again in Settings → Connection → Claude.',
+  'turn.backupAccountBilling': 'The balance of {from} is used up; this work goes on with {to}.',
+  'turn.restingAccount': '{from} is waiting for its limit to reset; this work runs on {to}.',
   'turn.contextHandoff':
     "The conversation no longer fits the model's context; the recent exchange moves to a new session and the work goes on.",
   'turn.toolsHandoff':

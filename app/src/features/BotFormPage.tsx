@@ -56,7 +56,7 @@ import { MODE_LABEL } from './RightPanel';
 import { InstructionsDocStatus } from './InstructionsDoc';
 import { availableStarters, starterBot, type StarterId } from './onboarding/profile';
 import { MissingApps } from './MissingApps';
-import { AccountPicker } from './AccountPicker';
+import { AccountPicker, BackupAccounts } from './AccountPicker';
 import { Field } from './Field';
 import { connectionName, ModelSearch, providerName, type ModelOption } from './ProviderConnect';
 
@@ -123,6 +123,8 @@ const Form = z
     reviewerModel: z.string().trim().max(100),
     /** The AI account the bot runs on: '' takes the provider's default. */
     account: z.string(),
+    /** Claude accounts that carry a turn on when the one before is spent, in order. */
+    backupAccounts: z.array(z.string()),
     projectDir: z.string().max(1000),
     instructionsUrl: z
       .string()
@@ -168,6 +170,7 @@ function initial(bot?: Bot, start: BotEngine = { engine: 'claude', model: '' }):
     personComputer: bot?.personComputer ?? false,
     ...reviewerFields(bot?.reviewer),
     account: bot?.account ?? '',
+    backupAccounts: bot?.backupAccounts ?? [],
     projectDir: bot?.projectDir ?? '',
     instructionsUrl: bot?.instructionsUrl ?? '',
     engine: bot?.engine ?? start.engine,
@@ -363,6 +366,11 @@ function BotForm({
         ...((reviewerOf(f) || bot?.reviewer) && { reviewer: reviewerOf(f) }),
         // Only a change goes: the account is the server's to hand out, and an older server lacks the field.
         ...((f.account || null) !== (bot?.account ?? null) && { account: f.account || null }),
+        // Also only a change: an older server does not know the field.
+        ...(f.engine === 'claude' &&
+          f.backupAccounts.join() !== (bot?.backupAccounts ?? []).join() && {
+            backupAccounts: f.backupAccounts,
+          }),
         projectDir: f.projectDir.trim() || null,
         engine: f.engine,
         model: f.engine === 'pi' ? `${f.provider}/${f.model}` : f.model,
@@ -574,6 +582,13 @@ function BotForm({
             hadAccount={!!bot?.account}
             onChange={(id) => form.setValue('account', id, { shouldDirty: true })}
           />
+          {v.engine === 'claude' && (
+            <BackupAccounts
+              own={v.account}
+              value={v.backupAccounts}
+              onChange={(ids) => form.setValue('backupAccounts', ids, { shouldDirty: true })}
+            />
+          )}
           {bot && <BotSharing bot={bot} />}
           {bot && <TelegramPanel botId={bot.id} />}
           <button

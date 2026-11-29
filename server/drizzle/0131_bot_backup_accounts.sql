@@ -1,0 +1,1 @@
+ALTER TABLE "bots" ADD COLUMN "backup_accounts" jsonb DEFAULT '[]'::jsonb NOT NULL;

@@ -441,6 +441,9 @@ export const en: Catalog<MessageKey> = {
   'bot.accountDefault': 'Default ({name})',
   'bot.accountDefaultLogin': "Default (the Claude login on the server's machine)",
   'bot.accountGone': 'The account chosen before was removed; this bot runs on the default account.',
+  'bot.backupAccounts': 'Backup accounts',
+  'bot.backupAccountsHint':
+    "When the bot's account hits its usage limit, is signed out or runs out of credit, the turn goes on with these, in this order. The bot comes back to its own account once that one works again.",
   'bot.reviewerHint':
     "Another model reads a mail about to go out, or a step about to send data out, while its card waits, and adds a line to the card when something looks wrong. It never decides and never holds the bot up. The step, with the mail's text, goes to the reviewer's provider too. A model of another family than the bot's own catches more. Each look is billed like a short message. The line shows in the app and on the phone; a chat app (Telegram, Slack…) shows it only if it came before the card was posted there.",
   'bot.reviewerOff': 'None',
