@@ -635,9 +635,9 @@ docker network ls -q | xargs docker network inspect -f '{{.Name}} {{index .Optio
 
 Ağ eski bir kurulumdan kaldıysa ve kapsayıcısı yoksa (son sayı 0) `docker network rm <ad>` ile silip yeniden
 yayınlayın. İki kurulumu aynı sunucuda birlikte çalıştırmak istiyorsanız ikincisine panelde
-`LEAFBOT_BRIDGE=leafbot1` gibi başka bir ad verin (en çok 15 karakter). Öteki kurulum `127.0.0.1:4319`'u
-tuttuğu için `LEAFBOT_PORT=4329` gibi başka bir port da verin. Bu yalnızca ana makinedeki portu değiştirir;
-panelde alan adının hedef portu yine `4319` kalır, çünkü panel servise kapsayıcının kendi portundan bağlanır.
+`LEAFBOT_BRIDGE=leafbot1` gibi başka bir ad verin (en çok 15 karakter). `LEAFBOT_PORT` gerekmez: verilmezse
+sunucu ana makinede Docker'ın seçtiği boş bir portta (`127.0.0.1` üzerinde) dinler, panel ise ona kendi ağından,
+kapsayıcının `4319` portundan bağlanır; alan adının hedef portu her kurulumda `4319` kalır.
 
 Panel güvenlik duvarını kurmaz. Yayından sonra her kurulum için, kendi köprüsüyle, bir kez:
 
