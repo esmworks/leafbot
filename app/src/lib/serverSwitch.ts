@@ -22,6 +22,8 @@ export interface ServerHost {
   servers: ServerChoice[];
   choose(id: string): void;
   add(): void;
+  /** Reads the list from the account again, as one may have been added since the page read it. */
+  refresh(): void;
 }
 
 export const useServerHost = create<{ host: ServerHost | null }>(() => ({ host: null }));
@@ -34,6 +36,7 @@ export interface ServerSwitch {
   servers: ServerChoice[] | null;
   choose?(id: string): void;
   add?(): void;
+  refresh?(): void;
 }
 
 export function useServerSwitch(): ServerSwitch {
@@ -48,6 +51,7 @@ export function useServerSwitch(): ServerSwitch {
       servers: host.servers,
       choose: host.choose,
       add: host.add,
+      refresh: host.refresh,
     };
   }
 

@@ -1,5 +1,5 @@
 import { LogOut, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useT, type MessageKey } from '@/i18n';
 import { desktop } from '@/lib/desktop';
@@ -32,8 +32,10 @@ const show = (id: string | null) => useUi.setState({ settingsView: id });
  * from, and its page shows at once.
  */
 export function AccountConnection() {
-  const { servers, choose, add } = useServerSwitch();
+  const { servers, choose, add, refresh } = useServerSwitch();
   const view = useUi((s) => s.settingsView);
+  // The settings opening read the servers again, so one linked since the page started is listed.
+  useEffect(() => refresh?.(), [refresh]);
   const list = servers ?? [];
   const current = list.find((s) => s.current);
   if (list.length <= 1)

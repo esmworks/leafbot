@@ -628,7 +628,8 @@ function AccountMenu({
   );
   const servers = sw.servers && (sw.servers.length > 1 || sw.add) ? sw.servers : null;
   return (
-    <DropdownMenu>
+    // Opening the menu reads the servers again, so one linked since the page started is in it.
+    <DropdownMenu onOpenChange={(open) => open && sw.refresh?.()}>
       {compact ? (
         <Tooltip>
           <TooltipTrigger asChild>
