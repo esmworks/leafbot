@@ -1272,6 +1272,7 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'tool.serverNoOutput': 'Komut çıktı vermedi.',
   'tool.serverConfirm': '{bot} {server} ({host}) sunucusunda şunu yapmak istiyor: {what}',
   'tool.serverRefused': 'Kullanıcı bu adıma izin vermedi; sunucuda bir şey değişmedi.',
+  'tool.serverRanAllowed': '{bot}, bu sohbette verilen izinle {server} sunucusunda çalıştırdı: {command}',
   'tool.serverLoginTitle': '{name} sunucusuna giriş',
   'tool.serverLoginQuestion': '{user}@{host}:{port} için parola ya da özel anahtar',
   'tool.serverLoginContext':
@@ -4149,6 +4150,7 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'tool.serverNoOutput': 'The command printed nothing.',
   'tool.serverConfirm': '{bot} wants to do this on {server} ({host}): {what}',
   'tool.serverRefused': 'The person did not allow this step; nothing changed on the server.',
+  'tool.serverRanAllowed': '{bot} ran on {server}, as allowed in this conversation: {command}',
   'tool.serverLoginTitle': 'Sign in to {name}',
   'tool.serverLoginQuestion': 'Password or private key for {user}@{host}:{port}',
   'tool.serverLoginContext':

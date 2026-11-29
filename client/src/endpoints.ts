@@ -698,6 +698,7 @@ export function endpoints(send: Transport, base = '') {
         answer?: string;
         answers?: string[];
         remember?: boolean;
+        forChat?: boolean;
         login?: { username: string; password: string; save: boolean; exact?: boolean };
       },
     ) => http.post<Approval>(`/api/approvals/${id}`, d),

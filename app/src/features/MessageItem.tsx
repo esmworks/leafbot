@@ -261,6 +261,7 @@ export const MessageItem = memo(function MessageItem({
           askRule={typeof m.props.askRule === 'string' ? m.props.askRule : undefined}
           outside={outsideTrigger(m.props.outside)}
           noAlways={m.props.noAlways === true}
+          forChat={m.props.forChat === true}
           onAnswerLate={onReply ? () => onReply(m) : undefined}
         />
       );
@@ -1567,6 +1568,7 @@ function ExchangeCard({
       askRule={typeof props.askRule === 'string' ? props.askRule : undefined}
       outside={outsideTrigger(props.outside)}
       noAlways={props.noAlways === true}
+      forChat={props.forChat === true}
       resembles={typeof props.resembles === 'string' ? props.resembles : undefined}
       reviewReason={typeof props.reviewReason === 'string' ? props.reviewReason : undefined}
       reviewNote={typeof props.reviewNote === 'string' ? props.reviewNote : undefined}
@@ -1746,6 +1748,7 @@ function ApprovalCard({
   askRule,
   outside,
   noAlways,
+  forChat,
   onAnswerLate,
   reviewReason,
   reviewNote,
@@ -1762,6 +1765,8 @@ function ApprovalCard({
   outside?: OutsideTrigger;
   /** The card offers no "always allow": a guest's request, or a turn a stricter bot holds to its level. */
   noAlways?: boolean;
+  /** A free command on the person's server: it may be allowed in this conversation for an hour. */
+  forChat?: boolean;
   /** Answers a question that went unanswered, as a reply quoting it. */
   onAnswerLate?(): void;
   /** Why the automatic review left this step to the person. */
@@ -1779,7 +1784,8 @@ function ApprovalCard({
   const connection = useToolConnection(a?.toolName);
   const service = connection?.name;
   const decide = useMutation({
-    mutationFn: (d: { decision: 'allow' | 'deny'; remember?: boolean }) => api.answer(approvalId, d),
+    mutationFn: (d: { decision: 'allow' | 'deny'; remember?: boolean; forChat?: boolean }) =>
+      api.answer(approvalId, d),
     onError: (e) => toast.error((e as Error).message),
   });
   if (!a) return <AnsweredLine text={fallback} />;
@@ -1928,6 +1934,18 @@ function ApprovalCard({
             onClick={() => decide.mutate({ decision: 'allow', remember: true })}
           >
             {t('approval.allowAlways')}
+          </Button>
+        )}
+        {forChat && !waitingSecond && (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="rounded-full"
+            disabled={decide.isPending}
+            title={t('approval.allowChatHint')}
+            onClick={() => decide.mutate({ decision: 'allow', forChat: true })}
+          >
+            {t('approval.allowChat')}
           </Button>
         )}
         <Button
