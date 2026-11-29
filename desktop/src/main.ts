@@ -30,6 +30,7 @@ import log from 'electron-log/main';
 import { autoUpdater } from 'electron-updater';
 import { accountClient, AccountError, isConnectLink, WEBSITE, type ServerEntry } from './account';
 import { answerDesk, deskQuestion } from './desk';
+import { localLinker } from './local-link';
 import {
   BOTS_HOST,
   BOTS_ORIGIN,
@@ -616,41 +617,24 @@ async function localHostState(
   }
 }
 
-let linkingLocal: Promise<string | null> | null = null;
-
-/**
- * This computer's server's id at the account, so the page lists it once. One linked to no account
- * is linked to the one this app is signed in to first, as the owner's sign-in on the server's own
- * page would: the person signed in here already, and is not asked for their email a second time.
- * Null when it stays unlinked; the server's page then asks.
- */
-function linkedLocal(at: string, key: string): Promise<string | null> {
-  linkingLocal ??= (async () => {
-    const state = await localHostState(at, key);
-    if (!state || state.linked || !accountToken) return state?.hostId ?? null;
-    try {
-      const name = deviceName().slice(0, 80);
-      const { code } = await account.installCode(name);
-      const res = await fetch(new URL('/api/account-host', at), {
-        method: 'POST',
-        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ code, name }),
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (!res.ok) {
-        log.warn(`account: this computer's server was not linked (${res.status})`);
-        return null;
-      }
-      return (await localHostState(at, key))?.hostId ?? null;
-    } catch (err) {
-      log.warn("account: this computer's server could not be linked", err);
-      return null;
-    }
-  })().finally(() => {
-    linkingLocal = null;
-  });
-  return linkingLocal;
-}
+/** This computer's server's id at the account, linked to the signed-in account first (local-link.ts). */
+const linkedLocal = localLinker({
+  state: () => (localOrigin && localKey ? localHostState(localOrigin, localKey) : Promise.resolve(null)),
+  session: () => accountToken,
+  installCode: async (name) => (await account.installCode(name)).code,
+  link: async (code, name) => {
+    if (!localOrigin || !localKey) return false;
+    const res = await fetch(new URL('/api/account-host', localOrigin), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${localKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ code, name }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    return res.ok;
+  },
+  name: () => deviceName().slice(0, 80),
+  warn: (message, err) => log.warn(message, ...(err === undefined ? [] : [err])),
+});
 
 /** The account's servers, for the menu; empty while the person is signed out of the account. */
 async function refreshAccountServers() {
@@ -1453,13 +1437,13 @@ function registerIpc() {
   ipcMain.handle('leafbot:local-here', async (e) => {
     if (!fromBotsPage(e) || !config.local) return null;
     const up = await localUp(LOCAL_LIST_WAIT_MS);
-    return { hostId: up ? await linkedLocal(up.at, up.key) : null };
+    return { hostId: up ? await linkedLocal() : null };
   });
   ipcMain.handle('leafbot:local-connection', async (e) => {
     if (!fromBotsPage(e) || !config.local) return null;
     const up = await localUp(LOCAL_WAIT_MS);
     // Linked before the page opens it, so the page does not ask for the email again (linkedLocal).
-    if (up) await linkedLocal(up.at, up.key);
+    if (up) await linkedLocal();
     const pass = up && (await localPass(up.at, up.key));
     return up && pass ? { origin: up.at, pass } : null;
   });

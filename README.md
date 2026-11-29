@@ -185,10 +185,10 @@ on.
    `.AppImage` or `.deb` for Linux. On Linux, also install `bubblewrap` and `socat` (the bots' shell sandbox) and
    `poppler-utils` (reading PDFs); the `.deb` recommends them. On a Mac, `brew install poppler` lets the bots read
    PDFs.
-2. Open Leaf Bot. It starts its own server on this computer and asks you to sign in with your Leaf Bot account:
-   your email, the 6-digit code mailed to it, and your name if the account has none yet. The server links itself to
-   the account on the way. If the account cannot be reached, "Go on without signing in" opens the app anyway and it
-   asks again on the next start.
+2. Open Leaf Bot. It asks you to sign in with your Leaf Bot account before it opens anything: your email and the
+   6-digit code mailed to it. It then starts its own server on this computer, links it to the account and lists it
+   first, as "This computer", above the account's other servers, all in the same window. Once signed in, the app
+   stays signed in, and opens this computer's server even while the account cannot be reached.
 3. The setup screens follow: the language, the AI the bots run on (a Claude subscription with the token from
    `claude setup-token`, an Anthropic API key, or another provider's key), the default model, and your first bots.
 4. Your bots are now on this computer. To reach them from elsewhere, sign in with the same account: in a browser at
