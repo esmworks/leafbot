@@ -2196,7 +2196,15 @@ export const UsageReport = z.object({
   background: z
     .array(
       z.object({
-        kind: z.enum(['memoryReview', 'title', 'minutes', 'followUps', 'review', 'routineFix']),
+        kind: z.enum([
+          'memoryReview',
+          'title',
+          'minutes',
+          'followUps',
+          'review',
+          'routineFix',
+          'nextMessage',
+        ]),
         calls: z.number().int(),
         costUsd: z.number(),
       }),

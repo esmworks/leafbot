@@ -1919,9 +1919,6 @@ export const de: Partial<Catalog<MessageKey>> = {
   'general.modelTitles': 'Das Modell Chats benennen lassen',
   'general.modelTitlesHint':
     'Nach der ersten Antwort schreibt das Modell des Bots einen kurzen Titel, der sagt, worum es im Chat geht. Solange dies aus ist, bleibt der Titel der Anfang der ersten Nachricht; ein von dir vergebener Titel wird nie geändert.',
-  'general.workOffers': 'Bots Arbeit anbieten lassen, die ihnen auffällt',
-  'general.workOffersHint':
-    'Nach einer Antwort an dich sieht sich der Bot den Chat noch einmal an und bietet gegebenenfalls einen nächsten Arbeitsschritt an, den er übernehmen könnte, auf einer Karte, die du annimmst oder ablehnst. Er bietet nie an, etwas zu senden, zu kaufen oder zu löschen. Jeder Blick ist ein Modellaufruf und zählt in der Nutzung mit.',
   'general.timezone': 'Zeitzone',
   'general.timezoneHint': 'Die Uhr, die Routinen und Bots verwenden.',
   'connection.claude': 'Claude',

@@ -101,6 +101,14 @@ export function replyOf(steps: ModelStep[]): string {
   return before.some(Boolean) ? [...before, last.text.trim()].filter(Boolean).join('\n\n') : last.text;
 }
 
+/**
+ * How many times one turn asks a model to go on with a reply its output limit cut off; a reply
+ * longer than that many limits is more likely a model writing in circles than a long answer.
+ */
+export const MAX_CONTINUES = 3;
+export const CONTINUE_CUT =
+  'Your reply was cut off at the output limit. Continue exactly where it stopped, mid-sentence if need be: do not repeat what you already wrote and add no introduction.';
+
 /** How many times one turn tells the model to do what it announced. */
 export const MAX_NUDGES = 2;
 export const GO_ON =

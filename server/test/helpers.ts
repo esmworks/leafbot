@@ -112,9 +112,9 @@ export async function testServer(
     gitAuthor: opts.gitAuthor ?? testGitAuthor,
     builtInSkills: opts.builtInSkills ?? false,
   });
-  // A model-written title would replace the first message's words that many tests read back; the
-  // naming's own tests turn it on.
-  await server.services.settings.update({ modelTitles: false });
+  // A model-written title would replace the first message's words that many tests read back, and a
+  // suggested next message adds a model call to every answered message; their own tests turn them on.
+  await server.services.settings.update({ modelTitles: false, nextMessage: false });
   // Reading each turn for what is coming up would add a model call to every test that names a day;
   // the follow-ups' own tests turn it on.
   server.services.followUps.readTurns = false;

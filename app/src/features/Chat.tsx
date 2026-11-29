@@ -5,6 +5,7 @@ import {
   firstNewReply,
   FULL_PAGE,
   hasSecretShape,
+  questionItems,
   quoteExcerpt,
   repliesSince,
   withOlder,
@@ -999,6 +1000,17 @@ function Conversation({
   }, [rows.length]);
   const busy = state === 'running' || state === 'queued';
   const activity = useThreadActivity(bot.id, threadId, state);
+  // The message the bot's model thinks the person may send next, written on its latest reply; it
+  // stands only while that reply is the last word and nothing else is under way or offered.
+  const nextMessage = useMemo(() => {
+    const at = messages.findLastIndex((m) => m.role === 'user' || m.role === 'assistant');
+    const last = messages[at];
+    if (last?.role !== 'assistant' || typeof last.props.nextMessage !== 'string') return null;
+    // A work offer card that came after it already says what comes next; the suggestion steps back
+    // until the card is answered.
+    const offered = messages.slice(at + 1).some((m) => m.props.kind === 'offer' && !m.props.answer);
+    return offered ? null : last.props.nextMessage;
+  }, [messages]);
 
   // The reply the conversation ends with, if it does: a long one is followed only until its start
   // reaches the top, so it can be read from its first line. The person's own message, a card or
@@ -1317,6 +1329,7 @@ function Conversation({
         busy={busy || state === 'waiting'}
         replyTo={replyTo}
         onReplyChange={setReplyTo}
+        suggestion={activity === 'idle' && !busy && !shown.length && !replies ? nextMessage : null}
         onPending={(m) => {
           stick.current = true;
           setPending((p) => [...p, m]);
@@ -1444,6 +1457,7 @@ function Composer({
   busy,
   replyTo,
   onReplyChange,
+  suggestion,
   onPending,
   onFailed,
   onHeld,
@@ -1455,6 +1469,8 @@ function Composer({
   /** The bot message being answered, quoted above the text box until sent or cancelled. */
   replyTo: Message | null;
   onReplyChange(m: Message | null): void;
+  /** A message the person may send next, shown faded in the empty box; Tab or → puts it there. */
+  suggestion: string | null;
   onPending(m: Message): void;
   onFailed(clientId: string): void;
   /** The server could not be reached: the message waits for the connection instead of failing. */
@@ -1474,6 +1490,26 @@ function Composer({
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
+  // The bot waits on a one-question card here: what is typed answers it (the server takes it so),
+  // and the box says so instead of offering a next message.
+  const { data: approvals } = useApprovals();
+  const answersQuestion = useMemo(
+    () =>
+      (approvals ?? []).some((a) => {
+        if (a.threadId !== threadId || a.kind !== 'question' || a.status !== 'pending') return false;
+        if (a.toolName !== 'ask_user') return false;
+        const { items } = questionItems(a);
+        return items.length === 1 && !items[0]!.secret;
+      }),
+    [approvals, threadId],
+  );
+  const offered = !text && !replyTo && !answersQuestion ? suggestion : null;
+  /** Puts the suggested message in the box, as typed, so it can be changed, sent or undone. */
+  const takeSuggestion = () => {
+    if (!offered || !ref.current) return;
+    editAsTyped(ref.current, offered, offered.length);
+    setText(offered);
+  };
   const locale = useLocale((s) => s.locale);
   // Spoken text joins what is already typed, with a space between.
   const dictation = useDictation({
@@ -1595,7 +1631,8 @@ function Composer({
   useEffect(() => {
     if (replyTo) ref.current?.focus();
   }, [replyTo]);
-  useFitHeight(ref, text);
+  // An empty box is as tall as the suggestion faded in it, so a longer one reads whole.
+  useFitHeight(ref, text || (offered ?? ''));
 
   const sendKey = useSendKey((s) => s.key);
   // Text quoted from a message goes to the top of the draft, as a Markdown quote.
@@ -2013,6 +2050,19 @@ function Composer({
                 onReplyChange(null);
                 return;
               }
+              if (
+                offered &&
+                (e.key === 'Tab' || e.key === 'ArrowRight') &&
+                !e.shiftKey &&
+                !e.altKey &&
+                !e.metaKey &&
+                !e.ctrlKey &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                takeSuggestion();
+                return;
+              }
               const action = keyAction({ ...e, isComposing: e.nativeEvent.isComposing }, sendKey);
               if (action === 'send') {
                 e.preventDefault();
@@ -2028,9 +2078,32 @@ function Composer({
                 editAsTyped(el, next.text, next.caret);
               }
             }}
-            placeholder={replyTo ? t('chat.replyPlaceholder') : t('chat.placeholder', { name: bot.name })}
+            placeholder={
+              replyTo
+                ? t('chat.replyPlaceholder')
+                : answersQuestion
+                  ? t('chat.answerPlaceholder', { name: bot.name })
+                  : (offered ?? t('chat.placeholder', { name: bot.name }))
+            }
             className="scroll-thin max-h-60 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-base outline-none sm:text-[15px] placeholder:text-muted-foreground"
           />
+          {offered && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-7 shrink-0 self-center rounded-md px-2 text-xs font-normal text-muted-foreground"
+                  onClick={takeSuggestion}
+                  aria-label={t('chat.suggestionTake')}
+                >
+                  <span className="hidden sm:inline">{t('chat.suggestionKey')}</span>
+                  <span className="sm:hidden">{t('chat.suggestionUse')}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t('chat.suggestionTake')}</TooltipContent>
+            </Tooltip>
+          )}
           {voiceCall.supported && voiceCall.state === 'off' && (
             <Tooltip>
               <TooltipTrigger asChild>

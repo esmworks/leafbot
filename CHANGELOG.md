@@ -3,6 +3,34 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## Unreleased
+
+### Added
+
+- A suggested next message. After a bot answers a person in their own conversation, its model writes one short
+  message they are likely to send next (a follow-up question, a go-ahead, the next step), shown faded in the empty
+  message box; Tab or → puts it in the box to send or change, and a small button does the same on a phone. It is
+  never sent by itself, and none shows while the bot waits on a card, has offered its own quick replies or a work
+  offer card waits for an answer.
+  Claude bots write it with Haiku and others with their own model; it counts in usage as "Suggested next
+  messages" and is switched off under Settings → General → Bots.
+
+### Changed
+
+- Work offers come as the suggested next message: a piece of work the bot noticed shows faded in the message box
+  ("Draft the dispute email too") instead of as a card under its answer, from the same single call. The offer cards
+  and the "Let bots offer work" switch are gone; cards already in a conversation can still be taken or turned down.
+
+- While a bot waits on a question card that takes words, the message box says "Answer {bot}'s question" instead of
+  "Message {bot}": what is typed there answers the card, as it already did.
+
+### Fixed
+
+- A reply an API-key model's output limit cut off is asked to go on where it stopped, up to three times, and shows
+  as one message instead of ending half written.
+- A shell command that runs out of time tells the bot that how much of it ran is unknown, and to check what it
+  changed before running it again, instead of only that it was stopped.
+
 ## 0.11.0 — 2026-11-29
 
 ### Added

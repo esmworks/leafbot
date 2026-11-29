@@ -40,6 +40,7 @@ import { ReviewerService } from './reviewer';
 import { TitleService } from './titles';
 import { LinkPreviews } from './link-preview';
 import { OfferService } from './offers';
+import { NextMessageService } from './next-message';
 import { CardService } from './cards';
 import { JobService } from './jobs';
 import { MemoryService } from './memory';
@@ -150,6 +151,7 @@ export class Services {
   readonly titles: TitleService;
   readonly reviewer: ReviewerService;
   readonly offers: OfferService;
+  readonly nextMessage: NextMessageService;
   /** Interactive cards bots show in conversations; `cards` are the vault's payment cards. */
   readonly chatCards: CardService;
   readonly linkPreviews = new LinkPreviews();
@@ -248,10 +250,11 @@ export class Services {
     this.titles = new TitleService(ctx, this, engineFor);
     this.reviewer = new ReviewerService(ctx, this, engineFor);
     this.turns.onFinished((t, o) => this.titles.onTurnFinished(t, o));
-    this.offers = new OfferService(ctx, this, engineFor, clock);
+    this.offers = new OfferService(ctx, this);
     this.chatCards = new CardService(ctx, this, clock);
     this.dashboards = new DashboardService(ctx, this, clock);
-    this.turns.onFinished((t, o) => this.offers.onTurnFinished(t, o));
+    this.nextMessage = new NextMessageService(ctx, this, engineFor);
+    this.turns.onFinished((t, o) => this.nextMessage.onTurnFinished(t, o));
     this.threads.onContextReset((id) => this.memoryReview.onContextReset(id));
     this.promises = new PromiseService(ctx, this, engineFor, clock);
     this.turns.onFinished((t, o) => this.promises.onTurnFinished(t, o));

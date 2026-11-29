@@ -67,7 +67,12 @@ export class FakeEngine implements Engine {
   /** The requests of `complete`, and what answers them (the memory review); a test sets `completer`. */
   public completions: CompleteRequest[] = [];
   public completer: (req: CompleteRequest) => string | Promise<string> = (req) =>
-    req.system.includes('You look after a routine') ? fakeFix(req.user) : '{"operations":[]}';
+    req.system.includes('You look after a routine')
+      ? fakeFix(req.user)
+      : // The suggested next message, in either language, so the app shows one with this engine.
+        /büyük olasılıkla göndereceği|most likely to send next/.test(req.system)
+        ? 'Evet, devam et'
+        : '{"operations":[]}';
 
   async complete(req: CompleteRequest): Promise<Completion> {
     this.completions.push(req);

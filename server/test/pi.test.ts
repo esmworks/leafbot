@@ -179,6 +179,38 @@ describe('Pi motoru', () => {
     expect(nudge).toContain('tool call');
   });
 
+  it('çıkış sınırında kesilen yanıtı kaldığı yerden sürdürür ve tek yanıt olarak verir', async () => {
+    let asked = '';
+    faux.setResponses([
+      fauxAssistantMessage('Birinci bölüm bitti, ikinci bö', { stopReason: 'length' }),
+      (ctx) => {
+        const last = ctx.messages.at(-1);
+        asked =
+          last?.role === 'user' && typeof last.content === 'string'
+            ? last.content
+            : JSON.stringify(last?.content);
+        return fauxAssistantMessage('lüm de bitti.');
+      },
+    ]);
+    const first = request();
+    const out = await engine().run(first.req);
+    expect(out).toMatchObject({ ok: true, text: 'Birinci bölüm bitti, ikinci bölüm de bitti.' });
+    expect(asked).toContain('output limit');
+  });
+
+  it('kesilmeye devam eden yanıtı en çok birkaç kez sürdürür', async () => {
+    let calls = 0;
+    faux.setResponses(
+      Array.from({ length: 6 }, () => () => {
+        calls++;
+        return fauxAssistantMessage('a', { stopReason: 'length' });
+      }),
+    );
+    const out = await engine().run(request().req);
+    expect(out).toMatchObject({ ok: true, text: 'aaaa' });
+    expect(calls).toBe(4);
+  });
+
   it('araç sınırını aşınca küçük uygulamaları bütün tutar; sığmayana arayıp onayla ulaşılır', async () => {
     let names: string[] = [];
     let system = '';

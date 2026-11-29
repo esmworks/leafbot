@@ -377,6 +377,7 @@ export const en: Catalog<MessageKey> = {
   'usage.background.followUps': 'Keeping track of what is coming up',
   'usage.background.review': 'Reviewer looking at cards',
   'usage.background.routineFix': 'Fixes proposed for routines',
+  'usage.background.nextMessage': 'Suggested next messages',
   'usage.background.line': {
     one: '1 call; it cost {cost}',
     other: '{count} calls; they cost {cost}',
@@ -1229,6 +1230,10 @@ export const en: Catalog<MessageKey> = {
   'chat.uploadNotDone': 'Not uploaded',
   'chat.retryUpload': 'Try uploading {name} again',
   'chat.replyPlaceholder': 'Reply…',
+  'chat.answerPlaceholder': "Answer {name}'s question",
+  'chat.suggestionKey': 'Tab',
+  'chat.suggestionUse': 'Use',
+  'chat.suggestionTake': 'Put this suggestion in the box (Tab or →)',
   'chat.cancelReply': 'Cancel reply',
 
   'message.routine': 'Routine',
@@ -2525,9 +2530,9 @@ export const en: Catalog<MessageKey> = {
   'general.modelTitles': 'Let the model name conversations',
   'general.modelTitlesHint':
     "After the first answer, the bot's model writes a short title saying what the conversation is about. While this is off the title stays the first message's opening words; a title you give is never changed.",
-  'general.workOffers': 'Let bots offer work they notice',
-  'general.workOffersHint':
-    'After answering you, the bot looks over the conversation once more and may offer one next piece of work it could take on, on a card you accept or turn down. It never offers to send, buy or delete. Each look is a model call, counted in usage.',
+  'general.nextMessage': 'Suggest my next message',
+  'general.nextMessageHint':
+    'After a bot answers you, its model writes the message you are likely to send next: a follow-up, a go-ahead, or asking the bot to take on a piece of work it noticed. It shows faded in the empty message box; Tab or → puts it there to send or change, and it is never sent by itself. It never suggests sending, buying or deleting. Each suggestion is a short model call, counted in usage.',
   'general.timezone': 'Time zone',
   'general.timezoneHint': 'The clock routines and bots use.',
 

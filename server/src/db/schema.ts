@@ -2440,6 +2440,7 @@ export const BACKGROUND_CALLS = [
   'followUps',
   'review',
   'routineFix',
+  'nextMessage',
 ] as const;
 
 /**

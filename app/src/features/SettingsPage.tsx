@@ -920,12 +920,12 @@ function General() {
               />
             </Row>
           )}
-          {settings?.workOffers !== undefined && (
-            <Row label={t('general.workOffers')} hint={t('general.workOffersHint')}>
+          {settings?.nextMessage !== undefined && (
+            <Row label={t('general.nextMessage')} hint={t('general.nextMessageHint')}>
               <Switch
-                checked={settings.workOffers}
-                onCheckedChange={(v) => save.mutate({ workOffers: v })}
-                aria-label={t('general.workOffers')}
+                checked={settings.nextMessage}
+                onCheckedChange={(v) => save.mutate({ nextMessage: v })}
+                aria-label={t('general.nextMessage')}
               />
             </Row>
           )}
