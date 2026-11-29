@@ -874,8 +874,8 @@ claim_port_and_bridge() {
 start_containers() {
   local server=ghcr.io/esmworks/leafbot-server:$IMAGE_TAG
   local computer=ghcr.io/esmworks/leafbot-computer:$IMAGE_TAG
-  local build=()
   local pull=()
+  UP_BUILD=()
   ! db_move_pending || pull+=(db)
   [ "$EDGE" = none ] || pull+=(caddy)
   step "İmajlar indiriliyor" "Pulling the images"
@@ -885,7 +885,7 @@ start_containers() {
     { [ "$(get_env LEAFBOT_COMPUTER)" != 1 ] || docker pull --quiet "$computer" >/dev/null 2>&1; }; then
     :
   else
-    build=(--build)
+    UP_BUILD=(--build)
     warn "$REF için hazır imaj yok; imajlar bu sunucuda derleniyor. Bu 10-20 dakika sürer ve 4 GB'tan az bellekte yarıda kalabilir." \
       "There is no ready-made image for $REF; the images are built on this server. This takes 10-20 minutes and can fail with less than 4 GB of memory."
   fi
@@ -903,7 +903,38 @@ start_containers() {
   step "Kapsayıcılar başlatılıyor" "Starting the containers"
   # --remove-orphans: the server's service was called yumakbot before the rename, and its old
   # container would keep holding the port.
-  compose up -d --remove-orphans "${build[@]}"
+  if db_move_pending; then
+    # The services that wait for a healthy server would hold `compose up` for the whole move, and
+    # fail it once a long one outlasts the server's grace period: the server starts alone, after
+    # PostgreSQL answers, and start_rest brings the others once it has moved the rows.
+    compose up -d --remove-orphans db
+    wait_container_healthy db 60 ||
+      die "PostgreSQL kapsayıcısı açılmadı; veritabanı taşınamaz. Kayıtlar: leafbot logs db" \
+        "The PostgreSQL container did not start; the database cannot be moved. Logs: leafbot logs db"
+    compose up -d --no-deps "${UP_BUILD[@]}" leafbot
+  else
+    compose up -d --remove-orphans "${UP_BUILD[@]}"
+  fi
+}
+
+# The services start_containers held back while the server moved its database.
+start_rest() {
+  # They wait for Docker to call the server healthy, which its next check after the first answer does.
+  wait_container_healthy leafbot 60 ||
+    die "Sunucu yanıt verdi ama Docker onu sağlıklı saymadı. Kayıtlar: leafbot logs" \
+      "The server answered but Docker does not count it healthy. Logs: leafbot logs"
+  compose up -d --remove-orphans "${UP_BUILD[@]}"
+}
+
+# Whether a service's container is healthy within TRIES two-second tries.
+wait_container_healthy() {
+  local id
+  for _ in $(seq 1 "$2"); do
+    id=$(compose ps -q "$1" 2>/dev/null | head -n 1)
+    [ -z "$id" ] || [ "$(docker inspect -f '{{.State.Health.Status}}' "$id" 2>/dev/null)" != healthy ] || return 0
+    sleep 2
+  done
+  return 1
 }
 
 # Whether the server answers within three minutes, or within TRIES two-second tries.
@@ -2025,7 +2056,12 @@ main() {
   claim_port_and_bridge
   setup_apparmor
   start_containers
-  if db_move_pending; then wait_db_move; else wait_healthy; fi
+  if db_move_pending; then
+    wait_db_move
+    start_rest
+  else
+    wait_healthy
+  fi
   ARMED=
   finish_db_move
   record_install

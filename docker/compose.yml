@@ -31,14 +31,12 @@ services:
   leafbot:
     build: { context: .., dockerfile: Dockerfile }
     restart: unless-stopped
-    depends_on:
-      # Only when the postgres profile is on: the server then moves its rows out of it once.
-      db: { condition: service_healthy, required: false }
-    # A first start that moves the database takes a while on a large one; the image's own check runs
-    # as usual after the first answer.
+    # Not tied to the db service, which runs only with the postgres profile: a dependency on it would
+    # need Compose 2.20 to be left out. The server waits for that PostgreSQL itself while moving.
+    # A first start that moves the database takes a while on a large one; its checks count only after
+    # that, and the image's own check runs as usual from the first answer on.
     healthcheck:
       start_period: 15m
-      start_interval: 5s
     environment:
       # The name exists only on the `computer` network; plain `computer` could resolve to its address
       # on `egress`, where containers cannot reach each other.

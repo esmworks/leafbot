@@ -159,7 +159,9 @@ veri klasörüne taşınır:
 - Panelden kurulmuş bir sunucuda (Dokploy, Coolify) panel compose'u kendisi çalıştırır: yeni sürümü yayınlamadan önce
   ortam değişkenlerine `COMPOSE_PROFILES=postgres` ekleyin (`gateway` de varsa `COMPOSE_PROFILES=gateway,postgres`).
   Taşıma bittikten sonra (kayıtlarda "Veritabanı taşındı") `postgres`'i çıkarıp yeniden yayınlayın. Eklenmezse
-  sunucu boş açılmak yerine durur ve kayıtlarda bunu söyler; veriler yerindedir.
+  sunucu boş açılmak yerine durur ve kayıtlarda bunu söyler; veriler yerindedir. Ağ geçidi gibi sunucuyu bekleyen
+  servisler taşıma bitene kadar açılmaz; taşıma 15 dakikadan uzun sürerse panel yayını başarısız gösterebilir, ama
+  sunucu taşımayı sürdürür: "Veritabanı taşındı" kaydından sonra yeniden yayınlayın.
 - Taşındığı, veri klasöründeki `db-moved` dosyasından bilinir; sunucu PostgreSQL'e bir daha bakmaz. Taşımadan sonra
   daha eski bir sürüm yayınlamak onu donmuş PostgreSQL verisiyle açar.
 - Kendi PostgreSQL sunucunuzu kullanmak isterseniz `DATABASE_URL` verin; o zaman taşıma yapılmaz.

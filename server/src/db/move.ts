@@ -28,6 +28,11 @@ const OWN_FILES = new Set(['db', 'db.lock', MOVED_FILE, `${MOVED_FILE}.tmp`]);
 const CHUNK = 2000;
 /** How long a PostgreSQL that is still starting is waited for. */
 const SOURCE_WAIT_MS = 120_000;
+/**
+ * The same for a data folder no server has used: there is most likely nothing to move, but the
+ * PostgreSQL started next to the server (with nothing ordering the two) gets the moment it needs.
+ */
+const FRESH_SOURCE_WAIT_MS = 20_000;
 
 /** The PostgreSQL the rows come from; a test stands it in with an embedded database. */
 export interface MoveSource {
@@ -68,9 +73,10 @@ export async function openServerDb(
   // server has used holds nothing to move, so it is not waited for long; one an earlier server used
   // is, and without PostgreSQL the server does not start rather than start empty.
   const fresh = !ranBefore(config.dataDir);
+  const waitMs = opts.sourceWaitMs ?? (fresh ? FRESH_SOURCE_WAIT_MS : SOURCE_WAIT_MS);
   let source: MoveSource;
   try {
-    source = await reachPostgres(config.moveDbFrom, t, fresh ? 0 : (opts.sourceWaitMs ?? SOURCE_WAIT_MS));
+    source = await reachPostgres(config.moveDbFrom, t, waitMs);
   } catch (e) {
     if (!fresh) throw e;
     const handle = await openDb(dbOpts);
