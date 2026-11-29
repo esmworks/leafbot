@@ -170,7 +170,7 @@ describe('veritabanını PostgreSQL’den gömülü veritabanına taşıma', () 
       return d;
     };
 
-    it('hiç kullanılmamış bir veri klasöründe PostgreSQL’e gitmez, taşındı diye not eder', async () => {
+    it('hiç kullanılmamış bir veri klasöründe PostgreSQL yanıt vermezse boş açılır, taşındı diye not eder', async () => {
       const dir = folder();
       expect(ranBefore(dir)).toBe(false);
       handles.push(await openServerDb(configFor(dir), { sourceWaitMs: 0 }));
