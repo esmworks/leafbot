@@ -19,7 +19,7 @@ interface DesktopBridge {
   /** Calls `fn` when Settings is chosen in the menu bar; returns a function that stops it. Missing in older shells. */
   onOpenSettings?(fn: () => void): () => void;
   /** The chat a `leafbot://` link asked to open, once. Missing in older shells. */
-  takeLink?(): Promise<{ kind: 'thread' | 'bot' | 'room' | 'app'; id: string } | null>;
+  takeLink?(): Promise<{ kind: 'thread' | 'bot' | 'room' | 'app' | 'setup'; id: string } | null>;
   /** Opens a saved app in a window of its own. Missing in older shells. */
   openApp?(id: string): Promise<void>;
   /**
@@ -100,6 +100,11 @@ export interface DesktopAccount {
   signOut?(): Promise<void>;
   /** Opens a page of the website in the person's browser. */
   openWebsite(path: string): Promise<void>;
+  /**
+   * Moves the window to this computer's server and opens its setup bot, which installs Leaf Bot on
+   * a server over SSH. Missing in older shells.
+   */
+  setupServer?(): Promise<void>;
   /** Calls `fn` when the person signs in or out from the menu bar; returns a function that stops it. */
   onChange(fn: () => void): () => void;
 }

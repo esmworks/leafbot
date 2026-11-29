@@ -426,6 +426,8 @@ export function endpoints(send: Transport, base = '') {
     bots: () => http.get<Bot[]>('/api/bots'),
     bot: (id: string) => http.get<Bot>(`/api/bots/${id}`),
     createBot: (b: unknown) => http.post<Bot>('/api/bots', b),
+    /** The desktop app's setup bot, made the first time; its main conversation opens with a greeting. */
+    setupBot: () => http.post<{ bot: Bot; threadId: string }>('/api/setup-bot'),
     updateBot: (id: string, b: unknown) => http.patch<Bot>(`/api/bots/${id}`, b),
     checkInstructionsDoc: (id: string) => http.post<Bot>(`/api/bots/${id}/instructions/check`, {}),
     acceptInstructionsDoc: (id: string, expected: string) =>

@@ -105,3 +105,15 @@ export function openWebsite(path: string) {
   if (desktopAccount) void desktopAccount.openWebsite(path);
   else location.assign(path);
 }
+
+/**
+ * Whether adding a server opens the desktop app's setup bot, which installs one over SSH; the
+ * website's page with the one-line command stays offered beside it.
+ */
+export const setupByBot = !!desktopAccount?.setupServer;
+
+/** Adding a server: the desktop app's setup bot, or the website's page that gives the command. */
+export function addServer() {
+  if (desktopAccount?.setupServer) void desktopAccount.setupServer();
+  else openWebsite('/setup');
+}

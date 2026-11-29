@@ -297,6 +297,17 @@ let pendingApp: string | null = startLink?.kind === 'app' ? startLink.id : null;
 /** Saved apps open in windows of their own, one per app and server. */
 const appWindows = new Map<string, BrowserWindow>();
 
+/**
+ * Opens the setup bot of this computer's server, which installs Leaf Bot on a server over SSH: the
+ * window moves to this computer's server first, and its page opens the bot when it starts.
+ */
+function setupServer() {
+  const link: AppLink = { kind: 'setup', id: 'server' };
+  if (config.shown === 'local') return openLink(link);
+  pendingLink = link;
+  void apply((c) => show(c, 'local'));
+}
+
 /** Shows the chat a link names: the window comes forward and the page is told to open it. */
 function openLink(link: AppLink | null) {
   if (!link) {
@@ -1358,6 +1369,9 @@ function registerIpc() {
     if (fromBotsPage(e)) await signOut();
   });
   // Adding a server and the rest of the account's pages are the website's, in the person's browser.
+  ipcMain.handle('leafbot:setup-server', (e) => {
+    if (fromBotsPage(e)) setupServer();
+  });
   ipcMain.handle('leafbot:account-website', (e, path: unknown) => {
     if (!fromBotsPage(e) || typeof path !== 'string' || !/^\/[a-z0-9/_-]*$/i.test(path)) return;
     const prefix = locale() === 'tr' ? '/tr' : '';
@@ -1827,6 +1841,7 @@ function serverMenu(): Electron.MenuItemConstructorOptions[] {
       checked: config.shown === 'account',
       click: () => void apply((c) => show(c, 'account')),
     },
+    { label: t('menu.setupServer'), click: setupServer },
     {
       label: t('menu.accountServer'),
       submenu: [

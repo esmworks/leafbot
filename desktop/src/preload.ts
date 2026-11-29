@@ -15,7 +15,7 @@ const bridge = {
   /** Whether the app opens at login; with `on`, sets it first. */
   openAtLogin: (on?: boolean): Promise<boolean | null> => ipcRenderer.invoke('leafbot:open-at-login', on),
   /** The chat a `leafbot://` link asked to open, once; null when there is none. */
-  takeLink: (): Promise<{ kind: 'thread' | 'bot' | 'room' | 'app'; id: string } | null> =>
+  takeLink: (): Promise<{ kind: 'thread' | 'bot' | 'room' | 'app' | 'setup'; id: string } | null> =>
     ipcRenderer.invoke('leafbot:take-link'),
   /** Opens a saved app in a window of its own. */
   openApp: (id: string): Promise<void> => ipcRenderer.invoke('leafbot:open-app', id),

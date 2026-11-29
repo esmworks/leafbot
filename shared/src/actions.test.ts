@@ -40,6 +40,16 @@ describe('araç isteklerinin düz dili', () => {
     );
   });
 
+  it('kurulum botunun sunucudaki adımını komutu ve sunucusuyla anlatır', () => {
+    const input = { server: 'root@203.0.113.7:22', command: 'leafbot update' };
+    const tr = describeAction('server_change', input, { bot: 'Sunucu kurulumu' });
+    expect(tr.want).toBe('Sunucu kurulumu sunucunda bir komut çalıştırmak istiyor.');
+    expect(tr.detail).toBe('leafbot update\nSunucu: root@203.0.113.7:22');
+    const en = describeAction('server_change', input, { bot: 'Server setup', locale: 'en' });
+    expect(en.want).toBe('Server setup wants to run a command on your server.');
+    expect(en.detail).toBe('leafbot update\nServer: root@203.0.113.7:22');
+  });
+
   it('bilinmeyen araçta adını göstermez', () => {
     for (const locale of ['tr', 'en'] as const) {
       const a = describeAction('mcp__baska__gizli_arac', { x: 1 }, { bot: 'Katip', locale });

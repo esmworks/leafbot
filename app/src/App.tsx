@@ -30,6 +30,7 @@ import { loadingShown } from '@/lib/appLoading';
 import { pageAppWindowOf } from '@/lib/pageAppWindow';
 import { isQuickView } from '@/lib/quick';
 import { screenBotOf } from '@/lib/screen';
+import { openSetupBot } from '@/lib/setupBot';
 import { takeLinkedThread } from '@/lib/threadLink';
 import { desktop } from '@/lib/desktop';
 import { useLayout } from '@/lib/layout';
@@ -319,12 +320,16 @@ function Workspace() {
           if (link.kind === 'thread') return openLinkedThread(link.id, t);
           if (link.kind === 'room') return useUi.getState().openRoom(link.id);
           if (link.kind === 'app') return useUi.getState().openApps({ botId: null, pageAppId: link.id });
+          if (link.kind === 'setup') {
+            openSetupBot(qc).catch((e: Error) => toast.error(e.message));
+            return;
+          }
           useUi.getState().openChat(link.id);
         })
         .catch(() => {});
     take();
     return desktop?.onOpenLink?.(take);
-  }, [t]);
+  }, [t, qc]);
   useEffect(() => {
     document.documentElement.style.setProperty('--brand', bot?.color ?? BRAND_COLOR);
   }, [bot?.color]);

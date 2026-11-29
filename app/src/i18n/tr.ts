@@ -1107,6 +1107,7 @@ export const tr = {
   'bots.pick': 'Açmak istediğiniz sunucuyu seçin.',
   'bots.none': 'Hesabınızda henüz bir sunucu yok.',
   'bots.addServer': 'Sunucu ekle',
+  'bots.addByCommand': 'Komutla kur',
   'bots.connecting': '{name} sunucusuna bağlanılıyor…',
   'bots.role.owner': 'Sahibi',
   'bots.role.admin': 'Yönetici',
@@ -1399,6 +1400,8 @@ export const tr = {
   'question.send': 'Gönder',
   'question.secretPlaceholder': 'Gizli cevabı yazın',
   'question.secretGiven': 'Gizli cevap verildi',
+  'question.secretLines': 'Yapıştırıldı, {count} satır',
+  'question.secretClear': 'Yapıştırılanı temizle',
 
   // Permission modes
   'mode.readonly': 'Salt okunur',
@@ -3171,6 +3174,9 @@ export const tr = {
   'server.body': 'Botlar sunucuda çalışır, uygulama ona bağlanır.',
   'server.local': 'Bu bilgisayarda',
   'server.localHint': 'Kurulum gerekmez. Bilgisayar kapalıyken botlar çalışmaz.',
+  'server.setup': 'Kendi sunucumda, beraber kuralım',
+  'server.setupHint':
+    'Yapay zekâyı bağladıktan sonra bir kurulum botu Linux sunucunuza ya da oradaki Dokploy veya Coolify paneline SSH ile bağlanıp Leaf Bot’u kurar; her adımdan önce size sorar.',
   'server.remote': 'Leaf Bot hesabınızdaki sunucular',
   'server.remoteHint': 'Sahibi olduğunuz ya da davet edildiğiniz bir sunucuyu açmak için hesabınıza girin.',
   'onboarding.later': 'Sonra ayarla',
