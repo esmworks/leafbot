@@ -60,6 +60,9 @@ export function ComputerTab() {
     );
   }
 
+  const shown = PERMISSIONS.filter(({ id }) => id !== 'input' || data.input !== undefined);
+  const missing = shown.some(({ id }) => !data[id]);
+
   return (
     <>
       {data.device && (
@@ -73,7 +76,7 @@ export function ComputerTab() {
         </Card>
       ) : (
         <Card title={t('computerUse.permissions')}>
-          {PERMISSIONS.filter(({ id }) => id !== 'input' || data.input !== undefined).map(({ id, icon }) => {
+          {shown.map(({ id, icon }) => {
             const granted = !!data[id];
             return (
               <div key={id} className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
@@ -109,7 +112,13 @@ export function ComputerTab() {
       )}
       {data.os !== 'windows' && (
         <div className="flex flex-wrap items-start justify-between gap-3 px-1">
-          <p className="min-w-60 flex-1 text-xs text-muted-foreground">{t('computerUse.macosHint')}</p>
+          <div className="min-w-60 flex-1 space-y-2 text-xs text-muted-foreground">
+            <p>{t('computerUse.macosHint')}</p>
+            {/* macOS keeps a permission for the copy of the app it was given to, by its signature. A
+                switch turned on for another copy (an earlier or local build) looks the same in System
+                Settings but does not count for this one, and only removing it lets it be given again. */}
+            {missing && <p>{t('computerUse.otherCopyHint')}</p>}
+          </div>
           {again}
         </div>
       )}
