@@ -2893,6 +2893,9 @@ export const tr = {
   'whatsNew.item.planMeter.title': 'Güncel kalan plan göstergesi',
   'whatsNew.item.planMeter.body':
     'Sohbetin yanındaki kullanım göstergesi artık bir botun çalışmasını beklemeden, baktığında ve hiçbir şey harcamadan planı okuyor.',
+  'whatsNew.item.devServers.title': 'Bilgisayarında geliştirme sunucuları',
+  'whatsNew.item.devServers.body':
+    'Bir bot masaüstü uygulaması üzerinden bir geliştirme sunucusu başlatıp açık bırakabilir. Kartı dinlediği adresi gösterir; sen ya da bot durdurana kadar çalışır.',
   'whatsNew.item.ask.title': 'leafbot ask',
   'whatsNew.item.ask.body':
     'Linux sunucusunda bir betik, tek komutla bir bota yazıp cevabını bekleyebilir: leafbot ask --bot <ad> --wait "…".',

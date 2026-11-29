@@ -2945,6 +2945,9 @@ export const en: Catalog<MessageKey> = {
   'whatsNew.item.planMeter.title': 'A plan meter that stays current',
   'whatsNew.item.planMeter.body':
     'The usage meter beside the chat now reads the plan when you look at it, without waiting for a bot to run and without spending anything.',
+  'whatsNew.item.devServers.title': 'Development servers on your computer',
+  'whatsNew.item.devServers.body':
+    'A bot can start a development server through the desktop app and leave it running. Its card shows the address it listens on, and it runs until you or the bot stop it.',
   'whatsNew.item.ask.title': 'leafbot ask',
   'whatsNew.item.ask.body':
     'On a Linux server, a script can message a bot and wait for its reply with one command: leafbot ask --bot <name> --wait "…".',

@@ -7,7 +7,7 @@
 export const ANNOUNCEMENTS = [
   {
     id: '2026-12-backup-accounts',
-    items: ['backupAccounts', 'planMeter', 'ask'],
+    items: ['backupAccounts', 'planMeter', 'devServers', 'ask'],
   },
 ] as const satisfies readonly { id: string; items: readonly string[] }[];
 
