@@ -222,11 +222,20 @@ export const PASSKEY_WALL = `(() => {
 
 interface Live {
   botId: string;
-  /** Set when connected to a browser that runs elsewhere (the bot's desktop); closing disconnects. */
+  /**
+   * Set when connected to a browser that runs elsewhere (the bot's desktop, or the desktop app on
+   * this computer); closing disconnects. Such a browser gets none of the server's own marks on its
+   * pages (the passkey wall, the headless disguise): it is a browser with a window already.
+   */
   remote: Browser | null;
   /** Set when that browser leaves through the service's own SOCKS, which refuses private addresses
    * itself; the per-request guard would then only cost the browser its cache and its workers. */
   proxied: boolean;
+  /**
+   * The browser is a person's too (the bot's desktop, which they also use): its tabs are never
+   * closed for the bot. The browser in the desktop app is the bot's alone.
+   */
+  shared: boolean;
   context: BrowserContext;
   page: Page;
   title: string | null;
@@ -356,7 +365,14 @@ export interface BrowserManagerOptions {
    * address and whether that browser leaves through the service's own SOCKS — that SOCKS refuses
    * private addresses itself — starting the desktop if needed.
    */
-  connect?: (botId: string) => Promise<{ url: string; proxied: boolean }>;
+  connect?: (botId: string) => Promise<{ url: string; proxied: boolean; shared?: boolean }>;
+  /**
+   * The browser `connect` reaches is the desktop app's on this computer, which can show its window
+   * to the person itself (`LeafBot.showWindow` on a browser session) for a sign-in by hand.
+   */
+  showsWindow?: boolean;
+  /** When `connect` fails, start a browser here instead (the desktop app's host did not answer). */
+  launchFallback?: boolean;
   /** True while a person has control of the bot's desktop; the bot's browser steps then wait. */
   blocked?: (botId: string) => boolean;
   /**
@@ -382,7 +398,8 @@ export interface BrowserManagerOptions {
 
 /** A window of the bot's browser that a person uses directly; the bot waits until it closes. */
 interface Window {
-  child: ChildProcess;
+  /** Closes it; resolves once it is closed. Unset while it is still opening. */
+  close?: () => Promise<void>;
   exited: Promise<void>;
 }
 
@@ -420,7 +437,8 @@ export class BrowserManager {
 
   /** Whether a person can open the bot's browser as a window of its own on this computer. */
   get windowAvailable() {
-    return !!this.opts.windows && !!this.opts.executable && !this.opts.connect;
+    if (!this.opts.windows) return false;
+    return this.opts.showsWindow ? !!this.opts.connect : !!this.opts.executable && !this.opts.connect;
   }
 
   on(l: BrowserListener): () => void {
@@ -1125,13 +1143,14 @@ export class BrowserManager {
     if (this.closed || !this.windowAvailable) throw new BrowserError('unavailable');
     if (this.windows.has(botId)) return;
     const address = url ? webUrl(url).toString() : null;
+    if (this.opts.showsWindow) return this.showAppWindow(botId, address);
     await this.starting.get(botId)?.catch(() => {});
     const l = this.live.get(botId);
     if (l?.busy) throw new BrowserError('busy');
     if (this.windows.has(botId)) return;
     // Marked first: from here the bot's steps are refused and its browser cannot start again.
     let done!: () => void;
-    const window: Window = { child: null!, exited: new Promise<void>((r) => (done = r)) };
+    const window: Window = { exited: new Promise<void>((r) => (done = r)) };
     this.windows.set(botId, window);
     this.emitBot(botId);
     // Two programs cannot share a profile: the bot's browser closes first.
@@ -1155,7 +1174,7 @@ export class BrowserManager {
       this.emitBot(botId);
       throw new BrowserError('launch', (err as Error).message.split('\n')[0]);
     }
-    window.child = child;
+    window.close = () => quitProgram(child, window.exited);
     const end = () => {
       if (this.windows.get(botId) !== window) return;
       this.windows.delete(botId);
@@ -1167,23 +1186,56 @@ export class BrowserManager {
   }
 
   /**
-   * Closes the window. On a Mac the browser keeps running after its last window closes, so this
-   * asks it to quit. Chrome saves new cookies to disk only every 30 seconds: on SIGINT it quits as
-   * from its menu and saves them first, while SIGTERM quits at once and loses them. Windows has no
-   * such signal, so there the cookies are given time to be saved before the program is stopped.
+   * Shows the window of the bot's browser in the desktop app: the same browser, tabs and sign-ins
+   * the bot uses, now in front of the person, who signs in with their own mouse and keyboard. The
+   * bot's steps wait meanwhile. It hides again when the person closes it or says they are done.
    */
-  async closeWindow(botId: string) {
-    const w = this.windows.get(botId);
-    // Still closing the bot's own browser: the program has not started yet.
-    if (!w?.child) return;
-    if (process.platform === 'win32') {
-      const ended = await Promise.race([w.exited.then(() => true), sleep(COOKIE_SAVE_MS).then(() => false)]);
-      if (ended) return;
+  private async showAppWindow(botId: string, address: string | null) {
+    const l = await this.get(botId);
+    if (l.busy) throw new BrowserError('busy');
+    if (this.windows.has(botId) || !l.remote) return;
+    let done!: () => void;
+    const window: Window = { exited: new Promise<void>((r) => (done = r)) };
+    this.windows.set(botId, window);
+    this.emitBot(botId);
+    const end = () => {
+      if (this.windows.get(botId) !== window) return;
+      this.windows.delete(botId);
+      done();
+      this.emitBot(botId);
+    };
+    l.context.once('close', end);
+    try {
+      if (address)
+        await l.page.goto(address, { waitUntil: 'domcontentloaded', timeout: 30_000 }).catch(() => {});
+      const page = await l.context.newCDPSession(l.page);
+      const { targetInfo } = (await page.send('Target.getTargetInfo')) as {
+        targetInfo: { targetId: string };
+      };
+      await page.detach().catch(() => {});
+      const app = await l.remote.newBrowserCDPSession();
+      // The desktop app's own commands, which Playwright's types do not name.
+      const call = app as unknown as {
+        send(method: string, params?: object): Promise<unknown>;
+        on(event: string, f: () => void): void;
+      };
+      call.on('LeafBot.windowHidden', end);
+      window.close = async () => {
+        await call.send('LeafBot.hideWindow').catch(() => {});
+        end();
+        await app.detach().catch(() => {});
+      };
+      await call.send('LeafBot.showWindow', { targetId: targetInfo.targetId });
+    } catch (err) {
+      end();
+      throw new BrowserError('launch', (err as Error).message.split('\n')[0]);
     }
-    w.child.kill(process.platform === 'win32' ? 'SIGTERM' : 'SIGINT');
-    const timer = setTimeout(() => w.child.kill('SIGKILL'), 15_000);
-    await w.exited;
-    clearTimeout(timer);
+  }
+
+  /** Closes the window: its program quits, or the app's window hides again. */
+  async closeWindow(botId: string) {
+    // Still opening (the bot's own browser closing first, the program not started yet): nothing yet.
+    await this.windows.get(botId)?.close?.();
   }
 
   async shutdown() {
@@ -1212,12 +1264,11 @@ export class BrowserManager {
     if (this.windows.has(botId)) throw new BrowserError('userControl');
     await this.makeRoom();
     let context: BrowserContext;
-    let remote: Browser | null = null;
-    let proxied = false;
     if (this.opts.connect) {
+      let remote: Browser | null = null;
+      let desktop: Awaited<ReturnType<NonNullable<BrowserManagerOptions['connect']>>> | null = null;
       try {
-        const desktop = await this.opts.connect(botId);
-        proxied = desktop.proxied;
+        desktop = await this.opts.connect(botId);
         // Same API and version as playwright-core; only its overloaded types do not match by name.
         remote = (await (
           await loadPatchright()
@@ -1225,11 +1276,18 @@ export class BrowserManager {
           timeout: 30_000,
         })) as unknown as Browser;
       } catch (err) {
-        throw new BrowserError('launch', (err as Error).message.split('\n')[0]);
+        if (!this.opts.launchFallback || !this.opts.executable) {
+          throw new BrowserError('launch', (err as Error).message.split('\n')[0]);
+        }
+        console.warn(
+          `browser: the desktop app's browser did not answer (${(err as Error).message.split('\n')[0]}); starting one here`,
+        );
       }
-      // The desktop's browser has one default context: its profile, tabs and windows.
-      context = remote.contexts()[0] ?? (await remote.newContext());
-      return this.adopt(botId, context, remote, proxied);
+      if (remote && desktop) {
+        // The desktop's browser has one default context: its profile, tabs and windows.
+        context = remote.contexts()[0] ?? (await remote.newContext());
+        return this.adopt(botId, context, remote, desktop.proxied, desktop.shared ?? true);
+      }
     }
     const dir = this.opts.profileDir(botId);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -1277,7 +1335,7 @@ export class BrowserManager {
     } catch (err) {
       throw new BrowserError('launch', (err as Error).message.split('\n')[0]);
     }
-    return this.adopt(botId, context, null, false);
+    return this.adopt(botId, context, null, false, false);
   }
 
   /**
@@ -1363,6 +1421,7 @@ export class BrowserManager {
     context: BrowserContext,
     remote: Browser | null,
     proxied: boolean,
+    shared: boolean,
   ): Promise<Live> {
     context.setDefaultTimeout(15_000);
     // On a desktop the last tab is the one most likely in front.
@@ -1371,6 +1430,7 @@ export class BrowserManager {
       botId,
       remote,
       proxied,
+      shared,
       context,
       page,
       title: null,
@@ -1423,7 +1483,7 @@ export class BrowserManager {
     }
     context.on('page', (p) => {
       // On the person's desktop the browser is theirs too: their own tabs are never closed.
-      if (!live.remote && !live.userControl && this.openTabs(live).length > MAX_TABS) {
+      if (!live.shared && !live.userControl && this.openTabs(live).length > MAX_TABS) {
         live.closing.add(p);
         live.refusedTabs++;
         void p.close().catch(() => {});
@@ -1626,7 +1686,7 @@ export class BrowserManager {
     if (this.live.size < this.opts.max) return;
     const idle = [...this.live.values()]
       // Someone watching does not keep it: a view left open would hold the browser for good.
-      .filter((l) => !l.busy && !l.userControl && !l.saving.size && !l.call)
+      .filter((l) => !l.busy && !l.userControl && !l.saving.size && !l.call && !this.windows.has(l.botId))
       .sort((a, b) => a.lastUsed - b.lastUsed);
     if (!idle[0]) throw new BrowserError('full');
     await this.close(idle[0].botId);
@@ -1638,8 +1698,8 @@ export class BrowserManager {
       const now = Date.now();
       for (const l of this.live.values()) {
         // A view left open does not keep an idle browser; a person holding control does, and so
-        // do a download still coming in and a call being listened to.
-        if (l.busy || l.userControl || l.saving.size || l.call) continue;
+        // do a download still coming in, a call being listened to and its window shown to them.
+        if (l.busy || l.userControl || l.saving.size || l.call || this.windows.has(l.botId)) continue;
         if (now - l.lastUsed > this.opts.idleMs) void this.close(l.botId);
       }
     }, 60_000);
@@ -1663,4 +1723,21 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function defaultSpawn(command: string, args: string[]): ChildProcess {
   return spawn(command, args, { stdio: 'ignore' });
+}
+
+/**
+ * Quits the window's program. On a Mac the browser keeps running after its last window closes, so
+ * it is asked to quit. Chrome saves new cookies to disk only every 30 seconds: on SIGINT it quits as
+ * from its menu and saves them first, while SIGTERM quits at once and loses them. Windows has no
+ * such signal, so there the cookies are given time to be saved before the program is stopped.
+ */
+async function quitProgram(child: ChildProcess, exited: Promise<void>) {
+  if (process.platform === 'win32') {
+    const ended = await Promise.race([exited.then(() => true), sleep(COOKIE_SAVE_MS).then(() => false)]);
+    if (ended) return;
+  }
+  child.kill(process.platform === 'win32' ? 'SIGTERM' : 'SIGINT');
+  const timer = setTimeout(() => child.kill('SIGKILL'), 15_000);
+  await exited;
+  clearTimeout(timer);
 }

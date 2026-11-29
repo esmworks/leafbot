@@ -210,6 +210,9 @@ importers:
       '@leafbot/shared':
         specifier: workspace:*
         version: link:../shared
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
       electron:
         specifier: 45.3.1
         version: 45.3.1
@@ -222,6 +225,9 @@ importers:
       socket.io-client:
         specifier: 4.8.4
         version: 4.8.4
+      ws:
+        specifier: 8.22.2
+        version: 8.22.2
 
   extension:
     dependencies:

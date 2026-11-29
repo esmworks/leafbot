@@ -226,9 +226,12 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   // computer the proxy has no other way out, but it still checks each address it connects to: the
   // browser would otherwise look a name up again after the server checked it.
   const localSocks =
-    !computer && config.browserPath
+    !computer && (config.browserPath || config.desktopBrowser)
       ? await startLocalSocks(egress, config.browserLocalHosts, config.browserEgressProxy)
       : null;
+  // Started by the desktop app: the bots browse in hidden windows of the app, which sites see as a
+  // browser with a window, through the same proxy (see desktop/src/bot-browser/).
+  const desktopBrowser = !computer ? config.desktopBrowser : null;
   const stopComputerLink = egress && config.computer ? linkComputer(egress, config.computer) : null;
   const browser = new BrowserManager({
     executable: config.browserPath,
@@ -241,6 +244,20 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     windows: config.onUserComputer,
     language: () => serverLocale(ctx),
     ...(localSocks && { proxy: `socks5://127.0.0.1:${localSocks.port}` }),
+    ...(desktopBrowser && {
+      connect: async (botId: string) => {
+        const proxy = localSocks
+          ? `?proxy=${encodeURIComponent(`socks5://127.0.0.1:${localSocks.port}`)}`
+          : '';
+        return {
+          url: `${desktopBrowser}/bot/${encodeURIComponent(botId)}${proxy}`,
+          proxied: !!localSocks,
+          shared: false,
+        };
+      },
+      showsWindow: true,
+      launchFallback: true,
+    }),
     ...(computer && {
       connect: async (botId: string) => {
         await computer.ensure(botId);
@@ -525,7 +542,11 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     claude: claudeStatus,
     shellSandbox,
     browser: browser.available
-      ? { status: 'ok', detail: browser.executable, window: browser.windowAvailable }
+      ? {
+          status: 'ok',
+          detail: desktopBrowser ? 'Leaf Bot' : browser.executable,
+          window: browser.windowAvailable,
+        }
       : { status: 'unavailable', detail: null },
     computer: computerStatus,
     publicUrl: config.publicUrl,

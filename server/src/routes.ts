@@ -200,6 +200,7 @@ import { findLinkedFile, workspacePaths } from './workspace';
 import { uniqueName, zip } from './zip';
 import { thumbnail } from './engine/fit-image';
 import { TEAMS_PATH } from './channels/teams';
+import { askDesk, deskAvailable } from './remote/desktop';
 
 /** Where services start routines by their secret address; needs no access key. */
 export const WEBHOOK_PATH = '/api/hooks/routines';
@@ -1039,6 +1040,9 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     for (const dir of [join(data, 'workspaces', 'bots', id), join(data, 'browsers', id)]) {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
+    // And its browser's storage in the desktop app, where its sign-ins are when it browses there.
+    if (d.config.desktopBrowser && deskAvailable())
+      await askDesk({ op: 'forgetBrowser', botId: id }).catch(() => {});
     return { ok: true };
   });
   // The bot's browser as an ordinary window on this computer, for signing in by hand.

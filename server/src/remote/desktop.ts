@@ -1,7 +1,7 @@
 /**
  * Questions the server started by the desktop app asks the app over its IPC channel, for what only
- * the app holds: the Leaf Bot account's session (an install code for a new server) and this
- * computer's own settings (whether the app opens at login). Each request carries an id; the app
+ * the app holds: the Leaf Bot account's session (an install code for a new server), this computer's
+ * own settings (whether the app opens at login) and the storage of the bots' browsers in the app. Each request carries an id; the app
  * answers on `DESK_REPLY` with the same id.
  */
 import { randomUUID } from 'node:crypto';
@@ -14,12 +14,15 @@ export type DeskRequest =
   | { op: 'installCode'; name: string }
   /** This computer: whether the app opens at login and whether it is signed in to the account. */
   | { op: 'thisComputer' }
-  | { op: 'openAtLogin'; on: boolean };
+  | { op: 'openAtLogin'; on: boolean }
+  /** Forgets what a removed bot's browser in the app kept: its sign-ins, site data and cache. */
+  | { op: 'forgetBrowser'; botId: string };
 
 export interface DeskAnswers {
   installCode: { code: string | null };
   thisComputer: { openAtLogin: boolean; signedIn: boolean; platform: string };
   openAtLogin: { openAtLogin: boolean };
+  forgetBrowser: { ok: true };
 }
 
 interface Reply {
