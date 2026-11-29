@@ -1617,18 +1617,16 @@ function Marker({ m, bots }: { m: Message; bots: Map<string, Bot> }) {
   const [chosen, setChosen] = useState<boolean | null>(null);
   const props = m.props as HandOffProps;
   const peer = props.peerBotId ? bots.get(props.peerBotId) : undefined;
-  // Asked from the row over the message box: the line opens and comes into view.
+  // Asked from the row over the message box, the line opens; the conversation scrolls to it. Only
+  // an ask made while the line is shown opens it: one made before (the person left the conversation
+  // and came back, or the line was drawn again) is already answered.
   const ask = useContext(HandOffOpener);
   const asked = ask && ask.jobId === props.jobId ? ask.n : 0;
-  const line = useRef<HTMLDivElement>(null);
-  const [opened, setOpened] = useState(0);
+  const [opened, setOpened] = useState(asked);
   if (asked && asked !== opened) {
     setOpened(asked);
     setChosen(true);
   }
-  useEffect(() => {
-    if (asked) line.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [asked]);
   const { data: approvals } = useApprovals();
   // While the other bot works on it and has a card waiting somewhere, the exchange is read anyway:
   // the card may be in there.
@@ -1662,7 +1660,7 @@ function Marker({ m, bots }: { m: Message; bots: Map<string, Bot> }) {
   // counted the pair's whole history.
   const said = job.data?.messages.filter((x) => x.role === 'user' || x.role === 'assistant').length;
   return (
-    <div ref={line} className="flex scroll-mt-20 flex-col items-center">
+    <div className="flex flex-col items-center" data-job-id={props.jobId}>
       <div className="flex items-center gap-1">
         <button
           onClick={() => setChosen(!open)}
