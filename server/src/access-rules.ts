@@ -161,6 +161,8 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'GET /api/bots': 'self',
   'POST /api/bots': 'signedIn',
   'POST /api/bots/engine': 'admin',
+  // The desktop app's setup bot installs servers over SSH, so only those who look after it open it.
+  'POST /api/setup-bot': 'admin',
   'GET /api/bots/:id': chat(),
   'PATCH /api/bots/:id': edit(),
   'PUT /api/bots/:id/access': edit(),
