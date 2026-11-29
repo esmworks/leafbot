@@ -3,7 +3,7 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
-## Unreleased
+## 0.11.1 — 2026-11-29
 
 ### Added
 
@@ -20,6 +20,18 @@ version is 0.x, a minor release may change the data format or the API; the serve
   conversation and its other hand-offs going, and the asking bot reads that the person stopped it, so it does not
   send it again unasked. The server has `POST /api/jobs/:id/stop` for it, allowed to whoever may stop the
   conversation the work came from.
+
+- On a Mac the desktop app shows what the bots wait for in a small black strip at the top of the main display, over
+  the menu bar: the bots that ask and how many cards wait. Clicked, it opens to the card, where a question is answered
+  one at a time (an option, an answer of one's own, several picks, a secret typed out of sight) and a step is allowed
+  or refused, all from the keyboard as well; "Open in Leaf Bot" opens the conversation. It lists the cards of this
+  computer's server and of the account's servers, each of which can be left out in the menu bar's menu, and can be
+  turned off there.
+- People who keep using the app are asked once, after it was opened on three different days, to tell others about
+  it: a small card whose buttons open a ready post on a network, with nothing about the person or their server in it.
+- The setup bot's card for a server command has "Allow in this chat for 1 hour": the bot's next commands on that
+  server, in that conversation only, run without asking for an hour, each written in the chat as it runs. Changes
+  to the server still ask every time.
 
 ### Changed
 
@@ -40,6 +52,11 @@ version is 0.x, a minor release may change the data format or the API; the serve
   and the "Let bots offer work" switch are gone; cards already in a conversation can still be taken or turned down.
 - While a bot waits on a question card that takes words, the message box says "Answer {bot}'s question" instead of
   "Message {bot}": what is typed there answers the card, as it already did.
+- The setup bot says that the server login must be root or a user who may use sudo before the login is typed, and
+  explains the bots' computer (a desktop of their own that takes about half the server's memory) when it asks
+  whether to add it. When the installer fails it stops and says why instead of patching the installer or running it
+  by hand, and it follows a running install with its job instead of waiting with shell commands.
+- The macOS installer window has a background that points from the app to Applications.
 
 ### Fixed
 
@@ -50,6 +67,16 @@ version is 0.x, a minor release may change the data format or the API; the serve
 - A bot closes a cookie notice, sign-up box or other box shown over a web page instead of leaving it open on the
   screen. Such a box usually comes last in the page's outline, often past the part the bot reads, so the bot never
   knew it was there; it is now put at the top of every read, with the buttons to close it.
+- The installer installs the release chosen with `--version` on every system: reading the system's version it
+  replaced that choice with the system's own (such as "24.04.3 LTS"), so the setup bot's install failed.
+- A server linked to the account while the app was open shows in the list of servers (the account menu, the
+  connection settings) without reloading the page: the list is read again when it is opened and when the window
+  comes back to the front.
+- The desktop app gives its own server the account's name, so the first run no longer asks for a name the account
+  already has.
+- A card in the strip from a bot made after the strip opened shows the bot's name and picture instead of "Bot".
+- A bot-to-bot hand-off opened from the row over the message box scrolls into view instead of being pulled back to
+  the end of the conversation.
 
 ## 0.11.0 — 2026-11-29
 
