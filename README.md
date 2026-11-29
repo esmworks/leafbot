@@ -208,7 +208,7 @@ connects over SSH. You type the password or private key into a card in the chat:
 vault, and the AI never sees it. The bot looks at the server first (system, memory, panels, ports in use), asks its
 questions one at a time, and runs the install script below in the background. Every step that changes the server opens
 its own approval card. Once the install is done it offers to switch to a key that can run only `leafbot status`, `logs`,
-`update`, `restart` and `detect`, and deletes the root login from your computer. Every bot has the "Server setup" skill
+`update`, `restart` and `detect`, and deletes the root login from your computer. Every bot has the `server-setup` skill
 too, so any bot can walk you through an install, and outside the desktop app it explains the one-line command below.
 
 ### On a Linux server

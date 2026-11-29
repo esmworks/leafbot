@@ -380,11 +380,13 @@ const PERSON_ONLY_TOOLS: Record<string, ServerKey> = {
   browser_email_code: 'cards.keep.secret',
   credential_request: 'cards.keep.secret',
   call_listen: 'cards.keep.device',
+  // A command the setup bot runs as root on the person's own server (see tools/servers.ts).
+  server_change: 'cards.keep.server',
 };
 
 /**
  * Why a manager may not answer a card for the person, as a catalog key; null when it may. What
- * hands over a secret or money, works on the person's own computer or phone, wants a second
+ * hands over a secret or money, works on the person's own computer, phone or server, wants a second
  * person, or comes from a site that imitates another stays theirs; so does a manager's own card,
  * which asks the person about what that manager wants to do.
  */

@@ -35,6 +35,22 @@ const LEAFBOT = '/usr/local/bin/leafbot';
 const DEFAULT_DIR = '/opt/leafbot';
 const DIR = /^\/[A-Za-z0-9/_.-]{1,200}$/;
 const JOB = /^[a-z0-9]{8,40}$/;
+/**
+ * A folder as the installer writes it into sudoers (`realpath -m`): no doubled or trailing slash,
+ * so the restricted key's commands name it the same way.
+ */
+const cleanDir = (dir: string) => dir.replace(/\/{2,}/g, '/').replace(/(.)\/+$/, '$1');
+
+/** The folder `install.sh grant-access` wrote the rule for, from the JSON line it prints last. */
+export function grantedDir(out: Buffer | string): string | null {
+  const lines = out.toString().trim().split('\n');
+  try {
+    const dir = (JSON.parse(lines.at(-1) ?? '') as { dir?: unknown }).dir;
+    return typeof dir === 'string' && DIR.test(dir) ? dir : null;
+  } catch {
+    return null;
+  }
+}
 /** The most of a job's log one look returns, so a long install does not fill the conversation. */
 const JOB_CHUNK = 16 * 1024;
 const RUNTIMES = ['docker', 'native', 'dokploy', 'coolify'] as const;
@@ -389,7 +405,7 @@ export function serverTools(opts: {
           'panel-projects',
           `--${panel}`,
           '--dir',
-          dir ?? DEFAULT_DIR,
+          cleanDir(dir ?? DEFAULT_DIR),
           '--version',
           INSTALLER_REF,
           '--lang',
@@ -441,7 +457,7 @@ export function serverTools(opts: {
         if (typeof found === 'string') return found;
         const { server } = found;
         if (server.restricted) return t('tool.serverRestrictedNoRoot');
-        const dir = input.dir ?? server.installDir ?? DEFAULT_DIR;
+        const dir = cleanDir(input.dir ?? server.installDir ?? DEFAULT_DIR);
         const panel = input.runtime === 'dokploy' || input.runtime === 'coolify';
         const args = [
           '--yes',
@@ -462,16 +478,17 @@ export function serverTools(opts: {
         if (!(await confirm(server, t('tool.serverWhatInstall', { runtime: input.runtime, dir }), command))) {
           return t('tool.serverRefused');
         }
+        const session = await open(server, found.login);
+        if (typeof session === 'string') return session;
         // The code links the new server to the person's account at the end of the install; without
-        // the desktop's account session there is none, and the server is linked later.
+        // the desktop's account session there is none, and the server is linked later. It is asked
+        // for once the server answered, as each code works only once.
         let code: string | null = null;
         try {
           code = (await askDesk({ op: 'installCode', name: server.name })).code;
         } catch {
           code = null;
         }
-        const session = await open(server, found.login);
-        if (typeof session === 'string') return session;
         const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
         try {
           const r = await session.runAsRoot(startJobScript(id, command, ['install', input.runtime, dir]), {
@@ -586,6 +603,8 @@ export function serverTools(opts: {
         if (!(await confirm(server, t('tool.serverWhatRestrict'), command))) return t('tool.serverRefused');
         const session = await open(server, found.login);
         if (typeof session === 'string') return session;
+        // The folder as sudoers names it, which the key's commands must name the same way.
+        let dir = server.installDir;
         try {
           const r = await session.runAsRoot(command, { timeoutMs: 300_000, signal });
           if (r.code !== 0) {
@@ -594,6 +613,7 @@ export function serverTools(opts: {
               output: serverText(r.stderr).slice(-3000),
             });
           }
+          dir = grantedDir(r.stdout) ?? dir;
         } finally {
           session.close();
         }
@@ -612,7 +632,7 @@ export function serverTools(opts: {
           throw e;
         }
         try {
-          const r = await test.run(restrictedCommand(server.installDir, 'status'), {
+          const r = await test.run(restrictedCommand(dir, 'status'), {
             timeoutMs: 120_000,
             signal,
           });
@@ -621,6 +641,9 @@ export function serverTools(opts: {
           }
         } finally {
           test.close();
+        }
+        if (dir !== server.installDir) {
+          await s.remoteServers.installed(own, server.id, { dir, runtime: server.runtime ?? 'docker' });
         }
         await s.remoteServers.restrict(own, server.id, { username: ADMIN, privateKey: keys.privateKey });
         return t('tool.serverRestrictedNow', { name: server.name, user: found.login.username });

@@ -172,7 +172,9 @@ export class SshSession {
     const bash = `bash -c ${shellWord(script)}`;
     if (way === 'root') return this.run(bash, opts);
     if (way === 'sudo') return this.run(`sudo -n ${bash}`, opts);
-    return this.run(`sudo -S -p '' ${bash}`, {
+    // -k: sudo asks even when it holds the login from a moment ago, so the password is always the
+    // line it reads; otherwise that line would reach the script, as its first line of input.
+    return this.run(`sudo -k -S -p '' ${bash}`, {
       ...opts,
       stdin: `${this.login.password}\n${opts.stdin ?? ''}`,
     });

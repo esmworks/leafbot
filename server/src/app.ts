@@ -1032,7 +1032,6 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     await begin('built-in skills', async () => {
       const t = translator(await services.settings.locale());
       await services.skills.seedBuiltIn('server-setup', {
-        name: t('skill.serverSetup.name'),
         description: t('skill.serverSetup.description'),
         body: t('skill.serverSetup.body'),
         reason: t('skill.serverSetup.newVersion'),

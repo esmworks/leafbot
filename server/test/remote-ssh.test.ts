@@ -61,7 +61,7 @@ describe('SSH to the person’s server', () => {
       // `deploy` may sudo only with its password; `root` needs none.
       if (command === 'sudo -n true') return finish(ch, 1);
       if (command === "sudo -S -p '' true") return finish(ch, input === `${PASSWORD}\n` ? 0 : 1);
-      if (command.startsWith("sudo -S -p '' bash -c ")) {
+      if (command.startsWith("sudo -k -S -p '' bash -c ")) {
         const [password, ...rest] = input.split('\n');
         return finish(ch, password === PASSWORD ? 0 : 1, `as root: ${rest.join('\n')}`);
       }
@@ -128,7 +128,8 @@ describe('SSH to the person’s server', () => {
     expect(r.code).toBe(0);
     expect(r.stdout.toString()).toContain('LEAFBOT_INSTALL_CODE=ABCDE');
     const last = seen.at(-1)!;
-    expect(last.command).toBe(`sudo -S -p '' bash -c ${shellWord('cat')}`);
+    // -k: sudo always reads the password, even with a login held from rootWay's check.
+    expect(last.command).toBe(`sudo -k -S -p '' bash -c ${shellWord('cat')}`);
     expect(last.command).not.toContain(PASSWORD);
     expect(last.input.startsWith(`${PASSWORD}\n`)).toBe(true);
     s.close();

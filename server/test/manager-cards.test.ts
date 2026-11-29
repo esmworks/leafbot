@@ -246,4 +246,8 @@ describe('the cards that stay with the person', () => {
     expect(may({ botId: 'm' })).toBe('cards.keep.manager');
     expect(may({}, { resembles: 'bank.example' })).toBe('cards.keep.lookalike');
   });
+
+  it('keeps a command the setup bot runs as root on the person’s server', () => {
+    expect(may({ toolName: 'server_change' })).toBe('cards.keep.server');
+  });
 });

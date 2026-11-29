@@ -3175,6 +3175,8 @@ export const tr = {
   'server.local': 'Bu bilgisayarda',
   'server.localHint': 'Kurulum gerekmez. Bilgisayar kapalıyken botlar çalışmaz.',
   'server.setup': 'Kendi sunucumda, beraber kuralım',
+  'onboarding.setupNeedsAi':
+    'Kurulum botunun sizinle konuşması için bir yapay zekâ gerekir. Ayarlar → Sağlayıcılar’dan bağladıktan sonra Leaf Bot simgesinin menüsündeki “Sunucu kur…” ile açın.',
   'server.setupHint':
     'Yapay zekâyı bağladıktan sonra bir kurulum botu Linux sunucunuza ya da oradaki Dokploy veya Coolify paneline SSH ile bağlanıp Leaf Bot’u kurar; her adımdan önce size sorar.',
   'server.remote': 'Leaf Bot hesabınızdaki sunucular',

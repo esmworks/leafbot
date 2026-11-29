@@ -3225,6 +3225,8 @@ export const en: Catalog<MessageKey> = {
   'server.local': 'On this computer',
   'server.localHint': 'Nothing to install. Bots stop while the computer is off.',
   'server.setup': 'On a server of mine, set up together',
+  'onboarding.setupNeedsAi':
+    'The setup bot needs an AI to talk to you. Once one is connected under Settings → Providers, open it with “Set up a server…” in the menu of Leaf Bot’s icon.',
   'server.setupHint':
     'After you connect an AI, a setup bot connects to your Linux server or its Dokploy or Coolify panel over SSH and installs Leaf Bot, asking before each step.',
   'server.remote': 'Servers in your Leaf Bot account',
