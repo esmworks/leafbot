@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PGlite } from '@electric-sql/pglite';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Config } from '../src/config';
+import { loadConfig, type Config } from '../src/config';
 import { openDb, type DbHandle } from '../src/db';
 import { MOVED_FILE, moveRows, openServerDb, ranBefore, type MoveSource } from '../src/db/move';
 import { translator } from '../src/i18n';
@@ -121,6 +121,21 @@ describe('veritabanını PostgreSQL’den gömülü veritabanına taşıma', () 
     // A source whose rows read differently afterwards, as a wrong copy would.
     const lying: MoveSource = { ...source, one: async () => ({ n: '1', h: 'başka' }) };
     await expect(moveRows(lying, await memory(), t)).rejects.toThrow();
+  });
+
+  it('taşınacak veritabanı DATABASE_URL olarak da verilmişse gömülü veritabanında çalışır', () => {
+    const old = 'postgres://leafbot:x@db:5432/leafbot';
+    const moving = loadConfig({ LEAFBOT_DATA_DIR: '/tmp/x', DATABASE_URL: old, LEAFBOT_MOVE_DB_FROM: old });
+    expect(moving.databaseUrl).toBeNull();
+    expect(moving.moveDbFrom).toBe(old);
+    // Another PostgreSQL named on purpose is used as it is.
+    const outside = loadConfig({
+      LEAFBOT_DATA_DIR: '/tmp/x',
+      DATABASE_URL: 'postgres://dış/db',
+      LEAFBOT_MOVE_DB_FROM: old,
+    });
+    expect(outside.databaseUrl).toBe('postgres://dış/db');
+    expect(loadConfig({ LEAFBOT_DATA_DIR: '/tmp/x', DATABASE_URL: '' }).databaseUrl).toBeNull();
   });
 
   describe('sunucu açılırken', () => {

@@ -44,10 +44,13 @@ services:
       # on `egress`, where containers cannot reach each other.
       LEAFBOT_COMPUTER_URL: http://computer-api:4320
       LEAFBOT_COMPUTER_TOKEN: ${LEAFBOT_COMPUTER_TOKEN:?LEAFBOT_COMPUTER_TOKEN gerekli}
-      # An outside PostgreSQL, when one is wanted instead of the embedded database.
-      DATABASE_URL: ${DATABASE_URL:-}
-      # The PostgreSQL of an installation from before the move: named only where it has a password.
+      # The PostgreSQL of an installation from before the move, named only where it has a password. A
+      # server of this version moves its rows out once and runs on the embedded database; it is still
+      # DATABASE_URL so that an older server's image (a panel on the published release with this file)
+      # keeps running on it, or fails for want of it, rather than starting on an empty database.
       LEAFBOT_MOVE_DB_FROM: ${POSTGRES_PASSWORD:+postgres://${POSTGRES_USER:-leafbot}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-leafbot}}
+      # Otherwise an outside PostgreSQL, when one is wanted instead of the embedded database.
+      DATABASE_URL: ${DATABASE_URL:-${POSTGRES_PASSWORD:+postgres://${POSTGRES_USER:-leafbot}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-leafbot}}}
       LEAFBOT_ACCESS_KEY: ${LEAFBOT_ACCESS_KEY:?LEAFBOT_ACCESS_KEY gerekli}
       LEAFBOT_ALLOWED_HOSTS: ${LEAFBOT_ALLOWED_HOSTS:-}
       LEAFBOT_SECURE_COOKIES: ${LEAFBOT_SECURE_COOKIES:-0}
