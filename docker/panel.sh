@@ -25,13 +25,6 @@ PANEL_DOMAIN_SET=
 
 panel_title() { case $1 in dokploy) printf Dokploy ;; coolify) printf Coolify ;; esac; }
 
-dokploy_found() { docker ps --format '{{.Image}}' 2>/dev/null | grep -q '^dokploy/dokploy'; }
-coolify_found() { [ -n "$(docker ps -q --filter 'name=^coolify$' 2>/dev/null)" ]; }
-panel_found() {
-  command -v docker >/dev/null 2>&1 || return 1
-  case $1 in dokploy) dokploy_found ;; coolify) coolify_found ;; *) return 1 ;; esac
-}
-
 # Whether someone at a terminal can answer: through `curl | bash` stdin is the script, so questions go
 # to the terminal itself; from cloud-init there is none.
 can_ask() { [ -z "$YES" ] && (: </dev/tty) 2>/dev/null; }
@@ -364,12 +357,23 @@ panel_choose_domain() {
   PANEL_DOMAIN=$domain
 }
 
-dokploy_make_app() {
-  local projects list answer project_id env_id app
+# The panel's projects, a line each: name, id and the environment to install into, tab-separated.
+dokploy_projects() {
+  local projects
   projects=$(panel_api GET /project.all) || panel_die "Dokploy projeleri okunamadı" "Could not read the Dokploy projects"
-  list=$(jq -r '.[] | (.environments // []) as $envs
+  jq -r '.[] | (.environments // []) as $envs
     | [.name, .projectId, ((($envs | map(select(.name == "production"))) + $envs)[0].environmentId // "")]
-    | @tsv' <<<"$projects") || die "Dokploy'un yanıtı okunamadı." "Could not read Dokploy's answer."
+    | @tsv' <<<"$projects" || die "Dokploy'un yanıtı okunamadı." "Could not read Dokploy's answer."
+}
+coolify_projects() {
+  local projects
+  projects=$(panel_api GET /projects) || panel_die "Coolify projeleri okunamadı" "Could not read the Coolify projects"
+  jq -r '.[] | [.name, .uuid, ""] | @tsv' <<<"$projects" || die "Coolify'ın yanıtı okunamadı." "Could not read Coolify's answer."
+}
+
+dokploy_make_app() {
+  local list answer project_id env_id app
+  list=$(dokploy_projects)
   pick_project "$list"
   if [ -n "$PICK_NEW" ]; then
     answer=$(panel_api POST /project.create "$(jq -n --arg name "$PICK_NEW" '{name: $name}')") ||
@@ -394,10 +398,8 @@ dokploy_make_app() {
 }
 
 coolify_make_app() {
-  local projects list answer project_id env_id server body
-  projects=$(panel_api GET /projects) || panel_die "Coolify projeleri okunamadı" "Could not read the Coolify projects"
-  list=$(jq -r '.[] | [.name, .uuid, ""] | @tsv' <<<"$projects") ||
-    die "Coolify'ın yanıtı okunamadı." "Could not read Coolify's answer."
+  local list answer project_id env_id server body
+  list=$(coolify_projects)
   pick_project "$list"
   if [ -n "$PICK_NEW" ]; then
     answer=$(panel_api POST /projects "$(jq -n --arg name "$PICK_NEW" '{name: $name}')") ||
@@ -735,7 +737,8 @@ manage_panel() {
     logs)
       id=$(own_containers "${REST[0]:-leafbot}" -a | head -n 1)
       [ -n "$id" ] || die "${REST[0]:-leafbot} kapsayıcısı yok." "There is no ${REST[0]:-leafbot} container."
-      docker logs -f --tail 200 "$id"
+      # shellcheck disable=SC2046
+      docker logs $(follow_flag) --tail 200 "$id"
       ;;
     restart)
       # shellcheck disable=SC2046
@@ -774,18 +777,37 @@ manage_panel() {
 
 # --- Install and update ----------------------------------------------------------------------------------
 
+# What a panel install and panel-projects need first: jq and openssl, the private folder of this run and
+# the env file, where the panel's address and key are kept.
+panel_start() {
+  panel_packages
+  panel_init
+  [ ! -f "$(ENV_FILE)" ] || return 0
+  (
+    umask 077
+    printf '# Written by docker/install.sh, which keeps the values below on updates. See docker/.env.example.\n' >"$(ENV_FILE)"
+  )
+}
+
+# For the desktop app's setup bot: the panel's projects as JSON on the descriptor main opened, so it can
+# offer them before the install (--project). The API key it makes stays in the env file for that
+# install, which then makes no other.
+panel_projects() {
+  local list
+  RUNTIME=$RUNTIME_FLAG
+  panel_found "$RUNTIME" ||
+    die "Bu sunucuda $(panel_title "$RUNTIME") çalışmıyor." "$(panel_title "$RUNTIME") does not run on this server."
+  panel_start
+  panel_connect
+  list=$("${RUNTIME}_projects")
+  jq -cRn '{projects: [inputs | split("\t") | select(.[0] != "") | {name: .[0]}]}' <<<"$list" >&"${LEAFBOT_JSON_FD:-1}"
+}
+
 install_panel() {
   local title
   title=$(panel_title "$RUNTIME")
   ensure_docker
-  panel_packages
-  panel_init
-  if [ ! -f "$(ENV_FILE)" ]; then
-    (
-      umask 077
-      printf '# Written by docker/install.sh, which keeps the values below on updates. See docker/.env.example.\n' >"$(ENV_FILE)"
-    )
-  fi
+  panel_start
   step "$title bağlantısı" "Connecting to $title"
   panel_connect
   EDGE=none
