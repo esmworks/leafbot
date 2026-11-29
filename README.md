@@ -235,8 +235,10 @@ On a small server that runs only Leaf Bot, add `--native` to the command to inst
 becomes a systemd service of its own user, with its embedded database in `/var/lib/leafbot/data`, and has no web
 page or bots' desktops. Every update, with or without Docker, first keeps a snapshot of the data and the version
 in `/var/backups/leafbot` and puts it back by itself when the new version does not come up; `sudo leafbot rollback`
-does that by hand. `sudo leafbot export` and `sudo leafbot import FILE` move a server to another machine. See
-[docker/README.md](docker/README.md) (in Turkish) for the details.
+does that by hand. `sudo leafbot export` and `sudo leafbot import FILE` move a server to another machine. Run from a
+terminal, the command first asks where to install: on a server with Dokploy or Coolify it can install into the panel
+as an app (`--dokploy`, `--coolify`), picking or making the project and deploying it there, and `sudo leafbot update`
+then deploys new releases through the panel. See [docker/README.md](docker/README.md) (in Turkish) for the details.
 
 ## Requirements
 

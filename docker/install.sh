@@ -41,7 +41,8 @@ COMPUTER=
 # caddy or none, from --web or --no-web; EDGE is the choice this run makes (see choose_edge).
 WEB=
 EDGE=
-# docker or native, from --docker or --native; RUNTIME is the choice this run makes (see choose_runtime).
+# docker, native, dokploy or coolify, from --docker, --native, --dokploy, --coolify or the question a
+# fresh install asks; RUNTIME is the choice this run makes (see choose_runtime).
 RUNTIME_FLAG=
 RUNTIME=
 RELEASE=
@@ -51,6 +52,9 @@ STAGE2=
 REF=
 LANG_GIVEN=
 REST=()
+# The panel's project and the app's name, from --project and --app (see docker/panel.sh).
+PANEL_PROJECT=
+PANEL_APP_NAME=
 # An install code from the account (see the top of the file); LINKED says whether it was redeemed.
 INSTALL_CODE=${LEAFBOT_INSTALL_CODE:-}
 LINKED=
@@ -100,13 +104,22 @@ Seçenekler:
   --web              Caddy ile 80 ve 443'te web sayfası açar (boş sunucuda varsayılan)
   --native           Docker'sız kurar: sunucu kendi kullanıcısıyla bir systemd servisi olur, veritabanı
                      veri klasöründe gömülüdür. Web sayfası ve botların bilgisayarı yoktur.
-  --docker           Docker'la kurar (varsayılan)
+  --docker           Docker'la kurar (soru sorulamıyorsa varsayılan)
+  --dokploy, --coolify
+                     Bu sunucudaki Dokploy ya da Coolify paneline bir uygulama olarak kurar: betik
+                     panelin API anahtarını, projeyi ve uygulamayı oluşturur, yayınlar; güncellemeyi
+                     de panel üzerinden yapar. --domain verilirse web sayfasını panel sunar.
+  --project AD       Panelde kurulacak proje (yoksa oluşturulur; varsayılan: Leaf Bot)
+  --app AD           Paneldeki uygulamanın adı (varsayılan: Leaf Bot)
   --access-key ANAHTAR
                      Erişim anahtarını siz verin (en az 24 karakter; harf, rakam, - _ . ~).
                      Verilmezse rastgele üretilir.
   --dir KLASÖR       Kurulum klasörü (varsayılan: /opt/leafbot)
   --repo ADRES       Git deposu (varsayılan: esmworks/leafbot)
   --lang tr|en       İletilerin dili
+
+Seçenek verilmeden bir terminalden kurulduğunda betik nereye kurulacağını sorar: bulduğu Dokploy ya
+da Coolify paneline, Docker'a ya da Docker'sız doğrudan sunucuya.
 
 Hesabınızdaki "Sunucu ekle" sayfasının verdiği komut, betikten önce bir LEAFBOT_INSTALL_CODE
 satırı taşır; kurulum bitince sunucu o hesaba kendiliğinden bağlanır.
@@ -141,12 +154,21 @@ Options:
   --web              Serve a web page through Caddy on ports 80 and 443 (the default on a bare server)
   --native           Install without Docker: the server becomes a systemd service of its own user, with
                      its database embedded in its data folder. No web page and no bots' desktops.
-  --docker           Install with Docker (the default)
+  --docker           Install with Docker (the default when nobody can be asked)
+  --dokploy, --coolify
+                     Install into the Dokploy or Coolify panel on this server as an app: the script makes
+                     the panel's API key, the project and the app and deploys it, and updates go through
+                     the panel too. With --domain the panel serves the web page.
+  --project NAME     The panel's project to install into (made if missing; default: Leaf Bot)
+  --app NAME         The app's name in the panel (default: Leaf Bot)
   --access-key KEY   Choose the access key yourself (at least 24 characters: letters, digits, - _ . ~).
                      Without it, a random one is made.
   --dir FOLDER       Installation folder (default: /opt/leafbot)
   --repo URL         Git repository (default: esmworks/leafbot)
   --lang tr|en       Language of the messages
+
+Run from a terminal without these options, the script asks where to install: into a Dokploy or Coolify
+panel it finds, into Docker, or straight onto the server without Docker.
 
 The command from your account's "Add a server" page carries a LEAFBOT_INSTALL_CODE line before the
 script; the server then joins that account at the end of the install.
@@ -206,6 +228,20 @@ parse_args() {
       --docker)
         RUNTIME_FLAG=docker
         shift
+        ;;
+      --dokploy | --coolify)
+        RUNTIME_FLAG=${1#--}
+        shift
+        ;;
+      --project)
+        need_value "$1" $#
+        PANEL_PROJECT=$2
+        shift 2
+        ;;
+      --app)
+        need_value "$1" $#
+        PANEL_APP_NAME=$2
+        shift 2
         ;;
       --yes)
         YES=1
@@ -314,7 +350,16 @@ db_move_pending() {
     [ "$(get_env LEAFBOT_DB_MOVED)" != 1 ] && [ -z "$(get_env DATABASE_URL)" ]
 }
 
+# Whether the installation runs in a hosting panel (see docker/panel.sh); RUNTIME, or the saved one.
+is_panel() {
+  case ${1:-$(get_env LEAFBOT_RUNTIME)} in dokploy | coolify) return 0 ;; esac
+  return 1
+}
+
 compose() {
+  # A panel owns its app's containers: compose here would make them again outside it.
+  ! is_panel || die "Kapsayıcıları panel çalıştırıyor; bu işlem panelden yapılır." \
+    "The panel runs the containers; this is done from the panel."
   compose_base
   local args=("${BASE[@]}")
   # The old database runs only until the server has moved its rows out.
@@ -338,6 +383,16 @@ require_installed() {
 
 manage() {
   require_installed
+  if is_panel; then
+    case $COMMAND in
+      export | import | rollback)
+        die "Panelde kurulu sunucunun yedeklerini, geri almayı ve taşımayı panel yapar (birim yedekleri); uygulamadaki şifreli tam yedek de kullanılabilir." \
+          "For a server in a panel, backups, rollback and moving are the panel's (its volume backups); the password-sealed full backup in the app works too."
+        ;;
+    esac
+    manage_panel
+    return
+  fi
   case $COMMAND in
     export)
       export_server
@@ -638,10 +693,11 @@ project_name() {
 # Compose puts on them. Not through compose: it answers nothing when it cannot read the settings, and an
 # installation would then take its own Caddy for another program.
 own_containers() {
-  local service=$1
+  local service=$1 where=(--filter "label=com.docker.compose.project.working_dir=$DIR/docker")
   shift
-  docker ps -q "$@" --filter "label=com.docker.compose.project=$(project_name)" \
-    --filter "label=com.docker.compose.project.working_dir=$DIR/docker" \
+  # A panel starts them from a folder of its own, under a project name it made unique on the host.
+  ! is_panel || where=()
+  docker ps -q "$@" --filter "label=com.docker.compose.project=$(project_name)" ${where[@]+"${where[@]}"} \
     --filter "label=com.docker.compose.service=$service" 2>/dev/null || true
 }
 
@@ -1123,6 +1179,10 @@ link_account() {
     warn "Komuttaki kurulum kodu geçersiz." "The install code in the command is not valid."
     return 0
   fi
+  if is_panel "$RUNTIME"; then
+    panel_link_account
+    return 0
+  fi
   if [ "$RUNTIME" = native ]; then
     # The embedded database opens in one process only, so the server stops while the command links it.
     systemctl stop "$(server_unit)"
@@ -1205,17 +1265,28 @@ summary() {
 #   $DIR/runtime/server.env       the server's settings, made from docker/.env
 #   /var/lib/<user>/data          everything the server keeps
 
-# docker or native; RUNTIME_FLAG is --docker or --native, RUNTIME the choice this run makes.
+# docker, native, dokploy or coolify; RUNTIME_FLAG is the option or the answer to the question, RUNTIME
+# the choice this run makes.
 choose_runtime() {
   RUNTIME=$(get_env LEAFBOT_RUNTIME)
-  case $RUNTIME in docker | native) ;; *) RUNTIME= ;; esac
+  case $RUNTIME in docker | native | dokploy | coolify) ;; *) RUNTIME= ;; esac
   # An installation from before the setting runs in Docker.
   [ -n "$RUNTIME" ] || [ -z "$(get_env LEAFBOT_VERSION)" ] || RUNTIME=docker
+  if [ -n "$RUNTIME_FLAG" ] && [ -n "$RUNTIME" ] && [ "$RUNTIME_FLAG" != "$RUNTIME" ] && is_panel "$RUNTIME"; then
+    die "Bu klasördeki kurulum $RUNTIME panelinde çalışıyor; yerinde değiştirilemez. Başka bir kurulum için başka bir klasör verin: --dir /opt/leafbot2" \
+      "The installation in this folder runs in $RUNTIME and cannot be switched in place. For another installation, give another folder: --dir /opt/leafbot2"
+  fi
   if [ -n "$RUNTIME_FLAG" ] && [ -n "$RUNTIME" ] && [ "$RUNTIME_FLAG" != "$RUNTIME" ]; then
     die "Bu kurulum $RUNTIME ile çalışıyor; yerinde değiştirilemez. Taşımak için: sudo leafbot export, kurulumu kaldırın, --$RUNTIME_FLAG ile yeniden kurun, sudo leafbot import DOSYA" \
       "This installation runs with $RUNTIME and cannot be switched in place. To move it: sudo leafbot export, remove the installation, install again with --$RUNTIME_FLAG, then sudo leafbot import FILE"
   fi
+  # A fresh installation asks where it goes, when someone is at the terminal to answer.
+  [ -n "$RUNTIME" ] || [ -n "$RUNTIME_FLAG" ] || ! can_ask || ask_runtime
   RUNTIME=${RUNTIME:-${RUNTIME_FLAG:-docker}}
+  if is_panel "$RUNTIME"; then
+    check_panel_choice
+    return 0
+  fi
   [ "$RUNTIME" = native ] || return 0
   [ "$(effective_computer)" != 1 ] ||
     die "Botların bilgisayarı yalnızca Docker'la çalışır; --native ile --computer birlikte verilmez." \
@@ -1635,6 +1706,7 @@ STOPPED=
 on_exit() {
   local status=$?
   [ -n "$SAVED_ENV" ] && rm -f "$SAVED_ENV"
+  [ -z "${PANEL_TMP:-}" ] || rm -rf "$PANEL_TMP"
   if [ -n "$STOPPED" ] && [ -z "$ARMED" ]; then
     warn "İşlem yarıda kaldı; sunucu önceki haliyle yeniden başlatılıyor." \
       "It stopped halfway; the server is started again as it was."
@@ -2117,6 +2189,9 @@ main() {
     DIR=/opt/yumakbot
   fi
   DIR=$(realpath -m "$DIR")
+  # Installing into a hosting panel; a checkout from before it has no such file.
+  # shellcheck source=docker/panel.sh
+  [ ! -f "$DIR/docker/panel.sh" ] || . "$DIR/docker/panel.sh"
   require_root
   trap on_exit EXIT
   migrate_old_install
@@ -2149,6 +2224,10 @@ main() {
   choose_runtime
   if [ "$RUNTIME" = native ]; then
     install_native
+    return
+  fi
+  if is_panel "$RUNTIME"; then
+    install_panel
     return
   fi
   ensure_docker
