@@ -13,6 +13,10 @@ version is 0.x, a minor release may change the data format or the API; the serve
   program alone; the app, the phone and www.leafbot.app reach the server through the account as before. A server
   that has never started takes a loopback port and a network bridge no other installation on the host uses.
   `--no-web` and `--web` make the choice instead of the ports, and an installation keeps it on updates.
+- On a host that also runs a TURN server (something listening on 3478), the installer opens TURN's ports to the
+  bots' containers (`LEAFBOT_HOST_PORTS` in `docker/.env`), so the server can reach TURN and browsers can reach the
+  server. An installation with its own `COMPOSE_PROJECT_NAME` gets a firewall unit named after it, so two
+  installations on one host no longer overwrite each other's.
 
 ### Fixed
 
