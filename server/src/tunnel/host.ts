@@ -93,6 +93,13 @@ export class AccountHost {
       onNameChanged?: () => void;
       /** Someone came over the account for the first time. */
       onJoined?: (userId: string) => void;
+      /**
+       * Run by the desktop app as its computer's own server: the account is told so when it is
+       * linked, so the account's site leaves deleting it to that app.
+       */
+      desktop?: boolean;
+      /** The account no longer knew this server and the link here was let go. */
+      onForgotten?: () => void;
     },
   ) {
     this.fetcher = deps.fetcher ?? ((i, init) => fetch(i, init));
@@ -146,6 +153,7 @@ export class AccountHost {
         publicKey: publicKey.export({ format: 'jwk' }).x,
         signature: sign(null, claimMessage(hostId, trimmed), privateKey).toString('base64url'),
         name: name.trim().slice(0, 80) || 'Leaf Bot',
+        ...(this.deps.desktop ? { desktop: true } : {}),
       }),
     }).catch(() => null);
     if (!res) throw new HttpError(502, 'error.accountUnreachable');
@@ -314,9 +322,32 @@ export class AccountHost {
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: '{}',
     });
+    // The machine token no longer works: the owner removed this server from the account.
+    if (res.status === 401) this.forgotten();
     const body = (await res.json().catch(() => null)) as { ticket?: string } | null;
     if (!res.ok || !body?.ticket) throw new Error(`host ticket: ${res.status}`);
     return body.ticket;
+  }
+
+  private forgetting = false;
+
+  /**
+   * Lets the link go once the account no longer knows this server, keeping its id, so the server
+   * says it is not linked instead of trying a dead token for good. Linking it again (the desktop
+   * app does so by itself for its own server) brings back the same server; nothing here is lost.
+   */
+  private forgotten() {
+    if (this.forgetting) return;
+    this.forgetting = true;
+    // After the relay client's own call has ended: unlinking stops that client.
+    setImmediate(() => {
+      void this.unlink()
+        .then(() => this.deps.onForgotten?.())
+        .catch(() => {})
+        .finally(() => {
+          this.forgetting = false;
+        });
+    });
   }
 
   /** Starts serving browsers when the server is linked and can make WebRTC connections. */

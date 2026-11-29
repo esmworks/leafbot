@@ -84,6 +84,7 @@ import { AccountLinks } from './tunnel/links';
 import { AccountSignIn } from './tunnel/signin';
 import { tunnelIdentity } from './tunnel/identity';
 import { LocalTunnelGateway } from './tunnel/gateway';
+import { deskAvailable } from './remote/desktop';
 import { LocalPasses, serveLocalTunnel } from './tunnel/local';
 import type { RtcFactory } from './tunnel/signal';
 import { launchMark, launchSpan } from './launch-timings';
@@ -619,6 +620,8 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     server: app.server,
     config: accountHostConfig(config),
     rtc: opts.rtc ?? null,
+    desktop: deskAvailable(),
+    onForgotten: () => bus.refresh({ scope: 'info' }),
     onNameChanged: () => bus.refresh({ scope: 'info' }),
     // Someone new waits for their team spaces: the apps of those who look after the server show
     // the card, and their phones are told.
