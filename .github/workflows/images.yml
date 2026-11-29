@@ -125,3 +125,57 @@ jobs:
           for digest in *; do sources+=("$image@sha256:$digest"); done
           docker buildx imagetools create "${tags[@]}" "${sources[@]}"
           docker buildx imagetools inspect "$image:${TAG#v}"
+
+  # The server without Docker (docker/install.sh --native) runs the same files as the image: the image's
+  # /srv/leafbot, copied out for each architecture and attached to the release with its SHA-256. The host
+  # brings its own Node 22, as the image's base does.
+  bundle:
+    name: Server bundle
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      # The package may still be private right after its first publish.
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Copy the server out of the image
+        run: |
+          owner=${GITHUB_REPOSITORY_OWNER,,}
+          image=ghcr.io/$owner/leafbot-server:${TAG#v}
+          mkdir out
+          for arch in amd64 arm64; do
+            case $arch in amd64) name=x64 ;; arm64) name=arm64 ;; esac
+            file=leafbot-server-${TAG#v}-linux-$name.tar.gz
+            # Created, never started, so the other architecture's files are read without running them.
+            id=$(docker create --platform "linux/$arch" "$image")
+            rm -rf leafbot
+            docker cp "$id:/srv/leafbot" leafbot
+            docker rm "$id" >/dev/null
+            # The installer promises Ubuntu 22.04 (glibc 2.35); a native module built against a newer
+            # glibc would fail there only when it is first loaded, as would a shared library it brings.
+            newest=$(find leafbot -type f \( -name '*.node' -o -name '*.so' -o -name '*.so.*' \) -exec readelf -W --dyn-syms {} + 2>/dev/null |
+              grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -V | tail -n 1)
+            echo "$file needs glibc ${newest:-(none)}"
+            if [ -n "$newest" ] && [ "$(printf '%s\n2.35\n' "$newest" | sort -V | tail -n 1)" != 2.35 ]; then
+              echo "::error::$file needs glibc $newest, newer than Ubuntu 22.04's 2.35"
+              exit 1
+            fi
+            tar -czf "out/$file" --owner=0 --group=0 --numeric-owner leafbot
+            (cd out && sha256sum "$file" >"$file.sha256")
+          done
+          ls -l out
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # The release workflow makes the draft release; it may not have done so yet, and both may try.
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --draft --verify-tag --title "Leaf Bot ${TAG#v}" --generate-notes ||
+            gh release view "$TAG" >/dev/null
+          gh release upload "$TAG" out/* --clobber
