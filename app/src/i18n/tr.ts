@@ -384,7 +384,7 @@ export const tr = {
   'planMeter.label': 'Claude planı: %{percent} kullanıldı ({window})',
   'planMeter.label.chatgpt': 'ChatGPT planı: %{percent} kullanıldı ({window})',
   'usage.parallel.hint':
-    'Botların aynı anda en fazla kaç işi yürüttüğü. Azı harcamayı yavaşlatır, fazlası daha çok işi birlikte bitirir; geri kalanlar sırada bekler.',
+    'Botların aynı anda en fazla kaç işi yürüttüğü. Azı harcamayı yavaşlatır, fazlası daha çok işi birlikte bitirir; geri kalanlar sırada bekler. Bir sunucuda, belleğinde yer kalmadığında yeni iş de bekler.',
   'usage.parallel.default': 'Varsayılan ({count})',
   'usage.steps': 'Tur başına adım',
   'usage.steps.hint':
@@ -1232,6 +1232,7 @@ export const tr = {
   'message.copy': 'Kopyala',
   'message.copied': 'Kopyalandı',
   'message.queued': 'Sırasını bekliyor',
+  'message.queuedMemory': 'Sunucunun belleğini bekliyor',
   'message.heldOffline': 'Bağlantı bekleniyor; bağlantı gelince kendiliğinden gidecek',
   'message.resending': 'Şimdi gönderiliyor…',
   'message.sentOffline': 'Bağlantı yokken yazıldı',

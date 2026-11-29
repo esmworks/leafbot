@@ -2143,7 +2143,14 @@ export const UsageReport = z.object({
    * How many turns may run at once: the person's choice (0 for the server's own) and the server's
    * own number; missing on older servers.
    */
-  parallel: z.object({ max: z.number().int(), serverDefault: z.number().int() }).optional(),
+  parallel: z
+    .object({
+      max: z.number().int(),
+      serverDefault: z.number().int(),
+      /** The most the person may choose here; missing on older servers, which allowed 10. */
+      cap: z.number().int().optional(),
+    })
+    .optional(),
   /**
    * The Claude plan's usage windows as the last Claude turn saw them, and when; missing when no
    * turn has seen them (an API key, or no Claude turn yet).

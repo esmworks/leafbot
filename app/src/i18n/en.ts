@@ -405,7 +405,7 @@ export const en: Catalog<MessageKey> = {
   'planMeter.label': 'Claude plan: {percent}% used ({window})',
   'planMeter.label.chatgpt': 'ChatGPT plan: {percent}% used ({window})',
   'usage.parallel.hint':
-    'The most work the bots carry on at the same time. Fewer spends more slowly, more gets more done together; the rest waits in line.',
+    'The most work the bots carry on at the same time. Fewer spends more slowly, more gets more done together; the rest waits in line. On a server, new work also waits while its memory has no room for more.',
   'usage.parallel.default': 'Default ({count})',
   'usage.steps': 'Steps per turn',
   'usage.steps.hint':
@@ -1270,6 +1270,7 @@ export const en: Catalog<MessageKey> = {
   'message.copy': 'Copy',
   'message.copied': 'Copied',
   'message.queued': 'Waiting its turn',
+  'message.queuedMemory': 'Waiting for the server’s memory',
   'message.heldOffline': 'Waiting for the connection; it goes out on its own when it is back',
   'message.resending': 'Sending it now…',
   'message.sentOffline': 'Sent while offline',

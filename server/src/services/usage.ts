@@ -16,7 +16,7 @@ import type { Ctx } from '../context';
 import { schema } from '../db';
 import { BACKGROUND_CALLS } from '../db/schema';
 import { newId } from '../util';
-import type { SettingsService } from './settings';
+import { maxTurnsCap, type SettingsService } from './settings';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** A calendar day in the given time zone, as YYYY-MM-DD. */
@@ -486,8 +486,10 @@ export class UsageService {
       day: await this.day(),
       plan: await this.plan(),
       parallel: {
-        max: (await this.settings.get('maxTurns')) ?? 0,
+        // A number saved above this server's cap runs as the cap, and shows as it.
+        max: Math.min((await this.settings.get('maxTurns')) ?? 0, maxTurnsCap(this.ctx.config.memoryGate)),
         serverDefault: this.ctx.config.maxConcurrentTurns,
+        cap: maxTurnsCap(this.ctx.config.memoryGate),
       },
       total,
       bots: [...perBot.entries()]

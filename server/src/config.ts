@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { upstreamProxy, type UpstreamProxy } from '@leafbot/shared/egress';
 import { findBrowser, findFfmpeg } from './browser/find';
+import { readMemory, TURN_MEMORY_MB, turnsFor } from './runtime/memory';
 import { BASH_MAX_TIMEOUT_MS, stallLimits, type StallLimits } from './runtime/watchdog';
 
 export interface Config {
@@ -39,7 +40,15 @@ export interface Config {
    * webhooks and sign-in callbacks; null uses the address the page was opened at.
    */
   publicUrl: string | null;
+  /**
+   * Turns that run at once. On a Linux server of its own it follows the memory the server may use;
+   * on the person's own computer, which is also theirs to work on, it stays at 3.
+   */
   maxConcurrentTurns: number;
+  /** Whether a new turn waits while the memory holds no room for it (a Linux server of its own). */
+  memoryGate: boolean;
+  /** What one turn is taken to need, for the gate and the default number of turns. */
+  turnMemoryMb: number;
   /** Built UI to serve, if present. */
   appDir: string | null;
   engine: 'claude' | 'fake';
@@ -190,7 +199,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
       ? defaultApp
       : null;
   const mcpCallTimeoutMs = mcpCallSeconds(env.LEAFBOT_MCP_TIMEOUT_SECONDS) * 1000;
-  return {
+  const config: Config = {
     host: env.LEAFBOT_HOST ?? '127.0.0.1',
     port: Number(env.LEAFBOT_PORT ?? 4319),
     dataDir,
@@ -202,7 +211,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     secureCookies: env.LEAFBOT_SECURE_COOKIES === '1',
     proxySecret: env.LEAFBOT_PROXY_SECRET?.trim() || null,
     publicUrl: publicUrl(env.LEAFBOT_PUBLIC_URL),
-    maxConcurrentTurns: Number(env.LEAFBOT_MAX_TURNS ?? 3),
+    // Worked out below, once the overrides say where the server runs.
+    maxConcurrentTurns: 3,
+    memoryGate: false,
+    turnMemoryMb: count(env.LEAFBOT_TURN_MEMORY_MB) ?? TURN_MEMORY_MB,
     appDir,
     engine: env.LEAFBOT_ENGINE === 'fake' ? 'fake' : 'claude',
     claudeModel: env.LEAFBOT_CLAUDE_MODEL ?? '',
@@ -220,7 +232,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     browserPath: findBrowser(env),
     browserSandbox: env.LEAFBOT_BROWSER_SANDBOX !== '0',
     ffmpegPath: findFfmpeg(env),
-    maxBrowsers: Number(env.LEAFBOT_MAX_BROWSERS ?? 3),
+    maxBrowsers: 3,
     browserIdleMs: 15 * 60_000,
     browserCallMs: 90_000,
     browserLocalHosts: list(env.LEAFBOT_BROWSER_LOCAL_HOSTS).map((h) => h.toLowerCase()),
@@ -258,6 +270,39 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     webSearchUrl: webSearchUrl(env.WEB_SEARCH_URL),
     ...overrides,
   };
+  return { ...config, ...sizing(config, env, overrides) };
+}
+
+/** A positive whole number from the environment; blank, zero or anything else is unset. */
+function count(raw: string | undefined): number | undefined {
+  const n = Number(raw?.trim() || NaN);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/**
+ * How much runs at once. A Linux server of its own sizes itself from the memory it may use (its
+ * container's limit, not the machine's), and its gate holds a turn back while there is no room. On
+ * the person's own computer, and on a system whose memory figures mean something else, the old
+ * fixed numbers stay. A number set in the environment, or by the caller, wins.
+ */
+function sizing(
+  config: Config,
+  env: NodeJS.ProcessEnv,
+  overrides: Partial<Config>,
+): Pick<Config, 'maxConcurrentTurns' | 'maxBrowsers' | 'memoryGate'> {
+  const own = !config.onUserComputer && process.platform === 'linux';
+  const turns =
+    overrides.maxConcurrentTurns ??
+    count(env.LEAFBOT_MAX_TURNS) ??
+    (own ? turnsFor(readMemory().limitBytes, config.turnMemoryMb) : 3);
+  // With the bots' desktops, the browsers run there and the desktop service sets their number.
+  const browsers =
+    overrides.maxBrowsers ??
+    count(env.LEAFBOT_MAX_BROWSERS) ??
+    (own ? (config.computer ? (count(env.LEAFBOT_COMPUTER_MAX) ?? 3) : turns) : 3);
+  // The fake engine of the tests starts no process, so it needs no room.
+  const gate = overrides.memoryGate ?? (own && config.engine === 'claude' && env.LEAFBOT_MEMORY_GATE !== '0');
+  return { maxConcurrentTurns: turns, maxBrowsers: browsers, memoryGate: gate };
 }
 
 /** The SearXNG address bots on API keys search the web with; http(s) only, else none. */
