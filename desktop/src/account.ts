@@ -59,6 +59,8 @@ export interface AccountDeps {
 export interface AccountClient {
   /** Spends a code the connect page handed back, with the verifier of the sign-in that asked for it. */
   redeem(code: string, verifier: string): Promise<Redeemed>;
+  /** The person signed in; `name` is '' until they gave one. */
+  me(): Promise<{ id: string; email: string; name?: string | null }>;
   /** The servers the person may reach. */
   servers(): Promise<ServerEntry[]>;
   /** A client ticket for one server, bound to a device key's thumbprint. */
@@ -107,6 +109,7 @@ export function accountClient(d: AccountDeps): AccountClient {
 
   return {
     redeem: (code, verifier) => call<Redeemed>('POST', '/connect-codes/redeem', { code, verifier }, false),
+    me: async () => (await call<{ user: Redeemed['user'] }>('GET', '/session')).user,
     servers: async () => (await call<{ servers: ServerEntry[] }>('GET', '/servers')).servers,
     ticket: (serverId, jkt) =>
       call<Ticket>('POST', `/servers/${encodeURIComponent(serverId)}/ticket`, { jkt }),

@@ -130,14 +130,37 @@ describe('signing the owner in to their account from the app', () => {
     expect((await s.host.state()).linked).toBe(false);
   });
 
+  it('calls the owner by the desktop app’s account name, but keeps a name typed here', async () => {
+    const s = signIn(fakeAccount());
+    const name = async () => (await t.services.settings.all(OWNER_ID)).userName;
+    await t.services.settings.update({ userName: '' });
+    await s.signIn.accountName('  Grace   Hopper ');
+    expect(await name()).toBe('Grace Hopper');
+    await t.services.settings.update({ userName: 'Amazing Grace' });
+    await s.signIn.accountName('Grace B. Hopper');
+    expect(await name()).toBe('Amazing Grace');
+    await s.signIn.accountName('   ');
+    expect(await name()).toBe('Amazing Grace');
+  });
+
   it('lets only the owner sign the server in', async () => {
     const member = await t.person('mira2', 'member');
-    for (const path of ['/api/account-host/email', '/api/account-host/verify', '/api/account-host/name'])
+    for (const path of [
+      '/api/account-host/email',
+      '/api/account-host/verify',
+      '/api/account-host/name',
+      '/api/account-host/account-name',
+    ])
       expect((await member.api('POST', path, {})).status).toBe(403);
   });
 
   it('refuses the sign-in over the tunnel, even to the owner', async () => {
-    for (const path of ['/api/account-host/email', '/api/account-host/verify', '/api/account-host/name']) {
+    for (const path of [
+      '/api/account-host/email',
+      '/api/account-host/verify',
+      '/api/account-host/name',
+      '/api/account-host/account-name',
+    ]) {
       const res = await new Promise<{ status: number; body: string }>((resolve, reject) => {
         const req = request(
           {

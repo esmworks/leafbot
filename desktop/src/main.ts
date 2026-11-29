@@ -30,7 +30,7 @@ import log from 'electron-log/main';
 import { autoUpdater } from 'electron-updater';
 import { accountClient, AccountError, isConnectLink, WEBSITE, type ServerEntry } from './account';
 import { answerDesk, deskQuestion } from './desk';
-import { localLinker } from './local-link';
+import { accountNamer, localLinker } from './local-link';
 import {
   BOTS_HOST,
   BOTS_ORIGIN,
@@ -640,6 +640,33 @@ const linkedLocal = localLinker({
     return res.ok;
   },
   name: () => deviceName().slice(0, 80),
+  warn: (message, err) => log.warn(message, ...(err === undefined ? [] : [err])),
+});
+
+/** Hands the signed-in account's name to this computer's server, for its first run (local-link.ts). */
+const nameLocal = accountNamer({
+  session: () => accountToken,
+  accountName: async () => (await account.me()).name,
+  send: async (name) => {
+    if (!localOrigin || !localKey) return false;
+    const res = await fetch(new URL('/api/account-host/account-name', localOrigin), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${localKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+      signal: AbortSignal.timeout(5_000),
+    });
+    return res.ok;
+  },
+  unnamed: async () => {
+    if (!localOrigin || !localKey) return false;
+    const res = await fetch(new URL('/api/settings', localOrigin), {
+      headers: { authorization: `Bearer ${localKey}` },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) return false;
+    const { userName } = (await res.json()) as { userName?: unknown };
+    return typeof userName !== 'string' || !userName.trim();
+  },
   warn: (message, err) => log.warn(message, ...(err === undefined ? [] : [err])),
 });
 
@@ -1580,6 +1607,8 @@ function registerIpc() {
     const up = await localUp(LOCAL_WAIT_MS);
     // Linked before the page opens it, so the page does not ask for the email again (linkedLocal).
     if (up) await linkedLocal();
+    // Named before too, so the first run does not ask the name the account has (accountNamer).
+    if (up) await nameLocal();
     const pass = up && (await localPass(up.at, up.key));
     return up && pass ? { origin: up.at, pass } : null;
   });

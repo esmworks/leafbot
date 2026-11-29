@@ -183,6 +183,15 @@ export class AccountSignIn {
   }
 
   /**
+   * The name of the account the desktop app is signed in to. Its page reaches this server on
+   * loopback, with no ticket to carry the name, so the app passes it on; a name typed here stays.
+   */
+  async accountName(raw: string): Promise<void> {
+    const name = cleanName(raw);
+    if (name) await this.deps.links.useName(OWNER_ID, name);
+  }
+
+  /**
    * Keeps the account's sign-in for the name the app asks next, and ends it when no name comes in
    * time, so it does not stay among the account's sign-ins. A restart forgets it; it then runs out
    * on the account's side.
