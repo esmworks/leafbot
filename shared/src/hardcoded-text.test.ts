@@ -73,6 +73,11 @@ const ALLOWED_TEXT: { file: string; text: string; reason: string }[] = [
     reason: 'product name, its "o" drawn as the app\'s round bot',
   },
   {
+    file: 'mobile/src/components/ArrivingBots.tsx',
+    text: 'Leaf B',
+    reason: 'product name, its "o" drawn as the app\'s round bot',
+  },
+  {
     file: 'app/src/features/SettingsPage.tsx',
     text: 'Copyright © 2026 esmworks (Erhan Erbaş)',
     reason: 'copyright notice, the same in every language',
