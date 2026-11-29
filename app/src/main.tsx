@@ -5,7 +5,6 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { PageBroken } from '@/components/PageBroken';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { desktop } from '@/lib/desktop';
-import { isIslandView } from '@/lib/island';
 import { pageMark } from '@/lib/launchMarks';
 import '@/lib/zoom';
 import { App } from './App';
@@ -13,8 +12,6 @@ import './index.css';
 
 // Turns on the `frameless:` styles and the window drag areas.
 if (desktop?.framelessTitleBar) document.documentElement.classList.add('frameless');
-// The strip at the top of the screen lies in a see-through window over the menu bar.
-if (isIslandView()) document.documentElement.classList.add('island');
 
 const queryClient = new QueryClient({
   defaultOptions: {

@@ -46,6 +46,15 @@ interface DesktopBridge {
   islandPointer?(over: boolean): Promise<void>;
   /** The strip folded: the keyboard goes back to the app in front. Missing in older shells. */
   islandRelease?(): Promise<void>;
+  /**
+   * The strip: opens a card's conversation in the main window, on the server it comes from
+   * (`this-computer` for this computer's own), which the window moves to first. Missing in older shells.
+   */
+  islandOpen?(serverId: string, threadId: string): Promise<void>;
+  /** The strip: of the servers named, those the person chose to show. Missing in older shells. */
+  islandFilter?(ids: string[]): Promise<string[] | null>;
+  /** The strip: calls `fn` when the person changes which servers show. Missing in older shells. */
+  onIslandChoices?(fn: () => void): () => void;
   /** Calls `fn` when the strip's window loses the keyboard. Missing in older shells. */
   onIslandBlur?(fn: () => void): () => void;
   /** Tells the shell this page reached a stage of its start, for the launch times. Missing in older shells. */
@@ -77,12 +86,19 @@ interface DesktopBridge {
 export interface DesktopLocal {
   here(): Promise<{ hostId: string | null } | null>;
   connection(): Promise<{ origin: string; pass: string } | null>;
-  /** Says whether the page shows this computer's server now, so its saved apps and links work. */
-  shown?(on: boolean): Promise<void>;
+  /**
+   * Says whether the page shows this computer's server now, so its saved apps and links work, and
+   * which server it shows, so a conversation opened from the strip for that server reaches it.
+   */
+  shown?(on: boolean, serverId?: string): Promise<void>;
   /** Whether a link waits for this computer's server, so the page opens that one first. */
   wanted?(): Promise<boolean>;
   /** Calls `fn` when a link for this computer's server arrives while the page shows another one. */
   onWanted?(fn: () => void): () => void;
+  /** The account server a conversation opened from the strip waits on, or null. Missing in older shells. */
+  wantedServer?(): Promise<string | null>;
+  /** Calls `fn` with an account server a conversation waits on (opened from the strip). Missing in older shells. */
+  onServerWanted?(fn: (serverId: string) => void): () => void;
 }
 
 /**

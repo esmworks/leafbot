@@ -1,8 +1,8 @@
 import { cardPlace, joinPicks, questionItems, splitPicks, type Approval, type Bot } from '@leafbot/shared';
+import { useMutation } from '@tanstack/react-query';
 import { Check, ChevronLeft, ChevronRight, ArrowUp, X } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { io } from 'socket.io-client';
 import { BotAvatar } from '@/components/BotAvatar';
 import { useLocale, useT } from '@/i18n';
 import { desktop } from '@/lib/desktop';
@@ -14,16 +14,14 @@ import {
   newArrivals,
   type IslandMode,
 } from '@/lib/island';
-import { useBots } from '@/lib/queries';
 import { cn } from '@/lib/utils';
-import { cardText, useAnswerCard, useWaitingCards } from './waitingCards';
+import { useIslandCards, type IslandCard } from './islandServers';
+import { cardText } from './waitingCards';
 
 /** How long a card that just arrived is shown in the small shape before it folds back. */
 const PEEK_MS = 6000;
 /** How long the shape says an answer went before it goes. */
 const SENT_MS = 1400;
-/** A slow fetch besides the live one, for an event lost while the server restarted. */
-const POLL_MS = 30_000;
 
 const SPRING = { type: 'spring', stiffness: 420, damping: 36, mass: 0.9 } as const;
 
@@ -32,20 +30,27 @@ const SPRING = { type: 'spring', stiffness: 420, damping: 36, mass: 0.9 } as con
  * menu bar and stays out of sight while nothing waits. When a bot asks something, a small black
  * shape hangs from the top edge with who asks and how many wait; a new card shows its first line
  * for a moment. Clicked, it opens to the card itself, to be answered there: an option, an answer of
- * one's own, allowing or refusing a step, or opening the chat for anything more. On a Mac with a
- * camera notch the shape grows around it and keeps its middle clear.
+ * one's own, allowing or refusing a step, or opening the chat for anything more. It shows the cards
+ * of all the person's servers, those of the server the window shows first (`islandServers.ts`). On a
+ * Mac with a camera notch the shape grows around it and keeps its middle clear.
  */
 export function Island() {
   const t = useT();
   const locale = useLocale((s) => s.locale);
   const still = useReducedMotion() ?? false;
   const shape = useMemo(() => islandShapeOf(location.search), []);
-  const { data: bots = [], isSuccess: botsLoaded, refetch: refetchBots } = useBots();
-  const byId = useMemo(() => new Map(bots.map((b) => [b.id, b])), [bots]);
-  // Bots whose list was fetched again for a card that named them, so one gone for good is asked once.
-  const sought = useRef(new Set<string>());
-  const { waiting, loaded, refetch } = useWaitingCards(POLL_MS);
+  const {
+    cards: waiting,
+    loaded,
+    servers,
+    quiet,
+    answer: answerOn,
+  } = useIslandCards(t('connection.thisComputer'));
   const [mode, setMode] = useState<IslandMode>('compact');
+  // The open card, by its key: cards of the server the window shows come first, so one arriving
+  // there moves the rest, and the card on screen must not change under the person. `index` is where
+  // it was, for when it goes (answered elsewhere).
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
   const [peekId, setPeekId] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -59,7 +64,9 @@ export function Island() {
   const cardRef = useRef<HTMLDivElement>(null);
   const [cardHeight, setCardHeight] = useState<number | null>(null);
 
-  const current = waiting[Math.min(index, waiting.length - 1)] ?? null;
+  const found = waiting.findIndex((c) => c.key === openKey);
+  const at = found >= 0 ? found : Math.max(0, Math.min(index, waiting.length - 1));
+  const current = waiting[at] ?? null;
   const shown = mode === 'sent' || waiting.length > 0;
 
   useLayoutEffect(() => {
@@ -68,7 +75,7 @@ export function Island() {
     const observer = new ResizeObserver(() => setCardHeight(el.offsetHeight));
     observer.observe(el);
     return () => observer.disconnect();
-  }, [mode, current?.id]);
+  }, [mode, current?.key]);
 
   // The page around the shape is see-through; the shell shows the window once that is so.
   useLayoutEffect(() => {
@@ -76,40 +83,12 @@ export function Island() {
     void desktop?.islandPointer?.(false);
   }, []);
 
-  // Live: a card asked or answered anywhere is fetched at once.
-  useEffect(() => {
-    const s = io({ path: '/socket.io', transports: ['websocket'], withCredentials: true });
-    s.on('hello', () => void refetch());
-    // A server that drops the connection itself (shutting down) is not retried by Socket.IO.
-    s.on('disconnect', (reason: string) => {
-      if (reason === 'io server disconnect') s.connect();
-    });
-    s.on('refresh', (e: { scope?: string }) => {
-      if (e?.scope === 'approvals') void refetch();
-      // A bot made or renamed while the strip is up; the page stays open for days.
-      if (e?.scope === 'bots') void refetchBots();
-    });
-    return () => {
-      s.removeAllListeners();
-      s.close();
-    };
-  }, [refetch, refetchBots]);
-
-  // A card from a bot the list does not have yet (made after it was fetched, with the event lost):
-  // fetched again, so the card shows who asks.
-  useEffect(() => {
-    if (!botsLoaded) return;
-    const missing = waiting.map((a) => a.botId).filter((id) => !byId.has(id) && !sought.current.has(id));
-    if (!missing.length) return;
-    missing.forEach((id) => sought.current.add(id));
-    void refetchBots();
-  }, [botsLoaded, waiting, byId, refetchBots]);
-
   // A card that arrives while the shape is small is shown for a moment; those there at the start are not.
   useEffect(() => {
     if (!loaded) return;
-    const ids = waiting.map((a) => a.id);
-    const fresh = newArrivals(seen.current, ids);
+    const ids = waiting.map((c) => c.key);
+    // A server reached for the first time brings the cards it already had, which are not news.
+    const fresh = newArrivals(seen.current, ids).filter((key) => !quiet.has(key));
     seen.current = new Set(ids);
     if (!fresh.length) return;
     // Open on other cards, it stays open; the new one is among them. Left open on cards answered
@@ -117,7 +96,7 @@ export function Island() {
     if (mode === 'open' && fresh.length < ids.length) return;
     setPeekId(fresh[fresh.length - 1]!);
     setMode('peek');
-  }, [loaded, waiting, mode]);
+  }, [loaded, waiting, mode, quiet]);
 
   useEffect(() => {
     if (mode !== 'peek') return;
@@ -161,18 +140,33 @@ export function Island() {
     [],
   );
 
-  const answer = useAnswerCard(
-    () => {
+  const answer = useMutation({
+    mutationFn: ({
+      card,
+      ...d
+    }: {
+      card: IslandCard;
+      decision: 'allow' | 'deny';
+      answer?: string;
+      answers?: string[];
+    }) => answerOn(card, d),
+    onSuccess: (_, { card }) => {
       setFailed(false);
-      if (waiting.length <= 1) {
+      // The next card is the one that took the answered one's place.
+      const rest = waiting.filter((c) => c.key !== card.key);
+      const next = Math.max(0, Math.min(at, rest.length - 1));
+      setOpenKey(rest[next]?.key ?? null);
+      setIndex(next);
+      if (rest.length === 0) {
         setMode('sent');
         void desktop?.islandRelease?.();
       }
     },
-    () => setFailed(true),
-  );
+    onError: () => setFailed(true),
+  });
 
   const open = () => {
+    setOpenKey(waiting[0]?.key ?? null);
     setIndex(0);
     setFailed(false);
     setMode('open');
@@ -183,15 +177,18 @@ export function Island() {
   };
   const move = (by: number) => {
     setFailed(false);
-    setIndex((i) => Math.max(0, Math.min(waiting.length - 1, i + by)));
+    const next = Math.max(0, Math.min(waiting.length - 1, at + by));
+    setOpenKey(waiting[next]?.key ?? null);
+    setIndex(next);
   };
-  const openInApp = (a: Approval) => {
+  // On its own server, which the window moves to first when it shows another.
+  const openInApp = (c: IslandCard) => {
     fold();
-    void desktop?.openThread?.(cardPlace(a).threadId);
+    void desktop?.islandOpen?.(c.serverId, cardPlace(c.a).threadId);
   };
-  const decide = (a: Approval, decision: 'allow' | 'deny') => answer.mutate({ id: a.id, decision });
-  const reply = (a: Approval, d: { answer?: string; answers?: string[] }) =>
-    answer.mutate({ id: a.id, decision: 'allow', ...d });
+  const decide = (card: IslandCard, decision: 'allow' | 'deny') => answer.mutate({ card, decision });
+  const reply = (card: IslandCard, d: { answer?: string; answers?: string[] }) =>
+    answer.mutate({ card, decision: 'allow', ...d });
 
   useEffect(() => {
     if (mode !== 'open') return;
@@ -211,7 +208,7 @@ export function Island() {
         return;
       }
       // A question's own keys are taken by its card (`QuestionSteps`).
-      const kind = islandCardKind(current.kind);
+      const kind = islandCardKind(current.a.kind);
       const n = Number(e.key);
       if (kind === 'tool' && (n === 1 || n === 2)) {
         e.preventDefault();
@@ -226,8 +223,9 @@ export function Island() {
   });
 
   const layout = islandLayout(mode, shape);
-  const peek = waiting.find((a) => a.id === peekId) ?? waiting[waiting.length - 1];
-  const faces = uniqueBots(waiting, byId).slice(0, 3);
+  const peek = waiting.find((c) => c.key === peekId) ?? waiting[waiting.length - 1];
+  const peekName = peek?.bot?.name ?? t('common.bot');
+  const faces = uniqueBots(waiting).slice(0, 3);
   const label = t('island.summary', { count: waiting.length });
 
   return (
@@ -261,9 +259,10 @@ export function Island() {
                 {mode === 'open' && current ? (
                   <div ref={cardRef}>
                     <OpenCard
-                      a={current}
-                      bot={byId.get(current.botId)}
-                      at={Math.min(index, waiting.length - 1)}
+                      a={current.a}
+                      bot={current.bot}
+                      server={servers > 1 ? current.server.name : null}
+                      at={at}
                       count={waiting.length}
                       bar={shape.bar}
                       notch={shape.notch}
@@ -300,7 +299,7 @@ export function Island() {
                           <Faces bots={faces} size={Math.max(16, Math.min(22, shape.bar - 12))} />
                           {!shape.notch && peek && mode !== 'peek' && (
                             <span className="mx-2 min-w-0 flex-1 truncate text-center text-xs text-white/70">
-                              {byId.get(peek.botId)?.name ?? t('common.bot')}
+                              {peekName}
                             </span>
                           )}
                           <Count n={waiting.length} />
@@ -313,13 +312,9 @@ export function Island() {
                         animate={{ opacity: 1, y: 0 }}
                         className="flex min-w-0 items-center gap-1.5 px-4 pb-3 text-[13px]"
                       >
-                        <span className="shrink-0 font-semibold">
-                          {byId.get(peek.botId)?.name ?? t('common.bot')}
-                        </span>
+                        <span className="shrink-0 font-semibold">{peekName}</span>
                         <span className="min-w-0 truncate text-white/70" dir="auto">
-                          {peekLine(peek, byId.get(peek.botId)?.name ?? t('common.bot'), locale, (summary) =>
-                            t('quick.login', { summary }),
-                          )}
+                          {peekLine(peek.a, peekName, locale, (summary) => t('quick.login', { summary }))}
                         </span>
                       </motion.div>
                     )}
@@ -337,6 +332,7 @@ export function Island() {
 function OpenCard({
   a,
   bot,
+  server,
   at,
   count,
   bar,
@@ -353,6 +349,8 @@ function OpenCard({
 }: {
   a: Approval;
   bot: Bot | undefined;
+  /** The server the card comes from, named while the strip shows more than one. */
+  server: string | null;
   at: number;
   count: number;
   bar: number;
@@ -389,6 +387,7 @@ function OpenCard({
         )}
         <span className={cn('min-w-0 truncate', notch && 'max-w-[140px]')}>
           <span className="font-semibold">{botName}</span> <span className="text-white/55">{verb}</span>
+          {server && <span className="ms-1.5 text-xs text-white/40">{server}</span>}
         </span>
         <span className="flex-1" />
         {count > 1 && (
@@ -709,14 +708,14 @@ function QuestionSteps({
   );
 }
 
-/** The bots that wait, each once, the one that asked first first. */
-function uniqueBots(waiting: Approval[], byId: Map<string, Bot>): Bot[] {
-  const out: Bot[] = [];
-  for (const a of waiting) {
-    const bot = byId.get(a.botId);
-    if (bot && !out.includes(bot)) out.push(bot);
+/** The bots that wait, each once (a bot of each server on its own), the one that asked first first. */
+function uniqueBots(waiting: IslandCard[]): Bot[] {
+  const out = new Map<string, Bot>();
+  for (const c of waiting) {
+    const key = `${c.serverId}:${c.a.botId}`;
+    if (c.bot && !out.has(key)) out.set(key, c.bot);
   }
-  return out;
+  return [...out.values()];
 }
 
 function Faces({ bots, size }: { bots: Bot[]; size: number }) {

@@ -77,3 +77,44 @@ export function afterAnswer(
   const open = next.map((x, i) => (x ? -1 : i)).filter((i) => i >= 0);
   return { answers: next, next: open.find((i) => i > step) ?? open[0] ?? null };
 }
+
+/** A card in the strip, which may come from any of the person's servers: its key names both. */
+export function islandKey(serverId: string, approvalId: string): string {
+  return `${serverId}:${approvalId}`;
+}
+
+/**
+ * The servers the strip watches: this computer's own first when the desktop app runs one, then the
+ * account's, without this computer's server a second time where the account lists it too, and
+ * without those turned off.
+ */
+export function islandServers<S extends { id: string }>(
+  here: { entry: S; hostId: string | null } | null,
+  fromAccount: readonly S[],
+  shown: (id: string) => boolean = () => true,
+): S[] {
+  const all = here ? [here.entry, ...fromAccount.filter((s) => s.id !== here.hostId)] : [...fromAccount];
+  return all.filter((s) => shown(s.id));
+}
+
+/**
+ * The cards in the order the strip shows them: those of the server open in the window first, as
+ * that is where the person works, then the rest; within each, the one that waits longest first.
+ */
+export function orderIslandCards<C extends { serverId: string; createdAt: string }>(
+  cards: readonly C[],
+  active: string | null,
+): C[] {
+  return [...cards].sort(
+    (a, b) =>
+      Number(b.serverId === active) - Number(a.serverId === active) || a.createdAt.localeCompare(b.createdAt),
+  );
+}
+
+/**
+ * How long the strip waits before it tries a server again: a few seconds after a restart, then
+ * longer, up to five minutes for a server that stays out of reach.
+ */
+export function islandRetryDelay(attempt: number): number {
+  return Math.min(2000 * 2 ** attempt, 5 * 60_000);
+}

@@ -50,9 +50,15 @@ export function islandShape(display: { bounds: Rect; workArea: Rect }): IslandSh
   return { bar, notch: top > NOTCH_BAR && top < 60 };
 }
 
-/** The page URL of the strip on the server at `origin`. */
-export function islandUrl(origin: string, shape: IslandShape): string {
-  const url = new URL(origin);
+/**
+ * The id the strip gives this computer's own server among the account's, as the page of the
+ * account's servers does; no account server has it.
+ */
+export const THIS_COMPUTER = 'this-computer';
+
+/** The strip's page at `page`: the page of the account's servers, with the shape of the bar. */
+export function islandUrl(page: string, shape: IslandShape): string {
+  const url = new URL(page);
   url.searchParams.set('island', '1');
   url.searchParams.set('bar', String(Math.round(shape.bar)));
   if (shape.notch) url.searchParams.set('notch', '1');
@@ -61,15 +67,47 @@ export function islandUrl(origin: string, shape: IslandShape): string {
 
 const SETTING_FILE = 'island.json';
 
-/** Whether the person keeps the strip; on until they turn it off. */
-export function readIslandOn(dir: string): boolean {
+/** The THIS_COMPUTER id stands for this computer's own server in `servers` too. */
+export interface IslandSetting {
+  /** Whether the person keeps the strip; on until they turn it off. */
+  on: boolean;
+  /** The servers the person chose to show or not, by id. */
+  servers: Record<string, boolean>;
+  /** Whether a server not chosen yet shows: one added later, or any before a choice was made. */
+  newServers: boolean;
+}
+
+const DEFAULT_SETTING: IslandSetting = { on: true, servers: {}, newServers: true };
+
+export function readIsland(dir: string): IslandSetting {
   try {
-    return (JSON.parse(readFileSync(join(dir, SETTING_FILE), 'utf8')) as { on?: unknown }).on !== false;
+    const raw = JSON.parse(readFileSync(join(dir, SETTING_FILE), 'utf8')) as Partial<
+      Record<keyof IslandSetting, unknown>
+    >;
+    const servers: Record<string, boolean> = {};
+    if (raw.servers && typeof raw.servers === 'object')
+      for (const [id, shown] of Object.entries(raw.servers))
+        if (typeof shown === 'boolean') servers[id] = shown;
+    return { on: raw.on !== false, servers, newServers: raw.newServers !== false };
   } catch {
-    return true;
+    return { ...DEFAULT_SETTING, servers: {} };
   }
 }
 
+export function writeIsland(dir: string, setting: IslandSetting) {
+  writeFileSync(join(dir, SETTING_FILE), JSON.stringify(setting));
+}
+
+/** Whether the strip shows a server's cards: as the person chose, or as for servers added later. */
+export function islandServerShown(setting: IslandSetting, serverId: string): boolean {
+  return Object.hasOwn(setting.servers, serverId) ? setting.servers[serverId] === true : setting.newServers;
+}
+
+/** Whether the person keeps the strip; on until they turn it off. */
+export function readIslandOn(dir: string): boolean {
+  return readIsland(dir).on;
+}
+
 export function writeIslandOn(dir: string, on: boolean) {
-  writeFileSync(join(dir, SETTING_FILE), JSON.stringify({ on }));
+  writeIsland(dir, { ...readIsland(dir), on });
 }
