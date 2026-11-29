@@ -535,6 +535,12 @@ The desktop app opens `leafbot://` links: `leafbot://bot/<bot id>` shows a bot's
 conversation and `leafbot://room/<id>` a room. "Copy a link to this conversation" in the desktop app copies such a
 link, for a bookmark, a dashboard or a script. Opening one only shows the chat; it never sends anything.
 
+On the phone, `leafbot://send?bot=<bot id or name>&text=<text>` opens that bot's conversation with the text waiting in
+its message box; `url=<address>` adds a link under it, and with no `bot` it is the manager bot. It too never sends:
+the person reads the text and taps send, so a link on a page or in a message cannot speak to the bots in their name.
+An iOS Shortcut uses it with the "Open URLs" action (the text URL-encoded), for a home-screen button or a dictated
+note to a bot.
+
 ## Calling a bot from a script
 
 Each bot can be called over HTTP with the server's access key, from the server's own computer. The message is answered in a

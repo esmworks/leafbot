@@ -1,5 +1,7 @@
 /** Words for signing the phone in to the Leaf Bot account and for the tunnel to the server. */
 export const tr = {
+  'sendLink.waiting': 'Mesaj {bot} ile sohbette, kutuda bekliyor; okuyup gönder.',
+  'sendLink.noBot': '“{name}” adında bir bot yok.',
   'connect.title': 'Telefonunu bağla',
   'connect.intro':
     'Botlar kendi sunucunda çalışır; bu telefon yalnızca pencere olur. leafbot.app hesabınla giriş yap ya da oturumu açık bir cihazda leafbot.app/connect sayfasını (veya Leaf Bot’ta Ayarlar → Bağlantı → “Başka bir cihaz bağla”) aç; sonra QR kodu tara ya da kodu yaz.',
@@ -53,6 +55,8 @@ export const tr = {
 };
 
 export const en: Record<keyof typeof tr, string> = {
+  'sendLink.waiting': 'The message is in the box of your conversation with {bot}; read it and send.',
+  'sendLink.noBot': 'There is no bot called “{name}”.',
   'connect.title': 'Connect your phone',
   'connect.intro':
     'The bots run on your own server; this phone is only the window. Sign in with your leafbot.app account, or open leafbot.app/connect on a device signed in (or Settings → Connection → “Connect another device” in Leaf Bot), then scan the QR code or type the code.',
