@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Redirect, router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, StyleSheet, Text, View } from 'react-native';
+import { ArrivingBots } from '@/components/ArrivingBots';
 import { Button, FormScreen, Hint, Mark, Title } from '@/components/ui';
 import { t } from '@/i18n';
 import { WEBSITE_URL } from '@/lib/account';
@@ -185,14 +186,13 @@ function State({
 function Waiting({ text }: { text?: string }) {
   const c = useColors();
   return (
-    <View style={[styles.center, { backgroundColor: c.background }]}>
-      <ActivityIndicator color={c.mutedForeground} />
-      {text ? <Hint>{text}</Hint> : null}
+    <View style={[styles.page, { backgroundColor: c.background }]}>
+      <ArrivingBots text={text ?? t('link.opening')} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  page: { flex: 1 },
   detail: { fontSize: 12, textAlign: 'center' },
 });
