@@ -104,6 +104,10 @@ describe('telefon bildirimleri', () => {
     await device({ unread: [] });
     await notice('reply', b.id);
     expect(badges().at(-1)).toBe(1);
+    // Read on another device of the person: the next number no longer counts it.
+    await t.services.push.readElsewhere(OWNER_ID, [b.id]);
+    await notice('reply', c.id);
+    expect(badges().at(-1)).toBe(1);
     // The test notification leaves the icon alone.
     await t.services.push.test(TOKEN, OWNER_ID);
     expect(badges().at(-1)).toBeUndefined();

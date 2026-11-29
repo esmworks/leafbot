@@ -110,11 +110,13 @@ export const useSeen = create<{
   sync: (summaries) => {
     if (summaries.some((s) => s.readAt !== undefined)) {
       const seen = sharedSeen(summaries, pending);
-      if (!get().shared || !sameSeen(get().seen, seen)) set({ seen, shared: true });
+      if (get().shared && sameSeen(get().seen, seen)) return;
+      // Kept here too, so the next start shows where reading stopped before the list comes.
+      write(seen);
+      set({ seen, shared: true });
       return;
     }
-    // This page's own marks, also when it showed a server that keeps them a moment ago.
-    const before = get().shared ? read() : get().seen;
+    const before = get().seen;
     const seen = nextSeen(before, summaries);
     if (!get().shared && before && Object.keys(before).length === Object.keys(seen).length) return;
     write(seen);
@@ -124,9 +126,9 @@ export const useSeen = create<{
     const seen = get().seen ?? {};
     if ((seen[botId] ?? '') >= at) return;
     const next = { ...seen, [botId]: at };
+    write(next);
     set({ seen: next });
     if (get().shared) send([{ botId, at }]);
-    else write(next);
   },
   markAllSeen: (summaries) => {
     const next = { ...(get().seen ?? {}) };
@@ -136,15 +138,15 @@ export const useSeen = create<{
         next[s.botId] = s.repliedAt;
         marks.push({ botId: s.botId, at: s.repliedAt });
       }
+    write(next);
     set({ seen: next });
     if (get().shared) send(marks);
-    else write(next);
   },
   markUnread: (botId) => {
     const next = { ...(get().seen ?? {}), [botId]: '' };
+    write(next);
     set({ seen: next });
     if (get().shared) send([{ botId, at: null }]);
-    else write(next);
   },
 }));
 

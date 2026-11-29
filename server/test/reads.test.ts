@@ -1,5 +1,6 @@
-import type { BotSummary, Thread } from '@leafbot/shared';
+import type { BotSummary, RefreshScope, Thread } from '@leafbot/shared';
 import { and, eq } from 'drizzle-orm';
+import { io as connect } from 'socket.io-client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schema } from '../src/db';
 import { testServer, type Person, type TestServer } from './helpers';
@@ -7,9 +8,11 @@ import { testServer, type Person, type TestServer } from './helpers';
 describe('okundu işaretleri', () => {
   let t: TestServer;
   let ayse: Person;
+  let mert: Person;
   beforeAll(async () => {
     t = await testServer({ onUserComputer: false });
     ayse = await t.person('ayse');
+    mert = await t.person('mert');
   });
   afterAll(() => t.dispose());
 
@@ -76,5 +79,39 @@ describe('okundu işaretleri', () => {
       .from(schema.botReads)
       .where(and(eq(schema.botReads.userId, 'ayse'), eq(schema.botReads.botId, hidden.id)));
     expect(rows).toEqual([]);
+  });
+
+  it('işaret değişince yalnızca o kişinin cihazlarına haber gider', async () => {
+    const bot = await t.bot({ name: 'Haberli' });
+    await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'chat', people: {} });
+    const url = await t.listen();
+    const socketOf = async (p: Person) => {
+      const socket = connect(url, {
+        transports: ['websocket'],
+        reconnection: false,
+        extraHeaders: { cookie: p.cookie, origin: url },
+      });
+      await new Promise((resolve, reject) => {
+        socket.on('hello', resolve);
+        socket.on('connect_error', reject);
+      });
+      const got: RefreshScope[] = [];
+      socket.on('refresh', (e: RefreshScope) => got.push(e));
+      return { socket, got };
+    };
+    const a = await socketOf(ayse);
+    const m = await socketOf(mert);
+    try {
+      await ayse.api('POST', '/api/reads', { marks: [{ botId: bot.id, at: '2026-01-01T00:00:00.000Z' }] });
+      const until = Date.now() + 3000;
+      while (!a.got.some((e) => e.scope === 'reads') && Date.now() < until)
+        await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 100));
+      expect(a.got).toContainEqual({ scope: 'reads', userId: 'ayse' });
+      expect(m.got.some((e) => e.scope === 'reads')).toBe(false);
+    } finally {
+      a.socket.close();
+      m.socket.close();
+    }
   });
 });
