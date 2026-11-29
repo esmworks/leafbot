@@ -30,7 +30,11 @@ export class Live {
     this.sharing = sharing;
     this.browser = chromeBrowser(askToRead);
     // Each connection is a channel of its own in the tunnel; the server never sees an address.
-    this.socket = io({
+    // The address is a placeholder the tunnel ignores. Without one Socket.IO builds an address from
+    // the page's own, `chrome-extension://<id>`, which it misreads into a namespace the server does
+    // not have; a refused namespace is never tried again, so the panel got no reply live and its
+    // messages went without the panel's id, leaving the bots unable to read this Chrome.
+    this.socket = io('http://tunnel.invalid', {
       path: '/socket.io',
       transports: [
         class TunnelTransport extends WebSocketTransport {
