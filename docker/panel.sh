@@ -768,6 +768,11 @@ manage_panel() {
         docker exec -i -e LANG="$UI" "$id" node dist/index.mjs phone
       fi
       ;;
+    ask)
+      id=$(own_containers leafbot | head -n 1)
+      [ -n "$id" ] || die "Sunucu çalışmıyor." "The server is not running."
+      docker exec -i -e LANG="$UI" "$id" node dist/index.mjs ask ${REST[@]+"${REST[@]}"}
+      ;;
     compose)
       die "Kapsayıcıları $title çalıştırıyor; compose yerine paneli kullanın." \
         "$title runs the containers; use the panel instead of compose."

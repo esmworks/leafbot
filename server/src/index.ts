@@ -1,6 +1,9 @@
 import './old-env';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { pickLocale } from '@leafbot/shared';
 import { createServer } from './app';
+import { ask, SERVER_URL_FILE } from './cli/ask';
 import { loginFromTerminal } from './cli/login';
 import { phone } from './cli/phone';
 import { loadConfig } from './config';
@@ -29,6 +32,17 @@ if (command === 'login') {
 if (command === 'phone') {
   await exitAfterOutput(await phone({ config, locale, say: (line) => console.log(line) }));
 }
+if (command === 'ask') {
+  await exitAfterOutput(
+    await ask({
+      config,
+      locale,
+      args: process.argv.slice(3),
+      out: (text) => console.log(text),
+      err: (text) => console.error(text),
+    }),
+  );
+}
 if (command !== undefined) {
   console.error(t('cli.unknownCommand', { command }));
   await exitAfterOutput(2);
@@ -54,6 +68,13 @@ const address = await server.listen();
 launchMark('listening');
 // The desktop shell reads this line to learn the port, and the next one to learn where the time went.
 console.log(`LEAFBOT_READY ${address}`);
+// Commands on this computer (`leafbot ask`) find the server here, also when its port was taken
+// and another was picked.
+try {
+  writeFileSync(join(config.dataDir, SERVER_URL_FILE), `${address}\n`, { mode: 0o644 });
+} catch (err) {
+  console.warn(`Could not note the server's address: ${String(err)}`);
+}
 console.log(launchTimingsLine());
 watchLoopStalls();
 if (!config.accessKey) console.log(t('log.accessKey', { path: `${config.dataDir}/access-key` }));

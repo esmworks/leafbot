@@ -2599,7 +2599,15 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
     "Veritabanı taşınmadı: PostgreSQL'de bu sürümün bilmediği tablolar var ({tables}). Bu tabloları yazan sürümü kurun.",
   'error.dbMoveMismatch':
     'Veritabanı taşınmadı: {table} tablosu kopyada aynı çıkmadı. Eski PostgreSQL olduğu gibi duruyor; sunucunun kayıtlarını paylaşın.',
-  'cli.unknownCommand': 'Bilinmeyen komut: {command}. Komutlar: login, phone',
+  'cli.unknownCommand': 'Bilinmeyen komut: {command}. Komutlar: login, phone, ask',
+  'ask.usage':
+    'Kullanım: leafbot ask --bot <kimlik ya da ad> [--wait] [--json] [--timeout saniye] [--file yol|-] <metin>',
+  'ask.fileUnreadable': '{file} okunamadı: {error}',
+  'ask.noServer': 'Sunucuya ulaşılamadı ({origin}). Sunucu bu bilgisayarda çalışıyor mu?',
+  'ask.refused': 'Sunucu isteği geri çevirdi (HTTP {status}).',
+  'ask.noBot': '"{name}" adında ya da kimliğinde bir bot yok.',
+  'ask.ambiguous': '"{name}" adında birden çok bot var; kimliğiyle seç: {ids}',
+  'ask.timeout': '{seconds} saniyede cevap gelmedi; bot çalışmayı sürdürüyor (tur {turn}).',
   'phone.startServer': 'Önce sunucuyu başlat: telefon, çalışan sunucuya Leaf Bot hesabın üzerinden bağlanır.',
   'phone.codeFailed':
     'Telefon kodu alınamadı. Sunucunun Leaf Bot hesabına bağlı olduğundan emin ol ve yeniden dene.',
@@ -5488,7 +5496,15 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
     'The database was not moved: PostgreSQL has tables this version does not know ({tables}). Install the version that wrote them.',
   'error.dbMoveMismatch':
     "The database was not moved: the {table} table did not come out the same in the copy. The old PostgreSQL is left as it was; share the server's logs.",
-  'cli.unknownCommand': 'Unknown command: {command}. Commands: login, phone',
+  'cli.unknownCommand': 'Unknown command: {command}. Commands: login, phone, ask',
+  'ask.usage':
+    'Usage: leafbot ask --bot <id or name> [--wait] [--json] [--timeout seconds] [--file path|-] <text>',
+  'ask.fileUnreadable': 'Could not read {file}: {error}',
+  'ask.noServer': 'Could not reach the server ({origin}). Is it running on this computer?',
+  'ask.refused': 'The server refused the request (HTTP {status}).',
+  'ask.noBot': 'No bot is named "{name}" or has that id.',
+  'ask.ambiguous': 'More than one bot is named "{name}"; pick one by its id: {ids}',
+  'ask.timeout': 'No reply in {seconds} seconds; the bot goes on working (turn {turn}).',
   'phone.startServer':
     'Start the server first: the phone reaches the running server through your Leaf Bot account.',
   'phone.codeFailed':

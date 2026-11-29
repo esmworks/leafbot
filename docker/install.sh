@@ -87,6 +87,7 @@ Komutlar:
   access-key    Erişim anahtarını gösterir
   login         Leaf Bot hesabınıza e-posta koduyla girip sunucuyu hesaba bağlar
   phone         Telefon uygulamasını ya da Chrome eklentisini hesabınıza bağlayan QR kodu gösterir
+  ask ...       Bir bota mesaj gönderir, --wait ile cevabı bekleyip yazar (leafbot ask --help)
   compose ...   docker compose'u bu kurulumun dosyalarıyla çalıştırır
   rollback      Güncellemeden önce alınan son yedeği ve o sürümü geri koyar (--yes: sormadan)
   export [DOSYA] Sunucuyu başka makineye taşımak için dışa aktarır
@@ -143,6 +144,7 @@ Commands:
   access-key    Show the access key
   login         Sign in to your Leaf Bot account with an email code and link the server to it
   phone         Show the QR code that signs the phone app or the Chrome extension in to your account
+  ask ...       Send a bot a message; with --wait, print its reply (leafbot ask --help)
   compose ...   Run docker compose with this installation's files
   rollback      Put back the newest snapshot taken before an update, with its version (--yes: no question)
   export [FILE] Export the server to move it to another machine
@@ -207,7 +209,7 @@ parse_args() {
         # What detect, panel-projects and grant-access print anyway; taken so the commands read clearly.
         shift
         ;;
-      logs | compose | export | import)
+      logs | compose | export | import | ask)
         COMMAND=$1
         shift
         REST=("$@")
@@ -490,6 +492,10 @@ manage() {
       # Asks the running server for a one-time code of the account it is linked to.
       compose exec -e LANG="$UI" leafbot node dist/index.mjs phone
       ;;
+    ask)
+      # Inside the container the access key counts as local; -T passes a script's stdin and exit code.
+      compose exec -T -e LANG="$UI" leafbot node dist/index.mjs ask ${REST[@]+"${REST[@]}"}
+      ;;
     compose) compose "${REST[@]}" ;;
   esac
 }
@@ -520,6 +526,7 @@ manage_native() {
       native_node LANG="$UI" LEAFBOT_SERVER_NAME="$(get_env LEAFBOT_DOMAIN)" -- login || true
       ;;
     phone) native_node LANG="$UI" -- phone ;;
+    ask) native_node LANG="$UI" -- ask ${REST[@]+"${REST[@]}"} ;;
     compose) die "Docker'sız kurulumda compose yok." "An installation without Docker has no compose." ;;
   esac
 }
@@ -2431,7 +2438,7 @@ main() {
     [ -z "$saved" ] || UI=$saved
   fi
   case $COMMAND in
-    status | logs | restart | access-key | login | phone | compose | export | import | rollback)
+    status | logs | restart | access-key | login | phone | ask | compose | export | import | rollback)
       manage
       return
       ;;

@@ -551,6 +551,23 @@ The answer is `{ status, reply, error, threadId, turnId }`. `wait` (seconds, def
 `GET /api/turns/<turnId>/result?wait=60` asks again. `threadId` sends the message to another of the
 bot's conversations instead.
 
+On a Linux server, `leafbot ask` does the same from a terminal or a script, with no URL or key to
+look up:
+
+```bash
+sudo leafbot ask --bot Reviewer --wait --json "Review the diff in /srv/app"
+git diff | sudo leafbot ask --bot Reviewer --wait --file -
+```
+
+`--bot` takes an id or a name (any case; two bots of one name need the id). Without `--wait` it prints
+the turn's id once the message is taken; with it, the reply once the bot is done, waiting up to
+`--timeout` seconds (1800 by default). `--json` prints `{ botId, turnId, threadId, status, reply, error,
+elapsedSeconds }`. The exit code says how it ended: 0 done, 1 the turn failed or was stopped, 2 wrong
+arguments or no such bot, 3 the server could not be reached or refused, 4 the wait ran out (the bot goes
+on working). It never answers a card: a turn that waits on one runs into the timeout. The server writes
+its address to `server-url` in its data folder at start, which the command reads; `LEAFBOT_URL` names
+another.
+
 Agents that speak MCP (Claude Code, Claude Desktop and others) can reach the bots too: point them at
 `$LEAFBOT_URL/api/mcp` (streamable HTTP) with the header `Authorization: Bearer $LEAFBOT_ACCESS_KEY`. They get
 `list_bots`, `ask_bot` and `get_reply`.
