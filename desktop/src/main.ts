@@ -75,7 +75,7 @@ import {
 } from './mac-bridge';
 import { claimQuickKey, isThreadId, quickBounds, quickUrl, readQuickOn, writeQuickOn } from './quick';
 import { ServerProcess } from './server-process';
-import { newDevice, nodeRtc, openServer, RELAY_URL, ServerLink } from './tunnel-link';
+import { endRtc, newDevice, nodeRtc, openServer, RELAY_URL, ServerLink } from './tunnel-link';
 import { compileCacheDir, pruneCompileCaches } from './compile-cache';
 import {
   describe as describeLaunch,
@@ -2024,6 +2024,8 @@ app.on('will-quit', () => {
   stopMacOffer();
   link?.stop();
   stopDisplayWatch();
+  // Last: the tunnels above are closed, and WebRTC left open would keep the app from ending.
+  endRtc();
 });
 // Keep running in the menu bar when every window is closed.
 app.on('window-all-closed', () => {});
