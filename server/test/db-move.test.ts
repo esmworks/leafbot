@@ -5,7 +5,7 @@ import type { PGlite } from '@electric-sql/pglite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig, type Config } from '../src/config';
 import { openDb, type DbHandle } from '../src/db';
-import { MOVED_FILE, moveRows, openServerDb, ranBefore, type MoveSource } from '../src/db/move';
+import { isBackup, MOVED_FILE, moveRows, openServerDb, ranBefore, type MoveSource } from '../src/db/move';
 import { translator } from '../src/i18n';
 
 const t = translator('en');
@@ -112,6 +112,23 @@ describe('veritabanını PostgreSQL’den gömülü veritabanına taşıma', () 
     await to.exec(`insert into users (id, role) values ('kalsın', 'owner')`);
     await expect(moveRows(sourceOf(from), to, t)).rejects.toThrow('yarinin_tablosu');
     expect((await to.query(`select id from users`)).rows).toEqual([{ id: 'kalsın' }]);
+  });
+
+  it('elle alınmış bir yedek tabloyu PostgreSQL’de bırakır, gerisini taşır', async () => {
+    const from = await memory();
+    await from.exec(`create table bots_instructions_backup_20261118 (id text)`);
+    await from.exec(`insert into users (id, role) values ('u1', 'owner')`);
+    const to = await memory();
+    await moveRows(sourceOf(from), to, t);
+    expect((await to.query(`select id from users`)).rows).toEqual([{ id: 'u1' }]);
+  });
+
+  it('yalnız adında yedek sözcüğü geçeni yedek sayar', () => {
+    expect(isBackup('bots_instructions_backup_20261118')).toBe(true);
+    expect(isBackup('backup_threads')).toBe(true);
+    expect(isBackup('users_bak')).toBe(true);
+    expect(isBackup('backups')).toBe(false);
+    expect(isBackup('bakery')).toBe(false);
   });
 
   it('kopya kaynakla aynı çıkmazsa taşınmış saymaz', async () => {
