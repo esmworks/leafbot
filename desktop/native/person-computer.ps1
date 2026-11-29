@@ -1064,10 +1064,10 @@ while ($true) {
       }
       'watch_start' {
         [LeafWatch]::Start([int[]](Get-Ancestors))
-         = @{ recording =  }
+        $out = @{ recording = $true }
       }
-      'watch_read' {  = [LeafWatch]::Read() }
-      'watch_stop' {  = [LeafWatch]::Stop() }
+      'watch_read' { $body = [LeafWatch]::Read() }
+      'watch_stop' { $body = [LeafWatch]::Stop() }
       'shot' { $out = @{ data = [LeafComputer]::Shot([int]$req.width, [int]$req.height, [long]$req.quality) } }
       default { throw 'badRequest' }
     }
