@@ -75,7 +75,17 @@ import {
   writeCommandsOn,
   writeMacOn,
 } from './mac-bridge';
-import { islandBounds, islandShape, islandUrl, readIslandOn, writeIslandOn } from './island';
+import {
+  islandBounds,
+  islandServerShown,
+  islandShape,
+  islandUrl,
+  readIsland,
+  readIslandOn,
+  THIS_COMPUTER,
+  writeIsland,
+  writeIslandOn,
+} from './island';
 import { claimQuickKey, isThreadId, quickBounds, quickUrl, readQuickOn, writeQuickOn } from './quick';
 import { ServerProcess } from './server-process';
 import { endRtc, newDevice, nodeRtc, openServer, RELAY_URL, ServerLink } from './tunnel-link';
@@ -192,6 +202,8 @@ let origin: string | null = null;
  * calls about this computer's server (its saved apps, its links) are taken from it only then.
  */
 let botsShowLocal = false;
+/** Which server that page shows, as it says; null until it says, and while it loads again. */
+let botsShownServer: string | null = null;
 /** This app's session at the account service; null while the person is signed out. */
 let accountToken: string | null = null;
 /** The account server this computer is offered to, once the offers were started for it. */
@@ -200,6 +212,8 @@ let offeredTo: string | null = null;
 let link: ServerLink | null = null;
 /** The servers of the signed-in account, as the account service last listed them. */
 let accountServers: ServerEntry[] = [];
+/** This computer's server's id at the account, as last asked, so the menu lists it once. */
+let localHostId: string | null = null;
 /** Asks this computer's server now and then whether a bot works there, while the window shows another. */
 let workTimer: ReturnType<typeof setInterval> | null = null;
 /** Ends when this computer's server, told to stop, has stopped; null when none is stopping. */
@@ -302,6 +316,11 @@ const helperSystem = () => process.platform === 'darwin' || process.platform ===
 const startLink = linkInArgs(process.argv);
 /** A `leafbot://` link waiting for the page to take it (see `links.ts`). */
 let pendingLink: AppLink | null = startLink?.kind === 'app' ? null : startLink;
+/**
+ * The account server `pendingLink` is for, when the strip opened a conversation of one; null for a
+ * link of this computer's server, which is what `leafbot://` links name.
+ */
+let pendingServer: string | null = null;
 /** A saved app a launcher asked for before this computer's server was up. */
 let pendingApp: string | null = startLink?.kind === 'app' ? startLink.id : null;
 /** Saved apps open in windows of their own, one per app and server. */
@@ -315,8 +334,12 @@ function setupServer() {
   openLink({ kind: 'setup', id: 'server' });
 }
 
-/** Shows the chat a link names: the window comes forward and the page is told to open it. */
-function openLink(link: AppLink | null) {
+/**
+ * Shows the chat a link names: the window comes forward and the page is told to open it. `server`
+ * is the account server it is on, for a conversation opened from the strip; none means this
+ * computer's.
+ */
+function openLink(link: AppLink | null, server: string | null = null) {
   if (!link) {
     showWindow();
     return;
@@ -326,12 +349,15 @@ function openLink(link: AppLink | null) {
     return;
   }
   pendingLink = link;
+  pendingServer = server;
   showWindow();
-  // A page already up takes it now; one still loading takes it when it starts. The link names this
-  // computer's server, so a page showing another one moves to it first.
+  // A page already up takes it now; one still loading takes it when it starts. A page showing
+  // another server than the link's moves to that one first.
   if (win && !win.isDestroyed()) {
     win.webContents.send('leafbot:open-link');
-    if (!botsShowLocal) win.webContents.send('leafbot:local-wanted');
+    if (server) {
+      if (botsShownServer !== server) win.webContents.send('leafbot:server-wanted', server);
+    } else if (!botsShowLocal) win.webContents.send('leafbot:local-wanted');
   }
 }
 
@@ -355,7 +381,10 @@ if (!app.requestSingleInstanceLock()) {
     if (!link) return;
     if (app.isReady()) openLink(link);
     else if (link.kind === 'app') pendingApp = link.id;
-    else pendingLink = link;
+    else {
+      pendingLink = link;
+      pendingServer = null;
+    }
   });
   void app.whenReady().then(boot);
 }
@@ -406,6 +435,8 @@ async function boot() {
   screen.on('display-added', () => placeIsland());
   screen.on('display-removed', () => placeIsland());
   screen.on('display-metrics-changed', () => placeIsland());
+  // Signed in from before: the strip comes up with the app, its page served and its calls taken now.
+  syncIsland();
   watchForUpdates();
   await connect(local);
   void offerMove();
@@ -744,7 +775,6 @@ async function startLocal() {
     // The page opens this computer's server again by itself, asking where it is now.
     localOrigin = url;
     setStatus('status.running');
-    placeIsland(true);
   });
   proc.on('exit', (e: { expected: boolean }) => {
     if (!e.expected && server === proc) setStatus('status.restarting');
@@ -766,7 +796,6 @@ async function startLocal() {
     localOrigin = url;
     localKey = readFileSync(join(dataDir, 'access-key'), 'utf8').trim();
     setStatus('status.running');
-    syncIsland();
     watchLocalWork();
     // Started from an app's launcher: that app opens, in its own window, rather than the chat.
     if (pendingApp) openLaunchedApp(pendingApp);
@@ -803,9 +832,9 @@ async function startLocal() {
 async function stopLocal() {
   const proc = server;
   server = null;
-  // The quick window, the strip and saved apps' windows are pages of this computer's server.
+  // The quick window and saved apps' windows are pages of this computer's server. The strip watches
+  // the account's servers too, and finds this one gone by itself.
   closeQuick();
-  closeIsland();
   closeAppWindows();
   localOrigin = null;
   localKey = null;
@@ -993,7 +1022,10 @@ function createMainWindow() {
   });
   // A page loaded again shows no server until it says so.
   win.webContents.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !details.isSameDocument) botsShowLocal = false;
+    if (details.isMainFrame && !details.isSameDocument) {
+      botsShowLocal = false;
+      botsShownServer = null;
+    }
   });
   win.webContents.on('context-menu', (_e, params) => showContextMenu(win!, params));
   // A dead page is reloaded; one that dies again and again is left to the person to decide.
@@ -1312,12 +1344,13 @@ function closeQuick() {
 }
 
 /**
- * Shows the strip at the top of the main display when it may be there: on a Mac, signed in, with
- * this computer's server running (it is a page of that server) and not turned off in the menu.
- * Otherwise it goes. Called again whenever one of those changes; an open strip is left as it is.
+ * Shows the strip at the top of the main display when it may be there: on a Mac, signed in, and
+ * not turned off in the menu. Otherwise it goes. It is a page of the account's servers' own (the
+ * app's scheme), which watches each of the person's servers through a tunnel of its own, this
+ * computer's among them. Called again whenever one of those changes; an open strip is left as it is.
  */
 function syncIsland() {
-  const may = process.platform === 'darwin' && !!localOrigin && !!accountToken && readIslandOn(userData);
+  const may = process.platform === 'darwin' && !!accountToken && readIslandOn(userData);
   if (!may) return closeIsland();
   if (islandWin && !islandWin.isDestroyed()) return;
   const display = screen.getPrimaryDisplay();
@@ -1343,7 +1376,8 @@ function syncIsland() {
     enableLargerThanScreen: true,
     title: 'Leaf Bot',
     webPreferences: {
-      preload: join(__dirname, 'preload.cjs'),
+      // A bridge of its own, with only the calls the strip needs.
+      preload: join(__dirname, 'preload-island.cjs'),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
@@ -1370,7 +1404,7 @@ function syncIsland() {
     passThrough();
     // Loaded again after a moment, so a page that keeps crashing does not spin.
     setTimeout(() => {
-      if (!w.isDestroyed() && localOrigin) void w.loadURL(islandUrl(localOrigin, islandShape(display)));
+      if (!w.isDestroyed()) void w.loadURL(islandPage(screen.getPrimaryDisplay()));
     }, 5000).unref();
   });
   w.on('blur', () => {
@@ -1386,21 +1420,26 @@ function syncIsland() {
   w.webContents.on('context-menu', (_e, params) => showContextMenu(w, params));
   // Shown once the page has made itself see-through (its first word over the bridge), so a page
   // still loading never stands as a block over the menu bar; then without taking the keyboard.
-  void w.loadURL(islandUrl(localOrigin!, islandShape(display)));
+  void w.loadURL(islandPage(display));
   islandWin = w;
+}
+
+/** The strip's page, drawn for the menu bar of `display`. */
+function islandPage(display: Electron.Display) {
+  return islandUrl(botsUrl(null), islandShape(display));
 }
 
 /**
  * Moves the strip to the main display as it is now, and redraws it for that display's menu bar.
- * `reload` loads the page again even when nothing about the display changed: after the server
- * restarted, whose connection the page does not get back by itself.
+ * `reload` loads the page again even when nothing about the display changed: after the person
+ * signed in as someone else, whose servers it then lists.
  */
 function placeIsland(reload = false) {
   const w = islandWin;
-  if (!w || w.isDestroyed() || !localOrigin) return;
+  if (!w || w.isDestroyed()) return;
   const display = screen.getPrimaryDisplay();
   w.setBounds(islandBounds(display));
-  const url = islandUrl(localOrigin, islandShape(display));
+  const url = islandPage(display);
   if (reload || w.webContents.getURL() !== url) void w.loadURL(url);
 }
 
@@ -1442,12 +1481,15 @@ function fromLocalPage(e: IpcMainInvokeEvent) {
     return false;
   }
   if (quickWin && !quickWin.isDestroyed() && e.sender === quickWin.webContents) return true;
-  if (fromIsland(e)) return true;
   return [...appWindows.values()].some((w) => !w.isDestroyed() && w.webContents === e.sender);
 }
 /** From the strip at the top of the screen. */
 function fromIsland(e: IpcMainInvokeEvent) {
   return !!islandWin && !islandWin.isDestroyed() && e.sender === islandWin.webContents;
+}
+/** From the strip's page as it is meant to be: the page of the account's servers' own scheme. */
+function fromIslandPage(e: IpcMainInvokeEvent) {
+  return fromIsland(e) && pageOrigin(e.senderFrame?.url ?? '') === BOTS_ORIGIN;
 }
 /** From a saved app's own window, showing the page of this computer's server. */
 function fromLocalAppWindow(e: IpcMainInvokeEvent) {
@@ -1492,17 +1534,26 @@ function registerIpc() {
     return appInstaller()?.setDesktop(id, name.trim(), on) ?? null;
   });
   // The page of the account's servers says whether it shows this computer's own server now.
-  ipcMain.handle('leafbot:local-shown', (e, on: unknown) => {
-    if (fromBotsPage(e)) botsShowLocal = on === true;
+  ipcMain.handle('leafbot:local-shown', (e, on: unknown, serverId: unknown) => {
+    if (!fromBotsPage(e)) return;
+    botsShowLocal = on === true;
+    botsShownServer = typeof serverId === 'string' && serverId.length <= 200 ? serverId : null;
   });
   // Whether a link waits for this computer's server, so the page opens that one first.
-  ipcMain.handle('leafbot:local-wanted', (e) => fromBotsPage(e) && !!pendingLink);
+  ipcMain.handle('leafbot:local-wanted', (e) => fromBotsPage(e) && !!pendingLink && !pendingServer);
+  // The account server a conversation from the strip waits on, for a page that was not up to be told.
+  ipcMain.handle('leafbot:server-wanted', (e) => (fromBotsPage(e) && pendingLink ? pendingServer : null));
   // The chat a `leafbot://` link named, once: the page asks when it starts and when told to. The
-  // links name this computer's server's chats, so another server's page leaves them waiting.
+  // links name this computer's server's chats, so another server's page leaves them waiting; one
+  // the strip opened on an account server waits for the page of that server.
   ipcMain.handle('leafbot:take-link', (e) => {
-    if (!(fromLocalPage(e) || fromBotsLocal(e))) return null;
+    const may = pendingServer
+      ? fromBotsPage(e) && botsShownServer === pendingServer
+      : fromLocalPage(e) || fromBotsLocal(e);
+    if (!may) return null;
     const link = pendingLink;
     pendingLink = null;
+    pendingServer = null;
     return link;
   });
   // The quick window: putting itself away, opening a conversation in the main window, and the
@@ -1534,6 +1585,18 @@ function registerIpc() {
     w.hide();
     w.showInactive();
   });
+  // Which of the person's servers the strip shows, as chosen in the menu bar.
+  ipcMain.handle('leafbot:island-filter', (e, ids: unknown) => {
+    if (!fromIslandPage(e) || !Array.isArray(ids)) return null;
+    const setting = readIsland(userData);
+    return ids.filter((id): id is string => typeof id === 'string' && islandServerShown(setting, id));
+  });
+  // A card's conversation from the strip, in the main window on the card's own server.
+  ipcMain.handle('leafbot:island-open', (e, serverId: unknown, threadId: unknown) => {
+    if (!fromIslandPage(e) || typeof serverId !== 'string' || serverId.length > 200 || !isThreadId(threadId))
+      return;
+    openLink({ kind: 'thread', id: threadId }, serverId === THIS_COMPUTER ? null : serverId);
+  });
   ipcMain.handle('leafbot:quick-key', (e) => (fromLocalPage(e) || fromBotsPage(e) ? quickKey : null));
   // The page of this computer's server offers the way to the account's servers, which the window
   // then shows.
@@ -1544,8 +1607,10 @@ function registerIpc() {
   // the sign-in in the person's browser. Answers are plain objects, so the page keeps the status.
   // `ends` is for the calls whose 401 says the service no longer takes this session (signed out
   // elsewhere, or expired); another call's 401 may be about that call alone.
-  const answer = async <T>(e: IpcMainInvokeEvent, call: () => Promise<T>, ends = true) => {
-    if (!fromBotsPage(e)) return { ok: false, status: 403, code: 'forbidden' };
+  // `strip`: a call the strip makes too, to list the person's servers and open each one.
+  const answer = async <T>(e: IpcMainInvokeEvent, call: () => Promise<T>, ends = true, strip = false) => {
+    if (!(fromBotsPage(e) || (strip && fromIslandPage(e))))
+      return { ok: false, status: 403, code: 'forbidden' };
     try {
       return { ok: true, data: await call() };
     } catch (err) {
@@ -1557,16 +1622,21 @@ function registerIpc() {
     }
   };
   ipcMain.handle('leafbot:account-servers', (e) =>
-    answer(e, async () => {
-      const servers = await account.servers();
-      accountServers = servers;
-      rebuildMenu();
-      return servers;
-    }),
+    answer(
+      e,
+      async () => {
+        const servers = await account.servers();
+        accountServers = servers;
+        rebuildMenu();
+        return servers;
+      },
+      true,
+      true,
+    ),
   );
   ipcMain.handle('leafbot:account-ticket', (e, serverId: unknown, jkt: unknown) =>
     typeof serverId === 'string' && typeof jkt === 'string' && serverId.length <= 200 && jkt.length <= 200
-      ? answer(e, () => account.ticket(serverId, jkt))
+      ? answer(e, () => account.ticket(serverId, jkt), true, true)
       : { ok: false, status: 400, code: 'invalid' },
   );
   // This computer for the bots of the server the page shows: what the page needs to say why the
@@ -1598,12 +1668,17 @@ function registerIpc() {
     return localOrigin && localKey ? { at: localOrigin, key: localKey } : null;
   };
   ipcMain.handle('leafbot:local-here', async (e) => {
-    if (!fromBotsPage(e) || !config.local) return null;
+    if (!(fromBotsPage(e) || fromIslandPage(e)) || !config.local) return null;
     const up = await localUp(LOCAL_LIST_WAIT_MS);
-    return { hostId: up ? await linkedLocal() : null };
+    const hostId = up ? await linkedLocal() : null;
+    if (hostId !== localHostId) {
+      localHostId = hostId;
+      rebuildMenu();
+    }
+    return { hostId };
   });
   ipcMain.handle('leafbot:local-connection', async (e) => {
-    if (!fromBotsPage(e) || !config.local) return null;
+    if (!(fromBotsPage(e) || fromIslandPage(e)) || !config.local) return null;
     const up = await localUp(LOCAL_WAIT_MS);
     // Linked before the page opens it, so the page does not ask for the email again (linkedLocal).
     if (up) await linkedLocal();
@@ -1958,7 +2033,10 @@ function setAccountSession(token: string | null) {
     closeQuick();
     closeAppWindows();
   }
+  // A strip already up lists the servers of the one signed in now.
+  const hadIsland = !!islandWin && !islandWin.isDestroyed();
   syncIsland();
+  if (hadIsland) placeIsland(true);
   void link?.signInChanged();
   void refreshAccountServers();
   if (win && !win.isDestroyed()) win.webContents.send('leafbot:account-changed');
@@ -2110,6 +2188,45 @@ function macMenu(): Electron.MenuItemConstructorOptions[] {
         ]
       : []),
     { type: 'separator' },
+  ];
+}
+
+/**
+ * The servers the strip shows, each to turn off or on, and whether those added later show. This
+ * computer's own server is listed once, under its own name, though the account lists it too.
+ */
+function islandServerMenu(): Electron.MenuItemConstructorOptions[] {
+  const setting = readIsland(userData);
+  const servers = [
+    ...(config.local ? [{ id: THIS_COMPUTER, name: t('menu.islandThisComputer') }] : []),
+    ...accountServers.filter((s) => !config.local || s.id !== localHostId),
+  ];
+  const choose = (next: Partial<typeof setting>) => {
+    writeIsland(userData, { ...readIsland(userData), ...next });
+    if (islandWin && !islandWin.isDestroyed()) islandWin.webContents.send('leafbot:island-choices');
+    rebuildMenu();
+  };
+  return [
+    {
+      label: t('menu.islandServers'),
+      enabled: setting.on && !!accountToken,
+      submenu: [
+        ...servers.map((s) => ({
+          label: s.name,
+          type: 'checkbox' as const,
+          checked: islandServerShown(setting, s.id),
+          click: (item: Electron.MenuItem) =>
+            choose({ servers: { ...readIsland(userData).servers, [s.id]: item.checked } }),
+        })),
+        { type: 'separator' as const },
+        {
+          label: t('menu.islandNewServers'),
+          type: 'checkbox' as const,
+          checked: setting.newServers,
+          click: (item: Electron.MenuItem) => choose({ newServers: item.checked }),
+        },
+      ],
+    },
   ];
 }
 
@@ -2308,6 +2425,7 @@ function rebuildMenu() {
                 syncIsland();
               },
             },
+            ...islandServerMenu(),
           ]
         : []),
       { type: 'separator' },
