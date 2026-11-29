@@ -26,6 +26,16 @@ export function viaTunnel(): boolean {
   return currentTunnel() !== null;
 }
 
+/**
+ * Whether the page reaches its server through the person's account: through the tunnel, unless it
+ * is this computer's own server on the desktop app's local way in, where the page is the owner with
+ * the access key and the server's own ways (linking it to an account, a phone code) apply.
+ */
+export function viaAccount(): boolean {
+  const tunnel = currentTunnel();
+  return !!tunnel && !tunnel.local;
+}
+
 /** A request to a path on this page's server, by whichever way the page reaches it. */
 export function serverFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const tunnel = currentTunnel();
