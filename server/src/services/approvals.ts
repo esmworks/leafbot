@@ -560,6 +560,8 @@ type Outcome = {
   typed?: boolean;
   /** The manager bot that answered for the person, by name. */
   via?: string;
+  /** The person allowed this bot's free commands on that server in this conversation for a while. */
+  forChat?: boolean;
 };
 
 interface Waiter {
@@ -905,6 +907,16 @@ export class ApprovalService {
       !stored.outside &&
       !askRuleMatches(botRules, current.toolName, current.input) &&
       (command ? !!by : await this.mayChangeBot(stored.botId, by));
+    // "Allow in this conversation" is the person's own answer on a free command for their server,
+    // never a manager's; the tool keeps it, for that server and conversation only.
+    const forChat =
+      d.forChat &&
+      d.decision === 'allow' &&
+      current.kind === 'tool' &&
+      current.toolName === 'server_change' &&
+      current.input.free === true &&
+      !opts.via &&
+      !twoKeys;
     let answer = d.answers ? JSON.stringify(d.answers) : (d.answer ?? null);
     /** What the waiting bot gets, when it differs from what the card keeps. */
     let given: string | null | undefined;
@@ -991,6 +1003,7 @@ export class ApprovalService {
       answer: given ?? answer,
       ...(login && { login }),
       ...(opts.via && { via: opts.via.name }),
+      ...(forChat && { forChat: true }),
     });
     this.waiters.delete(id);
     if (remembered && !command) await this.allowAllWaiting(stored.botId, id, by);

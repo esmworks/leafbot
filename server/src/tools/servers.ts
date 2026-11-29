@@ -172,11 +172,28 @@ export function jobLookScript(id: string, from: number): string {
 /** The leafbot command the app's restricted key may run, exactly as sudoers lists it. */
 const restrictedCommand = (dir: string, command: string) => `sudo -n ${LEAFBOT} --dir ${dir} ${command}`;
 
+/** How long "allow in this conversation" lets a bot's free commands on one server run unasked. */
+export const CHAT_ALLOW_MS = 60 * 60 * 1000;
+
+/**
+ * Free commands the person allowed for a while: per conversation, bot, person and server, kept in
+ * memory only, so a restart asks again. The value is when the allowance ends.
+ */
+const chatAllowed = new Map<string, number>();
+const chatKey = (thread: string, bot: string, own: string, server: string) =>
+  [thread, bot, own, server].join('\u0000');
+
+/** Forgets every allowance; for tests. */
+export function forgetChatAllowances() {
+  chatAllowed.clear();
+}
+
 /**
  * Tools for installing Leaf Bot on a server the person gives over SSH, and looking after it: only
  * on the desktop app's own server, only for a person who looks after it, in their own conversation.
  * The login is taken on a protected card and kept sealed; no bot sees it. Every step that changes
- * the server asks on a card of its own, whatever the bot's level, with no "always allow".
+ * the server asks on a card of its own, whatever the bot's level, with no "always allow"; only
+ * free commands may be allowed for one conversation for a while.
  */
 export function serverTools(opts: {
   def: Define;
@@ -226,16 +243,44 @@ export function serverTools(opts: {
     return text.trim() ? `${t('tool.serverOutput')}\n${text.trim()}` : t('tool.serverNoOutput');
   };
 
-  /** A card for one step that changes the person's server: allowed only by their own yes. */
-  const confirm = async (server: RemoteServer, what: string, command: string): Promise<boolean> => {
+  /**
+   * A card for one step that changes the person's server: allowed only by their own yes. A free
+   * command (`free`) may be allowed for this conversation for a while; it then runs unasked, and a
+   * line in the conversation still shows each command.
+   */
+  const confirm = async (
+    server: RemoteServer,
+    what: string,
+    command: string,
+    free = false,
+  ): Promise<boolean> => {
     const summary = t('tool.serverConfirm', { bot: bot.name, what, server: server.name, host: server.host });
+    const key = chatKey(thread.id, bot.id, own, server.id);
+    if (free) {
+      const until = chatAllowed.get(key);
+      if (until !== undefined && until > Date.now()) {
+        await s.threads.addMessage({
+          threadId: thread.id,
+          role: 'system',
+          author: `bot:${bot.id}`,
+          text: t('tool.serverRanAllowed', { bot: bot.name, server: server.name, command }),
+          turnId: turn.id,
+        });
+        return true;
+      }
+      chatAllowed.delete(key);
+    }
     const r = await s.approvals.ask({
       threadId: thread.id,
       botId: bot.id,
       turnId: turn.id,
       kind: 'tool',
       toolName: 'server_change',
-      input: { server: `${server.username}@${server.host}:${server.port}`, command },
+      input: {
+        server: `${server.username}@${server.host}:${server.port}`,
+        command,
+        ...(free && { free: true }),
+      },
       summary,
       signal,
       timeoutMs: unattended,
@@ -247,11 +292,12 @@ export function serverTools(opts: {
           role: 'approval',
           author: `bot:${bot.id}`,
           text: summary,
-          props: { approvalId: a.id, noAlways: true },
+          props: { approvalId: a.id, noAlways: true, ...(free && { forChat: true }) },
           turnId: turn.id,
         });
       },
     });
+    if (free && r.status === 'allowed' && r.forChat) chatAllowed.set(key, Date.now() + CHAT_ALLOW_MS);
     return r.status === 'allowed';
   };
 
@@ -586,7 +632,7 @@ export function serverTools(opts: {
         const found = await named(ref);
         if (typeof found === 'string') return found;
         if (found.server.restricted) return t('tool.serverRestrictedNoRoot');
-        if (!(await confirm(found.server, why, command))) return t('tool.serverRefused');
+        if (!(await confirm(found.server, why, command, true))) return t('tool.serverRefused');
         const session = await open(found.server, found.login);
         if (typeof session === 'string') return session;
         try {

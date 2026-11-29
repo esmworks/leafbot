@@ -526,14 +526,20 @@ manage_native() {
 
 check_os() {
   [ -r /etc/os-release ] || die "/etc/os-release yok; Ubuntu ya da Debian gerekir." "No /etc/os-release; Ubuntu or Debian is needed."
+  # Read in a subshell: the file sets VERSION, NAME and more, and VERSION would replace the release
+  # chosen with --version, so the installer would fetch "24.04.3 LTS (Noble Numbat)".
+  local id major pretty
   # shellcheck disable=SC1091
-  . /etc/os-release
-  local major=${VERSION_ID%%.*}
-  case "${ID:-}" in
+  id=$(. /etc/os-release && printf '%s' "${ID:-}")
+  # shellcheck disable=SC1091
+  major=$(. /etc/os-release && v=${VERSION_ID:-} && printf '%s' "${v%%.*}")
+  # shellcheck disable=SC1091
+  pretty=$(. /etc/os-release && printf '%s' "${PRETTY_NAME:-}")
+  case "$id" in
     ubuntu) [ "${major:-0}" -ge 22 ] || die "Ubuntu 22.04 ya da sonrası gerekir." "Ubuntu 22.04 or later is needed." ;;
     debian) [ "${major:-0}" -ge 12 ] || die "Debian 12 ya da sonrası gerekir." "Debian 12 or later is needed." ;;
-    *) die "Yalnızca Ubuntu (22.04+) ve Debian (12+) destekleniyor; bu sistem: ${PRETTY_NAME:-$ID}" \
-      "Only Ubuntu (22.04+) and Debian (12+) are supported; this system: ${PRETTY_NAME:-$ID}" ;;
+    *) die "Yalnızca Ubuntu (22.04+) ve Debian (12+) destekleniyor; bu sistem: ${pretty:-$id}" \
+      "Only Ubuntu (22.04+) and Debian (12+) are supported; this system: ${pretty:-$id}" ;;
   esac
 }
 

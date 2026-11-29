@@ -1366,6 +1366,9 @@ export const tr = {
   'approval.allowAlways': 'Hep izin ver',
   'approval.allowAlwaysHint':
     'Bu bot bundan sonra sormadan çalışır (Tam yetki) ve bekleyen kartları da onaylanır. "Her zaman sor" kuralların yine sorar.',
+  'approval.allowChat': 'Bu sohbette 1 saat izin ver',
+  'approval.allowChatHint':
+    'Bu bot bu sunucuda bu sohbette bir saat boyunca komutları sormadan çalıştırır; her komut sohbete yazılır. Kurulum, güncelleme gibi adımlar yine sorulur.',
   'approval.deny': 'İzin verme',
   'approval.never': 'Hiç izin verme',
   'email.kind.send': 'E-posta',
