@@ -3,6 +3,21 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## 0.11.3 — 2026-11-29
+
+### Changed
+
+- A Mac build packaged without the Developer ID, such as one made on the person's own computer, is now "Leaf Bot
+  Local" with an ID of its own. Before, it carried the released app's ID, took over the Screen Recording and
+  Accessibility permissions given to the installed app, and the installed app then asked for them again while their
+  switches stayed on.
+
+### Fixed
+
+- The computer page says why a permission switched on in System Settings can still show Allow: macOS keeps the
+  permission for the copy of Leaf Bot that was allowed, so a switch turned on for another copy does not count, and
+  only removing it lets the permission be given again.
+
 ## 0.11.2 — 2026-11-29
 
 The release tagged 0.11.1 was never published: a check failed on its tag before its images were built.
