@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MAC_KEY_CODES, type MacDriver } from './mac';
-import { helperShot, startHelper, windowsDriver, windowsHelper, windowsKey } from './windows';
+import { helperShot, macWatchAnswer, startHelper, windowsDriver, windowsHelper, windowsKey } from './windows';
 
 /** Stands in for the Windows helper: keeps what it was asked and answers with `reply`. */
 const fakeHelper = (
@@ -128,4 +128,38 @@ describe.runIf(process.platform === 'win32')('the real Windows helper', () => {
       driver.close();
     }
   }, 120_000);
+});
+
+describe('a recording from the Windows helper', () => {
+  it('counts the keys in the Mac’s key codes, so the server reads one shape', async () => {
+    const { driver } = fakeHelper((req) =>
+      req.op === 'watch_read'
+        ? {
+            ok: true,
+            recording: true,
+            steps: [
+              { kind: 'key', vk: 0x53, modifiers: ['control'], app: 'notepad', window: 'a' },
+              { kind: 'key', vk: 0xff, modifiers: [], app: 'notepad', window: 'a' },
+              { kind: 'click', button: 'left', count: 1, app: 'notepad' },
+            ],
+          }
+        : { ok: true },
+    );
+    const answer = await windowsDriver(driver).send({ op: 'watch_read' });
+    expect(answer.steps).toEqual([
+      { kind: 'key', code: MAC_KEY_CODES.s, modifiers: ['control'], app: 'notepad', window: 'a' },
+      { kind: 'click', button: 'left', count: 1, app: 'notepad' },
+    ]);
+    expect(answer.recording).toBe(true);
+  });
+
+  it('leaves an answer with no steps as it is', () => {
+    expect(macWatchAnswer({ ok: false, error: 'failed' })).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('passes the requests to start and stop on untouched', async () => {
+    const { driver, sent } = fakeHelper();
+    await windowsDriver(driver).send({ op: 'watch_start' });
+    expect(sent).toEqual([{ op: 'watch_start' }]);
+  });
 });

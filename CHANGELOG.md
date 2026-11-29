@@ -5,6 +5,48 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ## Unreleased
 
+### Added
+
+- More than one account of the same AI, chosen per bot. Under Settings → Providers, Claude (a subscription token or an
+  API key) and the ChatGPT and GitHub Copilot plan sign-ins each list their accounts with a name, so a work and a
+  personal plan can both be saved; accounts can be added, renamed, made the default and removed. A bot's form shows an
+  Account picker (to those who look after the server) once its provider has more than one; bots that choose none keep
+  running on the default exactly as before, and the single token or sign-in already saved becomes the first account by
+  itself. A removed account falls back to the default and the form says so. The plan meter and Usage keep each Claude
+  account's windows apart. API keys of other providers still hold one key each.
+- A "More agents…" catalog beside a bot's connection list adds coding agents from the public Agent Client Protocol
+  registry, only where the server runs on your own computer and only when you press Add. The registry (kept on disk,
+  read again every few hours, usable offline) lists the agents that can run on your platform with their version,
+  license and how they are installed; each is put under the server's data folder, one at a time. A program is checked
+  against the registry's sha256 when it gives one and is refused on a mismatch, an archive with a path that leaves its
+  folder or a link is refused, and packages are installed with their install scripts off. An added agent can be
+  updated to the registry's newer version or removed, and is then offered when you pick a bot's agent.
+- The ChatGPT plan's usage windows (five hours and weekly) show beside Claude's: in the plan meter beside the chat of
+  Codex bots, in the meter's list, and in Usage. They come from the Codex tool's own usage answer for its login, so
+  they appear where the server runs on your own computer with Codex installed and signed in; they are read at most
+  every few minutes and after a Codex bot's turn. Bots on the server's ChatGPT sign-in show none, as that may be
+  another account.
+- A voice call tells speech from noise by a speech model that runs in the browser (loaded only when a call starts, from
+  the app's own server), not by loudness: a fan, a keyboard or a TV no longer ends your turn or cuts the answer off.
+  Talking over an answer is checked before it stops: you need to speak for a moment above the answer's own echo, the
+  answer is turned down while the first second of it is written out, and it stops only when those words are not the
+  answer's own. Where the model cannot run, the call goes by loudness as before.
+- Bots use apps on the person's own computer by their elements, not only by pixels. They list the front window's
+  buttons, fields and menu bar items with their texts (a calculator's display), then press an element or put text
+  into a field by its id through macOS accessibility or Windows UI Automation: the person's pointer does not move, a
+  stale id is refused so the bot lists again, and password fields are never filled. Clicking a point in a picture
+  stays for canvases, games, maps and elements with no action.
+- A task can be taught by showing it in any app on your own computer, not only in the bot's browser: pick "On this
+  computer" in Teach a task, do the task once and finish. Each click, drag, scroll, typed text and shortcut is
+  written down with what it was done to ("the button “Save” in TextEdit – Untitled") and shown as it goes; the steps
+  come back as a skill to look over. What is typed into a password field is never recorded, Leaf Bot's own windows
+  are left out, and recording ends after 14 minutes, 200 steps, when the page is closed, or when the use you allowed
+  on the computer ends. macOS asks for Input Monitoring for this (Settings → Computer has its button); Windows asks
+  for nothing. A skill taught on the computer is text for the bot; it has no steps to replay without the model.
+- While a bot uses the computer, a small pointer marked with the bot's initial glides to where each step lands and
+  goes away when the use ends or the bot is quiet. It is drawn in a window the bot's own pictures cannot capture, so
+  it appears on macOS and Windows 10 2004 or later, also when the desktop app's own server runs the steps; with reduced motion it simply appears.
+
 ### Changed
 
 - The one-line server install (`docker/install.sh`, and the command on the account's "Add a server" page) also

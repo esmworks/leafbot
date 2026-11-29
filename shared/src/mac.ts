@@ -283,6 +283,12 @@ export const MAC_ASK_MS = 55_000;
 const coord = z.number().int().min(0).max(20_000);
 const shift = z.number().int().min(-30).max(30);
 
+/**
+ * An element's id from the helper's last `elements` answer: the snapshot's number, a dot, the
+ * element's place in it. It names that snapshot only; a later listing makes every older id stale.
+ */
+const elementId = z.string().regex(/^\d{1,9}\.\d{1,4}$/);
+
 /** A job's id: the server makes it, so it stays the same across reconnects. */
 const jobId = z.string().regex(/^[\w-]{1,64}$/);
 
@@ -297,7 +303,9 @@ export const MacRequest = z.discriminatedUnion('op', [
   // With `pane`, that permission alone is asked for and its place in System Settings opened: macOS
   // shows its own question only once, so after a no the settings are the way left.
   z.object({ op: z.literal('request'), pane: ComputerPermission.optional() }),
-  z.object({ op: z.literal('begin'), bot: z.string().max(200) }),
+  // `record`: the use asked for writes down what the person does, for a lesson; the Mac asks
+  // about that in its own words, since a use to see and click does not cover it.
+  z.object({ op: z.literal('begin'), bot: z.string().max(200), record: z.boolean().optional() }),
   z.object({
     op: z.literal('screenshot'),
     width: z.number().int().min(1).max(2000),
@@ -316,7 +324,17 @@ export const MacRequest = z.discriminatedUnion('op', [
     code: z.number().int().min(0).max(127),
     modifiers: z.array(z.enum(['command', 'control', 'option', 'shift', 'fn'])).max(5),
   }),
+  // The front window's useful elements (or those of the front window of the app named), to press
+  // or fill by id instead of by a point in a picture.
+  z.object({ op: z.literal('elements'), app: z.string().min(1).max(200).optional() }),
+  z.object({ op: z.literal('press'), element: elementId }),
+  z.object({ op: z.literal('set_text'), element: elementId, text: z.string().max(5000) }),
   z.object({ op: z.literal('scroll'), x: coord, y: coord, dx: shift, dy: shift }),
+  // Writing down what the person does on this computer, to show a bot a task: started, looked at
+  // while it goes on, and stopped, which gives the steps. Never what goes into a password field.
+  z.object({ op: z.literal('watch_start') }),
+  z.object({ op: z.literal('watch_read') }),
+  z.object({ op: z.literal('watch_stop') }),
   z.object({ op: z.literal('drag'), fromX: coord, fromY: coord, toX: coord, toY: coord }),
   // The folder a command would run in, as the computer resolves it, before anyone is asked.
   z.object({ op: z.literal('where'), cwd: z.string().max(1000) }),
@@ -342,7 +360,171 @@ export const MAC_TOUCHES: ReadonlySet<MacRequest['op']> = new Set([
   'key',
   'scroll',
   'drag',
+  'elements',
+  'press',
+  'set_text',
+  'watch_start',
+  'watch_read',
+  'watch_stop',
 ]);
+
+/**
+ * What an `elements` answer holds at most: elements, window texts, and the characters of an
+ * element's label or value or of one text. The helper keeps to these; the server trims again, so a
+ * helper that says more still costs a bot no more.
+ */
+export const MAC_ELEMENTS_MAX = 300;
+export const MAC_TEXTS_MAX = 60;
+export const MAC_TEXT_CHARS = 200;
+
+/** One element of a window, as the helper lists it: its frame is in the screen's points. */
+export interface MacElement {
+  id: string;
+  /** The accessibility role without the platform's prefix: Button, TextField, MenuItem… */
+  role: string;
+  label: string;
+  value: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  enabled: boolean;
+  /** What can be done to it by id: press it, or put text into it. */
+  action: 'press' | 'edit' | null;
+}
+
+/** Tidies one element of a helper's answer; null when it is not one. */
+export function parseMacElement(raw: unknown): MacElement | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const x = num(r.x);
+  const y = num(r.y);
+  const width = num(r.width);
+  const height = num(r.height);
+  if (typeof r.id !== 'string' || !elementId.safeParse(r.id).success) return null;
+  if (x === null || y === null || width === null || height === null) return null;
+  const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, MAC_TEXT_CHARS) : '');
+  return {
+    id: r.id,
+    role: text(r.role).slice(0, 40) || 'Element',
+    label: text(r.label),
+    value: text(r.value),
+    x,
+    y,
+    width,
+    height,
+    enabled: r.enabled !== false,
+    action: r.action === 'press' || r.action === 'edit' ? r.action : null,
+  };
+}
+
+/**
+ * What a recording keeps at most. A lesson longer than this is better taught in parts, and the
+ * answer stays far under the socket's 1 MB. The helper keeps to these; the server trims again.
+ * The recording ends by itself after `MAC_WATCH_MAX_MS`, a little before a use the person allowed
+ * ends (`MAC_MAX_MS` in the desktop app), and when nobody has looked at it for `MAC_WATCH_QUIET_MS`,
+ * so a page that was closed does not leave a computer being recorded.
+ */
+export const MAC_WATCH_STEPS = 200;
+export const MAC_WATCH_TEXT = 500;
+export const MAC_WATCH_MAX_MS = 14 * 60_000;
+export const MAC_WATCH_QUIET_MS = 90_000;
+
+/** Which keys, by the name the bots' tools know, a recorded key press carries. */
+const macKeyNames = new Map(Object.entries(MAC_KEY_CODES).map(([name, code]) => [code, name]));
+
+/** One step the person did, as a helper records it. Every text is the helper's own; trimmed here. */
+export type MacWatched =
+  | { kind: 'click'; button: 'left' | 'right' | 'middle'; count: number; place: MacWatchPlace }
+  | { kind: 'drag'; place: MacWatchPlace }
+  | { kind: 'scroll'; direction: 'up' | 'down' | 'left' | 'right'; place: MacWatchPlace }
+  | { kind: 'type'; text: string; secret: boolean; place: MacWatchPlace }
+  | { kind: 'key'; keys: string; place: MacWatchPlace };
+
+/** What a step was done to and where: the app, its window, and the element's role and words. */
+export interface MacWatchPlace {
+  app: string;
+  window: string;
+  /** The accessibility role without the platform's prefix: Button, TextField, MenuItem… */
+  role: string;
+  label: string;
+}
+
+/** The names of modifiers in the order a shortcut is written, and the words the bots' tools take. */
+const SHORTCUT_MODIFIERS: [string, string][] = [
+  ['command', 'cmd'],
+  ['control', 'ctrl'],
+  ['option', 'alt'],
+  ['shift', 'shift'],
+  ['fn', 'fn'],
+];
+
+/** A key press written the way a bot's key tool takes it: `cmd+shift+s`, `return`. Null for a key with no name. */
+export function watchedKeys(code: number, modifiers: readonly string[]): string | null {
+  const name = macKeyNames.get(code);
+  if (!name) return null;
+  const held = SHORTCUT_MODIFIERS.filter(([m]) => modifiers.includes(m)).map(([, word]) => word);
+  return [...held, name].join('+');
+}
+
+/**
+ * Tidies one step of a helper's answer; null when it is not one, or a key with no name. A typed
+ * text with `secret` set carries no text at all, whatever the helper sent.
+ */
+export function parseMacWatched(raw: unknown): MacWatched | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const place: MacWatchPlace = {
+    app: text(r.app, 100).trim(),
+    window: text(r.window, MAC_TEXT_CHARS).trim(),
+    role: text(r.role, 40).trim() || 'Element',
+    label: text(r.label, MAC_TEXT_CHARS).trim(),
+  };
+  switch (r.kind) {
+    case 'click': {
+      const button = r.button === 'right' || r.button === 'middle' ? r.button : 'left';
+      const count = typeof r.count === 'number' && r.count >= 2 ? Math.min(3, Math.floor(r.count)) : 1;
+      return { kind: 'click', button, count, place };
+    }
+    case 'drag':
+      return { kind: 'drag', place };
+    case 'scroll': {
+      const direction = ['up', 'down', 'left', 'right'].find((d) => d === r.direction);
+      return direction ? { kind: 'scroll', direction: direction as 'up', place } : null;
+    }
+    case 'type': {
+      const secret = r.secret === true;
+      return { kind: 'type', text: secret ? '' : text(r.text, MAC_WATCH_TEXT), secret, place };
+    }
+    case 'key': {
+      const mods = Array.isArray(r.modifiers) ? r.modifiers.map(String) : [];
+      const keys = typeof r.code === 'number' ? watchedKeys(r.code, mods) : null;
+      return keys ? { kind: 'key', keys, place } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** What a `watch_read` or `watch_stop` answer holds, tidied: the steps and whether it still records. */
+export interface MacWatchAnswer {
+  steps: MacWatched[];
+  recording: boolean;
+  /** The recording stopped at its limit of steps or of time. */
+  full: boolean;
+}
+
+export function parseMacWatchAnswer(r: Record<string, unknown>): MacWatchAnswer {
+  const steps: MacWatched[] = [];
+  for (const raw of Array.isArray(r.steps) ? r.steps : []) {
+    const step = parseMacWatched(raw);
+    if (step) steps.push(step);
+    if (steps.length >= MAC_WATCH_STEPS) break;
+  }
+  return { steps, recording: r.recording === true, full: r.full === true };
+}
 
 /** Requests that run commands: each needs "Bots may run commands" on in the desktop app. */
 export const MAC_COMMANDS: ReadonlySet<MacRequest['op']> = new Set(['where', 'run', 'stop', 'jobs']);
@@ -403,3 +585,60 @@ export function secretPlace(...texts: string[]): string | null {
   for (const text of texts) for (const [re, name] of SECRET_PLACES) if (re.test(text)) return name;
   return null;
 }
+
+/** A point on the screen, in the helper's coordinates. */
+export interface AimPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * Where a request is about to land on the screen: the point of a click or scroll, both ends of a
+ * drag, the centre of the element a press or a text goes to (from the last listing, `frames`). Null
+ * for a step that has no place: keys, typed text, pictures. The pointer a bot shows aims by this,
+ * whether the desktop app gets the request itself or its own server tells it.
+ */
+export function aimPoints(req: MacRequest, frames: ReadonlyMap<string, MacElement>): AimPoint[] | null {
+  switch (req.op) {
+    case 'click':
+    case 'scroll':
+      return [{ x: req.x, y: req.y }];
+    case 'drag':
+      return [
+        { x: req.fromX, y: req.fromY },
+        { x: req.toX, y: req.toY },
+      ];
+    case 'press':
+    case 'set_text': {
+      const e = frames.get(req.element);
+      return e ? [{ x: e.x + e.width / 2, y: e.y + e.height / 2 }] : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * What a server started by the desktop app tells it over their private channel, so the bot's
+ * pointer shows on the person's screen for the server's own computer use: where a step lands, and
+ * that the use is over. It comes from another process, so the desktop app checks it with this and
+ * nothing outside it is acted on.
+ */
+const aimNumber = z.number().min(-100_000).max(100_000);
+export const MacAimMessage = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('aim'),
+      bot: z.string().max(200),
+      points: z
+        .array(z.object({ x: aimNumber, y: aimNumber }).strict())
+        .min(1)
+        .max(2),
+    })
+    .strict(),
+  z.object({ type: z.literal('end') }).strict(),
+]);
+export type MacAimMessage = z.infer<typeof MacAimMessage>;
+
+/** The channel's messages carry this tag, so one that is not the pointer's is ignored. */
+export const MAC_AIM_CHANNEL = 'leafbot:cursor';

@@ -284,6 +284,22 @@ function speakSystem(id: string, markdown: string, locale: Locale) {
   });
 }
 
+/**
+ * The audio the server's voice is reading with, so a call can measure how loud the reading is. Null
+ * while the system's voice reads, whose output cannot be measured.
+ */
+export const playingAudio = (): HTMLAudioElement | null => playing;
+
+/**
+ * Turns the server's voice down (1 is full) while someone cutting in is checked; the system's voice
+ * has no volume to change once it speaks, so it goes on as it was. Returns whether it was turned.
+ */
+export function duckSpeech(volume: number): boolean {
+  if (!playing) return false;
+  playing.volume = volume;
+  return true;
+}
+
 /** Stops whatever is being read aloud. */
 export function stopSpeech() {
   stopAll();

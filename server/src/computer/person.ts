@@ -1,11 +1,24 @@
 import type { ComputerPermission } from '@leafbot/shared';
 import {
+  aimPoints,
   helperDriver,
   localShot,
+  MAC_AIM_CHANNEL,
+  type MacAimMessage,
+  type MacRequest,
+  MAC_ELEMENTS_MAX,
   MAC_KEY_CODES,
+  MAC_TEXT_CHARS,
+  MAC_TEXTS_MAX,
+  MAC_WATCH_MAX_MS,
+  MAC_WATCH_QUIET_MS,
+  type MacElement,
   type MacDriver,
   type MacPicture,
   type MacShot,
+  parseMacElement,
+  parseMacWatchAnswer,
+  type MacWatchAnswer,
 } from '@leafbot/shared/mac';
 import { startHelper } from '@leafbot/shared/windows';
 
@@ -15,10 +28,27 @@ export { helperDriver };
  * Why the person's computer could not be used. `offline`: a computer offered from afar is not
  * connected now, or went away during a step; `refused`: the person did not allow the use on the
  * computer itself; `blocked`: Windows kept the step from the window in front, which runs as
- * administrator, or from its sign-in or UAC screen.
+ * administrator, or from its sign-in or UAC screen. For elements: `stale`, the id is from an older
+ * listing (or its element has gone); `noWindow`, no window to list; `noAction`, the element has no
+ * action to press; `disabled`, it is switched off; `notEditable`, it takes no text; `secure`, it is a
+ * password field, which stays the person's. For writing down what the person does: `inputMonitoring`,
+ * macOS has not allowed it under Privacy & Security → Input Monitoring.
  */
 export type PersonComputerCode =
-  'accessibility' | 'screen' | 'busy' | 'offline' | 'refused' | 'blocked' | 'failed';
+  | 'accessibility'
+  | 'screen'
+  | 'busy'
+  | 'offline'
+  | 'refused'
+  | 'blocked'
+  | 'stale'
+  | 'noWindow'
+  | 'noAction'
+  | 'disabled'
+  | 'notEditable'
+  | 'secure'
+  | 'inputMonitoring'
+  | 'failed';
 
 export class PersonComputerError extends Error {
   constructor(
@@ -32,7 +62,19 @@ export class PersonComputerError extends Error {
 
 /** The error a failed answer from the helper or a Mac across the network stands for. */
 export function failureOf(r: Record<string, unknown>): PersonComputerError {
-  const known: PersonComputerCode[] = ['accessibility', 'offline', 'refused', 'blocked'];
+  const known: PersonComputerCode[] = [
+    'accessibility',
+    'offline',
+    'refused',
+    'blocked',
+    'stale',
+    'noWindow',
+    'noAction',
+    'disabled',
+    'notEditable',
+    'secure',
+    'inputMonitoring',
+  ];
   const code = known.find((c) => c === r.error) ?? 'failed';
   return new PersonComputerError(code, String(r.error ?? 'failed'));
 }
@@ -45,6 +87,8 @@ export interface PersonComputerStatus {
   accessibility: boolean;
   /** Allowed under Privacy & Security → Screen Recording: may see other apps' windows. */
   screen: boolean;
+  /** Allowed under Privacy & Security → Input Monitoring; not said by a helper that predates it, or on Windows. */
+  input?: boolean;
   width: number;
   height: number;
 }
@@ -72,6 +116,33 @@ export function toScreen(
     x: clamp(Math.round((p.x * screen.width) / shot.width), screen.width),
     y: clamp(Math.round((p.y * screen.height) / shot.height), screen.height),
   };
+}
+
+/** A point on the screen, as a point in the bot's picture: the way back of `toScreen`. */
+export function toPicture(
+  p: { x: number; y: number },
+  screen: { width: number; height: number },
+): { x: number; y: number } {
+  const shot = shotSize(screen);
+  return {
+    x: Math.round((p.x * shot.width) / screen.width),
+    y: Math.round((p.y * shot.height) / screen.height),
+  };
+}
+
+/** An element of the front window, with its centre in the bot's picture, where a click would land. */
+export interface PersonElement extends MacElement {
+  centre: { x: number; y: number };
+}
+
+/** The window's elements and the texts it shows, as a bot gets them. */
+export interface PersonElements {
+  app: string;
+  window: string;
+  elements: PersonElement[];
+  texts: string[];
+  /** The listing stopped at its limits: more is on the screen than it holds. */
+  truncated: boolean;
 }
 
 /** Other names bots use for the same keys (xdotool's among them). */
@@ -185,10 +256,16 @@ export type PersonComputerDriver = MacDriver & {
   /**
    * Asks the Mac itself for a use by `bot` before a step sees or touches the screen, for a Mac
    * offered from afar; the Mac answers at once while a use it allowed goes on. Absent for the
-   * server's own Mac, where the bot's card is the one question.
+   * server's own Mac, where the bot's card is the one question. `record`: the use is for writing
+   * down what the person does, which the Mac asks about on its own.
    */
-  begin?(bot: string): Promise<Record<string, unknown>>;
+  begin?(bot: string, record?: boolean): Promise<Record<string, unknown>>;
 };
+
+/** How long a step waits for the bot's pointer to get to where it lands. */
+const AIM_WAIT_MS = 400;
+/** After this long without a step the pointer is told the use is over. */
+const AIM_QUIET_MS = 5000;
 
 /** How long a bot keeps the person's computer to itself after its last step. */
 const HOLD_MS = 2 * 60_000;
@@ -202,19 +279,55 @@ export class PersonComputer {
   private holder: { botId: string; until: number } | null = null;
   private running = 0;
   private lastUsedAt: number | null = null;
+  /** The bot whose lesson is being recorded, and from when. */
+  private watching: { botId: string; since: number; readAt: number } | null = null;
+  /** The elements of the last listing, by id: where a pressed one is, for a click when it has no action. */
+  private listed = new Map<string, PersonElement>();
 
+  private botName = '';
+  private quiet: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * `tell`, when given, hears where each step lands before it does (the server started by the
+   * desktop app passes its channel to the app, which draws the bot's pointer); a step then waits
+   * `aimWaitMs` for the pointer to get there.
+   */
   constructor(
     private driver: PersonComputerDriver,
     private shoot: MacShot = localShot(),
+    private tell?: (message: MacAimMessage) => void,
+    private aimWaitMs = AIM_WAIT_MS,
   ) {}
 
   /** The helper of the computer the server runs on: the macOS program or the Windows script. */
   static start(helper: string): PersonComputer {
     const { driver, shot } = startHelper(helper, 'png');
-    return new PersonComputer(driver, shot);
+    const send = process.send?.bind(process);
+    return new PersonComputer(
+      driver,
+      shot,
+      send
+        ? (message) => void send({ channel: MAC_AIM_CHANNEL, message }, undefined, undefined, () => {})
+        : undefined,
+    );
+  }
+
+  private say(message: MacAimMessage) {
+    try {
+      this.tell?.(message);
+    } catch {
+      // A pointer that cannot be told is no reason to hold a step back.
+    }
   }
 
   private async call(req: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (this.tell) {
+      const points = aimPoints(req as MacRequest, this.listed);
+      if (points) {
+        this.say({ type: 'aim', bot: this.botName, points });
+        await new Promise((r) => setTimeout(r, this.aimWaitMs));
+      }
+    }
     const r = await this.driver.send(req);
     if (r.ok === true) return r;
     throw failureOf(r);
@@ -237,20 +350,38 @@ export class PersonComputer {
    * from afar is asked first, on its own screen, whether `botName` may use it.
    */
   async use<R>(botId: string, fn: () => Promise<R>, now = Date.now(), botName = ''): Promise<R> {
+    // While the person is being recorded, a bot's own steps would be written into the lesson.
+    if (this.watching && !this.watchExpired(now)) throw new PersonComputerError('busy');
+    return this.enter(botId, fn, now, botName);
+  }
+
+  private async enter<R>(
+    botId: string,
+    fn: () => Promise<R>,
+    now: number,
+    botName: string,
+    record = false,
+  ): Promise<R> {
     if (this.holder && this.holder.botId !== botId && this.holder.until > now) {
       throw new PersonComputerError('busy');
     }
     this.holder = { botId, until: now + HOLD_MS };
+    this.botName = botName;
+    if (this.quiet) clearTimeout(this.quiet);
     this.running++;
     try {
       if (this.driver.begin) {
-        const r = await this.driver.begin(botName);
+        const r = await this.driver.begin(botName, record);
         if (r.ok !== true) throw failureOf(r);
       }
       return await fn();
     } finally {
       this.running--;
       this.lastUsedAt = Date.now();
+      if (this.tell && this.running === 0) {
+        this.quiet = setTimeout(() => this.say({ type: 'end' }), AIM_QUIET_MS);
+        this.quiet.unref?.();
+      }
       this.holder = { botId, until: Date.now() + HOLD_MS };
     }
   }
@@ -264,6 +395,76 @@ export class PersonComputer {
     return this.lastUsedAt === null ? null : Math.max(0, now - this.lastUsedAt);
   }
 
+  private watchExpired(now: number): boolean {
+    // The helper ends a recording by itself at its limit; a page that never came back for it must
+    // not keep the computer from the bots for good.
+    // Nor a page that was closed mid-lesson: the helper stops recording once nobody reads it for
+    // `MAC_WATCH_QUIET_MS`, and the bots get the computer back soon after rather than at the limit.
+    return (
+      !!this.watching &&
+      (now - this.watching.since > MAC_WATCH_MAX_MS + 30_000 ||
+        now - this.watching.readAt > MAC_WATCH_QUIET_MS + 15_000)
+    );
+  }
+
+  /** Whether `botId`'s lesson is being recorded now. */
+  isWatching(botId: string, now = Date.now()): boolean {
+    return this.watching?.botId === botId && !this.watchExpired(now);
+  }
+
+  /**
+   * Starts writing down what the person does, for the lesson of `botId`. Refused while another bot
+   * holds the computer, and the computer stays the person's own until `stopWatch`: no bot steps
+   * meanwhile. A Mac that has not allowed Input Monitoring answers `inputMonitoring`.
+   */
+  async startWatch(botId: string, botName = ''): Promise<void> {
+    if (this.watching && !this.watchExpired(Date.now())) throw new PersonComputerError('busy');
+    await this.enter(
+      botId,
+      async () => {
+        const s = await this.status();
+        if (!s.accessibility) throw new PersonComputerError('accessibility');
+        if (s.input === false) throw new PersonComputerError('inputMonitoring');
+        await this.call({ op: 'watch_start' });
+      },
+      Date.now(),
+      botName,
+      true,
+    );
+    this.watching = { botId, since: Date.now(), readAt: Date.now() };
+  }
+
+  /** What has been written down so far, while the recording goes on. */
+  async readWatch(botId: string, botName = ''): Promise<MacWatchAnswer> {
+    if (!this.isWatching(botId)) throw new PersonComputerError('failed', 'not recording');
+    const answer = await this.enter(
+      botId,
+      async () => parseMacWatchAnswer(await this.call({ op: 'watch_read' })),
+      Date.now(),
+      botName,
+    );
+    if (this.watching?.botId === botId) this.watching.readAt = Date.now();
+    return answer;
+  }
+
+  /**
+   * Ends the recording and gives its steps; the helper keeps nothing. The computer goes back to
+   * the bots even when the helper can no longer answer (its use ended, which stops it as well).
+   */
+  async stopWatch(botId: string, botName = ''): Promise<MacWatchAnswer> {
+    if (!this.isWatching(botId)) throw new PersonComputerError('failed', 'not recording');
+    try {
+      return await this.enter(
+        botId,
+        async () => parseMacWatchAnswer(await this.call({ op: 'watch_stop' })),
+        Date.now(),
+        botName,
+      );
+    } finally {
+      this.watching = null;
+    }
+  }
+
   /** A picture of the main screen, scaled to `shotSize`. */
   async screenshot(): Promise<
     MacPicture & { width: number; height: number; os: PersonComputerStatus['os'] }
@@ -272,6 +473,51 @@ export class PersonComputer {
     if (!s.screen) throw new PersonComputerError('screen');
     const size = shotSize(s);
     return { ...(await this.shoot(size)), ...size, os: s.os };
+  }
+
+  /**
+   * The useful elements of the front window (or of the front window of `app`) and its texts. Each
+   * has an id for `press` and `setText`; the ids belong to this listing alone, and a new one makes
+   * the old ones stale.
+   */
+  async elements(app?: string): Promise<PersonElements> {
+    const s = await this.status();
+    if (!s.accessibility) throw new PersonComputerError('accessibility');
+    const r = await this.call(app ? { op: 'elements', app } : { op: 'elements' });
+    const elements: PersonElement[] = [];
+    for (const raw of Array.isArray(r.elements) ? r.elements : []) {
+      const e = parseMacElement(raw);
+      if (!e) continue;
+      elements.push({ ...e, centre: toPicture({ x: e.x + e.width / 2, y: e.y + e.height / 2 }, s) });
+      if (elements.length >= MAC_ELEMENTS_MAX) break;
+    }
+    this.listed = new Map(elements.map((e) => [e.id, e]));
+    const texts = (Array.isArray(r.texts) ? r.texts : [])
+      .filter((t): t is string => typeof t === 'string' && t.trim() !== '')
+      .map((t) => t.slice(0, MAC_TEXT_CHARS))
+      .slice(0, MAC_TEXTS_MAX);
+    return {
+      app: typeof r.app === 'string' ? r.app.slice(0, 100) : '',
+      window: typeof r.window === 'string' ? r.window.slice(0, MAC_TEXT_CHARS) : '',
+      elements,
+      texts,
+      truncated: r.truncated === true,
+    };
+  }
+
+  /** Where the element `id` of the last listing is, in the bot's picture; null for an id not in it. */
+  centreOf(id: string): { x: number; y: number } | null {
+    return this.listed.get(id)?.centre ?? null;
+  }
+
+  /** Presses the element `id` with its own action, the pointer where it is. */
+  async press(id: string): Promise<void> {
+    await this.call({ op: 'press', element: id });
+  }
+
+  /** Puts `text` into the field `id`, the pointer and keys untouched; a password field is refused. */
+  async setText(id: string, text: string): Promise<void> {
+    await this.call({ op: 'set_text', element: id, text });
   }
 
   async act(action: PersonAction): Promise<void> {
@@ -308,6 +554,9 @@ export class PersonComputer {
   }
 
   close() {
+    this.watching = null;
+    if (this.quiet) clearTimeout(this.quiet);
+    this.say({ type: 'end' });
     this.driver.close();
   }
 }
@@ -317,6 +566,7 @@ function toStatus(r: Record<string, unknown>): PersonComputerStatus {
     os: r.os === 'windows' ? 'windows' : 'macos',
     accessibility: r.accessibility === true,
     screen: r.screen === true,
+    ...(typeof r.input === 'boolean' && { input: r.input }),
     width: Number(r.width) || 0,
     height: Number(r.height) || 0,
   };

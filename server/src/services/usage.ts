@@ -1,5 +1,7 @@
 import {
   PlanWindow,
+  planProviderOf,
+  planWindowKey,
   type Bot,
   wallClock,
   zonedTime,
@@ -62,6 +64,8 @@ export function csvCell(v: string | number | null): string {
 }
 
 const PLAN_KEY = 'usage.plan';
+/** The most plan windows kept. */
+export const PLAN_WINDOWS_MAX = 40;
 const StoredPlan = z.object({ at: z.string(), windows: z.array(PlanWindow) });
 
 /** What the bots cost and did over a period, read from the finished turns. */
@@ -167,9 +171,14 @@ export class UsageService {
   private async writePlan(windows: PlanWindow[]) {
     const now = this.clock().toISOString();
     const before = await this.plan(false);
-    const byKind = new Map((before?.windows ?? []).map((w) => [w.kind, w]));
-    for (const w of windows) byKind.set(w.kind, PlanWindow.parse(w));
-    const value = { at: now, windows: [...byKind.values()].slice(0, 12) };
+    const byKind = new Map((before?.windows ?? []).map((w) => [planWindowKey(w), w]));
+    for (const w of windows) byKind.set(planWindowKey(w), PlanWindow.parse({ ...w, seenAt: now }));
+    // Room for the windows of several Claude accounts and the ChatGPT plan. Past that, the windows
+    // heard of longest ago give way (an account removed, a kind no longer reported), never the
+    // ones just heard of.
+    const seen = (w: PlanWindow) => (w.seenAt ? Date.parse(w.seenAt) : 0);
+    const kept = [...byKind.values()].sort((a, b) => seen(b) - seen(a)).slice(0, PLAN_WINDOWS_MAX);
+    const value = { at: now, windows: kept };
     await this.ctx.db
       .insert(schema.kv)
       .values({ key: PLAN_KEY, value })
@@ -179,17 +188,80 @@ export class UsageService {
   }
 
   /**
-   * The plan's usage windows last seen. With `current`, a window whose reset has passed is left
-   * out: what it said is no longer true.
+   * Reads the ChatGPT plan's windows; null where it cannot be read (the server is not on the
+   * person's own computer). Set where the services are joined.
    */
-  async plan(current = true): Promise<UsageReport['plan']> {
+  chatgptRead: (() => Promise<PlanWindow[]>) | null = null;
+  private chatgptAskedAt = 0;
+  private chatgptReading = false;
+  private static readonly CHATGPT_EVERY_MS = 5 * 60_000;
+
+  /**
+   * Keeps the ChatGPT plan's usage windows beside Claude's, read at most every few minutes (also
+   * when the answer was empty, so a tool that is missing or signed out is not started again and
+   * again) and one read at a time. Never throws: a turn does not wait for it.
+   */
+  async refreshChatgpt(force = false): Promise<void> {
+    if (!this.chatgptRead || this.chatgptReading) return;
+    const now = this.clock().getTime();
+    if (!force && now - this.chatgptAskedAt < UsageService.CHATGPT_EVERY_MS) return;
+    this.chatgptAskedAt = now;
+    this.chatgptReading = true;
+    try {
+      const windows = await this.chatgptRead();
+      if (windows.length) await this.notePlan(windows);
+    } catch (err) {
+      console.warn(`Could not read the ChatGPT plan's usage: ${String(err)}`);
+    } finally {
+      this.chatgptReading = false;
+    }
+  }
+
+  /**
+   * Where the Claude accounts are known, set where the services are joined: the default account,
+   * and the account a bot runs on. Without it every Claude window reads as one plan.
+   */
+  claudeAccounts: {
+    defaultId(): Promise<string | null>;
+    forBot(botId: string): Promise<string | null>;
+  } | null = null;
+
+  /**
+   * A Claude window kept before there were accounts, or a plan read without one, belongs to the
+   * default account; where two say the same of one window the newer stays.
+   */
+  private async tagged(windows: PlanWindow[]): Promise<PlanWindow[]> {
+    const fallback = (await this.claudeAccounts?.defaultId()) ?? null;
+    if (!fallback) return windows;
+    const byKey = new Map<string, PlanWindow>();
+    for (const w of windows) {
+      const mine = planProviderOf(w) === 'claude' && !w.account ? { ...w, account: fallback } : w;
+      const key = planWindowKey(mine);
+      const kept = byKey.get(key);
+      if (!kept || (mine.seenAt ?? '') >= (kept.seenAt ?? '')) byKey.set(key, mine);
+    }
+    return [...byKey.values()];
+  }
+
+  /**
+   * The plan's usage windows last seen. With `current`, a window whose reset has passed is left
+   * out: what it said is no longer true. With `botId`, the Claude windows are those of the account
+   * the bot runs on, not the other accounts'.
+   */
+  async plan(current = true, botId?: string): Promise<UsageReport['plan']> {
     const [row] = await this.ctx.db.select().from(schema.kv).where(eq(schema.kv.key, PLAN_KEY)).limit(1);
     const parsed = StoredPlan.safeParse(row?.value);
     if (!parsed.success) return undefined;
     const now = this.clock().getTime();
-    const windows = current
-      ? parsed.data.windows.filter((w) => !w.resetsAt || Date.parse(w.resetsAt) > now)
-      : parsed.data.windows;
+    let windows = await this.tagged(
+      current
+        ? parsed.data.windows.filter((w) => !w.resetsAt || Date.parse(w.resetsAt) > now)
+        : parsed.data.windows,
+    );
+    if (botId && this.claudeAccounts) {
+      const own = (await this.claudeAccounts.forBot(botId)) ?? undefined;
+      windows = windows.filter((w) => planProviderOf(w) !== 'claude' || w.account === own);
+    }
     return windows.length || !current ? { at: parsed.data.at, windows } : undefined;
   }
 

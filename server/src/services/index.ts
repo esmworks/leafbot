@@ -10,6 +10,7 @@ import { ApprovalService } from './approvals';
 import { InstructionDocService } from './instruction-docs';
 import { BotImportService } from './bot-import';
 import { BotService } from './bots';
+import { AiAccountService } from './ai-accounts';
 import { ClaudeAuthService } from './claude-auth';
 import { ConnectionService } from './connections';
 import { DiscordChannel } from '../channels/discord';
@@ -57,8 +58,10 @@ import { RoutineHealthService } from './routine-health';
 import { CheckInService } from './check-ins';
 import { PersonJobService } from './person-jobs';
 import { UnusedService } from './unused';
+import { readCodexWindows } from './chatgptPlan';
 import { SubscriptionService } from './subscriptions';
 import { ProviderKeyService } from './keys';
+import { AcpAgentService } from './acp-agents';
 import { ModelCatalogService } from './model-catalog';
 import { ImageService } from './images';
 import { VideoService } from './videos';
@@ -88,6 +91,7 @@ export class Services {
   readonly passwordManagers: PasswordManagerService;
   readonly cards: PaymentCardService;
   readonly contacts: ContactDetailsService;
+  readonly accounts: AiAccountService;
   readonly claudeAuth: ClaudeAuthService;
   readonly connections: ConnectionService;
   readonly memory: MemoryService;
@@ -105,6 +109,7 @@ export class Services {
   readonly botImport: BotImportService;
   readonly keys: ProviderKeyService;
   readonly modelCatalog: ModelCatalogService;
+  readonly acpAgents: AcpAgentService;
   readonly images: ImageService;
   readonly videos: VideoService;
   readonly tailscale: TailscaleService;
@@ -166,7 +171,8 @@ export class Services {
     this.vault.useOthers(this.passwordManagers);
     this.cards = new PaymentCardService(ctx, this.vault);
     this.contacts = new ContactDetailsService(ctx, this.vault);
-    this.claudeAuth = new ClaudeAuthService(ctx, this.vault);
+    this.accounts = new AiAccountService(ctx, this.vault);
+    this.claudeAuth = new ClaudeAuthService(this.accounts);
     this.connections = new ConnectionService(ctx, this.vault);
     this.approvals = new ApprovalService(ctx, this.vault, this.threads);
     this.actions = new ActionService(ctx);
@@ -175,11 +181,12 @@ export class Services {
     this.push = new PushService(ctx, this.vault);
     this.settings = new SettingsService(ctx);
     this.botImport = new BotImportService(ctx, this.settings);
-    this.subscriptions = new SubscriptionService(ctx, this.vault);
+    this.subscriptions = new SubscriptionService(ctx, this.vault, undefined, this.accounts);
     this.modelCatalog = new ModelCatalogService(ctx, () => [
       ...this.keys.builtIn(),
       ...this.subscriptions.providers(),
     ]);
+    this.acpAgents = new AcpAgentService(ctx);
     this.keys = new ProviderKeyService(ctx, this.vault, fetch, this.subscriptions, this.modelCatalog);
     this.images = new ImageService(this.keys);
     this.videos = new VideoService(this.keys);
@@ -198,6 +205,19 @@ export class Services {
     this.turns.onFinished((t, o) => this.rooms.onTurnFinished(t, o));
     this.reactions = new ReactionNotifier(ctx, this);
     this.usage = new UsageService(ctx, this.settings, clock);
+    this.usage.claudeAccounts = {
+      defaultId: async () => (await this.accounts.defaultOf('claude'))?.id ?? null,
+      forBot: async (botId) => (await this.claudeAuth.accountFor(botId))?.id ?? null,
+    };
+    // The Codex tool's own login is read only where the server runs on the person's own computer,
+    // as for the coding agents; after a turn of a Codex bot.
+    if (ctx.config.onUserComputer) this.usage.chatgptRead = () => readCodexWindows();
+    this.turns.onFinished(async (t) => {
+      const bot = await this.bots.get(t.botId).catch(() => null);
+      // Only a Codex bot runs on the account the Codex tool is signed in to; a bot on the server's
+      // own ChatGPT sign-in may be on another, whose usage this would not be.
+      if (bot && bot.engine === 'acp' && bot.model === 'codex') await this.usage.refreshChatgpt();
+    });
     this.botApi = new BotApi(ctx, this);
     this.inbox = new Inbox(ctx, this);
     this.pageApps = new PageAppService(ctx);

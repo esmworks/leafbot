@@ -84,16 +84,35 @@ export function windowsKey(req: {
   return { vk, modifiers };
 }
 
+/** Windows virtual-key codes, as the server counts keys: macOS's codes. */
+const MAC_CODE_BY_VK = new Map<number, number>([...BY_MAC_CODE].map(([mac, vk]) => [vk, mac]));
+
+/**
+ * A recording's answer from the Windows helper, its key steps counted in the Mac's key codes as
+ * the Mac's helper counts them, so the server reads one shape. A key with no twin is left out.
+ */
+export function macWatchAnswer(r: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(r.steps)) return r;
+  const steps = r.steps.flatMap((raw: unknown) => {
+    if (!raw || typeof raw !== 'object' || (raw as { kind?: unknown }).kind !== 'key') return [raw];
+    const { vk, ...rest } = raw as Record<string, unknown>;
+    const code = MAC_CODE_BY_VK.get(Number(vk));
+    return code === undefined ? [] : [{ ...rest, code }];
+  });
+  return { ...r, steps };
+}
+
 /** Passes requests to the Windows helper, with keys in Windows' codes. */
 export function windowsDriver(helper: MacDriver): MacDriver {
   return {
-    send(req) {
+    async send(req) {
+      if (req.op === 'watch_read' || req.op === 'watch_stop') return macWatchAnswer(await helper.send(req));
       if (req.op !== 'key') return helper.send(req);
       const key = windowsKey({
         code: Number(req.code),
         modifiers: Array.isArray(req.modifiers) ? req.modifiers.map(String) : [],
       });
-      if (!key) return Promise.resolve({ ok: false, error: 'badRequest' });
+      if (!key) return { ok: false, error: 'badRequest' };
       return helper.send({ op: 'key', ...key });
     },
     close: () => helper.close(),

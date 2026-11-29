@@ -27,6 +27,8 @@ import {
   BotMove,
   BotUpdate,
   newBotEngine,
+  AiAccountCreate,
+  AiAccountUpdate,
   ApnsSet,
   ClaudeAuthSet,
   LiveActivitySet,
@@ -100,8 +102,12 @@ import {
   ContactDetailsUpdate,
   PersonComputerRequest,
   type PersonComputerState,
+  TeachStart,
+  type TeachStatus,
   ACP_AGENTS,
   type AcpAgentState,
+  type AcpCatalog,
+  type AcpCatalogInstall,
   RoutineWebhookSecret,
   PasswordManagerUpdate,
   VaultImport,
@@ -186,7 +192,9 @@ import { bundlePage } from './tools/page-bundle';
 import { isJsxPage, isPageFile, jsxPage, PAGE_KIT_PATH, pageHead, pageKit } from './page-kit';
 import { PageCall, pageCalls } from './page-calls';
 import { replaySteps } from './browser/replay';
-import { stepsText } from './browser/teach';
+import { stepLines, stepsText } from './browser/teach';
+import { PersonComputerError } from './computer/person';
+import { ComputerTeaching } from './computer/teach';
 import { findLinkedFile, workspacePaths } from './workspace';
 import { uniqueName, zip } from './zip';
 import { thumbnail } from './engine/fit-image';
@@ -231,6 +239,10 @@ interface Deps {
     /** Saves the token or key, then checks it with one real request. */
     set(input: ClaudeAuthSet): Promise<ServerInfo['claude']>;
     clear(): Promise<ServerInfo['claude']>;
+    /** Saves a token or key as another account and checks it with one real request. */
+    add(input: AiAccountCreate): Promise<{ id: string; status: ServerInfo['claude'] }>;
+    /** The default account changed or went: the server's Claude status is read again. */
+    defaultChanged(): Promise<ServerInfo['claude']>;
     models(): Promise<ClaudeModel[]>;
     /** Signing in with the person's own Claude account, run by the Claude Code the server brings. */
     signIn: Pick<ClaudeSignInService, 'start' | 'status' | 'paste' | 'cancel'>;
@@ -319,6 +331,21 @@ function browserHttpError(err: unknown): unknown {
     default:
       return new HttpError(409, 'browser.windowUnavailable');
   }
+}
+
+/** How many of a computer lesson's latest lines the page gets while it is recorded. */
+const MAX_LINES = 60;
+
+/** A person's computer that could not start a lesson, as the error the page shows. */
+function teachComputerError(err: unknown): Error {
+  if (!(err instanceof PersonComputerError)) return err instanceof Error ? err : new Error(String(err));
+  const key = {
+    accessibility: 'error.teachAccessibility',
+    inputMonitoring: 'error.teachInputMonitoring',
+    busy: 'error.teachComputerBusy',
+    refused: 'error.teachComputerRefused',
+  } as const;
+  return new HttpError(409, key[err.code as keyof typeof key] ?? 'error.teachComputerLost');
 }
 
 export function registerRoutes(app: FastifyInstance, d: Deps) {
@@ -593,6 +620,41 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.put('/api/claude/auth', async (req) => d.claude.set(ClaudeAuthSet.parse(req.body)));
   app.delete('/api/claude/auth', async () => d.claude.clear());
   app.get('/api/claude/models', async () => d.claude.models());
+  // Several accounts of one AI, each named; bots choose one, the default takes the rest. Responses
+  // carry a hint of each secret, never the secret.
+  const accountView = async (id: string) => {
+    const row = (await s.accounts.get(id))!;
+    return s.accounts.view(row, translator(await s.settings.locale())('account.main'));
+  };
+  app.get('/api/accounts', async () => {
+    const main = translator(await s.settings.locale())('account.main');
+    return (await s.accounts.list()).map((r) => s.accounts.view(r, main));
+  });
+  app.post('/api/accounts', async (req) => {
+    const added = await d.claude.add(AiAccountCreate.parse(req.body));
+    return { account: await accountView(added.id), status: added.status };
+  });
+  app.patch('/api/accounts/:id', async (req) => {
+    const id = IdParams.parse(req.params).id;
+    const patch = AiAccountUpdate.parse(req.body);
+    const row = await s.accounts.get(id);
+    if (!row) throw new HttpError(404, 'error.accountNotFound');
+    if (patch.label) await s.accounts.rename(id, patch.label);
+    if (patch.isDefault) {
+      await s.accounts.makeDefault(id);
+      if (row.provider === 'claude') await d.claude.defaultChanged();
+    }
+    return accountView(id);
+  });
+  app.delete('/api/accounts/:id', async (req) => {
+    const id = IdParams.parse(req.params).id;
+    const row = await s.accounts.get(id);
+    if (!row) throw new HttpError(404, 'error.accountNotFound');
+    // A plan has no fallback to land on: another account is made the default first.
+    await s.accounts.remove(id, row.provider !== 'claude');
+    if (row.provider === 'claude' && row.isDefault) await d.claude.defaultChanged();
+    return { ok: true };
+  });
   // Signing in to Claude with the person's own account; the app follows the sign-in it starts.
   app.post('/api/claude/sign-in', async () => d.claude.signIn.start());
   app.get('/api/claude/sign-in/:id', async (req) => d.claude.signIn.status(IdParams.parse(req.params).id));
@@ -757,11 +819,11 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
    * A coding agent runs on the server's computer with the owner's own logins: only the owner puts a
    * bot on one, only where the server runs on their computer, and only on an agent the app knows.
    */
-  const checkAgent = (req: FastifyRequest, engine: string | undefined, model: string | undefined) => {
+  const checkAgent = async (req: FastifyRequest, engine: string | undefined, model: string | undefined) => {
     if (engine !== 'acp') return;
     if (me(req).role !== 'owner') throw new HttpError(403, 'error.ownerOnly');
     if (!s.ctx.config.onUserComputer) throw new HttpError(400, 'engine.acpOff');
-    if (!ACP_AGENTS.some((a) => a.id === model))
+    if (!ACP_AGENTS.some((a) => a.id === model) && !(model && (await s.acpAgents.has(model))))
       throw new HttpError(400, 'engine.acpUnknown', { agent: model || '-' });
   };
   /**
@@ -773,11 +835,35 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   const checkPersonComputer = (req: FastifyRequest) => {
     if (s.ctx.personComputer && me(req).role !== 'owner') throw new HttpError(403, 'error.ownerOnly');
   };
+  // The accounts are the server's, one subscription or key each: only those who look after the server
+  // choose which one a bot runs on, and it must be one of the bot's own provider.
+  const checkAccount = async (
+    req: FastifyRequest,
+    bot: { engine: Bot['engine']; model: string },
+    account: string | null | undefined,
+    current: string | null,
+  ) => {
+    if (account === undefined || (account ?? null) === current) return;
+    requireAdmin(me(req));
+    if (!account) return;
+    const row = await s.accounts.get(account);
+    if (!row) throw new HttpError(404, 'error.accountNotFound');
+    const provider =
+      bot.engine === 'claude'
+        ? 'claude'
+        : bot.engine === 'pi' && bot.model.includes('/')
+          ? bot.model.slice(0, bot.model.indexOf('/'))
+          : null;
+    if (bot.engine === 'acp' || (provider && provider !== row.provider)) {
+      throw new HttpError(400, 'error.accountBot');
+    }
+  };
   // A bot linked to a document reads it right away, so its text waits for the person at once.
   app.post('/api/bots', async (req) => {
     const body = BotCreate.parse(req.body);
+    await checkAccount(req, body, body.account, null);
     if (body.personComputer) checkPersonComputer(req);
-    checkAgent(req, body.engine, body.model);
+    await checkAgent(req, body.engine, body.model);
     checkProjectDir(req, body.projectDir);
     await s.access.checkPlace(me(req), body.groupId, me(req).userId, true);
     const bot = await s.bots.create(body, me(req).userId);
@@ -798,6 +884,12 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const id = IdParams.parse(req.params).id;
     const before = await s.bots.get(id);
     const patch = BotUpdate.parse(req.body);
+    await checkAccount(
+      req,
+      { engine: patch.engine ?? before.engine, model: patch.model ?? before.model },
+      patch.account,
+      before.account ?? null,
+    );
     if (patch.projectDir !== undefined && patch.projectDir !== before.projectDir) {
       checkProjectDir(req, patch.projectDir);
     }
@@ -807,7 +899,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if (patch.engine !== undefined || patch.model !== undefined) {
       const engine = patch.engine ?? before.engine;
       if (engine === 'acp' && (engine !== before.engine || (patch.model ?? before.model) !== before.model))
-        checkAgent(req, engine, patch.model ?? before.model);
+        await checkAgent(req, engine, patch.model ?? before.model);
     }
     const bot = await s.bots.update(id, patch);
     if (moved) await placeChanged();
@@ -935,7 +1027,11 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.get('/api/storage', async () => storageReport(s.ctx));
   // The plan's windows alone, for the meter beside the chat: everyone who talks with a Claude bot
   // spends the same plan, and its limit warnings already reach their conversations.
-  app.get('/api/usage/plan', async () => ({ plan: (await s.usage.plan()) ?? null }));
+  // With `bot`, the Claude windows are those of the account that bot runs on.
+  app.get('/api/usage/plan', async (req) => {
+    const q = z.object({ bot: z.string().min(1).max(64).optional() }).parse(req.query);
+    return { plan: (await s.usage.plan(true, q.bot)) ?? null };
+  });
   app.get('/api/today', async (req) => {
     // Every bot's level is read once, for what the person may talk with and what they may change.
     const levels = [...(await s.access.levels(me(req)))];
@@ -1069,33 +1165,91 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     return s.contentSeal.status();
   });
 
-  // Teaching a task by showing it in the bot's browser; the steps come back as a skill draft.
+  /**
+   * The asker's own Mac: the one the server runs on for the owner, else the one their desktop app
+   * offers from afar. `device` names the latter.
+   */
+  const macOf = (req: FastifyRequest) => {
+    const { userId } = me(req);
+    const local = userId === OWNER_ID ? (s.ctx.personComputer ?? null) : null;
+    if (local) return { computer: local, device: null };
+    const computer = s.ctx.macs?.for(userId) ?? null;
+    return computer ? { computer, device: s.ctx.macs?.device(userId) ?? null } : null;
+  };
+  // Teaching a task by showing it, in the bot's browser or in any app on the person's own
+  // computer; the steps come back as a skill draft.
+  const computerTeaching = new ComputerTeaching();
+  const trOf = async () => {
+    const t = await s.settings.translator();
+    return { t, tr: t as unknown as (key: string, params?: Record<string, string | number>) => string };
+  };
   app.post('/api/bots/:id/teach', async (req) => {
     const bot = await s.bots.get(IdParams.parse(req.params).id);
+    const { where } = TeachStart.parse(req.body ?? {});
+    const { userId } = me(req);
+    if (d.services.ctx.browser.teaching(bot.id) !== null || computerTeaching.active(bot.id, userId))
+      throw new HttpError(409, 'error.teachActive');
+    if (where === 'computer') {
+      const mac = macOf(req);
+      if (!mac) throw new HttpError(409, 'error.teachNoComputer');
+      // A bot at work would take the same screen the person is about to show.
+      if (s.turns.botWorking(bot.id)) throw new HttpError(409, 'error.teachBotBusy');
+      try {
+        await computerTeaching.start(bot.id, bot.name, userId, mac.computer);
+      } catch (err) {
+        throw teachComputerError(err);
+      }
+      return { steps: 0 };
+    }
     if (!d.services.ctx.browser.available) throw new HttpError(409, 'error.teachNoBrowser');
     await d.services.ctx.browser.startTeaching(bot.id);
     return { steps: 0 };
   });
-  app.get('/api/bots/:id/teach', async (req) => ({
-    steps: d.services.ctx.browser.teaching(IdParams.parse(req.params).id),
-  }));
+  app.get('/api/bots/:id/teach', async (req): Promise<TeachStatus> => {
+    const id = IdParams.parse(req.params).id;
+    const { userId } = me(req);
+    if (computerTeaching.active(id, userId)) {
+      const lesson = await computerTeaching.read(id, userId);
+      if (!lesson) return { steps: null, where: null };
+      // The recording was lost with its computer: said once, and nothing of it is kept.
+      if (lesson.lost) return { steps: null, where: null, lost: true };
+      const { tr } = await trOf();
+      return {
+        steps: lesson.steps.length,
+        where: 'computer',
+        lines: stepLines(lesson.steps, tr).slice(-MAX_LINES),
+        ...(lesson.ended && { ended: true }),
+      };
+    }
+    const steps = d.services.ctx.browser.teaching(id);
+    return { steps, where: steps === null ? null : 'browser' };
+  });
   app.post('/api/bots/:id/teach/stop', async (req) => {
     const bot = await s.bots.get(IdParams.parse(req.params).id);
     const { goal } = z.object({ goal: z.string().trim().max(500).default('') }).parse(req.body ?? {});
-    const steps = d.services.ctx.browser.stopTeaching(bot.id);
-    if (!steps?.length) throw new HttpError(409, 'error.teachNothing');
-    const t = await s.settings.translator();
-    const tr = t as unknown as (key: string, params?: Record<string, string | number>) => string;
+    const { userId } = me(req);
+    const onComputer = computerTeaching.active(bot.id, userId);
+    const steps = onComputer
+      ? await computerTeaching.stop(bot.id, userId)
+      : d.services.ctx.browser.stopTeaching(bot.id);
+    if (!steps?.length)
+      throw new HttpError(409, onComputer ? 'error.teachNothingComputer' : 'error.teachNothing');
+    const { t, tr } = await trOf();
     const description = goal || t('teach.defaultGoal');
     return {
       name: skillSlug(goal) || 'taught-task',
       description,
-      body: [t('teach.intro', { goal: description }), '', stepsText(steps, tr), '', t('teach.outro')].join(
-        '\n',
-      ),
+      body: [
+        t(onComputer ? 'teach.appIntro' : 'teach.intro', { goal: description }),
+        '',
+        stepsText(steps, tr),
+        '',
+        t('teach.outro'),
+      ].join('\n'),
       steps: steps.length,
-      // Kept with the skill, so the task can be replayed without the model.
-      taught: steps,
+      // Kept with the skill, so the task can be replayed without the model: only what was shown in
+      // the bot's browser, which is what a replay drives.
+      taught: onComputer ? [] : steps,
     };
   });
   // Does a taught skill again in the bot's browser without the model; the answer says where it
@@ -1573,25 +1727,63 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.get('/api/acp-agents', async (): Promise<AcpAgentState[]> => {
     if (!s.ctx.config.onUserComputer) return [];
     const path = await shellPath();
-    return Promise.all(
-      ACP_AGENTS.map(async (a) => ({
+    const added = new Map((await s.acpAgents.added()).map((a) => [a.id, a]));
+    const builtIn = await Promise.all(
+      ACP_AGENTS.map(async (a): Promise<AcpAgentState> => {
+        const own = added.get(a.id);
+        return {
+          id: a.id,
+          name: a.name,
+          installed: !!own || (await onPath(ACP_COMMANDS[a.id].command, path)),
+          ...(own && { added: true, version: own.version }),
+        };
+      }),
+    );
+    const extra = [...added.values()]
+      .filter((a) => !ACP_AGENTS.some((b) => b.id === a.id))
+      .map((a): AcpAgentState => ({
         id: a.id,
         name: a.name,
-        installed: await onPath(ACP_COMMANDS[a.id].command, path),
-      })),
-    );
+        installed: true,
+        added: true,
+        version: a.version,
+      }));
+    return [...builtIn, ...extra];
   });
-  /**
-   * The asker's own Mac: the one the server runs on for the owner, else the one their desktop app
-   * offers from afar. `device` names the latter.
-   */
-  const macOf = (req: FastifyRequest) => {
-    const { userId } = me(req);
-    const local = userId === OWNER_ID ? (s.ctx.personComputer ?? null) : null;
-    if (local) return { computer: local, device: null };
-    const computer = s.ctx.macs?.for(userId) ?? null;
-    return computer ? { computer, device: s.ctx.macs?.device(userId) ?? null } : null;
+  // The registry's coding agents that run here, and adding, updating and removing them.
+  const registryOn = () => {
+    if (!s.ctx.config.onUserComputer) throw new HttpError(400, 'engine.acpOff');
   };
+  const AgentParams = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/) });
+  const catalog = async (refresh: boolean): Promise<AcpCatalog> => {
+    const { error, ...rest } = await s.acpAgents.catalog(refresh);
+    const t = await s.settings.translator();
+    return {
+      ...rest,
+      install: rest.install && error ? { ...rest.install, error: t(error.key, error.params) } : rest.install,
+    };
+  };
+  app.get('/api/acp-registry', async (req): Promise<AcpCatalog> => {
+    registryOn();
+    return catalog(z.object({ refresh: z.string().optional() }).parse(req.query).refresh === '1');
+  });
+  app.post('/api/acp-registry/:id/install', async (req, reply): Promise<AcpCatalogInstall> => {
+    registryOn();
+    const job = await s.acpAgents.start(AgentParams.parse(req.params).id);
+    reply.code(202);
+    return job;
+  });
+  app.delete('/api/acp-registry/:id', async (req) => {
+    registryOn();
+    await s.acpAgents.remove(AgentParams.parse(req.params).id);
+    return { ok: true };
+  });
+  app.get('/api/acp-registry/:id/icon', async (req) => {
+    registryOn();
+    const svg = await s.acpAgents.registry.icon(AgentParams.parse(req.params).id);
+    if (!svg) throw new HttpError(404, 'error.notFound');
+    return { svg };
+  });
   const NO_MAC: PersonComputerState = { available: false, accessibility: false, screen: false };
   app.get('/api/person-computer', async (req): Promise<PersonComputerState> => {
     const mac = macOf(req);
@@ -1601,6 +1793,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       available: true,
       accessibility: st?.accessibility ?? false,
       screen: st?.screen ?? false,
+      ...(st?.input !== undefined && { input: st.input }),
       ...(st && { os: st.os }),
       remote: !!mac.device,
       device: mac.device,
@@ -1615,6 +1808,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       available: true,
       accessibility: st.accessibility,
       screen: st.screen,
+      ...(st.input !== undefined && { input: st.input }),
       os: st.os,
       remote: !!mac.device,
       device: mac.device,

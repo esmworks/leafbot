@@ -596,9 +596,9 @@ export type CompactOutcome =
 export interface Engine {
   readonly kind: string;
   run(req: TurnRequest): Promise<TurnOutcome>;
-  account?(): Promise<AccountStatus>;
+  account?(accountId?: string): Promise<AccountStatus>;
   /** The login check plus one real request, after the credential changed. */
-  probe?(): Promise<AccountStatus>;
+  probe?(accountId?: string): Promise<AccountStatus>;
   models?(): Promise<ClaudeModel[]>;
   /** One short request to a `provider/model` with its stored key, before a bot uses it. */
   testModel?(model: string, locale: Locale): Promise<ModelTest>;

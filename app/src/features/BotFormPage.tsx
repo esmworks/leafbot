@@ -32,6 +32,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useT } from '@/i18n';
 import { TelegramPanel } from './TelegramPanel';
 import { BotSharing } from './BotSharing';
+import { AgentCatalog } from './AgentCatalog';
 import { api } from '@/lib/api';
 import { useFormat } from '@/lib/format';
 import { newBotEngine, splitPiModel, type BotEngine } from '@/lib/new-bot';
@@ -55,6 +56,7 @@ import { MODE_LABEL } from './RightPanel';
 import { InstructionsDocStatus } from './InstructionsDoc';
 import { availableStarters, starterBot, type StarterId } from './onboarding/profile';
 import { MissingApps } from './MissingApps';
+import { AccountPicker } from './AccountPicker';
 import { Field } from './Field';
 import { connectionName, ModelSearch, providerName, type ModelOption } from './ProviderConnect';
 
@@ -119,6 +121,8 @@ const Form = z
     /** The reviewer's connection: '' for none, `claude`, or a provider; and its model for a provider. */
     reviewer: z.string(),
     reviewerModel: z.string().trim().max(100),
+    /** The AI account the bot runs on: '' takes the provider's default. */
+    account: z.string(),
     projectDir: z.string().max(1000),
     instructionsUrl: z
       .string()
@@ -163,6 +167,7 @@ function initial(bot?: Bot, start: BotEngine = { engine: 'claude', model: '' }):
     internet: bot?.internet ?? true,
     personComputer: bot?.personComputer ?? false,
     ...reviewerFields(bot?.reviewer),
+    account: bot?.account ?? '',
     projectDir: bot?.projectDir ?? '',
     instructionsUrl: bot?.instructionsUrl ?? '',
     engine: bot?.engine ?? start.engine,
@@ -356,6 +361,8 @@ function BotForm({
         personComputer: f.personComputer,
         // An older server does not know the field; it goes only when there is something to say.
         ...((reviewerOf(f) || bot?.reviewer) && { reviewer: reviewerOf(f) }),
+        // Only a change goes: the account is the server's to hand out, and an older server lacks the field.
+        ...((f.account || null) !== (bot?.account ?? null) && { account: f.account || null }),
         projectDir: f.projectDir.trim() || null,
         engine: f.engine,
         model: f.engine === 'pi' ? `${f.provider}/${f.model}` : f.model,
@@ -561,6 +568,12 @@ function BotForm({
               )}
             </Field>
           )}
+          <AccountPicker
+            provider={v.engine === 'claude' ? 'claude' : v.engine === 'pi' ? v.provider : null}
+            value={v.account}
+            hadAccount={!!bot?.account}
+            onChange={(id) => form.setValue('account', id, { shouldDirty: true })}
+          />
           {bot && <BotSharing bot={bot} />}
           {bot && <TelegramPanel botId={bot.id} />}
           <button
@@ -775,6 +788,7 @@ function ModelPicker({
     retry: false,
     staleTime: 60_000,
   });
+  const [catalog, setCatalog] = useState(false);
   const acp = value.engine === 'acp';
   const agent = acp ? agents.find((a) => a.id === value.model) : undefined;
   const agentName = agent?.name ?? value.model;
@@ -835,6 +849,19 @@ function ModelPicker({
         </p>
         {providersLoaded && connections.length === 0 && (
           <p className="text-xs text-muted-foreground">{t('bot.connectionHint')}</p>
+        )}
+        {/* Only the owner on their own computer gets an agent list, and so the catalog. */}
+        {agents.length > 0 && (
+          <>
+            <button
+              type="button"
+              className="w-fit text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+              onClick={() => setCatalog(true)}
+            >
+              {t('agents.more')}
+            </button>
+            <AgentCatalog open={catalog} onOpenChange={setCatalog} />
+          </>
         )}
       </Field>
       {acp ? (
