@@ -19,6 +19,11 @@ export interface Config {
   dataDir: string;
   /** `postgres://...` for a real server; unset means embedded PGlite in `dataDir/db` (or memory in tests). */
   databaseUrl: string | null;
+  /**
+   * `LEAFBOT_MOVE_DB_FROM`: the PostgreSQL a server in Docker kept its database in before; with no
+   * `databaseUrl`, its rows are moved into the embedded database once (see db/move.ts).
+   */
+  moveDbFrom?: string | null;
   /** In-memory database (tests). */
   memoryDb: boolean;
   accessKey: string | null;
@@ -203,7 +208,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     host: env.LEAFBOT_HOST ?? '127.0.0.1',
     port: Number(env.LEAFBOT_PORT ?? 4319),
     dataDir,
-    databaseUrl: env.DATABASE_URL ?? null,
+    // Compose passes an unset value as empty. A DATABASE_URL that names the database to move from is
+    // that database still given to servers from before the move (see docker/compose.yml): this one
+    // moves out of it and runs on the embedded database.
+    databaseUrl: env.DATABASE_URL && env.DATABASE_URL !== env.LEAFBOT_MOVE_DB_FROM ? env.DATABASE_URL : null,
+    moveDbFrom: env.LEAFBOT_MOVE_DB_FROM || null,
     memoryDb: false,
     accessKey: env.LEAFBOT_ACCESS_KEY ?? null,
     allowedHosts: list(env.LEAFBOT_ALLOWED_HOSTS),

@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import type { Locale } from '@leafbot/shared';
 import type { Config } from '../config';
 import type { Ctx } from '../context';
-import { openDb } from '../db';
+import { openServerDb } from '../db/move';
 import { DatabaseInUseError } from '../db/lock';
 import { translator, type T } from '../i18n';
 import { VaultService } from '../services/vault';
@@ -49,12 +49,7 @@ export async function login(opts: LoginOptions): Promise<number> {
   try {
     // The embedded database is one folder only one process may open: a server running on it holds
     // its lock, and the command does not wait for it.
-    db = await openDb({
-      url: config.databaseUrl,
-      dataDir: config.dataDir,
-      memory: config.memoryDb,
-      lockWaitMs: 0,
-    });
+    db = await openServerDb(config, { lockWaitMs: 0 });
   } catch (e) {
     if (!(e instanceof DatabaseInUseError)) throw e;
     io.say(t('login.stopServer'));
