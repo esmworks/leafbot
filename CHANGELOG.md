@@ -59,6 +59,16 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Changed
 
+- The server in Docker keeps its database embedded in its data volume, as a desktop and a server without Docker do:
+  no PostgreSQL container runs beside it, and its data is backed up and put back as one volume. An installation
+  from an earlier version moves its rows out of PostgreSQL on its first start: every table is copied as it is,
+  sealed content included, and compared row by row on both sides before the server runs on the copy; the old
+  database and its volume are left as they were. `leafbot update` starts the old database for that start only,
+  waits for the move and then removes its container. An installation from a panel (Dokploy, Coolify) adds
+  `postgres` to `COMPOSE_PROFILES` for the deploy that moves it; without it the server stops and says so instead
+  of starting empty. `DATABASE_URL` still names an outside PostgreSQL instead.
+- `leafbot login` in Docker stops the server and asks in a container of its own, since only one process may open the
+  embedded database; the server starts again however the command ends.
 - The one-line server install (`docker/install.sh`, and the command on the account's "Add a server" page) also
   works on a server that runs a hosting panel such as Dokploy or Coolify, or a web server. When another program
   holds ports 80 and 443, it installs without Caddy and without a web page of the server's own, leaving that
