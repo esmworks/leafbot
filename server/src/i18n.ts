@@ -1159,7 +1159,7 @@ Kararı kullanıcı verir; seçenekleri sade bir dille anlat, hangisinin ona uyd
 
 ## server_* araçların varsa (masaüstü uygulaması)
 
-1. Sohbette sunucunun adresini (IP ya da alan adı), SSH portunu (çoğunlukla 22) ve kullanıcı adını (çoğunlukla root) sor. Bunlar gizli değildir.
+1. Sohbette sunucunun adresini (IP ya da alan adı), SSH portunu (çoğunlukla 22) ve kullanıcı adını sor. Bunlar gizli değildir. Kullanıcı adını sorarken kurulumun root yetkisi istediğini söyle: kullanıcı ya root olmalı ya da sudo yetkisi olan bir kullanıcı. Sudo parola istiyorsa o kullanıcıyla parolayla girilmeli; özel anahtarla girildiğinde sudo’nun parola istememesi gerekir.
 2. **server_connect** ile bağlan. Kart sunucunun anahtar parmak izini gösterir; kullanıcı parolayı ya da özel anahtarı orada girer. Parolayı ya da anahtarı **asla** sohbette isteme, yazılırsa kullanma ve karta yönlendir.
 3. **server_check** ile sunucuya bak ve sonuca göre ilerle:
    - \`os.supported\` false ise kurma: Ubuntu 22.04+ ya da Debian 12+ gerektiğini söyle.
@@ -1180,7 +1180,7 @@ Kararı kullanıcı verir; seçenekleri sade bir dille anlat, hangisinin ona uyd
 
 ## Sık sorunlar ve teşhis
 
-- **Root yetkisi yok:** kullanıcı root değilse sudo yetkisi olmalı. server_connect bunu söyler.
+- **Root yetkisi yok:** kurulum root ya da sudo yetkili bir kullanıcı ister. server_connect girişin root olarak komut çalıştırıp çalıştıramadığını söyler. Çalıştıramıyorsa root ile ya da sudo yetkili bir kullanıcıyla yeniden bağlan; sudo parola istiyorsa giriş parolayla yapılmalı.
 - **80 ya da 443 dolu:** başka bir web sunucusu (nginx, Apache, bir panel) çalışıyor. Web sayfasız kur ya da paneli kullan.
 - **Alan adı sunucuyu göstermiyor:** sertifika alınamaz. Kullanıcıya DNS kaydını sor; gerekirse server_command ile \`getent hosts ALAN\` sonucunu sunucunun IP’siyle karşılaştır.
 - **Bellek ya da disk az:** \`free -m\`, \`df -h\` ile bak; daha büyük bir sunucu öner.
@@ -1225,7 +1225,7 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'tool.server_list':
     'Kullanıcının bu masaüstü uygulamasına SSH ile verdiği sunucuları listele: adı, adresi, girişin kısıtlı olup olmadığı ve Leaf Bot’un kurulu olduğu yer. Giriş bilgilerini hiçbir zaman görmezsin. Sunucu kurmadan önce server-setup becerisini oku.',
   'tool.server_connect':
-    'Kullanıcının bir sunucusuna SSH ile bağlan ve girişi sakla. Önce sohbette sunucunun adresini (IP ya da alan adı), SSH portunu (çoğunlukla 22) ve kullanıcı adını (çoğunlukla root) sor; bunlar gizli değildir. Sonra bu aracı çağır: sunucunun anahtar parmak izini gösteren korumalı bir kart açılır, kullanıcı parolayı ya da özel anahtarı orada girer. Parolayı ya da anahtarı asla sohbette isteme; sen değeri hiç görmezsin. name: sunucuya kısa bir ad (ör. Hetzner), host, port, username.',
+    'Kullanıcının bir sunucusuna SSH ile bağlan ve girişi sakla. Önce sohbette sunucunun adresini (IP ya da alan adı), SSH portunu (çoğunlukla 22) ve kullanıcı adını sor; bunlar gizli değildir. Kullanıcı root ya da sudo yetkili olmalı; sorarken bunu söyle. Sudo parola istiyorsa giriş parolayla yapılmalı, çünkü sudo’ya aynı parola verilir. Sonra bu aracı çağır: sunucunun anahtar parmak izini gösteren korumalı bir kart açılır, kullanıcı parolayı ya da özel anahtarı orada girer. Parolayı ya da anahtarı asla sohbette isteme; sen değeri hiç görmezsin. name: sunucuya kısa bir ad (ör. Hetzner), host, port, username.',
   'tool.server_check':
     'Kayıtlı bir sunucuyu yalnızca oku: işletim sistemi, bellek, işlemci, boş disk, Docker, bulunan paneller (Dokploy, Coolify), 80 ve 443 portları, var olan Leaf Bot kurulumları. Sunucuda hiçbir şeyi değiştirmez ve onay istemez. Kurulumdan önce soruları buna göre sor. server: sunucunun adı.',
   'tool.server_panel_projects':
@@ -1276,6 +1276,8 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'tool.serverLoginQuestion': '{user}@{host}:{port} için parola ya da özel anahtar',
   'tool.serverLoginContext':
     'Sunucunun anahtarı: {fingerprint}. Parola ya da anahtar şifreli saklanır; bot onu görmez. Kurulumdan sonra kısıtlı bir anahtara geçilip silinebilir.',
+  'tool.serverLoginSudo':
+    '{user} root değil: kurulum için sudo yetkisi olmalı. Sudo parola istiyorsa burada bu kullanıcının parolasını girin; özel anahtarla girildiğinde sudo parola istememeli.',
   'tool.serverLoginSkipped': 'Kullanıcı giriş bilgisini vermedi; bağlanılmadı.',
   'tool.serverKeyUnreadable':
     'Yapıştırılan özel anahtar okunamadı. Parolasız bir OpenSSH ya da PEM anahtarı olmalı; yoksa parolayla girilebilir.',
@@ -4034,7 +4036,7 @@ The person decides; explain the choices in plain words and find out which suits 
 
 ## When you have the server_* tools (the desktop app)
 
-1. Ask in the chat for the server’s address (IP or domain), its SSH port (usually 22) and the user name (usually root). These are not secret.
+1. Ask in the chat for the server’s address (IP or domain), its SSH port (usually 22) and the user name. These are not secret. When asking for the user, say the install needs root rights: the user is root or one with sudo. If sudo asks for a password, that user logs in with the password; with a private key, sudo must not ask for one.
 2. Connect with **server_connect**. The card shows the server’s key fingerprint, and the person types the password or private key there. **Never** ask for the password or key in the chat; if it is typed there, do not use it and point to the card.
 3. Look at the server with **server_check** and go by what it finds:
    - \`os.supported\` false: do not install; say Ubuntu 22.04+ or Debian 12+ is needed.
@@ -4055,7 +4057,7 @@ The person decides; explain the choices in plain words and find out which suits 
 
 ## Common problems and how to find them
 
-- **No root rights:** a user other than root needs sudo. server_connect says so.
+- **No root rights:** the install needs root or a user with sudo. server_connect says whether the login can run commands as root. If it cannot, connect again as root or as a user with sudo; if sudo asks for a password, log in with the password.
 - **Port 80 or 443 taken:** another web server (nginx, Apache, a panel) runs. Install without a web page, or use the panel.
 - **The domain does not point at the server:** no certificate can be had. Ask the person about the DNS record; if needed compare \`getent hosts DOMAIN\` from server_command with the server’s IP.
 - **Little memory or disk:** look with \`free -m\` and \`df -h\`; suggest a bigger server.
@@ -4100,7 +4102,7 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'tool.server_list':
     'List the servers the person gave this desktop app over SSH: name, address, whether the login is restricted, and where Leaf Bot is installed. You never see the logins. Read the server-setup skill before installing a server.',
   'tool.server_connect':
-    'Connect to one of the person’s servers over SSH and keep the login. First ask in the chat for the server’s address (IP or domain), its SSH port (usually 22) and the user name (usually root); these are not secret. Then call this tool: a protected card shows the server’s key fingerprint and the person types the password or private key there. Never ask for the password or key in the chat; you never see it. name: a short name for the server (e.g. Hetzner), host, port, username.',
+    'Connect to one of the person’s servers over SSH and keep the login. First ask in the chat for the server’s address (IP or domain), its SSH port (usually 22) and the user name; these are not secret. The user is root or one with sudo; say so when asking. If sudo asks for a password, the login must be the password, as sudo is given the same one. Then call this tool: a protected card shows the server’s key fingerprint and the person types the password or private key there. Never ask for the password or key in the chat; you never see it. name: a short name for the server (e.g. Hetzner), host, port, username.',
   'tool.server_check':
     'Only read a saved server: system, memory, CPUs, free disk, Docker, panels found (Dokploy, Coolify), ports 80 and 443, existing Leaf Bot installations. Changes nothing on the server and asks no approval. Ask your questions before an install from what it finds. server: the server’s name.',
   'tool.server_panel_projects':
@@ -4151,6 +4153,8 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'tool.serverLoginQuestion': 'Password or private key for {user}@{host}:{port}',
   'tool.serverLoginContext':
     'The server’s key: {fingerprint}. The password or key is kept encrypted; the bot never sees it. After the install it can be switched to a restricted key and deleted.',
+  'tool.serverLoginSudo':
+    '{user} is not root: the install needs sudo. If sudo asks for a password, type this user’s password here; with a private key, sudo must not ask for one.',
   'tool.serverLoginSkipped': 'The person gave no login; nothing was connected.',
   'tool.serverKeyUnreadable':
     'The pasted private key could not be read. It must be an OpenSSH or PEM key without a passphrase; otherwise sign in with a password.',

@@ -84,6 +84,9 @@ export function Onboarding({ onDone }: { onDone(): void }) {
   const [answers, setAnswers] = useState<Answers>(() => ({ ...EMPTY, name: known }));
   // Set once the questions were answered, so coming back from the bots shows the whole talk.
   const [answered, setAnswered] = useState(false);
+  // The account's name can come in after this page opened (the settings were read before it was
+  // kept): it is taken while the questions have not started yet. Adjusting state while rendering.
+  if (known && !answers.name && !answered && step !== 'about') setAnswers({ ...answers, name: known });
   // Bots already made by an attempt that failed half way, so a retry does not make them again.
   const [created] = useState(() => new Map<StarterId, string>());
   const skip = useMutation({

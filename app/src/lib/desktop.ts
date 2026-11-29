@@ -42,6 +42,12 @@ interface DesktopBridge {
   quickKey?(): Promise<string | null>;
   /** Calls `fn` each time the quick window is shown again. Missing in older shells. */
   onQuickShown?(fn: () => void): () => void;
+  /** The strip at the top of the screen: whether the pointer is over its shape. Missing in older shells. */
+  islandPointer?(over: boolean): Promise<void>;
+  /** The strip folded: the keyboard goes back to the app in front. Missing in older shells. */
+  islandRelease?(): Promise<void>;
+  /** Calls `fn` when the strip's window loses the keyboard. Missing in older shells. */
+  onIslandBlur?(fn: () => void): () => void;
   /** Tells the shell this page reached a stage of its start, for the launch times. Missing in older shells. */
   launchMark?(
     name: 'first-paint' | 'sidebar' | 'chat',

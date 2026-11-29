@@ -1900,6 +1900,12 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const { name } = z.object({ name: z.string().max(200) }).parse(req.body);
     return d.accountSignIn.setName(name);
   });
+  // The desktop app's account name, for its page that opens this server without a ticket.
+  app.post('/api/account-host/account-name', async (req) => {
+    const { name } = z.object({ name: z.string().max(200) }).parse(req.body);
+    await d.accountSignIn.accountName(name);
+    return { ok: true as const };
+  });
 
   app.get('/api/tailscale', async () => s.tailscale.state());
   app.post('/api/tailscale', async (req) => {

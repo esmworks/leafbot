@@ -19,6 +19,7 @@ import { SearchDialog } from '@/features/SearchDialog';
 import { ShortcutsDialog } from '@/features/ShortcutsDialog';
 import { ActionCards } from '@/features/ActionCards';
 import { GrokMoveOffer } from '@/features/GrokMoveOffer';
+import { ShareAsk } from '@/features/ShareAsk';
 import { PageAppWindow } from '@/features/PageApps';
 import { PageCallQuestion } from '@/features/PageBridge';
 import { useOpenedRoutine } from '@/features/openedRoutine';
@@ -28,6 +29,7 @@ import { useLocale, useT } from '@/i18n';
 import { api, setUnauthorizedHandler } from '@/lib/api';
 import { loadingShown } from '@/lib/appLoading';
 import { pageAppWindowOf } from '@/lib/pageAppWindow';
+import { isIslandView } from '@/lib/island';
 import { isQuickView } from '@/lib/quick';
 import { screenBotOf } from '@/lib/screen';
 import { openSetupBot } from '@/lib/setupBot';
@@ -51,6 +53,7 @@ const BotFormPage = lazyScreen(() => import('@/features/BotFormPage').then((m) =
 const Onboarding = lazyScreen(() => import('@/features/onboarding/Onboarding').then((m) => m.Onboarding));
 const PhoneScreen = lazyScreen(() => import('@/features/PhoneScreen').then((m) => m.PhoneScreen));
 const QuickPanel = lazyScreen(() => import('@/features/QuickPanel').then((m) => m.QuickPanel));
+const Island = lazyScreen(() => import('@/features/Island').then((m) => m.Island));
 const RoutinePage = lazyScreen(() => import('@/features/RoutinePage').then((m) => m.RoutinePage));
 const FilePreview = lazyScreen(() => import('@/features/FilePreview').then((m) => m.FilePreview));
 const SettingsPage = lazyScreen(() => import('@/features/SettingsPage').then((m) => m.SettingsPage));
@@ -108,6 +111,9 @@ export function App({ signedOut }: { signedOut?: ReactNode } = {}) {
       .catch(() => setAuthed(false));
   }, [setAuthed]);
 
+  // The desktop app's strip at the top of the screen draws nothing but itself, and nothing at all
+  // until it is signed in: its window lies over the menu bar.
+  if (isIslandView()) return authed ? <Island /> : null;
   return (
     <>
       {authed === null ? <Loading /> : authed ? <Authed /> : (signedOut ?? <Login />)}
@@ -420,6 +426,7 @@ function Workspace() {
         {dashboardsMounted && <DashboardsDialog />}
         <PageCallQuestion />
         <GrokMoveOffer />
+        <ShareAsk />
       </div>
       {settingsMounted && <SettingsPage />}
     </>
