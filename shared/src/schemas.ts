@@ -1768,6 +1768,13 @@ export const BrowserInput = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string().min(1).max(5000) }),
   z.object({ type: z.literal('nav'), action: z.enum(['back', 'forward', 'reload']) }),
   z.object({ type: z.literal('open'), url: z.string().trim().min(1).max(2000) }),
+  // A tab is named by the id the browser's state gave it; a new tab needs none. One entry, as a
+  // discriminated union takes each type once.
+  z.object({
+    type: z.literal('tab'),
+    action: z.enum(['new', 'select', 'close']),
+    id: z.string().min(1).max(64).optional(),
+  }),
 ]);
 /** As sent: optional fields (the mouse button) may be left out. */
 export type BrowserInput = z.input<typeof BrowserInput>;

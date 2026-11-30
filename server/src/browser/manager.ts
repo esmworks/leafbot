@@ -241,6 +241,11 @@ interface Live {
   context: BrowserContext;
   page: Page;
   title: string | null;
+  /** Each tab's name for the person's tab inputs, given as it is first listed. */
+  tabIds: WeakMap<Page, string>;
+  nextTab: number;
+  /** The last title each tab's page loaded with, for the tab list. */
+  titles: WeakMap<Page, string>;
   cast: CDPSession | null;
   lastFrame: Frame | null;
   /** Bot actions running now. */
@@ -465,10 +470,26 @@ export class BrowserManager {
     return {
       botId,
       status: l.userControl ? 'user' : l.busy > 0 ? 'bot' : 'idle',
-      url: url && url !== 'about:blank' ? url : null,
+      url: shownUrl(url),
       title: l.title || null,
       tabs: l.context.pages().length,
+      tabList: this.openTabs(l).map((p) => ({
+        id: this.tabId(l, p),
+        url: shownUrl(p.url()),
+        title: (p === l.page ? l.title : l.titles.get(p)) || null,
+        active: p === l.page,
+      })),
     };
+  }
+
+  private tabId(live: Live, page: Page): string {
+    let id = live.tabIds.get(page);
+    if (!id) live.tabIds.set(page, (id = `t${++live.nextTab}`));
+    return id;
+  }
+
+  private tabById(live: Live, id: string | undefined): Page | undefined {
+    return id ? this.openTabs(live).find((p) => live.tabIds.get(p) === id) : undefined;
   }
 
   private get callMs() {
@@ -655,7 +676,7 @@ export class BrowserManager {
 
   /** Tabs that stay open: not the ones being closed. */
   private openTabs(live: Live): Page[] {
-    return live.context.pages().filter((p) => !live.closing.has(p));
+    return live.context.pages().filter((p) => !live.closing.has(p) && !p.isClosed());
   }
 
   /** How many tabs the site tried to open over the limit since the bot last heard; heard once. */
@@ -1022,6 +1043,13 @@ export class BrowserManager {
       case 'open':
         lesson.push({ kind: 'open', url: webUrl(input.url).toString() });
         return;
+      case 'tab': {
+        // Going to another tab is kept as opening its page, which a replay can do in any tab.
+        if (input.action !== 'select') return;
+        const url = this.tabById(l, input.id)?.url();
+        if (url && /^https?:/i.test(url)) lesson.push({ kind: 'open', url });
+        return;
+      }
     }
   }
 
@@ -1086,10 +1114,31 @@ export class BrowserManager {
         case 'open':
           await page.goto(webUrl(input.url).toString(), { waitUntil: 'domcontentloaded', timeout: 30_000 });
           break;
+        case 'tab':
+          await this.applyTab(l, input);
+          break;
       }
     } catch {
       // A key the browser does not know or a page that would not load: nothing to report back.
     }
+  }
+
+  /** The person picks, opens or closes a tab. */
+  private async applyTab(l: Live, input: Extract<BrowserInput, { type: 'tab' }>) {
+    if (input.action === 'new') {
+      if (this.openTabs(l).length >= MAX_TABS) return;
+      // The browser's own new-page event tracks the tab and brings it to the front.
+      const page = await l.context.newPage();
+      this.activate(l, page);
+      return;
+    }
+    const page = this.tabById(l, input.id);
+    if (!page) return;
+    if (input.action === 'select') return this.activate(l, page);
+    l.closing.add(page);
+    // Closing the one in front brings another forward; closing the last opens an empty one.
+    await page.close();
+    this.emitState(l);
   }
 
   async close(botId: string) {
@@ -1501,6 +1550,9 @@ export class BrowserManager {
       context,
       page,
       title: null,
+      tabIds: new WeakMap(),
+      nextTab: 0,
+      titles: new WeakMap(),
       cast: null,
       lastFrame: null,
       busy: 0,
@@ -1642,15 +1694,15 @@ export class BrowserManager {
       if (frame !== page.mainFrame()) return;
       // The page showed: it no longer waits on a sign-in prompt.
       live.httpAuth.waiting.delete(page);
-      if (live.page !== page) return;
+      // Every tab's address is in the tab list, so a tab out of sight that moves on is told too.
       this.emitState(live);
     });
     page.on('load', () => {
-      if (live.page !== page) return;
       void page
         .title()
         .then((title) => {
-          live.title = title;
+          live.titles.set(page, title);
+          if (live.page === page) live.title = title;
           this.emitState(live);
         })
         .catch(() => {});
@@ -1670,7 +1722,9 @@ export class BrowserManager {
       })().catch(() => {});
     });
     page.on('close', () => {
-      if (live.page !== page || !this.live.has(live.botId)) return;
+      if (!this.live.has(live.botId)) return;
+      // A tab out of sight that closed only leaves the tab list.
+      if (live.page !== page) return this.emitState(live);
       // The site closed the tab the bot was on (a sign-in pop-up done, a `window.close()`): the bot
       // hears of it, or it would read whichever tab is in front now as if it were the same page.
       if (!live.closing.has(page)) {
@@ -1692,11 +1746,12 @@ export class BrowserManager {
     // A call being listened to keeps its speed: slowed down, its recordings would break up.
     if (live.call?.page !== before) void this.throttle(live, before, BACKGROUND_CPU_RATE);
     void this.throttle(live, page, 1);
-    live.title = null;
+    live.title = live.titles.get(page) ?? null;
     void page
       .title()
       .then((title) => {
-        live.title = title;
+        live.titles.set(page, title);
+        if (live.page === page) live.title = title;
         this.emitState(live);
       })
       .catch(() => {});
@@ -1792,6 +1847,11 @@ export class BrowserManager {
     const s = this.state(botId);
     for (const l of this.listeners) l.state(s);
   }
+}
+
+/** A page's address as the person sees it; an empty tab has none. */
+function shownUrl(url: string): string | null {
+  return url && url !== 'about:blank' ? url : null;
 }
 
 /** A little longer than the interval at which Chrome saves new cookies to disk. */
