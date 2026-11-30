@@ -422,6 +422,27 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
             });
           </script>`);
       }
+      if (req.url === '/ucus-ara') {
+        // A site that opens normally and puts a held-down card over the page once its search is used.
+        return res.end(`<title>Uçuş ara</title><h1>Uçuş ara</h1>
+          <button id="ara">Uçuş ara</button>
+          <div id="out">bekliyor</div>
+          <script>
+            document.getElementById('ara').onclick = () => {
+              const card = document.createElement('div');
+              card.id = 'px-captcha';
+              card.style.cssText = 'width:220px;height:64px;background:#ddd';
+              card.textContent = 'Basılı tut';
+              card.addEventListener('mousedown', () => {
+                setTimeout(() => {
+                  document.getElementById('out').textContent = 'geçti';
+                  card.remove();
+                }, 1_200);
+              });
+              document.body.append(card);
+            };
+          </script>`);
+      }
       if (req.url === '/basili-tut-kart') {
         // A site that draws its own card and names the control in words only, as a marketplace does.
         return res.end(`<title>Bağlantınız kontrol ediliyor</title>
@@ -1049,6 +1070,20 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
     await t.send(thread.id, `[araç:browser_open {"url":"${base}/basili-tut"}]`);
     await t.services.turns.idle(45_000);
     expect(await text('browser_snapshot', {})).toContain('geçti');
+  }, 60_000);
+
+  it('holds a held-down card a site puts up in answer to a click, not only on opening', async () => {
+    const bot = await t.bot();
+    const thread = await main(bot.id);
+    await t.send(thread.id, `[araç:browser_open {"url":"${base}/ucus-ara"}]`);
+    await t.services.turns.idle(45_000);
+    const outline = await text('browser_snapshot', {});
+    const after = await text('browser_click', {
+      ref: refOf(outline, 'button "Uçuş ara"'),
+      element: 'Uçuş ara',
+    });
+    expect(after).toContain('[bot-check]');
+    expect(after).toContain('geçti');
   }, 60_000);
 
   it('does not take a page’s own fixed header or sidebar for a box over it', async () => {

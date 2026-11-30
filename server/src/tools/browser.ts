@@ -1062,8 +1062,10 @@ export function browserTools(opts: {
    * Runs an input on the page. With `brief`, a step that left the page where it was answers with a
    * short status instead of the whole page again: the refs of the last read stay valid, and the bot
    * reads the page when it needs to. A step that moved to another address or tab reads it at once.
+   * Without `wall`, a check the page shows is left to the step itself (opening a page waits one out
+   * knowing the status the site answered with).
    */
-  const act = (fn: (page: Page) => Promise<void>, brief = false, hold = false) =>
+  const act = (fn: (page: Page) => Promise<void>, brief = false, hold = false, wall = true) =>
     step(async (page, waited) => {
       // The person had the browser meanwhile: what the step was to click or type into was chosen
       // on the page before, so it is not done, and the bot gets the page as it is now.
@@ -1073,10 +1075,15 @@ export function browserTools(opts: {
         await fn(page);
         await settle(page);
       });
+      // A link may have opened a new tab, which is now the active one.
+      const now = browser.pages(bot.id)?.active ?? page;
+      // A site may put its check up in answer to a step rather than on opening (a card over the page
+      // once its search form is used), so a step waits it out as opening a page does. A page with no
+      // check costs one look.
+      const met = wall ? await waitOutWall(now) : null;
+      const walled = met !== null && (met.state !== 'clear' || met.was !== 'clear');
       const out = await (async () => {
-        // A link may have opened a new tab, which is now the active one.
-        const now = browser.pages(bot.id)?.active ?? page;
-        if (!brief || now !== page || now.url() !== before.url) return outline(now);
+        if (walled || !brief || now !== page || now.url() !== before.url) return outline(now);
         const title = await now.title().catch(() => '');
         if (title !== before.title) return outline(now);
         const focused = await now
@@ -1090,7 +1097,8 @@ export function browserTools(opts: {
           t('browser.unchanged'),
         ].join('\n');
       })();
-      return held ? `${t('browser.sendHeld')}\n\n${out}` : out;
+      const shown = held ? `${t('browser.sendHeld')}\n\n${out}` : out;
+      return met && walled ? withPicture(await wallNote(now, shown, met), met) : shown;
     });
   /**
    * Runs a step that was not approved as one that sends. A form the page sends meanwhile (the step
@@ -1778,12 +1786,17 @@ export function browserTools(opts: {
       async ({ url }) => {
         let wall: Awaited<ReturnType<typeof waitOutWall>> | null = null;
         let pageOf: Page | null = null;
-        const opened = await act(async (page) => {
-          pageOf = page;
-          const res = await goto(page, url);
-          // A "Just a moment..." page clears by itself: wait it out here, so the bot sees the site.
-          if (res !== null) wall = await waitOutWall(page, res?.status() ?? null);
-        });
+        const opened = await act(
+          async (page) => {
+            pageOf = page;
+            const res = await goto(page, url);
+            // A "Just a moment..." page clears by itself: wait it out here, so the bot sees the site.
+            if (res !== null) wall = await waitOutWall(page, res?.status() ?? null);
+          },
+          false,
+          false,
+          false,
+        );
         const out = wall && pageOf ? withPicture(await wallNote(pageOf, opened, wall), wall) : opened;
         // The bot's notes on this site come before the page, so it works the way that worked before.
         const host = (() => {
