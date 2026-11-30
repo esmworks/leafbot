@@ -129,22 +129,22 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   the bot never sees the password. Stored secrets are encrypted with AES-256-GCM.
 - **A computer per bot** (Docker) — an optional sandboxed Linux desktop for each bot with a browser, terminal, file
   manager and LibreOffice, viewable from the app.
-- **Your own computer** (desktop app: macOS, Windows and Linux on X11) — let a bot look at your screen and use the mouse and
-  keyboard for work in apps that only run there; it asks on a card before its first step in each piece of work. You
-  can also teach a bot a task by doing it once in any app: the steps are written down with the app and window they
-  happened in, never what goes into a password field, and come back as a skill to look over (macOS asks for Input
-  Monitoring for this). A bot
-  lists a window's buttons and fields and presses or fills them by name through the system's accessibility
-  interface, which leaves your pointer alone and never fills a password field; it clicks points in a picture only in
-  canvases, games and maps. A small pointer marked with the bot's initial glides to where its step lands (macOS and
-  Windows 10 2004 or later) and stays out of the bot's own pictures. With
-  the server elsewhere, each person's desktop app can offer their computer from the Leaf Bot icon's menu; that
-  computer then asks on its own screen before a bot first uses it. On Windows the helper is a PowerShell script, so
-  nothing extra is installed. With "Bots may run commands" also on in that menu, a bot can run commands there (tests,
-  builds, scripts) in your login shell: each command asks on a card, "always allow" keeps that one command in that
-  one folder for you, at most four run at once, a job card shows the last lines with a Stop button, and the bot is
-  woken in the same conversation when a long one ends. Commands that touch places where keys are kept ask on the
-  computer itself every time.
+- **Your own computer** (desktop app: macOS, Windows and Linux on X11) — let a bot look at your screen and use the
+  mouse and keyboard for work in apps that only run there; it asks on a card before its first step in each piece of
+  work. On macOS and Windows you can also teach a bot a task by doing it once in any app: the steps are written down
+  with the app and window they happened in, never what goes into a password field, and come back as a skill to look
+  over (macOS asks for Input Monitoring for this). A bot lists a window's buttons and fields and presses or fills
+  them by name through the system's accessibility interface, which leaves your pointer alone and never fills a
+  password field; it clicks points in a picture only in canvases, games and maps. A small pointer marked with the
+  bot's initial glides to where its step lands (macOS and Windows 10 2004 or later) and stays out of the bot's own
+  pictures. With the server elsewhere, each person's desktop app can offer their computer from the Leaf Bot icon's
+  menu; that computer then asks on its own screen before a bot first uses it. On Windows the helper is a PowerShell
+  script, so nothing extra is installed; on Linux the app ships the open-source cua-driver (MIT) with it, and a
+  Wayland session is not supported yet. With "Bots may run commands" also on in that menu, a bot can run commands
+  there (tests, builds, scripts) in your login shell: each command asks on a card, "always allow" keeps that one
+  command in that one folder for you, at most four run at once, a job card shows the last lines with a Stop button,
+  and the bot is woken in the same conversation when a long one ends. Commands that touch places where keys are kept
+  ask on the computer itself every time.
 - **Your own Chrome** (extension, early) — talk to your bots from Chrome's side panel beside any page, and let them
   see your open tabs and read the pages of the sites you allow, signed in as you. Only messages written in that panel
   while sharing is on reach Chrome, and the first read in each piece of work asks on a card.

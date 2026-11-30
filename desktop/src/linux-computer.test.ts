@@ -217,7 +217,7 @@ describe('the picture and the pointer', () => {
 
   it('presses a key with its modifiers, and refuses a key it does not know', async () => {
     const { c, calls } = computer({ press_key: () => ok({}) });
-    expect(await c.handle({ op: 'key', code: MAC_KEY_CODES.s, modifiers: ['control'] })).toEqual({
+    expect(await c.handle({ op: 'key', code: MAC_KEY_CODES.s!, modifiers: ['control'] })).toEqual({
       ok: true,
     });
     expect(calls.find((x) => x.tool === 'press_key')?.args).toMatchObject({ key: 's', modifiers: ['ctrl'] });
@@ -229,12 +229,12 @@ describe('the picture and the pointer', () => {
 
   it('fails a step the driver refuses, and does not know the Mac-only ops', async () => {
     const { c } = computer({ press_key: () => bad('wm_chord_unavailable') });
-    expect(await c.handle({ op: 'key', code: MAC_KEY_CODES.tab, modifiers: ['option'] })).toEqual({
+    expect(await c.handle({ op: 'key', code: MAC_KEY_CODES.tab!, modifiers: ['option'] })).toEqual({
       ok: false,
       error: 'failed',
     });
     expect(await c.handle({ op: 'watch_start' })).toEqual({ ok: false, error: 'failed' });
-    expect(await c.handle({ op: 'nope' })).toEqual({ ok: false, error: 'badRequest' });
+    expect(await c.handle({ op: 'nope' } as never)).toEqual({ ok: false, error: 'badRequest' });
   });
 });
 

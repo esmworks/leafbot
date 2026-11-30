@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { cuaClient, spawnCua } from './cua-client';
-import { createLinuxComputer } from './linux-computer';
+import { createLinuxComputer, type LinuxRequest } from './linux-computer';
 
 const driver =
   process.env.LEAFBOT_CUA_DRIVER || join(dirname(process.argv[1] ?? ''), 'cua-driver', 'cua-driver');
@@ -49,7 +49,7 @@ const computer = createLinuxComputer({
       return client.call(tool, args);
     },
   },
-  session: process.env.XDG_SESSION_TYPE,
+  session: process.env.XDG_SESSION_TYPE || (process.env.WAYLAND_DISPLAY ? 'wayland' : undefined),
   ancestors: ancestors(),
 });
 
@@ -63,7 +63,8 @@ lines.on('line', (line) => {
     try {
       const req = JSON.parse(line) as Record<string, unknown>;
       id = req.id;
-      answer = await computer.handle(req);
+      // The app has checked the request against `MacRequest` before it gets here.
+      answer = await computer.handle(req as unknown as LinuxRequest);
     } catch {
       answer = { ok: false, error: 'failed' };
     }

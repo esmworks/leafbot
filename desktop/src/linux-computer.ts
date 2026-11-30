@@ -6,7 +6,7 @@
  *
  * The driver's own documentation does not spell out every answer's field names, so answers are
  * read loosely: the structured part first, then JSON in the text, and the places a field is known to
- * live. What could not be checked without a Linux machine is listed in the pull request.
+ * live.
  */
 import {
   MAC_ELEMENTS_MAX,
@@ -29,6 +29,13 @@ export interface CuaResult {
 export interface Cua {
   call(tool: string, args: Record<string, unknown>): Promise<CuaResult>;
 }
+
+/**
+ * Every request a helper may get: the ones of `MacRequest`, and `shot`, which the Windows and Linux
+ * helpers answer with the picture itself. A new request in `MacRequest` fails to compile here until
+ * it is handled.
+ */
+export type LinuxRequest = MacRequest | { op: 'shot'; width: number; height: number };
 
 /** The answer to one request: `ok` and its fields, or `ok: false` with a code `failureOf` knows. */
 export type Answer = Record<string, unknown>;
@@ -271,6 +278,8 @@ export function createLinuxComputer(o: LinuxComputerOptions) {
   const wayland = () => (o.session ?? '').toLowerCase() === 'wayland';
 
   const fail = (error: string): Answer => ({ ok: false, error });
+  /** The compiler checks that no request is left unhandled; a request from outside is `badRequest`. */
+  const unknownOp = (_: never): Answer => fail('badRequest');
 
   /** A failed call as an answer: the element's token gone is `stale`, the rest is `failed`. */
   const failed = (r: CuaResult): Answer => fail(STALE.test(r.text) ? 'stale' : 'failed');
@@ -358,7 +367,7 @@ export function createLinuxComputer(o: LinuxComputerOptions) {
     const texts: string[] = [];
     let truncated = found.truncated;
     for (const e of found.elements) {
-      const role = e.role.toLowerCase();
+      const role = e.role.toLowerCase().replace(/[_-]+/g, ' ');
       const secure = SECRET_ROLE.test(role);
       if (TEXT_ROLE.test(role) && !e.token) {
         const t = e.label.trim() || e.value.trim();
@@ -444,14 +453,15 @@ export function createLinuxComputer(o: LinuxComputerOptions) {
         by: 'line',
         amount: Math.min(SCROLL_MAX, amount),
         ...at,
-        ...DESKTOP,
+        scope: 'desktop',
+        delivery_mode: 'foreground',
       });
       if (r.isError) return failed(r);
     }
     return { ok: true };
   }
 
-  async function handle(req: Record<string, unknown>): Promise<Answer> {
+  async function handle(req: LinuxRequest): Promise<Answer> {
     try {
       switch (req.op) {
         case 'status':
@@ -459,23 +469,23 @@ export function createLinuxComputer(o: LinuxComputerOptions) {
           return await status();
         case 'shot':
           if (wayland()) return fail('wayland');
-          return await shot({ width: Number(req.width) || 1280, height: Number(req.height) || 800 });
+          return await shot(req);
         case 'click': {
           if (wayland()) return fail('wayland');
-          const at = await place(Number(req.x), Number(req.y));
+          const at = await place(req.x, req.y);
           if (!at) return fail('failed');
           const r = await cua.call('click', {
             ...at,
-            button: req.button === 'right' || req.button === 'middle' ? req.button : 'left',
-            count: Math.min(3, Math.max(1, Number(req.count) || 1)),
+            button: req.button,
+            count: req.count,
             ...DESKTOP,
           });
           return r.isError ? failed(r) : { ok: true };
         }
         case 'drag': {
           if (wayland()) return fail('wayland');
-          const from = await place(Number(req.fromX), Number(req.fromY));
-          const to = await place(Number(req.toX), Number(req.toY));
+          const from = await place(req.fromX, req.fromY);
+          const to = await place(req.toX, req.toY);
           if (!from || !to) return fail('failed');
           const r = await cua.call('drag', {
             from_x: from.x,
@@ -488,16 +498,13 @@ export function createLinuxComputer(o: LinuxComputerOptions) {
         }
         case 'scroll':
           if (wayland()) return fail('wayland');
-          return await scroll(req as Extract<MacRequest, { op: 'scroll' }>);
+          return await scroll(req);
         case 'type':
           if (wayland()) return fail('wayland');
-          return typeof req.text === 'string' ? await type(req.text) : fail('badRequest');
+          return await type(req.text);
         case 'key': {
           if (wayland()) return fail('wayland');
-          const key = linuxKey({
-            code: Number(req.code),
-            modifiers: Array.isArray(req.modifiers) ? req.modifiers.map(String) : [],
-          });
+          const key = linuxKey(req);
           if (!key) return fail('badRequest');
           const r = await cua.call('press_key', {
             key: key.key,
@@ -508,21 +515,28 @@ export function createLinuxComputer(o: LinuxComputerOptions) {
         }
         case 'elements':
           if (wayland()) return fail('wayland');
-          return await elements(typeof req.app === 'string' ? req.app : undefined);
+          return await elements(req.app);
         case 'press':
-          return await press(String(req.element));
+          return await press(req.element);
         case 'set_text':
-          return typeof req.text === 'string'
-            ? await setText(String(req.element), req.text)
-            : fail('badRequest');
+          return await setText(req.element, req.text);
         // Writing down what the person does needs a hook into the whole input stack, which the
         // driver does not offer: a lesson cannot be taught on this system.
         case 'watch_start':
         case 'watch_read':
         case 'watch_stop':
           return fail('failed');
-        default:
+        // These never reach a helper: the desktop app answers them itself (the permission to use
+        // the computer is asked there, commands run in its own jobs, the picture is `shot`).
+        case 'begin':
+        case 'screenshot':
+        case 'where':
+        case 'run':
+        case 'stop':
+        case 'jobs':
           return fail('badRequest');
+        default:
+          return unknownOp(req);
       }
     } catch {
       return fail('failed');
