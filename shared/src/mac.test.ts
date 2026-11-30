@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import {
   jpegShot,
+  portsIn,
   MAC_KEY_CODES,
   MAC_TOUCHES,
   MAC_WATCH_MAX_MS,
@@ -218,5 +219,16 @@ describe('writing down what the person does', () => {
     expect(r.steps).toHaveLength(MAC_WATCH_STEPS);
     expect(r).toMatchObject({ recording: true, full: false });
     expect(parseMacWatchAnswer({})).toEqual({ steps: [], recording: false, full: false });
+  });
+});
+
+describe('ports in a server’s output', () => {
+  it('finds the local ports a dev server names, once each, and none below 1024', () => {
+    expect(
+      portsIn(
+        '\u001b[32m➜\u001b[0m  Local:   http://localhost:5173/\n  Network: http://0.0.0.0:5173\nAPI on 127.0.0.1:8000 and [::1]:4000; db at localhost:543',
+      ),
+    ).toEqual([5173, 8000, 4000]);
+    expect(portsIn('listening at https://example.com:8443')).toEqual([]);
   });
 });

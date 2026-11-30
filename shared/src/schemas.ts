@@ -212,6 +212,11 @@ export const Bot = z.object({
    * that was removed reads as the default. Missing on older servers.
    */
   account: z.string().nullable().optional(),
+  /**
+   * Claude accounts, by id and in order, that carry a turn on when the bot's own account hits its
+   * usage limit, is signed out or has no credit left. Missing on older servers.
+   */
+  backupAccounts: z.array(z.string()).optional(),
   projectDir: z.string().nullable(),
   /** Whether the bot reads and keeps memory; off, it sees none and gets no memory tools. */
   memory: z.boolean(),
@@ -326,6 +331,9 @@ export const Avatar = z
 /** A spending limit in US dollars, to the cent; 0 for none. */
 const SpendLimit = z.number().min(0).max(1_000_000);
 
+/** How many backup accounts a bot may line up. */
+export const BACKUP_ACCOUNTS_MAX = 5;
+
 export const BotCreate = z.object({
   name: botName,
   description: z.string().max(500).default(''),
@@ -352,6 +360,12 @@ export const BotCreate = z.object({
     .default(null),
   /** The AI account the bot runs on (an id from the account list); null is the provider's default. */
   account: Id.nullable().default(null),
+  /**
+   * Claude accounts that take a turn over, in this order, when the one before hits its limit, is
+   * signed out or has no credit left; for Claude bots. Empty: the turn waits for the limit to lift
+   * (or goes to the backup model of the settings).
+   */
+  backupAccounts: z.array(Id).max(BACKUP_ACCOUNTS_MAX).default([]),
   projectDir: z.string().max(1000).nullable().default(null),
   memory: z.boolean().default(true),
   effort: z.union([z.enum(['low', 'medium', 'high', 'xhigh', 'max']), z.literal('')]).default(''),
@@ -1896,6 +1910,10 @@ export const PersonJobCard = z.object({
   tail: z.string(),
   startedAt: z.string(),
   endedAt: z.string().nullable(),
+  /** A server meant to keep running (a dev server): no time limit. Missing on older servers. */
+  keep: z.boolean().optional(),
+  /** The local ports its output named, such as a dev server's 3000. Missing on older servers. */
+  ports: z.array(z.number().int()).optional(),
 });
 export type PersonJobCard = z.infer<typeof PersonJobCard>;
 

@@ -346,6 +346,11 @@ export const MacRequest = z.discriminatedUnion('op', [
     bot: z.string().max(200),
     /** How long the answer waits for the command to end; it goes on in the background after. */
     waitMs: z.number().int().min(0).max(25_000),
+    /**
+     * A server meant to keep running (a dev server, a watch build): no time limit, counted apart
+     * from the commands, and the answer comes as soon as it names a port. An older app ignores it.
+     */
+    keep: z.boolean().optional(),
   }),
   z.object({ op: z.literal('stop'), id: jobId }),
   z.object({ op: z.literal('jobs') }),
@@ -535,7 +540,9 @@ export const MAC_JOBS_EVENT = 'jobs';
 
 /** How many commands run at once on one computer. */
 export const MAC_JOBS_MAX = 4;
-/** How long a command may run before the computer stops it. */
+/** How many servers meant to keep running run at once on one computer, apart from the commands. */
+export const MAC_SERVICES_MAX = 3;
+/** How long a command may run before the computer stops it; a server meant to keep running has no limit. */
 export const MAC_JOB_MAX_MS = 2 * 60 * 60 * 1000;
 /** The last part of a job's output an event carries. */
 export const MAC_JOB_TAIL = 4000;
@@ -549,8 +556,26 @@ export const MacJobEvent = z.object({
   exitCode: z.number().int().nullable(),
   /** Stopped by a person or by the time limit. */
   stopped: z.boolean().optional(),
+  /** The local ports the output named so far. */
+  ports: z.array(z.number().int().min(1).max(65_535)).max(10).optional(),
 });
 export type MacJobEvent = z.infer<typeof MacJobEvent>;
+
+/**
+ * The local ports a program's output names as where it listens: `http://localhost:3000`,
+ * `127.0.0.1:5173`, `0.0.0.0:8000`, `[::1]:4000`. Ports below 1024 are left out: a dev server does
+ * not take them, and a line that names one is more likely talking about something else.
+ */
+export function portsIn(text: string): number[] {
+  const found = new Set<number>();
+  const re = /(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})\b/gi;
+  for (const m of stripAnsi(text).matchAll(re)) {
+    const port = Number(m[1]);
+    if (port >= 1024 && port <= 65_535) found.add(port);
+    if (found.size >= 10) break;
+  }
+  return [...found];
+}
 
 /** The jobs a desktop app knows of, sent each time it connects. */
 export const MacJobsSnapshot = z.object({ running: z.array(jobId).max(100) });

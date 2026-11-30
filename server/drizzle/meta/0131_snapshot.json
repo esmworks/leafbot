@@ -1,5 +1,5 @@
 {
-  "id": "16fda320-55bb-4e59-9096-45ad1fb8298b",
+  "id": "e0814ca7-8dfe-4381-9422-5eb1483f3a68",
   "prevId": "01be9c27-5e1c-4d2d-881e-284e893ef91f",
   "version": "7",
   "dialect": "postgresql",
@@ -1538,6 +1538,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "backup_accounts": {
+          "name": "backup_accounts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "project_dir": {
           "name": "project_dir",
@@ -3814,31 +3821,6 @@
         "source_checked_at": {
           "name": "source_checked_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "links": {
-          "name": "links",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "address": {
-          "name": "address",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

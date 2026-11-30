@@ -1,4 +1,4 @@
-import type { Thread } from '@leafbot/shared';
+import { LATEST_ANNOUNCEMENT, type Thread } from '@leafbot/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { schema } from '../src/db';
@@ -24,6 +24,19 @@ describe('profil', () => {
     const s = (await t.api<Record<string, unknown>>('GET', '/api/settings')).body;
     expect(s).toMatchObject({ onboarded: false, addressAs: '', occupation: '', aboutMe: '', helpWith: [] });
     expect(s.focus).toBeUndefined();
+  });
+
+  it('ilk kurulumu bitiren yeni kişi o güne dek olan yenilikleri görmüş sayılır; eskiler görmemiş', async () => {
+    let s = (await t.api<{ seenAnnouncement: string | null }>('GET', '/api/settings')).body;
+    expect(s.seenAnnouncement).toBeNull();
+    await t.api('PATCH', '/api/settings', { onboarded: true });
+    s = (await t.api<{ seenAnnouncement: string | null }>('GET', '/api/settings')).body;
+    expect(s.seenAnnouncement).toBe(LATEST_ANNOUNCEMENT);
+    // Saying it again later does not mark a newer highlight seen.
+    await t.api('PATCH', '/api/settings', { seenAnnouncement: 'eski' });
+    await t.api('PATCH', '/api/settings', { onboarded: true });
+    s = (await t.api<{ seenAnnouncement: string | null }>('GET', '/api/settings')).body;
+    expect(s.seenAnnouncement).toBe('eski');
   });
 
   it('profili kaydeder ve botların istemine yazar', async () => {

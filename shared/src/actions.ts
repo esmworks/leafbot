@@ -623,6 +623,8 @@ function detailFor(name: string, input: Record<string, unknown>, locale: Locale)
       str(input.command),
       where && `${locale === 'tr' ? 'Klasör' : 'Folder'}: ${where}`,
       device && `${locale === 'tr' ? 'Bilgisayar' : 'Computer'}: ${device}`,
+      input.keep === true &&
+        (locale === 'tr' ? 'Durdurulana kadar açık kalır' : 'Keeps running until it is stopped'),
     ]
       .filter(Boolean)
       .join('\n');

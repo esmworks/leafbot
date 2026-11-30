@@ -131,7 +131,8 @@ const PLAN_KINDS = ['five_hour', 'seven_day', 'seven_day_opus', 'seven_day_sonne
 
 /** How often a turn asks the CLI for the plan's usage, so it does not slow every turn. */
 const PLAN_USAGE_EVERY_MS = 5 * 60_000;
-let planUsageAskedAt = 0;
+/** When each account's plan was last asked for during a turn (a bot's key where none was named). */
+const planUsageAskedAt = new Map<string, number>();
 
 /**
  * The plan's usage windows from the CLI's usage answer (percentages there, 0–1 here); empty for
@@ -166,7 +167,7 @@ export function planWindows(raw: unknown): PlanWindow[] {
  * Asks the running CLI for the plan's usage, within a few seconds; nothing when it cannot say
  * (an API key, a CLI without the question, no answer in time).
  */
-async function askPlanUsage(q: unknown): Promise<PlanWindow[]> {
+async function askPlanUsage(q: unknown, ms = 3000): Promise<PlanWindow[]> {
   const ask = (q as { usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?: unknown })
     .usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
   if (typeof ask !== 'function') return [];
@@ -175,7 +176,7 @@ async function askPlanUsage(q: unknown): Promise<PlanWindow[]> {
     const answer = await Promise.race([
       (ask as (o: { skipBehaviors: boolean }) => Promise<unknown>).call(q, { skipBehaviors: true }),
       new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), 3000);
+        timer = setTimeout(() => resolve(null), ms);
       }),
     ]);
     return planWindows(answer);
@@ -247,8 +248,11 @@ function overageCarries(info: { overageStatus?: string; isUsingOverage?: boolean
   );
 }
 
-/** What was last kept from the events, so the same windows are not written after every call. */
-let lastEventPlan = '';
+/**
+ * What was last kept from the events, per account, so the same windows are not written after every
+ * call and one account's windows do not hide another's.
+ */
+const lastEventPlan = new Map<string, string>();
 
 /**
  * Environment for the Claude Code process, built from scratch: nothing from the server's own
@@ -507,7 +511,9 @@ export class ClaudeEngine implements Engine {
       (tool, count) => req.onRepeatedFailure?.(tool, count),
       (tool, input) => req.onToolFailure?.(tool, input),
     );
-    const { options: base, credential } = await this.baseOptions(req.botId);
+    const { options: base, credential } = await this.baseOptions(req.botId, req.account);
+    // The plan's windows are asked for and kept apart by the account the run uses.
+    const planKey = req.account ?? `bot:${req.botId}`;
     // A key sent to another Anthropic-compatible service: its errors name that service, not Claude,
     // so an empty balance there is not looked for in Claude's own account.
     const provider = gatewayName(credential) ?? 'Claude';
@@ -699,8 +705,8 @@ export class ClaudeEngine implements Engine {
           const info = m.rate_limit_info;
           const windows = eventWindows(info);
           const seen = JSON.stringify(windows);
-          if (windows.length && seen !== lastEventPlan && req.onPlanUsage) {
-            lastEventPlan = seen;
+          if (windows.length && seen !== lastEventPlan.get(planKey) && req.onPlanUsage) {
+            lastEventPlan.set(planKey, seen);
             req.onPlanUsage(windows);
           }
           if (info.status === 'rejected' && !overageCarries(info))
@@ -721,8 +727,8 @@ export class ClaudeEngine implements Engine {
           req.onSession(m.session_id);
           // Asked while the turn runs, so its end never waits for the answer.
           const onPlanUsage = req.onPlanUsage;
-          if (onPlanUsage && Date.now() - planUsageAskedAt > PLAN_USAGE_EVERY_MS) {
-            planUsageAskedAt = Date.now();
+          if (onPlanUsage && Date.now() - (planUsageAskedAt.get(planKey) ?? 0) > PLAN_USAGE_EVERY_MS) {
+            planUsageAskedAt.set(planKey, Date.now());
             void askPlanUsage(q).then((windows) => {
               if (windows.length) onPlanUsage(windows);
             });
@@ -1016,6 +1022,18 @@ export class ClaudeEngine implements Engine {
     } finally {
       input.close();
       q.close?.();
+    }
+  }
+
+  /**
+   * The plan's usage windows, asked of a CLI started without a prompt or tools: no model turn runs
+   * and nothing is spent. Empty when the CLI cannot say or does not answer in time.
+   */
+  async planUsage(accountId?: string): Promise<PlanWindow[]> {
+    try {
+      return await this.withCli((q) => askPlanUsage(q, 15_000), 20_000, accountId);
+    } catch {
+      return [];
     }
   }
 

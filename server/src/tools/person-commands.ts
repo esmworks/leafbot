@@ -44,6 +44,10 @@ export function personCommandTools(o: {
       ? `${t('personJob.cut')}\n${text.slice(-OUTPUT_MAX)}`
       : text || t('personJob.noOutput');
 
+  /** Where a server listens, as addresses on the person's computer. */
+  const where = (ports: number[] | undefined) =>
+    ports?.length ? ports.map((p) => `http://localhost:${p}`).join(', ') : t('personJob.noPorts');
+
   /** Whether the person must say yes on a card first; a refusal's words when it may not run at all. */
   const mayRun = async (
     command: string,
@@ -80,6 +84,7 @@ export function personCommandTools(o: {
         command: z.string().min(1).max(20_000),
         cwd: z.string().max(1000).optional(),
         wait_seconds: z.number().int().min(0).max(25).optional(),
+        keep_running: z.boolean().optional(),
       },
       async (a) => {
         // A rehearsal shows what would run; nothing runs on anyone's computer.
@@ -95,11 +100,14 @@ export function personCommandTools(o: {
         const secret = secretPlace(a.command, cwd);
         const may = await mayRun(a.command, cwd, secret);
         if (may.refused) return may.refused;
-        if (may.card) {
-          const input = { command: a.command, cwd, device: computer.device };
-          // A place keys are kept: this time only, no "always allow". After outside text it is still
-          // offered: the card shows the very command and folder it would keep, nothing wider.
-          const once = !!secret;
+        // A server that keeps running asks every time, even for a command allowed before: that yes
+        // was for a command that ends.
+        const keep = a.keep_running === true;
+        if (may.card || keep) {
+          const input = { command: a.command, cwd, device: computer.device, ...(keep && { keep }) };
+          // A place keys are kept, or a server: this time only, no "always allow". After outside text
+          // it is still offered: the card shows the very command and folder it would keep, nothing wider.
+          const once = !!secret || keep;
           const r = await s.approvals.ask({
             threadId: o.threadId,
             botId: o.bot.id,
@@ -139,8 +147,18 @@ export function personCommandTools(o: {
           command: a.command,
           cwd,
           waitMs: (a.wait_seconds ?? 20) * 1000,
+          ...(a.keep_running && { keep: true }),
         });
-        if ('error' in job) return failed(job.error);
+        if ('error' in job)
+          return a.keep_running && job.error === 'tooMany'
+            ? t('personJob.error.tooManyServers')
+            : failed(job.error);
+        if (a.keep_running && job.running)
+          return t(job.unsure ? 'personJob.unsure' : 'personJob.serving', {
+            id: job.id,
+            where: where(job.ports),
+            output: output(job.output),
+          });
         if (job.running && job.unsure) return t('personJob.unsure', { id: job.id });
         if (job.running) return t('personJob.started', { id: job.id, output: output(job.output) });
         return t(job.stopped ? 'personJob.stoppedResult' : 'personJob.result', {
@@ -166,7 +184,30 @@ export function personCommandTools(o: {
           row.status === 'done'
             ? t('personJob.exited', { code: String(row.exitCode ?? '?') })
             : t(`personJob.status.${row.status}`);
-        return t('personJob.statusLine', { id: row.id, how, output: output(row.tail) });
+        const listens =
+          row.status === 'running' && row.ports.length
+            ? `\n${t('personJob.listens', { where: where(row.ports) })}`
+            : '';
+        return t('personJob.statusLine', { id: row.id, how, output: output(row.tail) }) + listens;
+      },
+      'read',
+    ),
+    def(
+      'person_command_list',
+      {},
+      async () => {
+        const rows = await s.personJobs.list(o.person, o.bot.id);
+        if (!rows.length) return t('personJob.noneRunning');
+        return rows
+          .map((r) =>
+            t(r.keep ? 'personJob.listServer' : 'personJob.listCommand', {
+              id: r.id,
+              command: r.command.length > 200 ? `${r.command.slice(0, 200)}…` : r.command,
+              cwd: r.cwd,
+              where: where(r.ports),
+            }),
+          )
+          .join('\n');
       },
       'read',
     ),

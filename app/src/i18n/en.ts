@@ -441,6 +441,9 @@ export const en: Catalog<MessageKey> = {
   'bot.accountDefault': 'Default ({name})',
   'bot.accountDefaultLogin': "Default (the Claude login on the server's machine)",
   'bot.accountGone': 'The account chosen before was removed; this bot runs on the default account.',
+  'bot.backupAccounts': 'Backup accounts',
+  'bot.backupAccountsHint':
+    "When the bot's account hits its usage limit, is signed out or runs out of credit, the turn goes on with these, in this order. The bot comes back to its own account once that one works again.",
   'bot.reviewerHint':
     "Another model reads a mail about to go out, or a step about to send data out, while its card waits, and adds a line to the card when something looks wrong. It never decides and never holds the bot up. The step, with the mail's text, goes to the reviewer's provider too. A model of another family than the bot's own catches more. Each look is billed like a short message. The line shows in the app and on the phone; a chat app (Telegram, Slack…) shows it only if it came before the card was posted there.",
   'bot.reviewerOff': 'None',
@@ -1318,6 +1321,9 @@ export const en: Catalog<MessageKey> = {
   'personJob.where': '{device} · {cwd}',
   'personJob.noOutput': 'No output yet',
   'personJob.stop': 'Stop',
+  'personJob.server': 'Server on your computer',
+  'personJob.serverHint': 'Runs until it is stopped',
+  'personJob.listens': 'Address',
   'message.subagent': 'Subagent',
   'message.subagentSteps': { one: '1 step', other: '{count} steps' },
   'message.subagentState.running': 'working',
@@ -2942,6 +2948,21 @@ export const en: Catalog<MessageKey> = {
   'import.chat.noMatch': 'No chat came over: the Grok Bot app has no bot by this name.',
   'import.chat.ambiguous': 'No chat came over: several bots in the Grok Bot app have this name.',
   'import.chat.empty': 'No chat came over: the Grok Bot app has none saved for this bot.',
+  'whatsNew.title': "What's new",
+  'whatsNew.body': 'A few changes in this version worth knowing about.',
+  'whatsNew.close': 'Got it',
+  'whatsNew.item.backupAccounts.title': 'Backup Claude accounts',
+  'whatsNew.item.backupAccounts.body':
+    "When a bot's Claude account hits its usage limit, the turn can go on with another saved account in the same conversation. Pick them in the bot's settings, under Backup accounts.",
+  'whatsNew.item.planMeter.title': 'A plan meter that stays current',
+  'whatsNew.item.planMeter.body':
+    'The usage meter beside the chat now reads the plan when you look at it, without waiting for a bot to run and without spending anything.',
+  'whatsNew.item.devServers.title': 'Development servers on your computer',
+  'whatsNew.item.devServers.body':
+    'A bot can start a development server through the desktop app and leave it running. Its card shows the address it listens on, and it runs until you or the bot stop it.',
+  'whatsNew.item.ask.title': 'leafbot ask',
+  'whatsNew.item.ask.body':
+    'On a Linux server, a script can message a bot and wait for its reply with one command: leafbot ask --bot <name> --wait "…".',
   'grokMove.offer.title': 'Move from Grok Bot',
   'grokMove.offer.body': 'Bring your bots here, with their skills, routines, memories and chats.',
   'grokMove.offer.start': "Let's start",

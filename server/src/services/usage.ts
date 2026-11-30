@@ -219,12 +219,57 @@ export class UsageService {
 
   /**
    * Where the Claude accounts are known, set where the services are joined: the default account,
-   * and the account a bot runs on. Without it every Claude window reads as one plan.
+   * the account a bot runs on, and whether an account signs in with an API key. Without it every
+   * Claude window reads as one plan.
    */
   claudeAccounts: {
     defaultId(): Promise<string | null>;
     forBot(botId: string): Promise<string | null>;
+    isApiKey(accountId: string): Promise<boolean>;
   } | null = null;
+
+  /**
+   * Reads a Claude account's plan windows from a CLI started without a prompt (null: the machine's
+   * own login); null where it cannot be read. Set where the services are joined.
+   */
+  claudeRead: ((accountId: string | null) => Promise<PlanWindow[]>) | null = null;
+  private claudeAskedAt = new Map<string, number>();
+  private claudeReading = false;
+  private static readonly CLAUDE_EVERY_MS = 5 * 60_000;
+
+  /**
+   * Reads the plan windows of the Claude account a bot runs on (or the default account) when what
+   * is kept is older than a few minutes, so the meter is right before any turn runs. One CLI at a
+   * time, each account at most every few minutes, none for an API key (it has no plan windows).
+   * Never throws: whoever looks at the meter does not wait for it.
+   */
+  async refreshClaude(botId?: string): Promise<void> {
+    if (!this.claudeRead || this.claudeReading) return;
+    // Taken before the first wait, so a second look meanwhile neither starts a CLI nor frees the place.
+    this.claudeReading = true;
+    try {
+      const account = botId
+        ? ((await this.claudeAccounts?.forBot(botId)) ?? null)
+        : ((await this.claudeAccounts?.defaultId()) ?? null);
+      if (account && (await this.claudeAccounts?.isApiKey(account))) return;
+      const now = this.clock().getTime();
+      const key = account ?? '';
+      if (now - (this.claudeAskedAt.get(key) ?? 0) < UsageService.CLAUDE_EVERY_MS) return;
+      // A turn that just heard of the windows already told what a read would.
+      const kept = (await this.plan(false))?.windows ?? [];
+      const heard = kept
+        .filter((w) => planProviderOf(w) === 'claude' && (w.account ?? null) === account && w.seenAt)
+        .map((w) => Date.parse(w.seenAt!));
+      if (heard.length && now - Math.max(...heard) < UsageService.CLAUDE_EVERY_MS) return;
+      this.claudeAskedAt.set(key, now);
+      const windows = await this.claudeRead(account);
+      if (windows.length) await this.notePlan(account ? windows.map((w) => ({ ...w, account })) : windows);
+    } catch (err) {
+      console.warn(`Could not read the Claude plan's usage: ${String(err)}`);
+    } finally {
+      this.claudeReading = false;
+    }
+  }
 
   /**
    * A Claude window kept before there were accounts, or a plan read without one, belongs to the

@@ -320,6 +320,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     hasAuth: (provider) => services.keys.hasAuth(provider),
     customModel: (provider, id) => services.keys.customModel(provider, id),
     takesTools: (provider, id) => services.keys.takesTools(provider, id),
+    liveWindow: (provider, id, signal) => services.keys.liveWindow(provider, id, signal),
     webSearchUrl: config.webSearchUrl,
     hidden: [config.dataDir, process.env.CLAUDE_CONFIG_DIR].filter((d): d is string => !!d),
     // Read once a turn runs, after the startup check below has answered.
@@ -352,6 +353,9 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
 
   let claudeStatus: ServerInfo['claude'] = { status: 'unknown', detail: null };
   const claudeEngine = (): Engine => opts.engine ?? fake ?? claude;
+  // The plan meter reads a Claude account's windows with no turn running, when someone looks at it.
+  services.usage.claudeRead = async (account) =>
+    (await claudeEngine().planUsage?.(account ?? undefined)) ?? [];
   const checkClaude = async (probe = false): Promise<AccountStatus & { auth: ClaudeAuthKind }> => {
     const engine = claudeEngine();
     const r: AccountStatus =
@@ -448,10 +452,8 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     claudeStatus = { status: 'logged-out', detail: null };
     bus.refresh({ scope: 'info' });
   };
-  services.turns.onFinished(async (t, o) => {
-    if (!o.ok && o.kind === 'auth') await markSignedOut(t.botId);
-  });
-  // A backup model may carry the turn, so its outcome alone would hide the expired sign-in.
+  // Told by the turn, not read from its outcome: a backup model or account may carry the turn, which
+  // would hide the expired sign-in, and a backup account's own failed sign-in is not the bot's.
   services.turns.onSignedOut((botId) => void markSignedOut(botId).catch(() => {}));
 
   let shellSandbox: ServerInfo['shellSandbox'] = { status: 'unknown', detail: null };

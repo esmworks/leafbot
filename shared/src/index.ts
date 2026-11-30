@@ -1,4 +1,5 @@
 export * from './schemas.js';
+export * from './announcements';
 export * from './schedule.js';
 export * from './events.js';
 export * from './patch';

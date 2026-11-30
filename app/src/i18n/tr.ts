@@ -420,6 +420,9 @@ export const tr = {
   'bot.accountDefault': 'Varsayılan ({name})',
   'bot.accountDefaultLogin': 'Varsayılan (sunucunun makinesindeki Claude girişi)',
   'bot.accountGone': 'Önce seçilen hesap kaldırılmış; bu bot varsayılan hesapla çalışıyor.',
+  'bot.backupAccounts': 'Yedek hesaplar',
+  'bot.backupAccountsHint':
+    'Botun hesabı kullanım sınırına takılır, girişi düşer ya da bakiyesi biterse tur bunlarla, bu sırayla sürer. Kendi hesabı yeniden çalışınca bot ona döner.',
   'bot.reviewerHint':
     'Bir mail gitmek ya da bir adım veriyi dışarı göndermek üzereyken, kart beklerken başka bir model ona bakar; bir şey ters görünürse karta bir satır ekler. Hiçbir zaman karar vermez, botu bekletmez. Adım, mailin metniyle birlikte denetçinin sağlayıcısına da gider. Botun kendisinden farklı aileden bir model daha çok şey yakalar. Her bakış kısa bir mesaj kadar ücretlenir. Satır uygulamada ve telefonda görünür; sohbet uygulamaları (Telegram, Slack…) yalnızca kart oraya gönderilmeden önce geldiyse gösterir.',
   'bot.reviewerOff': 'Yok',
@@ -1281,6 +1284,9 @@ export const tr = {
   'personJob.where': '{device} · {cwd}',
   'personJob.noOutput': 'Henüz çıktı yok',
   'personJob.stop': 'Durdur',
+  'personJob.server': 'Bilgisayarında sunucu',
+  'personJob.serverHint': 'Durdurulana kadar çalışır',
+  'personJob.listens': 'Adres',
   'message.subagent': 'Alt ajan',
   'message.subagentSteps': '{count} adım',
   'message.subagentState.running': 'çalışıyor',
@@ -2890,6 +2896,21 @@ export const tr = {
   'import.chat.noMatch': 'Sohbet gelmedi: Grok Bot uygulamasında bu adla bir bot yok.',
   'import.chat.ambiguous': 'Sohbet gelmedi: Grok Bot uygulamasında bu adla birden fazla bot var.',
   'import.chat.empty': 'Sohbet gelmedi: Grok Bot uygulamasında bu bot için kayıtlı sohbet yok.',
+  'whatsNew.title': 'Yenilikler',
+  'whatsNew.body': 'Bu sürümde bilmeye değer birkaç değişiklik.',
+  'whatsNew.close': 'Anladım',
+  'whatsNew.item.backupAccounts.title': 'Yedek Claude hesapları',
+  'whatsNew.item.backupAccounts.body':
+    'Bir botun Claude hesabı kullanım sınırına takılınca tur, aynı sohbette kayıtlı başka bir hesapla sürebilir. Botun ayarlarında Yedek hesaplar altından seç.',
+  'whatsNew.item.planMeter.title': 'Güncel kalan plan göstergesi',
+  'whatsNew.item.planMeter.body':
+    'Sohbetin yanındaki kullanım göstergesi artık bir botun çalışmasını beklemeden, baktığında ve hiçbir şey harcamadan planı okuyor.',
+  'whatsNew.item.devServers.title': 'Bilgisayarında geliştirme sunucuları',
+  'whatsNew.item.devServers.body':
+    'Bir bot masaüstü uygulaması üzerinden bir geliştirme sunucusu başlatıp açık bırakabilir. Kartı dinlediği adresi gösterir; sen ya da bot durdurana kadar çalışır.',
+  'whatsNew.item.ask.title': 'leafbot ask',
+  'whatsNew.item.ask.body':
+    'Linux sunucusunda bir betik, tek komutla bir bota yazıp cevabını bekleyebilir: leafbot ask --bot <ad> --wait "…".',
   'grokMove.offer.title': "Grok Bot'tan taşının",
   'grokMove.offer.body': 'Botlarınızı becerileri, rutinleri, hafızaları ve sohbetleriyle buraya getirin.',
   'grokMove.offer.start': 'Başlayalım',

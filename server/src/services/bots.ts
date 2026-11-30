@@ -89,10 +89,31 @@ export class BotService {
     return { bot, made: true };
   }
 
+  /**
+   * A bot's line of backup accounts as it is kept: Claude accounts that exist, each once, without
+   * the bot's own account (it is tried first anyway). Another engine has none.
+   */
+  private async backups(list: string[] | undefined, engine: string, own: string | null) {
+    if (!list?.length || engine !== 'claude') return [];
+    const unique = [...new Set(list)].filter((id) => id !== own);
+    if (!unique.length) return [];
+    const rows = await this.ctx.db
+      .select({ id: schema.aiAccounts.id })
+      .from(schema.aiAccounts)
+      .where(and(inArray(schema.aiAccounts.id, unique), eq(schema.aiAccounts.provider, 'claude')));
+    const known = new Set(rows.map((r) => r.id));
+    if (unique.some((id) => !known.has(id))) throw new HttpError(400, 'error.backupAccount');
+    return unique;
+  }
+
   /** A new bot of `ownerUserId`'s, shared with nobody else yet. */
   async create(input: BotCreate, ownerUserId: string = OWNER_ID): Promise<Bot> {
     if (input.groupId) await this.getGroup(input.groupId);
     this.checkProjectDir(input.projectDir);
+    input = {
+      ...input,
+      backupAccounts: await this.backups(input.backupAccounts, input.engine, input.account),
+    };
     const [last] = await this.ctx.db.select({ n: max(schema.bots.position) }).from(schema.bots);
     // A new bot goes to the end of its section; managers start out pinned.
     const [row] = await this.ctx.db
@@ -128,6 +149,15 @@ export class BotService {
     if (patch.projectDir !== undefined && patch.projectDir !== before.projectDir)
       this.checkProjectDir(patch.projectDir);
     const leaves = !!patch.engine && patch.engine !== before.engine;
+    if (patch.backupAccounts !== undefined)
+      patch = {
+        ...patch,
+        backupAccounts: await this.backups(
+          patch.backupAccounts,
+          patch.engine ?? before.engine,
+          patch.account !== undefined ? patch.account : (before.account ?? null),
+        ),
+      };
     const row = await this.ctx.db.transaction(async (tx) => {
       if (leaves) await this.leaveEngine(tx, id);
       const [saved] = await tx
@@ -136,6 +166,7 @@ export class BotService {
           ...patch,
           // An account belongs to one provider: a bot that moves to another engine starts on its default.
           ...(leaves && patch.account === undefined && { account: null }),
+          ...(leaves && patch.backupAccounts === undefined && { backupAccounts: [] }),
           ...(relinked && {
             instructionsPending: null,
             instructionsDocHash: null,

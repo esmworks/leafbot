@@ -162,6 +162,11 @@ export interface TurnRequest {
   turnId: string;
   threadId: string;
   botId: string;
+  /**
+   * The saved AI account this run uses in place of the one the bot chose: the next account in the
+   * bot's backup list, after the one before it hit its limit or was refused. Unset uses the bot's own.
+   */
+  account?: string;
   model: string;
   /** How hard the model thinks; unset leaves it to the model. API-key models use it when they reason. */
   effort?: Effort;
@@ -610,6 +615,11 @@ export interface Engine {
   /** The login check plus one real request, after the credential changed. */
   probe?(accountId?: string): Promise<AccountStatus>;
   models?(): Promise<ClaudeModel[]>;
+  /**
+   * The plan's usage windows of an account, asked of a CLI started for it with no prompt, so no
+   * model turn runs; empty where the account cannot tell (an API key, a CLI without the question).
+   */
+  planUsage?(accountId?: string): Promise<PlanWindow[]>;
   /** One short request to a `provider/model` with its stored key, before a bot uses it. */
   testModel?(model: string, locale: Locale): Promise<ModelTest>;
   /** Looks at one routine run with a small model before the bot starts on it. */

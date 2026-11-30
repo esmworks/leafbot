@@ -3,6 +3,7 @@ import {
   MAC_JOB_MAX_MS,
   MAC_JOB_TAIL,
   MAC_JOBS_MAX,
+  MAC_SERVICES_MAX,
   MacJobEvent,
   MacJobsSnapshot,
   stripAnsi,
@@ -21,6 +22,11 @@ type Row = typeof schema.personJobs.$inferSelect;
 const CARD_EVERY_MS = 10_000;
 /** How long past the computer's own limit a job may stay running here before it counts as lost. */
 const LOST_AFTER_MS = MAC_JOB_MAX_MS + 10 * 60_000;
+/**
+ * How long a server meant to keep running may run before it is stopped: a server forgotten, or one
+ * whose computer never came back to say it ended, would otherwise hold one of the few places for good.
+ */
+const SERVER_MAX_MS = 7 * 24 * 60 * 60_000;
 /** How long the answer to a run may take beyond the wait: the computer may first ask its person. */
 const RUN_SLACK_MS = 60_000;
 /**
@@ -32,7 +38,7 @@ const REFUSALS = new Set(['refused', 'tooMany', 'noFolder', 'commandsOff', 'badR
 /** What starting a command came to. */
 export type JobStart =
   | { error: string }
-  | { id: string; running: true; output: string; unsure?: boolean }
+  | { id: string; running: true; output: string; unsure?: boolean; ports?: number[] }
   | {
       id: string;
       running: false;
@@ -82,6 +88,8 @@ export class PersonJobService {
       tail: r.tail,
       startedAt: r.startedAt.toISOString(),
       endedAt: r.endedAt?.toISOString() ?? null,
+      ...(r.keep && { keep: true }),
+      ...(r.ports.length && { ports: r.ports }),
     };
   }
 
@@ -94,12 +102,35 @@ export class PersonJobService {
     return r ?? null;
   }
 
-  private async running(userId: string): Promise<number> {
+  /** How many of the person's jobs of one kind run: commands, or servers meant to keep running. */
+  private async running(userId: string, keep: boolean): Promise<number> {
     const [r] = await this.ctx.db
       .select({ n: sql<number>`count(*)::int` })
       .from(schema.personJobs)
-      .where(and(eq(schema.personJobs.userId, userId), eq(schema.personJobs.status, 'running')));
+      .where(
+        and(
+          eq(schema.personJobs.userId, userId),
+          eq(schema.personJobs.status, 'running'),
+          eq(schema.personJobs.keep, keep),
+        ),
+      );
     return r?.n ?? 0;
+  }
+
+  /** What a bot left running on the person's computers, newest first: what it can look at or stop. */
+  async list(userId: string, botId: string): Promise<Row[]> {
+    return this.ctx.db
+      .select()
+      .from(schema.personJobs)
+      .where(
+        and(
+          eq(schema.personJobs.userId, userId),
+          eq(schema.personJobs.botId, botId),
+          eq(schema.personJobs.status, 'running'),
+        ),
+      )
+      .orderBy(sql`${schema.personJobs.startedAt} desc`)
+      .limit(20);
   }
 
   /** Runs `command` on the person's computer, its card in the conversation, waiting up to `waitMs`. */
@@ -112,8 +143,12 @@ export class PersonJobService {
     command: string;
     cwd: string;
     waitMs: number;
+    /** A server meant to keep running: no time limit, its own count, and no waking when it ends. */
+    keep?: boolean;
   }): Promise<JobStart> {
-    if ((await this.running(o.userId)) >= MAC_JOBS_MAX) return { error: 'tooMany' };
+    const keep = o.keep === true;
+    if ((await this.running(o.userId, keep)) >= (keep ? MAC_SERVICES_MAX : MAC_JOBS_MAX))
+      return { error: 'tooMany' };
     const id = newId();
     const now = this.clock();
     const [row] = await this.ctx.db
@@ -127,6 +162,7 @@ export class PersonJobService {
         command: o.command,
         cwd: o.cwd,
         startedAt: now,
+        keep,
       })
       .returning();
     const { message } = await this.services.threads.addMessage({
@@ -142,7 +178,15 @@ export class PersonJobService {
       .set({ messageId: message.id })
       .where(eq(schema.personJobs.id, id));
     const r = await o.computer.ask(
-      { op: 'run', id, command: o.command, cwd: o.cwd, bot: o.bot.name, waitMs: o.waitMs },
+      {
+        op: 'run',
+        id,
+        command: o.command,
+        cwd: o.cwd,
+        bot: o.bot.name,
+        waitMs: o.waitMs,
+        ...(keep && { keep }),
+      },
       o.waitMs + RUN_SLACK_MS,
     );
     const error = typeof r.error === 'string' ? r.error : 'failed';
@@ -174,6 +218,15 @@ export class PersonJobService {
         }),
       );
       return { id, running: false, exitCode, stopped, output, truncated: r.truncated === true };
+    }
+    const ports = Array.isArray(r.ports)
+      ? r.ports.filter((p): p is number => Number.isInteger(p)).slice(0, 10)
+      : [];
+    if (keep) {
+      // A server goes on by design: its card shows where it listens, and nothing wakes when it ends
+      // (it ends when someone stops it).
+      if (ports.length) await this.serial(id, () => this.notePorts(id, o.userId, ports));
+      return { id, running: true, output, ports };
     }
     // Going on after the wait: its end wakes the bot. Unless it ended in between, told by an event.
     const [waking] = await this.ctx.db
@@ -262,8 +315,32 @@ export class PersonJobService {
     await this.serial(parsed.data.id, () => this.told(userId, parsed.data));
   }
 
+  /** Keeps the ports a server named and shows them on its card at once. */
+  private async notePorts(id: string, userId: string, ports: number[]) {
+    const [row] = await this.ctx.db
+      .update(schema.personJobs)
+      .set({ ports })
+      .where(
+        and(
+          eq(schema.personJobs.id, id),
+          eq(schema.personJobs.userId, userId),
+          eq(schema.personJobs.status, 'running'),
+        ),
+      )
+      .returning();
+    if (row) await this.showCard(row);
+  }
+
   private async told(userId: string, e: MacJobEvent) {
     const tail = stripAnsi(e.tail).slice(-MAC_JOB_TAIL);
+    if (e.ports?.length) {
+      const [had] = await this.ctx.db
+        .select({ ports: schema.personJobs.ports })
+        .from(schema.personJobs)
+        .where(and(eq(schema.personJobs.id, e.id), eq(schema.personJobs.userId, userId)))
+        .limit(1);
+      if (had && had.ports.join() !== e.ports.join()) await this.notePorts(e.id, userId, e.ports);
+    }
     if (!e.running) {
       await this.end(e.id, userId, {
         status: e.stopped ? 'stopped' : 'done',
@@ -314,19 +391,43 @@ export class PersonJobService {
 
   /** Jobs past the computer's own time limit that never said how they ended: the computer went away. */
   async sweep() {
+    const now = this.clock().getTime();
+    const servers = await this.ctx.db
+      .select({ id: schema.personJobs.id, userId: schema.personJobs.userId })
+      .from(schema.personJobs)
+      .where(
+        and(
+          eq(schema.personJobs.status, 'running'),
+          eq(schema.personJobs.keep, true),
+          lt(schema.personJobs.startedAt, new Date(now - SERVER_MAX_MS)),
+        ),
+      );
+    // Its computer stops it when it is there; when none is, it counts as lost (see `stop`).
+    for (const r of servers) await this.stop(r.id, r.userId).catch(() => false);
     const rows = await this.ctx.db
       .select({ id: schema.personJobs.id, userId: schema.personJobs.userId, tail: schema.personJobs.tail })
       .from(schema.personJobs)
       .where(
         and(
           eq(schema.personJobs.status, 'running'),
-          lt(schema.personJobs.startedAt, new Date(this.clock().getTime() - LOST_AFTER_MS)),
+          // A server has no time limit on the computer; the computer's own list tells of its end.
+          eq(schema.personJobs.keep, false),
+          lt(schema.personJobs.startedAt, new Date(now - LOST_AFTER_MS)),
         ),
       );
     for (const r of rows)
       await this.serial(r.id, () =>
         this.end(r.id, r.userId, { status: 'lost', exitCode: null, tail: r.tail }),
       );
+  }
+
+  /** Stops every job a bot left running on people's computers: the bot is being deleted. */
+  async stopForBot(botId: string): Promise<void> {
+    const rows = await this.ctx.db
+      .select({ id: schema.personJobs.id, userId: schema.personJobs.userId })
+      .from(schema.personJobs)
+      .where(and(eq(schema.personJobs.botId, botId), eq(schema.personJobs.status, 'running')));
+    for (const r of rows) await this.stop(r.id, r.userId).catch(() => false);
   }
 
   /** Asks the person's computers to stop a job of theirs; false when it is not running. */

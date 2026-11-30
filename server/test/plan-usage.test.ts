@@ -206,6 +206,42 @@ describe('Claude planının kullanım pencereleri', () => {
       expect(asked).toBe(2);
     });
 
+    it('Claude planını tur olmadan okur: hesap başına seyrek, yeni duyulanı tekrar sormaz, API anahtarını hiç', async () => {
+      const asked: (string | null)[] = [];
+      t.services.usage.claudeRead = async (account) => {
+        asked.push(account);
+        return [{ kind: 'five_hour', used: 0.4, resetsAt: '2026-11-18T02:00:00.000Z' }];
+      };
+      await t.services.usage.refreshClaude();
+      await t.services.usage.refreshClaude();
+      expect(asked).toEqual([null]);
+      expect((await t.services.usage.plan())?.windows.map((w) => w.used)).toEqual([0.4]);
+
+      // A turn heard of the windows a minute ago: nothing is asked.
+      t.now.value = new Date('2026-11-18T00:10:00.000Z');
+      await t.services.usage.notePlan([
+        { kind: 'five_hour', used: 0.5, resetsAt: '2026-11-18T02:00:00.000Z' },
+      ]);
+      t.now.value = new Date('2026-11-18T00:11:00.000Z');
+      await t.services.usage.refreshClaude();
+      expect(asked).toEqual([null]);
+      t.now.value = new Date('2026-11-18T00:20:00.000Z');
+      await t.services.usage.refreshClaude();
+      expect(asked).toEqual([null, null]);
+
+      // An account that signs in with an API key has no plan windows to read.
+      const key = await t.services.accounts.add(
+        'claude',
+        'Anahtar',
+        JSON.stringify({ kind: 'apiKey', value: 'sk-ant-api03-deneme' }),
+      );
+      const bot = await t.bot({ account: key.id });
+      t.now.value = new Date('2026-11-18T01:00:00.000Z');
+      await t.services.usage.refreshClaude(bot.id);
+      expect(asked).toEqual([null, null]);
+      t.services.usage.claudeRead = null;
+    });
+
     it('aynı anda çalışacak tur sayısını ayardan alır, 0 sunucunun sayısıdır', async () => {
       let report = (await t.api<UsageReport>('GET', '/api/usage?days=7')).body;
       expect(report.parallel?.max).toBe(0);

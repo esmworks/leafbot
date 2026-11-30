@@ -1034,6 +1034,8 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if ((await s.bots.get(id)).archivedAt) await s.rooms.removeBot(id);
     // Work started after it was archived (a queued run, say) ends before its rows go.
     await s.turns.stopBots([id], 'archived');
+    // Servers it left running on people's computers stop with it; nothing else would stop them.
+    await s.personJobs.stopForBot(id).catch(() => {});
     await s.bots.purge(id);
     await s.ctx.browser.close(id).catch(() => {});
     // Its folders go with it: files, conversations, the browser profile.
@@ -1123,8 +1125,12 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   // The plan's windows alone, for the meter beside the chat: everyone who talks with a Claude bot
   // spends the same plan, and its limit warnings already reach their conversations.
   // With `bot`, the Claude windows are those of the account that bot runs on.
+  // What is kept older than a few minutes is read again in the background, with no turn running;
+  // the meter hears of the new windows through the realtime refresh.
   app.get('/api/usage/plan', async (req) => {
     const q = z.object({ bot: z.string().min(1).max(64).optional() }).parse(req.query);
+    const bot = q.bot ? await s.bots.get(q.bot).catch(() => null) : null;
+    if (!q.bot || bot?.engine === 'claude') void s.usage.refreshClaude(bot?.id);
     return { plan: (await s.usage.plan(true, q.bot)) ?? null };
   });
   app.get('/api/today', async (req) => {
