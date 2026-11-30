@@ -1172,9 +1172,6 @@ export const en: Catalog<MessageKey> = {
   'bots.signIn.failed.failed': "The browser couldn't be opened. Try again.",
   'bots.pick': 'Pick the server to open.',
   'bots.none': 'Your account has no server yet.',
-  'bots.signInOffer':
-    "Sign in with your Leaf Bot account to reach these bots from the web, the phone app and the Chrome extension, and to see the account's other servers.",
-  'bots.signIn.notNow': 'Not now',
   'bots.addServer': 'Add a server',
   'bots.addByCommand': 'Install with a command',
   'bots.connecting': 'Connecting to {name}…',
@@ -2637,10 +2634,6 @@ export const en: Catalog<MessageKey> = {
   'connection.version': 'Version',
   'connection.logoutHere': 'Sign out on this device',
   'connection.logout': 'Sign out',
-  'connection.signIn': 'Sign in',
-  'connection.signInLabel': 'Not signed in to a Leaf Bot account',
-  'connection.signInHint':
-    "This computer works without an account. Signing in is for reaching your bots from elsewhere (the web, the phone, the Chrome extension), for your account's other servers, for inviting people and for offering this computer to another server's bots.",
   'connection.thisComputer': 'This computer',
   'connection.openAccount': 'Open',
   'connection.addServer': 'Add a server',

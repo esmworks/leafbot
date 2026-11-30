@@ -1133,9 +1133,6 @@ export const tr = {
   'bots.signIn.failed.failed': 'Tarayıcı açılamadı. Yeniden deneyin.',
   'bots.pick': 'Açmak istediğiniz sunucuyu seçin.',
   'bots.none': 'Hesabınızda henüz bir sunucu yok.',
-  'bots.signInOffer':
-    "Bu botlara web'den, telefon uygulamasından ve Chrome eklentisinden ulaşmak ve hesabınızdaki diğer sunucuları görmek için Leaf Bot hesabınızla giriş yapın.",
-  'bots.signIn.notNow': 'Şimdi değil',
   'bots.addServer': 'Sunucu ekle',
   'bots.addByCommand': 'Komutla kur',
   'bots.connecting': '{name} sunucusuna bağlanılıyor…',
@@ -2607,10 +2604,6 @@ export const tr = {
   'connection.version': 'Sürüm',
   'connection.logoutHere': 'Bu cihazda oturumu kapat',
   'connection.logout': 'Çıkış',
-  'connection.signIn': 'Giriş yap',
-  'connection.signInLabel': 'Leaf Bot hesabına giriş yapılmadı',
-  'connection.signInHint':
-    'Bu bilgisayar hesap olmadan da çalışır. Giriş yapmak; botlarınıza başka yerlerden (web, telefon, Chrome eklentisi) ulaşmak, hesabınızdaki diğer sunucular, insanları davet etmek ve bu bilgisayarı başka bir sunucunun botlarına sunmak içindir.',
   'connection.thisComputer': 'Bu bilgisayar',
   'connection.openAccount': 'Aç',
   'connection.addServer': 'Sunucu ekle',

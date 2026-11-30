@@ -24,11 +24,6 @@ export interface ServerHost {
   add(): void;
   /** Reads the list from the account again, as one may have been added since the page read it. */
   refresh(): void;
-  /**
-   * Signed out of the account (the desktop app works without one): opens the sign-in in place.
-   * Missing while signed in, and on the website, whose page needs the account to exist at all.
-   */
-  signIn?(): void;
 }
 
 export const useServerHost = create<{ host: ServerHost | null }>(() => ({ host: null }));
@@ -42,8 +37,6 @@ export interface ServerSwitch {
   choose?(id: string): void;
   add?(): void;
   refresh?(): void;
-  /** Present while no account is signed in: what only the account does is one sign-in away. */
-  signIn?(): void;
 }
 
 export function useServerSwitch(): ServerSwitch {
@@ -59,7 +52,6 @@ export function useServerSwitch(): ServerSwitch {
       choose: host.choose,
       add: host.add,
       refresh: host.refresh,
-      ...(host.signIn ? { signIn: host.signIn } : {}),
     };
   }
 

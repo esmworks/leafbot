@@ -17,7 +17,6 @@ import {
   UserRound,
   Server,
   Folder,
-  LogIn,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { pageMark } from '@/lib/launchMarks';
@@ -673,12 +672,6 @@ function AccountMenu({
             <Server className="size-4" />
             <span className="min-w-0 truncate">{sw.name}</span>
           </DropdownMenuLabel>
-        )}
-        {sw.signIn && (
-          <DropdownMenuItem onSelect={sw.signIn} className="gap-2">
-            <LogIn className="text-muted-foreground" />
-            {t('connection.signIn')}
-          </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => openSettings('profile')} className="gap-2">

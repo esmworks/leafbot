@@ -29,7 +29,6 @@ version is 0.x, a minor release may change the data format or the API; the serve
   id, with password fields left to the person. The Linux app ships the open-source cua-driver (MIT, pinned and
   checked by SHA-256 at build time) for this. A Wayland session says it is not supported yet, and teaching a bot a
   task by doing it once is not available on Linux.
-
 - Coding agents added from the registry keep themselves up to date. When the server starts and then every hour, it
   looks for newer versions of the agents already added and installs one in the background, with the same checks as
   an install you ask for (no install scripts, size and time limits). The agent switches to it only once the install
@@ -39,14 +38,6 @@ version is 0.x, a minor release may change the data format or the API; the serve
   found on the PATH are not touched.
 
 ### Changed
-
-- The desktop app no longer asks for a Leaf Bot account before it opens anything. It starts its own server and opens
-  "This computer" with no account, offline too; saved apps, the quick window and the strip work without one. The
-  account is for reaching the bots from elsewhere (the web, the phone app, the Chrome extension), for the account's
-  other servers, for inviting people and for offering this computer to another server's bots: the bots page, the
-  sidebar menu and the connection settings offer "Sign in" in place. Signing in links this computer's server as before,
-  and signing out returns to the local-only state without stopping the server. A computer set not to run a server of
-  its own still asks for the sign-in first.
 
 - A bot on a coding agent of the computer answers whoever may talk with it, like any other bot: the people it is
   shared with, team conversations, routines (scheduled, webhook and event ones), other bots handing it work and
