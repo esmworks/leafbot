@@ -120,7 +120,6 @@ export function wallState(look: PageLook): WallState {
   if (has('blockPage') && /blocked|error 10(?:0[0-9]|20)|access denied/i.test(words)) return 'blocked';
   if (/incapsula incident id/i.test(words)) return 'blocked';
   if (/^access denied/i.test(look.title) && /reference #\s*\d+/i.test(look.text)) return 'blocked';
-  if ((look.status === 403 || look.status === 429) && look.text.length < 3000) return 'blocked';
   if (BLOCKED.test(look.title) && look.text.length < 1500) return 'blocked';
 
   // A challenge a person answers; a puzzle always is one, a widget only while it has no token.
@@ -141,6 +140,9 @@ export function wallState(look: PageLook): WallState {
   if (has('puzzleDocument') && brief) return 'checking';
   if (has('waitingBox') && brief) return 'checking';
   if (brief && (WAITING.test(words) || WAITING_TITLE.test(look.title))) return 'checking';
+  // A refusal by its status alone, read last: the checks themselves come with a 403 too (a waiting
+  // page, a held-down card), and a check read as a refusal is handed to the person untried.
+  if ((look.status === 403 || look.status === 429) && look.text.length < 3000) return 'blocked';
   return 'clear';
 }
 
