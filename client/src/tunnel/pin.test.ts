@@ -26,6 +26,8 @@ describe('the server key pins', () => {
     const store = createPinStore(memory());
     await store.pin('a1', 's1', key(1));
     expect(await store.check('a1', 's1', key(1))).toEqual({ status: 'same' });
+    expect(await store.pinned('a1', 's1')).toBe(key(1));
+    expect(await store.pinned('a1', 's2')).toBeNull();
     expect(await store.check('a1', 's2', key(2))).toEqual({ status: 'first' });
     expect(await store.check('a2', 's1', key(2))).toEqual({ status: 'first' });
   });

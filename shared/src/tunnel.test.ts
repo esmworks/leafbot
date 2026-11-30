@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   CtlToClient,
+  serverPinOfLink,
+  withServerPin,
   encodeRt,
   hostProofMessage,
   MAX_MESSAGE,
@@ -172,5 +174,25 @@ describe('host proof', () => {
       hostProofMessage({ clientFingerprint: 'sha-256 aa', serverFingerprint: 'sha-256 bb', cnonce: 'cn' }),
     );
     expect(m).toBe('leafbot-tunnel-host-v1\nsha-256 AA\nsha-256 BB\ncn');
+  });
+});
+
+describe('the server pin a connect link carries', () => {
+  const hkey = 'A'.repeat(43);
+
+  it('is added to the link and read back', () => {
+    const link = withServerPin('leafbot://connect?code=ABCDE-FGHJK', 'srv_1', hkey);
+    expect(link).toBe(`leafbot://connect?code=ABCDE-FGHJK&server=srv_1&hkey=${hkey}`);
+    expect(serverPinOfLink(link)).toEqual({ serverId: 'srv_1', hkey });
+    expect(withServerPin('leafbot://connect', 'srv_1', hkey)).toBe(
+      `leafbot://connect?server=srv_1&hkey=${hkey}`,
+    );
+  });
+
+  it('is absent from a plain link and refused when malformed', () => {
+    expect(serverPinOfLink('leafbot://connect?code=ABCDE-FGHJK')).toBeNull();
+    expect(serverPinOfLink('leafbot://connect?server=s&hkey=short')).toBeNull();
+    expect(serverPinOfLink(`leafbot://connect?server=a%20b&hkey=${hkey}`)).toBeNull();
+    expect(serverPinOfLink(`leafbot://connect?server=%E0&hkey=${hkey}`)).toBeNull();
   });
 });

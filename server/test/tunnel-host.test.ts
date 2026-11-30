@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { eq } from 'drizzle-orm';
 import { WebSocketServer } from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { serverPinOfLink } from '@leafbot/shared/tunnel';
 import { schema } from '../src/db';
 import { AccountHost, claimMessage } from '../src/tunnel/host';
 import type { RtcConnection } from '../src/tunnel/signal';
@@ -297,11 +298,13 @@ describe('linking the server to an account', () => {
       { method: 'DELETE', userId: 'acct_member_01', body: null },
       { method: 'DELETE', userId: 'acct_gone_0001', body: null },
     ]);
-    expect(await h.phoneCode()).toEqual({
-      code: 'ABCDE-FGHJK',
-      expiresAt: 99,
-      url: 'leafbot://connect?code=ABCDE-FGHJK',
-    });
+    const made = await h.phoneCode();
+    expect(made).toMatchObject({ code: 'ABCDE-FGHJK', expiresAt: 99 });
+    // The link names this server and its key, which the account's claim also holds.
+    const pin = serverPinOfLink(made.url);
+    expect(pin).not.toBeNull();
+    expect(made.url.startsWith('leafbot://connect?code=ABCDE-FGHJK&server=')).toBe(true);
+    expect(pin).toEqual({ serverId: account.claims.at(-1)!.hostId, hkey: account.claims.at(-1)!.publicKey });
   });
 
   it('says why the account would not send an invite', async () => {

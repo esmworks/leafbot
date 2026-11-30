@@ -403,3 +403,36 @@ export function hostProofMessage(p: {
 export function ed25519ThumbprintInput(x: string): string {
   return `{"crv":"Ed25519","kty":"OKP","x":"${x}"}`;
 }
+
+/**
+ * A connect code's link with the server's own id and key added (`&server=…&hkey=…`), for a QR code
+ * shown by that server or on a page already connected to it. The phone that scans it learns the key
+ * from the screen in front of it instead of from the account service. A reader that does not know the
+ * two fields ignores them.
+ */
+export function withServerPin(link: string, serverId: string, hkey: string): string {
+  const [base, hash] = link.split('#', 2) as [string, string | undefined];
+  const added = `server=${encodeURIComponent(serverId)}&hkey=${encodeURIComponent(hkey)}`;
+  return `${base}${base.includes('?') ? '&' : '?'}${added}${hash === undefined ? '' : `#${hash}`}`;
+}
+
+/** The server id and key a link carries (see `withServerPin`), or null when it has none or they are malformed. */
+export function serverPinOfLink(link: string): { serverId: string; hkey: string } | null {
+  const query = /\?([^#]*)/.exec(link)?.[1];
+  if (!query) return null;
+  let serverId: string | null = null;
+  let hkey: string | null = null;
+  for (const pair of query.split('&')) {
+    const [k, v = ''] = pair.split('=');
+    try {
+      if (k === 'server') serverId = decodeURIComponent(v);
+      else if (k === 'hkey') hkey = decodeURIComponent(v);
+    } catch {
+      return null;
+    }
+  }
+  // An Ed25519 public key is 32 bytes: 43 base64url characters.
+  if (!serverId || !/^[A-Za-z0-9_-]{1,100}$/.test(serverId) || !hkey || !/^[A-Za-z0-9_-]{43}$/.test(hkey))
+    return null;
+  return { serverId, hkey };
+}

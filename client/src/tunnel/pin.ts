@@ -50,6 +50,8 @@ function parse(text: string | null): Pins {
 }
 
 export interface PinStore {
+  /** The key pinned for the server, or null when none is. */
+  pinned(account: string, serverId: string): Promise<string | null>;
   check(account: string, serverId: string, hkey: string): Promise<PinVerdict>;
   /** Pins `hkey` for the server, replacing one that was there. */
   pin(account: string, serverId: string, hkey: string): Promise<void>;
@@ -72,6 +74,7 @@ export function createPinStore(storage: PinStorage): PinStore {
   const save = (pins: Pins) => storage.write(JSON.stringify(pins)).catch(() => undefined);
 
   return {
+    pinned: (account, serverId) => run(async () => (await load())[account]?.[serverId] ?? null),
     check: (account, serverId, hkey) =>
       run(async (): Promise<PinVerdict> => {
         const pinned = (await load())[account]?.[serverId];

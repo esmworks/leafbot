@@ -3,14 +3,26 @@ import { Loader2, Smartphone } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { withServerPin } from '@leafbot/shared/tunnel';
 import { account } from '@/bots/account';
+import { pins } from '@/bots/pins';
 import { Button } from '@/components/ui/button';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
+import { useServerHost } from '@/lib/serverSwitch';
 import { viaAccount } from '@/lib/transport';
 import { Card, Row } from './SettingsPage';
 
 type Code = { code: string; expiresAt: number; url: string; image: string };
+
+/** The code's link with the key this browser pinned for the server shown, when it has one. */
+async function withPinnedKey(url: string): Promise<string> {
+  const scope = account.pinScope();
+  const current = useServerHost.getState().host?.servers.find((s) => s.current);
+  if (!scope || !current) return url;
+  const hkey = await pins.pinned(scope, current.id);
+  return hkey ? withServerPin(url, current.id, hkey) : url;
+}
 
 /**
  * Signs a phone in to the person's Leaf Bot account: a one-time code shown as a QR code, which the
@@ -26,6 +38,10 @@ export function ConnectPhone({ owner }: { owner: boolean }) {
   const make = useMutation({
     mutationFn: async () => {
       const c = tunnel ? await account.connectCode() : await api.phoneCode();
+      // Through the account, this page is connected to a server whose key it pinned: the QR code
+      // carries it, so the phone does not take it from the account service. The server's own page
+      // gets its link with the key from the server.
+      if (tunnel) c.url = await withPinnedKey(c.url);
       const image = await QRCode.toDataURL(c.url, { margin: 1, width: 240, errorCorrectionLevel: 'M' });
       return { ...c, image };
     },
