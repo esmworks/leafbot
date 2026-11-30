@@ -17,6 +17,16 @@ version is 0.x, a minor release may change the data format or the API; the serve
   by kind, queue sizes, the server's own data checks, uptime, memory and CPU, and no conversations, names, files,
   addresses or emails; a last pass drops any text that looks like a path, URL, email, IP address or secret.
 
+### Changed
+
+- The desktop app no longer asks for a Leaf Bot account before it opens anything. It starts its own server and opens
+  "This computer" with no account, offline too; saved apps, the quick window and the strip work without one. The
+  account is for reaching the bots from elsewhere (the web, the phone app, the Chrome extension), for the account's
+  other servers, for inviting people and for offering this computer to another server's bots: the bots page, the
+  sidebar menu and the connection settings offer "Sign in" in place. Signing in links this computer's server as before,
+  and signing out returns to the local-only state without stopping the server. A computer set not to run a server of
+  its own still asks for the sign-in first.
+
 ### Fixed
 
 - The desktop app shows a bot's live pages, saved apps and connected apps' views on this computer's own server again,

@@ -185,13 +185,16 @@ on.
    `.AppImage` or `.deb` for Linux. On Linux, also install `bubblewrap` and `socat` (the bots' shell sandbox) and
    `poppler-utils` (reading PDFs); the `.deb` recommends them. On a Mac, `brew install poppler` lets the bots read
    PDFs.
-2. Open Leaf Bot. It asks you to sign in with your Leaf Bot account before it opens anything: your email and the
-   6-digit code mailed to it. It then starts its own server on this computer, links it to the account and lists it
-   first, as "This computer", above the account's other servers, all in the same window. Once signed in, the app
-   stays signed in, and opens this computer's server even while the account cannot be reached.
+2. Open Leaf Bot. It starts its own server on this computer and opens it as "This computer"; no account is needed, and
+   it works fully offline. The account is optional and only adds what reaches beyond this computer: your bots from
+   www.leafbot.app/bots, the phone app and the Chrome extension, the account's other servers (listed under "This
+   computer"), inviting people, and offering this computer to another server's bots. Those places say so and offer
+   "Sign in" (the email and the 6-digit code mailed to it, or the browser) in place; signing in links this
+   computer's server to the account, and signing out returns to the local-only state without stopping the server.
+   Only a computer set not to run a server of its own asks for the sign-in first, as it has nothing to open without it.
 3. The setup screens follow: the language, the AI the bots run on (a Claude subscription with the token from
-   `claude setup-token`, an Anthropic API key, or another provider's key), the default model, and your first bots.
-4. Your bots are now on this computer. To reach them from elsewhere, sign in with the same account: in a browser at
+   `claude setup-token`, an Anthropic API key, or another provider's key), the default model, and your first bots. Without an account the setup asks your name itself.
+4. Your bots are now on this computer. To reach them from elsewhere, sign in on this computer, then with the same account there: in a browser at
    www.leafbot.app/bots, or in the phone app with "Sign in with leafbot.app" (the phone app is still built from
    source; see [Phone app](#phone-app-early)). Settings → Connection → Connect another device
    shows a one-time QR code for the phone and a code for the Chrome extension.
