@@ -111,7 +111,11 @@ jobs:
             unshare --user --map-root-user true \
             && echo "a nested user namespace opens" || echo "a nested user namespace is still refused"
       # The hanging-process reporter names whatever keeps a test worker from exiting, should one hang.
-      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/3 --reporter=default --reporter=hanging-process
+      # The github-actions reporter turns each failed test into an annotation on the run's summary
+      # page, which anyone can read without signing in. Vitest adds it by itself on Actions only when
+      # no reporter is named, so naming the two above had dropped it, and a red shard showed nothing
+      # but "Process completed with exit code 1": the failing test could only be named from the log.
+      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/3 --reporter=default --reporter=hanging-process --reporter=github-actions
         env:
           # Name the runner's Chrome, so a missing browser fails the browser tests instead of
           # skipping them without a word.
