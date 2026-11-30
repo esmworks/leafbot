@@ -200,7 +200,6 @@ function BrowserWindow() {
   const { data: bots = [] } = useBots();
   const bot = bots.find((b) => b.id === botId);
   const shownId = bot?.id;
-  const compact = isCompact(useBrowsers((s) => (shownId ? s.states[shownId]?.status : undefined) ?? 'off'));
 
   // Closing the browser, or switching it to another bot, hands control back so the bot is never
   // left waiting by mistake. Switching between the two sizes keeps it.
@@ -213,15 +212,9 @@ function BrowserWindow() {
   return (
     <Dialog open={!!bot} onOpenChange={(o) => !o && open(null)}>
       <DialogContent
-        showCloseButton={compact}
-        className={cn(
-          'flex flex-col gap-3',
-          // With no picture to show, only what to do next, the dialog is a small card.
-          compact
-            ? 'rounded-3xl p-5'
-            : // The whole window, as a browser of its own: the page has all the room there is.
-              'screen-edges h-dvh max-h-none w-screen max-w-none gap-0 overflow-hidden rounded-none border-0 p-0 shadow-none sm:max-w-none',
-        )}
+        showCloseButton={false}
+        // The whole window, as a browser of its own: the page has all the room there is.
+        className="screen-edges flex h-dvh max-h-none w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none border-0 p-0 shadow-none sm:max-w-none"
       >
         {bot && <ComputerView bot={bot} />}
       </DialogContent>
@@ -235,12 +228,12 @@ function useBrowserControl(bot: Bot) {
   const control = state.status === 'user';
   const [busy, setBusy] = useState(false);
   const send = useCallback((input: BrowserInput) => sendBrowserInput(bot.id, input), [bot.id]);
-  const toggle = async () => {
+  const toggle = useCallback(async () => {
     setBusy(true);
     const r = await setBrowserControl(bot.id, !control);
     setBusy(false);
     if (!r.ok) toast.error(r.error || t('computer.failed'));
-  };
+  }, [bot.id, control, t]);
   return { state, screen, control, busy, send, toggle };
 }
 
@@ -266,27 +259,6 @@ function useOpenWindow(state: BrowserState) {
     }
   };
   return { available, busy, open };
-}
-
-function OpenWindowButton({ state }: { state: BrowserState }) {
-  const t = useT();
-  const { available, busy, open } = useOpenWindow(state);
-  if (!available) return null;
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          onClick={() => void open()}
-          disabled={busy || state.status === 'window'}
-          variant="secondary"
-          className="shrink-0 rounded-full max-sm:w-full"
-        >
-          {busy ? <Loader2 className="animate-spin" /> : <AppWindow />} {t('computer.openWindow')}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-72">{t('computer.openWindowHint')}</TooltipContent>
-    </Tooltip>
-  );
 }
 
 /** Closes the browser's own window so the bot can go on with the same sign-ins. */
@@ -329,41 +301,6 @@ function WindowNote({ botId }: { botId: string }) {
   );
 }
 
-/** Whether there is no picture of the browser to show, only what to do: off, or in its own window. */
-function isCompact(status: BrowserStatus) {
-  return status === 'off' || status === 'window';
-}
-
-/** The dialog as a small card: what state the browser is in and the actions that fit it. */
-function CompactView({
-  bot,
-  state,
-  hint,
-  children,
-}: {
-  bot: Bot;
-  state: BrowserState;
-  hint: string;
-  children: React.ReactNode;
-}) {
-  const t = useT();
-  return (
-    <>
-      <div className="flex items-start gap-3 pe-8">
-        <StatusDot status={state.status} className="mt-2" />
-        <div className="min-w-0">
-          <DialogTitle className="text-base">{t('computer.browserTitleOf', { name: bot.name })}</DialogTitle>
-          <DialogDescription className="mt-1 text-sm">
-            {t(STATUS[state.status])} · {hint}
-          </DialogDescription>
-        </div>
-      </div>
-      {/* Reversed so the dialog focuses the main action, put first, rather than a button with a tooltip. */}
-      <div className="flex flex-row-reverse flex-wrap justify-start gap-2">{children}</div>
-    </>
-  );
-}
-
 function ComputerView({ bot }: { bot: Bot }) {
   const t = useT();
   const open = useUi((s) => s.openComputer);
@@ -389,24 +326,15 @@ function ComputerView({ bot }: { bot: Bot }) {
     setTyped('');
   };
 
-  // Nothing to watch or steer yet: the address bar and the empty picture would only take room.
-  // Taking control starts the browser, e.g. to sign in to a site before the bot needs it.
-  if (state.status === 'off')
-    return (
-      <CompactView bot={bot} state={state} hint={t('computer.offHint')}>
-        <Button onClick={() => void toggle()} disabled={busy} className="shrink-0 rounded-full max-sm:w-full">
-          {busy ? <Loader2 className="animate-spin" /> : <Hand />} {t('computer.take')}
-        </Button>
-        <OpenWindowButton state={state} />
-      </CompactView>
-    );
-  // The browser is on the person's screen in a window of its own; here is only how to give it back.
-  if (state.status === 'window')
-    return (
-      <CompactView bot={bot} state={state} hint={t('computer.windowNote')}>
-        <WindowDoneButton botId={bot.id} className="shrink-0 max-sm:w-full" />
-      </CompactView>
-    );
+  // Opened with the browser off, it starts at once with the person holding it: they opened it to
+  // use it. Only on the server's word that it is off; before that answer it may be the bot's, busy.
+  const known = useBrowsers((s) => s.states[bot.id] !== undefined);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!known || state.status !== 'off' || started.current) return;
+    started.current = true;
+    void toggle();
+  }, [known, state.status, toggle]);
 
   const choices: MenuChoice[] = [
     { label: t('teach.open'), icon: <GraduationCap />, onSelect: () => setTeaching(true), takesFocus: true },
