@@ -434,6 +434,13 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'POST /api/canary-alarms/:id/seen': 'self',
   'PATCH /api/api-keys/:id': 'self',
   'DELETE /api/api-keys/:id': 'self',
+  // A profile holds sign-ins, so it is reached by its own person only.
+  'GET /api/browser-profiles': 'self',
+  'POST /api/browser-profiles': 'self',
+  'PATCH /api/browser-profiles/:id': 'self',
+  'POST /api/browser-profiles/:id/clear': 'self',
+  'DELETE /api/browser-profiles/:id': 'self',
+  'PUT /api/bots/:id/browser-profile': edit(),
   'GET /api/vault': 'self',
   'POST /api/vault': 'self',
   'POST /api/vault/import': 'self',

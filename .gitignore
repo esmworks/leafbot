@@ -2,6 +2,8 @@
 node_modules/
 dist/
 dist-bots/
+# A server bundle built for the preview of the app.
+server/.preview-dist/
 out/
 .stage/
 data/

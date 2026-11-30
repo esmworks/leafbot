@@ -2210,6 +2210,16 @@ export const tr = {
   'bot.internet': 'İnternet erişimi',
   'bot.internetHint':
     'Açıkken bot internette arama yapar, sayfa okur, kendi tarayıcısını ve bilgisayarını kullanır. Kapalıyken bunların hiçbirini yapamaz.',
+  'bot.browserProfile': 'Tarayıcı profili',
+  'bot.browserProfileHint':
+    'Aynı profildeki botlar aynı girişleri paylaşır: bir siteye bir kez girilir, ikisi de o oturumu kullanır. Ayrı profiller bir siteye iki ayrı hesapla çalışmayı karışmadan sağlar. Değiştirince botun açık sekmeleri kapanır.',
+  'bot.browserProfileOwn': 'Kendi profili',
+  'bot.browserProfileNew': 'Yeni profil…',
+  'bot.browserProfileName': 'Profil adı (ör. müşteri ya da ekip)',
+  'bot.browserProfileCreate': 'Oluştur',
+  'bot.browserProfileClear': 'Girişleri temizle',
+  'bot.browserProfileDelete': 'Profili sil',
+
   'bot.personComputer': 'Bilgisayarımı kullanabilir',
   'bot.personComputerHint':
     'Senin istediğin işlerde ekranına bakabilir, fareyi ve klavyeyi kullanabilir. Her işte ilk adımdan önce sorar. Masaüstü uygulamasında "Botlar bu bilgisayarda komut çalıştırabilir" açıksa orada komut da çalıştırabilir; her komut kartla sorulur.',

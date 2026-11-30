@@ -5,6 +5,7 @@ import { and, eq, inArray, lt, notInArray } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { schema } from '../db';
 import { WHATSAPP_DRAFT_TOOLS } from './approvals';
+import { PROFILE_DIR_PREFIX } from './browser-profiles';
 import type { Services } from './index';
 
 /**
@@ -109,12 +110,15 @@ export class DoctorService {
     );
     const groupDirs = await folders(join(root, 'groups'));
     const browserDirs = await folders(join(this.dataDir, 'browsers'));
-    const ids = async (table: typeof schema.bots | typeof schema.threads | typeof schema.groups) =>
-      new Set((await this.ctx.db.select({ id: table.id }).from(table)).map((r) => r.id));
-    const [bots, threads, groups] = await Promise.all([
+    const ids = async (
+      table:
+        typeof schema.bots | typeof schema.threads | typeof schema.groups | typeof schema.browserProfiles,
+    ) => new Set((await this.ctx.db.select({ id: table.id }).from(table)).map((r) => r.id));
+    const [bots, threads, groups, profiles] = await Promise.all([
       ids(schema.bots),
       ids(schema.threads),
       ids(schema.groups),
+      ids(schema.browserProfiles),
     ]);
     const found: string[] = [];
     for (const { bot, threads: inBot } of threadDirs) {
@@ -122,7 +126,13 @@ export class DoctorService {
       else for (const id of inBot) if (!threads.has(id)) found.push(join(root, 'bots', bot, 'threads', id));
     }
     for (const id of groupDirs) if (!groups.has(id)) found.push(join(root, 'groups', id));
-    for (const id of browserDirs) if (!bots.has(id)) found.push(join(this.dataDir, 'browsers', id));
+    // A browser folder is a bot's own, or a profile's that bots share (see browserProfileDir).
+    for (const name of browserDirs) {
+      const owned = name.startsWith(PROFILE_DIR_PREFIX)
+        ? profiles.has(name.slice(PROFILE_DIR_PREFIX.length))
+        : bots.has(name);
+      if (!owned) found.push(join(this.dataDir, 'browsers', name));
+    }
     // A folder changed a moment ago is still in someone's hands (a bot being deleted, say).
     const settled = await Promise.all(
       found.map(async (path) => {

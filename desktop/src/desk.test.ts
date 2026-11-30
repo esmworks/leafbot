@@ -14,6 +14,9 @@ function deps(
     forgetBrowser: async (botId) => {
       forgotten.push(botId);
     },
+    forgetBrowserProfile: async (profileId) => {
+      forgotten.push(`profile:${profileId}`);
+    },
     installCode: async (name) => {
       names.push(name);
       return 'ABCDE-FGHJK-LMNPQ-RSTUV';
@@ -68,6 +71,15 @@ describe('questions from this computer’s server', () => {
     expect(d.forgotten).toEqual(['bot-1']);
     expect((await answerDesk({ id: 'h', op: 'forgetBrowser' }, d)).ok).toBe(false);
     expect(d.forgotten).toEqual(['bot-1']);
+  });
+
+  it('forgets a browser profile’s storage, and takes only an id the server makes', async () => {
+    const d = deps();
+    const id = 'a'.repeat(32);
+    expect((await answerDesk({ id: 'p', op: 'forgetBrowserProfile', profileId: id }, d)).ok).toBe(true);
+    expect((await answerDesk({ id: 'q', op: 'forgetBrowserProfile', profileId: '../x' }, d)).ok).toBe(false);
+    expect((await answerDesk({ id: 'r', op: 'forgetBrowserProfile' }, d)).ok).toBe(false);
+    expect(d.forgotten).toEqual([`profile:${id}`]);
   });
 
   it('answers a failure with the same id', async () => {

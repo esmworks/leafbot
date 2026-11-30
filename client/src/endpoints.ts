@@ -4,6 +4,7 @@ import type {
   CardAnswer,
   CardTick,
   BotAction,
+  BrowserProfile,
   LinkPreview,
   TailscaleState,
   ComputerPermission,
@@ -721,6 +722,15 @@ export function endpoints(send: Transport, base = '') {
       http.patch<Connection>(`/api/connections/${id}/tools/${encodeURIComponent(name)}`, patch),
     setConnectionBots: (id: string, access: ConnectionBots) =>
       http.put<Connection>(`/api/connections/${id}/bots`, access),
+    // The browsers a person keeps apart for their bots (see BrowserProfileService).
+    browserProfiles: () => http.get<BrowserProfile[]>('/api/browser-profiles'),
+    addBrowserProfile: (name: string) => http.post<BrowserProfile>('/api/browser-profiles', { name }),
+    renameBrowserProfile: (id: string, name: string) =>
+      http.patch<BrowserProfile>(`/api/browser-profiles/${id}`, { name }),
+    clearBrowserProfile: (id: string) => http.post<{ ok: true }>(`/api/browser-profiles/${id}/clear`),
+    removeBrowserProfile: (id: string) => http.del<{ ok: true }>(`/api/browser-profiles/${id}`),
+    setBotBrowserProfile: (botId: string, profileId: string | null) =>
+      http.put<{ ok: true }>(`/api/bots/${botId}/browser-profile`, { profileId }),
     vault: () => http.get<VaultLogin[]>('/api/vault'),
     addVaultLogin: (v: VaultLoginCreate) => http.post<VaultLogin>('/api/vault', v),
     updateVaultLogin: (id: string, v: VaultLoginUpdate) => http.patch<VaultLogin>(`/api/vault/${id}`, v),

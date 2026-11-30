@@ -15,6 +15,8 @@ export function browserErrorText(err: unknown, t: T): string {
       return t('browser.full');
     case 'busy':
       return t('browser.busy');
+    case 'profileBusy':
+      return t('browser.profileBusy');
     case 'badUrl':
       return t('browser.badUrl', { url: err.message });
     case 'launch':

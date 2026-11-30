@@ -1,3 +1,4 @@
+import { CONSENT_SCRIPT, CONSENT_STOP, mayRefuse } from '@leafbot/shared/browser-consent';
 import { randomUUID } from 'node:crypto';
 import { release } from 'node:os';
 import { join } from 'node:path';
@@ -32,8 +33,13 @@ const botSessions = new WeakSet<Session>();
 /** Whether these contents are a page of a bot's browser rather than one of the app's own. */
 export const isBotContents = (contents: WebContents) => botSessions.has(contents.session);
 
-/** The storage of a bot's browser: its cookies, site data and cache, kept across starts. */
-export const partitionOf = (botId: string) => `persist:leafbot-bot-${botId.replace(/[^A-Za-z0-9_-]/g, '_')}`;
+/**
+ * The storage of a bot's browser: its cookies, site data and cache, kept across starts. A bot on a
+ * profile uses the profile's storage, so the bots on it share sign-ins; the id is a UUID
+ * from the server, and a bot in no profile keeps one of its own.
+ */
+export const partitionOf = (botId: string, profileId?: string | null) =>
+  `persist:leafbot-${profileId ? `profile-${profileId}` : `bot-${botId.replace(/[^A-Za-z0-9_-]/g, '_')}`}`;
 
 const chrome = process.versions.chrome;
 const lowHints = lowEntropyHints(chrome, process.platform);
@@ -56,10 +62,12 @@ interface Prepared {
   ses: Session;
   /** The browser of the bot's open connection; set and cleared as connections come and go. */
   current: ElectronBotBrowser | null;
-  hints: HintMemory;
 }
 
+/** Each bot's place in a storage, by bot and profile: bots on one profile hold one each. */
 const prepared = new Map<string, Prepared>();
+/** The storages set up in this run, by partition: two bots on one profile share one session. */
+const storages = new Map<string, Session>();
 
 /** The app is quitting: a shown window closes for real instead of hiding. */
 let quitting = false;
@@ -83,15 +91,17 @@ app.on('web-contents-created', (_e, contents) => {
 });
 
 /**
- * The bot's storage set up once per run of the app: Chrome's identity, no permissions, downloads
- * only where the server asks, and its way out through the server's proxy.
+ * A storage set up once per run of the app: Chrome's identity, no permissions, downloads only
+ * where the server asks, and its way out through the server's proxy. The session's handlers are
+ * set here and only here, because a profile's session serves every bot on it: a second set would
+ * replace the request hooks and answer each download twice.
  */
-function prepare(botId: string): Prepared {
-  const have = prepared.get(botId);
+function storage(partition: string): Session {
+  const have = storages.get(partition);
   if (have) return have;
-  const ses = session.fromPartition(partitionOf(botId));
+  const ses = session.fromPartition(partition);
   botSessions.add(ses);
-  const p: Prepared = { ses, current: null, hints: new HintMemory() };
+  const hints = new HintMemory();
   // Pages read `navigator.languages` from the app's language and then the system's; the session's
   // own list sets only the `Accept-Language` header. Sites compare the two, so the header gets the
   // same list in the same order.
@@ -103,24 +113,35 @@ function prepare(botId: string): Prepared {
     const headers = { ...d.requestHeaders, 'User-Agent': userAgent };
     if (!hintsGoTo(d.url)) return cb({ requestHeaders: headers });
     const page = d.webContents?.getURL() ?? '';
-    const asked = p.hints.forRequest(d.url, d.resourceType === 'mainFrame' ? d.url : page);
+    const asked = hints.forRequest(d.url, d.resourceType === 'mainFrame' ? d.url : page);
     cb({ requestHeaders: withHints(headers, lowHints, highHints, asked) });
   });
   ses.webRequest.onHeadersReceived((d, cb) => {
     const names = d.resourceType === 'mainFrame' ? acceptCh(d.responseHeaders) : null;
-    if (names) p.hints.remember(d.url, names);
+    if (names) hints.remember(d.url, names);
     cb({});
   });
   // Nothing is granted: no camera, microphone, location, notifications, and no other program
   // opened for a link (`openExternal`) — the page runs inside the app, on the person's computer.
   ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   ses.setPermissionCheckHandler(() => false);
+  // A download belongs to the bot whose tab started it, whichever bots share the storage.
   ses.on('will-download', (e, item, wc) => {
-    const browser = p.current;
-    if (!browser) return e.preventDefault();
-    browser.download(e, item, wc);
+    const owner = [...prepared.values()].find((p) => p.ses === ses && p.current?.holds(wc))?.current;
+    if (!owner) return e.preventDefault();
+    owner.download(e, item, wc);
   });
-  prepared.set(botId, p);
+  storages.set(partition, ses);
+  return ses;
+}
+
+/** A bot's place in its storage, made once per run of the app. */
+function prepare(botId: string, profileId?: string | null): Prepared {
+  const key = `${botId}:${profileId ?? ''}`;
+  const have = prepared.get(key);
+  if (have) return have;
+  const p: Prepared = { ses: storage(partitionOf(botId, profileId)), current: null };
+  prepared.set(key, p);
   return p;
 }
 
@@ -130,6 +151,17 @@ export async function forgetBot(botId: string) {
   p.current?.closeAll();
   await p.ses.clearStorageData();
   await p.ses.clearCache();
+}
+
+/**
+ * Forgets what a profile's storage keeps: the profile was cleared or deleted. The browsers of the
+ * bots on it close first, so no open page writes the old sign-ins back.
+ */
+export async function forgetProfile(profileId: string) {
+  const ses = storage(partitionOf('', profileId));
+  for (const p of prepared.values()) if (p.ses === ses) p.current?.closeAll();
+  await ses.clearStorageData();
+  await ses.clearCache();
 }
 
 /** A tab: a hidden window of the app with the bot's storage. */
@@ -209,8 +241,9 @@ export class ElectronBotBrowser implements BotBrowser {
   constructor(
     readonly botId: string,
     proxy: string | null,
+    readonly profileId: string | null = null,
   ) {
-    this.p = prepare(botId);
+    this.p = prepare(botId, profileId);
     this.p.current?.closeAll();
     this.p.current = this;
     this.contextId = `leafbot-${botId}`;
@@ -271,6 +304,13 @@ export class ElectronBotBrowser implements BotBrowser {
         })
         .catch(() => child.destroy());
     });
+    // A cookie box over the page is refused by the browser, as in the server's own browser: the
+    // server's steps and reads do not spend themselves on it. A window the person is shown keeps
+    // its box, which is theirs to answer.
+    wc.on('dom-ready', () => {
+      if (this.shown?.win.isVisible() || !mayRefuse(wc.getURL())) return;
+      void wc.executeJavaScript(CONSENT_SCRIPT).catch(() => undefined);
+    });
     // The window the person was shown hides again when they close it; the bot's tab stays. Any
     // other window (a pop-up that closes itself once signed in) closes for real.
     win.on('close', (e) => {
@@ -292,6 +332,11 @@ export class ElectronBotBrowser implements BotBrowser {
 
   cancelDownload(guid: string) {
     this.downloads.get(guid)?.cancel();
+  }
+
+  /** Whether one of this browser's tabs shows these contents. */
+  holds(wc: WebContents): boolean {
+    return this.open.some((t) => !t.win.isDestroyed() && t.contents === wc);
   }
 
   download(e: Electron.Event, item: DownloadItem, wc: WebContents) {
@@ -332,6 +377,8 @@ export class ElectronBotBrowser implements BotBrowser {
     const tab = this.open.find((t) => t.targetId === targetId) ?? this.open.at(-1);
     if (!tab || tab.win.isDestroyed()) throw new Error('No tab to show');
     this.shown = tab;
+    // The person has the window now: a box on it is theirs, so the script stops looking.
+    void tab.contents.executeJavaScript(CONSENT_STOP).catch(() => undefined);
     tab.win.setContentSize(VIEWPORT.width, VIEWPORT.height);
     tab.win.center();
     tab.win.show();

@@ -52,6 +52,9 @@ import { appPolicy, STRICT_TRANSPORT_SECURITY } from './csp';
 import type { Ctx } from './context';
 import type { DbHandle } from './db';
 import { openServerDb } from './db/move';
+import { schema as dbSchema } from './db';
+import { eq } from 'drizzle-orm';
+import { browserProfileDir } from './services/browser-profiles';
 import { adoptLegacyAccount } from './users';
 import { atLeast, managesServer } from './services/access';
 import { enforceRule, ruleFor } from './access-rules';
@@ -235,7 +238,14 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   const stopComputerLink = egress && config.computer ? linkComputer(egress, config.computer) : null;
   const browser = new BrowserManager({
     executable: config.browserPath,
-    profileDir: (botId) => join(config.dataDir, 'browsers', botId),
+    // The folder follows the profile the bot is on; a bot in none keeps one of its own.
+    profileDir: async (botId) => {
+      const [row] = await db.db
+        .select({ profile: dbSchema.bots.browserProfileId })
+        .from(dbSchema.bots)
+        .where(eq(dbSchema.bots.id, botId));
+      return browserProfileDir(config.dataDir, botId, row?.profile ?? null);
+    },
     sandbox: config.browserSandbox,
     max: config.maxBrowsers,
     idleMs: config.browserIdleMs,
@@ -246,11 +256,16 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     ...(localSocks && { proxy: `socks5://127.0.0.1:${localSocks.port}` }),
     ...(desktopBrowser && {
       connect: async (botId: string) => {
-        const proxy = localSocks
-          ? `?proxy=${encodeURIComponent(`socks5://127.0.0.1:${localSocks.port}`)}`
-          : '';
+        const query = new URLSearchParams();
+        if (localSocks) query.set('proxy', `socks5://127.0.0.1:${localSocks.port}`);
+        // The profile the bot is on, so the app opens the same storage the server's own browser would.
+        const [row] = await db.db
+          .select({ profile: dbSchema.bots.browserProfileId })
+          .from(dbSchema.bots)
+          .where(eq(dbSchema.bots.id, botId));
+        if (row?.profile) query.set('profile', row.profile);
         return {
-          url: `${desktopBrowser}/bot/${encodeURIComponent(botId)}${proxy}`,
+          url: `${desktopBrowser}/bot/${encodeURIComponent(botId)}?${query}`,
           proxied: !!localSocks,
           shared: false,
         };

@@ -124,6 +124,24 @@ describe('sunucu bakımı (doctor)', () => {
     expect(readFileSync(join(live, 'not.txt'), 'utf8')).toBe('kalsın');
   });
 
+  it('bir botun ve yaşayan bir profilin tarayıcı klasörüne dokunmaz; silinmiş profilinkini bulur', async () => {
+    const bot = await t.bot();
+    const profile = await t.api<{ id: string }>('POST', '/api/browser-profiles', { name: 'Ekip' });
+    const root = join(t.dataDir, 'browsers');
+    const dirs = [
+      join(root, bot.id),
+      join(root, `profile-${profile.body.id}`),
+      join(root, 'profile-silinmis'),
+    ];
+    for (const dir of dirs) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'Cookies'), 'x');
+      utimesSync(dir, longAgo(), longAgo());
+    }
+    const r = await check();
+    expect(found(r, 'strayFolders').count).toBe(1);
+  });
+
   it('disk alanını bildirir', async () => {
     const disk = found(await check(), 'disk');
     expect(disk.repairable).toBe(false);

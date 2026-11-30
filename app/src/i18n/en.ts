@@ -2239,6 +2239,16 @@ export const en: Catalog<MessageKey> = {
   'bot.internet': 'Internet access',
   'bot.internetHint':
     'When on, the bot searches the web, reads pages, and uses its own browser and computer. When off, it can do none of these.',
+  'bot.browserProfile': 'Browser profile',
+  'bot.browserProfileHint':
+    'Bots on one profile share its sign-ins: a site is signed in once and both use that session. Separate profiles keep two accounts of one site apart. A change closes the bot’s open tabs.',
+  'bot.browserProfileOwn': 'A profile of its own',
+  'bot.browserProfileNew': 'New profile…',
+  'bot.browserProfileName': 'Profile name (for example a client or a team)',
+  'bot.browserProfileCreate': 'Create',
+  'bot.browserProfileClear': 'Clear its sign-ins',
+  'bot.browserProfileDelete': 'Delete profile',
+
   'bot.personComputer': 'Can use my computer',
   'bot.personComputerHint':
     'In work you ask for, it can look at your screen and use the mouse and keyboard. It asks before its first step each time. With “Bots may run commands” on in the desktop app, it can also run commands there, each asked on a card.',

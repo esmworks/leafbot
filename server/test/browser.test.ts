@@ -34,6 +34,12 @@ import {
 import { workspacePaths } from '../src/workspace';
 import { testServer, waitFor, warmBrowser, type TestServer } from './helpers';
 
+/**
+ * Chromium's own sandbox cannot start as root, and on a machine where the sandbox is denied it
+ * keeps the browser from opening a page at all: LEAFBOT_SANDBOX=0 turns it off there.
+ */
+const SANDBOX = process.getuid?.() !== 0 && process.env.LEAFBOT_SANDBOX !== '0';
+
 /** Width and height from a JPEG's start-of-frame header. */
 function jpegSize(b: Buffer): { width: number; height: number } | null {
   for (let i = 2; i + 9 < b.length;) {
@@ -371,13 +377,15 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
           <script>document.getElementById('b').onclick = () => {
             document.getElementById('out').textContent = 'Tıklandı'; };</script>`);
       }
-      if (req.url === '/cerez') {
+      if (req.url === '/cerez' || req.url === '/cerez-kabul') {
         // A long page with a consent box drawn last, as consent tools do, and a fixed menu and a
-        // small chat button that are not boxes to close.
+        // small chat button that are not boxes to close. The browser refuses a box that offers it;
+        // with `-kabul` there is only an accept control, so the box stays for the bot.
         const items = Array.from(
           { length: 1500 },
           (_, i) => `<li><a href="/x${i}">Ürün ${i + 1}</a></li>`,
         ).join('');
+        const reject = req.url === '/cerez' ? '<button id="red">Tümünü reddet</button>' : '';
         return res.end(`<title>Çerez</title>
           <nav style="position:fixed;top:0;left:0;right:0;height:60px;background:#fff"><a href="/a">Ana sayfa</a></nav>
           <h1>Liste</h1><ul>${items}</ul>
@@ -385,8 +393,35 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
           <div style="position:fixed;inset:0;background:rgba(0,0,0,.5)"></div>
           <div id="izin" style="position:fixed;top:30%;left:25%;width:50%;height:200px;background:#fff">
             <h2>Bu site çerez kullanır</h2>
-            <button>Tümünü kabul et</button><button id="red">Tümünü reddet</button></div>
-          <script>document.getElementById('red').onclick = () => document.getElementById('izin').remove();</script>`);
+            <button>Tümünü kabul et</button>${reject}</div>
+          <script>document.getElementById('red')?.addEventListener('click', () => document.getElementById('izin').remove());</script>`);
+      }
+      if (req.url === '/bulmaca') {
+        // A page that is only a picture to read: the code in it is typed into its field.
+        return res.end(`<title>Bulmaca</title><h1>Doğrula</h1>
+          <div id="captcha-container" style="width:320px;border:1px solid #999;padding:8px">
+            <p>Resimdeki kodu yaz: <b>7K3M</b></p>
+            <input aria-label="Kodu yaz"><button>Gönder</button>
+          </div>
+          <script>document.querySelector('button').onclick = () => {
+            if (document.querySelector('input').value === '7K3M') document.getElementById('captcha-container').remove();
+          };</script>`);
+      }
+      if (req.url === '/basili-tut') {
+        // A control that only passes when it is pressed and kept pressed.
+        return res.end(`<title>Bekle</title><h1>Doğrula</h1>
+          <div id="px-captcha" style="width:220px;height:64px;background:#ddd">Basılı tut</div>
+          <div id="out">bekliyor</div>
+          <script>
+            const hold = document.getElementById('px-captcha');
+            let down = false;
+            hold.addEventListener('mousedown', () => { down = true; });
+            hold.addEventListener('mouseup', () => {
+              if (!down) return;
+              document.getElementById('out').textContent = 'geçti';
+              hold.remove();
+            });
+          </script>`);
       }
       if (req.url === '/cerceve') {
         // A page's own fixed frame: a header with a search field and buttons, and a sidebar.
@@ -539,7 +574,7 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
     // Tests may run as root, where Chromium's own sandbox cannot start.
     t = await testServer({
       browserPath: BROWSER,
-      browserSandbox: process.getuid?.() !== 0,
+      browserSandbox: SANDBOX,
       // localhost is another site than 127.0.0.1: a payment provider's frame inside a checkout page.
       browserLocalHosts: ['127.0.0.1', 'localhost'],
     });
@@ -548,8 +583,9 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
 
   const main = async (botId: string) => (await t.api<Thread>('GET', `/api/bots/${botId}/main-thread`)).body;
   const tool = (name: string): AppTool => t.engine.requests.at(-1)!.tools.find((x) => x.name === name)!;
+  const result = (name: string, args: Record<string, unknown>) => tool(name).handler(args);
   const text = async (name: string, args: Record<string, unknown>) => {
-    const r = await tool(name).handler(args);
+    const r = await result(name, args);
     return typeof r === 'string' ? r : r.text;
   };
   const refOf = (outline: string, label: string) =>
@@ -675,7 +711,7 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
     await t.dispose();
     t = await testServer({
       browserPath: BROWSER,
-      browserSandbox: process.getuid?.() !== 0,
+      browserSandbox: SANDBOX,
       browserCallMs: 3_000,
       browserLocalHosts: ['127.0.0.1'],
     });
@@ -697,7 +733,7 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
     await t.dispose();
     t = await testServer({
       browserPath: BROWSER,
-      browserSandbox: process.getuid?.() !== 0,
+      browserSandbox: SANDBOX,
       maxBrowsers: 1,
       browserLocalHosts: ['127.0.0.1'],
     });
@@ -710,6 +746,28 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
     expect(await browser.use(b.id, (page) => page.evaluate('1 + 1'))).toBe(2);
     expect(browser.state(a.id).status).toBe('off');
     browser.unwatch(a.id, 'izleyen');
+  });
+
+  it('aynı tarayıcı profilindeki iki bot klasörü sırayla açar: boştakini kapatır, çalışanı bekletir', async () => {
+    const a = await t.bot();
+    const b = await t.bot();
+    const profile = await t.api<{ id: string }>('POST', '/api/browser-profiles', { name: 'Ortak' });
+    for (const bot of [a, b])
+      await t.api('PUT', `/api/bots/${bot.id}/browser-profile`, { profileId: profile.body.id });
+    const browser = t.services.ctx.browser;
+    await browser.use(a.id, (page) => page.goto(`${base}/`));
+    // A is idle: B takes the folder, and A's browser closes rather than B's failing to start.
+    expect(await browser.use(b.id, (page) => page.evaluate('1 + 1'))).toBe(2);
+    expect(browser.state(a.id).status).toBe('off');
+    // B is in the middle of a step: A is told to wait, and B's browser stays.
+    let release!: () => void;
+    const held = browser.use(b.id, () => new Promise<void>((r) => (release = r)));
+    await waitFor(async () => browser.state(b.id).status === 'bot');
+    await expect(browser.use(a.id, (page) => page.evaluate('1'))).rejects.toMatchObject({
+      code: 'profileBusy',
+    });
+    release();
+    await held;
   });
 
   it('sayfanın onay sorusunu bota söyler; bot söylemedikçe iptal eder, onaylamak kullanıcıya sorulur', async () => {
@@ -755,7 +813,7 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
 
   it('bu bilgisayara ve yerel ağa giden istekleri reddeder ve bota söyler', async () => {
     await t.dispose();
-    t = await testServer({ browserPath: BROWSER, browserSandbox: process.getuid?.() !== 0 });
+    t = await testServer({ browserPath: BROWSER, browserSandbox: SANDBOX });
     const bot = await t.bot();
     await t.send((await main(bot.id)).id, 'merhaba');
     await t.services.turns.idle();
@@ -902,7 +960,7 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
   it('puts a box shown over the page at the top of the outline, with refs that work, until it is closed', async () => {
     const bot = await t.bot();
     const thread = await main(bot.id);
-    await t.send(thread.id, `[araç:browser_open {"url":"${base}/cerez"}]`);
+    await t.send(thread.id, `[araç:browser_open {"url":"${base}/cerez-kabul"}]`);
     await t.services.turns.idle();
     const first = await text('browser_snapshot', {});
     // The box is last on a long page, past the first part, yet the bot reads it at the top.
@@ -918,6 +976,48 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
     });
     expect(after).not.toContain('Şu an sayfanın üstünde bir kutu açık');
     expect(after).not.toContain('Bu site çerez kullanır');
+  });
+
+  it('refuses a cookie box with a reject control itself, before the bot reads the page', async () => {
+    const bot = await t.bot();
+    const thread = await main(bot.id);
+    await t.send(thread.id, `[araç:browser_open {"url":"${base}/cerez"}]`);
+    await t.services.turns.idle();
+    // The browser closed it: the box is gone from the page and from the read the bot gets.
+    expect(
+      await t.services.ctx.browser.use(bot.id, (p) => p.evaluate('!!document.getElementById("izin")')),
+    ).toBe(false);
+    expect(await text('browser_snapshot', {})).not.toContain('Bu site çerez kullanır');
+  });
+
+  it('pictures a puzzle for the bot, which reads it and answers it in the page', async () => {
+    const bot = await t.bot();
+    const thread = await main(bot.id);
+    await t.send(thread.id, `[araç:browser_open {"url":"${base}/bulmaca"}]`);
+    await t.services.turns.idle();
+    // The bot is told the step is its own and gets the picture of the box itself.
+    const opened = await result('browser_open', { url: `${base}/bulmaca` });
+    const shown = typeof opened === 'string' ? opened : opened.text;
+    expect(shown).toContain('mark=puzzle');
+    expect(shown).toContain('Resmi ekte görüyorsun');
+    expect(typeof opened === 'string' ? 0 : opened.images.length).toBe(1);
+    // A second read of the same document tells the puzzle again but does not send the picture.
+    const again = await result('browser_snapshot', {});
+    expect(typeof again === 'string' ? 0 : again.images.length).toBe(0);
+    const outline = typeof again === 'string' ? again : again.text;
+    expect(outline).toContain('Bulmaca sürüyor');
+    // It answers the code in the picture with the ordinary steps; the box goes.
+    await text('browser_type', { ref: refOf(outline, 'textbox "Kodu yaz"'), text: '7K3M' });
+    await text('browser_click', { ref: refOf(outline, 'button "Gönder"'), element: 'Gönder' });
+    expect(await text('browser_snapshot', {})).not.toContain('Resimdeki kodu yaz');
+  });
+
+  it('holds a held-down control by itself, and lets the page pass', async () => {
+    const bot = await t.bot();
+    const thread = await main(bot.id);
+    await t.send(thread.id, `[araç:browser_open {"url":"${base}/basili-tut"}]`);
+    await t.services.turns.idle();
+    expect(await text('browser_snapshot', {})).toContain('geçti');
   });
 
   it('does not take a page’s own fixed header or sidebar for a box over it', async () => {
@@ -1828,7 +1928,7 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
     await t.dispose();
     t = await testServer({
       browserPath: BROWSER,
-      browserSandbox: process.getuid?.() !== 0,
+      browserSandbox: SANDBOX,
       browserLocalHosts: ['127.0.0.1'],
       onUserComputer: true,
     });

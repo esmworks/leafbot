@@ -35,6 +35,9 @@ import {
   PushDeviceSet,
   type ClaudeAuthStatus,
   type ClaudeModel,
+  BrowserProfileAssign,
+  BrowserProfileCreate,
+  BrowserProfileUpdate,
   ConnectionBots,
   ConnectionCreate,
   ConnectionToolPatch,
@@ -2650,6 +2653,43 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if (!v.userId && !managesServer(who.role)) throw new HttpError(403, 'error.adminOnly');
     return v;
   };
+  // The browsers a person keeps apart for their bots: one client's sign-ins, one team's, one
+  // account's. A profile is only ever reached by its owner, so it never crosses accounts.
+  app.get('/api/browser-profiles', async (req) => s.browserProfiles.list(me(req).userId));
+  app.post('/api/browser-profiles', async (req) => {
+    const { name } = BrowserProfileCreate.parse(req.body);
+    return s.browserProfiles.create(me(req).userId, name);
+  });
+  app.patch('/api/browser-profiles/:id', async (req) => {
+    const { id } = IdParams.parse(req.params);
+    const { name } = BrowserProfileUpdate.parse(req.body);
+    return s.browserProfiles.rename(me(req).userId, id, name);
+  });
+  // The desktop app's browser keeps a profile's sign-ins in storage of its own, which goes too.
+  const forgetDeskProfile = async (profileId: string) => {
+    if (d.config.desktopBrowser && deskAvailable())
+      await askDesk({ op: 'forgetBrowserProfile', profileId }).catch(() => {});
+  };
+  app.post('/api/browser-profiles/:id/clear', async (req) => {
+    const { id } = IdParams.parse(req.params);
+    await s.browserProfiles.clear(me(req).userId, id);
+    await forgetDeskProfile(id);
+    return { ok: true };
+  });
+  app.delete('/api/browser-profiles/:id', async (req) => {
+    const { id } = IdParams.parse(req.params);
+    await s.browserProfiles.remove(me(req).userId, id);
+    await forgetDeskProfile(id);
+    return { ok: true };
+  });
+  // What one bot's browser runs in; null puts it on a profile of its own again.
+  app.put('/api/bots/:id/browser-profile', async (req) => {
+    const { id } = IdParams.parse(req.params);
+    await requireBotOwner(req, id);
+    const { profileId } = BrowserProfileAssign.parse(req.body);
+    await s.browserProfiles.assign(id, profileId);
+    return { ok: true };
+  });
   app.get('/api/vault', async (req) => s.vault.list(me(req).userId));
   app.post('/api/vault', async (req) => {
     const { team, ...body } = VaultLoginCreate.parse(req.body);

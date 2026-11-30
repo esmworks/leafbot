@@ -803,6 +803,10 @@ async function startLocal() {
           const host = await botBrowserHost();
           await host?.forget(botId);
         },
+        forgetBrowserProfile: async (profileId) => {
+          const host = await botBrowserHost();
+          await host?.forgetProfile(profileId);
+        },
       }).then((reply) => proc.post(reply));
       return;
     }

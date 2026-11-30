@@ -250,8 +250,35 @@ export const Bot = z.object({
   access: BotAccess.optional(),
   /** What the person asking may do with it. Missing from older servers, where it is `edit`. */
   yourLevel: BotLevel.optional(),
+  /** The browser profile it runs in; null for its own. Missing from older servers. */
+  browserProfileId: z.string().nullable().optional(),
 });
 export type Bot = z.infer<typeof Bot>;
+
+/** A browser kept apart for some of a person's bots: its own sign-ins and site data. */
+export interface BrowserProfile {
+  id: string;
+  name: string;
+  /** The colour it is marked with, from the bot avatar palette. */
+  hue: number;
+}
+
+/** A profile with the bots that run in it. */
+export interface BrowserProfileView extends BrowserProfile {
+  bots: string[];
+}
+
+/** A profile name: a label only, never a path. */
+export const BrowserProfileName = z.string().trim().min(1).max(40);
+
+/** A new profile, by the name the person gives it. */
+export const BrowserProfileCreate = z.object({ name: BrowserProfileName });
+
+/** A profile's name, changed. */
+export const BrowserProfileUpdate = z.object({ name: BrowserProfileName });
+
+/** What a bot runs in; null for a profile of its own. */
+export const BrowserProfileAssign = z.object({ profileId: Id.nullable() });
 
 const botName = z.string().trim().min(1).max(60);
 
