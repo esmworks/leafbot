@@ -7,6 +7,14 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- A routine's condition can put a yes/no question to a small model about what a check found: the mails a mail check
+  let through, the rows of a table check, an app's answer or a page ("is any of these a complaint?"). The model is
+  asked only before a scheduled run and only when the check found something, its answer is kept so a recheck of the
+  same mails asks nothing again, and the check holds only on a yes. Only the yes or no is used: the model's own words
+  never reach the run, its reason or a chat app, since what it read is outside text. An answer that is neither, a
+  spent limit or an engine that cannot answer holds the run back without sending the "otherwise" note. Each question
+  shows on the usage page and counts toward the spending limits, and a bot that adds one asks on a card first.
+  WhatsApp checks take no question yet.
 - The desktop app lists colour palettes from its `themes` folder next to Light, Dark and Follow system under
   Settings → General → Theme. Another program can write a `<name>.json` file there (a name, light or dark as the
   base, and twelve `#rrggbb` colours); the app follows each file added, edited or deleted without a restart, ignores

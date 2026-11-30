@@ -186,7 +186,7 @@ export class RoutineService {
     private engineFor: (bot: Bot) => Engine,
     private clock: () => Date = () => new Date(),
   ) {
-    this.conditions = new RoutineConditions(ctx, services, clock);
+    this.conditions = new RoutineConditions(ctx, services, engineFor, clock);
     // A card answered anywhere (the app, a phone, a chat channel) lets a run held at it go on.
     ctx.bus.on('refresh', (e) => {
       if (e.scope === 'approvals')

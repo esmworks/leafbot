@@ -375,6 +375,7 @@ export const en: Catalog<MessageKey> = {
   'usage.background.followUps': 'Keeping track of what is coming up',
   'usage.background.review': 'Reviewer looking at cards',
   'usage.background.routineFix': 'Fixes proposed for routines',
+  'usage.background.routineCondition': 'Questions in routine conditions',
   'usage.background.nextMessage': 'Suggested next messages',
   'usage.background.line': {
     one: '1 call; it cost {cost}',
@@ -2093,7 +2094,7 @@ export const en: Catalog<MessageKey> = {
   'flow.watch': 'only when the page changes',
   'routine.condition': 'Only when something holds (optional)',
   'routine.conditionHint':
-    'Before each scheduled run this is looked at without the AI; when it does not hold, the run does not start and nothing is spent. A run you start by hand, or an event such as a mail, does not look at it.',
+    'Before each scheduled run this is looked at without the AI, but for a question you write for the model; when it does not hold, the run does not start and nothing is spent. A run you start by hand, or an event such as a mail, does not look at it.',
   'routine.conditionAdd': 'Add a check',
   'routine.conditionKind': 'What to look at',
   'routine.conditionKind.files': 'Files',
@@ -2139,6 +2140,10 @@ export const en: Catalog<MessageKey> = {
     'Holds when the answer meets the conditions, or contains the text; with neither, when it is not an empty list. Only tools that read are offered.',
   'routine.conditionContainsPlaceholder': 'Text it must contain',
   'routine.conditionAbsent': 'When it is NOT there',
+  'routine.conditionAsk': 'Ask the model (optional)',
+  'routine.conditionAskPlaceholder': 'e.g. Is any of these a complaint?',
+  'routine.conditionAskHint':
+    'A yes/no question for what this check found. Before each scheduled run that finds something, a small model reads it and the check holds only on a yes; each such look is billed to the bot. Use it for what words alone cannot tell apart.',
   'routine.conditionRecheck': 'Look again later when it does not hold',
   'routine.conditionEvery': 'Every (minutes)',
   'routine.conditionUntil': 'until',

@@ -103,6 +103,11 @@ const filePattern = z
   .min(1)
   .max(300)
   .refine((p) => !p.startsWith('/') && !p.split('/').includes('..'), 'validation.conditionPath');
+/**
+ * A yes/no question the person wrote for a small model, asked about what a check found with no AI
+ * (the mails, the rows, the app's answer, the page); empty asks nothing.
+ */
+const conditionAsk = z.string().trim().max(500).default('');
 
 /**
  * One thing a routine's condition looks at with no AI, holding when what it looks for is there
@@ -117,7 +122,8 @@ const filePattern = z
  * one) is `above` or `below` `threshold` (`than: 'value'`), or more than `threshold` percent away
  * from the average of the last `window` scheduled readings (`than: 'average'`, `either` for both
  * sides); with fewer than `NUMBER_BASELINE_MIN` readings kept there is no average yet and it does
- * not hold.
+ * not hold. An `email`, `table`, `tool` or `page` check with `ask` holds only when, at a scheduled
+ * slot, a small model answers yes to it about what the check found; nothing found asks nothing.
  */
 export const RoutineConditionCheck = z.discriminatedUnion('kind', [
   z.object({
@@ -132,6 +138,7 @@ export const RoutineConditionCheck = z.discriminatedUnion('kind', [
     kind: z.literal('email'),
     filter: z.string().max(2000).default(''),
     withinHours: withinHours.default(0),
+    ask: conditionAsk,
     absent: z.boolean().default(false),
   }),
   z.object({
@@ -144,6 +151,7 @@ export const RoutineConditionCheck = z.discriminatedUnion('kind', [
     kind: z.literal('table'),
     tableId: z.string().min(1).max(64),
     filter: z.string().max(2000).default(''),
+    ask: conditionAsk,
     absent: z.boolean().default(false),
   }),
   z.object({
@@ -153,6 +161,7 @@ export const RoutineConditionCheck = z.discriminatedUnion('kind', [
     args: z.record(z.string(), z.unknown()).default({}),
     filter: z.string().max(2000).default(''),
     contains: z.string().max(500).default(''),
+    ask: conditionAsk,
     absent: z.boolean().default(false),
   }),
   z.object({
@@ -163,6 +172,7 @@ export const RoutineConditionCheck = z.discriminatedUnion('kind', [
       .max(2000)
       .regex(/^https:\/\/\S+$/, 'validation.watchUrl'),
     contains: z.string().trim().min(1).max(500),
+    ask: conditionAsk,
     absent: z.boolean().default(false),
   }),
   z
@@ -191,7 +201,7 @@ export type RoutineConditionCheck = z.infer<typeof RoutineConditionCheck>;
 
 /**
  * What must hold, looked at with no AI, before a scheduled run starts: every check. When it does
- * not, the run does not start and nothing is spent; it is looked at again every `recheckMinutes`
+ * not, the run does not start and nothing is spent (but a check's `ask`, put to a small model); it is looked at again every `recheckMinutes`
  * until `recheckUntil` (the same day, in the routine's time zone) when both are set, and at the
  * end `otherwise`, when written, goes where the routine reports, again with no AI. A run started
  * by hand or by an event (a mail, a webhook, a row) does not look at it.

@@ -2512,13 +2512,14 @@ export const BACKGROUND_CALLS = [
   'review',
   'routineFix',
   'nextMessage',
+  'routineCondition',
 ] as const;
 
 /**
  * One call the server made to a bot's model in the background that has no table of its own: the
  * memory review of a conversation, a conversation's title, a meeting's minutes, the reading of a
  * turn for what is coming up (follow-ups), the reviewer's look at a card, a fix proposed for a
- * routine from its runs. What it cost, so it
+ * routine from its runs, a routine condition's question. What it cost, so it
  * shows on the usage page and counts toward the spending limits.
  */
 export const backgroundCalls = pgTable(

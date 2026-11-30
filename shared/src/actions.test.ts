@@ -50,6 +50,25 @@ describe('araç isteklerinin düz dili', () => {
     expect(en.detail).toBe('leafbot update\nServer: root@203.0.113.7:22');
   });
 
+  it('koşulun modele soru sorduğunu ve ücretli olduğunu kartta söyler', () => {
+    const input = {
+      name: 'Şikâyet',
+      prompt: 'Özetle',
+      schedule: { type: 'daily', time: '09:00' },
+      condition: { checks: [{ kind: 'email', filter: 'from~=musteri', ask: 'Şikâyet mi?' }] },
+    };
+    const tr = describeAction('mcp__leafbot__routine_create', input, { bot: 'Katip' }).detail;
+    expect(tr).toContain('küçük bir modele sorar, ücretli');
+    expect(tr).toContain('"Şikâyet mi?"');
+    expect(tr).not.toContain('yapay zekâsız');
+    const plain = describeAction(
+      'mcp__leafbot__routine_create',
+      { ...input, condition: { checks: [{ kind: 'email', filter: 'from~=musteri' }] } },
+      { bot: 'Katip' },
+    ).detail;
+    expect(plain).toContain('Koşul (yapay zekâsız)');
+  });
+
   it('bilinmeyen araçta adını göstermez', () => {
     for (const locale of ['tr', 'en'] as const) {
       const a = describeAction('mcp__baska__gizli_arac', { x: 1 }, { bot: 'Katip', locale });

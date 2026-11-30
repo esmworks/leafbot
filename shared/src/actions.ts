@@ -131,8 +131,9 @@ function stepsText(raw: unknown, locale: Locale): string | null {
   ].join('\n');
 }
 /**
- * A routine's condition as the card shows it: what is looked at with no AI before each scheduled
- * run, when it is looked at again, and the note sent when it is not met.
+ * A routine's condition as the card shows it: what is looked at before each scheduled run (with
+ * no AI, but for the questions put to a model), when it is looked at again, and the note sent
+ * when it is not met.
  */
 /** A number check as the card shows it: where it is read and what it is compared with. */
 function numberText(x: Record<string, unknown>, tr: boolean): string {
@@ -166,9 +167,19 @@ function conditionText(raw: unknown, locale: Locale): string | null {
               : x.kind === 'table'
                 ? `${str(x.table) ?? ''} ${str(x.filter) ?? ''}`.trim()
                 : (str(x.filter) ?? '*');
-    return `${no}${String(x.kind)} ${cut(what.replace(/\n/g, ', '))}`;
+    const ask = str(x.ask) ? ` ? "${cut(str(x.ask)!)}"` : '';
+    return `${no}${String(x.kind)} ${cut(what.replace(/\n/g, ', '))}${ask}`;
   };
-  const lines = [`${tr ? 'Koşul (yapay zekâsız)' : 'Condition (no AI)'}: ${checks.map(one).join(' + ')}`];
+  // A question goes to a model at every look, billed: the card never calls that "no AI".
+  const asks = checks.some((x) => !!str(x.ask));
+  const head = asks
+    ? tr
+      ? 'Koşul (her bakışta soruları küçük bir modele sorar, ücretli)'
+      : 'Condition (puts its questions to a small model at each look, billed)'
+    : tr
+      ? 'Koşul (yapay zekâsız)'
+      : 'Condition (no AI)';
+  const lines = [`${head}: ${checks.map(one).join(' + ')}`];
   if (typeof c.recheck_minutes === 'number' && c.recheck_minutes > 0 && str(c.recheck_until))
     lines.push(
       tr
