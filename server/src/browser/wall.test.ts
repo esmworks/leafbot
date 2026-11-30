@@ -455,6 +455,9 @@ describe('VENDORS', () => {
     expect(VENDORS.perimeterx.gesture).toBe('hold');
     expect(VENDORS.turnstile.gesture).toBe('tick-box');
     expect(VENDORS.recaptcha.gesture).toBe('puzzle');
+    // Akamai's box runs by itself and lets the page through: it is waited out, never pressed.
+    expect(VENDORS.akamai.gesture).toBe('wait');
+    expect(HOLD_AT.some((selector) => VENDORS.akamai.card.split(', ').includes(selector))).toBe(false);
   });
 });
 

@@ -3,7 +3,7 @@
  * the gesture its card takes. A vendor is known by something an ordinary page does not carry by
  * accident — the frame its card is drawn in, or an element of its own — so the code asks whose check
  * this is, rather than collecting the words a card may say in every language it may say them in.
- * Words are left for the one case that has no name to go by: a site that draws its own card.
+ * Words only ever make the bot wait: a card no vendor names is the person's (see `wall.ts`).
  */
 export interface Vendor {
   /** The vendor's name, as a person reading the code knows it. */
@@ -12,8 +12,8 @@ export interface Vendor {
   frame?: string;
   /** An element the vendor puts on the page itself, when the card is not a frame. */
   card?: string;
-  /** What passes a card of this vendor's. */
-  gesture: 'tick-box' | 'hold' | 'puzzle';
+  /** What passes a card of this vendor's; `wait` is a page that clears by itself once it has run. */
+  gesture: 'tick-box' | 'hold' | 'puzzle' | 'wait';
 }
 
 export const VENDORS = {
@@ -30,11 +30,14 @@ export const VENDORS = {
   perimeterx: { name: 'PerimeterX', card: '#px-captcha', gesture: 'hold' },
   /** A whole document that is the challenge. */
   imperva: { name: 'Imperva', frame: 'iframe[src*="_Incapsula_Resource"]', gesture: 'hold' },
-  /** A small box that runs a verification of its own. */
+  /**
+   * A small box that runs a verification of its own: a script that proves the browser runs code
+   * and keeps cookies, and lets the page through when it is done. Nothing in it is pressed.
+   */
   akamai: {
     name: 'Akamai',
     card: '#sec-if-cpt-container, #sec-cpt-if, #sec-container',
-    gesture: 'hold',
+    gesture: 'wait',
   },
   /** A picture to read and answer. */
   recaptcha: {
@@ -60,7 +63,6 @@ export const HOLD_AT: readonly string[] = [
   VENDORS.perimeterx.card,
   VENDORS.datadome.frame,
   VENDORS.imperva.frame,
-  '#sec-container',
 ];
 
 /** Where a pictured challenge is cut out and given to the bot to read. */

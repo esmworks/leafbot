@@ -17,6 +17,8 @@ const fakePage = (
         count: async () => (box ? 1 : 0),
         boundingBox: async () => (box ? { x: 0, y: 0, ...box } : null),
         screenshot: async () => shot,
+        // What the box holds is as large as the box itself: nothing smaller to cut out.
+        evaluate: async () => null,
       };
       return at;
     },
@@ -54,6 +56,30 @@ describe('puzzleShot', () => {
       },
     } as unknown as Page;
     expect(await puzzleShot(page)).not.toBeNull();
+  });
+
+  it('pictures what a box as wide as the page holds, cut out of the screen', async () => {
+    // A container that stretches across the page around a small picture and its field.
+    const clips: unknown[] = [];
+    const at = {
+      first: () => at,
+      count: async () => 1,
+      boundingBox: async () => ({ x: 0, y: 40, width: 1_280, height: 300 }),
+      scrollIntoViewIfNeeded: async () => {},
+      evaluate: async () => ({ x: 492, y: 60, width: 296, height: 140 }),
+      screenshot: async () => {
+        throw new Error('the whole box is not pictured');
+      },
+    };
+    const page = {
+      locator: () => at,
+      screenshot: async (options: { clip?: unknown }) => {
+        clips.push(options.clip);
+        return Buffer.from('jpeg');
+      },
+    } as unknown as Page;
+    expect((await puzzleShot(page))?.toString()).toBe('jpeg');
+    expect(clips).toEqual([{ x: 492, y: 60, width: 296, height: 140 }]);
   });
 
   it('gives up when even the box is larger than a puzzle', async () => {
