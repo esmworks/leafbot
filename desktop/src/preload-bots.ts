@@ -90,6 +90,19 @@ const local = {
   },
 };
 
+/**
+ * Colour palettes other programs put in the app's `themes` folder, checked by the app; `onChange`
+ * follows each change of the folder.
+ */
+const themes = {
+  list: (): Promise<unknown> => ipcRenderer.invoke('leafbot:themes-list'),
+  onChange: (fn: (palettes: unknown) => void): (() => void) => {
+    const listener = (_e: unknown, palettes: unknown) => fn(palettes);
+    ipcRenderer.on('leafbot:themes-changed', listener);
+    return () => ipcRenderer.removeListener('leafbot:themes-changed', listener);
+  },
+};
+
 type InstalledApp = { id: string; name: string; desktop: boolean };
 
 const bridge = {
@@ -102,6 +115,7 @@ const bridge = {
   computer,
   kept,
   local,
+  themes,
   /** Whether the app opens at login; with `on`, sets it first. */
   openAtLogin: (on?: boolean): Promise<boolean | null> => ipcRenderer.invoke('leafbot:open-at-login', on),
   showLogs: (): Promise<void> => ipcRenderer.invoke('leafbot:show-logs'),

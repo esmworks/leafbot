@@ -753,7 +753,16 @@ function General() {
       <OpenAtLogin />
       <Card title={t('general.appearance')}>
         <Row label={t('general.theme')}>
-          <Select value={theme.choice} onValueChange={(v) => theme.setChoice(v as ThemeChoice)}>
+          <Select
+            value={
+              theme.palettes.some((p) => p.id === theme.palette) ? `palette:${theme.palette}` : theme.choice
+            }
+            onValueChange={(v) =>
+              v.startsWith('palette:')
+                ? theme.setPalette(v.slice('palette:'.length))
+                : theme.setChoice(v as ThemeChoice)
+            }
+          >
             <SelectTrigger className="w-44 rounded-full">
               <SelectValue />
             </SelectTrigger>
@@ -761,6 +770,11 @@ function General() {
               <SelectItem value="system">{t('general.theme.system')}</SelectItem>
               <SelectItem value="light">{t('general.theme.light')}</SelectItem>
               <SelectItem value="dark">{t('general.theme.dark')}</SelectItem>
+              {theme.palettes.map((p) => (
+                <SelectItem key={p.id} value={`palette:${p.id}`}>
+                  {p.name}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </Row>

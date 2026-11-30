@@ -102,6 +102,7 @@ import {
   type LaunchRecord,
 } from './launch-record';
 import { isLoadingPage } from './loading-page';
+import { readPalettes, watchPalettes } from './themes';
 import { startUpdates, type Updates } from './updates';
 import { MIN_SIZE, readWindowState, resolveWindowState, writeWindowState } from './window-state';
 
@@ -179,6 +180,8 @@ protocol.registerSchemesAsPrivileged([
 const DEFAULT_PORT = 4319;
 const userData = app.getPath('userData');
 const dataDir = join(userData, 'data');
+const themesDir = join(userData, 'themes');
+let stopThemes: (() => void) | null = null;
 
 let win: BrowserWindow | null = null;
 /** The small window the global shortcut opens; kept hidden between uses so it opens at once. */
@@ -1743,6 +1746,19 @@ function registerIpc() {
   ipcMain.handle('leafbot:kept-forget', (e, serverId: unknown) => {
     if (fromBotsPage(e)) forgetKept(userData, serverId);
   });
+  // Colour palettes other programs write into the `themes` folder. They are read and checked here
+  // and the page gets only the valid ones, again whenever the folder changes. The folder is
+  // watched from the first time the page asks, and until the app quits.
+  ipcMain.handle('leafbot:themes-list', async (e) => {
+    if (!fromBotsPage(e)) return [];
+    if (!stopThemes) {
+      stopThemes = () => undefined;
+      void watchPalettes(themesDir, (palettes) => {
+        if (win && !win.isDestroyed()) win.webContents.send('leafbot:themes-changed', palettes);
+      }).then((stop) => (stopThemes = stop));
+    }
+    return readPalettes(themesDir);
+  });
   // Signing in with a code mailed to the person, in the app's own window: the email, then the code.
   const isEmail = (v: unknown): v is string =>
     typeof v === 'string' && v.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(v);
@@ -2508,6 +2524,7 @@ app.on('will-quit', () => {
   if (workTimer) clearInterval(workTimer);
   // A command does not outlive the app that answers for it.
   jobs?.stopAll();
+  stopThemes?.();
   stopMacOffer();
   link?.stop();
   stopDisplayWatch();

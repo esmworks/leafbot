@@ -42,3 +42,60 @@ describe('color tone', () => {
     expect((await import('./theme')).useTheme.getState().tone).toBe('neutral');
   });
 });
+
+describe('palette', () => {
+  const colors = Object.fromEntries(
+    [
+      'canvas',
+      'frame',
+      'sidebar',
+      'surface',
+      'text',
+      'textMuted',
+      'border',
+      'accent',
+      'accentForeground',
+      'success',
+      'warning',
+      'danger',
+    ].map((k) => [k, '#123456']),
+  );
+  const dusk = { id: 'dusk', name: 'Dusk', appearance: 'dark' as const, colors } as never;
+  const root = document.documentElement;
+
+  beforeEach(() => {
+    vi.resetModules();
+    localStorage.clear();
+    root.removeAttribute('style');
+    root.classList.remove('dark');
+  });
+
+  it('sets the variables and the dark class from the palette, and keeps the choice on this device', async () => {
+    const { useTheme } = await import('./theme');
+    useTheme.setState({ palettes: [dusk] });
+    useTheme.getState().setPalette('dusk');
+    expect(root.style.getPropertyValue('--background')).toBe('#123456');
+    expect(root.classList.contains('dark')).toBe(true);
+    expect(localStorage.getItem('leafbot.palette')).toBe('dusk');
+  });
+
+  it('falls back to the saved choice when the palette is gone, and returns when it is back', async () => {
+    const { apply } = await import('./theme');
+    expect(apply('light', 'dusk', [dusk])).toBe(true);
+    expect(root.style.getPropertyValue('--background')).toBe('#123456');
+    expect(apply('light', 'dusk', [])).toBe(false);
+    expect(root.style.getPropertyValue('--background')).toBe('');
+    expect(root.classList.contains('dark')).toBe(false);
+    expect(apply('light', 'dusk', [dusk])).toBe(true);
+  });
+
+  it('is left by picking light, dark or system', async () => {
+    const { useTheme } = await import('./theme');
+    useTheme.setState({ palettes: [dusk] });
+    useTheme.getState().setPalette('dusk');
+    useTheme.getState().setChoice('light');
+    expect(root.style.getPropertyValue('--background')).toBe('');
+    expect(useTheme.getState().palette).toBeNull();
+    expect(localStorage.getItem('leafbot.palette')).toBeNull();
+  });
+});
