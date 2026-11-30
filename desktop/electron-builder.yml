@@ -124,6 +124,14 @@ linux:
   maintainer: esmworks <info@leafbot.app>
   synopsis: Your own team of AI bots
   executableName: leafbot
+  # The helper that sees the screen and uses the mouse and keyboard for a bot the person allowed to
+  # use this computer (build.mjs bundles it), and the cua-driver it drives, with the NOTICE that
+  # carries the driver's MIT license (cua-driver.mjs fetches both per architecture).
+  extraResources:
+    - from: dist/person-computer-linux.cjs
+      to: person-computer-linux.cjs
+    - from: dist/cua-driver/${arch}
+      to: cua-driver
 deb:
   # Chromium's sandbox and the bots' browser need these on a minimal install.
   depends:

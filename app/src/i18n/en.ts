@@ -2333,6 +2333,9 @@ export const en: Catalog<MessageKey> = {
   'computerUse.windows': 'Windows asks for no separate permission',
   'computerUse.windowsHint':
     "Bots can see this computer's screen and use the mouse and keyboard; they cannot touch windows that run as administrator.",
+  'computerUse.linux': 'Linux asks for no separate permission',
+  'computerUse.linuxHint':
+    "Bots can see this computer's screen and use the mouse and keyboard in an X11 session; a Wayland session is not supported yet.",
   'bot.manager': 'Manager bot',
   'bot.managerHint':
     'Can write to every bot and create and edit bots. Still asks you before loosening permissions.',

@@ -2003,18 +2003,18 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'tool.person_computer_set_text':
     "Kişinin bilgisayarında person_computer_elements listesindeki yazılabilir bir öğenin (edit) içeriğini kimliğiyle değiştir; klavye ve fare kullanılmaz, eski içerik yerine geçer. Parola alanlarına yazılmaz: parolayı kişi kendisi girer. Yazdıktan sonra göndermek için gerekirse Return'e bas.",
   'tool.person_computer_screenshot':
-    'Kişinin kendi bilgisayarının (Mac ya da Windows) ana ekranının görüntüsünü al. Bu senin bilgisayarın değil, onun gerçek bilgisayarı: açık uygulamaları, dosyaları ve oturumları onun. Yalnızca istediği iş için kullan. Koordinatlar bu görüntüdeki piksel (soldan, üstten).',
+    'Kişinin kendi bilgisayarının (Mac, Windows ya da Linux) ana ekranının görüntüsünü al. Bu senin bilgisayarın değil, onun gerçek bilgisayarı: açık uygulamaları, dosyaları ve oturumları onun. Yalnızca istediği iş için kullan. Koordinatlar bu görüntüdeki piksel (soldan, üstten).',
   'tool.person_computer_click':
     'Kişinin bilgisayarında ekran görüntüsündeki bir noktaya tıkla (x, y son görüntüdeki piksel; count: 2 çift tıklama). Düğme, alan ve menü gibi öğeler için önce person_computer_elements ile listele ve person_computer_press / person_computer_set_text kullan; noktaya tıklamayı yalnızca çizilmiş görünümlerde (tuval, oyun, harita) ya da öğenin basılacak eylemi olmadığında kullan. Önce ekrana bak.',
   'tool.person_computer_type':
     "Kişinin bilgisayarında odaktaki yere yazı yaz. Satır sonu Return'e (Enter) basar.",
   'tool.person_computer_key':
-    "Kişinin bilgisayarında bir tuşa ya da birleşime bas (Return, Escape, Tab, ok tuşları: left/right/up/down). Mac'te kısayollar cmd ile (cmd+s, cmd+tab, cmd+space); Windows'ta ctrl ile (ctrl+s, alt+tab), cmd orada Windows tuşudur.",
+    "Kişinin bilgisayarında bir tuşa ya da birleşime bas (Return, Escape, Tab, ok tuşları: left/right/up/down). Mac'te kısayollar cmd ile (cmd+s, cmd+tab, cmd+space); Windows ve Linux'ta ctrl ile (ctrl+s, alt+tab), cmd orada Windows (Super) tuşudur.",
   'tool.person_computer_scroll':
     'Kişinin bilgisayarında bir noktanın üstünde kaydır (direction, amount: kaç satır).',
   'tool.person_computer_drag': 'Kişinin bilgisayarında bir noktadan diğerine sürükle.',
   'tool.person_command_run':
-    "Kişinin kendi bilgisayarında, onun haklarıyla bir komut çalıştır (masaüstü uygulaması üzerinden; macOS'ta oturum kabuğu, Windows'ta PowerShell). cwd klasördür (varsayılan ev klasörü, ~ olur). Her komut kişiye kartla sorulur; kişi aynı komutu aynı klasörde her zaman izinli yapabilir. Komut wait_seconds kadar beklenir (varsayılan 20, en çok 25); bitmezse arka planda sürer, sohbette bir iş kartı son satırlarını gösterir ve bitince seni bu sohbette yeniden çağırırız: beklemek için tekrar sorma. Aynı anda en çok 4 komut çalışır, her biri en çok 2 saat. Geliştirme sunucusu gibi kendiliğinden bitmeyen bir şey için keep_running: true ver: süre sınırı olmaz, en çok 3 tane ayrıca sayılır, dinlediği adresler kartta görünür, bitince seni çağırmayız; işi bitince ya da kişi isteyince person_command_stop ile durdur. Anahtar ve şifre yerlerine (.ssh, .aws, .env…) dokunan komutlar her seferinde ayrıca sorulur; gerekmedikçe dokunma.",
+    "Kişinin kendi bilgisayarında, onun haklarıyla bir komut çalıştır (masaüstü uygulaması üzerinden; macOS ve Linux'ta oturum kabuğu, Windows'ta PowerShell). cwd klasördür (varsayılan ev klasörü, ~ olur). Her komut kişiye kartla sorulur; kişi aynı komutu aynı klasörde her zaman izinli yapabilir. Komut wait_seconds kadar beklenir (varsayılan 20, en çok 25); bitmezse arka planda sürer, sohbette bir iş kartı son satırlarını gösterir ve bitince seni bu sohbette yeniden çağırırız: beklemek için tekrar sorma. Aynı anda en çok 4 komut çalışır, her biri en çok 2 saat. Geliştirme sunucusu gibi kendiliğinden bitmeyen bir şey için keep_running: true ver: süre sınırı olmaz, en çok 3 tane ayrıca sayılır, dinlediği adresler kartta görünür, bitince seni çağırmayız; işi bitince ya da kişi isteyince person_command_stop ile durdur. Anahtar ve şifre yerlerine (.ssh, .aws, .env…) dokunan komutlar her seferinde ayrıca sorulur; gerekmedikçe dokunma.",
   'tool.person_command_status':
     'Kişinin bilgisayarında başlattığın bir komutun durumunu ve son çıktısını oku; wait_seconds kadar bitmesini bekleyebilir (en çok 60).',
   'tool.person_command_stop': 'Kişinin bilgisayarında çalışan bir komutunu durdur.',
@@ -2251,6 +2251,10 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'personComputer.screen': 'Bilgisayarın ekranı ({system}, {width}x{height}).',
   'personComputer.windowsKeys':
     "Bu bir Windows bilgisayar: kısayollarda ctrl kullan (ctrl+c, ctrl+s, alt+tab); cmd burada Windows tuşudur. Satır sonu Enter'a basar.",
+  'personComputer.linuxKeys':
+    "Bu bir Linux bilgisayar: kısayollarda ctrl kullan (ctrl+c, ctrl+s); cmd burada Super (Windows) tuşudur. Satır sonu Enter'a basar.",
+  'personComputer.wayland':
+    'Bu Linux bilgisayar Wayland oturumunda; bot şimdilik yalnızca X11 oturumunda ekranı görüp fareyi ve klavyeyi kullanabilir. Kişiden oturum açarken X11 (Xorg) oturumunu seçmesini iste.',
   'personComputer.accessibility':
     "Leaf Bot'un Mac'te fareyi ve klavyeyi kullanma izni yok. Kişiden Sistem Ayarları → Gizlilik ve Güvenlik → Erişilebilirlik'te Leaf Bot'u açmasını iste (ya da Leaf Bot'un Ayarlar → Bilgisayar kullanımı bölümündeki düğmeyle).",
   'personComputer.screenOff':
@@ -4949,18 +4953,18 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'tool.person_computer_set_text':
     "Replace the content of an editable element (edit) of the person_computer_elements list on the person's computer by its id; no keyboard or mouse is used, and the old content is replaced. Password fields are never filled: the person types the password themselves. Press Return afterwards if the text has to be sent.",
   'tool.person_computer_screenshot':
-    "Take a picture of the main screen of the person's own computer (Mac or Windows). This is not your computer but their real one: the open apps, files and sign-ins are theirs. Use it only for the work they asked for. Coordinates are pixels in this picture (from the left and the top).",
+    "Take a picture of the main screen of the person's own computer (Mac, Windows or Linux). This is not your computer but their real one: the open apps, files and sign-ins are theirs. Use it only for the work they asked for. Coordinates are pixels in this picture (from the left and the top).",
   'tool.person_computer_click':
     "Click a point on the person's computer (x, y are pixels in the last picture; count: 2 double-clicks). For buttons, fields and menus list the elements with person_computer_elements first and use person_computer_press / person_computer_set_text; click a point only in rendered views (a canvas, a game, a map) or when an element has no action to press. Look at the screen first.",
   'tool.person_computer_type':
     "Type text where the focus is on the person's computer. A line break presses Return (Enter).",
   'tool.person_computer_key':
-    "Press a key or a combination on the person's computer (Return, Escape, Tab, arrows: left/right/up/down). On a Mac shortcuts use cmd (cmd+s, cmd+tab, cmd+space); on Windows they use ctrl (ctrl+s, alt+tab), and cmd is the Windows key there.",
+    "Press a key or a combination on the person's computer (Return, Escape, Tab, arrows: left/right/up/down). On a Mac shortcuts use cmd (cmd+s, cmd+tab, cmd+space); on Windows and Linux they use ctrl (ctrl+s, alt+tab), and cmd is the Windows (Super) key there.",
   'tool.person_computer_scroll':
     "Scroll over a point on the person's computer (direction, amount: how many lines).",
   'tool.person_computer_drag': "Drag from one point to another on the person's computer.",
   'tool.person_command_run':
-    "Run a command on the person's own computer, with their rights (through the desktop app; their login shell on macOS, PowerShell on Windows). cwd is the folder (the home folder by default; ~ works). Each command asks the person on a card; they can always allow the same command in the same folder. The command is waited for wait_seconds (20 by default, at most 25); if it has not ended it goes on in the background, a job card in the chat shows its last lines, and you are called again in this conversation when it ends: do not ask again to wait. At most 4 commands run at once, each for at most 2 hours. For something that does not end by itself, such as a development server, pass keep_running: true: it has no time limit, up to 3 of them count apart, the addresses it listens on show on its card, and you are not called when it ends; stop it with person_command_stop when the work is done or the person asks. Commands that touch places where keys and passwords are kept (.ssh, .aws, .env…) are asked about separately each time; leave them alone unless needed.",
+    "Run a command on the person's own computer, with their rights (through the desktop app; their login shell on macOS and Linux, PowerShell on Windows). cwd is the folder (the home folder by default; ~ works). Each command asks the person on a card; they can always allow the same command in the same folder. The command is waited for wait_seconds (20 by default, at most 25); if it has not ended it goes on in the background, a job card in the chat shows its last lines, and you are called again in this conversation when it ends: do not ask again to wait. At most 4 commands run at once, each for at most 2 hours. For something that does not end by itself, such as a development server, pass keep_running: true: it has no time limit, up to 3 of them count apart, the addresses it listens on show on its card, and you are not called when it ends; stop it with person_command_stop when the work is done or the person asks. Commands that touch places where keys and passwords are kept (.ssh, .aws, .env…) are asked about separately each time; leave them alone unless needed.",
   'tool.person_command_status':
     "Read how a command you started on the person's computer stands and its last output; it can wait up to wait_seconds for it to end (at most 60).",
   'tool.person_command_stop': "Stop a command of yours running on the person's computer.",
@@ -5198,6 +5202,10 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'personComputer.screen': "The computer's screen ({system}, {width}x{height}).",
   'personComputer.windowsKeys':
     'This is a Windows computer: use ctrl for shortcuts (ctrl+c, ctrl+s, alt+tab); cmd is the Windows key here. A line break presses Enter.',
+  'personComputer.linuxKeys':
+    'This is a Linux computer: use ctrl for shortcuts (ctrl+c, ctrl+s); cmd is the Super (Windows) key here. A line break presses Enter.',
+  'personComputer.wayland':
+    'This Linux computer is in a Wayland session; a bot can see the screen and use the mouse and keyboard only in an X11 session for now. Ask the person to choose the X11 (Xorg) session when they sign in.',
   'personComputer.accessibility':
     'Leaf Bot may not use the mouse and keyboard on this Mac. Ask the person to turn Leaf Bot on under System Settings → Privacy & Security → Accessibility (or with the button under Settings → Computer use in Leaf Bot).',
   'personComputer.screenOff':

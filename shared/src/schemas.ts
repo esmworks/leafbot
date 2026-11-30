@@ -2175,7 +2175,7 @@ export const PersonComputerState = z.object({
    */
   input: z.boolean().optional(),
   /** The computer's system, while one is available: Windows asks for none of the permissions. */
-  os: z.enum(['macos', 'windows']).optional(),
+  os: z.enum(['macos', 'windows', 'linux']).optional(),
   /**
    * The Mac is (or would be) offered from afar by the person's desktop app, rather than being the
    * one the server runs on; turned on in that app's own menu.

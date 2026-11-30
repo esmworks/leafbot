@@ -16,6 +16,11 @@ version is 0.x, a minor release may change the data format or the API; the serve
   holds versions, the system, capability states, counts of bots, people, conversations, routines and turns, failures
   by kind, queue sizes, the server's own data checks, uptime, memory and CPU, and no conversations, names, files,
   addresses or emails; a last pass drops any text that looks like a path, URL, email, IP address or secret.
+- "Your own computer" works on Linux (X11) as it does on macOS and Windows: a bot allowed to use the computer sees
+  its screen, uses the mouse and keyboard, and lists a window's elements by accessibility to press or fill them by
+  id, with password fields left to the person. The Linux app ships the open-source cua-driver (MIT, pinned and
+  checked by SHA-256 at build time) for this. A Wayland session says it is not supported yet, and teaching a bot a
+  task by doing it once is not available on Linux.
 
 ### Changed
 

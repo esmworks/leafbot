@@ -25,6 +25,7 @@ export function personComputerErrorText(err: unknown, t: T): string {
     if (err.code === 'disabled') return t('personComputer.disabled');
     if (err.code === 'notEditable') return t('personComputer.notEditable');
     if (err.code === 'secure') return t('personComputer.secure');
+    if (err.code === 'wayland') return t('personComputer.wayland');
     if (err.code === 'noAction') return t('personComputer.noAction', { click: '' });
   }
   return t('personComputer.failed', { message: (err as Error).message });
@@ -63,11 +64,17 @@ export function personComputerTools(opts: {
   const look = async (): Promise<ToolResult> => {
     const shot = await computer.screenshot();
     if (await watch?.seen(shot.data)) return stuck();
-    const system = shot.os === 'windows' ? 'Windows' : 'macOS';
+    const system = shot.os === 'windows' ? 'Windows' : shot.os === 'linux' ? 'Linux' : 'macOS';
+    const keys =
+      shot.os === 'windows'
+        ? 'personComputer.windowsKeys'
+        : shot.os === 'linux'
+          ? 'personComputer.linuxKeys'
+          : null;
     const screen = t('personComputer.screen', { system, width: shot.width, height: shot.height });
     return {
       // A bot that knows Mac shortcuts best is told which keys this system wants.
-      text: shot.os === 'windows' ? `${screen} ${t('personComputer.windowsKeys')}` : screen,
+      text: keys ? `${screen} ${t(keys)}` : screen,
       images: [await screenshotImage(shot.data, shot.mimeType)],
     };
   };

@@ -59,7 +59,7 @@ import { windowCursorView } from './bot-cursor-window';
 import { createCrashGuard, isCrash } from './crash-guard';
 import { DISPLAY_POLL_MS, DisplayHold, keepDisplayOn } from './display-awake';
 import { startEgress } from './egress';
-import { startHelper } from '@leafbot/shared/windows';
+import { LINUX_HELPER, startHelper, type ToJpeg } from '@leafbot/shared/windows';
 import { readMoveDeclined, runsFromTransientPlace, writeMoveDeclined } from './install-location';
 import { readSpellingOn, spellingEntries, spellingLanguages, writeSpellingOn } from './spelling';
 import { isLocale } from '@leafbot/shared/i18n';
@@ -305,9 +305,13 @@ const botsDir = () =>
 const assets = () => (app.isPackaged ? join(resources(), 'assets') : join(app.getAppPath(), 'assets'));
 /**
  * The helper that moves the mouse and types for a bot the person allowed to use this computer: a
- * program built from Swift on macOS, a PowerShell script on Windows. None on other systems.
+ * program built from Swift on macOS, a PowerShell script on Windows, a Node program on Linux that
+ * drives the cua-driver next to it (see `linux-helper.ts`).
  */
 const personComputer = () => {
+  if (process.platform === 'linux') {
+    return app.isPackaged ? join(resources(), LINUX_HELPER) : join(app.getAppPath(), 'dist', LINUX_HELPER);
+  }
   if (process.platform === 'win32') {
     return app.isPackaged
       ? join(resources(), 'person-computer.ps1')
@@ -329,8 +333,27 @@ const ownBundleId = () => {
     return APP_ID;
   }
 };
+/**
+ * The Linux helper's screen pictures are PNG; for the network they are made JPEG here, where
+ * Electron's image tools are.
+ */
+const pngToJpeg: ToJpeg = (png, size, quality) =>
+  nativeImage
+    .createFromBuffer(Buffer.from(png, 'base64'))
+    .resize({ width: size.width, height: size.height })
+    .toJPEG(quality)
+    .toString('base64');
 /** This system has a helper for bots to use the computer. */
-const helperSystem = () => process.platform === 'darwin' || process.platform === 'win32';
+const helperSystem = () =>
+  process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux';
+/** The helper and what it needs are in place: on Linux the driver that sits next to the helper. */
+const helperPresent = () =>
+  helperSystem() &&
+  existsSync(personComputer()) &&
+  (process.platform !== 'linux' ||
+    existsSync(
+      process.env.LEAFBOT_CUA_DRIVER || join(dirname(personComputer()), 'cua-driver', 'cua-driver'),
+    ));
 
 const startLink = linkInArgs(process.argv);
 /** A `leafbot://` link waiting for the page to take it (see `links.ts`). */
@@ -780,9 +803,7 @@ async function startLocal() {
       ...(!app.isPackaged && process.env.LEAFBOT_ENGINE
         ? { LEAFBOT_ENGINE: process.env.LEAFBOT_ENGINE }
         : {}),
-      ...(helperSystem() && existsSync(personComputer())
-        ? { LEAFBOT_PERSON_COMPUTER: personComputer() }
-        : {}),
+      ...(helperPresent() ? { LEAFBOT_PERSON_COMPUTER: personComputer() } : {}),
       // The bots browse in this app's own Chromium, which sites see as a browser with a window.
       ...(browsers ? { LEAFBOT_DESKTOP_BROWSER: browsers.url } : {}),
     },
@@ -1955,7 +1976,7 @@ function hardenSessions() {
  * helper in place, with an account server chosen.
  */
 const canOfferMac = () => helperFound() === 'ok' && !!link;
-const helperFound = () => helperState(helperSystem(), helperSystem() && existsSync(personComputer()));
+const helperFound = () => helperState(helperSystem(), helperPresent());
 
 /**
  * What the page of the account's servers is told about this computer: whether it can be offered
@@ -1992,7 +2013,7 @@ function startMac() {
   stopMacOffer();
   const mine = link;
   if (!canOfferMac() || !readMacOn(userData) || !mine) return;
-  const helper = startHelper(personComputer(), 'jpeg');
+  const helper = startHelper(personComputer(), 'jpeg', pngToJpeg);
   const bridge = startMacBridge({
     tunnel: (fn) => mine.subscribe(fn),
     device: deviceName(),

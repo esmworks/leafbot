@@ -2303,6 +2303,9 @@ export const tr = {
   'computerUse.windows': 'Windows ayrıca izin istemez',
   'computerUse.windowsHint':
     'Botlar bu bilgisayarın ekranını görebilir, fareyi ve klavyeyi kullanabilir; yönetici olarak çalışan pencerelere dokunamaz.',
+  'computerUse.linux': 'Linux ayrıca izin istemez',
+  'computerUse.linuxHint':
+    'Botlar bu bilgisayarın ekranını görebilir, fareyi ve klavyeyi X11 oturumunda kullanabilir; Wayland oturumu henüz desteklenmiyor.',
   'bot.manager': 'Yönetici bot',
   'bot.managerHint':
     'Bütün botlara yazabilir, bot oluşturup düzenleyebilir. İzin gevşetmek için yine size sorar.',

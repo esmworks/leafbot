@@ -198,7 +198,7 @@ import { isJsxPage, isPageFile, jsxPage, PAGE_KIT_PATH, pageHead, pageKit } from
 import { PageCall, pageCalls } from './page-calls';
 import { replaySteps } from './browser/replay';
 import { stepLines, stepsText } from './browser/teach';
-import { PersonComputerError } from './computer/person';
+import { PersonComputerError, type PersonComputerStatus } from './computer/person';
 import { ComputerTeaching } from './computer/teach';
 import { findLinkedFile, workspacePaths } from './workspace';
 import { uniqueName, zip } from './zip';
@@ -1891,10 +1891,20 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     return { svg };
   });
   const NO_MAC: PersonComputerState = { available: false, accessibility: false, screen: false };
+  // A Linux computer in a Wayland session answers no status, but its system is known: the page
+  // shows the Linux note, not macOS's permissions.
+  const isWayland = (err: unknown) => err instanceof PersonComputerError && err.code === 'wayland';
+  const WAYLAND: PersonComputerStatus = {
+    os: 'linux',
+    accessibility: false,
+    screen: false,
+    width: 0,
+    height: 0,
+  };
   app.get('/api/person-computer', async (req): Promise<PersonComputerState> => {
     const mac = macOf(req);
     if (!mac) return { ...NO_MAC, remote: !s.ctx.personComputer };
-    const st = await mac.computer.status().catch(() => null);
+    const st = await mac.computer.status().catch((err: unknown) => (isWayland(err) ? WAYLAND : null));
     return {
       available: true,
       accessibility: st?.accessibility ?? false,
@@ -1909,7 +1919,10 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const { pane } = PersonComputerRequest.parse(req.body ?? {});
     const mac = macOf(req);
     if (!mac) return { ...NO_MAC, remote: !s.ctx.personComputer };
-    const st = await mac.computer.request(pane);
+    const st = await mac.computer.request(pane).catch((err: unknown) => {
+      if (isWayland(err)) return WAYLAND;
+      throw err;
+    });
     return {
       available: true,
       accessibility: st.accessibility,
