@@ -2897,7 +2897,14 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const before = await ownNote(req, id);
     // A change of the words may carry the version it was made on; pinning alone has none.
     const { updatedAt, verified, address: given, ...patch } = MemoryUpdate.parse(req.body);
-    const address = addressFor(patch.kind === undefined ? before.kind : patch.kind, given);
+    const kind = patch.kind === undefined ? before.kind : patch.kind;
+    // A note made another kind of thing keeps its address only as far as it fits that kind.
+    const address =
+      given === undefined && kind !== before.kind && before.address
+        ? kind === 'person' || kind === 'org'
+          ? noteAddress(kind, before.address)
+          : null
+        : addressFor(kind, given);
     // A tie only to a note the person sees, so a tie never names one out of their reach.
     if (patch.links?.length) {
       const seen = await s.memory.reachableIds(patch.links, await memoryReach(req));

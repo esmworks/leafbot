@@ -1006,7 +1006,9 @@ export class MemoryService {
         ...(content !== undefined && content !== before.content && actor !== TIDY_ACTOR && { state: null }),
         ...(pinned !== undefined && { pinned }),
         ...(state !== undefined && { state }),
-        ...(kind !== undefined && { kind, ...(kind === null && { state: null }) }),
+        // Another kind of thing is another clock: a quiet person made a project is not on hold.
+        ...(kind !== undefined &&
+          kind !== before.kind && { kind, ...(state === undefined && { state: null }) }),
         ...(links !== undefined && {
           links: [...new Set(links)].filter((l) => l !== id).slice(0, MAX_LINKS),
         }),

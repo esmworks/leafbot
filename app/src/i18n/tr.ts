@@ -2654,8 +2654,8 @@ export const tr = {
   'memory.address': 'Mail adresi ya da alan adı',
   'memory.addressPlaceholder': 'ad@ornek.com',
   'memory.domainPlaceholder': 'ornek.com',
-  'memory.state.stale': '90 gündür hakkında bir şey yazılmadı',
-  'memory.state.dormant': 'beklemede: 45 gündür hakkında bir şey yazılmadı',
+  'memory.state.stale': 'uzun süredir hakkında bir şey yazılmadı',
+  'memory.state.dormant': 'beklemede',
   'memory.markCurrent': 'Güncel say',
   'memory.tied': 'Bağlı: {notes}',
   'memory.staleHint':

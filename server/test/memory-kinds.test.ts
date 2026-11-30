@@ -1,9 +1,9 @@
-import type { EmailSettings, Memory, MemoryGraph, Thread } from '@leafbot/shared';
+import type { EmailSettings, Memory, MemoryGraph, Routine, RoutineRun, Thread } from '@leafbot/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { schema } from '../src/db';
 import { noteAddress } from '../src/services/memory';
-import { testServer, type TestServer } from './helpers';
+import { testServer, waitFor, type TestServer } from './helpers';
 
 const call = (tool: string, input: Record<string, unknown>) => `[araç:${tool} ${JSON.stringify(input)}]`;
 /**
@@ -53,7 +53,7 @@ describe('kişi, kurum ve proje notları', () => {
       `Message-ID: <${from}-${Date.now()}@mail.example>`,
       'Content-Type: text/plain; charset=utf-8',
       '',
-      'Merhaba, ürünümüzü size tanıtmak isteriz.',
+      `Merhaba, ürünümüzü size tanıtmak isteriz. Bize ${from} adresinden ulaşabilirsiniz.`,
     ].join('\r\n');
     const r = await t.app.inject({
       method: 'POST',
@@ -110,6 +110,12 @@ describe('kişi, kurum ve proje notları', () => {
     ).toContain('ücretsiz bir mail servisi');
     expect(await note('X')).toBeUndefined();
     expect(await note('Y')).toBeUndefined();
+
+    // Made another kind of thing, a note keeps only as much of its address as fits that kind.
+    const asOrg = await t.api<Memory>('PATCH', `/api/memory/${person.id}`, { kind: 'org' });
+    expect(asOrg.body).toMatchObject({ kind: 'org', address: 'acme.example' });
+    const asProject = await t.api<Memory>('PATCH', `/api/memory/${person.id}`, { kind: 'project' });
+    expect(asProject.body).toMatchObject({ kind: 'project', address: null });
   });
 
   it('mail okuyan turda kişinin hiç yazmadığı birine kişi ya da kurum notu açılmaz', async () => {
@@ -185,6 +191,31 @@ describe('kişi, kurum ve proje notları', () => {
     expect(await note('Komşu Ali')).toMatchObject({ kind: 'person', address: null });
   });
 
+  it('gelen maille çalışan rutin, kişinin hiç yazmadığı gönderene not açamaz', async () => {
+    const bot = await t.bot({ permissionMode: 'auto' });
+    const wrote = vi.spyOn(t.services.connections, 'wroteTo').mockResolvedValue(false);
+    await t.api('PATCH', '/api/settings', { emailDomain: 'bots.example.com' });
+    const routine = (
+      await t.api<Routine>('POST', '/api/routines', {
+        botId: bot.id,
+        name: 'Gelen kutusu',
+        prompt: `Göndereni not et. ${quiet('memory_write', { content: 'Rutinden soğuk gönderen', kind: 'person', email: 'satis@soguk.example' })}`,
+        schedule: { type: 'daily', time: '09:00' },
+        emailTrigger: true,
+      })
+    ).body;
+    // The mail itself names the sender in plain words: that is no word of the person's.
+    await mailFrom(bot.id, 'satis@soguk.example');
+    await waitFor(async () => {
+      const runs = (await t.api<RoutineRun[]>('GET', `/api/routines/${routine.id}/runs`)).body;
+      return runs.length ? runs : undefined;
+    });
+    await t.services.turns.idle();
+    expect(t.engine.requests.at(-1)!.prompt).toContain('satis@soguk.example');
+    expect(await note('Rutinden soğuk gönderen')).toBeUndefined();
+    expect(wrote).toHaveBeenCalledWith(bot.id, expect.anything(), 'satis@soguk.example', expect.anything());
+  });
+
   it('sessiz kalan kişi ve kurum eskidi, proje beklemede olur; yeni söz işareti kaldırır', async () => {
     const bot = await t.bot({ permissionMode: 'auto' });
     const th = await main(bot.id);
@@ -200,7 +231,8 @@ describe('kişi, kurum ve proje notları', () => {
     const age = async (content: string, days: number) =>
       t.db.db
         .update(schema.memories)
-        .set({ updatedAt: new Date(Date.now() - days * 86_400_000) })
+        // Days before the server's own clock, which the tidy pass goes by.
+        .set({ updatedAt: new Date(t.now.value.getTime() - days * 86_400_000) })
         .where(eq(schema.memories.id, await id(content)));
     await age('Eski tedarikçi Veli', 100);
     await age('Eski Ltd', 100);
@@ -210,7 +242,8 @@ describe('kişi, kurum ve proje notları', () => {
     const pinned = (await note('Eski Ltd'))!;
     await t.api('PATCH', `/api/memory/${pinned.id}`, { pinned: true });
 
-    expect(await t.services.memory.markQuiet()).toEqual({ stale: 1, dormant: 1 });
+    // The hourly tidy pass marks them, asking no model.
+    await t.services.memoryTidy.runAll();
     expect(await note('Eski tedarikçi Veli')).toMatchObject({ state: 'stale' });
     expect(await note('Yarım kalan site')).toMatchObject({ state: 'dormant' });
     expect(await note('Yeni proje')).toMatchObject({ state: null });

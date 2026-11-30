@@ -46,6 +46,7 @@ const SEALED: Sealed[] = [
     columns: [
       ['content', schema.memories.content, 'text'],
       ['sourceUrl', schema.memories.sourceUrl, 'text'],
+      ['address', schema.memories.address, 'text'],
     ],
   },
   {

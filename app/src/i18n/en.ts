@@ -2683,8 +2683,8 @@ export const en: Catalog<MessageKey> = {
   'memory.address': 'Mail address or domain',
   'memory.addressPlaceholder': 'name@example.com',
   'memory.domainPlaceholder': 'example.com',
-  'memory.state.stale': 'nothing written about them for 90 days',
-  'memory.state.dormant': 'on hold: nothing written about it for 45 days',
+  'memory.state.stale': 'nothing written about them for a long while',
+  'memory.state.dormant': 'on hold',
   'memory.markCurrent': 'Mark as current',
   'memory.tied': 'Tied to: {notes}',
   'memory.staleHint':

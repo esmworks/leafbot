@@ -980,6 +980,8 @@ export class ToolFactory {
         all.filter((b) => b.id === bot.id || (!b.isManager && editable.has(b.id))).map((b) => [b.id, b.name]),
       );
     };
+    /** What the reply rule found in the person's sent mail this turn, by address or `@domain`. */
+    const wroteCache = new Map<string, boolean>();
     /** Whose notes this turn's searches reach, for the ties a note names or shows. */
     const noteView = async (): Promise<NoteView> => ({
       botIds: [...(await memoryOwners()).keys()],
@@ -1007,17 +1009,26 @@ export class ToolFactory {
       if (!address)
         return t(kind === 'person' ? 'tool.memoryReplyNeedsAddress' : 'tool.memoryReplyNeedsDomain');
       const to = kind === 'person' ? address : `@${address}`;
-      const words = await this.ctx.db
-        .select({ text: schema.messages.text, props: schema.messages.props })
-        .from(schema.messages)
-        .where(and(eq(schema.messages.turnId, turn.id), eq(schema.messages.role, 'user')));
-      const said = words.some(
-        (m) =>
-          !outsideIn((m.props ?? {}) as Record<string, unknown>) && m.text.toLowerCase().includes(address),
-      );
-      if (said) return null;
-      if (!opts.shared && (await s.connections.wroteTo(bot.id, own, to, signal))) return null;
-      return t('tool.memoryReplyCold', { to: address });
+      // Only a turn the person started has their own words in it: a routine's instruction or a
+      // mail handed over carries the sender's address without the person having said anything.
+      if (turn.source === 'user') {
+        const words = await this.ctx.db
+          .select({ text: schema.messages.text, props: schema.messages.props })
+          .from(schema.messages)
+          .where(and(eq(schema.messages.turnId, turn.id), eq(schema.messages.role, 'user')));
+        const said = words.some(
+          (m) =>
+            !outsideIn((m.props ?? {}) as Record<string, unknown>) && m.text.toLowerCase().includes(address),
+        );
+        if (said) return null;
+      }
+      // A run going through an inbox asks about the same senders again: each is looked up once.
+      let wrote = wroteCache.get(to);
+      if (wrote === undefined) {
+        wrote = !opts.shared && (await s.connections.wroteTo(bot.id, own, to, signal));
+        wroteCache.set(to, wrote);
+      }
+      return wrote ? null : t('tool.memoryReplyCold', { to: address });
     };
     /**
      * Asks the person on a card in this conversation, at every permission level; true when they
@@ -2517,6 +2528,9 @@ export class ToolFactory {
           if (guest && m.scope === 'bot') return t('tool.memoryGuest');
           const nextKind = kind === undefined ? (m.kind ?? null) : kind === 'none' ? null : kind;
           let address: string | null | undefined;
+          // A person made an organisation keeps their domain; a project, or a plain fact, keeps no address.
+          if (email === undefined && nextKind !== (m.kind ?? null) && m.address)
+            address = nextKind === 'person' || nextKind === 'org' ? noteAddress(nextKind, m.address) : null;
           if (email !== undefined) {
             if (!email.trim()) address = null;
             else if (nextKind !== 'person' && nextKind !== 'org') return t('tool.memoryAddressNeedsKind');
