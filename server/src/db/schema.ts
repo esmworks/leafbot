@@ -1146,7 +1146,7 @@ export const botReads = pgTable(
  */
 export const pushDevices = pgTable('push_devices', {
   token: text('token').primaryKey(),
-  platform: text('platform', { enum: ['ios'] }).notNull(),
+  platform: text('platform', { enum: ['ios', 'android'] }).notNull(),
   /** The registering session's id (a hash, like sessions.id); null when it came with the access key. */
   sessionId: text('session_id'),
   locale: text('locale').notNull(),

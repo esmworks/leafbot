@@ -62,6 +62,31 @@ describe('accountClient', () => {
     expect(seen[0]!.url).toBe('https://acct.test/v1/auth/signout');
   });
 
+  it("registers the phone's push token under its session, and lets it go on sign-out", async () => {
+    const { seen, api } = client(204, '');
+    const token = 'f'.repeat(64);
+    await api.registerPush({ token, platform: 'android', lang: 'tr' });
+    expect(seen[0]!.url).toBe('https://acct.test/v1/push/devices');
+    expect(seen[0]!.init.method).toBe('PUT');
+    expect(seen[0]!.init.body).toBe(JSON.stringify({ token, platform: 'android', lang: 'tr' }));
+    expect((seen[0]!.init.headers as Record<string, string>).authorization).toBe('Bearer tok');
+
+    await api.unregisterPush(token);
+    expect(seen[1]!.url).toBe('https://acct.test/v1/push/devices');
+    expect(seen[1]!.init.method).toBe('DELETE');
+    expect(seen[1]!.init.body).toBe(JSON.stringify({ token }));
+  });
+
+  it('does not register a push token while signed out', async () => {
+    const { seen, api } = client(204, '', null);
+    await expect(
+      api.registerPush({ token: 'f'.repeat(64), platform: 'ios', lang: 'en' }),
+    ).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(seen).toEqual([]);
+  });
+
   it("keeps the service's own code on a refusal", async () => {
     const { api } = client(400, { error: 'invalid_code' }, null);
     await expect(api.redeem('ABCDE-FGHJK')).rejects.toMatchObject({ status: 400, code: 'invalid_code' });

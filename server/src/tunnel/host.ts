@@ -1,6 +1,7 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import type { Server } from 'node:http';
 import { AccountInvite, type Locale } from '@leafbot/shared';
+import { HostPushResult, type HostPush } from '@leafbot/shared/account';
 import { withServerPin } from '@leafbot/shared/tunnel';
 import { eq } from 'drizzle-orm';
 import { schema, type Db } from '../db';
@@ -312,6 +313,41 @@ export class AccountHost {
 
   async revokeInvite(id: string): Promise<void> {
     await this.hostCall(`/v1/host/invites/${encodeURIComponent(id)}`, { method: 'DELETE', gone: 'invite' });
+  }
+
+  /**
+   * Asks the account service to notify people on their phones. Null when it cannot be asked or does
+   * not answer well (not linked, away, a service without this route): the caller then uses its own
+   * way, if any. Never throws.
+   */
+  async push(input: HostPush): Promise<HostPushResult | null> {
+    return this.pushCall('POST', input);
+  }
+
+  /** Whether the account service has keys to notify phones with; null when it cannot be asked. */
+  async pushConfigured(): Promise<boolean | null> {
+    return (await this.pushCall('GET'))?.configured ?? null;
+  }
+
+  private async pushCall(method: 'GET' | 'POST', input?: HostPush): Promise<HostPushResult | null> {
+    try {
+      const secrets = await this.secrets();
+      if (!secrets) return null;
+      const res = await this.fetcher(`${this.deps.config.issuer}/v1/host/push`, {
+        method,
+        headers: {
+          authorization: `Bearer ${secrets.token}`,
+          ...(input ? { 'content-type': 'application/json' } : {}),
+        },
+        ...(input ? { body: JSON.stringify(input) } : {}),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) return null;
+      const parsed = HostPushResult.safeParse(await res.json().catch(() => null));
+      return parsed.success ? parsed.data : null;
+    } catch {
+      return null;
+    }
   }
 
   /**

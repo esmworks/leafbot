@@ -1,4 +1,4 @@
-import type { Role } from '@leafbot/shared/account';
+import type { PushRegistration, Role } from '@leafbot/shared/account';
 
 /** The account service the phone signs in through and asks for a server's ticket. */
 export const ACCOUNT_URL: string = process.env.EXPO_PUBLIC_LEAFBOT_ACCOUNT_URL || 'https://api.leafbot.app';
@@ -68,6 +68,10 @@ export interface AccountClient {
   ticket(serverId: string, jkt: string): Promise<Ticket>;
   /** Ends this phone's session at the service. */
   signOut(): Promise<void>;
+  /** Tells the service this phone's push token, so servers can notify the person on it. */
+  registerPush(reg: PushRegistration): Promise<void>;
+  /** Lets the service forget this phone's push token. */
+  unregisterPush(token: string): Promise<void>;
 }
 
 /** The account service as the phone reaches it: bearer token calls under /v1, no cookie. */
@@ -107,6 +111,8 @@ export function accountClient(d: AccountDeps): AccountClient {
     ticket: (serverId, jkt) =>
       call<Ticket>('POST', `/servers/${encodeURIComponent(serverId)}/ticket`, { jkt }),
     signOut: () => call<unknown>('POST', '/auth/signout').then(() => undefined),
+    registerPush: (reg) => call<unknown>('PUT', '/push/devices', reg).then(() => undefined),
+    unregisterPush: (token) => call<unknown>('DELETE', '/push/devices', { token }).then(() => undefined),
   };
 }
 

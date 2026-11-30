@@ -1,5 +1,6 @@
 import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { HostPush, HostPushResult } from '@leafbot/shared/account';
 import { schema } from '../src/db';
 import type { ApnsRequest, ApnsResponse } from '../src/services/apns';
 import { OWNER_ID } from '../src/users';
@@ -41,6 +42,7 @@ describe('telefon bildirimleri', () => {
       teamId: APNS.teamId,
       keyId: APNS.keyId,
       bundleId: APNS.bundleId,
+      account: false,
     });
     const rows = await t.db.db.select().from(schema.kv);
     const secret = P8.split('\n')[2]!;
@@ -264,5 +266,103 @@ describe('telefon bildirimleri', () => {
     // And a person lets their own phone go.
     expect((await t.api('DELETE', `/api/push/device/${hers}`)).status).toBe(200);
     expect((await rows())[hers]).toBeUndefined();
+  });
+
+  describe('hesap servisi üzerinden', () => {
+    const ACCOUNT_USER = 'account-user-1';
+    let asked: HostPush[];
+    let reply: HostPushResult | null;
+    beforeEach(async () => {
+      asked = [];
+      reply = { configured: true, sent: { [ACCOUNT_USER]: 1 } };
+      t.services.push.account = {
+        push: async (input) => {
+          asked.push(input);
+          return reply;
+        },
+        pushConfigured: async () => reply?.configured ?? null,
+      };
+      await t.db.db.insert(schema.accountLinks).values({ accountUserId: ACCOUNT_USER, userId: OWNER_ID });
+    });
+
+    it('hesapla giren kişiye bildirimi hesap servisiyle gönderir, Apple anahtarı olsa bile ikinciyi yollamaz', async () => {
+      await t.api('PUT', '/api/push/apns', APNS);
+      const bot = await t.bot({ name: 'Yazıcı' });
+      await device();
+      await t.services.push.notice({ kind: 'needsYou', botId: bot.id, threadId: bot.id, text: 'Onay ver' });
+      expect(asked).toEqual([{ users: [ACCOUNT_USER], kind: 'needsYou', botId: bot.id, threadId: bot.id }]);
+      expect(sent).toHaveLength(0);
+    });
+
+    it('bot yazısını hesap servisine hiç göndermez', async () => {
+      const bot = await t.bot({ name: 'Yazıcı' });
+      await device();
+      await t.services.push.notice({ kind: 'reply', botId: bot.id, threadId: bot.id, text: 'GİZLİ-METİN' });
+      expect(JSON.stringify(asked)).not.toContain('GİZLİ-METİN');
+      expect(JSON.stringify(asked)).not.toContain('Yazıcı');
+    });
+
+    it('Android telefonu yalnızca hesap servisi üzerinden bildirir', async () => {
+      const bot = await t.bot();
+      await device({ token: 'ef'.repeat(32), platform: 'android' });
+      await t.services.push.notice({ kind: 'reply', botId: bot.id, threadId: bot.id, text: 'Bitti' });
+      expect(asked).toHaveLength(1);
+      expect(sent).toHaveLength(0);
+    });
+
+    it('hesap servisi anahtarım yok derse sahibin Apple anahtarına döner ve bir süre sormaz', async () => {
+      reply = { configured: false, sent: {} };
+      await t.api('PUT', '/api/push/apns', APNS);
+      const bot = await t.bot();
+      await device();
+      await t.services.push.notice({ kind: 'reply', botId: bot.id, threadId: bot.id, text: 'Bitti' });
+      expect(asked).toHaveLength(1);
+      expect(sent).toHaveLength(1);
+      await t.services.push.notice({ kind: 'reply', botId: bot.id, threadId: bot.id, text: 'Yine' });
+      expect(asked).toHaveLength(1);
+      expect(sent).toHaveLength(2);
+    });
+
+    it('hesap servisi cevap vermezse ve telefona ulaşamazsa kendi yoluna döner', async () => {
+      reply = null;
+      await t.api('PUT', '/api/push/apns', APNS);
+      const bot = await t.bot();
+      await device();
+      await t.services.push.notice({ kind: 'reply', botId: bot.id, threadId: bot.id, text: 'Bitti' });
+      expect(sent).toHaveLength(1);
+
+      // Reached no phone of the person: their iPhone is still notified here.
+      t.services.push['accountPausedUntil'] = 0;
+      reply = { configured: true, sent: {} };
+      await t.services.push.notice({ kind: 'reply', botId: bot.id, threadId: bot.id, text: 'Yine' });
+      expect(sent).toHaveLength(2);
+    });
+
+    it('hesabı olmayan kişiye hesap servisini hiç sormaz', async () => {
+      await t.db.db.delete(schema.accountLinks);
+      await t.api('PUT', '/api/push/apns', APNS);
+      const bot = await t.bot();
+      await device();
+      await t.services.push.notice({ kind: 'reply', botId: bot.id, threadId: bot.id, text: 'Bitti' });
+      expect(asked).toEqual([]);
+      expect(sent).toHaveLength(1);
+    });
+
+    it('deneme bildirimi hesap servisinden gider; Android’de başka yol yoktur', async () => {
+      await device();
+      expect((await t.api('POST', '/api/push/test', { token: TOKEN })).status).toBe(200);
+      expect(asked[0]).toMatchObject({ kind: 'test' });
+      expect(sent).toHaveLength(0);
+
+      reply = { configured: false, sent: {} };
+      t.services.push['accountPausedUntil'] = 0;
+      await device({ token: 'ef'.repeat(32), platform: 'android' });
+      expect((await t.api('POST', '/api/push/test', { token: 'ef'.repeat(32) })).status).toBe(409);
+    });
+
+    it('ayarlar sayfasına hesap servisinin anahtarı olup olmadığını söyler', async () => {
+      const status = await t.services.push.apnsStatus();
+      expect(status).toMatchObject({ configured: false, account: true });
+    });
   });
 });

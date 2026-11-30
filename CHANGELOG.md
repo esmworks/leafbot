@@ -7,6 +7,12 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- Phone notifications through your Leaf Bot account, on iPhone and Android: a server linked to an account asks the
+  account to notify the phones of the people on it, so the server's owner no longer needs an Apple key of their own.
+  The account never sees what a bot wrote: the notification says only "New activity on (server)" or that the server
+  needs you, and the app shows the details once opened. The phone gives the account its notification token and
+  removes it when you sign out. Until the account service has its Apple and Google keys, and for people without an
+  account, the server keeps sending to iPhones with the owner's own Apple key as before.
 - Conversation reviews: in a bot's settings you can write yes/no questions ("Did the bot promise a price or a
   discount?") and name information to take out ("Address: the delivery address of the order"). A conversation the
   bot had with someone from outside (a WhatsApp contact it answers, a guest on Discord) is read once by the bot's

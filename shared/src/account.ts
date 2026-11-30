@@ -111,3 +111,54 @@ export type AuthEvent = z.infer<typeof AuthEvent>;
 
 /** The header the relay reads the event's signature from. */
 export const AUTH_EVENT_SIGNATURE_HEADER = 'x-leafbot-signature';
+
+/**
+ * Phone notifications through the account service. The phone registers the token its platform's push
+ * service gave it under its signed-in account session; the server asks the service to notify a
+ * person. The notification's text is made by the service from a fixed set of generic words, so
+ * nothing a bot wrote ever passes through it; the ids only let a tap open the right conversation.
+ */
+export const PUSH_PLATFORMS = ['ios', 'android'] as const;
+export const PushPlatform = z.enum(PUSH_PLATFORMS);
+export type PushPlatform = z.infer<typeof PushPlatform>;
+
+/** What a phone registers: the token (APNs or FCM) and the language the generic words come in. */
+export const PushRegistration = z.object({
+  token: z
+    .string()
+    .min(32)
+    .max(4096)
+    .regex(/^[A-Za-z0-9:_.-]+$/),
+  platform: PushPlatform,
+  lang: z.enum(['en', 'tr']),
+});
+export type PushRegistration = z.infer<typeof PushRegistration>;
+
+/** What a notice is about, which picks its generic words: something happened, or the person is wanted. */
+export const PUSH_KINDS = ['activity', 'needsYou', 'test'] as const;
+export const PushKind = z.enum(PUSH_KINDS);
+export type PushKind = z.infer<typeof PushKind>;
+
+/** The most people one request may name; larger audiences are sent in several. */
+export const HOST_PUSH_MAX_USERS = 50;
+
+/** A server asking the service to notify people (account user ids) who are members of it. */
+export const HostPush = z.object({
+  users: z.array(Id).min(1).max(HOST_PUSH_MAX_USERS),
+  kind: PushKind,
+  /** Opaque ids, so a tap on the notification opens the conversation. Never text. */
+  botId: Id.optional(),
+  threadId: Id.optional(),
+});
+export type HostPush = z.infer<typeof HostPush>;
+
+/**
+ * `configured` is false while the service has no key for any phone push service: the server then
+ * uses its own way, if it has one. `sent` counts, for each person named, the phones the service
+ * handed the notice to; a person missing from it, or with 0, was not reached.
+ */
+export const HostPushResult = z.object({
+  configured: z.boolean(),
+  sent: z.record(z.string(), z.number().int().nonnegative()),
+});
+export type HostPushResult = z.infer<typeof HostPushResult>;
