@@ -11,7 +11,8 @@ import { ChoiceRow, Rows } from './common/controls';
 
 /**
  * Which notices reach this phone while the app is closed, whether the phone allows them, and a
- * test through the server and Apple. The server needs the Apple key (Connection) to send at all.
+ * test through the server. The server sends through the Leaf Bot account when that has the push
+ * keys, and otherwise needs its owner's own Apple key (Connection).
  */
 export function NotificationsSection() {
   if (!pushSupported) return null;
@@ -31,7 +32,9 @@ function Notifications() {
     onSuccess: () => toast(t('push.testSent')),
     onError: toastError,
   });
-  const footer = apns.data && !apns.data.configured ? t('push.noKey') : t('push.hint');
+  // The account sends for this server too, so the owner's own Apple key is not the only way.
+  const noWay = apns.data && !apns.data.configured && !apns.data.account;
+  const footer = noWay ? t('push.noKey') : t('push.hint');
   return (
     <Section title={t('notify.title')} footer={footer}>
       <Rows>

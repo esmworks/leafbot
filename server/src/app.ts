@@ -713,6 +713,9 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       void services.push.newcomer(userId);
     },
   });
+  // Phones of people who come in with an account are notified through the account service when it
+  // has keys for that; the owner's own Apple key is the way otherwise.
+  services.push.account = accountHost;
   // This computer's own way in, for the desktop app's page: the tunnel's channels on loopback with a
   // pass the desktop app asked for with the access key, served as the owner, with no account or
   // relay (see `tunnel/local.ts`).

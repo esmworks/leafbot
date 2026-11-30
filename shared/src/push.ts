@@ -13,14 +13,16 @@ export type PushMutes = z.infer<typeof PushMutes>;
 
 /**
  * A phone app asking for notifications while it is closed. The token comes from the phone's
- * push service; the level and mutes are the choices made in the app on that phone.
+ * push service; the level and mutes are the choices made in the app on that phone. An Android
+ * phone gives the SHA-256 (hex) of its FCM token instead: its real token goes only to the account
+ * service, and this server keeps the phone's choices under that identifier.
  */
 export const PushDeviceSet = z.object({
   token: z
     .string()
     .trim()
     .regex(/^[0-9a-fA-F]{32,200}$/),
-  platform: z.enum(['ios']),
+  platform: z.enum(['ios', 'android']),
   locale: z.enum(LOCALES),
   level: PushLevel,
   mutes: PushMutes.default({}),
@@ -90,6 +92,8 @@ export interface ApnsStatus {
   teamId: string | null;
   keyId: string | null;
   bundleId: string | null;
+  /** The account service sends notifications for this server, so it needs no key of its own. */
+  account?: boolean;
 }
 
 /** Whether a notice is worth a notification on a device with these choices. */

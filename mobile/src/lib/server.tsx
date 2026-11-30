@@ -15,6 +15,8 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 import { AccountError, accountClient, pickServer, type AccountUser, type ServerEntry } from './account';
+import { nativePushToken } from './pushToken';
+import type { PushRegistration } from '@leafbot/shared/account';
 import { openPinned, PinChangedError } from '@leafbot/client/tunnel';
 import { apiFor, type Api } from './api';
 import { getLink, setLink } from './connection';
@@ -88,6 +90,8 @@ interface ServerState {
   /** Asks the account for the servers again, and the tunnel for another try. */
   refresh: () => void;
   signOut: () => Promise<void>;
+  /** Tells the account this phone's push token, so the account can notify the person on it. */
+  registerPush: (reg: PushRegistration) => Promise<void>;
 }
 
 const ServerContext = createContext<ServerState | null>(null);
@@ -297,11 +301,24 @@ export function ServerProvider({ children }: { children: ReactNode }) {
     return keepQueries(qc, AsyncStorage, { user: userId, origin: keptOrigin, version: APP_VERSION });
   }, [userId, keptOrigin, qc]);
 
+  // A phone that signs out stops being notified for the account: asked before the session ends,
+  // since the account needs it; the account also drops it with the session if this does not get through.
+  const forgetPush = useCallback(async () => {
+    const pushToken = nativePushToken.get();
+    if (!pushToken) return;
+    try {
+      await account.unregisterPush(pushToken);
+    } catch {
+      // The token goes with the session at the service.
+    }
+  }, [account]);
+
   const redeem = useCallback(
     async (code: string, verifier?: string, pin?: { serverId: string; hkey: string }) => {
       const res = await account.redeem(code, verifier);
       // A code for someone else (or the same person again) replaces the earlier sign-in.
       if (token.current) {
+        await forgetPush();
         try {
           await account.signOut();
         } catch {
@@ -321,7 +338,7 @@ export function ServerProvider({ children }: { children: ReactNode }) {
       token.current = next.token;
       setSaved(next);
     },
-    [account, qc],
+    [account, forgetPush, qc],
   );
 
   const choose = useCallback(async (serverId: string) => {
@@ -338,6 +355,7 @@ export function ServerProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     link?.stop();
+    await forgetPush();
     try {
       await account.signOut();
     } catch {
@@ -347,7 +365,7 @@ export function ServerProvider({ children }: { children: ReactNode }) {
     // Signing out is the person's own act, so the keys seen for this sign-in go with it. A sign-in the
     // service ended (`forget` alone) keeps them: the service could otherwise erase a pin itself.
     await AsyncStorage.removeItem(PINS_KEY).catch(() => undefined);
-  }, [account, forget, link]);
+  }, [account, forget, forgetPush, link]);
 
   const refresh = useCallback(() => {
     void loadServers();
@@ -377,6 +395,7 @@ export function ServerProvider({ children }: { children: ReactNode }) {
       choose,
       refresh,
       signOut,
+      registerPush: account.registerPush,
     }),
     [
       ready,
@@ -391,6 +410,7 @@ export function ServerProvider({ children }: { children: ReactNode }) {
       choose,
       refresh,
       signOut,
+      account,
     ],
   );
   return <ServerContext.Provider value={value}>{children}</ServerContext.Provider>;

@@ -12,6 +12,12 @@ import {
   type PushDeviceSet,
   type TurnEvent,
 } from '@leafbot/shared';
+import {
+  HOST_PUSH_MAX_USERS,
+  Id as AccountId,
+  type HostPush,
+  type HostPushResult,
+} from '@leafbot/shared/account';
 import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { hashSession } from '../auth';
 import type { Ctx } from '../context';
@@ -73,6 +79,17 @@ export function phaseOf(state: TurnEvent['state']): LiveActivityPhase | null {
 /** A device and the person it was signed in as; the access key stands for the owner. */
 type Device = typeof schema.pushDevices.$inferSelect & { userId: string };
 
+/** The account service as a way to notify phones: the server's link to it (`AccountHost`). */
+export interface AccountPush {
+  /** Null when the service cannot be asked or does not answer well. */
+  push(input: HostPush): Promise<HostPushResult | null>;
+  pushConfigured(): Promise<boolean | null>;
+}
+
+/** How long to leave the account service alone after it said it has no keys, and after it failed. */
+const ACCOUNT_UNCONFIGURED_MS = 5 * 60 * 1000;
+const ACCOUNT_FAILED_MS = 60 * 1000;
+
 /**
  * Notifications on phones while the app is closed. The phone app registers its push token with
  * its own choices; each notice from the bots is sent to the devices that want it, through Apple's
@@ -83,6 +100,16 @@ export class PushService {
   /** How requests reach Apple; tests replace it. */
   transport: ApnsTransport = this.h2;
   private token: { creds: ApnsCredentials; signer: ApnsToken } | null = null;
+  /**
+   * The account service, set once the server's link to it exists. Phones of people who come in with
+   * an account are notified through it when it has Apple's and Google's keys; with none, or for
+   * anyone else, this server's owner's own Apple key is used as before.
+   */
+  account: AccountPush | null = null;
+  /** When the account service may be tried again after it said it has no keys, or failed. */
+  private accountPausedUntil = 0;
+  /** Now and then asked whether the account service has keys, for the settings page. */
+  private accountKnown: { at: number; on: boolean } | null = null;
 
   constructor(
     private ctx: Ctx,
@@ -140,9 +167,99 @@ export class PushService {
 
   async apnsStatus(): Promise<ApnsStatus> {
     const c = await this.credentials();
+    const account = await this.accountConfigured();
     return c
-      ? { configured: true, teamId: c.teamId, keyId: c.keyId, bundleId: c.bundleId }
-      : { configured: false, teamId: null, keyId: null, bundleId: null };
+      ? { configured: true, teamId: c.teamId, keyId: c.keyId, bundleId: c.bundleId, account }
+      : { configured: false, teamId: null, keyId: null, bundleId: null, account };
+  }
+
+  /** Whether the account service can notify phones for this server, asked at most once a minute. */
+  private async accountConfigured(): Promise<boolean> {
+    if (!this.account) return false;
+    if (this.accountKnown && Date.now() - this.accountKnown.at < 60_000) return this.accountKnown.on;
+    const on = (await this.account.pushConfigured()) === true;
+    this.accountKnown = { at: Date.now(), on };
+    return on;
+  }
+
+  /**
+   * Hands a notice to the account service for the phones of these people (by the ids they have
+   * here), and says how many of each person's phones it reached. Only people who come in with an
+   * account can be reached this way. Empty when the service has no keys, is away or answers badly,
+   * which the caller takes as "use your own way", and which is not tried again for a while. The
+   * service makes the words itself; nothing a bot wrote is sent.
+   */
+  private async viaAccount(
+    users: readonly string[],
+    route: Pick<HostPush, 'kind' | 'botId' | 'threadId'>,
+  ): Promise<Map<string, number>> {
+    const reached = new Map<string, number>();
+    const account = this.account;
+    if (!account || !users.length || Date.now() < this.accountPausedUntil) return reached;
+    try {
+      const wanted = [...new Set(users)];
+      const links = await this.ctx.db
+        .select({ userId: schema.accountLinks.userId, accountUserId: schema.accountLinks.accountUserId })
+        .from(schema.accountLinks)
+        .where(inArray(schema.accountLinks.userId, wanted));
+      const people = new Map<string, string>();
+      for (const l of links) {
+        if (l.userId && l.accountUserId && AccountId.safeParse(l.accountUserId).success) {
+          people.set(l.accountUserId, l.userId);
+        }
+      }
+      // Ids only so a tap opens the conversation; one the service would not take is left out.
+      const ids = {
+        ...(route.botId && AccountId.safeParse(route.botId).success ? { botId: route.botId } : {}),
+        ...(route.threadId && AccountId.safeParse(route.threadId).success
+          ? { threadId: route.threadId }
+          : {}),
+      };
+      const accounts = [...people.keys()];
+      for (let i = 0; i < accounts.length; i += HOST_PUSH_MAX_USERS) {
+        const res = await account.push({
+          users: accounts.slice(i, i + HOST_PUSH_MAX_USERS),
+          kind: route.kind,
+          ...ids,
+        });
+        if (!res || !res.configured) {
+          this.accountPausedUntil = Date.now() + (res ? ACCOUNT_UNCONFIGURED_MS : ACCOUNT_FAILED_MS);
+          if (res) this.accountKnown = { at: Date.now(), on: false };
+          break;
+        }
+        for (const [accountId, n] of Object.entries(res.sent)) {
+          const user = people.get(accountId);
+          if (user && n > 0) reached.set(user, n);
+        }
+      }
+    } catch (err) {
+      console.warn('push through the account', err);
+    }
+    return reached;
+  }
+
+  /**
+   * Notifies each device's person through the account service where it can, and otherwise through
+   * this server's own Apple key for an iPhone. A person the account reached is not sent a second
+   * one on their iPhone here.
+   */
+  private async deliver(
+    devices: Device[],
+    route: Pick<HostPush, 'kind' | 'botId' | 'threadId'>,
+    alertOf: (d: Device) => Promise<ApnsAlert> | ApnsAlert,
+  ): Promise<void> {
+    const reached = await this.viaAccount(
+      devices.map((d) => d.userId),
+      route,
+    );
+    await Promise.all(
+      devices.map(async (d) => {
+        if (reached.has(d.userId)) return;
+        // Only Apple's service is spoken to from here; an Android phone is notified through the account.
+        if (d.platform !== 'ios') return;
+        await this.send(d, await alertOf(d));
+      }),
+    );
   }
 
   async setApns(input: ApnsSet): Promise<void> {
@@ -347,8 +464,10 @@ export class PushService {
         .from(schema.bots)
         .where(eq(schema.bots.id, e.botId))
         .limit(1);
-      await Promise.all(
-        devices.map(async (d) => {
+      await this.deliver(
+        devices,
+        { kind: e.kind === 'needsYou' ? 'needsYou' : 'activity', botId: e.botId, threadId: e.threadId },
+        async (d) => {
           const t = translator(isLocale(d.locale) ? d.locale : 'tr');
           const name = bot?.name ?? t('push.bot');
           const title =
@@ -359,15 +478,15 @@ export class PushService {
                 : name;
           const text = e.text.length > BODY_MAX ? `${e.text.slice(0, BODY_MAX - 1)}…` : e.text;
           const badge = await this.countUnread(d, e.botId);
-          return this.send(d, {
+          return {
             title,
             body: text,
             threadId: e.threadId,
             collapseId: `${e.kind}:${e.threadId}`,
             data: { kind: e.kind, botId: e.botId, threadId: e.threadId },
             ...(badge === null ? {} : { badge }),
-          });
-        }),
+          };
+        },
       );
     } catch (err) {
       console.warn('push notice', err);
@@ -415,21 +534,19 @@ export class PushService {
         .limit(1);
       const name = adder?.displayName || adder?.username;
       const devices = (await this.liveDevices()).filter((d) => d.userId === userId && d.level !== 'off');
-      await Promise.all(
-        devices.map((d) => {
-          const t = translator(isLocale(d.locale) ? d.locale : 'tr');
-          const title = room?.title ?? '';
-          return this.send(d, {
-            title: t('push.roomAddedTitle'),
-            body: name
-              ? t('push.roomAdded', { name, room: title })
-              : t('push.roomAddedNameless', { room: title }),
-            threadId: 'room-added',
-            collapseId: `room-added:${roomId}`,
-            data: { kind: 'room-added' },
-          });
-        }),
-      );
+      await this.deliver(devices, { kind: 'activity' }, (d) => {
+        const t = translator(isLocale(d.locale) ? d.locale : 'tr');
+        const title = room?.title ?? '';
+        return {
+          title: t('push.roomAddedTitle'),
+          body: name
+            ? t('push.roomAdded', { name, room: title })
+            : t('push.roomAddedNameless', { room: title }),
+          threadId: 'room-added',
+          collapseId: `room-added:${roomId}`,
+          data: { kind: 'room-added' },
+        };
+      });
     } catch (err) {
       console.warn('push room added', err);
     }
@@ -458,8 +575,8 @@ export class PushService {
       const to = new Set(managers.map((m) => m.id).filter((id) => id !== except));
       const devices = (await this.liveDevices()).filter((d) => to.has(d.userId) && d.level !== 'off');
       const name = person?.displayName || person?.username;
-      await Promise.all(
-        devices.map((d) => this.send(d, make(translator(isLocale(d.locale) ? d.locale : 'tr'), name))),
+      await this.deliver(devices, { kind: 'activity' }, (d) =>
+        make(translator(isLocale(d.locale) ? d.locale : 'tr'), name),
       );
     } catch (err) {
       console.warn(`push ${what}`, err);
@@ -511,6 +628,9 @@ export class PushService {
     // Another person's phone answers as one that is not registered, so a token cannot be tried out.
     if (!device || !(await this.mayChange(token, userId)))
       throw new HttpError(404, 'error.pushDeviceUnknown');
+    // Through the account when it reaches the person's phones; an Android phone has no other way.
+    if ((await this.viaAccount([userId], { kind: 'test' })).has(userId)) return;
+    if (device.platform !== 'ios') throw new HttpError(409, 'error.apnsUnconfigured');
     const t = translator(isLocale(device.locale) ? device.locale : 'tr');
     const result = await this.send(device, {
       title: t('push.testTitle'),
