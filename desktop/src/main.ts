@@ -75,7 +75,6 @@ import {
   writeCommandsOn,
   writeMacOn,
 } from './mac-bridge';
-import { available, launchedAppStep, type AccountState } from './account-optional';
 import {
   islandBounds,
   islandServerShown,
@@ -1131,18 +1130,19 @@ function createMainWindow() {
  * so the app opens there; until that server is up, it waits.
  */
 function openLaunchedApp(id: string) {
-  // A saved app belongs to this computer's own server, so it opens with or without an account.
-  const step = launchedAppStep({ local: config.local, up: !!localOrigin });
-  if (step === 'open' && localOrigin) {
+  // Nothing opens before the person signs in: the window asks first.
+  if (!accountToken) {
+    pendingApp = null;
+    showWindow();
+    return;
+  }
+  if (localOrigin) {
     pendingApp = null;
     openAppWindow(id, localOrigin);
     return;
   }
-  if (step === 'wait') pendingApp = id;
-  else {
-    pendingApp = null;
-    showWindow();
-  }
+  if (config.local) pendingApp = id;
+  else showWindow();
 }
 
 /** Opens a saved app in a window of its own, or brings its window forward. */
@@ -1347,6 +1347,8 @@ function registerQuickKey() {
 function toggleQuick() {
   // The quick window is a page of this computer's own server and needs the bridge to put itself away.
   if (!localOrigin) return;
+  // Nothing opens before the person signs in: the window asks first.
+  if (!accountToken) return showWindow();
   if (quickWin && !quickWin.isDestroyed() && quickWin.isVisible() && quickWin.isFocused()) {
     quickWin.hide();
     return;
@@ -1408,13 +1410,13 @@ function closeQuick() {
 }
 
 /**
- * Shows the strip at the top of the main display when it may be there: on a Mac, with this
- * computer's server or an account to watch, and not turned off in the menu. Otherwise it goes. It is a page of the account's servers' own (the
+ * Shows the strip at the top of the main display when it may be there: on a Mac, signed in, and
+ * not turned off in the menu. Otherwise it goes. It is a page of the account's servers' own (the
  * app's scheme), which watches each of the person's servers through a tunnel of its own, this
  * computer's among them. Called again whenever one of those changes; an open strip is left as it is.
  */
 function syncIsland() {
-  const may = process.platform === 'darwin' && stripAvailable() && readIslandOn(userData);
+  const may = process.platform === 'darwin' && !!accountToken && readIslandOn(userData);
   if (!may) return closeIsland();
   if (islandWin && !islandWin.isDestroyed()) return;
   const display = screen.getPrimaryDisplay();
@@ -1753,8 +1755,7 @@ function registerIpc() {
   });
   ipcMain.handle('leafbot:account-connect-code', (e) => answer(e, () => account.connectCode(), false));
   // What an account server's page showed last, for drawing it at once the next time it opens; kept
-  // only while someone is signed in, and gone when that changes (setAccountSession). Account-only:
-  // this computer's own server is local and drawn from loopback, so it keeps nothing here.
+  // only while someone is signed in, and gone when that changes (setAccountSession).
   ipcMain.handle('leafbot:kept-read', (e, serverId: unknown) =>
     fromBotsPage(e) && accountToken ? readKept(userData, serverId, sessionFile, app.getVersion()) : null,
   );
@@ -2106,9 +2107,13 @@ function setAccountSession(token: string | null) {
   } catch (err) {
     log.warn('account: the session is not kept for the next start', err);
   }
-  // Commands started for the one signed in before are theirs: they stop with the change. The quick
-  // window and saved apps' windows are this computer's own server's and stay, signed out too.
+  // Commands started for the one signed in before are theirs: they stop with the change. Signed
+  // out, the quick window and saved apps' windows go too, as nothing opens before a sign-in.
   jobs?.stopAll();
+  if (!token) {
+    closeQuick();
+    closeAppWindows();
+  }
   // A strip already up lists the servers of the one signed in now.
   const hadIsland = !!islandWin && !islandWin.isDestroyed();
   syncIsland();
@@ -2124,10 +2129,6 @@ async function signOut() {
   await account.signOut().catch((err: unknown) => log.warn('account: sign-out at the service failed', err));
   setAccountSession(null);
 }
-
-/** What the app offers now, from whether an account is signed in and whether this computer runs a server. */
-const accountState = (): AccountState => ({ signedIn: !!accountToken, local: config.local });
-const stripAvailable = () => available('strip', accountState());
 
 /** Serves the page of the account's servers from this app's files; nothing outside its folder. */
 function serveBotsPage() {
@@ -2289,7 +2290,7 @@ function islandServerMenu(): Electron.MenuItemConstructorOptions[] {
   return [
     {
       label: t('menu.islandServers'),
-      enabled: setting.on && stripAvailable(),
+      enabled: setting.on && !!accountToken,
       submenu: [
         ...servers.map((s) => ({
           label: s.name,

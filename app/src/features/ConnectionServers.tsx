@@ -1,4 +1,4 @@
-import { LogIn, LogOut, Plus } from 'lucide-react';
+import { LogOut, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useT, type MessageKey } from '@/i18n';
@@ -149,19 +149,6 @@ function ServerPage({ onAdd }: { onAdd?: () => void }) {
 /** What belongs to the person's account rather than to a server. */
 function AccountCards() {
   const t = useT();
-  const { signIn } = useServerSwitch();
-  // Without an account the phone's code and the sign-out have nothing to act on: the card says what
-  // the account adds and signs in in place.
-  if (signIn)
-    return (
-      <Card title={t('accountHost.title')}>
-        <Row label={t('connection.signInLabel')} hint={t('connection.signInHint')}>
-          <Button variant="secondary" size="sm" className="rounded-full" onClick={signIn}>
-            <LogIn /> {t('connection.signIn')}
-          </Button>
-        </Row>
-      </Card>
-    );
   return (
     <>
       <ConnectPhone owner={false} />
