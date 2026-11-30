@@ -14,7 +14,7 @@ import {
   snippetName,
   webLink,
 } from './Markdown';
-import { textOf } from './Mermaid';
+import { asPicture, textOf } from './Mermaid';
 import { FileLinks } from '@/lib/fileLink';
 
 // Counts how often the formula typesetter is brought in; the factory runs on its first import.
@@ -123,6 +123,21 @@ describe('Mermaid', () => {
   });
   it('kod öğesinin metnini toplar', () => {
     expect(textOf(<code>{['graph ', <span key="x">TD</span>]}</code>)).toBe('graph TD');
+  });
+  it('çizimi sayfaya karışmayan bir resim olarak verir', () => {
+    const svg =
+      '<svg id="d" width="100%" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240.5 80" style="max-width: 240.5px;">' +
+      '<foreignObject width="10" height="10"><div style="position:fixed">a<br>b</div></foreignObject></svg>';
+    const picture = asPicture(svg);
+    expect(picture.src.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
+    expect(picture.width).toBe(241);
+    const xml = decodeURIComponent(picture.src.slice(picture.src.indexOf(',') + 1));
+    // An image is read as XML: the HTML parser's <br> must come out closed.
+    expect(new DOMParser().parseFromString(xml, 'image/svg+xml').querySelector('parsererror')).toBeNull();
+    expect(xml).toContain('<br />');
+  });
+  it('genişliği söylemeyen çizimde genişlik vermez', () => {
+    expect(asPicture('<svg xmlns="http://www.w3.org/2000/svg"></svg>').width).toBeNull();
   });
 });
 
