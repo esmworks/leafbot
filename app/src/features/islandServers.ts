@@ -8,9 +8,10 @@ import { passing } from '@/bots/reconnect';
 import { getT, useLocale } from '@/i18n';
 import { desktop } from '@/lib/desktop';
 import {
+  forgetIdle,
+  hostRetryDelay,
   islandKey,
   islandRetryDelay,
-  forgetIdle,
   islandServers,
   noteTurn,
   orderIslandCards,
@@ -136,6 +137,9 @@ class IslandHub {
   private snapshot: Snapshot = { cards: [], work: [], loaded: false, servers: 0, quiet: this.quiet };
   private lastAccount: ServerEntry[] = [];
   private listTimer: ReturnType<typeof setInterval> | null = null;
+  /** The next list while this computer's server has no id at the account yet (hostRetryDelay). */
+  private hostTimer: ReturnType<typeof setTimeout> | null = null;
+  private hostTries = 0;
   private running = false;
 
   subscribe = (fn: () => void) => {
@@ -156,6 +160,8 @@ class IslandHub {
       stopChoices?.();
       if (this.listTimer) clearInterval(this.listTimer);
       this.listTimer = null;
+      if (this.hostTimer) clearTimeout(this.hostTimer);
+      this.hostTimer = null;
       for (const stop of this.stops.values()) stop();
       this.stops.clear();
       this.apis.clear();
@@ -221,6 +227,14 @@ class IslandHub {
       if (!this.stops.has(s.id)) this.watch(s);
     }
     this.emit();
+    const delay = hostRetryDelay(here, this.lastAccount.length, this.hostTries);
+    if (delay !== null && !this.hostTimer) {
+      this.hostTries++;
+      this.hostTimer = setTimeout(() => {
+        this.hostTimer = null;
+        void this.list(hereName);
+      }, delay);
+    }
     return listed;
   }
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   afterAnswer,
   forgetIdle,
+  hostRetryDelay,
   isIslandView,
   islandCardKind,
   islandKey,
@@ -214,5 +215,26 @@ describe('forgetIdle', () => {
       { botId: 'b', state: 'running' },
     ]);
     expect([...busy]).toEqual([['b', 'ticket']]);
+  });
+});
+
+describe('hostRetryDelay', () => {
+  it("lists again soon while this computer's server has no id at the account, then gives up", () => {
+    const here = { hostId: null };
+    expect([0, 1, 2, 3, 4, 5, 6].map((n) => hostRetryDelay(here, 2, n))).toEqual([
+      5000,
+      10_000,
+      20_000,
+      40_000,
+      60_000,
+      60_000,
+      null,
+    ]);
+  });
+
+  it('does not once the id is known, without this computer, or with no servers at the account', () => {
+    expect(hostRetryDelay({ hostId: 'h' }, 2, 0)).toBeNull();
+    expect(hostRetryDelay(null, 2, 0)).toBeNull();
+    expect(hostRetryDelay({ hostId: null }, 0, 0)).toBeNull();
   });
 });

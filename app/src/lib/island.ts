@@ -164,6 +164,21 @@ export function orderIslandWork<W extends { serverId: string }>(
 }
 
 /**
+ * How long the strip waits before it lists the servers again while this computer's server has no id
+ * at the account yet; null when it need not. The shell waits only a few seconds for that server,
+ * which may still be starting or be linked only after; until its id is known, the account's entry
+ * for it is a second copy of it, every card and bot shown twice. A few tries, then the usual list.
+ */
+export function hostRetryDelay(
+  here: { hostId: string | null } | null,
+  accountServers: number,
+  attempt: number,
+): number | null {
+  if (!here || here.hostId || accountServers === 0 || attempt >= 6) return null;
+  return Math.min(5000 * 2 ** attempt, 60_000);
+}
+
+/**
  * How long the strip waits before it tries a server again: a few seconds after a restart, then
  * longer, up to five minutes for a server that stays out of reach.
  */
