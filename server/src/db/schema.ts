@@ -2070,6 +2070,21 @@ export const browserProfiles = pgTable(
 );
 
 /**
+ * Ids of the tickets the account service signed that this server accepted, kept until the ticket
+ * would be refused as expired anyway. A restart reads them back, so a ticket seen before it cannot
+ * be used again after it.
+ */
+export const tunnelTickets = pgTable(
+  'tunnel_tickets',
+  {
+    id: text('id').primaryKey(),
+    /** Unix seconds after which the ticket is expired and its id is forgotten. */
+    until: integer('until').notNull(),
+  },
+  (t) => [index('tunnel_tickets_until_idx').on(t.until)],
+);
+
+/**
  * OpenAPI documents bots may call operations of. The operations are read from the document when
  * it is added; calls go through the API key named here, to the document's server only.
  */

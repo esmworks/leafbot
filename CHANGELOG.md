@@ -63,6 +63,12 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Fixed
 
+- Removing someone from your Leaf Bot account, or signing a session out, now ends the connections it already had to
+  your server at once. Before, a connection that was open stayed usable for up to ten minutes after the change. A
+  change made while your server was briefly offline is applied as soon as it reconnects, and a server restart no
+  longer gives back access that was taken away or lets a used sign-in ticket be used a second time.
+- Settings now say "Connecting to Leaf Bot…" while the server is still reaching Leaf Bot, and "can be opened from
+  the web app" only once it really is reachable; before, it said so as soon as the server started.
 - A routine's webhook on the web app and in the desktop app showed an address on the page's own origin (the website,
   or the desktop app's own scheme), which does not reach the server. The web app now shows none without a public
   address and says why, keeping only a "Remove" for a webhook already made; the desktop app shows this computer's

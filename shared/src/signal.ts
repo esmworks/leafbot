@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TicketKind } from './account';
+import { Id, TicketKind } from './account';
 
 /**
  * The messages a browser and a Leaf Bot server exchange with the signalling relay. The relay only
@@ -127,6 +127,21 @@ export const SignalOutbound = z.discriminatedUnion('type', [
    */
   z.object({ type: z.literal('peer-joined'), connectionId: ConnectionId }),
   z.object({ type: z.literal('peer-left'), connectionId: ConnectionId }),
+  /**
+   * To a server: access to it changed (the account service's `AuthEvent`, passed on). Connections
+   * of the person (`userId`) or sign-in session (`sessionId`) it names, or all of them when it
+   * names neither, must end now, and tickets from before `epoch` are refused. `at` (Unix seconds,
+   * the account service's clock) is there when the relay tells a server that connected after the
+   * event: a connection whose ticket was signed at or after it is newer than the change and stays.
+   * A server that does not know this message ignores it, and the relay never sends it to a browser.
+   */
+  z.object({
+    type: z.literal('auth-event'),
+    epoch: z.number().int().nonnegative(),
+    userId: Id.optional(),
+    sessionId: Id.optional(),
+    at: z.number().int().nonnegative().optional(),
+  }),
   /** A message the relay could not pass on; the socket stays open. */
   z.object({ type: z.literal('error'), code: z.enum(['host-offline', 'unknown-connection', 'bad-message']) }),
   ...PeerMessage.options,

@@ -486,4 +486,28 @@ describe('TunnelGateway', () => {
     gateway.revoke({ epoch: 2, userId: 'acct_someone1' });
     expect(gateway.size).toBe(1);
   });
+
+  it('ends connections whose ticket is older than an access counter it learns of later', async () => {
+    const { peer, ctl } = await connected();
+    const said: string[] = [];
+    ctl.onMessage((m) => said.push(m as string));
+    // The counter the connection's ticket carried: nothing new, nothing disturbed.
+    gateway.syncEpoch(1);
+    expect(gateway.size).toBe(1);
+    // An event was missed while the relay socket was down.
+    gateway.syncEpoch(3);
+    await tick(50);
+    expect(peer.closed).toBe(true);
+    expect(gateway.size).toBe(0);
+    // Closed without a reason, so the page comes back with a fresh ticket instead of giving up.
+    expect(said.some((m) => m.includes('denied'))).toBe(false);
+    expect(checker.epoch).toBe(3);
+  });
+
+  it('leaves connections alone when the counter it learns of is one it already knows', async () => {
+    await connected();
+    gateway.revoke({ epoch: 4, userId: 'acct_someone1' });
+    gateway.syncEpoch(4);
+    expect(gateway.size).toBe(1);
+  });
 });

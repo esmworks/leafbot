@@ -35,6 +35,16 @@ export interface SignalOptions {
   hostTicket(): Promise<string>;
   rtc: RtcFactory;
   gateway: TunnelGateway;
+  /**
+   * Access changed at the account service (the relay passes its event on): connections the event
+   * names must end. Without one the event is ignored.
+   */
+  onAuthEvent?(ev: {
+    epoch: number;
+    userId?: string | undefined;
+    sessionId?: string | undefined;
+    at?: number | undefined;
+  }): void;
   /** Connections being set up or open at once; more are refused until some close. */
   maxConnections?: number;
   /** Unix seconds. */
@@ -70,6 +80,8 @@ export class SignalClient {
   private timer: NodeJS.Timeout | null = null;
   private refreshTimer: NodeJS.Timeout | null = null;
   private stopped = true;
+  /** The relay answered `hello` with `welcome` on the open socket, so browsers can reach this server. */
+  private welcomed = false;
   private resume: string | null = null;
   private iceServers: IceServer[] = [];
   private peers = new Map<string, { rtc: RtcConnection; setup: NodeJS.Timeout | null }>();
@@ -88,7 +100,13 @@ export class SignalClient {
     this.timer = this.refreshTimer = null;
     this.ws?.terminate();
     this.ws = null;
+    this.welcomed = false;
     for (const cid of [...this.peers.keys()]) this.drop(cid);
+  }
+
+  /** Whether the relay accepted this server on the socket that is open now. */
+  get connected() {
+    return this.welcomed;
   }
 
   /** Connections being set up or open. */
@@ -130,6 +148,7 @@ export class SignalClient {
     const lost = (code?: number) => {
       if (this.ws !== ws) return;
       this.ws = null;
+      this.welcomed = false;
       if (this.refreshTimer) clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
       if (code === undefined || FRESH_TICKET.has(code)) this.resume = null;
@@ -174,6 +193,7 @@ export class SignalClient {
   private async handle(msg: SignalOutbound) {
     switch (msg.type) {
       case 'welcome':
+        this.welcomed = true;
         this.retry = MIN_RETRY_MS;
         this.resume = msg.resumeToken;
         this.iceServers = msg.iceServers;
@@ -185,6 +205,14 @@ export class SignalClient {
         return;
       case 'ice-servers':
         this.iceServers = msg.iceServers;
+        return;
+      case 'auth-event':
+        this.opts.onAuthEvent?.({
+          epoch: msg.epoch,
+          userId: msg.userId,
+          sessionId: msg.sessionId,
+          at: msg.at,
+        });
         return;
       case 'offer': {
         const cid = msg.connectionId;

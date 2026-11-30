@@ -119,15 +119,41 @@ export class TunnelGateway {
    * The account service took access away: tickets signed before `epoch` stop working, and the
    * matching connections (one person's, one sign-in session's, or all) close now.
    */
-  revoke(ev: { epoch: number; userId?: string | undefined; sessionId?: string | undefined }): void {
+  revoke(ev: {
+    epoch: number;
+    userId?: string | undefined;
+    sessionId?: string | undefined;
+    at?: number | undefined;
+  }): void {
     this.opts.checker.raiseEpoch(ev.epoch);
     for (const s of [...this.sessions]) {
       const id = s.identity;
       if (!id) continue;
       if (ev.userId && id.accountUserId !== ev.userId) continue;
       if (ev.sessionId && id.sessionId !== ev.sessionId) continue;
+      // An event told again after this server reconnected, from before a connection's last ticket:
+      // the connection is newer than the change (the person was let back in since) and stays.
+      if (ev.at !== undefined && s.signedAt !== null && s.epoch !== null) {
+        const scoped = Boolean(ev.userId || ev.sessionId);
+        const older = s.epoch < ev.epoch || s.signedAt < ev.at || (s.signedAt === ev.at && scoped);
+        if (!older) continue;
+      }
       s.end('revoked');
     }
+  }
+
+  /**
+   * The account's current access counter, as the account service says it when this server gets a
+   * ticket of its own. When it is ahead of what this server has seen, an event was missed (the
+   * relay socket was down): tickets from before it stop working, and connections whose last ticket
+   * is older end without a reason, so each page comes back at once with a fresh ticket. Whoever
+   * lost access is refused by the account then, everyone else is back within a moment. A counter
+   * this server already knows changes nothing, so a refreshed host ticket does not disturb anyone.
+   */
+  syncEpoch(epoch: number): void {
+    if (epoch <= this.opts.checker.epoch) return;
+    this.opts.checker.raiseEpoch(epoch);
+    for (const s of [...this.sessions]) if (s.epoch !== null && s.epoch < epoch) s.end(null);
   }
 
   /**
@@ -181,6 +207,10 @@ export class LocalTunnelGateway {
 
 class TunnelSession {
   identity: TunnelIdentity | null = null;
+  /** The access counter of the last ticket this connection proved itself with; null on the local way in. */
+  epoch: number | null = null;
+  /** When (Unix seconds) that ticket was signed. */
+  signedAt: number | null = null;
   private readonly id = randomBytes(12).toString('base64url');
   private ctl: TunnelChannel | null = null;
   private nonce = nonce();
@@ -282,6 +312,8 @@ class TunnelSession {
         sessionId: claims.sid,
         connection: this.id,
       };
+      this.epoch = claims.epoch;
+      this.signedAt = claims.iat;
       if (msg.lang !== undefined) this.language = msg.lang;
       this.nonce = nonce();
       const refreshIn = this.opts.refreshS ?? TICKET_REFRESH_S;

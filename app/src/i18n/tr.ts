@@ -1099,6 +1099,7 @@ export const tr = {
   'accountHost.linkedLabel': 'Hesabınıza bağlı',
   'accountHost.running':
     'Hesabınızdaki kişiler onu www.leafbot.app/bots adresinden, masaüstü ve telefon uygulamasından açabilir.',
+  'accountHost.connecting': 'Leaf Bot’a bağlanıyor…',
   'accountHost.notRunning': 'Şu an Leaf Bot ile bağlantısı yok; denemeye devam ediyor.',
   'accountHost.noWebRtc': 'Bu sürüm web uygulamasından gelen bağlantıları henüz alamıyor.',
   'accountHost.unlink': 'Bağlantıyı kaldır',
