@@ -1361,6 +1361,12 @@ export const PermissionRuleCreate = z
  */
 export const MemoryScope = z.enum(['bot', 'user', 'room', 'common']);
 export type MemoryScope = z.infer<typeof MemoryScope>;
+/** What a note is about when that is one thing a bot meets again (see `memories.kind`). */
+export const MemoryKind = z.enum(['person', 'org', 'project']);
+export type MemoryKind = z.infer<typeof MemoryKind>;
+/** How a typed note's subject stands (see `memories.state`). */
+export const MemoryState = z.enum(['stale', 'dormant']);
+export type MemoryState = z.infer<typeof MemoryState>;
 export const Memory = z.object({
   id: Id,
   scope: MemoryScope,
@@ -1397,6 +1403,17 @@ export const Memory = z.object({
   unverified: z.boolean().optional(),
   /** Until when the note is true, as an ISO time; past it the note reaches no bot. Null: no end. Missing from older servers. */
   validUntil: z.string().nullable().optional(),
+  /** What the note is about: a person, an organisation or a project; null for any other fact. Missing from older servers. */
+  kind: MemoryKind.nullable().optional(),
+  /** The notes this one is tied to, by id, among those the reader sees. Missing from older servers. */
+  links: z.array(Id).optional(),
+  /**
+   * `stale`: a person or organisation nothing was written about for a long while; `dormant`: a
+   * project gone quiet. Null: current. Missing from older servers.
+   */
+  state: MemoryState.nullable().optional(),
+  /** A person's mail address, or an organisation's mail domain. Missing from older servers. */
+  address: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -1405,14 +1422,15 @@ export type Memory = z.infer<typeof Memory>;
 /**
  * How notes hang together, for the memory map: `site`, notes about the same site; `conversation`,
  * notes a bot wrote in the same conversation; `similar`, notes near each other in meaning, with
- * how near (0–1). The notes are the ones `GET /api/memory` lists.
+ * how near (0–1); `link`, notes tied to each other by name (a person and their company). The notes are the ones `GET /api/memory` lists.
  */
 export const MemoryGraph = z.object({
   edges: z.array(
     z.object({
       a: Id,
       b: Id,
-      kind: z.enum(['site', 'conversation', 'similar']),
+      // `link`: one note names the other as tied to it (see `Memory.links`).
+      kind: z.enum(['site', 'conversation', 'similar', 'link']),
       score: z.number().optional(),
     }),
   ),
@@ -1526,6 +1544,10 @@ export const MemoryCreate = z.object({
   site: z.string().trim().max(253).nullable().optional(),
   /** Until when the note is true (an ISO time); left out for a note with no end. */
   validUntil: z.string().datetime({ offset: true }).nullable().optional(),
+  /** What the note is about: a person, an organisation or a project. */
+  kind: MemoryKind.nullable().optional(),
+  /** A person's mail address, or an organisation's mail domain. */
+  address: z.string().trim().max(320).nullable().optional(),
 });
 export const MemoryUpdate = z
   .object({
@@ -1541,9 +1563,25 @@ export const MemoryUpdate = z
     updatedAt: z.string().optional(),
     /** The person says the note is right: it is no longer marked as written from outside text. */
     verified: z.literal(true).optional(),
+    /** What the note is about; null makes it a plain fact. */
+    kind: MemoryKind.nullable().optional(),
+    /** Marks the person, organisation or project as gone quiet, or (null) current again. */
+    state: MemoryState.nullable().optional(),
+    /** A person's mail address, or an organisation's mail domain; null or empty takes it away. */
+    address: z.string().trim().max(320).nullable().optional(),
+    /** The notes it is tied to, in place of those it had. */
+    links: z.array(Id).max(20).optional(),
   })
   .refine(
-    (u) => u.content !== undefined || u.pinned !== undefined || u.validUntil !== undefined || !!u.verified,
+    (u) =>
+      u.content !== undefined ||
+      u.pinned !== undefined ||
+      u.validUntil !== undefined ||
+      !!u.verified ||
+      u.kind !== undefined ||
+      u.state !== undefined ||
+      u.address !== undefined ||
+      u.links !== undefined,
     {
       message: 'validation.memoryUpdateEmpty',
     },

@@ -4,7 +4,8 @@ import type { StoredConnectionTool } from '../db/schema';
 const fetchSignedIn = vi.fn();
 vi.mock('./client', () => ({ fetchSignedIn: (...a: unknown[]) => fetchSignedIn(...a) }));
 
-const { GmailSendInput, gmailSender, runGmailTool, toolKind, withGmailTools } = await import('./gmail');
+const { GmailSendInput, gmailSender, gmailSentTo, runGmailTool, toolKind, withGmailTools } =
+  await import('./gmail');
 
 const GMAIL = 'https://gmailmcp.googleapis.com/mcp/v1';
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
@@ -589,5 +590,19 @@ describe('gmailSender', () => {
       },
     });
     expect(await gmailSender(target)).toEqual({ address: 'ben@example.com', signature: null });
+  });
+});
+
+describe('gmailSentTo', () => {
+  it("asks Gmail's search of the Sent mail for the address in to, cc or bcc", async () => {
+    const q = (to: string) =>
+      `GET /messages?maxResults=1&q=${encodeURIComponent(`in:sent {to:${to} cc:${to} bcc:${to}}`)}`;
+    const calls = gmail({
+      [q('ali@acme.example')]: { messages: [{ id: 'm1' }] },
+      [q('@cold.example')]: { resultSizeEstimate: 0 },
+    });
+    expect(await gmailSentTo(target, 'ali@acme.example')).toBe(true);
+    expect(await gmailSentTo(target, '@cold.example')).toBe(false);
+    expect(calls).toHaveLength(2);
   });
 });

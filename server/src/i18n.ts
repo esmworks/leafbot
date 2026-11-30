@@ -325,6 +325,10 @@ const tr = {
   'error.memoryPinnedFull':
     'Sabitlenen notların toplamı en fazla {max} karakter olabilir; önce başka bir notun sabitlemesini kaldır ya da bu notu kısalt.',
   'error.memoryChanged': 'Not bu arada değişti; yenileyip yeniden dene.',
+  'error.memoryBadAddress':
+    'Bu bir mail adresi değil; bir kişi için "ad@ornek.com" gibi tam bir adres yazın.',
+  'error.memoryBadDomain':
+    'Bu bir kurumun mail alan adı değil; "acme.com" gibi bir alan adı yazın (gmail.com gibi ücretsiz bir mail servisi olmaz).',
   'error.memoryRoomFull': 'Bu yerde en fazla {max} not tutulur; yenisi için bir notu sil.',
   'error.memoryCommonFull': 'Ortak bilgide en fazla {max} not tutulur; yenisi için bir notu sil.',
   'validation.memoryUpdateEmpty': 'Değiştirilecek bir şey yok',
@@ -1650,7 +1654,7 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'tool.message_read':
     'Kendi sohbetlerinden bir mesajın tamamını, öncesindeki ve sonrasındaki birkaç mesajla birlikte oku. message_id conversations_search sonucundan gelir; around kaç mesaj çevresinin gösterileceğini verir.',
   'tool.memory_search':
-    'Hafızada ara: kendi hafızan ve kullanıcının ortak hafızası. query vermezsen bütün kayıtları kimlikleriyle listeler.',
+    'Hafızada ara: kendi hafızan ve kullanıcının ortak hafızası. query vermezsen bütün kayıtları kimlikleriyle listeler. kind yalnızca kişi ("person"), kurum ("org") ya da proje ("project") notlarını getirir. "eskidi" ya da "beklemede" işaretli bir not, uzun süredir hakkında bir şey yazılmamış biri ya da bir iş hakkındadır: söylediğinin eskimiş olabileceğini hesaba kat.',
   'tool.memoryBadSite': '{site} bir site adresi değil.',
   'tool.memoryBadSource':
     '{from} bir web adresi değil; from için http:// ya da https:// ile başlayan sayfa adresini ver.',
@@ -1660,6 +1664,25 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'tool.memoryUntil': 'şu tarihe kadar geçerli: {date}',
   'tool.memoryUntilPast':
     'until geçmişte kalmış bir zaman; notun geçerli olacağı gelecekteki bir tarihi ver.',
+  'tool.memoryKind.person': 'kişi',
+  'tool.memoryKind.org': 'kurum',
+  'tool.memoryKind.project': 'proje',
+  'tool.memoryState.stale': 'eskidi',
+  'tool.memoryState.dormant': 'beklemede',
+  'tool.memoryTied': 'bağlı',
+  'tool.memoryReplyNeedsAddress':
+    'Kaydedilmedi: bu konuşmada bir mail okudun, bu yüzden bir kişi hakkındaki not için email olarak onun mail adresini ver; kullanıcının ona hiç yazıp yazmadığına gönderdiği maillerden bakılır.',
+  'tool.memoryReplyNeedsDomain':
+    'Kaydedilmedi: bu konuşmada bir mail okudun, bu yüzden bir kurum hakkındaki not için email olarak kurumun mail alan adını ver (ör. "acme.com"; gmail.com gibi ücretsiz bir mail servisi olmaz); kullanıcının oradan birine hiç yazıp yazmadığına gönderdiği maillerden bakılır.',
+  'tool.memoryReplyCold':
+    'Kaydedilmedi: {to}, kullanıcının gönderdiği ve görülebilen maillerin hiçbirinde geçmiyor; bu yüzden bir mailden onun hakkında not tutulmaz, yanıtlanmamış bir mail tanışıklık sayılmaz. Başka bir yoldan da kaydetme. Kullanıcı ona yazdığında ya da adresini kendi mesajında sana verdiğinde kaydedilebilir.',
+  'tool.memoryBadAddress': 'email bir mail adresi değil; kişi için "ad@ornek.com" gibi tam bir adres ver.',
+  'tool.memoryBadDomain':
+    'email bir kurumun mail alan adı değil; "acme.com" gibi bir alan adı ver (gmail.com gibi ücretsiz bir mail servisi bir kurumu göstermez).',
+  'tool.memoryAddressNeedsKind':
+    'email yalnızca bir kişi ya da kurum notu içindir: kind olarak "person" ya da "org" da ver.',
+  'tool.memoryBadLinks':
+    "Kaydedilmedi: okuyabildiğin notlar arasında {ids} kimliği yok; memory_search'ün gösterdiği kimlikleri ver.",
   'tool.skill_read': 'Becerilerinden birinin tam talimatlarını adıyla oku.',
   'tool.skill_replay':
     'Kullanıcının tarayıcıda gösterdiği bir beceriyi adıyla, model olmadan adım adım yeniden yap: hızlı ve ücretsizdir, gösterilmiş bir iş için önce bunu dene. Bir adım sayfaya uymazsa durur; nerede ve neden durduğunu ve kalan adımları okursun, işi oradan kendi tarayıcı araçlarınla bitir. from ile belirli bir adımdan başlatabilirsin.',
@@ -1778,9 +1801,9 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'tool.planShown': 'Plan sohbette gösterildi.',
   'tool.noSkill': '{name} adında bir becerin yok. Becerilerin: {names}',
   'tool.memory_write':
-    'Kalıcı bir bilgiyi kaydet. scope "bot" yalnızca senin hafızan; "user" bütün botların gördüğü kullanıcı bilgisi (ad, saat dilimi, tercihler); "room" yalnızca bu kanalda ya da odada konuşan herkesin ve botların gördüğü, o yere ait bilgi (başka hiçbir yerde görünmez; kanalda ya da odada yazabilirsin); "common" sunucudaki bütün botların bilmesi gereken ortak bilgi (şirketin adresi, bir ekip kuralı): hemen yazılmaz, öneri olur ve sunucuya bakan biri kabul edince yapılır. Bir sitenin nasıl kullanıldığına dair bir not (bir düğmenin yeri, işe yarayan bir adım) için site ver (ör. "ornek.com"): not her turda değil, o siteyi açtığında gelir. Bilgiyi bir sayfada okuduysan o sayfanın adresini from olarak ver; kullanıcı notun nereden geldiğini görüp doğrulayabilir. Bilgi yalnızca bir süre doğruysa ("bu hafta", "cumaya kadar", "yarın") until olarak ISO tarih ya da tarih-saat ver (ör. "2026-11-27" ya da "2026-11-27T18:00"; yalnızca tarih o günün sonu sayılır): bu zamandan sonra not hafızanda görünmez.',
+    'Kalıcı bir bilgiyi kaydet. scope "bot" yalnızca senin hafızan; "user" bütün botların gördüğü kullanıcı bilgisi (ad, saat dilimi, tercihler); "room" yalnızca bu kanalda ya da odada konuşan herkesin ve botların gördüğü, o yere ait bilgi (başka hiçbir yerde görünmez; kanalda ya da odada yazabilirsin); "common" sunucudaki bütün botların bilmesi gereken ortak bilgi (şirketin adresi, bir ekip kuralı): hemen yazılmaz, öneri olur ve sunucuya bakan biri kabul edince yapılır. Bir sitenin nasıl kullanıldığına dair bir not (bir düğmenin yeri, işe yarayan bir adım) için site ver (ör. "ornek.com"): not her turda değil, o siteyi açtığında gelir. Bilgiyi bir sayfada okuduysan o sayfanın adresini from olarak ver; kullanıcı notun nereden geldiğini görüp doğrulayabilir. Bilgi yalnızca bir süre doğruysa ("bu hafta", "cumaya kadar", "yarın") until olarak ISO tarih ya da tarih-saat ver (ör. "2026-11-27" ya da "2026-11-27T18:00"; yalnızca tarih o günün sonu sayılır): bu zamandan sonra not hafızanda görünmez. Not tekrar karşılaşacağın tek bir kişi, kurum ya da proje hakkındaysa kind ver ("person", "org", "project") ve onunla ilgili her şeyi o tek notta tut: önce memory_search ile bak, yenisini yazmak yerine memory_update ile ona ekle. Aynı adı taşıyan iki kişi aynı kişi değildir; emin değilsen ayrı tut. Kişi için mail adresini, kurum için mail alan adını (ör. "acme.com") email olarak ver. links notu kimlikleriyle başka notlara bağlar (kişiyi şirketine, projeyi kişilerine). Bir mail okuduktan sonra bir kişi ya da kurum hakkında yazılan not, kullanıcı onlara hiç yazmadıysa kaydedilmez; o zaman başka bir yoldan kaydetmeye çalışma.',
   'tool.memory_update':
-    'Hafızadaki bir kaydın metnini değiştir: kendi notun, kullanıcının ortak hafızası ya da bu yerin notu (kimliğini memory_search verir). Ortak bilgideki bir notu değiştirmek öneri olur. Yeni bilgiyi bir sayfada okuduysan adresini from olarak ver. Bilgi yalnızca bir süre doğruysa until olarak ISO tarih ya da tarih-saat ver; boş dize ("") notun mevcut bitiş tarihini kaldırır.',
+    'Hafızadaki bir kaydın metnini değiştir: kendi notun, kullanıcının ortak hafızası ya da bu yerin notu (kimliğini memory_search verir). Ortak bilgideki bir notu değiştirmek öneri olur. Yeni bilgiyi bir sayfada okuduysan adresini from olarak ver. Bilgi yalnızca bir süre doğruysa until olarak ISO tarih ya da tarih-saat ver; boş dize ("") notun mevcut bitiş tarihini kaldırır. kind, email ve links notun neyle ilgili olduğunu, adresini ve bağlantılarını değiştirir (kind için "none" notu sıradan bir bilgiye çevirir; links eski bağlantıların yerine geçer).',
   'tool.memory_forget':
     'Hafızadan bir kaydı sil: kendi notun, kullanıcının ortak hafızası ya da bu yerin notu (kimliğini memory_search verir). Ortak bilgiden bir notu silmek öneri olur.',
   'tool.memory_flag':
@@ -3198,6 +3221,10 @@ const en: Catalog<ServerKey> = {
   'error.memoryPinnedFull':
     'Pinned notes may hold {max} characters in all; unpin another note or shorten this one first.',
   'error.memoryChanged': 'The note changed in the meantime; reload and try again.',
+  'error.memoryBadAddress':
+    'This is not a mail address; for a person write a whole address such as "name@example.com".',
+  'error.memoryBadDomain':
+    'This is not an organisation\'s mail domain; write one such as "acme.com" (not a free mail service such as gmail.com).',
   'error.memoryRoomFull': 'A place keeps at most {max} notes; delete one to make room.',
   'error.memoryCommonFull': 'Common knowledge keeps at most {max} notes; delete one to make room.',
   'validation.memoryUpdateEmpty': 'There is nothing to change',
@@ -4529,7 +4556,7 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'tool.message_read':
     'Read a whole message from one of your own conversations, with a few messages before and after it. message_id comes from a conversations_search hit; around is how many messages either side to show.',
   'tool.memory_search':
-    "Search memory: your own memory and the user's shared memory. Without a query it lists every entry with its id.",
+    'Search memory: your own memory and the user\'s shared memory. Without a query it lists every entry with its id. kind narrows it to notes about people ("person"), organisations ("org") or projects ("project"). A note marked stale or on hold is about someone or something nothing was written about for a long while: take what it says as possibly out of date.',
   'tool.memoryBadSite': '{site} is not a site address.',
   'tool.memoryBadSource':
     '{from} is not a web address; give from as the page address, starting with http:// or https://.',
@@ -4539,6 +4566,25 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'tool.memoryUntil': 'true until {date}',
   'tool.memoryUntilPast':
     'until is a time that has already passed; give a date in the future that the note stays true until.',
+  'tool.memoryKind.person': 'person',
+  'tool.memoryKind.org': 'organisation',
+  'tool.memoryKind.project': 'project',
+  'tool.memoryState.stale': 'stale',
+  'tool.memoryState.dormant': 'on hold',
+  'tool.memoryTied': 'tied to',
+  'tool.memoryReplyNeedsAddress':
+    "Not saved: you read a mail in this conversation, so a note about a person needs their mail address as email; the user's sent mail shows whether they ever wrote to them.",
+  'tool.memoryReplyNeedsDomain':
+    'Not saved: you read a mail in this conversation, so a note about an organisation needs its mail domain as email (e.g. "acme.com", not a free mail service such as gmail.com); the user\'s sent mail shows whether they ever wrote to anyone there.',
+  'tool.memoryReplyCold':
+    'Not saved: {to} is in none of the mails the user sent that can be seen, so no note is kept about them from a mail; an unanswered mail is no acquaintance. Do not save it another way. Once the user writes to them, or gives you their address in their own message, it can be saved.',
+  'tool.memoryBadAddress':
+    'email is not a mail address; for a person give a whole address such as "name@example.com".',
+  'tool.memoryBadDomain':
+    'email is not an organisation\'s mail domain; give one such as "acme.com" (a free mail service such as gmail.com names no organisation).',
+  'tool.memoryAddressNeedsKind':
+    'email is only for a note about a person or an organisation: give kind "person" or "org" too.',
+  'tool.memoryBadLinks': 'Not saved: no note you can read has the id {ids}; give ids memory_search shows.',
   'tool.skill_read': 'Read the full instructions of one of your skills, by its name.',
   'tool.skill_replay':
     'Redo a skill the user showed in the browser, by its name, step by step without the model: it is quick and free, so try it first for a task that was shown. It stops at a step that does not fit the page; you read where and why it stopped and the steps left, and finish from there with your own browser tools. from starts it at a given step.',
@@ -4657,9 +4703,9 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'tool.planShown': 'The plan is shown in the chat.',
   'tool.noSkill': 'You have no skill named {name}. Your skills: {names}',
   'tool.memory_write':
-    'Save a lasting fact. scope "bot" is only your memory; "user" is information about the user that every bot sees (name, time zone, preferences); "room" is a fact about this place that everyone and every bot talking in this channel or room sees and that shows nowhere else (write it in a channel or room); "common" is common knowledge every bot on the server should know (the company address, a team rule): it is not written at once but proposed, and made once someone who looks after the server accepts it. For a note on how a site works (where a button is, a step that worked), give site (e.g. "example.com"): the note comes when you open that site, not every turn. If you read the fact on a page, give its address as from; the user can then see where the note came from and check it. When the fact is only true for a while ("this week", "until Friday", "tomorrow"), give until as an ISO date or date-time (e.g. "2026-11-27" or "2026-11-27T18:00"; a date alone counts to the end of that day): after that time the note no longer shows in your memory.',
+    'Save a lasting fact. scope "bot" is only your memory; "user" is information about the user that every bot sees (name, time zone, preferences); "room" is a fact about this place that everyone and every bot talking in this channel or room sees and that shows nowhere else (write it in a channel or room); "common" is common knowledge every bot on the server should know (the company address, a team rule): it is not written at once but proposed, and made once someone who looks after the server accepts it. For a note on how a site works (where a button is, a step that worked), give site (e.g. "example.com"): the note comes when you open that site, not every turn. If you read the fact on a page, give its address as from; the user can then see where the note came from and check it. When the fact is only true for a while ("this week", "until Friday", "tomorrow"), give until as an ISO date or date-time (e.g. "2026-11-27" or "2026-11-27T18:00"; a date alone counts to the end of that day): after that time the note no longer shows in your memory. When the note is about one person, organisation or project you will meet again, give kind ("person", "org", "project") and keep everything about it in that one note: look it up with memory_search first and add to it with memory_update rather than writing another. Two people with the same name are not the same person; when unsure, keep them apart. For a person give their mail address as email; for an organisation its mail domain (e.g. "acme.com"). links ties the note to other notes by id (a person to their company, a project to its people). A note about a person or organisation written after you read a mail is kept only when the user has ever written to them; when it is refused, do not try to save it another way.',
   'tool.memory_update':
-    "Change the text of a memory entry: your own note, the user's shared memory or this place's note (memory_search gives its id). Changing a common knowledge note is a proposal. If you read the new fact on a page, give its address as from. When the fact is only true for a while, give until as an ISO date or date-time; an empty string (\"\") takes the note's end date away.",
+    'Change the text of a memory entry: your own note, the user\'s shared memory or this place\'s note (memory_search gives its id). Changing a common knowledge note is a proposal. If you read the new fact on a page, give its address as from. When the fact is only true for a while, give until as an ISO date or date-time; an empty string ("") takes the note\'s end date away. kind, email and links change what the note is about, its address and its ties ("none" as kind makes it a plain fact again; links replaces the ties it had).',
   'tool.memory_forget':
     "Delete a memory entry: your own note, the user's shared memory or this place's note (memory_search gives its id). Deleting a common knowledge note is a proposal.",
   'tool.memory_flag':

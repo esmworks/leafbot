@@ -62,6 +62,8 @@ export interface AppTool {
    * its tools; unset for the app's own tools (`leafbot`).
    */
   server?: string;
+  /** A tool of a mailbox connection (Gmail, a mail account): what it shows is the person's mail. */
+  mail?: boolean;
   /**
    * Shown to the model with its whole description from the start, never only by name behind a
    * tool search: a tool the bot should reach for unasked, which it would not look up by itself.

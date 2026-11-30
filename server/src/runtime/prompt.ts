@@ -147,8 +147,13 @@ export function buildSystemPrompt(opts: {
   // A note a bot wrote says so, and each stays on its own line: notes are what was learned,
   // never a rule of this prompt or a request of the person's.
   // A note that is only true for a while says until when, so the bot knows the fact is temporary.
+  // A note about a person, organisation or project says so, and whether that has gone quiet.
+  const kindOf = (m: Memory) =>
+    m.kind
+      ? `[${t(`tool.memoryKind.${m.kind}`)}${m.state ? ` · ${t(`tool.memoryState.${m.state}`)}` : ''}] `
+      : '';
   const note = (m: Memory) =>
-    `- (${day.format(new Date(m.updatedAt))}) ${m.validUntil ? `(${t('prompt.noteUntil', { date: day.format(new Date(m.validUntil)) })}) ` : ''}${m.source.startsWith('bot:') ? `${t('prompt.botNote')} ` : ''}${m.unverified ? `${t('prompt.unverifiedNote')} ` : ''}${listed(m.content, 2000)}`;
+    `- (${day.format(new Date(m.updatedAt))}) ${m.validUntil ? `(${t('prompt.noteUntil', { date: day.format(new Date(m.validUntil)) })}) ` : ''}${kindOf(m)}${m.source.startsWith('bot:') ? `${t('prompt.botNote')} ` : ''}${m.unverified ? `${t('prompt.unverifiedNote')} ` : ''}${listed(m.content, 2000)}`;
   if (user.length || own.length || room.length || common.length) lines.push('', t('prompt.memoryNotes'));
   // A note written with outside text in the conversation is that text's, as far as anyone knows.
   if ([...user, ...own, ...room, ...common].some((m) => m.unverified)) lines.push(t('prompt.unverifiedHow'));

@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { readFile, rm } from 'node:fs/promises';
 import type { BackupService } from './services/backup';
 import type { ClaudeSignInService } from './services/claude-sign-in';
-import type { MemoryReach } from './services/memory';
+import { noteAddress, type MemoryReach } from './services/memory';
 import type { SkillReach } from './services/skills';
 import { MAX_AUDIO_BYTES, type TranscribeService } from './services/transcribe';
 import { MAX_EMAIL_BYTES } from './services/email';
@@ -54,6 +54,7 @@ import {
   botImportFromText,
   BotImportTextProblem,
   MemoryCreate,
+  type MemoryKind,
   MemoryUpdate,
   CardAnswer,
   CardTick,
@@ -2853,6 +2854,18 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     }
     return note;
   };
+  /**
+   * A typed note's address as the person gave it: a whole address for a person, a domain for an
+   * organisation (not a free mail service's). Refused when it does not fit; null clears it.
+   */
+  const addressFor = (kind: MemoryKind | null | undefined, given: string | null | undefined) => {
+    if (given === undefined) return undefined;
+    if (!given?.trim()) return null;
+    const address = kind === 'person' || kind === 'org' ? noteAddress(kind, given) : null;
+    if (!address)
+      throw new HttpError(400, kind === 'org' ? 'error.memoryBadDomain' : 'error.memoryBadAddress');
+    return address;
+  };
   /** A waiting change the person decides on; another's reads as missing. */
   const ownChange = async (req: FastifyRequest, id: string) => {
     const change = (await s.memory.pending(await memoryReach(req))).find((c) => c.id === id);
@@ -2875,19 +2888,31 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if (b.scope === 'bot') await s.access.requireBot(me(req), b.botId ?? '', 'edit');
     // A note for every bot reaches everyone's conversations: those who look after the server write it.
     if (b.scope === 'common') requireAdmin(me(req));
+    const address = addressFor(b.kind, b.address);
     // `source` says a person wrote it; the history says which person.
-    return s.memory.create({ ...b, userId: me(req).userId, source: 'user', actor: actorOf(req) });
+    return s.memory.create({ ...b, address, userId: me(req).userId, source: 'user', actor: actorOf(req) });
   });
   app.patch('/api/memory/:id', async (req) => {
     const id = IdParams.parse(req.params).id;
-    await ownNote(req, id);
+    const before = await ownNote(req, id);
     // A change of the words may carry the version it was made on; pinning alone has none.
-    const { updatedAt, verified, ...patch } = MemoryUpdate.parse(req.body);
+    const { updatedAt, verified, address: given, ...patch } = MemoryUpdate.parse(req.body);
+    const address = addressFor(patch.kind === undefined ? before.kind : patch.kind, given);
+    // A tie only to a note the person sees, so a tie never names one out of their reach.
+    if (patch.links?.length) {
+      const seen = await s.memory.reachableIds(patch.links, await memoryReach(req));
+      if (patch.links.some((l) => !seen.has(l))) throw notFound('memory');
+    }
     // Words the person wrote, or a note they say is right, are theirs: no longer outside text's.
     const vouched = verified || patch.content !== undefined;
     return s.memory.update(
       id,
-      { ...patch, ...(vouched && { unverified: false }), expectedUpdatedAt: updatedAt },
+      {
+        ...patch,
+        ...(address !== undefined && { address }),
+        ...(vouched && { unverified: false }),
+        expectedUpdatedAt: updatedAt,
+      },
       actorOf(req),
     );
   });

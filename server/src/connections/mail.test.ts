@@ -14,7 +14,13 @@ const imap = {
   found: [] as number[],
   envelopes: new Map<
     number,
-    { date?: Date | string; subject?: string; from?: { name?: string; address?: string }[] }
+    {
+      date?: Date | string;
+      subject?: string;
+      from?: { name?: string; address?: string }[];
+      to?: { name?: string; address?: string }[];
+      cc?: { name?: string; address?: string }[];
+    }
   >(),
   moved: [] as { range: string; to: string }[],
   options: [] as Record<string, unknown>[],
@@ -590,5 +596,27 @@ describe('recipients the server turned away', () => {
     rejected = ['gone@client.test'];
     const a = answer(await run('send_message', { to: ['a@client.test', 'gone@client.test'], body: 'x' }));
     expect(a.json).toMatchObject({ sent: true, rejected: ['gone@client.test'] });
+  });
+});
+
+describe('whether the person ever wrote to someone', () => {
+  it('looks in the Sent folder and takes only a whole address, or any at the domain', async () => {
+    imap.found = [4, 8];
+    imap.envelopes.set(8, { to: [{ address: 'Mali@Acme.example' }] });
+    imap.envelopes.set(4, { cc: [{ address: 'ali@acme.example' }] });
+    expect(await mail.mailSentTo(target, 'ali@acme.example')).toBe(true);
+    expect(imap.searched[0]).toEqual({
+      or: [{ to: 'ali@acme.example' }, { cc: 'ali@acme.example' }, { bcc: 'ali@acme.example' }],
+    });
+    // The server matched a part of `mali@`: that is someone else.
+    imap.envelopes.delete(4);
+    expect(await mail.mailSentTo(target, 'ali@acme.example')).toBe(false);
+    expect(await mail.mailSentTo(target, '@acme.example')).toBe(true);
+    expect(await mail.mailSentTo(target, '@cme.example')).toBe(false);
+  });
+
+  it('is no when the search finds nothing', async () => {
+    imap.found = [];
+    expect(await mail.mailSentTo(target, 'ali@acme.example')).toBe(false);
   });
 });

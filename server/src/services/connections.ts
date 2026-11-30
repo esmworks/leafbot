@@ -37,11 +37,12 @@ import {
 } from '../connections/client';
 import type { CallToolResult, ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import type { ElicitForm } from '../connections/elicit';
-import { gmailSender, isGmailMcp, runGmailTool, withGmailTools } from '../connections/gmail';
+import { gmailSender, gmailSentTo, isGmailMcp, runGmailTool, withGmailTools } from '../connections/gmail';
 import {
   MailAccountError,
   checkMailAccount,
   mailSender as mailSenderOf,
+  mailSentTo,
   mailTools,
   runMailTool,
   toolKind,
@@ -1371,6 +1372,51 @@ export class ConnectionService {
     return rows.length;
   }
 
+  /** The connected connections a bot reaches working for `userId` (null: the team's alone). */
+  private openTo(botId: string, userId: string | null) {
+    const chosen = this.ctx.db
+      .select({ id: schema.botConnections.connectionId })
+      .from(schema.botConnections)
+      .where(eq(schema.botConnections.botId, botId));
+    return this.ctx.db
+      .select()
+      .from(schema.connections)
+      .where(
+        and(
+          eq(schema.connections.status, 'connected'),
+          usable(userId),
+          or(eq(schema.connections.allBots, true), inArray(schema.connections.id, chosen)),
+        ),
+      )
+      .orderBy(asc(schema.connections.createdAt));
+  }
+
+  /**
+   * Whether the person ever wrote to `to` (an address, or `@domain`) from a mailbox the bot reaches
+   * for them: the Sent mail of each Gmail or mail account connection it has. False when none can
+   * tell, or every look fails: what asks (the reply rule of `memory_write`) then holds back.
+   */
+  async wroteTo(botId: string, userId: string | null, to: string, signal?: AbortSignal): Promise<boolean> {
+    for (const row of await this.openTo(botId, userId)) {
+      const mail = isMailUrl(row.url);
+      if (!mail && !isGmailMcp(row.url)) continue;
+      const wait = AbortSignal.timeout(this.ctx.config.mcpCallTimeoutMs);
+      const stop = signal ? AbortSignal.any([signal, wait]) : wait;
+      try {
+        if (
+          mail
+            ? await mailSentTo(this.mailTarget(row), to, stop)
+            : await gmailSentTo(this.target(row), to, stop)
+        )
+          return true;
+      } catch (err) {
+        console.warn('sent mail lookup', err instanceof Error ? err.message : err);
+      }
+      if (signal?.aborted) return false;
+    }
+    return false;
+  }
+
   /** The tools of the connections open to a bot, as the bot's own tools. */
   /** `elicit` answers a server that asks the person something during a call. */
   async toolsFor(
@@ -1389,21 +1435,7 @@ export class ConnectionService {
     /** Keeps a file a tool fetched (a mail's attachment) in the conversation folder; returns where. */
     keepFile?: KeepFile,
   ): Promise<AppTool[]> {
-    const chosen = this.ctx.db
-      .select({ id: schema.botConnections.connectionId })
-      .from(schema.botConnections)
-      .where(eq(schema.botConnections.botId, botId));
-    const rows = await this.ctx.db
-      .select()
-      .from(schema.connections)
-      .where(
-        and(
-          eq(schema.connections.status, 'connected'),
-          usable(userId),
-          or(eq(schema.connections.allBots, true), inArray(schema.connections.id, chosen)),
-        ),
-      )
-      .orderBy(asc(schema.connections.createdAt));
+    const rows = await this.openTo(botId, userId);
     // One card per connection for the turn: a bot that calls several tools in a row, or at once,
     // meets the same sign-out each time.
     const carded = new Set<string>();
@@ -1450,6 +1482,7 @@ export class ConnectionService {
     return {
       name: exposed,
       server: row.slug,
+      ...((isMailUrl(row.url) || isGmailMcp(row.url)) && { mail: true }),
       description: truncate(`[${row.name}] ${about}`, 4000),
       input: {},
       jsonSchema: modelSchema(tool.inputSchema),

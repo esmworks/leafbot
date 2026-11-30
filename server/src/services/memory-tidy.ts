@@ -27,8 +27,8 @@ const MAX_OPERATIONS = 30;
  */
 const MAX_DELETE_SHARE = 0.3;
 const MIN_DELETES = 3;
-/** Who the history names for a change the tidy-up made. */
-export const TIDY_ACTOR = 'tidy';
+import { TIDY_ACTOR } from './memory';
+export { TIDY_ACTOR };
 /**
  * A note that came from a page is read against the page again this long after the last look, once
  * it is this old: a note just written was read from the page moments ago. One pass reads at most
@@ -262,6 +262,11 @@ export class MemoryTidyService {
     await this.services.memoryFlags
       .expire()
       .catch((err: unknown) => console.warn(`Memory flag expiry failed: ${String(err)}`));
+    // People, organisations and projects gone quiet are marked every pass, whatever the sets: it
+    // asks no model, and a note waiting for its set to be due would show as current for a week.
+    await this.services.memory
+      .markQuiet(now)
+      .catch((err: unknown) => console.warn(`Memory quiet marks failed: ${String(err)}`));
     if (sum.sets || sum.checked) this.ctx.bus.refresh({ scope: 'memory' });
     return sum;
   }

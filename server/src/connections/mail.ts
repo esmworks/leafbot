@@ -839,6 +839,39 @@ const searchMessages: Run = (t, args, _ctx, signal) => {
   );
 };
 
+/**
+ * Whether the account ever sent a mail to `to`: an address, matched whole, or `@domain`, any
+ * address there. Searched in the Sent folder, the newest mails first; an account with no Sent
+ * folder has sent nothing that can be seen.
+ */
+export async function mailSentTo(t: MailTarget, to: string, signal?: AbortSignal): Promise<boolean> {
+  const want = to.toLowerCase();
+  const fits = (address: string | undefined) =>
+    !!address &&
+    (want.startsWith('@') ? address.toLowerCase().endsWith(want) : address.toLowerCase() === want);
+  return withImap(t, signal, async (c) => {
+    const sent = (await step('listing the folders', () => c.list())).find((f) => f.specialUse === '\\Sent');
+    if (!sent) return false;
+    return inFolder(c, sent.path, false, async () => {
+      // The server matches parts of an address; the envelopes say whether a whole one fits.
+      const found =
+        (await step('searching', () =>
+          c.search({ or: [{ to: want }, { cc: want }, { bcc: want }] }, { uid: true }),
+        )) || [];
+      const newest = [...found].sort((a, b) => b - a).slice(0, 20);
+      if (!newest.length) return false;
+      const fetched = await step('reading the mails found', () =>
+        c.fetchAll(newest.join(','), { uid: true, envelope: true }, { uid: true }),
+      );
+      return fetched.some((msg) =>
+        [...(msg.envelope?.to ?? []), ...(msg.envelope?.cc ?? []), ...(msg.envelope?.bcc ?? [])].some((a) =>
+          fits(a.address),
+        ),
+      );
+    });
+  });
+}
+
 const getMessage: Run = (t, args, _ctx, signal) => {
   const m = parse(MessageIdInput, args);
   const ref = refOf(m.messageId);

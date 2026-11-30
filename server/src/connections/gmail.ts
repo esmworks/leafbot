@@ -1232,6 +1232,18 @@ export async function gmailSender(target: ClientTarget, signal?: AbortSignal): P
   return { address: s.address, signature: s.signature.trim() || null };
 }
 
+/**
+ * Whether the account ever sent a mail to `to`: an address, or `@domain` for any address there.
+ * Gmail's own search of the Sent mail, to, cc or bcc; one hit is enough.
+ */
+export async function gmailSentTo(target: ClientTarget, to: string, signal?: AbortSignal): Promise<boolean> {
+  const q = `in:sent {to:${to} cc:${to} bcc:${to}}`;
+  const r = await new Gmail(target, signal, false).get<{ messages?: unknown[] }>(
+    `/messages?maxResults=1&q=${encodeURIComponent(q)}`,
+  );
+  return !!r.messages?.length;
+}
+
 const fail = (text: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text }] });
 
 /**
