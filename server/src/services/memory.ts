@@ -237,6 +237,10 @@ export function isAbout(note: { kind?: string | null; address?: string | null },
   return note.kind === 'org' && from.slice(from.lastIndexOf('@') + 1) === address;
 }
 
+/** An organisation's note about one of the person's own mail domains. */
+export const ownOrg = (note: { kind?: string | null; address?: string | null }, own: string[]) =>
+  note.kind === 'org' && !!note.address && own.includes(note.address.toLowerCase());
+
 /** Whose notes a bot's search reaches: the arguments of `MemoryService.search`, by name. */
 export interface NoteView {
   botIds: string[];

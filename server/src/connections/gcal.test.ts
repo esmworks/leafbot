@@ -18,7 +18,13 @@ describe('calendarMeetings', () => {
       new Response(
         JSON.stringify({
           items: [
-            { id: 'a', summary: ' Weekly ', start: at('09:30'), attendees: [me, ali] },
+            {
+              id: 'a_1',
+              recurringEventId: 'a',
+              summary: ' Weekly ',
+              start: at('09:30'),
+              attendees: [me, ali],
+            },
             { id: 'b', summary: 'Alone', start: at('09:30'), attendees: [me] },
             { id: 'c', summary: 'No guests', start: at('09:30') },
             { id: 'd', summary: 'All day', start: { date: '2026-11-30' }, attendees: [me, ali] },
@@ -43,7 +49,8 @@ describe('calendarMeetings', () => {
     const got = await calendarMeetings(target, from, to);
     expect(got).toEqual([
       {
-        id: 'a',
+        id: 'a_1',
+        series: 'a',
         title: 'Weekly',
         start: new Date('2026-11-30T09:30:00Z'),
         guests: [

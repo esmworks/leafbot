@@ -1,8 +1,10 @@
 import { and, desc, eq } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { schema } from '../db';
-import { isAbout } from './memory';
+import { isAbout, ownOrg } from './memory';
 import type { Services } from './index';
+
+const domainOf = (email: string) => email.slice(email.lastIndexOf('@') + 1).toLowerCase();
 
 /** How often the calendars are looked at. */
 const LOOK_MS = 15 * 60_000;
@@ -60,18 +62,25 @@ export class MeetingBriefService {
       const meetings = await this.services.connections.meetingsOn(calendar.id, now, until);
       for (const meeting of meetings) {
         const guests = meeting.guests.filter((g) => !g.self && !g.declined).map((g) => g.email);
+        // The person's own organisation is at every meeting with a colleague: that alone is no reason.
+        const own = meeting.guests.filter((g) => g.self).map((g) => domainOf(g.email));
         const view = { botIds: [botId], userId: calendar.userId, common: true };
-        const notes = await this.services.memory.about(guests, view);
+        const notes = (await this.services.memory.about(guests, view)).filter((n) => !ownOrg(n, own));
         if (!notes.length) continue;
         const known = guests.filter((email) => notes.some((n) => isAbout(n, email)));
+        // A repeating meeting is briefed again only once a note about its guests changed.
+        const changed = notes.reduce((at, n) => (n.updatedAt > at ? n.updatedAt : at), '');
         await this.services.followUps.brief({
           botId,
           userId: calendar.userId,
-          key: `${calendar.id}:${meeting.id}`,
+          key: meeting.series
+            ? `${calendar.id}:${meeting.series}:${changed}`
+            : `${calendar.id}:${meeting.id}`,
           title: meeting.title,
           start: meeting.start,
           guests: known,
           others: guests.length - known.length,
+          own,
         });
       }
     }

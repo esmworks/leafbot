@@ -6,6 +6,7 @@ import { schema } from '../db';
 import type { Engine, TurnOutcome } from '../engine/types';
 import { translator, type T } from '../i18n';
 import { asOutsideData } from '../runtime/outside';
+import { ownOrg } from './memory';
 import type { TurnRow } from '../runtime/turns';
 import { notFound, newId, truncate } from '../util';
 import { dice, wordsOf } from './routine-suggestions';
@@ -370,7 +371,7 @@ export class FollowUpService {
   async brief(o: {
     botId: string;
     userId: string;
-    /** The calendar event, as `<connection>:<event>`. */
+    /** The calendar event, as `<connection>:<event>`, or a repeating one's series and when its notes last changed. */
     key: string;
     title: string;
     start: Date;
@@ -378,8 +379,12 @@ export class FollowUpService {
     guests: string[];
     /** How many other guests there are. */
     others: number;
+    /** The person's own mail domains: an organisation's note about one of them is left out. */
+    own: string[];
   }): Promise<boolean> {
     const now = this.clock();
+    const settings = await this.services.settings.all(o.userId);
+    const t = translator(settings.language ?? (await this.services.settings.locale()));
     const [row] = await this.ctx.db
       .insert(schema.followUps)
       .values({
@@ -387,8 +392,8 @@ export class FollowUpService {
         botId: o.botId,
         userId: o.userId,
         threadId: null,
-        text: truncate(o.title, TEXT_MAX),
-        context: JSON.stringify({ guests: o.guests.slice(0, BRIEF_GUESTS), others: o.others }),
+        text: redactSecrets(truncate(o.title, TEXT_MAX), t('memory.redacted')).text,
+        context: JSON.stringify({ guests: o.guests.slice(0, BRIEF_GUESTS), others: o.others, own: o.own }),
         eventAt: o.start,
         eventHasTime: true,
         dueAt: now,
@@ -678,11 +683,15 @@ export class FollowUpService {
     when: (d: Date, time: boolean) => string,
   ): Promise<string | null> {
     const said = z
-      .object({ guests: z.array(z.string()).catch([]), others: z.number().catch(0) })
-      .catch({ guests: [], others: 0 })
+      .object({
+        guests: z.array(z.string()).catch([]),
+        others: z.number().catch(0),
+        own: z.array(z.string()).catch([]),
+      })
+      .catch({ guests: [], others: 0, own: [] })
       .parse(JSON.parse(row.context || '{}'));
     const view = { botIds: [bot.id], userId: row.userId, common: true };
-    const about = await this.services.memory.about(said.guests, view);
+    const about = (await this.services.memory.about(said.guests, view)).filter((n) => !ownOrg(n, said.own));
     if (!about.length) return null;
     const notes = [...about];
     const ties = await this.services.memory.ties(about, view);

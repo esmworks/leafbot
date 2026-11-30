@@ -30,6 +30,8 @@ export interface CalendarGuest {
 export interface CalendarEvent {
   /** One occurrence's own id: a repeating meeting's weeks are told apart. */
   id: string;
+  /** The repeating meeting it is one occurrence of; null for a meeting held once. */
+  series: string | null;
   title: string;
   start: Date;
   guests: CalendarGuest[];
@@ -37,6 +39,7 @@ export interface CalendarEvent {
 
 interface RawEvent {
   id?: string;
+  recurringEventId?: string;
   status?: string;
   summary?: string;
   eventType?: string;
@@ -82,7 +85,13 @@ export async function calendarMeetings(
       }));
     if (guests.some((g) => g.self && g.declined)) continue;
     if (!guests.some((g) => !g.self)) continue;
-    out.push({ id: e.id, title: (e.summary ?? '').trim(), start, guests });
+    out.push({
+      id: e.id,
+      series: e.recurringEventId ?? null,
+      title: (e.summary ?? '').trim(),
+      start,
+      guests,
+    });
   }
   return out;
 }
