@@ -1,0 +1,1 @@
+ALTER TABLE "bots" ADD COLUMN "turn_limit_usd" double precision DEFAULT 0 NOT NULL;

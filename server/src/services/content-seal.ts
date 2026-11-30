@@ -106,6 +106,11 @@ const SEALED: Sealed[] = [
     ],
   },
   {
+    table: schema.conversationEvaluations,
+    id: schema.conversationEvaluations.id,
+    columns: [['fields', schema.conversationEvaluations.fields, 'json']],
+  },
+  {
     table: schema.routineRuns,
     id: schema.routineRuns.id,
     columns: [

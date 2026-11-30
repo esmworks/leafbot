@@ -184,6 +184,11 @@ export interface TurnRequest {
   advisorModel?: string;
   /** Model calls the turn may make before it stops; unset takes the engine's own number. */
   maxSteps?: number;
+  /**
+   * The most this run may spend, in US dollars, before the engine stops it (`spendLimit`); unset
+   * for no limit. An engine that does not know what it spends (ACP) cannot hold to it.
+   */
+  maxBudgetUsd?: number;
   prompt: string;
   /**
    * What changes on every turn, such as the time now, sent before the prompt. It stays out of the
@@ -417,6 +422,8 @@ export type TurnOutcome = (
       refused?: boolean;
       /** It ran out of steps mid-task; the session holds the work so far, and the person may go on. */
       stepLimit?: boolean;
+      /** It reached the bot's limit for one turn mid-task; the person may tell it to go on. */
+      spendLimit?: boolean;
       /** It was stopped because its bot was paused, not by the person's Stop. */
       paused?: boolean;
       /** It was stopped because its bot was archived. */

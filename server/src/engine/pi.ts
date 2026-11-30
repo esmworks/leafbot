@@ -1046,6 +1046,8 @@ export class PiEngine implements Engine {
     const maxSteps = req.maxSteps ?? MAX_STEPS;
     let steps = 0;
     let capped = false;
+    // Set once what the run spent reaches its limit: it stops before the next step.
+    let overBudget = false;
     agent.subscribe((event) => {
       if (event.type === 'tool_execution_start' || event.type === 'tool_execution_end') {
         req.onActivity?.({
@@ -1063,6 +1065,17 @@ export class PiEngine implements Engine {
       } else if (event.type === 'message_end' && event.message.role === 'assistant') {
         const message = event.message as AssistantMessage;
         costUsd += message.usage?.cost?.total ?? 0;
+        // An answer with no tool call after it ends the run anyway: it is not cut off for the limit.
+        if (
+          req.maxBudgetUsd !== undefined &&
+          costUsd >= req.maxBudgetUsd &&
+          !capped &&
+          !overBudget &&
+          message.content.some((c) => c.type === 'toolCall')
+        ) {
+          overBudget = true;
+          agent.abort();
+        }
         // Taken only when tools follow, so the agent reads it before its next step.
         if (req.steering && message.content.some((c) => c.type === 'toolCall')) {
           for (const text of req.steering())
@@ -1131,6 +1144,18 @@ export class PiEngine implements Engine {
         sessionId,
         costUsd: costUsd || null,
         stepLimit: true,
+      };
+    }
+    if (overBudget) {
+      await keepHistory(false);
+      return {
+        ok: false,
+        kind: 'engine',
+        message: t('engine.spendLimit'),
+        text,
+        sessionId,
+        costUsd: costUsd || null,
+        spendLimit: true,
       };
     }
     if (req.signal.aborted || last?.stopReason === 'aborted') {

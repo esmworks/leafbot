@@ -7,6 +7,22 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- Conversation reviews: in a bot's settings you can write yes/no questions ("Did the bot promise a price or a
+  discount?") and name information to take out ("Address: the delivery address of the order"). A conversation the
+  bot had with someone from outside (a WhatsApp contact it answers, a guest on Discord) is read once by the bot's
+  own model after it has been quiet for 30 minutes, and again for what is said later. A yes to a question with the
+  bell on tells you as a card waiting would; the reviews show in the bot's panel ("Needs me" for those) and
+  download as CSV, with a column for each question and each piece of information. Only the answers and the values
+  are kept, sealed like messages, and nothing the model wrote reaches a turn or a notice. Each review counts
+  toward the bot's spending and limits (shown on the usage page), at most 200 a day per bot; bots cannot change the
+  questions. Your own conversations with a bot are not reviewed.
+- A bot can have a spending limit per turn beside its daily and monthly ones (Per turn, in the bot's spending
+  limits). The day and month limits only keep the next turn from starting, so a turn that went on and on could spend
+  the whole day's amount first; now a turn that reaches the per-turn amount stops before its next step, says so in
+  the conversation with "Go on from where it stopped", and what it spent counts as usual. A run that takes over from
+  another in the same turn (a new session, the backup model) gets only what is left. Claude and Pi bots hold to it;
+  bots on a coding agent do not report what they spend, so it does not stop theirs. In a WhatsApp chat the bot
+  answers for you, the stopped turn sends the contact nothing.
 - A routine's condition can put a yes/no question to a small model about what a check found: the mails a mail check
   let through, the rows of a table check, an app's answer or a page ("is any of these a complaint?"). The model is
   asked only before a scheduled run and only when the check found something, its answer is kept so a recheck of the

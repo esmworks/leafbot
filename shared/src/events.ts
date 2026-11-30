@@ -28,6 +28,7 @@ export type RefreshScope =
   | { scope: 'channels' }
   | { scope: 'tickets' }
   | { scope: 'tables'; botId: string }
+  | { scope: 'evaluations'; botId: string }
   | { scope: 'dashboards' }
   | { scope: 'actions'; botId: string }
   | { scope: 'info' }
@@ -66,8 +67,12 @@ export interface DeltaEvent {
  */
 export interface NoticeEvent {
   kind: 'reply' | 'needsYou' | 'error';
-  /** For `needsYou`: what kind of card waits, so each can sound different. Missing from older servers. */
-  need?: 'tool' | 'question' | 'login';
+  /**
+   * For `needsYou`: what kind of card waits, so each can sound different; `review`: no card, a
+   * conversation review answered yes, so answering a card does not take it down. Missing from older
+   * servers.
+   */
+  need?: 'tool' | 'question' | 'login' | 'review';
   botId: string;
   threadId: string;
   text: string;

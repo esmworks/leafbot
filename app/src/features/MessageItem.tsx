@@ -272,7 +272,9 @@ export const MessageItem = memo(function MessageItem({
             {m.text}
             {retry && (
               <div className="mt-3 flex flex-wrap gap-2">
-                {m.props.stepLimit === true && <GoOnButton threadId={m.threadId} />}
+                {(m.props.stepLimit === true || m.props.spendLimit === true) && (
+                  <GoOnButton threadId={m.threadId} />
+                )}
                 <RetryButton messageId={m.id} />
               </div>
             )}

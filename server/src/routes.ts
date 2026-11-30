@@ -312,6 +312,11 @@ export function byteRange(header: string | undefined, size: number): { start: nu
 }
 
 /** Who a signed-in request comes from; every route past the sign-in check has one. */
+const EvaluationQuery = z.object({
+  flagged: z.enum(['0', '1']).optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+});
+
 function me(req: FastifyRequest): Principal {
   if (!req.principal) throw new HttpError(401, 'error.accessKeyRequired');
   return req.principal;
@@ -1377,6 +1382,28 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     return replaySteps(d.services.ctx.browser, bot.id, skill.steps, tr);
   });
 
+  // The looks at a bot's conversations with people from outside, of the conversations the viewer sees.
+  app.get('/api/bots/:id/evaluations', async (req) => {
+    const id = IdParams.parse(req.params).id;
+    const q = EvaluationQuery.parse(req.query);
+    const viewer = me(req);
+    await s.access.requireBot(viewer, id, 'chat');
+    return s.evaluations.list(id, (ids) => s.access.visibleThreads(viewer, ids), {
+      flagged: q.flagged === '1',
+      limit: q.limit,
+    });
+  });
+  app.get('/api/bots/:id/evaluations.csv', async (req, reply) => {
+    const id = IdParams.parse(req.params).id;
+    const viewer = me(req);
+    await s.access.requireBot(viewer, id, 'chat');
+    const t = await s.settings.translator();
+    const text = await s.evaluations.csv(id, (ids) => s.access.visibleThreads(viewer, ids), t);
+    return reply
+      .header('content-type', 'text/csv; charset=utf-8')
+      .header('content-disposition', 'attachment; filename="evaluations.csv"')
+      .send(text);
+  });
   // Bots' tables: the person reads, corrects and clears what a bot keeps there.
   app.get('/api/bots/:id/tables', async (req) => s.tables.list(IdParams.parse(req.params).id));
   app.get('/api/tables/:id/rows', async (req) => s.tables.rows(IdParams.parse(req.params).id));

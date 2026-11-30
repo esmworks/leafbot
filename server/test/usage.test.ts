@@ -156,6 +156,43 @@ describe('kullanım raporu', () => {
     expect((await t.messages(ta.id)).at(-1)!.role).toBe('assistant');
   });
 
+  it('tur başına sınır uzayan turu durdurur, harcananı sayar ve devam etmeyi kişiye bırakır', async () => {
+    const a = await t.bot({ name: 'Katip' });
+    const patched = await t.api<{ turnLimitUsd: number }>('PATCH', `/api/bots/${a.id}`, {
+      turnLimitUsd: 0.5,
+    });
+    expect(patched.body.turnLimitUsd).toBe(0.5);
+    const ta = (await t.api<Thread>('GET', `/api/bots/${a.id}/main-thread`)).body;
+
+    // A turn within the limit runs as before, and its run is told how much it may spend.
+    await t.send(ta.id, 'kısa iş [maliyet:0.2]');
+    await t.services.turns.idle();
+    expect((await t.messages(ta.id)).at(-1)!.role).toBe('assistant');
+    expect(t.engine.requests.at(-1)!.maxBudgetUsd).toBe(0.5);
+
+    await t.send(ta.id, 'uzun iş [maliyet:0.8]');
+    await t.services.turns.idle();
+    const last = (await t.messages(ta.id)).at(-1)!;
+    expect(last.role).toBe('error');
+    expect(last.text).toContain('tek tur için harcama sınırına ($0.50)');
+    expect(last.props.spendLimit).toBe(true);
+    // What it spent up to the stop counts toward the day and month.
+    const [stopped] = await t.db.db
+      .select({ costUsd: schema.turns.costUsd, status: schema.turns.status })
+      .from(schema.turns)
+      .where(eq(schema.turns.threadId, ta.id))
+      .orderBy(sql`${schema.turns.createdAt} desc`)
+      .limit(1);
+    expect(stopped).toEqual({ costUsd: 0.5, status: 'error' });
+
+    // No limit of its own: the run is given none.
+    await t.api('PATCH', `/api/bots/${a.id}`, { turnLimitUsd: 0 });
+    await t.send(ta.id, 'yine uzun [maliyet:0.8]');
+    await t.services.turns.idle();
+    expect((await t.messages(ta.id)).at(-1)!.role).toBe('assistant');
+    expect(t.engine.requests.at(-1)!.maxBudgetUsd).toBeUndefined();
+  });
+
   it('arka planda botun hesabından yapılan çağrılar da toplama ve sınırlara sayılır; sınır dolunca onlar da durur', async () => {
     const a = await t.bot({ name: 'Katip' });
     const b = await t.bot({ name: 'Yazman' });

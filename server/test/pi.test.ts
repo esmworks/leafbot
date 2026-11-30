@@ -646,6 +646,56 @@ describe('Pi motoru', () => {
     expect(calls).toBeGreaterThanOrEqual(5);
   });
 
+  it('stops before the next step once the run has spent its limit, and says so', async () => {
+    // The faux provider prices nothing: each answer here costs $0.30.
+    const priced = () =>
+      new PiEngine({
+        sessionsDir: join(dir, 'sessions'),
+        apiKey: async (p) => keys[p] ?? null,
+        resolveModel: (p, id) => (p === 'deneme' ? faux.getModel(id) : undefined),
+        streamFn: ((model, context, options) => {
+          const stream = streamSimple(model, context, options);
+          const price = <M extends { usage: { cost: { total: number } } }>(m: M): M => {
+            m.usage.cost.total = 0.3;
+            return m;
+          };
+          const events = stream[Symbol.asyncIterator].bind(stream);
+          stream[Symbol.asyncIterator] = async function* () {
+            for await (const e of { [Symbol.asyncIterator]: events }) {
+              if (e.type === 'done') price(e.message);
+              yield e;
+            }
+          };
+          const result = stream.result.bind(stream);
+          stream.result = async () => price(await result());
+          return stream;
+        }) as StreamFn,
+      });
+    let calls = 0;
+    const loop = () => {
+      calls++;
+      return fauxAssistantMessage([fauxToolCall('list_files', {})], { stopReason: 'toolUse' });
+    };
+    faux.setResponses(Array.from({ length: 20 }, () => loop));
+    const out = await priced().run(request({ maxBudgetUsd: 1 }).req);
+    expect(out).toMatchObject({ ok: false, kind: 'engine', spendLimit: true });
+    // The fourth answer reached the limit; the abort lands as the next request starts, and what
+    // that one cost counts too.
+    if (!out.ok) {
+      expect(out.costUsd).toBeGreaterThanOrEqual(1.2);
+      expect(out.costUsd).toBeLessThanOrEqual(1.5 + 1e-9);
+    }
+    expect(calls).toBeLessThanOrEqual(5);
+    expect(calls).toBeGreaterThanOrEqual(4);
+
+    // An answer that ends the run is not cut off, even when it is the one that reaches the limit.
+    faux.setResponses([fauxAssistantMessage('Bitti.')]);
+    expect(await priced().run(request({ maxBudgetUsd: 0.1 }).req)).toMatchObject({
+      ok: true,
+      text: 'Bitti.',
+    });
+  });
+
   it('modeli kayıtlı anahtarla tek kısa istekle dener', async () => {
     faux.setResponses([fauxAssistantMessage('OK')]);
     expect(await engine().testModel('deneme/m1', 'tr')).toEqual({ ok: true });

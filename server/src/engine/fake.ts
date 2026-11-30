@@ -49,7 +49,8 @@ import {
  *   [boş]                finish without any text
  *   [plan]               write a two-step plan, then move it on
  *   [sessiz]             answer with the silent reply
- *   [maliyet:0.42]       spend this much in US dollars on the turn
+ *   [maliyet:0.42]       spend this much in US dollars on the turn; past the run's `maxBudgetUsd`, it
+ *                        stops there (`spendLimit`) having spent that limit
  *   [bağlam:150000]      leave the session this many tokens full
  * Like Claude, it reports cost as the session's running total, which a resumed session goes on from.
  * Without directives it echoes the prompt. Each session counts its turns, so resume can be checked.
@@ -292,6 +293,17 @@ export class FakeEngine implements Engine {
     }
     const cost = /\[maliyet:(\d+(?:\.\d+)?)\]/.exec(req.prompt);
     const spent = cost ? Number(cost[1]) : 0;
+    if (req.maxBudgetUsd !== undefined && spent > req.maxBudgetUsd) {
+      return {
+        ok: false,
+        kind: 'engine',
+        message: 'Tur harcama sınırı',
+        text: '',
+        sessionId,
+        costUsd: req.maxBudgetUsd,
+        spendLimit: true,
+      };
+    }
     const parts: string[] = [];
     const directive =
       /\[(izin|araç|dosya|uzun-araç|söz|bekle|hata|özet|meşgul-sonra|sınır-sonra|hesap-sınırı|hesap-girişi|kesik|kesik-hep|çöktü|çöktü-hep)(?::([^\s\]]+))?(?:\s+(\{.*?\}))?\](?=\s|$)/g;

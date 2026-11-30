@@ -246,6 +246,10 @@ export const ROUTE_RULES: Record<string, Rule> = {
   // How much work stopping the whole server would stop: for those who look after it.
   'GET /api/turns/running': 'admin',
 
+  // The looks at a bot's conversations with people from outside: the handler keeps the list to
+  // the conversations the viewer sees.
+  'GET /api/bots/:id/evaluations': chat(),
+  'GET /api/bots/:id/evaluations.csv': chat(),
   // A bot's tables.
   'GET /api/bots/:id/tables': chat(),
   'GET /api/tables/:id/rows': chat('table'),

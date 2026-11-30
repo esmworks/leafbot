@@ -225,6 +225,9 @@ function refresh(qc: QueryClient, e: RefreshScope) {
     case 'tickets':
       inv('tickets');
       break;
+    case 'evaluations':
+      inv('evaluations', e.botId);
+      break;
     case 'tables':
       inv('tables', e.botId);
       inv('table-rows');
