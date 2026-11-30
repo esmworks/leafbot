@@ -48,7 +48,8 @@ const PAGE_MAX = 2 * 1024 * 1024;
 /** How many found things a check's question is asked about at most, newest first, and how long each. */
 const ASK_ITEMS = 20;
 const ASK_ITEM_CHARS = 1500;
-const ASK_PAGE_CHARS = 8000;
+/** How much of an app's answer or a page a question is asked about: one item, so a longer one. */
+const ASK_TEXT_CHARS = 8000;
 /** How many answers to a question are kept, so a recheck of the same mails asks no model again. */
 const ASK_KEPT = 500;
 
@@ -172,7 +173,9 @@ export class RoutineConditions {
         return this.asked(
           routine,
           c.ask,
-          found.map((m) => JSON.stringify({ from: m.from, subject: m.subject, text: m.text })),
+          found.map((m) =>
+            truncate(JSON.stringify({ from: m.from, subject: m.subject, text: m.text }), ASK_ITEM_CHARS),
+          ),
           t,
           occurrence,
         );
@@ -208,12 +211,20 @@ export class RoutineConditions {
       case 'table': {
         const table = await this.services.tables.get(c.tableId).catch(() => null);
         if (table?.botId !== routine.botId) return { unreadable: 'table' };
+        // Newest changed first: a question is asked about the first ones only.
         const rows = await this.ctx.db
           .select({ values: schema.botTableRows.values })
           .from(schema.botTableRows)
-          .where(eq(schema.botTableRows.tableId, c.tableId));
+          .where(eq(schema.botTableRows.tableId, c.tableId))
+          .orderBy(desc(schema.botTableRows.updatedAt));
         const found = rows.map((r) => JSON.stringify(r.values)).filter((v) => passesFilter(c.filter, v));
-        return this.asked(routine, c.ask, found, t, occurrence);
+        return this.asked(
+          routine,
+          c.ask,
+          found.map((v) => truncate(v, ASK_ITEM_CHARS)),
+          t,
+          occurrence,
+        );
       }
       case 'tool': {
         const person = routine.slackChannel ? null : await this.services.routines.personOf(routine);
@@ -223,12 +234,18 @@ export class RoutineConditions {
           person,
         );
         const holds = toolAnswerHolds(text, c.filter, c.contains);
-        return this.asked(routine, c.ask, holds ? [text] : [], t, occurrence);
+        return this.asked(routine, c.ask, holds ? [truncate(text, ASK_TEXT_CHARS)] : [], t, occurrence);
       }
       case 'page': {
         const text = pageText(await fetchPublicText(new URL(c.url), PAGE_MAX));
         const holds = lower(text).includes(lower(c.contains.trim()));
-        return this.asked(routine, c.ask, holds ? [truncate(text, ASK_PAGE_CHARS)] : [], t, occurrence);
+        return this.asked(
+          routine,
+          c.ask,
+          holds ? [around(text, c.contains.trim(), ASK_TEXT_CHARS)] : [],
+          t,
+          occurrence,
+        );
       }
       case 'number':
         return this.number(routine, c, t, occurrence);
@@ -344,15 +361,17 @@ export class RoutineConditions {
    */
   private async asked(
     routine: Routine,
-    question: string,
+    // A condition kept before questions came has none at all.
+    ask: string | undefined,
     found: string[],
     t: T,
     occurrence: string | undefined,
   ): Promise<CheckResult> {
+    const question = ask?.trim() ?? '';
     if (!found.length) return { holds: false };
-    if (!question.trim()) return { holds: true };
+    if (!question) return { holds: true };
     if (!occurrence) return { holds: true, note: t('routine.conditionAskLater') };
-    const items = found.slice(0, ASK_ITEMS).map((f) => truncate(f, ASK_ITEM_CHARS));
+    const items = found.slice(0, ASK_ITEMS);
     const key = createHash('sha256')
       .update([routine.id, question, ...items].join('\n\u0000'))
       .digest('hex');
@@ -449,7 +468,7 @@ async function countFiles(root: string, re: RegExp, after: number | null, enough
 /** A check in a few words, for the run's reason and the bot; with its question when it has one. */
 export function describeCheck(c: RoutineConditionCheck, t: T): string {
   const plain = describePlain(c, t);
-  const question = 'ask' in c ? c.ask.trim() : '';
+  const question = askOf(c);
   return question ? t('routine.conditionAsk', { what: plain, question }) : plain;
 }
 
@@ -493,6 +512,25 @@ function describePlain(c: RoutineConditionCheck, t: T): string {
           });
     }
   }
+}
+
+/** A check's question; none for a kind that takes none, or a condition kept before questions came. */
+export function askOf(c: RoutineConditionCheck): string {
+  const ask: unknown = 'ask' in c ? c.ask : undefined;
+  return typeof ask === 'string' ? ask.trim() : '';
+}
+
+/**
+ * The part of a page a question is asked about: the text around where `needle` was found, so a
+ * match far down a long page is not cut off; the top when it cannot be placed.
+ */
+export function around(text: string, needle: string, max: number): string {
+  if (text.length <= max) return text;
+  const folded = lower(text);
+  const at = folded.length === text.length ? folded.indexOf(lower(needle)) : -1;
+  if (at < 0) return truncate(text, max);
+  const start = Math.max(0, Math.min(at - Math.floor(max / 2), text.length - max));
+  return `${start > 0 ? '…' : ''}${text.slice(start, start + max)}${start + max < text.length ? '…' : ''}`;
 }
 
 /** Keeps the data from closing or opening a tag of its own inside what it hands over. */

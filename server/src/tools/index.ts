@@ -92,6 +92,7 @@ import {
   type NoteView,
 } from '../services/memory';
 import { FLAGS_PER_TURN, OPEN_FLAGS_PER_BOT } from '../services/memory-flags';
+import { askOf } from '../services/routine-conditions';
 import { redactSecrets } from '../services/secrets';
 import { NO_CARDS } from '../services/cards';
 import { siteOf } from '../services/vault';
@@ -1197,10 +1198,15 @@ export class ToolFactory {
         }
         // A question costs a model call at every scheduled look, so a new one is asked about
         // whatever the bot may do alone, as a check that reads WhatsApp is.
+        // The whole check is the key: the same question over a wider filter is asked anew.
         const asks = (x: RoutineCondition | null) =>
-          (x?.checks ?? []).flatMap((k) => ('ask' in k && k.ask ? [k.ask] : []));
-        const asked = new Set(asks(before));
-        const questions = asks(parsed.data).filter((q) => !asked.has(q));
+          (x?.checks ?? []).flatMap((k) =>
+            askOf(k) ? [{ key: JSON.stringify(k), question: askOf(k) }] : [],
+          );
+        const asked = new Set(asks(before).map((a) => a.key));
+        const questions = asks(parsed.data)
+          .filter((a) => !asked.has(a.key))
+          .map((a) => a.question);
         if (questions.length) {
           const ok = await askOnCard(
             t('tool.routineConditionAskAsk', {
@@ -1236,7 +1242,7 @@ export class ToolFactory {
               ...(x.withinHours !== null && { within_hours: x.withinHours }),
               ...absent,
             };
-          const ask = 'ask' in x && x.ask ? { ask: x.ask } : {};
+          const ask = askOf(x) ? { ask: askOf(x) } : {};
           if (x.kind === 'email' || x.kind === 'whatsapp')
             return { kind: x.kind, filter: x.filter, within_hours: x.withinHours, ...ask, ...absent };
           if (x.kind === 'table')
@@ -1777,7 +1783,8 @@ export class ToolFactory {
           const conditionLine = now
             ? `\n${t('tool.routineReadCondition', {
                 outcome: t(`tool.routineCondition_${now.outcome}`),
-                lines: now.lines.join('; ') || '-',
+                // A check whose question was not put to the model now says so among what it found.
+                lines: [...now.lines, ...now.found].join('; ') || '-',
               })}`
             : '';
           // How each step of the latest runs went: the bot sees where a routine it built stops.

@@ -298,10 +298,11 @@ function CheckFields({
           />
         </>
       )}
-      {'ask' in c && (
+      {/* By kind: a check kept before questions came has no `ask` at all, and still takes one. */}
+      {(c.kind === 'email' || c.kind === 'table' || c.kind === 'tool' || c.kind === 'page') && (
         <Field label={t('routine.conditionAsk')}>
           <Input
-            value={c.ask}
+            value={(c.ask as string | undefined) ?? ''}
             onChange={(e) => onChange({ ...c, ask: e.target.value })}
             placeholder={t('routine.conditionAskPlaceholder')}
             maxLength={500}
