@@ -1,20 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { available, launchedAppStep, windowOpens, type Feature } from './account-optional';
-
-describe('windowOpens', () => {
-  it('lists the account servers when signed in', () => {
-    expect(windowOpens({ signedIn: true, local: true })).toBe('servers');
-    expect(windowOpens({ signedIn: true, local: false })).toBe('servers');
-  });
-
-  it("opens this computer's server with no account", () => {
-    expect(windowOpens({ signedIn: false, local: true })).toBe('this-computer');
-  });
-
-  it('asks for the sign-in only where there is no server on this computer to open', () => {
-    expect(windowOpens({ signedIn: false, local: false })).toBe('sign-in');
-  });
-});
+import { available, launchedAppStep, type Feature } from './account-optional';
 
 describe('available', () => {
   const own: Feature[] = ['this-computer', 'launched-apps', 'quick-window', 'strip'];

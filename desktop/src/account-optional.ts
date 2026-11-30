@@ -11,19 +11,6 @@ export interface AccountState {
   local: boolean;
 }
 
-/** What the window opens to. */
-export type WindowOpens = 'servers' | 'this-computer' | 'sign-in';
-
-/**
- * Signed in, the page lists the account's servers with this computer's first; signed out it opens
- * this computer's server alone. A computer that runs no server of its own has nothing to open
- * without an account, so the window asks for the sign-in, as it always did there.
- */
-export function windowOpens({ signedIn, local }: AccountState): WindowOpens {
-  if (signedIn) return 'servers';
-  return local ? 'this-computer' : 'sign-in';
-}
-
 /**
  * Parts of the app that need an account, because they reach other servers, other people or the
  * web through it. Everything else (saved apps, the quick window, the strip over this computer's
