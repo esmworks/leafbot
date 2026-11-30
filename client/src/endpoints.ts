@@ -28,6 +28,7 @@ import type {
   TeachWhere,
   PermissionSuggestions,
   BotTable,
+  ConversationEvaluation,
   DashboardSummary,
   DashboardView,
   RowValues,
@@ -873,6 +874,11 @@ export function endpoints(send: Transport, base = '') {
         },
       ),
     botTables: (botId: string) => http.get<BotTable[]>(`/api/bots/${botId}/tables`),
+    /** The looks at the bot's conversations with people from outside, of those the viewer sees; latest first. */
+    evaluations: (botId: string, flagged = false) =>
+      http.get<ConversationEvaluation[]>(`/api/bots/${botId}/evaluations${flagged ? '?flagged=1' : ''}`),
+    /** Where those looks download as a CSV file. */
+    evaluationsCsvUrl: (botId: string) => `${base}/api/bots/${botId}/evaluations.csv`,
     tableRows: (id: string) => http.get<TableRow[]>(`/api/tables/${id}/rows`),
     addTableRow: (id: string, values: RowValues = {}) =>
       http.post<TableRow>(`/api/tables/${id}/rows`, values),

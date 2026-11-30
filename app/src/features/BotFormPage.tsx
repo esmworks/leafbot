@@ -58,6 +58,7 @@ import { InstructionsDocStatus } from './InstructionsDoc';
 import { availableStarters, starterBot, type StarterId } from './onboarding/profile';
 import { MissingApps } from './MissingApps';
 import { AccountPicker, BackupAccounts } from './AccountPicker';
+import { EvaluationEditor, evaluationToSave, NO_EVALUATION } from './BotEvaluation';
 import { Field } from './Field';
 import { connectionName, ModelSearch, providerName, type ModelOption } from './ProviderConnect';
 
@@ -138,6 +139,11 @@ const Form = z
     dailyLimit: z.string().trim().refine(isLimit, 'bot.limitInvalid'),
     monthlyLimit: z.string().trim().refine(isLimit, 'bot.limitInvalid'),
     turnLimit: z.string().trim().refine(isLimit, 'bot.limitInvalid'),
+    /** Rows left empty are dropped when it is saved. */
+    evaluation: z.object({
+      checks: z.array(z.object({ id: z.string(), question: z.string().max(300), notify: z.boolean() })),
+      fields: z.array(z.object({ id: z.string(), name: z.string().max(40), hint: z.string().max(200) })),
+    }),
   })
   .superRefine((f, ctx) => {
     if ((f.engine === 'pi' || f.engine === 'acp') && !f.model)
@@ -180,6 +186,7 @@ function initial(bot?: Bot, start: BotEngine = { engine: 'claude', model: '' }):
     dailyLimit: bot?.dailyLimitUsd ? String(bot.dailyLimitUsd) : '',
     monthlyLimit: bot?.monthlyLimitUsd ? String(bot.monthlyLimitUsd) : '',
     turnLimit: bot?.turnLimitUsd ? String(bot.turnLimitUsd) : '',
+    evaluation: bot?.evaluation ?? NO_EVALUATION,
   };
 }
 
@@ -380,6 +387,10 @@ function BotForm({
         dailyLimitUsd: limitUsd(f.dailyLimit),
         monthlyLimitUsd: limitUsd(f.monthlyLimit),
         turnLimitUsd: limitUsd(f.turnLimit),
+        // An older server does not know the field; it goes only when there is something to say.
+        ...((evaluationToSave(f.evaluation) || bot?.evaluation) && {
+          evaluation: evaluationToSave(f.evaluation),
+        }),
       };
       return bot ? api.updateBot(bot.id, body) : api.createBot(body);
     },
@@ -722,6 +733,10 @@ function BotForm({
                 </div>
                 {bot && <BotSpent botId={bot.id} />}
               </div>
+              <EvaluationEditor
+                value={v.evaluation ?? NO_EVALUATION}
+                onChange={(v) => form.setValue('evaluation', v, { shouldDirty: true })}
+              />
               <div className="space-y-3 rounded-2xl bg-secondary/60 px-4 py-3">
                 <label className="flex items-center justify-between gap-4">
                   <span>

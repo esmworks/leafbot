@@ -28,6 +28,7 @@ export type RefreshScope =
   | { scope: 'channels' }
   | { scope: 'tickets' }
   | { scope: 'tables'; botId: string }
+  | { scope: 'evaluations'; botId: string }
   | { scope: 'dashboards' }
   | { scope: 'actions'; botId: string }
   | { scope: 'info' }

@@ -94,6 +94,10 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
 - **Follow-ups** — each bot keeps its own calendar apart from the routines: whatever it learns is coming up (a visit
   in a mail, a deadline said in the chat, a promise) it keeps track of by itself, without asking and without filling
   the list of routines, and brings it up the morning before, with the calendar checked, also in Telegram or WhatsApp.
+- **Conversation reviews** — for a bot that answers people from outside (WhatsApp contacts, Discord guests), you
+  write a few yes/no questions and the information to take out (an order's items and address). Once such a
+  conversation has been quiet for half an hour, the bot's own model reads it once; a yes to a question with the bell
+  on tells you, and the reviews show in the bot's panel and download as CSV.
 - **Today and usage** — a Today page of what the bots did and what waits for you; spending by bot, model and routine,
   a monthly limit and a CSV export. Once a day a check-in looks, with no AI, for a routine that keeps failing or stands
   still, a card left unanswered or a connection that signed out, and when something is new a bot tells you and

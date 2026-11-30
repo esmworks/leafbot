@@ -3859,6 +3859,8 @@ export class ToolFactory {
               dailyLimitUsd: 0,
               monthlyLimitUsd: 0,
               turnLimitUsd: 0,
+              // Like the limits, how its conversations are looked over is the person's to set.
+              evaluation: null,
             },
             // The bot is the person's the manager made it for.
             person,
