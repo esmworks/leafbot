@@ -3113,6 +3113,8 @@ export const tr = {
   'about.warranty': 'Program hiçbir garanti olmaksızın sunulur.',
   'about.links': 'Bağlantılar',
   'about.source': 'Kaynak kod',
+  'about.star': "GitHub'da yıldız verin",
+  'about.starHint': "Bir yıldız Leaf Bot'un başka insanlarca bulunmasına yardım eder",
   'about.licenseLink': 'Lisans metni (PolyForm Noncommercial 1.0.0)',
   'about.report': 'Sorun bildir',
   'about.reportHint': 'Sürüm bilgisi dolu yeni bir GitHub kaydı açar',

@@ -3165,6 +3165,8 @@ export const en: Catalog<MessageKey> = {
   'about.warranty': 'The program comes with no warranty.',
   'about.links': 'Links',
   'about.source': 'Source code',
+  'about.star': 'Star on GitHub',
+  'about.starHint': 'A star helps other people find Leaf Bot',
   'about.licenseLink': 'License text (PolyForm Noncommercial 1.0.0)',
   'about.report': 'Report a problem',
   'about.reportHint': 'Opens a new GitHub issue with the version filled in',

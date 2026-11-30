@@ -1887,6 +1887,7 @@ function About() {
       </Card>
       <Card title={t('about.links')}>
         {link(REPO_URL, t('about.source'))}
+        {link(REPO_URL, t('about.star'), t('about.starHint'))}
         {link(`${REPO_URL}/blob/main/LICENSE`, t('about.licenseLink'))}
         {link(`${REPO_URL}/blob/main/NOTICE`, t('about.notice'))}
         {link(issueUrl(info?.version), t('about.report'), t('about.reportHint'))}
