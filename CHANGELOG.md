@@ -14,7 +14,8 @@ version is 0.x, a minor release may change the data format or the API; the serve
   happen (the server was reinstalled or linked again, or someone is in the middle of the connection); it connects only
   if you choose "Trust the new identity". A phone or Chrome connected with a QR code shown on the server itself (or on
   a page already connected to it) learns the identity from that screen, so even its first connection does not depend on
-  the account. The remembered identity is dropped when a server leaves your list or you sign out.
+  the account. The remembered identities are dropped when you sign out; a server that was removed and linked again
+  asks the same question, since that is also a changed identity.
 
 - A routine's condition can put a yes/no question to a small model about what a check found: the mails a mail check
   let through, the rows of a table check, an app's answer or a page ("is any of these a complaint?"). The model is
