@@ -40,6 +40,8 @@ export class AccountError extends Error {
   }
 }
 
+import { pins, PIN_SCOPE } from './pins';
+
 const TOKEN = 'accountToken';
 
 export async function loadToken(): Promise<string | null> {
@@ -47,8 +49,12 @@ export async function loadToken(): Promise<string | null> {
   return typeof v[TOKEN] === 'string' ? (v[TOKEN] as string) : null;
 }
 
-const saveToken = (token: string | null) =>
-  token ? chrome.storage.local.set({ [TOKEN]: token }) : chrome.storage.local.remove(TOKEN);
+/** Keeps the token; with another one or none, the server keys pinned for the one before go too. */
+async function saveToken(token: string | null): Promise<void> {
+  await pins.forgetAccount(PIN_SCOPE).catch(() => undefined);
+  if (token) await chrome.storage.local.set({ [TOKEN]: token });
+  else await chrome.storage.local.remove(TOKEN);
+}
 
 async function call<T>(method: string, path: string, token: string | null, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' };

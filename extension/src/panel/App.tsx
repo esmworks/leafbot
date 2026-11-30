@@ -1,8 +1,9 @@
 import type { Tunnel, TunnelEndCode } from '@leafbot/client/tunnel';
-import { TunnelError } from '@leafbot/client/tunnel';
+import { PinChangedError, TunnelError } from '@leafbot/client/tunnel';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { account, AccountError, appUrl, loadToken, type ServerEntry } from '../account';
 import { t } from '../i18n';
+import { pins, PIN_SCOPE } from '../pins';
 import { openServer } from '../tunnel';
 import { Home } from './Home';
 import { reopenDelay, SETTLED_MS } from './reopen';
@@ -14,7 +15,8 @@ type State =
   | { at: 'servers'; servers: ServerEntry[] | null; error: string | null }
   | { at: 'opening'; server: ServerEntry }
   | { at: 'open'; server: ServerEntry; tunnel: Tunnel }
-  | { at: 'failed'; server: ServerEntry; message: string };
+  | { at: 'failed'; server: ServerEntry; message: string }
+  | { at: 'identity'; server: ServerEntry; change: PinChangedError };
 
 /** What a tunnel that did not open, or ended, means to the person. */
 function tunnelText(err: unknown): string {
@@ -78,6 +80,7 @@ export function App() {
       (err: unknown) => {
         if (attempt.current !== mine) return;
         if (err instanceof AccountError && err.status === 401) return setState({ at: 'signIn' });
+        if (err instanceof PinChangedError) return setState({ at: 'identity', server, change: err });
         setState(failed(tunnelText(err)));
       },
     );
@@ -95,6 +98,11 @@ export function App() {
       void Promise.all([account.servers(), loadStored()]).then(
         ([servers, kept]) => {
           setStored(kept);
+          // A server the account no longer lists is no longer pinned.
+          void pins.keepOnly(
+            PIN_SCOPE,
+            servers.map((s) => s.id),
+          );
           const pick =
             servers.find((s) => s.id === kept.server) ?? (servers.length === 1 ? servers[0] : null);
           if (auto && pick) return open(pick);
@@ -163,6 +171,38 @@ export function App() {
           </button>
           <button type="button" className="link quiet" onClick={() => list(false)}>
             {t('connect.otherServer')}
+          </button>
+        </div>
+      );
+    case 'identity':
+      return (
+        <div className="connect">
+          <h1>{t('identity.title')}</h1>
+          <p>{t('identity.lead', { name: state.server.name })}</p>
+          <p>
+            <small>{t('identity.before')}</small>
+            <br />
+            <code>{state.change.oldFingerprint}</code>
+          </p>
+          <p>
+            <small>{t('identity.now')}</small>
+            <br />
+            <code>{state.change.newFingerprint}</code>
+          </p>
+          <p>
+            <small>{t('identity.why', { name: state.server.name })}</small>
+          </p>
+          <button
+            type="button"
+            className="primary"
+            onClick={() =>
+              void pins.pin(PIN_SCOPE, state.server.id, state.change.newKey).then(() => open(state.server))
+            }
+          >
+            {t('identity.trust')}
+          </button>
+          <button type="button" className="link quiet" onClick={() => list(false)}>
+            {t('identity.cancel')}
           </button>
         </div>
       );
