@@ -1,10 +1,11 @@
-import { localPeer, Tunnel, TunnelError, type TunnelEndCode } from '@leafbot/client/tunnel';
+import { localPeer, openPinned, Tunnel, TunnelError, type TunnelEndCode } from '@leafbot/client/tunnel';
 import { connectPeer } from '@leafbot/client/webrtc';
 import { useLocale } from '@/i18n';
 import { desktop } from '@/lib/desktop';
 import { rememberLoopback } from '@/lib/transport';
 import { account, type ServerEntry } from './account';
 import { loadDevice } from './device';
+import { pins } from './pins';
 import { openingTickets } from './tickets';
 
 /** This computer's own server in the list, in the desktop app; no account server has this id. */
@@ -43,10 +44,17 @@ export const RELAY_URL: string =
 /**
  * Opens a tunnel to one of the person's servers: tickets from the account service for this
  * browser's device key, the WebRTC setup through the relay, then the proof both ways. The server
- * must hold the key the account service lists for it; a ticket naming another key is refused.
+ * must hold the key the account service lists for it; a ticket naming another key is refused. A key
+ * other than the one this browser saw for the server first is refused too (`PinChangedError`) until
+ * the person trusts it.
  */
 export async function openServer(server: ServerEntry, onEnd: (code: TunnelEndCode) => void): Promise<Tunnel> {
   if (server.id === THIS_COMPUTER) return openThisComputer(onEnd);
+  if (!account.pinScope()) await account.session();
+  return openPinned({ store: pins }, account.pinScope()!, server, () => openChecked(server, onEnd));
+}
+
+async function openChecked(server: ServerEntry, onEnd: (code: TunnelEndCode) => void): Promise<Tunnel> {
   const device = await loadDevice();
   const ticket = async () => {
     const t = await account.ticket(server.id, device.jkt);

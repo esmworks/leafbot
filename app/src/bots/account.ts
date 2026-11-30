@@ -1,4 +1,5 @@
 import { desktop, type DesktopAnswer } from '@/lib/desktop';
+import { DESKTOP_SCOPE, sessionEnded, sessionIs } from './pins';
 
 /**
  * The account service as the web app reaches it. On the website: on this origin under /api/v1, with
@@ -32,6 +33,7 @@ export class AccountError extends Error {
 export const desktopAccount = desktop?.account ?? null;
 
 let csrf: string | undefined;
+let userId: string | null = null;
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
@@ -49,7 +51,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     throw new AccountError(0, 'unreachable');
   }
   const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!res.ok) throw new AccountError(res.status, data?.error ?? `http_${res.status}`);
+  if (!res.ok) {
+    // Signed out: what this browser pinned for the account goes with the session.
+    if (res.status === 401) void sessionEnded();
+    throw new AccountError(res.status, data?.error ?? `http_${res.status}`);
+  }
   return data as T;
 }
 
@@ -71,7 +77,14 @@ export const account = {
     if (desktopAccount) return;
     const s = await call<{ user: { id: string; email: string }; csrf?: string }>('GET', '/session');
     csrf = s.csrf;
+    userId = s.user.id;
+    await sessionIs(s.user.id);
   },
+  /**
+   * Whose pins of the servers' keys apply: the signed-in account's id, or one shared scope in the
+   * desktop app, whose page never learns the id. Null before the session was read.
+   */
+  pinScope: (): string | null => (desktopAccount ? DESKTOP_SCOPE : userId),
   servers: (): Promise<ServerEntry[]> =>
     desktopAccount
       ? fromDesktop(() => desktopAccount.servers())

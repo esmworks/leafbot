@@ -1152,6 +1152,14 @@ export const tr = {
   'bots.error.busy': '{name} şu an meşgul. Birazdan yeniden deneyin.',
   'bots.error.failed': '{name} sunucusuna bağlanılamadı. Ağınız bağlantıyı engelliyor olabilir.',
   'bots.error.hostProof': '{name} sizin sunucunuz olduğunu kanıtlayamadı; bağlantı durduruldu.',
+  'bots.identity.title': 'Bu sunucunun kimliği değişti',
+  'bots.identity.lead':
+    '{name} artık bu cihazın daha önce gördüğünden farklı bir kimlik gösteriyor; bu yüzden Leaf Bot bağlanmadı.',
+  'bots.identity.before': 'Önceki',
+  'bots.identity.now': 'Şimdiki',
+  'bots.identity.why':
+    '{name} yeniden kurulduğunda ya da hesabınıza yeniden bağlandığında bu olur. Aradaki biri bağlantıya girmiş de olabilir. Az önce yeniden kurmadıysanız ya da yeniden bağlamadıysanız vazgeçin.',
+  'bots.identity.trust': 'Yeni kimliğe güven',
   'bots.error.closed': '{name} ile bağlantı koptu.',
   'bots.noAccess': 'Hesabınız bu sunucuyu kullanamıyor.',
   'bots.pdfDownload': 'Bu PDF’i okumak için indirin.',

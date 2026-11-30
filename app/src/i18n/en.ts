@@ -1190,6 +1190,14 @@ export const en: Catalog<MessageKey> = {
   'bots.error.busy': '{name} is busy right now. Try again in a moment.',
   'bots.error.failed': "Couldn't connect to {name}. Your network may be blocking the connection.",
   'bots.error.hostProof': "{name} couldn't prove it is your server, so the connection was stopped.",
+  'bots.identity.title': "This server's identity changed",
+  'bots.identity.lead':
+    '{name} now shows a different identity than the one this device saw before, so Leaf Bot did not connect.',
+  'bots.identity.before': 'Before',
+  'bots.identity.now': 'Now',
+  'bots.identity.why':
+    'This happens when {name} was reinstalled or linked to your account again. It can also mean someone is in the middle of the connection. If you did not just reinstall or relink it, cancel.',
+  'bots.identity.trust': 'Trust the new identity',
   'bots.error.closed': 'The connection to {name} was lost.',
   'bots.noAccess': "Your account can't use this server.",
   'bots.pdfDownload': 'Download this PDF to read it.',
