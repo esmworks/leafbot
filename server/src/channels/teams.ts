@@ -107,6 +107,13 @@ export class TeamsChannel {
 
   // The app's side
 
+  /** The relay's address for calls from the internet, while the server is connected to it. */
+  private ingressUrl: string | null = null;
+
+  setIngressUrl(url: string | null) {
+    this.ingressUrl = url;
+  }
+
   async status(): Promise<TeamsStatus> {
     const row = await this.row();
     const account = row?.account as Partial<Account> | undefined;
@@ -120,7 +127,8 @@ export class TeamsChannel {
       .from(schema.teamsPeople)
       .innerJoin(schema.users, eq(schema.users.id, schema.teamsPeople.userId))
       .orderBy(schema.teamsPeople.createdAt);
-    const base = this.ctx.config.publicUrl;
+    // Its own public address when it has one, else the relay's entry; Teams needs HTTPS either way.
+    const base = this.ctx.config.publicUrl ?? this.ingressUrl;
     const unreadable = !!row?.secret && !canOpen(this.vault, row.secret);
     return {
       connected: !!row?.secret && !unreadable,

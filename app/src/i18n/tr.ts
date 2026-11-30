@@ -970,6 +970,8 @@ export const tr = {
   'email.relay': 'Posta aktarıcısı',
   'email.relayHint':
     'Bu sunucu posta sunucusu çalıştırmaz. Gelen her postayı değiştirmeden, anahtarla birlikte bu adrese gönderecek bir aktarıcı kur (küçük bir worker ile Cloudflare Email Routing ya da posta sağlayıcının gelen posta webhook’u).',
+  'email.noRelayAddress':
+    'Posta bu sunucuya yalnız genel bir adresten ulaşabilir ve sunucunun henüz böyle bir adresi yok. Sunucuyu Leaf Bot hesabına bağla ya da posta aktarıcının ulaşabileceği bir yerde çalıştırıp LEAFBOT_PUBLIC_URL ayarla.',
   'email.makeSecret': 'Anahtar oluştur',
   'email.renew': 'Yeni anahtar',
   'email.renewConfirm': 'Yeni bir anahtar oluşturulsun mu? Aktarıcıya yenisini girene kadar posta gelmez.',
@@ -1798,9 +1800,9 @@ export const tr = {
   'routine.webhookCreate': 'Webhook oluştur',
   'routine.webhookRenew': 'Yeni adres',
   'routine.webhookLocalOnly':
-    'Bu adres yalnız bu bilgisayarda çalışır. Rutini internetteki bir servisten başlatmak için sunucuyu o servisin ulaşabileceği bir yerde çalıştırın ve LEAFBOT_PUBLIC_URL ayarlayın.',
+    'Bu adres yalnız bu bilgisayarda çalışır. Rutini internetteki bir servisten başlatmak için sunucuyu Leaf Bot hesabınıza bağlayın ya da o servisin ulaşabileceği bir yerde çalıştırıp LEAFBOT_PUBLIC_URL ayarlayın.',
   'routine.webhookNoAddress':
-    'Başka bir servis bu sunucuya yalnız genel bir adresten ulaşabilir ve sunucunun böyle bir adresi yok. Sunucuyu o servisin ulaşabileceği bir yerde çalıştırın ve LEAFBOT_PUBLIC_URL ayarlayın.',
+    'Başka bir servis bu sunucuya yalnız genel bir adresten ulaşabilir ve sunucunun henüz böyle bir adresi yok. Sunucuyu Leaf Bot hesabınıza bağlayın ya da o servisin ulaşabileceği bir yerde çalıştırıp LEAFBOT_PUBLIC_URL ayarlayın.',
   'routine.reportOnly': 'Yalnız bana haber ver',
   'routine.reportOnlyHint':
     'Rutin, botun başka yerlerde ne yapabildiğine bakmadan yalnızca bakar ve rapor eder: bir şeyi değiştirecek adım (gönderme, tıklama, yazma, düzenleme, yazan bağlı bir uygulama) reddedilir ve bot bunun yerine bulduğunu sana anlatır.',
@@ -3791,10 +3793,10 @@ export const tr = {
   'teams.on': 'Bağlı',
   'teams.off': 'Bağlı değil',
   'teams.about':
-    "Microsoft 365 kuruluşunuzdaki kişiler bota Teams'te birebir sohbetten yazar ve adımlarını orada onaylar. Teams mesajları bu sunucuya gönderir; bu yüzden sunucunun herkese açık bir HTTPS adresi olmalı.",
+    "Microsoft 365 kuruluşunuzdaki kişiler bota Teams'te birebir sohbetten yazar ve adımlarını orada onaylar. Teams mesajları bu sunucuya gönderir; bu yüzden sunucunun herkese açık bir HTTPS adresi olmalı: kendi adresi ya da Leaf Bot hesabının verdiği adres.",
   'teams.endpoint': 'Mesajlaşma uç noktası',
   'teams.noEndpoint':
-    "Sunucunun henüz herkese açık bir HTTPS adresi yok. LEAFBOT_PUBLIC_URL'yi Teams'in ulaşabileceği bir HTTPS adresine ayarla; uç nokta burada görünür.",
+    "Sunucunun henüz herkese açık bir HTTPS adresi yok. Sunucuyu Leaf Bot hesabına bağla ya da LEAFBOT_PUBLIC_URL'yi Teams'in ulaşabileceği bir HTTPS adresine ayarla; uç nokta burada görünür.",
   'teams.copy': 'Kopyala',
   'teams.copied': 'Kopyalandı',
   'teams.step1': 'Azure portalında tek kiracılı (single-tenant) bir Azure Bot oluştur:',

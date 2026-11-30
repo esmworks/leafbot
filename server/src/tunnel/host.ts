@@ -8,7 +8,7 @@ import { HttpError, newId } from '../util';
 import { AccountLinks } from './links';
 import { TunnelGateway } from './gateway';
 import { RTC_RESTARTS_ICE } from './rtc-datachannel';
-import { SignalClient, type RtcFactory } from './signal';
+import { SignalClient, type IngressAnswer, type IngressCall, type RtcFactory } from './signal';
 import { TicketChecker } from './ticket';
 import { DbTicketStore } from './ticket-store';
 
@@ -114,6 +114,10 @@ export class AccountHost {
       desktop?: boolean;
       /** The account no longer knew this server and the link here was let go. */
       onForgotten?: () => void;
+      /** Answers calls from the internet that the relay passes on (see `ingressHandler`). */
+      onIngress?: (call: IngressCall) => Promise<IngressAnswer>;
+      /** The address the relay gives for those calls came or went. */
+      onIngressUrl?: (url: string | null) => void;
     },
   ) {
     this.fetcher = deps.fetcher ?? ((i, init) => fetch(i, init));
@@ -439,8 +443,15 @@ export class AccountHost {
       gateway: this.gateway,
       onAuthEvent: (ev) => this.gateway?.revoke(ev),
       lanOnly: () => this.lan,
+      ...(this.deps.onIngress && { onIngress: this.deps.onIngress }),
+      ...(this.deps.onIngressUrl && { onIngressUrl: this.deps.onIngressUrl }),
     });
     this.signal.start();
+  }
+
+  /** Where services on the internet can reach this server through the relay, once it has said so. */
+  get ingressUrl(): string | null {
+    return this.signal?.ingressUrl ?? null;
   }
 
   /** A person changed here: their tunnelled connections close now (see `TunnelGateway.dropUser`). */

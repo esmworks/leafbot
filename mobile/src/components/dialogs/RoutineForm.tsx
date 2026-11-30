@@ -2,6 +2,7 @@ import {
   describeSchedule,
   fillInputs,
   filterVars,
+  inboundBase,
   MAX_WEEKS_APART,
   nextWeekAnchor,
   parseCron,
@@ -1046,8 +1047,8 @@ function Webhook({ routine: given }: { routine: Routine }) {
     onError: toastError,
   });
   // The phone reaches the server only through the tunnel, which no other service can use: an
-  // address another service calls exists only when the server has a public one.
-  const base = info?.publicUrl ?? null;
+  // address another service calls exists only when the server has a public one or the relay's entry.
+  const base = inboundBase(info);
   const url =
     base && routine.webhookToken ? `${base}/api/hooks/routines/${routine.id}/${routine.webhookToken}` : null;
   // An address on this computer only cannot be reached by a service on the internet; say so.

@@ -8,6 +8,7 @@ import { Switch } from '@/components/ui/switch';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
+import { hookOrigin } from '@/lib/transport';
 import { useBots, useInfo, useSettings } from '@/lib/queries';
 import { Card, Row, useSaveSettings } from './SettingsPage';
 
@@ -32,8 +33,10 @@ export function EmailCard() {
     onError: (e) => toast.error((e as Error).message),
   });
   if (!email || !settings) return null;
-  const base = info?.publicUrl ?? window.location.origin;
-  const endpoint = `${base}/api/email/inbound?to=<address>`;
+  // The page's own origin is the website's on the web app: it takes no mail. The address is the
+  // server's own, else the relay's entry; with neither, none is shown.
+  const base = hookOrigin(info?.publicUrl, info?.ingressUrl);
+  const endpoint = base ? `${base}/api/email/inbound?to=<address>` : null;
   const copy = async (text: string) => {
     if (await copyText(text)) toast.success(t('email.copied'));
     else toast.error(t('message.copyFailed'));
@@ -80,9 +83,13 @@ export function EmailCard() {
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">{t('email.relayHint')}</p>
-            <code className="block truncate rounded-lg bg-secondary px-2 py-1 font-mono text-[11px]">
-              POST {endpoint}
-            </code>
+            {endpoint ? (
+              <code className="block truncate rounded-lg bg-secondary px-2 py-1 font-mono text-[11px]">
+                POST {endpoint}
+              </code>
+            ) : (
+              <p className="text-xs text-amber-600 dark:text-amber-400">{t('email.noRelayAddress')}</p>
+            )}
             {email.secret && (
               <div className="flex items-center gap-2">
                 <code className="min-w-0 flex-1 truncate rounded-lg bg-secondary px-2 py-1 font-mono text-[11px]">

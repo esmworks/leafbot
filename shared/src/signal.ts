@@ -12,6 +12,77 @@ export const SIGNAL_PATH = '/v1/signal';
 /** Larger messages close the socket (1009): an SDP with many candidates stays far below this. */
 export const SIGNAL_MAX_MESSAGE_BYTES = 64 * 1024;
 
+/**
+ * Calls from services on the internet (a routine's webhook, mail, Teams) that the relay passes to a
+ * server over its signalling socket, so the server needs no public address. The relay's public
+ * address is `<relay>/v1/in/<hostId>/<path>`; only POST, and only the paths `ingressRoute` names.
+ */
+export const INGRESS_PATH_PREFIX = '/v1/in';
+/** The body a relay accepts for a webhook or a Teams delivery; larger ones are refused with 413. */
+export const INGRESS_BODY_MAX_BYTES = 1024 * 1024;
+/** Mail may carry attachments, so a message may be larger; mail beyond this needs a public address. */
+export const INGRESS_EMAIL_BODY_MAX_BYTES = 5 * 1024 * 1024;
+/** How long a caller waits for the server's answer before the relay answers 504. */
+export const INGRESS_TIMEOUT_MS = 30_000;
+/** The answer's body, as text: the routes answer with a few words of JSON. */
+export const INGRESS_RESPONSE_BODY_MAX_BYTES = 16 * 1024;
+export const INGRESS_MAX_HEADERS = 16;
+
+export type IngressKind = 'routine' | 'email' | 'teams';
+
+/** The headers each kind of call may carry to the server; the relay drops every other one. */
+export const INGRESS_REQUEST_HEADERS: Record<IngressKind, readonly string[]> = {
+  routine: [
+    'content-type',
+    'idempotency-key',
+    'webhook-id',
+    'x-webhook-id',
+    'x-github-delivery',
+    'x-github-event',
+    'x-hub-signature-256',
+    'x-gitlab-token',
+    'x-gitlab-event',
+    'x-event-key',
+    'x-shopify-hmac-sha256',
+    'x-shopify-topic',
+    'typeform-signature',
+    'calendly-webhook-signature',
+    'stripe-signature',
+    'linear-signature',
+    'sentry-hook-signature',
+    'sentry-hook-resource',
+  ],
+  // The mail secret and the Bot Framework's token both come as a bearer token.
+  email: ['content-type', 'authorization'],
+  teams: ['content-type', 'authorization'],
+};
+/** What the server may answer with besides the status and body. */
+export const INGRESS_RESPONSE_HEADERS: readonly string[] = ['content-type', 'retry-after'];
+
+const INGRESS_ROUTINE = /^\/api\/hooks\/routines\/[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,100}$/;
+const INGRESS_EMAIL = '/api/email/inbound';
+const INGRESS_TEAMS = '/api/hooks/teams';
+const INGRESS_EMAIL_QUERY = /^\?[A-Za-z0-9%+._@~=&-]{1,600}$/;
+
+/**
+ * Which call a server path (with its query) is, or null when it may not come through the relay. The
+ * relay and the server both ask: nothing else is forwarded, and nothing else is answered. `target` is
+ * what to forward: the query goes only with mail (the address it is for), never with the rest.
+ */
+export function ingressRoute(pathAndQuery: string): { kind: IngressKind; target: string } | null {
+  const at = pathAndQuery.indexOf('?');
+  const path = at < 0 ? pathAndQuery : pathAndQuery.slice(0, at);
+  const query = at < 0 ? '' : pathAndQuery.slice(at);
+  if (path.length > 256) return null;
+  if (INGRESS_ROUTINE.test(path)) return { kind: 'routine', target: path };
+  if (path === INGRESS_TEAMS) return { kind: 'teams', target: path };
+  if (path === INGRESS_EMAIL) {
+    if (query && !INGRESS_EMAIL_QUERY.test(query)) return null;
+    return { kind: 'email', target: path + query };
+  }
+  return null;
+}
+
 /** Why the relay closed a socket. The close reason carries a short machine word as well. */
 export const SignalClose = {
   /** Not JSON, not a known message, or something other than `hello` first. */
@@ -35,6 +106,9 @@ export const SignalClose = {
 
 /** Made by the relay for each client socket; the server tells its browsers apart by it. */
 export const ConnectionId = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/);
+
+/** Made by the relay for each call it passes to a server; the server's answer names it. */
+export const IngressRequestId = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/);
 
 const Sdp = z.string().min(1).max(60_000);
 
@@ -84,9 +158,24 @@ export const SignalInbound = z.discriminatedUnion('type', [
     role: TicketKind,
     ticket: z.string().min(1).max(4096).optional(),
     resume: z.string().min(1).max(8192).optional(),
+    /**
+     * A server only: it answers `ingress-request` (calls from the internet passed on by the
+     * relay). The relay sends none to a server that does not say so.
+     */
+    ingress: z.boolean().optional(),
   }),
   /** A fresh ticket on a live socket; without one the socket closes when its window ends. */
   z.object({ type: z.literal('refresh'), ticket: z.string().min(1).max(4096) }),
+  /** A server's answer to an `ingress-request`: the status, a few headers and a small text body. */
+  z.object({
+    type: z.literal('ingress-response'),
+    requestId: IngressRequestId,
+    status: z.number().int().min(200).max(599),
+    headers: z
+      .record(z.string().max(100), z.string().max(1024))
+      .refine((h) => Object.keys(h).length <= INGRESS_MAX_HEADERS, 'too many headers'),
+    body: z.string().max(INGRESS_RESPONSE_BODY_MAX_BYTES),
+  }),
   ...PeerMessage.options,
 ]);
 export type SignalInbound = z.infer<typeof SignalInbound>;
@@ -113,6 +202,11 @@ export const SignalOutbound = z.discriminatedUnion('type', [
     resumeExpiresAt: z.number().int(),
     iceServers: z.array(IceServer),
     iceServersExpireAt: z.number().int(),
+    /**
+     * To a server that said `ingress` in its `hello`: the address services on the internet can POST
+     * to, ending where the path of the server's own address begins (`…/v1/in/<hostId>`).
+     */
+    ingressUrl: z.string().url().max(512).optional(),
   }),
   /** New TURN credentials, sent before the old ones run out. */
   z.object({ type: z.literal('ice-servers'), iceServers: z.array(IceServer), expiresAt: z.number().int() }),
@@ -141,6 +235,22 @@ export const SignalOutbound = z.discriminatedUnion('type', [
     userId: Id.optional(),
     sessionId: Id.optional(),
     at: z.number().int().nonnegative().optional(),
+  }),
+  /**
+   * To a server that said `ingress`: a call from the internet, already checked by `ingressRoute`, with
+   * only the headers of `INGRESS_REQUEST_HEADERS`. `body` is base64. The server answers with
+   * `ingress-response`; one that does not within `INGRESS_TIMEOUT_MS` leaves the caller a 504.
+   */
+  z.object({
+    type: z.literal('ingress-request'),
+    requestId: IngressRequestId,
+    method: z.literal('POST'),
+    /** The server's own path, with the query for mail. */
+    path: z.string().min(1).max(1024),
+    headers: z
+      .record(z.string().max(100), z.string().max(4096))
+      .refine((h) => Object.keys(h).length <= INGRESS_MAX_HEADERS, 'too many headers'),
+    body: z.string().max(Math.ceil((INGRESS_EMAIL_BODY_MAX_BYTES * 4) / 3) + 8),
   }),
   /** A message the relay could not pass on; the socket stays open. */
   z.object({ type: z.literal('error'), code: z.enum(['host-offline', 'unknown-connection', 'bad-message']) }),

@@ -1,4 +1,5 @@
 import {
+  INGRESS_RESPONSE_BODY_MAX_BYTES,
   SignalClose,
   SignalOutbound,
   type IceCandidate,
@@ -27,6 +28,14 @@ export interface RtcConnection extends TunnelPeer {
   onConnected(cb: () => void): void;
 }
 
+/** A call from the internet the relay passed on (`ingress-request`), and what to answer it with. */
+export type IngressCall = Extract<SignalOutbound, { type: 'ingress-request' }>;
+export interface IngressAnswer {
+  status: number;
+  headers: Record<string, string>;
+  body: string;
+}
+
 export type RtcFactory = (opts: { iceServers: IceServer[] }) => RtcConnection;
 
 export interface SignalOptions {
@@ -46,6 +55,13 @@ export interface SignalOptions {
     sessionId?: string | undefined;
     at?: number | undefined;
   }): void;
+  /**
+   * Answers calls from the internet that the relay passes on (webhooks, mail, Teams). Without one the
+   * server says nothing of it in its hello, and the relay sends none.
+   */
+  onIngress?(call: IngressCall): Promise<IngressAnswer>;
+  /** The relay's public address for those calls changed: set when it is told, null when the socket is gone. */
+  onIngressUrl?(url: string | null): void;
   /** Connections being set up or open at once; more are refused until some close. */
   maxConnections?: number;
   /** Unix seconds. */
@@ -115,6 +131,7 @@ export class SignalClient {
   private welcomed = false;
   private resume: string | null = null;
   private iceServers: IceServer[] = [];
+  private ingress: string | null = null;
   private peers = new Map<string, Peer>();
 
   constructor(private opts: SignalOptions) {}
@@ -132,6 +149,7 @@ export class SignalClient {
     this.ws?.terminate();
     this.ws = null;
     this.welcomed = false;
+    this.setIngress(null);
     for (const cid of [...this.peers.keys()]) this.drop(cid);
     for (const t of this.restartIntent.values()) clearTimeout(t);
     this.restartIntent.clear();
@@ -140,6 +158,17 @@ export class SignalClient {
   /** Whether the relay accepted this server on the socket that is open now. */
   get connected() {
     return this.welcomed;
+  }
+
+  /** Where services on the internet can reach this server through the relay; null when it did not say. */
+  get ingressUrl() {
+    return this.ingress;
+  }
+
+  private setIngress(url: string | null) {
+    if (this.ingress === url) return;
+    this.ingress = url;
+    this.opts.onIngressUrl?.(url);
   }
 
   /** Connections being set up or open. */
@@ -155,10 +184,11 @@ export class SignalClient {
     if (this.stopped) return;
     // A brief drop continues with the resume token; otherwise a fresh ticket proves who this is.
     let hello: SignalInbound;
-    if (this.resume) hello = { type: 'hello', role: 'host', resume: this.resume };
+    const ingress = this.opts.onIngress ? { ingress: true } : {};
+    if (this.resume) hello = { type: 'hello', role: 'host', resume: this.resume, ...ingress };
     else {
       try {
-        hello = { type: 'hello', role: 'host', ticket: await this.opts.hostTicket() };
+        hello = { type: 'hello', role: 'host', ticket: await this.opts.hostTicket(), ...ingress };
       } catch {
         return this.later();
       }
@@ -182,6 +212,7 @@ export class SignalClient {
       if (this.ws !== ws) return;
       this.ws = null;
       this.welcomed = false;
+      this.setIngress(null);
       if (this.refreshTimer) clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
       if (code === undefined || FRESH_TICKET.has(code)) this.resume = null;
@@ -230,7 +261,11 @@ export class SignalClient {
         this.retry = MIN_RETRY_MS;
         this.resume = msg.resumeToken;
         this.iceServers = msg.iceServers;
+        this.setIngress(this.opts.onIngress ? (msg.ingressUrl ?? null) : null);
         this.scheduleRefresh(msg.resumeExpiresAt);
+        return;
+      case 'ingress-request':
+        if (this.opts.onIngress) void this.answerIngress(msg, this.opts.onIngress);
         return;
       case 'resume-token':
         this.resume = msg.resumeToken;
@@ -304,6 +339,30 @@ export class SignalClient {
       case 'error':
         return;
     }
+  }
+
+  private async answerIngress(call: IngressCall, answer: (call: IngressCall) => Promise<IngressAnswer>) {
+    let out: IngressAnswer;
+    try {
+      out = await answer(call);
+    } catch {
+      out = { status: 500, headers: {}, body: '{"error":"server"}' };
+    }
+    // The relay refuses a longer body outright, which would leave the caller waiting.
+    const body =
+      Buffer.byteLength(out.body) > INGRESS_RESPONSE_BODY_MAX_BYTES
+        ? Buffer.from(out.body)
+            .subarray(0, INGRESS_RESPONSE_BODY_MAX_BYTES)
+            .toString('utf8')
+            .replace(/\uFFFD$/, '')
+        : out.body;
+    this.send({
+      type: 'ingress-response',
+      requestId: call.requestId,
+      status: out.status,
+      headers: out.headers,
+      body,
+    });
   }
 
   private takeRestart(cid: string): boolean {

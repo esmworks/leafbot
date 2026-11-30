@@ -1818,6 +1818,12 @@ export const ServerInfo = z.object({
   /** The address set for other services to reach the server at; null or missing when none is. */
   publicUrl: z.string().nullable().optional(),
   /**
+   * Where services on the internet can reach this server through the account's relay, with no public
+   * address of its own: `…/v1/in/<id>`, to which a route's path is added. Missing while the server is not
+   * connected to the relay or the relay does not offer it. `publicUrl` is never replaced by it.
+   */
+  ingressUrl: z.string().url().optional(),
+  /**
    * Whether the bots' browsers can reach the web through the person's own computer, and whether
    * one is connected for it. Missing when the server runs on that computer itself (or is older).
    */

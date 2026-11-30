@@ -260,6 +260,16 @@ describe('Teams channel', () => {
     expect(s.endpoint).toBe(`https://leaf.example.com${TEAMS_PATH}`);
   });
 
+  it('shows the relay entry when the server has no public address of its own', async () => {
+    await setUp();
+    t.services.teams.setIngressUrl('https://signal.example.com/v1/in/host_aaaaaaaa');
+    expect((await t.api<TeamsStatus>('GET', '/api/teams')).body.endpoint).toBe(
+      `https://signal.example.com/v1/in/host_aaaaaaaa${TEAMS_PATH}`,
+    );
+    t.services.teams.setIngressUrl(null);
+    expect((await t.api<TeamsStatus>('GET', '/api/teams')).body.endpoint).toBeNull();
+  });
+
   it('reads only signed requests; a linked person talks to the bot and hears its reply', async () => {
     const bot = await setUp();
     expect((await t.api<TeamsStatus>('GET', '/api/teams')).body.endpoint).toBeNull();
