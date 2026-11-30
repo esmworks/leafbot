@@ -2434,8 +2434,8 @@ export const FollowUp = z.object({
   eventAt: z.string().nullable(),
   /** When the bot brings it up. */
   dueAt: z.string(),
-  /** What set it: the bot keeping track, a person's promise, a meeting's task. */
-  kind: z.enum(['bot', 'promise', 'meeting']),
+  /** What set it: the bot keeping track, a person's promise, a meeting's task, a meeting coming up. */
+  kind: z.enum(['bot', 'promise', 'meeting', 'brief']),
   createdAt: z.string(),
 });
 export type FollowUp = z.infer<typeof FollowUp>;

@@ -1,10 +1,11 @@
 import { wallClock, zonedTime, type Bot, type FollowUp, type OutsideTrigger } from '@leafbot/shared';
-import { and, asc, desc, eq, inArray, lt, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, lte, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Ctx } from '../context';
 import { schema } from '../db';
 import type { Engine, TurnOutcome } from '../engine/types';
 import { translator, type T } from '../i18n';
+import { asOutsideData } from '../runtime/outside';
 import type { TurnRow } from '../runtime/turns';
 import { notFound, newId, truncate } from '../util';
 import { dice, wordsOf } from './routine-suggestions';
@@ -36,6 +37,10 @@ const READ_CHARS = 6000;
 const KNOWN_SHOWN = 40;
 /** Looks the small model takes for one person in a day, at most. */
 const LOOKS_PER_DAY = 60;
+/** Guests a meeting brief names, at most; the notes about them are what it is made of. */
+const BRIEF_GUESTS = 10;
+/** Notes a meeting brief reads, at most, with the projects they are tied to. */
+const BRIEF_NOTES = 12;
 /** Events further off than this are not kept. */
 const HORIZON_MS = 400 * 86_400_000;
 
@@ -298,7 +303,14 @@ export class FollowUpService {
     const open = await this.ctx.db
       .select()
       .from(schema.followUps)
-      .where(and(eq(schema.followUps.userId, o.userId), eq(schema.followUps.status, 'open')));
+      .where(
+        and(
+          eq(schema.followUps.userId, o.userId),
+          eq(schema.followUps.status, 'open'),
+          // A meeting brief is its own: what the person asked to be reminded of is not merged into it.
+          ne(schema.followUps.kind, 'brief'),
+        ),
+      );
     const day = (d: Date | null) => (d ? dayKey(d, settings.timezone) : '');
     const words = wordsOf(text);
     const same =
@@ -348,6 +360,46 @@ export class FollowUpService {
       })
       .returning();
     return toFollowUp(row!);
+  }
+
+  /**
+   * A brief before a meeting on the person's calendar with people their notes are about, brought up
+   * now. One per event: a look that finds the same meeting again adds nothing, even once it came up.
+   * The meeting's title and guests come from an invitation, so the turn reads them as outside text.
+   */
+  async brief(o: {
+    botId: string;
+    userId: string;
+    /** The calendar event, as `<connection>:<event>`. */
+    key: string;
+    title: string;
+    start: Date;
+    /** The guests some note is about, by address. */
+    guests: string[];
+    /** How many other guests there are. */
+    others: number;
+  }): Promise<boolean> {
+    const now = this.clock();
+    const [row] = await this.ctx.db
+      .insert(schema.followUps)
+      .values({
+        id: newId(),
+        botId: o.botId,
+        userId: o.userId,
+        threadId: null,
+        text: truncate(o.title, TEXT_MAX),
+        context: JSON.stringify({ guests: o.guests.slice(0, BRIEF_GUESTS), others: o.others }),
+        eventAt: o.start,
+        eventHasTime: true,
+        dueAt: now,
+        kind: 'brief',
+        outside: 'email',
+        sourceKey: `calendar:${o.key}`,
+        createdAt: now,
+      })
+      .onConflictDoNothing({ target: [schema.followUps.userId, schema.followUps.sourceKey] })
+      .returning({ id: schema.followUps.id });
+    return !!row;
   }
 
   /** The person's open follow-ups, soonest first, whichever bot keeps them. */
@@ -583,16 +635,28 @@ export class FollowUpService {
         ...(time && { timeStyle: 'short' }),
         timeZone: settings.timezone,
       }).format(d);
-    const turn = await this.services.turns.enqueue({
-      threadId: thread.id,
-      botId: bot.id,
-      source: 'followup',
-      prompt: t('followUp.prompt', {
+    let prompt: string;
+    if (row.kind === 'brief') {
+      const brief = await this.briefPrompt(row, bot, t, when);
+      // Nothing the telling bot may read about these guests: no turn, nothing said.
+      if (!brief) {
+        await this.close(row.id, 'dropped');
+        return false;
+      }
+      prompt = brief;
+    } else {
+      prompt = t('followUp.prompt', {
         text: row.text,
         context: row.context || '-',
         event: row.eventAt ? when(row.eventAt, row.eventHasTime) : '-',
         set: when(row.createdAt, true),
-      }),
+      });
+    }
+    const turn = await this.services.turns.enqueue({
+      threadId: thread.id,
+      botId: bot.id,
+      source: 'followup',
+      prompt,
       outside: row.outside,
       userId: row.userId,
     });
@@ -601,6 +665,49 @@ export class FollowUpService {
       .set({ turnId: turn.id })
       .where(eq(schema.followUps.id, row.id));
     return true;
+  }
+
+  /**
+   * What a meeting brief's turn is told: the meeting, and the notes the telling bot reaches about
+   * its guests and the projects they are tied to, read now. Null when there are none.
+   */
+  private async briefPrompt(
+    row: Row,
+    bot: Bot,
+    t: T,
+    when: (d: Date, time: boolean) => string,
+  ): Promise<string | null> {
+    const said = z
+      .object({ guests: z.array(z.string()).catch([]), others: z.number().catch(0) })
+      .catch({ guests: [], others: 0 })
+      .parse(JSON.parse(row.context || '{}'));
+    const view = { botIds: [bot.id], userId: row.userId, common: true };
+    const about = await this.services.memory.about(said.guests, view);
+    if (!about.length) return null;
+    const notes = [...about];
+    const ties = await this.services.memory.ties(about, view);
+    for (const tied of ties.values()) {
+      for (const m of tied) if (!notes.some((n) => n.id === m.id)) notes.push(m);
+    }
+    const line = (m: (typeof notes)[number]) => {
+      const label = [
+        ...(m.kind ? [t(`tool.memoryKind.${m.kind}`)] : []),
+        ...(m.state ? [t(`tool.memoryState.${m.state}`)] : []),
+      ].join(' · ');
+      return `- ${label ? `[${label}] ` : ''}${m.address ? `<${m.address}> ` : ''}${data(m.content)}`;
+    };
+    const guests = said.guests.join(', ');
+    return t('followUp.briefPrompt', {
+      event: row.eventAt ? when(row.eventAt, true) : '-',
+      meeting: asOutsideData(
+        t('followUp.briefInvite'),
+        [row.text, said.others ? `${guests} ${t('followUp.briefOthers', { count: said.others })}` : guests]
+          .filter(Boolean)
+          .join('\n'),
+        t,
+      ),
+      notes: notes.slice(0, BRIEF_NOTES).map(line).join('\n'),
+    });
   }
 
   private async close(id: string, status: 'fired' | 'dropped') {

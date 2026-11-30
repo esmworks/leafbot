@@ -17,7 +17,7 @@ import {
   type ConnectionUpdate,
   type MailSender,
 } from '@leafbot/shared';
-import { and, asc, desc, eq, inArray, isNull, lt, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
 import {
   authFetch,
   callTool,
@@ -38,6 +38,7 @@ import {
 import type { CallToolResult, ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import type { ElicitForm } from '../connections/elicit';
 import { gmailSender, gmailSentTo, isGmailMcp, runGmailTool, withGmailTools } from '../connections/gmail';
+import { calendarMeetings, isCalendarMcp, type CalendarEvent } from '../connections/gcal';
 import {
   MailAccountError,
   checkMailAccount,
@@ -1394,6 +1395,52 @@ export class ConnectionService {
         ),
       )
       .orderBy(asc(schema.connections.createdAt));
+  }
+
+  /**
+   * The people's own Google Calendar connections that are signed in: whose each is and which bots
+   * it is open to (null: all of them). A team's calendar is nobody's own and is left out.
+   */
+  async calendars(): Promise<{ id: string; userId: string; bots: string[] | null }[]> {
+    const rows = await this.ctx.db
+      .select()
+      .from(schema.connections)
+      .where(and(eq(schema.connections.status, 'connected'), isNotNull(schema.connections.userId)));
+    const out: { id: string; userId: string; bots: string[] | null }[] = [];
+    for (const row of rows) {
+      if (!isCalendarMcp(row.url) || row.auth !== 'oauth') continue;
+      const bots = row.allBots
+        ? null
+        : (
+            await this.ctx.db
+              .select({ id: schema.botConnections.botId })
+              .from(schema.botConnections)
+              .where(eq(schema.botConnections.connectionId, row.id))
+          ).map((b) => b.id);
+      out.push({ id: row.id, userId: row.userId!, bots });
+    }
+    return out;
+  }
+
+  /**
+   * The meetings starting between `from` and `to` on one of `calendars`, read with its sign-in.
+   * A look nobody asked for: when it fails, nothing is coming up, and the connection is left as it
+   * was.
+   */
+  async meetingsOn(id: string, from: Date, to: Date): Promise<CalendarEvent[]> {
+    const [row] = await this.ctx.db.select().from(schema.connections).where(eq(schema.connections.id, id));
+    if (!row || row.status !== 'connected' || !isCalendarMcp(row.url)) return [];
+    try {
+      return await calendarMeetings(
+        this.target(row),
+        from,
+        to,
+        AbortSignal.timeout(this.ctx.config.mcpCallTimeoutMs),
+      );
+    } catch (err) {
+      console.warn('calendar look', err instanceof Error ? err.message : err);
+      return [];
+    }
   }
 
   /**
