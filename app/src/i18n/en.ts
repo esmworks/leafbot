@@ -1004,6 +1004,8 @@ export const en: Catalog<MessageKey> = {
   'email.renewConfirm': 'Make a new secret? The relay stops working until you give it the new one.',
   'email.copied': 'Copied',
   'email.noAddress': 'No address',
+  'email.noRelayAddress':
+    'Mail reaches this server only at a public address, and it has none yet. Connect this server to your Leaf Bot account, or run it where your mail relay can reach it and set LEAFBOT_PUBLIC_URL.',
   'email.namePlaceholder': 'name',
   'email.name': 'Address for {bot}',
   'email.claim': 'Give',
@@ -1825,9 +1827,9 @@ export const en: Catalog<MessageKey> = {
   'routine.webhookCreate': 'Make a webhook',
   'routine.webhookRenew': 'New address',
   'routine.webhookLocalOnly':
-    'This address only works on this computer. To start the routine from a service on the internet, run the server where that service can reach it and set LEAFBOT_PUBLIC_URL.',
+    'This address only works on this computer. To start the routine from a service on the internet, connect this server to your Leaf Bot account, or run it where that service can reach it and set LEAFBOT_PUBLIC_URL.',
   'routine.webhookNoAddress':
-    'Another service reaches this server only at a public address, and it has none. Run the server where that service can reach it and set LEAFBOT_PUBLIC_URL.',
+    'Another service reaches this server only at a public address, and it has none yet. Connect this server to your Leaf Bot account, or run it where that service can reach it and set LEAFBOT_PUBLIC_URL.',
   'routine.reportOnly': 'Only tell me',
   'routine.reportOnlyHint':
     'The routine only looks and reports, whatever the bot may do elsewhere: a step that would change something (sending, clicking, typing, editing, a connected app that writes) is refused, and the bot tells you what it found instead.',
@@ -3833,10 +3835,10 @@ export const en: Catalog<MessageKey> = {
   'teams.on': 'Connected',
   'teams.off': 'Not connected',
   'teams.about':
-    'People in your Microsoft 365 organization write to the bot in a one-to-one Teams chat and approve its steps there. Teams sends messages to this server, so the server needs a public HTTPS address.',
+    'People in your Microsoft 365 organization write to the bot in a one-to-one Teams chat and approve its steps there. Teams sends messages to this server, so the server needs a public HTTPS address: its own, or the one its Leaf Bot account gives it.',
   'teams.endpoint': 'Messaging endpoint',
   'teams.noEndpoint':
-    'The server has no public HTTPS address yet. Set LEAFBOT_PUBLIC_URL to an HTTPS address Teams can reach; the endpoint appears here.',
+    'The server has no public HTTPS address yet. Connect it to your Leaf Bot account, or set LEAFBOT_PUBLIC_URL to an HTTPS address Teams can reach; the endpoint appears here.',
   'teams.copy': 'Copy',
   'teams.copied': 'Copied',
   'teams.step1': 'In the Azure portal, create an Azure Bot of the single-tenant type:',

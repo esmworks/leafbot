@@ -1535,7 +1535,7 @@ function Webhook({ routine: given }: { routine: Routine }) {
   const { data: info } = useInfo();
   // The page's own origin is the website's on the web app and the desktop app's own scheme there,
   // neither of which reaches the server: with no address to give, none is shown.
-  const base = hookOrigin(info?.publicUrl);
+  const base = hookOrigin(info?.publicUrl, info?.ingressUrl);
   const url =
     base && routine.webhookToken ? `${base}/api/hooks/routines/${routine.id}/${routine.webhookToken}` : null;
   // An address on this computer only (the desktop app, a server not put online) cannot be reached

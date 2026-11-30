@@ -7,6 +7,14 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- A server linked to a Leaf Bot account needs no public address of its own for the services that call it. A
+  routine's webhook, inbound mail and Microsoft Teams now reach it through the account's relay: the app and the
+  phone show an address on the relay (`https://signal.leafbot.app/v1/in/<server id>/…`) when you have set no
+  `LEAFBOT_PUBLIC_URL`, and an address you set still comes first. Only POST calls to those three paths are passed
+  on (a webhook up to 1 MB, Teams up to 1 MB, mail up to 5 MB), each answered by your server as a call from
+  outside: no sign-in, and never as this computer. The relay serves no pages, and a server that is off answers 503
+  at once. A server must be on this version, and the relay's operator must offer the entry, before the address
+  appears.
 - Conversation reviews: in a bot's settings you can write yes/no questions ("Did the bot promise a price or a
   discount?") and name information to take out ("Address: the delivery address of the order"). A conversation the
   bot had with someone from outside (a WhatsApp contact it answers, a guest on Discord) is read once by the bot's

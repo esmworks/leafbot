@@ -1,4 +1,5 @@
 import type { Tunnel } from '@leafbot/client/tunnel';
+import { inboundBase } from '@leafbot/shared';
 import { create } from 'zustand';
 
 /**
@@ -81,12 +82,13 @@ export function publicOrigin(publicUrl: string | null | undefined): string | nul
 }
 
 /**
- * Where another service calls the server (a routine's webhook): its public address, else where the
- * server answers on this computer. The desktop app's page has its own scheme, so on this computer's
- * own server that is the loopback address it was opened on; the web app's tunnel has none.
+ * Where another service calls the server (a routine's webhook, mail, Teams): its public address,
+ * else the relay's entry its account gives it, else where the server answers on this computer. The
+ * desktop app's page has its own scheme, so on this computer's own server that is the loopback address
+ * it was opened on; the web app's tunnel has none.
  */
-export function hookOrigin(publicUrl: string | null | undefined): string | null {
-  return publicUrl ?? loopbackOf(currentTunnel()) ?? publicOrigin(null);
+export function hookOrigin(publicUrl: string | null | undefined, ingressUrl?: string | null): string | null {
+  return inboundBase({ publicUrl, ingressUrl }, loopbackOf(currentTunnel()) ?? publicOrigin(null));
 }
 
 let onMissing: ((feature: string) => void) | null = null;

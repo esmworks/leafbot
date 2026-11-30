@@ -25,4 +25,15 @@ describe('başka bir servisin sunucuyu çağıracağı adres', () => {
     setTunnel(tunnel);
     expect(hookOrigin(undefined)).toBe('http://127.0.0.1:4319');
   });
+
+  it('adresi yoksa hesabın röle girişidir; kendi adresinin yerini almaz', () => {
+    const relay = 'https://signal.example.com/v1/in/host_aaaaaaaa';
+    setTunnel({ local: false } as Tunnel);
+    expect(hookOrigin(null, relay)).toBe(relay);
+    expect(hookOrigin('https://bots.example.com', relay)).toBe('https://bots.example.com');
+    const local = { local: true } as Tunnel;
+    rememberLoopback(local, 'http://127.0.0.1:4319');
+    setTunnel(local);
+    expect(hookOrigin(undefined, relay)).toBe(relay);
+  });
 });

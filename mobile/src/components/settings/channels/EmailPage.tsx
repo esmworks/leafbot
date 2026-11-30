@@ -1,4 +1,4 @@
-import type { Bot, EmailSettings } from '@leafbot/shared';
+import { inboundBase, type Bot, type EmailSettings } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { askText, confirm, toastError } from '@/components/overlay';
 import { PillButton, Row, Section, SwitchRow } from '@/components/page';
@@ -24,8 +24,10 @@ export function EmailPage({ summary }: { summary?: Summary }) {
   const put = (s: EmailSettings) => qc.setQueryData(['email', origin], s);
   const renew = useMutation({ mutationFn: api.renewEmailSecret, onSuccess: put, onError: toastError });
   if (!email || !settings) return <PageHead id="email" summary={summary} />;
-  // Mail reaches the server from the internet, so only a public address can take it; the tunnel is the phone's own.
-  const endpoint = info?.publicUrl ? `${info.publicUrl}/api/email/inbound?to=<address>` : null;
+  // Mail reaches the server from the internet, so only a public address or the relay's entry can take
+  // it; the tunnel is the phone's own.
+  const base = inboundBase(info);
+  const endpoint = base ? `${base}/api/email/inbound?to=<address>` : null;
   return (
     <>
       <PageHead id="email" summary={summary} />
@@ -56,6 +58,11 @@ export function EmailPage({ summary }: { summary?: Summary }) {
               <Pad>
                 <Hint>{t('email.relayHint')}</Hint>
               </Pad>
+              {!endpoint ? (
+                <Pad>
+                  <Hint>{t('email.noRelayAddress')}</Hint>
+                </Pad>
+              ) : null}
               {endpoint ? (
                 <Row
                   icon="copy"
