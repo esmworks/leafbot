@@ -8,6 +8,7 @@
  * a page's own "Reject all" button that is not part of a box is left to the bot. Exits non-zero
  * when a page comes out differently.
  */
+/* global document -- the functions given to page.evaluate run in the page */
 import { createServer } from 'node:http';
 import { chromium, chromiumExecutable } from './playwright.mjs';
 import { CONSENT_SCRIPT } from '../shared/src/browser-consent.ts';
