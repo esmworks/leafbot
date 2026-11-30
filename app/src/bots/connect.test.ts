@@ -21,7 +21,13 @@ import { openServer } from './connect';
 import { pins } from './pins';
 
 const key = (n: number) => btoa(String.fromCharCode(...new Uint8Array(32).fill(n)));
-const entry = (n: number) => ({ id: 's1', name: 'Home', role: 'owner' as const, publicKey: key(n), seenAt: 0 });
+const entry = (n: number) => ({
+  id: 's1',
+  name: 'Home',
+  role: 'owner' as const,
+  publicKey: key(n),
+  seenAt: 0,
+});
 
 describe('opening an account server with its pinned key', () => {
   beforeEach(() => {
@@ -47,6 +53,14 @@ describe('opening an account server with its pinned key', () => {
     expect(err).toBeInstanceOf(PinChangedError);
     expect(connectPeer).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
+  });
+
+  it('keeps the pin while the server is out of the account list, so a different key stays refused', async () => {
+    await openServer(entry(1), () => undefined);
+    // Nothing the account says forgets a pin: another server opens, then the first returns with another key.
+    await openServer({ ...entry(3), id: 's2' }, () => undefined);
+    const err = await openServer(entry(2), () => undefined).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PinChangedError);
   });
 
   it('opens with the new key once the person trusts it', async () => {

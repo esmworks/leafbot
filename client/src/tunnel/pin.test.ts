@@ -45,17 +45,13 @@ describe('the server key pins', () => {
     expect(await store.check('a1', 's1', key(2))).toEqual({ status: 'same' });
   });
 
-  it('forgets one server, one account, or the servers a list no longer has', async () => {
+  it('forgets one server or one account', async () => {
     const store = createPinStore(memory());
     await store.pin('a1', 's1', key(1));
     await store.pin('a1', 's2', key(2));
-    await store.pin('a1', 's3', key(3));
     await store.pin('a2', 's1', key(4));
     await store.forget('a1', 's1');
     expect((await store.check('a1', 's1', key(9))).status).toBe('first');
-    await store.keepOnly('a1', ['s2']);
-    expect((await store.check('a1', 's3', key(9))).status).toBe('first');
-    expect((await store.check('a1', 's2', key(2))).status).toBe('same');
     await store.forgetAccount('a1');
     expect((await store.check('a1', 's2', key(2))).status).toBe('first');
     expect((await store.check('a2', 's1', key(4))).status).toBe('same');

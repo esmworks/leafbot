@@ -58,8 +58,6 @@ export interface PinStore {
   forget(account: string, serverId: string): Promise<void>;
   /** Forgets every server of the account. */
   forgetAccount(account: string): Promise<void>;
-  /** Forgets the account's pins for servers that are not in `serverIds` any more. */
-  keepOnly(account: string, serverIds: readonly string[]): Promise<void>;
 }
 
 /** A pin store over `storage`; reads and writes run one after the other so none is lost. */
@@ -103,25 +101,13 @@ export function createPinStore(storage: PinStorage): PinStore {
         delete pins[account];
         await save(pins);
       }),
-    keepOnly: (account, serverIds) =>
-      run(async () => {
-        const pins = await load();
-        const mine = pins[account];
-        if (!mine) return;
-        const keep = new Set(serverIds);
-        const left = Object.fromEntries(Object.entries(mine).filter(([id]) => keep.has(id)));
-        if (Object.keys(left).length === Object.keys(mine).length) return;
-        if (Object.keys(left).length) pins[account] = left;
-        else delete pins[account];
-        await save(pins);
-      }),
   };
 }
 
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
 /**
- * A key as people can compare it: the first 40 bits of the SHA-256 of its bytes in base32, in 8 groups
+ * A key as people can compare it: the first 160 bits of the SHA-256 of its bytes in base32, in 8 groups
  * of 4 characters (`ABCD-EFGH-…`). `sha256` is WebCrypto's unless the runtime has none.
  */
 export async function keyFingerprint(

@@ -98,11 +98,6 @@ export function App() {
       void Promise.all([account.servers(), loadStored()]).then(
         ([servers, kept]) => {
           setStored(kept);
-          // A server the account no longer lists is no longer pinned.
-          void pins.keepOnly(
-            PIN_SCOPE,
-            servers.map((s) => s.id),
-          );
           const pick =
             servers.find((s) => s.id === kept.server) ?? (servers.length === 1 ? servers[0] : null);
           if (auto && pick) return open(pick);

@@ -50,12 +50,8 @@ export async function loadToken(): Promise<string | null> {
   return typeof v[TOKEN] === 'string' ? (v[TOKEN] as string) : null;
 }
 
-/** Keeps the token; with another one or none, the server keys pinned for the one before go too. */
-async function saveToken(token: string | null): Promise<void> {
-  await pins.forgetAccount(PIN_SCOPE).catch(() => undefined);
-  if (token) await chrome.storage.local.set({ [TOKEN]: token });
-  else await chrome.storage.local.remove(TOKEN);
-}
+const saveToken = (token: string | null) =>
+  token ? chrome.storage.local.set({ [TOKEN]: token }) : chrome.storage.local.remove(TOKEN);
 
 async function call<T>(method: string, path: string, token: string | null, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' };
@@ -111,6 +107,9 @@ export const account = {
   /** Signs this Chrome in with a one-time code shown on a device already signed in. */
   async redeem(text: string): Promise<void> {
     const r = await call<{ token: string }>('POST', '/connect-codes/redeem', null, { code: codeFrom(text) });
+    // A sign-in the person made: what was pinned for the one before is not carried over. A token the
+    // service stopped taking does not forget, as the service could otherwise erase a pin itself.
+    await pins.forgetAccount(PIN_SCOPE).catch(() => undefined);
     await saveToken(r.token);
     // A link from a QR code shown by the server carries its key: pinned from there, not from the account.
     const pin = serverPinOfLink(text.trim());
@@ -128,5 +127,6 @@ export const account = {
     const token = await loadToken();
     if (token) await call('POST', '/auth/signout', token).catch(() => undefined);
     await saveToken(null);
+    await pins.forgetAccount(PIN_SCOPE).catch(() => undefined);
   },
 };

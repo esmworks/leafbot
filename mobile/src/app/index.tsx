@@ -117,6 +117,7 @@ function IdentityChanged() {
           void trustIdentity().finally(() => setBusy(false));
         }}
       />
+      <Button label={t('link.identity.cancel')} variant="ghost" onPress={() => router.push('/servers')} />
       <Others />
     </State>
   );

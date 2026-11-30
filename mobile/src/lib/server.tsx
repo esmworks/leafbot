@@ -179,8 +179,7 @@ export function ServerProvider({ children }: { children: ReactNode }) {
     qc.clear();
     await Promise.all([
       SecureStore.deleteItemAsync(SESSION_KEY, KEYCHAIN).catch(() => undefined),
-      // The server keys seen for this sign-in go with it.
-      AsyncStorage.multiRemove([SERVER_KEY, SERVERS_KEY, KEPT_KEY, PINS_KEY]).catch(() => undefined),
+      AsyncStorage.multiRemove([SERVER_KEY, SERVERS_KEY, KEPT_KEY]).catch(() => undefined),
       forgetDeviceKey(),
     ]);
     clearServerFiles();
@@ -191,12 +190,6 @@ export function ServerProvider({ children }: { children: ReactNode }) {
     try {
       const list = await account.servers();
       setServers(list);
-      // A server the account no longer lists is no longer pinned.
-      if (signedUser.current)
-        void pins.keepOnly(
-          signedUser.current,
-          list.map((s) => s.id),
-        );
       void AsyncStorage.setItem(SERVERS_KEY, JSON.stringify(list)).catch(() => undefined);
     } catch (err) {
       // The service no longer knows this sign-in (ended elsewhere): the phone is signed out.
@@ -351,6 +344,9 @@ export function ServerProvider({ children }: { children: ReactNode }) {
       // Signed out here even if the service did not hear it; the session ends there on its own.
     }
     await forget();
+    // Signing out is the person's own act, so the keys seen for this sign-in go with it. A sign-in the
+    // service ended (`forget` alone) keeps them: the service could otherwise erase a pin itself.
+    await AsyncStorage.removeItem(PINS_KEY).catch(() => undefined);
   }, [account, forget, link]);
 
   const refresh = useCallback(() => {

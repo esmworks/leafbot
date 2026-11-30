@@ -121,7 +121,6 @@ async function discover(hereName: string): Promise<Start> {
     fromAccount = [];
   }
   const here = await hereAsked;
-  forgetRemoved(fromAccount);
   const servers = withHere(here, fromAccount);
   // A link to one of this computer's chats waits for its server: that one opens first.
   if (here && (await desktop?.local?.wanted?.().catch(() => false)))
@@ -142,16 +141,6 @@ async function discover(hereName: string): Promise<Start> {
   return { at: 'servers', servers, ...(pick ? { pick } : {}) };
 }
 
-/** A server the account no longer lists is no longer pinned: if it comes back, it is a new first use. */
-function forgetRemoved(listed: ServerEntry[]) {
-  const scope = account.pinScope();
-  if (scope)
-    void pins.keepOnly(
-      scope,
-      listed.map((s) => s.id),
-    );
-}
-
 /** This computer's server first, once: the account lists it too when it is linked. */
 function withHere(
   here: { entry: ServerEntry; hostId: string | null } | null,
@@ -168,7 +157,6 @@ function withHere(
 async function relist(shown: ServerEntry[], hereName: string): Promise<ServerEntry[] | null> {
   const fromAccount = await account.servers().catch(() => null);
   if (!fromAccount) return null;
-  forgetRemoved(fromAccount);
   const hereShown = shown.find((s) => s.id === THIS_COMPUTER);
   const here = hereShown ? await thisComputer(hereShown.name || hereName) : null;
   return withHere(here, fromAccount);
@@ -253,9 +241,6 @@ export function BotsApp() {
         const p = problemOf(err, opened);
         // A server this person may no longer open keeps nothing of what it showed them.
         if (p === 'access' || p === 'revoked') void kept?.forget(server.id).catch(() => undefined);
-        // Nor does it keep the server's key, as it may be a different server if it is shared again.
-        const scope = account.pinScope();
-        if (p === 'access' && scope) void pins.forget(scope, server.id);
         if (p === 'signIn') toSignIn(setView);
         else if (p === 'accountDown') setView({ at: 'accountDown' });
         else setView({ at: 'problem', servers, server, problem: p });
