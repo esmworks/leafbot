@@ -248,8 +248,14 @@ export class PushService {
     route: Pick<HostPush, 'kind' | 'botId' | 'threadId'>,
     alertOf: (d: Device) => Promise<ApnsAlert> | ApnsAlert,
   ): Promise<void> {
+    // The owner's own Apple key, where there is one, keeps an iPhone's notice as rich as before (the
+    // bot's words, the unread count): the account can only send a plain line. A person with an
+    // Android phone too still goes through the account, which reaches all of their phones at once,
+    // so their iPhone is not told twice.
+    const ownKey = (await this.credentials()) !== null;
+    const android = new Set(devices.filter((d) => d.platform !== 'ios').map((d) => d.userId));
     const reached = await this.viaAccount(
-      devices.map((d) => d.userId),
+      devices.map((d) => d.userId).filter((u) => !ownKey || android.has(u)),
       route,
     );
     await Promise.all(

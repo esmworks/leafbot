@@ -285,12 +285,30 @@ describe('telefon bildirimleri', () => {
       await t.db.db.insert(schema.accountLinks).values({ accountUserId: ACCOUNT_USER, userId: OWNER_ID });
     });
 
-    it('hesapla giren kişiye bildirimi hesap servisiyle gönderir, Apple anahtarı olsa bile ikinciyi yollamaz', async () => {
-      await t.api('PUT', '/api/push/apns', APNS);
+    it('hesapla giren kişiye bildirimi hesap servisiyle gönderir', async () => {
       const bot = await t.bot({ name: 'Yazıcı' });
       await device();
       await t.services.push.notice({ kind: 'needsYou', botId: bot.id, threadId: bot.id, text: 'Onay ver' });
       expect(asked).toEqual([{ users: [ACCOUNT_USER], kind: 'needsYou', botId: bot.id, threadId: bot.id }]);
+      expect(sent).toHaveLength(0);
+    });
+
+    it('sahibin Apple anahtarı varsa iPhone’a bugünkü gibi kendi yoluyla gider, hesap servisine sorulmaz', async () => {
+      await t.api('PUT', '/api/push/apns', APNS);
+      const bot = await t.bot({ name: 'Yazıcı' });
+      await device();
+      await t.services.push.notice({ kind: 'needsYou', botId: bot.id, threadId: bot.id, text: 'Onay ver' });
+      expect(asked).toEqual([]);
+      expect(sent).toHaveLength(1);
+    });
+
+    it('Android telefonu da olan kişi hesap servisiyle bildirilir, iPhone’una ikincisi gitmez', async () => {
+      await t.api('PUT', '/api/push/apns', APNS);
+      const bot = await t.bot();
+      await device();
+      await device({ token: 'ef'.repeat(32), platform: 'android' });
+      await t.services.push.notice({ kind: 'reply', botId: bot.id, threadId: bot.id, text: 'Bitti' });
+      expect(asked).toHaveLength(1);
       expect(sent).toHaveLength(0);
     });
 
@@ -315,6 +333,7 @@ describe('telefon bildirimleri', () => {
       await t.api('PUT', '/api/push/apns', APNS);
       const bot = await t.bot();
       await device();
+      await device({ token: 'ef'.repeat(32), platform: 'android' });
       await t.services.push.notice({ kind: 'reply', botId: bot.id, threadId: bot.id, text: 'Bitti' });
       expect(asked).toHaveLength(1);
       expect(sent).toHaveLength(1);
@@ -328,6 +347,7 @@ describe('telefon bildirimleri', () => {
       await t.api('PUT', '/api/push/apns', APNS);
       const bot = await t.bot();
       await device();
+      await device({ token: 'ef'.repeat(32), platform: 'android' });
       await t.services.push.notice({ kind: 'reply', botId: bot.id, threadId: bot.id, text: 'Bitti' });
       expect(sent).toHaveLength(1);
 

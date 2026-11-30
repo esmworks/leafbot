@@ -19,8 +19,10 @@ version is 0.x, a minor release may change the data format or the API; the serve
   account to notify the phones of the people on it, so the server's owner no longer needs an Apple key of their own.
   The account never sees what a bot wrote: the notification says only "New activity on (server)" or that the server
   needs you, and the app shows the details once opened. The phone gives the account its notification token and
-  removes it when you sign out. Until the account service has its Apple and Google keys, and for people without an
-  account, the server keeps sending to iPhones with the owner's own Apple key as before.
+  removes it when you sign out. Where the owner has set an Apple key of their own, iPhones keep getting the full
+  notice (the bot's words, the unread count) from it as before; the account is used for Android phones, and for a
+  person with an Android phone too, so their iPhone is not told twice. Until the account service has its Apple and
+  Google keys, and for people without an account, the server keeps sending to iPhones with the owner's own key.
 - Conversation reviews: in a bot's settings you can write yes/no questions ("Did the bot promise a price or a
   discount?") and name information to take out ("Address: the delivery address of the order"). A conversation the
   bot had with someone from outside (a WhatsApp contact it answers, a guest on Discord) is read once by the bot's
