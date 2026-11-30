@@ -409,7 +409,7 @@ function ComputerView({ bot }: { bot: Bot }) {
     );
 
   const choices: MenuChoice[] = [
-    { label: t('teach.open'), icon: <GraduationCap />, onSelect: () => setTeaching(true) },
+    { label: t('teach.open'), icon: <GraduationCap />, onSelect: () => setTeaching(true), takesFocus: true },
   ];
   if (win.available && !control)
     choices.push({ label: t('computer.openWindow'), icon: <AppWindow />, onSelect: () => void win.open() });
@@ -756,7 +756,7 @@ function RemoteScreen({
         'relative mx-auto shrink-0 overflow-hidden rounded-2xl border bg-secondary/60 outline-none select-none',
         (fill || fit) && 'rounded-none border-0',
         fit && 'bg-background',
-        control && (fill || fit ? 'ring-2 ring-amber-500 ring-inset' : 'ring-2 ring-amber-500'),
+        control && !(fill || fit) && 'ring-2 ring-amber-500',
         control && 'touch-none',
       )}
       // Exactly the browser's shape, as large as fits: pointer positions then map one to one.
@@ -827,6 +827,10 @@ function RemoteScreen({
         e.preventDefault();
       }}
     >
+      {/* Edge to edge the ring is drawn over the picture, which would otherwise cover it. */}
+      {control && (fill || fit) && (
+        <div className="pointer-events-none absolute inset-0 z-10 ring-2 ring-amber-500 ring-inset" />
+      )}
       {state.status === 'window' ? (
         <WindowNote botId={state.botId} />
       ) : screen ? (

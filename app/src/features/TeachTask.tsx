@@ -37,6 +37,14 @@ export function TeachTask({
   const [ownAsking, setOwnAsking] = useState(false);
   const asking = strip ? strip.asking : ownAsking;
   const setAsking = strip ? strip.onAsking : setOwnAsking;
+  const goalBox = useRef<HTMLInputElement>(null);
+  // Opened from a menu, which hands the focus back to its own button as it closes: the field takes
+  // it once the menu is gone, so the person can write the goal straight away.
+  useEffect(() => {
+    if (!strip || !asking) return;
+    const id = setTimeout(() => goalBox.current?.focus(), 50);
+    return () => clearTimeout(id);
+  }, [strip, asking]);
   const [picked, setWhere] = useState<TeachWhere>('browser');
   const computer = usePersonComputer().data;
   // A computer that went away since it was picked leaves the browser.
@@ -169,6 +177,7 @@ export function TeachTask({
         </div>
       )}
       <Input
+        ref={goalBox}
         autoFocus
         value={goal}
         onChange={(e) => setGoal(e.target.value)}

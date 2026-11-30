@@ -1,7 +1,7 @@
 import type { Bot, BrowserInput, BrowserState, BrowserTab } from '@leafbot/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowUp, ChevronDown, Globe, Hand, Loader2, MoreHorizontal, Plus, X } from 'lucide-react';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -156,11 +156,14 @@ export interface MenuChoice {
   icon: ReactNode;
   onSelect(): void;
   disabled?: boolean;
+  /** Opens something with a field of its own, which keeps the focus rather than the menu button. */
+  takesFocus?: boolean;
 }
 
 /** The choices used now and then, kept out of the address row so the page has the room. */
 export function BrowserMenu({ choices }: { choices: MenuChoice[] }) {
   const t = useT();
+  const focusAway = useRef(false);
   if (!choices.length) return null;
   return (
     <DropdownMenu>
@@ -175,9 +178,22 @@ export function BrowserMenu({ choices }: { choices: MenuChoice[] }) {
           <MoreHorizontal />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={(e) => {
+          if (focusAway.current) e.preventDefault();
+          focusAway.current = false;
+        }}
+      >
         {choices.map((c) => (
-          <DropdownMenuItem key={c.label} disabled={c.disabled} onSelect={c.onSelect}>
+          <DropdownMenuItem
+            key={c.label}
+            disabled={c.disabled}
+            onSelect={() => {
+              focusAway.current = !!c.takesFocus;
+              c.onSelect();
+            }}
+          >
             {c.icon}
             {c.label}
           </DropdownMenuItem>
