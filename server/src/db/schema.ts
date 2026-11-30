@@ -1333,9 +1333,10 @@ export interface StoredConnectionTool {
   /**
    * A tool this server adds and runs itself, not one the connection's server listed. `gmailSend`
    * is how rows stored before the other Gmail tools came name it, until their next refresh; `mail`
-   * is a mail account's over IMAP and SMTP, which has no server of its own.
+   * is a mail account's over IMAP and SMTP, which has no server of its own; `x` marks the X tools
+   * (see connections/x.ts).
    */
-  local?: 'gmail' | 'gmailSend' | 'mail';
+  local?: 'gmail' | 'gmailSend' | 'mail' | 'x';
 }
 
 /** Which bots may use a connection that is not open to every bot. */
