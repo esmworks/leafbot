@@ -339,7 +339,9 @@ function ComputerView({ bot }: { bot: Bot }) {
   const choices: MenuChoice[] = [
     { label: t('teach.open'), icon: <GraduationCap />, onSelect: () => setTeaching(true), takesFocus: true },
   ];
-  if (win.available && !control)
+  // The window shows the page as it is, with nothing to type an address into: without a page it
+  // would be an empty white window.
+  if (win.available && !control && state.url)
     choices.push({ label: t('computer.openWindow'), icon: <AppWindow />, onSelect: () => void win.open() });
   if (!phone)
     choices.push({
