@@ -228,6 +228,7 @@ const THUMB_SOURCE_MAX = 40 * 1024 * 1024;
 /** The app's id for one attached file, the same on each of its tries (see `saveStagedUpload`). */
 const UploadId = z.string().regex(/^[\w-]{8,64}$/);
 import { eq } from 'drizzle-orm';
+import { gatherDiagnostics } from './services/diagnostics';
 
 interface Deps {
   services: Services;
@@ -1828,7 +1829,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   // The person's answer on a work offer: taken sends its task as their message; or turned down.
   // Whether bots can use the person's own Mac, and opening macOS's prompts for its two permissions.
   // The coding agents a bot may run on, and which are installed; none where the server is elsewhere.
-  app.get('/api/acp-agents', async (): Promise<AcpAgentState[]> => {
+  const acpAgentStates = async (): Promise<AcpAgentState[]> => {
     if (!s.ctx.config.onUserComputer) return [];
     const path = await shellPath();
     const added = new Map((await s.acpAgents.added()).map((a) => [a.id, a]));
@@ -1853,7 +1854,8 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
         version: a.version,
       }));
     return [...builtIn, ...extra];
-  });
+  };
+  app.get('/api/acp-agents', acpAgentStates);
   // The registry's coding agents that run here, and adding, updating and removing them.
   const registryOn = () => {
     if (!s.ctx.config.onUserComputer) throw new HttpError(400, 'engine.acpOff');
@@ -3580,6 +3582,15 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   // The server's own check of its data, and the repairs that lose nothing.
   app.get('/api/doctor', () => s.doctor.check());
+  // What a person may attach to a bug report: aggregates only, and nothing that names anyone.
+  app.get('/api/diagnostics', async () =>
+    gatherDiagnostics(s, {
+      info: d.info(),
+      account: await d.accountHost.state(),
+      agents: await acpAgentStates(),
+      version: d.info().version,
+    }),
+  );
   app.post('/api/doctor/repair', async (req) => s.doctor.repair(DoctorRepair.parse(req.body).checks));
   app.get('/api/email', () => s.email.settings());
   app.post('/api/email/secret', () => s.email.renewSecret());

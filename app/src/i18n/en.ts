@@ -488,6 +488,11 @@ export const en: Catalog<MessageKey> = {
   'doctor.repairHint': 'Only repairs that lose nothing are made.',
   'doctor.repair': 'Repair',
   'doctor.repaired': 'Repaired',
+  'doctor.exportTitle': 'Diagnostics for a bug report',
+  'doctor.exportHint':
+    'Saves one file to look through before you share it. It holds counts, versions and states only: no conversations, files, addresses or emails.',
+  'doctor.export': 'Export diagnostics',
+  'doctor.exported': 'Diagnostics saved',
   'doctor.repairedMoved': 'Repaired; the folders left behind were moved to {path}',
   'about.logs': 'Logs',
   'about.logsHint': 'What the app and its server wrote while running; useful when reporting a problem.',

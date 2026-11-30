@@ -12,6 +12,10 @@ version is 0.x, a minor release may change the data format or the API; the serve
   base, and twelve `#rrggbb` colours); the app follows each file added, edited or deleted without a restart, ignores
   a file that is half written or invalid, and goes back to the saved light, dark or system choice when the chosen
   palette's file goes away. The web and phone apps do not have it.
+- Settings, About: "Export diagnostics" saves one JSON file to attach to a bug report, for the owner and admins. It
+  holds versions, the system, capability states, counts of bots, people, conversations, routines and turns, failures
+  by kind, queue sizes, the server's own data checks, uptime, memory and CPU, and no conversations, names, files,
+  addresses or emails; a last pass drops any text that looks like a path, URL, email, IP address or secret.
 
 ### Fixed
 
