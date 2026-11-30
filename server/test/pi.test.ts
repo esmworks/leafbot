@@ -24,7 +24,7 @@ import {
 import type { StreamFn } from '@earendil-works/pi-agent-core';
 import type { Model } from '@earendil-works/pi-ai';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { schema } from '../src/db';
 import { FileWatch } from '../src/services/turn-changes';
@@ -37,6 +37,7 @@ import {
   providerTrouble,
   replyText,
   RESULT_TOOL,
+  suggestedWindow,
   trimHistory,
 } from '../src/engine/pi';
 import {
@@ -365,6 +366,67 @@ describe('Pi motoru', () => {
     expect(out).toMatchObject({ ok: true, text: 'Yerelden selam.' });
     expect(asked).toEqual(['custom-ev/qwen3']);
     expect(await e.run(request({ model: 'baska/qwen3' }).req)).toMatchObject({ ok: false });
+  });
+
+  it('sunucunun bildirdiği pencereyle çalışır, talimatlar sığmıyorsa denemeden söyler', async () => {
+    const seen: { contextWindow: number; maxTokens: number }[] = [];
+    let window = 16_384;
+    const e = new PiEngine({
+      sessionsDir: join(dir, 'sessions'),
+      apiKey: async (p) => keys[p] ?? null,
+      resolveModel: (p, id) => (p === 'deneme' ? { ...faux.getModel(id)!, maxTokens: 8_192 } : undefined),
+      liveWindow: async () => window,
+      streamFn: ((model, context, options) => {
+        seen.push({ contextWindow: model.contextWindow, maxTokens: model.maxTokens });
+        return streamSimple(model, context, options);
+      }) as StreamFn,
+    });
+    faux.setResponses([fauxAssistantMessage('Sığdı.')]);
+    expect(await e.run(request().req)).toMatchObject({ ok: true, text: 'Sığdı.' });
+    // The reply's room follows the window too: a quarter of it, not the 8k the model was listed with.
+    expect(seen).toEqual([{ contextWindow: 16_384, maxTokens: 4_096 }]);
+
+    // Ollama would cut the start of what does not fit, so the turn says why instead of going on blind.
+    window = 1_100;
+    const refused = request();
+    const small = await e.run(refused.req);
+    expect(small).toMatchObject({ ok: false, kind: 'engine' });
+    const message = small.ok ? '' : small.message;
+    expect(message).toContain('1100');
+    expect(message).toContain('OLLAMA_CONTEXT_LENGTH=8192');
+    expect(seen).toHaveLength(1);
+
+    // Once Ollama runs with a larger window, the same conversation goes on.
+    window = 32_768;
+    faux.setResponses([fauxAssistantMessage('Şimdi oldu.')]);
+    const again = request({ sessionId: refused.sessions[0] ?? null });
+    expect(await e.run(again.req)).toMatchObject({ ok: true, text: 'Şimdi oldu.' });
+    expect(seen[1]).toEqual({ contextWindow: 32_768, maxTokens: 8_192 });
+  });
+
+  it('pencere sorulurken turun durdurulması modelin yüklenmesini beklemez', async () => {
+    let heard: AbortSignal | undefined;
+    const e = new PiEngine({
+      sessionsDir: join(dir, 'sessions'),
+      apiKey: async (p) => keys[p] ?? null,
+      resolveModel: (p, id) => (p === 'deneme' ? faux.getModel(id) : undefined),
+      liveWindow: (_p, _id, signal) => {
+        heard = signal;
+        return new Promise((resolve) => signal?.addEventListener('abort', () => resolve(null)));
+      },
+    });
+    const r = request();
+    const out = e.run(r.req);
+    await vi.waitFor(() => expect(heard).toBe(r.req.signal));
+    r.ctrl.abort();
+    expect(await out).toMatchObject({ ok: false });
+  });
+
+  it('önerilen pencere, her istekte gidenin en az iki katı olan ilk olağan boyuttur', () => {
+    expect(suggestedWindow(1_200)).toBe(8_192);
+    expect(suggestedWindow(5_000)).toBe(16_384);
+    expect(suggestedWindow(20_000)).toBe(65_536);
+    expect(suggestedWindow(500_000)).toBe(262_144);
   });
 
   it('klasör içindeki dosyayı izin sorarak yazar', async () => {
@@ -2015,6 +2077,82 @@ describe('sağlayıcı anahtarları', () => {
         expect(await t.services.keys.takesTools(add.body.id, 'kucuk')).toBe(false);
       } finally {
         await new Promise<void>((r) => ollama.close(() => r()));
+      }
+    });
+
+    it('Ollama modelinin çalıştığı pencereyi sunucudan okur, gerekirse modeli önce yükler', async () => {
+      const asked: string[] = [];
+      let loaded = false;
+      const ollama = createServer((req, res) => {
+        let body = '';
+        req.on('data', (c: Buffer) => (body += c.toString()));
+        req.on('end', () => {
+          asked.push(`${req.method} ${req.url}${body ? ` ${body}` : ''}`);
+          res.writeHead(200, { 'content-type': 'application/json' });
+          if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'qwen3:latest' }] }));
+          if (req.url === '/api/version') return res.end(JSON.stringify({ version: '0.30.0' }));
+          if (req.url === '/api/show')
+            return res.end(JSON.stringify({ capabilities: ['completion', 'tools'] }));
+          if (req.url === '/api/generate') {
+            loaded = true;
+            return res.end(JSON.stringify({ model: 'qwen3:latest', done: true, done_reason: 'load' }));
+          }
+          if (req.url === '/api/ps') {
+            // The display name drops the default tag; the window is per request, as Ollama loaded it.
+            return res.end(
+              JSON.stringify({
+                models: loaded ? [{ name: 'qwen3', model: 'qwen3', context_length: 4_096 }] : [],
+              }),
+            );
+          }
+          res.writeHead(404).end();
+        });
+      });
+      await new Promise<void>((r) => ollama.listen(0, '127.0.0.1', r));
+      try {
+        const url = `http://127.0.0.1:${(ollama.address() as AddressInfo).port}/v1`;
+        const add = await t.api<ProviderInfo>('POST', '/api/providers/custom', {
+          name: 'Ollama',
+          baseUrl: url,
+        });
+        expect(add.status).toBe(200);
+        asked.length = 0;
+        expect(await t.services.keys.liveWindow(add.body.id, 'qwen3:latest')).toBe(4_096);
+        expect(asked).toEqual([
+          'GET /api/ps',
+          'POST /api/generate {"model":"qwen3:latest","prompt":"","stream":false}',
+          'GET /api/ps',
+        ]);
+        // Asked again right away, as the requests of one turn do, the server is not bothered.
+        expect(await t.services.keys.liveWindow(add.body.id, 'qwen3:latest')).toBe(4_096);
+        expect(asked).toHaveLength(3);
+      } finally {
+        await new Promise<void>((r) => ollama.close(() => r()));
+      }
+    });
+
+    it('Ollama olmayan uç noktada pencere sormaz, modeli yüklemeye çalışmaz', async () => {
+      const asked: string[] = [];
+      const other = createServer((req, res) => {
+        asked.push(`${req.method} ${req.url}`);
+        if (req.url !== '/v1/models') return void res.writeHead(404).end();
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ data: [{ id: 'qwen3' }] }));
+      });
+      await new Promise<void>((r) => other.listen(0, '127.0.0.1', r));
+      try {
+        const url = `http://127.0.0.1:${(other.address() as AddressInfo).port}/v1`;
+        const add = await t.api<ProviderInfo>('POST', '/api/providers/custom', {
+          name: 'Başka',
+          baseUrl: url,
+        });
+        expect(add.status).toBe(200);
+        asked.length = 0;
+        expect(await t.services.keys.liveWindow(add.body.id, 'qwen3')).toBeNull();
+        expect(asked).toEqual(['GET /api/ps']);
+        expect(await t.services.keys.liveWindow('openai', 'gpt-x')).toBeNull();
+      } finally {
+        await new Promise<void>((r) => other.close(() => r()));
       }
     });
 

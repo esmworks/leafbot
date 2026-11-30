@@ -320,6 +320,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     hasAuth: (provider) => services.keys.hasAuth(provider),
     customModel: (provider, id) => services.keys.customModel(provider, id),
     takesTools: (provider, id) => services.keys.takesTools(provider, id),
+    liveWindow: (provider, id, signal) => services.keys.liveWindow(provider, id, signal),
     webSearchUrl: config.webSearchUrl,
     hidden: [config.dataDir, process.env.CLAUDE_CONFIG_DIR].filter((d): d is string => !!d),
     // Read once a turn runs, after the startup check below has answered.

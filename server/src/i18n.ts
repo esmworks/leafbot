@@ -694,6 +694,8 @@ const tr = {
   'engine.modelFormat':
     'Model "sağlayıcı/model" biçiminde olmalı (ör. openai/gpt-5-mini); bu botta "{model}" yazıyor.',
   'engine.modelNotFound': 'Model bulunamadı: {model}',
+  'engine.windowTooSmall':
+    "Bu model Ollama'da {window} tokenlık bir bağlam penceresiyle çalışıyor; botun talimatları ve araçları yanıtla birlikte yaklaşık {needed} token istiyor, bu yüzden Ollama onların başını haber vermeden keserdi ya da isteği reddederdi. Ollama'yı daha geniş bir pencereyle başlatın (ör. OLLAMA_CONTEXT_LENGTH={suggested}) ya da bu bota daha az araç verin.",
   'engine.testFailed': 'Sağlayıcı yanıt vermedi',
   'engine.noApiKey':
     '{provider} için API anahtarı yok, planla açılmış bir oturum da yok (ya da süresi dolmuş). Ayarlar → Bağlantı bölümünden ekleyin ya da yeniden oturum açın.',
@@ -3594,6 +3596,8 @@ const en: Catalog<ServerKey> = {
   'engine.modelFormat':
     'The model must be written as "provider/model" (e.g. openai/gpt-5-mini); this bot has "{model}".',
   'engine.modelNotFound': 'Model not found: {model}',
+  'engine.windowTooSmall':
+    "This model runs on Ollama with a {window}-token context window, but the bot's instructions and tools need about {needed} tokens with a reply, so Ollama would cut their start without saying so, or refuse the request. Start Ollama with a larger window (e.g. OLLAMA_CONTEXT_LENGTH={suggested}) or give this bot fewer tools.",
   'engine.testFailed': 'The provider did not answer',
   'engine.noApiKey':
     'No API key for {provider}, and no sign-in with a plan (or it ran out). Add one, or sign in again, under Settings → Connection.',

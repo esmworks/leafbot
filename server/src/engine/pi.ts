@@ -105,6 +105,11 @@ export interface PiEngineOptions {
   customModel?: (provider: string, id: string) => Promise<Model<string> | undefined>;
   /** Whether a model on one of the person's endpoints takes tools; false runs it without any. */
   takesTools?: (provider: string, id: string) => Promise<boolean>;
+  /**
+   * The context window the model's server says it runs the model with (an Ollama model, whose
+   * window is set when it loads); null where the server does not say. Asked right before a request.
+   */
+  liveWindow?: (provider: string, id: string, signal?: AbortSignal) => Promise<number | null>;
   streamFn?: StreamFn;
   complete?: typeof completeSimple;
   /** A SearXNG address the server's environment names (`WEB_SEARCH_URL`); none, no web search. */
@@ -260,6 +265,18 @@ export function replyText(messages: AgentMessage[]): string {
   return replyOf(steps);
 }
 
+/** The least room a reply needs, beside the instructions and tools, for a window to be tried. */
+const MIN_REPLY_TOKENS = 1_024;
+
+/**
+ * A window to suggest for what a bot needs in every request: the first of the usual sizes that
+ * leaves at least as much again for the conversation.
+ */
+export function suggestedWindow(needed: number): number {
+  for (let w = 8_192; w < 262_144; w *= 2) if (w >= needed * 2) return w;
+  return 262_144;
+}
+
 const fail = (
   kind: 'interrupted' | 'engine',
   message: string,
@@ -385,15 +402,23 @@ export class PiEngine implements Engine {
     provider: string,
     model: Model<string>,
     botId?: string,
-  ): Promise<{ apiKey: string; model: Model<string> } | null> {
+    signal?: AbortSignal,
+  ): Promise<{ apiKey: string; model: Model<string>; measured: boolean } | null> {
     const auth: ModelAuth | null = this.opts.auth
       ? await this.opts.auth(provider, botId)
       : await this.opts.apiKey(provider).then((k) => (k ? { apiKey: k } : null));
     if (!auth?.apiKey) return null;
+    // A window the server reports replaces the one assumed for the model, and the reply's room with it.
+    const window = (await this.opts.liveWindow?.(provider, model.id, signal).catch(() => null)) ?? null;
     return {
       apiKey: auth.apiKey,
+      measured: !!window,
       model: {
         ...model,
+        ...(window && {
+          contextWindow: window,
+          maxTokens: Math.min(model.maxTokens || window, Math.max(1_024, Math.floor(window / 4))),
+        }),
         ...(auth.baseUrl && { baseUrl: auth.baseUrl }),
         // A null header value means "leave it out".
         ...(auth.headers && {
@@ -452,7 +477,7 @@ export class PiEngine implements Engine {
     const target = splitModel(req.model);
     const found = target && (await this.resolve(target.provider, target.id));
     if (!target || !found) throw new Error(t('engine.modelNotFound', { model: req.model }));
-    const authorized = await this.authorize(target.provider, found);
+    const authorized = await this.authorize(target.provider, found, undefined, req.signal);
     if (!authorized) throw new Error(t('engine.noApiKey', { provider: target.provider }));
     const { apiKey, model } = authorized;
     const reply = await (this.opts.complete ?? completeSimple)(
@@ -508,11 +533,11 @@ export class PiEngine implements Engine {
     if (!target) return fail('engine', t('engine.modelFormat', { model: req.model }), '', req.sessionId);
     const found = await this.resolve(target.provider, target.id);
     if (!found) return fail('engine', t('engine.modelNotFound', { model: req.model }), '', req.sessionId);
-    const authorized = await this.authorize(target.provider, found, req.botId);
+    const authorized = await this.authorize(target.provider, found, req.botId, req.signal);
     if (!authorized) {
       return fail('engine', t('engine.noApiKey', { provider: target.provider }), '', req.sessionId);
     }
-    const { apiKey, model } = authorized;
+    const { apiKey, model, measured } = authorized;
 
     const resumed = req.sessionId && SESSION_ID.test(req.sessionId) ? req.sessionId : null;
     const sessionId = resumed ?? randomUUID();
@@ -730,15 +755,27 @@ export class PiEngine implements Engine {
       : req.systemPrompt;
     // The conversation's room: the window less the reply and what goes with every request. Taken
     // from the model of this run, since a session may go on with a model of a smaller window.
-    const budget = contextBudget(
-      model,
-      estimateTextTokens(
-        systemPrompt +
-          JSON.stringify(
-            tools.map((x) => ({ name: x.name, description: x.description, parameters: x.parameters })),
-          ),
-      ),
+    const fixed = estimateTextTokens(
+      systemPrompt +
+        JSON.stringify(
+          tools.map((x) => ({ name: x.name, description: x.description, parameters: x.parameters })),
+        ),
     );
+    // A window the server reported that cannot hold the instructions and tools is not tried: Ollama
+    // would cut their start without a word, and the bot would go on without its own rules.
+    if (measured && fixed + MIN_REPLY_TOKENS > model.contextWindow) {
+      return fail(
+        'engine',
+        t('engine.windowTooSmall', {
+          window: model.contextWindow,
+          needed: fixed + MIN_REPLY_TOKENS,
+          suggested: suggestedWindow(fixed + MIN_REPLY_TOKENS),
+        }),
+        '',
+        req.sessionId,
+      );
+    }
+    const budget = contextBudget(model, fixed);
     maxResult = resultChars(budget);
     // A part left out without a summary stays so: the bot is told to look it up when it can.
     const recall = offered.some((x) => !x.server && x.name === 'conversations_search');
@@ -956,7 +993,7 @@ export class PiEngine implements Engine {
     ): Promise<string> => {
       const found = await this.resolve(ref.provider, ref.id);
       if (!found) throw new Error(t('engine.modelNotFound', { model: `${ref.provider}/${ref.id}` }));
-      const authorized = await this.authorize(ref.provider, found, req.botId);
+      const authorized = await this.authorize(ref.provider, found, req.botId, signal);
       if (!authorized) throw new Error(t('engine.noApiKey', { provider: ref.provider }));
       const room = Math.max(
         8_000,
