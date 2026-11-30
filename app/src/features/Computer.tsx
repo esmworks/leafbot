@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   CornerDownLeft,
+  GraduationCap,
   Hand,
   Loader2,
   Maximize2,
@@ -28,6 +29,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useT, type MessageKey } from '@/i18n';
 import { api } from '@/lib/api';
 import { sendBrowserInput, setBrowserControl, useBrowsers, watchBrowser, type Screen } from '@/lib/browser';
+import { BrowserDock, BrowserMenu, TabStrip, type MenuChoice } from './BrowserChrome';
 import { TeachTask } from './TeachTask';
 import {
   clampFloat,
@@ -211,12 +213,14 @@ function BrowserWindow() {
   return (
     <Dialog open={!!bot} onOpenChange={(o) => !o && open(null)}>
       <DialogContent
+        showCloseButton={compact}
         className={cn(
           'flex flex-col gap-3',
           // With no picture to show, only what to do next, the dialog is a small card.
           compact
             ? 'rounded-3xl p-5'
-            : 'screen-edges h-[100dvh] max-h-[100dvh] w-full max-w-full rounded-none p-3 sm:h-auto sm:max-h-[94vh] sm:max-w-[min(1320px,96vw)] sm:rounded-3xl sm:p-5',
+            : // The whole window, as a browser of its own: the page has all the room there is.
+              'screen-edges h-dvh max-h-none w-screen max-w-none gap-0 overflow-hidden rounded-none border-0 p-0 shadow-none sm:max-w-none',
         )}
       >
         {bot && <ComputerView bot={bot} />}
@@ -362,11 +366,15 @@ function CompactView({
 
 function ComputerView({ bot }: { bot: Bot }) {
   const t = useT();
+  const open = useUi((s) => s.openComputer);
   const floatComputer = useUi((s) => s.floatComputer);
+  const phone = useMedia(PHONE);
   const { state, screen, control, busy, send, toggle } = useBrowserControl(bot);
+  const win = useOpenWindow(state);
   /** What the person is typing in the address bar; null shows the page's own address. */
   const [draft, setDraft] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
+  const [teaching, setTeaching] = useState(false);
 
   const go = (e: FormEvent) => {
     e.preventDefault();
@@ -400,32 +408,35 @@ function ComputerView({ bot }: { bot: Bot }) {
       </CompactView>
     );
 
+  const choices: MenuChoice[] = [
+    { label: t('teach.open'), icon: <GraduationCap />, onSelect: () => setTeaching(true) },
+  ];
+  if (win.available && !control)
+    choices.push({ label: t('computer.openWindow'), icon: <AppWindow />, onSelect: () => void win.open() });
+  if (!phone)
+    choices.push({
+      label: t('computer.float'),
+      icon: <PictureInPicture2 />,
+      onSelect: () => floatComputer(true),
+    });
+
   return (
     <>
-      <div className="flex items-center gap-3 pe-8">
-        <StatusDot status={state.status} />
-        <div className="min-w-0">
-          <DialogTitle className="truncate text-base">
-            {t('computer.browserTitleOf', { name: bot.name })}
-          </DialogTitle>
-          <DialogDescription className="truncate text-xs">
-            {t(STATUS[state.status])} · {control ? t('computer.controlHint') : t('computer.watchHint')}
-          </DialogDescription>
-        </div>
-        {/* A title, not a tooltip: the dialog focuses this button first, and a tooltip would open with it. */}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="ms-auto shrink-0 rounded-full phone:hidden"
-          onClick={() => floatComputer(true)}
-          aria-label={t('computer.float')}
-          title={t('computer.float')}
-        >
-          <PictureInPicture2 />
+      <DialogTitle className="sr-only">{t('computer.browserTitleOf', { name: bot.name })}</DialogTitle>
+      <DialogDescription className="sr-only">
+        {t(STATUS[state.status])} · {control ? t('computer.controlHint') : t('computer.watchHint')}
+      </DialogDescription>
+      {/* The tabs, and the way back. In the desktop app the window buttons sit over the top left
+          corner, their middle 24px from the top: the row leaves them room and is centred on that line. */}
+      <header className="window-drag flex h-12 shrink-0 items-center gap-2 px-2 frameless:ps-[88px]">
+        <TabStrip state={state} control={control} narrow={phone} send={send} />
+        <Button variant="ghost" size="sm" className="shrink-0 rounded-full" onClick={() => open(null)}>
+          <ArrowLeft className="rtl:-scale-x-100" />
+          {t('computer.backToChat')}
         </Button>
-      </div>
+      </header>
 
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex h-11 shrink-0 items-center gap-0.5 border-b px-2">
         <NavButton
           label={t('computer.back')}
           disabled={!control}
@@ -447,7 +458,7 @@ function ComputerView({ bot }: { bot: Bot }) {
         >
           <RotateCw />
         </NavButton>
-        <form onSubmit={go} className="min-w-40 flex-1">
+        <form onSubmit={go} className="ms-1 min-w-0 flex-1">
           <Input
             value={draft ?? state.url ?? ''}
             readOnly={!control}
@@ -455,26 +466,25 @@ function ComputerView({ bot }: { bot: Bot }) {
             onChange={(e) => setDraft(e.target.value)}
             placeholder={t('computer.address')}
             aria-label={t('computer.address')}
-            className="h-9 rounded-full bg-secondary/60 text-sm"
+            className="h-8 rounded-lg border-0 bg-secondary/70 text-sm shadow-none"
           />
         </form>
-        {!control && <OpenWindowButton state={state} />}
-        <Button
-          onClick={() => void toggle()}
-          disabled={busy}
-          variant={control ? 'secondary' : 'default'}
-          className="shrink-0 rounded-full max-sm:w-full"
-        >
-          <Hand /> {control ? t('computer.release') : t('computer.take')}
-        </Button>
+        <BrowserMenu choices={choices} />
       </div>
 
-      <TeachTask bot={bot} />
+      <TeachTask bot={bot} strip={{ asking: teaching, onAsking: setTeaching }} />
 
-      <RemoteScreen screen={screen} state={state} control={control} send={send} />
+      {/* The page, as large as the room left allows at its own shape. */}
+      <div
+        className="flex min-h-0 flex-1 items-center justify-center bg-muted/50"
+        style={{ containerType: 'size' }}
+      >
+        <RemoteScreen screen={screen} state={state} control={control} send={send} fit />
+      </div>
 
-      {control && (
-        <form onSubmit={type} className="flex items-center gap-2">
+      {/* A phone's keyboard does not reach the page key by key; there the text goes in one piece. */}
+      {control && phone && (
+        <form onSubmit={type} className="flex items-center gap-2 border-t px-3 py-2">
           <Input
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
@@ -497,6 +507,8 @@ function ComputerView({ bot }: { bot: Bot }) {
           </Button>
         </form>
       )}
+
+      <BrowserDock bot={bot} state={state} control={control} busy={busy} onToggle={() => void toggle()} />
     </>
   );
 }
@@ -687,6 +699,7 @@ function RemoteScreen({
   control,
   send,
   fill = false,
+  fit = false,
 }: {
   screen: Screen | undefined;
   state: BrowserState;
@@ -694,6 +707,8 @@ function RemoteScreen({
   send(input: BrowserInput): void;
   /** Fills its container's width, as in the small window, instead of sizing to the screen. */
   fill?: boolean;
+  /** As large as fits its container (a size container) in both width and height. */
+  fit?: boolean;
 }) {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
@@ -739,14 +754,20 @@ function RemoteScreen({
       tabIndex={control ? 0 : -1}
       className={cn(
         'relative mx-auto shrink-0 overflow-hidden rounded-2xl border bg-secondary/60 outline-none select-none',
-        fill && 'rounded-none border-0',
-        control && (fill ? 'ring-2 ring-amber-500 ring-inset' : 'ring-2 ring-amber-500'),
+        (fill || fit) && 'rounded-none border-0',
+        fit && 'bg-background',
+        control && (fill || fit ? 'ring-2 ring-amber-500 ring-inset' : 'ring-2 ring-amber-500'),
         control && 'touch-none',
       )}
       // Exactly the browser's shape, as large as fits: pointer positions then map one to one.
       style={{
         aspectRatio: ASPECT,
-        width: fill ? '100%' : `min(100%, calc((100dvh - 15rem) * ${VIEW_RATIO}))`,
+        // The box is exactly the page, letterboxed outside it, so a pointer maps one to one.
+        width: fill
+          ? '100%'
+          : fit
+            ? `min(100cqw, calc(100cqh * ${VIEW_RATIO}))`
+            : `min(100%, calc((100dvh - 15rem) * ${VIEW_RATIO}))`,
       }}
       onContextMenu={(e) => control && e.preventDefault()}
       onPointerDown={(e) => {
