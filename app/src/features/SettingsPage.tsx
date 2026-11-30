@@ -78,7 +78,7 @@ import { desktop } from '@/lib/desktop';
 import { useUi, type SettingsTab } from '@/lib/store';
 import { useTransport } from '@/lib/transport';
 import { NoteSource } from './NoteSource';
-import { LearnSetting, MemoryHistory, NoteRow } from './MemoryNote';
+import { LearnSetting, MemoryHistory, NoteRow, type NotePatch } from './MemoryNote';
 import { MemoryMap } from './MemoryMap';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -1287,7 +1287,7 @@ function MemoryTab() {
   const refresh = () => qc.invalidateQueries({ queryKey: ['memory'] });
   // The server refuses a save over a note that changed meanwhile; the list is fetched again then.
   const save = useMutation({
-    mutationFn: ({ m, patch }: { m: Memory; patch: { content?: string; validUntil?: string | null } }) =>
+    mutationFn: ({ m, patch }: { m: Memory; patch: NotePatch }) =>
       api.updateMemory(m.id, { ...patch, ...(patch.content !== undefined && { updatedAt: m.updatedAt }) }),
     onSuccess: refresh,
     onError: (e) => {
@@ -1305,8 +1305,7 @@ function MemoryTab() {
     onSuccess: refresh,
     onError: (e) => toast.error((e as Error).message),
   });
-  const onSave = (m: Memory, patch: { content?: string; validUntil?: string | null }) =>
-    save.mutateAsync({ m, patch });
+  const onSave = (m: Memory, patch: NotePatch) => save.mutateAsync({ m, patch });
   const clearBot = useMutation({
     mutationFn: api.removeBotMemory,
     onSuccess: refresh,
@@ -1380,11 +1379,15 @@ function MemoryTab() {
   }));
   const roomGroups = placeNoteGroups(current.filter(hit), t, rooms);
   const staleHits = stale.filter(hit);
+  // A tie kept on either note shows on both: the server lists only ties to notes the person sees.
+  const tiedTo = (m: Memory) =>
+    memory.filter((x) => x.id !== m.id && (m.links?.includes(x.id) || x.links?.includes(m.id)));
   const noteProps = {
     onSave,
     onPin: (m: Memory) => pin.mutate(m),
     onForget: (m: Memory) => forget.mutate(m),
     onVerify: (m: Memory) => verify.mutate(m),
+    tiedTo,
   };
   const botName = (id: string | null) =>
     [...bots, ...archived].find((b) => b.id === id)?.name ?? t('common.bot');

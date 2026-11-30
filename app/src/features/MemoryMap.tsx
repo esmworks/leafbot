@@ -16,11 +16,15 @@ const HEIGHT = 520;
 const USER_COLOR = 'var(--color-primary)';
 const PLACE_COLOR = 'var(--color-muted-foreground)';
 
-/** How each kind of link is drawn: near in meaning solid, same site dashed, same conversation dotted. */
+/**
+ * How each kind of link is drawn: near in meaning solid, same site dashed, same conversation
+ * dotted, a tie a bot or the person named (a person and their company) dash-dotted.
+ */
 const DASH: Record<MemoryGraph['edges'][number]['kind'], string | undefined> = {
   similar: undefined,
   site: '6 4',
   conversation: '2 4',
+  link: '8 3 2 3',
 };
 
 /**
@@ -38,7 +42,7 @@ export function MemoryMap({
   notes: Memory[];
   bots: Bot[];
   rooms: Pick<Room, 'id' | 'title'>[];
-  noteProps: Pick<Parameters<typeof NoteRow>[0], 'onSave' | 'onPin' | 'onForget' | 'onVerify'>;
+  noteProps: Pick<Parameters<typeof NoteRow>[0], 'onSave' | 'onPin' | 'onForget' | 'onVerify' | 'tiedTo'>;
 }) {
   const t = useT();
   const { data: graph } = useQuery({ queryKey: ['memory', 'graph'], queryFn: api.memoryGraph });
@@ -85,7 +89,12 @@ export function MemoryMap({
     () => ({
       key: `${notes.map((m) => `${m.id}:${groupOf(m)}`).join(',')}|${edges.map((e) => `${e.a}-${e.b}`).join(',')}`,
       nodes: notes.map((m) => ({ id: m.id, group: groupOf(m) })),
-      links: edges.map((e) => ({ a: e.a, b: e.b, weight: e.kind === 'similar' ? (e.score ?? 0.6) : 0.5 })),
+      links: edges.map((e) => ({
+        a: e.a,
+        b: e.b,
+        // A named tie holds its notes closest: it says they are about one another.
+        weight: e.kind === 'similar' ? (e.score ?? 0.6) : e.kind === 'link' ? 0.9 : 0.5,
+      })),
     }),
     [notes, edges],
   );
@@ -181,10 +190,15 @@ export function MemoryMap({
         )}
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 px-1 text-xs text-muted-foreground">
-        {(['similar', 'site', 'conversation'] as const).map((k) => (
+        {(['link', 'similar', 'site', 'conversation'] as const).map((k) => (
           <span
             key={k}
-            className={cn('flex items-center gap-1.5', k === 'similar' && !graph?.meaning && 'hidden')}
+            className={cn(
+              'flex items-center gap-1.5',
+              ((k === 'similar' && !graph?.meaning) ||
+                (k === 'link' && !graph?.edges.some((e) => e.kind === 'link'))) &&
+                'hidden',
+            )}
           >
             <svg width="22" height="6" aria-hidden>
               <line

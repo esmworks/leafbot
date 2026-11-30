@@ -775,6 +775,14 @@ export function endpoints(send: Transport, base = '') {
         updatedAt?: string;
         /** The person says the note is right: it is no longer marked as written from outside text. */
         verified?: true;
+        /** What the note is about; null makes it a plain fact. */
+        kind?: Memory['kind'];
+        /** Gone quiet, or (null) current again. */
+        state?: Memory['state'];
+        /** A person's mail address, or an organisation's mail domain; null takes it away. */
+        address?: string | null;
+        /** The notes it is tied to, in place of those it had. */
+        links?: string[];
       },
     ) => http.patch<Memory>(`/api/memory/${id}`, p),
     memoryHistory: () => http.get<MemoryHistoryLine[]>('/api/memory-history'),
