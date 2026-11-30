@@ -1146,6 +1146,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   await begin('routine recovery', () => services.routines.recover());
   await begin('marker recount', () => services.jobs.recountMarkers());
   services.routines.start();
+  services.acpAgents.watch();
   services.followUps.start();
   services.turns.startUpkeep();
   await begin('meetings', () => services.meetings.start());
@@ -1178,6 +1179,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       accountHost.stop();
       stopLocalTunnel();
       localTunnel.close();
+      services.acpAgents.unwatch();
       await services.routines.stop();
       await services.followUps.stop();
       await services.telegram.stop();

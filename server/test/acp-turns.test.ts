@@ -117,4 +117,39 @@ describe('kodlama ajanının turları', () => {
     expect(seen.prompts).toEqual([]);
     expect((await t.messages(thread.id)).at(-1)!.text).toContain('yalnızca okumaya');
   });
+
+  it('paylaşılan kişinin turunda ajanın sorduğu adım o kişinin konuşmasında kart olur; kişi cevaplar', async () => {
+    const { app, seen } = fakeAgent({
+      onPrompt: async (say, { ask }) => {
+        await ask({ toolCallId: 'c', kind: 'execute', title: 'ls', rawInput: { command: 'ls' } });
+        await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Bitti' } });
+        return 'end_turn';
+      },
+    });
+    t = await serverWith(app);
+    const bot = await t.bot({ engine: 'acp', model: 'gemini', permissionMode: 'auto' });
+    await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'chat', people: {} });
+    const ayse = await t.person('ayse');
+    const thread = (await ayse.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+    const sent = await ayse.api('POST', `/api/threads/${thread.id}/messages`, {
+      clientId: 'c-ayse-card',
+      text: 'listele',
+    });
+    expect(sent.status).toBeLessThan(300);
+    const card = await waitFor(
+      async () => (await ayse.api<Approval[]>('GET', '/api/approvals?status=pending')).body[0],
+    );
+    expect(card.toolName).toBe('Bash');
+    // The card sits in the asker's own conversation and offers no "always allow".
+    expect(card.threadId).toBe(thread.id);
+    const asked = (await ayse.api<Message[]>('GET', `/api/threads/${thread.id}/messages`)).body.find(
+      (m) => m.role === 'approval',
+    )!;
+    expect(asked.props.noAlways).toBe(true);
+    // Her own card to answer; the owner's list does not hold it.
+    expect(await pending()).toEqual([]);
+    await ayse.api('POST', `/api/approvals/${card.id}`, { decision: 'allow' });
+    await t.services.turns.idle();
+    expect(seen.answers).toEqual([{ outcome: 'selected', optionId: 'once' }]);
+  });
 });

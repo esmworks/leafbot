@@ -713,8 +713,6 @@ const tr = {
   'engine.acpRefused': '{agent} bu isteği yapmayı reddetti.',
   'engine.acpStartTimeout': '{agent} zamanında başlamadı; tur durduruldu.',
   'engine.acpLimit': '{agent} kendi adım ya da uzunluk sınırına ulaştı; tur durduruldu.',
-  'engine.acpOwnerOnly':
-    'Bu bot bilgisayardaki bir kodlama ajanıyla çalışıyor; yalnızca sunucunun sahibinin kendi mesajlarını yürütür. Rutin, posta, webhook, ekip sohbeti ya da başka biri için çalışmaz.',
   'engine.acpNoTools':
     '{agent} uygulamanın araçlarını almıyor (MCP sunucularını HTTP ile bağlayamıyor): bu bot hafızaya not, mesaj, rutin ya da kart gibi Leaf Bot araçları olmadan çalışıyor.',
   'engine.acpReadOnly':
@@ -723,6 +721,7 @@ const tr = {
     'Kodlama ajanları yalnızca sunucu, sahibinin kendi bilgisayarında çalışırken kullanılabilir (masaüstü uygulaması).',
   'acpAgent.registryDown':
     'ACP ajan kayıt defterine ulaşılamadı ve bilgisayarda saklanmış bir kopyası yok. İnternet bağlantısını kontrol edip yeniden deneyin.',
+  'acpAgent.updatesOff': 'Bu sunucuda kayıt defterine erişim kapalı; ajanların güncellemesi denetlenmiyor.',
   'acpAgent.busy': 'Başka bir ajan kuruluyor ya da kaldırılıyor; bitmesini bekleyin.',
   'acpAgent.notListed': '"{agent}" kayıt defterinde yok ya da bu bilgisayarda çalışmıyor.',
   'acpAgent.needsTool': 'Bu ajanı kurmak için bu bilgisayarda {tool} gerekiyor.',
@@ -3659,8 +3658,6 @@ const en: Catalog<ServerKey> = {
   'engine.acpRefused': '{agent} refused to do this.',
   'engine.acpStartTimeout': '{agent} did not start in time; the turn was stopped.',
   'engine.acpLimit': '{agent} reached its own step or length limit; the turn was stopped.',
-  'engine.acpOwnerOnly':
-    "This bot runs on a coding agent on the computer; it carries out only the server owner's own messages. It does not run for a routine, a mail, a webhook, a team chat or anyone else.",
   'engine.acpNoTools':
     "{agent} does not take the app's tools (it cannot connect MCP servers over HTTP): this bot works without Leaf Bot's tools such as memory notes, messages, routines or cards.",
   'engine.acpReadOnly':
@@ -3669,6 +3666,8 @@ const en: Catalog<ServerKey> = {
     "Coding agents can be used only while the server runs on the owner's own computer (the desktop app).",
   'acpAgent.registryDown':
     'The ACP agent registry could not be reached and there is no kept copy on this computer. Check the connection and try again.',
+  'acpAgent.updatesOff':
+    'Access to the registry is off on this server, so agents are not checked for updates.',
   'acpAgent.busy': 'Another agent is being installed or removed; wait for it to finish.',
   'acpAgent.notListed': '"{agent}" is not in the registry or does not run on this computer.',
   'acpAgent.needsTool': 'Installing this agent needs {tool} on this computer.',

@@ -1736,8 +1736,6 @@ export const de: Partial<Catalog<MessageKey>> = {
   'bot.engineHint.pi': 'Keine Befehlszeile; Dateiwerkzeuge sind auf den Ordner des Bots beschränkt.',
   'bot.engine.acp': '{name} auf diesem Computer',
   'bot.engine.acpMissing': '{name} auf diesem Computer (nicht installiert)',
-  'bot.engineHint.acp':
-    'Führt das eigene Werkzeug von {name} mit eigener Anmeldung, eigenen Dateien und Befehlen aus, außerhalb des geschützten Ordners des Bots. Es führt nur deine eigenen Nachrichten aus, und die Schritte, nach denen es fragt, kommen als Karten zu dir.',
   'bot.acpModel': '{name} wählt sein Modell in den eigenen Einstellungen.',
   'bot.acpMissing':
     '{name} ist auf diesem Computer nicht installiert. Installiere es und öffne es einmal für sich allein, um dich anzumelden.',

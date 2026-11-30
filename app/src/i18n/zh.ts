@@ -1590,8 +1590,6 @@ export const zh: Partial<Catalog<MessageKey>> = {
   'bot.engineHint.pi': '无需命令行；文件工具仅限于机器人自己的文件夹。',
   'bot.engine.acp': '此电脑上的 {name}',
   'bot.engine.acpMissing': '此电脑上的 {name}（未安装）',
-  'bot.engineHint.acp':
-    '使用 {name} 自己的工具、登录、文件和命令运行，位于机器人受保护文件夹之外。它只执行你自己的消息，询问的步骤会以卡片形式发送给你。',
   'bot.acpModel': '{name} 在自己的设置中选择模型。',
   'bot.acpMissing': '{name} 未安装在此电脑上。请安装并单独打开一次以登录。',
   'bot.connection': '连接',

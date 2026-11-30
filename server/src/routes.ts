@@ -1864,9 +1864,25 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   const catalog = async (refresh: boolean): Promise<AcpCatalog> => {
     const { error, ...rest } = await s.acpAgents.catalog(refresh);
     const t = await s.settings.translator();
+    const checks = await s.acpAgents.updateStates();
     return {
       ...rest,
+      agents: rest.agents.map((a) => {
+        const c = checks[a.id];
+        return c && a.addedVersion
+          ? {
+              ...a,
+              update: {
+                checkedAt: new Date(c.checkedAt).toISOString(),
+                ...(c.updated && { updatedTo: c.updated.version }),
+                ...(c.waiting && { waitingFor: c.waiting }),
+                ...(c.error && { error: t(c.error.key, c.error.params) }),
+              },
+            }
+          : a;
+      }),
       install: rest.install && error ? { ...rest.install, error: t(error.key, error.params) } : rest.install,
+      ...(s.acpAgents.checking && { checking: true }),
     };
   };
   app.get('/api/acp-registry', async (req): Promise<AcpCatalog> => {
@@ -1878,6 +1894,16 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const job = await s.acpAgents.start(AgentParams.parse(req.params).id);
     reply.code(202);
     return job;
+  });
+  // Looks for newer versions of the added agents now, instead of at the next hour; it runs in the
+  // background and the page reads what it finds from the catalog.
+  app.post('/api/acp-agents/check-updates', async (_req, reply) => {
+    registryOn();
+    const started = await s.acpAgents.check(true);
+    if (started === 'off') throw new HttpError(400, 'acpAgent.updatesOff');
+    if (started === 'busy') throw new HttpError(409, 'acpAgent.busy');
+    reply.code(202);
+    return { ok: true };
   });
   app.delete('/api/acp-registry/:id', async (req) => {
     registryOn();

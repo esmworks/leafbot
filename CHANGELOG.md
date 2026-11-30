@@ -22,6 +22,14 @@ version is 0.x, a minor release may change the data format or the API; the serve
   checked by SHA-256 at build time) for this. A Wayland session says it is not supported yet, and teaching a bot a
   task by doing it once is not available on Linux.
 
+- Coding agents added from the registry keep themselves up to date. When the server starts and then every hour, it
+  looks for newer versions of the agents already added and installs one in the background, with the same checks as
+  an install you ask for (no install scripts, size and time limits). The agent switches to it only once the install
+  finished and no turn runs on that agent, otherwise as soon as those turns end, and the old version is removed
+  after the switch. Nothing happens where the server's registry address is off. The coding agents page shows
+  "Updated to X" or the last error for each added agent, and a "Check for updates" button looks right away. Agents
+  found on the PATH are not touched.
+
 ### Changed
 
 - The desktop app no longer asks for a Leaf Bot account before it opens anything. It starts its own server and opens
@@ -31,6 +39,12 @@ version is 0.x, a minor release may change the data format or the API; the serve
   sidebar menu and the connection settings offer "Sign in" in place. Signing in links this computer's server as before,
   and signing out returns to the local-only state without stopping the server. A computer set not to run a server of
   its own still asks for the sign-in first.
+
+- A bot on a coding agent of the computer answers whoever may talk with it, like any other bot: the people it is
+  shared with, team conversations, routines (scheduled, webhook and event ones), other bots handing it work and
+  rehearsals, not only the owner's own messages. Who may use it is for the bot's sharing and approval rules to say,
+  and each step the agent asks about past reading still asks on a card. A bot or a turn held to only reading (a
+  report-only routine, a check-in) is still refused.
 
 ### Fixed
 

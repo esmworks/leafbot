@@ -64,6 +64,18 @@ export const AcpCatalogAgent = z.object({
   hasIcon: z.boolean(),
   /** The version added here, when one is. */
   addedVersion: z.string().optional(),
+  /** What the last look for a newer version of an added agent found. */
+  update: z
+    .object({
+      checkedAt: z.string(),
+      /** The version it was last switched to by itself. */
+      updatedTo: z.string().optional(),
+      /** A newer version is installed and waits for the agent's running turns to end. */
+      waitingFor: z.string().optional(),
+      /** Why the last look or install failed, in the person's language. */
+      error: z.string().optional(),
+    })
+    .optional(),
 });
 export type AcpCatalogAgent = z.infer<typeof AcpCatalogAgent>;
 
@@ -86,6 +98,8 @@ export const AcpCatalog = z.object({
   /** The list comes from the kept copy because the registry could not be reached. */
   stale: z.boolean(),
   install: AcpCatalogInstall.nullable(),
+  /** A look for newer versions of the added agents is under way. */
+  checking: z.boolean().optional(),
 });
 export type AcpCatalog = z.infer<typeof AcpCatalog>;
 

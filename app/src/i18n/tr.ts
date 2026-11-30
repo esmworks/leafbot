@@ -2328,7 +2328,7 @@ export const tr = {
   'bot.engine.acp': 'Bu bilgisayardaki {name}',
   'bot.engine.acpMissing': 'Bu bilgisayardaki {name} (kurulu değil)',
   'bot.engineHint.acp':
-    '{name} aracını kendi girişi, kendi dosya ve komut araçlarıyla, botun korunan klasörünün dışında çalıştırır. Yalnızca senin kendi mesajlarını yürütür; sorduğu adımlar sana kart olarak gelir.',
+    '{name} aracını kendi girişi, kendi dosya ve komut araçlarıyla, botun korunan klasörünün dışında çalıştırır. Botla konuşabilen herkese cevap verir; bu yüzden botu yalnızca bu bilgisayarda güvendiğin kişilerle paylaş. Sorduğu adımlar kart olarak gelir.',
   'bot.acpModel': 'Modeli {name} kendi ayarlarından seçer.',
   'bot.acpMissing': '{name} bu bilgisayarda kurulu değil. Kurup bir kez kendi başına açarak giriş yapın.',
   'agents.more': 'Daha fazla ajan…',
@@ -2336,7 +2336,7 @@ export const tr = {
   'agents.intro':
     'Herkese açık Agent Client Protocol kayıt defterindeki ajanlar. Birini eklemek onu bu bilgisayara indirir; sonra diğerleri gibi kendi girişi, dosya ve komut araçlarıyla çalışır. Kaldırmak dosyalarını siler; ajanı kullanan botlar siz başka bir ajan seçene kadar durur.',
   'agents.hint':
-    "Ekle'ye basana kadar hiçbir şey eklenmez. Paketler kurulum betikleri kapalı kurulur; betiklere ihtiyaç duyan bir ajan buradan eklenemez.",
+    "Ekle'ye basana kadar hiçbir şey eklenmez. Paketler kurulum betikleri kapalı kurulur; betiklere ihtiyaç duyan bir ajan buradan eklenemez. Buradan eklenen ajanlar her saat yeni sürüm için denetlenir ve üzerinde çalışan tur kalmayınca kendiliğinden güncellenir.",
   'agents.add': 'Ekle',
   'agents.update': '{version} sürümüne güncelle',
   'agents.added': 'Eklendi',
@@ -2355,6 +2355,11 @@ export const tr = {
   'agents.stale': 'Kayıt defterine ulaşılamadı; bu bilgisayarda saklanan kopya gösteriliyor.',
   'agents.empty': 'Kayıt defterindeki hiçbir ajan bu bilgisayarda çalışmıyor.',
   'agents.refresh': 'Yenile',
+  'agents.checkUpdates': 'Güncellemeleri denetle',
+  'agents.checking': 'Güncellemeler denetleniyor…',
+  'agents.updatedTo': '{version} sürümüne güncellendi',
+  'agents.waitingFor': '{version} kuruldu; bu ajanda çalışan tur kalmayınca devreye girer.',
+  'agents.checkedAt': 'Son denetim: {time}',
   'bot.connection': 'Bağlantı',
   'bot.connectionHint': 'OpenAI, Gemini, xAI ve diğer sağlayıcıları Ayarlar → Bağlantı bölümünden bağlayın.',
   'bot.model': 'Model',

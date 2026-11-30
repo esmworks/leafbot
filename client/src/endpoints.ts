@@ -622,6 +622,8 @@ export function endpoints(send: Transport, base = '') {
     /** Adds the registry's current version of an agent, or updates it to that; runs in the background. */
     installAcpAgent: (id: string) =>
       http.post<AcpCatalogInstall>(`/api/acp-registry/${encodeURIComponent(id)}/install`, {}),
+    /** Looks for newer versions of the added agents now; they are installed in the background. */
+    checkAcpAgentUpdates: () => http.post<{ ok: true }>('/api/acp-agents/check-updates', {}),
     removeAcpAgent: (id: string) => http.del<{ ok: true }>(`/api/acp-registry/${encodeURIComponent(id)}`),
     acpAgentIcon: (id: string) =>
       http.get<{ svg: string }>(`/api/acp-registry/${encodeURIComponent(id)}/icon`),
