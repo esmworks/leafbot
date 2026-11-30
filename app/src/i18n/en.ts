@@ -3935,6 +3935,11 @@ export const en: Catalog<MessageKey> = {
     one: 'One thing waits for you',
     other: '{count} things wait for you',
   },
+  'island.working': 'Working',
+  'island.workingSummary': {
+    one: 'A bot is at work',
+    other: '{count} bots are at work',
+  },
   'island.asks': 'asks',
   'island.wants': 'asks to go ahead',
   'island.signIn': 'needs you to sign in',

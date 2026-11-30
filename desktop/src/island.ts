@@ -4,7 +4,8 @@ import { join } from 'node:path';
 /**
  * The strip at the top of the screen: a black shape that hangs from the top edge of the main
  * display, over the menu bar, and shows what the bots wait on the person for, so a question is
- * seen and answered without switching to the app. The window under it is transparent and lets
+ * seen and answered without switching to the app, and, while nothing waits, which bots are at work.
+ * The window under it is transparent and lets
  * clicks through wherever the shape is not. These are the parts that need no Electron.
  */
 

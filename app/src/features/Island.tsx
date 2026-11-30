@@ -1,6 +1,6 @@
 import { cardPlace, joinPicks, questionItems, splitPicks, type Approval, type Bot } from '@leafbot/shared';
 import { useMutation } from '@tanstack/react-query';
-import { Check, ChevronLeft, ChevronRight, ArrowUp, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, ArrowUp, LoaderCircle, X } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BotAvatar } from '@/components/BotAvatar';
@@ -12,10 +12,11 @@ import {
   islandLayout,
   islandShapeOf,
   newArrivals,
+  WORK_WING,
   type IslandMode,
 } from '@/lib/island';
 import { cn } from '@/lib/utils';
-import { useIslandCards, type IslandCard } from './islandServers';
+import { useIslandCards, type IslandCard, type IslandWork } from './islandServers';
 import { cardText } from './waitingCards';
 
 /** How long a card that just arrived is shown in the small shape before it folds back. */
@@ -31,8 +32,10 @@ const SPRING = { type: 'spring', stiffness: 420, damping: 36, mass: 0.9 } as con
  * shape hangs from the top edge with who asks and how many wait; a new card shows its first line
  * for a moment. Clicked, it opens to the card itself, to be answered there: an option, an answer of
  * one's own, allowing or refusing a step, or opening the chat for anything more. It shows the cards
- * of all the person's servers, those of the server the window shows first (`islandServers.ts`). On a
- * Mac with a camera notch the shape grows around it and keeps its middle clear.
+ * of all the person's servers, those of the server the window shows first (`islandServers.ts`). While
+ * nothing waits but a bot is at work, the shape shows who works; clicked, it opens that bot's
+ * conversation in the app, or a list to pick one from when several work. On a Mac with a camera
+ * notch the shape grows around it and keeps its middle clear.
  */
 export function Island() {
   const t = useT();
@@ -41,10 +44,12 @@ export function Island() {
   const shape = useMemo(() => islandShapeOf(location.search), []);
   const {
     cards: waiting,
+    work,
     loaded,
     servers,
     quiet,
     answer: answerOn,
+    openWork,
   } = useIslandCards(t('connection.thisComputer'));
   const [mode, setMode] = useState<IslandMode>('compact');
   // The open card, by its key: cards of the server the window shows come first, so one arriving
@@ -67,7 +72,9 @@ export function Island() {
   const found = waiting.findIndex((c) => c.key === openKey);
   const at = found >= 0 ? found : Math.max(0, Math.min(index, waiting.length - 1));
   const current = waiting[at] ?? null;
-  const shown = mode === 'sent' || waiting.length > 0;
+  // A card that waits comes before the work, which is shown only while nothing waits.
+  const atWork = waiting.length === 0 && work.length > 0;
+  const shown = mode === 'sent' || waiting.length > 0 || atWork;
 
   useLayoutEffect(() => {
     const el = cardRef.current;
@@ -165,6 +172,14 @@ export function Island() {
     onError: () => setFailed(true),
   });
 
+  // The list of bots at work folds once the last one is done: left open, it would open again by
+  // itself when a bot next starts.
+  const [wasAtWork, setWasAtWork] = useState(atWork);
+  if (atWork !== wasAtWork) {
+    setWasAtWork(atWork);
+    if (!atWork && mode === 'open' && !current) setMode('compact');
+  }
+
   const open = () => {
     setOpenKey(waiting[0]?.key ?? null);
     setIndex(0);
@@ -174,6 +189,17 @@ export function Island() {
   const fold = () => {
     setMode('compact');
     void desktop?.islandRelease?.();
+  };
+  // One bot at work opens its conversation; several, or one whose conversation is not known yet, the list.
+  const showWork = () => {
+    if (work.length === 1 && openWork(work[0]!)) fold();
+    else {
+      setFailed(false);
+      setMode('open');
+    }
+  };
+  const openWorkInApp = (w: IslandWork) => {
+    if (openWork(w)) fold();
   };
   const move = (by: number) => {
     setFailed(false);
@@ -222,11 +248,15 @@ export function Island() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const layout = islandLayout(mode, shape);
+  const layout = islandLayout(mode, shape, atWork && mode === 'compact');
   const peek = waiting.find((c) => c.key === peekId) ?? waiting[waiting.length - 1];
   const peekName = peek?.bot?.name ?? t('common.bot');
   const faces = uniqueBots(waiting).slice(0, 3);
-  const label = t('island.summary', { count: waiting.length });
+  const workBots = work.flatMap((w) => (w.bot ? [w.bot] : []));
+  const label = atWork
+    ? t('island.workingSummary', { count: work.length })
+    : t('island.summary', { count: waiting.length });
+  const faceSize = Math.max(16, Math.min(22, shape.bar - 12));
 
   return (
     <MotionConfig transition={still ? { duration: 0 } : SPRING}>
@@ -279,10 +309,14 @@ export function Island() {
                       onLater={fold}
                     />
                   </div>
+                ) : mode === 'open' && atWork ? (
+                  <div ref={cardRef}>
+                    <WorkList work={work} servers={servers} bar={shape.bar} onOpen={openWorkInApp} />
+                  </div>
                 ) : (
                   <button
                     type="button"
-                    onClick={mode === 'sent' ? undefined : open}
+                    onClick={mode === 'sent' ? undefined : atWork ? showWork : open}
                     aria-label={mode === 'sent' ? t('island.sent') : label}
                     title={mode === 'sent' ? undefined : label}
                     className="flex h-full w-full flex-col overflow-hidden text-start outline-none"
@@ -296,9 +330,36 @@ export function Island() {
                           <Check className="size-4 text-emerald-400" />
                           <span className="text-xs text-white/70">{t('island.sent')}</span>
                         </>
+                      ) : atWork ? (
+                        <>
+                          {/* Beside a camera notch, kept to its side of it. */}
+                          <span
+                            className="flex min-w-0 flex-1 items-center gap-2"
+                            style={shape.notch ? { maxWidth: WORK_WING - 12 } : undefined}
+                          >
+                            {work.length === 1 ? (
+                              <>
+                                {workBots[0] && <Faces bots={workBots} size={faceSize} />}
+                                <span className="min-w-0 truncate font-semibold">
+                                  {work[0]!.bot?.name ?? t('common.bot')}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <Faces bots={workBots.slice(0, 3)} size={faceSize} apart />
+                                {work.length > 3 && (
+                                  <span className="shrink-0 text-xs text-white/70 tabular-nums">
+                                    +{work.length - 3}
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          </span>
+                          <Working label={t('island.working')} />
+                        </>
                       ) : (
                         <>
-                          <Faces bots={faces} size={Math.max(16, Math.min(22, shape.bar - 12))} />
+                          <Faces bots={faces} size={faceSize} />
                           {!shape.notch && peek && mode !== 'peek' && (
                             <span className="mx-2 min-w-0 flex-1 truncate text-center text-xs text-white/70">
                               {peekName}
@@ -720,19 +781,93 @@ function uniqueBots(waiting: IslandCard[]): Bot[] {
   return [...out.values()];
 }
 
-function Faces({ bots, size }: { bots: Bot[]; size: number }) {
+/**
+ * The bots' faces: overlapping, each ringed in the shape's black, where room is short; `apart`, side
+ * by side, where there is room, since the ring cuts into a face of the same color as a black wedge.
+ */
+function Faces({ bots, size, apart }: { bots: Bot[]; size: number; apart?: boolean }) {
   return (
-    <span className="flex shrink-0 items-center">
+    <span className={cn('flex shrink-0 items-center', apart && 'gap-1')}>
       {bots.map((b, i) => (
         <span
           key={b.id}
-          className="rounded-full ring-2 ring-black"
-          style={{ marginInlineStart: i ? -size / 3 : 0, zIndex: bots.length - i }}
+          // A block of its own: left inline, the line's room for descenders lifts the face above the text.
+          className={cn('flex rounded-full', !apart && 'ring-2 ring-black')}
+          style={apart ? undefined : { marginInlineStart: i ? -size / 3 : 0, zIndex: bots.length - i }}
         >
           <BotAvatar avatar={b.avatar} material={b.material} color={b.color} seed={b.id} size={size} />
         </span>
       ))}
     </span>
+  );
+}
+
+/** That bots are at work: a turning ring and the word. */
+function Working({ label }: { label: string }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 text-xs font-semibold text-emerald-300">
+      <LoaderCircle aria-hidden className="size-3.5 animate-spin motion-reduce:animate-none" />
+      {label}
+    </span>
+  );
+}
+
+/** The bots at work, each opening its conversation in the app; one whose conversation is not known yet cannot. */
+function WorkList({
+  work,
+  servers,
+  bar,
+  onOpen,
+}: {
+  work: IslandWork[];
+  /** How many servers the strip shows; past one, each bot's server is named. */
+  servers: number;
+  bar: number;
+  onOpen(w: IslandWork): void;
+}) {
+  const t = useT();
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.15, delay: 0.05 }}
+      className="flex max-h-[456px] flex-col"
+    >
+      {/* The row in the menu bar; with a notch its middle stays empty, under the camera. */}
+      <div className="flex shrink-0 items-center px-4" style={{ height: Math.max(bar, 36) }}>
+        <Working label={t('island.working')} />
+      </div>
+      <div className="min-h-0 overflow-y-auto px-2 pb-2">
+        {work.map((w) => (
+          <button
+            key={w.key}
+            type="button"
+            disabled={!w.threadId}
+            onClick={() => onOpen(w)}
+            title={w.threadId ? t('island.open') : undefined}
+            className="flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-start transition-colors hover:bg-white/[0.08] disabled:hover:bg-transparent"
+          >
+            {w.bot && (
+              <BotAvatar
+                avatar={w.bot.avatar}
+                material={w.bot.material}
+                color={w.bot.color}
+                seed={w.bot.id}
+                size={22}
+              />
+            )}
+            <span className="min-w-0 flex-1 truncate">
+              <span className="font-semibold">{w.bot?.name ?? t('common.bot')}</span>
+              {servers > 1 && <span className="ms-1.5 text-xs text-white/40">{w.server.name}</span>}
+            </span>
+            <LoaderCircle
+              aria-hidden
+              className="size-3.5 shrink-0 animate-spin text-emerald-300 motion-reduce:animate-none"
+            />
+          </button>
+        ))}
+      </div>
+    </motion.div>
   );
 }
 

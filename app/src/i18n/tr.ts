@@ -3878,6 +3878,11 @@ export const tr = {
     one: 'Sizi bekleyen bir şey var',
     other: 'Sizi bekleyen {count} şey var',
   },
+  'island.working': 'Çalışıyor',
+  'island.workingSummary': {
+    one: 'Bir bot çalışıyor',
+    other: '{count} bot çalışıyor',
+  },
   'island.asks': 'soruyor',
   'island.wants': 'izin istiyor',
   'island.signIn': 'giriş yapmanızı istiyor',

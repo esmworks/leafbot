@@ -1,13 +1,22 @@
 import { ApiError, endpoints, NoAnswerError, readAnswer, type Transport } from '@leafbot/client';
 import { TunnelError, type Tunnel, type TunnelEndCode } from '@leafbot/client/tunnel';
-import type { Approval, Bot } from '@leafbot/shared';
+import type { Approval, Bot, BotSummary } from '@leafbot/shared';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { account, type ServerEntry } from '@/bots/account';
 import { openServer, thisComputer } from '@/bots/connect';
 import { passing } from '@/bots/reconnect';
 import { getT, useLocale } from '@/i18n';
 import { desktop } from '@/lib/desktop';
-import { islandKey, islandRetryDelay, islandServers, orderIslandCards } from '@/lib/island';
+import {
+  islandKey,
+  islandRetryDelay,
+  forgetIdle,
+  islandServers,
+  noteTurn,
+  orderIslandCards,
+  orderIslandWork,
+  workingBots,
+} from '@/lib/island';
 import { tunnelSocket, type AppSocket } from '@/lib/tunnelSocket';
 import { waitingOf, type CardAnswer } from './waitingCards';
 
@@ -15,7 +24,9 @@ import { waitingOf, type CardAnswer } from './waitingCards';
  * The cards of every server the person has, for the strip at the top of the screen: this
  * computer's own and the account's, each reached through a tunnel of its own, so a question is seen
  * whichever server the window shows. Each server is watched on its own: one out of reach is tried
- * again later and never holds up the others.
+ * again later and never holds up the others. Besides the cards, the bots at work, which the strip
+ * shows while nothing waits: read from each server's sidebar lines, again whenever a turn there
+ * starts or ends.
  */
 
 /** A slow fetch besides the live one, for an event lost while a server restarted. */
@@ -40,15 +51,31 @@ export interface IslandCard {
   bot: Bot | undefined;
 }
 
+/** A bot at work, and the conversation the strip opens for it (null when none is known). */
+export interface IslandWork {
+  /** The bot's id together with its server's. */
+  key: string;
+  server: IslandServer;
+  serverId: string;
+  bot: Bot | undefined;
+  threadId: string | null;
+}
+
 interface Slot {
   server: IslandServer;
   approvals: Approval[];
   bots: Bot[];
+  summaries: BotSummary[];
+  /** The conversation each bot was last seen at work in, from the server's turn events. */
+  busy: Map<string, string>;
+  /** The latest read of the sidebar lines asked for, so an earlier one that answers late is dropped. */
+  workRead: number;
   loaded: boolean;
 }
 
 interface Snapshot {
   cards: IslandCard[];
+  work: IslandWork[];
   /** Whether any server has answered yet. */
   loaded: boolean;
   /** How many servers are watched. */
@@ -106,7 +133,7 @@ class IslandHub {
   private stops = new Map<string, () => void>();
   private quiet = new Set<string>();
   private listeners = new Set<() => void>();
-  private snapshot: Snapshot = { cards: [], loaded: false, servers: 0, quiet: this.quiet };
+  private snapshot: Snapshot = { cards: [], work: [], loaded: false, servers: 0, quiet: this.quiet };
   private lastAccount: ServerEntry[] = [];
   private listTimer: ReturnType<typeof setInterval> | null = null;
   private running = false;
@@ -147,6 +174,13 @@ class IslandHub {
       ...(d.answers !== undefined && { answers: d.answers }),
     });
     await this.load(card.serverId, 'approvals');
+  };
+
+  /** A bot's conversation from the strip, on its own server; false when none is known to open. */
+  openWork = (w: IslandWork): boolean => {
+    if (!w.threadId) return false;
+    void desktop?.islandOpen?.(w.serverId, w.threadId);
+    return true;
   };
 
   /** The first list, tried again soon while the account is out of reach, not only in ten minutes. */
@@ -202,6 +236,9 @@ class IslandHub {
       server: { id: server.id, name: server.name },
       approvals: [],
       bots: [],
+      summaries: [],
+      busy: new Map(),
+      workRead: 0,
       loaded: false,
     });
 
@@ -241,14 +278,20 @@ class IslandHub {
         attempt = 0;
         const s = tunnelSocket(opened, () => tunnel);
         socket = s;
-        s.on('hello', () => void this.load(server.id, 'both'));
+        s.on('hello', () => void this.load(server.id, 'approvals', 'bots', 'work'));
         s.on('refresh', (e) => {
           if (e?.scope === 'approvals') void this.load(server.id, 'approvals');
           // A bot made or renamed while the strip is up; the page stays open for days.
           if (e?.scope === 'bots') void this.load(server.id, 'bots');
         });
-        void this.load(server.id, 'both');
-        poll = setInterval(() => void this.load(server.id, 'approvals'), POLL_MS);
+        s.on('turn', (e) => {
+          const slot = this.slots.get(server.id);
+          if (slot) noteTurn(slot.busy, e);
+          void this.load(server.id, 'work');
+        });
+        void this.load(server.id, 'approvals', 'bots', 'work');
+        // The sidebar lines too: a turn's end lost while the tunnel was down would leave a bot at work.
+        poll = setInterval(() => void this.load(server.id, 'approvals', 'work'), POLL_MS);
         const code = await end;
         drop();
         if (!live) return;
@@ -266,16 +309,23 @@ class IslandHub {
     });
   }
 
-  private async load(serverId: string, what: 'approvals' | 'bots' | 'both') {
+  private async load(serverId: string, ...what: ('approvals' | 'bots' | 'work')[]) {
     const api = this.apis.get(serverId);
-    if (!api) return;
-    const [approvals, bots] = await Promise.all([
-      what !== 'bots' ? api.approvals().catch(() => null) : null,
-      what !== 'approvals' ? api.bots().catch(() => null) : null,
+    const before = this.slots.get(serverId);
+    if (!api || !before) return;
+    const read = what.includes('work') ? ++before.workRead : 0;
+    const [approvals, bots, summaries] = await Promise.all([
+      what.includes('approvals') ? api.approvals().catch(() => null) : null,
+      what.includes('bots') ? api.bots().catch(() => null) : null,
+      read ? api.summaries().catch(() => null) : null,
     ]);
     const slot = this.slots.get(serverId);
     if (!slot) return;
     if (bots) slot.bots = bots;
+    if (summaries && read === slot.workRead) {
+      slot.summaries = summaries;
+      forgetIdle(slot.busy, summaries);
+    }
     if (approvals) {
       slot.approvals = approvals;
       if (!slot.loaded) for (const a of waitingOf(approvals)) this.quiet.add(islandKey(serverId, a.id));
@@ -286,8 +336,17 @@ class IslandHub {
 
   private emit() {
     const cards: IslandCard[] = [];
+    const work: IslandWork[] = [];
     for (const slot of this.slots.values()) {
       const byId = new Map(slot.bots.map((b) => [b.id, b]));
+      for (const w of workingBots(slot.summaries, slot.busy))
+        work.push({
+          key: islandKey(slot.server.id, w.botId),
+          server: slot.server,
+          serverId: slot.server.id,
+          bot: byId.get(w.botId),
+          threadId: w.threadId,
+        });
       for (const a of waitingOf(slot.approvals))
         cards.push({
           key: islandKey(slot.server.id, a.id),
@@ -300,6 +359,7 @@ class IslandHub {
     }
     this.snapshot = {
       cards,
+      work,
       loaded: [...this.slots.values()].some((s) => s.loaded),
       servers: this.slots.size,
       quiet: this.quiet,
@@ -329,12 +389,21 @@ function useShownServer(): string | null {
   return shown;
 }
 
-/** The cards of all the person's servers, those of the server the window shows first. */
+/** The cards of all the person's servers and their bots at work, those of the server the window shows first. */
 export function useIslandCards(hereName: string) {
   const hub = useMemo(() => new IslandHub(), []);
   useEffect(() => hub.start(hereName), [hub, hereName]);
   const snap = useSyncExternalStore(hub.subscribe, hub.get);
   const shown = useShownServer();
   const cards = useMemo(() => orderIslandCards(snap.cards, shown), [snap.cards, shown]);
-  return { cards, loaded: snap.loaded, servers: snap.servers, quiet: snap.quiet, answer: hub.answer };
+  const work = useMemo(() => orderIslandWork(snap.work, shown), [snap.work, shown]);
+  return {
+    cards,
+    work,
+    loaded: snap.loaded,
+    servers: snap.servers,
+    quiet: snap.quiet,
+    answer: hub.answer,
+    openWork: hub.openWork,
+  };
 }

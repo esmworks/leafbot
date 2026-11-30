@@ -39,7 +39,7 @@ const tr = {
   'menu.open': "Leaf Bot'u aç",
   'menu.quick': 'Bekleyenler',
   'menu.quickKey': 'Bekleyenleri kısayolla aç',
-  'menu.island': 'Bekleyenleri ekranın üstünde göster',
+  'menu.island': 'Ekranın üstünde göster',
   'menu.islandServers': 'Şeritte gösterilen sunucular',
   'menu.islandThisComputer': 'Bu bilgisayar',
   'menu.islandNewServers': 'Sonradan eklenen sunucular',

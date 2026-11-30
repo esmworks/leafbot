@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   afterAnswer,
+  forgetIdle,
   isIslandView,
   islandCardKind,
   islandKey,
@@ -9,7 +10,10 @@ import {
   islandServers,
   islandShapeOf,
   newArrivals,
+  noteTurn,
   orderIslandCards,
+  orderIslandWork,
+  workingBots,
 } from './island';
 
 describe('islandShapeOf', () => {
@@ -25,6 +29,11 @@ describe('islandShapeOf', () => {
 });
 
 describe('islandLayout', () => {
+  it('is wider while bots are at work, to name the bot on either side of a notch', () => {
+    expect(islandLayout('compact', { bar: 37, notch: true }, true).width).toBe(460);
+    expect(islandLayout('compact', { bar: 24, notch: false }, true).width).toBe(300);
+  });
+
   it('sits in the menu bar while small, wide enough to clear a notch', () => {
     expect(islandLayout('compact', { bar: 37, notch: true })).toEqual({ width: 312, height: 37, radius: 16 });
     expect(islandLayout('compact', { bar: 24, notch: false })).toEqual({
@@ -129,5 +138,81 @@ describe('islandKey and islandRetryDelay', () => {
     expect(islandRetryDelay(0)).toBe(2000);
     expect(islandRetryDelay(3)).toBe(16_000);
     expect(islandRetryDelay(20)).toBe(300_000);
+  });
+});
+
+describe('noteTurn', () => {
+  it('keeps the conversation a bot works in, and lets it go when that turn ends', () => {
+    const busy = new Map<string, string>();
+    noteTurn(busy, { botId: 'b', threadId: 'routine', state: 'running' });
+    expect(busy.get('b')).toBe('routine');
+    noteTurn(busy, { botId: 'b', threadId: 'routine', state: 'idle' });
+    expect(busy.has('b')).toBe(false);
+  });
+
+  it('keeps the latest busy conversation when another one of the bot ends', () => {
+    const busy = new Map([['b', 'ticket']]);
+    noteTurn(busy, { botId: 'b', threadId: 'main', state: 'idle' });
+    expect(busy.get('b')).toBe('ticket');
+  });
+
+  it('does not count a turn that waits on a card as work', () => {
+    const busy = new Map<string, string>();
+    noteTurn(busy, { botId: 'b', threadId: 'main', state: 'waiting' });
+    expect(busy.size).toBe(0);
+  });
+});
+
+describe('workingBots', () => {
+  const summary = (botId: string, state: string, threadId: string | null = `${botId}-main`) => ({
+    botId,
+    threadId,
+    state,
+  });
+
+  it('lists the bots with a turn running or queued, in the order the server lists them', () => {
+    expect(
+      workingBots(
+        [summary('a', 'idle'), summary('b', 'running'), summary('c', 'waiting'), summary('d', 'queued')],
+        new Map(),
+      ),
+    ).toEqual([
+      { botId: 'b', threadId: 'b-main' },
+      { botId: 'd', threadId: 'd-main' },
+    ]);
+  });
+
+  it('opens the conversation the bot was seen at work in, else its main one, else none', () => {
+    expect(
+      workingBots([summary('a', 'running'), summary('b', 'running', null)], new Map([['a', 'routine']])),
+    ).toEqual([
+      { botId: 'a', threadId: 'routine' },
+      { botId: 'b', threadId: null },
+    ]);
+  });
+});
+
+describe('orderIslandWork', () => {
+  it('puts the bots of the server open in the window first, the rest as they were', () => {
+    const w = (serverId: string, botId: string) => ({ serverId, botId });
+    expect(orderIslandWork([w('x', '1'), w('y', '2'), w('x', '3')], 'y')).toEqual([
+      w('y', '2'),
+      w('x', '1'),
+      w('x', '3'),
+    ]);
+  });
+});
+
+describe('forgetIdle', () => {
+  it('forgets the conversation of a bot the server shows idle, for an end that was missed', () => {
+    const busy = new Map([
+      ['a', 'routine'],
+      ['b', 'ticket'],
+    ]);
+    forgetIdle(busy, [
+      { botId: 'a', state: 'idle' },
+      { botId: 'b', state: 'running' },
+    ]);
+    expect([...busy]).toEqual([['b', 'ticket']]);
   });
 });

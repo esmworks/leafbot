@@ -1,7 +1,8 @@
 /**
  * The shapes of the desktop app's strip at the top of the screen (`features/Island.tsx`): small
- * while something waits, a little taller while a card that just arrived is shown, and open to
- * answer one. These are the parts that need no window, so they can be tested.
+ * while something waits or a bot is at work, a little taller while a card that just arrived is
+ * shown, and open to answer one or to pick a bot at work. These are the parts that need no window,
+ * so they can be tested.
  */
 
 export type IslandMode = 'compact' | 'peek' | 'open' | 'sent';
@@ -17,6 +18,8 @@ export interface IslandShape {
 const NOTCH_WIDTH = 204;
 /** Room on each side of the notch for the faces and the count. */
 const WING = 54;
+/** Room on each side of the notch while bots are at work: a face and a name, and the word that they work. */
+export const WORK_WING = 128;
 
 /** The shape the desktop shell measured, from the page's address; a sane one when it says none. */
 export function islandShapeOf(search: string): IslandShape {
@@ -28,12 +31,16 @@ export function islandShapeOf(search: string): IslandShape {
   };
 }
 
-/** The shape's size and the round of its lower corners; no height means as tall as the card. */
+/**
+ * The shape's size and the round of its lower corners; no height means as tall as the card. Small
+ * while bots are at work, it is wider, to name the bot and say that it works.
+ */
 export function islandLayout(
   mode: IslandMode,
   shape: IslandShape,
+  atWork = false,
 ): { width: number; height: number | null; radius: number } {
-  const small = shape.notch ? NOTCH_WIDTH + 2 * WING : 216;
+  const small = shape.notch ? NOTCH_WIDTH + 2 * (atWork ? WORK_WING : WING) : atWork ? 300 : 216;
   switch (mode) {
     case 'compact':
     case 'sent':
@@ -109,6 +116,51 @@ export function orderIslandCards<C extends { serverId: string; createdAt: string
     (a, b) =>
       Number(b.serverId === active) - Number(a.serverId === active) || a.createdAt.localeCompare(b.createdAt),
   );
+}
+
+/** A turn that has started or waits to: a card the bot waits on is shown as the card instead. */
+const AT_WORK = new Set(['running', 'queued']);
+
+/**
+ * Keeps, for each bot, the conversation it was last seen at work in, so the strip opens that one
+ * rather than the bot's main conversation; a routine or a ticket runs in a conversation of its own.
+ * A turn that ends elsewhere leaves the bot's latest busy conversation in place.
+ */
+export function noteTurn(
+  busy: Map<string, string>,
+  e: { botId: string; threadId: string; state: string },
+): void {
+  if (AT_WORK.has(e.state)) busy.set(e.botId, e.threadId);
+  else if (busy.get(e.botId) === e.threadId) busy.delete(e.botId);
+}
+
+/** Forgets the conversation of each bot the server no longer shows at work, for an end that was missed. */
+export function forgetIdle(
+  busy: Map<string, string>,
+  summaries: readonly { botId: string; state: string }[],
+): void {
+  for (const s of summaries) if (!AT_WORK.has(s.state)) busy.delete(s.botId);
+}
+
+/**
+ * The bots at work on one server, in the order the server lists them, each with the conversation
+ * the strip opens: the one it was last seen at work in, else its main one, else none known.
+ */
+export function workingBots(
+  summaries: readonly { botId: string; threadId: string | null; state: string }[],
+  busy: ReadonlyMap<string, string>,
+): { botId: string; threadId: string | null }[] {
+  return summaries
+    .filter((s) => AT_WORK.has(s.state))
+    .map((s) => ({ botId: s.botId, threadId: busy.get(s.botId) ?? s.threadId }));
+}
+
+/** The bots at work, those of the server open in the window first, as with the cards. */
+export function orderIslandWork<W extends { serverId: string }>(
+  work: readonly W[],
+  active: string | null,
+): W[] {
+  return [...work].sort((a, b) => Number(b.serverId === active) - Number(a.serverId === active));
 }
 
 /**
