@@ -3,6 +3,16 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## Unreleased
+
+### Added
+
+- The desktop app lists colour palettes from its `themes` folder next to Light, Dark and Follow system under
+  Settings → General → Theme. Another program can write a `<name>.json` file there (a name, light or dark as the
+  base, and twelve `#rrggbb` colours); the app follows each file added, edited or deleted without a restart, ignores
+  a file that is half written or invalid, and goes back to the saved light, dark or system choice when the chosen
+  palette's file goes away. The web and phone apps do not have it.
+
 ## 0.11.4 — 2026-11-30
 
 ### Added

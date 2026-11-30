@@ -1,4 +1,7 @@
 import { create } from 'zustand';
+import type { Palette } from '@leafbot/shared/palette';
+import { desktop } from './desktop';
+import { PALETTE_VARIABLES, paletteVariables, palettesFrom } from './palette';
 
 export type ThemeChoice = 'system' | 'light' | 'dark';
 /** A tint over the gray surfaces; see index.css. */
@@ -6,6 +9,7 @@ export type ToneChoice = 'neutral' | 'slate' | 'leaf' | 'rose' | 'lavender' | 'p
 export const TONES: readonly ToneChoice[] = ['neutral', 'slate', 'leaf', 'rose', 'lavender', 'peach', 'sand'];
 const KEY = 'leafbot.theme';
 const TONE_KEY = 'leafbot.tone';
+const PALETTE_KEY = 'leafbot.palette';
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 
 function read(): ThemeChoice {
@@ -31,16 +35,50 @@ function applyTone(tone: ToneChoice) {
   else document.documentElement.dataset.tone = tone;
 }
 
-function apply(choice: ThemeChoice) {
-  const dark = choice === 'dark' || (choice === 'system' && media.matches);
-  document.documentElement.classList.toggle('dark', dark);
+function readPalette(): string | null {
+  try {
+    return localStorage.getItem(PALETTE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Puts the look on the page and says whether it is dark: the palette chosen when its file is in
+ * the list, else the saved light, dark or system choice. A palette whose file went away (or is
+ * not valid now) therefore falls back by itself, and comes back if the file does.
+ */
+export function apply(choice: ThemeChoice, paletteId: string | null = null, palettes: Palette[] = []) {
+  const root = document.documentElement;
+  const palette = paletteId ? palettes.find((p) => p.id === paletteId) : undefined;
+  for (const name of PALETTE_VARIABLES) root.style.removeProperty(name);
+  if (palette)
+    for (const [name, value] of Object.entries(paletteVariables(palette)))
+      root.style.setProperty(name, value);
+  const dark = palette
+    ? palette.appearance === 'dark'
+    : choice === 'dark' || (choice === 'system' && media.matches);
+  root.classList.toggle('dark', dark);
   return dark;
+}
+
+function store(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // ignore
+  }
 }
 
 interface ThemeState {
   choice: ThemeChoice;
   dark: boolean;
   tone: ToneChoice;
+  /** The palette chosen, by id; null for the light, dark or system choice. */
+  palette: string | null;
+  /** The palettes the desktop app has in its `themes` folder; always empty elsewhere. */
+  palettes: Palette[];
+  setPalette(id: string): void;
   setChoice(c: ThemeChoice): void;
   setTone(t: ToneChoice): void;
 }
@@ -53,6 +91,13 @@ export const useTheme = create<ThemeState>((set) => {
     choice,
     dark: apply(choice),
     tone,
+    palette: readPalette(),
+    palettes: [],
+    setPalette: (id) => {
+      store(PALETTE_KEY, id);
+      const { choice: c, palettes } = useTheme.getState();
+      set({ palette: id, dark: apply(c, id, palettes) });
+    },
     setTone: (t) => {
       try {
         localStorage.setItem(TONE_KEY, t);
@@ -63,17 +108,30 @@ export const useTheme = create<ThemeState>((set) => {
       set({ tone: t });
     },
     setChoice: (c) => {
+      store(KEY, c);
+      // Picking light, dark or system leaves the palette.
       try {
-        localStorage.setItem(KEY, c);
+        localStorage.removeItem(PALETTE_KEY);
       } catch {
         // ignore
       }
-      set({ choice: c, dark: apply(c) });
+      set({ choice: c, palette: null, dark: apply(c) });
     },
   };
 });
 
 media.addEventListener('change', () => {
-  const { choice } = useTheme.getState();
-  useTheme.setState({ dark: apply(choice) });
+  const { choice, palette, palettes } = useTheme.getState();
+  useTheme.setState({ dark: apply(choice, palette, palettes) });
 });
+
+// Palettes exist in the desktop app only; the list follows the folder without a restart.
+function takePalettes(raw: unknown) {
+  const palettes = palettesFrom(raw);
+  const { choice, palette } = useTheme.getState();
+  useTheme.setState({ palettes, dark: apply(choice, palette, palettes) });
+}
+if (desktop?.themes) {
+  desktop.themes.onChange(takePalettes);
+  void desktop.themes.list().then(takePalettes, () => undefined);
+}
