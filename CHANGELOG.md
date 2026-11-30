@@ -3,6 +3,16 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## Unreleased
+
+### Changed
+
+- A bot on a coding agent of the computer answers whoever may talk with it, like any other bot: the people it is
+  shared with, team conversations, routines (scheduled, webhook and event ones), other bots handing it work and
+  rehearsals, not only the owner's own messages. Who may use it is for the bot's sharing and approval rules to say,
+  and each step the agent asks about past reading still asks on a card. A bot or a turn held to only reading (a
+  report-only routine, a check-in) is still refused.
+
 ## 0.11.4 — 2026-11-30
 
 ### Added

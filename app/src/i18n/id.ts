@@ -1670,8 +1670,6 @@ export const id: Partial<Catalog<MessageKey>> = {
   'bot.engineHint.pi': 'Tanpa baris perintah; alat berkas dibatasi ke folder bot.',
   'bot.engine.acp': '{name} di komputer ini',
   'bot.engine.acpMissing': '{name} di komputer ini (belum terpasang)',
-  'bot.engineHint.acp':
-    'Menjalankan alat milik {name} sendiri dengan proses masuk, berkas, dan perintahnya sendiri, di luar folder terlindungi bot. Ia hanya menjalankan pesan Anda sendiri, dan langkah yang ditanyakannya datang kepada Anda sebagai kartu.',
   'bot.acpModel': '{name} memilih modelnya di pengaturannya sendiri.',
   'bot.acpMissing': '{name} belum terpasang di komputer ini. Pasang lalu buka sekali sendiri untuk masuk.',
   'bot.connection': 'Koneksi',

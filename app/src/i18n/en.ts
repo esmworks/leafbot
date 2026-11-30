@@ -2347,7 +2347,7 @@ export const en: Catalog<MessageKey> = {
   'bot.engine.acp': '{name} on this computer',
   'bot.engine.acpMissing': '{name} on this computer (not installed)',
   'bot.engineHint.acp':
-    "Runs {name}'s own tool with its own sign-in, files and commands, outside the bot's protected folder. It carries out only your own messages, and the steps it asks about come to you as cards.",
+    "Runs {name}'s own tool with its own sign-in, files and commands, outside the bot's protected folder. It answers whoever may talk with the bot, so share the bot only with people you trust on this computer; the steps it asks about come as cards.",
   'bot.acpModel': '{name} picks its model in its own settings.',
   'bot.acpMissing':
     '{name} is not installed on this computer. Install it and open it once on its own to sign in.',

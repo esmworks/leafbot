@@ -1705,8 +1705,6 @@ export const pt: Partial<Catalog<MessageKey>> = {
   'bot.engineHint.pi': 'Sem linha de comando; as ferramentas de arquivo ficam limitadas à pasta do bot.',
   'bot.engine.acp': '{name} neste computador',
   'bot.engine.acpMissing': '{name} neste computador (não instalado)',
-  'bot.engineHint.acp':
-    'Executa a própria ferramenta de {name}, com login, arquivos e comandos próprios, fora da pasta protegida do bot. Ele só age sobre as mensagens que você mesmo escreve, e as etapas sobre as quais ele pergunta chegam a você como cartões.',
   'bot.acpModel': '{name} escolhe o modelo nas próprias configurações.',
   'bot.acpMissing':
     '{name} não está instalado neste computador. Instale e abra uma vez por conta própria para entrar.',

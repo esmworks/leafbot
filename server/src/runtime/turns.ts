@@ -2353,23 +2353,17 @@ export class TurnManager {
         : answer;
     };
 
-    // A coding agent on the computer runs outside the bot's sandbox, with the owner's own logins:
-    // only the owner's own words in their own conversation start it, nothing a routine, a mail, a
-    // webhook, another bot, a team or a guest brought.
+    // A coding agent on the computer runs outside the bot's sandbox, with the owner's own logins.
+    // Who may use it is decided as for any other bot: its sharing and approval rules. Whoever adds
+    // a coding agent to a shared bot chooses to let the people it is shared with run it on this
+    // computer, and each step the agent asks about that goes past reading asks at every level, with
+    // a card that goes where the bot's cards go (the one who asked, or whoever may change the bot).
     const engine =
-      bot.engine === 'acp' && bot.permissionMode === 'readonly'
-        ? // The app cannot hold an agent with its own tools to only reading.
+      bot.engine === 'acp' && cappedMode(bot.permissionMode, turn.modeCap) === 'readonly'
+        ? // The app cannot hold an agent with its own tools to only reading: not a bot kept to it, nor
+          // a turn held to it (a report-only routine, a check-in, a stricter bot handing work).
           refusingEngine('engine.acpReadOnly')
-        : bot.engine === 'acp' &&
-            !(
-              own === OWNER_ID &&
-              thread.kind === 'user' &&
-              turn.source === 'user' &&
-              !turn.guest &&
-              !turn.rehearsalId
-            )
-          ? refusingEngine('engine.acpOwnerOnly')
-          : this.engineFor(bot);
+        : this.engineFor(bot);
     const roomPrompt = (fresh: boolean) =>
       this.services.rooms.prompt({ roomId: thread.id, bot, turn, fresh, t, note });
     const started = turn.startedAt ?? turn.createdAt;

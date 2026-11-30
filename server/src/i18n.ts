@@ -713,8 +713,6 @@ const tr = {
   'engine.acpRefused': '{agent} bu isteği yapmayı reddetti.',
   'engine.acpStartTimeout': '{agent} zamanında başlamadı; tur durduruldu.',
   'engine.acpLimit': '{agent} kendi adım ya da uzunluk sınırına ulaştı; tur durduruldu.',
-  'engine.acpOwnerOnly':
-    'Bu bot bilgisayardaki bir kodlama ajanıyla çalışıyor; yalnızca sunucunun sahibinin kendi mesajlarını yürütür. Rutin, posta, webhook, ekip sohbeti ya da başka biri için çalışmaz.',
   'engine.acpNoTools':
     '{agent} uygulamanın araçlarını almıyor (MCP sunucularını HTTP ile bağlayamıyor): bu bot hafızaya not, mesaj, rutin ya da kart gibi Leaf Bot araçları olmadan çalışıyor.',
   'engine.acpReadOnly':
@@ -3655,8 +3653,6 @@ const en: Catalog<ServerKey> = {
   'engine.acpRefused': '{agent} refused to do this.',
   'engine.acpStartTimeout': '{agent} did not start in time; the turn was stopped.',
   'engine.acpLimit': '{agent} reached its own step or length limit; the turn was stopped.',
-  'engine.acpOwnerOnly':
-    "This bot runs on a coding agent on the computer; it carries out only the server owner's own messages. It does not run for a routine, a mail, a webhook, a team chat or anyone else.",
   'engine.acpNoTools':
     "{agent} does not take the app's tools (it cannot connect MCP servers over HTTP): this bot works without Leaf Bot's tools such as memory notes, messages, routines or cards.",
   'engine.acpReadOnly':

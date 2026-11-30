@@ -2317,7 +2317,7 @@ export const tr = {
   'bot.engine.acp': 'Bu bilgisayardaki {name}',
   'bot.engine.acpMissing': 'Bu bilgisayardaki {name} (kurulu değil)',
   'bot.engineHint.acp':
-    '{name} aracını kendi girişi, kendi dosya ve komut araçlarıyla, botun korunan klasörünün dışında çalıştırır. Yalnızca senin kendi mesajlarını yürütür; sorduğu adımlar sana kart olarak gelir.',
+    '{name} aracını kendi girişi, kendi dosya ve komut araçlarıyla, botun korunan klasörünün dışında çalıştırır. Botla konuşabilen herkese cevap verir; bu yüzden botu yalnızca bu bilgisayarda güvendiğin kişilerle paylaş. Sorduğu adımlar kart olarak gelir.',
   'bot.acpModel': 'Modeli {name} kendi ayarlarından seçer.',
   'bot.acpMissing': '{name} bu bilgisayarda kurulu değil. Kurup bir kez kendi başına açarak giriş yapın.',
   'agents.more': 'Daha fazla ajan…',

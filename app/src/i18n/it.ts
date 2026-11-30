@@ -1727,8 +1727,6 @@ export const it: Partial<Catalog<MessageKey>> = {
     'Nessuna riga di comando; gli strumenti per i file sono limitati alla cartella del bot.',
   'bot.engine.acp': '{name} su questo computer',
   'bot.engine.acpMissing': '{name} su questo computer (non installato)',
-  'bot.engineHint.acp':
-    'Esegue lo strumento di {name} con il suo accesso, i suoi file e i suoi comandi, fuori dalla cartella protetta del bot. Esegue solo i tuoi messaggi, e i passi su cui chiede il permesso ti arrivano come schede.',
   'bot.acpModel': '{name} sceglie il suo modello nelle proprie impostazioni.',
   'bot.acpMissing':
     '{name} non è installato su questo computer. Installalo e aprilo una volta da solo per accedere.',
