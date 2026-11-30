@@ -618,12 +618,13 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     if (!needsSignIn(req.routeOptions.url, req.url, openRoute)) return;
     // A frame the desktop app's page shows, loaded from loopback with a key the page asked for over
     // this computer's own way in: one GET of one frame address, as the person who asked.
-    const frameKey = new URLSearchParams(req.url.split('?')[1] ?? '').get(FRAME_KEY_PARAM);
+    // Any other route reads the parameter as nothing and signs in as usual.
+    const frameKey = FRAME_ROUTES.has(req.routeOptions.url ?? '')
+      ? new URLSearchParams(req.url.split('?')[1] ?? '').get(FRAME_KEY_PARAM)
+      : null;
     if (frameKey !== null) {
       const userId =
-        req.method === 'GET' &&
-        FRAME_ROUTES.has(req.routeOptions.url ?? '') &&
-        isLocalRequest(req.headers, req.ip, config)
+        req.method === 'GET' && isLocalRequest(req.headers, req.ip, config)
           ? frameKeys.take(frameKey, req.url)
           : null;
       const principal = userId ? await auth.tunnelPrincipal(userId) : null;

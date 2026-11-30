@@ -17,6 +17,15 @@ const KEY_MS = 60_000;
 /** Keys waiting at once; the oldest go first, as a page asks for a few at a time. */
 const MAX_KEYS = 200;
 
+/**
+ * An address as the browser sends it: its parser escapes some characters an encoded path keeps
+ * (`'` in a query becomes `%27`), so both sides are read the same way before they are compared.
+ */
+function asSent(url: string): string {
+  const u = new URL(url, 'http://frame.invalid');
+  return u.pathname + u.search;
+}
+
 interface Entry {
   /** Who asked; read again when the key is used, so someone removed in between gets nothing. */
   userId: string;
@@ -40,7 +49,7 @@ export class FrameKeys {
     this.sweep();
     while (this.keys.size >= MAX_KEYS) this.keys.delete(this.keys.keys().next().value!);
     const key = randomBytes(24).toString('base64url');
-    this.keys.set(key, { userId, url: keyedFrameUrl(path, key), expires: this.now() + KEY_MS });
+    this.keys.set(key, { userId, url: asSent(keyedFrameUrl(path, key)), expires: this.now() + KEY_MS });
     return key;
   }
 
@@ -52,7 +61,7 @@ export class FrameKeys {
     const e = this.keys.get(key);
     if (!e) return null;
     this.keys.delete(key);
-    return e.expires > this.now() && e.url === url ? e.userId : null;
+    return e.expires > this.now() && e.url === asSent(url) ? e.userId : null;
   }
 
   private sweep() {

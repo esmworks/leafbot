@@ -172,7 +172,7 @@ import type {
   StorageReport,
   LiveActivitySet,
 } from '@leafbot/shared';
-import { FRAME_KEY_PATH } from '@leafbot/shared';
+import { FRAME_KEY_PATH } from '@leafbot/shared/frame';
 import { httpOf, type Transport } from './http';
 
 /** Whether this server is linked to a Leaf Bot account and reachable from the web app. */

@@ -88,13 +88,13 @@ describe('bu bilgisayarın yerel girişi', () => {
       return ((await res.json()) as { key: string }).key;
     };
     /** A page in the bot's main conversation, and the frame address that shows it. */
-    const page = async () => {
+    const page = async (file = 'grafik.html') => {
       const bot = await t.bot();
       const thread = (await t.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
       const dir = join(t.dataDir, 'workspaces', 'bots', bot.id, 'threads', thread.id);
       mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, 'grafik.html'), '<h1>Satışlar</h1>');
-      const lib = `bots/${bot.id}/threads/${thread.id}/grafik.html`;
+      writeFileSync(join(dir, file), '<h1>Satışlar</h1>');
+      const lib = `bots/${bot.id}/threads/${thread.id}/${file}`;
       return `/api/bots/${bot.id}/library/page?path=${encodeURIComponent(lib)}&h=300&theme=dark`;
     };
 
@@ -113,6 +113,15 @@ describe('bu bilgisayarın yerel girişi', () => {
       tunnel.close();
     });
 
+    it('adı tarayıcının ayrıca kaçırdığı karakter taşıyan sayfa da açılır', async () => {
+      // A browser sends ' in a query as %27, which encodeURIComponent leaves alone.
+      const tunnel = await open();
+      const path = await page("ayşe'nin rapor (son).html");
+      const res = await fetch(`${origin}${keyedFrameUrl(path, await keyFor(tunnel, path))}`);
+      expect(res.status).toBe(200);
+      tunnel.close();
+    });
+
     it('anahtar yalnız istendiği adresi açar, yanlış denemede de harcanır', async () => {
       const tunnel = await open();
       const path = await page();
@@ -124,6 +133,9 @@ describe('bu bilgisayarın yerel girişi', () => {
       // A key on a route that is not a frame opens nothing either.
       const other = await keyFor(tunnel, '/api/bots');
       expect((await fetch(`${origin}${keyedFrameUrl('/api/bots', other)}`)).status).toBe(401);
+      // There the parameter means nothing: the access key still signs in as usual.
+      const signedIn = await fetch(`${origin}${keyedFrameUrl('/api/bots', 'x')}`, { headers: AUTH });
+      expect(signedIn.status).toBe(200);
       tunnel.close();
     });
 
