@@ -451,10 +451,8 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     claudeStatus = { status: 'logged-out', detail: null };
     bus.refresh({ scope: 'info' });
   };
-  services.turns.onFinished(async (t, o) => {
-    if (!o.ok && o.kind === 'auth') await markSignedOut(t.botId);
-  });
-  // A backup model may carry the turn, so its outcome alone would hide the expired sign-in.
+  // Told by the turn, not read from its outcome: a backup model or account may carry the turn, which
+  // would hide the expired sign-in, and a backup account's own failed sign-in is not the bot's.
   services.turns.onSignedOut((botId) => void markSignedOut(botId).catch(() => {}));
 
   let shellSandbox: ServerInfo['shellSandbox'] = { status: 'unknown', detail: null };

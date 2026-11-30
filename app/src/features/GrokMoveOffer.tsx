@@ -17,23 +17,9 @@ import { useUi } from '@/lib/store';
 export function GrokMoveOffer() {
   const t = useT();
   const qc = useQueryClient();
-  const settings = useSettings();
-  const role = useSession().data?.user?.role;
+  const offer = useGrokMoveOffer();
   const openSettings = useUi((s) => s.openSettings);
   const [closed, setClosed] = useState(false);
-  // An older server sends no flag; the offer is then never shown.
-  const due = settings.data?.grokMoveOffered === false && (role === 'owner' || role === 'admin');
-  const look = useQuery({
-    queryKey: ['grok-look'],
-    queryFn: api.grokLook,
-    enabled: due && role === 'owner',
-    retry: false,
-    staleTime: 60_000,
-  });
-  const fits =
-    role === 'admin' ||
-    look.isError ||
-    (!!look.data && (!look.data.onComputer || look.data.appBots !== null));
   const seen = useMutation({
     mutationFn: () => api.updateSettings({ grokMoveOffered: true }),
     onSettled: () => qc.invalidateQueries({ queryKey: ['settings'] }),
@@ -44,7 +30,7 @@ export function GrokMoveOffer() {
     if (start) openSettings('import');
   };
   return (
-    <Dialog open={due && fits && !closed} onOpenChange={(open) => !open && done(false)}>
+    <Dialog open={offer.shown && !closed} onOpenChange={(open) => !open && done(false)}>
       <DialogContent className="rounded-2xl sm:max-w-sm">
         <DialogHeader className="items-center text-center sm:text-center">
           <ArrowRightLeft className="mb-2 size-8 text-muted-foreground" aria-hidden />
@@ -62,4 +48,31 @@ export function GrokMoveOffer() {
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * Whether the offer to move bots over stands on the screen (`shown`), and whether that is known yet
+ * (`settled`). Other first-run windows wait while it is unknown or shown, so two never stack. The
+ * flag alone does not tell: it stays unset for everyone the offer is never shown to.
+ */
+export function useGrokMoveOffer(): { shown: boolean; settled: boolean } {
+  const settings = useSettings();
+  const session = useSession();
+  const role = session.data?.user?.role;
+  // An older server sends no flag; the offer is then never shown.
+  const due = settings.data?.grokMoveOffered === false && (role === 'owner' || role === 'admin');
+  const look = useQuery({
+    queryKey: ['grok-look'],
+    queryFn: api.grokLook,
+    enabled: due && role === 'owner',
+    retry: false,
+    staleTime: 60_000,
+  });
+  const fits =
+    role === 'admin' ||
+    look.isError ||
+    (!!look.data && (!look.data.onComputer || look.data.appBots !== null));
+  const settled =
+    !settings.isPending && !session.isPending && (!due || role === 'admin' || look.isError || !!look.data);
+  return { shown: due && fits, settled };
 }

@@ -2543,6 +2543,9 @@ export class TurnManager {
     const run = async (prompt: string, backup?: string) => {
       if (!backup) lastPrompt = prompt;
       handedSteers = [];
+      // The account of this run: a plan answer that comes after the turn moved to another account
+      // still belongs to this one.
+      const runAccount = account;
       const outcome = await (backup ? this.engineFor({ ...bot, engine: 'pi' }) : engine).run({
         turnId: turn.id,
         threadId: thread.id,
@@ -2703,8 +2706,8 @@ export class TurnManager {
         // A Claude window belongs to the account the run used, so two accounts' windows stay apart.
         onPlanUsage: (windows) =>
           void (
-            account
-              ? Promise.resolve(account)
+            runAccount
+              ? Promise.resolve(runAccount)
               : this.services.claudeAuth.accountFor(bot.id).then((a) => a?.id)
           )
             .then((used) =>
@@ -2856,6 +2859,8 @@ export class TurnManager {
           (id): id is string => !!id && !tried.has(id) && !this.resting(id),
         );
         if (!next) break;
+        // The bot's own sign-in expired: the account status must say so, though a backup carries on.
+        if (outcome.kind === 'auth' && !account) for (const hook of this.signedOutHooks) hook(bot.id);
         tried.add(next);
         await threads.addMessage({
           threadId: thread.id,
@@ -2905,7 +2910,9 @@ export class TurnManager {
           outcome.refused === true) &&
         !acted;
       // The sign-in is expired whoever carries the turn next: the account status must say so.
-      if (!outcome.ok && outcome.kind === 'auth') for (const hook of this.signedOutHooks) hook(bot.id);
+      // Not when a backup account's sign-in failed last: the status is that of the bot's own account.
+      if (!outcome.ok && outcome.kind === 'auth' && !account)
+        for (const hook of this.signedOutHooks) hook(bot.id);
       if (!outcome.ok && blocked && backup && backup !== model && !controller.signal.aborted) {
         // The usage limit is spent: the backup model carries this turn with the recent exchange, so
         // the work goes on instead of waiting for the limit to lift. The thread keeps its own session.

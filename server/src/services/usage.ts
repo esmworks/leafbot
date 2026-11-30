@@ -245,6 +245,8 @@ export class UsageService {
    */
   async refreshClaude(botId?: string): Promise<void> {
     if (!this.claudeRead || this.claudeReading) return;
+    // Taken before the first wait, so a second look meanwhile neither starts a CLI nor frees the place.
+    this.claudeReading = true;
     try {
       const account = botId
         ? ((await this.claudeAccounts?.forBot(botId)) ?? null)
@@ -260,7 +262,6 @@ export class UsageService {
         .map((w) => Date.parse(w.seenAt!));
       if (heard.length && now - Math.max(...heard) < UsageService.CLAUDE_EVERY_MS) return;
       this.claudeAskedAt.set(key, now);
-      this.claudeReading = true;
       const windows = await this.claudeRead(account);
       if (windows.length) await this.notePlan(account ? windows.map((w) => ({ ...w, account })) : windows);
     } catch (err) {

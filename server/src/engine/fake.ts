@@ -43,6 +43,8 @@ import {
  *   [sınır-sonra]        after the directives before it, fail as [sınır] does
  *   [hesap-sınırı:a,b]   after the directives before it, fail as a limit that resets in an hour when
  *                        the run's account is one of these (`kendi`: the bot's own)
+ *   [hesap-girişi:a,b]   after the directives before it, fail as a sign-in that no longer works when
+ *                        the run's account is one of these (`kendi`: the bot's own)
  *   [adım-sınırı]        run out of steps mid-task
  *   [boş]                finish without any text
  *   [plan]               write a two-step plan, then move it on
@@ -292,7 +294,7 @@ export class FakeEngine implements Engine {
     const spent = cost ? Number(cost[1]) : 0;
     const parts: string[] = [];
     const directive =
-      /\[(izin|araç|dosya|uzun-araç|söz|bekle|hata|özet|meşgul-sonra|sınır-sonra|hesap-sınırı|kesik|kesik-hep|çöktü|çöktü-hep)(?::([^\s\]]+))?(?:\s+(\{.*?\}))?\](?=\s|$)/g;
+      /\[(izin|araç|dosya|uzun-araç|söz|bekle|hata|özet|meşgul-sonra|sınır-sonra|hesap-sınırı|hesap-girişi|kesik|kesik-hep|çöktü|çöktü-hep)(?::([^\s\]]+))?(?:\s+(\{.*?\}))?\](?=\s|$)/g;
     for (const m of req.prompt.matchAll(directive)) {
       const [, kind, name, json] = m;
       if (req.signal.aborted) break;
@@ -327,6 +329,8 @@ export class FakeEngine implements Engine {
           resetsAt: new Date(Date.now() + 3_600_000),
         };
       }
+      if (kind === 'hesap-girişi' && name?.split(',').includes(req.account ?? 'kendi'))
+        return { ok: false, kind: 'auth', message: 'Not logged in', text: '', sessionId };
       if (kind === 'kesik-hep' || (kind === 'kesik' && !this.cutTurns.has(req.turnId))) {
         this.cutTurns.add(req.turnId);
         return {

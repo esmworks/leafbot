@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { useSettings } from '@/lib/queries';
+import { useGrokMoveOffer } from './GrokMoveOffer';
 
 /**
  * Once per person and release highlight: what changed that is worth knowing, in a few lines. It
@@ -23,7 +24,8 @@ export function WhatsNew() {
   // An older server sends no field; nothing is shown then.
   const entry =
     data && data.seenAnnouncement !== undefined ? unseenAnnouncement(data.seenAnnouncement) : null;
-  const due = !!entry && data?.grokMoveOffered !== false;
+  const offer = useGrokMoveOffer();
+  const due = !!entry && offer.settled && !offer.shown;
   const seen = useMutation({
     mutationFn: (id: string) => api.updateSettings({ seenAnnouncement: id }),
     onSettled: () => qc.invalidateQueries({ queryKey: ['settings'] }),

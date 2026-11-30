@@ -5,6 +5,7 @@ import { AppMascot } from '@/components/AppMascot';
 import { NetworkIcon } from '@/components/NetworkIcon';
 import { useT } from '@/i18n';
 import { useSettings } from '@/lib/queries';
+import { useGrokMoveOffer } from './GrokMoveOffer';
 import { dayOf, keepShareAsk, NETWORKS, noteDay, readShareAsk, shareAskDue, shareUrl } from '@/lib/shareAsk';
 
 /** How long after the app opens the card comes in, so it does not land on a screen still loading. */
@@ -20,8 +21,9 @@ export function ShareAsk() {
   const t = useT();
   const settings = useSettings();
   const [due, setDue] = useState(false);
-  // An older server sends no flag; it is then not in the way.
-  const offerOpen = settings.data?.grokMoveOffered === false;
+  // Only an offer that is on the screen (or not decided yet) is in the way: most people never get it.
+  const offer = useGrokMoveOffer();
+  const offerOpen = !offer.settled || offer.shown;
 
   useEffect(() => {
     const state = noteDay(readShareAsk(), dayOf(new Date()));

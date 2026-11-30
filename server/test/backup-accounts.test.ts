@@ -52,6 +52,27 @@ describe('yedek hesaplar', () => {
     ]);
   });
 
+  it('kendi hesabının girişi düşünce yedek hesap sürdürür, giriş durumu yine de kapalı görünür', async () => {
+    const bot = await t.bot({ backupAccounts: [home] });
+    const thread = await main(bot.id);
+    await t.send(thread.id, '[hesap-girişi:kendi] bak');
+    await t.services.turns.idle();
+    expect(t.engine.requests.map((r) => r.account)).toEqual([undefined, home]);
+    expect((await t.messages(thread.id)).some((m) => m.role === 'error')).toBe(false);
+    expect(t.info().claude.status).toBe('logged-out');
+  });
+
+  it('yedek hesabın girişi düşünce botun kendi hesabı kapalı sayılmaz', async () => {
+    const bot = await t.bot({ backupAccounts: [home] });
+    const thread = await main(bot.id);
+    const before = t.info().claude.status;
+    await t.send(thread.id, `[hesap-sınırı:kendi] [hesap-girişi:${home}] bak`);
+    await t.services.turns.idle();
+    expect(t.engine.requests.map((r) => r.account)).toEqual([undefined, home]);
+    expect(t.info().claude.status).toBe(before);
+    expect(before).not.toBe('logged-out');
+  });
+
   it('bir şey değiştiren tur başka hesapta baştan çalıştırılmaz', async () => {
     const bot = await t.bot({ backupAccounts: [home], permissionMode: 'auto' });
     const thread = await main(bot.id);
