@@ -28,7 +28,13 @@ export interface MacDriver {
 export const MAC_REQUEST_MS = 30_000;
 
 /** Starts the helper program and keeps it running until closed. */
-export function helperDriver(path: string, timeoutMs = MAC_REQUEST_MS, args: string[] = []): MacDriver {
+export function helperDriver(
+  path: string,
+  timeoutMs = MAC_REQUEST_MS,
+  args: string[] = [],
+  /** Added to the environment the helper runs in (the Linux helper runs on the app's own Node). */
+  env?: Record<string, string>,
+): MacDriver {
   let child: ChildProcessWithoutNullStreams | null = null;
   let next = 1;
   const waiting = new Map<number, (r: Record<string, unknown>) => void>();
@@ -36,7 +42,11 @@ export function helperDriver(path: string, timeoutMs = MAC_REQUEST_MS, args: str
 
   const start = () => {
     // No console window on Windows, where the helper is a PowerShell script.
-    const c = spawn(path, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const c = spawn(path, args, {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+      ...(env && { env: { ...process.env, ...env } }),
+    });
     createInterface({ input: c.stdout }).on('line', (line) => {
       try {
         const r = JSON.parse(line) as Record<string, unknown>;

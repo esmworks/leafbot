@@ -2251,6 +2251,10 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'personComputer.screen': 'Bilgisayarın ekranı ({system}, {width}x{height}).',
   'personComputer.windowsKeys':
     "Bu bir Windows bilgisayar: kısayollarda ctrl kullan (ctrl+c, ctrl+s, alt+tab); cmd burada Windows tuşudur. Satır sonu Enter'a basar.",
+  'personComputer.linuxKeys':
+    "Bu bir Linux bilgisayar: kısayollarda ctrl kullan (ctrl+c, ctrl+s); cmd burada Super (Windows) tuşudur. Satır sonu Enter'a basar.",
+  'personComputer.wayland':
+    'Bu Linux bilgisayar Wayland oturumunda; bot şimdilik yalnızca X11 oturumunda ekranı görüp fareyi ve klavyeyi kullanabilir. Kişiden oturum açarken X11 (Xorg) oturumunu seçmesini iste.',
   'personComputer.accessibility':
     "Leaf Bot'un Mac'te fareyi ve klavyeyi kullanma izni yok. Kişiden Sistem Ayarları → Gizlilik ve Güvenlik → Erişilebilirlik'te Leaf Bot'u açmasını iste (ya da Leaf Bot'un Ayarlar → Bilgisayar kullanımı bölümündeki düğmeyle).",
   'personComputer.screenOff':
@@ -5198,6 +5202,10 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'personComputer.screen': "The computer's screen ({system}, {width}x{height}).",
   'personComputer.windowsKeys':
     'This is a Windows computer: use ctrl for shortcuts (ctrl+c, ctrl+s, alt+tab); cmd is the Windows key here. A line break presses Enter.',
+  'personComputer.linuxKeys':
+    'This is a Linux computer: use ctrl for shortcuts (ctrl+c, ctrl+s); cmd is the Super (Windows) key here. A line break presses Enter.',
+  'personComputer.wayland':
+    'This Linux computer is in a Wayland session; a bot can see the screen and use the mouse and keyboard only in an X11 session for now. Ask the person to choose the X11 (Xorg) session when they sign in.',
   'personComputer.accessibility':
     'Leaf Bot may not use the mouse and keyboard on this Mac. Ask the person to turn Leaf Bot on under System Settings → Privacy & Security → Accessibility (or with the button under Settings → Computer use in Leaf Bot).',
   'personComputer.screenOff':

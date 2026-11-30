@@ -40,3 +40,12 @@ if (process.platform === 'darwin') {
     console.warn(`The person-computer helper was not built: ${err.message}`);
   }
 }
+
+// The Linux helper: a Node program that drives the cua-driver, which a Linux build puts next to it
+// (see cua-driver.mjs). It is plain JavaScript, so it is built everywhere; only Linux builds ship it.
+await build({
+  ...common,
+  entryPoints: ['src/linux-helper.ts'],
+  outfile: 'dist/person-computer-linux.cjs',
+  sourcemap: false,
+});

@@ -147,15 +147,62 @@ export function windowsHelper(script: string, timeoutMs = MAC_REQUEST_MS): MacDr
   ]);
 }
 
+/** The file name of the Linux helper: a Node program, run on the app's own Node. */
+export const LINUX_HELPER = 'person-computer-linux.cjs';
+
+/** Turns a PNG (base64) into a JPEG of exactly `size` and `quality` (0–100), base64 again. */
+export type ToJpeg = (png: string, size: { width: number; height: number }, quality: number) => string;
+
 /**
- * Starts the helper at `path`: the macOS program, or the Windows PowerShell script (`.ps1`).
- * `picture` is how a Mac takes its screen's picture: PNG where the server runs on it, JPEG to send
- * across the network. The Windows helper always gives JPEG.
+ * Takes the picture with the Linux helper, which gives PNG (the driver's screen capture has no other
+ * form). For the network the picture must be a JPEG of a size that fits one message: `toJpeg`, which
+ * the desktop app has with Electron's image tools, makes it; without it only a PNG small enough goes.
  */
-export function startHelper(path: string, picture: 'png' | 'jpeg'): { driver: MacDriver; shot: MacShot } {
+export function linuxShot(
+  helper: MacDriver,
+  picture: 'png' | 'jpeg',
+  toJpeg?: ToJpeg,
+  max = MAC_SHOT_MAX,
+): MacShot {
+  return async (size) => {
+    const r = await helper.send({ op: 'shot', ...size });
+    if (r.ok !== true || typeof r.data !== 'string') throw new Error(String(r.error ?? 'failed'));
+    if (picture === 'png')
+      return { data: r.data, mimeType: r.mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png' };
+    if (toJpeg) {
+      for (const quality of [70, 45]) {
+        const data = toJpeg(r.data, size, quality);
+        if (data.length <= max) return { data, mimeType: 'image/jpeg' };
+      }
+    } else if (r.data.length <= max) {
+      return { data: r.data, mimeType: 'image/png' };
+    }
+    throw new Error('picture too large');
+  };
+}
+
+/** Starts the Linux helper on the app's own Node, with the program at `script`. */
+export function linuxHelper(script: string, timeoutMs = MAC_REQUEST_MS): MacDriver {
+  return helperDriver(process.execPath, timeoutMs, [script], { ELECTRON_RUN_AS_NODE: '1' });
+}
+
+/**
+ * Starts the helper at `path`: the macOS program, the Windows PowerShell script (`.ps1`), or the Linux
+ * Node program (`person-computer-linux.cjs`). `picture` is how a Mac takes its screen's picture: PNG
+ * where the server runs on it, JPEG to send across the network. The Windows helper always gives JPEG.
+ */
+export function startHelper(
+  path: string,
+  picture: 'png' | 'jpeg',
+  toJpeg?: ToJpeg,
+): { driver: MacDriver; shot: MacShot } {
   if (path.toLowerCase().endsWith('.ps1')) {
     const helper = windowsHelper(path);
     return { driver: windowsDriver(helper), shot: helperShot(helper) };
+  }
+  if (path.endsWith(LINUX_HELPER)) {
+    const helper = linuxHelper(path);
+    return { driver: helper, shot: linuxShot(helper, picture, toJpeg) };
   }
   return { driver: helperDriver(path), shot: picture === 'png' ? localShot() : jpegShot() };
 }
