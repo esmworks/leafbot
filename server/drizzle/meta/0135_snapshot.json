@@ -1,5 +1,5 @@
 {
-  "id": "d50f22fc-d49e-4a35-95ec-2f4c69d1a63f",
+  "id": "d6cf41d6-aada-45ac-b3b7-03f763e3f11e",
   "prevId": "3a1e4019-ecad-4970-9b17-e96aaa1e6b63",
   "version": "7",
   "dialect": "postgresql",
@@ -1634,6 +1634,13 @@
           "notNull": true,
           "default": 0
         },
+        "turn_limit_usd": {
+          "name": "turn_limit_usd",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3201,12 +3208,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "source_key": {
-          "name": "source_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3260,27 +3261,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "follow_ups_source_idx": {
-          "name": "follow_ups_source_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "source_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}

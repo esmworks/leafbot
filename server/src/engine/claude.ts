@@ -558,6 +558,8 @@ export class ClaudeEngine implements Engine {
       ...(req.pickTool && { tools: CLAUDE_BUILTIN_TOOLS.filter(req.pickTool) }),
       mcpServers: mcpServers(req.tools),
       maxTurns: req.maxSteps ?? MAX_TURNS,
+      // The CLI counts only what this call spends, not the resumed session's earlier total.
+      ...(req.maxBudgetUsd !== undefined && { maxBudgetUsd: req.maxBudgetUsd }),
       hooks: {
         PreToolUse: [
           {
@@ -676,6 +678,7 @@ export class ClaudeEngine implements Engine {
     let errorMessage: string | null = null;
     let finished = false;
     let outOfSteps = false;
+    let outOfBudget = false;
     // Set once the account's usage limit refuses the turn: when it lifts, or null when unknown.
     let limited: { resetsAt: Date | null } | null = null;
     // What a failed API call said, when the CLI reported one.
@@ -813,6 +816,7 @@ export class ClaudeEngine implements Engine {
           finished = true;
           total = m.total_cost_usd ?? null;
           if (m.subtype === 'error_max_turns') outOfSteps = true;
+          if (m.subtype === 'error_max_budget_usd') outOfBudget = true;
           if (m.stop_reason === 'refusal') refused ??= 'refusal';
           if (refused && m.subtype === 'success' && !m.is_error) {
             // The turn ended on the refusal: what it wrote before is not an answer.
@@ -823,11 +827,13 @@ export class ClaudeEngine implements Engine {
             errorMessage =
               m.subtype === 'success'
                 ? m.result || apiError || t('engine.error')
-                : m.errors?.length
-                  ? m.errors.join('; ')
-                  : m.subtype === 'error_max_turns'
-                    ? t('engine.stepLimit', { max: req.maxSteps ?? MAX_TURNS })
-                    : apiError || t('engine.unfinished');
+                : outOfBudget
+                  ? t('engine.spendLimit')
+                  : m.errors?.length
+                    ? m.errors.join('; ')
+                    : m.subtype === 'error_max_turns'
+                      ? t('engine.stepLimit', { max: req.maxSteps ?? MAX_TURNS })
+                      : apiError || t('engine.unfinished');
           }
           // A model that says what it is about to do ("Let me check the file:") and stops there, with
           // no call, is told to go on in the same session; a few times at most. Not while work it
@@ -940,6 +946,7 @@ export class ClaudeEngine implements Engine {
         ...(billing && { billing: true }),
         ...(said?.modelGone && { modelGone: true }),
         ...(outOfSteps && { stepLimit: true }),
+        ...(outOfBudget && { spendLimit: true }),
         costUsd,
         sessionCostUsd,
       };

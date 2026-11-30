@@ -15,7 +15,7 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import type { BotAccess, Schedule, TaughtStep } from '@leafbot/shared';
+import type { BotAccess, BotEvaluation, EvaluationAnswer, Schedule, TaughtStep } from '@leafbot/shared';
 import { sealedJson, sealedProps, sealedText } from './sealed';
 
 /** The outside text a run can read, as `OUTSIDE_TRIGGERS` in the shared package names it. */
@@ -152,6 +152,16 @@ export const bots = pgTable('bots', {
   dailyLimitUsd: doublePrecision('daily_limit_usd').notNull().default(0),
   /** The most this bot may spend in a calendar month, in US dollars; 0 for no limit. */
   monthlyLimitUsd: doublePrecision('monthly_limit_usd').notNull().default(0),
+  /**
+   * The most one turn of this bot may spend, in US dollars, before it stops and waits for the person
+   * to say go on; 0 for no limit. Day and month limits only stop the next turn, so a turn that loops
+   * would otherwise spend the whole day's amount before anything stops it.
+   */
+  turnLimitUsd: doublePrecision('turn_limit_usd').notNull().default(0),
+  /** How its conversations with people from outside are looked over once quiet; null for not at all. */
+  evaluation: jsonb('evaluation').$type<BotEvaluation>(),
+  /** When the evaluation was turned on: what was said before is not looked at. */
+  evaluationSince: timestamp('evaluation_since', { withTimezone: true }),
   createdAt: created(),
   updatedAt: ts('updated_at').notNull().defaultNow(),
   /** The person who made the bot, or was handed it; they may always change and share it. */
@@ -2516,13 +2526,15 @@ export const BACKGROUND_CALLS = [
   'routineFix',
   'nextMessage',
   'routineCondition',
+  'evaluation',
 ] as const;
 
 /**
  * One call the server made to a bot's model in the background that has no table of its own: the
  * memory review of a conversation, a conversation's title, a meeting's minutes, the reading of a
  * turn for what is coming up (follow-ups), the reviewer's look at a card, a fix proposed for a
- * routine from its runs, a routine condition's question. What it cost, so it
+ * routine from its runs, a routine condition's question, the look at a conversation with someone
+ * from outside. What it cost, so it
  * shows on the usage page and counts toward the spending limits.
  */
 export const backgroundCalls = pgTable(
@@ -2687,4 +2699,36 @@ export const routineHealthDismissals = pgTable(
     dismissedAt: ts('dismissed_at').notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.routineId, t.userId, t.finding] })],
+);
+
+/**
+ * One look at a quiet stretch of a conversation a bot had with someone from outside, by the
+ * questions and fields its evaluation had then. What was taken out is that person's words, so it is
+ * sealed like the messages.
+ */
+export const conversationEvaluations = pgTable(
+  'conversation_evaluations',
+  {
+    id: text('id').primaryKey(),
+    botId: text('bot_id')
+      .notNull()
+      .references(() => bots.id, { onDelete: 'cascade' }),
+    threadId: text('thread_id')
+      .notNull()
+      .references(() => threads.id, { onDelete: 'cascade' }),
+    fromAt: timestamp('from_at', { withTimezone: true }).notNull(),
+    /** The last message looked at: the next look starts after it. */
+    throughAt: timestamp('through_at', { withTimezone: true }).notNull(),
+    checks: jsonb('checks')
+      .$type<{ id: string; question: string; notify: boolean; answer: EvaluationAnswer }[]>()
+      .notNull(),
+    fields: sealedJson('fields').$type<{ id: string; name: string; value: string }[]>().notNull(),
+    flagged: boolean('flagged').notNull().default(false),
+    costUsd: doublePrecision('cost_usd'),
+    createdAt: created(),
+  },
+  (t) => [
+    index('conversation_evaluations_thread_idx').on(t.threadId, t.throughAt),
+    index('conversation_evaluations_bot_idx').on(t.botId, t.createdAt),
+  ],
 );

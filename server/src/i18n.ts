@@ -539,6 +539,8 @@ const tr = {
     '{name} bu ay kendi harcama sınırına ulaştı (${spent} / ${limit}). Botun ayarlarından sınırı yükseltebilir ya da kaldırabilirsin; yoksa ay başında yeniden çalışır.',
   'turn.botSpendLimitDay':
     '{name} bugün kendi harcama sınırına ulaştı (${spent} / ${limit}). Botun ayarlarından sınırı yükseltebilir ya da kaldırabilirsin; yoksa yarın yeniden çalışır.',
+  'turn.turnSpendLimit':
+    'Bu tur, botun tek tur için harcama sınırına (${limit}) ulaştı ve durdu. "Devam et" dersen kaldığı yerden bir o kadar daha harcayabilir; sınırı botun ayarlarından değiştirebilirsin.',
   'validation.watchUrl': 'İzlenecek sayfa https:// ile başlayan bir adres olmalı',
   'validation.conditionPath': 'Dosya yolu klasörün içinde kalmalı: / ile başlamamalı, .. içermemeli',
   'validation.conditionRecheck': 'Yeniden bakma için hem kaç dakikada bir hem de hangi saate kadar verilmeli',
@@ -704,6 +706,13 @@ const tr = {
   'engine.noApiKey':
     '{provider} için API anahtarı yok, planla açılmış bir oturum da yok (ya da süresi dolmuş). Ayarlar → Bağlantı bölümünden ekleyin ya da yeniden oturum açın.',
   'engine.stepLimit': 'Adım sınırına ({max}) ulaşıldı; tur durduruldu.',
+  'engine.spendLimit': 'Tur için harcama sınırına ulaşıldı; tur durduruldu.',
+  'evaluation.flagged': 'Sohbet değerlendirmesinde "evet" çıktı: {questions}',
+  'evaluation.yes': 'Evet',
+  'evaluation.no': 'Hayır',
+  'evaluation.unclear': 'Belirsiz',
+  'evaluation.csvTime': 'Zaman',
+  'evaluation.csvConversation': 'Sohbet',
   'engine.acpUnknown': '"{agent}" bilinen bir kodlama ajanı değil.',
   'engine.acpMissing':
     '{agent} bu bilgisayarda kurulu değil ya da başlatılamadı ({detail}). Kurup bir kez kendi başına açarak giriş yapın.',
@@ -3498,6 +3507,8 @@ const en: Catalog<ServerKey> = {
     "{name} reached its own spending limit for this month (${spent} of ${limit}). Raise or remove it in the bot's settings; otherwise it works again when the month turns.",
   'turn.botSpendLimitDay':
     "{name} reached its own spending limit for today (${spent} of ${limit}). Raise or remove it in the bot's settings; otherwise it works again tomorrow.",
+  'turn.turnSpendLimit':
+    'This turn reached the bot\'s spending limit for one turn (${limit}) and stopped. Say "go on" and it may spend as much again from where it stopped; the limit is in the bot\'s settings.',
   'validation.watchUrl': 'The page to watch must be an address starting with https://',
   'validation.conditionPath': 'A file path stays inside the folder: it may not start with / or contain ..',
   'validation.conditionRecheck': 'Looking again needs both how many minutes apart and until what time',
@@ -3662,6 +3673,13 @@ const en: Catalog<ServerKey> = {
   'engine.noApiKey':
     'No API key for {provider}, and no sign-in with a plan (or it ran out). Add one, or sign in again, under Settings → Connection.',
   'engine.stepLimit': 'Step limit ({max}) reached; the turn was stopped.',
+  'engine.spendLimit': 'The spending limit for the turn was reached; the turn was stopped.',
+  'evaluation.flagged': 'A conversation review answered yes: {questions}',
+  'evaluation.yes': 'Yes',
+  'evaluation.no': 'No',
+  'evaluation.unclear': 'Unclear',
+  'evaluation.csvTime': 'Time',
+  'evaluation.csvConversation': 'Conversation',
   'engine.acpUnknown': '"{agent}" is not a known coding agent.',
   'engine.acpMissing':
     '{agent} is not installed on this computer or could not start ({detail}). Install it and open it once on its own to sign in.',

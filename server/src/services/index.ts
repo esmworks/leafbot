@@ -51,6 +51,7 @@ import { MemoryFlagService } from './memory-flags';
 import { MeetingService } from './meetings';
 import { MemoryReviewService } from './memory-review';
 import { MemoryTidyService } from './memory-tidy';
+import { EvaluationService } from './evaluations';
 import { PromiseService } from './promises';
 import { RoutineSuggestionService } from './routine-suggestions';
 import { SkillSuggestionService } from './skill-suggestions';
@@ -106,6 +107,7 @@ export class Services {
   readonly memory: MemoryService;
   readonly memoryReview: MemoryReviewService;
   readonly memoryTidy: MemoryTidyService;
+  readonly evaluations: EvaluationService;
   readonly memoryFlags: MemoryFlagService;
   readonly promises: PromiseService;
   readonly routineSuggestions: RoutineSuggestionService;
@@ -176,7 +178,7 @@ export class Services {
     clock?: () => Date,
   ) {
     this.access = new AccessService(ctx);
-    this.bots = new BotService(ctx);
+    this.bots = new BotService(ctx, clock);
     this.threads = new ThreadService(ctx);
     this.instructionDocs = new InstructionDocService(ctx, this.threads);
     this.rooms = new RoomService(ctx, this);
@@ -269,6 +271,7 @@ export class Services {
     this.memoryReview = new MemoryReviewService(ctx, this, engineFor);
     this.turns.onFinished((t, o) => this.memoryReview.onTurnFinished(t, o));
     this.memoryTidy = new MemoryTidyService(ctx, this, engineFor, clock);
+    this.evaluations = new EvaluationService(ctx, this, engineFor, clock);
     this.memoryFlags = new MemoryFlagService(ctx, this, clock);
     this.titles = new TitleService(ctx, this, engineFor);
     this.reviewer = new ReviewerService(ctx, this, engineFor);

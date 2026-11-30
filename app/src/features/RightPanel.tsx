@@ -57,6 +57,7 @@ import { ComputerCard, useBrowserAvailable } from './Computer';
 import { canPreview, usePreview } from './previewStore';
 import { BotSuggestions } from './BotSteps';
 import { BotTables } from './BotTables';
+import { BotEvaluations } from './BotEvaluation';
 import { InstructionsDocNotice } from './InstructionsDoc';
 import { AppLogo, openTo, useToggleBot } from './Connections';
 
@@ -141,6 +142,7 @@ export function RightPanel({ bot, beside }: { bot: Bot; beside?: boolean }) {
           <BotApps bot={bot} />
           <BotSkills bot={bot} />
           <BotTables bot={bot} />
+          <BotEvaluations bot={bot} />
           <BotFacts bot={bot} />
         </TabsContent>
         <TabsContent value="library" className="mt-4">

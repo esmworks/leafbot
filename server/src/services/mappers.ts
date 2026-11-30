@@ -68,6 +68,8 @@ export const toBot = (r: Row<typeof schema.bots>): Bot => ({
   pausedAt: iso(r.pausedAt),
   dailyLimitUsd: r.dailyLimitUsd,
   monthlyLimitUsd: r.monthlyLimitUsd,
+  turnLimitUsd: r.turnLimitUsd,
+  evaluation: r.evaluation ?? null,
   ownerUserId: r.ownerUserId,
   access: r.access,
   createdAt: r.createdAt.toISOString(),

@@ -553,6 +553,14 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   const indexMemory = setInterval(() => services.embeddings.soon(0), 10 * 60_000);
   indexMemory.unref();
 
+  // Conversations with people from outside that went quiet are looked over every few minutes; not
+  // with a test's engine, whose conversations a test looks over when it means to.
+  const evaluate = setInterval(() => {
+    if (!opts.engine && !fake)
+      void services.evaluations.runDue().catch((err) => console.warn(`Evaluations failed: ${String(err)}`));
+  }, 5 * 60_000);
+  evaluate.unref();
+
   const info = (): ServerInfo => ({
     name: 'leafbot',
     version: '0.11.4',
@@ -1210,6 +1218,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       clearInterval(sweepTimer);
       clearInterval(retryApps);
       clearInterval(indexMemory);
+      clearInterval(evaluate);
       await services.contentSeal.settled();
       services.embeddings.stop();
       await computer?.shutdown();

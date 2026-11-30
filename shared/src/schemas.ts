@@ -190,6 +190,71 @@ export const BOT_MATERIALS = ['flat', 'fluffy', 'glass'] as const;
 export const BotMaterial = z.enum(BOT_MATERIALS);
 export type BotMaterial = z.infer<typeof BotMaterial>;
 
+/** Questions a conversation with someone from outside is looked over with, at most. */
+export const EVALUATION_CHECKS_MAX = 8;
+/** Pieces of information taken out of such a conversation, at most. */
+export const EVALUATION_FIELDS_MAX = 8;
+const evaluationId = z.string().regex(/^[a-z0-9]{1,16}$/);
+
+/**
+ * A yes/no question a conversation is looked over with, worded so that yes is what the person
+ * wants to hear of ("Did the bot promise a price or a discount?"). With `notify`, a yes tells them.
+ */
+export const EvaluationCheck = z.object({
+  id: evaluationId,
+  question: z.string().trim().min(1).max(300),
+  notify: z.boolean().default(true),
+});
+export type EvaluationCheck = z.infer<typeof EvaluationCheck>;
+
+/** A piece of information to take out of the conversation, such as the address of an order. */
+export const EvaluationField = z.object({
+  id: evaluationId,
+  name: z.string().trim().min(1).max(40),
+  hint: z.string().trim().max(200).default(''),
+});
+export type EvaluationField = z.infer<typeof EvaluationField>;
+
+/**
+ * How a bot's conversations with people from outside (a WhatsApp contact it answers, a guest on
+ * Discord) are looked over once they go quiet; set by the person, never by a bot.
+ */
+export const BotEvaluation = z
+  .object({
+    checks: z.array(EvaluationCheck).max(EVALUATION_CHECKS_MAX).default([]),
+    fields: z.array(EvaluationField).max(EVALUATION_FIELDS_MAX).default([]),
+  })
+  .refine(
+    (e) => new Set([...e.checks, ...e.fields].map((x) => x.id)).size === e.checks.length + e.fields.length,
+    {
+      message: 'duplicate id',
+    },
+  );
+export type BotEvaluation = z.infer<typeof BotEvaluation>;
+
+/** What a question was answered: `unclear` when the answer was neither. */
+export const EvaluationAnswer = z.enum(['yes', 'no', 'unclear']);
+export type EvaluationAnswer = z.infer<typeof EvaluationAnswer>;
+
+/** One look at a quiet stretch of a conversation, with the questions and fields as they were then. */
+export interface ConversationEvaluation {
+  id: string;
+  botId: string;
+  threadId: string;
+  /** The conversation's title, for the list. */
+  title: string;
+  /** The stretch looked at: from the first to the last message in it. */
+  fromAt: string;
+  throughAt: string;
+  checks: { id: string; question: string; notify: boolean; answer: EvaluationAnswer }[];
+  /** What was taken out; an empty value where the conversation did not say. */
+  fields: { id: string; name: string; value: string }[];
+  /** A question to be told of was answered yes. */
+  flagged: boolean;
+  costUsd: number | null;
+  createdAt: string;
+}
+
 export const Bot = z.object({
   id: Id,
   name: z.string(),
@@ -256,6 +321,10 @@ export const Bot = z.object({
   /** The bot's own spending limits in US dollars, 0 for none. Missing from older servers. */
   dailyLimitUsd: z.number().optional(),
   monthlyLimitUsd: z.number().optional(),
+  /** The most one turn may spend before it stops, in US dollars, 0 for none. Missing from older servers. */
+  turnLimitUsd: z.number().optional(),
+  /** How conversations with people from outside are looked over; null for not at all. Missing from older servers. */
+  evaluation: BotEvaluation.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   /** The person who made the bot (or was given it). Missing from older servers. */
@@ -416,6 +485,10 @@ export const BotCreate = z.object({
   dailyLimitUsd: SpendLimit.default(0),
   /** The most the bot may spend in a calendar month, in US dollars; 0 for no limit of its own. */
   monthlyLimitUsd: SpendLimit.default(0),
+  /** The most one turn may spend before it stops and waits for "go on", in US dollars; 0 for no limit. */
+  turnLimitUsd: SpendLimit.default(0),
+  /** How conversations with people from outside are looked over; null for not at all. */
+  evaluation: BotEvaluation.nullable().default(null),
   /** A document (https) the instructions are kept in; null for instructions written here. */
   instructionsUrl: z
     .string()
@@ -2321,6 +2394,7 @@ export const UsageReport = z.object({
           'routineFix',
           'nextMessage',
           'routineCondition',
+          'evaluation',
         ]),
         calls: z.number().int(),
         costUsd: z.number(),

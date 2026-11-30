@@ -288,7 +288,9 @@ export function notice(qc: QueryClient, e: NoticeEvent) {
       : e.kind === 'error'
         ? t('notify.error', { name })
         : name;
-  show(title, e.text, `${e.kind}:${e.threadId}`, () => openNotice(qc, e));
+  // A review that answered yes waits on no card: answering one there does not take it down.
+  const tag = e.need === 'review' ? `review:${e.threadId}` : `${e.kind}:${e.threadId}`;
+  show(title, e.text, tag, () => openNotice(qc, e));
 }
 
 /** Opens the conversation a notice is about: a room, or the bot's chat at that thread. */

@@ -2560,6 +2560,9 @@ export class TurnManager {
           : {}),
         compactWindow: settings.claudeCompactWindow,
         ...(settings.maxSteps > 0 && { maxSteps: settings.maxSteps }),
+        // The bot's limit for one turn holds across its runs: one that takes over from another
+        // (a new session, the backup model) gets what is left of it.
+        ...(bot.turnLimitUsd && { maxBudgetUsd: Math.max(bot.turnLimitUsd - spent, 0.01) }),
         // The backup only stands in until the limit lifts; it runs plain, without an advisor of its own.
         ...(!backup && advisor),
         prompt,
@@ -2983,6 +2986,12 @@ export class TurnManager {
     }
     if (!outcome.ok && !outcome.text && streamed) outcome.text = streamed;
     if (spent) outcome = { ...outcome, costUsd: (outcome.costUsd ?? 0) + spent };
+    if (!outcome.ok && outcome.spendLimit) {
+      outcome = {
+        ...outcome,
+        message: t('turn.turnSpendLimit', { limit: (bot.turnLimitUsd ?? 0).toFixed(2) }),
+      };
+    }
     // An answer that carries the private token is a wire too (the turn is over, so nothing is
     // refused); `finish` takes the token out of it either way.
     if (!tripped && carriesToken(canaryToken, outcome.text)) await trip({ wire: 'prompt' }, 'reply');
@@ -3135,9 +3144,11 @@ export class TurnManager {
                     : t('turn.stopped')
               : outcome.kind === 'stalled'
                 ? outcome.message
-                : contextFull(outcome)
-                  ? t('turn.contextFull', { message: readableError(outcome.message) })
-                  : t('turn.error', { message: readableError(outcome.message) });
+                : outcome.spendLimit
+                  ? outcome.message
+                  : contextFull(outcome)
+                    ? t('turn.contextFull', { message: readableError(outcome.message) })
+                    : t('turn.error', { message: readableError(outcome.message) });
       const { message: note } = await threads.addMessage({
         threadId: turn.threadId,
         role: outcome.kind === 'interrupted' ? 'system' : 'error',
@@ -3155,6 +3166,8 @@ export class TurnManager {
           ...(retryAt && { retryAt: retryAt.toISOString() }),
           // Out of steps mid-task: the person can tell it to go on from where it stopped.
           ...(outcome.stepLimit && { stepLimit: true }),
+          // Stopped at the bot's limit for one turn: going on is the person's to say.
+          ...(outcome.spendLimit && { spendLimit: true }),
         },
         turnId: turn.id,
       });
