@@ -466,6 +466,11 @@ export const tr = {
   'doctor.repairHint': 'Yalnızca hiçbir şey kaybettirmeyen onarımlar yapılır.',
   'doctor.repair': 'Onar',
   'doctor.repaired': 'Onarıldı',
+  'doctor.exportTitle': 'Hata bildirimi için tanılama',
+  'doctor.exportHint':
+    'Paylaşmadan önce göz atabileceğin tek bir dosya kaydeder. Yalnızca sayılar, sürümler ve durumlar vardır: sohbet, dosya, adres ya da e-posta yoktur.',
+  'doctor.export': 'Tanılamayı dışa aktar',
+  'doctor.exported': 'Tanılama kaydedildi',
   'doctor.repairedMoved': 'Onarıldı; sahipsiz klasörler şuraya taşındı: {path}',
   'about.logs': 'Günlükler',
   'about.logsHint': 'Uygulamanın ve sunucusunun çalışırken yazdıkları; bir sorunu bildirirken işe yarar.',

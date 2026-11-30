@@ -47,3 +47,4 @@ export * from './unused';
 export * from './context-reset';
 export * from './problem-report';
 export * from './message-pages';
+export * from './diagnostics';

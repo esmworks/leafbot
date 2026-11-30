@@ -131,6 +131,23 @@ export async function saveServerFile(path: string, name?: string | null): Promis
 }
 
 /**
+ * Saves text the page already holds (fetched through the same transport as any call, so it works
+ * served by the server and through the tunnel alike). Like `saveServerFile`, it is only ever saved.
+ */
+export function saveText(text: string, name: string): void {
+  const blob = new Blob([text], { type: 'application/octet-stream' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.rel = 'noopener';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), KEEP_MS);
+}
+
+/**
  * Through the tunnel, a link to a path on the server would lead to the website instead. Every such
  * link on the page is caught here and its file saved through the tunnel; links elsewhere are left
  * alone. Returns the function that stops it.

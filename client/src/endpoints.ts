@@ -20,6 +20,7 @@ import type {
   SkillSuggestion,
   SkillSuggestionAccept,
   DoctorCheckId,
+  Diagnostics,
   DoctorReport,
   ReplayResult,
   TaughtStep,
@@ -921,6 +922,7 @@ export function endpoints(send: Transport, base = '') {
       http.post<EmailSettings>(`/api/bots/${botId}/email`, { name }),
     releaseEmail: (botId: string) => http.del<EmailSettings>(`/api/bots/${botId}/email`),
     doctor: () => http.get<DoctorReport>('/api/doctor'),
+    diagnostics: () => http.get<Diagnostics>('/api/diagnostics'),
     repairDoctor: (checks: DoctorCheckId[]) => http.post<DoctorReport>('/api/doctor/repair', { checks }),
     setEmailCodes: (botId: string, on: boolean) =>
       http.put<EmailSettings>(`/api/bots/${botId}/email/codes`, { on }),

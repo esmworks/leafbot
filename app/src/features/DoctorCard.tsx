@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { useFormat } from '@/lib/format';
+import { saveText } from '@/lib/server-files';
 import { cn } from '@/lib/utils';
 import { Card, Row } from './SettingsPage';
 
@@ -30,6 +31,14 @@ export function DoctorCard() {
       toast.success(
         report.movedTo ? t('doctor.repairedMoved', { path: report.movedTo }) : t('doctor.repaired'),
       );
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const exportDiagnostics = useMutation({
+    mutationFn: api.diagnostics,
+    onSuccess: (report) => {
+      saveText(JSON.stringify(report, null, 2), `leafbot-diagnostics-${report.createdAt.slice(0, 10)}.json`);
+      toast.success(t('doctor.exported'));
     },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -91,6 +100,17 @@ export function DoctorCard() {
           </Button>
         </Row>
       )}
+      <Row label={t('doctor.exportTitle')} hint={t('doctor.exportHint')}>
+        <Button
+          size="sm"
+          variant="secondary"
+          className="rounded-full"
+          disabled={exportDiagnostics.isPending}
+          onClick={() => exportDiagnostics.mutate()}
+        >
+          {t('doctor.export')}
+        </Button>
+      </Row>
     </Card>
   );
 }

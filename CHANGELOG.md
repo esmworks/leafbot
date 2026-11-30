@@ -3,6 +3,15 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## Unreleased
+
+### Added
+
+- Settings, About: "Export diagnostics" saves one JSON file to attach to a bug report, for the owner and admins. It
+  holds versions, the system, capability states, counts of bots, people, conversations, routines and turns, failures
+  by kind, queue sizes, the server's own data checks, uptime, memory and CPU, and no conversations, names, files,
+  addresses or emails; a last pass drops any text that looks like a path, URL, email, IP address or secret.
+
 ## 0.11.4 — 2026-11-30
 
 ### Added

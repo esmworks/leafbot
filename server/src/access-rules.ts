@@ -484,6 +484,7 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'PATCH /api/discord': 'admin',
   'DELETE /api/discord': 'admin',
   'GET /api/doctor': 'admin',
+  'GET /api/diagnostics': 'admin',
   'POST /api/doctor/repair': 'admin',
   'GET /api/email': 'admin',
   'POST /api/email/secret': 'admin',
