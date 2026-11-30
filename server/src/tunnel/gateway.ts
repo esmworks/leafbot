@@ -21,6 +21,7 @@ import {
   encodeFrame,
   encodeRt,
   hostProofMessage,
+  ICE_RESTART_FEATURE,
   RtAssembler,
   FRAME,
   MAX_FRAME_PAYLOAD,
@@ -70,6 +71,8 @@ export interface TunnelServing {
   host: string;
   /** The parts of the app this server offers; all of `SERVER_FEATURES` unless told otherwise. */
   features?: readonly string[];
+  /** Whether the WebRTC library restarts ICE on a connection that is up; said to clients as a feature. */
+  iceRestart?: boolean;
 }
 
 export interface GatewayOptions extends TunnelServing {
@@ -329,7 +332,10 @@ class TunnelSession {
         refreshIn,
         sig: sign(null, proof, hostKey).toString('base64url'),
         v: TUNNEL_VERSION,
-        features: [...(this.opts.features ?? SERVER_FEATURES)],
+        features: [
+          ...(this.opts.features ?? SERVER_FEATURES),
+          ...(this.opts.iceRestart ? [ICE_RESTART_FEATURE] : []),
+        ],
       });
       send(this.ctl, { t: 'challenge', nonce: this.nonce });
     } catch (err) {

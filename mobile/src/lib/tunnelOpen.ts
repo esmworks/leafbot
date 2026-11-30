@@ -60,6 +60,9 @@ export async function openServer(
   const peer = await connectPeer({
     relayUrl: RELAY_URL,
     ticket,
+    // A restart of ICE on the open connection asks for its own ticket; `ticket` hands out the two it
+    // asked ahead for the opening first.
+    restartTicket: fetchTicket,
     rtc: {
       RTCPeerConnection: RTCPeerConnection as unknown as typeof globalThis.RTCPeerConnection,
       WebSocket: globalThis.WebSocket,

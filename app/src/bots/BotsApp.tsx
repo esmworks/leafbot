@@ -38,7 +38,8 @@ const kept = desktop?.kept ?? null;
 /** Why a sign-in in the browser did not finish, as the desktop app says it. */
 type SignInFailure = 'expired' | 'rejected' | 'unreachable' | 'failed';
 
-type Problem = 'offline' | 'outdated' | 'access' | 'revoked' | 'busy' | 'failed' | 'hostProof' | 'closed';
+type Problem =
+  'offline' | 'outdated' | 'access' | 'revoked' | 'busy' | 'failed' | 'hostProof' | 'closed' | 'lanOnly';
 
 type View =
   | { at: 'checking' }
@@ -81,6 +82,8 @@ function problemOf(err: unknown, opened: boolean): Problem | 'signIn' | 'account
       return 'busy';
     case 'host-proof':
       return 'hostProof';
+    case 'lan-only':
+      return 'lanOnly';
     default:
       return opened ? 'closed' : 'failed';
   }

@@ -6,6 +6,7 @@ import { schema, type Db } from '../db';
 import { HttpError, newId } from '../util';
 import { AccountLinks } from './links';
 import { TunnelGateway } from './gateway';
+import { RTC_RESTARTS_ICE } from './rtc-datachannel';
 import { SignalClient, type RtcFactory } from './signal';
 import { TicketChecker } from './ticket';
 import { DbTicketStore } from './ticket-store';
@@ -60,9 +61,16 @@ export interface AccountHostState {
   connecting: boolean;
   /** Linked, but this build cannot make WebRTC connections. */
   noWebRtc: boolean;
+  /** "Only this network": connections are taken over the local network alone, never through TURN. */
+  lanOnly: boolean;
 }
 
 const KV_KEY = 'account-host';
+/**
+ * Whether connections are taken over the local network only. Its own key, so linking or unlinking
+ * the server leaves the choice as the owner made it.
+ */
+const LAN_KEY = 'account-host-lan-only';
 
 /** The message a server signs to redeem an install code; the account service checks these exact bytes. */
 export function claimMessage(hostId: string, code: string): Buffer {
@@ -82,6 +90,8 @@ export class AccountHost {
   private signal: SignalClient | null = null;
   private gateway: TunnelGateway | null = null;
   private fetcher: typeof fetch;
+  /** The setting as read when serving started; new connections follow it. */
+  private lan = false;
 
   constructor(
     private deps: {
@@ -120,6 +130,27 @@ export class AccountHost {
       .onConflictDoUpdate({ target: schema.kv.key, set: { value: v } });
   }
 
+  private async readLan(): Promise<boolean> {
+    const [row] = await this.deps.db.select().from(schema.kv).where(eq(schema.kv.key, LAN_KEY)).limit(1);
+    return row?.value === true;
+  }
+
+  /**
+   * Turns "only this network" on or off. Connections already open may run through TURN, so they end
+   * with the change and the devices that can still reach this server open new ones.
+   */
+  async setLanOnly(on: boolean): Promise<AccountHostState> {
+    await this.deps.db
+      .insert(schema.kv)
+      .values({ key: LAN_KEY, value: on })
+      .onConflictDoUpdate({ target: schema.kv.key, set: { value: on } });
+    if (this.signal) {
+      this.stop();
+      await this.start();
+    }
+    return this.state();
+  }
+
   private bind(hostId: string, what: string) {
     return ['account-host', hostId, what];
   }
@@ -134,6 +165,7 @@ export class AccountHost {
       running: Boolean(this.signal?.connected),
       connecting: linked && Boolean(this.signal) && !this.signal?.connected,
       noWebRtc: linked && !this.deps.rtc,
+      lanOnly: await this.readLan(),
     };
   }
 
@@ -370,6 +402,7 @@ export class AccountHost {
     const s = await this.secrets();
     if (!s) return;
     const { config } = this.deps;
+    this.lan = await this.readLan();
     const checker = new TicketChecker({
       issuer: config.issuer,
       hostId: s.hostId,
@@ -389,6 +422,7 @@ export class AccountHost {
       resolve: (claims) => links.resolve(claims),
       host: config.webHost,
       hostKey: s.key,
+      iceRestart: RTC_RESTARTS_ICE,
     });
     this.signal = new SignalClient({
       url: config.relayUrl,
@@ -396,6 +430,7 @@ export class AccountHost {
       rtc: this.deps.rtc,
       gateway: this.gateway,
       onAuthEvent: (ev) => this.gateway?.revoke(ev),
+      lanOnly: () => this.lan,
     });
     this.signal.start();
   }

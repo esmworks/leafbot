@@ -306,6 +306,13 @@ export const TUNNEL_MIN_VERSION = 1;
 export const SERVER_FEATURES = ['computer', 'phone', 'rooms', 'routines', 'dashboards', 'mcp-apps'] as const;
 export type ServerFeature = (typeof SERVER_FEATURES)[number];
 
+/**
+ * Offered by a server whose WebRTC library can restart ICE on a connection that is up. A client tries
+ * a restart only with a server that says so; to any other, a connection that lost its path is closed
+ * and opened anew, as it always was.
+ */
+export const ICE_RESTART_FEATURE = 'ice-restart';
+
 const FeatureName = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
 
 /**

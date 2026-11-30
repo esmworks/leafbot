@@ -186,6 +186,8 @@ export interface AccountHostState {
   /** Linked and started, but the relay has not accepted the server yet. */
   connecting?: boolean;
   noWebRtc: boolean;
+  /** "Only this network": connections are taken over the local network alone. */
+  lanOnly: boolean;
 }
 
 /** The owner signed in to their account from the app, and the server linked to it. */
@@ -638,6 +640,7 @@ export function endpoints(send: Transport, base = '') {
     linkAccountHost: (code: string, name?: string) =>
       http.post<AccountHostState>('/api/account-host', { code, ...(name ? { name } : {}) }),
     unlinkAccountHost: () => http.del<AccountHostState>('/api/account-host'),
+    setAccountHostLanOnly: (on: boolean) => http.post<AccountHostState>('/api/account-host/lan-only', { on }),
     /** Signs the owner in to their account by an emailed code; the server links itself on the way. */
     accountSignInStart: (email: string) => http.post<{ ok: true }>('/api/account-host/email', { email }),
     accountSignInVerify: (email: string, code: string) =>

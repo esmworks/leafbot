@@ -11,6 +11,13 @@ import type { Candidate, RtcConnection, RtcFactory } from './signal';
  * build serves both Node and the desktop app's Electron.
  */
 
+/**
+ * Whether this library restarts ICE on a connection that is up. libdatachannel refuses an offer that
+ * changes the ICE credentials (`tunnel-rtc.test.ts` shows it), so clients are not told they may try.
+ * Turn it on when a newer build takes one, together with that test.
+ */
+export const RTC_RESTARTS_ICE = false;
+
 type Ndc = typeof NodeDataChannel;
 type PeerConnection = InstanceType<Ndc['PeerConnection']>;
 type DataChannel = Parameters<Parameters<PeerConnection['onDataChannel']>[0]>[0];
@@ -179,8 +186,10 @@ function connection(ndc: Ndc, iceServers: IceServer[]): RtcConnection {
         if (over) return reject(new Error('closed'));
         answered = resolve;
         try {
-          remote = offerSdp;
           pc.setRemoteDescription(offerSdp, 'offer');
+          // Only once the library took it: an offer it refuses (a restart with new ICE credentials,
+          // which libdatachannel cannot do) must not change what this connection says it was made with.
+          remote = offerSdp;
           haveOffer = true;
           for (const c of early.splice(0)) add(c);
         } catch (err) {

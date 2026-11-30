@@ -3,7 +3,7 @@ import { SignalClose, type SignalInbound, type SignalOutbound } from '@leafbot/s
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { TunnelChannel, TunnelGateway } from '../src/tunnel/gateway';
-import { SignalClient, type Candidate, type RtcConnection } from '../src/tunnel/signal';
+import { SignalClient, type Candidate, type RtcConnection, type SignalOptions } from '../src/tunnel/signal';
 
 const CID1 = 'conn_000000000001';
 const CID2 = 'conn_000000000002';
@@ -44,6 +44,8 @@ class FakeRtc implements RtcConnection {
   localFingerprint = 'sha-256 AA';
   remoteFingerprint = 'sha-256 BB';
   closed = false;
+  /** Refuses offers after the first, as libdatachannel does one that changes the ICE credentials. */
+  refuseRestart = false;
   candidates: Candidate[] = [];
   offers: string[] = [];
   private cbs = {
@@ -53,8 +55,9 @@ class FakeRtc implements RtcConnection {
   };
   constructor(readonly iceServers: unknown) {}
   async answer(offer: string) {
+    if (this.refuseRestart && this.offers.length > 0) throw new Error('Invalid ICE settings from remote SDP');
     this.offers.push(offer);
-    return `answer-to:${offer}`;
+    return answerWith ?? `answer-to:${offer}`;
   }
   addCandidate(c: Candidate) {
     this.candidates.push(c);
@@ -82,6 +85,9 @@ class FakeRtc implements RtcConnection {
   }
 }
 
+/** What the next answers say, when a test needs them to carry something. */
+let answerWith: string | null = null;
+
 const until = async (cond: () => boolean, ms = 3000) => {
   const end = Date.now() + ms;
   while (!cond()) {
@@ -92,11 +98,12 @@ const until = async (cond: () => boolean, ms = 3000) => {
 
 let cleanup: (() => unknown)[] = [];
 afterEach(async () => {
+  answerWith = null;
   for (const c of cleanup.reverse()) await c();
   cleanup = [];
 });
 
-function setup(r: Awaited<ReturnType<typeof relay>>, now = () => NOW) {
+function setup(r: Awaited<ReturnType<typeof relay>>, now = () => NOW, extra: Partial<SignalOptions> = {}) {
   const rtcs: FakeRtc[] = [];
   const accepted: unknown[] = [];
   const tickets = { n: 0 };
@@ -112,6 +119,7 @@ function setup(r: Awaited<ReturnType<typeof relay>>, now = () => NOW) {
     gateway,
     maxConnections: 2,
     now,
+    ...extra,
   });
   cleanup.push(() => client.stop());
   client.start();
@@ -250,5 +258,171 @@ describe('SignalClient', () => {
     r.sockets.at(-1)!.close(SignalClose.ticketInvalid, 'ticket-invalid');
     await until(() => hellos(r.got).length === 2, 5000);
     expect(hellos(r.got).at(-1)).toEqual({ type: 'hello', role: 'host', ticket: 'host-ticket-2' });
+  });
+  describe('restarting ICE on a connection that is up', () => {
+    const FP = 'sha-256 AB:CD';
+    const offer = (ufrag: string) => `v=0\r\na=ice-ufrag:${ufrag}\r\na=fingerprint:${FP}\r\n`;
+
+    it('keeps the connection when it is refused, and tells the browser', async () => {
+      const r = await relay();
+      cleanup.push(r.close);
+      const { rtcs, client } = setup(r);
+      await until(() => r.got.length > 0);
+      r.welcome();
+      r.say({ type: 'offer', connectionId: CID1, sdp: offer('a') });
+      await until(() => rtcs.length === 1);
+      rtcs[0]!.connect();
+      rtcs[0]!.refuseRestart = true;
+      r.say({ type: 'ice-restart', connectionId: CID1 });
+      r.say({ type: 'offer', connectionId: CID1, sdp: offer('b') });
+      await until(() => r.got.some((m) => m.type === 'bye'));
+      expect(r.got).toContainEqual({ type: 'bye', connectionId: CID1, reason: 'no-restart' });
+      expect(rtcs[0]!.closed).toBe(false);
+      expect(client.size).toBe(1);
+    });
+
+    it('finds the connection again under a new id by the certificate it was made with', async () => {
+      const r = await relay();
+      cleanup.push(r.close);
+      const { rtcs, client } = setup(r);
+      await until(() => r.got.length > 0);
+      r.welcome();
+      r.say({ type: 'offer', connectionId: CID1, sdp: offer('a') });
+      await until(() => rtcs.length === 1);
+      rtcs[0]!.connect();
+      r.say({ type: 'ice-restart', connectionId: CID2 });
+      r.say({ type: 'offer', connectionId: CID2, sdp: offer('b') });
+      await until(() => r.got.filter((m) => m.type === 'answer').length === 2);
+      expect(rtcs.length).toBe(1);
+      expect(rtcs[0]!.offers.length).toBe(2);
+      expect(r.got.at(-1)).toMatchObject({ type: 'answer', connectionId: CID2 });
+      // What the connection finds now goes to the browser by its new id.
+      rtcs[0]!.emitCandidate('candidate:9');
+      await until(() => r.got.some((m) => m.type === 'ice-candidate'));
+      expect(r.got.at(-1)).toMatchObject({ type: 'ice-candidate', connectionId: CID2 });
+      expect(client.size).toBe(1);
+    });
+
+    it('opens a new connection for a browser that made one with the same certificate, without saying it restarts', async () => {
+      const r = await relay();
+      cleanup.push(r.close);
+      const { rtcs, client } = setup(r);
+      await until(() => r.got.length > 0);
+      r.welcome();
+      r.say({ type: 'offer', connectionId: CID1, sdp: offer('a') });
+      await until(() => rtcs.length === 1);
+      rtcs[0]!.connect();
+      // A full rebuild while the old connection is still open: the same certificate, a new id.
+      r.say({ type: 'offer', connectionId: CID2, sdp: offer('b') });
+      await until(() => rtcs.length === 2);
+      expect(rtcs[0]!.offers.length).toBe(1);
+      expect(rtcs[0]!.closed).toBe(false);
+      expect(client.size).toBe(2);
+    });
+
+    it('does not hand a connection to an offer naming another certificate, or one still being set up', async () => {
+      const r = await relay();
+      cleanup.push(r.close);
+      const { rtcs, client } = setup(r);
+      await until(() => r.got.length > 0);
+      r.welcome();
+      r.say({ type: 'offer', connectionId: CID1, sdp: offer('a') });
+      await until(() => rtcs.length === 1);
+      // Not up yet: a second offer with the same certificate is a new connection, restart or not.
+      r.say({ type: 'ice-restart', connectionId: CID2 });
+      r.say({ type: 'offer', connectionId: CID2, sdp: offer('b') });
+      await until(() => rtcs.length === 2);
+      rtcs[0]!.connect();
+      r.say({ type: 'ice-restart', connectionId: CID3 });
+      r.say({ type: 'offer', connectionId: CID3, sdp: 'v=0\r\na=fingerprint:sha-256 FF:FF\r\n' });
+      await until(() => r.got.some((m) => m.type === 'bye'));
+      expect(r.got).toContainEqual({ type: 'bye', connectionId: CID3, reason: 'busy' });
+      expect(client.size).toBe(2);
+    });
+  });
+
+  describe('only this network', () => {
+    const OFFER =
+      'v=0\r\na=candidate:1 1 udp 1 192.168.1.5 5000 typ host\r\na=candidate:2 1 udp 1 203.0.113.9 5000 typ srflx raddr 0.0.0.0 rport 0\r\na=mid:0\r\n';
+
+    it('gives the connection no STUN or TURN servers and only local candidates', async () => {
+      const r = await relay();
+      cleanup.push(r.close);
+      const { rtcs } = setup(r, () => NOW, { lanOnly: () => true });
+      await until(() => r.got.length > 0);
+      r.welcome();
+      r.say({ type: 'offer', connectionId: CID1, sdp: OFFER });
+      await until(() => r.got.some((m) => m.type === 'answer'));
+      expect(rtcs[0]!.iceServers).toEqual([]);
+      expect(rtcs[0]!.offers[0]).toContain('192.168.1.5');
+      expect(rtcs[0]!.offers[0]).not.toContain('203.0.113.9');
+      expect(rtcs[0]!.offers[0]).toContain('a=mid:0');
+
+      for (const c of [
+        'candidate:3 1 udp 1 203.0.113.9 5000 typ srflx',
+        'candidate:4 1 udp 1 10.0.0.2 5000 typ relay',
+        'candidate:5 1 udp 1 8.8.8.8 5000 typ host',
+        'candidate:6 1 udp 1 fe80::1 5000 typ host',
+      ])
+        r.say({ type: 'ice-candidate', connectionId: CID1, candidate: { candidate: c, sdpMid: '0' } });
+      r.say({ type: 'ice-candidate', connectionId: CID1, candidate: null });
+      await until(() => rtcs[0]!.candidates.length === 2);
+      expect(rtcs[0]!.candidates.map((c) => c?.candidate)).toEqual([
+        'candidate:6 1 udp 1 fe80::1 5000 typ host',
+        undefined,
+      ]);
+
+      // Found here: only local ones go to the browser.
+      rtcs[0]!.emitCandidate('candidate:7 1 udp 1 198.51.100.4 5000 typ srflx');
+      rtcs[0]!.emitCandidate('candidate:8 1 udp 1 192.168.1.9 5000 typ host');
+      await until(() => r.got.some((m) => m.type === 'ice-candidate'));
+      const sent = r.got.filter((m) => m.type === 'ice-candidate');
+      expect(sent.length).toBe(1);
+      expect(sent[0]).toMatchObject({ candidate: { candidate: expect.stringContaining('192.168.1.9') } });
+    });
+
+    it('answers with local candidates only', async () => {
+      const r = await relay();
+      cleanup.push(r.close);
+      setup(r, () => NOW, { lanOnly: () => true });
+      await until(() => r.got.length > 0);
+      r.welcome();
+      answerWith =
+        'v=0\r\na=candidate:1 1 udp 1 192.168.1.9 5000 typ host\r\na=candidate:2 1 udp 1 198.51.100.4 5000 typ srflx\r\n';
+      r.say({ type: 'offer', connectionId: CID1, sdp: OFFER });
+      await until(() => r.got.some((m) => m.type === 'answer'));
+      const sent = r.got.find((m) => m.type === 'answer');
+      expect(sent).toMatchObject({ sdp: expect.stringContaining('192.168.1.9') });
+      expect(JSON.stringify(sent)).not.toContain('198.51.100.4');
+    });
+
+    it('gives up a connection that does not come up, saying why, sooner than the usual wait', async () => {
+      const r = await relay();
+      cleanup.push(r.close);
+      const { rtcs, client } = setup(r, () => NOW, { lanOnly: () => true, lanSetupMs: 50 });
+      await until(() => r.got.length > 0);
+      r.welcome();
+      r.say({ type: 'offer', connectionId: CID1, sdp: OFFER });
+      await until(() => r.got.some((m) => m.type === 'bye'));
+      expect(r.got).toContainEqual({ type: 'bye', connectionId: CID1, reason: 'lan-only' });
+      expect(rtcs[0]!.closed).toBe(true);
+      expect(client.size).toBe(0);
+    });
+
+    it('uses the relay’s servers while the setting is off, and follows it for each new connection', async () => {
+      const r = await relay();
+      cleanup.push(r.close);
+      let on = false;
+      const { rtcs } = setup(r, () => NOW, { lanOnly: () => on });
+      await until(() => r.got.length > 0);
+      r.welcome();
+      r.say({ type: 'offer', connectionId: CID1, sdp: OFFER });
+      await until(() => rtcs.length === 1);
+      on = true;
+      r.say({ type: 'offer', connectionId: CID2, sdp: OFFER });
+      await until(() => rtcs.length === 2);
+      expect(rtcs[0]!.iceServers).toEqual([{ urls: ['turn:turn.example'] }]);
+      expect(rtcs[1]!.iceServers).toEqual([]);
+    });
   });
 });

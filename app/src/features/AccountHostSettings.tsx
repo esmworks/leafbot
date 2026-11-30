@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/queries';
@@ -37,6 +38,11 @@ export function AccountHostCard() {
     },
     onError: (e) => toast.error((e as Error).message),
   });
+  const lanOnly = useMutation({
+    mutationFn: (on: boolean) => api.setAccountHostLanOnly(on),
+    onSuccess: (s) => qc.setQueryData(['account-host'], s),
+    onError: (e) => toast.error((e as Error).message),
+  });
   const unlink = useMutation({
     mutationFn: api.unlinkAccountHost,
     onSuccess: (s) => qc.setQueryData(['account-host'], s),
@@ -65,6 +71,18 @@ export function AccountHostCard() {
           >
             <Unlink /> {t('accountHost.unlink')}
           </Button>
+        </Row>
+        <Row label={t('accountHost.lanOnlyLabel')} hint={t('accountHost.lanOnlyHint')}>
+          <Switch
+            checked={state.lanOnly}
+            disabled={lanOnly.isPending}
+            aria-label={t('accountHost.lanOnlyLabel')}
+            onCheckedChange={(on) => {
+              // Open connections end with the change, so it is asked first.
+              if (confirm(t(on ? 'accountHost.lanOnlyConfirmOn' : 'accountHost.lanOnlyConfirmOff')))
+                lanOnly.mutate(on);
+            }}
+          />
         </Row>
       </Card>
     );

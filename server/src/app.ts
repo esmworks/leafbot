@@ -165,6 +165,8 @@ const TUNNEL_REFUSED = new Set([
   '/api/account-host/email',
   '/api/account-host/verify',
   '/api/account-host/name',
+  // Turning it on over the tunnel would end the connection that asked.
+  '/api/account-host/lan-only',
   // Over a tunnel the ticket brings the account's name itself.
   '/api/account-host/account-name',
   // The owner's account would be handed to whoever holds a tunnel; over one, the account makes it.

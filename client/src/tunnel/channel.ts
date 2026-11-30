@@ -17,6 +17,13 @@ export interface Peer {
   readonly localFingerprint: string;
   /** The server's DTLS certificate fingerprint. */
   readonly remoteFingerprint: string;
+  /** Finding a new path after the old one dropped; what waits on the connection should wait too. */
+  readonly recovering?: boolean;
+  /**
+   * The server said it can restart ICE: from now on a path that dropped is restarted before the
+   * connection is given up. Without it a dropped path closes the connection, as ever.
+   */
+  allowRestart?(): void;
   /** Opens a channel; resolves once it is open. */
   open(label: string): Promise<Channel>;
   onClose(cb: () => void): void;

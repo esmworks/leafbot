@@ -365,4 +365,44 @@ describe('linking the server to an account', () => {
     });
     expect(res).toBe(403);
   });
+  it('keeps "only this network" through unlinking, and leaves the choice to the owner on the server’s own page', async () => {
+    const h = host(fakeAccount());
+    await h.link(CODE, 'Office');
+    expect((await h.state()).lanOnly).toBe(false);
+    expect(await h.setLanOnly(true)).toMatchObject({ lanOnly: true });
+    await h.unlink();
+    expect((await h.state()).lanOnly).toBe(true);
+
+    const member = await t.person('mira3', 'member');
+    expect((await member.api('POST', '/api/account-host/lan-only', { on: false })).status).toBe(403);
+    expect((await t.api('POST', '/api/account-host/lan-only', { on: 'yes' })).status).toBe(400);
+    const set = await t.api<{ lanOnly: boolean }>('POST', '/api/account-host/lan-only', { on: false });
+    expect(set.body.lanOnly).toBe(false);
+
+    // Over the tunnel it is refused, even for the owner: turning it on would cut the connection that asked.
+    const res = await new Promise<number>((resolve, reject) => {
+      const req = request(
+        {
+          method: 'POST',
+          path: '/api/account-host/lan-only',
+          headers: { host: 'www.leafbot.app', 'content-type': 'application/json' },
+          createConnection: () =>
+            connectInProcess(t.app.server, {
+              userId: 'owner',
+              accountUserId: 'acct_owner',
+              sessionId: 'sess_owner',
+              connection: 'conn_owner',
+            }),
+        },
+        (r) => {
+          r.resume();
+          resolve(r.statusCode ?? 0);
+        },
+      );
+      req.on('error', reject);
+      req.end(JSON.stringify({ on: true }));
+    });
+    expect(res).toBe(403);
+    expect((await h.state()).lanOnly).toBe(false);
+  });
 });

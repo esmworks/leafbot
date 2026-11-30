@@ -8,6 +8,7 @@ import {
 import type { z } from 'zod';
 import { WebSocket } from 'ws';
 import type { TunnelGateway, TunnelPeer } from './gateway';
+import { localCandidate, localOnlySdp } from './lan';
 
 /** A browser's ICE candidate as it travels through the relay; null means it has no more. */
 export type Candidate = z.infer<typeof IceCandidate>;
@@ -49,6 +50,14 @@ export interface SignalOptions {
   maxConnections?: number;
   /** Unix seconds. */
   now?: () => number;
+  /**
+   * "Only this network": asked as each connection starts. While it is on, a connection gets no STUN
+   * or TURN servers and uses only host candidates on local addresses, so nothing it carries leaves the
+   * local network, not even through the relay's TURN server.
+   */
+  lanOnly?(): boolean;
+  /** How long a connection may take to reach DTLS in "only this network", in ms; for tests. */
+  lanSetupMs?: number;
   /** Opens the WebSocket; tests pass their own. */
   connect?(url: string): WebSocket;
 }
@@ -57,6 +66,12 @@ const MIN_RETRY_MS = 1_000;
 const MAX_RETRY_MS = 60_000;
 /** A connection that does not reach DTLS in this long is given up. */
 const SETUP_TIMEOUT_MS = 30_000;
+/**
+ * In "only this network" a connection that does not reach DTLS in this long is given up with the
+ * reason, as the usual cause is a device on another network, which no candidate pair can fix. Short
+ * enough that the device is told before its own ICE gives up.
+ */
+const LAN_SETUP_TIMEOUT_MS = 10_000;
 const MAX_CONNECTIONS = 32;
 /** A fresh ticket goes to the relay once this share of its window has passed. */
 const REFRESH_AT = 0.6;
@@ -69,6 +84,20 @@ const FRESH_TICKET = new Set<number>([
   SignalClose.timeout,
 ]);
 
+/** One browser's connection: set up (`setup` set) or open and the gateway's. */
+interface Peer {
+  rtc: RtcConnection;
+  setup: NodeJS.Timeout | null;
+  /** The relay's id for the browser; changes when it comes back with a new ticket to restart ICE. */
+  cid: string;
+  /** The DTLS fingerprint the browser's first offer named, which a restart's offer must name too. */
+  fingerprint: string | null;
+  /** Taken in "only this network", whatever the setting is later. */
+  lan: boolean;
+}
+
+const offerFingerprint = (sdp: string) => /^a=fingerprint:(\S+ [0-9A-Fa-f:]+)\s*$/m.exec(sdp)?.[1] ?? null;
+
 /**
  * Keeps the server reachable through the relay: one outgoing WebSocket, opened again with growing
  * pauses when it drops, over which browsers' offers arrive and answers go back. Once a browser's
@@ -79,12 +108,14 @@ export class SignalClient {
   private retry = MIN_RETRY_MS;
   private timer: NodeJS.Timeout | null = null;
   private refreshTimer: NodeJS.Timeout | null = null;
+  /** Ids that said `ice-restart` and are about to offer: only these may take over an open connection. */
+  private restartIntent = new Map<string, NodeJS.Timeout>();
   private stopped = true;
   /** The relay answered `hello` with `welcome` on the open socket, so browsers can reach this server. */
   private welcomed = false;
   private resume: string | null = null;
   private iceServers: IceServer[] = [];
-  private peers = new Map<string, { rtc: RtcConnection; setup: NodeJS.Timeout | null }>();
+  private peers = new Map<string, Peer>();
 
   constructor(private opts: SignalOptions) {}
 
@@ -102,6 +133,8 @@ export class SignalClient {
     this.ws = null;
     this.welcomed = false;
     for (const cid of [...this.peers.keys()]) this.drop(cid);
+    for (const t of this.restartIntent.values()) clearTimeout(t);
+    this.restartIntent.clear();
   }
 
   /** Whether the relay accepted this server on the socket that is open now. */
@@ -217,28 +250,54 @@ export class SignalClient {
       case 'offer': {
         const cid = msg.connectionId;
         if (!cid) return;
-        const p = this.peers.get(cid) ?? this.connectPeer(cid);
+        const restart = this.takeRestart(cid);
+        let p =
+          this.peers.get(cid) ??
+          (restart ? this.restarting(cid, msg.sdp) : null) ??
+          this.connectPeer(cid, msg.sdp);
         if (!p) return this.send({ type: 'bye', connectionId: cid, reason: 'busy' });
+        const sdp = p.lan ? localOnlySdp(msg.sdp) : msg.sdp;
         try {
-          const sdp = await p.rtc.answer(msg.sdp);
-          this.send({ type: 'answer', connectionId: cid, sdp });
+          const answer = await p.rtc.answer(sdp);
+          if (this.peers.get(p.cid) !== p) return;
+          this.send({ type: 'answer', connectionId: p.cid, sdp: p.lan ? localOnlySdp(answer) : answer });
         } catch {
-          this.drop(cid);
+          p = this.peers.get(cid) ?? p;
+          // A connection that is up stays as it is when its restart is refused (the library cannot restart
+          // ICE with new credentials); the browser is told and opens a new one.
+          if (p.setup) this.drop(p.cid);
+          else this.send({ type: 'bye', connectionId: p.cid, reason: 'no-restart' });
         }
         return;
       }
-      case 'ice-candidate':
-        if (msg.connectionId) this.peers.get(msg.connectionId)?.rtc.addCandidate(msg.candidate);
+      case 'ice-candidate': {
+        const p = msg.connectionId ? this.peers.get(msg.connectionId) : undefined;
+        if (!p) return;
+        // The end of candidates (null) passes; anything else outside the local network does not.
+        if (p.lan && msg.candidate && !localCandidate(msg.candidate.candidate)) return;
+        p.rtc.addCandidate(msg.candidate);
         return;
+      }
       case 'bye':
         // Before DTLS the browser gave up; after it, the connection is the gateway's to close.
         if (msg.connectionId && this.peers.get(msg.connectionId)?.setup) this.drop(msg.connectionId, false);
         return;
       // The browser's signalling socket coming and going does not touch its WebRTC connection;
       // an ICE restart arrives as a new offer.
+      case 'ice-restart': {
+        // What follows from this id is a restart of a connection that is up, not a new one: a browser that
+        // opens a new connection with the same certificate must not be taken for one.
+        if (!msg.connectionId) return;
+        const cid = msg.connectionId;
+        clearTimeout(this.restartIntent.get(cid));
+        this.restartIntent.set(
+          cid,
+          setTimeout(() => this.restartIntent.delete(cid), 30_000),
+        );
+        return;
+      }
       case 'peer-joined':
       case 'peer-left':
-      case 'ice-restart':
       case 'host-online':
       case 'host-offline':
       case 'answer':
@@ -247,33 +306,66 @@ export class SignalClient {
     }
   }
 
-  private connectPeer(cid: string) {
+  private takeRestart(cid: string): boolean {
+    const t = this.restartIntent.get(cid);
+    if (!t) return false;
+    clearTimeout(t);
+    this.restartIntent.delete(cid);
+    return true;
+  }
+
+  /**
+   * An offer under an id nobody is known by, from a browser whose connection is up and which came back
+   * with a new ticket (its resume token ran out) to restart ICE: it names the DTLS certificate that
+   * connection was made with. The connection moves to the new id.
+   */
+  private restarting(cid: string, sdp: string): Peer | null {
+    const fp = offerFingerprint(sdp);
+    if (!fp) return null;
+    for (const [old, p] of this.peers) {
+      if (p.setup || p.fingerprint !== fp) continue;
+      this.peers.delete(old);
+      p.cid = cid;
+      this.peers.set(cid, p);
+      return p;
+    }
+    return null;
+  }
+
+  private connectPeer(cid: string, sdp: string): Peer | null {
     if (this.peers.size >= (this.opts.maxConnections ?? MAX_CONNECTIONS)) return null;
-    const rtc = this.opts.rtc({ iceServers: this.iceServers });
-    const setup = setTimeout(() => this.drop(cid), SETUP_TIMEOUT_MS);
-    const p = { rtc, setup: setup as NodeJS.Timeout | null };
+    const lan = this.opts.lanOnly?.() ?? false;
+    const rtc = this.opts.rtc({ iceServers: lan ? [] : this.iceServers });
+    const setup = setTimeout(
+      () => this.drop(p.cid, true, lan ? 'lan-only' : undefined),
+      lan ? (this.opts.lanSetupMs ?? LAN_SETUP_TIMEOUT_MS) : SETUP_TIMEOUT_MS,
+    );
+    const p: Peer = { rtc, setup, cid, fingerprint: offerFingerprint(sdp), lan };
     this.peers.set(cid, p);
-    rtc.onCandidate((candidate) => this.send({ type: 'ice-candidate', connectionId: cid, candidate }));
+    rtc.onCandidate((candidate) => {
+      if (lan && candidate && !localCandidate(candidate.candidate)) return;
+      this.send({ type: 'ice-candidate', connectionId: p.cid, candidate });
+    });
     rtc.onConnected(() => {
-      if (this.peers.get(cid) !== p || !p.setup) return;
+      if (this.peers.get(p.cid) !== p || !p.setup) return;
       clearTimeout(p.setup);
       p.setup = null;
       this.opts.gateway.accept(rtc);
     });
     rtc.onClose(() => {
-      if (this.peers.get(cid) !== p) return;
+      if (this.peers.get(p.cid) !== p) return;
       if (p.setup) clearTimeout(p.setup);
-      this.peers.delete(cid);
+      this.peers.delete(p.cid);
     });
     return p;
   }
 
-  private drop(cid: string, tell = true) {
+  private drop(cid: string, tell = true, reason?: string) {
     const p = this.peers.get(cid);
     if (!p) return;
     if (p.setup) clearTimeout(p.setup);
     this.peers.delete(cid);
     p.rtc.close();
-    if (tell) this.send({ type: 'bye', connectionId: cid });
+    if (tell) this.send({ type: 'bye', connectionId: cid, ...(reason ? { reason } : {}) });
   }
 }

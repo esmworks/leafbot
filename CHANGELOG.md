@@ -52,6 +52,11 @@ version is 0.x, a minor release may change the data format or the API; the serve
   after the switch. Nothing happens where the server's registry address is off. The coding agents page shows
   "Updated to X" or the last error for each added agent, and a "Check for updates" button looks right away. Agents
   found on the PATH are not touched.
+- Settings, Leaf Bot account: "Only this network" (owner only, on the server's own page). While it is on, the server
+  takes connections only from devices on its own network and uses no relay (TURN) servers, so what it carries
+  never leaves that network, not even through Leaf Bot's relay. Devices outside the network cannot connect and are
+  told why. The short setup messages that start a connection still pass through the relay; their content does not.
+  Turning it on or off ends open connections. It cannot be changed through the account's own connection.
 
 ### Changed
 

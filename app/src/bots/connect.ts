@@ -54,7 +54,9 @@ export async function openServer(server: ServerEntry, onEnd: (code: TunnelEndCod
     return t.ticket;
   };
   const tickets = openingTickets(ticket);
-  const peer = await connectPeer({ relayUrl: RELAY_URL, ticket: tickets.forRelay });
+  // A restart of ICE on the open connection asks for its own ticket: `forRelay` asks one ahead for the
+  // proof that a restart has no use for.
+  const peer = await connectPeer({ relayUrl: RELAY_URL, ticket: tickets.forRelay, restartTicket: ticket });
   return Tunnel.open({
     peer,
     device,

@@ -107,7 +107,7 @@ export async function openServer(server: ServerEntry, d: OpenDeps): Promise<Tunn
  * (access taken away, a ticket the server will not take, a server too old, a key that does not
  * match) stays until the sign-in changes, so trying again would only hide it.
  */
-const PASSING = new Set<string>(['closed', 'timeout', 'offline', 'relay', 'failed', 'busy']);
+const PASSING = new Set<string>(['closed', 'timeout', 'offline', 'relay', 'failed', 'busy', 'lan-only']);
 
 export function passing(err: unknown): boolean {
   if (err instanceof TunnelError || err instanceof ConnectError) return PASSING.has(err.code);

@@ -18,6 +18,8 @@ describe('passing', () => {
     for (const code of ['access', 'revoked', 'ticket', 'proof', 'expired', 'host-proof', 'outdated'] as const)
       expect(passing(new TunnelError(code))).toBe(false);
     expect(passing(new ConnectError('revoked'))).toBe(false);
+    // A device off the server's own network stays refused until it is on it: trying again changes nothing.
+    expect(passing(new ConnectError('lan-only'))).toBe(false);
     expect(passing(new AccountError(401, 'unauthorized'))).toBe(false);
     expect(passing(new AccountError(404, 'not_found'))).toBe(false);
     expect(passing(new Error('anything else'))).toBe(false);
