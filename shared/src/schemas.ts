@@ -256,6 +256,8 @@ export const Bot = z.object({
   /** The bot's own spending limits in US dollars, 0 for none. Missing from older servers. */
   dailyLimitUsd: z.number().optional(),
   monthlyLimitUsd: z.number().optional(),
+  /** The most one turn may spend before it stops, in US dollars, 0 for none. Missing from older servers. */
+  turnLimitUsd: z.number().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   /** The person who made the bot (or was given it). Missing from older servers. */
@@ -416,6 +418,8 @@ export const BotCreate = z.object({
   dailyLimitUsd: SpendLimit.default(0),
   /** The most the bot may spend in a calendar month, in US dollars; 0 for no limit of its own. */
   monthlyLimitUsd: SpendLimit.default(0),
+  /** The most one turn may spend before it stops and waits for "go on", in US dollars; 0 for no limit. */
+  turnLimitUsd: SpendLimit.default(0),
   /** A document (https) the instructions are kept in; null for instructions written here. */
   instructionsUrl: z
     .string()

@@ -3,12 +3,17 @@ import type { TurnRequest } from '../src/engine/types';
 
 const frames: { current: unknown[] | 'hang' } = { current: [] };
 type Hook = (input: Record<string, unknown>) => Promise<unknown>;
-const last: { hooks?: Record<string, { hooks: Hook[] }[]>; maxTurns?: number } = {};
+const last: { hooks?: Record<string, { hooks: Hook[] }[]>; maxTurns?: number; maxBudgetUsd?: number } = {};
 vi.mock('@anthropic-ai/claude-agent-sdk', async (real) => ({
   ...(await real<object>()),
-  query: ({ options }: { options: { hooks: Record<string, { hooks: Hook[] }[]>; maxTurns?: number } }) => {
+  query: ({
+    options,
+  }: {
+    options: { hooks: Record<string, { hooks: Hook[] }[]>; maxTurns?: number; maxBudgetUsd?: number };
+  }) => {
     last.hooks = options.hooks;
     last.maxTurns = options.maxTurns;
+    last.maxBudgetUsd = options.maxBudgetUsd;
     // 'hang': a CLI that ignores the interrupt; only closing it ends the stream.
     let close = () => {};
     const closed = new Promise<void>((r) => (close = r));
@@ -231,6 +236,23 @@ describe('Claude API hatası', () => {
     expect(last.maxTurns).toBe(200);
     expect(out).toMatchObject({ ok: false, stepLimit: true });
     if (!out.ok) expect(out.message).toContain('200');
+  });
+
+  it('gives Claude the spending limit of the turn and says so when the turn stops there', async () => {
+    frames.current = [{ type: 'result', subtype: 'error_max_budget_usd', errors: [], total_cost_usd: 0.5 }];
+    const out = await new ClaudeEngine({ credential: async () => null }).run({
+      ...request(),
+      maxBudgetUsd: 0.5,
+    });
+    expect(last.maxBudgetUsd).toBe(0.5);
+    expect(out).toMatchObject({ ok: false, kind: 'engine', costUsd: 0.5, spendLimit: true });
+    expect(out.ok || out.transient).toBeFalsy();
+    if (!out.ok) expect(out.message).toContain('harcama sınırına');
+
+    // Without a limit, the CLI is given none.
+    frames.current = [{ type: 'result', subtype: 'success', is_error: false, result: 'bitti' }];
+    await new ClaudeEngine({ credential: async () => null }).run(request());
+    expect(last.maxBudgetUsd).toBeUndefined();
   });
 
   it('her çerçevede ve her araç başlayıp bittiğinde canlılık işareti verir', async () => {

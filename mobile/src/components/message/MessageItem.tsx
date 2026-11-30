@@ -1015,7 +1015,9 @@ function ErrorRow({ m, retry }: { m: Message; retry: boolean }) {
           </Text>
           {retry ? (
             <View style={styles.buttons}>
-              {m.props.stepLimit === true ? <GoOnButton threadId={m.threadId} /> : null}
+              {m.props.stepLimit === true || m.props.spendLimit === true ? (
+                <GoOnButton threadId={m.threadId} />
+              ) : null}
               <RetryButton messageId={m.id} />
             </View>
           ) : null}

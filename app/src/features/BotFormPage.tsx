@@ -137,6 +137,7 @@ const Form = z
     model: z.string().trim().max(100),
     dailyLimit: z.string().trim().refine(isLimit, 'bot.limitInvalid'),
     monthlyLimit: z.string().trim().refine(isLimit, 'bot.limitInvalid'),
+    turnLimit: z.string().trim().refine(isLimit, 'bot.limitInvalid'),
   })
   .superRefine((f, ctx) => {
     if ((f.engine === 'pi' || f.engine === 'acp') && !f.model)
@@ -178,6 +179,7 @@ function initial(bot?: Bot, start: BotEngine = { engine: 'claude', model: '' }):
     ...modelFields(bot ?? start),
     dailyLimit: bot?.dailyLimitUsd ? String(bot.dailyLimitUsd) : '',
     monthlyLimit: bot?.monthlyLimitUsd ? String(bot.monthlyLimitUsd) : '',
+    turnLimit: bot?.turnLimitUsd ? String(bot.turnLimitUsd) : '',
   };
 }
 
@@ -377,6 +379,7 @@ function BotForm({
         model: f.engine === 'pi' ? `${f.provider}/${f.model}` : f.model,
         dailyLimitUsd: limitUsd(f.dailyLimit),
         monthlyLimitUsd: limitUsd(f.monthlyLimit),
+        turnLimitUsd: limitUsd(f.turnLimit),
       };
       return bot ? api.updateBot(bot.id, body) : api.createBot(body);
     },
@@ -691,7 +694,7 @@ function BotForm({
                   <span className="block text-sm font-medium">{t('bot.spendLimits')}</span>
                   <span className="block text-xs text-muted-foreground">{t('bot.spendLimitsHint')}</span>
                 </span>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 sm:grid-cols-3">
                   <Field label={t('bot.dailyLimit')} error={err.dailyLimit?.message}>
                     <Input
                       {...form.register('dailyLimit')}
@@ -703,6 +706,14 @@ function BotForm({
                   <Field label={t('bot.monthlyLimit')} error={err.monthlyLimit?.message}>
                     <Input
                       {...form.register('monthlyLimit')}
+                      inputMode="decimal"
+                      placeholder="0"
+                      className="rounded-xl tabular-nums"
+                    />
+                  </Field>
+                  <Field label={t('bot.turnLimit')} error={err.turnLimit?.message}>
+                    <Input
+                      {...form.register('turnLimit')}
                       inputMode="decimal"
                       placeholder="0"
                       className="rounded-xl tabular-nums"

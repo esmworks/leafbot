@@ -2349,8 +2349,9 @@ export const en: Catalog<MessageKey> = {
   'bot.archive': 'Archive',
   'bot.spendLimits': 'Spending limit',
   'bot.spendLimitsHint':
-    'Once this bot alone has spent this much, it starts no new work; empty or 0 means no limit. The server’s limits apply as well.',
+    'Once this bot alone has spent this much in a day or a month, it starts no new work. Per turn stops one turn that has spent this much and waits for you to say go on, so a turn that runs on and on cannot spend the whole day; bots on a coding agent do not report what they spend, so it does not stop theirs. Empty or 0 means no limit. The server’s limits apply as well.',
   'bot.dailyLimit': 'Daily ($)',
+  'bot.turnLimit': 'Per turn ($)',
   'bot.monthlyLimit': 'Monthly ($)',
   'bot.spent': 'Spent {day} today, {month} this month',
   'bot.limitInvalid': 'Enter an amount of 0 or more',

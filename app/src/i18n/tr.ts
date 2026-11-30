@@ -2319,8 +2319,9 @@ export const tr = {
   'bot.archive': 'Arşivle',
   'bot.spendLimits': 'Harcama sınırı',
   'bot.spendLimitsHint':
-    'Bu bot yalnız kendi harcamasıyla buraya ulaşınca yeni iş başlatmaz; boş ya da 0 sınır yok demek. Sunucunun sınırları ayrıca geçerli.',
+    'Bu bot yalnız kendi harcamasıyla bir günde ya da ayda buraya ulaşınca yeni iş başlatmaz. Tur başına sınır, bu kadar harcayan tek bir turu durdurur ve "devam et" demeni bekler; böylece uzayıp giden bir tur günün bütün bütçesini harcayamaz. Kodlama ajanıyla çalışan botlar harcamasını bildirmediği için onların turunu durdurmaz. Boş ya da 0 sınır yok demek. Sunucunun sınırları ayrıca geçerli.',
   'bot.dailyLimit': 'Günlük ($)',
+  'bot.turnLimit': 'Tur başına ($)',
   'bot.monthlyLimit': 'Aylık ($)',
   'bot.spent': 'Bugün {day}, bu ay {month} harcadı',
   'bot.limitInvalid': '0 ya da daha büyük bir tutar yaz',

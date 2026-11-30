@@ -152,6 +152,12 @@ export const bots = pgTable('bots', {
   dailyLimitUsd: doublePrecision('daily_limit_usd').notNull().default(0),
   /** The most this bot may spend in a calendar month, in US dollars; 0 for no limit. */
   monthlyLimitUsd: doublePrecision('monthly_limit_usd').notNull().default(0),
+  /**
+   * The most one turn of this bot may spend, in US dollars, before it stops and waits for the person
+   * to say go on; 0 for no limit. Day and month limits only stop the next turn, so a turn that loops
+   * would otherwise spend the whole day's amount before anything stops it.
+   */
+  turnLimitUsd: doublePrecision('turn_limit_usd').notNull().default(0),
   createdAt: created(),
   updatedAt: ts('updated_at').notNull().defaultNow(),
   /** The person who made the bot, or was handed it; they may always change and share it. */

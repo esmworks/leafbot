@@ -7,6 +7,13 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- A bot can have a spending limit per turn beside its daily and monthly ones (Per turn, in the bot's spending
+  limits). The day and month limits only keep the next turn from starting, so a turn that went on and on could spend
+  the whole day's amount first; now a turn that reaches the per-turn amount stops before its next step, says so in
+  the conversation with "Go on from where it stopped", and what it spent counts as usual. A run that takes over from
+  another in the same turn (a new session, the backup model) gets only what is left. Claude and Pi bots hold to it;
+  bots on a coding agent do not report what they spend, so it does not stop theirs. In a WhatsApp chat the bot
+  answers for you, the stopped turn sends the contact nothing.
 - A routine's condition can put a yes/no question to a small model about what a check found: the mails a mail check
   let through, the rows of a table check, an app's answer or a page ("is any of these a complaint?"). The model is
   asked only before a scheduled run and only when the check found something, its answer is kept so a recheck of the
