@@ -302,6 +302,31 @@ describe('the server and the relay’s access events', () => {
     expect((await signIn(w, hostId!, { epoch: 5 })).answer).toMatchObject({ t: 'ok' });
   });
 
+  it('lets people in again when the account lists the server anew after a removal', async () => {
+    const w = await world();
+    const h = w.host();
+    stops.push(() => h.stop());
+    const { hostId } = await h.link(CODE, 'Office');
+    await waitFor(async () => (await h.state()).running);
+    w.say({ type: 'auth-event', epoch: 7 });
+    const kept = async () => {
+      const [row] = await t.services.ctx.db
+        .select()
+        .from(schema.kv)
+        .where(eq(schema.kv.key, `tunnel-epoch:${hostId}`));
+      return (row?.value as { epoch?: number } | undefined)?.epoch;
+    };
+    await waitFor(async () => (await kept()) === 7);
+
+    // The owner removed it in the account and linked it again: the account's counter is back at 0.
+    await h.unlink();
+    expect(await kept()).toBeUndefined();
+    w.account.epoch = 0;
+    await h.link(CODE, 'Office');
+    await waitFor(async () => (await h.state()).running);
+    expect((await signIn(w, hostId!, { epoch: 0 })).answer).toMatchObject({ t: 'ok' });
+  });
+
   /** Proves a connection with a ticket that is already made, for the replay check. */
   async function signInWithTicket(w: Awaited<ReturnType<typeof world>>, ticket: string) {
     const before = w.rtcs.length;

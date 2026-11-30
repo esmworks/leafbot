@@ -57,3 +57,13 @@ export class DbTicketStore implements TicketStore {
       .onConflictDoUpdate({ target: schema.kv.key, set: { value } });
   }
 }
+
+/**
+ * Forgets the access counter kept for `hostId`. The account starts a server it lists anew at 0 (one
+ * the owner removed there and linked again under the same id), so a higher counter kept from before
+ * would refuse every ticket for good; the server learns the account's counter again from its next
+ * ticket of its own. Used ticket ids stay: they are never reused, whatever the counter.
+ */
+export async function forgetEpoch(db: Db, hostId: string): Promise<void> {
+  await db.delete(schema.kv).where(eq(schema.kv.key, epochKey(hostId)));
+}

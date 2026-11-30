@@ -11,7 +11,7 @@ import { TunnelGateway } from './gateway';
 import { RTC_RESTARTS_ICE } from './rtc-datachannel';
 import { SignalClient, type IngressAnswer, type IngressCall, type RtcFactory } from './signal';
 import { TicketChecker } from './ticket';
-import { DbTicketStore } from './ticket-store';
+import { DbTicketStore, forgetEpoch } from './ticket-store';
 
 /** Where this server meets the account service and the relay; each can be set for a test setup. */
 export interface AccountHostConfig {
@@ -223,6 +223,8 @@ export class AccountHost {
     });
     // A new key: connections made under the old one end, and the tunnel starts again with this one.
     this.stop();
+    // The account may list this server anew, with its counter back at 0 (see `forgetEpoch`).
+    await forgetEpoch(this.deps.db, hostId);
     await this.start();
     return this.state();
   }
@@ -234,7 +236,10 @@ export class AccountHost {
   async unlink(): Promise<AccountHostState> {
     const s = await this.read();
     this.stop();
-    if (s) await this.write({ hostId: s.hostId, linked: false });
+    if (s) {
+      await this.write({ hostId: s.hostId, linked: false });
+      await forgetEpoch(this.deps.db, s.hostId);
+    }
     return this.state();
   }
 
