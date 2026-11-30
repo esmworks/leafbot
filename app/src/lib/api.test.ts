@@ -1,5 +1,7 @@
+import type { Tunnel } from '@leafbot/client/tunnel';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError, NoAnswerError, setUnauthorizedHandler } from './api';
+import { setTunnel } from './transport';
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -81,5 +83,23 @@ describe('api', () => {
   it('reports a request that got no answer at all', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
     await expect(api.bots()).rejects.toBeInstanceOf(NoAnswerError);
+  });
+
+  it('reports how much of an upload the server wrote when it goes through the tunnel', async () => {
+    const file = new File([new Uint8Array(1000)], 'big.bin');
+    const fetch = vi.fn((_path: string, init: { onUpload?: (n: number) => void }) => {
+      init.onUpload?.(250);
+      init.onUpload?.(1000);
+      return answer(200, '{"name":"big.bin","path":"p","size":1000}');
+    });
+    setTunnel({ fetch, has: () => true } as unknown as Tunnel);
+    const seen: number[] = [];
+    try {
+      await api.uploadFile('t1', file, { onProgress: (p) => seen.push(p) });
+    } finally {
+      setTunnel(null);
+    }
+    expect(seen).toEqual([0, 0.25, 1, 1]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

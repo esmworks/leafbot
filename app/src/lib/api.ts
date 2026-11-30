@@ -27,7 +27,14 @@ function headersFor(method: string, body: unknown, extra: Record<string, string>
   return { ...headers, ...extra, 'accept-language': useLocale.getState().locale };
 }
 
-async function request<T>(method: string, path: string, body?: unknown, opts: SendOptions = {}): Promise<T> {
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  opts: SendOptions = {},
+  /** Through the tunnel: how many body bytes the server has written so far. */
+  upload?: (sent: number) => void,
+): Promise<T> {
   if (opts.onProgress && body instanceof Blob) return sendFile<T>(method, path, body, opts);
   const hasBody = method !== 'GET' && method !== 'DELETE';
   const headers = headersFor(method, body, opts.headers);
@@ -43,6 +50,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Se
       body: payload,
       ...(opts.keepalive && { keepalive: true }),
       ...(opts.signal && { signal: opts.signal }),
+      ...(upload && { onUpload: upload }),
     });
     text = await res.text();
   } catch (err) {
@@ -66,11 +74,12 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Se
  * 1) and can be called off with `signal`; fetch can do neither for an upload.
  */
 function sendFile<T>(method: string, path: string, file: Blob, opts: SendOptions): Promise<T> {
-  // Through the tunnel the file goes as one request; how much has gone up is known only at the end.
+  // Through the tunnel the file goes up a piece at a time, and the server reports what it has written.
   if (viaTunnel()) {
     opts.onProgress?.(0);
     const { onProgress, ...rest } = opts;
-    return request<T>(method, path, file, rest).then((v) => {
+    const report = (sent: number) => onProgress?.(file.size > 0 ? Math.min(1, sent / file.size) : 1);
+    return request<T>(method, path, file, rest, report).then((v) => {
       onProgress?.(1);
       return v;
     });

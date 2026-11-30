@@ -8,10 +8,12 @@ import {
   FRAME,
   MAX_FRAME_PAYLOAD,
   MAX_STREAMS,
+  RESET_INTEGRITY,
   ResponseHead,
   STREAM_WINDOW,
   type RequestHead,
 } from '@leafbot/shared/tunnel';
+import { Sha256, sameBytes } from '@leafbot/shared/sha256';
 import type { Channel } from './channel';
 
 /** What the server answered, with the body still arriving. */
@@ -38,10 +40,21 @@ interface Stream {
   /** Resolves a sender waiting for the window or the channel's buffer. */
   wake: (() => void) | null;
   done: boolean;
+  /** Over the response bytes received so far; checked against the sender's DIGEST at END. */
+  hash: Sha256;
+  digest: Uint8Array | null;
+  /** Over the request bytes sent; its digest goes just before END. */
+  sent: Sha256;
+  /** Request bytes the server reported written, and who wants to know. */
+  uploaded: number;
+  onUpload: ((uploaded: number) => void) | undefined;
 }
 
 /** A request failed before or while its answer came: no answer, a reset, or a closed channel. */
 export class TunnelRequestError extends Error {}
+
+/** A body arrived whole but does not match the SHA-256 its sender gave: some byte changed on the way. */
+export class TunnelIntegrityError extends TunnelRequestError {}
 
 /**
  * Requests over the `http` channel, each a numbered stream (`shared/src/tunnel.ts`). Both ways keep
@@ -53,7 +66,14 @@ export class HttpStreams {
   private next = 1;
   private over = false;
 
-  constructor(private ch: Channel) {
+  /**
+   * `window` is how much of a request body may be unreported by the server: the larger one only
+   * to a server that offers `TRANSFER_FEATURE`, which accepts it.
+   */
+  constructor(
+    private ch: Channel,
+    private window = STREAM_WINDOW,
+  ) {
     ch.onMessage((m) => {
       if (typeof m !== 'string') this.frame(m);
     });
@@ -135,17 +155,33 @@ export class HttpStreams {
       case FRAME.DATA:
         if (!s.controller || s.ended) return this.reset(f.stream, s);
         s.queue.push(f.payload.slice());
+        s.hash.update(f.payload);
         return this.feed(f.stream, s);
+      case FRAME.DIGEST:
+        if (f.payload.byteLength === 32) s.digest = f.payload.slice();
+        return;
       case FRAME.END:
         if (!s.controller) return this.end(f.stream, s, new TunnelRequestError('no response'));
+        if (s.digest && !sameBytes(s.hash.digest(), s.digest)) {
+          this.out(FRAME.RESET, f.stream, new Uint8Array([RESET_INTEGRITY]));
+          return this.end(f.stream, s, new TunnelIntegrityError('integrity'));
+        }
         s.ended = true;
         return this.feed(f.stream, s);
       case FRAME.RESET:
-        return this.end(f.stream, s, new TunnelRequestError('reset'));
+        return this.end(
+          f.stream,
+          s,
+          f.payload[0] === RESET_INTEGRITY
+            ? new TunnelIntegrityError('integrity')
+            : new TunnelRequestError('reset'),
+        );
       case FRAME.ACK: {
         const n = decodeAck(f.payload);
         if (n === null) return;
         s.inflight = Math.max(0, s.inflight - n);
+        s.uploaded += n;
+        s.onUpload?.(s.uploaded);
         this.wakeUp(s);
         return;
       }
@@ -204,11 +240,13 @@ export class HttpStreams {
   /**
    * Sends one request. Resolves when the server's answer begins; its body is read as it arrives. A
    * body is sent within the window, a frame at a time, waiting while the channel's buffer is full.
+   * `onUpload` hears how many body bytes the server has written so far, as it reports them.
    */
   request(
     head: RequestHead,
     body: ReadableStream<Uint8Array> | Uint8Array | null,
     signal?: AbortSignal,
+    onUpload?: (uploaded: number) => void,
   ): Promise<TunnelResponse> {
     if (this.over) return Promise.reject(new TunnelRequestError('channel closed'));
     if (this.streams.size >= MAX_STREAMS) return Promise.reject(new TunnelRequestError('too many requests'));
@@ -226,6 +264,11 @@ export class HttpStreams {
         inflight: 0,
         wake: null,
         done: false,
+        hash: new Sha256(),
+        digest: null,
+        sent: new Sha256(),
+        uploaded: 0,
+        onUpload,
       };
       this.streams.set(id, s);
       if (signal) {
@@ -244,7 +287,7 @@ export class HttpStreams {
   }
 
   private async room(s: Stream, need: number) {
-    while (!s.done && (s.inflight + need > STREAM_WINDOW || this.ch.bufferedAmount >= BUFFER_HIGH)) {
+    while (!s.done && (s.inflight + need > this.window || this.ch.bufferedAmount >= BUFFER_HIGH)) {
       await new Promise<void>((r) => {
         s.wake = r;
       });
@@ -270,12 +313,16 @@ export class HttpStreams {
           void reader?.cancel();
           return;
         }
-        this.out(FRAME.DATA, id, pending.subarray(0, n));
+        const part = pending.subarray(0, n);
+        s.sent.update(part);
+        this.out(FRAME.DATA, id, part);
         s.inflight += n;
         pending = pending.subarray(n);
       }
     }
-    if (!s.done) this.out(FRAME.END, id);
+    if (s.done) return;
+    this.out(FRAME.DIGEST, id, s.sent.digest());
+    this.out(FRAME.END, id);
   }
 
   destroy(err: Error = new TunnelRequestError('closed')) {
@@ -294,6 +341,13 @@ export interface RawRequest {
   headers?: Record<string, string>;
   body?: Uint8Array | null;
   signal?: AbortSignal | undefined;
+  /** Hears how many body bytes the server has written so far. */
+  onUpload?: ((uploaded: number) => void) | undefined;
+}
+
+/** What `tunnelFetch` takes beyond a `fetch`: a way to hear how much of the request body went up. */
+export interface TunnelFetchInit extends RequestInit {
+  onUpload?: ((uploaded: number, total: number | null) => void) | undefined;
 }
 
 function checkPath(input: string) {
@@ -321,6 +375,7 @@ export async function tunnelRequest(
     { method, path: url.pathname + url.search, headers, ...bodyLength(method, body) },
     body,
     init.signal ?? undefined,
+    init.onUpload,
   );
   if (res.status < 200 || NULL_BODY.has(res.status) || method === 'HEAD') {
     void res.body.cancel();
@@ -349,25 +404,41 @@ function emptyBody(): ReadableStream<Uint8Array> {
 export async function tunnelFetch(
   http: () => Promise<HttpStreams>,
   input: string,
-  init: RequestInit = {},
+  init: TunnelFetchInit = {},
 ): Promise<Response> {
   checkPath(input);
+  const { onUpload, ...rest } = init;
+  // A file goes up as it is read, not copied whole into memory first.
+  const file = rest.body instanceof Blob ? rest.body : null;
   // A Request reads every body type (string, Blob, FormData, URLSearchParams) and sets its type.
-  const req = new Request(`http://tunnel.invalid${input}`, init);
+  const req = new Request(`http://tunnel.invalid${input}`, file ? { ...rest, body: null } : rest);
   const method = req.method.toUpperCase() as RequestHead['method'];
   const headers: Record<string, string> = {};
   req.headers.forEach((v, k) => {
     headers[k] = v;
   });
-  let body: Uint8Array | null = null;
-  if (method !== 'GET' && method !== 'HEAD' && req.body) body = new Uint8Array(await req.arrayBuffer());
+  let body: ReadableStream<Uint8Array> | Uint8Array | null = null;
+  let length: number | undefined;
+  if (method !== 'GET' && method !== 'HEAD') {
+    if (file) {
+      body = file.stream() as ReadableStream<Uint8Array>;
+      length = file.size;
+      if (file.type && !headers['content-type']) headers['content-type'] = file.type;
+    } else if (req.body) body = new Uint8Array(await req.arrayBuffer());
+  }
   const url = new URL(req.url);
   const res = await (
     await http()
   ).request(
-    { method, path: url.pathname + url.search, headers, ...bodyLength(method, body) },
+    {
+      method,
+      path: url.pathname + url.search,
+      headers,
+      ...(length === undefined ? bodyLength(method, body as Uint8Array | null) : { length }),
+    },
     body,
     init.signal ?? undefined,
+    onUpload && ((n) => onUpload(n, length ?? (body instanceof Uint8Array ? body.byteLength : null))),
   );
   if (res.status < 200 || NULL_BODY.has(res.status) || method === 'HEAD') {
     void res.body.cancel();

@@ -1,4 +1,12 @@
-import { createPublicKey, randomBytes, sign, type KeyObject } from 'node:crypto';
+import {
+  createHash,
+  createPublicKey,
+  randomBytes,
+  sign,
+  timingSafeEqual,
+  type Hash,
+  type KeyObject,
+} from 'node:crypto';
 import {
   request,
   type ClientRequest,
@@ -28,9 +36,10 @@ import {
   MAX_RT_CHANNELS,
   MAX_STREAMS,
   RequestHead,
+  RESET_INTEGRITY,
   SERVER_FEATURES,
   TUNNEL_VERSION,
-  STREAM_WINDOW,
+  STREAM_WINDOW_LARGE as STREAM_WINDOW,
   type CtlToClient,
   type ResponseHead,
   type TunnelDenial,
@@ -440,6 +449,11 @@ interface Stream {
   queue: Buffer[];
   ended: boolean;
   done: boolean;
+  /** Over the request bytes received, and the digest the browser sent for them. */
+  hashIn: Hash;
+  digestIn: Buffer | null;
+  /** Over the response bytes read from the app; its digest goes just before END. */
+  hashOut: Hash;
 }
 
 /** Requests over the `http` channel, each a numbered stream, each handed to the app as a real request. */
@@ -465,7 +479,7 @@ class HttpStreams {
     if (!this.over) this.ch.send(encodeFrame(type, id, payload));
   }
 
-  private reset(id: number) {
+  private reset(id: number, reason?: number) {
     const s = this.streams.get(id);
     this.streams.delete(id);
     if (s) {
@@ -473,7 +487,7 @@ class HttpStreams {
       s.req.destroy();
       s.res?.destroy();
     }
-    this.out(FRAME.RESET, id);
+    this.out(FRAME.RESET, id, reason === undefined ? undefined : new Uint8Array([reason]));
   }
 
   private frame(data: Uint8Array) {
@@ -487,6 +501,7 @@ class HttpStreams {
       case FRAME.DATA:
         if (!s) return;
         s.received += f.payload.byteLength;
+        s.hashIn.update(f.payload);
         // More than the declared body would reach the app as the start of another request.
         if (s.declared !== null && s.received > s.declared) return this.reset(f.stream);
         // The browser may not send more than the window ahead of what was written.
@@ -500,8 +515,16 @@ class HttpStreams {
           }
         });
         return;
+      case FRAME.DIGEST:
+        if (s && f.payload.byteLength === 32) s.digestIn = Buffer.from(f.payload);
+        return;
       case FRAME.END:
         if (!s) return;
+        // A body some byte of which changed on the way is never handed to the app as complete.
+        if (s.digestIn) {
+          const mine = s.hashIn.digest();
+          if (!timingSafeEqual(mine, s.digestIn)) return this.reset(f.stream, RESET_INTEGRITY);
+        }
         // A body shorter than declared would leave the app waiting for the rest.
         if (s.declared !== null && s.received !== s.declared) return this.reset(f.stream);
         s.req.end();
@@ -564,6 +587,9 @@ class HttpStreams {
       queue: [],
       ended: false,
       done: false,
+      hashIn: createHash('sha256'),
+      digestIn: null,
+      hashOut: createHash('sha256'),
     };
     this.streams.set(id, s);
     req.on('error', () => {
@@ -583,6 +609,7 @@ class HttpStreams {
       this.out(FRAME.RESPONSE, id, new TextEncoder().encode(json));
       res.on('data', (chunk: Buffer) => {
         if (s.done) return;
+        s.hashOut.update(chunk);
         s.queue.push(chunk);
         this.pump(id, s);
       });
@@ -614,6 +641,7 @@ class HttpStreams {
     if (s.ended) {
       s.done = true;
       this.streams.delete(id);
+      this.out(FRAME.DIGEST, id, s.hashOut.digest());
       this.out(FRAME.END, id);
       return;
     }

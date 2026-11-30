@@ -4,13 +4,22 @@ import {
   hostProofMessage,
   ICE_RESTART_FEATURE,
   proofMessage,
+  STREAM_WINDOW_LARGE,
+  TRANSFER_FEATURE,
   TUNNEL_MIN_VERSION,
   type CtlToServer,
   type TunnelDenial,
 } from '@leafbot/shared/tunnel';
 import type { Channel, Peer } from './channel';
 import { randomB64url, verifyHost, type DeviceKey } from './device';
-import { HttpStreams, tunnelFetch, tunnelRequest, type RawRequest, type TunnelResponse } from './http';
+import {
+  HttpStreams,
+  tunnelFetch,
+  tunnelRequest,
+  type RawRequest,
+  type TunnelFetchInit,
+  type TunnelResponse,
+} from './http';
 import { RtSocket } from './rt';
 
 /**
@@ -269,7 +278,9 @@ export class Tunnel {
         return this.streams();
       });
     }
-    const opening = this.opts.peer.open(CHANNEL.http).then((ch) => new HttpStreams(ch));
+    const opening = this.opts.peer
+      .open(CHANNEL.http)
+      .then((ch) => new HttpStreams(ch, this.has(TRANSFER_FEATURE) ? STREAM_WINDOW_LARGE : undefined));
     this.http = opening;
     opening.catch(() => {
       if (this.http === opening) this.http = null;
@@ -278,7 +289,7 @@ export class Tunnel {
   }
 
   /** A request to a path on the server, answered over the tunnel. */
-  fetch(path: string, init?: RequestInit): Promise<Response> {
+  fetch(path: string, init?: TunnelFetchInit): Promise<Response> {
     return tunnelFetch(() => this.streams(), path, init);
   }
 
