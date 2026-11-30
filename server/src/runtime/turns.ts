@@ -1614,7 +1614,10 @@ export class TurnManager {
     // A turn another bot's run handed over (a request, an answer, a room member naming it) comes
     // with what that run had read; so does a person's message carrying someone else's words.
     let reads: OutsideTrigger | null = routineRun?.trigger ?? turn.outside ?? null;
+    // Whether a mail was among it, whatever came first: the reply rule of `memory_write` asks.
+    let mailRead = reads === 'email';
     const note = (x: OutsideTrigger | null | undefined) => {
+      if (x === 'email') mailRead = true;
       if (x && !reads) reads = x;
     };
     if (turn.source === 'user') {
@@ -1653,6 +1656,7 @@ export class TurnManager {
     };
     /** A tool brought outside text into the run: from here on it is read. */
     const readOutside = async (x: OutsideTrigger) => {
+      if (x === 'email') mailRead = true;
       if (reads) return;
       reads = x;
       await persist().catch((err) => console.warn('outside mark', err));
@@ -1739,6 +1743,7 @@ export class TurnManager {
         // Claude keeps its plan with its own to-do tool; other engines get this one.
         plan: bot.engine === 'pi' ? (items) => showPlan(items) : undefined,
         outside: () => reads,
+        mailRead: () => mailRead,
         readOutside,
         whatsappOwner,
         whatsappReader: whatsappOwner === person && (await this.services.routines.whatsappBots()).has(bot.id),
@@ -1915,6 +1920,7 @@ export class TurnManager {
           ...marked,
           handler: async (args: Record<string, unknown>) => {
             const r = await marked.handler(args);
+            if (x.mail) mailRead = true;
             noteSource(source ?? t(`outside.trigger.${kind!}`));
             if (kind) await readOutside(kind);
             return r;

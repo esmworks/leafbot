@@ -38,6 +38,7 @@ import {
   type BotLevel,
   type EngineKind,
   type Memory,
+  MemoryKind,
   outsideIn,
   problemReport,
   REPORT_LIMITS,
@@ -82,7 +83,14 @@ import { dashboardTools } from './dashboards';
 import { tableTools } from './tables';
 import { ticketTools } from './tickets';
 import { FollowUpsFull, MAX_OPEN_FOLLOW_UPS, readMoment } from '../services/follow-ups';
-import { placeOf, ROOM_NOTES_PER_PLACE, sourceOf } from '../services/memory';
+import {
+  MAX_LINKS,
+  noteAddress,
+  placeOf,
+  ROOM_NOTES_PER_PLACE,
+  sourceOf,
+  type NoteView,
+} from '../services/memory';
 import { FLAGS_PER_TURN, OPEN_FLAGS_PER_BOT } from '../services/memory-flags';
 import { redactSecrets } from '../services/secrets';
 import { NO_CARDS } from '../services/cards';
@@ -711,6 +719,19 @@ export type ToolName =
   | 'call_status'
   | 'call_stop';
 
+/** What a note is about and how it stands, as a bot reads it beside the note's owner: ` · person · stale`. */
+export function noteKindLabel(m: Pick<Memory, 'kind' | 'state'>, t: T): string {
+  if (!m.kind) return '';
+  return ` · ${t(`tool.memoryKind.${m.kind}`)}${m.state ? ` · ${t(`tool.memoryState.${m.state}`)}` : ''}`;
+}
+
+/** The notes tied to one, as a bot reads them after it: their ids and the start of their words. */
+export function tiedLine(tied: Memory[] | undefined, t: T): string {
+  if (!tied?.length) return '';
+  const shown = tied.slice(0, 5).map((m) => `[${m.id}] ${truncate(m.content, 60)}`);
+  return ` (${t('tool.memoryTied')}: ${shown.join('; ')}${tied.length > 5 ? '; …' : ''})`;
+}
+
 /**
  * Puts questions to the person on a card in the turn's conversation and waits for the answers,
  * one per question. Used by ask_user and by a connection that asks something during a call.
@@ -787,6 +808,8 @@ export class ToolFactory {
     outside?: () => OutsideTrigger | null;
     /** Tells the turn a tool showed it outside text. */
     readOutside?: (kind: OutsideTrigger) => Promise<void>;
+    /** Whether the turn has read a mail so far: the person's mailbox, the bot's own, or one handed over. */
+    mailRead?: () => boolean;
     /** Who linked WhatsApp; a turn working for them gets its chats and drafts. */
     whatsappOwner?: string | null;
     /** Whether a routine of the bot reads WhatsApp chats. */
@@ -957,6 +980,56 @@ export class ToolFactory {
       return new Map(
         all.filter((b) => b.id === bot.id || (!b.isManager && editable.has(b.id))).map((b) => [b.id, b.name]),
       );
+    };
+    /** What the reply rule found in the person's sent mail this turn, by address or `@domain`. */
+    const wroteCache = new Map<string, boolean>();
+    /** Whose notes this turn's searches reach, for the ties a note names or shows. */
+    const noteView = async (): Promise<NoteView> => ({
+      botIds: [...(await memoryOwners()).keys()],
+      userId: own,
+      place: await place(),
+      common: !guest && !opts.contact,
+    });
+    /** The ids among `links` this turn cannot read; a tie to one is refused, not kept. */
+    const unseenLinks = async (links: string[]) => {
+      const seen = await s.memory.seen(links, await noteView());
+      return links.filter((id) => !seen.has(id));
+    };
+    /**
+     * The reply rule. A note about a person or an organisation written in a turn that read a mail
+     * is kept only when the person ever wrote to them: to that address, or to anyone at that
+     * domain. Otherwise unanswered cold mail fills the memory with people the person never dealt
+     * with. What counts as writing: a mail in the Sent mail of a mailbox the bot reaches for the
+     * person, or the address in the person's own words in this turn. Nothing to look in (the bot's
+     * own address, which sends nothing; a room of several people) keeps the note out too. The
+     * answer is what the bot hears when the note is refused; null when it may be written.
+     */
+    const replyRule = async (kind: MemoryKind, given: string | undefined): Promise<string | null> => {
+      if ((kind !== 'person' && kind !== 'org') || !opts.mailRead?.()) return null;
+      const address = given?.trim() ? noteAddress(kind, given) : null;
+      if (!address)
+        return t(kind === 'person' ? 'tool.memoryReplyNeedsAddress' : 'tool.memoryReplyNeedsDomain');
+      const to = kind === 'person' ? address : `@${address}`;
+      // Only a turn the person started has their own words in it: a routine's instruction or a
+      // mail handed over carries the sender's address without the person having said anything.
+      if (turn.source === 'user') {
+        const words = await this.ctx.db
+          .select({ text: schema.messages.text, props: schema.messages.props })
+          .from(schema.messages)
+          .where(and(eq(schema.messages.turnId, turn.id), eq(schema.messages.role, 'user')));
+        const said = words.some(
+          (m) =>
+            !outsideIn((m.props ?? {}) as Record<string, unknown>) && m.text.toLowerCase().includes(address),
+        );
+        if (said) return null;
+      }
+      // A run going through an inbox asks about the same senders again: each is looked up once.
+      let wrote = wroteCache.get(to);
+      if (wrote === undefined) {
+        wrote = !opts.shared && (await s.connections.wroteTo(bot.id, own, to, signal));
+        wroteCache.set(to, wrote);
+      }
+      return wrote ? null : t('tool.memoryReplyCold', { to: address });
     };
     /**
      * Asks the person on a card in this conversation, at every permission level; true when they
@@ -2268,8 +2341,8 @@ export class ToolFactory {
       ),
       def(
         'memory_search',
-        { query: z.string().optional(), bot: z.string().optional() },
-        async ({ query, bot: botRef }) => {
+        { query: z.string().optional(), bot: z.string().optional(), kind: MemoryKind.optional() },
+        async ({ query, bot: botRef, kind }) => {
           const owners = await memoryOwners();
           let ids = [...owners.keys()];
           if (botRef?.trim()) {
@@ -2285,8 +2358,10 @@ export class ToolFactory {
             !botRef?.trim(),
             await place(),
             !guest && !opts.contact,
+            kind,
           );
           if (!found.length) return t('tool.notFound');
+          const ties = await s.memory.ties(found, await noteView());
           const whose = (m: Memory) =>
             m.scope === 'user'
               ? t('tool.scopeUser')
@@ -2300,7 +2375,7 @@ export class ToolFactory {
           return found
             .map(
               (m) =>
-                `- [${m.id}] (${whose(m)}${m.site ? ` · ${m.site}` : ''}) ${m.unverified ? `${t('prompt.unverifiedNote')} ` : ''}${m.content}${m.sourceUrl ? ` (${t('tool.memorySource', { url: m.sourceUrl })})` : ''}${m.validUntil ? ` (${t('tool.memoryUntil', { date: m.validUntil })})` : ''}`,
+                `- [${m.id}] (${whose(m)}${m.site ? ` · ${m.site}` : ''}${noteKindLabel(m, t)}) ${m.unverified ? `${t('prompt.unverifiedNote')} ` : ''}${m.content}${m.address ? ` <${m.address}>` : ''}${m.sourceUrl ? ` (${t('tool.memorySource', { url: m.sourceUrl })})` : ''}${m.validUntil ? ` (${t('tool.memoryUntil', { date: m.validUntil })})` : ''}${tiedLine(ties.get(m.id), t)}`,
             )
             .join('\n');
         },
@@ -2314,8 +2389,11 @@ export class ToolFactory {
           site: z.string().max(253).optional(),
           from: z.string().max(2000).optional(),
           until: z.string().max(40).optional(),
+          kind: MemoryKind.optional(),
+          email: z.string().max(320).optional(),
+          links: z.array(z.string().max(64)).max(MAX_LINKS).optional(),
         },
-        async ({ content, scope, site, from, until }) => {
+        async ({ content, scope, site, from, until, kind, email, links }) => {
           const sourceUrl = from?.trim() ? sourceAddress(from) : null;
           if (sourceUrl === undefined) return t('tool.memoryBadSource', { from: from! });
           const validUntil = until === undefined ? null : noteUntil(until, await zone());
@@ -2331,6 +2409,18 @@ export class ToolFactory {
           }
           if (team && scope === 'user') return t('tool.memoryTeamPersonal');
           if (guest && scope === 'bot') return t('tool.memoryGuest');
+          let address: string | null = null;
+          if (email?.trim()) {
+            if (kind !== 'person' && kind !== 'org') return t('tool.memoryAddressNeedsKind');
+            address = noteAddress(kind, email);
+            if (!address) return t(kind === 'person' ? 'tool.memoryBadAddress' : 'tool.memoryBadDomain');
+          }
+          if (kind) {
+            const refused = await replyRule(kind, email);
+            if (refused) return refused;
+          }
+          const unseen = links?.length ? await unseenLinks(links) : [];
+          if (unseen.length) return t('tool.memoryBadLinks', { ids: unseen.join(', ') });
           if (scope === 'common') {
             if (guest || opts.contact) return t('tool.memoryGuest');
             const clean = redactSecrets(content, t('memory.redacted'));
@@ -2371,6 +2461,9 @@ export class ToolFactory {
             validUntil,
             // Outside text in the conversation may be what the note repeats: it reaches bots as data.
             unverified: !!reads(),
+            kind: kind ?? null,
+            links: links ?? [],
+            address,
           });
           await journal({
             kind: 'memory',
@@ -2400,8 +2493,11 @@ export class ToolFactory {
           content: z.string().trim().min(1).max(2000),
           from: z.string().max(2000).optional(),
           until: z.string().max(40).optional(),
+          kind: MemoryKind.or(z.literal('none')).optional(),
+          email: z.string().max(320).optional(),
+          links: z.array(z.string().max(64)).max(MAX_LINKS).optional(),
         },
-        async ({ id, content, from, until }) => {
+        async ({ id, content, from, until, kind, email, links }) => {
           const sourceUrl = from?.trim() ? sourceAddress(from) : null;
           if (sourceUrl === undefined) return t('tool.memoryBadSource', { from: from! });
           // Left out, the note keeps its date; an empty answer takes it away.
@@ -2431,6 +2527,27 @@ export class ToolFactory {
           }
           // The bot's notes reach everyone who uses it; a stranger with no account here moves none.
           if (guest && m.scope === 'bot') return t('tool.memoryGuest');
+          const nextKind = kind === undefined ? (m.kind ?? null) : kind === 'none' ? null : kind;
+          let address: string | null | undefined;
+          // A person made an organisation keeps their domain; a project, or a plain fact, keeps no address.
+          if (email === undefined && nextKind !== (m.kind ?? null) && m.address)
+            address = nextKind === 'person' || nextKind === 'org' ? noteAddress(nextKind, m.address) : null;
+          if (email !== undefined) {
+            if (!email.trim()) address = null;
+            else if (nextKind !== 'person' && nextKind !== 'org') return t('tool.memoryAddressNeedsKind');
+            else {
+              address = noteAddress(nextKind, email);
+              if (!address)
+                return t(nextKind === 'person' ? 'tool.memoryBadAddress' : 'tool.memoryBadDomain');
+            }
+          }
+          // A plain fact made into a person or an organisation is a new such note: the reply rule holds.
+          if (nextKind && nextKind !== m.kind) {
+            const refused = await replyRule(nextKind, email ?? m.address ?? undefined);
+            if (refused) return refused;
+          }
+          const unseen = links?.length ? await unseenLinks(links) : [];
+          if (unseen.length) return t('tool.memoryBadLinks', { ids: unseen.join(', ') });
           const clean = redactSecrets(content, t('memory.redacted'));
           // Written against the version read above, so a change made meanwhile is not written over.
           try {
@@ -2443,6 +2560,9 @@ export class ToolFactory {
                 ...(validUntil !== undefined && { validUntil }),
                 // New words from a conversation with outside text in it are marked; a bot never clears the mark.
                 ...(reads() && { unverified: true }),
+                ...(kind !== undefined && { kind: nextKind }),
+                ...(address !== undefined && { address }),
+                ...(links !== undefined && { links }),
               },
               `bot:${bot.id}`,
             );

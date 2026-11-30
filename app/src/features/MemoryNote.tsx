@@ -1,7 +1,7 @@
 import type { Memory } from '@leafbot/shared';
 import { MEMORY_REVIEW_STEPS } from '@leafbot/shared';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Pencil, Pin, ShieldCheck, Trash2 } from 'lucide-react';
+import { ChevronRight, Pencil, Pin, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,6 +19,22 @@ import { Card, Row, useSaveSettings } from './SettingsPage';
 /** The interval a looking back starts with when the person turns it on. */
 const REVIEW_DEFAULT = 20;
 
+/** What the person changes of a note from its row. */
+export type NotePatch = {
+  content?: string;
+  validUntil?: string | null;
+  kind?: Memory['kind'];
+  address?: string | null;
+  state?: Memory['state'];
+};
+
+/** The choice for a note about no one thing, in the kind picker (a picker item needs a value). */
+const PLAIN = 'plain';
+const KINDS = ['person', 'org', 'project'] as const;
+
+/** The start of a tied note's words, enough to know it by. */
+const truncateNote = (s: string) => (s.length > 60 ? `${s.slice(0, 59)}…` : s);
+
 /**
  * One note: its words, a pin, an edit and a delete. Editing turns the line into a box (Enter
  * saves, Escape leaves it) with a date the note is true until, which can be cleared; the save
@@ -31,30 +47,41 @@ export function NoteRow({
   onPin,
   onForget,
   onVerify,
+  tiedTo,
 }: {
   m: Memory;
   hint?: string;
-  onSave: (m: Memory, patch: { content?: string; validUntil?: string | null }) => Promise<unknown>;
+  onSave: (m: Memory, patch: NotePatch) => Promise<unknown>;
   onPin: (m: Memory) => void;
   onForget: (m: Memory) => void;
   /** The person says a note written from outside text is right. */
   onVerify?: (m: Memory) => void;
+  /** The notes tied to this one, either way, among those listed. */
+  tiedTo?: (m: Memory) => Memory[];
 }) {
   const t = useT();
   const { calendarDay } = useFormat();
   const [draft, setDraft] = useState<string | null>(null);
   // The date field's own text: a day, or empty for no end.
   const [until, setUntil] = useState('');
+  const [kind, setKind] = useState<string>(PLAIN);
+  const [address, setAddress] = useState('');
   const [busy, setBusy] = useState(false);
+  const tied = tiedTo?.(m) ?? [];
   if (draft !== null) {
+    const addressed = kind === 'person' || kind === 'org';
     const submit = () => {
       const content = draft.trim();
       if (!content || busy) return;
       const before = m.validUntil ? untilDay(m.validUntil) : '';
-      const patch = {
+      const nextKind = kind === PLAIN ? null : (kind as NonNullable<Memory['kind']>);
+      const nextAddress = addressed ? address.trim() || null : null;
+      const patch: NotePatch = {
         ...(content !== m.content && { content }),
         // A day left as it was keeps the exact time the bot gave.
         ...(until !== before && { validUntil: until ? untilEndOfDay(until) : null }),
+        ...(nextKind !== (m.kind ?? null) && { kind: nextKind }),
+        ...(nextAddress !== (m.address ?? null) && { address: nextAddress }),
       };
       if (!Object.keys(patch).length) return setDraft(null);
       setBusy(true);
@@ -101,6 +128,29 @@ export function NoteRow({
             </Button>
           )}
         </label>
+        <Select value={kind} onValueChange={setKind}>
+          <SelectTrigger className="w-40 rounded-full" aria-label={t('memory.kind')}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={PLAIN}>{t('memory.kindNone')}</SelectItem>
+            {KINDS.map((k) => (
+              <SelectItem key={k} value={k}>
+                {t(`memory.kind.${k}`)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {addressed && (
+          <Input
+            value={address}
+            maxLength={320}
+            onChange={(e) => setAddress(e.target.value)}
+            placeholder={t(kind === 'org' ? 'memory.domainPlaceholder' : 'memory.addressPlaceholder')}
+            aria-label={t('memory.address')}
+            className="w-56 rounded-full"
+          />
+        )}
         <Button className="rounded-full" size="sm" disabled={busy || !draft.trim()}>
           {t('common.save')}
         </Button>
@@ -129,6 +179,18 @@ export function NoteRow({
           <span className="min-w-0 break-words">{m.site ? `${m.site} · ${m.content}` : m.content}</span>
         </div>
         {hint && <div className="text-xs text-muted-foreground">{hint}</div>}
+        {m.kind && (
+          <div className="text-xs text-muted-foreground">
+            {[t(`memory.kind.${m.kind}`), m.address, m.state && t(`memory.state.${m.state}`)]
+              .filter(Boolean)
+              .join(' · ')}
+          </div>
+        )}
+        {tied.length > 0 && (
+          <div className="text-xs break-words text-muted-foreground">
+            {t('memory.tied', { notes: tied.map((x) => truncateNote(x.content)).join('; ') })}
+          </div>
+        )}
         {m.unverified && <div className="text-xs text-muted-foreground">{t('memory.unverified')}</div>}
         {!!m.wrongCount && (
           <div className="text-xs text-muted-foreground">
@@ -145,6 +207,18 @@ export function NoteRow({
       </div>
       <NoteSource m={m} />
       <div className="flex items-center">
+        {m.state && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 rounded-full"
+            onClick={() => void onSave(m, { state: null })}
+            aria-label={t('memory.markCurrent')}
+            title={t('memory.markCurrent')}
+          >
+            <RotateCcw className="size-4" />
+          </Button>
+        )}
         {m.unverified && onVerify && (
           <Button
             variant="ghost"
@@ -175,6 +249,8 @@ export function NoteRow({
           onClick={() => {
             setDraft(m.content);
             setUntil(m.validUntil ? untilDay(m.validUntil) : '');
+            setKind(m.kind ?? PLAIN);
+            setAddress(m.address ?? '');
           }}
           aria-label={t('memory.edit')}
           title={t('memory.edit')}

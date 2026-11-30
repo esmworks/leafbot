@@ -26,6 +26,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { eq } from 'drizzle-orm';
+import { mailTools } from '../src/connections/mail';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { schema } from '../src/db';
@@ -1272,6 +1273,28 @@ describe('bağlantılar', () => {
     expect(await secrets()).toMatchObject({ token: ' new pw ' });
     await t.api('PATCH', `/api/connections/${id}`, { mail: { ...mail, address: 'ali@example.com' } });
     expect(await rules()).toBe(0);
+
+    // Its tools show the person's mail: what a turn reads through them is a mail (see `AppTool.mail`).
+    // Port 1 never answered, so the account was never read: it is set up as if it had been.
+    await t.services.ctx.db
+      .update(schema.connections)
+      .set({ status: 'connected', tools: mailTools([]) })
+      .where(eq(schema.connections.id, id));
+    await t.services.ctx.db
+      .update(schema.connections)
+      .set({ status: 'connected' })
+      .where(eq(schema.connections.id, mcp.id));
+    const bot = await t.bot();
+    const tools = await t.services.connections.toolsFor(
+      bot.id,
+      OWNER_ID,
+      translator('tr'),
+      new AbortController().signal,
+    );
+    const mine = tools.filter((x) => x.server === slug);
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine.every((x) => x.mail)).toBe(true);
+    expect(tools.filter((x) => x.server === mcp.slug).some((x) => x.mail)).toBe(false);
   });
 
   it('ulaşılamayan sunucu hata olarak görünür; silinen bağlantının araçları gider', async () => {

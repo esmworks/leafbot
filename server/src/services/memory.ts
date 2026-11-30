@@ -4,7 +4,9 @@ import {
   type Memory,
   type MemoryChange,
   type MemoryGraph,
+  type MemoryKind,
   type MemoryScope,
+  type MemoryState,
 } from '@leafbot/shared';
 import {
   and,
@@ -16,6 +18,7 @@ import {
   isNotNull,
   isNull,
   like,
+  lt,
   lte,
   or,
   sql,
@@ -38,6 +41,74 @@ import { settleChangeFlags, settleNoteFlags } from './memory-flags';
 const WORD_MATCH_BONUS = 0.25;
 /** Notes a search by meaning returns at most. */
 const MEANING_HITS = 20;
+
+/** Who the history names for a change the weekly tidy-up made. */
+export const TIDY_ACTOR = 'tidy';
+/** Notes one note may be tied to at most. */
+export const MAX_LINKS = 20;
+/** Days without a word written about a person or organisation before its note shows as stale. */
+export const STALE_ENTITY_DAYS = 90;
+/** Days without a word written about a project before its note shows as on hold. */
+export const DORMANT_PROJECT_DAYS = 45;
+
+/**
+ * Mail services anyone signs up to: an address there says nothing of whom someone works for, so
+ * an organisation is never known by one of these domains.
+ */
+export const FREE_MAIL_DOMAINS = new Set([
+  'gmail.com',
+  'googlemail.com',
+  'outlook.com',
+  'hotmail.com',
+  'live.com',
+  'msn.com',
+  'yahoo.com',
+  'ymail.com',
+  'icloud.com',
+  'me.com',
+  'mac.com',
+  'aol.com',
+  'proton.me',
+  'protonmail.com',
+  'pm.me',
+  'gmx.com',
+  'gmx.net',
+  'gmx.de',
+  'web.de',
+  'mail.com',
+  'mail.ru',
+  'yandex.com',
+  'yandex.ru',
+  'zoho.com',
+  'fastmail.com',
+  'tutanota.com',
+  'hey.com',
+  'qq.com',
+  '163.com',
+  'hotmail.com.tr',
+  'outlook.com.tr',
+  'yahoo.com.tr',
+  'yandex.com.tr',
+  'mynet.com',
+]);
+
+const ADDRESS = /^[^\s@<>"]+@([a-z0-9-]+(?:\.[a-z0-9-]+)+)$/;
+const DOMAIN = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+
+/**
+ * What a typed note keeps as its `address`, from what a bot or the person gave: a person's whole
+ * mail address, an organisation's mail domain (an address there gives it). Null when none is
+ * usable; for an organisation, also for a domain of a free mail service.
+ */
+export function noteAddress(kind: 'person' | 'org', given: string): string | null {
+  const v = given
+    .trim()
+    .toLowerCase()
+    .replace(/^mailto:/, '');
+  if (kind === 'person') return ADDRESS.test(v) ? v : null;
+  const domain = ADDRESS.exec(v)?.[1] ?? v.replace(/^@/, '');
+  return DOMAIN.test(domain) && !FREE_MAIL_DOMAINS.has(domain) ? domain : null;
+}
 
 /** Room notes one place keeps at most, so a busy channel cannot fill every prompt that reaches it. */
 export const ROOM_NOTES_PER_PLACE = 50;
@@ -157,6 +228,26 @@ const userNotes = (userId: string | null) =>
 /** The notes for every bot, where they reach: not a turn a stranger or a WhatsApp contact writes in. */
 const commonNotes = (reach: boolean) => (reach ? eq(schema.memories.scope, 'common') : sql`false`);
 
+/** Whose notes a bot's search reaches: the arguments of `MemoryService.search`, by name. */
+export interface NoteView {
+  botIds: string[];
+  userId: string | null;
+  shared?: boolean;
+  place?: string | null;
+  common?: boolean;
+}
+
+/** The unexpired notes `view` reaches: its bots', and unless only those, the person's, the place's and the common ones. */
+const searchable = ({ botIds, userId, shared = true, place = null, common = false }: NoteView) => {
+  const own = botIds.length
+    ? and(eq(schema.memories.scope, 'bot'), inArray(schema.memories.botId, botIds))
+    : sql`false`;
+  return and(
+    unexpired(new Date()),
+    shared ? or(userNotes(userId), own, placeNotes(place), commonNotes(common)) : own,
+  )!;
+};
+
 export class MemoryService {
   private embeddings: EmbeddingService | null = null;
 
@@ -181,7 +272,21 @@ export class MemoryService {
       .from(schema.memories)
       .where(conds.length ? and(...conds) : undefined)
       .orderBy(asc(schema.memories.createdAt));
-    return rows.map(toMemory);
+    const notes = rows.map(toMemory);
+    if (!opts.reach || !notes.some((n) => n.links?.length)) return notes;
+    // A tie to a note the person does not see is left out, so the list never names it.
+    const seen =
+      opts.scope || opts.botId
+        ? new Set(
+            (
+              await this.ctx.db
+                .select({ id: schema.memories.id })
+                .from(schema.memories)
+                .where(reachable(opts.reach))
+            ).map((r) => r.id),
+          )
+        : new Set(notes.map((n) => n.id));
+    return notes.map((n) => (n.links?.length ? { ...n, links: n.links.filter((id) => seen.has(id)) } : n));
   }
 
   /**
@@ -207,6 +312,10 @@ export class MemoryService {
       seen.add(key);
       edges.push({ a, b, kind, ...(score !== undefined && { score: Math.round(score * 100) / 100 }) });
     };
+    // A tie a bot or the person named comes first: it says more than a shared site or conversation.
+    // Only between notes the reader sees, so a tie never shows a note out of their reach.
+    const shown = new Set(rows.map((r) => r.id));
+    for (const r of rows) for (const to of r.links ?? []) if (shown.has(to)) link(r.id, to, 'link');
     // Notes that share a site, or a conversation, are linked one to the next, not each to each.
     for (const [kind, of] of [
       ['site', (r: (typeof rows)[number]) => r.site],
@@ -302,6 +411,34 @@ export class MemoryService {
       .where(eq(schema.memories.id, id));
   }
 
+  /**
+   * Marks the people and organisations nothing was written about for `STALE_ENTITY_DAYS` as
+   * stale, and the projects quiet for `DORMANT_PROJECT_DAYS` as on hold. Only a mark: the note
+   * stays where it was, in prompts and searches, for the bot to read as old news. The date is the
+   * note's last change of words; a bot reading it is no news of the person. A pinned note stays
+   * as the person put it. Not history: nothing in the note changed.
+   */
+  async markQuiet(now = new Date()): Promise<{ stale: number; dormant: number }> {
+    const before = (days: number) => new Date(now.getTime() - days * 86_400_000);
+    const mark = (state: MemoryState, kinds: MemoryKind[], days: number) =>
+      this.ctx.db
+        .update(schema.memories)
+        .set({ state })
+        .where(
+          and(
+            inArray(schema.memories.kind, kinds),
+            isNull(schema.memories.state),
+            eq(schema.memories.pinned, false),
+            lt(schema.memories.updatedAt, before(days)),
+          ),
+        )
+        .returning({ id: schema.memories.id });
+    const stale = await mark('stale', ['person', 'org'], STALE_ENTITY_DAYS);
+    const dormant = await mark('dormant', ['project'], DORMANT_PROJECT_DAYS);
+    if (stale.length || dormant.length) this.ctx.bus.refresh({ scope: 'memory' });
+    return { stale: stale.length, dormant: dormant.length };
+  }
+
   /** The notes no bot uses any more (see `staleNotes`), the longest unused first; with `reach`, one person's. */
   async stale(now = new Date(), reach?: MemoryReach): Promise<Memory[]> {
     const [all, bots] = await Promise.all([
@@ -333,6 +470,64 @@ export class MemoryService {
       .where(and(...conds))
       .orderBy(asc(schema.memories.validUntil));
     return rows.map(toMemory);
+  }
+
+  /**
+   * The notes tied to each of `notes`, both ways (those it names, and those naming it), among the
+   * ones `view` sees; a tie to a note out of sight is left out, so its words never show.
+   */
+  async ties(notes: Pick<Memory, 'id' | 'links'>[], view: NoteView): Promise<Map<string, Memory[]>> {
+    const out = new Map<string, Memory[]>();
+    if (!notes.length) return out;
+    const ids = notes.map((n) => n.id);
+    const named = [...new Set(notes.flatMap((n) => n.links ?? []))];
+    const rows = await this.ctx.db
+      .select()
+      .from(schema.memories)
+      .where(
+        and(
+          searchable(view),
+          or(
+            named.length ? inArray(schema.memories.id, named) : sql`false`,
+            sql`${schema.memories.links} ?| array[${sql.join(
+              ids.map((id) => sql`${id}`),
+              sql`, `,
+            )}]::text[]`,
+          ),
+        ),
+      );
+    const found = rows.map(toMemory);
+    const byId = new Map(found.map((m) => [m.id, m]));
+    for (const n of notes) {
+      const tied = new Map<string, Memory>();
+      for (const id of n.links ?? []) {
+        const m = byId.get(id);
+        if (m) tied.set(m.id, m);
+      }
+      for (const m of found) if (m.id !== n.id && m.links?.includes(n.id)) tied.set(m.id, m);
+      if (tied.size) out.set(n.id, [...tied.values()]);
+    }
+    return out;
+  }
+
+  /** Of `ids`, the ones `reach` covers: the person ties a note only to notes they see. */
+  async reachableIds(ids: string[], reach: MemoryReach): Promise<Set<string>> {
+    if (!ids.length) return new Set();
+    const rows = await this.ctx.db
+      .select({ id: schema.memories.id })
+      .from(schema.memories)
+      .where(and(reachable(reach), inArray(schema.memories.id, ids)));
+    return new Set(rows.map((r) => r.id));
+  }
+
+  /** Of `ids`, the ones `view` sees: a bot ties a note only to notes it can read. */
+  async seen(ids: string[], view: NoteView): Promise<Set<string>> {
+    if (!ids.length) return new Set();
+    const rows = await this.ctx.db
+      .select({ id: schema.memories.id })
+      .from(schema.memories)
+      .where(and(searchable(view), inArray(schema.memories.id, ids)));
+    return new Set(rows.map((r) => r.id));
   }
 
   /**
@@ -386,14 +581,11 @@ export class MemoryService {
     place: string | null = null,
     /** Whether the notes for every bot reach the asking turn (see `commonNotes`). */
     common = false,
+    /** Only notes about this kind of thing: people, organisations or projects. */
+    kind?: MemoryKind,
   ): Promise<Memory[]> {
-    const own = botIds.length
-      ? and(eq(schema.memories.scope, 'bot'), inArray(schema.memories.botId, botIds))
-      : sql`false`;
-    const visible = and(
-      unexpired(new Date()),
-      shared ? or(userNotes(userId), own, placeNotes(place), commonNotes(common)) : own,
-    )!;
+    const reach = searchable({ botIds, userId, shared, place, common });
+    const visible = kind ? and(reach, eq(schema.memories.kind, kind))! : reach;
     if (query?.trim() && this.embeddings && (await this.embeddings.available())) {
       const rows = await this.ctx.db
         .select()
@@ -623,6 +815,10 @@ export class MemoryService {
     validUntil?: string | null;
     /** A bot wrote it with outside text in its conversation (see `memories.unverified`). */
     unverified?: boolean;
+    /** What it is about, the notes it is tied to, and a person's address or an organisation's domain. */
+    kind?: MemoryKind | null;
+    links?: string[];
+    address?: string | null;
   }): Promise<Memory> {
     if (input.scope === 'bot' && !input.botId) throw new HttpError(400, 'error.memoryNeedsBot');
     if (input.scope === 'common' && (await this.commonCount()) >= COMMON_NOTES)
@@ -647,6 +843,9 @@ export class MemoryService {
         sourceUrl: input.sourceUrl ?? null,
         validUntil: input.validUntil ? new Date(input.validUntil) : null,
         unverified: input.unverified ?? false,
+        kind: input.kind ?? null,
+        links: [...new Set(input.links ?? [])].slice(0, MAX_LINKS),
+        address: input.address ? input.address.toLowerCase() : null,
       })
       .returning();
     await this.log(row!.id, 'create', null, row!.content, input.actor ?? input.source, noteOwner(row!));
@@ -758,6 +957,14 @@ export class MemoryService {
       unverified?: boolean;
       /** The new words put right what the note said: it counts as having turned out wrong. */
       wrong?: boolean;
+      /** What it is about; null makes it a plain fact again. No change of the words. */
+      kind?: MemoryKind | null;
+      /** The notes it is tied to, in place of those it had. No change of the words. */
+      links?: string[];
+      /** A person's address or an organisation's domain; null takes it away. */
+      address?: string | null;
+      /** Marks the subject as gone quiet, or current again (null); the person's say. No change of the words. */
+      state?: MemoryState | null;
     },
     actor: string,
   ): Promise<Memory> {
@@ -775,6 +982,10 @@ export class MemoryService {
       validUntil,
       unverified,
       wrong: putRight,
+      kind,
+      links,
+      address,
+      state,
       ...source
     } = patch;
     const content = written === undefined ? undefined : scrubCanary(written);
@@ -790,7 +1001,18 @@ export class MemoryService {
       .update(schema.memories)
       .set({
         ...(content !== undefined && { content, ...source, updatedAt: new Date() }),
+        // New words about the person or project say it is current again; the tidy-up's own
+        // rewording of a note (merging, putting it shorter) says nothing of the kind.
+        ...(content !== undefined && content !== before.content && actor !== TIDY_ACTOR && { state: null }),
         ...(pinned !== undefined && { pinned }),
+        ...(state !== undefined && { state }),
+        // Another kind of thing is another clock: a quiet person made a project is not on hold.
+        ...(kind !== undefined &&
+          kind !== before.kind && { kind, ...(state === undefined && { state: null }) }),
+        ...(links !== undefined && {
+          links: [...new Set(links)].filter((l) => l !== id).slice(0, MAX_LINKS),
+        }),
+        ...(address !== undefined && { address: address ? address.toLowerCase() : null }),
         ...(unverified !== undefined && { unverified }),
         // A date is no change of the words, so `updatedAt` stays; the history line says it happened.
         ...(validUntil !== undefined && { validUntil: validUntil ? new Date(validUntil) : null }),

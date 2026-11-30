@@ -642,6 +642,23 @@ export const memories = pgTable(
     validUntil: ts('valid_until'),
     /** When the weekly tidy-up last read the page the note came from; null when it never did. */
     sourceCheckedAt: ts('source_checked_at'),
+    /**
+     * What the note is about when that is one thing a bot meets again: a person, an organisation or
+     * a project. Null for any other fact. A typed note is where a bot keeps what it learns of that
+     * one thing, so it adds to it rather than scattering the same person over several notes.
+     */
+    kind: text('kind', { enum: ['person', 'org', 'project'] }),
+    /** The notes this one is tied to (a person's company, a project's people), by id. Kept one way; read both ways. */
+    links: jsonb('links').$type<string[]>().notNull().default([]),
+    /**
+     * `stale`: a person or organisation nothing was written about for a long while; `dormant`: a
+     * project gone quiet. Set by the weekly tidy-up from `updatedAt`, cleared when the note's words
+     * change. Not the same as a note no bot uses (see `staleNotes`): this says the thing went
+     * quiet, not that the note is idle. Null: current.
+     */
+    state: text('state', { enum: ['stale', 'dormant'] }),
+    /** For a person, their mail address; for an organisation, its mail domain. What the reply rule checks. */
+    address: sealedText('address'),
     createdAt: created(),
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },

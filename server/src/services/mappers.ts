@@ -160,6 +160,11 @@ export const toMemory = (r: Row<typeof schema.memories>): Memory => ({
   pinned: r.pinned,
   unverified: r.unverified,
   validUntil: r.validUntil?.toISOString() ?? null,
+  kind: r.kind ?? null,
+  // Every tie the note names; whoever lists notes keeps those the reader sees (see `MemoryService.list`).
+  links: r.links ?? [],
+  state: r.state ?? null,
+  address: r.address ?? null,
   createdAt: r.createdAt.toISOString(),
   updatedAt: r.updatedAt.toISOString(),
 });
