@@ -360,6 +360,7 @@ export const tr = {
   'usage.background.followUps': 'Yaklaşan işleri takibe alma',
   'usage.background.review': 'Denetçinin kartlara bakması',
   'usage.background.routineFix': 'Rutinler için önerilen düzeltmeler',
+  'usage.background.routineCondition': 'Rutin koşullarındaki sorular',
   'usage.background.nextMessage': 'Önerilen sonraki mesajlar',
   'usage.background.line': '{count} çağrı; maliyeti {cost}',
   'usage.offers': 'İş önerileri',
@@ -2051,7 +2052,7 @@ export const tr = {
   'flow.watch': 'yalnız sayfa değişince',
   'routine.condition': 'Yalnız bir koşul sağlanınca (isteğe bağlı)',
   'routine.conditionHint':
-    'Zamanlanmış her çalışmadan önce bu, yapay zekâ kullanılmadan kontrol edilir; sağlanmıyorsa çalışma başlamaz ve hiçbir şey harcanmaz. Elle başlattığınız çalışma ya da bir olay (örneğin gelen posta) bunu kontrol etmez.',
+    'Zamanlanmış her çalışmadan önce bu, modele yazdığınız soru dışında yapay zekâ kullanılmadan kontrol edilir; sağlanmıyorsa çalışma başlamaz ve hiçbir şey harcanmaz. Elle başlattığınız çalışma ya da bir olay (örneğin gelen posta) bunu kontrol etmez.',
   'routine.conditionAdd': 'Kontrol ekle',
   'routine.conditionKind': 'Neye bakılsın',
   'routine.conditionKind.files': 'Dosyalar',
@@ -2097,6 +2098,10 @@ export const tr = {
     'Yanıt koşulları sağlıyorsa ya da yazıyı içeriyorsa sağlanmış sayılır; ikisi de yoksa yanıt boş liste değilse. Yalnız okuyan araçlar listelenir.',
   'routine.conditionContainsPlaceholder': 'İçermesi gereken yazı',
   'routine.conditionAbsent': 'Orada YOKSA',
+  'routine.conditionAsk': 'Modele sor (isteğe bağlı)',
+  'routine.conditionAskPlaceholder': 'ör. Bunlardan biri şikâyet mi?',
+  'routine.conditionAskHint':
+    'Bu kontrolün bulduklarına evet/hayır sorusu. Bir şey bulan her zamanlanmış çalışmadan önce küçük bir model bunları okur ve kontrol yalnız "evet"te sağlanır; her bakış botun hesabından ücretlendirilir. Yalnız kelimeyle ayrılamayan durumlar için kullanın.',
   'routine.conditionRecheck': 'Sağlanmıyorsa daha sonra yeniden bak',
   'routine.conditionEvery': 'Her (dakika)',
   'routine.conditionUntil': 'şu saate kadar',

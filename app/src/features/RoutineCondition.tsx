@@ -27,14 +27,15 @@ function blank(kind: Kind): RoutineConditionCheck {
     case 'files':
       return { kind, folder: 'bot', pattern: '', min: 1, withinHours: null, absent: false };
     case 'email':
+      return { kind, filter: '', withinHours: 0, ask: '', absent: false };
     case 'whatsapp':
       return { kind, filter: '', withinHours: 0, absent: false };
     case 'table':
-      return { kind, tableId: '', filter: '', absent: false };
+      return { kind, tableId: '', filter: '', ask: '', absent: false };
     case 'tool':
-      return { kind, connectionId: '', tool: '', args: {}, filter: '', contains: '', absent: false };
+      return { kind, connectionId: '', tool: '', args: {}, filter: '', contains: '', ask: '', absent: false };
     case 'page':
-      return { kind, url: '', contains: '', absent: false };
+      return { kind, url: '', contains: '', ask: '', absent: false };
     case 'number':
       return {
         kind,
@@ -62,8 +63,8 @@ function whole(v: string, fallback: number): number {
 const mono = 'rounded-xl font-mono text-xs';
 
 /**
- * What must hold, checked with no AI, before a scheduled run starts: a switch that opens up to
- * five checks, how often to look again, and the note sent when it never held. A run started by
+ * What must hold, checked with no AI (but for a check's question to a small model), before a
+ * scheduled run starts: a switch that opens up to five checks, how often to look again, and the note sent when it never held. A run started by
  * hand or by an event does not look at it.
  */
 export function ConditionFields({
@@ -296,6 +297,18 @@ function CheckFields({
             className="rounded-xl"
           />
         </>
+      )}
+      {'ask' in c && (
+        <Field label={t('routine.conditionAsk')}>
+          <Input
+            value={c.ask}
+            onChange={(e) => onChange({ ...c, ask: e.target.value })}
+            placeholder={t('routine.conditionAskPlaceholder')}
+            maxLength={500}
+            className="rounded-xl"
+          />
+          <p className="mt-1 text-xs text-muted-foreground">{t('routine.conditionAskHint')}</p>
+        </Field>
       )}
       {c.kind !== 'number' && (
         <label className="flex items-center gap-2 text-xs text-muted-foreground">

@@ -182,6 +182,7 @@ const ConditionInput = z.object({
         tool: z.string().max(300).optional(),
         args: z.record(z.string(), z.unknown()).optional(),
         contains: z.string().max(500).optional(),
+        ask: z.string().max(500).optional(),
         url: z.string().max(2000).optional(),
         path: z.string().max(300).optional(),
         op: z.enum(['above', 'below', 'either']).optional(),
@@ -1134,6 +1135,11 @@ export class ToolFactory {
       const checks: Record<string, unknown>[] = [];
       for (const x of c.checks) {
         const common = { kind: x.kind, absent: x.absent };
+        // A question goes only where the check finds things to ask it about; dropped silently
+        // elsewhere, the bot would believe a model looks.
+        const ask = x.ask?.trim() ?? '';
+        if (ask && !['email', 'table', 'tool', 'page'].includes(x.kind))
+          return t('tool.routineAskNotHere', { kind: x.kind });
         if (x.kind === 'files')
           checks.push({
             ...common,
@@ -1142,16 +1148,18 @@ export class ToolFactory {
             min: x.min,
             withinHours: x.within_hours ?? null,
           });
-        else if (x.kind === 'email' || x.kind === 'whatsapp')
+        else if (x.kind === 'email')
+          checks.push({ ...common, filter: x.filter, withinHours: x.within_hours, ask });
+        else if (x.kind === 'whatsapp')
           checks.push({ ...common, filter: x.filter, withinHours: x.within_hours });
         else if (x.kind === 'table') {
           const found = await tableNamed(botId, x.table ?? '');
           if (typeof found === 'string') return found;
-          checks.push({ ...common, tableId: found.id, filter: x.filter });
+          checks.push({ ...common, tableId: found.id, filter: x.filter, ask });
         } else if (x.kind === 'tool') {
           const named = x.tool ? await s.connections.checkFromName(botId, x.tool, person) : null;
           if (!named) return t('tool.routineBadCheck', { tool: x.tool ?? '-' });
-          checks.push({ ...common, ...named, args: x.args, filter: x.filter, contains: x.contains });
+          checks.push({ ...common, ...named, args: x.args, filter: x.filter, contains: x.contains, ask });
         } else if (x.kind === 'number') {
           const reading = { path: x.path, op: x.op, than: x.than, threshold: x.threshold, window: x.window };
           if (x.tool) {
@@ -1159,7 +1167,7 @@ export class ToolFactory {
             if (!named) return t('tool.routineBadCheck', { tool: x.tool });
             checks.push({ kind: x.kind, from: 'tool', ...named, args: x.args, ...reading });
           } else checks.push({ kind: x.kind, from: 'page', url: x.url ?? '', ...reading });
-        } else checks.push({ ...common, url: x.url ?? '', contains: x.contains ?? '' });
+        } else checks.push({ ...common, url: x.url ?? '', contains: x.contains ?? '', ask });
       }
       const parsed = ConditionSchema.safeParse({
         checks,
@@ -1187,6 +1195,23 @@ export class ToolFactory {
           );
           if (ok !== true) return refusedOnCard(t('tool.routineConditionWhatsappNo'), ok);
         }
+        // A question costs a model call at every scheduled look, so a new one is asked about
+        // whatever the bot may do alone, as a check that reads WhatsApp is.
+        const asks = (x: RoutineCondition | null) =>
+          (x?.checks ?? []).flatMap((k) => ('ask' in k && k.ask ? [k.ask] : []));
+        const asked = new Set(asks(before));
+        const questions = asks(parsed.data).filter((q) => !asked.has(q));
+        if (questions.length) {
+          const ok = await askOnCard(
+            t('tool.routineConditionAskAsk', {
+              name,
+              questions: questions.map((q) => `"${q}"`).join('; '),
+            }),
+            { routine: name, condition: c },
+            'routine_update',
+          );
+          if (ok !== true) return refusedOnCard(t('tool.routineConditionAskNo'), ok);
+        }
         return parsed.data;
       }
       const issues = parsed.error.issues.map(
@@ -1211,13 +1236,15 @@ export class ToolFactory {
               ...(x.withinHours !== null && { within_hours: x.withinHours }),
               ...absent,
             };
+          const ask = 'ask' in x && x.ask ? { ask: x.ask } : {};
           if (x.kind === 'email' || x.kind === 'whatsapp')
-            return { kind: x.kind, filter: x.filter, within_hours: x.withinHours, ...absent };
+            return { kind: x.kind, filter: x.filter, within_hours: x.withinHours, ...ask, ...absent };
           if (x.kind === 'table')
             return {
               kind: x.kind,
               table: tables.find((tb) => tb.id === x.tableId)?.name ?? x.tableId,
               filter: x.filter,
+              ...ask,
               ...absent,
             };
           if (x.kind === 'tool')
@@ -1227,6 +1254,7 @@ export class ToolFactory {
               args: x.args,
               ...(x.filter && { filter: x.filter }),
               ...(x.contains && { contains: x.contains }),
+              ...ask,
               ...absent,
             };
           if (x.kind === 'number')
@@ -1239,7 +1267,7 @@ export class ToolFactory {
               threshold: x.threshold,
               ...(x.than === 'average' && { window: x.window }),
             };
-          return { kind: x.kind, url: x.url, contains: x.contains, ...absent };
+          return { kind: x.kind, url: x.url, contains: x.contains, ...ask, ...absent };
         }),
         ...(c.recheckMinutes && { recheck_minutes: c.recheckMinutes, recheck_until: c.recheckUntil }),
         ...(c.otherwise && { otherwise: c.otherwise }),

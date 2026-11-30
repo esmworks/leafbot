@@ -2306,6 +2306,7 @@ export const UsageReport = z.object({
           'review',
           'routineFix',
           'nextMessage',
+          'routineCondition',
         ]),
         calls: z.number().int(),
         costUsd: z.number(),
