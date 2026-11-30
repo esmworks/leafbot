@@ -6,7 +6,7 @@ import {
   LANGUAGE_NAMES,
   type Locale,
 } from '@leafbot/shared';
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, max, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { schema } from '../db';
 import type { Engine } from '../engine/types';
@@ -29,6 +29,13 @@ const TRANSCRIPT_CHARS = 16_000;
 const EARLIER = 10;
 /** The longest value a field keeps. */
 const FIELD_CHARS = 300;
+/** A conversation whose look failed waits this long before it is tried again. */
+const RETRY_AFTER_MS = 60 * 60_000;
+/**
+ * A message's time to the millisecond, as a look keeps it: the database's own stamps carry
+ * microseconds, and a message would otherwise always look newer than the look that read it.
+ */
+const ms = (c: unknown) => sql`date_trunc('milliseconds', ${c})`;
 
 type Row = typeof schema.conversationEvaluations.$inferSelect;
 
@@ -46,6 +53,8 @@ export function evaluates(e: BotEvaluation | null | undefined): e is BotEvaluati
  */
 export class EvaluationService {
   private sweeping = false;
+  /** Conversations whose look failed, and when. */
+  private failed = new Map<string, number>();
 
   constructor(
     private ctx: Ctx,
@@ -62,7 +71,7 @@ export class EvaluationService {
     try {
       let done = 0;
       const rows = await this.ctx.db
-        .select({ id: schema.bots.id })
+        .select({ id: schema.bots.id, since: schema.bots.evaluationSince })
         .from(schema.bots)
         .where(
           and(
@@ -71,11 +80,11 @@ export class EvaluationService {
             isNull(schema.bots.pausedAt),
           ),
         );
-      for (const { id } of rows) {
+      for (const { id, since } of rows) {
         if (done >= PER_SWEEP) break;
         const bot = await this.services.bots.get(id).catch(() => null);
         if (!bot || !evaluates(bot.evaluation)) continue;
-        done += await this.runBot(bot, bot.evaluation, PER_SWEEP - done);
+        done += await this.runBot(bot, bot.evaluation, since, PER_SWEEP - done);
       }
       return done;
     } finally {
@@ -83,7 +92,12 @@ export class EvaluationService {
     }
   }
 
-  private async runBot(bot: Bot, evaluation: BotEvaluation, room: number): Promise<number> {
+  private async runBot(
+    bot: Bot,
+    evaluation: BotEvaluation,
+    since: Date | null,
+    room: number,
+  ): Promise<number> {
     const now = this.clock();
     const [{ n } = { n: 0 }] = await this.ctx.db
       .select({ n: sql<number>`count(*)::int` })
@@ -100,9 +114,11 @@ export class EvaluationService {
     if (!engine.complete) return 0;
     // A spent limit stops the bot's background calls too; the conversations wait for it to lift.
     if (await this.services.usage.reached(bot)) return 0;
-    const due = await this.due(bot.id, now, left);
+    const due = await this.due(bot.id, now, since, left);
     let done = 0;
     for (const thread of due) {
+      const failedAt = this.failed.get(thread.id);
+      if (failedAt !== undefined && now.getTime() - failedAt < RETRY_AFTER_MS) continue;
       if (await this.services.usage.reached(bot)) break;
       if (await this.evaluate(bot, evaluation, engine, thread)) done++;
     }
@@ -111,9 +127,15 @@ export class EvaluationService {
 
   /**
    * The bot's conversations with someone from outside that said something since they were last
-   * looked at and have been quiet since, with no turn waiting or running in them.
+   * looked at (or since looks were turned on) and have been quiet since, with no turn waiting or
+   * running in them.
    */
-  private async due(botId: string, now: Date, limit: number): Promise<{ id: string; after: Date | null }[]> {
+  private async due(
+    botId: string,
+    now: Date,
+    since: Date | null,
+    limit: number,
+  ): Promise<{ id: string; after: Date | null }[]> {
     const ev = schema.conversationEvaluations;
     const m = schema.messages;
     const lastLook = this.ctx.db
@@ -122,8 +144,12 @@ export class EvaluationService {
       .where(eq(ev.botId, botId))
       .groupBy(ev.threadId)
       .as('last_look');
+    // What is newer than the last look, and than the moment looks were turned on.
+    const after = sql<
+      Date | string | null
+    >`greatest(${lastLook.at}, ${since ? since.toISOString() : null}::timestamptz)`;
     const rows = await this.ctx.db
-      .select({ id: schema.threads.id, after: lastLook.at, latest: max(m.createdAt) })
+      .select({ id: schema.threads.id, after })
       .from(schema.threads)
       .innerJoin(m, eq(m.threadId, schema.threads.id))
       .leftJoin(lastLook, eq(lastLook.threadId, schema.threads.id))
@@ -131,12 +157,13 @@ export class EvaluationService {
         and(
           eq(schema.threads.botId, botId),
           inArray(m.role, ['user', 'assistant']),
-          sql`(${lastLook.at} is null or ${m.createdAt} > ${lastLook.at})`,
+          sql`(${after} is null or ${ms(m.createdAt)} > ${after})`,
           sql`exists (select 1 from ${schema.turns} where ${schema.turns.threadId} = ${schema.threads.id} and ${schema.turns.guest})`,
           sql`not exists (select 1 from ${schema.turns} where ${schema.turns.threadId} = ${schema.threads.id} and ${schema.turns.status} in ('queued', 'running'))`,
         ),
       )
       .groupBy(schema.threads.id, lastLook.at)
+      // The latest message's own time, not cut to the millisecond: quiet is measured from it.
       .having(
         sql`max(${m.createdAt}) < ${new Date(now.getTime() - EVALUATION_QUIET_MS).toISOString()}::timestamptz`,
       )
@@ -158,7 +185,11 @@ export class EvaluationService {
       await this.ctx.db
         .select({ role: m.role, text: m.text, createdAt: m.createdAt })
         .from(m)
-        .where(thread.after ? and(said, gt(m.createdAt, thread.after)) : said)
+        .where(
+          thread.after
+            ? and(said, sql`${ms(m.createdAt)} > ${thread.after.toISOString()}::timestamptz`)
+            : said,
+        )
         .orderBy(desc(m.createdAt))
         .limit(MESSAGES_MAX)
     ).reverse();
@@ -168,7 +199,7 @@ export class EvaluationService {
           await this.ctx.db
             .select({ role: m.role, text: m.text, createdAt: m.createdAt })
             .from(m)
-            .where(and(said, lt(m.createdAt, stretch[0]!.createdAt)))
+            .where(and(said, sql`${ms(m.createdAt)} < ${stretch[0]!.createdAt.toISOString()}::timestamptz`))
             .orderBy(desc(m.createdAt))
             .limit(EARLIER)
         ).reverse()
@@ -188,10 +219,12 @@ export class EvaluationService {
         locale,
       }));
     } catch (err) {
-      // Not written down: the stretch is looked at again at the next sweep.
+      // Not written down: the stretch is looked at again, after a while.
+      this.failed.set(thread.id, this.clock().getTime());
       console.warn(`Could not evaluate a conversation: ${String(err)}`);
       return false;
     }
+    this.failed.delete(thread.id);
     await this.services.usage.background(bot.id, 'evaluation', costUsd);
     const read = parseEvaluation(text, evaluation);
     const checks = evaluation.checks.map((c) => ({
@@ -220,6 +253,7 @@ export class EvaluationService {
         .join(', ');
       this.ctx.bus.notice({
         kind: 'needsYou',
+        need: 'review',
         botId: bot.id,
         threadId: thread.id,
         text: truncate(t('evaluation.flagged', { questions }), 300),

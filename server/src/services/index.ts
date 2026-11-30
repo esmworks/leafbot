@@ -176,7 +176,7 @@ export class Services {
     clock?: () => Date,
   ) {
     this.access = new AccessService(ctx);
-    this.bots = new BotService(ctx);
+    this.bots = new BotService(ctx, clock);
     this.threads = new ThreadService(ctx);
     this.instructionDocs = new InstructionDocService(ctx, this.threads);
     this.rooms = new RoomService(ctx, this);

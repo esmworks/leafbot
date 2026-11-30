@@ -160,6 +160,8 @@ export const bots = pgTable('bots', {
   turnLimitUsd: doublePrecision('turn_limit_usd').notNull().default(0),
   /** How its conversations with people from outside are looked over once quiet; null for not at all. */
   evaluation: jsonb('evaluation').$type<BotEvaluation>(),
+  /** When the evaluation was turned on: what was said before is not looked at. */
+  evaluationSince: timestamp('evaluation_since', { withTimezone: true }),
   createdAt: created(),
   updatedAt: ts('updated_at').notNull().defaultNow(),
   /** The person who made the bot, or was handed it; they may always change and share it. */

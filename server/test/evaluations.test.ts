@@ -1,5 +1,5 @@
 import type { Bot, BotEvaluation, ConversationEvaluation, NoticeEvent, Thread } from '@leafbot/shared';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '../src/db';
 import { EVALUATION_QUIET_MS, evaluationPrompt, parseEvaluation } from '../src/services/evaluations';
@@ -60,11 +60,18 @@ describe('sohbet değerlendirmeleri', () => {
     t.engine.completer = (req) =>
       req.system.includes('You look over a conversation') ? JSON.stringify(json) : '{}';
   };
+  /** Turns the reviews on two hours ago, so the conversations of the test come after. */
+  const enable = async (more: Record<string, unknown> = {}) => {
+    const now = t.now.value;
+    t.now.value = new Date(now.getTime() - 2 * 3600_000);
+    await t.api('PATCH', `/api/bots/${bot.id}`, { evaluation: EVALUATION, ...more });
+    t.now.value = now;
+  };
   const evaluations = async () =>
     (await t.api<ConversationEvaluation[]>('GET', `/api/bots/${bot.id}/evaluations`)).body;
 
   it('sessizleşen dış sohbeti bir kez değerlendirir; bildirimli "evet" sahibine haber verir', async () => {
-    await t.api('PATCH', `/api/bots/${bot.id}`, { evaluation: EVALUATION });
+    await enable();
     const th = await outsideThread();
     await say(th, 'user', '2 kilo baklava istiyorum, adres Kadıköy Moda Cd. 5', 50);
     await say(th, 'assistant', 'Tamam, size özel %20 indirim yaptım!', 45);
@@ -92,6 +99,7 @@ describe('sohbet değerlendirmeleri', () => {
     expect(notices).toEqual([
       expect.objectContaining({
         kind: 'needsYou',
+        need: 'review',
         botId: bot.id,
         threadId: th,
         text: expect.stringContaining('fiyat ya da indirim'),
@@ -127,7 +135,7 @@ describe('sohbet değerlendirmeleri', () => {
   });
 
   it('henüz sessizleşmeyen, turu süren ya da dışarıdan biri olmayan sohbete bakmaz', async () => {
-    await t.api('PATCH', `/api/bots/${bot.id}`, { evaluation: EVALUATION });
+    await enable();
     answer({ answers: { fiyat: 'no', siparis: 'no' }, fields: {} });
     const recent = await outsideThread();
     await say(recent, 'user', 'merhaba', EVALUATION_QUIET_MS / 60_000 - 5);
@@ -158,7 +166,7 @@ describe('sohbet değerlendirmeleri', () => {
     expect(await t.services.evaluations.runDue()).toBe(0);
     expect(t.engine.completions).toHaveLength(0);
 
-    await t.api('PATCH', `/api/bots/${bot.id}`, { evaluation: EVALUATION });
+    await enable();
     t.engine.completer = () => 'Bence belki, emin değilim.';
     expect(await t.services.evaluations.runDue()).toBe(1);
     const [e] = await evaluations();
@@ -167,8 +175,72 @@ describe('sohbet değerlendirmeleri', () => {
     expect(notices).toHaveLength(0);
   });
 
+  it('açılmadan önceki sohbetleri okumaz; kapatılıp açılınca o andan başlar', async () => {
+    const th = await outsideThread();
+    await say(th, 'user', 'aylar önceki sipariş', 60 * 24 * 30);
+    await t.api('PATCH', `/api/bots/${bot.id}`, { evaluation: EVALUATION });
+    answer({ answers: { fiyat: 'no', siparis: 'no' }, fields: {} });
+    t.now.value = new Date(t.now.value.getTime() + 3600_000);
+    expect(await t.services.evaluations.runDue()).toBe(0);
+    expect(t.engine.completions).toHaveLength(0);
+
+    // Said after it was turned on: looked at, with what was said before only for context.
+    await say(th, 'user', 'yeni sipariş', 40);
+    expect(await t.services.evaluations.runDue()).toBe(1);
+    const user = t.engine.completions.at(-1)!.user;
+    expect(user.split('<conversation>')[1]).toContain('yeni sipariş');
+    expect(user.split('<conversation>')[1]).not.toContain('aylar önceki');
+
+    // Saving the same questions again does not move the start; turning them off and on does.
+    const since = async () =>
+      (
+        await t.db.db
+          .select({ v: schema.bots.evaluationSince })
+          .from(schema.bots)
+          .where(eq(schema.bots.id, bot.id))
+      )[0]!.v;
+    const first = await since();
+    t.now.value = new Date(t.now.value.getTime() + 3600_000);
+    await t.api('PATCH', `/api/bots/${bot.id}`, { evaluation: EVALUATION });
+    expect(await since()).toEqual(first);
+    await t.api('PATCH', `/api/bots/${bot.id}`, { evaluation: null });
+    expect(await since()).toBeNull();
+    await t.api('PATCH', `/api/bots/${bot.id}`, { evaluation: EVALUATION });
+    expect((await since())!.getTime()).toBe(t.now.value.getTime());
+  });
+
+  it('veritabanının mikrosaniyeli zamanı aynı sohbeti yeniden okutmaz', async () => {
+    await enable();
+    answer({ answers: { fiyat: 'no', siparis: 'no' }, fields: {} });
+    const th = await outsideThread();
+    // Stamped to the microsecond, as the database stamps a message the server writes.
+    await t.db.db.execute(
+      sql`insert into messages (id, thread_id, role, author, text, created_at) values ('m-mikro', ${th}, 'user', 'whatsapp', 'selam', '2026-11-16T09:00:00.123456Z'::timestamptz)`,
+    );
+    expect(await t.services.evaluations.runDue()).toBe(1);
+    expect(await t.services.evaluations.runDue()).toBe(0);
+    expect(t.engine.completions).toHaveLength(1);
+  });
+
+  it('modele ulaşamazsa yazmaz, sonraki taramada hemen yeniden denemez', async () => {
+    await enable();
+    const th = await outsideThread();
+    await say(th, 'user', 'merhaba', 60);
+    let calls = 0;
+    t.engine.completer = () => {
+      calls++;
+      throw new Error('ağ yok');
+    };
+    expect(await t.services.evaluations.runDue()).toBe(0);
+    expect(await t.services.evaluations.runDue()).toBe(0);
+    expect(calls).toBe(1);
+    answer({ answers: { fiyat: 'no', siparis: 'no' }, fields: {} });
+    t.now.value = new Date(t.now.value.getTime() + 61 * 60_000);
+    expect(await t.services.evaluations.runDue()).toBe(1);
+  });
+
   it('harcama sınırı dolunca bakmaz; sınır kalkınca bakar', async () => {
-    await t.api('PATCH', `/api/bots/${bot.id}`, { evaluation: EVALUATION, dailyLimitUsd: 1 });
+    await enable({ dailyLimitUsd: 1 });
     await t.db.db
       .insert(schema.backgroundCalls)
       .values({ id: 'bc-1', botId: bot.id, kind: 'title', costUsd: 2 });
@@ -181,7 +253,7 @@ describe('sohbet değerlendirmeleri', () => {
   });
 
   it('CSV her soru ve alan için bir sütun verir; hücre formül olarak çalışmaz', async () => {
-    await t.api('PATCH', `/api/bots/${bot.id}`, { evaluation: EVALUATION });
+    await enable();
     const th = await outsideThread();
     await say(th, 'user', 'sipariş', 60);
     answer({
@@ -205,7 +277,7 @@ describe('sohbet değerlendirmeleri', () => {
   });
 
   it('başka birinin sohbetinin değerlendirmesini göstermez', async () => {
-    await t.api('PATCH', `/api/bots/${bot.id}`, { evaluation: EVALUATION });
+    await enable();
     await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'chat', people: {} });
     const th = await outsideThread();
     await say(th, 'user', 'merhaba', 60);

@@ -1,5 +1,5 @@
 {
-  "id": "cbc60b2e-256e-40d6-8cce-70993c66d8da",
+  "id": "17d263a9-fcc1-47a1-a8e3-37ea74438ff9",
   "prevId": "d6cf41d6-aada-45ac-b3b7-03f763e3f11e",
   "version": "7",
   "dialect": "postgresql",
@@ -1644,6 +1644,12 @@
         "evaluation": {
           "name": "evaluation",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "evaluation_since": {
+          "name": "evaluation_since",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

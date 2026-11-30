@@ -18,6 +18,7 @@ import { schema } from '../db';
 import { HttpError, newId, notFound } from '../util';
 import { projectDirProblem } from '../workspace';
 import { OWNER_ID } from '../users';
+import { evaluates } from './evaluations';
 import { toBot, toGroup } from './mappers';
 
 type Tx = Parameters<Parameters<Ctx['db']['transaction']>[0]>[0];
@@ -26,7 +27,10 @@ type Tx = Parameters<Parameters<Ctx['db']['transaction']>[0]>[0];
 const SETUP_BOT = 'setup-bot';
 
 export class BotService {
-  constructor(private ctx: Ctx) {}
+  constructor(
+    private ctx: Ctx,
+    private clock: () => Date = () => new Date(),
+  ) {}
 
   async list(opts: { includeArchived?: boolean } = {}): Promise<Bot[]> {
     const rows = await this.ctx.db
@@ -118,7 +122,14 @@ export class BotService {
     // A new bot goes to the end of its section; managers start out pinned.
     const [row] = await this.ctx.db
       .insert(schema.bots)
-      .values({ id: newId(), ...input, ownerUserId, pinned: input.isManager, position: (last?.n ?? -1) + 1 })
+      .values({
+        id: newId(),
+        ...input,
+        ownerUserId,
+        pinned: input.isManager,
+        position: (last?.n ?? -1) + 1,
+        evaluationSince: evaluates(input.evaluation) ? this.clock() : null,
+      })
       .returning();
     // The skills the server ships are on for a new bot; the person may turn one off.
     const shipped = await this.ctx.db
@@ -166,6 +177,11 @@ export class BotService {
           ...patch,
           // An account belongs to one provider: a bot that moves to another engine starts on its default.
           ...(leaves && patch.account === undefined && { account: null }),
+          // Reviews start from when they were turned on: the conversations before are not read and billed.
+          ...(patch.evaluation !== undefined &&
+            evaluates(patch.evaluation) !== evaluates(before.evaluation) && {
+              evaluationSince: evaluates(patch.evaluation) ? this.clock() : null,
+            }),
           ...(leaves && patch.backupAccounts === undefined && { backupAccounts: [] }),
           ...(relinked && {
             instructionsPending: null,
