@@ -11,6 +11,13 @@ import type { Candidate, RtcConnection, RtcFactory } from './signal';
  * build serves both Node and the desktop app's Electron.
  */
 
+/**
+ * Whether this library restarts ICE on a connection that is up. libdatachannel refuses an offer that
+ * changes the ICE credentials (`tunnel-rtc.test.ts` shows it), so clients are not told they may try.
+ * Turn it on when a newer build takes one, together with that test.
+ */
+export const RTC_RESTARTS_ICE = false;
+
 type Ndc = typeof NodeDataChannel;
 type PeerConnection = InstanceType<Ndc['PeerConnection']>;
 type DataChannel = Parameters<Parameters<PeerConnection['onDataChannel']>[0]>[0];

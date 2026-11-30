@@ -44,12 +44,6 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Changed
 
-- When the network changes under an open connection to a server (Wi-Fi to mobile data, a laptop waking up), the web
-  and phone apps first try to find a new path for the same connection, so what was in flight on it is not
-  lost, up to ten times per connection and for about 15 seconds each, and only then open a new one as before. The
-  server's WebRTC library cannot take a restart yet, so a new connection is still what recovers a dropped one
-  today; the apps are ready for when it can. The desktop app's own link to a server has no restart and opens a new
-  connection as before.
 - A bot on a coding agent of the computer answers whoever may talk with it, like any other bot: the people it is
   shared with, team conversations, routines (scheduled, webhook and event ones), other bots handing it work and
   rehearsals, not only the owner's own messages. Who may use it is for the bot's sharing and approval rules to say,

@@ -240,7 +240,7 @@ describe('restarting ICE on a connection that is up', () => {
     iceServers: [{ urls: ['stun:fresh.example'] }],
   };
 
-  async function connected(extra: Partial<Parameters<typeof connectPeer>[0]> = {}) {
+  async function connected(extra: Partial<Parameters<typeof connectPeer>[0]> = {}, allow = true) {
     vi.stubGlobal('WebSocket', FakeSocket);
     vi.stubGlobal('RTCPeerConnection', Stack);
     Stack.channel = null;
@@ -268,6 +268,8 @@ describe('restarting ICE on a connection that is up', () => {
     const peer = await peerP;
     let closed = false;
     peer.onClose(() => (closed = true));
+    // The server said it can restart ICE (`ice-restart` among its features).
+    if (allow) peer.allowRestart?.();
     return { peer, ws, pc: FakePeer.last as Stack, changes, closed: () => closed };
   }
 
@@ -351,6 +353,20 @@ describe('restarting ICE on a connection that is up', () => {
     await vi.waitFor(() => expect(ws2.sent.some((m) => m.type === 'offer')).toBe(true));
     ws2.relay({ type: 'bye', reason: 'no-restart' });
     await vi.waitFor(() => expect(closed()).toBe(true));
+  });
+
+  it('does not restart for a server that did not say it can: a failed path closes the connection as before', async () => {
+    const { ws, pc, closed, changes } = await connected({}, false);
+    expect(changes.length).toBe(0);
+    pc.ice('disconnected');
+    await new Promise((r) => setTimeout(r, 60));
+    expect(closed()).toBe(false);
+    expect(FakeSocket.last).toBe(ws);
+    pc.ice('failed');
+    pc.connectionState = 'failed';
+    pc.dispatchEvent(new Event('connectionstatechange'));
+    expect(closed()).toBe(true);
+    expect(FakeSocket.last).toBe(ws);
   });
 
   it('closes at once, without the relay, where the stack cannot restart ICE', async () => {

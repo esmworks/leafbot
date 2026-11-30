@@ -46,6 +46,8 @@ export interface SignalOptions {
    * local network, not even through the relay's TURN server.
    */
   lanOnly?(): boolean;
+  /** How long a connection may take to reach DTLS in "only this network", in ms; for tests. */
+  lanSetupMs?: number;
   /** Opens the WebSocket; tests pass their own. */
   connect?(url: string): WebSocket;
 }
@@ -96,6 +98,8 @@ export class SignalClient {
   private retry = MIN_RETRY_MS;
   private timer: NodeJS.Timeout | null = null;
   private refreshTimer: NodeJS.Timeout | null = null;
+  /** Ids that said `ice-restart` and are about to offer: only these may take over an open connection. */
+  private restartIntent = new Map<string, NodeJS.Timeout>();
   private stopped = true;
   private resume: string | null = null;
   private iceServers: IceServer[] = [];
@@ -116,6 +120,8 @@ export class SignalClient {
     this.ws?.terminate();
     this.ws = null;
     for (const cid of [...this.peers.keys()]) this.drop(cid);
+    for (const t of this.restartIntent.values()) clearTimeout(t);
+    this.restartIntent.clear();
   }
 
   /** Connections being set up or open. */
@@ -216,7 +222,11 @@ export class SignalClient {
       case 'offer': {
         const cid = msg.connectionId;
         if (!cid) return;
-        let p = this.peers.get(cid) ?? this.restarting(cid, msg.sdp) ?? this.connectPeer(cid, msg.sdp);
+        const restart = this.takeRestart(cid);
+        let p =
+          this.peers.get(cid) ??
+          (restart ? this.restarting(cid, msg.sdp) : null) ??
+          this.connectPeer(cid, msg.sdp);
         if (!p) return this.send({ type: 'bye', connectionId: cid, reason: 'busy' });
         const sdp = p.lan ? localOnlySdp(msg.sdp) : msg.sdp;
         try {
@@ -246,15 +256,34 @@ export class SignalClient {
         return;
       // The browser's signalling socket coming and going does not touch its WebRTC connection;
       // an ICE restart arrives as a new offer.
+      case 'ice-restart': {
+        // What follows from this id is a restart of a connection that is up, not a new one: a browser that
+        // opens a new connection with the same certificate must not be taken for one.
+        if (!msg.connectionId) return;
+        const cid = msg.connectionId;
+        clearTimeout(this.restartIntent.get(cid));
+        this.restartIntent.set(
+          cid,
+          setTimeout(() => this.restartIntent.delete(cid), 30_000),
+        );
+        return;
+      }
       case 'peer-joined':
       case 'peer-left':
-      case 'ice-restart':
       case 'host-online':
       case 'host-offline':
       case 'answer':
       case 'error':
         return;
     }
+  }
+
+  private takeRestart(cid: string): boolean {
+    const t = this.restartIntent.get(cid);
+    if (!t) return false;
+    clearTimeout(t);
+    this.restartIntent.delete(cid);
+    return true;
   }
 
   /**
@@ -281,7 +310,7 @@ export class SignalClient {
     const rtc = this.opts.rtc({ iceServers: lan ? [] : this.iceServers });
     const setup = setTimeout(
       () => this.drop(p.cid, true, lan ? 'lan-only' : undefined),
-      lan ? LAN_SETUP_TIMEOUT_MS : SETUP_TIMEOUT_MS,
+      lan ? (this.opts.lanSetupMs ?? LAN_SETUP_TIMEOUT_MS) : SETUP_TIMEOUT_MS,
     );
     const p: Peer = { rtc, setup, cid, fingerprint: offerFingerprint(sdp), lan };
     this.peers.set(cid, p);

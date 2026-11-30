@@ -6,6 +6,7 @@ import { schema, type Db } from '../db';
 import { HttpError, newId } from '../util';
 import { AccountLinks } from './links';
 import { TunnelGateway } from './gateway';
+import { RTC_RESTARTS_ICE } from './rtc-datachannel';
 import { SignalClient, type RtcFactory } from './signal';
 import { TicketChecker } from './ticket';
 
@@ -410,6 +411,7 @@ export class AccountHost {
       resolve: (claims) => links.resolve(claims),
       host: config.webHost,
       hostKey: s.key,
+      iceRestart: RTC_RESTARTS_ICE,
     });
     this.signal = new SignalClient({
       url: config.relayUrl,

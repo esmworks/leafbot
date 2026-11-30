@@ -516,7 +516,10 @@ function peerOf(pc: RTCPeerConnection, ctl: Channel, recover?: Recover): Peer {
   let closed = false;
   const localFingerprint = sdpFingerprint(pc.localDescription?.sdp);
   const remoteFingerprint = sdpFingerprint(pc.remoteDescription?.sdp);
-  // A connection whose path dropped gets restarts before it is given up (see `IceRecovery`).
+  // A connection whose path dropped gets restarts before it is given up (see `IceRecovery`), once the
+  // server has said it can (`allowRestart`). Until then, and with any server that never says so, a
+  // dropped path ends the connection only when ICE fails, as it always did.
+  let allowed = false;
   const recovery = recover
     ? new IceRecovery({
         attempt: (signal) => restartIce(pc, recover, signal, remoteFingerprint),
@@ -524,7 +527,7 @@ function peerOf(pc: RTCPeerConnection, ctl: Channel, recover?: Recover): Peer {
         ...recover.tuning,
       })
     : null;
-  const stopListening = recover?.networkChanges(() => recovery?.networkChanged());
+  let stopListening: (() => void) | undefined;
   const close = () => {
     if (closed) return;
     closed = true;
@@ -533,19 +536,29 @@ function peerOf(pc: RTCPeerConnection, ctl: Channel, recover?: Recover): Peer {
     pc.close();
     for (const cb of closers) cb();
   };
-  pc.addEventListener('iceconnectionstatechange', () => recovery?.state(pc.iceConnectionState as IceState));
+  pc.addEventListener('iceconnectionstatechange', () => {
+    if (allowed) recovery?.state(pc.iceConnectionState as IceState);
+  });
   pc.addEventListener('connectionstatechange', () => {
     if (pc.connectionState === 'closed') return close();
     if (pc.connectionState !== 'failed') return;
     // A path that failed is for the recovery to try again; anything else (DTLS) is final.
     const ice = pc.iceConnectionState;
-    if (!recovery || (ice !== 'failed' && ice !== 'disconnected')) close();
+    if (!allowed || (ice !== 'failed' && ice !== 'disconnected')) close();
   });
   return {
     localFingerprint,
     remoteFingerprint,
     get recovering() {
       return recovery?.recovering ?? false;
+    },
+    allowRestart: () => {
+      if (!recovery || allowed || closed) return;
+      allowed = true;
+      stopListening = recover?.networkChanges(() => recovery.networkChanged());
+      // A path that dropped before the server was heard from is picked up now.
+      const ice = pc.iceConnectionState;
+      if (ice === 'disconnected' || ice === 'failed') recovery.state(ice as IceState);
     },
     open: (label) => {
       if (label === CHANNEL.ctl && first) {

@@ -250,6 +250,18 @@ describe('TunnelGateway', () => {
       features: ['rooms'],
     });
     expect((await connected()).ok).toMatchObject({ features: ['rooms'] });
+    gateway.close();
+    // Said only by a server whose library can restart ICE; a client tries a restart on no other.
+    gateway = new TunnelGateway({
+      server: app.server,
+      checker,
+      host: 'myserver.servers.example',
+      hostKey: hostKey.privateKey,
+      resolve: async (c) => (access.has(c.sub) ? { userId: access.get(c.sub)! } : null),
+      features: ['rooms'],
+      iceRestart: true,
+    });
+    expect((await connected()).ok).toMatchObject({ features: ['rooms', 'ice-restart'] });
   });
 
   it('serves requests as the person the ticket names, whatever headers the page sends', async () => {
