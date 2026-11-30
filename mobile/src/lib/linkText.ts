@@ -9,6 +9,8 @@ export function reasonKey(reason: string | null): MessageKey {
       return 'link.reason.outdated';
     case 'host-proof':
       return 'link.reason.hostProof';
+    case 'identity':
+      return 'link.reason.identity';
     case 'access':
     case 'revoked':
       return 'link.reason.access';

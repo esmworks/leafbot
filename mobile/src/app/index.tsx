@@ -76,6 +76,7 @@ export default function Start() {
       );
     }
     case 'refused':
+      if (server.identity) return <IdentityChanged />;
       return (
         <State
           title={t('link.refused.title', { name: server.server?.name ?? '' })}
@@ -89,6 +90,36 @@ export default function Start() {
     case 'online':
       return <Authed />;
   }
+}
+
+/**
+ * The chosen server shows another key than the one this phone saw first: nothing was opened. The
+ * person compares the fingerprints and trusts the new one, or leaves for another server.
+ */
+function IdentityChanged() {
+  const c = useColors();
+  const { identity, trustIdentity } = useServer();
+  const [busy, setBusy] = useState(false);
+  if (!identity) return null;
+  return (
+    <State title={t('link.identity.title', { name: identity.name })} text={t('link.reason.identity')}>
+      <Text selectable style={[styles.print, { color: c.foreground }]}>
+        {t('link.identity.before', { fingerprint: identity.oldFingerprint })}
+      </Text>
+      <Text selectable style={[styles.print, { color: c.foreground }]}>
+        {t('link.identity.now', { fingerprint: identity.newFingerprint })}
+      </Text>
+      <Button
+        label={t('link.identity.trust')}
+        busy={busy}
+        onPress={() => {
+          setBusy(true);
+          void trustIdentity().finally(() => setBusy(false));
+        }}
+      />
+      <Others />
+    </State>
+  );
 }
 
 /** Choosing another server, when the account has more than one, and signing out. */
@@ -195,4 +226,5 @@ function Waiting({ text }: { text?: string }) {
 const styles = StyleSheet.create({
   page: { flex: 1 },
   detail: { fontSize: 12, textAlign: 'center' },
+  print: { fontSize: 13, textAlign: 'center', fontVariant: ['tabular-nums'] },
 });

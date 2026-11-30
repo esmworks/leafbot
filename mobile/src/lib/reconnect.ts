@@ -1,4 +1,4 @@
-import { TunnelError, TunnelRequestError } from '@leafbot/client/tunnel';
+import { PinChangedError, TunnelError, TunnelRequestError } from '@leafbot/client/tunnel';
 import { ConnectError } from '@leafbot/client/webrtc';
 import { AccountError } from './account';
 
@@ -17,6 +17,8 @@ export function passingEnd(code: string): boolean {
 
 /** Whether a failure to open is worth trying again. */
 export function passing(err: unknown): boolean {
+  // A server showing another key than the one pinned waits for the person to say whether to trust it.
+  if (err instanceof PinChangedError) return false;
   if (err instanceof TunnelError || err instanceof ConnectError) return PASSING.has(err.code);
   // The account service out of reach, restarting or asking for fewer requests; any other 4xx is an
   // answer about this person.
@@ -28,6 +30,7 @@ export function passing(err: unknown): boolean {
 
 /** A short name for why opening failed, for the screen to word: the server's own code when it has one. */
 export function reasonOf(err: unknown): string {
+  if (err instanceof PinChangedError) return 'identity';
   if (err instanceof TunnelError || err instanceof ConnectError) return err.code;
   if (err instanceof AccountError)
     return err.status === 401 ? 'signed-out' : err.status === 0 ? 'account' : 'account-error';
@@ -40,7 +43,8 @@ export function reasonOf(err: unknown): string {
  */
 export function detailOf(err: unknown): string | null {
   if (err instanceof ConnectError) return err.detail ?? null;
-  if (err instanceof TunnelError || err instanceof AccountError) return null;
+  if (err instanceof TunnelError || err instanceof AccountError || err instanceof PinChangedError)
+    return null;
   const text = err instanceof Error ? err.message || err.name : String(err);
   return text ? text.slice(0, 200) : null;
 }

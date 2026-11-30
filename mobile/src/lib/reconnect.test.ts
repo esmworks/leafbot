@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { TunnelError, TunnelRequestError } from '@leafbot/client/tunnel';
+import { PinChangedError, TunnelError, TunnelRequestError } from '@leafbot/client/tunnel';
 import { ConnectError } from '@leafbot/client/webrtc';
-import { sendAgain } from './reconnect';
+import { detailOf, passing, reasonOf, sendAgain } from './reconnect';
+import { reasonKey } from './linkText';
 
 describe('sendAgain', () => {
   it('sends any request again when the tunnel was already over, as nothing went out', () => {
@@ -22,5 +23,20 @@ describe('sendAgain', () => {
   it('leaves a call-off and other failures alone', () => {
     expect(sendAgain(new DOMException('Aborted', 'AbortError'))).toBe(false);
     expect(sendAgain(new Error('closed'))).toBe(false);
+  });
+});
+
+describe('a server showing another key than the pinned one', () => {
+  const changed = new PinChangedError('s1', 'old', 'new', 'AAAA', 'BBBB');
+
+  it('is not tried again, as only the person can say whether to trust it', () => {
+    expect(passing(changed)).toBe(false);
+    expect(sendAgain(changed)).toBe(false);
+  });
+
+  it('is named so the screen can ask', () => {
+    expect(reasonOf(changed)).toBe('identity');
+    expect(detailOf(changed)).toBeNull();
+    expect(reasonKey('identity')).toBe('link.reason.identity');
   });
 });

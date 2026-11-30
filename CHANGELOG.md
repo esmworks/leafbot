@@ -7,6 +7,15 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- Leaf Bot on the web, the desktop app, the phone and the Chrome extension now remember each server's identity the
+  first time they connect to it, and stop if it later shows a different one. Until now they took the server's identity
+  from your Leaf Bot account every time, so anyone who got into the account service could have put a server of their own
+  in the place of yours. A changed identity shows the server's name, the old and new fingerprints and why it can
+  happen (the server was reinstalled or linked again, or someone is in the middle of the connection); it connects only
+  if you choose "Trust the new identity". A phone or Chrome connected with a QR code shown on the server itself (or on
+  a page already connected to it) learns the identity from that screen, so even its first connection does not depend on
+  the account. The remembered identity is dropped when a server leaves your list or you sign out.
+
 - A routine's condition can put a yes/no question to a small model about what a check found: the mails a mail check
   let through, the rows of a table check, an app's answer or a page ("is any of these a complaint?"). The model is
   asked only before a scheduled run and only when the check found something, its answer is kept so a recheck of the

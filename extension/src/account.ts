@@ -1,3 +1,6 @@
+import { serverPinOfLink } from '@leafbot/shared/tunnel';
+import { pins, PIN_SCOPE } from './pins';
+
 /**
  * The Leaf Bot account as the side panel reaches it: the account service's own host, with the
  * bearer token a one-time code from another signed-in device handed this Chrome. The token is kept
@@ -39,8 +42,6 @@ export class AccountError extends Error {
     super(code);
   }
 }
-
-import { pins, PIN_SCOPE } from './pins';
 
 const TOKEN = 'accountToken';
 
@@ -111,6 +112,9 @@ export const account = {
   async redeem(text: string): Promise<void> {
     const r = await call<{ token: string }>('POST', '/connect-codes/redeem', null, { code: codeFrom(text) });
     await saveToken(r.token);
+    // A link from a QR code shown by the server carries its key: pinned from there, not from the account.
+    const pin = serverPinOfLink(text.trim());
+    if (pin) await pins.pin(PIN_SCOPE, pin.serverId, pin.hkey).catch(() => undefined);
   },
   servers: () =>
     guarded((token) => call<{ servers: ServerEntry[] }>('GET', '/servers', token).then((r) => r.servers)),
