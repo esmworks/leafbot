@@ -13,6 +13,16 @@ version is 0.x, a minor release may change the data format or the API; the serve
   and each step the agent asks about past reading still asks on a card. A bot or a turn held to only reading (a
   report-only routine, a check-in) is still refused.
 
+### Added
+
+- Coding agents added from the registry keep themselves up to date. When the server starts and then every hour, it
+  looks for newer versions of the agents already added and installs one in the background, with the same checks as
+  an install you ask for (no install scripts, size and time limits). The agent switches to it only once the install
+  finished and no turn runs on that agent, otherwise as soon as those turns end, and the old version is removed
+  after the switch. Nothing happens where the server's registry address is off. The coding agents page shows
+  "Updated to X" or the last error for each added agent, and a "Check for updates" button looks right away. Agents
+  found on the PATH are not touched.
+
 ## 0.11.4 — 2026-11-30
 
 ### Added

@@ -1,5 +1,7 @@
 import type { Bot } from '@leafbot/shared';
+import { and, eq } from 'drizzle-orm';
 import type { Ctx } from '../context';
+import { schema } from '../db';
 import type { Engine } from '../engine/types';
 import { TurnManager } from '../runtime/turns';
 import { ToolFactory } from '../tools';
@@ -198,7 +200,16 @@ export class Services {
       ...this.keys.builtIn(),
       ...this.subscriptions.providers(),
     ]);
-    this.acpAgents = new AcpAgentService(ctx);
+    this.acpAgents = new AcpAgentService(ctx, {
+      // A turn running on an agent holds its program's files, so its bots' turns say when it is busy.
+      busy: async (agentId) => {
+        const bots = await ctx.db
+          .select({ id: schema.bots.id })
+          .from(schema.bots)
+          .where(and(eq(schema.bots.engine, 'acp'), eq(schema.bots.model, agentId)));
+        return bots.some((b) => this.turns.botWorking(b.id));
+      },
+    });
     this.keys = new ProviderKeyService(ctx, this.vault, fetch, this.subscriptions, this.modelCatalog);
     this.images = new ImageService(this.keys);
     this.videos = new VideoService(this.keys);
@@ -209,6 +220,8 @@ export class Services {
     this.tools = new ToolFactory(ctx, this, clock);
     this.turns = new TurnManager(ctx, this, engineFor);
     this.turns.onFinished((t, o) => this.jobs.onTurnFinished(t, o));
+    // A newer coding agent waits for its turns to end before it is switched to.
+    this.turns.onFinished(() => this.acpAgents.settleSwitches());
     this.turns.onFinished((t, o) => this.routines.onTurnFinished(t, o));
     this.rehearsals = new RehearsalService(ctx, this, clock);
     this.turns.onRehearsalFinished((t, o) => this.rehearsals.onTurnFinished(t, o));

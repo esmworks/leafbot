@@ -2325,7 +2325,7 @@ export const tr = {
   'agents.intro':
     'Herkese açık Agent Client Protocol kayıt defterindeki ajanlar. Birini eklemek onu bu bilgisayara indirir; sonra diğerleri gibi kendi girişi, dosya ve komut araçlarıyla çalışır. Kaldırmak dosyalarını siler; ajanı kullanan botlar siz başka bir ajan seçene kadar durur.',
   'agents.hint':
-    "Ekle'ye basana kadar hiçbir şey eklenmez. Paketler kurulum betikleri kapalı kurulur; betiklere ihtiyaç duyan bir ajan buradan eklenemez.",
+    "Ekle'ye basana kadar hiçbir şey eklenmez. Paketler kurulum betikleri kapalı kurulur; betiklere ihtiyaç duyan bir ajan buradan eklenemez. Buradan eklenen ajanlar her saat yeni sürüm için denetlenir ve üzerinde çalışan tur kalmayınca kendiliğinden güncellenir.",
   'agents.add': 'Ekle',
   'agents.update': '{version} sürümüne güncelle',
   'agents.added': 'Eklendi',
@@ -2344,6 +2344,11 @@ export const tr = {
   'agents.stale': 'Kayıt defterine ulaşılamadı; bu bilgisayarda saklanan kopya gösteriliyor.',
   'agents.empty': 'Kayıt defterindeki hiçbir ajan bu bilgisayarda çalışmıyor.',
   'agents.refresh': 'Yenile',
+  'agents.checkUpdates': 'Güncellemeleri denetle',
+  'agents.checking': 'Güncellemeler denetleniyor…',
+  'agents.updatedTo': '{version} sürümüne güncellendi',
+  'agents.waitingFor': '{version} kuruldu; bu ajanda çalışan tur kalmayınca devreye girer.',
+  'agents.checkedAt': 'Son denetim: {time}',
   'bot.connection': 'Bağlantı',
   'bot.connectionHint': 'OpenAI, Gemini, xAI ve diğer sağlayıcıları Ayarlar → Bağlantı bölümünden bağlayın.',
   'bot.model': 'Model',

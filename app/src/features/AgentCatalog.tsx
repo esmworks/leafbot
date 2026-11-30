@@ -45,7 +45,8 @@ export function AgentCatalog({ open, onOpenChange }: { open: boolean; onOpenChan
     queryFn: () => api.acpCatalog(),
     enabled: open,
     retry: false,
-    refetchInterval: (q) => (q.state.data?.install?.status === 'running' ? POLL_MS : false),
+    refetchInterval: (q) =>
+      q.state.data?.install?.status === 'running' || q.state.data?.checking ? POLL_MS : false,
   });
   const install = data?.install ?? null;
   // The agents a bot may pick change when an install ends.
@@ -76,6 +77,13 @@ export function AgentCatalog({ open, onOpenChange }: { open: boolean; onOpenChan
     onSuccess: (d) => qc.setQueryData(['acp-catalog'], d),
     onError: (e) => toast.error((e as Error).message),
   });
+  const check = useMutation({
+    mutationFn: () => api.checkAcpAgentUpdates(),
+    onSuccess: () => void refetch(),
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const checking = !!data?.checking || check.isPending;
+  const hasAdded = !!data?.agents.some((a) => a.addedVersion);
   const busy = install?.status === 'running' || add.isPending || remove.isPending;
 
   const row = (a: AcpCatalogAgent) => {
@@ -123,6 +131,14 @@ export function AgentCatalog({ open, onOpenChange }: { open: boolean; onOpenChan
           )}
           {mine?.status === 'failed' && mine.error && (
             <p className="mt-1 text-xs text-destructive">{mine.error}</p>
+          )}
+          {a.addedVersion && a.update && (
+            <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+              {a.update.updatedTo && <p>{t('agents.updatedTo', { version: a.update.updatedTo })}</p>}
+              {a.update.waitingFor && <p>{t('agents.waitingFor', { version: a.update.waitingFor })}</p>}
+              {a.update.error && <p className="text-destructive">{a.update.error}</p>}
+              <p>{t('agents.checkedAt', { time: new Date(a.update.checkedAt).toLocaleString() })}</p>
+            </div>
           )}
         </div>
         <div className="ms-auto flex items-center gap-2">
@@ -180,6 +196,18 @@ export function AgentCatalog({ open, onOpenChange }: { open: boolean; onOpenChan
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="min-w-40 flex-1 text-xs text-muted-foreground">{t('agents.hint')}</p>
           <div className="flex gap-2">
+            {hasAdded && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="rounded-full"
+                disabled={checking || busy}
+                onClick={() => check.mutate()}
+              >
+                {checking ? <Loader2 className="animate-spin" /> : null}
+                {checking ? t('agents.checking') : t('agents.checkUpdates')}
+              </Button>
+            )}
             <Button
               size="sm"
               variant="secondary"

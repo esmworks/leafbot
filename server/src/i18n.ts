@@ -721,6 +721,7 @@ const tr = {
     'Kodlama ajanları yalnızca sunucu, sahibinin kendi bilgisayarında çalışırken kullanılabilir (masaüstü uygulaması).',
   'acpAgent.registryDown':
     'ACP ajan kayıt defterine ulaşılamadı ve bilgisayarda saklanmış bir kopyası yok. İnternet bağlantısını kontrol edip yeniden deneyin.',
+  'acpAgent.updatesOff': 'Bu sunucuda kayıt defterine erişim kapalı; ajanların güncellemesi denetlenmiyor.',
   'acpAgent.busy': 'Başka bir ajan kuruluyor ya da kaldırılıyor; bitmesini bekleyin.',
   'acpAgent.notListed': '"{agent}" kayıt defterinde yok ya da bu bilgisayarda çalışmıyor.',
   'acpAgent.needsTool': 'Bu ajanı kurmak için bu bilgisayarda {tool} gerekiyor.',
@@ -3661,6 +3662,8 @@ const en: Catalog<ServerKey> = {
     "Coding agents can be used only while the server runs on the owner's own computer (the desktop app).",
   'acpAgent.registryDown':
     'The ACP agent registry could not be reached and there is no kept copy on this computer. Check the connection and try again.',
+  'acpAgent.updatesOff':
+    'Access to the registry is off on this server, so agents are not checked for updates.',
   'acpAgent.busy': 'Another agent is being installed or removed; wait for it to finish.',
   'acpAgent.notListed': '"{agent}" is not in the registry or does not run on this computer.',
   'acpAgent.needsTool': 'Installing this agent needs {tool} on this computer.',
