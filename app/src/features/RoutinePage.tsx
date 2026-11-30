@@ -65,6 +65,7 @@ import { RoutineRehearsal } from './RoutineRehearsal';
 import { RunSteps, StepsEditor, TemplatePicker, type StepForm } from './RoutineSteps';
 import { Field } from './Field';
 import { isLoopback } from '@/lib/loopback';
+import { hookOrigin } from '@/lib/transport';
 
 /** Validation messages are message keys; `Field` shows them in the current language. */
 /** What must hold for a step to run; the window always fills every field, so none has a default here. */
@@ -1532,13 +1533,14 @@ function Webhook({ routine: given }: { routine: Routine }) {
     onError: (e) => toast.error((e as Error).message),
   });
   const { data: info } = useInfo();
-  const base = info?.publicUrl ?? window.location.origin;
-  const url = routine.webhookToken
-    ? `${base}/api/hooks/routines/${routine.id}/${routine.webhookToken}`
-    : null;
+  // The page's own origin is the website's on the web app and the desktop app's own scheme there,
+  // neither of which reaches the server: with no address to give, none is shown.
+  const base = hookOrigin(info?.publicUrl);
+  const url =
+    base && routine.webhookToken ? `${base}/api/hooks/routines/${routine.id}/${routine.webhookToken}` : null;
   // An address on this computer only (the desktop app, a server not put online) cannot be reached
   // by a service on the internet; the person is told rather than left to find out.
-  const localOnly = !!url && isLoopback(new URL(base).hostname);
+  const localOnly = !!base && isLoopback(new URL(base).hostname);
   return (
     <div className="space-y-2 rounded-2xl bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
       <div className="flex flex-wrap items-center gap-2">
@@ -1564,7 +1566,18 @@ function Webhook({ routine: given }: { routine: Routine }) {
               {t('common.remove')}
             </Button>
           </>
-        ) : (
+        ) : routine.webhookToken ? (
+          // A webhook made while the server had an address it no longer has can still be removed.
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="rounded-full"
+            onClick={() => set.mutate(false)}
+          >
+            {t('common.remove')}
+          </Button>
+        ) : base ? (
           <Button
             type="button"
             size="sm"
@@ -1574,7 +1587,7 @@ function Webhook({ routine: given }: { routine: Routine }) {
           >
             <WebhookIcon /> {t('routine.webhookCreate')}
           </Button>
-        )}
+        ) : null}
       </div>
       {url && (
         <div className="flex items-center gap-2">
@@ -1596,6 +1609,7 @@ function Webhook({ routine: given }: { routine: Routine }) {
         </div>
       )}
       {localOnly && <p>{t('routine.webhookLocalOnly')}</p>}
+      {!base && <p>{t('routine.webhookNoAddress')}</p>}
       {url && routine.webhookToken && (
         <details className="rounded-xl bg-background px-2 py-1">
           <summary className="cursor-pointer select-none">{t('routine.github')}</summary>

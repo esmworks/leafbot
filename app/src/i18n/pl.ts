@@ -1799,8 +1799,6 @@ export const pl: Partial<Catalog<MessageKey>> = {
   'bot.engineHint.pi': 'Bez wiersza poleceń; narzędzia plików ograniczają się do folderu bota.',
   'bot.engine.acp': '{name} na tym komputerze',
   'bot.engine.acpMissing': '{name} na tym komputerze (nie zainstalowano)',
-  'bot.engineHint.acp':
-    'Uruchamia własne narzędzie {name} z jego własnym logowaniem, plikami i poleceniami, poza chronionym folderem bota. Wykonuje tylko Twoje własne wiadomości, a kroki, o które pyta, przychodzą do Ciebie jako karty.',
   'bot.acpModel': '{name} wybiera swój model we własnych ustawieniach.',
   'bot.acpMissing':
     '{name} nie jest zainstalowany na tym komputerze. Zainstaluj go i otwórz raz samodzielnie, aby się zalogować.',

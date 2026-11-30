@@ -15,6 +15,55 @@ version is 0.x, a minor release may change the data format or the API; the serve
   spent limit or an engine that cannot answer holds the run back without sending the "otherwise" note. Each question
   shows on the usage page and counts toward the spending limits, and a bot that adds one asks on a card first.
   WhatsApp checks take no question yet.
+- The desktop app lists colour palettes from its `themes` folder next to Light, Dark and Follow system under
+  Settings → General → Theme. Another program can write a `<name>.json` file there (a name, light or dark as the
+  base, and twelve `#rrggbb` colours); the app follows each file added, edited or deleted without a restart, ignores
+  a file that is half written or invalid, and goes back to the saved light, dark or system choice when the chosen
+  palette's file goes away. The web and phone apps do not have it.
+- Settings, About: "Export diagnostics" saves one JSON file to attach to a bug report, for the owner and admins. It
+  holds versions, the system, capability states, counts of bots, people, conversations, routines and turns, failures
+  by kind, queue sizes, the server's own data checks, uptime, memory and CPU, and no conversations, names, files,
+  addresses or emails; a last pass drops any text that looks like a path, URL, email, IP address or secret.
+- "Your own computer" works on Linux (X11) as it does on macOS and Windows: a bot allowed to use the computer sees
+  its screen, uses the mouse and keyboard, and lists a window's elements by accessibility to press or fill them by
+  id, with password fields left to the person. The Linux app ships the open-source cua-driver (MIT, pinned and
+  checked by SHA-256 at build time) for this. A Wayland session says it is not supported yet, and teaching a bot a
+  task by doing it once is not available on Linux.
+
+- Coding agents added from the registry keep themselves up to date. When the server starts and then every hour, it
+  looks for newer versions of the agents already added and installs one in the background, with the same checks as
+  an install you ask for (no install scripts, size and time limits). The agent switches to it only once the install
+  finished and no turn runs on that agent, otherwise as soon as those turns end, and the old version is removed
+  after the switch. Nothing happens where the server's registry address is off. The coding agents page shows
+  "Updated to X" or the last error for each added agent, and a "Check for updates" button looks right away. Agents
+  found on the PATH are not touched.
+
+### Changed
+
+- The desktop app no longer asks for a Leaf Bot account before it opens anything. It starts its own server and opens
+  "This computer" with no account, offline too; saved apps, the quick window and the strip work without one. The
+  account is for reaching the bots from elsewhere (the web, the phone app, the Chrome extension), for the account's
+  other servers, for inviting people and for offering this computer to another server's bots: the bots page, the
+  sidebar menu and the connection settings offer "Sign in" in place. Signing in links this computer's server as before,
+  and signing out returns to the local-only state without stopping the server. A computer set not to run a server of
+  its own still asks for the sign-in first.
+
+- A bot on a coding agent of the computer answers whoever may talk with it, like any other bot: the people it is
+  shared with, team conversations, routines (scheduled, webhook and event ones), other bots handing it work and
+  rehearsals, not only the owner's own messages. Who may use it is for the bot's sharing and approval rules to say,
+  and each step the agent asks about past reading still asks on a card. A bot or a turn held to only reading (a
+  report-only routine, a check-in) is still refused.
+
+### Fixed
+
+- A routine's webhook on the web app and in the desktop app showed an address on the page's own origin (the website,
+  or the desktop app's own scheme), which does not reach the server. The web app now shows none without a public
+  address and says why, keeping only a "Remove" for a webhook already made; the desktop app shows this computer's
+  server's loopback address with the note that it works on this computer only.
+- The desktop app shows a bot's live pages, saved apps and connected apps' views on this computer's own server again,
+  instead of a note to open them elsewhere. Each frame loads from the server's loopback address with a key the page
+  asks for over the local way in, good for one load of that one address for a minute; the page still runs sandboxed.
+  The web app at www.leafbot.app still shows the note.
 
 ## 0.11.4 — 2026-11-30
 

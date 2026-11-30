@@ -489,6 +489,11 @@ export const en: Catalog<MessageKey> = {
   'doctor.repairHint': 'Only repairs that lose nothing are made.',
   'doctor.repair': 'Repair',
   'doctor.repaired': 'Repaired',
+  'doctor.exportTitle': 'Diagnostics for a bug report',
+  'doctor.exportHint':
+    'Saves one file to look through before you share it. It holds counts, versions and states only: no conversations, files, addresses or emails.',
+  'doctor.export': 'Export diagnostics',
+  'doctor.exported': 'Diagnostics saved',
   'doctor.repairedMoved': 'Repaired; the folders left behind were moved to {path}',
   'about.logs': 'Logs',
   'about.logsHint': 'What the app and its server wrote while running; useful when reporting a problem.',
@@ -1167,6 +1172,9 @@ export const en: Catalog<MessageKey> = {
   'bots.signIn.failed.failed': "The browser couldn't be opened. Try again.",
   'bots.pick': 'Pick the server to open.',
   'bots.none': 'Your account has no server yet.',
+  'bots.signInOffer':
+    "Sign in with your Leaf Bot account to reach these bots from the web, the phone app and the Chrome extension, and to see the account's other servers.",
+  'bots.signIn.notNow': 'Not now',
   'bots.addServer': 'Add a server',
   'bots.addByCommand': 'Install with a command',
   'bots.connecting': 'Connecting to {name}…',
@@ -1802,6 +1810,8 @@ export const en: Catalog<MessageKey> = {
   'routine.webhookRenew': 'New address',
   'routine.webhookLocalOnly':
     'This address only works on this computer. To start the routine from a service on the internet, run the server where that service can reach it and set LEAFBOT_PUBLIC_URL.',
+  'routine.webhookNoAddress':
+    'Another service reaches this server only at a public address, and it has none. Run the server where that service can reach it and set LEAFBOT_PUBLIC_URL.',
   'routine.reportOnly': 'Only tell me',
   'routine.reportOnlyHint':
     'The routine only looks and reports, whatever the bot may do elsewhere: a step that would change something (sending, clicking, typing, editing, a connected app that writes) is refused, and the bot tells you what it found instead.',
@@ -2330,6 +2340,9 @@ export const en: Catalog<MessageKey> = {
   'computerUse.windows': 'Windows asks for no separate permission',
   'computerUse.windowsHint':
     "Bots can see this computer's screen and use the mouse and keyboard; they cannot touch windows that run as administrator.",
+  'computerUse.linux': 'Linux asks for no separate permission',
+  'computerUse.linuxHint':
+    "Bots can see this computer's screen and use the mouse and keyboard in an X11 session; a Wayland session is not supported yet.",
   'bot.manager': 'Manager bot',
   'bot.managerHint':
     'Can write to every bot and create and edit bots. Still asks you before loosening permissions.',
@@ -2352,7 +2365,7 @@ export const en: Catalog<MessageKey> = {
   'bot.engine.acp': '{name} on this computer',
   'bot.engine.acpMissing': '{name} on this computer (not installed)',
   'bot.engineHint.acp':
-    "Runs {name}'s own tool with its own sign-in, files and commands, outside the bot's protected folder. It carries out only your own messages, and the steps it asks about come to you as cards.",
+    "Runs {name}'s own tool with its own sign-in, files and commands, outside the bot's protected folder. It answers whoever may talk with the bot, so share the bot only with people you trust on this computer; the steps it asks about come as cards.",
   'bot.acpModel': '{name} picks its model in its own settings.',
   'bot.acpMissing':
     '{name} is not installed on this computer. Install it and open it once on its own to sign in.',
@@ -2361,7 +2374,7 @@ export const en: Catalog<MessageKey> = {
   'agents.intro':
     'Agents from the public Agent Client Protocol registry. Adding one downloads it onto this computer; it then runs with its own sign-in, files and commands, like the others. Removing one deletes its files, and bots on it stop until you pick another agent.',
   'agents.hint':
-    'Nothing is added until you press Add. Packages are installed with their install scripts off, so an agent that needs them cannot be added from here.',
+    'Nothing is added until you press Add. Packages are installed with their install scripts off, so an agent that needs them cannot be added from here. Agents added here are checked for newer versions every hour and updated by themselves once no turn is running on them.',
   'agents.add': 'Add',
   'agents.update': 'Update to {version}',
   'agents.added': 'Added',
@@ -2380,6 +2393,11 @@ export const en: Catalog<MessageKey> = {
   'agents.stale': 'The registry could not be reached; this is the copy kept on this computer.',
   'agents.empty': 'No agent in the registry runs on this computer.',
   'agents.refresh': 'Refresh',
+  'agents.checkUpdates': 'Check for updates',
+  'agents.checking': 'Checking for updates…',
+  'agents.updatedTo': 'Updated to {version}',
+  'agents.waitingFor': '{version} is installed and takes over when no turn is running on this agent.',
+  'agents.checkedAt': 'Last checked {time}',
   'bot.connection': 'Connection',
   'bot.connectionHint': 'Connect OpenAI, Gemini, xAI and other providers under Settings → Connection.',
   'bot.model': 'Model',
@@ -2619,6 +2637,10 @@ export const en: Catalog<MessageKey> = {
   'connection.version': 'Version',
   'connection.logoutHere': 'Sign out on this device',
   'connection.logout': 'Sign out',
+  'connection.signIn': 'Sign in',
+  'connection.signInLabel': 'Not signed in to a Leaf Bot account',
+  'connection.signInHint':
+    "This computer works without an account. Signing in is for reaching your bots from elsewhere (the web, the phone, the Chrome extension), for your account's other servers, for inviting people and for offering this computer to another server's bots.",
   'connection.thisComputer': 'This computer',
   'connection.openAccount': 'Open',
   'connection.addServer': 'Add a server',

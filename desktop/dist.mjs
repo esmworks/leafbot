@@ -3,6 +3,7 @@
 // see src/local-build.ts. Arguments are passed on to electron-builder (the release passes
 // `--publish never`).
 import { execFileSync, spawnSync } from 'node:child_process';
+import { fetchAll } from './cua-driver.mjs';
 import { localBuildArgs, LOCAL_APP_ID, LOCAL_PRODUCT_NAME } from './src/local-build.ts';
 
 const local = localBuildArgs({
@@ -21,6 +22,9 @@ if (local.length > 0) {
     `No Developer ID to sign with: packaged as "${LOCAL_PRODUCT_NAME}" (${LOCAL_APP_ID}), so macOS keeps its permissions apart from the installed app's.`,
   );
 }
+
+// A Linux build ships the cua-driver with the helper that drives it (checked by SHA-256).
+if (process.platform === 'linux' || process.argv.includes('--linux')) await fetchAll();
 
 const r = spawnSync(
   'electron-builder',

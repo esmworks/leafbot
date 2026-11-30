@@ -1,6 +1,7 @@
 import type { Message } from '@leafbot/shared';
 import { useEffect, useRef, useState } from 'react';
-import { LiveFrame, type FrameMessage } from '@/components/LiveFrame';
+import { type FrameMessage } from '@/components/LiveFrame';
+import { ServerFrame } from '@/components/ServerFrame';
 import { useLocale, useT } from '@/i18n';
 import { api } from '@/lib/api';
 
@@ -78,13 +79,19 @@ export function McpAppView({ m }: { m: Message }) {
   return (
     <div className="w-full max-w-(--bubble-width) space-y-2">
       <div className="px-1 text-sm text-muted-foreground">{m.text}</div>
-      <LiveFrame
+      <ServerFrame
         title={m.text}
-        src={`/api/apps/${m.id}/frame`}
+        path={`/api/apps/${m.id}/frame`}
         initialHeight={320}
         postRef={post}
         onRequest={onRequest}
         onNotify={onNotify}
+        // On the web app the view's scripts would have no address to load from but the website's.
+        elsewhere={
+          <p className="rounded-2xl border bg-card px-4 py-3 text-sm text-muted-foreground">
+            {t('bots.appElsewhere')}
+          </p>
+        }
       />
     </div>
   );

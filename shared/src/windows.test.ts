@@ -1,7 +1,15 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MAC_KEY_CODES, type MacDriver } from './mac';
-import { helperShot, macWatchAnswer, startHelper, windowsDriver, windowsHelper, windowsKey } from './windows';
+import {
+  helperShot,
+  linuxShot,
+  macWatchAnswer,
+  startHelper,
+  windowsDriver,
+  windowsHelper,
+  windowsKey,
+} from './windows';
 
 /** Stands in for the Windows helper: keeps what it was asked and answers with `reply`. */
 const fakeHelper = (
@@ -96,6 +104,44 @@ describe('the Windows picture', () => {
 const SCRIPT = join(__dirname, '..', '..', 'desktop', 'native', 'person-computer.ps1');
 
 // These start the real script with Windows PowerShell; they read and look only, never post input.
+describe('the Linux picture', () => {
+  const png = { ok: true, data: 'P'.repeat(50), mimeType: 'image/png' };
+
+  it('is the helper\u2019s PNG where the server runs on the computer', async () => {
+    const { driver, sent } = fakeHelper(() => png);
+    const shot = await linuxShot(driver, 'png')({ width: 8, height: 5 });
+    expect(shot).toEqual({ data: png.data, mimeType: 'image/png' });
+    expect(sent).toEqual([{ op: 'shot', width: 8, height: 5 }]);
+  });
+
+  it('is made a JPEG for the network, again at lower quality when too large', async () => {
+    const { driver } = fakeHelper(() => png);
+    const qualities: number[] = [];
+    const toJpeg = (_: string, __: unknown, quality: number) => {
+      qualities.push(quality);
+      return quality === 70 ? 'J'.repeat(200) : 'J'.repeat(20);
+    };
+    const shot = await linuxShot(driver, 'jpeg', toJpeg, 100)({ width: 8, height: 5 });
+    expect(shot).toEqual({ data: 'J'.repeat(20), mimeType: 'image/jpeg' });
+    expect(qualities).toEqual([70, 45]);
+  });
+
+  it('sends a PNG small enough as it is when nothing can make a JPEG, and refuses a larger one', async () => {
+    const { driver } = fakeHelper(() => png);
+    expect(await linuxShot(driver, 'jpeg', undefined, 100)({ width: 8, height: 5 })).toMatchObject({
+      mimeType: 'image/png',
+    });
+    await expect(linuxShot(driver, 'jpeg', undefined, 10)({ width: 8, height: 5 })).rejects.toThrow(
+      'too large',
+    );
+  });
+
+  it('fails when the helper does', async () => {
+    const { driver } = fakeHelper(() => ({ ok: false, error: 'wayland' }));
+    await expect(linuxShot(driver, 'png')({ width: 8, height: 5 })).rejects.toThrow('wayland');
+  });
+});
+
 describe.runIf(process.platform === 'win32')('the real Windows helper', () => {
   it('reads the screen, takes a picture and refuses what it does not know', async () => {
     const helper = windowsHelper(SCRIPT, 60_000);

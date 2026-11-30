@@ -2,6 +2,7 @@ import { localPeer, Tunnel, TunnelError, type TunnelEndCode } from '@leafbot/cli
 import { connectPeer } from '@leafbot/client/webrtc';
 import { useLocale } from '@/i18n';
 import { desktop } from '@/lib/desktop';
+import { rememberLoopback } from '@/lib/transport';
 import { account, type ServerEntry } from './account';
 import { loadDevice } from './device';
 import { openingTickets } from './tickets';
@@ -26,10 +27,13 @@ export async function thisComputer(
 async function openThisComputer(onEnd: (code: TunnelEndCode) => void): Promise<Tunnel> {
   const c = await desktop?.local?.connection().catch(() => null);
   if (!c) throw new TunnelError('closed');
-  return Tunnel.openLocal({
+  const tunnel = await Tunnel.openLocal({
     peer: localPeer({ origin: c.origin, pass: c.pass, language: useLocale.getState().locale }),
     onEnd,
   });
+  // The page's frames load from there (see `ServerFrame`), as a frame cannot use the tunnel.
+  rememberLoopback(tunnel, c.origin);
+  return tunnel;
 }
 
 /** The relay browsers and servers find each other through; another one only for development. */

@@ -198,7 +198,7 @@ import { isJsxPage, isPageFile, jsxPage, PAGE_KIT_PATH, pageHead, pageKit } from
 import { PageCall, pageCalls } from './page-calls';
 import { replaySteps } from './browser/replay';
 import { stepLines, stepsText } from './browser/teach';
-import { PersonComputerError } from './computer/person';
+import { PersonComputerError, type PersonComputerStatus } from './computer/person';
 import { ComputerTeaching } from './computer/teach';
 import { findLinkedFile, workspacePaths } from './workspace';
 import { uniqueName, zip } from './zip';
@@ -228,6 +228,7 @@ const THUMB_SOURCE_MAX = 40 * 1024 * 1024;
 /** The app's id for one attached file, the same on each of its tries (see `saveStagedUpload`). */
 const UploadId = z.string().regex(/^[\w-]{8,64}$/);
 import { eq } from 'drizzle-orm';
+import { gatherDiagnostics } from './services/diagnostics';
 
 interface Deps {
   services: Services;
@@ -1828,7 +1829,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   // The person's answer on a work offer: taken sends its task as their message; or turned down.
   // Whether bots can use the person's own Mac, and opening macOS's prompts for its two permissions.
   // The coding agents a bot may run on, and which are installed; none where the server is elsewhere.
-  app.get('/api/acp-agents', async (): Promise<AcpAgentState[]> => {
+  const acpAgentStates = async (): Promise<AcpAgentState[]> => {
     if (!s.ctx.config.onUserComputer) return [];
     const path = await shellPath();
     const added = new Map((await s.acpAgents.added()).map((a) => [a.id, a]));
@@ -1853,7 +1854,8 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
         version: a.version,
       }));
     return [...builtIn, ...extra];
-  });
+  };
+  app.get('/api/acp-agents', acpAgentStates);
   // The registry's coding agents that run here, and adding, updating and removing them.
   const registryOn = () => {
     if (!s.ctx.config.onUserComputer) throw new HttpError(400, 'engine.acpOff');
@@ -1862,9 +1864,25 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   const catalog = async (refresh: boolean): Promise<AcpCatalog> => {
     const { error, ...rest } = await s.acpAgents.catalog(refresh);
     const t = await s.settings.translator();
+    const checks = await s.acpAgents.updateStates();
     return {
       ...rest,
+      agents: rest.agents.map((a) => {
+        const c = checks[a.id];
+        return c && a.addedVersion
+          ? {
+              ...a,
+              update: {
+                checkedAt: new Date(c.checkedAt).toISOString(),
+                ...(c.updated && { updatedTo: c.updated.version }),
+                ...(c.waiting && { waitingFor: c.waiting }),
+                ...(c.error && { error: t(c.error.key, c.error.params) }),
+              },
+            }
+          : a;
+      }),
       install: rest.install && error ? { ...rest.install, error: t(error.key, error.params) } : rest.install,
+      ...(s.acpAgents.checking && { checking: true }),
     };
   };
   app.get('/api/acp-registry', async (req): Promise<AcpCatalog> => {
@@ -1876,6 +1894,16 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const job = await s.acpAgents.start(AgentParams.parse(req.params).id);
     reply.code(202);
     return job;
+  });
+  // Looks for newer versions of the added agents now, instead of at the next hour; it runs in the
+  // background and the page reads what it finds from the catalog.
+  app.post('/api/acp-agents/check-updates', async (_req, reply) => {
+    registryOn();
+    const started = await s.acpAgents.check(true);
+    if (started === 'off') throw new HttpError(400, 'acpAgent.updatesOff');
+    if (started === 'busy') throw new HttpError(409, 'acpAgent.busy');
+    reply.code(202);
+    return { ok: true };
   });
   app.delete('/api/acp-registry/:id', async (req) => {
     registryOn();
@@ -1889,10 +1917,20 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     return { svg };
   });
   const NO_MAC: PersonComputerState = { available: false, accessibility: false, screen: false };
+  // A Linux computer in a Wayland session answers no status, but its system is known: the page
+  // shows the Linux note, not macOS's permissions.
+  const isWayland = (err: unknown) => err instanceof PersonComputerError && err.code === 'wayland';
+  const WAYLAND: PersonComputerStatus = {
+    os: 'linux',
+    accessibility: false,
+    screen: false,
+    width: 0,
+    height: 0,
+  };
   app.get('/api/person-computer', async (req): Promise<PersonComputerState> => {
     const mac = macOf(req);
     if (!mac) return { ...NO_MAC, remote: !s.ctx.personComputer };
-    const st = await mac.computer.status().catch(() => null);
+    const st = await mac.computer.status().catch((err: unknown) => (isWayland(err) ? WAYLAND : null));
     return {
       available: true,
       accessibility: st?.accessibility ?? false,
@@ -1907,7 +1945,10 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const { pane } = PersonComputerRequest.parse(req.body ?? {});
     const mac = macOf(req);
     if (!mac) return { ...NO_MAC, remote: !s.ctx.personComputer };
-    const st = await mac.computer.request(pane);
+    const st = await mac.computer.request(pane).catch((err: unknown) => {
+      if (isWayland(err)) return WAYLAND;
+      throw err;
+    });
     return {
       available: true,
       accessibility: st.accessibility,
@@ -3455,7 +3496,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     });
     const csp = frameCsp({ resources: view.resources, connect: view.connect, images: [] });
     return reply
-      .header('content-security-policy', frameHeader(csp))
+      .header('content-security-policy', frameHeader(csp, { embedder: req.framedBy }))
       .header('x-content-type-options', 'nosniff')
       .header('referrer-policy', 'no-referrer')
       .header('cache-control', 'no-cache')
@@ -3496,6 +3537,8 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       who?: Principal;
       /** The theme the app shows, for the page to match. */
       theme?: 'light' | 'dark';
+      /** A page besides the server's own that may frame it (`req.framedBy`). */
+      embedder?: string | null;
     },
   ) => {
     const { full, st } = await libraryFile(botId, path, o.who);
@@ -3511,7 +3554,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     // The theme and `window.leafbot` go first, before the page's own markup.
     const html = pageHead(o.theme ?? null) + page.html.replace(/^\s*<!doctype[^>]*>/i, '');
     return reply
-      .header('content-security-policy', frameHeader(csp, { print: o.print }))
+      .header('content-security-policy', frameHeader(csp, { print: o.print, embedder: o.embedder }))
       .header('x-content-type-options', 'nosniff')
       .header('referrer-policy', 'no-referrer')
       .header('cache-control', 'no-cache')
@@ -3542,6 +3585,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       title: print ? basename(path) : undefined,
       who: me(req),
       theme,
+      embedder: req.framedBy,
     });
   });
 
@@ -3577,6 +3621,15 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   // The server's own check of its data, and the repairs that lose nothing.
   app.get('/api/doctor', () => s.doctor.check());
+  // What a person may attach to a bug report: aggregates only, and nothing that names anyone.
+  app.get('/api/diagnostics', async () =>
+    gatherDiagnostics(s, {
+      info: d.info(),
+      account: await d.accountHost.state(),
+      agents: await acpAgentStates(),
+      version: d.info().version,
+    }),
+  );
   app.post('/api/doctor/repair', async (req) => s.doctor.repair(DoctorRepair.parse(req.body).checks));
   app.get('/api/email', () => s.email.settings());
   app.post('/api/email/secret', () => s.email.renewSecret());
@@ -3661,7 +3714,12 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.get('/api/page-apps/:id/page', async (req, reply) => {
     const found = await ownApp(req);
     const { theme } = z.object({ theme: PageTheme }).parse(req.query);
-    return sendPage(reply, found.botId, found.path, { title: found.name, who: me(req), theme });
+    return sendPage(reply, found.botId, found.path, {
+      title: found.name,
+      who: me(req),
+      theme,
+      embedder: req.framedBy,
+    });
   });
 
   // Links that open a page for anyone who has them.

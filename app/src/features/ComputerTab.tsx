@@ -70,9 +70,12 @@ export function ComputerTab() {
           <Row label={t('computerUse.device', { device: data.device })} hint={t('computerUse.deviceHint')} />
         </Card>
       )}
-      {data.os === 'windows' ? (
+      {data.os === 'windows' || data.os === 'linux' ? (
         <Card>
-          <Row label={t('computerUse.windows')} hint={t('computerUse.windowsHint')} />
+          <Row
+            label={t(data.os === 'linux' ? 'computerUse.linux' : 'computerUse.windows')}
+            hint={t(data.os === 'linux' ? 'computerUse.linuxHint' : 'computerUse.windowsHint')}
+          />
         </Card>
       ) : (
         <Card title={t('computerUse.permissions')}>
@@ -110,7 +113,7 @@ export function ComputerTab() {
           })}
         </Card>
       )}
-      {data.os !== 'windows' && (
+      {data.os !== 'windows' && data.os !== 'linux' && (
         <div className="flex flex-wrap items-start justify-between gap-3 px-1">
           <div className="min-w-60 flex-1 space-y-2 text-xs text-muted-foreground">
             <p>{t('computerUse.macosHint')}</p>

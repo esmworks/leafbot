@@ -18,6 +18,7 @@ import {
   toScreen,
 } from '../src/computer/person';
 import { STUCK_AFTER } from '../src/computer/screen-watch';
+import { personComputerErrorText } from '../src/tools/person-computer';
 import { translator } from '../src/i18n';
 import { testServer, waitFor, type TestServer } from './helpers';
 
@@ -165,6 +166,29 @@ const LISTING = {
   texts: ['1.234', '  ', 42, 'Sonuç'],
   truncated: false,
 };
+
+describe('kişinin Linux bilgisayarı', () => {
+  it('sistemini helper söylediği gibi okur ve Wayland’ı çevrilmiş bir nedenle reddeder', async () => {
+    const helper = new FakeHelper();
+    helper.answers.status = {
+      ok: true,
+      accessibility: true,
+      screen: true,
+      width: 1920,
+      height: 1080,
+      os: 'linux',
+    };
+    const computer = new PersonComputer(helper, async () => ({ data: 'x', mimeType: 'image/png' }));
+    expect((await computer.status()).os).toBe('linux');
+
+    const wayland: PersonComputerDriver = { send: async () => ({ ok: false, error: 'wayland' }), close() {} };
+    const err = await new PersonComputer(wayland).status().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PersonComputerError);
+    expect((err as PersonComputerError).code).toBe('wayland');
+    expect(personComputerErrorText(err, translator('en'))).toMatch(/Wayland/);
+    expect(personComputerErrorText(err, translator('tr'))).toMatch(/Wayland/);
+  });
+});
 
 describe('kişinin Mac’i: pencere öğeleri', () => {
   it('öğeleri kimlikleri ve görüntüdeki merkezleriyle verir, bozuk olanı atar', async () => {

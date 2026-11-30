@@ -202,6 +202,8 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** Who the request comes from; null on the routes open without signing in. */
     principal: Principal | null;
+    /** A page besides the server's own that may frame what this response serves (a keyed frame). */
+    framedBy: string | null;
   }
 }
 

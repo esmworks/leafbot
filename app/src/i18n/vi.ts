@@ -1672,8 +1672,6 @@ export const vi: Partial<Catalog<MessageKey>> = {
   'bot.engineHint.pi': 'Không có dòng lệnh; công cụ tệp chỉ giới hạn trong thư mục của bot.',
   'bot.engine.acp': '{name} trên máy tính này',
   'bot.engine.acpMissing': '{name} trên máy tính này (chưa cài đặt)',
-  'bot.engineHint.acp':
-    'Chạy công cụ riêng của {name} với đăng nhập, tệp và lệnh riêng của nó, bên ngoài thư mục được bảo vệ của bot. Nó chỉ thực hiện tin nhắn của chính bạn, và các bước nó hỏi sẽ đến với bạn dưới dạng thẻ.',
   'bot.acpModel': '{name} chọn mô hình trong cài đặt riêng của nó.',
   'bot.acpMissing': '{name} chưa được cài trên máy tính này. Cài đặt và mở nó một lần riêng để đăng nhập.',
   'bot.connection': 'Kết nối',

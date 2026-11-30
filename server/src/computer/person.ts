@@ -32,7 +32,8 @@ export { helperDriver };
  * listing (or its element has gone); `noWindow`, no window to list; `noAction`, the element has no
  * action to press; `disabled`, it is switched off; `notEditable`, it takes no text; `secure`, it is a
  * password field, which stays the person's. For writing down what the person does: `inputMonitoring`,
- * macOS has not allowed it under Privacy & Security → Input Monitoring.
+ * macOS has not allowed it under Privacy & Security → Input Monitoring. `wayland`: Linux under Wayland, which the
+ * driver does not drive (only X11).
  */
 export type PersonComputerCode =
   | 'accessibility'
@@ -48,6 +49,7 @@ export type PersonComputerCode =
   | 'notEditable'
   | 'secure'
   | 'inputMonitoring'
+  | 'wayland'
   | 'failed';
 
 export class PersonComputerError extends Error {
@@ -74,6 +76,7 @@ export function failureOf(r: Record<string, unknown>): PersonComputerError {
     'notEditable',
     'secure',
     'inputMonitoring',
+    'wayland',
   ];
   const code = known.find((c) => c === r.error) ?? 'failed';
   return new PersonComputerError(code, String(r.error ?? 'failed'));
@@ -81,8 +84,8 @@ export function failureOf(r: Record<string, unknown>): PersonComputerError {
 
 /** What the system lets the app do, and the main screen's size in points (pixels on Windows). */
 export interface PersonComputerStatus {
-  /** The macOS helper does not say; only the Windows one does. */
-  os: 'macos' | 'windows';
+  /** The macOS helper does not say; the Windows and Linux ones do. */
+  os: 'macos' | 'windows' | 'linux';
   /** Allowed under Privacy & Security → Accessibility: may move the mouse and type. */
   accessibility: boolean;
   /** Allowed under Privacy & Security → Screen Recording: may see other apps' windows. */
@@ -563,7 +566,7 @@ export class PersonComputer {
 
 function toStatus(r: Record<string, unknown>): PersonComputerStatus {
   return {
-    os: r.os === 'windows' ? 'windows' : 'macos',
+    os: r.os === 'windows' || r.os === 'linux' ? r.os : 'macos',
     accessibility: r.accessibility === true,
     screen: r.screen === true,
     ...(typeof r.input === 'boolean' && { input: r.input }),

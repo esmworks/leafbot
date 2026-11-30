@@ -55,7 +55,7 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   models from other providers through the Pi engine: with your own key, or by signing in with your ChatGPT or GitHub
   Copilot plan; a work and a personal Claude plan (or two ChatGPT sign-ins) can both be saved by name, and each bot
   picks which one it runs on. In the desktop app a bot can also run on a coding agent installed on your computer (Gemini CLI, Codex,
-  OpenCode, Kimi Code) over the Agent Client Protocol, for your own messages only; more agents from the public ACP
+  OpenCode, Kimi Code) over the Agent Client Protocol, answering whoever may talk with the bot (the steps it asks about still come as approval cards); more agents from the public ACP
   registry can be added from the bot form, one at a time, when you ask. Claude and Pi bots can hand the
   independent pieces of a task to helper agents that run side by side, shown together on one card.
 - **Live chat** — streamed replies, file attachments, stop at any time, and turns that pick up where they left off
@@ -130,22 +130,22 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   the bot never sees the password. Stored secrets are encrypted with AES-256-GCM.
 - **A computer per bot** (Docker) — an optional sandboxed Linux desktop for each bot with a browser, terminal, file
   manager and LibreOffice, viewable from the app.
-- **Your own computer** (desktop app, macOS and Windows) — let a bot look at your screen and use the mouse and
-  keyboard for work in apps that only run there; it asks on a card before its first step in each piece of work. You
-  can also teach a bot a task by doing it once in any app: the steps are written down with the app and window they
-  happened in, never what goes into a password field, and come back as a skill to look over (macOS asks for Input
-  Monitoring for this). A bot
-  lists a window's buttons and fields and presses or fills them by name through the system's accessibility
-  interface, which leaves your pointer alone and never fills a password field; it clicks points in a picture only in
-  canvases, games and maps. A small pointer marked with the bot's initial glides to where its step lands (macOS and
-  Windows 10 2004 or later) and stays out of the bot's own pictures. With
-  the server elsewhere, each person's desktop app can offer their computer from the Leaf Bot icon's menu; that
-  computer then asks on its own screen before a bot first uses it. On Windows the helper is a PowerShell script, so
-  nothing extra is installed. With "Bots may run commands" also on in that menu, a bot can run commands there (tests,
-  builds, scripts) in your login shell: each command asks on a card, "always allow" keeps that one command in that
-  one folder for you, at most four run at once, a job card shows the last lines with a Stop button, and the bot is
-  woken in the same conversation when a long one ends. Commands that touch places where keys are kept ask on the
-  computer itself every time.
+- **Your own computer** (desktop app: macOS, Windows and Linux on X11) — let a bot look at your screen and use the
+  mouse and keyboard for work in apps that only run there; it asks on a card before its first step in each piece of
+  work. On macOS and Windows you can also teach a bot a task by doing it once in any app: the steps are written down
+  with the app and window they happened in, never what goes into a password field, and come back as a skill to look
+  over (macOS asks for Input Monitoring for this). A bot lists a window's buttons and fields and presses or fills
+  them by name through the system's accessibility interface, which leaves your pointer alone and never fills a
+  password field; it clicks points in a picture only in canvases, games and maps. A small pointer marked with the
+  bot's initial glides to where its step lands (macOS and Windows 10 2004 or later) and stays out of the bot's own
+  pictures. With the server elsewhere, each person's desktop app can offer their computer from the Leaf Bot icon's
+  menu; that computer then asks on its own screen before a bot first uses it. On Windows the helper is a PowerShell
+  script, so nothing extra is installed; on Linux the app ships the open-source cua-driver (MIT) with it, and a
+  Wayland session is not supported yet. With "Bots may run commands" also on in that menu, a bot can run commands
+  there (tests, builds, scripts) in your login shell: each command asks on a card, "always allow" keeps that one
+  command in that one folder for you, at most four run at once, a job card shows the last lines with a Stop button,
+  and the bot is woken in the same conversation when a long one ends. Commands that touch places where keys are kept
+  ask on the computer itself every time.
 - **Your own Chrome** (extension, early) — talk to your bots from Chrome's side panel beside any page, and let them
   see your open tabs and read the pages of the sites you allow, signed in as you. Only messages written in that panel
   while sharing is on reach Chrome, and the first read in each piece of work asks on a card.
@@ -186,13 +186,16 @@ on.
    `.AppImage` or `.deb` for Linux. On Linux, also install `bubblewrap` and `socat` (the bots' shell sandbox) and
    `poppler-utils` (reading PDFs); the `.deb` recommends them. On a Mac, `brew install poppler` lets the bots read
    PDFs.
-2. Open Leaf Bot. It asks you to sign in with your Leaf Bot account before it opens anything: your email and the
-   6-digit code mailed to it. It then starts its own server on this computer, links it to the account and lists it
-   first, as "This computer", above the account's other servers, all in the same window. Once signed in, the app
-   stays signed in, and opens this computer's server even while the account cannot be reached.
+2. Open Leaf Bot. It starts its own server on this computer and opens it as "This computer"; no account is needed, and
+   it works fully offline. The account is optional and only adds what reaches beyond this computer: your bots from
+   www.leafbot.app/bots, the phone app and the Chrome extension, the account's other servers (listed under "This
+   computer"), inviting people, and offering this computer to another server's bots. Those places say so and offer
+   "Sign in" (the email and the 6-digit code mailed to it, or the browser) in place; signing in links this
+   computer's server to the account, and signing out returns to the local-only state without stopping the server.
+   Only a computer set not to run a server of its own asks for the sign-in first, as it has nothing to open without it.
 3. The setup screens follow: the language, the AI the bots run on (a Claude subscription with the token from
-   `claude setup-token`, an Anthropic API key, or another provider's key), the default model, and your first bots.
-4. Your bots are now on this computer. To reach them from elsewhere, sign in with the same account: in a browser at
+   `claude setup-token`, an Anthropic API key, or another provider's key), the default model, and your first bots. Without an account the setup asks your name itself.
+4. Your bots are now on this computer. To reach them from elsewhere, sign in on this computer, then with the same account there: in a browser at
    www.leafbot.app/bots, or in the phone app with "Sign in with leafbot.app" (the phone app is still built from
    source; see [Phone app](#phone-app-early)). Settings → Connection → Connect another device
    shows a one-time QR code for the phone and a code for the Chrome extension.

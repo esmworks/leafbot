@@ -30,4 +30,8 @@ may no longer be needed; one that starts failing means a release changed somethi
 
 Commands and file changes stay the agent's own: the app lends it neither file access nor a terminal over the
 protocol (`clientCapabilities` are off), so it cannot be put in the bot's sandbox. That is why such bots are offered
-only where the server runs on the owner's own computer, and run only the owner's own messages (`acpAllowed`).
+only where the server runs on the owner's own computer. Who may use one is decided by the bot's sharing and approval
+rules, as for any other bot: whoever adds a coding agent to a shared bot lets the people it is shared with, its
+routines, its team conversations and the bots that hand it work run it on this computer. Each step the agent asks
+about that goes past reading asks at every level, with a card that goes where the bot's cards go; a bot or a turn held
+to only reading (a report-only routine, a check-in) is refused, since an agent with its own tools cannot be held to it.

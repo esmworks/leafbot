@@ -352,7 +352,7 @@ export class CheckInService {
   private async teller(userId: string): Promise<Bot | null> {
     const viewer = await this.services.access.viewerOf(userId);
     const levels = await this.services.access.levels(viewer);
-    // A coding agent on the computer starts only on the owner's own words, never on a turn like this.
+    // A coding agent with its own tools cannot be held to the reading these turns are kept to.
     const open = (await this.services.bots.list()).filter(
       (b) => b.engine !== 'acp' && atLeast(levels.get(b.id) ?? 'none', 'chat'),
     );

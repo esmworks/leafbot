@@ -38,11 +38,13 @@ import {
   type Plan,
   type RegistryAgent,
 } from './acp-registry';
+import { CHECK_EVERY_MS, dueForCheck, maySwitchNow, SWITCH_RETRY_MS, updatesFor } from './acp-updates';
 
 /**
  * Coding agents added from the registry, and putting them on the computer.
  *
- * An agent is added only when the owner asks for it on the page, one at a time. It is installed under
+ * An agent is added only when the owner asks for it on the page, one at a time; once added, newer
+ * versions of it are installed by themselves (see `watch`). It is installed under
  * `<data>/agents/<id>/<version>/` and nowhere else, then recorded here; the engine starts it by the
  * command recorded, never by one a client sends. What the registry tells goes through
  * `acp-registry.ts`'s strict parsing first.
@@ -55,6 +57,7 @@ import {
  */
 
 const KEY = 'acp.agents';
+const CHECKS_KEY = 'acp.agents.updates';
 /** Large programs exist; more than this is not an agent's program. */
 const MAX_DOWNLOAD_BYTES = 700 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 15 * 60 * 1000;
@@ -137,6 +140,36 @@ export function archiveKind(url: string): ArchiveKind {
 
 const within = (root: string, path: string) => path === root || path.startsWith(root + sep);
 
+/** What the last look for a newer version of an added agent found, as kept. */
+export interface UpdateCheck {
+  checkedAt: number;
+  /** Why the last look or install failed. */
+  error?: { key: ServerKey; params?: Record<string, string> };
+  /** A newer version is installed and waits for the agent's running turns to end. */
+  waiting?: string;
+  /** The version the agent was last switched to by itself. */
+  updated?: { version: string; at: number };
+}
+
+/** Timers the service uses; tests give ones they run by hand. */
+export interface Timers {
+  every(fn: () => void, ms: number): () => void;
+  after(fn: () => void, ms: number): () => void;
+}
+
+const realTimers: Timers = {
+  every: (fn, ms) => {
+    const t = setInterval(fn, ms);
+    t.unref();
+    return () => clearInterval(t);
+  },
+  after: (fn, ms) => {
+    const t = setTimeout(fn, ms);
+    t.unref();
+    return () => clearTimeout(t);
+  },
+};
+
 export interface AcpAgentsOptions {
   fetcher?: typeof fetch;
   runner?: Runner;
@@ -149,6 +182,11 @@ export interface AcpAgentsOptions {
   /** Whether a tool is on the person's PATH; tests choose. */
   has?: (tool: 'npm' | 'uv') => Promise<boolean>;
   now?: () => number;
+  /** Whether turns run on an agent now; the server gives one that asks its turns. */
+  busy?: (agentId: string) => Promise<boolean>;
+  /** Whether the registry may be reached from here; by default when the server's registry address is not off. */
+  online?: () => boolean;
+  timers?: Timers;
 }
 
 export class AcpAgentService {
@@ -158,6 +196,17 @@ export class AcpAgentService {
   private running: Promise<void> | null = null;
   /** An install is being prepared: between the request and `running`. */
   private starting = false;
+  /** Newer versions installed and waiting for their agent's turns to end, with the version they replace. */
+  private pending = new Map<string, { record: AddedAgent; before: AddedAgent }>();
+  /** Folders of replaced versions that may go once no turn runs on their agent. */
+  private leftovers: { id: string; version: string }[] = [];
+  private checks: { at: number | null; byAgent: Record<string, UpdateCheck> } | undefined;
+  private checkingNow = false;
+  private stops: (() => void)[] = [];
+  private retry: (() => void) | null = null;
+  private settling: Promise<void> = Promise.resolve();
+  /** The last `check` call, until it has decided whether to look. */
+  private launching: Promise<unknown> = Promise.resolve();
   readonly registry: AcpRegistry;
   private fetcher: typeof fetch;
   private runner: Runner;
@@ -184,8 +233,9 @@ export class AcpAgentService {
   }
 
   /** The install in progress, if any; for tests. */
-  settled(): Promise<void> {
-    return this.running ?? Promise.resolve();
+  async settled(): Promise<void> {
+    await this.launching;
+    await (this.running ?? Promise.resolve());
   }
 
   async added(): Promise<AddedAgent[]> {
@@ -343,11 +393,31 @@ export class AcpAgentService {
   }
 
   private async install_(agent: RegistryAgent, plan: Plan, before: AddedAgent | undefined) {
-    const target = join(this.dir, agent.id, agent.version);
-    const tmp = join(this.dir, '.tmp', randomBytes(6).toString('hex'));
     const step = (s: AcpCatalogInstall['step']) => {
       if (this.job) this.job.step = s;
     };
+    const record = await this.build(agent, plan, step);
+    try {
+      await this.save([...(await this.added()).filter((a) => a.id !== agent.id), record]);
+    } catch (err) {
+      await rm(join(this.dir, agent.id, agent.version), { recursive: true, force: true });
+      throw err;
+    }
+    this.pending.delete(agent.id);
+    // The old version goes only once the new one is recorded.
+    if (before && before.version !== agent.version) {
+      await rm(join(this.dir, agent.id, before.version), { recursive: true, force: true });
+    }
+  }
+
+  /** Puts a version under its own folder and returns its record, without recording it as the agent's. */
+  private async build(
+    agent: RegistryAgent,
+    plan: Plan,
+    step: (s: AcpCatalogInstall['step']) => void,
+  ): Promise<AddedAgent> {
+    const target = join(this.dir, agent.id, agent.version);
+    const tmp = join(this.dir, '.tmp', randomBytes(6).toString('hex'));
     // A leftover of an install that died is cleared; what runs now is the only thing in the folder.
     await rm(target, { recursive: true, force: true });
     await mkdir(target, { recursive: true });
@@ -363,7 +433,7 @@ export class AcpAgentService {
         built = { command: await this.fromUv(plan.run.package, target), checksummed: false };
       }
       const rel = relative(this.dir, built.command).split(sep).join('/');
-      const record: AddedAgent = {
+      return {
         id: agent.id,
         name: agent.name,
         version: agent.version,
@@ -374,16 +444,11 @@ export class AcpAgentService {
         checksummed: built.checksummed,
         addedAt: new Date((this.opts.now ?? Date.now)()).toISOString(),
       };
-      await this.save([...(await this.added()).filter((a) => a.id !== agent.id), record]);
     } catch (err) {
       await rm(target, { recursive: true, force: true });
       throw err;
     } finally {
       await rm(tmp, { recursive: true, force: true });
-    }
-    // The old version goes only once the new one is recorded.
-    if (before && before.version !== agent.version) {
-      await rm(join(this.dir, agent.id, before.version), { recursive: true, force: true });
     }
   }
 
@@ -538,6 +603,216 @@ export class AcpAgentService {
     return join(bins, bin);
   }
 
+  private get online() {
+    return this.opts.online ? this.opts.online() : this.ctx.config.acpRegistryUrl !== null;
+  }
+
+  private get timers() {
+    return this.opts.timers ?? realTimers;
+  }
+
+  private get nowMs() {
+    return (this.opts.now ?? Date.now)();
+  }
+
+  private async loadChecks() {
+    if (this.checks) return this.checks;
+    const [row] = await this.ctx.db.select().from(schema.kv).where(eq(schema.kv.key, CHECKS_KEY)).limit(1);
+    const v = row?.value as { at?: unknown; byAgent?: unknown } | undefined;
+    this.checks = {
+      at: typeof v?.at === 'number' ? v.at : null,
+      byAgent: v?.byAgent && typeof v.byAgent === 'object' ? (v.byAgent as Record<string, UpdateCheck>) : {},
+    };
+    return this.checks;
+  }
+
+  private async saveChecks() {
+    const value = await this.loadChecks();
+    await this.ctx.db
+      .insert(schema.kv)
+      .values({ key: CHECKS_KEY, value })
+      .onConflictDoUpdate({ target: schema.kv.key, set: { value } })
+      .catch((err: unknown) => console.warn('ACP agent update record:', err));
+  }
+
+  /** What the last look for updates found, per added agent. */
+  async updateStates(): Promise<Record<string, UpdateCheck>> {
+    return { ...(await this.loadChecks()).byAgent };
+  }
+
+  /** A look for newer versions is under way. */
+  get checking() {
+    return this.checkingNow;
+  }
+
+  /**
+   * Looks at the registry for newer versions of the agents added from it, now and then every hour,
+   * and installs them in the background. An agent found on the PATH instead of added is left alone,
+   * and nothing runs where the registry may not be reached.
+   */
+  watch() {
+    if (this.stops.length || !this.ctx.config.onUserComputer) return;
+    const look = (force: boolean) =>
+      this.check(force).catch((err: unknown) => console.warn('ACP agent update check:', err));
+    this.launching = look(true);
+    this.stops.push(
+      this.timers.every(() => {
+        this.launching = look(false);
+      }, CHECK_EVERY_MS),
+    );
+  }
+
+  unwatch() {
+    for (const s of this.stops) s();
+    this.stops = [];
+    this.retry?.();
+    this.retry = null;
+  }
+
+  /**
+   * Starts a look for newer versions and returns at once (`settled()` waits for it): `off` where the
+   * registry may not be reached, `busy` while an install or another look runs, `idle` when the last
+   * look is more recent than the interval and `force` is not given.
+   */
+  async check(force = false): Promise<'started' | 'off' | 'busy' | 'idle'> {
+    if (!this.online || !this.ctx.config.onUserComputer) return 'off';
+    const state = await this.loadChecks();
+    if (this.running || this.starting) return 'busy';
+    if (!force && !dueForCheck(state.at, this.nowMs)) return 'idle';
+    this.checkingNow = true;
+    this.running = this.checkAll()
+      .catch((err: unknown) => console.warn('ACP agent update check:', err))
+      .finally(() => {
+        this.running = null;
+        this.checkingNow = false;
+      });
+    return 'started';
+  }
+
+  private async note(id: string, patch: (c: UpdateCheck) => UpdateCheck) {
+    const state = await this.loadChecks();
+    state.byAgent[id] = patch(state.byAgent[id] ?? { checkedAt: this.nowMs });
+  }
+
+  private reason(err: unknown): NonNullable<UpdateCheck['error']> {
+    return err instanceof InstallFailed || err instanceof HttpError
+      ? { key: err.key, ...(err.params && { params: err.params as Record<string, string> }) }
+      : { key: 'acpAgent.failed', params: { detail: scrub(String((err as Error)?.message ?? err)) } };
+  }
+
+  private async checkAll() {
+    const now = this.nowMs;
+    const state = await this.loadChecks();
+    state.at = now;
+    const added = await this.added();
+    for (const id of Object.keys(state.byAgent))
+      if (!added.some((a) => a.id === id)) delete state.byAgent[id];
+    try {
+      if (!added.length) return;
+      const failAll = async (err: unknown) => {
+        for (const a of added)
+          await this.note(a.id, (c) => ({ ...c, checkedAt: now, error: this.reason(err) }));
+      };
+      let read;
+      try {
+        read = await this.registry.read(true);
+      } catch (err) {
+        return await failAll(err);
+      }
+      // The kept copy says nothing new: the registry could not be reached.
+      if (read.stale) return await failAll(new HttpError(502, 'acpAgent.registryDown'));
+      for (const a of added) {
+        await this.note(a.id, (c) => {
+          const { error: _error, ...rest } = c;
+          return { ...rest, checkedAt: now };
+        });
+      }
+      for (const u of updatesFor(added, read.agents)) {
+        const agent = read.agents.find((a) => a.id === u.id)!;
+        const before = added.find((a) => a.id === u.id)!;
+        if (this.pending.get(u.id)?.record.version === u.to) continue;
+        try {
+          const plan = await this.plan(agent);
+          if (!plan) throw new HttpError(404, 'acpAgent.notListed', { agent: agent.name });
+          if (plan.needs) throw new HttpError(400, 'acpAgent.needsTool', { tool: plan.needs });
+          console.log(`ACP agent update: ${u.id} ${u.from} -> ${u.to}`);
+          const record = await this.build(agent, plan, () => {});
+          // A version built earlier and never switched to is dropped for this one.
+          const older = this.pending.get(u.id);
+          if (older && older.record.version !== record.version)
+            await rm(join(this.dir, u.id, older.record.version), { recursive: true, force: true });
+          this.pending.set(u.id, { record, before });
+        } catch (err) {
+          const error = this.reason(err);
+          console.warn(`ACP agent update: ${u.id} ${u.to} failed: ${error.key}`);
+          await this.note(u.id, (c) => ({ ...c, error }));
+        }
+      }
+    } finally {
+      await this.saveChecks();
+    }
+    await this.settleSwitches();
+  }
+
+  private async turnsRunning(id: string): Promise<boolean> {
+    return this.opts.busy ? this.opts.busy(id).catch(() => true) : false;
+  }
+
+  /**
+   * Switches the agents whose newer version is installed to it, those with no turn running, and
+   * removes the folders of replaced versions once nothing runs on their agent. Called when a look
+   * ends and when a turn does; an agent still busy is tried again shortly.
+   */
+  settleSwitches(): Promise<void> {
+    // One at a time: two passes would record the same switch twice.
+    const run = this.settling.then(() => this.settle_());
+    this.settling = run.catch(() => {});
+    return run;
+  }
+
+  private async settle_(): Promise<void> {
+    // A manual install holds the record of added agents; this runs again when it ends.
+    if (this.running && !this.checkingNow) return;
+    if (!this.pending.size && !this.leftovers.length) return;
+    for (const [id, p] of [...this.pending]) {
+      const current = (await this.added()).find((a) => a.id === id);
+      if (!current || current.version !== p.before.version) {
+        // The agent was removed or changed meanwhile: the built version is of no use.
+        this.pending.delete(id);
+        if (current?.version !== p.record.version)
+          await rm(join(this.dir, id, p.record.version), { recursive: true, force: true });
+        continue;
+      }
+      if (!maySwitchNow({ installed: true, turnsRunning: await this.turnsRunning(id) })) {
+        await this.note(id, (c) => ({ ...c, waiting: p.record.version }));
+        continue;
+      }
+      await this.save([...(await this.added()).filter((a) => a.id !== id), p.record]);
+      this.pending.delete(id);
+      this.leftovers.push({ id, version: p.before.version });
+      const at = this.nowMs;
+      await this.note(id, (c) => {
+        const { waiting: _waiting, error: _error, ...rest } = c;
+        return { ...rest, updated: { version: p.record.version, at } };
+      });
+      console.log(`ACP agent update: ${id} now on ${p.record.version}`);
+    }
+    // A turn that began just as the switch happened may still hold the old files.
+    const left: typeof this.leftovers = [];
+    for (const l of this.leftovers) {
+      if (await this.turnsRunning(l.id)) left.push(l);
+      else await rm(join(this.dir, l.id, l.version), { recursive: true, force: true });
+    }
+    this.leftovers = left;
+    await this.saveChecks();
+    if ((this.pending.size || this.leftovers.length) && !this.retry && this.stops.length) {
+      this.retry = this.timers.after(() => {
+        this.retry = null;
+        void this.settleSwitches().catch((err: unknown) => console.warn('ACP agent switch:', err));
+      }, SWITCH_RETRY_MS);
+    }
+  }
+
   /** Removes an added agent and its files. */
   async remove(id: string): Promise<void> {
     if (this.running || this.starting) throw new HttpError(409, 'acpAgent.busy');
@@ -552,6 +827,9 @@ export class AcpAgentService {
     if (users.length)
       throw new HttpError(409, 'acpAgent.inUse', { bots: users.map((b) => b.name).join(', ') });
     await this.save(list.filter((a) => a.id !== id));
+    this.pending.delete(id);
+    this.leftovers = this.leftovers.filter((l) => l.id !== id);
+    delete (await this.loadChecks()).byAgent[id];
     await rm(join(this.dir, id), { recursive: true, force: true });
     if (this.job?.id === id) this.job = null;
   }

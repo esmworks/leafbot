@@ -75,6 +75,14 @@ interface DesktopBridge {
   kept?: DesktopKept;
   /** On the page of the account's servers only: this computer's own server. Missing in older shells. */
   local?: DesktopLocal;
+  /** On the page of the account's servers only: colour palettes from the app's `themes` folder. Missing in older shells. */
+  themes?: DesktopThemes;
+}
+
+/** The desktop app's `themes` folder: its palettes (already checked there), and each change of the folder. */
+export interface DesktopThemes {
+  list(): Promise<unknown>;
+  onChange(fn: (palettes: unknown) => void): () => void;
 }
 
 /**

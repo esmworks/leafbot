@@ -467,6 +467,11 @@ export const tr = {
   'doctor.repairHint': 'Yalnızca hiçbir şey kaybettirmeyen onarımlar yapılır.',
   'doctor.repair': 'Onar',
   'doctor.repaired': 'Onarıldı',
+  'doctor.exportTitle': 'Hata bildirimi için tanılama',
+  'doctor.exportHint':
+    'Paylaşmadan önce göz atabileceğin tek bir dosya kaydeder. Yalnızca sayılar, sürümler ve durumlar vardır: sohbet, dosya, adres ya da e-posta yoktur.',
+  'doctor.export': 'Tanılamayı dışa aktar',
+  'doctor.exported': 'Tanılama kaydedildi',
   'doctor.repairedMoved': 'Onarıldı; sahipsiz klasörler şuraya taşındı: {path}',
   'about.logs': 'Günlükler',
   'about.logsHint': 'Uygulamanın ve sunucusunun çalışırken yazdıkları; bir sorunu bildirirken işe yarar.',
@@ -1128,6 +1133,9 @@ export const tr = {
   'bots.signIn.failed.failed': 'Tarayıcı açılamadı. Yeniden deneyin.',
   'bots.pick': 'Açmak istediğiniz sunucuyu seçin.',
   'bots.none': 'Hesabınızda henüz bir sunucu yok.',
+  'bots.signInOffer':
+    "Bu botlara web'den, telefon uygulamasından ve Chrome eklentisinden ulaşmak ve hesabınızdaki diğer sunucuları görmek için Leaf Bot hesabınızla giriş yapın.",
+  'bots.signIn.notNow': 'Şimdi değil',
   'bots.addServer': 'Sunucu ekle',
   'bots.addByCommand': 'Komutla kur',
   'bots.connecting': '{name} sunucusuna bağlanılıyor…',
@@ -1771,6 +1779,8 @@ export const tr = {
   'routine.webhookRenew': 'Yeni adres',
   'routine.webhookLocalOnly':
     'Bu adres yalnız bu bilgisayarda çalışır. Rutini internetteki bir servisten başlatmak için sunucuyu o servisin ulaşabileceği bir yerde çalıştırın ve LEAFBOT_PUBLIC_URL ayarlayın.',
+  'routine.webhookNoAddress':
+    'Başka bir servis bu sunucuya yalnız genel bir adresten ulaşabilir ve sunucunun böyle bir adresi yok. Sunucuyu o servisin ulaşabileceği bir yerde çalıştırın ve LEAFBOT_PUBLIC_URL ayarlayın.',
   'routine.reportOnly': 'Yalnız bana haber ver',
   'routine.reportOnlyHint':
     'Rutin, botun başka yerlerde ne yapabildiğine bakmadan yalnızca bakar ve rapor eder: bir şeyi değiştirecek adım (gönderme, tıklama, yazma, düzenleme, yazan bağlı bir uygulama) reddedilir ve bot bunun yerine bulduğunu sana anlatır.',
@@ -2300,6 +2310,9 @@ export const tr = {
   'computerUse.windows': 'Windows ayrıca izin istemez',
   'computerUse.windowsHint':
     'Botlar bu bilgisayarın ekranını görebilir, fareyi ve klavyeyi kullanabilir; yönetici olarak çalışan pencerelere dokunamaz.',
+  'computerUse.linux': 'Linux ayrıca izin istemez',
+  'computerUse.linuxHint':
+    'Botlar bu bilgisayarın ekranını görebilir, fareyi ve klavyeyi X11 oturumunda kullanabilir; Wayland oturumu henüz desteklenmiyor.',
   'bot.manager': 'Yönetici bot',
   'bot.managerHint':
     'Bütün botlara yazabilir, bot oluşturup düzenleyebilir. İzin gevşetmek için yine size sorar.',
@@ -2322,7 +2335,7 @@ export const tr = {
   'bot.engine.acp': 'Bu bilgisayardaki {name}',
   'bot.engine.acpMissing': 'Bu bilgisayardaki {name} (kurulu değil)',
   'bot.engineHint.acp':
-    '{name} aracını kendi girişi, kendi dosya ve komut araçlarıyla, botun korunan klasörünün dışında çalıştırır. Yalnızca senin kendi mesajlarını yürütür; sorduğu adımlar sana kart olarak gelir.',
+    '{name} aracını kendi girişi, kendi dosya ve komut araçlarıyla, botun korunan klasörünün dışında çalıştırır. Botla konuşabilen herkese cevap verir; bu yüzden botu yalnızca bu bilgisayarda güvendiğin kişilerle paylaş. Sorduğu adımlar kart olarak gelir.',
   'bot.acpModel': 'Modeli {name} kendi ayarlarından seçer.',
   'bot.acpMissing': '{name} bu bilgisayarda kurulu değil. Kurup bir kez kendi başına açarak giriş yapın.',
   'agents.more': 'Daha fazla ajan…',
@@ -2330,7 +2343,7 @@ export const tr = {
   'agents.intro':
     'Herkese açık Agent Client Protocol kayıt defterindeki ajanlar. Birini eklemek onu bu bilgisayara indirir; sonra diğerleri gibi kendi girişi, dosya ve komut araçlarıyla çalışır. Kaldırmak dosyalarını siler; ajanı kullanan botlar siz başka bir ajan seçene kadar durur.',
   'agents.hint':
-    "Ekle'ye basana kadar hiçbir şey eklenmez. Paketler kurulum betikleri kapalı kurulur; betiklere ihtiyaç duyan bir ajan buradan eklenemez.",
+    "Ekle'ye basana kadar hiçbir şey eklenmez. Paketler kurulum betikleri kapalı kurulur; betiklere ihtiyaç duyan bir ajan buradan eklenemez. Buradan eklenen ajanlar her saat yeni sürüm için denetlenir ve üzerinde çalışan tur kalmayınca kendiliğinden güncellenir.",
   'agents.add': 'Ekle',
   'agents.update': '{version} sürümüne güncelle',
   'agents.added': 'Eklendi',
@@ -2349,6 +2362,11 @@ export const tr = {
   'agents.stale': 'Kayıt defterine ulaşılamadı; bu bilgisayarda saklanan kopya gösteriliyor.',
   'agents.empty': 'Kayıt defterindeki hiçbir ajan bu bilgisayarda çalışmıyor.',
   'agents.refresh': 'Yenile',
+  'agents.checkUpdates': 'Güncellemeleri denetle',
+  'agents.checking': 'Güncellemeler denetleniyor…',
+  'agents.updatedTo': '{version} sürümüne güncellendi',
+  'agents.waitingFor': '{version} kuruldu; bu ajanda çalışan tur kalmayınca devreye girer.',
+  'agents.checkedAt': 'Son denetim: {time}',
   'bot.connection': 'Bağlantı',
   'bot.connectionHint': 'OpenAI, Gemini, xAI ve diğer sağlayıcıları Ayarlar → Bağlantı bölümünden bağlayın.',
   'bot.model': 'Model',
@@ -2589,6 +2607,10 @@ export const tr = {
   'connection.version': 'Sürüm',
   'connection.logoutHere': 'Bu cihazda oturumu kapat',
   'connection.logout': 'Çıkış',
+  'connection.signIn': 'Giriş yap',
+  'connection.signInLabel': 'Leaf Bot hesabına giriş yapılmadı',
+  'connection.signInHint':
+    'Bu bilgisayar hesap olmadan da çalışır. Giriş yapmak; botlarınıza başka yerlerden (web, telefon, Chrome eklentisi) ulaşmak, hesabınızdaki diğer sunucular, insanları davet etmek ve bu bilgisayarı başka bir sunucunun botlarına sunmak içindir.',
   'connection.thisComputer': 'Bu bilgisayar',
   'connection.openAccount': 'Aç',
   'connection.addServer': 'Sunucu ekle',

@@ -7,8 +7,6 @@ describe('kodlama ajanıyla çalışan botlar', () => {
   afterEach(() => t.dispose());
 
   const main = async (botId: string) => (await t.api<Thread>('GET', `/api/bots/${botId}/main-thread`)).body;
-  const last = async (threadId: string) =>
-    (await t.api<Message[]>('GET', `/api/threads/${threadId}/messages`)).body.at(-1)!;
 
   it('sunucu sahibin bilgisayarında değilse ajan seçilemez ve listelenmez', async () => {
     t = await testServer({ onUserComputer: false });
@@ -38,7 +36,7 @@ describe('kodlama ajanıyla çalışan botlar', () => {
     expect((await member.api('GET', '/api/acp-agents')).status).toBe(403);
   });
 
-  it('sahibin kendi mesajını yürütür; rutini nedenini söyleyerek reddeder', async () => {
+  it('sahibin mesajını ve rutini yürütür; paylaşılan kişinin mesajını da', async () => {
     t = await testServer({ onUserComputer: true });
     const bot = await t.bot({ engine: 'acp', model: 'gemini', permissionMode: 'auto' });
     const thread = await main(bot.id);
@@ -47,6 +45,8 @@ describe('kodlama ajanıyla çalışan botlar', () => {
     expect(t.engine.requests).toHaveLength(1);
     expect(t.engine.requests[0]!.model).toBe('gemini');
 
+    // Sharing and approvals decide who may use the bot, as for any engine: a routine's run reaches
+    // the agent too.
     const routine = (
       await t.api<Routine>('POST', '/api/routines', {
         botId: bot.id,
@@ -57,9 +57,52 @@ describe('kodlama ajanıyla çalışan botlar', () => {
     ).body;
     await t.api('POST', `/api/routines/${routine.id}/run`);
     await t.services.turns.idle();
-    // The routine's run never reached the agent; why is said where it runs, the main conversation.
-    expect(t.engine.requests).toHaveLength(1);
-    expect((await last(thread.id)).text).toContain('yalnızca sunucunun sahibinin kendi mesajlarını');
+    expect(t.engine.requests).toHaveLength(2);
+    expect(t.engine.requests[1]!.model).toBe('gemini');
+
+    const ayse = await t.person('ayse');
+    await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'chat', people: {} });
+    const ayseThread = (await ayse.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+    await ayse.api('POST', `/api/threads/${ayseThread.id}/messages`, { clientId: 'c-ayse-1', text: 'selam' });
+    await t.services.turns.idle();
+    expect(t.engine.requests).toHaveLength(3);
+    expect(t.engine.requests[2]!.prompt).toContain('selam');
+  });
+
+  it('yalnızca raporlayan rutinin turu da ajana gitmez', async () => {
+    t = await testServer({ onUserComputer: true });
+    const bot = await t.bot({ engine: 'acp', model: 'gemini', permissionMode: 'auto' });
+    const thread = await main(bot.id);
+    const routine = (
+      await t.api<Routine>('POST', '/api/routines', {
+        botId: bot.id,
+        name: 'Bak',
+        prompt: 'raporla',
+        reportOnly: true,
+        schedule: { type: 'weekly', days: [0], time: '18:00' },
+      })
+    ).body;
+    await t.api('POST', `/api/routines/${routine.id}/run`);
+    await t.services.turns.idle();
+    expect(t.engine.requests).toHaveLength(0);
+    const texts = (await t.api<Message[]>('GET', `/api/threads/${thread.id}/messages`)).body.map(
+      (m) => m.text,
+    );
+    expect(texts.join('\n')).toContain('yalnızca okumaya');
+  });
+
+  it('salt okunur ajan botu paylaşılan kişiye de yürütülmez', async () => {
+    t = await testServer({ onUserComputer: true });
+    const bot = await t.bot({ engine: 'acp', model: 'gemini', permissionMode: 'readonly' });
+    await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'chat', people: {} });
+    const ayse = await t.person('ayse');
+    const ayseThread = (await ayse.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+    await ayse.api('POST', `/api/threads/${ayseThread.id}/messages`, { clientId: 'c-ayse-2', text: 'selam' });
+    await t.services.turns.idle();
+    expect(t.engine.requests).toHaveLength(0);
+    expect(
+      (await ayse.api<Message[]>('GET', `/api/threads/${ayseThread.id}/messages`)).body.at(-1)!.text,
+    ).toContain('yalnızca okumaya');
   });
 
   it('yöneticinin aracıyla bir bot ajana geçirilemez', async () => {

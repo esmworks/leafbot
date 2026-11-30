@@ -130,6 +130,7 @@ export const ROUTE_RULES: Record<string, Rule> = {
   // Adding coding agents from the registry puts programs on the owner's computer: the owner's alone.
   'GET /api/acp-registry': 'owner',
   'POST /api/acp-registry/:id/install': 'owner',
+  'POST /api/acp-agents/check-updates': 'owner',
   'DELETE /api/acp-registry/:id': 'owner',
   'GET /api/acp-registry/:id/icon': 'owner',
   'GET /api/tailscale': 'owner',
@@ -331,6 +332,9 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'POST /api/threads/:id/stop': read(),
   'GET /api/apps/:id/frame': read('message'),
   'POST /api/apps/:id/call': write('message'),
+  // A key for one frame of the desktop app's page; the route itself keeps it to the local way in,
+  // and the frame route the key opens checks its own rule when it is used.
+  'POST /api/frame-key': 'self',
   'GET /api/rooms': 'self',
   'POST /api/rooms': 'self',
   'GET /api/rooms/:id': read(),
@@ -484,6 +488,7 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'PATCH /api/discord': 'admin',
   'DELETE /api/discord': 'admin',
   'GET /api/doctor': 'admin',
+  'GET /api/diagnostics': 'admin',
   'POST /api/doctor/repair': 'admin',
   'GET /api/email': 'admin',
   'POST /api/email/secret': 'admin',

@@ -21,6 +21,21 @@ export function currentTunnel(): Tunnel | null {
   return useTransport.getState().tunnel;
 }
 
+/** This computer's server's loopback address, for each tunnel opened on the desktop app's local way in. */
+const loopbacks = new WeakMap<Tunnel, string>();
+
+export function rememberLoopback(tunnel: Tunnel, origin: string) {
+  loopbacks.set(tunnel, origin);
+}
+
+/**
+ * Where a frame of this page loads from when the page reaches this computer's own server: its
+ * loopback address. Null on every other way in (the server's own page, the web app's tunnel).
+ */
+export function loopbackOf(tunnel: Tunnel | null): string | null {
+  return tunnel?.local ? (loopbacks.get(tunnel) ?? null) : null;
+}
+
 /** Whether the page reaches its server through the tunnel (the web app on the website). */
 export function viaTunnel(): boolean {
   return currentTunnel() !== null;
@@ -63,6 +78,15 @@ export function serverFeature(name: string): boolean {
  */
 export function publicOrigin(publicUrl: string | null | undefined): string | null {
   return publicUrl ?? (viaTunnel() ? null : window.location.origin);
+}
+
+/**
+ * Where another service calls the server (a routine's webhook): its public address, else where the
+ * server answers on this computer. The desktop app's page has its own scheme, so on this computer's
+ * own server that is the loopback address it was opened on; the web app's tunnel has none.
+ */
+export function hookOrigin(publicUrl: string | null | undefined): string | null {
+  return publicUrl ?? loopbackOf(currentTunnel()) ?? publicOrigin(null);
 }
 
 let onMissing: ((feature: string) => void) | null = null;

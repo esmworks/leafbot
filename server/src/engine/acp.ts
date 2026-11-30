@@ -53,7 +53,8 @@ import {
  * Such a tool runs on the server's computer with its own login, its own file and shell tools and
  * its own rules for when to ask. The app cannot put it in the bot's sandbox: it only hears about a
  * step when the tool asks, or after the tool started it. So it is offered only where the server
- * runs on the owner's own computer, and runs only the owner's own messages (see `acpAllowed`).
+ * runs on the owner's own computer. Who may use such a bot is for its sharing rules to say: whoever
+ * adds a coding agent to a shared bot lets the people it is shared with run it on this computer.
  * What it does ask about goes through the same cards and rules as any other bot's steps, and the
  * app's own tools reach it through a local MCP server that asks the same way.
  */
@@ -448,9 +449,7 @@ export async function serveTools(req: TurnRequest, t: T): Promise<{ url: string;
 }
 
 /** An engine that runs nothing and says why: a coding agent bot asked to work where it may not. */
-export const refusingEngine = (
-  why: 'engine.acpOff' | 'engine.acpOwnerOnly' | 'engine.acpReadOnly',
-): Engine => ({
+export const refusingEngine = (why: 'engine.acpOff' | 'engine.acpReadOnly'): Engine => ({
   kind: 'acp',
   run: async (req) => ({
     ok: false,

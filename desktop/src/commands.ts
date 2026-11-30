@@ -86,7 +86,10 @@ export interface CommandJobsOptions {
 export function systemShell(command: string): { file: string; args: string[] } {
   if (process.platform === 'win32')
     return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', command] };
-  return { file: process.env.SHELL || '/bin/zsh', args: ['-ilc', command] };
+  return {
+    file: process.env.SHELL || (process.platform === 'linux' ? '/bin/bash' : '/bin/zsh'),
+    args: ['-ilc', command],
+  };
 }
 
 /** The app's own settings stay out of a command's environment, which the login shell fills in. */

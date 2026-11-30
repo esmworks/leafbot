@@ -55,8 +55,28 @@ function sizeReporter(fallback: number): string {
  * The frame's whole policy as a response header: sandboxed, framed only by the app itself.
  * `print` lets the page open the print dialog, which a sandbox refuses without allow-modals.
  */
-export function frameHeader(csp: string, opts: { print?: boolean } = {}): string {
-  return `sandbox allow-scripts allow-forms${opts.print ? ' allow-modals' : ''}; ${csp}; frame-ancestors 'self'`;
+export function frameHeader(csp: string, opts: { print?: boolean; embedder?: string | null } = {}): string {
+  const ancestors = opts.embedder ? `'self' ${opts.embedder}` : "'self'";
+  return `sandbox allow-scripts allow-forms${opts.print ? ' allow-modals' : ''}; ${csp}; frame-ancestors ${ancestors}`;
+}
+
+/**
+ * The desktop app's own page (the account's servers, served from the app's files). It reaches
+ * this computer's server through the tunnel, so a frame it shows is loaded from the server's
+ * loopback address, which then lets this page, and no other, frame it.
+ */
+export const DESKTOP_PAGE_ORIGIN = 'leafbot-app://bots';
+
+/**
+ * Where the desktop app's page asks, over this computer's own way in, for a frame key: one load of
+ * one frame address from loopback, as the person who asked (see `server/src/tunnel/frame-keys.ts`).
+ */
+export const FRAME_KEY_PATH = '/api/frame-key';
+export const FRAME_KEY_PARAM = 'fk';
+
+/** The frame address a key opens: the server-relative `path` with the key added as its last part. */
+export function keyedFrameUrl(path: string, key: string): string {
+  return `${path}${path.includes('?') ? '&' : '?'}${FRAME_KEY_PARAM}=${encodeURIComponent(key)}`;
 }
 
 /** Opens the print dialog once the page and its libraries have drawn, to save it as a PDF. */

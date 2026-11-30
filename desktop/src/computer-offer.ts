@@ -4,7 +4,7 @@
  */
 
 /**
- * Whether this computer can be offered: `unsupported` on a system with no helper (Linux),
+ * Whether this computer can be offered: `unsupported` on a system with no helper,
  * `missing` where the helper should be but is not (a broken install, a run from source without it).
  */
 export type HelperState = 'ok' | 'unsupported' | 'missing';

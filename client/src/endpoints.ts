@@ -20,6 +20,7 @@ import type {
   SkillSuggestion,
   SkillSuggestionAccept,
   DoctorCheckId,
+  Diagnostics,
   DoctorReport,
   ReplayResult,
   TaughtStep,
@@ -172,6 +173,7 @@ import type {
   StorageReport,
   LiveActivitySet,
 } from '@leafbot/shared';
+import { FRAME_KEY_PATH } from '@leafbot/shared/frame';
 import { httpOf, type Transport } from './http';
 
 /** Whether this server is linked to a Leaf Bot account and reachable from the web app. */
@@ -620,6 +622,8 @@ export function endpoints(send: Transport, base = '') {
     /** Adds the registry's current version of an agent, or updates it to that; runs in the background. */
     installAcpAgent: (id: string) =>
       http.post<AcpCatalogInstall>(`/api/acp-registry/${encodeURIComponent(id)}/install`, {}),
+    /** Looks for newer versions of the added agents now; they are installed in the background. */
+    checkAcpAgentUpdates: () => http.post<{ ok: true }>('/api/acp-agents/check-updates', {}),
     removeAcpAgent: (id: string) => http.del<{ ok: true }>(`/api/acp-registry/${encodeURIComponent(id)}`),
     acpAgentIcon: (id: string) =>
       http.get<{ svg: string }>(`/api/acp-registry/${encodeURIComponent(id)}/icon`),
@@ -921,6 +925,7 @@ export function endpoints(send: Transport, base = '') {
       http.post<EmailSettings>(`/api/bots/${botId}/email`, { name }),
     releaseEmail: (botId: string) => http.del<EmailSettings>(`/api/bots/${botId}/email`),
     doctor: () => http.get<DoctorReport>('/api/doctor'),
+    diagnostics: () => http.get<Diagnostics>('/api/diagnostics'),
     repairDoctor: (checks: DoctorCheckId[]) => http.post<DoctorReport>('/api/doctor/repair', { checks }),
     setEmailCodes: (botId: string, on: boolean) =>
       http.put<EmailSettings>(`/api/bots/${botId}/email/codes`, { on }),
@@ -990,6 +995,11 @@ export function endpoints(send: Transport, base = '') {
     /** A saved app's page, served to fill its view in the app's sandboxed frame. */
     pageAppUrl: (id: string, theme?: 'light' | 'dark') =>
       `${base}/api/page-apps/${encodeURIComponent(id)}/page${theme ? `?theme=${theme}` : ''}`,
+    /**
+     * A key to load one frame address (`pageUrl`, `pageAppUrl`, an MCP app's view) from this
+     * computer's server on loopback, for the desktop app's page on the local way in.
+     */
+    frameKey: (path: string) => http.post<{ key: string }>(FRAME_KEY_PATH, { path }),
     unsharePage: (token: string) => http.del<{ ok: true }>(`/api/page-shares/${encodeURIComponent(token)}`),
     /** Several files of a bot's folders as one ZIP download. */
     zipUrl: (botId: string, paths: string[], name?: string) =>
