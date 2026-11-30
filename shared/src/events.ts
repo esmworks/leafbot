@@ -117,12 +117,22 @@ export interface ToolEvent {
  */
 export type BrowserStatus = 'off' | 'idle' | 'bot' | 'user' | 'window';
 
+/** One open tab of a bot's browser; `id` names it for the person's tab inputs while it is open. */
+export interface BrowserTab {
+  id: string;
+  url: string | null;
+  title: string | null;
+  active: boolean;
+}
+
 export interface BrowserState {
   botId: string;
   status: BrowserStatus;
   url: string | null;
   title: string | null;
   tabs: number;
+  /** The open tabs in order; left out by a server that does not list them. */
+  tabList?: BrowserTab[];
 }
 
 /** One picture of the browser's screen, as JPEG bytes. Sent only to people watching that bot. */
