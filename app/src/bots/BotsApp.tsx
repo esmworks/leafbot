@@ -28,6 +28,7 @@ import {
   type ServerEntry,
 } from './account';
 import { openServer, THIS_COMPUTER, thisComputer } from './connect';
+import { startSignedOut, type Start } from './start';
 import { passing, reconnect } from './reconnect';
 
 const LAST = 'leafbot.web.server';
@@ -42,7 +43,7 @@ type Problem = 'offline' | 'outdated' | 'access' | 'revoked' | 'busy' | 'failed'
 
 type View =
   | { at: 'checking' }
-  | { at: 'signIn'; waiting: boolean; failed: SignInFailure | null }
+  | { at: 'signIn'; waiting: boolean; failed: SignInFailure | null; skippable?: boolean }
   | { at: 'accountDown' }
   | { at: 'unsupported' }
   | { at: 'servers'; servers: ServerEntry[] }
@@ -89,14 +90,11 @@ function problemOf(err: unknown, opened: boolean): Problem | 'signIn' | 'account
 /** Counts attempts to open a server; an answer for an earlier one is dropped. */
 const attempt = { current: 0 };
 
-type Start =
-  | { at: 'unsupported' | 'accountDown' | 'signIn' }
-  | { at: 'servers'; servers: ServerEntry[]; pick?: ServerEntry };
-
 /**
  * What the page starts with: the person's servers, or why there are none to show. In the desktop
  * app this computer's own server comes first, once (the account lists it too when it is linked), and
- * opens with no account in reach; signed out, nothing opens.
+ * opens with no account in reach. Signed out it is the only one listed and opens all the same; the
+ * sign-in is offered beside it (see `startSignedOut`).
  */
 async function discover(hereName: string): Promise<Start> {
   if (!(await deviceKeysSupported())) return { at: 'unsupported' };
@@ -106,7 +104,8 @@ async function discover(hereName: string): Promise<Start> {
     await account.session();
     fromAccount = await account.servers();
   } catch (err) {
-    if (err instanceof AccountError && err.status === 401) return { at: 'signIn' };
+    if (err instanceof AccountError && err.status === 401)
+      return startSignedOut((await hereAsked)?.entry ?? null);
     const here = await hereAsked;
     if (!here) return { at: 'accountDown' };
     fromAccount = [];
@@ -115,11 +114,11 @@ async function discover(hereName: string): Promise<Start> {
   const servers = withHere(here, fromAccount);
   // A link to one of this computer's chats waits for its server: that one opens first.
   if (here && (await desktop?.local?.wanted?.().catch(() => false)))
-    return { at: 'servers', servers, pick: here.entry };
+    return { at: 'servers', servers, pick: here.entry, signedIn: true };
   // So does a conversation opened from the strip on an account server.
   const wantedId = await desktop?.local?.wantedServer?.().catch(() => null);
   const wanted = wantedId ? servers.find((s) => s.id === wantedId) : undefined;
-  if (wanted) return { at: 'servers', servers, pick: wanted };
+  if (wanted) return { at: 'servers', servers, pick: wanted, signedIn: true };
   const named = namedServer();
   forgetNamed();
   // This computer's server named by its id at the account opens on loopback all the same.
@@ -129,7 +128,7 @@ async function discover(hereName: string): Promise<Start> {
     ? servers.find((s) => s.id === asked)
     : (servers.find((s) => s.id === remembered()) ??
       (here?.entry || (servers.length === 1 ? servers[0] : undefined)));
-  return { at: 'servers', servers, ...(pick ? { pick } : {}) };
+  return { at: 'servers', servers, ...(pick ? { pick } : {}), signedIn: true };
 }
 
 /** This computer's server first, once: the account lists it too when it is linked. */
@@ -200,6 +199,8 @@ function remember(id: string) {
 export function BotsApp() {
   const t = useT();
   const [view, setView] = useState<View>({ at: 'checking' });
+  /** Whether an account is signed in; signed out, the page offers the sign-in in place. */
+  const [signedIn, setSignedIn] = useState(true);
   const qc = useQueryClient();
   const appPhase = useAppLoading((s) => s.phase);
   /** Stops keeping the open server's screens, dropping a write still waiting. */
@@ -282,6 +283,7 @@ export function BotsApp() {
 
   const start = useCallback(
     (s: Start) => {
+      setSignedIn(s.at !== 'servers' || s.signedIn);
       if (s.at === 'signIn') toSignIn(setView);
       else if (s.at !== 'servers') setView({ at: s.at });
       else if (s.pick) open(s.servers, s.pick);
@@ -317,14 +319,33 @@ export function BotsApp() {
   /** Signs in in the person's browser; the desktop app brings them back here. */
   const signIn = async () => {
     if (!desktopAccount) return;
-    setView({ at: 'signIn', waiting: true, failed: null });
+    const skippable = view.at === 'signIn' && view.skippable;
+    setView({ at: 'signIn', waiting: true, failed: null, ...(skippable ? { skippable } : {}) });
     const r = await desktopAccount.signIn().catch(() => ({ ok: false as const, reason: 'failed' }));
     // Signed in: the app says so (onChange) and the page starts again from there.
     if (r.ok) return;
     // Another sign-in took this one's place (the menu bar's, or a second press): it goes on waiting.
     if (r.reason === 'replaced') return;
     const failed = (['expired', 'rejected', 'unreachable'] as const).find((f) => f === r.reason) ?? 'failed';
-    setView((v) => (v.at === 'signIn' ? { at: 'signIn', waiting: false, failed } : v));
+    setView((v) =>
+      v.at === 'signIn'
+        ? { at: 'signIn', waiting: false, failed, ...(v.skippable ? { skippable: true } : {}) }
+        : v,
+    );
+  };
+
+  /**
+   * The sign-in asked for from the sidebar or the settings while this computer's server is open:
+   * the screen has a way back, which starts the page again with no account, on this computer.
+   */
+  const signInFromHere = useCallback(() => {
+    attempt.current++;
+    leave();
+    setView({ at: 'signIn', waiting: false, failed: null, skippable: true });
+  }, [leave]);
+  const notNow = () => {
+    setView({ at: 'checking' });
+    void load();
   };
 
   const isOpen = view.at === 'open';
@@ -408,10 +429,12 @@ export function BotsApp() {
         },
         add: addServer,
         refresh: refreshNow,
+        // Signed out, the account's servers, the phone and the web are one tap away in place.
+        ...(signedIn || !desktopAccount ? {} : { signIn: signInFromHere }),
       },
     });
     return () => useServerHost.setState({ host: null });
-  }, [openNow, open, leave, refreshNow]);
+  }, [openNow, open, leave, refreshNow, signedIn, signInFromHere]);
 
   // A link to this computer's server while the page shows another one: the page moves to it, and the
   // app there takes the link when it starts.
@@ -498,7 +521,12 @@ export function BotsApp() {
               </div>
             )}
             {view.at === 'signIn' && (
-              <SignIn waiting={view.waiting} failed={view.failed} onSignIn={() => void signIn()} />
+              <SignIn
+                waiting={view.waiting}
+                failed={view.failed}
+                onSignIn={() => void signIn()}
+                {...(view.skippable ? { onNotNow: notNow } : {})}
+              />
             )}
             {view.at === 'accountDown' && (
               <Notice text={t('bots.accountDown')}>
@@ -524,7 +552,11 @@ export function BotsApp() {
               </Notice>
             )}
             {view.at === 'servers' && (
-              <ServerList servers={view.servers} onOpen={(s) => open(view.servers, s)} />
+              <ServerList
+                servers={view.servers}
+                onOpen={(s) => open(view.servers, s)}
+                {...(signedIn || !desktopAccount ? {} : { onSignIn: signInFromHere })}
+              />
             )}
           </div>
         </div>
@@ -561,10 +593,13 @@ function SignIn({
   waiting,
   failed,
   onSignIn,
+  onNotNow,
 }: {
   waiting: boolean;
   failed: SignInFailure | null;
   onSignIn: () => void;
+  /** Goes back to this computer's server, which works without an account. */
+  onNotNow?: () => void;
 }) {
   const t = useT();
   const [email, setEmail] = useState('');
@@ -697,6 +732,11 @@ function SignIn({
           <ExternalLink />
           {waiting ? t('bots.signIn.again') : t('bots.signIn.button')}
         </Button>
+        {onNotNow && (
+          <Button variant="ghost" className="w-full" onClick={onNotNow}>
+            {t('bots.signIn.notNow')}
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -711,7 +751,16 @@ function Notice({ text, children }: { text: string; children?: React.ReactNode }
   );
 }
 
-function ServerList({ servers, onOpen }: { servers: ServerEntry[]; onOpen: (s: ServerEntry) => void }) {
+function ServerList({
+  servers,
+  onOpen,
+  onSignIn,
+}: {
+  servers: ServerEntry[];
+  onOpen: (s: ServerEntry) => void;
+  /** Signed out: the account's servers are one sign-in away. */
+  onSignIn?: () => void;
+}) {
   const t = useT();
   if (servers.length === 0) {
     return (
@@ -746,6 +795,14 @@ function ServerList({ servers, onOpen }: { servers: ServerEntry[]; onOpen: (s: S
           </li>
         ))}
       </ul>
+      {onSignIn && (
+        <div className="space-y-2 text-center">
+          <p className="text-xs text-muted-foreground">{t('bots.signInOffer')}</p>
+          <Button variant="secondary" className="w-full" onClick={onSignIn}>
+            {t('connection.signIn')}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
