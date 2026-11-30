@@ -228,6 +228,19 @@ const userNotes = (userId: string | null) =>
 /** The notes for every bot, where they reach: not a turn a stranger or a WhatsApp contact writes in. */
 const commonNotes = (reach: boolean) => (reach ? eq(schema.memories.scope, 'common') : sql`false`);
 
+/** Whether a note is about whoever writes from `email`: a person's by its address, an organisation's by its domain. */
+export function isAbout(note: { kind?: string | null; address?: string | null }, email: string): boolean {
+  const address = note.address?.trim().toLowerCase();
+  const from = email.trim().toLowerCase();
+  if (!address) return false;
+  if (note.kind === 'person') return address === from;
+  return note.kind === 'org' && from.slice(from.lastIndexOf('@') + 1) === address;
+}
+
+/** An organisation's note about one of the person's own mail domains. */
+export const ownOrg = (note: { kind?: string | null; address?: string | null }, own: string[]) =>
+  note.kind === 'org' && !!note.address && own.includes(note.address.toLowerCase());
+
 /** Whose notes a bot's search reaches: the arguments of `MemoryService.search`, by name. */
 export interface NoteView {
   botIds: string[];
@@ -521,6 +534,29 @@ export class MemoryService {
   }
 
   /** Of `ids`, the ones `view` sees: a bot ties a note only to notes it can read. */
+  /**
+   * The notes `view` reaches about these people or the organisations they write from (see `isAbout`): a person's
+   * note by its address, an organisation's by its domain. The address is sealed, so it is matched
+   * here rather than in the query.
+   */
+  async about(emails: string[], view: NoteView): Promise<Memory[]> {
+    const wanted = new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean));
+    if (!wanted.size) return [];
+    const rows = await this.ctx.db
+      .select()
+      .from(schema.memories)
+      .where(
+        and(
+          searchable(view),
+          inArray(schema.memories.kind, ['person', 'org']),
+          isNotNull(schema.memories.address),
+        ),
+      )
+      .orderBy(asc(schema.memories.createdAt))
+      .limit(5000);
+    return rows.filter((r) => [...wanted].some((email) => isAbout(r, email))).map(toMemory);
+  }
+
   async seen(ids: string[], view: NoteView): Promise<Set<string>> {
     if (!ids.length) return new Set();
     const rows = await this.ctx.db

@@ -1156,6 +1156,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   services.routines.start();
   services.acpAgents.watch();
   services.followUps.start();
+  services.meetingBriefs.start();
   services.turns.startUpkeep();
   await begin('meetings', () => services.meetings.start());
   // In the background: model lists work from the engine's own until the catalog is in.
@@ -1190,6 +1191,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       services.acpAgents.unwatch();
       await services.routines.stop();
       await services.followUps.stop();
+      await services.meetingBriefs.stop();
       await services.telegram.stop();
       await services.whatsapp.stop();
       await services.slack.stop();

@@ -2328,8 +2328,8 @@ export const followUps = pgTable(
     eventHasTime: boolean('event_has_time').notNull().default(false),
     /** When the bot brings it up. */
     dueAt: ts('due_at').notNull(),
-    /** What set it: the bot itself, a person's promise or a meeting's task. */
-    kind: text('kind', { enum: ['bot', 'promise', 'meeting'] })
+    /** What set it: the bot itself, a person's promise, a meeting's task or a meeting coming up. */
+    kind: text('kind', { enum: ['bot', 'promise', 'meeting', 'brief'] })
       .notNull()
       .default('bot'),
     /** Outside text the turn that set it had read; the turn it starts reads it as read. */
@@ -2339,12 +2339,15 @@ export const followUps = pgTable(
       .default('open'),
     /** The turn it started, once due. */
     turnId: text('turn_id'),
+    /** The calendar event a meeting brief is for, so one meeting gets one brief. */
+    sourceKey: text('source_key'),
     createdAt: created(),
     firedAt: ts('fired_at'),
   },
   (t) => [
     index('follow_ups_due_idx').on(t.status, t.dueAt),
     index('follow_ups_user_idx').on(t.userId, t.status),
+    uniqueIndex('follow_ups_source_idx').on(t.userId, t.sourceKey),
   ],
 );
 
