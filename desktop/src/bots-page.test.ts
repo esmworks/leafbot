@@ -37,7 +37,8 @@ describe('hesap sunucuları sayfası', () => {
     const p = botsPolicy('wss://signal.leafbot.app/v1/signal');
     expect(p).toContain("script-src 'self'");
     expect(p).toContain("connect-src 'self' wss://signal.leafbot.app ws://127.0.0.1:*;");
-    expect(p).toContain("frame-src 'none'");
+    // Frames only from this computer's own server, never from the website or elsewhere.
+    expect(p).toContain('frame-src http://127.0.0.1:*;');
     expect(p).not.toContain('unsafe-eval');
   });
 });

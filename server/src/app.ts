@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import fastifyCookie from '@fastify/cookie';
 import { MAC_EVENT, MAC_JOB_EVENT, MAC_JOBS_EVENT, MAC_NAMESPACE } from '@leafbot/shared/mac';
 import { LOCAL_TUNNEL_PASS_PATH } from '@leafbot/shared/tunnel';
+import { DESKTOP_PAGE_ORIGIN, FRAME_KEY_PARAM, FRAME_KEY_PATH } from '@leafbot/shared';
 import fastifyStatic from '@fastify/static';
 import {
   BrowserControlEvent,
@@ -22,7 +23,7 @@ import {
 import type { IncomingMessage } from 'node:http';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { Server as IOServer, type Namespace } from 'socket.io';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
 import {
   Auth,
   checkHostOrigin,
@@ -89,6 +90,7 @@ import { tunnelIdentity } from './tunnel/identity';
 import { LocalTunnelGateway } from './tunnel/gateway';
 import { deskAvailable } from './remote/desktop';
 import { LocalPasses, serveLocalTunnel } from './tunnel/local';
+import { FRAME_ROUTES, FrameKeys } from './tunnel/frame-keys';
 import type { RtcFactory } from './tunnel/signal';
 import { launchMark, launchSpan } from './launch-timings';
 
@@ -574,6 +576,9 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   await app.register(fastifyCookie);
   // Who a request comes from; set by the sign-in check below, null on the routes open to anyone.
   app.decorateRequest('principal', null);
+  // The page allowed to frame the document a response serves, besides the server's own.
+  app.decorateRequest('framedBy', null);
+  const frameKeys = new FrameKeys();
 
   /** Errors go out in the language the page asks in, else in the server's language. */
   const requestT = async (headers: { 'accept-language'?: string }): Promise<T> =>
@@ -611,6 +616,22 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     // Judged by the route matched, not the URL as written: the router undoes percent escapes, so
     // `/%61pi/bots` runs the /api/bots handler while its URL does not start with /api/.
     if (!needsSignIn(req.routeOptions.url, req.url, openRoute)) return;
+    // A frame the desktop app's page shows, loaded from loopback with a key the page asked for over
+    // this computer's own way in: one GET of one frame address, as the person who asked.
+    const frameKey = new URLSearchParams(req.url.split('?')[1] ?? '').get(FRAME_KEY_PARAM);
+    if (frameKey !== null) {
+      const userId =
+        req.method === 'GET' &&
+        FRAME_ROUTES.has(req.routeOptions.url ?? '') &&
+        isLocalRequest(req.headers, req.ip, config)
+          ? frameKeys.take(frameKey, req.url)
+          : null;
+      const principal = userId ? await auth.tunnelPrincipal(userId) : null;
+      if (!principal) return sendError(req, reply, new HttpError(401, 'error.accessKeyRequired'));
+      req.principal = principal;
+      req.framedBy = DESKTOP_PAGE_ORIGIN;
+      return;
+    }
     const from = clientAddress(req.headers, req.ip, config);
     const principal = await auth.authenticate(
       req.headers,
@@ -685,6 +706,22 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     // Only the access key gets a pass, so a pass is never more than the key that asked for it.
     if (req.principal?.via !== 'key') throw new HttpError(403, 'error.accessKeyRequired');
     return { pass: localPasses.issue(req.principal.userId) };
+  });
+  app.post(FRAME_KEY_PATH, async (req) => {
+    // Only for the desktop app's page on this computer's own way in: a page anywhere else cannot
+    // reach loopback, and the web app does not show these frames.
+    if (!tunnelIdentity(req.raw.socket)?.local || !req.principal) {
+      throw new HttpError(403, 'error.notOverTunnel');
+    }
+    const { path } = z
+      .object({
+        path: z
+          .string()
+          .max(4000)
+          .regex(/^\/api\//),
+      })
+      .parse(req.body);
+    return { key: frameKeys.issue(req.principal.userId, path) };
   });
   const accountSignIn = new AccountSignIn({
     issuer: accountHostConfig(config).issuer,

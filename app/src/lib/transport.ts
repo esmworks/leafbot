@@ -21,6 +21,21 @@ export function currentTunnel(): Tunnel | null {
   return useTransport.getState().tunnel;
 }
 
+/** This computer's server's loopback address, for each tunnel opened on the desktop app's local way in. */
+const loopbacks = new WeakMap<Tunnel, string>();
+
+export function rememberLoopback(tunnel: Tunnel, origin: string) {
+  loopbacks.set(tunnel, origin);
+}
+
+/**
+ * Where a frame of this page loads from when the page reaches this computer's own server: its
+ * loopback address. Null on every other way in (the server's own page, the web app's tunnel).
+ */
+export function loopbackOf(tunnel: Tunnel | null): string | null {
+  return tunnel?.local ? (loopbacks.get(tunnel) ?? null) : null;
+}
+
 /** Whether the page reaches its server through the tunnel (the web app on the website). */
 export function viaTunnel(): boolean {
   return currentTunnel() !== null;

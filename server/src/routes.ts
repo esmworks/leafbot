@@ -3455,7 +3455,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     });
     const csp = frameCsp({ resources: view.resources, connect: view.connect, images: [] });
     return reply
-      .header('content-security-policy', frameHeader(csp))
+      .header('content-security-policy', frameHeader(csp, { embedder: req.framedBy }))
       .header('x-content-type-options', 'nosniff')
       .header('referrer-policy', 'no-referrer')
       .header('cache-control', 'no-cache')
@@ -3496,6 +3496,8 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       who?: Principal;
       /** The theme the app shows, for the page to match. */
       theme?: 'light' | 'dark';
+      /** A page besides the server's own that may frame it (`req.framedBy`). */
+      embedder?: string | null;
     },
   ) => {
     const { full, st } = await libraryFile(botId, path, o.who);
@@ -3511,7 +3513,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     // The theme and `window.leafbot` go first, before the page's own markup.
     const html = pageHead(o.theme ?? null) + page.html.replace(/^\s*<!doctype[^>]*>/i, '');
     return reply
-      .header('content-security-policy', frameHeader(csp, { print: o.print }))
+      .header('content-security-policy', frameHeader(csp, { print: o.print, embedder: o.embedder }))
       .header('x-content-type-options', 'nosniff')
       .header('referrer-policy', 'no-referrer')
       .header('cache-control', 'no-cache')
@@ -3542,6 +3544,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       title: print ? basename(path) : undefined,
       who: me(req),
       theme,
+      embedder: req.framedBy,
     });
   });
 
@@ -3661,7 +3664,12 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.get('/api/page-apps/:id/page', async (req, reply) => {
     const found = await ownApp(req);
     const { theme } = z.object({ theme: PageTheme }).parse(req.query);
-    return sendPage(reply, found.botId, found.path, { title: found.name, who: me(req), theme });
+    return sendPage(reply, found.botId, found.path, {
+      title: found.name,
+      who: me(req),
+      theme,
+      embedder: req.framedBy,
+    });
   });
 
   // Links that open a page for anyone who has them.
