@@ -3,6 +3,78 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## 0.11.4 — 2026-11-30
+
+### Added
+
+- A Claude bot can line up backup Claude accounts. When its own account hits the usage limit, is signed out or has
+  no credit left, the next of its accounts that is not resting runs the same request in the same session (a session
+  that cannot be taken over starts anew with the recent exchange); a turn that already changed something is never
+  run again. A spent account rests until its limit resets, so the next turns start on a backup and come back on their
+  own. Only when every account is spent do the backup model or the wait-and-retry take over.
+- `leafbot ask` messages a bot from a script. It takes a bot by id or name, sends text, a file or standard input, and
+  with `--wait` prints the reply once the bot is done, as plain text or JSON; its exit code says how it ended (done,
+  failed, wrong arguments or no such bot, server unreachable, or the wait ran out while the bot goes on). The server
+  writes its address to its data folder at start, so the command finds it on another port too.
+- A bot can keep a development server running on the person's computer. Such a server has a count of three of its
+  own, no time limit and no wake-up when it ends, and always asks on a card that says it keeps running, with no
+  "always allow". The card shows the local ports its output names, the bot sees what it still has running, deleting
+  a bot stops what it left running, and a server left running for a week is stopped.
+- Notes about people, organisations and projects. A note carries what it is about, the notes it is tied to, and the
+  person's address or the company's mail domain; bots read the ties both ways, the memory map draws them, and the
+  tidy-up marks people and companies nothing was written about for 90 days as stale and projects quiet for 45 days as
+  on hold. The memory screen shows a note's kind, address, ties and mark, and the note editor sets them. A note about
+  a person or organisation written in a turn that read a mail is kept only when the person ever wrote to that address
+  or domain, or gave it in their own message; a routine's run does not count as the person's own words.
+- A "What's new" window shows each person a release's highlights once, and closing it marks them seen on every
+  device. Someone who starts using the app after a highlight is not told of it.
+- Browser profiles. In a bot's settings a person makes a profile and puts bots on it: the bots on a profile share its
+  sign-ins and site data, so two bots working for one client sign in once, and one bot can keep two accounts of a
+  site apart. A profile can be emptied or deleted, and a bot on none keeps its own browser as before. Two bots on one
+  profile take turns with it: a bot at work keeps it, and the other is told the profile is busy.
+- On the phone, a `leafbot://send?bot=&text=&url=` link opens a bot's conversation with the text in its message box,
+  under any draft already there, and leaves the sending to the person. Without a bot it is the manager bot.
+- An X connection can attach a file from the bot's folders to a post, a video too. The bot names only the file; the
+  server checks its type by its first bytes (PNG, JPEG, WEBP, GIF, MP4, MOV) and X's size limits, uploads it in parts
+  and, for a video, waits until X has processed it. Only the bot's own folder and its group's are read, and every
+  upload asks on a card. Existing X connections get it at their next tool refresh, within six hours.
+
+### Changed
+
+- On a Mac, the bots of this computer's server browse in the desktop app's own Chromium instead of a headless Chrome
+  the server starts. Each bot's browser is a hidden window of the app with storage of its own, which sites see as a
+  browser with a window: it names itself as Chrome of the same version (no Electron or app name), sends the
+  client-hint headers its pages report (and the high-entropy ones a site asks for with `Accept-CH`), keeps
+  `navigator.webdriver` false, and is driven as the bots' desktops are, without the DevTools Runtime domain and with
+  the server's scripts in an isolated world. It leaves through the server's own proxy, this computer's addresses too.
+  "Open in a window" now shows that same window, with its tabs and sign-ins, for signing in by hand; closing it or
+  pressing Done hides it again, and while it is shown a sign-in pop-up opens in front too. Removing a bot forgets its
+  browser's storage in the app. Sign-ins kept in the bots' earlier Chrome profiles do not carry over. A server not
+  started by the app, an app whose browser does not answer, and Windows and Linux start Chrome as before.
+- The bots' browser refuses a cookie notice drawn over a page by itself: it clicks the notice's reject control once
+  and never accepts, so no step of the bot is spent on it. A notice with no reject control stays for the bot.
+- A page behind a bot check is read only after the check is waited out, so the bot no longer gets the waiting page's
+  text. The wait is shared by every read of one page. A box gets its seconds to pass on its own before one click, a
+  held-down control is held once, and a picture puzzle is shown to the bot once; what stays after that is the
+  person's.
+- Local Ollama models are planned with the context window Ollama actually runs them with, instead of an assumed 128k,
+  so the conversation is summarised in time rather than Ollama dropping its oldest messages or the start of the
+  instructions without a word. When the instructions and tools alone do not fit, the error says so and names
+  `OLLAMA_CONTEXT_LENGTH` and a window size that fits. Stop ends the wait for a slow model load at once.
+- The Claude plan meter reads the account's usage when it is looked at, at most every five minutes per account and
+  without spending anything, not only during a turn; with several accounts each keeps its own windows.
+
+### Fixed
+
+- Which bots a person has read is kept on the server, for all their devices. A reply read on the phone stayed unread
+  on the computer and the web, and the web app reached through the account showed every bot as unread after going
+  back to a server. A read mark only moves forward, so a device that saw less does not undo a read elsewhere, and a
+  read elsewhere also leaves the phone icon's count. The phone needs its update too; with an older server each device
+  keeps its own marks as before.
+- The extension panel showed no reply live, and a bot asked to read a tab used the server's own browser instead of
+  this Chrome: its live connection asked the server for an address it refuses.
+- The desktop app's page of account servers stayed "Connecting…" with no live replies, for the same reason.
+
 ## 0.11.3 — 2026-11-29
 
 ### Changed
@@ -52,16 +124,6 @@ The release tagged 0.11.1 was never published: a check failed on its tag before 
 
 ### Changed
 
-- On a Mac, the bots of this computer's server browse in the desktop app's own Chromium instead of a headless Chrome
-  the server starts. Each bot's browser is a hidden window of the app with storage of its own, which sites see as a browser
-  with a window: it names itself as Chrome of the same version (no Electron or app name), sends the client-hint
-  headers its pages report (and the high-entropy ones a site asks for with `Accept-CH`), keeps `navigator.webdriver`
-  false, and is driven as the bots' desktops are, without the DevTools Runtime domain and with the server's scripts in
-  an isolated world. It leaves through the server's own proxy, this computer's addresses too. "Open in a window" now
-  shows that same window, with its tabs and sign-ins, for signing in by hand; closing it or pressing Done hides it
-  again. Removing a bot forgets its browser's storage in the app. While the window is shown, a sign-in pop-up opens in front too. Sign-ins kept in the bots' earlier
-  Chrome profiles do not carry over. A server not started by the app, or an app whose browser does not answer, starts Chrome itself
-  as before.
 - The desktop app has one window for every server. This computer's server is the first in the list, as "This
   computer", above the account's other servers, and opens on this computer directly (no relay or account in between),
   so it works offline too. The menu bar's "This computer" and "Account servers" items are gone.
