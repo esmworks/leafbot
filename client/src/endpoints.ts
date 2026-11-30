@@ -172,6 +172,7 @@ import type {
   StorageReport,
   LiveActivitySet,
 } from '@leafbot/shared';
+import { FRAME_KEY_PATH } from '@leafbot/shared/frame';
 import { httpOf, type Transport } from './http';
 
 /** Whether this server is linked to a Leaf Bot account and reachable from the web app. */
@@ -990,6 +991,11 @@ export function endpoints(send: Transport, base = '') {
     /** A saved app's page, served to fill its view in the app's sandboxed frame. */
     pageAppUrl: (id: string, theme?: 'light' | 'dark') =>
       `${base}/api/page-apps/${encodeURIComponent(id)}/page${theme ? `?theme=${theme}` : ''}`,
+    /**
+     * A key to load one frame address (`pageUrl`, `pageAppUrl`, an MCP app's view) from this
+     * computer's server on loopback, for the desktop app's page on the local way in.
+     */
+    frameKey: (path: string) => http.post<{ key: string }>(FRAME_KEY_PATH, { path }),
     unsharePage: (token: string) => http.del<{ ok: true }>(`/api/page-shares/${encodeURIComponent(token)}`),
     /** Several files of a bot's folders as one ZIP download. */
     zipUrl: (botId: string, paths: string[], name?: string) =>

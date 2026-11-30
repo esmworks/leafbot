@@ -331,6 +331,9 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'POST /api/threads/:id/stop': read(),
   'GET /api/apps/:id/frame': read('message'),
   'POST /api/apps/:id/call': write('message'),
+  // A key for one frame of the desktop app's page; the route itself keeps it to the local way in,
+  // and the frame route the key opens checks its own rule when it is used.
+  'POST /api/frame-key': 'self',
   'GET /api/rooms': 'self',
   'POST /api/rooms': 'self',
   'GET /api/rooms/:id': read(),

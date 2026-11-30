@@ -12,9 +12,9 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { LiveFrame } from '@/components/LiveFrame';
+import { ServerFrame } from '@/components/ServerFrame';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -30,7 +30,6 @@ import { api } from '@/lib/api';
 import { desktop, type InstalledApp } from '@/lib/desktop';
 import { useBots } from '@/lib/queries';
 import { useUi } from '@/lib/store';
-import { useTransport } from '@/lib/transport';
 import { cn } from '@/lib/utils';
 import { PageCallQuestion, useAppTheme, usePageBridge } from './PageBridge';
 
@@ -396,7 +395,6 @@ export function PageAppView({
   standalone?: boolean;
 }) {
   const t = useT();
-  const tunnel = useTransport((s) => s.tunnel);
   const installs = useInstalls();
   const { data: bots = [] } = useBots();
   const [renaming, setRenaming] = useState(false);
@@ -441,11 +439,8 @@ export function PageAppView({
         <Notice text={t('pageApp.missing')} />
       ) : !app.available ? (
         <Notice text={t('pageApp.gone')} />
-      ) : tunnel ? (
-        // On the web app the page's scripts would run in the website's origin, so it is not shown there.
-        <Notice text={t('bots.pageElsewhere')} />
       ) : (
-        <AppFrame id={app.id} name={app.name} />
+        <AppFrame id={app.id} name={app.name} elsewhere={<Notice text={t('bots.pageElsewhere')} />} />
       )}
       <RenameDialog
         app={renaming ? (app ?? null) : null}
@@ -457,14 +452,15 @@ export function PageAppView({
 }
 
 /** The app's page filling the view, answering its `window.leafbot` calls. */
-function AppFrame({ id, name }: { id: string; name: string }) {
+function AppFrame({ id, name, elsewhere }: { id: string; name: string; elsewhere: ReactNode }) {
   const theme = useAppTheme();
   const onRequest = usePageBridge({ kind: 'app', id }, name);
   return (
-    <LiveFrame
+    <ServerFrame
       key={`${id}:${theme}`}
       title={name}
-      src={api.pageAppUrl(id, theme)}
+      path={api.pageAppUrl(id, theme)}
+      elsewhere={elsewhere}
       onRequest={onRequest}
       fill
       className="min-h-0 w-full flex-1 border-0 border-t bg-background"

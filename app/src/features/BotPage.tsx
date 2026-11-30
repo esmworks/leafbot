@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Link2, Printer } from 'lucide-react';
 import { toast } from 'sonner';
-import { LiveFrame } from '@/components/LiveFrame';
+import { ServerFrame } from '@/components/ServerFrame';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
@@ -38,7 +38,7 @@ export function BotPage({
 }) {
   const t = useT();
   const url = api.fileUrl(botId, path);
-  // On the web app the page's scripts would run in the website's origin, so it is not shown there.
+  // Through a tunnel the page opened on its own (to print) would have no address but the page's.
   const tunnel = useTransport((s) => s.tunnel);
   const theme = useAppTheme();
   // The page's own data, the bot's tables and connected apps, through `window.leafbot`.
@@ -65,19 +65,18 @@ export function BotPage({
           <Download className="size-3.5" /> {name}
         </a>
       </div>
-      {tunnel ? (
-        <p className="rounded-2xl border bg-card px-4 py-3 text-sm text-muted-foreground">
-          {t('bots.pageElsewhere')}
-        </p>
-      ) : (
-        <LiveFrame
-          title={title || name}
-          src={api.pageUrl(botId, path, height, theme)}
-          initialHeight={height ?? 360}
-          onRequest={onRequest}
-          className="w-full rounded-2xl border bg-card"
-        />
-      )}
+      <ServerFrame
+        title={title || name}
+        path={api.pageUrl(botId, path, height, theme)}
+        initialHeight={height ?? 360}
+        onRequest={onRequest}
+        className="w-full rounded-2xl border bg-card"
+        elsewhere={
+          <p className="rounded-2xl border bg-card px-4 py-3 text-sm text-muted-foreground">
+            {t('bots.pageElsewhere')}
+          </p>
+        }
+      />
     </div>
   );
 }

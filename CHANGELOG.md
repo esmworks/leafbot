@@ -3,6 +3,15 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## Unreleased
+
+### Fixed
+
+- The desktop app shows a bot's live pages, saved apps and connected apps' views on this computer's own server again,
+  instead of a note to open them elsewhere. Each frame loads from the server's loopback address with a key the page
+  asks for over the local way in, good for one load of that one address for a minute; the page still runs sandboxed.
+  The web app at www.leafbot.app still shows the note.
+
 ## 0.11.4 — 2026-11-30
 
 ### Added

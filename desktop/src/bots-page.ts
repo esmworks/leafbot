@@ -93,7 +93,7 @@ export function contentType(file: string): string {
  * the app's own files, connections only to the relay (the tunnel itself is WebRTC) and, in this app,
  * to this computer's own server on loopback, whose port can change as it restarts. What a server
  * sends through the tunnel is shown from `blob:` and `data:` addresses (pictures, files), and cannot
- * load a script, a frame or reach another address by itself. The page holds the bridge to the
+ * load a script or reach another address by itself; frames come only from this computer's server. The page holds the bridge to the
  * person's account, so this matters more here.
  */
 export function botsPolicy(relayUrl: string): string {
@@ -106,7 +106,9 @@ export function botsPolicy(relayUrl: string): string {
     "media-src 'self' blob: data:",
     "font-src 'self' data:",
     `connect-src 'self' ${relay} ws://127.0.0.1:*`,
-    "frame-src 'none'",
+    // A bot's page, a saved app or an MCP app's view, from this computer's server only: each is
+    // served sandboxed with an opaque origin and loads with a key good for that one load.
+    'frame-src http://127.0.0.1:*',
     "worker-src 'none'",
     "object-src 'none'",
     "base-uri 'none'",
