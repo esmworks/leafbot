@@ -34,7 +34,7 @@ export const TicketKind = z.enum(['client', 'host']);
 export type TicketKind = z.infer<typeof TicketKind>;
 
 /** Ids are opaque, URL-safe strings made by the account service. */
-const Id = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+export const Id = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 
 /** The claims of a ticket, after its signature has been checked. Times are Unix seconds. */
 export const TicketClaims = z.object({

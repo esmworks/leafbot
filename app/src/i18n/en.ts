@@ -1137,6 +1137,7 @@ export const en: Catalog<MessageKey> = {
   'accountHost.linkedLabel': 'Linked to your account',
   'accountHost.running':
     'People in your account can open it at www.leafbot.app/bots, in the desktop app and in the phone app.',
+  'accountHost.connecting': 'Connecting to Leaf Bot…',
   'accountHost.notRunning': 'Not connected to Leaf Bot right now; it keeps trying.',
   'accountHost.noWebRtc': "This version can't take connections from the web app yet.",
   'accountHost.unlink': 'Unlink',

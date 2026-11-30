@@ -1,6 +1,7 @@
 import { createHash, createPublicKey, verify, type KeyObject } from 'node:crypto';
 import { JWKS_PATH, TICKET_ALG, TICKET_SKEW_S, TICKET_TTL_S, TicketClaims } from '@leafbot/shared/account';
 import { ed25519ThumbprintInput, proofMessage, type TunnelDenial } from '@leafbot/shared/tunnel';
+import type { TicketStore } from './ticket-store';
 
 /** Why a ticket or proof was refused; the code goes back to the browser as it is. */
 export class TunnelRefusal extends Error {
@@ -27,6 +28,12 @@ export interface TicketCheckerOptions {
   fetchJwks?: () => Promise<unknown>;
   /** Unix seconds. */
   now?: () => number;
+  /**
+   * Where the access counter and the ticket ids are kept, so a restart does not forget them: a
+   * ticket used before it stays used, and access taken away stays taken away. Without one they
+   * live in memory only.
+   */
+  store?: TicketStore;
 }
 
 const b64u = (s: string) => Buffer.from(s, 'base64url');
@@ -44,8 +51,39 @@ export class TicketChecker {
   private seen = new Map<string, number>();
   private counter = 0;
   private prunedAt = 0;
+  /** What the store held, read once before the first ticket is checked. */
+  private loaded: Promise<void> | null = null;
+  /** Writes to the store, one after the other so the counter is never saved lower than before. */
+  private saving: Promise<unknown> = Promise.resolve();
 
   constructor(private opts: TicketCheckerOptions) {}
+
+  /** Reads what the store kept; every check waits for it, and a store that cannot be read counts as empty. */
+  loadStore(): Promise<void> {
+    this.loaded ??= (async () => {
+      if (!this.opts.store) return;
+      try {
+        const kept = await this.opts.store.load(this.now());
+        this.counter = Math.max(this.counter, kept.epoch);
+        for (const [id, until] of kept.seen) if (!this.seen.has(id)) this.seen.set(id, until);
+      } catch {
+        // The checker then protects as far as this process lives, as it does without a store.
+      }
+    })();
+    return this.loaded;
+  }
+
+  private persist(write: (s: TicketStore) => Promise<void>): Promise<unknown> {
+    const store = this.opts.store;
+    if (!store) return Promise.resolve();
+    this.saving = this.saving.then(() => write(store)).catch(() => {});
+    return this.saving;
+  }
+
+  /** Resolves when what was handed to the store has been written; for a clean shutdown and tests. */
+  flush(): Promise<unknown> {
+    return this.saving;
+  }
 
   private now() {
     return this.opts.now?.() ?? Math.floor(Date.now() / 1000);
@@ -60,11 +98,14 @@ export class TicketChecker {
   }
 
   raiseEpoch(epoch: number) {
-    if (epoch > this.counter) this.counter = epoch;
+    if (epoch <= this.counter) return;
+    this.counter = epoch;
+    void this.persist((s) => s.saveEpoch(epoch));
   }
 
   /** The claims of a valid ticket; throws TunnelRefusal otherwise. Each ticket passes only once. */
   async check(token: string): Promise<TicketClaims> {
+    await this.loadStore();
     const parts = token.split('.');
     if (parts.length !== 3) throw new TunnelRefusal('ticket');
     const [h, p, s] = parts as [string, string, string];
@@ -100,11 +141,14 @@ export class TicketChecker {
     if (Date.now() - this.prunedAt >= PRUNE_MS || this.seen.size >= MAX_SEEN) {
       this.prunedAt = Date.now();
       for (const [id, until] of this.seen) if (until < now) this.seen.delete(id);
+      void this.persist((s) => s.prune(now));
     }
     if (this.seen.has(c.jti)) throw new TunnelRefusal('ticket');
     if (this.seen.size >= MAX_SEEN) throw new TunnelRefusal('busy');
     this.seen.set(c.jti, c.exp + TICKET_SKEW_S);
     this.raiseEpoch(c.epoch);
+    // Written before the ticket is let through, so a restart right after cannot see it a second time.
+    await this.persist((s) => s.remember(c.jti, c.exp + TICKET_SKEW_S));
     return c;
   }
 

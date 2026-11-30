@@ -8,6 +8,7 @@ import { AccountLinks } from './links';
 import { TunnelGateway } from './gateway';
 import { SignalClient, type RtcFactory } from './signal';
 import { TicketChecker } from './ticket';
+import { DbTicketStore } from './ticket-store';
 
 /** Where this server meets the account service and the relay; each can be set for a test setup. */
 export interface AccountHostConfig {
@@ -53,8 +54,10 @@ export interface AccountHostState {
   linked: boolean;
   hostId: string | null;
   name: string | null;
-  /** Whether browsers can reach the server now: linked, with WebRTC available, and running. */
+  /** Whether browsers can reach the server now: the relay has accepted it and its socket is open. */
   running: boolean;
+  /** Linked and started, but the relay has not accepted the server yet (starting, or the relay is away). */
+  connecting: boolean;
   /** Linked, but this build cannot make WebRTC connections. */
   noWebRtc: boolean;
 }
@@ -128,7 +131,8 @@ export class AccountHost {
       linked,
       hostId: linked ? (s?.hostId ?? null) : null,
       name: linked ? (s?.name ?? null) : null,
-      running: Boolean(this.signal),
+      running: Boolean(this.signal?.connected),
+      connecting: linked && Boolean(this.signal) && !this.signal?.connected,
       noWebRtc: linked && !this.deps.rtc,
     };
   }
@@ -325,8 +329,12 @@ export class AccountHost {
     });
     // The machine token no longer works: the owner removed this server from the account.
     if (res.status === 401) this.forgotten(token);
-    const body = (await res.json().catch(() => null)) as { ticket?: string } | null;
+    const body = (await res.json().catch(() => null)) as { ticket?: string; epoch?: unknown } | null;
     if (!res.ok || !body?.ticket) throw new Error(`host ticket: ${res.status}`);
+    // The account's access counter now: where it is ahead of what this server has seen, an event
+    // was missed while the relay socket was down.
+    if (typeof body.epoch === 'number' && Number.isInteger(body.epoch) && body.epoch >= 0)
+      this.gateway?.syncEpoch(body.epoch);
     return body.ticket;
   }
 
@@ -370,7 +378,10 @@ export class AccountHost {
         if (!res.ok) throw new Error(`jwks: ${res.status}`);
         return res.json();
       },
+      // Kept in the database, so a restart neither lets a used ticket through nor gives access back.
+      store: new DbTicketStore(this.deps.db, s.hostId),
     });
+    void checker.loadStore();
     const links = new AccountLinks(this.deps.db, this.deps.onNameChanged, this.deps.onJoined);
     this.gateway = new TunnelGateway({
       server: this.deps.server,
@@ -384,6 +395,7 @@ export class AccountHost {
       hostTicket: () => this.hostTicket(s.token),
       rtc: this.deps.rtc,
       gateway: this.gateway,
+      onAuthEvent: (ev) => this.gateway?.revoke(ev),
     });
     this.signal.start();
   }

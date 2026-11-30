@@ -2,13 +2,13 @@ import { createPublicKey, verify } from 'node:crypto';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { eq } from 'drizzle-orm';
-import { WebSocketServer } from 'ws';
+import { WebSocketServer, type WebSocket } from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schema } from '../src/db';
 import { AccountHost, claimMessage } from '../src/tunnel/host';
 import type { RtcConnection } from '../src/tunnel/signal';
 import { connectInProcess } from '../src/tunnel/identity';
-import { testServer, type TestServer } from './helpers';
+import { testServer, waitFor, type TestServer } from './helpers';
 
 const ISSUER = 'https://accounts.example';
 const CODE = 'ABCDE-FGHJK-LMNPQ-RSTUV';
@@ -176,8 +176,12 @@ describe('linking the server to an account', () => {
   it('once linked, goes to the relay with a host ticket bought with its machine token', async () => {
     const relay = new WebSocketServer({ port: 0, host: '127.0.0.1' });
     await new Promise((r) => relay.once('listening', r));
+    const sockets: WebSocket[] = [];
     const hello = new Promise<unknown>((r) =>
-      relay.on('connection', (ws) => ws.once('message', (m) => r(JSON.parse(String(m))))),
+      relay.on('connection', (ws) => {
+        sockets.push(ws);
+        ws.once('message', (m) => r(JSON.parse(String(m))));
+      }),
     );
     const account = fakeAccount();
     const port = (relay.address() as AddressInfo).port;
@@ -185,7 +189,19 @@ describe('linking the server to an account', () => {
     await h.link(CODE, 'Office');
     expect(await hello).toEqual({ type: 'hello', role: 'host', ticket: 'host-ticket-1' });
     expect(account.tickets).toEqual(['Bearer mt_1_secret']);
-    expect((await h.state()).running).toBe(true);
+    // Started, but the relay has not taken it yet: browsers cannot reach it.
+    expect(await h.state()).toMatchObject({ running: false, connecting: true });
+    sockets[0]!.send(
+      JSON.stringify({
+        type: 'welcome',
+        role: 'host',
+        resumeToken: 'res_1',
+        resumeExpiresAt: Math.floor(Date.now() / 1000) + 600,
+        iceServers: [],
+        iceServersExpireAt: Math.floor(Date.now() / 1000) + 3600,
+      }),
+    );
+    await waitFor(async () => (await h.state()).running);
     h.stop();
     expect((await h.state()).running).toBe(false);
     await new Promise<void>((r) => relay.close(() => r()));

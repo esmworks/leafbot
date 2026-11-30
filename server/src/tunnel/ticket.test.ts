@@ -2,6 +2,7 @@ import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:cryp
 import { ed25519ThumbprintInput, proofMessage } from '@leafbot/shared/tunnel';
 import { describe, expect, it } from 'vitest';
 import { checkProof, TicketChecker, TunnelRefusal } from './ticket';
+import type { TicketStore } from './ticket-store';
 
 const ISSUER = 'https://accounts.example';
 const HOST = 'host_12345678';
@@ -51,8 +52,9 @@ function ticket(
   return `${h}.${p}.${s.toString('base64url')}`;
 }
 
-function checker(keys: { jwk: object }[], fetches = { n: 0 }) {
+function checker(keys: { jwk: object }[], fetches = { n: 0 }, store?: TicketStore) {
   return new TicketChecker({
+    ...(store ? { store } : {}),
     issuer: ISSUER,
     hostId: HOST,
     now: () => NOW,
@@ -73,7 +75,72 @@ const refusal = async (p: Promise<unknown>) => {
   return 'accepted';
 };
 
+/** What a restart keeps: the same store handed to a new checker. */
+function memoryStore() {
+  const kept = { epoch: 0, seen: new Map<string, number>() };
+  const store: TicketStore = {
+    load: async (now) => ({
+      epoch: kept.epoch,
+      seen: new Map([...kept.seen].filter(([, until]) => until >= now)),
+    }),
+    remember: async (id, until) => void kept.seen.set(id, until),
+    prune: async (now) => {
+      for (const [id, until] of kept.seen) if (until < now) kept.seen.delete(id);
+    },
+    saveEpoch: async (epoch) => void (kept.epoch = epoch),
+  };
+  return { store, kept };
+}
+
 describe('TicketChecker', () => {
+  it('does not accept a used ticket again after a restart', async () => {
+    const iss = issuer();
+    const { store, kept } = memoryStore();
+    const first = checker([iss], undefined, store);
+    const t = ticket(iss);
+    await first.check(t);
+    expect(kept.seen.size).toBe(1);
+    const restarted = checker([iss], undefined, store);
+    expect(await refusal(restarted.check(t))).toBe('ticket');
+    // Another ticket still passes.
+    expect(await refusal(restarted.check(ticket(iss)))).toBe('accepted');
+  });
+
+  it('keeps access taken away taken away after a restart', async () => {
+    const iss = issuer();
+    const { store, kept } = memoryStore();
+    const first = checker([iss], undefined, store);
+    first.raiseEpoch(7);
+    await first.flush();
+    expect(kept.epoch).toBe(7);
+    const restarted = checker([iss], undefined, store);
+    expect(await refusal(restarted.check(ticket(iss, { epoch: 6 })))).toBe('revoked');
+    expect(restarted.epoch).toBe(7);
+  });
+
+  it('does not bring back ids of tickets that expired while it was off', async () => {
+    const iss = issuer();
+    const { store, kept } = memoryStore();
+    kept.seen.set('old-ticket-id-1', NOW - 1000);
+    const c = checker([iss], undefined, store);
+    await c.check(ticket(iss));
+    expect(await refusal(c.check(ticket(iss, { jti: 'old-ticket-id-1' })))).toBe('accepted');
+  });
+
+  it('keeps checking when the store cannot be read or written', async () => {
+    const iss = issuer();
+    const broken: TicketStore = {
+      load: async () => Promise.reject(new Error('db down')),
+      remember: async () => Promise.reject(new Error('db down')),
+      prune: async () => Promise.reject(new Error('db down')),
+      saveEpoch: async () => Promise.reject(new Error('db down')),
+    };
+    const c = checker([iss], undefined, broken);
+    const t = ticket(iss);
+    expect((await c.check(t)).sub).toBe('user_12345678');
+    expect(await refusal(c.check(t))).toBe('ticket');
+  });
+
   it('accepts a ticket for this server once', async () => {
     const iss = issuer();
     const c = checker([iss]);

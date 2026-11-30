@@ -156,6 +156,49 @@ describe('SignalClient', () => {
     expect(client.size).toBe(1);
   });
 
+  it('says whether the relay accepted it, and hands access changes on', async () => {
+    const r = await relay();
+    cleanup.push(r.close);
+    const events: unknown[] = [];
+    const client = new SignalClient({
+      url: r.url,
+      hostTicket: async () => 'host-ticket-1',
+      rtc: () => new FakeRtc([]),
+      gateway: {} as unknown as TunnelGateway,
+      onAuthEvent: (ev) => events.push(ev),
+      now: () => NOW,
+    });
+    cleanup.push(() => client.stop());
+    client.start();
+    await until(() => r.got.length > 0);
+    // The socket is open and said hello, but the relay has not taken the server yet.
+    expect(client.connected).toBe(false);
+    r.welcome();
+    await until(() => client.connected);
+    r.say({ type: 'auth-event', epoch: 5, userId: 'acct_alice123' });
+    r.say({ type: 'auth-event', epoch: 6 });
+    await until(() => events.length === 2);
+    expect(events).toEqual([
+      { epoch: 5, userId: 'acct_alice123', sessionId: undefined },
+      { epoch: 6, userId: undefined, sessionId: undefined },
+    ]);
+    // A dropped socket is not connected any more.
+    r.sockets.at(-1)!.terminate();
+    await until(() => !client.connected);
+  });
+
+  it('ignores an access change when nothing listens for it', async () => {
+    const r = await relay();
+    cleanup.push(r.close);
+    const { client } = setup(r);
+    await until(() => r.got.length > 0);
+    r.welcome();
+    r.say({ type: 'auth-event', epoch: 5 });
+    r.say({ type: 'peer-joined', connectionId: CID1 });
+    await until(() => client.connected);
+    expect(client.size).toBe(0);
+  });
+
   it('refuses connections beyond the limit', async () => {
     const r = await relay();
     cleanup.push(r.close);

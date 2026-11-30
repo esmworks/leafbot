@@ -48,7 +48,9 @@ export function AccountHostCard() {
       ? t('accountHost.noWebRtc')
       : state.running
         ? t('accountHost.running')
-        : t('accountHost.notRunning');
+        : state.connecting
+          ? t('accountHost.connecting')
+          : t('accountHost.notRunning');
     return (
       <Card title={t('accountHost.title')}>
         <Row label={t('accountHost.linkedLabel')} hint={hint}>

@@ -183,6 +183,8 @@ export interface AccountHostState {
   hostId: string | null;
   name: string | null;
   running: boolean;
+  /** Linked and started, but the relay has not accepted the server yet. */
+  connecting?: boolean;
   noWebRtc: boolean;
 }
 
