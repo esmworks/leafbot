@@ -48,6 +48,10 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Fixed
 
+- A routine's webhook on the web app and in the desktop app showed an address on the page's own origin (the website,
+  or the desktop app's own scheme), which does not reach the server. The web app now shows none without a public
+  address and says why, keeping only a "Remove" for a webhook already made; the desktop app shows this computer's
+  server's loopback address with the note that it works on this computer only.
 - The desktop app shows a bot's live pages, saved apps and connected apps' views on this computer's own server again,
   instead of a note to open them elsewhere. Each frame loads from the server's loopback address with a key the page
   asks for over the local way in, good for one load of that one address for a minute; the page still runs sandboxed.

@@ -80,6 +80,15 @@ export function publicOrigin(publicUrl: string | null | undefined): string | nul
   return publicUrl ?? (viaTunnel() ? null : window.location.origin);
 }
 
+/**
+ * Where another service calls the server (a routine's webhook): its public address, else where the
+ * server answers on this computer. The desktop app's page has its own scheme, so on this computer's
+ * own server that is the loopback address it was opened on; the web app's tunnel has none.
+ */
+export function hookOrigin(publicUrl: string | null | undefined): string | null {
+  return publicUrl ?? loopbackOf(currentTunnel()) ?? publicOrigin(null);
+}
+
 let onMissing: ((feature: string) => void) | null = null;
 
 /** What to tell the person when they reach for a part their server does not offer. */

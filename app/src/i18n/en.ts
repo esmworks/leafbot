@@ -1809,6 +1809,8 @@ export const en: Catalog<MessageKey> = {
   'routine.webhookRenew': 'New address',
   'routine.webhookLocalOnly':
     'This address only works on this computer. To start the routine from a service on the internet, run the server where that service can reach it and set LEAFBOT_PUBLIC_URL.',
+  'routine.webhookNoAddress':
+    'Another service reaches this server only at a public address, and it has none. Run the server where that service can reach it and set LEAFBOT_PUBLIC_URL.',
   'routine.reportOnly': 'Only tell me',
   'routine.reportOnlyHint':
     'The routine only looks and reports, whatever the bot may do elsewhere: a step that would change something (sending, clicking, typing, editing, a connected app that writes) is refused, and the bot tells you what it found instead.',

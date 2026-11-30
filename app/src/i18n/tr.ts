@@ -1778,6 +1778,8 @@ export const tr = {
   'routine.webhookRenew': 'Yeni adres',
   'routine.webhookLocalOnly':
     'Bu adres yalnız bu bilgisayarda çalışır. Rutini internetteki bir servisten başlatmak için sunucuyu o servisin ulaşabileceği bir yerde çalıştırın ve LEAFBOT_PUBLIC_URL ayarlayın.',
+  'routine.webhookNoAddress':
+    'Başka bir servis bu sunucuya yalnız genel bir adresten ulaşabilir ve sunucunun böyle bir adresi yok. Sunucuyu o servisin ulaşabileceği bir yerde çalıştırın ve LEAFBOT_PUBLIC_URL ayarlayın.',
   'routine.reportOnly': 'Yalnız bana haber ver',
   'routine.reportOnlyHint':
     'Rutin, botun başka yerlerde ne yapabildiğine bakmadan yalnızca bakar ve rapor eder: bir şeyi değiştirecek adım (gönderme, tıklama, yazma, düzenleme, yazan bağlı bir uygulama) reddedilir ve bot bunun yerine bulduğunu sana anlatır.',
