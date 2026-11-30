@@ -44,7 +44,7 @@ async function startRelay() {
         }
         return;
       }
-      if (msg.type === 'refresh') return;
+      if (msg.type === 'refresh' || msg.type === 'ingress-response') return;
       // A client's message goes to the server with the relay's id for it; the server's to the client it names.
       if (ws === host) out(msg.connectionId ? clients.get(msg.connectionId) : undefined, msg);
       else out(host, { ...msg, connectionId: cid });

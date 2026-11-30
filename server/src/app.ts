@@ -87,6 +87,7 @@ import { AccountHost, accountHostConfig } from './tunnel/host';
 import { AccountLinks } from './tunnel/links';
 import { AccountSignIn } from './tunnel/signin';
 import { tunnelIdentity } from './tunnel/identity';
+import { ingressHandler } from './tunnel/ingress';
 import { LocalTunnelGateway } from './tunnel/gateway';
 import { deskAvailable } from './remote/desktop';
 import { LocalPasses, serveLocalTunnel } from './tunnel/local';
@@ -563,6 +564,8 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   }, 5 * 60_000);
   evaluate.unref();
 
+  // Where services on the internet reach this server through the relay; told with each welcome.
+  let relayIngressUrl: string | null = null;
   const info = (): ServerInfo => ({
     name: 'leafbot',
     version: '0.11.4',
@@ -579,6 +582,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       : { status: 'unavailable', detail: null },
     computer: computerStatus,
     publicUrl: config.publicUrl,
+    ...(relayIngressUrl && { ingressUrl: relayIngressUrl }),
     ...(egress && { egress: egress.state() }),
   });
 
@@ -694,6 +698,13 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     rtc: opts.rtc ?? null,
     desktop: deskAvailable(),
     onForgotten: () => bus.refresh({ scope: 'info' }),
+    // Webhooks, mail and Teams reach this server through the relay, run as requests from outside.
+    onIngress: ingressHandler(app),
+    onIngressUrl: (url) => {
+      relayIngressUrl = url;
+      services.teams.setIngressUrl(url);
+      bus.refresh({ scope: 'info' });
+    },
     onNameChanged: () => bus.refresh({ scope: 'info' }),
     // Someone new waits for their team spaces: the apps of those who look after the server show
     // the card, and their phones are told.
