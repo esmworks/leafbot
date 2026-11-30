@@ -18,6 +18,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, ChevronDown, ChevronLeft, Loader2, Sparkles, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { BrowserProfilePicker } from './BrowserProfilePicker';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -658,6 +659,7 @@ function BotForm({
                 on={v.personComputer}
                 onChange={(c) => form.setValue('personComputer', c, { shouldDirty: true })}
               />
+              {bot && <BrowserProfilePicker botId={bot.id} current={bot.browserProfileId ?? null} />}
               <label className="flex items-center justify-between gap-4 rounded-2xl bg-secondary/60 px-4 py-3">
                 <span>
                   <span className="block text-sm font-medium">{t('bot.manager')}</span>

@@ -16,13 +16,16 @@ export type DeskRequest =
   | { op: 'thisComputer' }
   | { op: 'openAtLogin'; on: boolean }
   /** Forgets what a removed bot's browser in the app kept: its sign-ins, site data and cache. */
-  | { op: 'forgetBrowser'; botId: string };
+  | { op: 'forgetBrowser'; botId: string }
+  /** Forgets what a cleared or deleted browser profile kept in the app, shared by its bots. */
+  | { op: 'forgetBrowserProfile'; profileId: string };
 
 export interface DeskAnswers {
   installCode: { code: string | null };
   thisComputer: { openAtLogin: boolean; signedIn: boolean; platform: string };
   openAtLogin: { openAtLogin: boolean };
   forgetBrowser: { ok: true };
+  forgetBrowserProfile: { ok: true };
 }
 
 interface Reply {

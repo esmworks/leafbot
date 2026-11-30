@@ -2,7 +2,14 @@ import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { CdpEndpoint } from './endpoint';
-import { ElectronBotBrowser, forgetBot, partitionOf, useChromeFallback, userAgentFor } from './electron-host';
+import {
+  ElectronBotBrowser,
+  forgetBot,
+  forgetProfile,
+  partitionOf,
+  useChromeFallback,
+  userAgentFor,
+} from './electron-host';
 import { session } from 'electron';
 
 /**
@@ -17,10 +24,15 @@ export interface BotBrowserHost {
   /** The address with its key, for the server. */
   url: string;
   forget(botId: string): Promise<void>;
+  /** Forgets a browser profile's storage, which the bots on it share. */
+  forgetProfile(profileId: string): Promise<void>;
   close(): Promise<void>;
 }
 
 export type HostLog = (level: 'info' | 'warn', line: string) => void;
+
+/** A browser profile's id as the server makes them; it becomes part of a partition name. */
+export const PROFILE_ID = /^[A-Za-z0-9_-]{1,40}$/;
 
 /** Only the server's own SOCKS on this computer may stand between the bot and the web. */
 const PROXY = /^socks5:\/\/127\.0\.0\.1:\d{1,5}$/;
@@ -35,7 +47,10 @@ export async function startBotBrowserHost(log: HostLog): Promise<BotBrowserHost>
     if (!m || m[1] !== key) return null;
     const proxy = u.searchParams.get('proxy');
     if (proxy && !PROXY.test(proxy)) return null;
-    return { botId: m[2]!, proxy };
+    // The browser profile the bot is on, when it is on one: a bot's browser is its storage.
+    const profile = u.searchParams.get('profile');
+    if (profile !== null && !PROFILE_ID.test(profile)) return null;
+    return { botId: m[2]!, proxy, profile };
   };
   const wss = new WebSocketServer({
     host: '127.0.0.1',
@@ -51,11 +66,11 @@ export async function startBotBrowserHost(log: HostLog): Promise<BotBrowserHost>
   wss.on('error', (err) => log('warn', `bot browser host: ${err.message}`));
   wss.on('connection', (ws, req) => {
     const target = parse(req)!;
-    const { botId } = target;
+    const { botId, profile } = target;
     live.get(botId)?.ws.close();
-    const browser = new ElectronBotBrowser(botId, target.proxy);
+    const browser = new ElectronBotBrowser(botId, target.proxy, profile);
     live.set(botId, { ws, browser });
-    const ses = session.fromPartition(partitionOf(botId));
+    const ses = session.fromPartition(partitionOf(botId, profile));
     const endpoint = new CdpEndpoint(
       browser,
       (m) => {
@@ -79,6 +94,11 @@ export async function startBotBrowserHost(log: HostLog): Promise<BotBrowserHost>
     async forget(botId) {
       live.get(botId)?.ws.close();
       await forgetBot(botId);
+    },
+    async forgetProfile(profileId) {
+      // Its bots' connections close with their tabs; the next one starts in the emptied storage.
+      for (const { ws, browser } of live.values()) if (browser.profileId === profileId) ws.close();
+      await forgetProfile(profileId);
     },
     close: () =>
       new Promise<void>((resolve) => {

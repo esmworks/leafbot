@@ -56,6 +56,7 @@ export const toBot = (r: Row<typeof schema.bots>): Bot => ({
   account: r.account,
   backupAccounts: r.backupAccounts ?? [],
   projectDir: r.projectDir,
+  browserProfileId: r.browserProfileId,
   memory: r.memory,
   effort: r.effort,
   toolSelection: (r.toolSelection as ToolSelection | null) ?? ALL_TOOLS,

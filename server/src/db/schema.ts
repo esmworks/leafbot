@@ -109,6 +109,11 @@ export const bots = pgTable('bots', {
   internet: boolean('internet').notNull().default(true),
   /** Whether the bot may use the person's own Mac in their own work. */
   personComputer: boolean('person_computer').notNull().default(false),
+  /**
+   * The browser profile its browser runs in; null for one of its own. Bots on one profile share
+   * the sign-ins and site data of that profile.
+   */
+  browserProfileId: text('browser_profile_id').references(() => browserProfiles.id, { onDelete: 'set null' }),
   /** The second model that reads outgoing mail and data on a card: `claude` or `provider/model`; null is none. */
   reviewer: text('reviewer'),
   /**
@@ -2029,6 +2034,28 @@ export const emails = pgTable(
       .on(t.botId, t.messageId)
       .where(sql`${t.messageId} is not null`),
   ],
+);
+
+/**
+ * A browser a person keeps apart: its own storage with its own sign-ins and site data, which bots
+ * put to work on one client, one team, or one account. A bot in no profile has one of its own, so a
+ * profile is only made when two bots are to share sign-ins or a bot is to keep two apart.
+ */
+export const browserProfiles = pgTable(
+  'browser_profiles',
+  {
+    id: text('id').primaryKey(),
+    /** Whose. A profile holds sign-ins, so it never crosses accounts. */
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** The colour the profile is marked with in the tab strip: one of the bot avatar hues. */
+    hue: integer('hue').notNull().default(0),
+    createdAt: created(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('browser_profiles_user_name_uq').on(t.userId, t.name)],
 );
 
 /**

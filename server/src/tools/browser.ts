@@ -24,7 +24,7 @@ import {
   SHOWN_REQUESTS,
 } from '../browser/logs';
 import { browserErrorText } from '../browser/text';
-import { waitOutWall, type WallState } from '../browser/wall';
+import { puzzlePicture, waitOutWall, type PageLook, type WallState } from '../browser/wall';
 import type { AppTool, ToolResult } from '../engine/types';
 import type { T } from '../i18n';
 import type { LoginAnswer } from '../services/approvals';
@@ -617,6 +617,40 @@ const coverInfo = (node: unknown): string | null => {
   if (!seen) return null;
   const label = (outer.getAttribute('aria-label') || outer.innerText || '').trim().replace(/\s+/g, ' ');
   return outer.tagName.toLowerCase() + (label ? ` "${label.slice(0, 80)}"` : '');
+};
+
+/**
+ * Runs in the page, on an element a click could not reach: a point of the element that a click
+ * would land on, if any. The middle first, then the four inner corners: a page often leaves a thin
+ * strip, an arrow, a close button or a shadow of its own over the middle of a wide control, and a
+ * person would simply press beside it. Null when every point is taken.
+ */
+const reachablePoint = (node: unknown): { x: number; y: number } | null => {
+  type El = {
+    contains(other: El): boolean;
+    labels?: ArrayLike<El> | null;
+    getBoundingClientRect(): { left: number; top: number; width: number; height: number };
+    ownerDocument: { elementFromPoint(x: number, y: number): El | null };
+  };
+  const el = node as El;
+  const box = el.getBoundingClientRect();
+  const inset = (v: number) => Math.min(4, Math.max(0, v / 4));
+  const dx = inset(box.width);
+  const dy = inset(box.height);
+  const points: [number, number][] = [
+    [box.left + box.width / 2, box.top + box.height / 2],
+    [box.left + dx, box.top + dy],
+    [box.left + box.width - dx, box.top + dy],
+    [box.left + dx, box.top + box.height - dy],
+    [box.left + box.width - dx, box.top + box.height - dy],
+  ];
+  for (const [x, y] of points) {
+    const top = el.ownerDocument.elementFromPoint(x, y);
+    if (!top) continue;
+    if (top === el || el.contains(top) || Array.from(el.labels ?? []).some((l) => l.contains(top)))
+      return { x, y };
+  }
+  return null;
 };
 
 /**
@@ -1635,11 +1669,62 @@ export function browserTools(opts: {
       return `${t('browser.contactFilled', { contact: contactName(c), site })}${missingNote}\n\n${out}`;
     });
   };
-  /** What the bot is told when the page is still a bot check or a refusal after the wait. */
-  const wallNote = (out: ToolResult, wall: WallState): ToolResult => {
-    if (wall === 'clear') return out;
-    const note = t(wall === 'blocked' ? 'browser.wallBlocked' : 'browser.wallCheck');
-    return typeof out === 'string' ? `${note}\n\n${out}` : { ...out, text: `${note}\n\n${out.text}` };
+  /**
+   * A wall as the note reads it: its state, what the page carries, and what was already spent on
+   * the document. `picture` is set when the challenge was pictured for this reply.
+   */
+  type WallLike = {
+    state: WallState;
+    look: PageLook;
+    budget: { waited: number; held: boolean; shown: boolean };
+    was: WallState;
+    picture?: Buffer;
+  };
+  /** The reply, with the picture of the challenge when one was taken. */
+  const withPicture = (out: ToolResult, wall: WallLike): ToolResult => {
+    if (!wall.picture) return out;
+    const images = [{ data: wall.picture.toString('base64'), mimeType: 'image/jpeg' }];
+    return typeof out === 'string' ? { text: out, images } : { ...out, images: [...out.images, ...images] };
+  };
+  /** What the page was held up by, as one line the bot can act on without reading the page. */
+  const wallHead = (status: string, look: PageLook, waited: number) =>
+    `[bot-check] status=${status} mark=${look.mark ?? 'generic'} waited=${waited}ms`;
+  /**
+   * What the bot is told about a check the page put in front of it. The head names the state, so a
+   * rule needs no reading of the page; the line under it is what to do about it.
+   */
+  const wallNote = async (page: Page, out: ToolResult, wall: WallLike): Promise<ToolResult> => {
+    const { state, look, budget, was } = wall;
+    const text =
+      state === 'blocked'
+        ? t('browser.wallBlocked')
+        : state === 'checking'
+          ? t('browser.wallChecking')
+          : state === 'check'
+            ? await puzzleNote(page, wall)
+            : was === 'clear'
+              ? null
+              : t('browser.wallCleared');
+    if (text === null) return out;
+    const head = `${wallHead(state === 'clear' ? 'cleared' : state, look, budget.waited)}\n${text}`;
+    return typeof out === 'string' ? `${head}\n\n${out}` : { ...out, text: `${head}\n\n${out.text}` };
+  };
+  /**
+   * What the bot is told about a check that stayed: a control that was held down and did not pass
+   * is the person's, and a picture is answered by the bot itself, with the picture attached. Sent
+   * once for each document; a repeat says so, so two reads cannot spend the same picture twice.
+   */
+  const puzzleNote = async (page: Page, wall: WallLike): Promise<string> => {
+    if (wall.budget.held) return t('browser.wallHold');
+    const shot = await puzzlePicture(page, wall);
+    if (shot) {
+      wall.picture = shot;
+      return t('browser.wallPuzzle');
+    }
+    // A picture seen before: the box is still there, so say so rather than repeat nothing.
+    return wall.budget.shown && wall.look.mark === 'puzzle'
+      ? t('browser.wallPuzzleAgain')
+      : t('browser.wallCheck');
   };
   const logTab = z
     .number()
@@ -1691,13 +1776,15 @@ export function browserTools(opts: {
       'browser_open',
       { url: z.string().min(1).max(2000) },
       async ({ url }) => {
-        let wall: WallState = 'clear';
+        let wall: Awaited<ReturnType<typeof waitOutWall>> | null = null;
+        let pageOf: Page | null = null;
         const opened = await act(async (page) => {
+          pageOf = page;
           const res = await goto(page, url);
           // A "Just a moment..." page clears by itself: wait it out here, so the bot sees the site.
           if (res !== null) wall = await waitOutWall(page, res?.status() ?? null);
         });
-        const out = wallNote(opened, wall);
+        const out = wall && pageOf ? withPicture(await wallNote(pageOf, opened, wall), wall) : opened;
         // The bot's notes on this site come before the page, so it works the way that worked before.
         const host = (() => {
           try {
@@ -1731,7 +1818,15 @@ export function browserTools(opts: {
           .describe('words to look for: only the lines with them come back, with what they sit under'),
         ref: ref.optional().describe('ref of one section (a list, a table, a dialog) to read alone'),
       },
-      async ({ part, find, ref: r }) => step((page) => outline(page, { part, find, ref: r })),
+      async ({ part, find, ref: r }) =>
+        step(async (page) => {
+          // A read is also what waits out a check the page put up since the last step: a bot that
+          // only reads must not be left clicking a widget again and again. The page is read after
+          // the wait, so a check that passed meanwhile shows the page behind it.
+          const after = await waitOutWall(page);
+          const shown = await outline(page, { part, find, ref: r });
+          return withPicture(await wallNote(page, shown, after), after);
+        }),
       'internal',
     ),
     def(
@@ -1749,8 +1844,16 @@ export function browserTools(opts: {
               await target.click({ trial: true, timeout: 3_000 });
             } catch (err) {
               if (/intercepts pointer events/i.test((err as Error).message)) {
-                // Something a person would see lies over it (a dialog, a banner): they would not
-                // reach the element either, so the bot is told what is in the way.
+                // Something lies over the middle. A person would press beside it, so any point of
+                // the element that is free is pressed first; a real covering layer (a dialog, a
+                // banner) leaves none, and the bot is told what is in the way.
+                await target.scrollIntoViewIfNeeded({ timeout: 2_000 }).catch(() => {});
+                const point = await target.evaluate(reachablePoint).catch(() => null);
+                if (point) {
+                  const times = double ? 2 : 1;
+                  for (let i = 0; i < times; i++) await page.mouse.click(point.x, point.y);
+                  return;
+                }
                 const cover = await target.evaluate(coverInfo).catch(() => null);
                 if (cover) throw new BrowserError('covered', cover);
                 await target.evaluate(
@@ -1979,6 +2082,8 @@ export function browserTools(opts: {
         }
         const c = cred;
         if (!username_ref && !password_ref) {
+          // The site asked again after a sign-in was sent: what the vault holds did not work.
+          const refused = browser.refusHttpAuth(bot.id, origin!);
           const signed = await step(async (page) => {
             const now = new URL(browser.httpAuthWaiting(bot.id, page) ?? page.url());
             if (now.origin !== origin) return t('browser.loginMoved', { host: now.hostname, site: c.site });
@@ -1988,10 +2093,11 @@ export function browserTools(opts: {
             const out = await outline(browser.pages(bot.id)?.active ?? page);
             return `${t('browser.loggedIn', { site: c.site, username: c.username || '-' })}\n\n${out}`;
           });
-          if (!why) return signed;
+          const head = [refused ? t('browser.loginHttpRefused') : '', why].filter(Boolean).join('\n');
+          if (!head) return signed;
           return typeof signed === 'string'
-            ? `${why}\n\n${signed}`
-            : { ...signed, text: `${why}\n\n${signed.text}` };
+            ? `${head}\n\n${signed}`
+            : { ...signed, text: `${head}\n\n${signed.text}` };
         }
         let waiting = false;
         const result = await step(async (page) => {
@@ -2275,13 +2381,14 @@ export function browserTools(opts: {
           if (action === 'list') return list();
           if (action === 'new') {
             const page = await browser.newPage(bot.id);
-            let wall: WallState = 'clear';
+            let wall: Awaited<ReturnType<typeof waitOutWall>> | null = null;
             if (url) {
               const res = await goto(page, url);
               if (res !== null) wall = await waitOutWall(page, res?.status() ?? null);
             }
             await settle(page);
-            return wallNote(await outline(page), wall);
+            const shown = await outline(page);
+            return wall ? withPicture(await wallNote(page, shown, wall), wall) : shown;
           }
           const target = index ? browser.pages(bot.id)?.pages[index - 1] : undefined;
           if (!target) return `${t('browser.noSuchTab')}\n${list()}`;

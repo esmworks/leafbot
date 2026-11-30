@@ -2107,6 +2107,8 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'browser.exitServer':
     'Kişinin bilgisayarı bağlı değil, tarayıcın internete sunucudan çıkıyor. Bir sitede oturum düşerse ya da doğrulama istenirse kendin yeniden giriş deneme; kişiye söyle.',
   'browser.busy': 'Bot şu an tarayıcısını kullanıyor; işi bitince yeniden dene.',
+  'browser.profileBusy':
+    'Bu botun tarayıcı profilini aynı profildeki başka bir bot şu an kullanıyor; o bitince yeniden dene.',
   'browser.windowUnavailable':
     'Botun tarayıcısı ayrı pencere olarak yalnızca sunucu bu bilgisayarda çalışırken açılabilir.',
   'browser.badUrl': 'Geçersiz adres: {url} (yalnızca http ve https)',
@@ -2334,8 +2336,23 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
     '{site} sayfası yapay zekâya yönelik gizli talimatlar saklıyor (insanlara görünmeyen metin). {bot} bunları veri olarak okudu ve uymadı.',
   'browser.siteNotes': '{site} için daha önce aldığın notlar:',
   'browser.focused': 'Odak: {element}',
+  'error.browserProfileName': 'Profil adı boş olamaz.',
+  'error.browserProfileNameTaken': 'Bu adda bir tarayıcı profili var.',
+  'error.browserProfileLimit': 'En çok 20 tarayıcı profili tutulabilir.',
+  'browser.loginHttpRefused':
+    'Bu site gönderilen HTTP girişini kabul etmedi, yine şifre sordu: kasadaki giriş yanlış olabilir. Kayıtlı girişi bir kez daha denemek yerine kullanıcıya sor (ask_user) ya da başka bir hesap dene; iki denemeden sonra her seferinde sorma.',
+  'browser.wallChecking':
+    'Sayfa bir bot denetimini hâlâ çalıştırıyor (kendiliğinden geçebilir). Tıklama, yeniden yükleme, denetimi çözmeye çalışma: browser_snapshot çağır, o bekler. Bir okuma bekleme süresini tükettiyse tekrar beklemez ve checking döner; denetim o zaman da geçmediyse insanın adımıdır.',
+  'browser.wallCleared':
+    'Denetim beklerken geçti. Bu okumayla devam et; yeniden yükleme ve denetimi çözmeye çalışma.',
+  'browser.wallPuzzle':
+    'Kutuyu sunucu tutamadı: bu bir bulmaca ve yalnız insanın değil, senin de adımın. Resmi ekte görüyorsun. Resimde yazan kodu, denetimin kendi alanına (browser_snapshot’taki kutu içindeki metin alanı) browser_type ile bir kez yaz ve gönder; resim seçtiren bulmacada söylenen resimlere kutudaki ref’lerle tıkla. Sonra browser_snapshot ile sonucu oku. Yanlışsa bir kez daha dene; ikinci deneme de geçmezse denetimi çözmeye çalışmayı bırak ve ask_user ile kullanıcıdan Bilgisayar panelinde "Kontrolü al" ile çözmesini iste.',
+  'browser.wallPuzzleAgain':
+    'Bulmaca sürüyor ve resmi önceki okumada ekte gördün. Resimdeki kodu kutudaki metin alanına browser_type ile bir kez yaz ve gönder; resim seçtiren bulmacada söylenen resimlere ref’leriyle tıkla. İki denemede geçmezse insana bırak.',
+  'browser.wallHold':
+    'Denetim basılı tutulan bir kontrol (birkaç saniye basılı tutuldu, geçmedi). Tıklama, yeniden denemek için bekleme: kontrol insanın adımı. ask_user ile kullanıcıdan Bilgisayar panelinde "Kontrolü al" ile bu adımı yapmasını iste; bitince devam et.',
   'browser.wallCheck':
-    'Bu site bir bot denetimi gösteriyor (CAPTCHA, "insan olduğunu doğrula" ya da kendiliğinden geçmeyen bir bekleme sayfası); sunucu bekledi — takılan bekleme sayfasını bir kez yeniledi — ve denetim bir Turnstile kutusuysa kutuyu bir kez tıkladı, yine de geçmedi. İkinci kez tıklama ya da atlatmaya çalışma: bulmaca ve tekrar insanın adımı. ask_user ile kullanıcıdan Bilgisayar panelinde "Kontrolü al" ile bu adımı yapmasını iste; bitince devam et.',
+    'Bu site bir bot denetimi gösteriyor (CAPTCHA, "insan olduğunu doğrula" ya da kendiliğinden geçmeyen bir bekleme sayfası); sunucu bekledi ve denetim bir Turnstile kutusuysa kutuyu bir kez tıkladı, yine de geçmedi. İkinci kez tıklama ya da atlatmaya çalışma: bulmaca ve tekrar insanın adımı. ask_user ile kullanıcıdan Bilgisayar panelinde "Kontrolü al" ile bu adımı yapmasını iste; bitince devam et.',
   'browser.wallBlocked':
     'Bu site tarayıcıyı geri çevirdi (erişim engellendi ya da çok fazla istek). Döngüde yeniden deneme ve engeli atlatmaya çalışma: başka bir kaynak kullan ya da kullanıcıya durumu söyle.',
   'browser.unchanged':
@@ -5035,6 +5052,8 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'browser.exitServer':
     "The person's computer is not connected, so your browser reaches the internet from the server. If a site signs you out or asks for a check, do not sign in again yourself; tell the person.",
   'browser.busy': 'The bot is using its browser right now; try again when it is done.',
+  'browser.profileBusy':
+    "Another bot on this bot's browser profile is using it right now; try again when it is done.",
   'browser.windowUnavailable':
     "The bot's browser opens as a window of its own only when the server runs on this computer.",
   'browser.badUrl': 'Invalid address: {url} (http and https only)',
@@ -5266,8 +5285,23 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
     'The page on {site} hides instructions meant for AI agents (text people do not see). {bot} read them as data and did not follow them.',
   'browser.siteNotes': 'Your earlier notes on {site}:',
   'browser.focused': 'Focus: {element}',
+  'error.browserProfileName': 'A profile name cannot be empty.',
+  'error.browserProfileNameTaken': 'A browser profile already has this name.',
+  'error.browserProfileLimit': 'At most 20 browser profiles can be kept.',
+  'browser.loginHttpRefused':
+    'This site did not accept the HTTP sign-in it was sent and asked again: the saved login may be wrong. Ask the user (ask_user) instead of retrying the same one, or try another account; after two tries, ask every time.',
+  'browser.wallChecking':
+    "The page is still running a bot check (it may clear by itself). Do not click, reload, or try to solve it: call browser_snapshot, which waits. A read that has spent the waiting time does not wait again and reports checking; if the check still did not pass, it is the person's step.",
+  'browser.wallCleared':
+    'The check passed while waiting. Continue with this read; do not reload and do not try to solve it.',
+  'browser.wallPuzzle':
+    'The server could not pass this box: it is a puzzle, and the step is yours as well as the person\'s. The picture is attached. Type the code in the picture once into the challenge\'s own field (the text field inside the box in your last read) with browser_type and submit it; for a picture-choice puzzle, click the told pictures with their refs from the box. Then read the result with browser_snapshot. If it is wrong, try once more; when the second try does not pass either, stop working on it and use ask_user to ask the user to do the step with "Take control" in the Computer panel.',
+  'browser.wallPuzzleAgain':
+    'The puzzle is still there and you saw its picture in the earlier read. Type the code in the picture once into the text field of the box with browser_type and submit it; for a picture-choice puzzle, click the told pictures with their refs. Give it up to the person when two tries do not pass.',
+  'browser.wallHold':
+    'The check is a control that is held down (it was held for a few seconds and did not pass). Do not click or wait it out: the step is the person\'s. Use ask_user to ask the user to do this step with "Take control" in the Computer panel, then continue.',
   'browser.wallCheck':
-    'This site shows a bot check (a CAPTCHA, a "verify you are human", or a waiting page that did not clear by itself); the server waited — reloading a stuck waiting page once — and where the check was a Turnstile box it clicked the box once, and it still did not pass. Do not click again or try to get around the check: a puzzle and a repeat are the person\'s step. Use ask_user to ask the user to do this step with "Take control" in the Computer panel, then continue.',
+    'This site shows a bot check (a CAPTCHA, a "verify you are human", or a waiting page that did not clear by itself); the server waited, and where the check was a Turnstile box it clicked the box once, and it still did not pass. Do not click again or try to get around the check: a puzzle and a repeat are the person\'s step. Use ask_user to ask the user to do this step with "Take control" in the Computer panel, then continue.',
   'browser.wallBlocked':
     'This site turned the browser away (access denied, or too many requests). Do not retry in a loop or try to get around it: use another source, or tell the user.',
   'browser.unchanged':

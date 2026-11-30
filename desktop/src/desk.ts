@@ -18,6 +18,8 @@ export interface DeskDeps {
   platform: string;
   /** Forgets what a removed bot's browser in this app kept: its sign-ins, site data and cache. */
   forgetBrowser(botId: string): Promise<void>;
+  /** Forgets what a cleared or deleted browser profile kept, which the bots on it shared. */
+  forgetBrowserProfile(profileId: string): Promise<void>;
 }
 
 export interface DeskReply {
@@ -57,6 +59,12 @@ export async function answerDesk(
       case 'forgetBrowser':
         if (typeof q.botId !== 'string' || !q.botId) throw new Error('botId is missing');
         await d.forgetBrowser(q.botId);
+        return reply({ ok: true });
+      case 'forgetBrowserProfile':
+        // The id names a storage partition, so only the server's own id shape is taken.
+        if (typeof q.profileId !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(q.profileId))
+          throw new Error('profileId is missing');
+        await d.forgetBrowserProfile(q.profileId);
         return reply({ ok: true });
       default:
         throw new Error(`unknown question ${q.op}`);

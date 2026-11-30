@@ -1,4 +1,5 @@
 import { CALL_BINDING, CALL_CAPTURE_SCRIPT, type CaptureState } from './call-capture';
+import { refuseBanner, stopBanner } from './consent';
 import { browserLocale } from './locale';
 import { watchPage, type PageLog } from './logs';
 import { addTyping, DESCRIBE, MAX_STEPS, type Target, type TeachStep } from './teach';
@@ -50,6 +51,7 @@ export type BrowserErrorCode =
   | 'launch'
   | 'badUrl'
   | 'busy'
+  | 'profileBusy'
   | 'hung'
   | 'staleRef'
   | 'covered'
@@ -288,6 +290,10 @@ interface Live {
   };
   /** The Basic sign-in sent to each site the bot signed in to that way, while the browser is open. */
   httpLogins: Map<string, string>;
+  /** How many sign-ins were sent to each site: a site that asks again refused the one it got. */
+  httpTried: Map<string, number>;
+  /** Sites that asked again after a sign-in was sent, since the bot last heard. */
+  httpRefused: Set<string>;
   /** Tabs the site tried to open over the limit, which were closed, since the bot last heard. */
   refusedTabs: number;
   /** Downloads done or refused since the bot last heard. */
@@ -343,7 +349,8 @@ export interface BrowserListener {
 export interface BrowserManagerOptions {
   executable: string | null;
   /** The bot's own profile folder: its logins and cookies stay between runs. */
-  profileDir(botId: string): string;
+  /** The folder a bot's browser keeps its storage in; a profile's own folder when it is on one. */
+  profileDir(botId: string): string | Promise<string>;
   sandbox: boolean;
   max: number;
   idleMs: number;
@@ -401,6 +408,8 @@ interface Window {
   /** Closes it; resolves once it is closed. Unset while it is still opening. */
   close?: () => Promise<void>;
   exited: Promise<void>;
+  /** The profile folder a window started here holds; none for the desktop app's window. */
+  dir?: string;
 }
 
 /**
@@ -422,6 +431,8 @@ export class BrowserManager {
     userAgentMetadata: NonNullable<ReturnType<typeof windowedHints>>;
   } | null = null;
   private windows = new Map<string, Window>();
+  /** The profile folder each browser started here holds; bots on one browser profile share one. */
+  private dirs = new Map<string, string>();
   /** Bots whose step waited for a person to hand the browser back, until the bot hears of it. */
   private handedBack = new Set<string>();
 
@@ -670,7 +681,7 @@ export class BrowserManager {
     }
     const job = (async () => {
       // Inside the profile folder, so it goes when the bot does; the browser leaves it alone.
-      const dir = join(this.opts.profileDir(live.botId), 'bot-downloads');
+      const dir = join(await this.opts.profileDir(live.botId), 'bot-downloads');
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       const file = join(dir, `${randomUUID()}-${name}`);
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -759,6 +770,16 @@ export class BrowserManager {
     return !!this.live.get(botId)?.httpAuth.origins.includes(origin);
   }
 
+  /** How many HTTP sign-ins this site already got: over one means it refused what was sent. */
+  httpTried(botId: string, origin: string): number {
+    return this.live.get(botId)?.httpTried.get(origin) ?? 0;
+  }
+
+  /** Whether this site refused a sign-in that was already sent, since the bot last asked. */
+  refusHttpAuth(botId: string, origin: string): boolean {
+    return !!this.live.get(botId)?.httpRefused.delete(origin);
+  }
+
   /**
    * Answers a site's HTTP sign-in with a saved login: every request to that site, and to it alone,
    * carries it from now on while the browser is open, and the page is loaded again. The login is
@@ -772,6 +793,7 @@ export class BrowserManager {
     this.rememberSecret(botId, token);
     const first = !l.httpLogins.size;
     l.httpLogins.set(origin, `Basic ${token}`);
+    l.httpTried.set(origin, (l.httpTried.get(origin) ?? 0) + 1);
     if (first) {
       await l.context.route(
         (url) => l.httpLogins.has(url.origin),
@@ -912,7 +934,13 @@ export class BrowserManager {
     }
     const l = await this.get(botId);
     l.userControl = true;
+    this.stopBanners(l);
     this.emitState(l);
+  }
+
+  /** A person holds the browser now: a box over a page stays for them to answer. */
+  private stopBanners(l: Live) {
+    for (const page of this.openTabs(l)) stopBanner(page);
   }
 
   private release(l: Live) {
@@ -932,6 +960,7 @@ export class BrowserManager {
   async startTeaching(botId: string) {
     const l = await this.get(botId);
     l.userControl = true;
+    this.stopBanners(l);
     l.lesson = [];
     const url = l.page.url();
     if (/^https?:/.test(url)) l.lesson.push({ kind: 'open', url });
@@ -1067,6 +1096,7 @@ export class BrowserManager {
     const l = this.live.get(botId);
     if (!l) return;
     this.live.delete(botId);
+    this.dirs.delete(botId);
     if (l.call) {
       l.call.page.off('load', l.call.rearm);
       l.call.release?.();
@@ -1153,10 +1183,21 @@ export class BrowserManager {
     const window: Window = { exited: new Promise<void>((r) => (done = r)) };
     this.windows.set(botId, window);
     this.emitBot(botId);
-    // Two programs cannot share a profile: the bot's browser closes first.
+    // Two programs cannot share a profile: the bot's browser closes first, and so does the browser
+    // of another bot on the same browser profile.
     await this.close(botId);
+    const dir = await this.opts.profileDir(botId);
+    try {
+      await this.freeDir(botId, dir);
+    } catch (err) {
+      this.windows.delete(botId);
+      done();
+      this.emitBot(botId);
+      throw err;
+    }
+    window.dir = dir;
     const args = [
-      `--user-data-dir=${this.opts.profileDir(botId)}`,
+      `--user-data-dir=${dir}`,
       // The bot's browser keeps its cookies under these settings; the window must read the same.
       '--password-store=basic',
       '--use-mock-keychain',
@@ -1291,7 +1332,11 @@ export class BrowserManager {
         return this.adopt(botId, context, remote, desktop.proxied, desktop.shared ?? true);
       }
     }
-    const dir = this.opts.profileDir(botId);
+    const dir = await this.opts.profileDir(botId);
+    // Bots on one browser profile share its folder, and Chromium opens a folder once at a time:
+    // the folder is held from here, so a second bot starting meanwhile waits its turn.
+    await this.freeDir(botId, dir);
+    this.dirs.set(botId, dir);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     // Files a closed browser downloaded that no step took: the bot never heard of them.
     rmSync(join(dir, 'bot-downloads'), { recursive: true, force: true });
@@ -1335,9 +1380,29 @@ export class BrowserManager {
         timeout: 30_000,
       });
     } catch (err) {
+      this.dirs.delete(botId);
       throw new BrowserError('launch', (err as Error).message.split('\n')[0]);
     }
     return this.adopt(botId, context, null, false, false);
+  }
+
+  /**
+   * Makes the profile folder free for this bot: a browser of another bot on the same profile that
+   * nobody is using closes, as the least recently used one does at the limit. One that is working,
+   * held by a person or shown as a window keeps it, and this bot is told to try again later.
+   */
+  private async freeDir(botId: string, dir: string) {
+    for (const [other, window] of this.windows)
+      if (other !== botId && window.dir === dir) throw new BrowserError('profileBusy');
+    for (const [other, held] of this.dirs) {
+      if (other === botId || held !== dir) continue;
+      const l = this.live.get(other);
+      // Still starting: the folder is about to be taken.
+      if (!l && this.starting.has(other)) throw new BrowserError('profileBusy');
+      if (l && (l.busy || l.userControl || l.saving.size || l.call)) throw new BrowserError('profileBusy');
+      await this.close(other);
+      this.dirs.delete(other);
+    }
   }
 
   /**
@@ -1453,6 +1518,8 @@ export class BrowserManager {
       closedBySite: [],
       passkeys: [],
       httpAuth: { origins: [], unheard: [], waiting: new WeakMap() },
+      httpTried: new Map(),
+      httpRefused: new Set(),
       httpLogins: new Map(),
       refusedTabs: 0,
       downloads: [],
@@ -1543,6 +1610,13 @@ export class BrowserManager {
       if (live.dialogs.length > 5) live.dialogs.shift();
       void (accepted ? dialog.accept(answer?.text) : dialog.dismiss()).catch(() => {});
     });
+    // A cookie box over the page is refused before the bot reads it: the person watching sees it
+    // go, and the box neither takes a step of the bot's own nor hides the page from its read. A
+    // person who holds the browser keeps the box (see stopBanners).
+    page.on('domcontentloaded', () => {
+      if (live.userControl || this.windows.has(live.botId)) return;
+      void refuseBanner(page);
+    });
     page.on('download', (download) => this.keepDownload(live, download));
     // A site that asks for its own HTTP sign-in shows only "401" to a browser no one types into: the
     // bot hears of it, and can answer with a saved login (see `signInHttp`).
@@ -1561,6 +1635,8 @@ export class BrowserManager {
       if (!origins.includes(origin)) origins.push(origin);
       if (origins.length > 5) origins.shift();
       if (!unheard.includes(origin)) unheard.push(origin);
+      // The site asked again after a sign-in was sent: what was sent was refused.
+      if (live.httpLogins.has(origin)) live.httpRefused.add(origin);
     });
     page.on('framenavigated', (frame) => {
       if (frame !== page.mainFrame()) return;

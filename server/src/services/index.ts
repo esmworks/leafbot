@@ -23,6 +23,7 @@ import { Inbox } from './inbox';
 import { PageAppService } from './page-apps';
 import { PageShareService } from './page-shares';
 import { ApiCredentialService } from './api-credentials';
+import { BrowserProfileService } from './browser-profiles';
 import { CanaryService } from './canary';
 import { EmailService } from './email';
 import { AiEndpointService } from './ai-endpoints';
@@ -138,6 +139,7 @@ export class Services {
   readonly pageApps: PageAppService;
   readonly pageShares: PageShareService;
   readonly apiCredentials: ApiCredentialService;
+  readonly browserProfiles: BrowserProfileService;
   readonly canary: CanaryService;
   readonly email: EmailService;
   readonly ai: AiEndpointService;
@@ -234,6 +236,7 @@ export class Services {
     this.pageApps = new PageAppService(ctx);
     this.pageShares = new PageShareService(ctx);
     this.apiCredentials = new ApiCredentialService(ctx, this.vault);
+    this.browserProfiles = new BrowserProfileService(ctx);
     this.canary = new CanaryService(ctx, this);
     this.email = new EmailService(ctx, this);
     this.ai = new AiEndpointService(ctx, this.vault, this.keys);
