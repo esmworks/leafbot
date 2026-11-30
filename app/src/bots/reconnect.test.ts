@@ -1,4 +1,4 @@
-import { TunnelError } from '@leafbot/client/tunnel';
+import { PinChangedError, TunnelError } from '@leafbot/client/tunnel';
 import { ConnectError } from '@leafbot/client/webrtc';
 import { describe, expect, it } from 'vitest';
 import { AccountError } from './account';
@@ -23,6 +23,8 @@ describe('passing', () => {
     expect(passing(new AccountError(401, 'unauthorized'))).toBe(false);
     expect(passing(new AccountError(404, 'not_found'))).toBe(false);
     expect(passing(new Error('anything else'))).toBe(false);
+    // Only the person can say whether a server's new key is theirs.
+    expect(passing(new PinChangedError('s1', 'a', 'b', 'AAAA', 'BBBB'))).toBe(false);
   });
 });
 

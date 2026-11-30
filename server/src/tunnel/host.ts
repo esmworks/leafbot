@@ -1,6 +1,7 @@
-import { createPrivateKey, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
+import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import type { Server } from 'node:http';
 import { AccountInvite, type Locale } from '@leafbot/shared';
+import { withServerPin } from '@leafbot/shared/tunnel';
 import { eq } from 'drizzle-orm';
 import { schema, type Db } from '../db';
 import { HttpError, newId } from '../util';
@@ -315,7 +316,8 @@ export class AccountHost {
 
   /**
    * A one-time code that signs the owner's phone in to their account, shown here as a QR code to the
-   * person at the server. It works once, for two minutes.
+   * person at the server. It works once, for two minutes. Its link carries this server's id and key,
+   * so the phone that scans it learns the key from the screen in front of it, not from the account.
    */
   async phoneCode(): Promise<{ code: string; expiresAt: number; url: string }> {
     const made = (await this.hostCall('/v1/host/connect-codes', { method: 'POST' })) as {
@@ -325,7 +327,13 @@ export class AccountHost {
     } | null;
     if (typeof made?.code !== 'string' || typeof made.expiresAt !== 'number' || typeof made.url !== 'string')
       throw new HttpError(502, 'error.accountUnreachable');
-    return { code: made.code, expiresAt: made.expiresAt, url: made.url };
+    const s = await this.secrets();
+    const hkey = s ? createPublicKey(s.key).export({ format: 'jwk' }).x : undefined;
+    return {
+      code: made.code,
+      expiresAt: made.expiresAt,
+      url: s && hkey ? withServerPin(made.url, s.hostId, hkey) : made.url,
+    };
   }
 
   /**

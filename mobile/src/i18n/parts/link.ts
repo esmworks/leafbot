@@ -44,6 +44,13 @@ export const tr = {
   'link.reason.access':
     'Bu sunucuya erişimin kaldırılmış olabilir. Çıkış yapıp yeniden gir ya da başka bir sunucu seç.',
   'link.reason.account': 'Leaf Bot hesabına ulaşılamıyor. Telefon denemeyi sürdürür.',
+  'link.reason.identity':
+    'Bu sunucunun kimliği, bu telefonun daha önce gördüğünden farklı; bağlanılmadı. Sunucu yeniden kurulduğunda ya da hesabına yeniden bağlandığında bu olur; aradaki biri bağlantıya girmiş de olabilir. Az önce yeniden kurmadıysan ya da yeniden bağlamadıysan vazgeç.',
+  'link.identity.title': '{name} sunucusunun kimliği değişti',
+  'link.identity.before': 'Önceki: {fingerprint}',
+  'link.identity.now': 'Şimdiki: {fingerprint}',
+  'link.identity.trust': 'Yeni kimliğe güven',
+  'link.identity.cancel': 'Vazgeç',
   'link.reason.failed': 'Bağlantı kurulamadı. Telefon denemeyi sürdürür.',
   'link.reason.lanOnly':
     'Bu sunucu yalnızca kendi ağındaki cihazlardan bağlantı alıyor. Telefonu o ağa bağla ya da sunucunun sahibinden “Yalnızca bu ağ” ayarını kapatmasını iste.',
@@ -102,6 +109,13 @@ export const en: Record<keyof typeof tr, string> = {
   'link.reason.access':
     'Your access to this server may have been taken away. Sign out and in again, or choose another server.',
   'link.reason.account': 'Your Leaf Bot account cannot be reached. This phone keeps trying.',
+  'link.reason.identity':
+    'This server shows a different identity than the one this phone saw before, so it did not connect. This happens when the server was reinstalled or linked to your account again; it can also mean someone is in the middle of the connection. If you did not just reinstall or relink it, cancel.',
+  'link.identity.title': 'The identity of {name} changed',
+  'link.identity.before': 'Before: {fingerprint}',
+  'link.identity.now': 'Now: {fingerprint}',
+  'link.identity.trust': 'Trust the new identity',
+  'link.identity.cancel': 'Cancel',
   'link.reason.failed': 'The connection could not be made. This phone keeps trying.',
   'link.reason.lanOnly':
     'This server only takes connections from devices on its own network. Connect the phone to that network, or ask the server’s owner to turn off “Only this network”.',

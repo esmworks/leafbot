@@ -1,4 +1,5 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { serverPinOfLink } from '@leafbot/shared/tunnel';
 import * as ExpoCrypto from 'expo-crypto';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -44,6 +45,8 @@ export default function Connect() {
   // A link only fills the code in: it is redeemed when the person says so, or a page or message
   // could sign this phone in to someone else's account without them knowing.
   const linkCode = link ? parseConnectCode(link) : null;
+  // The server's key a link carries from the QR code that stands for it; only the code is filled in.
+  const linkPin = link ? serverPinOfLink(link) : null;
   const [scanning, setScanning] = useState(false);
   const [typing, setTyping] = useState(!!linkCode && !signingIn);
   const [value, setValue] = useState(signingIn ? '' : (linkCode ?? ''));
@@ -72,7 +75,10 @@ export default function Connect() {
     setError(null);
     setScanning(false);
     try {
-      await redeem(code);
+      // A code shown by the server (or a page connected to it) carries the server's key, so the
+      // phone pins it from the screen instead of trusting the account the first time.
+      const pin = serverPinOfLink(raw) ?? (code === linkCode ? linkPin : null);
+      await redeem(code, undefined, pin ?? undefined);
       router.replace('/');
     } catch (err) {
       setError(failure(err));

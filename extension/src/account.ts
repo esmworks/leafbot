@@ -1,3 +1,6 @@
+import { serverPinOfLink } from '@leafbot/shared/tunnel';
+import { pins, PIN_SCOPE } from './pins';
+
 /**
  * The Leaf Bot account as the side panel reaches it: the account service's own host, with the
  * bearer token a one-time code from another signed-in device handed this Chrome. The token is kept
@@ -104,7 +107,13 @@ export const account = {
   /** Signs this Chrome in with a one-time code shown on a device already signed in. */
   async redeem(text: string): Promise<void> {
     const r = await call<{ token: string }>('POST', '/connect-codes/redeem', null, { code: codeFrom(text) });
+    // A sign-in the person made: what was pinned for the one before is not carried over. A token the
+    // service stopped taking does not forget, as the service could otherwise erase a pin itself.
+    await pins.forgetAccount(PIN_SCOPE).catch(() => undefined);
     await saveToken(r.token);
+    // A link from a QR code shown by the server carries its key: pinned from there, not from the account.
+    const pin = serverPinOfLink(text.trim());
+    if (pin) await pins.pin(PIN_SCOPE, pin.serverId, pin.hkey).catch(() => undefined);
   },
   servers: () =>
     guarded((token) => call<{ servers: ServerEntry[] }>('GET', '/servers', token).then((r) => r.servers)),
@@ -118,5 +127,6 @@ export const account = {
     const token = await loadToken();
     if (token) await call('POST', '/auth/signout', token).catch(() => undefined);
     await saveToken(null);
+    await pins.forgetAccount(PIN_SCOPE).catch(() => undefined);
   },
 };

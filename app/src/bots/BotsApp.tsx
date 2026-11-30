@@ -1,4 +1,10 @@
-import { deviceKeysSupported, TunnelError, type Tunnel, type TunnelEndCode } from '@leafbot/client/tunnel';
+import {
+  deviceKeysSupported,
+  PinChangedError,
+  TunnelError,
+  type Tunnel,
+  type TunnelEndCode,
+} from '@leafbot/client/tunnel';
 import { ConnectError } from '@leafbot/client/webrtc';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, ExternalLink, Loader2, Server } from 'lucide-react';
@@ -28,6 +34,8 @@ import {
   type ServerEntry,
 } from './account';
 import { openServer, THIS_COMPUTER, thisComputer } from './connect';
+import { IdentityChanged } from './IdentityChanged';
+import { DESKTOP_SCOPE, pins } from './pins';
 import { passing, reconnect } from './reconnect';
 
 const LAST = 'leafbot.web.server';
@@ -49,7 +57,8 @@ type View =
   | { at: 'servers'; servers: ServerEntry[] }
   | { at: 'connecting'; servers: ServerEntry[]; server: ServerEntry }
   | { at: 'open'; servers: ServerEntry[]; server: ServerEntry; tunnel: Tunnel }
-  | { at: 'problem'; servers: ServerEntry[]; server: ServerEntry; problem: Problem };
+  | { at: 'problem'; servers: ServerEntry[]; server: ServerEntry; problem: Problem }
+  | { at: 'identity'; servers: ServerEntry[]; server: ServerEntry; change: PinChangedError };
 
 const ROLE: Record<ServerEntry['role'], MessageKey> = {
   owner: 'bots.role.owner',
@@ -230,6 +239,8 @@ export function BotsApp() {
       const fail = (err: unknown, opened: boolean) => {
         if (!current()) return;
         if (opened) leave();
+        // Not opened: the person decides whether the server's new key is theirs.
+        if (err instanceof PinChangedError) return setView({ at: 'identity', servers, server, change: err });
         const p = problemOf(err, opened);
         // A server this person may no longer open keeps nothing of what it showed them.
         if (p === 'access' || p === 'revoked') void kept?.forget(server.id).catch(() => undefined);
@@ -309,6 +320,8 @@ export function BotsApp() {
   useEffect(
     () =>
       desktopAccount?.onChange(() => {
+        // Signed in or out: what was pinned for the account before is not carried to the next one.
+        void pins.forgetAccount(DESKTOP_SCOPE);
         attempt.current++;
         leave();
         setView({ at: 'checking' });
@@ -525,6 +538,18 @@ export function BotsApp() {
                   </Button>
                 )}
               </Notice>
+            )}
+            {view.at === 'identity' && (
+              <IdentityChanged
+                name={view.server.name}
+                change={view.change}
+                onTrust={async () => {
+                  const scope = account.pinScope();
+                  if (scope) await pins.pin(scope, view.server.id, view.change.newKey);
+                  open(view.servers, view.server);
+                }}
+                onCancel={() => choose(view.servers)}
+              />
             )}
             {view.at === 'servers' && (
               <ServerList servers={view.servers} onOpen={(s) => open(view.servers, s)} />

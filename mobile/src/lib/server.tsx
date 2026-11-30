@@ -15,10 +15,12 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 import { AccountError, accountClient, pickServer, type AccountUser, type ServerEntry } from './account';
+import { openPinned, PinChangedError } from '@leafbot/client/tunnel';
 import { apiFor, type Api } from './api';
 import { getLink, setLink } from './connection';
 import { KEPT_KEY, keepQueries, restoreKept, type Who } from './keptQueries';
 import { launchMark } from './launchMarks';
+import { PINS_KEY, pins, sha256 } from './pins';
 import { clearServerFiles } from './serverFiles';
 import { Link, type LinkState } from './tunnelLink';
 import { forgetDeviceKey, openServer } from './tunnelOpen';
@@ -74,7 +76,14 @@ interface ServerState {
    * Signs the phone in with a connect code; `verifier` for one the phone asked for through the
    * website. Rejects with an `AccountError`.
    */
-  redeem: (code: string, verifier?: string) => Promise<void>;
+  redeem: (code: string, verifier?: string, pin?: { serverId: string; hkey: string }) => Promise<void>;
+  /**
+   * The server's key changed since this phone first saw it, so nothing was opened: the server's name
+   * and the fingerprints of the old and the new key. Null otherwise.
+   */
+  identity: { name: string; oldFingerprint: string; newFingerprint: string } | null;
+  /** Pins the new key the server shows and opens it. */
+  trustIdentity: () => Promise<void>;
   choose: (serverId: string) => Promise<void>;
   /** Asks the account for the servers again, and the tunnel for another try. */
   refresh: () => void;
@@ -129,8 +138,11 @@ export function ServerProvider({ children }: { children: ReactNode }) {
   const [servers, setServers] = useState<ServerEntry[] | null>(null);
   const [listDown, setListDown] = useState(false);
   const [link, setLinkState] = useState<Link | null>(null);
+  const [changed, setChanged] = useState<PinChangedError | null>(null);
   const token = useRef<string | null>(null);
   token.current = saved?.token ?? null;
+  const signedUser = useRef<string | null>(null);
+  signedUser.current = saved?.user.id ?? null;
   const account = useMemo(
     () => accountClient({ fetch: (...a) => fetch(...a), token: () => token.current }),
     [],
@@ -203,7 +215,16 @@ export function ServerProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!server) return;
-    const l = new Link({ open: (onEnd) => openServer(server, account, onEnd) });
+    setChanged(null);
+    const l = new Link({
+      open: (onEnd) =>
+        openPinned({ store: pins, sha256 }, signedUser.current ?? '', server, () =>
+          openServer(server, account, onEnd),
+        ).catch((err: unknown) => {
+          if (err instanceof PinChangedError) setChanged(err);
+          throw err;
+        }),
+    });
     setLink(l);
     setLinkState(l);
     l.start();
@@ -277,7 +298,7 @@ export function ServerProvider({ children }: { children: ReactNode }) {
   }, [userId, keptOrigin, qc]);
 
   const redeem = useCallback(
-    async (code: string, verifier?: string) => {
+    async (code: string, verifier?: string, pin?: { serverId: string; hkey: string }) => {
       const res = await account.redeem(code, verifier);
       // A code for someone else (or the same person again) replaces the earlier sign-in.
       if (token.current) {
@@ -292,7 +313,9 @@ export function ServerProvider({ children }: { children: ReactNode }) {
       setLink(null);
       setServers(null);
       setChosen(null);
-      void AsyncStorage.multiRemove([SERVER_KEY, SERVERS_KEY, KEPT_KEY]).catch(() => undefined);
+      await AsyncStorage.multiRemove([SERVER_KEY, SERVERS_KEY, KEPT_KEY, PINS_KEY]).catch(() => undefined);
+      // A code shown by the server itself (or a page connected to it) brought the key with it.
+      if (pin) await pins.pin(res.user.id, pin.serverId, pin.hkey);
       clearServerFiles();
       qc.clear();
       token.current = next.token;
@@ -306,6 +329,13 @@ export function ServerProvider({ children }: { children: ReactNode }) {
     await AsyncStorage.setItem(SERVER_KEY, serverId).catch(() => undefined);
   }, []);
 
+  const trustIdentity = useCallback(async () => {
+    if (!changed || !signedUser.current) return;
+    await pins.pin(signedUser.current, changed.serverId, changed.newKey);
+    setChanged(null);
+    getLink()?.poke();
+  }, [changed]);
+
   const signOut = useCallback(async () => {
     link?.stop();
     try {
@@ -314,6 +344,9 @@ export function ServerProvider({ children }: { children: ReactNode }) {
       // Signed out here even if the service did not hear it; the session ends there on its own.
     }
     await forget();
+    // Signing out is the person's own act, so the keys seen for this sign-in go with it. A sign-in the
+    // service ended (`forget` alone) keeps them: the service could otherwise erase a pin itself.
+    await AsyncStorage.removeItem(PINS_KEY).catch(() => undefined);
   }, [account, forget, link]);
 
   const refresh = useCallback(() => {
@@ -332,11 +365,33 @@ export function ServerProvider({ children }: { children: ReactNode }) {
       reason: linkState.at === 'retrying' || linkState.at === 'refused' ? linkState.reason : null,
       detail: linkState.at === 'retrying' || linkState.at === 'refused' ? (linkState.detail ?? null) : null,
       redeem,
+      identity:
+        changed && linkState.at === 'refused' && linkState.reason === 'identity'
+          ? {
+              name: server?.name ?? '',
+              oldFingerprint: changed.oldFingerprint,
+              newFingerprint: changed.newFingerprint,
+            }
+          : null,
+      trustIdentity,
       choose,
       refresh,
       signOut,
     }),
-    [ready, phase, server, saved, servers, linkState, redeem, choose, refresh, signOut],
+    [
+      ready,
+      phase,
+      server,
+      saved,
+      servers,
+      linkState,
+      redeem,
+      changed,
+      trustIdentity,
+      choose,
+      refresh,
+      signOut,
+    ],
   );
   return <ServerContext.Provider value={value}>{children}</ServerContext.Provider>;
 }

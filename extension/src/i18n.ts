@@ -14,6 +14,15 @@ const tr = {
   'connect.lost': 'Sunucuyla bağlantı koptu.',
   'connect.outdated': 'Bu sunucu eklenti için fazla eski; Leaf Bot’u güncelle.',
   'connect.failed': 'Sunucuya bağlanılamadı ({code}).',
+  'identity.title': 'Bu sunucunun kimliği değişti',
+  'identity.lead':
+    '{name} artık bu Chrome’un daha önce gördüğünden farklı bir kimlik gösteriyor; bu yüzden bağlanılmadı.',
+  'identity.before': 'Önceki',
+  'identity.now': 'Şimdiki',
+  'identity.why':
+    '{name} yeniden kurulduğunda ya da hesabına yeniden bağlandığında bu olur. Aradaki biri bağlantıya girmiş de olabilir. Az önce yeniden kurmadıysan ya da yeniden bağlamadıysan vazgeç.',
+  'identity.trust': 'Yeni kimliğe güven',
+  'identity.cancel': 'Vazgeç',
   'connect.retry': 'Yeniden dene',
   'connect.otherServer': 'Başka sunucu',
   'connect.signOut': 'Çıkış yap',
@@ -62,6 +71,15 @@ const en: Catalog<Key> = {
   'connect.lost': 'The connection to the server ended.',
   'connect.outdated': 'This server is too old for the extension; update Leaf Bot.',
   'connect.failed': 'Could not connect to the server ({code}).',
+  'identity.title': "This server's identity changed",
+  'identity.lead':
+    '{name} now shows a different identity than the one this Chrome saw before, so it did not connect.',
+  'identity.before': 'Before',
+  'identity.now': 'Now',
+  'identity.why':
+    'This happens when {name} was reinstalled or linked to your account again. It can also mean someone is in the middle of the connection. If you did not just reinstall or relink it, cancel.',
+  'identity.trust': 'Trust the new identity',
+  'identity.cancel': 'Cancel',
   'connect.retry': 'Try again',
   'connect.otherServer': 'Another server',
   'connect.signOut': 'Sign out',
