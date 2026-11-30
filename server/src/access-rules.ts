@@ -143,6 +143,7 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'POST /api/account-host/name': 'owner',
   'POST /api/account-host/account-name': 'owner',
   'POST /api/account-host/phone-code': 'owner',
+  'POST /api/account-host/lan-only': 'owner',
   'GET /api/backup/:id': 'owner',
   'POST /api/backup/restore': 'owner',
   'GET /api/export/bots': 'admin',

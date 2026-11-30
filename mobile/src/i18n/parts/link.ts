@@ -45,6 +45,8 @@ export const tr = {
     'Bu sunucuya erişimin kaldırılmış olabilir. Çıkış yapıp yeniden gir ya da başka bir sunucu seç.',
   'link.reason.account': 'Leaf Bot hesabına ulaşılamıyor. Telefon denemeyi sürdürür.',
   'link.reason.failed': 'Bağlantı kurulamadı. Telefon denemeyi sürdürür.',
+  'link.reason.lanOnly':
+    'Bu sunucu yalnızca kendi ağındaki cihazlardan bağlantı alıyor. Telefonu o ağa bağla ya da sunucunun sahibinden “Yalnızca bu ağ” ayarını kapatmasını iste.',
   'link.detail': 'Ayrıntı: {detail}',
   'link.banner.retrying': 'Sunucuyla bağlantı kuruluyor…',
   'link.banner.offline': 'Sunucu çevrimdışı; yeniden deniyor…',
@@ -101,6 +103,8 @@ export const en: Record<keyof typeof tr, string> = {
     'Your access to this server may have been taken away. Sign out and in again, or choose another server.',
   'link.reason.account': 'Your Leaf Bot account cannot be reached. This phone keeps trying.',
   'link.reason.failed': 'The connection could not be made. This phone keeps trying.',
+  'link.reason.lanOnly':
+    'This server only takes connections from devices on its own network. Connect the phone to that network, or ask the server’s owner to turn off “Only this network”.',
   'link.detail': 'Details: {detail}',
   'link.banner.retrying': 'Connecting to the server…',
   'link.banner.offline': 'Server offline; trying again…',

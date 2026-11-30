@@ -237,6 +237,12 @@ export class Tunnel {
 
   private async reprove() {
     if (this.over || this.reproving || this.local) return;
+    // A proof sent while the connection looks for a new path would only time out and end the tunnel the
+    // restart is saving; the server's deadline is still some way off.
+    if (this.opts.peer.recovering) {
+      this.timer = setTimeout(() => void this.reprove(), 1_000);
+      return;
+    }
     this.reproving = true;
     this.reader.onIdleEnd = null;
     try {

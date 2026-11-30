@@ -1101,6 +1101,13 @@ export const tr = {
   'accountHost.notRunning': 'Şu an Leaf Bot ile bağlantısı yok; denemeye devam ediyor.',
   'accountHost.noWebRtc': 'Bu sürüm web uygulamasından gelen bağlantıları henüz alamıyor.',
   'accountHost.unlink': 'Bağlantıyı kaldır',
+  'accountHost.lanOnlyLabel': 'Yalnızca bu ağ',
+  'accountHost.lanOnlyHint':
+    'Açıkken sunucu yalnızca bu ağdaki cihazlardan gelen bağlantıları alır; verileriniz bu ağın dışına, Leaf Bot’un aktarım sunucusu üzerinden bile çıkmaz. Ağın dışındaki cihazlar bağlanamaz. Bağlantıyı kurmak için gereken el sıkışma mesajları (SDP ve ICE adayları) yine de Leaf Bot’un aktarım sunucusundan geçer; içeriği değil.',
+  'accountHost.lanOnlyConfirmOn':
+    'Yalnızca bu ağ açılsın mı? Açık bağlantılar kapanır; ağın dışındaki cihazlar, ayarı kapatana kadar bu sunucuya ulaşamaz.',
+  'accountHost.lanOnlyConfirmOff':
+    'Yalnızca bu ağ kapatılsın mı? Hesabınızdaki cihazlar bu sunucuya yeniden her yerden bağlanabilir. Açık bağlantılar kapanır.',
   'accountHost.unlinkConfirm':
     'Bu sunucunun hesabınızla bağlantısı kaldırılsın mı? Yeniden bağlanana kadar kimse onu webden açamaz. Artık kullanmıyorsanız hesabınızdan da kaldırın.',
   'bots.checking': 'Hesabınız kontrol ediliyor…',
@@ -1153,6 +1160,8 @@ export const tr = {
   'bots.error.failed': '{name} sunucusuna bağlanılamadı. Ağınız bağlantıyı engelliyor olabilir.',
   'bots.error.hostProof': '{name} sizin sunucunuz olduğunu kanıtlayamadı; bağlantı durduruldu.',
   'bots.error.closed': '{name} ile bağlantı koptu.',
+  'bots.error.lanOnly':
+    '{name} yalnızca kendi ağından gelen bağlantıları alıyor ve bu cihaz o ağda değil. O ağa bağlanın ya da sahibinden “Yalnızca bu ağ” ayarını kapatmasını isteyin.',
   'bots.noAccess': 'Hesabınız bu sunucuyu kullanamıyor.',
   'bots.pdfDownload': 'Bu PDF’i okumak için indirin.',
   'bots.pageElsewhere':

@@ -17,6 +17,8 @@ export interface Peer {
   readonly localFingerprint: string;
   /** The server's DTLS certificate fingerprint. */
   readonly remoteFingerprint: string;
+  /** Finding a new path after the old one dropped; what waits on the connection should wait too. */
+  readonly recovering?: boolean;
   /** Opens a channel; resolves once it is open. */
   open(label: string): Promise<Channel>;
   onClose(cb: () => void): void;

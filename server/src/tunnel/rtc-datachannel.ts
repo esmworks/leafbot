@@ -179,8 +179,10 @@ function connection(ndc: Ndc, iceServers: IceServer[]): RtcConnection {
         if (over) return reject(new Error('closed'));
         answered = resolve;
         try {
-          remote = offerSdp;
           pc.setRemoteDescription(offerSdp, 'offer');
+          // Only once the library took it: an offer it refuses (a restart with new ICE credentials,
+          // which libdatachannel cannot do) must not change what this connection says it was made with.
+          remote = offerSdp;
           haveOffer = true;
           for (const c of early.splice(0)) add(c);
         } catch (err) {

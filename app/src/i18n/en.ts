@@ -1139,6 +1139,13 @@ export const en: Catalog<MessageKey> = {
   'accountHost.notRunning': 'Not connected to Leaf Bot right now; it keeps trying.',
   'accountHost.noWebRtc': "This version can't take connections from the web app yet.",
   'accountHost.unlink': 'Unlink',
+  'accountHost.lanOnlyLabel': 'Only this network',
+  'accountHost.lanOnlyHint':
+    'When on, this server takes connections only from devices on this network, so your data never leaves it, not even through Leaf Bot’s relay servers. Devices outside the network cannot connect. The setup messages that start a connection (SDP and ICE candidates) still pass through Leaf Bot’s relay; their content does not.',
+  'accountHost.lanOnlyConfirmOn':
+    'Turn on “Only this network”? Open connections end, and devices outside this network cannot reach this server until you turn it off.',
+  'accountHost.lanOnlyConfirmOff':
+    'Turn off “Only this network”? Devices in your account can reach this server from anywhere again. Open connections end.',
   'accountHost.unlinkConfirm':
     'Unlink this server from your account? Nobody can open it from the web until it is linked again. Remove it in your account too if you no longer use it.',
   'bots.checking': 'Checking your account…',
@@ -1191,6 +1198,8 @@ export const en: Catalog<MessageKey> = {
   'bots.error.failed': "Couldn't connect to {name}. Your network may be blocking the connection.",
   'bots.error.hostProof': "{name} couldn't prove it is your server, so the connection was stopped.",
   'bots.error.closed': 'The connection to {name} was lost.',
+  'bots.error.lanOnly':
+    '{name} only takes connections from its own network, and this device is not on it. Connect to that network, or ask the owner to turn off “Only this network”.',
   'bots.noAccess': "Your account can't use this server.",
   'bots.pdfDownload': 'Download this PDF to read it.',
   'bots.pageElsewhere':

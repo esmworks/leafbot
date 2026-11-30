@@ -73,4 +73,48 @@ describe('the server side of WebRTC', () => {
     server.close();
     await closed;
   }, 20_000);
+
+  it('refuses an offer that changes the ICE credentials and carries on as it was', async () => {
+    // libdatachannel cannot restart ICE on a connection that is up. The signalling client answers such
+    // an offer with a `bye` and leaves the connection alone; when a newer library restarts ICE, this
+    // test fails and the refusal there can go.
+    const rtc = await loadRtc();
+    const server = rtc!({ iceServers: [] });
+    const browser = new nodeDataChannel.PeerConnection('browser', { iceServers: [] });
+    const toServer: { candidate: string; mid: string }[] = [];
+    let serverReady = false;
+    browser.onLocalCandidate((candidate, mid) => {
+      if (serverReady) server.addCandidate({ candidate, sdpMid: mid });
+      else toServer.push({ candidate, mid });
+    });
+    server.onCandidate((c) => {
+      if (c) browser.addRemoteCandidate(c.candidate, c.sdpMid ?? '0');
+    });
+    const offer = new Promise<string>((r) =>
+      browser.onLocalDescription((sdp, type) => type === 'offer' && r(sdp)),
+    );
+    const ctl = browser.createDataChannel('ctl');
+    const first = await offer;
+    const answer = await server.answer(first);
+    serverReady = true;
+    for (const c of toServer) server.addCandidate({ candidate: c.candidate, sdpMid: c.mid });
+    browser.setRemoteDescription(answer, 'answer');
+    const connected = new Promise<void>((r) => server.onConnected(r));
+    const got = new Promise<TunnelChannel>((r) => server.onChannel(r));
+    await connected;
+    const ch = await got;
+    const fingerprint = server.remoteFingerprint;
+
+    const restart = first
+      .replace(/^a=ice-ufrag:\S+/m, 'a=ice-ufrag:ABCD')
+      .replace(/^a=ice-pwd:\S+/m, 'a=ice-pwd:abcdefghijklmnopqrstuvwx');
+    await expect(server.answer(restart)).rejects.toThrow();
+    expect(server.remoteFingerprint).toBe(fingerprint);
+
+    const atServer = new Promise<string | Uint8Array>((r) => ch.onMessage(r));
+    ctl.sendMessage('still here');
+    expect(await atServer).toBe('still here');
+    browser.close();
+    server.close();
+  }, 20_000);
 });

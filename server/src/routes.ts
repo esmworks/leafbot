@@ -1971,6 +1971,12 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     return d.accountHost.link(code, name ?? '');
   });
   app.delete('/api/account-host', async () => d.accountHost.unlink());
+  // "Only this network": the owner's choice, never over the tunnel (TUNNEL_REFUSED), where turning it on
+  // would cut off the very connection that asked.
+  app.post('/api/account-host/lan-only', async (req) => {
+    const { on } = z.object({ on: z.boolean() }).parse(req.body);
+    return d.accountHost.setLanOnly(on);
+  });
   // Signing the owner in to their account from the app, which links the server on the way.
   app.post('/api/account-host/email', async (req) => {
     const { email } = z.object({ email: z.string().trim().min(3).max(254) }).parse(req.body);
