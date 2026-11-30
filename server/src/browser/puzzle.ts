@@ -1,20 +1,13 @@
 import type { Page } from 'playwright-core';
+import { PUZZLE_AT } from './vendors';
 
 /**
  * Where the picture of a challenge is: the box a code is typed into, the control that is held
  * down, or the document that draws the puzzle. Only the box itself is pictured, so the bot reads a
- * small sharp image of the thing to answer rather than the whole page.
+ * small sharp image of the thing to answer rather than the whole page. The vendored boxes are named
+ * in `vendors.ts`, so a vendor's markup is written once.
  */
-const SHOT_AT = [
-  'body > #captcha-container',
-  '#captcha-container',
-  '#px-captcha',
-  'iframe[src*="captcha-delivery.com"]',
-  'iframe[src*="_Incapsula_Resource"]',
-  'iframe[src*="bframe"]',
-  'iframe[src*="frame=challenge"]',
-  '#sec-container',
-];
+const SHOT_AT = PUZZLE_AT;
 
 /** The largest a pictured box may be, in points, before it is more page than puzzle. */
 const MAX_SIDE = 900;

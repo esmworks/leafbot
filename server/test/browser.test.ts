@@ -414,12 +414,31 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
           <div id="out">bekliyor</div>
           <script>
             const hold = document.getElementById('px-captcha');
-            let down = false;
-            hold.addEventListener('mousedown', () => { down = true; });
-            hold.addEventListener('mouseup', () => {
-              if (!down) return;
-              document.getElementById('out').textContent = 'geçti';
-              hold.remove();
+            hold.addEventListener('mousedown', () => {
+              setTimeout(() => {
+                document.getElementById('out').textContent = 'geçti';
+                hold.remove();
+              }, 1_200);
+            });
+          </script>`);
+      }
+      if (req.url === '/basili-tut-kart') {
+        // A site that draws its own card and names the control in words only, as a marketplace does.
+        return res.end(`<title>Bağlantınız kontrol ediliyor</title>
+          <h1>Bağlantınız kontrol ediliyor...</h1>
+          <p>Devam edebilmek için lütfen aşağıdaki butona basılı tutun.</p>
+          <button id="tut" style="width:220px;height:56px">Basılı Tut</button>
+          <p id="out">bekliyor</p>
+          <small>Referans Kimliği: 1883baff-ec9b-11f1-bd3b</small>
+          <script>
+            // As the real control does: it fills while it is held, and goes by itself when it is
+            // full, whether or not the hand is still on it.
+            const tut = document.getElementById('tut');
+            tut.addEventListener('mousedown', () => {
+              setTimeout(() => {
+                document.getElementById('out').textContent = 'geçti';
+                tut.remove();
+              }, 1_200);
             });
           </script>`);
       }
@@ -1012,13 +1031,25 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
     expect(await text('browser_snapshot', {})).not.toContain('Resimdeki kodu yaz');
   });
 
+  it('waits out a site’s own card, and leaves its worded control to the person', async () => {
+    // No vendor names this card, so its words only make the bot wait: a control that only words
+    // name may as well be a page's own "hold to delete".
+    const bot = await t.bot();
+    const thread = await main(bot.id);
+    await t.send(thread.id, `[araç:browser_open {"url":"${base}/basili-tut-kart"}]`);
+    await t.services.turns.idle(45_000);
+    const shown = await text('browser_snapshot', {});
+    expect(shown).toContain('status=checking');
+    expect(shown).not.toContain('geçti');
+  }, 60_000);
+
   it('holds a held-down control by itself, and lets the page pass', async () => {
     const bot = await t.bot();
     const thread = await main(bot.id);
     await t.send(thread.id, `[araç:browser_open {"url":"${base}/basili-tut"}]`);
-    await t.services.turns.idle();
+    await t.services.turns.idle(45_000);
     expect(await text('browser_snapshot', {})).toContain('geçti');
-  });
+  }, 60_000);
 
   it('does not take a page’s own fixed header or sidebar for a box over it', async () => {
     const bot = await t.bot();
