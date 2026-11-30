@@ -242,6 +242,20 @@ describe('dosya ekleme', () => {
     const whole = await part('bytes=20-30');
     expect(whole.statusCode).toBe(200);
     expect(whole.body).toBe('0123456789');
+    // Yarım kalan bir indirme, dosya değişmediyse kaldığı yerden sürer; değiştiyse baştan gelir.
+    const tag = String(mid.headers.etag);
+    const resume = (ifRange: string) =>
+      t.app.inject({
+        method: 'GET',
+        url: `/api/bots/${bot.id}/library/file?path=${encodeURIComponent(path)}`,
+        headers: { ...AUTH, host: 'localhost', range: 'bytes=4-', 'if-range': ifRange },
+      });
+    const same = await resume(tag);
+    expect(same.statusCode).toBe(206);
+    expect(same.body).toBe('456789');
+    const changed = await resume('"eski"');
+    expect(changed.statusCode).toBe(200);
+    expect(changed.body).toBe('0123456789');
   });
 
   it('genel istek sınırından (5 MB) büyük dosyayı da alır', async () => {

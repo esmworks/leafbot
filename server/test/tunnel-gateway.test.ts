@@ -14,8 +14,9 @@ import {
   encodeFrame,
   FRAME,
   proofMessage,
+  RESET_INTEGRITY,
   SERVER_FEATURES,
-  STREAM_WINDOW,
+  STREAM_WINDOW_LARGE as STREAM_WINDOW,
   TUNNEL_VERSION,
   type CtlToClient,
 } from '@leafbot/shared/tunnel';
@@ -190,6 +191,7 @@ function httpClient(ch: End, opts: { ackDelayMs?: number } = {}) {
       fail: (e: Error) => void;
       maxUnacked: number;
       unacked: number;
+      digest?: Buffer;
     }
   >();
   ch.onMessage((m) => {
@@ -207,9 +209,11 @@ function httpClient(ch: End, opts: { ackDelayMs?: number } = {}) {
         p.unacked -= n;
         if (!ch.closed) ch.send(encodeFrame(FRAME.ACK, f.stream, encodeAck(n)));
       }, opts.ackDelayMs ?? 0);
+    } else if (f.type === FRAME.DIGEST) {
+      p.digest = Buffer.from(f.payload);
     } else if (f.type === FRAME.END) {
       pending.delete(f.stream);
-      p.done({ ...p.head, body: Buffer.concat(p.chunks), maxUnacked: p.maxUnacked });
+      p.done({ ...p.head, body: Buffer.concat(p.chunks), maxUnacked: p.maxUnacked, digest: p.digest });
     } else if (f.type === FRAME.RESET) {
       pending.delete(f.stream);
       p.fail(new Error('reset'));
@@ -220,7 +224,13 @@ function httpClient(ch: End, opts: { ackDelayMs?: number } = {}) {
     path: string,
     headers: Record<string, string> = {},
     body?: Buffer,
-  ): Promise<{ status: number; headers: Record<string, unknown>; body: Buffer; maxUnacked: number }> => {
+  ): Promise<{
+    status: number;
+    headers: Record<string, unknown>;
+    body: Buffer;
+    maxUnacked: number;
+    digest?: Buffer;
+  }> => {
     const id = next++;
     return new Promise((done, fail) => {
       pending.set(id, { chunks: [], done: done as never, fail, maxUnacked: 0, unacked: 0 });
@@ -297,6 +307,85 @@ describe('TunnelGateway', () => {
     expect(big.headers['set-cookie']).toBeUndefined();
     // Never more than a window (plus the chunk that crossed it) waits unread at the browser.
     expect(big.maxUnacked).toBeLessThanOrEqual(STREAM_WINDOW + 64 * 1024);
+  });
+
+  it('sends the SHA-256 of a multi-megabyte response just before its end', async () => {
+    const { peer } = await connected();
+    const http = peer.open(CHANNEL.http);
+    await tick();
+    const fetch = httpClient(http, { ackDelayMs: 1 });
+    const big = await fetch('GET', '/api/big?n=5000000');
+    expect(big.body.length).toBe(5_000_000);
+    expect(big.digest?.toString('hex')).toBe(createHash('sha256').update(big.body).digest('hex'));
+  });
+
+  /** Sends a request whose body is `parts`, with the digest of `claimed`, and reports how it ended. */
+  async function upload(http: End, id: number, parts: Buffer[], claimed: Buffer) {
+    const seen: { type: number; payload: Uint8Array }[] = [];
+    http.onMessage((m) => {
+      const f = decodeFrame(m as Uint8Array);
+      if (f?.stream === id) seen.push(f);
+    });
+    const head = {
+      method: 'POST',
+      path: '/api/echo',
+      headers: { 'content-type': 'application/octet-stream' },
+    };
+    http.send(encodeFrame(FRAME.REQUEST, id, new TextEncoder().encode(JSON.stringify(head))));
+    let sent = 0;
+    for (const part of parts)
+      for (let i = 0; i < part.length; i += MAX_FRAME_PAYLOAD) {
+        // The window: wait until the server reported enough written.
+        while (sent - acked(seen) >= STREAM_WINDOW - MAX_FRAME_PAYLOAD) await tick(2);
+        const piece = part.subarray(i, i + MAX_FRAME_PAYLOAD);
+        http.send(encodeFrame(FRAME.DATA, id, piece));
+        sent += piece.length;
+      }
+    http.send(encodeFrame(FRAME.DIGEST, id, createHash('sha256').update(claimed).digest()));
+    http.send(encodeFrame(FRAME.END, id));
+    for (let i = 0; i < 200 && !seen.some((f) => f.type === FRAME.END || f.type === FRAME.RESET); i++)
+      await tick(5);
+    return seen;
+  }
+  const acked = (seen: { type: number; payload: Uint8Array }[]) =>
+    seen
+      .filter((f) => f.type === FRAME.ACK)
+      .reduce((n, f) => n + new DataView(f.payload.buffer, f.payload.byteOffset, 4).getUint32(0), 0);
+
+  it('hands the app a multi-megabyte upload whose digest matches', async () => {
+    const { peer } = await connected();
+    const http = peer.open(CHANNEL.http);
+    await tick();
+    const body = Buffer.alloc(4 * 1024 * 1024, 9);
+    const seen = await upload(http, 1, [body], body);
+    const data = Buffer.concat(seen.filter((f) => f.type === FRAME.DATA).map((f) => Buffer.from(f.payload)));
+    expect(JSON.parse(data.toString())).toEqual({
+      length: body.length,
+      sha: createHash('sha256').update(body).digest('hex'),
+    });
+  });
+
+  it('refuses an upload one of whose bytes changed on the way, before the app sees it whole', async () => {
+    const { peer } = await connected();
+    const http = peer.open(CHANNEL.http);
+    await tick();
+    const body = Buffer.alloc(2 * 1024 * 1024, 9);
+    const damaged = Buffer.from(body);
+    damaged[1_500_000] = 10;
+    const seen = await upload(http, 1, [damaged], body);
+    const reset = seen.find((f) => f.type === FRAME.RESET);
+    expect(reset?.payload[0]).toBe(RESET_INTEGRITY);
+    expect(seen.some((f) => f.type === FRAME.END)).toBe(false);
+  });
+
+  it('still serves a page that sends no digest', async () => {
+    const { peer } = await connected();
+    const http = peer.open(CHANNEL.http);
+    await tick();
+    const fetch = httpClient(http);
+    const body = Buffer.alloc(300_000, 2);
+    const echoed = await fetch('POST', '/api/echo', { 'content-type': 'application/octet-stream' }, body);
+    expect(JSON.parse(echoed.body.toString()).length).toBe(body.length);
   });
 
   it('refuses requests that try to reach another host or smuggle a line', async () => {

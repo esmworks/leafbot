@@ -7,6 +7,14 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- Big files now move reliably between the web app and your own computer. A download shows its progress and is saved
+  from a stream instead of being read whole first; if the connection drops partway, it carries on from the last byte
+  it received (a few tries) rather than starting over, as long as the file did not change meanwhile. Every file and
+  upload is checked against a SHA-256 the sender gives, so one that arrived damaged is refused with a clear message
+  instead of being saved or handed to a bot. A file you attach now shows its upload percentage through the tunnel too,
+  and goes up as it is read rather than being copied into memory first. A server that offers the new `transfer` feature
+  also lets a transfer run a larger window ahead, which speeds big files on distant connections; older servers and
+  older web apps keep working as before, just without the check and the resume. Uploads are not resumed yet.
 - A routine's condition can put a yes/no question to a small model about what a check found: the mails a mail check
   let through, the rows of a table check, an app's answer or a page ("is any of these a complaint?"). The model is
   asked only before a scheduled run and only when the check found something, its answer is kept so a recheck of the

@@ -1,4 +1,7 @@
+import { download, downloadBlob } from '@leafbot/client/tunnel';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { getT, useLocale } from '@/i18n';
 import { currentTunnel, useTransport } from './transport';
 
 /**
@@ -94,8 +97,8 @@ export function useServerMedia(src: string | null | undefined): string | undefin
   return loaded?.path === path ? (loaded.url ?? undefined) : undefined;
 }
 
-function fileName(res: Response, fallback: string): string {
-  const cd = res.headers.get('content-disposition') ?? '';
+function fileName(headers: Headers, fallback: string): string {
+  const cd = headers.get('content-disposition') ?? '';
   const star = /filename\*=UTF-8''([^;]+)/i.exec(cd);
   if (star) {
     try {
@@ -108,26 +111,54 @@ function fileName(res: Response, fallback: string): string {
   return plain?.[1]?.trim() || fallback;
 }
 
+/** Progress is shown at most this often, so a fast download does not redraw the toast on every frame. */
+const PROGRESS_MS = 250;
+
 /**
  * Saves a file from the server through the tunnel. It is always saved, never opened in a tab: a
  * `blob:` page would run in the website's origin, so the type is set to one the browser only saves.
+ * The file arrives as a stream with its progress shown, picks up where it stopped when the
+ * connection drops, and is refused if it does not match the checksum the server sent with it.
  */
 export async function saveServerFile(path: string, name?: string | null): Promise<void> {
   const tunnel = currentTunnel();
   if (!tunnel) return;
-  const res = await tunnel.fetch(path);
-  if (!res.ok) throw new Error(`${res.status}`);
+  const t = getT();
   const fallback = decodeURIComponent(path.split('?')[0]!.split('/').pop() || 'download');
-  const blob = new Blob([await res.arrayBuffer()], { type: 'application/octet-stream' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name || fileName(res, fallback);
-  a.rel = 'noopener';
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), KEEP_MS);
+  const id = `save:${path}`;
+  let label = name || fallback;
+  let shown = 0;
+  const show = (received: number, total: number | null) => {
+    const now = Date.now();
+    if (received > 0 && now - shown < PROGRESS_MS) return;
+    shown = now;
+    toast.loading(
+      total
+        ? t('bots.saveProgress', { name: label, percent: Math.floor((received / total) * 100) })
+        : t('bots.saveProgressSize', { name: label, mb: (received / 1048576).toFixed(1) }),
+      { id },
+    );
+  };
+  const language = { 'accept-language': useLocale.getState().locale };
+  try {
+    const d = await download((p, init) => (currentTunnel() ?? tunnel).fetch(p, init), path, {
+      onProgress: show,
+      headers: language,
+    });
+    label = name || fileName(d.headers, fallback);
+    const blob = await downloadBlob(d);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = label;
+    a.rel = 'noopener';
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), KEEP_MS);
+  } finally {
+    toast.dismiss(id);
+  }
 }
 
 /**

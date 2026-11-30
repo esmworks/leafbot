@@ -3821,9 +3821,14 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       reply.removeHeader('etag');
     }
     reply.header('accept-ranges', 'bytes');
+    // Names this version of the file, so a download that broke off asks for the rest of the same
+    // file (`If-Range`) and never stitches two versions together.
+    const version = `"f${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+    reply.header('etag', version);
     reply.type(type ?? 'application/octet-stream');
-    // A player asks for parts of the file to seek in it.
-    const range = byteRange(req.headers.range, st.size);
+    // A player asks for parts of the file to seek in it, a download for what is left of it.
+    const ifRange = req.headers['if-range'];
+    const range = ifRange && ifRange !== version ? null : byteRange(req.headers.range, st.size);
     if (range) {
       reply.code(206);
       reply.header('content-range', `bytes ${range.start}-${range.end}/${st.size}`);

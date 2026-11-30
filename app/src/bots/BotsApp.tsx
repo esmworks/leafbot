@@ -1,4 +1,11 @@
-import { deviceKeysSupported, TunnelError, type Tunnel, type TunnelEndCode } from '@leafbot/client/tunnel';
+import {
+  deviceKeysSupported,
+  DownloadError,
+  TunnelError,
+  TunnelIntegrityError,
+  type Tunnel,
+  type TunnelEndCode,
+} from '@leafbot/client/tunnel';
 import { ConnectError } from '@leafbot/client/webrtc';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, ExternalLink, Loader2, Server } from 'lucide-react';
@@ -331,7 +338,17 @@ export function BotsApp() {
   useEffect(() => {
     if (!isOpen) return;
     setMissingFeatureHandler(() => toast(t('bots.notOffered')));
-    const stop = catchServerLinks(() => toast.error(t('bots.saveFailed')));
+    const stop = catchServerLinks((err) =>
+      toast.error(
+        t(
+          err instanceof TunnelIntegrityError
+            ? 'bots.saveCorrupt'
+            : err instanceof DownloadError && err.status === undefined
+              ? 'bots.saveInterrupted'
+              : 'bots.saveFailed',
+        ),
+      ),
+    );
     return () => {
       stop();
       setMissingFeatureHandler(null);

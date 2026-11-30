@@ -118,6 +118,12 @@ export const FRAME = {
   RESET: 5,
   /** The receiver used this many more bytes (32-bit payload); the sender may send that many again. */
   ACK: 6,
+  /**
+   * The SHA-256 (32 bytes) of every DATA byte the sender sent on this stream, sent just before END.
+   * The receiver compares it with what it received. A peer that predates it drops the frame as
+   * unknown, so it needs no negotiation.
+   */
+  DIGEST: 7,
 } as const;
 export type FrameType = (typeof FRAME)[keyof typeof FRAME];
 
@@ -129,6 +135,16 @@ export const MAX_FRAME_PAYLOAD = MAX_MESSAGE - FRAME_HEADER;
  * window's worth in memory, not the file, and a slow reader slows the sender down.
  */
 export const STREAM_WINDOW = 256 * 1024;
+/**
+ * The window between peers that both offer `TRANSFER_FEATURE`: four times the legacy one, since a
+ * window of 256 KiB per round trip caps a file's speed far below the link's on a distant server.
+ * A server accepts and sends this much; a browser sends it only to a server that offers the feature.
+ */
+export const STREAM_WINDOW_LARGE = 1024 * 1024;
+/** What the server offers once it checks bodies with `FRAME.DIGEST` and takes the larger window. */
+export const TRANSFER_FEATURE = 'transfer';
+/** The one-byte payload of a RESET sent because a body did not match its digest. */
+export const RESET_INTEGRITY = 1;
 /** Used bytes are reported once this many add up, or at once when the reader caught up. */
 export const ACK_STEP = 32 * 1024;
 /** Requests one connection may have open at once. */
@@ -303,7 +319,15 @@ export const TUNNEL_MIN_VERSION = 1;
  * what it offers and the web app hides or turns off the parts it lacks, instead of every server
  * needing the web build of its own version. A name is never reused for something else.
  */
-export const SERVER_FEATURES = ['computer', 'phone', 'rooms', 'routines', 'dashboards', 'mcp-apps'] as const;
+export const SERVER_FEATURES = [
+  'computer',
+  'phone',
+  'rooms',
+  'routines',
+  'dashboards',
+  'mcp-apps',
+  TRANSFER_FEATURE,
+] as const;
 export type ServerFeature = (typeof SERVER_FEATURES)[number];
 
 const FeatureName = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);

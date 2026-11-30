@@ -1,4 +1,4 @@
-import type { Tunnel } from '@leafbot/client/tunnel';
+import type { Tunnel, TunnelFetchInit } from '@leafbot/client/tunnel';
 import { create } from 'zustand';
 
 /**
@@ -52,10 +52,11 @@ export function viaAccount(): boolean {
 }
 
 /** A request to a path on this page's server, by whichever way the page reaches it. */
-export function serverFetch(path: string, init: RequestInit = {}): Promise<Response> {
+export function serverFetch(path: string, init: TunnelFetchInit = {}): Promise<Response> {
   const tunnel = currentTunnel();
   if (tunnel) return tunnel.fetch(path, init);
-  return fetch(path, { credentials: 'same-origin', ...init });
+  const { onUpload: _onUpload, ...plain } = init;
+  return fetch(path, { credentials: 'same-origin', ...plain });
 }
 
 /**
