@@ -525,6 +525,23 @@ describe('wallState', () => {
     ).toBe('blocked');
     expect(wallState(look({ text: 'Incapsula incident ID: 1234' }))).toBe('blocked');
     expect(wallState(look({ title: 'Access Denied', text: 'Reference #18.abc123' }))).toBe('blocked');
+    expect(wallState(look({ status: 403, title: 'Forbidden', text: 'Not here' }))).toBe('blocked');
+    expect(wallState(look({ status: 403, text: 'Nothing for you here' }))).toBe('blocked');
+  });
+
+  it('reads a check that comes with a 403 as the check, not as a refusal', () => {
+    // A held-down card, a waiting page and a box are all served with a 403 while they stand.
+    const held = { title: 'Access to this page has been denied', markers: ['hold'] };
+    expect(
+      wallState(look({ ...held, status: 403, text: 'Bağlantınız kontrol ediliyor... Basılı Tut' })),
+    ).toBe('check');
+    expect(wallState(look({ status: 403, title: 'Just a moment...', markers: ['waiting'] }))).toBe(
+      'checking',
+    );
+    expect(wallState(look({ status: 403, markers: ['tickBox'], text: 'Verify you are human' }))).toBe(
+      'check',
+    );
+    expect(wallState(look({ status: 403, text: 'Bağlantınız kontrol ediliyor...' }))).toBe('checking');
   });
 
   it('leaves ordinary pages alone, a long form with a reCAPTCHA at its foot too', () => {
