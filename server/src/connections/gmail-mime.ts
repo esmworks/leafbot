@@ -25,6 +25,8 @@ export interface Mail {
   /** The Message-ID this mail answers, and the chain before it, so mail apps thread it. */
   inReplyTo?: string;
   references?: string;
+  /** Further headers, each name and value already checked to hold no line break. */
+  headers?: Record<string, string>;
 }
 
 /** A header's text: kept as is when plain ASCII, else encoded the way mail headers carry UTF-8. */
@@ -103,6 +105,7 @@ export function mimeMessage(m: Mail, boundary: string): string {
     ...(m.subject ? [`Subject: ${headerText(m.subject)}`] : []),
     ...(m.inReplyTo ? [`In-Reply-To: ${m.inReplyTo}`] : []),
     ...(m.references ? [`References: ${m.references}`] : []),
+    ...Object.entries(m.headers ?? {}).map(([k, v]) => `${k}: ${v}`),
     'MIME-Version: 1.0',
   ];
   let body =

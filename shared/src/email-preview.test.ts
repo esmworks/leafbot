@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emailPreview } from './email-preview';
+import { applyMailCardEdits, emailPreview } from './email-preview';
 
 describe('emailPreview', () => {
   it('reads a new mail with its recipients, subject, text and signature', () => {
@@ -85,5 +85,48 @@ describe('emailPreview', () => {
     expect(emailPreview('mcp__leafbot__send_message', { to: ['a@example.com'] })).toBeNull();
     expect(emailPreview('send_message', { to: ['a@example.com'] })).toBeNull();
     expect(emailPreview('mcp__gmail__reply', { body: 'Tamam' })).toBeNull();
+  });
+});
+
+describe('applyMailCardEdits', () => {
+  const send = { to: ['a@example.com'], body: 'Selam', includeSignature: true };
+
+  it('puts the signature, sender and copies the person chose into the call', () => {
+    expect(
+      applyMailCardEdits('mcp__gmail__send_message', send, {
+        includeSignature: false,
+        from: 'destek@example.com',
+        separateCopies: true,
+      }),
+    ).toEqual({
+      to: ['a@example.com'],
+      body: 'Selam',
+      includeSignature: false,
+      from: 'destek@example.com',
+      separateCopies: true,
+    });
+  });
+
+  it('changes nothing when the person left the card as it was', () => {
+    expect(applyMailCardEdits('mcp__gmail__send_message', send, { includeSignature: true })).toBeUndefined();
+  });
+
+  it('sends a draft as it is and ignores tools that are not this server’s mail tools', () => {
+    expect(
+      applyMailCardEdits('mcp__gmail__send_message', { draftId: 'd1' }, { from: 'x@example.com' }),
+    ).toBeUndefined();
+    expect(applyMailCardEdits('mcp__outlook__send_mail', send, { from: 'x@example.com' })).toBeUndefined();
+  });
+
+  it('takes separate copies only on a new mail, not on a reply', () => {
+    expect(
+      applyMailCardEdits('mcp__gmail__reply', { messageId: 'm1', body: 'x' }, { separateCopies: true }),
+    ).toBeUndefined();
+  });
+
+  it('reads the sender and the copies back for the card', () => {
+    expect(
+      emailPreview('mcp__gmail__send_message', { ...send, from: 'destek@example.com', separateCopies: true }),
+    ).toMatchObject({ from: 'destek@example.com', separateCopies: true });
   });
 });

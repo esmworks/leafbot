@@ -84,6 +84,7 @@ import { ThreadService } from './threads';
 import { UsageService } from './usage';
 import { BotApi } from './bot-api';
 import { VaultService } from './vault';
+import { MailSuppressions } from './mail-suppressions';
 import { PasswordManagerService } from './password-managers';
 import { PaymentCardService } from './payment-cards';
 import { ContactDetailsService } from './contact-details';
@@ -98,6 +99,7 @@ export class Services {
   readonly changes: TurnChangeService;
   readonly instructionDocs: InstructionDocService;
   readonly vault: VaultService;
+  readonly mailSuppressions: MailSuppressions;
   readonly passwordManagers: PasswordManagerService;
   readonly cards: PaymentCardService;
   readonly contacts: ContactDetailsService;
@@ -195,7 +197,8 @@ export class Services {
     this.accounts = new AiAccountService(ctx, this.vault);
     this.remoteServers = new RemoteServerService(ctx, this.vault);
     this.claudeAuth = new ClaudeAuthService(this.accounts);
-    this.connections = new ConnectionService(ctx, this.vault);
+    this.mailSuppressions = new MailSuppressions(ctx, this.vault);
+    this.connections = new ConnectionService(ctx, this.vault, this.mailSuppressions);
     this.approvals = new ApprovalService(ctx, this.vault, this.threads);
     this.actions = new ActionService(ctx);
     this.changes = new TurnChangeService(ctx, this);

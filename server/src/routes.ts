@@ -175,6 +175,7 @@ import { toolPermName, type AccountStatus, type ModelTest } from './engine/types
 import type { Services } from './services';
 import { clientMetadata, clientMetadataUrlFor, OAUTH_CLIENT_PATH } from './connections/client';
 import { OAUTH_CALLBACK_PATH, oauthRedirectUrl } from './services/connections';
+import { UNSUBSCRIBE_PATH } from './services/mail-suppressions';
 import { fetchSkillFile, privateHost } from './services/skill-link';
 import { readGrokLink } from './services/grok-link';
 import { grokBotNames } from './services/grok-chat';
@@ -2763,6 +2764,33 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
         ),
       );
   });
+
+  // A mail program's one-click unsubscribe posts a form; the answer does not depend on its fields.
+  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) =>
+    done(null, body),
+  );
+  // The link at the end of a mailing, and the button a mail program shows for its List-Unsubscribe
+  // header. It only records that this address wants no more of that sender's mailings, and says so in
+  // a plain page: no list of anything is shown. The signed token says whose opt-out it is.
+  const unsubscribe = async (req: FastifyRequest, reply: FastifyReply) => {
+    const who = s.mailSuppressions.open(z.object({ token: z.string().max(600) }).parse(req.params).token);
+    const t = await s.settings.translator();
+    if (who) await s.mailSuppressions.recordUnsubscribe(who.scope, who.address);
+    return reply
+      .code(who ? 200 : 400)
+      .header('content-type', 'text/html; charset=utf-8')
+      .header('content-security-policy', PLAIN_PAGE_POLICY)
+      .header('cache-control', 'no-store')
+      .send(
+        callbackPage(
+          t('mail.unsubscribe.title'),
+          t(who ? 'mail.unsubscribe.done' : 'mail.unsubscribe.invalid'),
+          who ? t('mail.unsubscribe.doneHint') : '',
+        ),
+      );
+  };
+  app.get(`${UNSUBSCRIBE_PATH}/:token`, unsubscribe);
+  app.post(`${UNSUBSCRIBE_PATH}/:token`, unsubscribe);
 
   // Password vault: sign-ins are listed without their passwords.
   // Model services besides the bots' own: embeddings for memory search, speech in and out.

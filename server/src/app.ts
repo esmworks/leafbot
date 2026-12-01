@@ -70,6 +70,7 @@ import { TEAMS_PATH } from './channels/teams';
 import { EMAIL_INBOUND_PATH, registerRoutes, WEBHOOK_PATH } from './routes';
 import { MOVE_HOOK_PATH } from './services/grok-move';
 import { OAUTH_CALLBACK_PATH } from './services/connections';
+import { UNSUBSCRIBE_PATH } from './services/mail-suppressions';
 import { githubAuthorLookup, type GitAuthorLookup } from './services/github-author';
 import { dropAllClients, OAUTH_CLIENT_PATH, setToolCallTimeout } from './connections/client';
 import { Services } from './services';
@@ -180,6 +181,8 @@ const TUNNEL_REFUSED = new Set([
 const openRoute = (route: string) =>
   PUBLIC_API.has(route) ||
   route.startsWith(`${WEBHOOK_PATH}/`) ||
+  // The unsubscribe link of a mailing; the token in it is signed, and the route only records an opt-out.
+  route.startsWith(`${UNSUBSCRIBE_PATH}/`) ||
   // Grok Bot sending bots over the move link, which checks the link's key itself.
   route.startsWith(`${MOVE_HOOK_PATH}/`);
 

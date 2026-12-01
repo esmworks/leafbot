@@ -2101,6 +2101,26 @@ export const emailAddresses = pgTable('email_addresses', {
   createdAt: created(),
 });
 
+/**
+ * Addresses mail is not to be sent to again: ones that bounced for good (a bounce notice with a 5.x.x
+ * status; `scope` is empty because the address is bad whoever writes to it) and ones that asked to
+ * stop receiving a sender's mailings (`scope` is that sender's connection).
+ */
+export const mailSuppressions = pgTable(
+  'mail_suppressions',
+  {
+    id: text('id').primaryKey(),
+    /** Lowercase. */
+    address: text('address').notNull(),
+    reason: text('reason', { enum: ['bounce', 'unsubscribe'] }).notNull(),
+    scope: text('scope').notNull().default(''),
+    /** For a bounce, the status and the receiving server's words. */
+    detail: text('detail'),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex('mail_suppressions_key').on(t.address, t.reason, t.scope)],
+);
+
 /** Mail that arrived at a bot's address: its inbox, which the bot reads when it needs to. */
 export const emails = pgTable(
   'emails',

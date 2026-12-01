@@ -252,6 +252,11 @@ const tr = {
   'error.connectionSignInExpired': 'Bu oturum açma isteğinin süresi doldu; uygulamadan yeniden deneyin',
   'error.connectionSignInRefused': 'Servis oturum açmayı reddetti {message}',
   'connection.unavailable': '{name} bağlantısı şu an kullanılamıyor (oturum kapalı ya da kaldırıldı).',
+  'mail.unsubscribe.title': 'Abonelikten çık',
+  'mail.unsubscribe.done': 'Abonelikten çıktınız.',
+  'mail.unsubscribe.doneHint':
+    'Bu göndericiden bir daha toplu posta almayacaksınız. Bu sayfayı kapatabilirsiniz.',
+  'mail.unsubscribe.invalid': 'Bu abonelik bağlantısı geçerli değil.',
   'connection.signedOutCall':
     '{name} bağlantısının oturumu kapanmış. Kullanıcıdan Ayarlar → Bağlantılar bölümünde yeniden oturum açmasını iste.',
   'connection.signedOutCard':
@@ -3346,6 +3351,10 @@ const en: Catalog<ServerKey> = {
   'error.connectionSignInExpired': 'This sign-in request has expired; try again from the app',
   'error.connectionSignInRefused': 'The service refused the sign-in {message}',
   'connection.unavailable': 'The {name} connection is not available right now (signed out or removed).',
+  'mail.unsubscribe.title': 'Unsubscribe',
+  'mail.unsubscribe.done': 'You are unsubscribed.',
+  'mail.unsubscribe.doneHint': 'You will not get more mailings from this sender. You can close this page.',
+  'mail.unsubscribe.invalid': 'This unsubscribe link is not valid.',
   'connection.signedOutCall':
     'The {name} connection is signed out. Ask the person to sign in again in Settings → Connections.',
   'connection.signedOutCard':

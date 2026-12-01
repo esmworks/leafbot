@@ -59,6 +59,7 @@ import {
 } from '../connections/mail';
 import { runXTool, withXTools } from '../connections/x';
 import { inlinePictures } from '../connections/mail-signature';
+import type { MailSuppressions } from './mail-suppressions';
 import type { Ctx } from '../context';
 import { schema } from '../db';
 import type { StoredConnectionTool } from '../db/schema';
@@ -303,6 +304,8 @@ export class ConnectionService {
   constructor(
     private ctx: Ctx,
     private vault: VaultService,
+    /** Who may not be mailed again; absent where nothing sends mailings (tests of other things). */
+    private suppressions?: MailSuppressions,
   ) {
     // A server that says its tools changed has them listed again, so the bots see the new list.
     onToolsChanged((id) => void this.refresh(id).catch(() => undefined));
@@ -341,7 +344,17 @@ export class ConnectionService {
         this.target(row),
         AbortSignal.timeout(this.ctx.config.mcpCallTimeoutMs),
       );
-      const value = found.signature ? { ...found, signature: await inlinePictures(found.signature) } : found;
+      const value: MailSender = {
+        ...found,
+        signature: found.signature ? await inlinePictures(found.signature) : null,
+        // Each alias's own signature shows on the card when the person picks that address.
+        aliases: await Promise.all(
+          (found.aliases ?? []).map(async (x) => ({
+            address: x.address,
+            signature: x.signature ? await inlinePictures(x.signature) : null,
+          })),
+        ),
+      };
       this.senders.set(id, { at: Date.now(), value });
       return value;
     } catch (err) {
@@ -361,8 +374,12 @@ export class ConnectionService {
       .from(schema.connections);
     let settled = 0;
     for (const r of rows) {
-      if (!isGmailMcp(r.url)) continue;
-      const tools = gmailToolsNow(r.url, r.tools);
+      const mail = isMailUrl(r.url);
+      if (!mail && !isGmailMcp(r.url)) continue;
+      // A mail account never signed in has no tools to bring up to date.
+      if (mail && !r.tools.length) continue;
+      // A mail account's tools are this server's own, so a new input reaches it here too.
+      const tools = mail ? mailTools(r.tools) : gmailToolsNow(r.url, r.tools);
       // The database gives each tool's keys back in its own order: compared by content.
       if (isDeepStrictEqual(tools, r.tools)) continue;
       await this.ctx.db.update(schema.connections).set({ tools }).where(eq(schema.connections.id, r.id));
@@ -1599,11 +1616,17 @@ export class ConnectionService {
         try {
           const result =
             tool.local === 'mail'
-              ? await runMailTool(this.mailTarget(current), tool.name, args, signal, { saveFile: keepFile })
+              ? await runMailTool(this.mailTarget(current), tool.name, args, signal, {
+                  saveFile: keepFile,
+                  mailing: this.suppressions?.mailing(current.id),
+                })
               : tool.local === 'x'
                 ? await runXTool(this.target(current), tool.name, args, signal, { openFile })
                 : tool.local
-                  ? await runGmailTool(this.target(current), tool.name, args, signal, { saveFile: keepFile })
+                  ? await runGmailTool(this.target(current), tool.name, args, signal, {
+                      saveFile: keepFile,
+                      mailing: this.suppressions?.mailing(current.id),
+                    })
                   : serviceText(
                       current,
                       await callTool(

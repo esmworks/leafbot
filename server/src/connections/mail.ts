@@ -41,6 +41,15 @@ import {
   type Mail,
   type MailFile,
 } from './gmail-mime';
+import {
+  MailingRefused,
+  mailingIssues,
+  separateCopiesSchema,
+  sendMailing,
+  unsubscribeHeaders,
+  withUnsubscribe,
+} from './mailing';
+import type { MailingContext } from '../services/mail-suppressions';
 
 /**
  * The tools of a mail account reached over IMAP (reading, moving, flagging) and SMTP (sending),
@@ -136,13 +145,19 @@ export const MailSendInput = z
     htmlBody: text.optional(),
     attachments: attachments.optional(),
     includeSignature: z.boolean().optional(),
+    separateCopies: z.boolean().optional(),
     replyToMessageId: id.optional(),
   })
   .strict()
   .refine(
     (m) => m.body !== undefined || m.htmlBody !== undefined || !!m.attachments?.length,
     'body or htmlBody is required',
-  );
+  )
+  .superRefine((m, ctx) => {
+    for (const message of mailingIssues({ ...m, reply: !!m.replyToMessageId })) {
+      ctx.addIssue({ code: 'custom', message });
+    }
+  });
 
 export const MailReplyInput = z
   .object({
@@ -759,6 +774,8 @@ const flagsOf = (flags: Set<string> | undefined) => ({
 export interface MailToolContext {
   /** Keeps a file in the conversation's folder; absent where there is no conversation. */
   saveFile?: (name: string, data: Buffer) => Promise<string>;
+  /** The list of addresses a mailing skips, and the unsubscribe link it carries. */
+  mailing?: MailingContext;
 }
 
 type Run = (
@@ -947,7 +964,7 @@ async function markAnswered(c: ImapFlow, ref: MailRef) {
   }).catch(() => undefined);
 }
 
-const sendMessage: Run = (t, args, _ctx, signal) => {
+const sendMessage: Run = (t, args, ctx, signal) => {
   const m = parse(MailSendInput, args);
   const files = filesOf(m.attachments);
   checkSize(files);
@@ -961,6 +978,33 @@ const sendMessage: Run = (t, args, _ctx, signal) => {
       subject ??= replySubject(oneLineOf(parsed.subject));
     }
     const body = signed({ text: m.body, html: m.htmlBody }, t.settings, m.includeSignature);
+    if (m.separateCopies) {
+      // One copy per recipient, each with the opt-out link and headers; a reply was refused with it.
+      return sendMailing({
+        to: m.to,
+        mailing: ctx.mailing,
+        signal,
+        send: async (address, url) => {
+          const one = await deliver(
+            c,
+            t,
+            {
+              to: [address],
+              subject,
+              ...withUnsubscribe(body, url),
+              files,
+              headers: unsubscribeHeaders(url),
+            },
+            signal,
+          );
+          if (one.sent !== true)
+            throw new StepError('sending', String(one.note ?? 'the server may not have taken it'));
+          return { id: one.messageId };
+        },
+        describe: (err) =>
+          err instanceof StepError ? `${err.step}: ${err.said}`.slice(0, 300) : String(err),
+      });
+    }
     const out = await deliver(
       c,
       t,
@@ -1261,6 +1305,7 @@ const TOOLS: LocalTool[] = [
         htmlBody: htmlSchema,
         attachments: attachmentsSchema,
         includeSignature: signatureSchema,
+        separateCopies: separateCopiesSchema,
         replyToMessageId: messageIdSchema('The mail this one answers, in its conversation'),
       },
       ['to'],
@@ -1415,7 +1460,9 @@ export async function runMailTool(
     const out = await tool.run(t, args, ctx, signal);
     return { content: [{ type: 'text', text: JSON.stringify(out) }] };
   } catch (err) {
-    if (err instanceof InputError) return fail(`Nothing was done: ${err.message}`);
+    if (err instanceof InputError || err instanceof MailingRefused) {
+      return fail(`Nothing was done: ${err.message}`);
+    }
     if (err instanceof StepError) {
       const outcome = tool.kind === 'read' ? '' : ', so nothing was sent or changed at that step';
       return fail(`The mail server refused ${err.step}${outcome}: ${err.said.slice(0, 2000)}`);

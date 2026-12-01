@@ -601,6 +601,8 @@ type Outcome = {
   via?: string;
   /** The person allowed this bot's free commands on that server in this conversation for a while. */
   forChat?: boolean;
+  /** What the person changed on a mail's card before sending it (see `ApprovalDecision.mail`). */
+  mail?: NonNullable<ApprovalDecision['mail']>;
 };
 
 interface Waiter {
@@ -1052,6 +1054,12 @@ export class ApprovalService {
       ...(login && { login }),
       ...(opts.via && { via: opts.via.name }),
       ...(forChat && { forChat: true }),
+      // Edits count only on the person's own yes to a tool card, not a manager's and not a second key's.
+      ...(d.mail &&
+        status === 'allowed' &&
+        current.kind === 'tool' &&
+        !opts.via &&
+        !twoKeys && { mail: d.mail }),
     });
     this.waiters.delete(id);
     if (remembered && !command) await this.allowAllWaiting(stored.botId, id, by, !!narrow);
@@ -1414,6 +1422,12 @@ export class ApprovalService {
     } catch {
       return null;
     }
+  }
+
+  /** Keeps what went out on a card the person changed before sending, so the answered card shows it. */
+  async keepInput(id: string, input: Record<string, unknown>): Promise<void> {
+    await this.ctx.db.update(schema.approvals).set({ input }).where(eq(schema.approvals.id, id));
+    this.ctx.bus.refresh({ scope: 'approvals' });
   }
 
   toAnswer(

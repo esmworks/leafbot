@@ -177,7 +177,7 @@ describe('GmailSendInput', () => {
     expect(takes({ ...ok, subject: 'Hi\r\nBcc: x@example.com' })).toBe(false);
     expect(takes({ ...ok, to: ['a@example.com\r\nBcc: x@example.com'] })).toBe(false);
     expect(takes({ ...ok, to: ['Ad <a@example.com>'] })).toBe(false);
-    expect(takes({ ...ok, from: 'x@example.com' })).toBe(false);
+    expect(takes({ ...ok, sender: 'x@example.com' })).toBe(false);
     expect(takes({ draftId: 'r-1', to: ['a@example.com'] })).toBe(false);
     expect(takes({ ...ok, replyThreadId: '../labels' })).toBe(false);
     expect(takes({ ...ok, attachments: [{ content: 'x', mimeType: 'text/plain\r\nX: y' }] })).toBe(false);
@@ -633,13 +633,96 @@ describe('gmailSender', () => {
         ],
       },
     });
-    expect(await gmailSender(target)).toEqual({ address: 'ben@example.com', signature: '<b>Erhan</b>' });
+    expect(await gmailSender(target)).toEqual({
+      address: 'ben@example.com',
+      signature: '<b>Erhan</b>',
+      aliases: [
+        { address: 'alias@example.com', signature: 'x' },
+        { address: 'ben@example.com', signature: '<b>Erhan</b>' },
+      ],
+    });
     gmail({
       'GET /settings/sendAs': {
         sendAs: [{ sendAsEmail: 'ben@example.com', isDefault: true, signature: ' ' }],
       },
     });
-    expect(await gmailSender(target)).toEqual({ address: 'ben@example.com', signature: null });
+    expect(await gmailSender(target)).toEqual({
+      address: 'ben@example.com',
+      signature: null,
+      aliases: [{ address: 'ben@example.com', signature: null }],
+    });
+  });
+
+  it('leaves out an address that still waits for its owner to confirm it', async () => {
+    gmail({
+      'GET /settings/sendAs': {
+        sendAs: [
+          { sendAsEmail: 'ben@example.com', isDefault: true },
+          { sendAsEmail: 'yeni@example.com', verificationStatus: 'pending' },
+          { sendAsEmail: 'tamam@example.com', verificationStatus: 'accepted' },
+        ],
+      },
+    });
+    expect((await gmailSender(target)).aliases?.map((a) => a.address)).toEqual([
+      'ben@example.com',
+      'tamam@example.com',
+    ]);
+  });
+});
+
+/** Every base64 body in a mail, decoded, so what the recipient reads can be searched. */
+const readable = (mime: string) =>
+  [...mime.matchAll(/base64\r\n\r\n([A-Za-z0-9+/=\r\n]+)/g)]
+    .map((m) => Buffer.from(m[1]!.replace(/\s/g, ''), 'base64').toString())
+    .join('\n');
+
+describe('sending from a send-as address', () => {
+  const account = {
+    'GET /settings/sendAs': {
+      sendAs: [
+        { sendAsEmail: 'ben@example.com', isDefault: true, signature: '<b>Ben</b>' },
+        { sendAsEmail: 'destek@example.com', signature: '<i>Destek</i>' },
+        { sendAsEmail: 'bekleyen@example.com', verificationStatus: 'pending' },
+      ],
+    },
+    'POST /messages/send': { id: 'm1', threadId: 't1' },
+  };
+
+  it("sends from a confirmed address with that address's own signature", async () => {
+    const calls = gmail(account);
+    const r = await run('send_message', {
+      to: ['a@example.com'],
+      body: 'Selam',
+      from: 'Destek@Example.com',
+      includeSignature: true,
+    });
+    expect(r.isError).toBeUndefined();
+    const { mime } = sentMail(calls.at(-1)!);
+    expect(mime).toContain('From: destek@example.com');
+    expect(readable(mime)).toContain('<i>Destek</i>');
+    expect(readable(mime)).not.toContain('<b>Ben</b>');
+  });
+
+  it("refuses an address that is not the account's, or not confirmed, before anything goes out", async () => {
+    for (const from of ['baska@example.com', 'bekleyen@example.com']) {
+      const calls = gmail(account);
+      const r = await run('send_message', { to: ['a@example.com'], body: 'Selam', from });
+      expect(r.isError).toBe(true);
+      expect(textOf(r)).toContain('destek@example.com');
+      expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    }
+  });
+
+  it('adds no From line for the default address', async () => {
+    const calls = gmail(account);
+    await run('send_message', { to: ['a@example.com'], body: 'Selam', from: 'ben@example.com' });
+    expect(sentMail(calls.at(-1)!).mime).not.toContain('From:');
+  });
+
+  it('leaves the signature off unless asked for it', async () => {
+    const calls = gmail(account);
+    await run('send_message', { to: ['a@example.com'], body: 'Selam' });
+    expect(readable(sentMail(calls.at(-1)!).mime)).not.toContain('Ben');
   });
 });
 

@@ -18,6 +18,7 @@ import {
   PERSON_BROWSER,
   PERSON_COMPUTER,
   PERSON_PHONE,
+  applyMailCardEdits,
 } from '@leafbot/shared';
 import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { Ctx } from '../context';
@@ -2421,11 +2422,22 @@ export class TurnManager {
       this.emitState(thread.id, bot.id);
       const answer = approvals.toAnswer(result, t);
       if (onMac && answer.behavior === 'allow' && result.approvalId) macApproval = result.approvalId;
+      // A mail the person changed on its card (the signature, the sender, separate copies) goes out
+      // as changed; the card keeps what went.
+      let edited: Record<string, unknown> | undefined;
+      if (answer.behavior === 'allow' && result.mail && appTool?.mail && result.approvalId) {
+        edited = applyMailCardEdits(ask.toolName, ask.input, result.mail);
+        if (edited) await approvals.keepInput(result.approvalId, edited).catch(() => undefined);
+      }
       if (answer.behavior === 'allow') prep?.onYes?.();
       if (onPhone && answer.behavior === 'allow' && result.approvalId) phoneApproval = result.approvalId;
       if (onChrome && answer.behavior === 'allow' && result.approvalId) chromeApproval = result.approvalId;
       return answer.behavior === 'allow'
-        ? { ...answer, let: { how: 'card', approvalId: result.approvalId } }
+        ? {
+            ...answer,
+            ...(edited && { updatedInput: edited }),
+            let: { how: 'card', approvalId: result.approvalId },
+          }
         : answer;
     };
 

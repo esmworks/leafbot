@@ -18,6 +18,10 @@ export interface EmailPreview {
   replyAll: boolean;
   /** The account's own signature is added when it goes. */
   signature: boolean;
+  /** The send-as address the mail goes from, when the bot named one; the account's default otherwise. */
+  from: string | null;
+  /** Each recipient gets a separate copy with a way to unsubscribe, instead of one mail to all. */
+  separateCopies: boolean;
   /** The names of the files it carries. */
   attachments: string[];
   /** An existing draft is sent as it is; the bot gave no content of its own. */
@@ -32,7 +36,12 @@ export interface EmailPreview {
 export interface MailSender {
   address: string | null;
   signature: string | null;
+  /** Every address the account may send as, each with its own signature (HTML); only for Gmail. */
+  aliases?: { address: string; signature: string | null }[];
 }
+
+/** The tools of a mail connection whose card lets the person change the mail's sender, signature and copies. */
+export const CARD_EDITABLE_MAIL_TOOLS = ['send_message', 'reply', 'forward'] as const;
 
 /** Tool names mail services use, by what they do. A tool is read as mail only when its input looks like one too. */
 const KINDS: [RegExp, EmailKind][] = [
@@ -100,6 +109,8 @@ export function emailPreview(toolName: string, input: Record<string, unknown>): 
     html: str(input.htmlBody) ?? str(input.html) ?? str(input.bodyHtml),
     replyAll: input.replyAll === true || parts.tool === 'reply_all',
     signature: input.includeSignature === true,
+    from: str(input.from),
+    separateCopies: input.separateCopies === true,
     attachments: files.map((f: unknown) =>
       f && typeof f === 'object'
         ? (str((f as Record<string, unknown>).filename) ?? str((f as Record<string, unknown>).name) ?? '')
@@ -112,4 +123,37 @@ export function emailPreview(toolName: string, input: Record<string, unknown>): 
       !!(str(input.replyToMessageId) ?? str(input.replyThreadId) ?? str(input.threadId)),
     raw: rawInput(input),
   };
+}
+
+/** What a person may change on a mail's card (see `ApprovalDecision.mail`). */
+export interface MailCardEdits {
+  includeSignature?: boolean;
+  from?: string;
+  separateCopies?: boolean;
+}
+
+/**
+ * The tool's input with the person's changes from the card put in, or undefined when nothing
+ * changes or the call is not one the card may change: a draft is sent as it is, and only the tools
+ * this server runs for a mail account (see `CARD_EDITABLE_MAIL_TOOLS`) take the extra fields.
+ */
+export function applyMailCardEdits(
+  toolName: string,
+  input: Record<string, unknown>,
+  edits: MailCardEdits,
+): Record<string, unknown> | undefined {
+  const tool = connectionToolParts(toolName)?.tool;
+  if (!tool || !(CARD_EDITABLE_MAIL_TOOLS as readonly string[]).includes(tool)) return undefined;
+  if (str(input.draftId)) return undefined;
+  const next = { ...input };
+  if (typeof edits.includeSignature === 'boolean') next.includeSignature = edits.includeSignature;
+  if (edits.from !== undefined) {
+    if (edits.from) next.from = edits.from;
+    else delete next.from;
+  }
+  if (typeof edits.separateCopies === 'boolean' && tool === 'send_message') {
+    if (edits.separateCopies) next.separateCopies = true;
+    else delete next.separateCopies;
+  }
+  return JSON.stringify(next) === JSON.stringify(input) ? undefined : next;
 }

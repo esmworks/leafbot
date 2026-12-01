@@ -20,6 +20,15 @@ import {
   type Mail,
   type MailFile,
 } from './gmail-mime';
+import {
+  MailingRefused,
+  mailingIssues,
+  separateCopiesSchema,
+  sendMailing,
+  unsubscribeHeaders,
+  withUnsubscribe,
+} from './mailing';
+import type { MailingContext } from '../services/mail-suppressions';
 
 /**
  * The Gmail tools a Gmail connection's MCP server does not list: sending and changing mail, and
@@ -94,6 +103,8 @@ export const GmailSendInput = z
     htmlBody: text.optional(),
     attachments: attachments.optional(),
     includeSignature: z.boolean().optional(),
+    from: address.optional(),
+    separateCopies: z.boolean().optional(),
     replyThreadId: gmailId.optional(),
     replyToMessageId: gmailId.optional(),
     draftId: gmailId.optional(),
@@ -111,6 +122,7 @@ export const GmailSendInput = z
       issue('body or htmlBody is required');
     }
     if (m.replyThreadId && m.replyToMessageId) issue('give replyThreadId or replyToMessageId, not both');
+    for (const i of mailingIssues({ ...m, reply: !!(m.replyThreadId || m.replyToMessageId) })) issue(i);
   });
 
 export const GmailReplyInput = z
@@ -123,6 +135,7 @@ export const GmailReplyInput = z
     htmlBody: text.optional(),
     replyAll: z.boolean().optional(),
     includeSignature: z.boolean().optional(),
+    from: address.optional(),
     attachments: attachments.optional(),
   })
   .strict()
@@ -137,6 +150,7 @@ export const GmailForwardInput = z
     forwardText: text.optional(),
     htmlBody: text.optional(),
     includeSignature: z.boolean().optional(),
+    from: address.optional(),
     attachments: attachments.optional(),
   })
   .strict()
@@ -308,10 +322,24 @@ class Gmail {
     });
   }
 
-  /** The account's addresses, and the one Gmail sends from by default with its signature. */
-  async sendAs(): Promise<{ addresses: Set<string>; address: string | null; signature: string }> {
+  /**
+   * The account's addresses, and the one Gmail sends from by default with its signature. `aliases`
+   * are the addresses it may send from: Gmail marks one that still waits for its owner's
+   * confirmation `pending`, and it cannot be sent from yet.
+   */
+  async sendAs(): Promise<{
+    addresses: Set<string>;
+    address: string | null;
+    signature: string;
+    aliases: { address: string; signature: string; isDefault: boolean }[];
+  }> {
     const r = await this.get<{
-      sendAs?: { sendAsEmail?: string; isDefault?: boolean; signature?: string }[];
+      sendAs?: {
+        sendAsEmail?: string;
+        isDefault?: boolean;
+        signature?: string;
+        verificationStatus?: string;
+      }[];
     }>('/settings/sendAs');
     const list = r.sendAs ?? [];
     const main = list.find((s) => s.isDefault) ?? list[0];
@@ -319,6 +347,14 @@ class Gmail {
       addresses: new Set(list.map((s) => (s.sendAsEmail ?? '').toLowerCase()).filter(Boolean)),
       address: main?.sendAsEmail ?? null,
       signature: main?.signature ?? '',
+      aliases: list
+        // The primary address carries no status; an alias is usable once it is accepted.
+        .filter((s) => s.sendAsEmail && (!s.verificationStatus || s.verificationStatus === 'accepted'))
+        .map((s) => ({
+          address: s.sendAsEmail!,
+          signature: s.signature ?? '',
+          isDefault: s === main,
+        })),
     };
   }
 
@@ -426,6 +462,10 @@ export interface GmailToolContext {
    * its path; absent where there is no conversation to keep it in.
    */
   saveFile?: (name: string, data: Buffer) => Promise<string>;
+  /** The list of addresses a mailing skips, and the unsubscribe link it carries. */
+  mailing?: MailingContext;
+  /** Stops a mailing between two copies. */
+  signal?: AbortSignal;
 }
 
 type Run = (
@@ -455,7 +495,28 @@ function parse<S extends z.ZodTypeAny>(schema: S, args: Record<string, unknown>)
   return parsed.data as z.infer<S>;
 }
 
-const sendMessage: Run = async (gmail, args) => {
+/**
+ * The address a mail goes from and the signature that goes with it: the account's default when the
+ * mail names no `from`, else the send-as address of that name. An address that is not the account's
+ * own, or not yet confirmed, stops the mail: this is checked here, at send time, because a card the
+ * person allowed for good never shows it again.
+ */
+function senderFor(
+  me: { signature: string; aliases: { address: string; signature: string; isDefault: boolean }[] },
+  from: string | undefined,
+): { from?: string; signature: string } {
+  if (!from) return { signature: me.signature };
+  const alias = me.aliases.find((a) => a.address.toLowerCase() === from.toLowerCase());
+  if (!alias) {
+    throw new InputError(
+      `from must be one of the account's confirmed send-as addresses: ${me.aliases.map((a) => a.address).join(', ') || 'none found'}`,
+    );
+  }
+  // The default address needs no From line of its own.
+  return { ...(!alias.isDefault && { from: alias.address }), signature: alias.signature };
+}
+
+const sendMessage: Run = async (gmail, args, ctx) => {
   const m = parse(GmailSendInput, args);
   if (m.draftId) {
     const sent = await step('sending the draft', () =>
@@ -493,11 +554,39 @@ const sendMessage: Run = async (gmail, args) => {
     subject ??= replySubject(oneLineOf(headerOf(last?.payload, 'Subject')));
   }
   let body: { text?: string; html?: string } = { text: m.body, html: m.htmlBody };
-  if (m.includeSignature) {
-    const { signature } = await step('reading the signature', () => gmail.sendAs());
-    body = withSignature(body, signature);
+  let sender: { from?: string; signature: string } = { signature: '' };
+  if (m.includeSignature || m.from) {
+    sender = senderFor(await step('reading the account', () => gmail.sendAs()), m.from);
+  }
+  if (m.includeSignature) body = withSignature(body, sender.signature);
+  if (m.separateCopies) {
+    // Each recipient's own mail, with the opt-out link and headers; threading was refused with it.
+    return sendMailing({
+      to: m.to!,
+      mailing: ctx.mailing,
+      signal: ctx.signal,
+      send: async (address, url) => {
+        const raw = mime({
+          ...(sender.from && { from: sender.from }),
+          to: [address],
+          subject,
+          ...withUnsubscribe(body, url),
+          files,
+          headers: unsubscribeHeaders(url),
+        });
+        const one = await step('sending', () =>
+          gmail.postMail<{ id?: string; threadId?: string }>('POST', '/messages/send', raw, (r) => ({
+            ...(r !== undefined && { raw: r }),
+          })),
+        );
+        return { id: one.id };
+      },
+      describe: (err) =>
+        err instanceof StepError ? `Gmail refused ${err.step} (HTTP ${err.refusal.status})` : String(err),
+    });
   }
   const raw = mime({
+    ...(sender.from && { from: sender.from }),
     to: m.to!,
     cc: m.cc,
     bcc: m.bcc,
@@ -538,8 +627,10 @@ const reply: Run = async (gmail, args) => {
   if (m.cc) cc = m.cc;
   if (!to.length) throw new InputError('the mail it answers names no one to reply to: give to');
   let body: { text?: string; html?: string } = { text: m.body, html: m.htmlBody };
-  if (m.includeSignature) body = withSignature(body, me.signature);
+  const sender = senderFor(me, m.from);
+  if (m.includeSignature) body = withSignature(body, sender.signature);
   const raw = mime({
+    ...(sender.from && { from: sender.from }),
     to,
     cc,
     bcc: m.bcc,
@@ -573,14 +664,16 @@ const forward: Run = async (gmail, args) => {
     checkSize([...added, ...carried]);
   }
   let note: { text?: string; html?: string } = { text: m.forwardText, html: m.htmlBody };
-  if (m.includeSignature) {
-    const { signature } = await step('reading the signature', () => gmail.sendAs());
-    note = withSignature(note, signature);
+  let sender: { from?: string; signature: string } = { signature: '' };
+  if (m.includeSignature || m.from) {
+    sender = senderFor(await step('reading the account', () => gmail.sendAs()), m.from);
   }
+  if (m.includeSignature) note = withSignature(note, sender.signature);
   const head = forwardHeader(original.payload);
   const noteText = note.text ?? (note.html !== undefined ? textFromHtml(note.html) : '');
   const noteHtml = note.html ?? htmlFromText(note.text ?? '');
   const raw = mime({
+    ...(sender.from && { from: sender.from }),
     to: m.to ?? [],
     cc: m.cc,
     bcc: m.bcc,
@@ -877,6 +970,12 @@ const signatureSchema = {
   description: "Add the account's Gmail signature at the end. Defaults to false.",
 };
 
+const fromSchema = {
+  type: 'string',
+  description:
+    "Send as this address instead of the account's default: one of the account's confirmed send-as addresses. Its own signature is used with includeSignature.",
+};
+
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({
   type: 'object',
   additionalProperties: false,
@@ -899,6 +998,8 @@ const TOOLS: LocalTool[] = [
       htmlBody: htmlSchema,
       attachments: attachmentsSchema,
       includeSignature: signatureSchema,
+      from: fromSchema,
+      separateCopies: separateCopiesSchema,
       replyThreadId: { type: 'string', description: 'The conversation to send the mail in.' },
       replyToMessageId: { type: 'string', description: 'The mail this one answers, in its conversation.' },
       draftId: { type: 'string', description: 'A draft to send as it is; give nothing else with it.' },
@@ -921,6 +1022,7 @@ const TOOLS: LocalTool[] = [
         cc: recipientsSchema('Replaces the carbon copy recipients.'),
         bcc: recipientsSchema('Blind carbon copy recipients.'),
         includeSignature: signatureSchema,
+        from: fromSchema,
         attachments: attachmentsSchema,
       },
       ['messageId'],
@@ -945,6 +1047,7 @@ const TOOLS: LocalTool[] = [
         },
         htmlBody: { type: 'string', description: 'The note above the forwarded mail, as HTML.' },
         includeSignature: signatureSchema,
+        from: fromSchema,
         attachments: attachmentsSchema,
       },
       ['messageId'],
@@ -1257,7 +1360,11 @@ export function toolKind(
 /** Who the account sends as, for the mail card: its default address and that address's signature. */
 export async function gmailSender(target: ClientTarget, signal?: AbortSignal): Promise<MailSender> {
   const s = await new Gmail(target, signal, false).sendAs();
-  return { address: s.address, signature: s.signature.trim() || null };
+  return {
+    address: s.address,
+    signature: s.signature.trim() || null,
+    aliases: s.aliases.map((a) => ({ address: a.address, signature: a.signature.trim() || null })),
+  };
 }
 
 /**
@@ -1289,10 +1396,12 @@ export async function runGmailTool(
   const tool = BY_NAME.get(name);
   if (!tool) return fail(`No such Gmail tool: ${name}`);
   try {
-    const out = await tool.run(new Gmail(target, signal), args, ctx);
+    const out = await tool.run(new Gmail(target, signal), args, { ...ctx, signal });
     return { content: [{ type: 'text', text: JSON.stringify(out) }] };
   } catch (err) {
-    if (err instanceof InputError) return fail(`Nothing was done: ${err.message}`);
+    if (err instanceof InputError || err instanceof MailingRefused) {
+      return fail(`Nothing was done: ${err.message}`);
+    }
     if (err instanceof StepError) {
       const g = err.refusal;
       const outcome = tool.kind === 'read' ? '' : ', so nothing was sent or changed';

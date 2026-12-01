@@ -1203,6 +1203,22 @@ export const ApprovalDecision = z.object({
    * which would give the bot full access.
    */
   forChat: z.boolean().optional(),
+  /**
+   * With allow, on a card for a mail this server sends through a connected account: what the person
+   * changed on the card before sending. Only these three fields can change, never the mail's text
+   * or recipients.
+   */
+  mail: z
+    .object({
+      /** The account's signature goes on (true) or is left off (false). */
+      includeSignature: z.boolean().optional(),
+      /** The send-as address the mail goes from; the server checks it against the account's own. */
+      from: z.string().trim().max(320).optional(),
+      /** One mail to many people goes as a separate copy to each. */
+      separateCopies: z.boolean().optional(),
+    })
+    .strict()
+    .optional(),
   /** For sign-in cards: what the server types into the site; the bot never sees the password. */
   login: z
     .object({
