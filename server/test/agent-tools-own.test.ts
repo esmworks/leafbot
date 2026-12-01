@@ -84,13 +84,18 @@ describe('Leaf Bot’un kendi kurduğu araçlar', () => {
   };
 
   let finishLogin: (r: { ok: boolean; error: string | null }) => void = () => {};
+  let cancelled = 0;
   const fakeLogin = (code: string | null = null): CodexLogin => {
     const done = new Promise<{ ok: boolean; error: string | null }>((r) => (finishLogin = r));
+    const finish = finishLogin;
     return {
       url: code ? 'https://auth.openai.com/device' : 'https://auth.openai.com/oauth?x=1',
       code,
       done,
-      cancel: () => finishLogin({ ok: false, error: null }),
+      cancel: () => {
+        cancelled++;
+        finish({ ok: false, error: null });
+      },
     };
   };
 
@@ -178,6 +183,8 @@ describe('Leaf Bot’un kendi kurduğu araçlar', () => {
     const remote = await s.signIn('codex', { local: false });
     expect(remote).toMatchObject({ opened: false, code: 'ABCD-1234' });
     expect(pages).toHaveLength(1);
+    // The browser's sign-in is ended, so its Codex does not wait on until it times out.
+    expect(cancelled).toBe(1);
 
     signed = true;
     finishLogin({ ok: true, error: null });
@@ -186,8 +193,11 @@ describe('Leaf Bot’un kendi kurduğu araçlar', () => {
     expect(after).toMatchObject({ signedIn: true, account: 'a@b.test', signOut: true });
     expect(after?.signingIn).toBeUndefined();
 
+    signed = false;
     await s.signOut('codex');
     expect(ran.some((r) => r[1] === 'logout')).toBe(true);
+    // What was kept of the account is read anew, not shown as still signed in.
+    expect((await s.state('codex'))?.signedIn).toBe(false);
 
     expect(await s.setModelHidden('codex', 'gpt-old', true)).toEqual(['gpt-old']);
     expect((await s.state('codex'))?.hiddenModels).toEqual(['gpt-old']);
