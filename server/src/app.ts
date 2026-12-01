@@ -1191,6 +1191,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   await begin('request recovery', () => services.jobs.recover());
   await begin('routine recovery', () => services.routines.recover());
   await begin('marker recount', () => services.jobs.recountMarkers());
+  await begin('connection tools', () => services.connections.settleStoredTools());
   services.routines.start();
   services.acpAgents.watch();
   services.followUps.start();

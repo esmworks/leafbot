@@ -1228,6 +1228,20 @@ export function withGmailTools(
 }
 
 /**
+ * A Gmail connection's stored tools as a refresh would leave them by this release's rules, without
+ * asking Gmail's server: the tools it listed last stay as they were, and this server's own are put
+ * in again. Tools are otherwise listed again only on Refresh or a new sign-in, so without this a
+ * change in which tools run here would not reach a connection set up before it.
+ */
+export function gmailToolsNow(url: string, stored: StoredConnectionTool[]): StoredConnectionTool[] {
+  return withGmailTools(
+    url,
+    stored.filter((t) => !t.local),
+    stored,
+  );
+}
+
+/**
  * Whether a connection's tool reads or changes, as the bot's turn treats it. A tool this server
  * adds that sends or changes mail is always a change, whatever the person set it to: only its
  * card stands between the bot and the account. So is one it adds for X that uploads.

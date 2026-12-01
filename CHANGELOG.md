@@ -47,8 +47,8 @@ version is 0.x, a minor release may change the data format or the API; the serve
 - Bots send mail through a Gmail connection again. Gmail's own server now lists `send_message`, `reply` and
   `forward` and stops each mail to someone else at a confirmation this app cannot show, so nothing went out and no
   card appeared; Leaf Bot keeps its own sending tools in their place, which go by the bot's level and the person's
-  rules and show the mail card when a card is due. The change reaches a connection the next time its tools are read
-  (within six hours, or at once with Refresh).
+  rules and show the mail card when a card is due. A Gmail connection set up before takes the change when the
+  server starts, without a Refresh.
 
 ## 0.12.0 — 2026-12-01
 

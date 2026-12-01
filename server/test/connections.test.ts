@@ -1297,6 +1297,44 @@ describe('bağlantılar', () => {
     expect(tools.filter((x) => x.server === mcp.slug).some((x) => x.mail)).toBe(false);
   });
 
+  // A list read from Gmail before a release that runs the sending tools here waits hours for its
+  // next refresh; the server puts them in at start, so a bot's mail does not stop at Gmail's
+  // confirmation meanwhile.
+  it("on start, a stored Gmail connection sends with this server's tools, not with Gmail's", async () => {
+    const gmailTool = (name: string, enabled = true) => ({
+      name,
+      title: null,
+      description: '',
+      inputSchema: { type: 'object' },
+      hinted: 'write' as const,
+      kind: null,
+      enabled,
+    });
+    const id = randomUUID();
+    await t.services.ctx.db.insert(schema.connections).values({
+      id,
+      slug: 'gmail-start',
+      name: 'Gmail',
+      url: 'https://gmailmcp.googleapis.com/mcp/v1',
+      auth: 'oauth',
+      status: 'connected',
+      tools: [gmailTool('create_draft'), gmailTool('send_message'), gmailTool('forward', false)],
+    });
+    expect(await t.services.connections.settleStoredTools()).toBe(1);
+    const [row] = await t.services.ctx.db
+      .select()
+      .from(schema.connections)
+      .where(eq(schema.connections.id, id));
+    const tools = row?.tools ?? [];
+    expect(tools.find((x) => x.name === 'send_message')).toMatchObject({ local: 'gmail', enabled: true });
+    expect(tools.find((x) => x.name === 'forward')).toMatchObject({ local: 'gmail', enabled: false });
+    expect(tools.find((x) => x.name === 'reply')).toMatchObject({ local: 'gmail' });
+    expect(tools.find((x) => x.name === 'create_draft')?.local).toBeUndefined();
+    expect(tools.filter((x) => x.name === 'send_message')).toHaveLength(1);
+    // Already settled: nothing to write the next time.
+    expect(await t.services.connections.settleStoredTools()).toBe(0);
+  });
+
   it('ulaşılamayan sunucu hata olarak görünür; silinen bağlantının araçları gider', async () => {
     const f = await fixture();
     await f.close();
