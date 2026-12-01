@@ -257,6 +257,9 @@ const tr = {
   'mail.unsubscribe.doneHint':
     'Bu göndericiden bir daha toplu posta almayacaksınız. Bu sayfayı kapatabilirsiniz.',
   'mail.unsubscribe.invalid': 'Bu abonelik bağlantısı geçerli değil.',
+  'mail.unsubscribe.ask': 'Bu göndericinin toplu postalarından çıkılsın mı?',
+  'mail.unsubscribe.askHint': 'Düğmeye basınca bu adrese bu göndericiden toplu posta gelmez.',
+  'mail.unsubscribe.button': 'Abonelikten çık',
   'connection.signedOutCall':
     '{name} bağlantısının oturumu kapanmış. Kullanıcıdan Ayarlar → Bağlantılar bölümünde yeniden oturum açmasını iste.',
   'connection.signedOutCard':
@@ -3355,6 +3358,9 @@ const en: Catalog<ServerKey> = {
   'mail.unsubscribe.done': 'You are unsubscribed.',
   'mail.unsubscribe.doneHint': 'You will not get more mailings from this sender. You can close this page.',
   'mail.unsubscribe.invalid': 'This unsubscribe link is not valid.',
+  'mail.unsubscribe.ask': "Unsubscribe from this sender's mailings?",
+  'mail.unsubscribe.askHint': 'Press the button and this address gets no more mailings from this sender.',
+  'mail.unsubscribe.button': 'Unsubscribe',
   'connection.signedOutCall':
     'The {name} connection is signed out. Ask the person to sign in again in Settings → Connections.',
   'connection.signedOutCard':

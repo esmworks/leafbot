@@ -128,9 +128,10 @@ describe('addresses mail is not sent to again', () => {
     expect(url.pathname.startsWith(`${UNSUBSCRIBE_PATH}/`)).toBe(true);
     // The address itself is not in the link.
     expect(url.pathname).not.toContain('acme');
-    const get = await t.app.inject({ method: 'GET', url: url.pathname, headers: { host: 'localhost' } });
-    expect(get.statusCode).toBe(200);
-    expect(get.headers['content-type']).toContain('text/html');
+    // The page's button posts back to the link.
+    const sent = await t.app.inject({ method: 'POST', url: url.pathname, headers: { host: 'localhost' } });
+    expect(sent.statusCode).toBe(200);
+    expect(sent.headers['content-type']).toContain('text/html');
     expect(await row()).toMatchObject([
       { address: 'ali@acme.example', reason: 'unsubscribe', scope: 'conn-1' },
     ]);
@@ -151,8 +152,17 @@ describe('addresses mail is not sent to again', () => {
     expect(post.statusCode).toBe(200);
     expect(await row()).toMatchObject([{ address: 'veli@acme.example', reason: 'unsubscribe' }]);
     // Twice is the same as once.
-    await t.app.inject({ method: 'GET', url: url.pathname, headers: { host: 'localhost' } });
+    await t.app.inject({ method: 'POST', url: url.pathname, headers: { host: 'localhost' } });
     expect(await row()).toHaveLength(1);
+  });
+
+  it('opening the link only asks: a mail scanner that opens it opts no one out', async () => {
+    const url = new URL(t.services.mailSuppressions.url('conn-1', 'ali@acme.example')!);
+    const page = await t.app.inject({ method: 'GET', url: url.pathname, headers: { host: 'localhost' } });
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain(`<form method="post" action="${url.pathname}">`);
+    expect(page.headers['content-security-policy']).toContain("form-action 'self'");
+    expect(await row()).toHaveLength(0);
   });
 
   it('refuses a link that was not made here, or was changed', async () => {

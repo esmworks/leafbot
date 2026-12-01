@@ -2778,22 +2778,32 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     done(null, body),
   );
   // The link at the end of a mailing, and the button a mail program shows for its List-Unsubscribe
-  // header. It only records that this address wants no more of that sender's mailings, and says so in
-  // a plain page: no list of anything is shown. The signed token says whose opt-out it is.
+  // header. Only a post records that this address wants no more of that sender's mailings: opening
+  // the link shows a page with a button, as mail scanners open links in mail on their own and would
+  // otherwise opt people out. A mail program's one-click button posts. No list of anything is shown;
+  // the signed token says whose opt-out it is.
   const unsubscribe = async (req: FastifyRequest, reply: FastifyReply) => {
-    const who = s.mailSuppressions.open(z.object({ token: z.string().max(600) }).parse(req.params).token);
+    const token = z.object({ token: z.string().max(600) }).parse(req.params).token;
+    const who = s.mailSuppressions.open(token);
     const t = await s.settings.translator();
-    if (who) await s.mailSuppressions.recordUnsubscribe(who.scope, who.address);
+    const asking = !!who && req.method === 'GET';
+    if (who && !asking) await s.mailSuppressions.recordUnsubscribe(who.scope, who.address);
     return reply
       .code(who ? 200 : 400)
       .header('content-type', 'text/html; charset=utf-8')
-      .header('content-security-policy', PLAIN_PAGE_POLICY)
+      .header(
+        'content-security-policy',
+        asking ? PLAIN_PAGE_POLICY.replace("form-action 'none'", "form-action 'self'") : PLAIN_PAGE_POLICY,
+      )
       .header('cache-control', 'no-store')
       .send(
         callbackPage(
           t('mail.unsubscribe.title'),
-          t(who ? 'mail.unsubscribe.done' : 'mail.unsubscribe.invalid'),
-          who ? t('mail.unsubscribe.doneHint') : '',
+          t(!who ? 'mail.unsubscribe.invalid' : asking ? 'mail.unsubscribe.ask' : 'mail.unsubscribe.done'),
+          !who ? '' : asking ? t('mail.unsubscribe.askHint') : t('mail.unsubscribe.doneHint'),
+          asking
+            ? { action: `${UNSUBSCRIBE_PATH}/${token}`, button: t('mail.unsubscribe.button') }
+            : undefined,
         ),
       );
   };
@@ -4106,8 +4116,16 @@ const escapeHtml = (v: string) =>
   v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 /** The small page the person's browser lands on after signing in to a service. */
-function callbackPage(title: string, heading: string, body: string): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#fff;color:#111}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}}main{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.25rem;font-weight:600}p{opacity:.75;line-height:1.5}</style></head><body><main><h1>${escapeHtml(heading)}</h1><p>${escapeHtml(body)}</p></main></body></html>`;
+function callbackPage(
+  title: string,
+  heading: string,
+  body: string,
+  form?: { action: string; button: string },
+): string {
+  const button = form
+    ? `<form method="post" action="${escapeHtml(form.action)}"><button type="submit" style="font:inherit;padding:.5rem 1rem;border-radius:.5rem;border:1px solid currentColor;background:none;color:inherit;cursor:pointer">${escapeHtml(form.button)}</button></form>`
+    : '';
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#fff;color:#111}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}}main{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.25rem;font-weight:600}p{opacity:.75;line-height:1.5}</style></head><body><main><h1>${escapeHtml(heading)}</h1><p>${escapeHtml(body)}</p>${button}</main></body></html>`;
 }
 
 /**
