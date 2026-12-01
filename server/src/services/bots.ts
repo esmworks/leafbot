@@ -182,6 +182,8 @@ export class BotService {
           ...patch,
           // An account belongs to one provider: a bot that moves to another engine starts on its default.
           ...(leaves && patch.account === undefined && { account: null }),
+          // One agent's name for a model means nothing to another.
+          ...(leaves && patch.agentModel === undefined && { agentModel: '' }),
           // Reviews start from when they were turned on: the conversations before are not read and billed.
           ...(patch.evaluation !== undefined &&
             evaluates(patch.evaluation) !== evaluates(before.evaluation) && {

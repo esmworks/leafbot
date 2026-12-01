@@ -7,6 +7,7 @@ import { SESSION_COOKIE } from '../src/auth';
 import { schema } from '../src/db';
 import { loadConfig, type Config } from '../src/config';
 import { FakeEngine } from '../src/engine/fake';
+import type { AcpEngineOptions } from '../src/engine/acp';
 import type { Engine } from '../src/engine/types';
 import type { GitAuthorLookup } from '../src/services/github-author';
 import postgres from 'postgres';
@@ -74,6 +75,8 @@ export async function testServer(
     gitAuthor?: GitAuthorLookup;
     /** The skills the server ships; left out unless a test looks at them. */
     builtInSkills?: boolean;
+    /** How coding agents start, in place of their tools on this computer. */
+    acpStart?: AcpEngineOptions['start'];
   } = {},
 ): Promise<TestServer> {
   const dataDir = mkdtempSync(join(tmpdir(), 'leafbot-test-'));
@@ -112,6 +115,7 @@ export async function testServer(
     claudeExecutable: opts.claudeExecutable ?? null,
     gitAuthor: opts.gitAuthor ?? testGitAuthor,
     builtInSkills: opts.builtInSkills ?? false,
+    ...(opts.acpStart && { acpStart: opts.acpStart }),
   });
   // A model-written title would replace the first message's words that many tests read back, and a
   // suggested next message adds a model call to every answered message; their own tests turn them on.

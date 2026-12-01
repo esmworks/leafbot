@@ -391,6 +391,11 @@ export const tr = {
   'engineSwitch.inUse': 'Bu bot şu an bunu kullanıyor',
   'engineSwitch.noModels': 'Listelenen model yok',
   'engineSwitch.effort': 'Efor',
+  'engineSwitch.agentDefault': 'varsayılan',
+  'engineSwitch.agentReading': '{name} modelleri okunuyor…',
+  'engineSwitch.agentLogin': '{name} giriş bekliyor. Terminalde {name} ile giriş yap, sonra yeniden dene.',
+  'engineSwitch.agentFailed': '{name} başlatılamadı, modelleri okunamadı.',
+  'engineSwitch.retry': 'Yeniden dene',
   'engineSwitch.settings': 'Tüm ayarlar',
   'engineSwitch.newSession':
     'Bot artık {name} ile çalışıyor. Sonraki mesaj yeni bir oturum açar, son konuşma ona aktarılır.',

@@ -1,0 +1,1 @@
+ALTER TABLE "bots" ADD COLUMN "agent_model" text DEFAULT '' NOT NULL;

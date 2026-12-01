@@ -9,6 +9,7 @@ import type {
   TailscaleState,
   ComputerPermission,
   PersonComputerState,
+  AcpAgentModels,
   AcpAgentState,
   AcpCatalog,
   AcpCatalogInstall,
@@ -626,6 +627,11 @@ export function endpoints(send: Transport, base = '') {
     removeMessage: (id: string) => http.del<{ ok: true }>(`/api/messages/${id}`),
     retryMessage: (id: string) => http.post<{ ok: true; turnId: string }>(`/api/messages/${id}/retry`),
     acpAgents: () => http.get<AcpAgentState[]>('/api/acp-agents'),
+    /** The models an agent offers; reading them starts its tool once. `refresh` reads them again. */
+    acpAgentModels: (id: string, refresh = false) =>
+      http.get<AcpAgentModels>(
+        `/api/acp-agents/${encodeURIComponent(id)}/models${refresh ? '?refresh=1' : ''}`,
+      ),
     /** The agents of the public ACP registry that run here; `refresh` reads the registry again. */
     acpCatalog: (refresh = false) => http.get<AcpCatalog>(`/api/acp-registry${refresh ? '?refresh=1' : ''}`),
     /** Adds the registry's current version of an agent, or updates it to that; runs in the background. */

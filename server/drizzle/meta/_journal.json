@@ -995,6 +995,13 @@
       "when": 1796121788418,
       "tag": "0141_bot_host_shell",
       "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1796149011787,
+      "tag": "0142_bot_agent_model",
+      "breakpoints": true
     }
   ]
 }

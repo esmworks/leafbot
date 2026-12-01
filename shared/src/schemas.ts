@@ -41,6 +41,29 @@ export const AcpAgentState = z.object({
 });
 export type AcpAgentState = z.infer<typeof AcpAgentState>;
 
+/** One model a coding agent offers, as it names it; `group` is the heading it lists it under. */
+export const AcpAgentModel = z.object({
+  value: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  group: z.string().nullable(),
+});
+export type AcpAgentModel = z.infer<typeof AcpAgentModel>;
+
+/**
+ * The models a coding agent offers, read from a session the server opens and closes for it:
+ * `none` when it offers no choice, `login` when it waits for the person to sign in to it, `failed`
+ * when it did not start. `current` is the model it starts with.
+ */
+export const AcpAgentModels = z.object({
+  state: z.enum(['ok', 'none', 'login', 'failed']),
+  version: z.string().nullable(),
+  current: z.string().nullable(),
+  models: z.array(AcpAgentModel),
+  detail: z.string().nullable(),
+});
+export type AcpAgentModels = z.infer<typeof AcpAgentModels>;
+
 /** How an agent from the registry is put on the computer. */
 export const ACP_INSTALL_KINDS = ['binary', 'npx', 'uvx'] as const;
 export type AcpInstallKind = (typeof ACP_INSTALL_KINDS)[number];
@@ -308,6 +331,11 @@ export const Bot = z.object({
   memory: z.boolean(),
   /** Effort for this Claude bot; empty uses the setting for all bots. */
   effort: z.string(),
+  /**
+   * For a coding-agent bot, the model it asks its agent for, by the agent's own id for it; empty
+   * leaves the agent on its own default. Missing on older servers.
+   */
+  agentModel: z.string().optional(),
   /** Which tools the bot gets (see `ToolSelection`). */
   toolSelection: ToolSelection,
   /**
@@ -487,6 +515,8 @@ export const BotCreate = z.object({
   projectDir: z.string().max(1000).nullable().default(null),
   memory: z.boolean().default(true),
   effort: z.union([z.enum(['low', 'medium', 'high', 'xhigh', 'max']), z.literal('')]).default(''),
+  /** For a coding-agent bot, one of the models its agent offers; empty for the agent's own default. */
+  agentModel: z.string().trim().max(200).default(''),
   /** Which tools the bot gets; by default every tool its settings allow. */
   toolSelection: ToolSelection.default(ALL_TOOLS),
   /** The most the bot may spend in a day, in US dollars; 0 for no limit of its own. */

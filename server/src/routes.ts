@@ -110,6 +110,7 @@ import {
   TeachStart,
   type TeachStatus,
   ACP_AGENTS,
+  type AcpAgentModels,
   type AcpAgentState,
   type AcpCatalog,
   type AcpCatalogInstall,
@@ -257,6 +258,8 @@ interface Deps {
   };
   /** One short request to a provider's model with its stored key. */
   testModel(provider: string, model: string): Promise<ModelTest>;
+  /** The models an installed coding agent offers; missing where the server runs elsewhere. */
+  acpModels?(id: string, refresh: boolean): Promise<AcpAgentModels>;
   /**
    * Closes a person's live connections, so they come back with what they may do now, or, when
    * `cutOff`, not at all.
@@ -1963,6 +1966,15 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if (started === 'busy') throw new HttpError(409, 'acpAgent.busy');
     reply.code(202);
     return { ok: true };
+  });
+  // The models an installed agent offers; reading them starts its tool once and is kept a while.
+  app.get('/api/acp-agents/:id/models', async (req): Promise<AcpAgentModels> => {
+    registryOn();
+    const { id } = AgentParams.parse(req.params);
+    const refresh = z.object({ refresh: z.literal('1').optional() }).parse(req.query).refresh === '1';
+    // An id that is no agent, or one whose tool is not there, answers as an agent that did not start.
+    if (!d.acpModels) throw new HttpError(404, 'error.notFound');
+    return d.acpModels(id, refresh);
   });
   app.delete('/api/acp-registry/:id', async (req) => {
     registryOn();

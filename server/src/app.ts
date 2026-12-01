@@ -60,7 +60,7 @@ import { adoptLegacyAccount } from './users';
 import { atLeast, managesServer } from './services/access';
 import { enforceRule, ruleFor } from './access-rules';
 import { setContentKey } from './db/sealed';
-import { AcpEngine, refusingEngine } from './engine/acp';
+import { AcpEngine, refusingEngine, type AcpEngineOptions } from './engine/acp';
 import { ClaudeEngine, engineEnv, FALLBACK_MODELS } from './engine/claude';
 import { FakeEngine } from './engine/fake';
 import { PiEngine } from './engine/pi';
@@ -98,6 +98,8 @@ import { launchMark, launchSpan } from './launch-timings';
 export interface ServerOptions {
   /** Replace every engine (tests). */
   engine?: Engine;
+  /** How the coding agents start, in place of their tools on the computer (tests). */
+  acpStart?: AcpEngineOptions['start'];
   /**
    * Put the skills the server ships in place as it starts; on unless turned off. Tests leave them
    * out unless they look at them, so a bot's skills and prompt hold only what the test made.
@@ -349,7 +351,11 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   });
   // Coding agents on the computer, only where the server runs on the owner's own computer.
   const acp = config.onUserComputer
-    ? new AcpEngine({ version: '0.12.0', added: (id) => services.acpAgents.resolve(id) })
+    ? new AcpEngine({
+        version: '0.12.0',
+        added: (id) => services.acpAgents.resolve(id),
+        ...(opts.acpStart && { start: opts.acpStart }),
+      })
     : null;
   const engineFor = (bot: Bot): Engine =>
     opts.engine ??
@@ -777,6 +783,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       localTunnel.dropUser(userId, cutOff);
     },
     testModel,
+    ...(acp && { acpModels: (id: string, refresh: boolean) => acp.agentModels(id, refresh) }),
   });
 
   if (config.appDir && existsSync(join(config.appDir, 'index.html'))) {

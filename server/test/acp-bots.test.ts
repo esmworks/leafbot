@@ -1,5 +1,6 @@
-import type { AcpAgentState, Bot, Message, Routine, Thread } from '@leafbot/shared';
+import type { AcpAgentModels, AcpAgentState, Bot, Message, Routine, Thread } from '@leafbot/shared';
 import { afterEach, describe, expect, it } from 'vitest';
+import { fakeAgent } from './fixtures/fake-acp-agent';
 import { testServer, type TestServer } from './helpers';
 
 describe('kodlama ajanıyla çalışan botlar', () => {
@@ -127,5 +128,56 @@ describe('kodlama ajanıyla çalışan botlar', () => {
     // Codex cannot resume Gemini's session: the next turn starts anew with the recent exchange.
     await t.api('PATCH', `/api/bots/${bot.id}`, { model: 'codex' });
     expect((await t.services.threads.row(thread.id)).engineSessionId).toBeNull();
+  });
+
+  it('ajanın modeli oturumu bırakmadan değişir; başka ajana geçen bot onu unutur', async () => {
+    t = await testServer({ onUserComputer: true });
+    const bot = await t.bot({ engine: 'acp', model: 'gemini', agentModel: 'gemini-pro' });
+    expect(bot.agentModel).toBe('gemini-pro');
+    const thread = await main(bot.id);
+    await t.services.threads.setSession(thread.id, 'oturum-1');
+    await t.api('PATCH', `/api/bots/${bot.id}`, { agentModel: 'gemini-flash' });
+    expect((await t.services.threads.row(thread.id)).engineSessionId).toBe('oturum-1');
+    // The settings form does not send it: leaving it out keeps it.
+    const kept = (await t.api<Bot>('PATCH', `/api/bots/${bot.id}`, { effort: 'high' })).body;
+    expect(kept.agentModel).toBe('gemini-flash');
+    const moved = (await t.api<Bot>('PATCH', `/api/bots/${bot.id}`, { model: 'codex' })).body;
+    expect(moved.agentModel).toBe('');
+    const picked = (
+      await t.api<Bot>('PATCH', `/api/bots/${bot.id}`, { model: 'opencode', agentModel: 'deepseek/v4' })
+    ).body;
+    expect(picked.agentModel).toBe('deepseek/v4');
+    const claude = (await t.api<Bot>('PATCH', `/api/bots/${bot.id}`, { engine: 'claude', model: '' })).body;
+    expect(claude.agentModel).toBe('');
+  });
+
+  it('ajanın modellerini yalnızca sahip, yalnızca kendi bilgisayarındaki sunucuda listeler', async () => {
+    const { app, seen } = fakeAgent({
+      configOptions: [
+        {
+          id: 'model',
+          name: 'Model',
+          category: 'model',
+          type: 'select',
+          currentValue: 'a',
+          options: [{ value: 'a', name: 'A' }],
+        },
+      ],
+    });
+    t = await testServer(
+      { onUserComputer: true },
+      { acpStart: () => ({ target: app, exited: new Promise<never>(() => {}), close: () => {} }) },
+    );
+    const listed = await t.api<AcpAgentModels>('GET', '/api/acp-agents/gemini/models');
+    expect(listed.status).toBe(200);
+    expect(listed.body).toMatchObject({ state: 'ok', current: 'a', models: [{ value: 'a', name: 'A' }] });
+    await t.api('GET', '/api/acp-agents/gemini/models');
+    expect(seen.news).toBe(1);
+    const member = await t.person('ayse');
+    expect((await member.api('GET', '/api/acp-agents/gemini/models')).status).toBe(403);
+    await t.dispose();
+
+    t = await testServer({ onUserComputer: false });
+    expect((await t.api('GET', '/api/acp-agents/gemini/models')).status).toBe(400);
   });
 });

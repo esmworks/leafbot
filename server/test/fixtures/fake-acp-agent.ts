@@ -1,4 +1,4 @@
-import { agent as acpAgent, type AgentApp, type SessionUpdate } from '@agentclientprotocol/sdk';
+import { agent as acpAgent, RequestError, type AgentApp, type SessionUpdate } from '@agentclientprotocol/sdk';
 
 /** What the fake agent was asked, and what it heard back. */
 export interface Seen {
@@ -9,6 +9,8 @@ export interface Seen {
   toolResults: unknown[];
   /** Session settings the client changed, as configId=value. */
   configs: string[];
+  /** How many sessions were opened. */
+  news: number;
 }
 
 /**
@@ -19,6 +21,8 @@ export function fakeAgent(opts: {
   http?: boolean;
   /** Session settings the agent offers when a session starts. */
   configOptions?: unknown[];
+  /** A new session is refused until the person signs in to the agent. */
+  signedOut?: boolean;
   onPrompt?: (
     say: (u: SessionUpdate) => Promise<void>,
     ctx: {
@@ -29,7 +33,15 @@ export function fakeAgent(opts: {
     },
   ) => Promise<string>;
 }) {
-  const seen: Seen = { prompts: [], loads: [], cancelled: false, answers: [], toolResults: [], configs: [] };
+  const seen: Seen = {
+    prompts: [],
+    loads: [],
+    cancelled: false,
+    answers: [],
+    toolResults: [],
+    configs: [],
+    news: 0,
+  };
   let mcpUrl: string | null = null;
   let onCancel = () => {};
   const cancelled = new Promise<void>((r) => (onCancel = r));
@@ -37,8 +49,11 @@ export function fakeAgent(opts: {
     .onRequest('initialize', () => ({
       protocolVersion: 1,
       agentCapabilities: { loadSession: !!opts.loadSession, mcpCapabilities: { http: !!opts.http } },
+      agentInfo: { name: 'fake', version: '1.2.3' },
     }))
     .onRequest('session/new', ({ params }) => {
+      seen.news += 1;
+      if (opts.signedOut) throw RequestError.authRequired();
       mcpUrl = params.mcpServers.find((s) => 'url' in s)?.url ?? null;
       return {
         sessionId: 's1',
@@ -47,7 +62,12 @@ export function fakeAgent(opts: {
     })
     .onRequest('session/set_config_option', ({ params }) => {
       seen.configs.push(`${params.configId}=${String(params.value)}`);
-      return { configOptions: [] };
+      // The settings as they stand after the change, as an agent answers.
+      return {
+        configOptions: ((opts.configOptions ?? []) as { id: string }[]).map((o) =>
+          o.id === params.configId ? { ...o, currentValue: params.value } : o,
+        ) as never,
+      };
     })
     .onRequest('session/load', async ({ params, client }) => {
       seen.loads.push(params.sessionId);

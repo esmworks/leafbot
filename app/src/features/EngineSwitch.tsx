@@ -1,4 +1,4 @@
-import { EFFORTS, type Bot, type Effort, type Group } from '@leafbot/shared';
+import { EFFORTS, type AcpAgentModels, type Bot, type Effort, type Group } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, Cpu, Search, Settings2 } from 'lucide-react';
 import { useState } from 'react';
@@ -26,7 +26,15 @@ const CLI_DEFAULT = 'default';
 /** The effort select's value for the model's own default. */
 const DEFAULT_EFFORT = '*';
 
-type Patch = { engine?: Bot['engine']; model?: string; effort?: Effort | '' };
+type Patch = { engine?: Bot['engine']; model?: string; agentModel?: string; effort?: Effort | '' };
+
+/** An agent's models, read by the server from a session it opens and closes; kept as long as it keeps them. */
+const agentModelsQuery = (id: string) => ({
+  queryKey: ['acp-models', id],
+  queryFn: () => api.acpAgentModels(id),
+  retry: false,
+  staleTime: 10 * 60_000,
+});
 
 function connectionOf(bot: Bot): string {
   if (bot.engine === 'acp') return `${AGENT}${bot.model}`;
@@ -89,8 +97,18 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
   const claudeName = (value: string) =>
     value ? (claudeModels.find((m) => m.value === value)?.name ?? value) : t('engineSwitch.claudeDefault');
   const agentName = (id: string) => agents.find((a) => a.id === id)?.name ?? id;
+  // Read only once the menu shows them: each reading starts the agent's tool.
+  const viewedAgent = viewed.startsWith(AGENT) ? viewed.slice(AGENT.length) : null;
+  const agentModels = useQuery({
+    ...agentModelsQuery(viewedAgent ?? ''),
+    enabled: open && !!viewedAgent,
+  });
   const nameOf = (b: Bot): string => {
-    if (b.engine === 'acp') return agentName(b.model);
+    if (b.engine === 'acp') {
+      if (!b.agentModel) return agentName(b.model);
+      const known = qc.getQueryData<AcpAgentModels>(['acp-models', b.model]);
+      return known?.models.find((m) => m.value === b.agentModel)?.name ?? b.agentModel;
+    }
     if (b.engine === 'pi') {
       const { model } = splitPiModel(b.model);
       return [...botPiModels, ...piModels].find((m) => m.id === model)?.name ?? model;
@@ -110,6 +128,13 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
     onError: (e) => toast.error((e as Error).message),
   });
 
+  // An agent that waited for a sign-in, or did not start, is asked again past what is kept.
+  const reread = useMutation({
+    mutationFn: (id: string) => api.acpAgentModels(id, true),
+    onSuccess: (r, id) => qc.setQueryData(['acp-models', id], r),
+    onError: (e) => toast.error((e as Error).message),
+  });
+
   /** The levels the bot's current model takes; null when unknown, and every level is offered. */
   const efforts: readonly Effort[] | null =
     bot.engine === 'claude'
@@ -119,14 +144,22 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
         : null;
   const effortOptions = efforts ?? EFFORTS;
 
-  /** Saves a model; an effort the new model does not take is left to the model. */
-  const pick = (engine: Bot['engine'], model: string, takes: readonly Effort[] | null) => {
-    if (engine === bot.engine && model === bot.model) return setOpen(false);
+  /**
+   * Saves a model; an effort the new model does not take is left to the model. For a coding agent,
+   * `agentModel` is one of its own models, empty for the one it starts with.
+   */
+  const pick = (engine: Bot['engine'], model: string, takes: readonly Effort[] | null, agentModel = '') => {
+    const same = engine === bot.engine && model === bot.model;
+    if (same && (engine !== 'acp' || agentModel === (bot.agentModel ?? ''))) return setOpen(false);
     if (engine === 'acp' && bot.engine !== 'acp' && isShared) {
       if (!window.confirm(t('engineSwitch.sharedAgent', { name: agentName(model) }))) return;
     }
     const keep = !bot.effort || !takes || takes.includes(bot.effort as Effort);
-    save.mutate({ engine, model, ...(!keep && { effort: '' }) });
+    save.mutate({
+      ...(!same && { engine, model }),
+      ...(engine === 'acp' && { agentModel }),
+      ...(!keep && { effort: '' }),
+    });
     setOpen(false);
   };
 
@@ -162,8 +195,14 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
   const refOf = (value: string) => (viewedPi ? `${viewedPi}/${value}` : value);
   const typed = query.trim();
   const offerTyped = !!viewedPi && !!typed && !models.some((m) => m.value === typed);
-  const viewedAgent = viewed.startsWith(AGENT) ? viewed.slice(AGENT.length) : null;
   const label = nameOf(bot);
+  const listed = agentModels.data;
+  const agentList = listed?.state === 'ok' ? listed.models.filter((m) => matches(m.value, m.name)) : [];
+  /** The agent's model the bot runs on: its own choice, else the one the agent starts with. */
+  const agentOn =
+    viewedAgent && bot.engine === 'acp' && bot.model === viewedAgent
+      ? bot.agentModel || listed?.current || null
+      : null;
 
   return (
     <>
@@ -223,11 +262,76 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
               ))}
             </ul>
             <div className="flex min-w-0 flex-1 flex-col">
-              {viewedAgent ? (
+              {viewedAgent && listed?.state === 'ok' ? (
+                <>
+                  <div className="relative border-b">
+                    <Search className="pointer-events-none absolute top-1/2 start-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder={t('engineSwitch.search')}
+                      aria-label={t('engineSwitch.search')}
+                      spellCheck={false}
+                      autoComplete="off"
+                      className="h-10 rounded-none border-0 bg-transparent ps-9 shadow-none focus-visible:ring-0"
+                    />
+                  </div>
+                  <ul className="scroll-thin min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox">
+                    {agentList.map((m, i) => {
+                      const on = m.value === agentOn;
+                      const heading = m.group && m.group !== agentList[i - 1]?.group ? m.group : null;
+                      return (
+                        <li key={m.value} role="option" aria-selected={on}>
+                          {heading && (
+                            <p className="px-2.5 pt-2 pb-1 text-xs text-muted-foreground">{heading}</p>
+                          )}
+                          <button
+                            type="button"
+                            title={m.description ?? undefined}
+                            onClick={() => pick('acp', viewedAgent, null, m.value)}
+                            className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-start text-sm hover:bg-accent/60"
+                          >
+                            <span className="min-w-0 truncate">{m.name}</span>
+                            {m.value === listed.current && (
+                              <span className="shrink-0 rounded-md bg-muted px-1.5 text-xs text-muted-foreground">
+                                {t('engineSwitch.agentDefault')}
+                              </span>
+                            )}
+                            <span className="flex-1" />
+                            {on && <Check className="size-4 shrink-0 text-muted-foreground" />}
+                          </button>
+                        </li>
+                      );
+                    })}
+                    {!agentList.length && (
+                      <li className="px-2.5 py-1.5 text-xs text-muted-foreground">
+                        {t('engineSwitch.noModels')}
+                      </li>
+                    )}
+                  </ul>
+                </>
+              ) : viewedAgent ? (
                 <div className="space-y-3 p-4 text-sm">
                   <p className="text-muted-foreground">
-                    {t('bot.acpModel', { name: agentName(viewedAgent) })}
+                    {agentModels.isPending
+                      ? t('engineSwitch.agentReading', { name: agentName(viewedAgent) })
+                      : listed?.state === 'login'
+                        ? t('engineSwitch.agentLogin', { name: agentName(viewedAgent) })
+                        : listed?.state === 'none'
+                          ? t('bot.acpModel', { name: agentName(viewedAgent) })
+                          : t('engineSwitch.agentFailed', { name: agentName(viewedAgent) })}
                   </p>
+                  {(listed?.state === 'login' || listed?.state === 'failed' || agentModels.isError) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="rounded-xl"
+                      disabled={reread.isPending}
+                      onClick={() => reread.mutate(viewedAgent)}
+                    >
+                      {t('engineSwitch.retry')}
+                    </Button>
+                  )}
                   {viewed === current ? (
                     <p className="flex items-center gap-1.5 font-medium">
                       <Check className="size-4" /> {t('engineSwitch.inUse')}

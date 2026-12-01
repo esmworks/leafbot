@@ -181,6 +181,8 @@ export interface TurnRequest {
    */
   account?: string;
   model: string;
+  /** For a coding agent: which of its models it runs on, by its own id for it; unset keeps its default. */
+  agentModel?: string;
   /** How hard the model thinks; unset leaves it to the model. API-key models use it when they reason. */
   effort?: Effort;
   /**

@@ -3855,6 +3855,8 @@ export class ToolFactory {
               projectDir: null,
               memory: true,
               effort: a.effort ?? '',
+              // A manager's bots run on Claude or Pi, never on a coding agent.
+              agentModel: '',
               toolSelection: ALL_TOOLS,
               instructionsUrl: null,
               // A bot's spending limits are the person's to set, never another bot's.

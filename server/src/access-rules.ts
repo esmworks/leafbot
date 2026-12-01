@@ -127,6 +127,8 @@ export const ROUTE_RULES: Record<string, Rule> = {
   // A pass onto this computer's own way in, for the desktop app's page; only with the access key.
   'POST /api/tunnel/local/pass': 'owner',
   'GET /api/acp-agents': 'owner',
+  // Listing an agent's models starts its tool on the owner's computer.
+  'GET /api/acp-agents/:id/models': 'owner',
   // Adding coding agents from the registry puts programs on the owner's computer: the owner's alone.
   'GET /api/acp-registry': 'owner',
   'POST /api/acp-registry/:id/install': 'owner',
