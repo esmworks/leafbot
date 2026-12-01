@@ -143,6 +143,10 @@ export type PushKind = z.infer<typeof PushKind>;
 export const HOST_PUSH_MAX_USERS = 50;
 /** The most phones one request may name. */
 export const HOST_PUSH_MAX_DEVICES = 500;
+/** The longest sealed notice for one phone, as base64url: a bot's name and a few hundred characters. */
+export const SEALED_NOTICE_MAX = 1400;
+/** The most a server puts in one request's body; the service refuses bodies over 16 KB. */
+export const HOST_PUSH_MAX_BYTES = 12 * 1024;
 
 /**
  * A phone as a server names it to the service: the SHA-256, in lowercase hex, of its push token (an
@@ -163,6 +167,21 @@ export const HostPush = z.object({
   /** Opaque ids, so a tap on the notification opens the conversation. Never text. */
   botId: Id.optional(),
   threadId: Id.optional(),
+  /**
+   * For each named phone that gave the server a key of its own, the bot's name and words sealed
+   * with that key, which neither the service nor Apple or Google can open: the phone opens it before
+   * it shows the notice. The service sends it along unread; a phone without one, or one that cannot
+   * open it, shows the service's own words.
+   */
+  sealed: z
+    .record(
+      PushDeviceId,
+      z
+        .string()
+        .regex(/^[A-Za-z0-9_-]+$/)
+        .max(SEALED_NOTICE_MAX),
+    )
+    .optional(),
 });
 export type HostPush = z.infer<typeof HostPush>;
 

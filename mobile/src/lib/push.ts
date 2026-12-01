@@ -8,6 +8,7 @@ import { AppState, Platform } from 'react-native';
 import { locale } from '@/i18n';
 import { apiFor } from './api';
 import { useMutes } from './mutes';
+import { noticeKeyFor } from './noticeKeys';
 import { useUnread } from './seen';
 import { useServer } from './server';
 import { nav } from './nav';
@@ -18,9 +19,11 @@ import { useStored } from './stored';
  * Notifications on the phone while the app is closed. The app asks the phone's push service (Apple's
  * on an iPhone, Google's FCM on Android) for this phone's device token. It hands the token to the
  * Leaf Bot account, which sends the notices servers ask for, and tells the server the phone's
- * choices (level, muted bots, language) so it knows which notices are wanted. The words of such a
- * notice are generic ("New activity on <server>"): the account never sees what a bot wrote, and
- * this app cannot open sealed text while closed. A server that has its owner's own Apple key still
+ * choices (level, muted bots, language) so it knows which notices are wanted. The account never
+ * sees what a bot wrote: on an iPhone with the notification extension the server seals the bot's
+ * name and words with a key this phone gave it (noticeKeys.ts) and the extension opens them while
+ * the app is closed; elsewhere the words are generic ("New activity on <server>"). A server that
+ * has its owner's own Apple key still
  * sends to an iPhone itself, with the token it was told. Android needs the Firebase
  * `google-services.json` of the account's project as `expo.android.googleServicesFile` when the
  * app is built, and Expo Go cannot receive another app's notifications.
@@ -222,9 +225,24 @@ export function usePush(origin: string | null, signedIn: boolean) {
     void Notifications.setBadgeCountAsync(count).catch(() => undefined);
   }, [unreadKey]);
 
+  // The key the server seals notices for this phone with, when this build can open them, with the
+  // server it is for: one read for another server is never sent to this one.
+  const [noticeKey, setNoticeKey] = useState<{ origin: string; key: string | null } | null>(null);
+  useEffect(() => {
+    if (!active || !origin) return;
+    let gone = false;
+    void noticeKeyFor(origin).then((key) => {
+      if (!gone) setNoticeKey({ origin, key });
+    });
+    return () => {
+      gone = true;
+    };
+  }, [active, origin]);
+  const sealKey = noticeKey?.origin === origin ? noticeKey.key : undefined;
+
   // A choice changed on this phone reaches the server at once, and so does a bot read here.
   useEffect(() => {
-    if (!active || !token || !levelLoaded || !mutesLoaded) return;
+    if (!active || !token || !levelLoaded || !mutesLoaded || sealKey === undefined) return;
     const ids = unreadKey === undefined ? undefined : unreadKey ? unreadKey.split(',') : [];
     apiFor()
       .pushDevice({
@@ -234,9 +252,10 @@ export function usePush(origin: string | null, signedIn: boolean) {
         level,
         mutes,
         ...(ids ? { unread: ids } : {}),
+        ...(sealKey ? { sealKey } : {}),
       })
       .catch((err: unknown) => console.warn('push register', err));
-  }, [active, origin, token, level, mutes, levelLoaded, mutesLoaded, unreadKey]);
+  }, [active, origin, token, level, mutes, levelLoaded, mutesLoaded, unreadKey, sealKey]);
 
   useEffect(() => {
     if (!pushSupported) return;

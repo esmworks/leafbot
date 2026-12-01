@@ -5,6 +5,22 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ## Unreleased
 
+### Added
+
+- A notification that reaches an iPhone through the account while the app is closed now shows the bot's name and
+  what it wrote, not "<server> needs you". The phone app (0.11.0, a new install from the store) makes a key for each
+  server and gives it to the server through the tunnel; the server seals the bot's name and words with it, the
+  account and Apple pass them on without being able to read them, and a notification extension in the app opens
+  them before the notification shows. A phone without the key, or a notice no key opens, shows the account's plain
+  line as before. This needs the account service of this version; Android follows.
+
+### Changed
+
+- Muting a bot mutes it for you on all your devices: a bot muted on the computer is quiet on the phone too, and the
+  server sends a muted bot's notifications to none of your phones. A muted bot is left out of the Dock and title
+  count, and its unread dot and line in the list are grey instead of blue and bold. Mutes a device kept on its own
+  are handed to the server once; an older server keeps them per device as before.
+
 ### Fixed
 
 - A file saved from a bot's library over the account's connection picks up where it stopped when the connection
