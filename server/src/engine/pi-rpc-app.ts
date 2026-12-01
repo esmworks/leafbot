@@ -13,6 +13,7 @@ import {
   type ToolCall,
   type ToolKind,
 } from '@agentclientprotocol/sdk';
+import { OUTDATED } from './codex-app';
 
 /**
  * pi's command-line agent driven through its own RPC mode (`pi --mode rpc`), presented to the
@@ -28,15 +29,20 @@ import {
 const STEP_TITLE = 'leafbot:step';
 /** The command the extension adds for connecting the app's MCP server. */
 const MCP_COMMAND = 'leafbot-mcp';
+/** The notice the extension's command gives, so the app knows the extension is loaded. */
+const READY = 'leafbot:ready';
+/** How long that notice is waited for. */
+const READY_MS = 5000;
 
 /** The extension, as pi loads it: plain JavaScript, which pi reads as TypeScript too. */
 export const PI_EXTENSION = `// Written by Leaf Bot for the pi sessions it runs; it changes nothing on its own.
 export default function (pi) {
   pi.registerCommand(${JSON.stringify(MCP_COMMAND)}, {
     description: "Connects Leaf Bot's tools for this session",
-    handler: async (args) => {
+    handler: async (args, ctx) => {
       const url = String(args ?? '').trim();
       if (url) pi.registerMcpServer('leafbot', { url });
+      ctx.ui.notify(${JSON.stringify(READY)}, 'info');
     },
   });
   pi.on('tool_call', async (event, ctx) => {
@@ -141,6 +147,7 @@ export function piAgent(io: { stdin: Writable; stdout: Readable }): AgentApp {
   let next = 1;
   const waiting = new Map<string, { resolve(v: unknown): void; reject(e: Error): void }>();
   let ended: Error | null = null;
+  let onReady: (() => void) | null = null;
   let run: {
     say(u: SessionUpdate): void;
     ask(call: ToolCall): Promise<boolean>;
@@ -199,6 +206,10 @@ export function piAgent(io: { stdin: Writable; stdout: Readable }): AgentApp {
           .ask(piStep(step.toolCallId ?? 'step', step.toolName ?? 'step', step.input))
           .then((ok) => write({ type: 'extension_ui_response', id, confirmed: ok }))
           .catch(() => write({ type: 'extension_ui_response', id, confirmed: false }));
+        return;
+      }
+      if (method === 'notify' && m.message === READY) {
+        onReady?.();
         return;
       }
       // Other dialogs are not the person's to answer here; notices need no answer.
@@ -276,11 +287,32 @@ export function piAgent(io: { stdin: Writable; stdout: Readable }): AgentApp {
   const signedIn = async () => {
     if (!(await listModels()).length) throw RequestError.authRequired();
   };
+  /**
+   * Connects the app's tools, and makes sure the extension that asks before each step is loaded:
+   * without it pi would run its steps unasked, and would take the command for a message to its
+   * model. A session opens only once the extension has answered.
+   */
   const connect = async (servers: McpServer[]) => {
     const http = servers.find(
       (s): s is Extract<McpServer, { type: 'http' }> => 'type' in s && s.type === 'http',
     );
-    if (http) await command('prompt', { message: `/${MCP_COMMAND} ${http.url}` });
+    let timer: NodeJS.Timeout | undefined;
+    const ready = new Promise<boolean>((resolve) => {
+      onReady = () => resolve(true);
+      timer = setTimeout(() => resolve(false), READY_MS);
+    });
+    try {
+      const sent = await command<{ disposition?: string }>('prompt', {
+        message: `/${MCP_COMMAND}${http ? ` ${http.url}` : ''}`,
+      }).catch(() => ({ disposition: 'failed' }));
+      if (sent.disposition === 'handled' && (await ready)) return;
+      if (sent.disposition === 'started' || sent.disposition === 'queued')
+        await command('abort').catch(() => {});
+      throw new RequestError(OUTDATED, 'pi did not load the extension that asks before each step');
+    } finally {
+      clearTimeout(timer);
+      onReady = null;
+    }
   };
 
   return acpAgent({ name: 'pi' })

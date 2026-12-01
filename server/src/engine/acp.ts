@@ -917,7 +917,9 @@ export class AcpEngine implements Engine {
           }),
         );
       // Not `auth`: that is Claude's own login, which this says nothing about.
-      if (e.code === AUTH_REQUIRED) return fail(t('engine.acpLogin', { agent: agent.name }));
+      // Only a built-in agent's tool gets a "Sign in" button where its model is picked.
+      if (e.code === AUTH_REQUIRED)
+        return fail(t(added ? 'engine.acpLoginByHand' : 'engine.acpLogin', { agent: agent.name }));
       if (e.code === OUTDATED) return fail(t('engine.acpOutdated', { agent: agent.name }));
       if (req.signal.aborted)
         return { ok: false, kind: 'interrupted', message: t('engine.stopped'), text, sessionId };

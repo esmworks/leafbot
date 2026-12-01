@@ -90,7 +90,8 @@ export function AgentToolBar({
         <span className="truncate">
           {tool.version ? t('agentTool.version', { version: tool.version }) : name}
           {tool.latest && ` · ${t('agentTool.newer', { version: tool.latest })}`}
-          {signedOut && ` · ${t('agentTool.signedOut')}`}
+          {/* When the agent asked, the panel above already says it waits for a sign-in. */}
+          {signedOut && !loginAsked && ` · ${t('agentTool.signedOut')}`}
         </span>
         <span className="flex-1" />
         {signedOut && tool.signIn && (

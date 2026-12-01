@@ -719,6 +719,8 @@ const tr = {
     '{agent} bu bilgisayarda kurulu değil ya da başlatılamadı ({detail}). Kurup bir kez kendi başına açarak giriş yapın.',
   'engine.acpLogin':
     '{agent} giriş istiyor. Modelini seçtiğiniz yerde “Giriş yap”a basın, sonra yeniden deneyin.',
+  'engine.acpLoginByHand':
+    '{agent} giriş istiyor. Bu bilgisayarda bir kez kendi başına açıp giriş yapın, sonra yeniden deneyin.',
   'engine.acpOutdated':
     "{agent} bu sürümüyle Leaf Bot'un istediklerini bilmiyor. Modeli seçtiğiniz yerden güncelleyip yeniden deneyin.",
   'engine.acpFailed': '{agent} bir hatayla durdu: {detail}',
@@ -3705,6 +3707,8 @@ const en: Catalog<ServerKey> = {
     '{agent} is not installed on this computer or could not start ({detail}). Install it and open it once on its own to sign in.',
   'engine.acpLogin':
     '{agent} wants you to sign in. Press “Sign in” where you pick its model, then try again.',
+  'engine.acpLoginByHand':
+    '{agent} wants you to sign in. Open it once on its own on this computer, sign in, then try again.',
   'engine.acpOutdated':
     '{agent} is too old for what Leaf Bot asks of it. Update it where you pick its model, then try again.',
   'engine.acpFailed': '{agent} stopped with an error: {detail}',

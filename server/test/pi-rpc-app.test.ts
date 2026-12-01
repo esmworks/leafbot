@@ -20,6 +20,8 @@ const MODELS = [
 function fakePi(
   o: {
     models?: typeof MODELS;
+    /** False for a pi that did not load the app's extension: its command goes to the model. */
+    extension?: boolean;
     sessions?: string[];
     onRun?: (c: {
       emit(event: Record<string, unknown>): void;
@@ -84,7 +86,13 @@ function fakePi(
           onAbort();
           break;
         case 'prompt': {
-          if (String(m.message).startsWith('/leafbot-mcp ')) {
+          if (o.extension !== false && /^\/leafbot-mcp( |$)/.test(String(m.message))) {
+            send({
+              type: 'extension_ui_request',
+              id: `n${ui++}`,
+              method: 'notify',
+              message: 'leafbot:ready',
+            });
             ok({ disposition: 'handled' });
             break;
           }
@@ -253,6 +261,16 @@ describe('pi RPC kipi', () => {
       expect.objectContaining({ cancelled: true }),
     ]);
     expect(r.asks).toHaveLength(0);
+  });
+
+  it('eklentisini yüklemeyen pi’de oturum açmaz; komutun başlattığı turu keser', async () => {
+    const { app, seen } = fakePi({ extension: false, onRun: () => {} });
+    const turn = await engineOf(app).run(request().req);
+    expect(turn).toMatchObject({ ok: false, kind: 'engine' });
+    expect((turn as { message: string }).message).toContain('güncelle');
+    expect(seen.some((m) => m.type === 'abort')).toBe(true);
+    // The person's message never went in.
+    expect(seen.filter((m) => m.type === 'prompt').map((m) => String(m.message))).toEqual(['/leafbot-mcp']);
   });
 
   it('durdurulan turu pi’de keser; hatayla biten turu ve olmayan oturumu söyler', async () => {
