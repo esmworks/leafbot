@@ -120,6 +120,7 @@ const Form = z
     toolsExclude: z.string().max(80_000),
     internet: z.boolean(),
     personComputer: z.boolean(),
+    hostShell: z.boolean(),
     /** The reviewer's connection: '' for none, `claude`, or a provider; and its model for a provider. */
     reviewer: z.string(),
     reviewerModel: z.string().trim().max(100),
@@ -176,6 +177,7 @@ function initial(bot?: Bot, start: BotEngine = { engine: 'claude', model: '' }):
     toolsExclude: bot?.toolSelection.exclude.join('\n') ?? '',
     internet: bot?.internet ?? true,
     personComputer: bot?.personComputer ?? false,
+    hostShell: bot?.hostShell ?? false,
     ...reviewerFields(bot?.reviewer),
     account: bot?.account ?? '',
     backupAccounts: bot?.backupAccounts ?? [],
@@ -286,7 +288,10 @@ function BotForm({
   const readOnly = bot?.yourLevel === 'chat';
   const qc = useQueryClient();
   const { data: groups = [] } = useGroups();
-  const me = useSession().data?.user?.id;
+  const session = useSession().data;
+  const me = session?.user?.id;
+  // Commands outside the sandbox: only where the server runs on this computer, for its owner.
+  const hostShellShown = !!useInfo().data?.hostShell && session?.user?.role === 'owner';
   const manages = useManagesServer();
   // A new bot starts in Private or a folder of the person's; a bot moves only where they may put it.
   const places = placesFor(bot, groups, me, manages);
@@ -372,6 +377,8 @@ function BotForm({
         },
         internet: f.internet,
         personComputer: f.personComputer,
+        // Only a change goes: only the owner may turn it on, and an older server lacks the field.
+        ...(f.hostShell !== (bot?.hostShell ?? false) && { hostShell: f.hostShell }),
         // An older server does not know the field; it goes only when there is something to say.
         ...((reviewerOf(f) || bot?.reviewer) && { reviewer: reviewerOf(f) }),
         // Only a change goes: the account is the server's to hand out, and an older server lacks the field.
@@ -673,6 +680,18 @@ function BotForm({
                 on={v.personComputer}
                 onChange={(c) => form.setValue('personComputer', c, { shouldDirty: true })}
               />
+              {hostShellShown && v.engine !== 'acp' && (
+                <label className="flex items-center justify-between gap-4 rounded-2xl bg-secondary/60 px-4 py-3">
+                  <span>
+                    <span className="block text-sm font-medium">{t('bot.hostShell')}</span>
+                    <span className="block text-xs text-muted-foreground">{t('bot.hostShellHint')}</span>
+                  </span>
+                  <Switch
+                    checked={v.hostShell}
+                    onCheckedChange={(c) => form.setValue('hostShell', c, { shouldDirty: true })}
+                  />
+                </label>
+              )}
               {bot && <BrowserProfilePicker botId={bot.id} current={bot.browserProfileId ?? null} />}
               <label className="flex items-center justify-between gap-4 rounded-2xl bg-secondary/60 px-4 py-3">
                 <span>

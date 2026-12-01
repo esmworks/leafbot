@@ -867,6 +867,14 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   const checkPersonComputer = (req: FastifyRequest) => {
     if (s.ctx.personComputer && me(req).role !== 'owner') throw new HttpError(403, 'error.ownerOnly');
   };
+  /**
+   * Who may let a bot's commands out of the sandbox: only the owner, and only where the server runs
+   * on their own computer, since those commands run as them with their keys and sign-ins at hand.
+   */
+  const checkHostShell = (req: FastifyRequest) => {
+    if (!s.ctx.config.onUserComputer) throw new HttpError(400, 'error.hostShellOff');
+    if (me(req).role !== 'owner') throw new HttpError(403, 'error.ownerOnly');
+  };
   // The accounts are the server's, one subscription or key each: only those who look after the server
   // choose which one a bot runs on, and it must be one of the bot's own provider.
   const checkAccount = async (
@@ -895,6 +903,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const body = BotCreate.parse(req.body);
     await checkAccount(req, body, body.account, null);
     if (body.personComputer) checkPersonComputer(req);
+    if (body.hostShell) checkHostShell(req);
     await checkAgent(req, body.engine, body.model);
     checkProjectDir(req, body.projectDir);
     await s.access.checkPlace(me(req), body.groupId, me(req).userId, true);
@@ -964,6 +973,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const moved = patch.groupId !== undefined && patch.groupId !== before.groupId;
     if (moved) await s.access.checkPlace(me(req), patch.groupId, before.ownerUserId);
     if (patch.personComputer && !before.personComputer) checkPersonComputer(req);
+    if (patch.hostShell && !before.hostShell) checkHostShell(req);
     if (patch.engine !== undefined || patch.model !== undefined) {
       const engine = patch.engine ?? before.engine;
       if (engine === 'acp' && (engine !== before.engine || (patch.model ?? before.model) !== before.model))

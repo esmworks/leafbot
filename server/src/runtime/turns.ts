@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
 import { Readable } from 'node:stream';
 import {
   describeAction,
@@ -54,6 +55,7 @@ import type { PlanItem } from '../engine/types';
 import { isUniqueViolation, newId, readableError, truncate } from '../util';
 import { submitsOnMac } from '../computer/person';
 import { refusingEngine } from '../engine/acp';
+import { hostFetches, hostSecret as hostSecretOf } from './host-shell';
 import { markedOutside, outsideRead, outsideSource, resembledSite } from './outside';
 import { worthReview } from '../services/reviewer';
 import { MAX_SOURCES } from '../services/canary';
@@ -1683,6 +1685,23 @@ export class TurnManager {
         : undefined;
     // The bot's private line; the same every turn.
     const canaryToken = this.services.canary.token(bot.id);
+    // The owner let this bot's commands out of the sandbox onto their computer: only in their own
+    // work there, never a guest's, a team's or a contact's, nor a rehearsal or a bot that may only
+    // read. A coding agent runs its own commands and is not changed by it. A bot kept off the
+    // internet keeps its sandbox: out of it nothing could hold its commands to that. Nor a bot
+    // anyone else reaches: what they write into it (its instructions, skills, notes, a talk that
+    // leaves a note behind) would steer the commands run as the owner.
+    const hostShell =
+      !!bot.hostShell &&
+      bot.internet &&
+      this.ctx.config.onUserComputer &&
+      own === OWNER_ID &&
+      bot.ownerUserId === OWNER_ID &&
+      !turn.guest &&
+      !turn.rehearsalId &&
+      bot.permissionMode !== 'readonly' &&
+      bot.engine !== 'acp' &&
+      (await this.services.access.ownerAlone(bot));
     const systemPrompt = buildSystemPrompt({
       bot,
       goal: thread.goal,
@@ -1710,6 +1729,7 @@ export class TurnManager {
       locale,
       browser: !door && this.ctx.browser.available && bot.internet,
       onUserComputer: this.ctx.config.onUserComputer,
+      hostShell,
       routines: own ? await this.services.routines.list(bot.isManager ? undefined : bot.id) : [],
       team: !own,
       contact: contact?.role,
@@ -1980,8 +2000,18 @@ export class TurnManager {
     // for an `ls` or a short script kept it up for nothing. The desktop's run_command stays for
     // what only it has (its programs, git to GitHub with the team's key). Where the sandbox cannot
     // start here, a bot with a desktop runs every command there instead, as it has no other shell.
-    const shell: 'computer' | 'sandbox' =
-      this.ctx.computer && !bot.projectDir && bot.internet && this.ctx.shellUnavailable?.()
+    // The server's own folders, which the sandbox keeps from every command: its data and the Claude
+    // login (the default one too, which holds every conversation's session).
+    const ownFolders = [
+      this.ctx.config.dataDir,
+      process.env.CLAUDE_CONFIG_DIR ?? '',
+      join(homedir(), '.claude'),
+    ].filter(Boolean);
+    // The bot's own folders lie inside that data; they are its to work in.
+    const botFolders = [sandbox.cwd, ...sandbox.additionalDirectories, ...sandbox.writable];
+    const shell: 'computer' | 'sandbox' | 'host' = hostShell
+      ? 'host'
+      : this.ctx.computer && !bot.projectDir && bot.internet && this.ctx.shellUnavailable?.()
         ? 'computer'
         : 'sandbox';
     // The card the person answered yes on before this bot first used their Mac in this turn; later
@@ -2027,6 +2057,13 @@ export class TurnManager {
       ) {
         return { behavior: 'deny', message: t('turn.safetyFloor') };
       }
+      // A command out of the sandbox that names a place where keys are kept (.ssh, .aws, .env…)
+      // asks at every level, each time, with no "always allow": it would run as the owner.
+      const hostSecret =
+        shell === 'host' &&
+        ask.toolName === 'Bash' &&
+        typeof ask.input.command === 'string' &&
+        !!hostSecretOf(ask.input.command, ownFolders, botFolders);
       // The person's own Mac: the first look or touch in a turn asks at every level, with no "always
       // allow", since a bot sees whatever is on their screen and acts with their rights. Once they
       // said yes, looking, moving and plain typing go on in this piece of work without another
@@ -2245,8 +2282,19 @@ export class TurnManager {
         readOnlyTools: free,
         guest: locked,
       });
+      // Out of the sandbox a command runs as the owner. Once the turn has read outside text (a page,
+      // a mail, another bot's words), that text could be steering the bot, so the bot's level alone
+      // no longer lets a command through there: only an "always allow" rule the owner made does,
+      // and the card offers no "always allow", which would raise the bot to full access.
+      const hostLevel =
+        shell === 'host' &&
+        ask.toolName === 'Bash' &&
+        !!reads &&
+        decided === 'allow' &&
+        !allowRulesFor(rules, ask.toolName, ask.input);
       const verdict =
-        (copied || onMac || onPhone || onChrome || onCall || agentAct) && decided === 'allow'
+        (copied || onMac || onPhone || onChrome || onCall || agentAct || hostSecret || hostLevel) &&
+        decided === 'allow'
           ? 'ask'
           : decided;
       if (verdict === 'allow') {
@@ -2313,7 +2361,17 @@ export class TurnManager {
         timeoutMs: present ? undefined : this.ctx.config.unattendedApprovalMs,
         // A copy of a site gets no "always allow", nor an answer from another card's rule; nor does
         // the person's Mac.
-        outside: locked || capped || !!copied || onMac || onPhone || onChrome || onCall || agentAct,
+        outside:
+          locked ||
+          capped ||
+          !!copied ||
+          onMac ||
+          onPhone ||
+          onChrome ||
+          onCall ||
+          agentAct ||
+          hostSecret ||
+          hostLevel,
         second,
         onCreated: async (a) => {
           const { message: card } = await threads.addMessage({
@@ -2325,7 +2383,15 @@ export class TurnManager {
               approvalId: a.id,
               ...held,
               ...(second ? { needsSecond: true } : {}),
-              ...(locked || capped || onMac || onPhone || onChrome || onCall || agentAct
+              ...(locked ||
+              capped ||
+              onMac ||
+              onPhone ||
+              onChrome ||
+              onCall ||
+              agentAct ||
+              hostSecret ||
+              hostLevel
                 ? { noAlways: true }
                 : {}),
               ...(copied ? { resembles: copied.charAt(0).toUpperCase() + copied.slice(1) } : {}),
@@ -2621,6 +2687,18 @@ export class TurnManager {
           if (answer.behavior === 'allow' && WEB_READS.includes(ask.toolName)) {
             const host = ask.toolName === 'WebSearch' ? '' : urlHost(ask.input.url ?? ask.input.host);
             noteSource(host ? `${t('outside.trigger.web')}: ${host}` : t('outside.trigger.web'));
+            await readOutside('web');
+          }
+          // So does a command out of the sandbox that fetches something: no proxy of the turn's own
+          // sees the hosts it reaches, so the command's words decide.
+          else if (
+            answer.behavior === 'allow' &&
+            shell === 'host' &&
+            ask.toolName === 'Bash' &&
+            typeof ask.input.command === 'string' &&
+            hostFetches(ask.input.command)
+          ) {
+            noteSource(t('outside.trigger.web'));
             await readOutside('web');
           }
           if (

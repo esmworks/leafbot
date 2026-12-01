@@ -1,0 +1,1 @@
+ALTER TABLE "bots" ADD COLUMN "host_shell" boolean DEFAULT false NOT NULL;

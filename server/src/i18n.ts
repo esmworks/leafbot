@@ -15,6 +15,7 @@ const tr = {
   'error.usernameTaken': 'Bu kullanıcı adı başka birinde',
   'error.adminOnly': 'Bunu yalnızca sunucuyu yönetenler yapabilir',
   'error.ownerOnly': 'Bunu yalnızca sunucunun sahibi yapabilir',
+  'error.hostShellOff': 'Komutlar yalnızca sunucu kendi bilgisayarınızda çalışırken sandbox dışına çıkabilir',
   'error.botEditOnly': 'Bu botu yalnızca değiştirme izni olanlar değiştirebilir',
   'error.botNotShared': 'Bu bot artık seninle paylaşılmıyor',
   'error.notASpace': 'Bu bir ekip alanı değil, kişisel bir klasör',
@@ -997,6 +998,8 @@ const tr = {
   'prompt.botFiles': '- Kalıcı klasörün (sohbetler arası kalır): {path}',
   'prompt.groupFiles': '- Grup klasörü (gruptaki botlarla paylaşılır): {path}',
   'prompt.noOutside': 'Bu klasörlerin dışına erişimin yok.',
+  'prompt.hostShell':
+    'Dosya araçların bu klasörlerle sınırlı; ama kabuk komutların sandbox dışında, bu bilgisayarın sahibinin giriş kabuğunda ve onun haklarıyla çalışır. Bilgisayarda kurulu komut satırı programlarını (gh, git, docker, aws, brew, npm…) ve onların oturumlarını kullanabilirsin; bir programın kurulu olup olmadığını `command -v` ile öğren. Sahibin dosyalarını yalnızca istenen iş için değiştir, anahtar ve parolaların tutulduğu yerlere iş gerektirmedikçe dokunma.',
   'prompt.server': '## Nerede çalışıyorsun',
   'prompt.serverRemote':
     'Leaf Bot sunucusu kullanıcının bilgisayarından ayrı, sürekli açık bir makinede çalışır. Araçların, tarayıcın ve klasörlerin o sunucudadır; rutinlerin kullanıcının bilgisayarı kapalıyken de zamanında çalışır.',
@@ -2574,6 +2577,8 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   // File tools of API-key models
   'shell.tool':
     'Bir kabuk komutu çalıştırır (bash). Komut konuşmanın klasöründe, botun klasörleriyle sınırlı bir sandbox içinde çalışır; ev klasörü ve sunucunun verisi okunamaz. İnternet açıksa yalnızca internetteki herkese açık adreslere ulaşır.',
+  'shell.hostTool':
+    'Bir kabuk komutu çalıştırır. Komut sandbox dışında, bu bilgisayarın sahibinin giriş kabuğunda ve onun haklarıyla çalışır: ev klasörü, ayar dosyaları ve kurulu tüm komut satırı programları (gh, git, docker, aws…) erişilebilir. Konuşmanın klasöründe başlar; başka bir klasör için cd kullan. Anahtar ve parolaların tutulduğu yerlere (.ssh, .aws, .env…) yalnızca iş gerektiriyorsa dokun.',
   'shell.command': 'Çalıştırılacak komut',
   'shell.timeout': 'Saniye cinsinden süre sınırı (varsayılan 120, en çok 600)',
   'shell.exitCode': 'Çıkış kodu: {code}',
@@ -2587,6 +2592,9 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'shell.kept':
     '… ({count} karakter atlandı; çıktının tamamı saklandı: {tool} ile oku, id "{id}", offset {offset}) …',
   'shell.failed': 'Komut sandbox içinde başlatılamadı.',
+  'shell.hostFailed': 'Komut bu bilgisayarın kabuğunda başlatılamadı.',
+  'shell.hostToolWindows':
+    'Bir PowerShell komutu çalıştırır (bash değil: PowerShell yazımıyla yaz, ör. `Get-ChildItem`, `;` ile ardışık komutlar). Komut sandbox dışında, bu bilgisayarın sahibinin hesabıyla ve onun haklarıyla çalışır: ev klasörü, ayar dosyaları ve kurulu tüm komut satırı programları (gh, git, docker, aws…) erişilebilir. Konuşmanın klasöründe başlar; başka bir klasör için cd kullan. Anahtar ve parolaların tutulduğu yerlere yalnızca iş gerektiriyorsa dokun.',
   'web.fetch':
     'Bir web sayfasını okur ve okunur metnini (başlıklar, paragraflar, bağlantılar) verir. Yalnızca internetteki herkese açık adresler; http adresi https olarak okunur.',
   'web.fetchUrl': 'Sayfanın tam adresi (https://…)',
@@ -2980,6 +2988,7 @@ const en: Catalog<ServerKey> = {
   'error.usernameTaken': 'Someone else already has this username',
   'error.adminOnly': 'Only the people who manage this server can do this',
   'error.ownerOnly': 'Only the owner of this server can do this',
+  'error.hostShellOff': 'Commands can leave the sandbox only when the server runs on your own computer',
   'error.botEditOnly': 'Only people allowed to change this bot can do this',
   'error.botNotShared': 'This bot is no longer shared with you',
   'error.notASpace': 'This is a personal folder, not a team space',
@@ -3971,6 +3980,8 @@ const en: Catalog<ServerKey> = {
   'prompt.botFiles': '- Your persistent folder (kept across conversations): {path}',
   'prompt.groupFiles': '- Group folder (shared with the bots in your group): {path}',
   'prompt.noOutside': 'You have no access outside these folders.',
+  'prompt.hostShell':
+    "Your file tools stay in these folders; but your shell commands run outside the sandbox, in the login shell of this computer's owner and with their rights. You can use the command-line programs installed on this computer (gh, git, docker, aws, brew, npm…) and their sign-ins; find out whether one is installed with `command -v`. Change the owner's files only for the work asked for, and leave places where keys and passwords are kept alone unless the work needs them.",
   'prompt.server': '## Where you run',
   'prompt.serverRemote':
     "The Leaf Bot server runs on an always-on machine separate from the user's computer. Your tools, browser and folders are on that server; your routines run on time even while the user's computer is off.",
@@ -5558,6 +5569,8 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
 
   'shell.tool':
     "Runs a shell command (bash). It runs in the conversation's folder, in a sandbox kept to the bot's folders; the home folder and the server's data cannot be read. With the internet on it reaches public internet addresses only.",
+  'shell.hostTool':
+    "Runs a shell command. It runs outside the sandbox, in the login shell of this computer's owner and with their rights: their home folder, settings files and every command-line program installed (gh, git, docker, aws…) can be reached. It starts in the conversation's folder; use cd for another. Touch places where keys and passwords are kept (.ssh, .aws, .env…) only when the work needs it.",
   'shell.command': 'The command to run',
   'shell.timeout': 'Time limit in seconds (120 by default, at most 600)',
   'shell.exitCode': 'Exit code: {code}',
@@ -5571,6 +5584,9 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'shell.kept':
     '… ({count} characters left out; the whole output is kept: read it with {tool}, id "{id}", offset {offset}) …',
   'shell.failed': 'The command could not be started in the sandbox.',
+  'shell.hostFailed': "The command could not be started in this computer's shell.",
+  'shell.hostToolWindows':
+    "Runs a PowerShell command (not bash: write PowerShell, e.g. `Get-ChildItem`, `;` between commands). It runs outside the sandbox, as this computer's owner and with their rights: their home folder, settings files and every command-line program installed (gh, git, docker, aws…) can be reached. It starts in the conversation's folder; use cd for another. Touch places where keys and passwords are kept only when the work needs it.",
   'web.fetch':
     'Reads a web page and gives its readable text (headings, paragraphs, links). Public internet addresses only; an http address is read as https.',
   'web.fetchUrl': 'The full address of the page (https://…)',

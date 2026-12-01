@@ -19,7 +19,7 @@ import {
 } from '@earendil-works/pi-ai/compat';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PiEngine } from '../src/engine/pi';
-import { shellRun, type ShellRun } from '../src/engine/pi-shell';
+import { loginShell, shellRun, type ShellRun } from '../src/engine/pi-shell';
 import type { PermissionAsk, Sandbox, TurnRequest } from '../src/engine/types';
 import { translator } from '../src/i18n';
 import { probeShellSandbox } from '../src/shell-sandbox';
@@ -240,5 +240,53 @@ describe('Pi motorunda kabuk', () => {
     expect(asks).toEqual([{ toolName: 'Bash', input: { command: 'echo merhaba > m.txt && cat m.txt' } }]);
     expect(seen).toContain('merhaba');
     expect(readFileSync(join(cwd, 'm.txt'), 'utf8')).toBe('merhaba\n');
+  });
+});
+
+describe('Pi kabuğu sandbox dışında', () => {
+  it('komutu kişinin kabuğunda çalıştırır: dışarıyı okur, sunucunun ayarlarını taşımaz', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'leafbot-pihost-')));
+    const cwd = join(dir, 'thread');
+    const outside = join(dir, 'outside');
+    for (const d of [cwd, outside]) mkdirSync(d);
+    writeFileSync(join(outside, 'not.txt'), 'dışarıdaki dosya');
+    process.env.LEAFBOT_TEST_SECRET = 'sunucunun-sırrı';
+    const ran: string[] = [];
+    const shell = shellRun(
+      { cwd, additionalDirectories: [], writable: [cwd], internet: false, readOnly: false },
+      t,
+      {
+        dir: join(dir, 'shell'),
+        hidden: [outside],
+        host: {
+          shell: (command) => {
+            ran.push(command);
+            return { file: '/bin/sh', args: ['-c', command] };
+          },
+        },
+      },
+    );
+    try {
+      expect(shell.tool.description).toContain('sandbox dışında');
+      const out = String(
+        await shell.tool.run(
+          { command: `cat ${join(outside, 'not.txt')}; pwd; echo "[$LEAFBOT_TEST_SECRET]"` },
+          signal,
+        ),
+      );
+      expect(out).toContain('dışarıdaki dosya');
+      expect(out).toContain(cwd);
+      expect(out).toContain('[]');
+      expect(ran).toHaveLength(1);
+    } finally {
+      delete process.env.LEAFBOT_TEST_SECRET;
+      shell.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('kişinin giriş kabuğunu açar, Windows’ta PowerShell’i', () => {
+    expect(loginShell('gh pr list', 'darwin').args).toEqual(['-ilc', 'gh pr list']);
+    expect(loginShell('dir', 'win32').file).toBe('powershell.exe');
   });
 });

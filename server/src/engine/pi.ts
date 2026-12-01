@@ -126,6 +126,8 @@ export interface PiEngineOptions {
   shellDir?: string;
   /** Tests run a stand-in for the sandbox's program. */
   shellCli?: string;
+  /** Tests run a stand-in for the owner's login shell, for a bot let out of the sandbox. */
+  hostShell?: { shell: (command: string) => { file: string; args: string[] } };
 }
 
 const SESSION_ID = /^[0-9a-f-]{36}$/;
@@ -558,9 +560,14 @@ export class PiEngine implements Engine {
         })
       : [];
     // Commands run in this server's OS sandbox, as a Claude bot's do. A bot with a desktop runs
-    // them there (run_command) instead, and where the sandbox cannot start there is no shell.
-    if (!toolless && req.shell === 'sandbox' && (this.opts.shellReady?.() ?? false))
+    // them there (run_command) instead, and where the sandbox cannot start there is no shell. A bot
+    // the owner let out of the sandbox runs them in their login shell, which needs no sandbox.
+    if (
+      !toolless &&
+      (req.shell === 'host' || (req.shell === 'sandbox' && (this.opts.shellReady?.() ?? false)))
+    )
       shell.run = shellRun(req.sandbox, t, {
+        ...(req.shell === 'host' && { host: this.opts.hostShell ?? true }),
         hidden: [this.opts.home ?? homedir(), ...(this.opts.hidden ?? [])],
         onReach: (host) => req.onReach?.(host),
         cli: this.opts.shellCli,

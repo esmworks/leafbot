@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type * as LoginPath from '../src/engine/login-path';
 
 const calls: { options: Record<string, unknown> }[] = [];
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
@@ -15,6 +16,12 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
       },
     };
   },
+}));
+
+// The owner's own login shell is not opened in a test; its PATH is stood in for.
+vi.mock('../src/engine/login-path', async (real) => ({
+  ...(await real<typeof LoginPath>()),
+  loginPath: async () => '/opt/kendi/bin',
 }));
 
 const { ClaudeEngine } = await import('../src/engine/claude');
@@ -113,5 +120,21 @@ describe('Claude motorunun ortamı', () => {
       credential: async () => ({ kind: 'apiKey', value: 'sk-ant-api03-y' }),
     });
     expect(await withKey.account()).toMatchObject({ status: 'ok' });
+  });
+
+  it('sandbox dışında her Bash komutunu, okuma sayılanı da, canUseTool’a gönderir', async () => {
+    type Hook = (input: Record<string, unknown>) => Promise<Record<string, unknown>>;
+    const preHook = () =>
+      (calls.at(-1)!.options.hooks as { PreToolUse: { hooks: Hook[] }[] }).PreToolUse[0]!.hooks[0]!;
+    const bash = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } };
+
+    await new ClaudeEngine().run({ ...request(), shell: 'host' as const });
+    expect(await preHook()(bash)).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
+    expect(await preHook()({ ...bash, tool_name: 'Read', tool_input: {} })).toEqual({});
+    expect(envOf().PATH?.startsWith('/opt/kendi/bin')).toBe(true);
+
+    // In the sandbox the CLI's own judgement of a read stays.
+    await new ClaudeEngine().run(request());
+    expect(await preHook()(bash)).toEqual({});
   });
 });

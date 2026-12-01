@@ -219,8 +219,12 @@ export interface TurnRequest {
   /** Language for messages the engine writes (errors, tool texts). */
   locale: Locale;
   sandbox: Sandbox;
-  /** Where shell commands run: this server's OS sandbox, or the bot's desktop (an app tool). */
-  shell: 'sandbox' | 'computer';
+  /**
+   * Where shell commands run: this server's OS sandbox, the bot's desktop (an app tool), or this
+   * computer outside the sandbox (`host`), as the owner whose computer it is, with their login
+   * shell, home and installed programs.
+   */
+  shell: 'sandbox' | 'computer' | 'host';
   tools: AppTool[];
   /**
    * Which of the engine's own tools (`Read`, `Bash`…) the bot gets, by the names cards use; left

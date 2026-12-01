@@ -581,6 +581,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
         }
       : { status: 'unavailable', detail: null },
     computer: computerStatus,
+    hostShell: config.onUserComputer,
     publicUrl: config.publicUrl,
     ...(relayIngressUrl && { ingressUrl: relayIngressUrl }),
     ...(egress && { egress: egress.state() }),

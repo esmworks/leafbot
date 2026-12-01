@@ -7,6 +7,7 @@ import type { T } from '../i18n';
 import type { DialOptions } from '@leafbot/shared/egress';
 import { startSandboxProxy, type SandboxProxy } from './sandbox-proxy';
 import type { FileTool } from './pi-files';
+import { userShell } from './login-path';
 import { RESULT_TOOL } from './pi-results';
 import type { Sandbox, ToolResult } from './types';
 
@@ -40,6 +41,32 @@ function sandboxHelpers(): string[] {
  */
 const KEPT_ENV = ['PATH', 'LANG', 'LC_ALL', 'TZ', 'USER', 'LOGNAME', 'SHELL', 'ELECTRON_RUN_AS_NODE'];
 
+/**
+ * Variables a command outside the sandbox starts with; the person's login shell fills in the rest
+ * (their PATH, version managers, tokens they export), as their own terminal would. Nothing of the
+ * server's own environment goes along: its keys and settings stay with it.
+ */
+const HOST_ENV = [
+  ...['HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR', 'PATH'],
+  // Windows starts PowerShell without a profile, so nothing fills these in there; without them
+  // it cannot find itself, the user's folders or which files run.
+  ...['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'PSModulePath', 'TEMP', 'TMP'],
+  ...['USERPROFILE', 'USERNAME', 'USERDOMAIN', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA'],
+  ...['ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'CommonProgramFiles', 'COMPUTERNAME', 'OS'],
+  ...['PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS'],
+];
+
+/**
+ * The person's own shell as their terminal opens it, login and interactive, so the programs their
+ * shell settings add are found; the system's when theirs does not read bash, PowerShell on
+ * Windows. Its input is closed, so nothing in those settings waits on a question.
+ */
+export function loginShell(command: string, platform = process.platform): { file: string; args: string[] } {
+  if (platform === 'win32')
+    return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', command] };
+  return { file: userShell(platform), args: ['-ilc', command] };
+}
+
 export interface ShellRun {
   /** The tool the model sees, when the turn may run commands. */
   tool: FileTool;
@@ -63,7 +90,18 @@ export interface ShellOptions {
   dial?: DialOptions;
   /** Keeps a long output whole for the conversation; gives the name the bot reads it back by. */
   keep?: (text: string) => string;
+  /**
+   * The owner let this bot's commands out of the sandbox: each runs in their login shell on this
+   * computer, as them, with their home and network. Tests pass a stand-in for the shell.
+   */
+  host?: boolean | { shell: (command: string) => { file: string; args: string[] } };
+  /** Tests pass another system's name; the tool says which shell its commands run in. */
+  platform?: NodeJS.Platform;
 }
+
+/** How the tool out of the sandbox is described: on Windows its commands run in PowerShell. */
+export const hostTool = (platform: NodeJS.Platform = process.platform) =>
+  platform === 'win32' ? 'shell.hostToolWindows' : 'shell.hostTool';
 
 /**
  * The shell for API-key models: each command runs in the OS sandbox (bubblewrap on Linux, Seatbelt
@@ -110,7 +148,7 @@ export function shellRun(sb: Sandbox, t: T, o: ShellOptions): ShellRun {
   const tool: FileTool = {
     name: 'bash',
     permissionName: 'Bash',
-    description: t('shell.tool'),
+    description: t(o.host ? hostTool(o.platform) : 'shell.tool'),
     input: {
       command: z.string().min(1).max(100_000).describe(t('shell.command')),
       timeout_seconds: z.number().int().min(1).max(MAX_SECONDS).optional().describe(t('shell.timeout')),
@@ -120,6 +158,22 @@ export function shellRun(sb: Sandbox, t: T, o: ShellOptions): ShellRun {
     async run(a, signal): Promise<ToolResult> {
       if (closed) return t('shell.failed');
       const seconds = (a.timeout_seconds as number | undefined) ?? DEFAULT_SECONDS;
+      if (o.host) {
+        const env: Record<string, string> = {};
+        for (const k of HOST_ENV) {
+          const v = process.env[k];
+          if (v) env[k] = v;
+        }
+        Object.assign(env, { TERM: 'dumb', NO_COLOR: '1', CI: '1' });
+        const { file, args } =
+          typeof o.host === 'object'
+            ? o.host.shell(String(a.command))
+            : loginShell(String(a.command), o.platform);
+        return result(
+          await runCommand(file, args, { cwd: sb.cwd, env, timeoutMs: seconds * 1000, signal }),
+          seconds,
+        );
+      }
       const env: Record<string, string> = {};
       for (const k of KEPT_ENV) {
         const v = process.env[k];
@@ -129,27 +183,31 @@ export function shellRun(sb: Sandbox, t: T, o: ShellOptions): ShellRun {
       // The sandbox's program opens its sockets in the system's temporary folder, whose short path
       // fits a socket's; the command gets the turn's own, set ahead of what it runs.
       const command = `export TMPDIR=${quoted(temp)}\n${String(a.command)}`;
-      const r = await runCommand(o.cli ?? sandboxCli(), ['--settings', await settings(), '-c', command], {
-        cwd: sb.cwd,
-        env,
-        timeoutMs: seconds * 1000,
-        signal,
-      });
-      if (r.failed) return t('shell.failed');
-      const notes = [
-        r.timedOut ? t('shell.timedOut', { seconds }) : null,
-        r.stopped ? t('shell.stopped') : null,
-      ].filter(Boolean);
-      const output = r.dropped ? `${r.output}\n${t('shell.cut', { count: r.dropped })}` : r.output;
-      return [
-        t('shell.exitCode', { code: r.code ?? '-' }),
-        ...notes,
-        shorten(output, t, o.keep) || t('shell.noOutput'),
-      ]
-        .join('\n')
-        .trim();
+      const r = await runCommand(
+        process.execPath,
+        [o.cli ?? sandboxCli(), '--settings', await settings(), '-c', command],
+        { cwd: sb.cwd, env, timeoutMs: seconds * 1000, signal },
+      );
+      return result(r, seconds);
     },
   };
+
+  /** What the bot reads back from a command that ran. */
+  function result(r: Ran, seconds: number): ToolResult {
+    if (r.failed) return t(o.host ? 'shell.hostFailed' : 'shell.failed');
+    const notes = [
+      r.timedOut ? t('shell.timedOut', { seconds }) : null,
+      r.stopped ? t('shell.stopped') : null,
+    ].filter(Boolean);
+    const output = r.dropped ? `${r.output}\n${t('shell.cut', { count: r.dropped })}` : r.output;
+    return [
+      t('shell.exitCode', { code: r.code ?? '-' }),
+      ...notes,
+      shorten(output, t, o.keep) || t('shell.noOutput'),
+    ]
+      .join('\n')
+      .trim();
+  }
 
   return {
     tool,
@@ -192,11 +250,11 @@ interface Ran {
 }
 
 /**
- * Runs the sandbox's program in a process group of its own, so a timeout or a stop ends the
- * command and everything it started.
+ * Runs a command (the sandbox's program, or the person's shell) in a process group of its own, so
+ * a timeout or a stop ends the command and everything it started.
  */
 function runCommand(
-  program: string,
+  file: string,
   args: string[],
   o: { cwd: string; env: Record<string, string>; timeoutMs: number; signal: AbortSignal },
 ): Promise<Ran> {
@@ -206,7 +264,7 @@ function runCommand(
     let dropped = 0;
     let timedOut = false;
     let stopped = false;
-    const child = spawn(process.execPath, [program, ...args], {
+    const child = spawn(file, args, {
       cwd: o.cwd,
       env: o.env,
       detached: true,

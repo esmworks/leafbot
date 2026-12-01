@@ -19,6 +19,7 @@ import { failureStreak } from './failures';
 import { fitResult } from './fit-image';
 import { gatePrompt, parseGate } from './gate';
 import { LoadedTools } from './loaded-tools';
+import { joinPaths, loginPath } from './login-path';
 import { startSandboxProxy } from './sandbox-proxy';
 import {
   announcesAction,
@@ -276,22 +277,34 @@ export function engineEnv(extra: Record<string, string | undefined> = {}): Recor
  * `hidden` are folders shell commands may not read (home, the server's data, the Claude login);
  * the bot's own folders inside them are opened again by `allowRead`. `proxy`: the ports of the
  * way out that reaches public addresses only (see `startSandboxProxy`), for a bot with internet.
+ * `host`: the owner let this bot's commands out onto their computer, so Bash runs without the
+ * sandbox, with their home and every program their shell finds; file tools keep their limits.
  */
 export function sandboxOptions(
   sb: Sandbox,
   hidden: string[],
   proxy?: { httpPort: number; socksPort: number } | null,
+  host = false,
 ): Pick<Options, 'settings' | 'sandbox' | 'additionalDirectories' | 'cwd'> {
+  const settings = {
+    ...CLI_SETTINGS,
+    permissions: {
+      blockReadsOutsideWorkingDirectories: true,
+      blockWritesOutsideWorkingDirectories: true,
+    },
+  };
+  // Each command still goes through canUseTool: the cards, rules and the safety floor apply.
+  if (host)
+    return {
+      cwd: sb.cwd,
+      additionalDirectories: sb.additionalDirectories,
+      settings,
+      sandbox: { enabled: false },
+    };
   return {
     cwd: sb.cwd,
     additionalDirectories: sb.additionalDirectories,
-    settings: {
-      ...CLI_SETTINGS,
-      permissions: {
-        blockReadsOutsideWorkingDirectories: true,
-        blockWritesOutsideWorkingDirectories: true,
-      },
-    },
+    settings,
     sandbox: {
       enabled: true,
       failIfUnavailable: true,
@@ -519,13 +532,18 @@ export class ClaudeEngine implements Engine {
     const provider = gatewayName(credential) ?? 'Claude';
     // A bot with internet reaches the web from its commands through a proxy of this run's own.
     const proxy =
-      req.sandbox.internet && req.shell !== 'computer'
+      req.sandbox.internet && req.shell === 'sandbox'
         ? await startSandboxProxy({ onReach: (host) => req.onReach?.(host) })
         : null;
-    const sandboxed = sandboxOptions(req.sandbox, hidden, proxy);
+    const sandboxed = sandboxOptions(req.sandbox, hidden, proxy, req.shell === 'host');
     const options: Options = {
       ...base,
       ...sandboxed,
+      // Out of the sandbox the commands find what the owner's terminal finds: the server, started
+      // from the Dock, has only the system folders and a few known ones.
+      ...(req.shell === 'host' && {
+        env: { ...base.env, PATH: joinPaths(await loginPath(), base.env?.PATH) },
+      }),
       settings: sessionSettings(sandboxed.settings as Record<string, unknown>, req),
       ...(req.model ? { model: req.model } : {}),
       ...(req.effort ? { effort: req.effort } : {}),
@@ -580,6 +598,18 @@ export class ClaudeEngine implements Engine {
                     };
                   }
                   req.onActivity?.({ id: input.tool_use_id, name: input.tool_name, running: true });
+                  // The CLI lets a command it takes for a read (`printenv`, `cat`, `gh pr view`)
+                  // run without asking. Out of the sandbox that skipped the turn's own checks:
+                  // a command naming where keys are kept, and the mark that a command brought in
+                  // outside text. Each one is handed to canUseTool instead.
+                  if (req.shell === 'host' && input.tool_name === 'Bash') {
+                    return {
+                      hookSpecificOutput: {
+                        hookEventName: 'PreToolUse' as const,
+                        permissionDecision: 'ask' as const,
+                      },
+                    };
+                  }
                 }
                 return {};
               },

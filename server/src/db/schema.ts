@@ -109,6 +109,8 @@ export const bots = pgTable('bots', {
   internet: boolean('internet').notNull().default(true),
   /** Whether the bot may use the person's own Mac in their own work. */
   personComputer: boolean('person_computer').notNull().default(false),
+  /** Whether its commands run on the owner's computer outside the sandbox, in the owner's own work. */
+  hostShell: boolean('host_shell').notNull().default(false),
   /**
    * The browser profile its browser runs in; null for one of its own. Bots on one profile share
    * the sign-ins and site data of that profile.

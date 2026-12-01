@@ -73,6 +73,8 @@ export function buildSystemPrompt(opts: {
   browser?: boolean;
   /** The server runs on the user's own computer (desktop app) rather than a separate host. */
   onUserComputer?: boolean;
+  /** The bot's shell commands run on that computer outside the sandbox, as its owner. */
+  hostShell?: boolean;
   /** Routines to show: the bot's own, and for a manager every bot's. */
   routines?: Routine[];
   /** The bot's skills; only their names and descriptions go in, the rest is read on demand. */
@@ -181,7 +183,7 @@ export function buildSystemPrompt(opts: {
   lines.push(t('prompt.cwd', { path: opts.cwd }));
   lines.push(t('prompt.botFiles', { path: paths.botFiles }));
   if (paths.groupFiles) lines.push(t('prompt.groupFiles', { path: paths.groupFiles }));
-  lines.push(t('prompt.noOutside'));
+  lines.push(t(opts.hostShell ? 'prompt.hostShell' : 'prompt.noOutside'));
 
   lines.push(
     '',
