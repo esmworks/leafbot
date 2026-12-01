@@ -120,6 +120,7 @@ export function SidebarList({
                 bot={b}
                 summary={summary}
                 unread={!!summary && isUnread(summary, seen)}
+                muted={isMuted(mutes, b.id)}
                 onOpen={() => open(b)}
                 onMenu={() => menus.openBot(b)}
               />
