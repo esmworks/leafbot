@@ -67,7 +67,8 @@ function useRefresh() {
 
 function health(e: AcpAgentToolEntry): Health | null {
   if (e.installError || e.tool?.updateError || e.tool?.signInError) return 'error';
-  if (e.installing || e.tool?.signingIn) return 'pending';
+  // An install says so on its own button; this word is about connecting.
+  if (e.tool?.signingIn) return 'pending';
   if (!e.tool) return null;
   if (e.tool.signedIn === false) return 'off';
   return e.tool.signedIn ? 'ok' : null;
@@ -323,10 +324,7 @@ function Program({ entry: e }: { entry: AcpAgentToolEntry }) {
           </div>
         </Row>
       ) : (
-        <Row
-          label={t('agentSettings.notInstalled')}
-          hint={e.install?.runs ? t('agentSettings.installHint') : t('agentSettings.installManual')}
-        >
+        <Row label={e.install?.runs ? t('agentSettings.installHint') : t('agentSettings.installManual')}>
           {e.install?.runs && (
             <Button size="sm" className="rounded-xl" disabled={installing} onClick={() => install.mutate()}>
               {installing && <Loader2 className="animate-spin" />}
