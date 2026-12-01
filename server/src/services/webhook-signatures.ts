@@ -4,7 +4,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
  * How apps prove a webhook call is their own: each signs the body it sends, in its own header and
  * format. Apps where the person types the secret in (GitHub, GitLab, Typeform, Calendly) are given
  * the routine's own webhook secret; apps that make the secret themselves (Stripe, Shopify, Linear,
- * Sentry) are checked with the one the person pasted into the routine.
+ * Sentry, PagerDuty) are checked with the one the person pasted into the routine.
  */
 
 /** A call older than this, by the time it was signed at, is turned away as one sent again. */
@@ -81,6 +81,15 @@ export function checkSignature(
   if (linear !== undefined) return withSecret('linear', (s) => same(hex(linear.trim()), hmac(s, raw)));
   const sentry = header('sentry-hook-signature');
   if (sentry !== undefined) return withSecret('sentry', (s) => same(hex(sentry.trim()), hmac(s, raw)));
+  // `v1=<hex>[,v1=<hex>…]`: while a secret is being rotated, PagerDuty signs with the old and the new.
+  const pagerduty = header('x-pagerduty-signature');
+  if (pagerduty !== undefined) {
+    const sigs = pagerduty
+      .split(',')
+      .map((p) => /^v1=([0-9a-f]+)$/i.exec(p.trim())?.[1])
+      .filter((x): x is string => !!x);
+    return withSecret('pagerduty', (s) => sigs.some((x) => same(hex(x), hmac(s, raw))));
+  }
   return { scheme: null, keyed: null, valid: null };
 }
 

@@ -12,6 +12,8 @@ version is 0.x, a minor release may change the data format or the API; the serve
   wrote it, whether an app did, and its text narrow it. It follows only a channel its person is in, checked when it
   is saved and again before each run. A Slack app set up earlier needs the `channels:read` and `groups:read`
   permissions added and the app reinstalled.
+- PagerDuty joins the apps a routine can start on, with its incidents triggered, escalated and resolved ready to
+  pick, and each call checked against the signing secret PagerDuty made.
 - The bot sees what starts each of its routines besides the clock (a webhook, a mail, a table row, WhatsApp, Slack,
   the server starting), so it can tell which already wait for an event.
 

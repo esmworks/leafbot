@@ -40,12 +40,23 @@ describe('uygulama webhook imzaları', () => {
       { 'x-shopify-hmac-sha256': mac(keys.secret, raw).digest('base64') },
       { 'linear-signature': mac(keys.secret, raw).digest('hex') },
       { 'sentry-hook-signature': mac(keys.secret, raw).digest('hex') },
+      // While its secret is rotated, PagerDuty signs with both; either one holding is enough.
+      { 'x-pagerduty-signature': `v1=${'ab'.repeat(32)}, v1=${mac(keys.secret, raw).digest('hex')}` },
     ];
     for (const h of cases) {
       expect(checkSignature(headers(h), raw, keys, now)).toMatchObject({ valid: true });
       expect(checkSignature(headers(h), raw, { ...keys, secret: 'yanlis' }, now).valid).toBe(false);
       expect(checkSignature(headers(h), raw, { ...keys, secret: null }, now).valid).toBeNull();
     }
+  });
+
+  it("PagerDuty'nin hazır olayı gövdedeki olay türüne bakar", () => {
+    const filter = appEventFilter('pagerduty', 'incidentTriggered')!;
+    const body = (type: string) => JSON.stringify({ event: { event_type: type, resource_type: 'incident' } });
+    expect(passesFilter(filter, body('incident.triggered'))).toBe(true);
+    expect(passesFilter(filter, body('incident.resolved'))).toBe(false);
+    expect(appMakesSecret('pagerduty')).toBe(true);
+    expect(checkSignature(headers({ 'x-pagerduty-signature': 'v1=zz' }), raw, keys).valid).toBe(false);
   });
 
   it('eski tarihli imzayı yeniden gönderilmiş sayar', () => {

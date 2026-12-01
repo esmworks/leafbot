@@ -1905,6 +1905,8 @@ export const tr = {
     'Linear’da Settings → API → Webhooks → New webhook’u aç, yukarıdaki adresi yapıştır, Issues ya da Comments’i işaretle. Sonra webhook’un imza anahtarını aşağıya yapıştır.',
   'routine.appSetup.sentry':
     'Sentry’de Settings → Developer Settings → Custom Integrations → Create New Integration (internal) aç, yukarıdaki adresi Webhook URL olarak yapıştır, Issue ya da Alert Rule Action’ı aç. Sonra Client Secret’ı aşağıya yapıştır.',
+  'routine.appSetup.pagerduty':
+    'PagerDuty’de Integrations → Generic Webhooks (v3) → New Webhook aç, yukarıdaki adresi Webhook URL olarak yapıştır, bir servis ya da tüm hesabı seç ve istediğin olayları işaretle. Sonra PagerDuty’nin bir kez gösterdiği imza sırrını aşağıya yapıştır.',
   'routine.appSetup.calendly':
     'Calendly webhook’ları ücretli planda API’siyle kurulur: yukarıdaki adres url, rutinin anahtarı signing_key olacak şekilde bir webhook aboneliği oluştur.',
   'routine.appSetup.typeform':
@@ -1933,6 +1935,9 @@ export const tr = {
   'appEvent.linear.commentCreated': 'Yorum eklendi',
   'appEvent.sentry.issueCreated': 'Yeni hata',
   'appEvent.sentry.alertTriggered': 'Uyarı tetiklendi',
+  'appEvent.pagerduty.incidentTriggered': 'Olay açıldı',
+  'appEvent.pagerduty.incidentEscalated': 'Olay üst kademeye çıktı',
+  'appEvent.pagerduty.incidentResolved': 'Olay çözüldü',
   'appEvent.calendly.inviteeCreated': 'Görüşme alındı',
   'appEvent.calendly.inviteeCanceled': 'Görüşme iptal edildi',
   'appEvent.typeform.formResponse': 'Form yanıtlandı',

@@ -51,6 +51,7 @@ export const INGRESS_REQUEST_HEADERS: Record<IngressKind, readonly string[]> = {
     'linear-signature',
     'sentry-hook-signature',
     'sentry-hook-resource',
+    'x-pagerduty-signature',
   ],
   // The mail secret and the Bot Framework's token both come as a bearer token.
   email: ['content-type', 'authorization'],

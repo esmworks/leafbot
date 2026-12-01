@@ -1937,6 +1937,8 @@ export const en: Catalog<MessageKey> = {
     'In Linear open Settings → API → Webhooks → New webhook, paste the address above and tick Issues or Comments. Then paste the webhook’s signing secret below.',
   'routine.appSetup.sentry':
     'In Sentry open Settings → Developer Settings → Custom Integrations → Create New Integration (internal), paste the address above as Webhook URL and turn on Issue or Alert Rule Action. Then paste its Client Secret below.',
+  'routine.appSetup.pagerduty':
+    'In PagerDuty open Integrations → Generic Webhooks (v3) → New Webhook, paste the address above as Webhook URL, pick a service or the whole account and tick the events you want. Then paste the signing secret PagerDuty shows once below.',
   'routine.appSetup.calendly':
     'Calendly makes webhooks through its API on a paid plan: create a webhook subscription with the address above as url and the routine’s secret as signing_key.',
   'routine.appSetup.typeform':
@@ -1965,6 +1967,9 @@ export const en: Catalog<MessageKey> = {
   'appEvent.linear.commentCreated': 'Comment added',
   'appEvent.sentry.issueCreated': 'New issue',
   'appEvent.sentry.alertTriggered': 'Alert triggered',
+  'appEvent.pagerduty.incidentTriggered': 'Incident triggered',
+  'appEvent.pagerduty.incidentEscalated': 'Incident escalated',
+  'appEvent.pagerduty.incidentResolved': 'Incident resolved',
   'appEvent.calendly.inviteeCreated': 'Meeting booked',
   'appEvent.calendly.inviteeCanceled': 'Meeting canceled',
   'appEvent.typeform.formResponse': 'Form answered',

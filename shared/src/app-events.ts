@@ -82,6 +82,17 @@ export const APP_EVENT_SOURCES = [
     ],
   },
   {
+    // PagerDuty names the event inside the body, as `event.event_type`.
+    app: 'pagerduty',
+    name: 'PagerDuty',
+    sign: 'secret',
+    events: [
+      { id: 'incidentTriggered', filter: 'event.event_type=incident.triggered' },
+      { id: 'incidentEscalated', filter: 'event.event_type=incident.escalated' },
+      { id: 'incidentResolved', filter: 'event.event_type=incident.resolved' },
+    ],
+  },
+  {
     app: 'calendly',
     name: 'Calendly',
     sign: 'token',
