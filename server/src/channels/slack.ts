@@ -79,6 +79,8 @@ interface Account {
   teamId: string;
   team: string;
   botUserId: string;
+  /** The app's own bot id; missing in an account saved before it was kept. */
+  botId?: string;
   botName: string;
 }
 
@@ -328,7 +330,13 @@ export class SlackChannel {
     const botName = await this.api(bot)
       .userName(who.user_id)
       .catch(() => who.user_id);
-    const account: Account = { teamId: who.team_id, team: who.team, botUserId: who.user_id, botName };
+    const account: Account = {
+      teamId: who.team_id,
+      team: who.team,
+      botUserId: who.user_id,
+      ...(who.bot_id && { botId: who.bot_id }),
+      botName,
+    };
     this.tokenError = null;
     await this.noteScopes(who.scopes);
     const values = {
@@ -498,7 +506,7 @@ export class SlackChannel {
     const row = await this.row();
     if (!row?.secret) return;
     const account = row.account as unknown as Account;
-    if (ev.user === account.botUserId) return;
+    if (ev.user === account.botUserId || (account.botId && ev.bot_id === account.botId)) return;
     if (!this.once(`follow:${ev.channel}:${ev.ts}`)) return;
     // Alerting apps often leave the text empty and put it in attachments.
     const parts = [

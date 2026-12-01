@@ -455,9 +455,10 @@ export class RoutineService {
       if (turnedOn || person !== was) await this.checkGroup(person);
     }
     // A channel is followed for a person who is in it: a new channel, or the old one for its new person.
+    // A save that sends the same channel back asks Slack nothing, so renaming a routine never fails on it.
     const slackTrigger =
       patch.slackTrigger !== undefined ? patch.slackTrigger : (current.slackTrigger ?? null);
-    if (slackTrigger && (patch.slackTrigger !== undefined || person !== was))
+    if (slackTrigger && (slackTrigger !== (current.slackTrigger ?? null) || person !== was))
       await this.checkSlackFollow(person, slackTrigger);
     const tableId = patch.tableTrigger !== undefined ? patch.tableTrigger : current.tableTrigger;
     if (tableId && (patch.tableTrigger !== undefined || patch.tableFilter !== undefined))

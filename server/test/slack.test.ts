@@ -85,7 +85,7 @@ async function fakeSlack() {
       if (method === 'apps.connections.open') return reply({ url: `${wsBase}/socket` });
       if (method === 'auth.test') {
         if (scopes !== null) res.setHeader('x-oauth-scopes', scopes);
-        return reply({ team_id: 'T1', team: 'Günay', user_id: BOT_USER });
+        return reply({ team_id: 'T1', team: 'Günay', user_id: BOT_USER, bot_id: 'BOWN' });
       }
       if (method === 'users.info')
         return reply({ user: { profile: { display_name: NAMES[body.user!] ?? '' } } });
@@ -169,7 +169,13 @@ async function fakeSlack() {
       return at;
     },
     /** A message another app posts to a channel, such as an alert; its `ts`. */
-    async alert(channel: string, from: string, attachments: Record<string, unknown>[], text = '') {
+    async alert(
+      channel: string,
+      from: string,
+      attachments: Record<string, unknown>[],
+      text = '',
+      bot = 'BALERT',
+    ) {
       const at = String(ts++);
       await send('events_api', {
         event_id: `Ev${at}a`,
@@ -178,7 +184,7 @@ async function fakeSlack() {
           subtype: 'bot_message',
           channel,
           channel_type: 'channel',
-          bot_id: 'BALERT',
+          bot_id: bot,
           username: from,
           text,
           attachments,
@@ -564,6 +570,21 @@ describe('Slack', () => {
     // A person's message that meets the filter runs it too.
     await slack.write('UMERT', 'ödeme servisi down', { channel: 'C0ALARM01' });
     await waitFor(async () => ((await runs()).length === 2 ? true : null));
+
+    // Saving it again with the same channel asks Slack nothing, so it saves while Slack cannot say.
+    slack.membersRefused('missing_scope');
+    const saved = await ayse.api<Routine>('PATCH', `/api/routines/${r.body.id}`, {
+      slackTrigger: 'C0ALARM01',
+      slackFilter: 'bot=true',
+    });
+    expect(saved.status).toBe(200);
+    // Only what an app posts passes now; this app's own post, known by its bot id alone, does not.
+    await slack.write('UMERT', 'yine down', { channel: 'C0ALARM01' });
+    await slack.alert('C0ALARM01', 'Leaf', [], 'rapor hazır', 'BOWN');
+    await t.services.turns.idle();
+    expect(await runs()).toHaveLength(2);
+    await slack.alert('C0ALARM01', 'Grafana', [], 'db down');
+    await waitFor(async () => ((await runs()).length === 3 ? true : null));
   });
 
   it('kanal üyelerini okuma izni yoksa rutin kaydedilmez ve nedeni söylenir', async () => {
