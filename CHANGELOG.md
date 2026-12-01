@@ -3,7 +3,7 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
-## Unreleased
+## 0.11.6 — 2026-12-01
 
 ### Added
 
@@ -23,6 +23,13 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Fixed
 
+- The Windows app's own server starts again: 0.11.x could not load the SSH package, since the installer copied the
+  packages out of the links that let them find their dependencies. The server's packages are now laid out flat,
+  which also halves the installer and makes installing much faster.
+- On a Mac, a key or text the person approved on a card goes back to the window it was aimed at, as answering the
+  card had given the keyboard to Leaf Bot; when that window is gone (Spotlight closes, for one) it is not sent.
+- On a Mac, a bot can no longer click, type into or press anything in Leaf Bot's own windows, its cards in the strip
+  at the top among them, so it cannot answer its own card.
 - A file saved from a bot's library over the account's connection picks up where it stopped when the connection
   breaks, and shows how far it got in percent: the server now says the file's size.
 - A phone whose notifications are off on a server, or which mutes the bot, is no longer notified through the
