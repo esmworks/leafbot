@@ -419,8 +419,8 @@ export const en: Catalog<MessageKey> = {
   'engineSwitch.agentFailed': '{name} did not start, so its models could not be read.',
   'engineSwitch.retry': 'Try again',
   'engineSwitch.bridge':
-    '{cli} is installed on this computer, but Leaf Bot talks to it through an ACP bridge. Add the {name} bridge from the agent catalog and it is listed here with its models.',
-  'engineSwitch.addBridge': 'Add the bridge…',
+    '{name} is installed on this computer. For Leaf Bot to use it, a small connecting program has to be added; once it is, its models show here.',
+  'engineSwitch.addBridge': 'Connect {name}…',
   'engineSwitch.settings': 'All settings',
   'engineSwitch.newSession':
     'The bot now runs on {name}. The next message starts a new session, with the recent conversation handed over.',
