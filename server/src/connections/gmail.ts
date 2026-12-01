@@ -26,7 +26,8 @@ import {
  * reading a mail whole with its files. The sign-in already holds the readonly, compose and modify
  * scopes, which let the Gmail API do what these tools do; this server adds each missing tool
  * under the server's own name and input where it has one, and runs it through that API. Once the
- * server lists a tool itself, the added one goes and the server's is used.
+ * server lists a tool itself, the added one goes and the server's is used, except for the tools
+ * that send mail (see `SENT_HERE`).
  */
 const GMAIL_MCP_HOST = 'gmailmcp.googleapis.com';
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
@@ -1192,8 +1193,18 @@ export function isGmailMcp(url: string): boolean {
 }
 
 /**
+ * The tools that send mail to someone. Gmail's server lists them too, but before sending to anyone
+ * but the account itself it asks the person through a step of MCP's 2026-07-28 version, which this
+ * app's client does not speak: its call ends in CONFIRMATION_REQUIRED and nothing goes out. This
+ * server's own stay in their place, so sending goes by the bot's level and the person's rules, with
+ * the app's mail card when they ask for one.
+ */
+const SENT_HERE = new Set(['send_message', 'reply', 'forward']);
+
+/**
  * The tools of a connection after a refresh: for Gmail, this server's for each one the server does
- * not list. `kept` is the list before the refresh, whose switch on an added tool stays.
+ * not list, and for each that sends mail (`SENT_HERE`). `kept` is the list before the refresh, whose
+ * switch on an added tool stays; a sending tool keeps the switch of the server's, if it had that.
  */
 export function withGmailTools(
   url: string,
@@ -1201,7 +1212,8 @@ export function withGmailTools(
   kept: StoredConnectionTool[],
 ): StoredConnectionTool[] {
   if (!isGmailMcp(url)) return listed;
-  const own = new Set(listed.map((t) => t.name));
+  const theirs = listed.filter((t) => !SENT_HERE.has(t.name));
+  const own = new Set(theirs.map((t) => t.name));
   const added = TOOLS.filter((t) => !own.has(t.name)).map((t): StoredConnectionTool => ({
     name: t.name,
     title: t.title,
@@ -1209,10 +1221,10 @@ export function withGmailTools(
     inputSchema: t.inputSchema,
     hinted: t.kind,
     kind: null,
-    enabled: kept.find((k) => k.name === t.name && k.local)?.enabled ?? true,
+    enabled: kept.find((k) => k.name === t.name && (k.local || SENT_HERE.has(t.name)))?.enabled ?? true,
     local: 'gmail',
   }));
-  return [...listed, ...added];
+  return [...theirs, ...added];
 }
 
 /**

@@ -25,6 +25,14 @@ version is 0.x, a minor release may change the data format or the API; the serve
 - The bot sees what starts each of its routines besides the clock (a webhook, a mail, a table row, WhatsApp, Slack,
   the server starting), so it can tell which already wait for an event.
 
+### Fixed
+
+- Bots send mail through a Gmail connection again. Gmail's own server now lists `send_message`, `reply` and
+  `forward` and stops each mail to someone else at a confirmation this app cannot show, so nothing went out and no
+  card appeared; Leaf Bot keeps its own sending tools in their place, which go by the bot's level and the person's
+  rules and show the mail card when a card is due. The change reaches a connection the next time its tools are read
+  (within six hours, or at once with Refresh).
+
 ## 0.12.0 — 2026-12-01
 
 ### Added
