@@ -15,7 +15,7 @@ type Events = { onPasteImages: (e: { files: PastedImage[] }) => void };
 declare class ComposerPasteModule extends NativeModule<Events> {}
 
 /**
- * The module that lets the composer take pasted pictures (iOS only). Builds made before it was
+ * The module that lets the composer take pasted pictures. Builds made before it was
  * added have none; code updates reach those too, so pasting pictures just stays unavailable there.
  */
 const pasteModule = requireOptionalNativeModule<ComposerPasteModule>('ComposerPaste');
