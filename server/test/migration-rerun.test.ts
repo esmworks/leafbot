@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
@@ -11,18 +11,17 @@ describe('bir dalın önceden eklediği sütun', () => {
 
   it('agent_model sütunu zaten olan veritabanı açılır', async () => {
     dir = mkdtempSync(join(tmpdir(), 'leafbot-migration-'));
-    const first = await openDb({ url: null, dataDir: dir, memory: false });
-    // As on a database the branch build ran on: the column is there, 0143 is not recorded.
-    await first.db.execute(
-      sql`delete from drizzle.__drizzle_migrations where created_at = (select max(created_at) from drizzle.__drizzle_migrations)`,
-    );
-    await first.close();
-
-    const again = await openDb({ url: null, dataDir: dir, memory: false });
-    const rows = await again.db.execute(
+    const db = await openDb({ url: null, dataDir: dir, memory: false });
+    // As on a database the branch build ran on: the column is there when 0143 runs. Its statements
+    // are run again here rather than by dropping its record, as the migrator only runs what comes
+    // after the newest record, and later migrations keep 0143 from being the newest.
+    const file = join(import.meta.dirname, '../drizzle/0143_bot_agent_model.sql');
+    for (const statement of readFileSync(file, 'utf8').split('--> statement-breakpoint'))
+      if (statement.replace(/--.*$/gm, '').trim()) await db.db.execute(sql.raw(statement));
+    const rows = await db.db.execute(
       sql`select column_name from information_schema.columns where table_name = 'bots' and column_name = 'agent_model'`,
     );
-    await again.close();
+    await db.close();
     expect((rows as unknown as { rows: unknown[] }).rows).toHaveLength(1);
   });
 });
