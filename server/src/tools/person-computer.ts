@@ -31,6 +31,7 @@ export function personComputerErrorText(err: unknown, t: T): string {
     if (err.code === 'wayland') return t('personComputer.wayland');
     if (err.code === 'noAction') return t('personComputer.noAction', { click: '' });
     if (err.code === 'focusLost') return t('personComputer.focusLost');
+    if (err.code === 'ownWindow') return t('personComputer.ownWindow');
   }
   return t('personComputer.failed', { message: (err as Error).message });
 }

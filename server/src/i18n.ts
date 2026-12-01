@@ -2026,7 +2026,7 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'tool.person_computer_screenshot':
     'Kişinin kendi bilgisayarının (Mac, Windows ya da Linux) ana ekranının görüntüsünü al. Bu senin bilgisayarın değil, onun gerçek bilgisayarı: açık uygulamaları, dosyaları ve oturumları onun. Yalnızca istediği iş için kullan. Koordinatlar bu görüntüdeki piksel (soldan, üstten). Komut çalıştırmak için (disk doluluğu, dosyalar, sistem bilgisi) Terminal\'i ekrandan kullanma: person_command_run aracın varsa onu kullan; yoksa kişiye Leaf Bot simgesinin menüsündeki "Botlar bu bilgisayarda komut çalıştırabilir" anahtarını açmasını söyle.',
   'tool.person_computer_click':
-    'Kişinin bilgisayarında ekran görüntüsündeki bir noktaya tıkla (x, y son görüntüdeki piksel; count: 2 çift tıklama). Düğme, alan ve menü gibi öğeler için önce person_computer_elements ile listele ve person_computer_press / person_computer_set_text kullan; noktaya tıklamayı yalnızca çizilmiş görünümlerde (tuval, oyun, harita) ya da öğenin basılacak eylemi olmadığında kullan. Önce ekrana bak.',
+    "Kişinin bilgisayarında ekran görüntüsündeki bir noktaya tıkla (x, y son görüntüdeki piksel; count: 2 çift tıklama). Düğme, alan ve menü gibi öğeler için önce person_computer_elements ile listele ve person_computer_press / person_computer_set_text kullan; noktaya tıklamayı yalnızca çizilmiş görünümlerde (tuval, oyun, harita) ya da öğenin basılacak eylemi olmadığında kullan. Önce ekrana bak. Leaf Bot'un kendi pencerelerine (sohbeti, kartları, üstteki şerit) dokunma: oradaki kartları kişi yanıtlar.",
   'tool.person_computer_type':
     "Kişinin bilgisayarında odaktaki yere yazı yaz. Satır sonu Return'e (Enter) basar ve Return gibi her seferinde kişiye kartla sorulur (bkz. person_computer_key).",
   'tool.person_computer_key':
@@ -2308,6 +2308,8 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
     "Tuşa basılmadı, yazı yazılmadı: kişi kartı yanıtlarken klavye istediğin yerden Leaf Bot'a geçti ve oraya geri getirilemedi (Spotlight gibi bir arama kapanmış olabilir ya da o sırada önde Leaf Bot vardı). Ekrana bak; bir uygulamayı açmak için Dock'taki ya da Finder'daki simgesine tıkla, yazacağın pencereye tıklayıp sonra yeniden dene.",
   'personComputer.leafBotFront':
     "Klavye şu an Leaf Bot penceresinde: bu tuş ya da yazı Leaf Bot'a giderdi, o yüzden gönderilmedi ve kişiye sorulmadı. Önce yazacağın pencereye ya da uygulamanın Dock'taki simgesine tıkla, sonra yeniden dene.",
+  'personComputer.ownWindow':
+    "Gönderilmedi: bu adım Leaf Bot'un kendi penceresine (sohbeti, kartları, üstteki şeridi ya da menüsü) giderdi. Botlar Leaf Bot'a dokunamaz; orada kartları kişi yanıtlar. Çalışacağın uygulamanın penceresine ya da Dock'taki simgesine tıkla; Leaf Bot o pencerenin önündeyse kişiden onu kenara çekmesini iste.",
   'personComputer.busy': 'Bilgisayarı şu an başka bir bot kullanıyor; biraz sonra yeniden dene.',
   'personComputer.blocked':
     'Windows bu adımı öndeki pencereye iletmedi: o pencere yönetici olarak çalışıyor ya da ekranda oturum açma veya kullanıcı hesabı denetimi (UAC) var. Bunu kişinin kendisinin yapmasını iste.',
@@ -5003,7 +5005,7 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'tool.person_computer_screenshot':
     'Take a picture of the main screen of the person\'s own computer (Mac, Windows or Linux). This is not your computer but their real one: the open apps, files and sign-ins are theirs. Use it only for the work they asked for. Coordinates are pixels in this picture (from the left and the top). To run a command (disk usage, files, system information) do not drive Terminal on the screen: use person_command_run if you have it; otherwise ask the person to turn on "Bots may run commands on this computer" in the menu of the Leaf Bot icon.',
   'tool.person_computer_click':
-    "Click a point on the person's computer (x, y are pixels in the last picture; count: 2 double-clicks). For buttons, fields and menus list the elements with person_computer_elements first and use person_computer_press / person_computer_set_text; click a point only in rendered views (a canvas, a game, a map) or when an element has no action to press. Look at the screen first.",
+    "Click a point on the person's computer (x, y are pixels in the last picture; count: 2 double-clicks). For buttons, fields and menus list the elements with person_computer_elements first and use person_computer_press / person_computer_set_text; click a point only in rendered views (a canvas, a game, a map) or when an element has no action to press. Look at the screen first. Never touch Leaf Bot's own windows (its chat, its cards, the strip at the top): the person answers those cards.",
   'tool.person_computer_type':
     "Type text where the focus is on the person's computer. A line break presses Return (Enter) and, like Return, is asked about on a card every time (see person_computer_key).",
   'tool.person_computer_key':
@@ -5287,6 +5289,8 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
     'No key was pressed and nothing was typed: while the person answered the card the keyboard moved from where you aimed to Leaf Bot and could not be given back (a search such as Spotlight may have closed, or Leaf Bot was in front at the time). Look at the screen; open an app by clicking its icon in the Dock or Finder, click the window you want to type in, then try again.',
   'personComputer.leafBotFront':
     "The keyboard is in the Leaf Bot window right now: this key or text would have gone into Leaf Bot, so it was not sent and the person was not asked. First click the window you want to type in, or the app's icon in the Dock, then try again.",
+  'personComputer.ownWindow':
+    "Not sent: this step would have reached one of Leaf Bot's own windows (its chat, its cards, the strip at the top or its menu). Bots may not touch Leaf Bot; the person answers its cards there. Click the window of the app you are working in, or its icon in the Dock; if Leaf Bot covers that window, ask the person to move it aside.",
   'personComputer.busy': 'Another bot is using the computer right now; try again a little later.',
   'personComputer.blocked':
     'Windows did not pass this step to the window in front: it runs as administrator, or a sign-in or User Account Control screen is showing. Ask the person to do this themselves.',

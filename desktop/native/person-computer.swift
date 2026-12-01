@@ -79,10 +79,19 @@ func move(to p: CGPoint) throws {
   try post(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left))
 }
 
+/// Puts the pointer at `p` for a step that presses or turns something there, refused when that is
+/// Leaf Bot. Asked again once the pointer is there, since the strip at the top lets clicks through
+/// until the pointer comes over it.
+func pointAt(_ p: CGPoint) throws {
+  try keepOffLeafBot(p)
+  try move(to: p)
+  pause(120)
+  try keepOffLeafBot(p)
+}
+
 func click(at p: CGPoint, button: String, count: Int) throws {
   let (down, up, _, which) = mouseTypes(button)
-  try move(to: p)
-  pause(30)
+  try pointAt(p)
   for n in 1...max(1, min(count, 3)) {
     for type in [down, up] {
       let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: which)
@@ -94,8 +103,8 @@ func click(at p: CGPoint, button: String, count: Int) throws {
 }
 
 func drag(from a: CGPoint, to b: CGPoint) throws {
-  try move(to: a)
-  pause(30)
+  try keepOffLeafBot(b)
+  try pointAt(a)
   try post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: a, mouseButton: .left))
   // In steps, so the app under it sees a drag and not a jump.
   let steps = 12
@@ -105,12 +114,17 @@ func drag(from a: CGPoint, to b: CGPoint) throws {
     try post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: p, mouseButton: .left))
     pause(15)
   }
+  // Something of Leaf Bot came up under the end on the way: let go where it started instead.
+  if leafBotAt(b) {
+    try post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: a, mouseButton: .left))
+    try post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: a, mouseButton: .left))
+    throw Failure(code: "ownWindow")
+  }
   try post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: b, mouseButton: .left))
 }
 
 func scroll(at p: CGPoint, dx: Int32, dy: Int32) throws {
-  try move(to: p)
-  pause(30)
+  try pointAt(p)
   try post(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0))
 }
 
@@ -273,6 +287,8 @@ func frontApp(_ name: String?) throws -> NSRunningApplication {
 
 func listElements(_ appName: String?) throws -> [String: Any] {
   let app = try frontApp(appName)
+  if ownPids.isEmpty { ownPids = ancestorPids() }
+  if isOwn(app.processIdentifier) { throw Failure(code: "ownWindow") }
   let root = AXUIElementCreateApplication(app.processIdentifier)
   let window = (attr(root, kAXFocusedWindowAttribute) ?? attr(root, kAXMainWindowAttribute) ?? (attr(root, kAXWindowsAttribute) as? [AnyObject])?.first)
     .flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
@@ -365,6 +381,7 @@ func resolve(_ req: [String: Any]) throws -> AXUIElement {
   guard let el = snapshot[id], id.hasPrefix("\(generation).") else { throw Failure(code: "stale") }
   var role: CFTypeRef?
   if AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &role) == .invalidUIElement { throw Failure(code: "stale") }
+  if isOwn(elementPid(el)) { throw Failure(code: "ownWindow") }
   return el
 }
 
@@ -503,6 +520,72 @@ func giveKeyboardBack(to pid: pid_t) throws {
 func keyboardTarget(_ req: [String: Any]) throws {
   guard let v = req["focus"], !(v is NSNull) else { return }
   try giveKeyboardBack(to: pid_t(try number(v)))
+}
+
+// MARK: Leaf Bot's own windows
+//
+// A bot never touches Leaf Bot itself: its chat speaks for the person, and its cards, in its window
+// and in the strip at the top, say yes to bots, that bot's own next step among them. So a click,
+// drag or scroll that would reach one of its windows or its menu, a key or text while it has the
+// keyboard, and the elements of its windows are refused with `ownWindow`.
+
+/// Answers from the accessibility tree about the point under a click may take a busy app a moment.
+let hitSeconds = 1.0
+
+/// The windows at `p` in the window server's list, front to back, each with its owner and whether it
+/// is kept out of screen pictures. Leaf Bot's pointer overlay is the one window of Leaf Bot that is:
+/// it lets clicks through and sits right where the bot points, which is how it is told apart.
+func windowsAt(_ p: CGPoint) -> [(pid: pid_t, hidden: Bool)] {
+  guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+  else { return [] }
+  var out: [(pid: pid_t, hidden: Bool)] = []
+  for w in list {
+    guard let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+      let b = w[kCGWindowBounds as String], CFGetTypeID(b as CFTypeRef) == CFDictionaryGetTypeID(),
+      let rect = CGRect(dictionaryRepresentation: b as! CFDictionary), rect.contains(p)
+    else { continue }
+    if let alpha = (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, alpha <= 0 { continue }
+    let hidden = (w[kCGWindowSharingState as String] as? NSNumber)?.uint32Value == CGWindowSharingType.none.rawValue
+    out.append((pid, hidden))
+  }
+  return out
+}
+
+func isOverlay(_ w: (pid: pid_t, hidden: Bool)) -> Bool { w.hidden && isOwn(w.pid) }
+
+/// Whether a click at `p` would reach Leaf Bot. The accessibility tree is asked first: it goes by the
+/// window that takes the click, so it passes over the strip at the top where that lets clicks
+/// through. When it names something else, that stands. When it names Leaf Bot, that stands too,
+/// unless the topmost window there is the pointer overlay, which the tree may have named instead of
+/// what is under it: then the first window under the overlay decides. When the tree cannot say, the
+/// topmost window other than the overlay decides.
+func leafBotAt(_ p: CGPoint) -> Bool {
+  if ownPids.isEmpty { ownPids = ancestorPids() }
+  let hit = bounded(hitSeconds) { () -> pid_t? in
+    var found: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &found) == .success, let found
+    else { return nil }
+    let pid = elementPid(found)
+    return pid > 0 ? pid : nil
+  }
+  if let hit, !isOwn(hit) { return false }
+  let windows = windowsAt(p)
+  if hit != nil, let top = windows.first, !isOverlay(top) { return true }
+  guard let under = windows.first(where: { !isOverlay($0) }) else { return false }
+  return isOwn(under.pid)
+}
+
+func keepOffLeafBot(_ p: CGPoint) throws {
+  if leafBotAt(p) { throw Failure(code: "ownWindow") }
+}
+
+/// Refused while Leaf Bot has the keyboard. When macOS does not say who has it, Leaf Bot in front
+/// counts as having it: a refusal there costs a click, a key sent into it could answer a card.
+func keyboardOffLeafBot() throws {
+  if ownPids.isEmpty { ownPids = ancestorPids() }
+  var pid = keyboardOwner()
+  if pid == 0 { pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0 }
+  if pid > 0 && isOwn(pid) { throw Failure(code: "ownWindow") }
 }
 
 func appName(_ pid: pid_t) -> String {
@@ -969,10 +1052,12 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     try requireAccess()
     guard let text = req["text"] as? String else { throw Failure(code: "badRequest") }
     try keyboardTarget(req)
+    try keyboardOffLeafBot()
     try type(text)
   case "key":
     try requireAccess()
     try keyboardTarget(req)
+    try keyboardOffLeafBot()
     let code = CGKeyCode(try number(req["code"]))
     try press(code: code, modifiers: req["modifiers"] as? [String] ?? [])
   case "elements":
