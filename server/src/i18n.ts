@@ -2004,6 +2004,46 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'cards.keep.second': 'ikinci bir kişinin onayı gerekiyor.',
   'cards.keep.manager': 'bir yöneticinin kendi isteği.',
   'cards.keep.lookalike': 'başka bir siteye benzeyen bir sayfa açılıyor.',
+  'cards.keep.vault': 'kasadaki bir giriş, kart ya da adres kaydı değişecek.',
+  'tool.vault_list':
+    'Kasada bu bot için açık olan kayıtları listele: girişler (site ve kullanıcı adı), kartlar (ad, son dört hane, son kullanma, varsa uyarı) ve iletişim bilgileri (hangi parçaların dolu olduğu). Şifre, kart numarası ya da adres değeri gösterilmez. Bir kayıtta kullanıcının "ne zaman kullanılacağı" notu varsa parantez içinde görürsün: kaydı seçerken ona uy.',
+  'tool.vault_update':
+    'Kasadaki bir kaydı değiştir: girişin kullanıcı adı, kartın son kullanma tarihi ya da iletişim bilgilerinin parçaları (adres gibi). Kullanıcıya neyin değişeceğini gösteren bir kart çıkar ve o onaylamadan hiçbir şey değişmez; yalnızca kullanıcının başlattığı konuşmada çalışır. Şifre değişikliği için browser_save_password kullan. Kaydın notunu, hangi botlara açık olduğunu ya da izinli siteleri değiştiremezsin. id için vault_list sonucundaki kimliği ver.',
+  'tool.browser_save_password':
+    'Bir sitede şifreyi değiştirdikten sonra yeni şifreyi kasaya kaydet: yeni şifrenin yazıldığı alanın ref değerini ver. Değeri sunucu sayfadaki alandan okur, sen vermezsin; kullanıcıya neyin değişeceğini gösteren bir kart çıkar (şifre gösterilmez) ve o onaylamadan kayıt değişmez. Kasada o site için kayıtlı bir giriş olmalı.',
+  'tool.browser_card_declined':
+    'Açık sayfadaki site kartı reddettiyse (ödeme geri çevrildi, kartın süresi dolmuş ya da bilgileri yanlış deniyor) kartı işaretle: kullanıcı kasada kartın üstünde uyarıyı görür ve bir sonraki sefer başka kartı seçebilirsin. Siteyi sunucu açık sayfadan alır.',
+  'tool.vaultNone': 'Kasada bu bot için açık bir kayıt yok.',
+  'tool.vaultNoChange': 'Değişecek bir şey yok.',
+  'tool.vaultNotFound': 'Bu kimlikle değiştirebileceğin bir kayıt yok. vault_list ile bak.',
+  'tool.vaultRefused': 'Kullanıcı değişikliği onaylamadı; kayıt olduğu gibi duruyor.',
+  'tool.vaultUnattended':
+    'Kasadaki bir kayıt yalnızca kullanıcının başlattığı ve başında olduğu bir konuşmada değiştirilir; bunu kullanıcıya bırak.',
+  'tool.vaultTitle': '{bot} kasadaki bir kaydı değiştirmek istiyor',
+  'tool.vaultLogin': '{bot}, {site} sitesindeki {username} girişini değiştirmek istiyor.',
+  'tool.vaultCard': '{bot}, {card} kartını değiştirmek istiyor.',
+  'tool.vaultContact': '{bot}, "{contact}" iletişim bilgilerini değiştirmek istiyor.',
+  'tool.vaultChange': '{part}: {value}',
+  'tool.vaultPart.username': 'kullanıcı adı',
+  'tool.vaultPart.password': 'şifre',
+  'tool.vaultPart.expiry': 'son kullanma tarihi',
+  'tool.vaultHidden': 'yeni şifre ile değişecek (gösterilmez)',
+  'tool.vaultUpdated': 'Kasadaki kayıt güncellendi: {name}.',
+  'browser.recordNote': 'ne zaman kullanılacağı: {note}',
+  'browser.cardProblem': 'uyarı: {reason}, {site}',
+  'browser.cardProblemReason.declined': 'reddedildi',
+  'browser.cardProblemReason.expired': 'süresi dolmuş denildi',
+  'browser.cardProblemReason.details': 'bilgileri yanlış denildi',
+  'browser.cardFlagged':
+    '{card} kartı {site} sitesinde reddedildi diye işaretlendi; kullanıcı bunu kasada görür.',
+  'browser.saveTeam':
+    'Şifre yalnızca kullanıcının kendi girişi için kaydedilir; ekibin girişleri burada değişmez.',
+  'browser.saveUnattended':
+    'Kasadaki şifre yalnızca kullanıcının başlattığı ve başında olduğu bir konuşmada değiştirilir; bunu kullanıcıya bırak.',
+  'browser.saveNone': '{site} için kasada değiştirebileceğin bir giriş yok.',
+  'browser.saveEmpty': 'Bu alanda yeni bir şifre yok; önce yeni şifreyi alana yaz.',
+  'browser.saveSame': 'Alandaki şifre {site} için kasada kayıtlı olanla aynı; değiştirilecek bir şey yok.',
+  'browser.saveDone': '{site} sitesindeki {username} girişinin şifresi kasada güncellendi.',
   'cards.notWaiting': '[{id}] artık bekleyen bir kart değil ya da kullanıcının değil.',
   'cards.wrongBot': '[{id}] {bot} botunun kartı; verdiğin bot adı tutmuyor, yanıtlanmadı.',
   'cards.kept': '[{id}] {bot}: yanıtlanmadı, kullanıcıda kalır: {why}',
@@ -5068,6 +5108,47 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'cards.keep.second': "it needs a second person's yes.",
   'cards.keep.manager': "it is a manager's own request.",
   'cards.keep.lookalike': 'it opens a page that imitates another site.',
+  'cards.keep.vault': 'a saved login, card or address record would change.',
+  'tool.vault_list':
+    'List the records the vault keeps open to this bot: logins (site and username), cards (name, last four digits, expiry, a warning if any) and contact details (which parts are filled). No password, card number or address value is shown. When a record carries the user\'s "when to use" note you see it in brackets: follow it when you choose a record.',
+  'tool.vault_update':
+    "Change a record in the vault: a login's username, a card's expiry date, or parts of the contact details (such as the address). The user is shown a card saying what would change and nothing changes until they approve; it works only in a conversation the user started. For a password change use browser_save_password. You cannot change a record's note, the bots it is open to, or its agreed sites. For id give the id from the vault_list result.",
+  'tool.browser_save_password':
+    'After you changed a password on a site, save the new password in the vault: give the ref of the field the new password was typed into. The server reads the value from the field on the page, you do not pass it; the user is shown a card saying what would change (the password is not shown) and the record stays as it was until they approve. The vault must hold a login for that site.',
+  'tool.browser_card_declined':
+    'When the site on the open page turns the card down (the payment is declined, the card is called expired or its details wrong), mark the card: the user sees the warning on the card in the vault and you can choose another card next time. The server takes the site from the open page.',
+  'tool.vaultNone': 'The vault has no record open to this bot.',
+  'tool.vaultNoChange': 'There is nothing to change.',
+  'tool.vaultNotFound': 'There is no record with this id that you may change. Check vault_list.',
+  'tool.vaultRefused': 'The user did not approve the change; the record stays as it is.',
+  'tool.vaultUnattended':
+    'A vault record is changed only in a conversation the user started and is present in; leave this to the user.',
+  'tool.vaultTitle': '{bot} wants to change a vault record',
+  'tool.vaultLogin': '{bot} wants to change the {username} login on {site}.',
+  'tool.vaultCard': '{bot} wants to change the card {card}.',
+  'tool.vaultContact': '{bot} wants to change the contact details "{contact}".',
+  'tool.vaultChange': '{part}: {value}',
+  'tool.vaultPart.username': 'username',
+  'tool.vaultPart.password': 'password',
+  'tool.vaultPart.expiry': 'expiry date',
+  'tool.vaultHidden': 'will be replaced by the new one (not shown)',
+  'tool.vaultUpdated': 'The vault record was updated: {name}.',
+  'browser.recordNote': 'when to use: {note}',
+  'browser.cardProblem': 'warning: {reason}, {site}',
+  'browser.cardProblemReason.declined': 'declined',
+  'browser.cardProblemReason.expired': 'called expired',
+  'browser.cardProblemReason.details': 'details called wrong',
+  'browser.cardFlagged':
+    'The card {card} was marked as turned down by {site}; the user sees this in the vault.',
+  'browser.saveTeam':
+    "A password is saved only for the user's own login; the team's logins are not changed here.",
+  'browser.saveUnattended':
+    'A saved password is changed only in a conversation the user started and is present in; leave this to the user.',
+  'browser.saveNone': 'There is no login for {site} in the vault that you can change.',
+  'browser.saveEmpty': 'This field holds no new password; type the new password into it first.',
+  'browser.saveSame':
+    'The password in the field is the one the vault already has for {site}; nothing to change.',
+  'browser.saveDone': 'The password of the {username} login on {site} was updated in the vault.',
   'cards.notWaiting': "[{id}] is not a waiting card any more, or not the user's.",
   'cards.wrongBot': "[{id}] is {bot}'s card; the bot name you gave does not match, so it was not answered.",
   'cards.kept': '[{id}] {bot}: not answered, it stays with the user: {why}',

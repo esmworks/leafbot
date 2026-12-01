@@ -416,6 +416,8 @@ const PERSON_ONLY_TOOLS: Record<string, ServerKey> = {
   browser_code: 'cards.keep.secret',
   browser_email_code: 'cards.keep.secret',
   credential_request: 'cards.keep.secret',
+  // A saved login, card or address changed: the person's own say-so, not a manager's.
+  vault_update: 'cards.keep.vault',
   call_listen: 'cards.keep.device',
   // A command the setup bot runs as root on the person's own server (see tools/servers.ts).
   server_change: 'cards.keep.server',

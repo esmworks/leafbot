@@ -1,7 +1,7 @@
 import type { ContactDetails as Contact, ContactPart } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Contact as ContactIcon, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { Fragment, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,7 +9,7 @@ import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { useFormat } from '@/lib/format';
 import { useManagesServer } from '@/lib/queries';
-import { BotAccess, TeamChoice } from './VaultTab';
+import { BotAccess, NoteInput, TeamChoice } from './VaultTab';
 
 const KEY = ['vault', 'contacts'];
 
@@ -55,6 +55,10 @@ export function ContactDetails() {
   );
 }
 
+/** The main address or number, with how many more the record keeps. */
+const withMore = (main: string, all: string[] | undefined) =>
+  main && all && all.length > 1 ? `${main} +${all.length - 1}` : main;
+
 function ContactRow({ contact: c, onEdit }: { contact: Contact; onEdit(): void }) {
   const t = useT();
   const { dayLabel } = useFormat();
@@ -88,8 +92,13 @@ function ContactRow({ contact: c, onEdit }: { contact: Contact; onEdit(): void }
             {c.label && person && <span className="font-normal text-muted-foreground"> · {person}</span>}
           </div>
           <div className="truncate text-xs text-muted-foreground">
-            {[c.email, c.phone, place].filter(Boolean).join(' · ')}
+            {[withMore(c.email, c.emails), withMore(c.phone, c.phones), place].filter(Boolean).join(' · ')}
           </div>
+          {c.note && (
+            <div className="truncate text-xs text-muted-foreground" title={c.note}>
+              {t('vault.noteLabel')}: {c.note}
+            </div>
+          )}
           <div className="truncate text-xs text-muted-foreground">
             {c.userId === null ? t('owned.team') : t('owned.yours')}
             {c.botIds ? ` · ${t('vault.someBots', { count: c.botIds.length })}` : ''}
@@ -147,11 +156,14 @@ function ContactRow({ contact: c, onEdit }: { contact: Contact; onEdit(): void }
 }
 
 /** The form's fields in the order a person fills them, each with the browser's autofill name. */
-const FIELDS: { part: ContactPart; auto: string; type?: string; wide?: boolean }[] = [
+const FIELDS: {
+  part: Exclude<ContactPart, 'email' | 'phone'>;
+  auto: string;
+  type?: string;
+  wide?: boolean;
+}[] = [
   { part: 'givenName', auto: 'given-name' },
   { part: 'familyName', auto: 'family-name' },
-  { part: 'email', auto: 'email', type: 'email' },
-  { part: 'phone', auto: 'tel', type: 'tel' },
   { part: 'organization', auto: 'organization', wide: true },
   { part: 'address1', auto: 'address-line1', wide: true },
   { part: 'address2', auto: 'address-line2', wide: true },
@@ -161,7 +173,7 @@ const FIELDS: { part: ContactPart; auto: string; type?: string; wide?: boolean }
   { part: 'country', auto: 'country-name' },
 ];
 
-type Values = Record<ContactPart, string>;
+type Values = Record<(typeof FIELDS)[number]['part'], string>;
 
 function ContactForm({ contact, onDone }: { contact?: Contact; onDone(): void }) {
   const t = useT();
@@ -171,20 +183,40 @@ function ContactForm({ contact, onDone }: { contact?: Contact; onDone(): void })
   const [values, setValues] = useState<Values>(
     () => Object.fromEntries(FIELDS.map((f) => [f.part, contact?.[f.part] ?? ''])) as Values,
   );
+  // The main one first. A server that keeps one of each sends only `email` and `phone`.
+  const [emails, setEmails] = useState<string[]>(() =>
+    contact ? (contact.emails ?? (contact.email ? [contact.email] : [])) : [],
+  );
+  const [phones, setPhones] = useState<string[]>(() =>
+    contact ? (contact.phones ?? (contact.phone ? [contact.phone] : [])) : [],
+  );
+  const [note, setNote] = useState(contact?.note ?? '');
   const [botIds, setBotIds] = useState<string[] | null>(contact?.botIds ?? null);
   const [team, setTeam] = useState(contact ? contact.userId === null : false);
   const trimmed = Object.fromEntries(FIELDS.map((f) => [f.part, values[f.part].trim()])) as Values;
-  const filled = FIELDS.some((f) => trimmed[f.part]);
+  const list = (items: string[]) => items.map((x) => x.trim()).filter(Boolean);
+  const filled = FIELDS.some((f) => trimmed[f.part]) || list(emails).length > 0 || list(phones).length > 0;
   const save = useMutation({
     mutationFn: () =>
       contact
         ? api.updateContact(contact.id, {
             label: label.trim(),
             ...trimmed,
+            emails: list(emails),
+            phones: list(phones),
+            note,
             botIds,
             ...(manages && { team }),
           })
-        : api.addContact({ label: label.trim(), ...trimmed, botIds, ...(manages && team && { team }) }),
+        : api.addContact({
+            label: label.trim(),
+            ...trimmed,
+            emails: list(emails),
+            phones: list(phones),
+            ...(note.trim() && { note }),
+            botIds,
+            ...(manages && team && { team }),
+          }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: KEY });
       onDone();
@@ -205,19 +237,41 @@ function ContactForm({ contact, onDone }: { contact?: Contact; onDone(): void })
         autoComplete="off"
       />
       <div className="grid gap-2 sm:grid-cols-2">
-        {FIELDS.map((f) => (
-          <Input
-            key={f.part}
-            type={f.type ?? 'text'}
-            value={values[f.part]}
-            onChange={(e) => setValues((v) => ({ ...v, [f.part]: e.target.value }))}
-            placeholder={t(`contacts.field.${f.part}`)}
-            aria-label={t(`contacts.field.${f.part}`)}
-            autoComplete={f.auto}
-            className={f.wide ? 'sm:col-span-2' : undefined}
-          />
+        {FIELDS.map((f, i) => (
+          <Fragment key={f.part}>
+            <Input
+              type={f.type ?? 'text'}
+              value={values[f.part]}
+              onChange={(e) => setValues((v) => ({ ...v, [f.part]: e.target.value }))}
+              placeholder={t(`contacts.field.${f.part}`)}
+              aria-label={t(`contacts.field.${f.part}`)}
+              autoComplete={f.auto}
+              className={f.wide ? 'sm:col-span-2' : undefined}
+            />
+            {i === 1 && (
+              <>
+                <EntryList
+                  kind="email"
+                  items={emails}
+                  onChange={setEmails}
+                  addLabel={t('contacts.addEmail')}
+                  label={t('contacts.field.email')}
+                  auto="email"
+                />
+                <EntryList
+                  kind="tel"
+                  items={phones}
+                  onChange={setPhones}
+                  addLabel={t('contacts.addPhone')}
+                  label={t('contacts.field.phone')}
+                  auto="tel"
+                />
+              </>
+            )}
+          </Fragment>
         ))}
       </div>
+      <NoteInput value={note} onChange={setNote} />
       <BotAccess botIds={botIds} onChange={setBotIds} />
       {manages && <TeamChoice team={team} onChange={setTeam} />}
       <div className="flex justify-end gap-2">
@@ -229,5 +283,87 @@ function ContactForm({ contact, onDone }: { contact?: Contact; onDone(): void })
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Several email addresses or phone numbers of one record. The first is the main one, which a bot
+ * fills unless it asks for another; any entry can be made the main one.
+ */
+function EntryList({
+  kind,
+  items,
+  onChange,
+  addLabel,
+  label,
+  auto,
+}: {
+  kind: 'email' | 'tel';
+  items: string[];
+  onChange(items: string[]): void;
+  addLabel: string;
+  label: string;
+  auto: string;
+}) {
+  const t = useT();
+  const rows = items.length ? items : [''];
+  const set = (i: number, value: string) => onChange(rows.map((x, j) => (j === i ? value : x)));
+  const makeMain = (i: number) => onChange([rows[i]!, ...rows.filter((_, j) => j !== i)]);
+  return (
+    <div className="space-y-2 sm:col-span-2">
+      {rows.map((value, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <Input
+            type={kind}
+            value={value}
+            onChange={(e) => set(i, e.target.value)}
+            placeholder={label}
+            aria-label={i === 0 ? label : `${label} ${i + 1}`}
+            autoComplete={auto}
+          />
+          {i === 0 ? (
+            rows.length > 1 && (
+              <span className="shrink-0 rounded-md border px-1.5 py-0.5 text-xs text-muted-foreground">
+                {t('contacts.main')}
+              </span>
+            )
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="shrink-0 rounded-full text-xs"
+              disabled={!value.trim()}
+              onClick={() => makeMain(i)}
+            >
+              {t('contacts.makeMain')}
+            </Button>
+          )}
+          {rows.length > 1 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="shrink-0 rounded-full"
+              onClick={() => onChange(rows.filter((_, j) => j !== i))}
+              aria-label={t('contacts.removeEntry')}
+            >
+              <X />
+            </Button>
+          )}
+        </div>
+      ))}
+      {rows.length < 10 && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="rounded-full text-xs"
+          onClick={() => onChange([...rows, ''])}
+        >
+          <Plus /> {addLabel}
+        </Button>
+      )}
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 import { cardBrand, luhn, type CardBrand, type PaymentCard } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CreditCard, Plus, Trash2, X } from 'lucide-react';
+import { CircleAlert, CreditCard, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,7 @@ import { api } from '@/lib/api';
 import { parseExpiry } from '@/lib/cardExpiry';
 import { useFormat } from '@/lib/format';
 import { useManagesServer } from '@/lib/queries';
-import { BotAccess, TeamChoice } from './VaultTab';
+import { BotAccess, NoteInput, TeamChoice } from './VaultTab';
 
 /** The networks' own names, the same in every language; a card of another kind is called a card. */
 const BRANDS: Record<Exclude<CardBrand, 'other'>, string> = {
@@ -71,6 +71,21 @@ function CardRow({ card: c }: { card: PaymentCard }) {
     onSuccess: done,
     onError: (e) => toast.error((e as Error).message),
   });
+  const dismiss = useMutation({
+    mutationFn: () => api.updateCard(c.id, { clearProblem: true }),
+    onSuccess: done,
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const [editingNote, setEditingNote] = useState(false);
+  const [note, setNote] = useState(c.note ?? '');
+  const saveNote = useMutation({
+    mutationFn: () => api.updateCard(c.id, { note }),
+    onSuccess: () => {
+      void done();
+      setEditingNote(false);
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
   const brand = c.brand === 'other' ? t('cards.card') : BRANDS[c.brand];
   return (
     <div className="space-y-2 px-4 py-3">
@@ -89,7 +104,23 @@ function CardRow({ card: c }: { card: PaymentCard }) {
             {c.botIds ? ` · ${t('vault.someBots', { count: c.botIds.length })}` : ''}
             {c.lastUsedAt ? ` · ${t('vault.lastUsed', { when: dayLabel(c.lastUsedAt) })}` : ''}
           </div>
+          {c.note && (
+            <div className="truncate text-xs text-muted-foreground" title={c.note}>
+              {t('vault.noteLabel')}: {c.note}
+            </div>
+          )}
         </div>
+        {mayChange && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="rounded-full"
+            onClick={() => setEditingNote((v) => !v)}
+            aria-label={t('vault.editNote')}
+          >
+            <Pencil />
+          </Button>
+        )}
         {mayChange && (
           <Button
             variant="ghost"
@@ -105,6 +136,53 @@ function CardRow({ card: c }: { card: PaymentCard }) {
           </Button>
         )}
       </div>
+      {c.problem && (
+        <div className="flex items-center gap-2 ps-12 text-xs text-destructive" role="alert">
+          <CircleAlert className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            {t('cards.problemWhere', {
+              what: t(`cards.problem.${c.problem.reason}`),
+              site: c.problem.site,
+              when: dayLabel(c.problem.at),
+            })}
+          </span>
+          {mayChange && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 rounded-full px-2 text-xs"
+              disabled={dismiss.isPending}
+              onClick={() => dismiss.mutate()}
+            >
+              {t('cards.problemDismiss')}
+            </Button>
+          )}
+        </div>
+      )}
+      {editingNote && (
+        <form
+          className="space-y-2 ps-12"
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveNote.mutate();
+          }}
+        >
+          <NoteInput value={note} onChange={setNote} />
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              className="rounded-full"
+              onClick={() => setEditingNote(false)}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" className="rounded-full" disabled={saveNote.isPending}>
+              {t('common.save')}
+            </Button>
+          </div>
+        </form>
+      )}
       {c.sites.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 ps-12 text-xs text-muted-foreground">
           <span>{t('cards.sites')}</span>
@@ -138,6 +216,7 @@ function CardForm({ onDone }: { onDone(): void }) {
   const [expiry, setExpiry] = useState('');
   const [cvc, setCvc] = useState('');
   const [holder, setHolder] = useState('');
+  const [note, setNote] = useState('');
   const [botIds, setBotIds] = useState<string[] | null>(null);
   const [team, setTeam] = useState(false);
   const digits = number.replace(/[\s-]/g, '');
@@ -152,6 +231,7 @@ function CardForm({ onDone }: { onDone(): void }) {
         expYear: exp!.year,
         ...(cvc.trim() && { cvc: cvc.trim() }),
         ...(holder.trim() && { holder: holder.trim() }),
+        ...(note.trim() && { note }),
         botIds,
         ...(manages && team && { team }),
       }),
@@ -222,6 +302,7 @@ function CardForm({ onDone }: { onDone(): void }) {
         />
       </div>
       <p className="text-xs text-muted-foreground">{t('cards.formHint')}</p>
+      <NoteInput value={note} onChange={setNote} />
       <BotAccess botIds={botIds} onChange={setBotIds} />
       {manages && <TeamChoice team={team} onChange={setTeam} />}
       <div className="flex justify-end gap-2">

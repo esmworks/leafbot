@@ -53,6 +53,10 @@ export interface Credential {
   password: string;
   /** The authenticator secret, when the sign-in keeps one. */
   totp: string | null;
+  /** When the person wants it used, in their words; the bot reads it when it chooses among several. */
+  note?: string;
+  /** The person's own sign-in rather than the team's; a password manager's is neither. */
+  own?: boolean;
 }
 
 /** The ids of the sign-ins a password manager gives start with this, so they are never taken for the vault's. */
@@ -100,6 +104,7 @@ const toLogin = (r: Row): VaultLogin => ({
   username: r.username,
   hasTotp: !!r.totp,
   botIds: r.botIds ?? null,
+  note: r.note,
   userId: r.userId,
   createdAt: r.createdAt.toISOString(),
   updatedAt: r.updatedAt.toISOString(),
@@ -292,7 +297,10 @@ export class VaultService {
     const id = existing?.id ?? newId();
     const secret = this.seal(v.password, passwordBinding(id, v.site));
     const totp = this.sealTotp(v.totp, id, v.site);
-    const access = v.botIds === undefined ? {} : { botIds: v.botIds };
+    const access = {
+      ...(v.botIds !== undefined && { botIds: v.botIds }),
+      ...(v.note !== undefined && { note: v.note }),
+    };
     const [row] = existing
       ? await this.ctx.db
           .update(schema.vaultLogins)
@@ -336,6 +344,7 @@ export class VaultService {
           ...(secret !== undefined && { secret }),
           ...(totp !== undefined && { totp }),
           ...(v.botIds !== undefined && { botIds: v.botIds }),
+          ...(v.note !== undefined && { note: v.note }),
           ...(owner !== undefined && { userId: owner }),
           updatedAt: new Date(),
         })
@@ -453,6 +462,8 @@ export class VaultService {
               username: r.username,
               password: this.open(r.secret, passwordBinding(r.id, r.site)),
               totp: r.totp ? this.open(r.totp, totpBinding(r.id, r.site)) : null,
+              note: r.note,
+              own: !!r.userId,
             },
           ];
         } catch {

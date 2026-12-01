@@ -120,6 +120,11 @@ function LoginRow({ login, onEdit }: { login: VaultLogin; onEdit(): void }) {
           {login.botIds ? ` · ${t('vault.someBots', { count: login.botIds.length })}` : ''}
           {login.lastUsedAt ? ` · ${t('vault.lastUsed', { when: dayLabel(login.lastUsedAt) })}` : ''}
         </div>
+        {login.note && (
+          <div className="truncate text-xs text-muted-foreground" title={login.note}>
+            {t('vault.noteLabel')}: {login.note}
+          </div>
+        )}
       </div>
       {mayChange && (
         <>
@@ -159,6 +164,7 @@ function LoginForm({ login, onDone }: { login?: VaultLogin; onDone(): void }) {
   const [password, setPassword] = useState('');
   const [totp, setTotp] = useState('');
   const [clearTotp, setClearTotp] = useState(false);
+  const [note, setNote] = useState(login?.note ?? '');
   // Null: every bot may use it.
   const [botIds, setBotIds] = useState<string[] | null>(login?.botIds ?? null);
   const manages = useManagesServer();
@@ -179,6 +185,7 @@ function LoginForm({ login, onDone }: { login?: VaultLogin; onDone(): void }) {
             site,
             username,
             botIds,
+            note,
             ...(manages && team !== (login.userId === null) && { team }),
             ...(password && { password }),
             ...(totp.trim() ? { totp: totp.trim() } : clearTotp ? { totp: '' } : {}),
@@ -188,6 +195,7 @@ function LoginForm({ login, onDone }: { login?: VaultLogin; onDone(): void }) {
             username,
             password,
             botIds,
+            ...(note.trim() && { note }),
             ...(totp.trim() && { totp: totp.trim() }),
             ...(team && { team }),
           }),
@@ -268,6 +276,7 @@ function LoginForm({ login, onDone }: { login?: VaultLogin; onDone(): void }) {
           {t('vault.totpRemove')}
         </label>
       )}
+      <NoteInput value={note} onChange={setNote} />
       <BotAccess botIds={botIds} onChange={setBotIds} />
       {manages && <TeamChoice team={team} onChange={setTeam} />}
       <div className="flex justify-end gap-2 pt-1">
@@ -279,6 +288,24 @@ function LoginForm({ login, onDone }: { login?: VaultLogin; onDone(): void }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+/** The person's own words on when the bot should use a saved record; the bot reads them when it chooses. */
+export function NoteInput({ value, onChange }: { value: string; onChange(note: string): void }) {
+  const t = useT();
+  return (
+    <div className="space-y-1">
+      <Input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={t('vault.noteField')}
+        aria-label={t('vault.noteLabel')}
+        maxLength={500}
+        autoComplete="off"
+      />
+      <p className="px-1 text-xs text-muted-foreground">{t('vault.noteHint')}</p>
+    </div>
   );
 }
 

@@ -1227,6 +1227,8 @@ export const vaultLogins = pgTable(
     totp: text('totp'),
     /** The bots that may use the sign-in; null lets every bot. */
     botIds: jsonb('bot_ids').$type<string[]>(),
+    /** When the bot should use it, in the person's words; the bot reads it when it chooses. */
+    note: text('note').notNull().default(''),
     createdAt: created(),
     updatedAt: ts('updated_at').notNull().defaultNow(),
     lastUsedAt: ts('last_used_at'),
@@ -1287,6 +1289,10 @@ export const paymentCards = pgTable('payment_cards', {
   /** The approved sites, sealed bound to the row; null before any. */
   sites: text('sites'),
   botIds: jsonb('bot_ids').$type<string[]>(),
+  /** When the bot should use it, in the person's words; the bot reads it when it chooses. */
+  note: text('note').notNull().default(''),
+  /** Set by the server when a site turned the card down: why, on which site and when. */
+  problem: jsonb('problem').$type<{ reason: 'declined' | 'expired' | 'details'; site: string; at: string }>(),
   lastUsedAt: ts('last_used_at'),
   createdAt: created(),
   updatedAt: ts('updated_at').notNull().defaultNow(),
@@ -1305,6 +1311,8 @@ export const contactDetails = pgTable('contact_details', {
   /** The approved sites, sealed bound to the row; null before any. */
   sites: text('sites'),
   botIds: jsonb('bot_ids').$type<string[]>(),
+  /** When the bot should use them, in the person's words; the bot reads it when it chooses. */
+  note: text('note').notNull().default(''),
   lastUsedAt: ts('last_used_at'),
   createdAt: created(),
   updatedAt: ts('updated_at').notNull().defaultNow(),

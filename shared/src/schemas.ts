@@ -1230,6 +1230,9 @@ export const VaultSite = z
   })
   .pipe(z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/, 'validation.domain'));
 
+/** The person's own words on when a saved record is to be used; a bot reads it when it chooses one. */
+export const RecordNote = z.string().trim().max(500);
+
 /** A saved sign-in as the app sees it: never the password. */
 export const VaultLogin = z.object({
   id: Id,
@@ -1239,6 +1242,8 @@ export const VaultLogin = z.object({
   hasTotp: z.boolean(),
   /** The bots that may use it; null lets every bot. */
   botIds: z.array(Id).nullable(),
+  /** When the bot should use it, in the person's words; the bot reads it when choosing a record. */
+  note: z.string().optional(),
   /** Whose it is: a person's own, typed only for them; null for the team's. Missing on older servers. */
   userId: z.string().nullable().optional(),
   createdAt: z.string(),
@@ -1254,6 +1259,7 @@ export const VaultLoginCreate = z.object({
   /** The base32 text or `otpauth://` link of the site's authenticator setup. */
   totp: z.string().trim().max(1000).optional(),
   botIds: z.array(Id).max(500).nullable().optional(),
+  note: RecordNote.optional(),
   /** For the whole team rather than the person saving it; only those who look after the server. */
   team: z.boolean().optional(),
 });
@@ -1266,6 +1272,7 @@ export const VaultLoginUpdate = z.object({
   /** A new authenticator secret; empty removes it. */
   totp: z.string().trim().max(1000).optional(),
   botIds: z.array(Id).max(500).nullable().optional(),
+  note: RecordNote.optional(),
   /** Moves it to the team, or back to the person changing it; only those who look after the server. */
   team: z.boolean().optional(),
 });
@@ -1351,6 +1358,14 @@ export type PasswordManagerUpdate = z.input<typeof PasswordManagerUpdate>;
 
 export const CardBrandSchema = z.enum(['visa', 'mastercard', 'amex', 'troy', 'discover', 'other']);
 
+/** A warning on a saved card: a site refused it. `site` and `at` are the server's, not the bot's words. */
+export const CardProblem = z.object({
+  reason: z.enum(['declined', 'expired', 'details']),
+  site: z.string(),
+  at: z.string(),
+});
+export type CardProblem = z.infer<typeof CardProblem>;
+
 /**
  * A saved payment card as the app and the bots see it: never its number, security code or the
  * name on it. Bots fill it into a checkout page on the server, the way a password is typed.
@@ -1366,6 +1381,10 @@ export const PaymentCard = z.object({
   /** The sites the person agreed it may be filled on without being asked again. */
   sites: z.array(z.string()),
   botIds: z.array(Id).nullable(),
+  /** When the bot should use it, in the person's words. */
+  note: z.string().optional(),
+  /** Set when a site turned the card down; the person clears it once it is sorted out. */
+  problem: CardProblem.nullable().optional(),
   userId: z.string().nullable(),
   lastUsedAt: z.string().nullable(),
   createdAt: z.string(),
@@ -1397,6 +1416,7 @@ export const PaymentCardCreate = z.object({
   cvc: Cvc.optional(),
   holder: z.string().trim().max(200).optional(),
   botIds: z.array(Id).max(500).nullable().optional(),
+  note: RecordNote.optional(),
   team: z.boolean().optional(),
 });
 export type PaymentCardCreate = z.input<typeof PaymentCardCreate>;
@@ -1409,6 +1429,9 @@ export const PaymentCardUpdate = z.object({
   cvc: z.union([Cvc, z.literal('')]).optional(),
   holder: z.string().trim().max(200).optional(),
   botIds: z.array(Id).max(500).nullable().optional(),
+  note: RecordNote.optional(),
+  /** Takes the warning off the card. */
+  clearProblem: z.boolean().optional(),
   /** Sites to take back from those it may be filled on without asking; none can be added here. */
   forgetSites: z.array(z.string().max(300)).max(500).optional(),
   team: z.boolean().optional(),
@@ -1472,6 +1495,12 @@ export const ContactDetails = z.object({
   region: z.string(),
   postalCode: z.string(),
   country: z.string(),
+  /** Every email address, the main one first; `email` is that main one. Missing on older servers. */
+  emails: z.array(z.string()).optional(),
+  /** Every phone number, the main one first; `phone` is that main one. Missing on older servers. */
+  phones: z.array(z.string()).optional(),
+  /** When the bot should use these details, in the person's words. */
+  note: z.string().optional(),
   /** The sites the person agreed it may be filled on without being asked again. */
   sites: z.array(z.string()),
   botIds: z.array(Id).nullable(),
@@ -1482,6 +1511,10 @@ export const ContactDetails = z.object({
 export type ContactDetails = z.infer<typeof ContactDetails>;
 
 const v = contactValues;
+/** Every address or number of one record, the main one first; at most this many. */
+export const MAX_CONTACT_ALTERNATES = 10;
+const contactEmails = z.array(contactValues.email).max(MAX_CONTACT_ALTERNATES);
+const contactPhones = z.array(contactValues.phone).max(MAX_CONTACT_ALTERNATES);
 export const ContactDetailsCreate = z
   .object({
     label: z.string().trim().max(100).default(''),
@@ -1496,10 +1529,17 @@ export const ContactDetailsCreate = z
     region: v.region.default(''),
     postalCode: v.postalCode.default(''),
     country: v.country.default(''),
+    /** Every address and number with the main one first; they replace `email` and `phone` when given. */
+    emails: contactEmails.optional(),
+    phones: contactPhones.optional(),
+    note: RecordNote.optional(),
     botIds: z.array(Id).max(500).nullable().optional(),
     team: z.boolean().optional(),
   })
-  .refine((c) => CONTACT_PARTS.some((p) => c[p]), 'error.contactEmpty');
+  .refine(
+    (c) => CONTACT_PARTS.some((p) => c[p]) || !!c.emails?.some(Boolean) || !!c.phones?.some(Boolean),
+    'error.contactEmpty',
+  );
 export type ContactDetailsCreate = z.input<typeof ContactDetailsCreate>;
 
 export const ContactDetailsUpdate = z.object({
@@ -1515,6 +1555,13 @@ export const ContactDetailsUpdate = z.object({
   region: v.region.optional(),
   postalCode: v.postalCode.optional(),
   country: v.country.optional(),
+  /**
+   * Every address and number with the main one first; they replace the whole list. Without them,
+   * `email` and `phone` replace only the main one and the others stay.
+   */
+  emails: contactEmails.optional(),
+  phones: contactPhones.optional(),
+  note: RecordNote.optional(),
   botIds: z.array(Id).max(500).nullable().optional(),
   /** Sites to take back from those it may be filled on without asking; none can be added here. */
   forgetSites: z.array(z.string().max(300)).max(500).optional(),

@@ -64,7 +64,13 @@ import type { Services } from '../services';
 import { isServerKey, type T } from '../i18n';
 import { errorText, HttpError, newId, notFound, truncate } from '../util';
 import { replayHandOver, replaySteps } from '../browser/replay';
-import { browserTools, type AskCard, type AskContact, type AskLogin } from './browser';
+import {
+  browserTools,
+  type AskCard,
+  type AskContact,
+  type AskLogin,
+  type AskPasswordChange,
+} from './browser';
 import { computerTools } from './computer';
 import { personCommandTools } from './person-commands';
 import { personComputerTools } from './person-computer';
@@ -76,6 +82,7 @@ import { imageTool } from './images';
 import { videoTool } from './videos';
 import { slidesTool } from './slides';
 import { apiTools } from './api';
+import { vaultTools } from './vault';
 import { serverTools } from './servers';
 import { emailTools } from './email';
 import { pickGroup, whatsappRoots, whatsappTools } from './whatsapp';
@@ -433,7 +440,11 @@ const TEAM_OFF = new Set<string>([
   'app_add',
   // A card is a person's own, filled only for them; so are their contact details.
   'browser_card',
+  'browser_card_declined',
   'browser_contact',
+  'browser_save_password',
+  'vault_list',
+  'vault_update',
   'credential_request',
   // The person's own servers, with logins they typed for themselves.
   'server_list',
@@ -482,7 +493,11 @@ const GUEST_OFF = new Set<string>([
   'ticket_delete',
   'skill_save',
   'browser_card',
+  'browser_card_declined',
   'browser_contact',
+  'browser_save_password',
+  'vault_list',
+  'vault_update',
   'promise_track',
   'followup_add',
   'followup_list',
@@ -643,7 +658,11 @@ export type ToolName =
   | 'browser_fill'
   | 'browser_code'
   | 'browser_card'
+  | 'browser_card_declined'
   | 'browser_contact'
+  | 'browser_save_password'
+  | 'vault_list'
+  | 'vault_update'
   | 'browser_login'
   | 'browser_upload'
   | 'browser_select'
@@ -759,6 +778,8 @@ export async function askPerson(
     signal: AbortSignal;
     timeoutMs?: number;
     title?: string;
+    /** The step the card stands for, when it is not the bot's plain question. */
+    toolName?: string;
     items: { question: string; context?: string; options: string[]; secret?: boolean; multi?: boolean }[];
   },
 ) {
@@ -768,7 +789,7 @@ export async function askPerson(
     botId: o.bot.id,
     turnId: o.turn.id,
     kind: 'question',
-    toolName: 'ask_user',
+    toolName: o.toolName ?? 'ask_user',
     input: { ...(o.title ? { title: o.title } : {}), questions: o.items },
     summary,
     options: o.items.length === 1 ? o.items[0]!.options : [],
@@ -3074,6 +3095,23 @@ export class ToolFactory {
         }),
       );
     }
+    // What the vault keeps for the bot, and changing a record by the person's say-so.
+    if (own && !guest) {
+      tools.push(
+        ...vaultTools({
+          def,
+          services: s,
+          bot,
+          thread,
+          turn,
+          own,
+          attended: attended(turn.source) && !!turn.userId && turn.userId === own,
+          signal,
+          unattended,
+          t,
+        }),
+      );
+    }
     // Installing Leaf Bot on the person's servers over SSH: only on the desktop app's own server,
     // whose person gave the logins, and in their own conversation. Not tied to the internet switch:
     // the connection is the server's own, to an address the person typed, as the setup bot needs.
@@ -3357,6 +3395,32 @@ export class ToolFactory {
         if (pick === always && mayKeep) return 'always';
         return { message: t('browser.contactRefused', { site }) };
       };
+      const askPasswordChange: AskPasswordChange = async ({ site, username }) => {
+        const approve = t('tool.approve');
+        const r = await askPerson(s, {
+          bot,
+          thread,
+          turn,
+          signal,
+          timeoutMs: unattended,
+          toolName: 'vault_update',
+          title: t('tool.vaultTitle', { bot: bot.name }),
+          items: [
+            {
+              question: t('tool.vaultLogin', { bot: bot.name, site, username }),
+              context: t('tool.vaultChange', {
+                part: t('tool.vaultPart.password'),
+                value: t('tool.vaultHidden'),
+              }),
+              options: [approve, t('tool.reject')],
+            },
+          ],
+        });
+        if (r.timedOut) return { message: t('tool.questionTimedOut') };
+        if (r.status === 'expired') return { message: t('tool.questionExpired') };
+        if (r.status !== 'allowed' || r.answers[0] !== approve) return { message: t('tool.vaultRefused') };
+        return true as const;
+      };
       const planted = new Set<string>();
       tools.push(
         ...browserTools({
@@ -3373,6 +3437,7 @@ export class ToolFactory {
           askCard,
           contacts: s.contacts,
           askContact,
+          askPasswordChange,
           // A card is filled only for the person who wrote this turn themselves, here and now: not
           // for a chat app's unknown sender, a guest, a routine or another bot.
           attended: attended(turn.source) && !!turn.userId && turn.userId === own && !turn.guest,

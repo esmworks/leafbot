@@ -29,8 +29,14 @@ import type { AppTool, ToolResult } from '../engine/types';
 import type { T } from '../i18n';
 import type { LoginAnswer } from '../services/approvals';
 import type { OpenCard, PaymentCardService } from '../services/payment-cards';
-import type { ContactDetailsService, OpenContact } from '../services/contact-details';
-import { registrableSite, siteMatches, siteOf, type VaultService } from '../services/vault';
+import { pick, type ContactDetailsService, type OpenContact } from '../services/contact-details';
+import {
+  MANAGER_ID_PREFIX,
+  registrableSite,
+  siteMatches,
+  siteOf,
+  type VaultService,
+} from '../services/vault';
 import { maskCardNumbers } from '@leafbot/shared';
 import { totp } from '../totp';
 import { botFile } from './files';
@@ -448,6 +454,15 @@ export type AskCard = (o: {
 export const cardApproval = (site: string, frames: readonly string[]) =>
   frames.length ? `${site} (${[...frames].sort().join(', ')})` : site;
 
+/**
+ * Asks the person whether the saved password of a sign-in may be replaced by the one just typed
+ * into the page. The new value is never part of what the person is shown or what is asked.
+ */
+export type AskPasswordChange = (o: {
+  site: string;
+  username: string;
+}) => Promise<true | { message: string }>;
+
 type CardPart = 'number' | 'expiry' | 'month' | 'year' | 'cvc' | 'name';
 
 /**
@@ -803,6 +818,8 @@ export function browserTools(opts: {
   /** The person's contact details; without them the bot has no contact step. */
   contacts?: ContactDetailsService;
   askContact?: AskContact;
+  /** Asks the person before a saved password is replaced; without it the bot has no such step. */
+  askPasswordChange?: AskPasswordChange;
   /** Whether the person is in the conversation, having started this turn: a card is filled only then. */
   attended?: boolean;
   /** The turn is a routine of the person's own: their contact details go only to sites agreed to. */
@@ -1329,6 +1346,16 @@ export function browserTools(opts: {
   /** A card as the bot and the person see it: its name, network and last four digits. */
   const cardName = (c: OpenCard) =>
     `${c.label ? `${c.label} · ` : ''}${t(`browser.cardBrand.${c.brand}`)} •••• ${c.last4}`;
+  /** A record as the bot reads it when it must choose: its name, then what the person wrote for it. */
+  const withNote = (name: string, note: string | undefined) =>
+    note ? `${name} (${t('browser.recordNote', { note })})` : name;
+  const cardLine = (c: OpenCard) =>
+    withNote(
+      c.problem
+        ? `${cardName(c)} [${t('browser.cardProblem', { reason: t(`browser.cardProblemReason.${c.problem.reason}`), site: c.problem.site })}]`
+        : cardName(c),
+      c.note,
+    );
   const fillCard = async (
     a: {
       number_ref: string;
@@ -1359,8 +1386,10 @@ export function browserTools(opts: {
     if (!all.length) return t('browser.cardNone');
     const wanted = a.card?.trim().toLowerCase();
     const matching = wanted ? all.filter((c) => c.last4 === wanted || c.label.toLowerCase() === wanted) : all;
-    if (matching.length !== 1) {
-      return t('browser.cardChoose', { cards: all.map(cardName).join(', ') });
+    // A note or a warning is read before a card is used, so a card that has one is named, never
+    // taken as the only one.
+    if (matching.length !== 1 || (!wanted && (matching[0]!.note || matching[0]!.problem))) {
+      return t('browser.cardChoose', { cards: all.map(cardLine).join(', ') });
     }
     const c = matching[0]!;
     const now = new Date();
@@ -1491,11 +1520,39 @@ export function browserTools(opts: {
       return `${t('browser.cardFilled', { card: cardName(c), site })}\n\n${out}`;
     });
   };
+  /**
+   * Marks a card the site on the open page turned down, so the person sees it on the card in the
+   * vault and the bot picks another next time. The site is the page's own, never the bot's word.
+   */
+  const flagCard = async (
+    a: { reason: 'declined' | 'expired' | 'details'; card?: string },
+    cards: PaymentCardService,
+  ): Promise<ToolResult> => {
+    if (!person) return t('browser.cardTeam');
+    let host: string;
+    try {
+      host = await use(async (page) => new URL(page.url()).hostname);
+    } catch (err) {
+      return browserErrorText(err, t);
+    }
+    const all = await cards.forBot(bot.id, person);
+    if (!all.length) return t('browser.cardNone');
+    const wanted = a.card?.trim().toLowerCase();
+    const matching = wanted ? all.filter((c) => c.last4 === wanted || c.label.toLowerCase() === wanted) : all;
+    if (matching.length !== 1) return t('browser.cardChoose', { cards: all.map(cardLine).join(', ') });
+    const c = matching[0]!;
+    await cards.flag(c.id, a.reason, registrableSite(host));
+    return t('browser.cardFlagged', { card: cardName(c), site: registrableSite(host) });
+  };
   /** Contact details as the bot and the person see them: their name, or the person's name. */
   const contactName = (c: OpenContact) =>
     c.label || [c.givenName, c.familyName].filter(Boolean).join(' ') || t('browser.contactUnnamed');
-  const contactValue = (c: OpenContact, f: ContactField): string => {
+  const contactValue = (c: OpenContact, f: ContactField, which = 1): string => {
     switch (f) {
+      // The main address or number is the first; a record may keep more, asked for by their place.
+      case 'email':
+      case 'phone':
+        return pick(c, f, which - 1);
       case 'name':
         return [c.givenName, c.familyName].filter(Boolean).join(' ');
       case 'given_name':
@@ -1550,7 +1607,7 @@ export function browserTools(opts: {
     return { field, info, frameSite: registrableSite(where.hostname) };
   };
   const fillContact = async (
-    a: { fields: { ref: string; part: ContactField }[]; contact?: string },
+    a: { fields: { ref: string; part: ContactField; which?: number }[]; contact?: string },
     contacts: ContactDetailsService,
     askContact: AskContact,
   ): Promise<ToolResult> => {
@@ -1573,13 +1630,17 @@ export function browserTools(opts: {
     if (!all.length) return t('browser.contactNone');
     const wanted = a.contact?.trim().toLocaleLowerCase();
     const matching = wanted ? all.filter((c) => contactName(c).toLocaleLowerCase() === wanted) : all;
-    if (matching.length !== 1) {
-      return t('browser.contactChoose', { contacts: all.map(contactName).join(', ') });
+    if (matching.length !== 1 || (!wanted && matching[0]!.note)) {
+      return t('browser.contactChoose', {
+        contacts: all.map((c) => withNote(contactName(c), c.note)).join(', '),
+      });
     }
     const c = matching[0]!;
     // Parts with nothing saved are left for the person rather than failing the rest.
-    const given = a.fields.filter((f) => contactValue(c, f.part));
-    const missing = [...new Set(a.fields.filter((f) => !contactValue(c, f.part)).map((f) => f.part))];
+    const given = a.fields.filter((f) => contactValue(c, f.part, f.which));
+    const missing = [
+      ...new Set(a.fields.filter((f) => !contactValue(c, f.part, f.which)).map((f) => f.part)),
+    ];
     const missingNote = missing.length
       ? `\n${t('browser.contactMissing', { parts: missing.map((p) => t(`browser.contactPart.${p}`)).join(', ') })}`
       : '';
@@ -1589,6 +1650,7 @@ export function browserTools(opts: {
       });
     type Found = {
       part: ContactField;
+      which?: number;
       field: ElementHandle;
       info: ReturnType<typeof cardFieldInfo>;
       frameSite: string;
@@ -1601,10 +1663,10 @@ export function browserTools(opts: {
       if (!secure(here) || !siteMatches(here.hostname, site)) {
         return t('browser.loginMoved', { host: here.hostname, site });
       }
-      for (const { ref: r, part } of given) {
+      for (const { ref: r, part, which } of given) {
         const f = await contactField(page, r, part);
         if ('refused' in f) return f.refused;
-        fields.push({ part, field: f.field, info: f.info, frameSite: f.frameSite });
+        fields.push({ part, which, field: f.field, info: f.info, frameSite: f.frameSite });
       }
       return null;
     };
@@ -1648,7 +1710,7 @@ export function browserTools(opts: {
         if (refused) return refused;
         if (keyOf(fields) !== key) return t('browser.cardFramesChanged', { site });
         for (const f of fields) {
-          const value = contactValue(c, f.part);
+          const value = contactValue(c, f.part, f.which);
           if (f.info.tag === 'select') {
             // The option whose value or text is the saved one, ignoring case and Turkish dots.
             const fold = (v: string) =>
@@ -2075,14 +2137,14 @@ export function browserTools(opts: {
           return browserErrorText(err, t);
         }
         const saved = await vault.forHost(host, bot.id, person);
+        const accounts = () => saved.map((c) => withNote(c.username || '-', c.note)).join(', ');
         let cred: { id: string | null; site: string; username: string; password: string } | undefined;
         if (account) {
-          cred = saved.find((c) => c.username === account);
-          if (!cred && saved.length) {
-            return t('browser.loginChoose', { accounts: saved.map((c) => c.username).join(', ') });
-          }
-        } else if (saved.length > 1) {
-          return t('browser.loginChoose', { accounts: saved.map((c) => c.username).join(', ') });
+          cred = saved.find((c) => c.username === account || (!c.username && account === '-'));
+          if (!cred && saved.length) return t('browser.loginChoose', { accounts: accounts() });
+        } else if (saved.length > 1 || (saved.length === 1 && saved[0]!.note)) {
+          // A note the person wrote is read before a login is used, even when it is the only one.
+          return t('browser.loginChoose', { accounts: accounts() });
         } else cred = saved[0];
         // Why the vault had nothing for this page, for the bot; the card is offered all the same.
         let why = '';
@@ -2174,6 +2236,68 @@ export function browserTools(opts: {
       },
       'internal',
     ),
+    ...(opts.askPasswordChange
+      ? [
+          def(
+            'browser_save_password',
+            {
+              password_ref: ref.describe('ref of the field the new password was typed into'),
+              account: z
+                .string()
+                .max(500)
+                .optional()
+                .describe('which saved username, when there are several for this site'),
+            },
+            async ({ password_ref, account }) => {
+              // Only the person's own login, changed while they are there to be asked.
+              if (!person) return t('browser.saveTeam');
+              if (!opts.attended) return t('browser.saveUnattended');
+              let host: string;
+              try {
+                const url = await use(async (page) => new URL(page.url()));
+                if (!secure(url)) return t('browser.loginInsecure');
+                host = url.hostname;
+              } catch (err) {
+                return browserErrorText(err, t);
+              }
+              // Only the vault's own sign-ins: a password manager's is changed in the manager.
+              const saved = (await vault.forHost(host, bot.id, person)).filter(
+                (c) => c.id && !c.id.startsWith(MANAGER_ID_PREFIX) && c.own,
+              );
+              if (!saved.length) return t('browser.saveNone', { site: registrableSite(host) });
+              const names = () => saved.map((c) => withNote(c.username || '-', c.note)).join(', ');
+              const c = account
+                ? saved.find((x) => x.username === account || (!x.username && account === '-'))
+                : saved.length === 1
+                  ? saved[0]
+                  : undefined;
+              if (!c) return t('browser.loginChoose', { accounts: names() });
+              // The value is read from the page's own password field, on the saved site: the bot
+              // never passes it, so it is in no tool input, card or message.
+              let value = '';
+              const refused = await use(async (page) => {
+                const f = await secretField(page, password_ref, 'password', c.site);
+                if ('refused' in f) return f.refused;
+                try {
+                  value = await f.field.inputValue();
+                } finally {
+                  await f.field.dispose().catch(() => {});
+                }
+                return null;
+              }).catch((err: unknown) => browserErrorText(err, t));
+              if (refused) return refused;
+              if (!value || value.length > 500) return t('browser.saveEmpty');
+              if (value === c.password) return t('browser.saveSame', { site: c.site });
+              const r = await opts.askPasswordChange!({ site: c.site, username: c.username || '-' });
+              if (r !== true) return r.message;
+              browser.rememberSecret(bot.id, value);
+              await vault.update(c.id!, { password: value });
+              return t('browser.saveDone', { site: c.site, username: c.username || '-' });
+            },
+            'internal',
+          ),
+        ]
+      : []),
     def(
       'browser_code',
       {
@@ -2296,6 +2420,23 @@ export function browserTools(opts: {
             async (a) => fillCard(a, opts.cards!, opts.askCard!),
             'internal',
           ),
+          def(
+            'browser_card_declined',
+            {
+              reason: z
+                .enum(['declined', 'expired', 'details'])
+                .describe(
+                  'what the site said: it declined the card, it is expired, or its details are wrong',
+                ),
+              card: z
+                .string()
+                .max(100)
+                .optional()
+                .describe('which saved card, by its name or last four digits, when there are several'),
+            },
+            async (a) => flagCard(a, opts.cards!),
+            'internal',
+          ),
         ]
       : []),
     ...(opts.contacts && opts.askContact
@@ -2308,6 +2449,15 @@ export function browserTools(opts: {
                   z.object({
                     ref: ref.describe('ref of the field'),
                     part: z.enum(CONTACT_FIELDS).describe('which part of the saved details goes in it'),
+                    which: z
+                      .number()
+                      .int()
+                      .min(1)
+                      .max(10)
+                      .optional()
+                      .describe(
+                        'for email or phone, which of the saved ones: 1 is the main one (the default), 2 the next',
+                      ),
                   }),
                 )
                 .min(1)

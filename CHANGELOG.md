@@ -7,6 +7,21 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- A saved login, card or set of contact details can carry a note on when the bot should use it ("only for the work
+  account", "only for purchases under 100 €"). The bot reads it when it chooses a record: a record with a note is never
+  taken as the only one without the bot naming it first, and `vault_list` shows the notes. The vault edits the note
+  of each kind; the bot cannot change it.
+- A bot can change a vault record after a change it made: a login's username, a card's expiry date, or parts of the
+  contact details such as a new address, through `vault_update`. A card shows what would change (values being
+  replaced and secrets are not written into the conversation) and nothing changes until the person approves; a
+  manager bot cannot answer it for them. After a password change on a site, `browser_save_password` reads the new
+  password from the page's own field, so it never passes through the bot or a card, and saves it once the person
+  approves.
+- When a site turns a saved card down, the bot marks it with `browser_card_declined`; the vault shows the warning
+  with the site and time on the card, and the bot sees it when choosing a card. A new expiry date or "Dismiss the
+  warning" clears it.
+- A set of contact details can hold several email addresses and phone numbers, one marked as the main one, which a
+  bot fills unless it asks for another. Details saved before keep their email and phone as the main ones.
 - A routine can start on each new message in a Slack channel, from a person or from an app that posts alerts there,
   and run on that message; replies inside a thread and the bot's own posts start nothing, and filter lines on who
   wrote it, whether an app did, and its text narrow it. It follows only a channel its person is in, checked when it

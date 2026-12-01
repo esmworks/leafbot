@@ -34,6 +34,10 @@ export interface OpenCard extends CardSecret {
   sites: string[];
   /** The team's card rather than the person's own. */
   team: boolean;
+  /** When the person wants it used, in their words. */
+  note: string;
+  /** A site turned it down before: why and where, as the server recorded it. */
+  problem: PaymentCard['problem'];
 }
 
 const usableBy = (userId: string) =>
@@ -73,6 +77,8 @@ export class PaymentCardService {
       hasCvc: r.hasCvc,
       sites: this.sites(r),
       botIds: r.botIds ?? null,
+      note: r.note,
+      problem: r.problem ?? null,
       userId: r.userId,
       lastUsedAt: r.lastUsedAt?.toISOString() ?? null,
       createdAt: r.createdAt.toISOString(),
@@ -124,6 +130,7 @@ export class PaymentCardService {
         secret: this.vault.seal(JSON.stringify(secret), secretBinding(id)),
         hasCvc: !!secret.cvc,
         botIds: v.botIds ?? null,
+        note: v.note ?? '',
       })
       .returning();
     this.ctx.bus.refresh({ scope: 'vault' });
@@ -163,6 +170,9 @@ export class PaymentCardService {
         ...(v.cvc !== undefined && { hasCvc: !!v.cvc }),
         ...(sites !== undefined && { sites }),
         ...(v.botIds !== undefined && { botIds: v.botIds }),
+        ...(v.note !== undefined && { note: v.note }),
+        // A new expiry date or the person's word clears a warning a site's refusal left.
+        ...((v.clearProblem || v.expMonth !== undefined || v.expYear !== undefined) && { problem: null }),
         ...(owner !== undefined && { userId: owner }),
         updatedAt: new Date(),
       })
@@ -201,6 +211,8 @@ export class PaymentCardService {
               expYear: r.expYear,
               sites: this.sites(r),
               team: !r.userId,
+              note: r.note,
+              problem: r.problem ?? null,
               ...this.secret(r),
             },
           ];
@@ -217,6 +229,18 @@ export class PaymentCardService {
     await this.ctx.db
       .update(schema.paymentCards)
       .set({ sites: this.vault.seal(JSON.stringify(sites), sitesBinding(id)) })
+      .where(eq(schema.paymentCards.id, id));
+    this.ctx.bus.refresh({ scope: 'vault' });
+  }
+
+  /**
+   * Marks a card a site turned down. The site and time are the server's: the bot says only why, so
+   * its own words never reach the screen. Another mark on the same card replaces the first.
+   */
+  async flag(id: string, reason: NonNullable<PaymentCard['problem']>['reason'], site: string) {
+    await this.ctx.db
+      .update(schema.paymentCards)
+      .set({ problem: { reason, site, at: new Date().toISOString() } })
       .where(eq(schema.paymentCards.id, id));
     this.ctx.bus.refresh({ scope: 'vault' });
   }

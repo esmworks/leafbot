@@ -1023,6 +1023,13 @@
       "when": 1796164234580,
       "tag": "0145_routine_teams_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1796165704518,
+      "tag": "0146_vault_record_notes",
+      "breakpoints": true
     }
   ]
 }

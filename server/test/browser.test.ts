@@ -1759,6 +1759,82 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
       ).flat(),
     );
 
+  it('kayıttaki notu seçerken okutur; reddedilen kartı işaretler; yeni şifreyi sayfadan okuyup onayla kaydeder', async () => {
+    const bot = await t.bot();
+    const thread = await main(bot.id);
+    await t.api('POST', '/api/vault', {
+      site: '127.0.0.1',
+      username: 'is@ornek.com',
+      password: 'Eski-Parola-1',
+      note: 'Yalnız iş hesabı',
+    });
+    await t.send(thread.id, `[araç:browser_open {"url":"${base}/giris"}]`);
+    await t.services.turns.idle();
+    const page = await text('browser_snapshot', {});
+    const refs = {
+      username_ref: refOf(page, 'textbox "E-posta"'),
+      password_ref: refOf(page, 'textbox "Şifre"'),
+    };
+    // One login, but with a note: it is read and named before it is used.
+    const chosen = await text('browser_login', { ...refs, submit: false });
+    expect(chosen).toContain('is@ornek.com (ne zaman kullanılacağı: Yalnız iş hesabı)');
+    expect((await t.api<Approval[]>('GET', '/api/approvals?status=pending')).body).toHaveLength(0);
+    expect(await text('browser_login', { ...refs, account: 'is@ornek.com', submit: false })).toContain(
+      'is@ornek.com',
+    );
+
+    // The bot typed a new password into the page's field; the server reads it from there. The
+    // card says what changes without the value, and nothing changes until it is approved.
+    await text('browser_type', {
+      ref: refs.password_ref,
+      element: 'Şifre',
+      text: 'Yeni-Parola-77',
+    });
+    const pending = text('browser_save_password', { password_ref: refs.password_ref });
+    const card = await waitFor(
+      async () => (await t.api<Approval[]>('GET', '/api/approvals?status=pending')).body[0],
+    );
+    expect(card.toolName).toBe('vault_update');
+    expect(JSON.stringify(card)).not.toContain('Yeni-Parola-77');
+    const q = (card.input.questions as { options: string[] }[])[0]!;
+    await t.api('POST', `/api/approvals/${card.id}`, { decision: 'allow', answer: q.options[1] });
+    expect(await pending).toContain('onaylamadı');
+    const passwordNow = async () =>
+      (await t.services.vault.forHost('127.0.0.1', bot.id, OWNER_ID))[0]!.password;
+    expect(await passwordNow()).toBe('Eski-Parola-1');
+    const again = text('browser_save_password', { password_ref: refs.password_ref });
+    const card2 = await waitFor(
+      async () => (await t.api<Approval[]>('GET', '/api/approvals?status=pending')).body[0],
+    );
+    await t.api('POST', `/api/approvals/${card2.id}`, { decision: 'allow', answer: q.options[0] });
+    const saved = await again;
+    expect(saved).toContain('güncellendi');
+    expect(saved).not.toContain('Yeni-Parola-77');
+    expect(await passwordNow()).toBe('Yeni-Parola-77');
+    expect(JSON.stringify(await t.messages(thread.id))).not.toContain('Yeni-Parola-77');
+    expect(JSON.stringify(await t.db.db.select().from(schema.approvals))).not.toContain('Yeni-Parola-77');
+
+    // A card with a note is read before it is used; a site's refusal marks it for the person.
+    const made = await t.api<PaymentCard>('POST', '/api/cards', {
+      label: 'İş',
+      number: '4242 4242 4242 4242',
+      expMonth: 3,
+      expYear: 2099,
+      note: '100 € altı',
+    });
+    await text('browser_open', { url: `${base}/odeme` });
+    const pay = await text('browser_snapshot', {});
+    const number_ref = refOf(pay, 'textbox "Kart numarası"');
+    expect(await text('browser_card', { number_ref })).toContain('(ne zaman kullanılacağı: 100 € altı)');
+    expect(await text('browser_card_declined', { reason: 'declined' })).toContain('127.0.0.1');
+    const flagged = (await t.api<PaymentCard[]>('GET', '/api/cards')).body[0]!;
+    expect(flagged.problem).toMatchObject({ reason: 'declined', site: '127.0.0.1' });
+    expect(await text('browser_card', { number_ref })).toContain('uyarı: reddedildi, 127.0.0.1');
+    // The person clears it, or a new expiry date does.
+    const cleared = await t.api<PaymentCard>('PATCH', `/api/cards/${made.body.id}`, { clearProblem: true });
+    expect(cleared.body.problem).toBeNull();
+  });
+
   it('types a saved password only into a password field of the saved site itself, over https', async () => {
     const bot = await t.bot();
     await t.send((await main(bot.id)).id, 'merhaba');
