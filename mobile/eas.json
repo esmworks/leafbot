@@ -9,6 +9,13 @@
       "pnpm": "11.9.0",
       "autoIncrement": true,
       "channel": "production"
+    },
+    "apk": {
+      "extends": "production",
+      "distribution": "internal",
+      "android": {
+        "gradleCommand": ":app:assembleRelease -PreactNativeArchitectures=arm64-v8a --max-workers=2"
+      }
     }
   },
   "submit": {
