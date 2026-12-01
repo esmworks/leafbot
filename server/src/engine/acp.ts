@@ -76,6 +76,16 @@ export const ACP_COMMANDS: Record<AcpAgentId, { command: string; args: string[] 
 };
 
 /**
+ * The built-in agent a registry entry is, when it is one: the same id, OpenCode under any of its
+ * ids, or Codex's bridge, which is the tool the built-in Codex runs.
+ */
+export function builtInOf(registryId: string): AcpAgentId | null {
+  if (OPENCODE_ID.test(registryId)) return 'opencode';
+  if (registryId === 'codex-acp') return 'codex';
+  return ACP_AGENTS.find((a) => a.id === registryId)?.id ?? null;
+}
+
+/**
  * Command-line agents that speak the protocol only through a bridge the registry offers: one found
  * on the computer is listed with a way to add its bridge, rather than not at all. `builtIn` is the
  * built-in agent the bridge stands for, when there is one.

@@ -10,6 +10,7 @@ import {
   AcpEngine,
   agentEnv,
   bridgesToOffer,
+  builtInOf,
   appToolCall,
   modelChoice,
   offeredModels,
@@ -321,6 +322,15 @@ describe('ACP motoru', () => {
     const plain = fakeAgent({});
     expect(await engineWith(plain.app).agentModels('gemini')).toMatchObject({ state: 'none', models: [] });
     expect((await engineWith(plain.app).agentModels('yok')).state).toBe('failed');
+  });
+
+  it('kayıt defterindeki girişin hangi yerleşik ajan olduğunu bilir', () => {
+    expect(builtInOf('opencode')).toBe('opencode');
+    expect(builtInOf('opencode-v2')).toBe('opencode');
+    expect(builtInOf('gemini')).toBe('gemini');
+    expect(builtInOf('codex-acp')).toBe('codex');
+    expect(builtInOf('pi-acp')).toBeNull();
+    expect(builtInOf('amp-acp')).toBeNull();
   });
 
   it('köprüyle konuşan bir CLI bulununca köprüsünü önerir; köprü ya da ajan varken önermez', async () => {

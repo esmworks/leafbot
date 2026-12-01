@@ -453,13 +453,14 @@ describe('ajan kataloğu yolları', () => {
   it('eklenen ajan seçilebilir olur; bilinmeyen kimlik yine reddedilir', async () => {
     const svc = await serve();
     const before = (await t.api<AcpAgentState[]>('GET', '/api/acp-agents')).body;
-    expect(before.map((a) => a.id)).toEqual(['gemini', 'codex', 'opencode', 'kimi']);
+    // Bridges for command-line agents found on this computer differ from one to another.
+    expect(before.filter((a) => !a.bridge).map((a) => a.id)).toEqual(['gemini', 'codex', 'opencode', 'kimi']);
     expect((await t.api('POST', '/api/bots', { name: 'D', engine: 'acp', model: 'demo' })).status).toBe(400);
 
     await t.api('POST', '/api/acp-registry/demo/install');
     await svc.settled();
     const after = (await t.api<AcpAgentState[]>('GET', '/api/acp-agents')).body;
-    expect(after.at(-1)).toMatchObject({
+    expect(after.filter((a) => !a.bridge).at(-1)).toMatchObject({
       id: 'demo',
       name: 'Demo',
       installed: true,

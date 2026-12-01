@@ -2446,6 +2446,7 @@ export const en: Catalog<MessageKey> = {
   'agents.intro': 'Coding agents you can add to this computer.',
   'agents.add': 'Add',
   'agents.update': 'Update to {version}',
+  'agents.onComputer': 'Installed on this computer',
   'agents.added': 'Added',
   'agents.version': 'Version {version}',
   'agents.license': 'License: {license}',

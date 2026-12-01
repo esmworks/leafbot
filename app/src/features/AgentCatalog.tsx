@@ -177,7 +177,13 @@ export function AgentCatalog({
               {t('common.remove')}
             </Button>
           )}
-          {(!a.addedVersion || update) && (
+          {a.onComputer && !a.addedVersion && (
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              <CircleCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+              {t('agents.onComputer')}
+            </span>
+          )}
+          {((!a.addedVersion && !a.onComputer) || update) && (
             <Button
               size="sm"
               className="rounded-full"

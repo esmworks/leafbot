@@ -92,6 +92,11 @@ export const AcpCatalogAgent = z.object({
   hasIcon: z.boolean(),
   /** The version added here, when one is. */
   addedVersion: z.string().optional(),
+  /**
+   * The agent is one of the built-in ones and its tool is on the computer already: bots can use it
+   * as it is, with nothing to add. Missing on older servers.
+   */
+  onComputer: z.boolean().optional(),
   /** What the last look for a newer version of an added agent found. */
   update: z
     .object({

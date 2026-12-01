@@ -147,7 +147,7 @@ import {
   skillSlug,
 } from '@leafbot/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteShorthandOptions } from 'fastify';
-import { ACP_COMMANDS, bridgesToOffer, onPath, shellPath } from './engine/acp';
+import { ACP_COMMANDS, bridgesToOffer, builtInOf, onPath, shellPath } from './engine/acp';
 import { eventHeader } from './services/webhook-signatures';
 import { z } from 'zod';
 import {
@@ -1929,9 +1929,20 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const { error, ...rest } = await s.acpAgents.catalog(refresh);
     const t = await s.settings.translator();
     const checks = await s.acpAgents.updateStates();
+    // A built-in agent whose tool is installed needs nothing from the registry.
+    const path = await shellPath();
+    const onComputer = new Set(
+      (
+        await Promise.all(
+          ACP_AGENTS.map(async (b) => ((await onPath(ACP_COMMANDS[b.id].command, path)) ? b.id : null)),
+        )
+      ).filter(Boolean),
+    );
     return {
       ...rest,
-      agents: rest.agents.map((a) => {
+      agents: rest.agents.map((entry) => {
+        const own = builtInOf(entry.id);
+        const a = own && onComputer.has(own) ? { ...entry, onComputer: true } : entry;
         const c = checks[a.id];
         return c && a.addedVersion
           ? {

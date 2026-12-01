@@ -2414,6 +2414,7 @@ export const tr = {
   'agents.intro': 'Bu bilgisayara ekleyebileceğin kodlama ajanları.',
   'agents.add': 'Ekle',
   'agents.update': '{version} sürümüne güncelle',
+  'agents.onComputer': 'Bilgisayarda kurulu',
   'agents.added': 'Eklendi',
   'agents.version': 'Sürüm {version}',
   'agents.license': 'Lisans: {license}',
