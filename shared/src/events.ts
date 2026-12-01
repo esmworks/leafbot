@@ -194,4 +194,9 @@ export interface ClientToServerEvents {
   'phone:offer': (kinds: PhoneKind[]) => void;
   /** The extension's panel says whether its person shares this Chrome with their bots now. */
   'chrome:offer': (sharing: boolean) => void;
+  /**
+   * The conversation the page's person is looking at now (in front, at the keys), said again about
+   * once a minute; null when they look away. Their phone is not notified about it meanwhile.
+   */
+  view: (threadId: string | null) => void;
 }

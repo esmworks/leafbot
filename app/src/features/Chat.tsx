@@ -138,11 +138,13 @@ import {
 } from './MessageItem';
 import { foldRoutineRuns } from './routineRuns';
 import { pageMark } from '@/lib/launchMarks';
+import { useShownThread } from '@/lib/viewing';
 
 export function Chat({ bot }: { bot: Bot }) {
   const selectedThread = useUi((s) => s.threadId);
   const main = useMainThread(bot.id);
   const threadId = selectedThread ?? main.data?.id ?? null;
+  useShownThread(threadId);
   const { data: threads = [] } = useThreads(bot.id);
   const thread =
     threads.find((t) => t.id === threadId) ?? (main.data?.id === threadId ? main.data : undefined);

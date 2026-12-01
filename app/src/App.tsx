@@ -42,6 +42,7 @@ import { connectRealtime } from '@/lib/realtime';
 import { viaAccount, viaTunnel } from '@/lib/transport';
 import { PANEL_WIDTH, useUi } from '@/lib/store';
 import { useUnreadTracking } from '@/lib/unread';
+import { useConversationShown } from '@/lib/viewing';
 import { useChatWidth, useFont } from '@/lib/density';
 import { lazyScreen, preloadWhenIdle, useOpenedOnce } from '@/lib/lazyScreen';
 import { cn } from '@/lib/utils';
@@ -339,6 +340,8 @@ function Workspace() {
   // A phone shows the list or the chat, never both; the chat needs a bot to show.
   const pane = phone ? (bot || room || routine || botPage || apps || board ? phonePane : 'list') : null;
   const seeThrough = !apps && !board && !botPage && !routine && !!(room || bot);
+  // Only a chat or a room in sight counts as read there; a page over it or the list hides it.
+  useConversationShown(seeThrough && !settingsOpen && (!phone || pane === 'chat'));
 
   return (
     <>

@@ -55,6 +55,7 @@ import { useLocale, useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { useThreadActivity } from '@/lib/botActivity';
 import { newClientId, useFormat } from '@/lib/format';
+import { useShownThread } from '@/lib/viewing';
 import { useLiveCards } from '@/lib/liveCards';
 import { PHONE } from '@/lib/media';
 import { useBots, useMessages, usePeople, useRooms, useSession } from '@/lib/queries';
@@ -552,6 +553,7 @@ function RoomForm({ room, onDone }: { room?: Room; onDone(): void }) {
 /** A room: the conversation of the person with its bots, one speaking at a time. */
 export function RoomView({ room }: { room: Room }) {
   const t = useT();
+  useShownThread(room.id);
   const { dayLabel } = useFormat();
   const { data: bots = [] } = useBots();
   const botMap = useMemo(() => new Map(bots.map((b) => [b.id, b])), [bots]);

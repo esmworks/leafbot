@@ -81,6 +81,7 @@ import { serverLocale } from './services/settings';
 import { inOrder } from './in-order';
 import { PhoneBridge } from './phone/bridge';
 import { ChromeBridge } from './chrome/bridge';
+import { Viewers } from './viewing';
 import { sweepUploads } from './uploads';
 import { HttpError } from './util';
 import { AccountHost, accountHostConfig } from './tunnel/host';
@@ -297,6 +298,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   const macs = new MacBridge();
   const phones = new PhoneBridge();
   const chromes = new ChromeBridge();
+  const viewers = new Viewers();
   const ctx: Ctx = {
     db: db.db,
     bus,
@@ -953,9 +955,14 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     socket.on('chrome:offer', (sharing) => {
       if (viewer) chromes.offer(socket.id, viewer.userId, sharing);
     });
+    // The page says which conversation its person is looking at, so their phone keeps quiet about it.
+    socket.on('view', (threadId) => {
+      if (viewer) viewers.set(socket.id, viewer.userId, threadId);
+    });
     socket.on('disconnect', () => {
       phones.drop(socket.id);
       chromes.drop(socket.id);
+      viewers.drop(socket.id);
     });
 
     // Watching and driving a bot's browser. Only existing bots: the id names a profile folder.
@@ -1140,7 +1147,12 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     // A notice for named people (a second yes wanted) goes to them alone.
     void (e.to ? Promise.resolve(e.to) : services.access.noticeAudience(e.threadId)).then((users) => {
       toPeople(users).emit('notice', e);
-      return services.push.notice(e, users);
+      // Someone looking at the conversation on a page reads it there; their phone stays quiet.
+      const looking = viewers.looking(e.threadId);
+      return services.push.notice(
+        e,
+        users.filter((u) => !looking.has(u)),
+      );
     });
   });
   bus.on('tool', (e) => sendToThread(e.threadId, (to) => to.emit('tool', e)));

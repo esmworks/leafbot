@@ -15,6 +15,7 @@ import { restartTyping } from './typewriter';
 import { currentTunnel } from './transport';
 import { type AppSocket, tunnelSocket } from './tunnelSocket';
 import { serverBuild } from './update';
+import { reportViewing } from './viewing';
 
 /**
  * Realtime channel. Pushes only say what changed; lasting state is always refetched over HTTP.
@@ -33,6 +34,8 @@ export function connectRealtime(qc: QueryClient, opts: { notices?: boolean } = {
   const ui = useUi.getState;
   const stopWatching = watchAnswered(qc);
   const outbox = watchOutbox(qc);
+  // A page inside the phone app shows no conversation, and the phone is its own notifier anyway.
+  const stopViewing = opts.notices !== false ? reportViewing(s) : () => {};
   // Words arrive far faster than the screen can show them: they are applied once per frame.
   const deltas = createBatcher<StreamPiece>((pieces) => {
     // The earlier attempt's words go: the new ones are typed from their own start.
@@ -113,6 +116,7 @@ export function connectRealtime(qc: QueryClient, opts: { notices?: boolean } = {
   });
   return () => {
     stopWatching();
+    stopViewing();
     outbox.stop();
     deltas.cancel();
     s.removeAllListeners();
