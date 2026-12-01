@@ -494,6 +494,10 @@ export function endpoints(send: Transport, base = '') {
     /** Marks bots read up to a reply, or back to unread (null), on every device of the person. */
     markRead: (marks: { botId: string; at: string | null }[]) =>
       http.post<{ ok: true }>('/api/reads', { marks }),
+    /** Turns a bot's notifications off on every device of the person, until then or until turned on (null). */
+    muteBot: (botId: string, until: string | null) =>
+      http.put<{ ok: true }>(`/api/mutes/${botId}`, { until }),
+    unmuteBot: (botId: string) => http.del<{ ok: true }>(`/api/mutes/${botId}`),
     skills: () => http.get<Skill[]>('/api/skills'),
     createSkill: (input: SkillCreate) => http.post<Skill>('/api/skills', input),
     updateSkill: (id: string, patch: SkillUpdate) => http.patch<Skill>(`/api/skills/${id}`, patch),

@@ -8,8 +8,8 @@ import { t } from '@/i18n';
 import { nav } from '@/lib/nav';
 import { isUnread, markSeen, useSeen } from '@/lib/seen';
 import { useApi, useServer } from '@/lib/server';
-import { useStored } from '@/lib/stored';
-import { isMuted, muteUntil, MUTED_KEY, withMute, withoutMute, type Mutes } from './mutes';
+import { useMutes } from '@/lib/mutes';
+import { isMuted, muteUntil } from './mutes';
 
 type Menu =
   | { kind: 'bot'; bot: Bot; stage: 'main' | 'move' | 'mute' }
@@ -43,7 +43,7 @@ export function useSidebarMenus({
   const qc = useQueryClient();
   const { origin } = useServer();
   const seen = useSeen(origin!);
-  const [mutes, setMutes] = useStored<Mutes>(MUTED_KEY, {});
+  const { mutes, mute, unmute } = useMutes(origin);
   // The menu stays set while the sheet slides out, so it does not empty first.
   const [menu, setMenuState] = useState<Menu | null>(null);
   const [open, setOpen] = useState(false);
@@ -93,7 +93,7 @@ export function useSidebarMenus({
       return (['hour', 'morning', 'always'] as const).map((choice) => ({
         icon: 'bell-off',
         label: t(`sidebarMenu.mute.${choice}`),
-        onPress: () => setMutes(withMute(mutes, bot.id, muteUntil(choice))),
+        onPress: () => mute(bot.id, muteUntil(choice)),
       }));
     }
     const repliedAt = summaries.find((s) => s.botId === bot.id)?.repliedAt ?? null;
@@ -126,7 +126,7 @@ export function useSidebarMenus({
         ? {
             icon: 'bell',
             label: t('sidebarMenu.unmute'),
-            onPress: () => setMutes(withoutMute(mutes, bot.id)),
+            onPress: () => unmute(bot.id),
           }
         : {
             icon: 'bell-off',

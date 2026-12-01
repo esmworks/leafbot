@@ -5,9 +5,9 @@ import * as Notifications from 'expo-notifications';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import * as ExpoCrypto from 'expo-crypto';
 import { AppState, Platform } from 'react-native';
-import { MUTED_KEY, type Mutes } from '@/components/sidebar/mutes';
 import { locale } from '@/i18n';
 import { apiFor } from './api';
+import { useMutes } from './mutes';
 import { useUnread } from './seen';
 import { useServer } from './server';
 import { nav } from './nav';
@@ -35,6 +35,8 @@ export const LEVEL_KEY = 'leafbot.notify';
 const TOKEN_KEY = 'leafbot.push.token';
 /** The token as the phone's push service gave it, which only the account is told. */
 const NATIVE_KEY = 'leafbot.push.native';
+
+const EMPTY: Readonly<Record<string, never>> = {};
 
 export const pushSupported =
   (Platform.OS === 'ios' || Platform.OS === 'android') &&
@@ -145,7 +147,10 @@ async function fetchToken() {
  */
 export function usePush(origin: string | null, signedIn: boolean) {
   const [level, , levelLoaded] = usePushLevel();
-  const [mutes, , mutesLoaded] = useStored<Mutes>(MUTED_KEY, {});
+  const { mutes: shownMutes, synced, loaded: mutesLoaded } = useMutes(origin);
+  // With the server keeping the person's mutes, it holds back a muted bot's notices itself; a copy
+  // here would keep a bot quiet on this phone after it was turned on again elsewhere.
+  const mutes = synced ? EMPTY : shownMutes;
   const [token, setToken] = useStored<string | null>(TOKEN_KEY, null);
   const [native, setNative] = useStored<string | null>(NATIVE_KEY, null);
   const { registerPush } = useServer();

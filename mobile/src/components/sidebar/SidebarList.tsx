@@ -7,12 +7,13 @@ import { PillButton } from '@/components/page';
 import { locale, t } from '@/i18n';
 import { nav } from '@/lib/nav';
 import { isUnread, type Seen } from '@/lib/seen';
+import { useMutes } from '@/lib/mutes';
 import { useServer } from '@/lib/server';
 import { useStored } from '@/lib/stored';
 import { useColors } from '@/lib/theme';
 import { BotRow, PinnedTile, RoomRow } from './items';
 import type { SidebarMenus } from './menus';
-import { isMuted, MUTED_KEY, type Mutes } from './mutes';
+import { isMuted } from './mutes';
 
 const intl = INTL_LOCALE[locale];
 const matches = (text: string, query: string) =>
@@ -38,7 +39,7 @@ export function SidebarList({
 }) {
   const c = useColors();
   const { origin } = useServer();
-  const [mutes] = useStored<Mutes>(MUTED_KEY, {});
+  const { mutes } = useMutes(origin);
   const [collapsed, setCollapsed] = useStored<string[]>(`leafbot.sidebar.collapsed:${origin}`, []);
   const q = query.trim();
   const searching = q.length > 0;

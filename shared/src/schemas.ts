@@ -628,6 +628,12 @@ export const BotSummary = z.object({
    * its own.
    */
   readAt: z.string().nullable().optional(),
+  /**
+   * The person has the bot's notifications off on all their devices: until that time, or until
+   * they turn them on again (until null); null when not muted. Missing on older servers, where each
+   * device keeps its own.
+   */
+  mute: z.object({ until: z.string().nullable() }).nullable().optional(),
   state: TurnState,
   pendingApprovals: z.number(),
   /** A routine of the bot whose latest run failed, by name; null when none did. */

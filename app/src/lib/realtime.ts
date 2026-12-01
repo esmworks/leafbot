@@ -165,6 +165,10 @@ function refresh(qc: QueryClient, e: RefreshScope) {
       // Read, or set back to unread, on another device of the person.
       inv('summaries');
       break;
+    case 'mutes':
+      // Muted, or turned on again, on one of the person's devices.
+      inv('summaries');
+      break;
     case 'routineMade': {
       // Set up while the person may be reading something else; the routine is a click away.
       const open = useUi.getState().routine;
