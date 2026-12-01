@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { elicitContent, elicitQuestions } from '../src/connections/elicit';
+import {
+  answerElicitation,
+  elicitContent,
+  elicitQuestions,
+  type CardAnswer,
+} from '../src/connections/elicit';
+import { translator } from '../src/i18n';
 
 const form = {
   message: 'Proje bilgisi gerekiyor',
@@ -46,5 +52,66 @@ describe('MCP sunucusunun sorusu', () => {
     expect(elicitContent(qs, ['', '', 'Evet'])).toBeNull();
     expect(elicitContent(qs, ['LeafBot', 'dört', 'Evet'])).toBeNull();
     expect(elicitContent(qs, ['LeafBot', '4.5', 'Evet'])).toBeNull();
+  });
+});
+
+describe('alanı olmayan bir form (sunucunun onay sorusu)', () => {
+  const t = translator('tr');
+  const approval = { message: 'Taslağı gönder?', requestedSchema: { properties: {} } };
+  const asking = (answer: CardAnswer) => {
+    const cards: { title: string; items: { question: string; options: string[] }[] }[] = [];
+    const ask = async (title: string, items: { question: string; options: string[] }[]) => {
+      cards.push({ title, items });
+      return answer;
+    };
+    return { cards, ask };
+  };
+
+  it('onaylamadan kabul etmez: karta koyar, yalnızca Onayla ile kabul eder', async () => {
+    const yes = asking({ status: 'allowed', answers: [t('tool.approve')] });
+    expect(await answerElicitation(approval, 'Gmail', { t, rehearsal: false, ask: yes.ask })).toEqual({
+      action: 'accept',
+      content: {},
+    });
+    expect(yes.cards).toEqual([
+      {
+        title: 'Gmail: Taslağı gönder?',
+        items: [{ question: 'Taslağı gönder?', options: ['Onayla', 'Reddet'] }],
+      },
+    ]);
+    const no = asking({ status: 'allowed', answers: [t('tool.reject')] });
+    expect(await answerElicitation(approval, 'Gmail', { t, rehearsal: false, ask: no.ask })).toEqual({
+      action: 'decline',
+    });
+    const typed = asking({ status: 'allowed', answers: ['belki'] });
+    expect(await answerElicitation(approval, 'Gmail', { t, rehearsal: false, ask: typed.ask })).toEqual({
+      action: 'decline',
+    });
+  });
+
+  it('kart reddedilirse geri çevirir, cevapsız kalırsa ya da prova ise iptal eder', async () => {
+    const denied = asking({ status: 'denied', answers: [] });
+    expect(await answerElicitation(approval, 'Gmail', { t, rehearsal: false, ask: denied.ask })).toEqual({
+      action: 'decline',
+    });
+    const timedOut = asking({ status: 'expired', answers: [] });
+    expect(await answerElicitation(approval, 'Gmail', { t, rehearsal: false, ask: timedOut.ask })).toEqual({
+      action: 'cancel',
+    });
+    const rehearsal = asking({ status: 'allowed', answers: [t('tool.approve')] });
+    expect(await answerElicitation(approval, 'Gmail', { t, rehearsal: true, ask: rehearsal.ask })).toEqual({
+      action: 'cancel',
+    });
+    expect(rehearsal.cards).toEqual([]);
+  });
+
+  it('mesajı yoksa bağlantının adıyla onay sorar', async () => {
+    const a = asking({ status: 'allowed', answers: [t('tool.approve')] });
+    await answerElicitation({ message: ' ', requestedSchema: { properties: {} } }, 'Gmail', {
+      t,
+      rehearsal: false,
+      ask: a.ask,
+    });
+    expect(a.cards[0]!.items[0]!.question).toBe(t('elicit.approval', { name: 'Gmail' }));
   });
 });

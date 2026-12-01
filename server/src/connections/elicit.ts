@@ -4,6 +4,10 @@
  * the server described them.
  */
 
+import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
+import type { T } from '../i18n';
+import { truncate } from '../util';
+
 /** One field of the form a server asks for, as the protocol describes it. */
 interface FieldSchema {
   type?: string;
@@ -117,4 +121,44 @@ export function elicitContent(questions: ElicitQuestion[], answers: string[]): E
     }
   }
   return content;
+}
+
+/** How the person answered a card: whether they answered at all, and their answers in order. */
+export interface CardAnswer {
+  status: 'allowed' | 'denied' | 'expired';
+  answers: string[];
+}
+
+/**
+ * Answers a server's form by putting it to the person on a card. A form with no fields is how a
+ * server asks for a plain yes or no before it goes on, so it is never answered without the
+ * person: it becomes one question to approve or reject. A rehearsal asks no one and cancels.
+ */
+export async function answerElicitation(
+  form: ElicitForm,
+  connection: string,
+  o: {
+    t: T;
+    rehearsal: boolean;
+    ask: (title: string, items: { question: string; options: string[] }[]) => Promise<CardAnswer>;
+  },
+): Promise<ElicitResult> {
+  if (o.rehearsal) return { action: 'cancel' };
+  const { t } = o;
+  const title = truncate(form.message.trim() ? `${connection}: ${form.message.trim()}` : connection, 120);
+  const items = elicitQuestions(form, [t('elicit.yes'), t('elicit.no')]);
+  if (!items.length) {
+    const approve = t('tool.approve');
+    const question = truncate(form.message.trim() || t('elicit.approval', { name: connection }), 500);
+    const r = await o.ask(title, [{ question, options: [approve, t('tool.reject')] }]);
+    if (r.status !== 'allowed') return { action: r.status === 'denied' ? 'decline' : 'cancel' };
+    return r.answers[0]?.trim() === approve ? { action: 'accept', content: {} } : { action: 'decline' };
+  }
+  const r = await o.ask(
+    title,
+    items.map((q) => ({ question: q.question, options: q.options })),
+  );
+  if (r.status !== 'allowed') return { action: r.status === 'denied' ? 'decline' : 'cancel' };
+  const content = elicitContent(items, r.answers);
+  return content ? { action: 'accept', content } : { action: 'decline' };
 }
