@@ -178,7 +178,16 @@ export class Inbox {
     const forwarded = extra.outside === 'forward';
     // An answer from someone a bot wrote to on WhatsApp is likewise theirs, not the person's.
     const chatAnswer = extra.outside === 'whatsapp';
-    const bare = queued && !files.length && !answered && !forwarded && !chatAnswer && input.answers !== false;
+    // Words someone else wrote, forwarded along with the person's: the line is not a bare one.
+    const withShared = !!input.shared?.trim();
+    const bare =
+      queued &&
+      !files.length &&
+      !answered &&
+      !forwarded &&
+      !withShared &&
+      !chatAnswer &&
+      input.answers !== false;
     // A bare "stop" while it works stops it, as the Stop button does, instead of waiting behind it.
     if (bare && isStopRequest(input.text)) {
       const { message } = await s.threads.addMessage({ ...plain, props: extra });
@@ -221,6 +230,7 @@ export class Inbox {
     const taken =
       !input.guest &&
       !forwarded &&
+      !withShared &&
       (await s.routines.takeChatReply({
         threadId,
         botId: bot.id,
@@ -247,7 +257,10 @@ export class Inbox {
     if (taken) return { message, created };
     if (!created) return { message, created };
     // A conversation is named after the words its first message opens with.
-    if (!thread.title) await s.threads.rename(threadId, titleFrom(text) || files[0]!.name.slice(0, 60), true);
+    if (!thread.title) {
+      const title = titleFrom(text) || files[0]?.name.slice(0, 60) || titleFrom(input.shared ?? '');
+      if (title) await s.threads.rename(threadId, title, true);
+    }
     const t = await s.settings.translator();
     const from = typeof extra.forwardedFrom === 'string' ? extra.forwardedFrom : '';
     const lead = chatAnswer && typeof extra.lead === 'string' ? `${extra.lead}\n\n` : '';
@@ -295,6 +308,7 @@ export class Inbox {
     if (
       queued &&
       !forwarded &&
+      !withShared &&
       !chatAnswer &&
       !input.guest &&
       input.answers !== false &&

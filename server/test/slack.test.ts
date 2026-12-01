@@ -339,6 +339,14 @@ describe('Slack', () => {
     // Forwarded on its own, with no words of the person's.
     await slack.write('UAYSE', '', { channel: 'DUAYSE', type: 'im', attachments: forward('Toplantı 15:00') });
     await waitFor(async () => t.engine.requests.at(-1)!.prompt.includes('Toplantı 15:00'));
+    // As the first message of a conversation too, which is then named after it.
+    await link(mert, 'UMERT');
+    await slack.write('UMERT', '', {
+      channel: 'DUMERT',
+      type: 'im',
+      attachments: forward('Bütçe onaylandı'),
+    });
+    await waitFor(async () => t.engine.requests.at(-1)!.prompt.includes('Bütçe onaylandı'));
 
     // In a channel, a mention inside the forwarded message is not one.
     const before = t.engine.requests.length;
@@ -414,7 +422,21 @@ describe('Slack', () => {
     const shown = await posted('C1', 'kanalda da görünecek');
     expect(shown.body.reply_broadcast).toBe('true');
     expect(shown.body.thread_ts).toBe(top);
-    const [first, , third] = await answers();
+    // Asked in a turn that ends without an answer, it is not carried to the next one.
+    const [bound] = await t.services.ctx.db
+      .select({ threadId: schema.slackThreads.threadId })
+      .from(schema.slackThreads)
+      .where(eq(schema.slackThreads.threadTs, top));
+    await t.services.slack.ownPost(bound!.threadId, {
+      turnId: 'a-turn-that-wrote-nothing',
+      action: 'broadcast',
+    });
+    await say('sonraki soru');
+    const next = await posted('C1', 'sonraki soru');
+    expect(next.body.reply_broadcast).toBeUndefined();
+    const before = await answers();
+    const first = before[0];
+    const last = before.at(-1);
 
     // Changing or deleting a post goes by the bot's permission level: it asks first.
     const pending = async () =>
@@ -424,13 +446,16 @@ describe('Slack', () => {
     expect(card?.toolName).toContain('slack_message');
     expect(slack.sent('chat.delete')).toHaveLength(0);
     await ayse.api('POST', `/api/approvals/${card!.id}`, { decision: 'allow' });
-    await waitFor(async () => slack.sent('chat.delete').find((c) => c.body.ts === third));
+    await waitFor(async () => slack.sent('chat.delete').find((c) => c.body.ts === last));
     await t.services.turns.idle();
+    // A deleted answer is no longer counted.
+    const after = await answers();
+    expect(after).not.toContain(last);
+    const which = after.length - after.indexOf(first);
 
-    // A deleted answer is no longer counted: the first is now the third from the end.
     await slack.write(
       'UAYSE',
-      '[araç:slack_message {"action":"edit","which":3,"text":"Özet: <@UAYSE> düzeltildi"}]',
+      `[araç:slack_message {"action":"edit","which":${which},"text":"Özet: <@UAYSE> düzeltildi"}]`,
       thread,
     );
     const again = await pending();

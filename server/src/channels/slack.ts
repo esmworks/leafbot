@@ -199,8 +199,12 @@ export class SlackChannel {
   private lines = new SendQueue();
   /** Conversations whose reply did not reach Slack, so their message is not marked as answered. */
   private undelivered = new Set<string>();
-  /** Team conversations whose next answer is shown in the channel too, as asked there. */
-  private broadcast = new Set<string>();
+  /**
+   * Team conversations whose answer is shown in the channel too, as asked there, with the turn it
+   * was asked in: only that turn's answer is shown, so a turn that ends without one leaves nothing
+   * behind for the next.
+   */
+  private broadcast = new Map<string, string>();
   /** Why the bot token is refused (null while it works), and the note shown for it. */
   private tokenError: { code: string; note: string } | null = null;
   /** Permissions the app lacks, found when it connected; shown with the status, not stored. */
@@ -618,6 +622,8 @@ export class SlackChannel {
   async ownPost(
     threadId: string,
     a: {
+      /** The turn asking, whose answer a broadcast shows. */
+      turnId: string;
       action: 'broadcast' | 'link' | 'edit' | 'delete';
       of?: 'reply' | 'request' | 'thread';
       which?: number;
@@ -634,7 +640,8 @@ export class SlackChannel {
       : [];
     if (!row || !bound) return { done: null, why: 'notSlack' };
     if (a.action === 'broadcast') {
-      this.broadcast.add(threadId);
+      if (this.broadcast.size > 500) this.broadcast.clear();
+      this.broadcast.set(threadId, a.turnId);
       return { done: 'broadcast' };
     }
     const api = this.botApi(row);
@@ -672,7 +679,11 @@ export class SlackChannel {
       if (a.action === 'link')
         return { done: 'link', link: await api.permalink(posted.channel, posted.ts[0]!) };
       if (a.action === 'delete') {
-        for (const ts of posted.ts) await api.remove(posted.channel, ts);
+        // A part deleted already, by an earlier try that stopped half way, counts as deleted.
+        for (const ts of posted.ts)
+          await api.remove(posted.channel, ts).catch((err: unknown) => {
+            if (!(err instanceof SlackError && err.code === 'message_not_found')) throw err;
+          });
         await keep(null);
         return { done: 'deleted', text: was };
       }
@@ -1226,7 +1237,8 @@ export class SlackChannel {
       if (m.author !== `bot:${thread.botId}`) return;
       // Kept with the answer, so the bot can later change or delete what it posted, when asked.
       const posted: string[] = [];
-      const shown = thread.kind === 'team' && this.broadcast.delete(thread.id);
+      const shown = !!m.turnId && this.broadcast.get(thread.id) === m.turnId;
+      if (shown) this.broadcast.delete(thread.id);
       for (const part of slackMessages(m.text)) {
         const first = !posted.length;
         posted.push(

@@ -2982,7 +2982,7 @@ export class ToolFactory {
           async (a) => {
             if (turn.source !== 'user') return t('tool.slack.notNow');
             if (a.action === 'edit' && !a.text?.trim()) return t('tool.slack.noText');
-            const r = await s.slack.ownPost(thread.id, a);
+            const r = await s.slack.ownPost(thread.id, { ...a, turnId: turn.id });
             if (r.done === 'broadcast') return t('tool.slack.broadcast');
             if (r.done === 'link') return t('tool.slack.link', { link: r.link });
             if (r.done) return t(`tool.slack.${r.done}`, { text: r.text });
