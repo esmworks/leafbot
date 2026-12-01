@@ -9,7 +9,6 @@ import { z } from 'zod';
 import {
   AcpEngine,
   agentEnv,
-  bridgesToOffer,
   builtInOf,
   appToolCall,
   modelChoice,
@@ -331,17 +330,6 @@ describe('ACP motoru', () => {
     expect(builtInOf('codex-acp')).toBe('codex');
     expect(builtInOf('pi-acp')).toBeNull();
     expect(builtInOf('amp-acp')).toBeNull();
-  });
-
-  it('köprüyle konuşan bir CLI bulununca köprüsünü önerir; köprü ya da ajan varken önermez', async () => {
-    const on = (clis: string[]) => async (cli: string) => clis.includes(cli);
-    expect((await bridgesToOffer(on(['codex', 'pi']), new Set())).map((b) => [b.id, b.bridge])).toEqual([
-      ['codex-acp', 'codex'],
-      ['pi-acp', 'pi'],
-    ]);
-    expect(await bridgesToOffer(on(['codex', 'pi']), new Set(['codex', 'pi-acp']))).toEqual([]);
-    expect(await bridgesToOffer(on(['codex']), new Set(['codex-acp']))).toEqual([]);
-    expect(await bridgesToOffer(on([]), new Set())).toEqual([]);
   });
 
   it('kart açıkken ajan beklemeyi bırakırsa geç gelen onayla araç çalışmaz', async () => {

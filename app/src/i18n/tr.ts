@@ -406,8 +406,6 @@ export const tr = {
   'engineSwitch.agentLogin': '{name} giriş bekliyor. Terminalde {name} ile giriş yap, sonra yeniden dene.',
   'engineSwitch.agentFailed': '{name} başlatılamadı, modelleri okunamadı.',
   'engineSwitch.retry': 'Yeniden dene',
-  'engineSwitch.bridge': 'Kurulu, henüz bağlı değil.',
-  'engineSwitch.addBridge': 'Bağla…',
   'engineSwitch.settings': 'Tüm ayarlar',
   'engineSwitch.newSession':
     'Bot artık {name} ile çalışıyor. Sonraki mesaj yeni bir oturum açar, son konuşma ona aktarılır.',

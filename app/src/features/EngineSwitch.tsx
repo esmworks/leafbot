@@ -80,7 +80,6 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
   const [open, setOpen] = useState(false);
   const [catalog, setCatalog] = useState(false);
   /** The agent the catalog opens on, for adding the bridge of a command-line agent found here. */
-  const [catalogFocus, setCatalogFocus] = useState<string | null>(null);
   const [viewed, setViewed] = useState(() => connectionOf(bot));
   const [query, setQuery] = useState('');
   const { data: providers = [] } = useProviders();
@@ -102,14 +101,12 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
   const agentName = (id: string) => agents.find((a) => a.id === id)?.name ?? id;
   // Read only once the menu shows them: each reading starts the agent's tool.
   const viewedAgent = viewed.startsWith(AGENT) ? viewed.slice(AGENT.length) : null;
-  // A command-line agent whose bridge is not added yet has nothing to start.
-  const viewedBridge = agents.find((a) => a.id === viewedAgent)?.bridge ?? null;
   /** A built-in agent run by the person's own tool, not one added from the registry. */
   const builtIn = (id: string) =>
     ACP_AGENTS.some((a) => a.id === id) && !agents.find((a) => a.id === id)?.added;
   const agentModels = useQuery({
     ...agentModelsQuery(viewedAgent ?? ''),
-    enabled: open && !!viewedAgent && !viewedBridge,
+    enabled: open && !!viewedAgent,
   });
   const nameOf = (b: Bot): string => {
     if (b.engine === 'acp') {
@@ -172,9 +169,7 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
   };
 
   const connections = providers.filter((p) => p.configured || p.id === botPi?.provider);
-  const installed = agents.filter(
-    (a) => a.installed || !!a.bridge || `${AGENT}${a.id}` === connectionOf(bot),
-  );
+  const installed = agents.filter((a) => a.installed || `${AGENT}${a.id}` === connectionOf(bot));
   const q = query.trim().toLowerCase();
   const matches = (value: string, name?: string) =>
     !q || value.toLowerCase().includes(q) || !!name?.toLowerCase().includes(q);
@@ -320,21 +315,6 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
                     )}
                   </ul>
                 </>
-              ) : viewedAgent && viewedBridge ? (
-                <div className="space-y-3 p-4 text-sm">
-                  <p className="text-muted-foreground">{t('engineSwitch.bridge')}</p>
-                  <Button
-                    size="sm"
-                    className="rounded-xl"
-                    onClick={() => {
-                      setOpen(false);
-                      setCatalogFocus(viewedAgent);
-                      setCatalog(true);
-                    }}
-                  >
-                    {t('engineSwitch.addBridge', { name: agentName(viewedAgent) })}
-                  </Button>
-                </div>
               ) : viewedAgent ? (
                 <div className="space-y-3 p-4 text-sm">
                   <p className="text-muted-foreground">
@@ -471,7 +451,6 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
                 className="rounded-xl text-muted-foreground"
                 onClick={() => {
                   setOpen(false);
-                  setCatalogFocus(null);
                   setCatalog(true);
                 }}
               >
@@ -481,7 +460,7 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
           </div>
         </PopoverContent>
       </Popover>
-      {agents.length > 0 && <AgentCatalog open={catalog} onOpenChange={setCatalog} focus={catalogFocus} />}
+      {agents.length > 0 && <AgentCatalog open={catalog} onOpenChange={setCatalog} />}
     </>
   );
 }

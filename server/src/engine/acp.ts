@@ -35,13 +35,14 @@ import {
   type AcpAgentId,
   type AcpAgentModel,
   type AcpAgentModels,
-  type AcpAgentState,
   type Effort,
 } from '@leafbot/shared';
 import { z } from 'zod';
 import { translator, type T } from '../i18n';
 import type { AddedCommand } from '../services/acp-agents';
 import { AGENT_TOOLS, knownDirs, which, withDirs } from './agent-tools';
+import { codexAgent, OUTDATED } from './codex-app';
+import { PI_EXTENSION_PATH, piAgent, writePiExtension } from './pi-rpc-app';
 import {
   resultImages,
   resultText,
@@ -72,39 +73,15 @@ import {
 /** How each agent's tool is started in its protocol mode. */
 export const ACP_COMMANDS: Record<AcpAgentId, { command: string; args: string[] }> = {
   gemini: { command: 'gemini', args: ['--acp'] },
-  codex: { command: 'codex-acp', args: [] },
+  // Codex's own app server, spoken to through `codexAgent`: no bridge program is needed.
+  codex: { command: 'codex', args: ['app-server'] },
   opencode: { command: 'opencode', args: ['acp'] },
   kimi: { command: 'kimi', args: ['acp'] },
+  // pi's own RPC mode, spoken to through `piAgent`, with the extension that asks before its steps.
+  pi: { command: 'pi', args: ['--mode', 'rpc', '-e', PI_EXTENSION_PATH] },
 };
 
 export { builtInOf } from '@leafbot/shared';
-
-/**
- * Command-line agents that speak the protocol only through a bridge the registry offers: one found
- * on the computer is listed with a way to add its bridge, rather than not at all. `builtIn` is the
- * built-in agent the bridge stands for, when there is one.
- */
-export const ACP_BRIDGES = [
-  { cli: 'codex', id: 'codex-acp', name: 'Codex', builtIn: 'codex' },
-  { cli: 'pi', id: 'pi-acp', name: 'Pi', builtIn: null },
-] as const;
-
-/**
- * The bridges to offer: those whose command-line agent is on the computer, when neither the bridge
- * nor the built-in agent it stands for is there already.
- */
-export async function bridgesToOffer(
-  found: (cli: string) => Promise<boolean>,
-  present: ReadonlySet<string>,
-): Promise<AcpAgentState[]> {
-  const offered = await Promise.all(
-    ACP_BRIDGES.map(async (b): Promise<AcpAgentState | null> => {
-      if (present.has(b.id) || (b.builtIn && present.has(b.builtIn)) || !(await found(b.cli))) return null;
-      return { id: b.id, name: b.name, installed: false, bridge: b.cli };
-    }),
-  );
-  return offered.filter((b): b is AcpAgentState => !!b);
-}
 
 /** Between these the shell prints its PATH, apart from whatever its start-up files print. */
 const PATH_MARK = '__LEAFBOT_PATH__';
@@ -170,6 +147,8 @@ export interface AcpEngineOptions {
   commands?: Partial<typeof ACP_COMMANDS>;
   /** How long an agent has to list its models; `MODELS_TIMEOUT_MS` unless a test says. */
   modelsTimeoutMs?: number;
+  /** Where pi keeps the sessions of the turns it runs; a folder of the system's temporary ones otherwise. */
+  piSessionDir?: string;
   version: string;
 }
 
@@ -221,10 +200,22 @@ export function agentEnv(env: NodeJS.ProcessEnv, agent?: string): NodeJS.Process
   return out;
 }
 
+/**
+ * Built-in agents whose tool speaks a protocol of its own, turned into the Agent Client Protocol in
+ * this process; the others speak it themselves.
+ */
+const ADAPTERS: Partial<
+  Record<string, (io: { stdin: Writable; stdout: Readable }, version: string) => AgentApp>
+> = {
+  codex: (io, version) => codexAgent(io, { version }),
+  pi: (io) => piAgent(io),
+};
+
 function startProcess(
   { command, args }: { command: string; args: string[] },
   cwd: string,
   env: NodeJS.ProcessEnv,
+  adapt?: (io: { stdin: Writable; stdout: Readable }) => AgentApp,
 ): AcpProcess {
   // A group of its own, so ending it also ends the commands it started.
   const child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
@@ -249,10 +240,12 @@ function startProcess(
   });
   exited.catch(() => {});
   return {
-    target: ndJsonStream(
-      Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
-      Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
-    ),
+    target: adapt
+      ? adapt({ stdin: child.stdin, stdout: child.stdout })
+      : ndJsonStream(
+          Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
+          Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
+        ),
     exited,
     close() {
       if (child.exitCode !== null || child.signalCode !== null) return;
@@ -584,11 +577,20 @@ export class AcpEngine implements Engine {
     if (this.opts.start) return this.opts.start(agent.id, cwd);
     const env = this.opts.env ?? { ...process.env, PATH: await shellPath() };
     const quiet = added ? undefined : AGENT_TOOLS[agent.id]?.quiet;
-    return startProcess(this.command(agent.id, added), cwd, {
-      ...agentEnv(env, agent.id),
-      ...quiet,
-      ...added?.env,
-    });
+    const adapter = added || this.opts.commands?.[agent.id as AcpAgentId] ? undefined : ADAPTERS[agent.id];
+    let command = this.command(agent.id, added);
+    if (adapter && agent.id === 'pi') {
+      await writePiExtension();
+      const dir = this.opts.piSessionDir ?? join(tmpdir(), 'leafbot-pi', 'sessions');
+      await mkdir(dir, { recursive: true });
+      command = { ...command, args: [...command.args, '--session-dir', dir] };
+    }
+    return startProcess(
+      command,
+      cwd,
+      { ...agentEnv(env, agent.id), ...quiet, ...added?.env },
+      adapter && ((io) => adapter(io, this.opts.version)),
+    );
   }
 
   private listings = new Map<
@@ -658,7 +660,7 @@ export class AcpEngine implements Engine {
             clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
             clientInfo: { name: 'leafbot', version: this.opts.version },
           });
-          version = init.agentInfo?.version ?? null;
+          version = init.agentInfo?.version || null;
           const created = await peer.request('session/new', { cwd, mcpServers: [] });
           const offered = offeredModels(created.configOptions ?? []);
           return offered ? answer('ok', { version, ...offered }) : answer('none', { version });
@@ -916,6 +918,7 @@ export class AcpEngine implements Engine {
         );
       // Not `auth`: that is Claude's own login, which this says nothing about.
       if (e.code === AUTH_REQUIRED) return fail(t('engine.acpLogin', { agent: agent.name }));
+      if (e.code === OUTDATED) return fail(t('engine.acpOutdated', { agent: agent.name }));
       if (req.signal.aborted)
         return { ok: false, kind: 'interrupted', message: t('engine.stopped'), text, sessionId };
       if (e.code === START_TIMEOUT) return fail(t('engine.acpStartTimeout', { agent: agent.name }));

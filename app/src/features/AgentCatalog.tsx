@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
-import { cn } from '@/lib/utils';
 
 /** How often the list is read again while an install runs. */
 const POLL_MS = 1500;
@@ -38,16 +37,7 @@ function AgentIcon({ id }: { id: string }) {
  * version and license, and a way to add it, update it or take it off. An install runs on the
  * server in the background, one at a time; this page reads its progress.
  */
-export function AgentCatalog({
-  open,
-  onOpenChange,
-  focus = null,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  /** An agent to show first and marked, when the catalog opens for adding that one. */
-  focus?: string | null;
-}) {
+export function AgentCatalog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const t = useT();
   const qc = useQueryClient();
   const { data, error, isFetching, refetch } = useQuery({
@@ -110,13 +100,7 @@ export function AgentCatalog({
     const running = mine?.status === 'running';
     const update = !!a.addedVersion && a.addedVersion !== a.version;
     return (
-      <li
-        key={a.id}
-        className={cn(
-          'flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3',
-          a.id === focus && 'bg-accent/50',
-        )}
-      >
+      <li key={a.id} className="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3">
         {a.hasIcon ? <AgentIcon id={a.id} /> : <span className="size-9 shrink-0" />}
         <div className="min-w-48 flex-1">
           {/* The details stay one hover away: the list reads as names and what each does. */}
@@ -233,9 +217,7 @@ export function AgentCatalog({
         <div className="min-h-0 flex-1 overflow-y-auto rounded-2xl border">
           {data ? (
             data.agents.length ? (
-              <ul className="divide-y">
-                {[...data.agents].sort((a, b) => Number(b.id === focus) - Number(a.id === focus)).map(row)}
-              </ul>
+              <ul className="divide-y">{data.agents.map(row)}</ul>
             ) : (
               <p className="p-4 text-sm text-muted-foreground">{t('agents.empty')}</p>
             )

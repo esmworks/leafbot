@@ -428,8 +428,6 @@ export const en: Catalog<MessageKey> = {
     '{name} is waiting for a sign-in. Sign in with {name} in a terminal, then try again.',
   'engineSwitch.agentFailed': '{name} did not start, so its models could not be read.',
   'engineSwitch.retry': 'Try again',
-  'engineSwitch.bridge': 'Installed, not connected yet.',
-  'engineSwitch.addBridge': 'Connect {name}…',
   'engineSwitch.settings': 'All settings',
   'engineSwitch.newSession':
     'The bot now runs on {name}. The next message starts a new session, with the recent conversation handed over.',

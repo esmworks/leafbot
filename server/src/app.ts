@@ -354,6 +354,8 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     ? new AcpEngine({
         version: '0.12.0',
         added: (id) => services.acpAgents.resolve(id),
+        // pi's sessions for bots stay apart from the person's own pi history.
+        piSessionDir: join(config.dataDir, 'pi-sessions'),
         ...(opts.acpStart && { start: opts.acpStart }),
       })
     : null;

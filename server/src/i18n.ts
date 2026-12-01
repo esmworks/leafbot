@@ -718,7 +718,9 @@ const tr = {
   'engine.acpMissing':
     '{agent} bu bilgisayarda kurulu değil ya da başlatılamadı ({detail}). Kurup bir kez kendi başına açarak giriş yapın.',
   'engine.acpLogin':
-    '{agent} giriş istiyor. Bu bilgisayarda bir kez kendi başına açıp giriş yapın, sonra yeniden deneyin.',
+    '{agent} giriş istiyor. Modelini seçtiğiniz yerde “Giriş yap”a basın, sonra yeniden deneyin.',
+  'engine.acpOutdated':
+    "{agent} bu sürümüyle Leaf Bot'un istediklerini bilmiyor. Modeli seçtiğiniz yerden güncelleyip yeniden deneyin.",
   'engine.acpFailed': '{agent} bir hatayla durdu: {detail}',
   'engine.acpRefused': '{agent} bu isteği yapmayı reddetti.',
   'engine.acpStartTimeout': '{agent} zamanında başlamadı; tur durduruldu.',
@@ -3702,7 +3704,9 @@ const en: Catalog<ServerKey> = {
   'engine.acpMissing':
     '{agent} is not installed on this computer or could not start ({detail}). Install it and open it once on its own to sign in.',
   'engine.acpLogin':
-    '{agent} wants you to sign in. Open it once on its own on this computer, sign in, then try again.',
+    '{agent} wants you to sign in. Press “Sign in” where you pick its model, then try again.',
+  'engine.acpOutdated':
+    '{agent} is too old for what Leaf Bot asks of it. Update it where you pick its model, then try again.',
   'engine.acpFailed': '{agent} stopped with an error: {detail}',
   'engine.acpRefused': '{agent} refused to do this.',
   'engine.acpStartTimeout': '{agent} did not start in time; the turn was stopped.',
