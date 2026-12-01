@@ -1764,6 +1764,7 @@ export class TurnManager {
         emailCodes: !!email && (await this.services.email.codesAllowed(bot.id)),
         apiSources,
         slackThread,
+        teamsThread,
         hasTables: await this.services.tables.any(bot.id),
         mayEditBot: atLeast(
           await this.services.access.level(await this.services.access.viewerOf(person), bot.id),

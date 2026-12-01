@@ -2125,6 +2125,14 @@ export const en: Catalog<MessageKey> = {
   'routine.slackFollowFilterPlaceholder': 'text~=down\nbot=true',
   'routine.slackFollowFilterHint':
     'Optional: one rule per line on from (who wrote it), bot (true when an app wrote it) and text. The routine runs only when every line holds.',
+  'routine.teamsFollow': 'Runs on messages in a Teams place',
+  'routine.teamsFollowUnnamed': 'A Teams channel or group chat',
+  'routine.teamsFollowStop': 'Stop following',
+  'routine.teamsFollowHint':
+    'Each new message in this Teams channel or group chat, but not replies inside a channel thread, runs the routine on that message while you are still in it. The place is set by asking the bot for it in Teams, mentioning it there.',
+  'routine.teamsFollowFilterPlaceholder': 'text~=down\nfrom~=Ayşe',
+  'routine.teamsFollowFilterHint':
+    'Optional: one rule per line on from (who wrote it) and text. The routine runs only when every line holds.',
   'routine.step.wait': 'Wait step',
   'routine.view': 'Show the steps as',
   'routine.view.list': 'List',
@@ -2191,6 +2199,7 @@ export const en: Catalog<MessageKey> = {
   'flow.table': 'when a table row is ready',
   'flow.slackReaction': 'on a Slack reaction',
   'flow.slackMessage': 'on a message in a Slack channel',
+  'flow.teamsMessage': 'on a message in a Teams channel or group chat',
   'flow.watch': 'only when the page changes',
   'routine.condition': 'Only when something holds (optional)',
   'routine.conditionHint':

@@ -10,7 +10,7 @@ import {
   type TeamsLink,
   type TeamsStatus,
 } from '@leafbot/shared';
-import { and, desc, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, like, ne, or } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { schema } from '../db';
 import type { T } from '../i18n';
@@ -232,7 +232,8 @@ export class TeamsChannel {
     const manifest = {
       $schema: 'https://developer.microsoft.com/json-schemas/teams/v1.17/MicrosoftTeams.schema.json',
       manifestVersion: '1.17',
-      version: '1.0.0',
+      // Raised with each change of what the app asks for, so an app uploaded earlier can be updated.
+      version: '1.1.0',
       id: account.appId,
       developer: {
         name: 'Leaf Bot',
@@ -253,6 +254,18 @@ export class TeamsChannel {
         },
       ],
       permissions: ['identity', 'messageTeamMembers'],
+      // Resource-specific consent: where the app is added, it receives every message of the channel
+      // or group chat, not only those that mention it. That is what lets a routine start on each
+      // new message there; the bot still answers only a message that mentions it.
+      webApplicationInfo: { id: account.appId, resource: 'https://RscPermission' },
+      authorization: {
+        permissions: {
+          resourceSpecific: [
+            { name: 'ChannelMessage.Read.Group', type: 'Application' },
+            { name: 'ChatMessage.Read.Chat', type: 'Application' },
+          ],
+        },
+      },
       validDomains: [],
     };
     const now = new Date();
@@ -399,6 +412,10 @@ export class TeamsChannel {
    */
   private async inGroup(row: Row, a: TeamsActivity, place: Place, person: Person | null, t: T) {
     const me = a.recipient?.id;
+    // Every message of the place reaches the routines that follow it, mentioning the bot or not.
+    await this.followed(a, place).catch((err: unknown) =>
+      console.warn('teams follow', (err as Error).message),
+    );
     if (!me || !(a.entities ?? []).some((e) => e.type === 'mention' && e.mentioned?.id === me)) return;
     const from = a.from!.id!;
     const conversation = place.conversationId;
@@ -438,13 +455,18 @@ export class TeamsChannel {
       return;
     }
     const teamId = a.channelData?.team?.id ?? null;
+    const placeName = nameOf(a);
     let threadId: string;
     if (bound) {
       threadId = bound.threadId;
-      if (bound.serviceUrl !== place.serviceUrl || bound.teamId !== teamId)
+      if (
+        bound.serviceUrl !== place.serviceUrl ||
+        bound.teamId !== teamId ||
+        (placeName && bound.name !== placeName)
+      )
         await this.ctx.db
           .update(schema.teamsThreads)
-          .set({ serviceUrl: place.serviceUrl, teamId })
+          .set({ serviceUrl: place.serviceUrl, teamId, ...(placeName && { name: placeName }) })
           .where(eq(schema.teamsThreads.threadId, threadId));
     } else {
       const thread = await this.services.threads.create(bot.id, {
@@ -461,6 +483,7 @@ export class TeamsChannel {
           conversationId: conversation,
           serviceUrl: place.serviceUrl,
           teamId,
+          name: placeName,
         })
         .onConflictDoNothing()
         .returning();
@@ -497,6 +520,115 @@ export class TeamsChannel {
       console.warn('teams inbox', (err as Error).message);
       await reply(t('channel.updateFailed'));
     }
+  }
+
+  /**
+   * A message in a place a routine follows: a new post in a channel, or a message in a group chat.
+   * A reply inside a channel thread (its root is another message) does not count, nor does anything
+   * with no text. The bot's own words never get here (see `handle`), and Teams sends none of other
+   * bots'.
+   */
+  private async followed(a: TeamsActivity, place: Place) {
+    const place0 = followedPlace(place.conversationId);
+    const root = /;messageid=([^;]+)/.exec(place.conversationId)?.[1];
+    if (root && root !== a.id) return;
+    if (!a.id || !(await this.services.routines.followsTeams(place0))) return;
+    const text = teamsText(a.text, a.recipient?.id, a.entities);
+    if (!text) return;
+    const from = truncate((a.from?.name ?? '').trim(), 200) || a.from!.id!;
+    await this.services.routines.runFromTeamsMessage({
+      place: place0,
+      serviceUrl: place.serviceUrl,
+      teamId: a.channelData?.team?.id ?? null,
+      id: a.id,
+      from,
+      text,
+    });
+  }
+
+  /**
+   * The Teams place this team conversation is in, as a routine can follow it: a channel's id
+   * (without the thread) or a group chat's. Null when it is not a Teams conversation.
+   */
+  async placeOf(threadId: string): Promise<{ id: string; name: string } | null> {
+    const [bound] = await this.ctx.db
+      .select({ conversationId: schema.teamsThreads.conversationId, name: schema.teamsThreads.name })
+      .from(schema.teamsThreads)
+      .where(eq(schema.teamsThreads.threadId, threadId))
+      .limit(1);
+    return bound ? { id: followedPlace(bound.conversationId), name: bound.name } : null;
+  }
+
+  /** Who is in a team or group chat, kept a while; `fresh` asks Teams again. */
+  private async membersOf(row: Row, serviceUrl: string, of: string, fresh = false): Promise<TeamsMember[]> {
+    const key = `${serviceUrl}|${of}`;
+    const kept = this.people.get(key);
+    if (!fresh && kept && Date.now() - kept.at < MEMBERS_MS) return kept.list;
+    const list = await this.api(row).members(serviceUrl, of);
+    this.people.set(key, { at: Date.now(), list });
+    return list;
+  }
+
+  /**
+   * Whether a person may have a routine follow a Teams place: they are linked to Teams and may
+   * sign in, the bot has been mentioned in that place (it is how the place is known, since Teams
+   * lists no channels without Microsoft Graph), and they are in it. Asked of Teams at once with
+   * `fresh`, so a saved routine is never built on a stale list of members.
+   */
+  async follows(
+    userId: string,
+    place: string,
+    opts: { fresh?: boolean } = {},
+  ): Promise<
+    { result: 'yes'; name: string } | { result: 'no' | 'notLinked' | 'noPlace' | 'off'; name?: undefined }
+  > {
+    const row = await this.row();
+    if (!row?.secret) return { result: 'off' };
+    const [who] = await this.ctx.db
+      .select()
+      .from(schema.teamsPeople)
+      .where(eq(schema.teamsPeople.userId, userId))
+      .limit(1);
+    const linked = who && (await this.person(who.teamsUserId));
+    if (!linked) return { result: 'notLinked' };
+    const bindings = await this.ctx.db
+      .select()
+      .from(schema.teamsThreads)
+      .where(
+        or(
+          eq(schema.teamsThreads.conversationId, place),
+          like(schema.teamsThreads.conversationId, `${place};messageid=%`),
+        ),
+      )
+      .orderBy(desc(schema.teamsThreads.createdAt));
+    const known = bindings.find((b) => followedPlace(b.conversationId) === place);
+    if (!known) return { result: 'noPlace' };
+    const members = await this.membersOf(row, known.serviceUrl, known.teamId ?? place, opts.fresh).catch(
+      () => null,
+    );
+    if (!members?.some((m) => m.id === linked.teamsUserId)) return { result: 'no' };
+    return { result: 'yes', name: bindings.find((b) => b.name)?.name ?? '' };
+  }
+
+  /**
+   * Whether a routine's person still counts for a message that arrived: linked, may sign in, and
+   * in the place. Teams not telling who is there counts as no.
+   */
+  async stillFollows(
+    userId: string,
+    e: { place: string; serviceUrl: string; teamId: string | null },
+  ): Promise<boolean> {
+    const row = await this.row();
+    if (!row?.secret) return false;
+    const [who] = await this.ctx.db
+      .select()
+      .from(schema.teamsPeople)
+      .where(eq(schema.teamsPeople.userId, userId))
+      .limit(1);
+    const linked = who && (await this.person(who.teamsUserId));
+    if (!linked) return false;
+    const members = await this.membersOf(row, e.serviceUrl, e.teamId ?? e.place);
+    return members.some((m) => m.id === linked.teamsUserId);
   }
 
   /**
@@ -565,15 +697,8 @@ export class TeamsChannel {
     let people: TeamsMember[] = [];
     if (text.includes('@')) {
       const of = group.teamId ?? group.conversationId;
-      const key = `${group.serviceUrl}|${of}`;
-      const kept = this.people.get(key);
-      if (kept && Date.now() - kept.at < MEMBERS_MS) people = kept.list;
-      else {
-        people = await this.api(row)
-          .members(group.serviceUrl, of)
-          .catch(() => kept?.list ?? []);
-        this.people.set(key, { at: Date.now(), list: people });
-      }
+      const kept = this.people.get(`${group.serviceUrl}|${of}`);
+      people = await this.membersOf(row, group.serviceUrl, of).catch(() => kept?.list ?? []);
     }
     return teamsMentioned(text, people, asker);
   }
@@ -887,6 +1012,16 @@ export class TeamsChannel {
   private changed() {
     this.ctx.bus.refresh({ scope: 'channels' });
   }
+}
+
+/** The channel (or group chat) a conversation id belongs to: a channel thread's id minus its root. */
+function followedPlace(conversationId: string): string {
+  return conversationId.split(';')[0]!;
+}
+
+/** How Teams names the channel or group chat a message is in, when it says. */
+function nameOf(a: TeamsActivity): string {
+  return truncate((a.channelData?.channel?.name ?? a.conversation?.name ?? '').trim(), 300);
 }
 
 /** Where an answer to an activity goes: its conversation, and the person when it is a personal chat. */

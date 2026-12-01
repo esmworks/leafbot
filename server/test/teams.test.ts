@@ -2,7 +2,8 @@ import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { createServer as httpServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { inflateRawSync } from 'node:zlib';
-import type { Approval, Bot, Message, TeamsLink, TeamsStatus } from '@leafbot/shared';
+import type { Approval, Bot, Message, Routine, TeamsLink, TeamsStatus } from '@leafbot/shared';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { schema } from '../src/db';
 import { placeOf } from '../src/services/memory';
@@ -314,6 +315,8 @@ describe('Teams channel', () => {
       /** The group chat or channel thread it is written in. */
       conversation?: string;
       team?: string;
+      /** How Teams names the channel. */
+      channelName?: string;
       entities?: TeamsActivity['entities'];
     } = {},
   ) => {
@@ -332,7 +335,12 @@ describe('Teams channel', () => {
       text,
       ...(opts.value !== undefined && { value: opts.value }),
       ...(opts.entities && { entities: opts.entities }),
-      ...(opts.team && { channelData: { team: { id: opts.team } } }),
+      ...(opts.team && {
+        channelData: {
+          team: { id: opts.team },
+          ...(opts.channelName && { channel: { name: opts.channelName } }),
+        },
+      }),
     };
     const headers: Record<string, string> = { host: 'localhost', 'content-type': 'application/json' };
     const auth = opts.auth === undefined ? token(keys.privateKey, ms.serviceUrl) : opts.auth;
@@ -617,6 +625,167 @@ describe('Teams channel', () => {
     expect(t.engine.requests).toHaveLength(0);
   });
 
+  describe('a routine that follows a channel or group chat', () => {
+    const chan = '19:kanal@thread.tacv2';
+    const team = '19:ekip@thread.tacv2';
+    const root = '1700000000001';
+    const ayseM = { id: '29:ayse', name: 'Ayşe S.' };
+    const mertM = { id: '29:mert', name: 'Mert Kaya' };
+    const FOLLOW = { name: 'Alarm', prompt: 'Alarmı incele', schedule: { type: 'unscheduled' } };
+
+    const setUpFollow = async () => {
+      const bot = await setUp();
+      await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'chat', people: { ayse: 'edit' } });
+      await t.services.ctx.db
+        .update(schema.bots)
+        .set({ permissionMode: 'auto' })
+        .where(eq(schema.bots.id, bot.id));
+      await linkAyse();
+      ms.members.set(team, [ayseM, mertM]);
+      return bot;
+    };
+    /** A new post in the channel (its own thread's root is itself), or a reply under `root`. */
+    const post = (
+      from: string,
+      text: string,
+      o: { id?: string; reply?: boolean; mention?: boolean } = {},
+    ) => {
+      const id = o.id ?? `${root}${++n}`;
+      return deliver(from, o.mention ? `<at>Leaf</at> ${text}` : text, {
+        type: 'channel',
+        team,
+        channelName: 'Alarmlar',
+        id: o.reply ? id : root,
+        conversation: `${chan};messageid=${o.reply ? root : id}`,
+        ...(o.mention && { entities: [BOT_AT] }),
+        ...(!o.reply && { id }),
+      });
+    };
+    const runsOf = async (botId: string) => {
+      const [r] = await t.services.routines.list(botId);
+      return r ? (await t.services.routines.runs(r.id, 20)).length : 0;
+    };
+
+    it("starts on each new post, not on thread replies, the bot's own words or a message the filter leaves out", async () => {
+      const bot = await setUpFollow();
+      // Asked for where the person mentions the bot: the place is known from there.
+      await post(
+        '29:ayse',
+        `[araç:routine_create ${JSON.stringify({ ...FOLLOW, teams_follow: true, teams_filter: 'text~=down' })}]`,
+        { mention: true, id: root },
+      );
+      await t.services.turns.idle();
+      const [r] = await t.services.routines.list(bot.id);
+      expect(r).toMatchObject({
+        name: 'Alarm',
+        teamsTrigger: chan,
+        teamsTriggerName: 'Alarmlar',
+        teamsFilter: 'text~=down',
+        createdByUserId: ayse.id,
+      });
+      const before = await runsOf(bot.id);
+
+      await post('29:mert', 'günaydın');
+      await post('29:mert', 'api down mı?', { reply: true });
+      await post('28:bot', 'rapor: api down');
+      await t.services.turns.idle();
+      expect(await runsOf(bot.id)).toBe(before);
+
+      await post('29:mert', 'api down', { id: '1700000000099' });
+      await t.services.turns.idle();
+      expect(await runsOf(bot.id)).toBe(before + 1);
+      const asked = t.engine.requests.at(-1)!;
+      expect(asked.prompt).toContain('Mert Kaya');
+      expect(asked.prompt).toContain('api down');
+      const [run] = await t.services.routines.runs(r!.id, 1);
+      const [row] = await t.services.ctx.db
+        .select({ trigger: schema.routineRuns.trigger })
+        .from(schema.routineRuns)
+        .where(eq(schema.routineRuns.id, run!.id));
+      expect(row!.trigger).toBe('forward');
+      // Delivered again, it runs the routine once.
+      await post('29:mert', 'api down', { id: '1700000000099' });
+      await t.services.turns.idle();
+      expect(await runsOf(bot.id)).toBe(before + 1);
+
+      // The person has left the team: what is said there no longer reaches their routine.
+      ms.members.set(team, [mertM]);
+      (t.services.teams as unknown as { people: Map<string, unknown> }).people.clear();
+      await post('29:mert', 'api down again', { id: '1700000000100' });
+      await t.services.turns.idle();
+      expect(await runsOf(bot.id)).toBe(before + 1);
+      ms.members.set(team, [ayseM, mertM]);
+
+      // Someone who may no longer sign in does not run it either.
+      await t.services.ctx.db
+        .update(schema.users)
+        .set({ disabledAt: new Date() })
+        .where(eq(schema.users.id, ayse.id));
+      await post('29:mert', 'api down third', { id: '1700000000101' });
+      await t.services.turns.idle();
+      expect(await runsOf(bot.id)).toBe(before + 1);
+      await t.services.ctx.db
+        .update(schema.users)
+        .set({ disabledAt: null })
+        .where(eq(schema.users.id, ayse.id));
+
+      // Stopping from the routine page ends it, and its place is forgotten.
+      const stopped = await ayse.api<Routine>('PATCH', `/api/routines/${r!.id}`, { teamsTrigger: null });
+      expect(stopped.status).toBe(200);
+      expect(stopped.body).toMatchObject({ teamsTrigger: null, teamsTriggerName: '' });
+      await post('29:mert', 'api down fourth', { id: '1700000000102' });
+      await t.services.turns.idle();
+      expect(await runsOf(bot.id)).toBe(before + 1);
+    });
+
+    it('follows a group chat on every message, and refuses a place nobody asked from or a guest', async () => {
+      const bot = await setUpFollow();
+      const conv = '19:grup@thread.v2';
+      ms.members.set(conv, [ayseM, mertM]);
+      const group = { type: 'groupChat', conversation: conv };
+      // A person with no link cannot ask for it: the routine would work as whoever connected Teams.
+      await deliver(
+        '29:mert',
+        `<at>Leaf</at> [araç:routine_create ${JSON.stringify({ ...FOLLOW, teams_follow: true })}]`,
+        {
+          ...group,
+          entities: [BOT_AT],
+        },
+      );
+      await t.services.turns.idle();
+      expect(await t.services.routines.list(bot.id)).toHaveLength(0);
+
+      // Through the API a place the bot was never mentioned in is refused, whoever asks.
+      const refused = await ayse.api('POST', '/api/routines', {
+        ...FOLLOW,
+        botId: bot.id,
+        teamsTrigger: '19:yabanci@thread.v2',
+      });
+      expect(refused.status).toBe(400);
+
+      await deliver(
+        '29:ayse',
+        `<at>Leaf</at> [araç:routine_create ${JSON.stringify({ ...FOLLOW, teams_follow: true })}]`,
+        {
+          ...group,
+          entities: [BOT_AT],
+        },
+      );
+      await t.services.turns.idle();
+      const [r] = await t.services.routines.list(bot.id);
+      expect(r).toMatchObject({ teamsTrigger: conv });
+      const before = await runsOf(bot.id);
+      await deliver('29:mert', 'bakar mısınız', group);
+      await t.services.turns.idle();
+      expect(await runsOf(bot.id)).toBe(before + 1);
+      expect(t.engine.requests.at(-1)!.prompt).toContain('bakar mısınız');
+      // Another chat is not this one.
+      await deliver('29:mert', 'başka yerde', { type: 'groupChat', conversation: '19:baska@thread.v2' });
+      await t.services.turns.idle();
+      expect(await runsOf(bot.id)).toBe(before + 1);
+    });
+  });
+
   it('gives the Teams app to upload, with the registration and both icons', async () => {
     await setUp();
     expect((await ayse.api('GET', '/api/teams/package')).status).toBe(403);
@@ -631,8 +800,19 @@ describe('Teams channel', () => {
     expect(Object.keys(files).sort()).toEqual(['color.png', 'manifest.json', 'outline.png']);
     const manifest = JSON.parse(files['manifest.json']!.toString()) as {
       id: string;
+      version: string;
       bots: { botId: string; scopes: string[] }[];
+      webApplicationInfo: { id: string };
+      authorization: { permissions: { resourceSpecific: { name: string; type: string }[] } };
     };
+    // Without these Teams sends the bot only the messages that mention it, and no routine could
+    // start on the others; the version is above the first one so an uploaded app can be updated.
+    expect(manifest.version).not.toBe('1.0.0');
+    expect(manifest.webApplicationInfo.id).toBe(APP_ID);
+    expect(manifest.authorization.permissions.resourceSpecific).toEqual([
+      { name: 'ChannelMessage.Read.Group', type: 'Application' },
+      { name: 'ChatMessage.Read.Chat', type: 'Application' },
+    ]);
     expect(manifest.id).toBe(APP_ID);
     expect(manifest.bots).toEqual([
       expect.objectContaining({ botId: APP_ID, scopes: ['personal', 'team', 'groupChat'] }),

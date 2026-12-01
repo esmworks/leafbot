@@ -58,6 +58,7 @@ describe('routines in the prompt', () => {
     whatsappPeople: false,
     slackReaction: '',
     slackTrigger: null,
+    teamsTrigger: null,
     onStartup: false,
   } as unknown as Routine;
 
@@ -82,5 +83,16 @@ describe('routines in the prompt', () => {
     expect(
       routineEvents({ ...routine, webhookToken: null, emailTrigger: false, slackTrigger: 'C0123ABCD' }),
     ).toEqual(['slackMessage']);
+  });
+
+  it('names a followed Teams place as an event', () => {
+    expect(
+      routineEvents({
+        ...routine,
+        webhookToken: null,
+        emailTrigger: false,
+        teamsTrigger: '19:abc@thread.tacv2',
+      }),
+    ).toEqual(['teamsMessage']);
   });
 });

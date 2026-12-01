@@ -781,6 +781,15 @@ export const routines = pgTable('routines', {
   slackTrigger: text('slack_trigger'),
   /** Conditions a Slack message must meet to start it, one per line. */
   slackFilter: text('slack_filter').notNull().default(''),
+  /**
+   * The Teams channel or group chat whose new messages also start it (a channel's id without
+   * `;messageid=…`, or a group chat's id); null for none.
+   */
+  teamsTrigger: text('teams_trigger'),
+  /** How Teams names that place, for the routine page to show; empty when Teams gave no name. */
+  teamsTriggerName: text('teams_trigger_name').notNull().default(''),
+  /** Conditions a Teams message must meet to start it, one per line. */
+  teamsFilter: text('teams_filter').notNull().default(''),
   /** Also runs once each time the server starts (the computer was turned on, the app opened). */
   onStartup: boolean('on_startup').notNull().default(false),
   /** A page checked before each scheduled run; the bot runs only when its text changed. */
@@ -1646,6 +1655,8 @@ export const teamsThreads = pgTable(
     serviceUrl: text('service_url').notNull(),
     /** The team a channel is in; who is in it is asked of the team. */
     teamId: text('team_id'),
+    /** How Teams names the channel or chat, when it did. */
+    name: text('name').notNull().default(''),
     createdAt: created(),
   },
   (t) => [uniqueIndex('teams_threads_uq').on(t.conversationId, t.botId)],

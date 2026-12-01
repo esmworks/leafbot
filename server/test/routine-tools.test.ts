@@ -269,6 +269,15 @@ describe('routine tools with steps', () => {
     expect(await t.services.routines.list(bot.id)).toHaveLength(0);
   });
 
+  it('offers following a Teams place only inside a Teams conversation', async () => {
+    const bot = await t.bot({ permissionMode: 'auto' });
+    const thread = await main(bot.id);
+    const base = { name: 'Alarm', prompt: 'Alarmı incele', schedule: { type: 'unscheduled' } };
+    // The field is not in the tool outside a Teams conversation, so it is dropped.
+    await ask(thread.id, 'routine_create', { ...base, teams_follow: true });
+    expect(await mine(bot.id)).toMatchObject({ name: 'Alarm', teamsTrigger: null });
+  });
+
   it('lets a manager set a routine up for a bot it looks after, never for another manager', async () => {
     const m = await t.bot({ name: 'Kahya', isManager: true, permissionMode: 'auto' });
     const other = await t.bot({ name: 'Şef', isManager: true });

@@ -38,9 +38,12 @@ export function routineEvents(
     | 'whatsappPeople'
     | 'slackReaction'
     | 'slackTrigger'
+    | 'teamsTrigger'
     | 'onStartup'
   >,
-): ('webhook' | 'email' | 'table' | 'whatsapp' | 'slackReaction' | 'slackMessage' | 'startup')[] {
+): (
+  'webhook' | 'email' | 'table' | 'whatsapp' | 'slackReaction' | 'slackMessage' | 'teamsMessage' | 'startup'
+)[] {
   const out: ReturnType<typeof routineEvents> = [];
   if (r.webhookToken) out.push('webhook');
   if (r.emailTrigger) out.push('email');
@@ -48,6 +51,7 @@ export function routineEvents(
   if (r.whatsappGroup || r.whatsappPeople) out.push('whatsapp');
   if (r.slackReaction) out.push('slackReaction');
   if (r.slackTrigger) out.push('slackMessage');
+  if (r.teamsTrigger) out.push('teamsMessage');
   if (r.onStartup) out.push('startup');
   return out;
 }

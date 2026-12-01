@@ -2092,6 +2092,14 @@ export const tr = {
   'routine.slackFollowFilterPlaceholder': 'text~=down\nbot=true',
   'routine.slackFollowFilterHint':
     'İsteğe bağlı: her satıra from (yazan), bot (bir uygulama yazdıysa true) ve text üzerine bir kural. Rutin yalnızca her satır tutunca çalışır.',
+  'routine.teamsFollow': 'Bir Teams yerindeki mesajlarla çalışır',
+  'routine.teamsFollowUnnamed': 'Bir Teams kanalı ya da grup sohbeti',
+  'routine.teamsFollowStop': 'İzlemeyi bırak',
+  'routine.teamsFollowHint':
+    "Bu Teams kanalına ya da grup sohbetine gelen her yeni mesaj (kanalda konu yanıtları hariç), siz hâlâ orada olduğunuz sürece rutini o mesajla çalıştırır. Yer, Teams'te botu anıp ondan istenerek belirlenir.",
+  'routine.teamsFollowFilterPlaceholder': 'text~=down\nfrom~=Ayşe',
+  'routine.teamsFollowFilterHint':
+    'İsteğe bağlı: her satıra from (yazan) ve text üzerine bir kural. Rutin yalnızca her satır tutunca çalışır.',
   'routine.step.wait': 'Bekleme adımı',
   'routine.view': 'Adımları göster',
   'routine.view.list': 'Liste',
@@ -2158,6 +2166,7 @@ export const tr = {
   'flow.table': 'tablo satırı hazır olunca',
   'flow.slackReaction': 'Slack tepkisiyle',
   'flow.slackMessage': 'Slack kanalına gelen mesajla',
+  'flow.teamsMessage': 'Teams kanalına ya da grup sohbetine gelen mesajla',
   'flow.watch': 'yalnız sayfa değişince',
   'routine.condition': 'Yalnız bir koşul sağlanınca (isteğe bağlı)',
   'routine.conditionHint':

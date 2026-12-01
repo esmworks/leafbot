@@ -341,6 +341,13 @@ export class RoutineService {
         userId ?? (await this.services.access.botOwner(input.botId)),
         input.slackTrigger,
       );
+    // The place's name is Teams' own, never what a caller wrote.
+    const teamsName = input.teamsTrigger
+      ? await this.checkTeamsFollow(
+          userId ?? (await this.services.access.botOwner(input.botId)),
+          input.teamsTrigger,
+        )
+      : '';
     const now = this.clock();
     this.checkOnce(input.schedule, input.timezone, now);
     if (input.enabled) checkEnd(input.endsOn, input.timezone, now);
@@ -351,6 +358,7 @@ export class RoutineService {
         .values({
           id: newId(),
           ...input,
+          teamsTriggerName: teamsName,
           // A routine brought back from an older record has no such field.
           reportOnly: input.reportOnly ?? false,
           createdByUserId: userId,
@@ -460,6 +468,12 @@ export class RoutineService {
       patch.slackTrigger !== undefined ? patch.slackTrigger : (current.slackTrigger ?? null);
     if (slackTrigger && (slackTrigger !== (current.slackTrigger ?? null) || person !== was))
       await this.checkSlackFollow(person, slackTrigger);
+    // The same for a Teams place: a new one, or the old one for its new person.
+    const teamsTrigger =
+      patch.teamsTrigger !== undefined ? patch.teamsTrigger : (current.teamsTrigger ?? null);
+    let teamsName: string | undefined;
+    if (teamsTrigger && (teamsTrigger !== (current.teamsTrigger ?? null) || person !== was))
+      teamsName = await this.checkTeamsFollow(person, teamsTrigger);
     const tableId = patch.tableTrigger !== undefined ? patch.tableTrigger : current.tableTrigger;
     if (tableId && (patch.tableTrigger !== undefined || patch.tableFilter !== undefined))
       await this.checkTable(current.botId, tableId, patch.tableFilter ?? current.tableFilter ?? '');
@@ -469,6 +483,8 @@ export class RoutineService {
         .update(schema.routines)
         .set({
           ...patch,
+          ...(teamsName !== undefined && { teamsTriggerName: teamsName }),
+          ...(!teamsTrigger && { teamsTrigger: null, teamsTriggerName: '' }),
           ...(person !== was && { createdByUserId: person }),
           // A new check starts from its own first answer, not from what the old one returned.
           ...(patch.check !== undefined && { checkHash: null }),
@@ -3132,6 +3148,73 @@ export class RoutineService {
     const result = await this.services.slack.follows(person, channel, true);
     if (result === 'yes') return;
     throw new HttpError(400, `error.slackFollow.${result}`);
+  }
+
+  /**
+   * Refuses a Teams channel or group chat the routine's person may not have it follow, saying why;
+   * otherwise the name Teams gave the place.
+   */
+  private async checkTeamsFollow(person: string, place: string): Promise<string> {
+    const result = await this.services.teams.follows(person, place, { fresh: true });
+    if (result.result === 'yes') return result.name;
+    throw new HttpError(400, `error.teamsFollow.${result.result}`);
+  }
+
+  /** Whether an enabled routine follows this Teams place, so a message there is looked at at all. */
+  async followsTeams(place: string): Promise<boolean> {
+    const [row] = await this.ctx.db
+      .select({ id: schema.routines.id })
+      .from(schema.routines)
+      .where(and(eq(schema.routines.enabled, true), eq(schema.routines.teamsTrigger, place)))
+      .limit(1);
+    return !!row;
+  }
+
+  /**
+   * Runs the routines that follow a Teams channel or group chat, on a new message posted there
+   * that meets each one's filter. A routine runs only while its person is still linked to Teams,
+   * may still sign in, and is still in the place; what is said there then no longer reaches their
+   * routine. The message is outside text, like a mail; a message delivered twice runs a routine once.
+   */
+  async runFromTeamsMessage(e: {
+    place: string;
+    serviceUrl: string;
+    teamId: string | null;
+    id: string;
+    from: string;
+    text: string;
+  }): Promise<(RoutineRun | null)[]> {
+    const rows = await this.ctx.db
+      .select()
+      .from(schema.routines)
+      .where(and(eq(schema.routines.enabled, true), eq(schema.routines.teamsTrigger, e.place)));
+    if (!rows.length) return [];
+    const t = await this.services.settings.translator();
+    const fields = JSON.stringify({ from: e.from, text: e.text });
+    const payload = `${t('routine.teamsFrom', { name: e.from })}\n\n${e.text}`;
+    const runs: (RoutineRun | null)[] = [];
+    for (const row of rows) {
+      if (row.teamsFilter.trim() && !passesFilter(row.teamsFilter, fields)) continue;
+      const routine = toRoutine(row);
+      // Teams not answering is not a yes: the routine waits for the next message.
+      const follows = await this.services.teams
+        .stillFollows(await this.personOf(routine), e)
+        .catch(() => false);
+      if (!follows) continue;
+      runs.push(
+        await this.fire(
+          routine,
+          `teamsmsg:${e.place}:${e.id}`,
+          payload,
+          false,
+          undefined,
+          undefined,
+          'forward',
+        ),
+      );
+    }
+    if (runs.length) this.ctx.bus.refresh({ scope: 'routines' });
+    return runs;
   }
 
   /** Whether an enabled routine follows this Slack channel, so a message there is looked at at all. */

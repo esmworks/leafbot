@@ -217,6 +217,7 @@ function setElsewhere(r: Routine): string[] {
   if (r.slackChannel) parts.push(t('routine.slackChannel'));
   if (r.slackReaction) parts.push(t('routine.slackReaction'));
   if (r.slackTrigger) parts.push(t('routine.slackFollow'));
+  if (r.teamsTrigger) parts.push(t('routine.teamsFollow'));
   return parts;
 }
 

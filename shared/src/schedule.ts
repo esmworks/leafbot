@@ -572,6 +572,12 @@ export const Routine = z.object({
   slackTrigger: z.string().nullable().optional(),
   /** Conditions a Slack message must meet to start it, one per line. Missing on older servers. */
   slackFilter: z.string().optional(),
+  /** The Teams channel or group chat whose new messages also start it; null for none. Missing on older servers. */
+  teamsTrigger: z.string().nullable().optional(),
+  /** How Teams names that place. Missing on older servers. */
+  teamsTriggerName: z.string().optional(),
+  /** Conditions a Teams message must meet to start it, one per line. Missing on older servers. */
+  teamsFilter: z.string().optional(),
   /** Also runs once each time the server starts. */
   onStartup: z.boolean(),
   /** A page checked before each scheduled run, without the AI; the bot runs only when it changed. */
@@ -708,6 +714,15 @@ export const RoutineCreate = z.object({
     .default(null),
   /** `field=value`, `field!=value`, `field~=text` or `field` lines on from, bot and text; a message must meet all. */
   slackFilter: z.string().max(2000).default(''),
+  /**
+   * A Teams channel's id (without `;messageid=…`) or a group chat's id: each new message posted
+   * there starts a run on it. Only a place where the routine's own person asked the bot for it and
+   * is still a member; replies inside channel threads do not start it. Null for none.
+   */
+  teamsTrigger: z.string().trim().max(300).nullable().default(null),
+  teamsTriggerName: z.string().max(300).default(''),
+  /** `field=value`, `field!=value`, `field~=text` or `field` lines on from and text; a message must meet all. */
+  teamsFilter: z.string().max(2000).default(''),
   /** Also runs once each time the server starts: on a desktop, when the computer is turned on. */
   onStartup: z.boolean().default(false),
   /**

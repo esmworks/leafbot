@@ -235,6 +235,9 @@ export const Form = z.object({
     .trim()
     .regex(/^([CG][A-Z0-9]{6,20})?$/, 'routine.slackChannelInvalid'),
   slackFilter: z.string().max(2000),
+  teamsFilter: z.string().max(2000),
+  /** Set by "stop following": the Teams place is read-only, it can only be let go of. */
+  teamsStop: z.boolean(),
   watchUrl: z
     .string()
     .trim()
@@ -352,6 +355,8 @@ export function fromRoutine(r?: Routine): Form {
     slackReaction: r?.slackReaction ?? '',
     slackTrigger: r?.slackTrigger ?? '',
     slackFilter: r?.slackFilter ?? '',
+    teamsFilter: r?.teamsFilter ?? '',
+    teamsStop: false,
     webhookFilter: r?.webhookFilter ?? '',
     webhookPost: r?.webhookPost ?? false,
     emailTrigger: r?.emailTrigger ?? false,
@@ -479,6 +484,8 @@ export function RoutinePage({
         slackReaction: f.slackReaction.trim(),
         slackTrigger: f.slackTrigger.trim() || null,
         slackFilter: f.slackFilter.trim(),
+        teamsFilter: f.teamsFilter.trim(),
+        ...(f.teamsStop && { teamsTrigger: null }),
         webhookFilter: f.webhookFilter.trim(),
         webhookPost: f.webhookPost,
         emailTrigger: f.emailTrigger,
@@ -541,6 +548,7 @@ export function RoutinePage({
     ...(values.tableTrigger ? [t('flow.table')] : []),
     ...(values.slackReaction?.trim() ? [t('flow.slackReaction')] : []),
     ...(values.slackTrigger?.trim() ? [t('flow.slackMessage')] : []),
+    ...(routine?.teamsTrigger && !values.teamsStop ? [t('flow.teamsMessage')] : []),
     ...(values.watchUrl?.trim() ? [t('flow.watch')] : []),
     ...(values.condition ? [t('flow.condition')] : []),
   ];
@@ -722,6 +730,31 @@ export function RoutinePage({
           {!!values.slackTrigger?.trim() && (
             <p className="mt-1 text-xs text-muted-foreground">{t('routine.slackFollowFilterHint')}</p>
           )}
+        </Field>
+      )}
+      {!!routine?.teamsTrigger && !values.teamsStop && (
+        <Field label={t('routine.teamsFollow')}>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1 truncate rounded-xl bg-secondary/60 px-3 py-2 text-sm">
+              {routine.teamsTriggerName || t('routine.teamsFollowUnnamed')}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="rounded-full"
+              onClick={() => form.setValue('teamsStop', true, { shouldDirty: true })}
+            >
+              {t('routine.teamsFollowStop')}
+            </Button>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">{t('routine.teamsFollowHint')}</p>
+          <Textarea
+            {...form.register('teamsFilter')}
+            placeholder={t('routine.teamsFollowFilterPlaceholder')}
+            className="mt-2 min-h-16 rounded-xl font-mono text-xs"
+          />
+          <p className="mt-1 text-xs text-muted-foreground">{t('routine.teamsFollowFilterHint')}</p>
         </Field>
       )}
       <Field label={t('routine.watchUrl')} error={err.watchUrl?.message}>

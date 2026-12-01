@@ -569,6 +569,21 @@ const tr = {
   'error.slackFollow.notLinked':
     "Slack hesabınız bağlı değil. Leaf Bot'ta Ayarlar → Slack'ten bir bağlantı kodu alın ve uygulamaya Slack'te doğrudan mesajla `link KOD` yazın.",
   'error.slackFollow.off': 'Bu sunucuda Slack kurulu değil.',
+  'routine.teamsFrom': "Teams'te {name} yazdı:",
+  'error.teamsFollow.no':
+    'Bu Teams sohbetinde ya da kanalında değilsiniz: bir rutin yalnızca sizin de içinde olduğunuz bir yeri izleyebilir.',
+  'error.teamsFollow.noPlace':
+    'Bu Teams sohbetini ya da kanalını tanımıyorum. Yeri, botu orada anarak (@ ile) ve rutini orada isteyerek seçin.',
+  'error.teamsFollow.notLinked':
+    "Teams hesabınız bağlı değil. Leaf Bot'ta Ayarlar → Teams'ten bir bağlantı kodu alın ve uygulamaya Teams'te kişisel sohbette `link KOD` yazın.",
+  'error.teamsFollow.off': 'Bu sunucuda Teams kurulu değil.',
+  'tool.teamsFollowNotNow':
+    "teams_follow'u yalnızca Teams hesabı bağlı bir kişi, kendi mesajıyla, bu sohbette ya da kanalda isteyebilir.",
+  'tool.teamsFollowNoPlace': 'Bu konuşmanın Teams yeri bilinmiyor.',
+  'tool.teamsRoutineOnlyFollow':
+    'Bir Teams konuşmasında yalnızca bu sohbetin ya da kanalın mesajlarıyla çalışan rutin kurulur: teams_follow:true ver. Diğer rutinler kişinin kendi konuşmasında kurulur.',
+  'tool.teamsRoutineNotHere':
+    'Bu Teams konuşmasında yalnızca, bu yerin mesajlarıyla çalışan ve senin adına kurulu rutinler okunur ya da değiştirilir.',
   'validation.whatsappGroup': 'Bir WhatsApp grubu seçin',
   'validation.toolSelector':
     'Araç adı harf, rakam, _ . - içerebilir; sonda tek bir * ile o adla başlayan bütün araçları seçer',
@@ -1047,6 +1062,7 @@ const tr = {
   'prompt.routineEvent.whatsapp': 'WhatsApp mesajı',
   'prompt.routineEvent.slackReaction': 'Slack tepkisi',
   'prompt.routineEvent.slackMessage': 'Slack kanalına gelen mesaj',
+  'prompt.routineEvent.teamsMessage': 'Teams kanalına ya da grup sohbetine gelen mesaj',
   'prompt.routineEvent.startup': 'sunucunun açılışı',
   'prompt.noRoutines': 'Sana tanımlı bir rutin yok.',
   'prompt.handoff':
@@ -1100,7 +1116,7 @@ const tr = {
   'prompt.team':
     '## Ekip konuşması\nBu konuşma ekibin (bir Slack ya da Discord kanalı, bir Teams grup sohbeti ya da kanalı); birkaç kişi yazabilir ve herkes cevabını görür. Mesajlar sana "Ad: metin" biçiminde gelir. Burada kimsenin kişisel notları, profili, kendi uygulamaları ya da girişleri yok; yalnızca ekibin paylaştıklarıyla çalış ve bir kişinin özel bilgisini yazma.',
   'prompt.teamsTeam':
-    "## Teams\nBu konuşma bir Microsoft Teams grup sohbeti ya da kanal başlığı. Birini anmak için @ ve Teams'te göründüğü tam adını yaz (ör. @Ayşe Yılmaz); ona bildirim gider. Seni soran kişi cevabında zaten anılır.",
+    "## Teams\nBu konuşma bir Microsoft Teams grup sohbeti ya da kanal başlığı. Birini anmak için @ ve Teams'te göründüğü tam adını yaz (ör. @Ayşe Yılmaz); ona bildirim gider. Seni soran kişi cevabında zaten anılır. Teams hesabı bağlı bir kişi bu sohbetteki ya da kanaldaki her yeni mesajla (kanalda konu yanıtları hariç) çalışacak bir rutin isterse routine_create ya da routine_update'te teams_follow:true ver (teams_filter satırları from ve text alanlarıyla daraltır); kişi o yerde olmalı, rutin onun adına çalışır.",
   'prompt.slackTeam':
     "## Slack\nBu konuşma bir Slack thread'i. Slack'te yazıldığı gibi yaz: kısa, düz tek bir paragraf; biri ayrıntılı bir döküm istemedikçe başlık, kalın etiket ya da liste kullanma. Thread'in görgüsüne uy: yalnızca teşekkür eden, onaylayan ya da başkasına cevap veren bir satır cevap beklemez; o zaman yalnızca {silent} yaz.",
   'room.prompt': 'Odada yeni mesajlar:\n\n{lines}',
@@ -3606,6 +3622,21 @@ const en: Catalog<ServerKey> = {
   'error.slackFollow.notLinked':
     'Your Slack account is not linked. Get a link code in Leaf Bot under Settings → Slack and send the app `link CODE` in a direct message in Slack.',
   'error.slackFollow.off': 'Slack is not set up on this server.',
+  'routine.teamsFrom': '{name} wrote in Teams:',
+  'error.teamsFollow.no':
+    'You are not in this Teams chat or channel: a routine can only follow a place you are in too.',
+  'error.teamsFollow.noPlace':
+    'I do not know this Teams chat or channel. Pick the place by mentioning the bot there (with @) and asking for the routine there.',
+  'error.teamsFollow.notLinked':
+    'Your Teams account is not linked. Get a link code in Leaf Bot under Settings → Teams and send the app `link CODE` in a personal chat in Teams.',
+  'error.teamsFollow.off': 'Teams is not set up on this server.',
+  'tool.teamsFollowNotNow':
+    'teams_follow can only be asked for by someone with a linked Teams account, in their own message in this chat or channel.',
+  'tool.teamsFollowNoPlace': 'This conversation has no Teams place.',
+  'tool.teamsRoutineOnlyFollow':
+    "In a Teams conversation only a routine that runs on this chat or channel's messages is set up: pass teams_follow:true. Other routines are set up in the person's own conversation.",
+  'tool.teamsRoutineNotHere':
+    'In this Teams conversation only a routine that follows this place and works for the person asking is read or changed.',
   'validation.slackChannel':
     "A Slack channel's id starts with C or G (at the bottom of the channel's details)",
   'validation.whatsappGroup': 'Choose a WhatsApp group',
@@ -4086,6 +4117,7 @@ const en: Catalog<ServerKey> = {
   'prompt.routineEvent.whatsapp': 'a WhatsApp message',
   'prompt.routineEvent.slackReaction': 'a Slack reaction',
   'prompt.routineEvent.slackMessage': 'a message in a Slack channel',
+  'prompt.routineEvent.teamsMessage': 'a message in a Teams channel or group chat',
   'prompt.routineEvent.startup': 'the server starting',
   'prompt.noRoutines': 'You have no routines.',
   'prompt.handoff':
@@ -4139,7 +4171,7 @@ const en: Catalog<ServerKey> = {
   'prompt.team':
     '## Team conversation\nThis conversation belongs to the team (a Slack or Discord channel, a Teams group chat or channel); several people may write and everyone sees your answer. Messages reach you as "Name: text". No one\'s personal notes, profile, own apps or sign-ins are here; work only with what the team shares, and do not write anyone\'s private details.',
   'prompt.teamsTeam':
-    '## Teams\nThis conversation is a Microsoft Teams group chat or channel thread. To mention someone in it, write @ and their full name as Teams shows it (e.g. @Ayşe Yılmaz); they are notified. Whoever asked you is already mentioned in your answer.',
+    '## Teams\nThis conversation is a Microsoft Teams group chat or channel thread. To mention someone in it, write @ and their full name as Teams shows it (e.g. @Ayşe Yılmaz); they are notified. Whoever asked you is already mentioned in your answer. When someone with a linked Teams account asks for a routine that runs on each new message of this chat or channel (not thread replies in a channel), pass teams_follow:true to routine_create or routine_update (teams_filter lines narrow it on from and text); the person must be in this place, and the routine works for them.',
   'prompt.slackTeam':
     "## Slack\nThis conversation is a Slack thread. Write as people do in Slack: one short, plain paragraph, with no headings, bold labels or lists unless someone asked for a breakdown. Keep to the thread's manners: a line that only thanks you, agrees, or answers someone else expects no answer; then write only {silent}.",
   'room.prompt': 'New messages in the room:\n\n{lines}',

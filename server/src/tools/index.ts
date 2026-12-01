@@ -422,6 +422,13 @@ const MANAGER_MEMORY_TOOLS = new Set<string>(['memory_search', 'memory_update', 
  * Tools a team conversation does without: each reaches what is one person's (their apps, their
  * conversations, routines run for them) or hands the work to a bot that would work for them.
  */
+/**
+ * The routine tools a Teams conversation keeps although a team conversation has no routines of
+ * its own: there they only set up, read and change a routine that follows that place's messages
+ * (see `teamsFields`), for the person who asked.
+ */
+const TEAMS_ROUTINE = new Set<string>(['routine_create', 'routine_read', 'routine_update']);
+
 const TEAM_OFF = new Set<string>([
   'app_add',
   // A card is a person's own, filled only for them; so are their contact details.
@@ -480,6 +487,10 @@ const GUEST_OFF = new Set<string>([
   'followup_add',
   'followup_list',
   'followup_drop',
+  // A routine in a Teams conversation runs for the person who asked: a guest has no such person.
+  'routine_create',
+  'routine_read',
+  'routine_update',
   // Signing in with the vault's password, its two-step code or a code mailed to the bot runs
   // without a card: someone with no account here would get into the person's accounts by asking.
   'browser_login',
@@ -799,6 +810,8 @@ export class ToolFactory {
     apiSources?: ApiSource[];
     /** The conversation is a team's Slack thread. */
     slackThread?: boolean;
+    /** The conversation is a team's Teams group chat or channel thread. */
+    teamsThread?: boolean;
     /** Shows the bot's plan in the chat; given to engines without a to-do tool of their own. */
     plan?: (items: PlanItem[]) => Promise<void>;
     /** Whether the bot keeps any table; without one it gets only the tools to start one. */
@@ -884,6 +897,32 @@ export class ToolFactory {
         .then((v) => s.access.level(v, bot.id))
         .then((level) => (guest && atLeast(level, 'edit') ? 'chat' : level)));
     const mayChange = async () => atLeast(await personLevel(), 'edit');
+    /**
+     * The fields that start a routine on a Teams chat or channel's messages: only in a Teams team
+     * conversation, and the same on every turn of it, so the tool list stays stable.
+     */
+    const teamsFields = (
+      opts.teamsThread
+        ? { teams_follow: z.boolean().optional(), teams_filter: z.string().max(2000).optional() }
+        : {}
+    ) as { teams_follow: z.ZodOptional<z.ZodBoolean>; teams_filter: z.ZodOptional<z.ZodString> };
+    /**
+     * This conversation's Teams place, for a routine to follow: the reason in words when it cannot
+     * be. Only someone with a linked Teams account asking in their own message may, never a guest
+     * (who works as the account that connected Teams) or a run no one is there for.
+     */
+    /** In a Teams conversation a routine is only one that follows this place for this person; else why not. */
+    const notTeamsRoutine = async (r: Routine) => {
+      if (!opts.teamsThread) return null;
+      const here = await s.teams.placeOf(thread.id);
+      return here && r.teamsTrigger === here.id && (await s.routines.personOf(r)) === person
+        ? null
+        : t('tool.teamsRoutineNotHere');
+    };
+    const teamsPlace = async () => {
+      if (guest || turn.source !== 'user') return t('tool.teamsFollowNotNow');
+      return (await s.teams.placeOf(thread.id)) ?? t('tool.teamsFollowNoPlace');
+    };
     /** This bot's conversations the person sees: theirs, and its own work when they may change it. */
     const seenHere = async () =>
       (await mayChange()) ? s.access.seenFrom(person) : eq(schema.threads.userId, person);
@@ -1641,6 +1680,8 @@ export class ToolFactory {
           /** A Slack channel (`C…`) the person is in: each new message there runs it, meeting `slack_filter`. */
           slack_follow: RoutineCreate.shape.slackTrigger.unwrap().unwrap().optional(),
           slack_filter: z.string().max(2000).optional(),
+          /** Only in a Teams conversation: also run on each new message of this chat or channel. */
+          ...teamsFields,
           /** Also run when mail arrives at the bot's address, when the mail meets `email_filter`. */
           on_email: z.boolean().default(false),
           email_filter: z.string().max(2000).optional(),
@@ -1658,6 +1699,8 @@ export class ToolFactory {
           const owner = a.bot ? await reachBot(a.bot, 'edit') : bot;
           if (owner.id !== bot.id && !bot.isManager) return t('tool.routineNotYours');
           if (owner.id !== bot.id && owner.isManager) return t('tool.otherManager');
+          // A Teams conversation sets up only what follows its own place.
+          if (opts.teamsThread && !a.teams_follow) return t('tool.teamsRoutineOnlyFollow');
           const own = await s.routines.list(owner.id);
           const same = own.find((r) => r.name.toLowerCase() === a.name.trim().toLowerCase());
           if (same) return t('tool.routineExists', { name: same.name });
@@ -1675,6 +1718,8 @@ export class ToolFactory {
           if (wrongModel) return wrongModel;
           const reaction = slackReaction(a.slack_reaction ?? '');
           if (reaction === null) return t('tool.routineBadReaction', { reaction: a.slack_reaction ?? '' });
+          const teams = a.teams_follow ? await teamsPlace() : null;
+          if (typeof teams === 'string') return teams;
           const condition = a.condition ? await conditionFrom(a.condition, owner.id, a.name.trim()) : null;
           if (typeof condition === 'string') return condition;
           const settings = await s.settings.all();
@@ -1688,6 +1733,9 @@ export class ToolFactory {
               slackReaction: reaction,
               slackTrigger: a.slack_follow ?? null,
               slackFilter: a.slack_filter ?? '',
+              teamsTrigger: teams?.id ?? null,
+              teamsTriggerName: teams?.name ?? '',
+              teamsFilter: a.teams_filter ?? '',
               schedule: a.schedule,
               timezone: settings.timezone,
               enabled: true,
@@ -1758,6 +1806,8 @@ export class ToolFactory {
           const found = await pickRoutine(a.routine, a.bot);
           if (typeof found === 'string') return found;
           const r = found.routine;
+          const notHere = await notTeamsRoutine(r);
+          if (notHere) return notHere;
           const runs = await s.routines.runs(r.id, 3);
           const last = runs[0];
           // The fields as routine_update takes them, so the bot can send one back as it found it.
@@ -1785,6 +1835,8 @@ export class ToolFactory {
             ...(r.slackReaction && { slack_reaction: r.slackReaction }),
             ...(r.slackTrigger && { slack_follow: r.slackTrigger }),
             ...(r.slackFilter && { slack_filter: r.slackFilter }),
+            ...(r.teamsTrigger && { teams_follow: r.teamsTriggerName || r.teamsTrigger }),
+            ...(r.teamsFilter && { teams_filter: r.teamsFilter }),
             ...(r.pausedReason && { paused_reason: r.pausedReason }),
             ...(r.signInWait && { waits_for_sign_in: true }),
           };
@@ -1900,6 +1952,8 @@ export class ToolFactory {
             .union([RoutineCreate.shape.slackTrigger.unwrap().unwrap(), z.literal('')])
             .optional(),
           slack_filter: z.string().max(2000).optional(),
+          /** Only in a Teams conversation: true follows this chat or channel, false stops following it. */
+          ...teamsFields,
         },
         async (a) => {
           // The bot changes itself only for someone who may change it.
@@ -1907,6 +1961,8 @@ export class ToolFactory {
           const found = await pickRoutine(a.routine, a.bot);
           if (typeof found === 'string') return found;
           const { routine: r, routines } = found;
+          const notHere = await notTeamsRoutine(r);
+          if (notHere) return notHere;
           let check: RoutineCheck | null | undefined;
           if (a.check_tool) {
             // The check runs as the routine's own bot, which may be another one for a manager.
@@ -1935,6 +1991,8 @@ export class ToolFactory {
           if (wrongModel) return wrongModel;
           const reaction = a.slack_reaction === undefined ? undefined : slackReaction(a.slack_reaction);
           if (reaction === null) return t('tool.routineBadReaction', { reaction: a.slack_reaction ?? '' });
+          const teams = a.teams_follow ? await teamsPlace() : null;
+          if (typeof teams === 'string') return teams;
           // The condition reads the routine's own bot's tables and apps, which may be another one for a manager.
           const condition = a.condition
             ? await conditionFrom(a.condition, r.botId, r.name, r.condition ?? null)
@@ -2002,6 +2060,9 @@ export class ToolFactory {
             ...(reaction !== undefined && { slackReaction: reaction }),
             ...(a.slack_follow !== undefined && { slackTrigger: a.slack_follow || null }),
             ...(a.slack_filter !== undefined && { slackFilter: a.slack_filter }),
+            ...(teams && { teamsTrigger: teams.id, teamsTriggerName: teams.name }),
+            ...(a.teams_follow === false && { teamsTrigger: null, teamsTriggerName: '' }),
+            ...(a.teams_filter !== undefined && { teamsFilter: a.teams_filter }),
           };
           // The address is kept apart from the routine's fields: a routine that has one keeps it.
           const hookOn = (a.webhook === true || (steps && waitsOnHook(steps))) && !r.webhookToken;
@@ -3556,7 +3617,7 @@ export class ToolFactory {
     // With memory off the bot can neither read nor write it.
     const kept = tools.filter(
       (x) =>
-        !(team && TEAM_OFF.has(x.name)) &&
+        !(team && TEAM_OFF.has(x.name) && !(opts.teamsThread && TEAMS_ROUTINE.has(x.name))) &&
         !(guest && GUEST_OFF.has(x.name)) &&
         !(x.name === 'skill_save' && opts.mayEditBot === false && !skills.length),
     );

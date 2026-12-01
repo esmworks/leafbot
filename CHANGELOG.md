@@ -26,6 +26,14 @@ version is 0.x, a minor release may change the data format or the API; the serve
   as a guest who only talks with the bot, and is told once what linking adds. Link codes and card presses from
   someone with no link are asked for in a personal chat. The Teams settings give the app to upload to the
   organization, which adding the bot to a team or a group chat needs.
+- A routine can start on each new message in a Teams channel or group chat, as it can for Slack. The place is the
+  one where a linked person mentions the bot and asks for it; the routine then works for them and runs on each new
+  channel post or group message, not on replies inside a channel thread or on the bot's own words, narrowed by filter
+  lines on who wrote it and the text. It runs only while its person is still linked, may sign in and is in the place,
+  checked when it is saved and again before each run; the routine page shows the place and a way to stop following.
+  The Teams app the settings give now asks Teams to deliver every message of the channels and chats it is added to
+  (resource-specific consent), which the bot still answers only when mentioned; an app uploaded earlier has to be
+  updated with the new one and consented to again for this to work.
 - PagerDuty joins the apps a routine can start on, with its incidents triggered, escalated and resolved ready to
   pick, and each call checked against the signing secret PagerDuty made.
 - The bot sees what starts each of its routines besides the clock (a webhook, a mail, a table row, WhatsApp, Slack,

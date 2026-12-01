@@ -121,7 +121,9 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   code and write to their bots in a one-to-one chat; a step that asks first comes as a card with buttons. With the
   Teams app the settings page gives, the bot also joins teams and group chats: there it answers when @mentioned, as a
   team conversation of that chat or channel thread, mentions whoever asked and whomever it names, and someone who has
-  not linked an account still gets an answer, as a guest who only talks with it. Teams sends messages to the server,
+  not linked an account still gets an answer, as a guest who only talks with it. A linked person can also have a
+  routine start on each new message of a channel or group chat, asked for where they mention the bot. Teams sends
+  messages to the server,
   so it needs a public HTTPS address.
 - **Mail** — with Gmail connected, bots read, send, reply to and forward mail, open its attachments, and move mail to
   the trash or spam or change its labels; a mail about to go out shows as the mail itself, with Send and Cancel. Bots

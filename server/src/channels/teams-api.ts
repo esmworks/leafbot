@@ -28,8 +28,12 @@ export interface TeamsActivity {
   channelId?: string;
   from?: { id?: string; name?: string; aadObjectId?: string };
   recipient?: { id?: string; name?: string };
-  conversation?: { id?: string; conversationType?: string; tenantId?: string };
-  channelData?: { tenant?: { id?: string }; team?: { id?: string } };
+  conversation?: { id?: string; conversationType?: string; tenantId?: string; name?: string };
+  channelData?: {
+    tenant?: { id?: string };
+    team?: { id?: string };
+    channel?: { id?: string; name?: string };
+  };
   text?: string;
   /** Who the message mentions; each `text` is the `<at>…</at>` it stands for in the message. */
   entities?: TeamsMention[];
