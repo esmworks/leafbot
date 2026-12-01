@@ -7,6 +7,22 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- A mail card can be changed before it is sent: a switch adds or removes the account's signature, and for a Gmail
+  account a picker changes the address it goes from. The bot can name a `from` address in `send_message`, `reply` and
+  `forward`; only a confirmed send-as address of the account is accepted (checked again when the mail is sent, so a
+  rule that lets the bot send without a card cannot use another address), and the signature that goes is that
+  address's own. A card for a reply or forward shows the mail it answers (sender, subject, first words) and, for
+  Gmail, a link that opens the conversation.
+- A bot can send one mail to many people as a mailing with `separateCopies`: each recipient gets a copy of their own,
+  so no one sees the others' addresses, with `List-Unsubscribe` and `List-Unsubscribe-Post` headers and a link at the
+  end. The link opens a plain confirmation page on this server (it needs the public address, `LEAFBOT_PUBLIC_URL`)
+  that only records the opt-out; later mailings from that account skip the address. The card shows the choice and
+  lets the person turn it on or off. Without a public address a mailing is refused.
+- An address that bounced for good (a delivery failure notice with a 5.x.x status that is about the address, not a
+  full mailbox, a message too large or a refusal for the sender) is remembered, from notices that reach a bot's own
+  address or a connected Gmail account (read when a card or a mailing needs it). A mailing skips it and says so; a
+  single mail to it shows a warning on its card.
+
 - A saved login, card or set of contact details can carry a note on when the bot should use it ("only for the work
   account", "only for purchases under 100 €"). The bot reads it when it chooses a record: a record with a note is never
   taken as the only one without the bot naming it first, and `vault_list` shows the notes. The vault edits the note

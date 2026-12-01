@@ -444,7 +444,8 @@ export class FakeEngine implements Engine {
         }
         req.onActivity?.({ id: `fake-${name}`, name: toolPermName(tool), running: true });
         try {
-          const r = await tool.handler(input);
+          // As the real engines do, what the person changed on the card is what the tool is given.
+          const r = await tool.handler(answer.updatedInput ?? input);
           // As the real engines do, a call that failed is reported.
           if ((r as { isError?: boolean }).isError) req.onToolFailure?.(toolPermName(tool), input);
           for (const added of req.steering?.() ?? []) parts.push(`Ek: ${added}`);

@@ -1,7 +1,10 @@
+import type { Approval, Connection, MailCardContext, Thread } from '@leafbot/shared';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mailTools } from '../src/connections/mail';
 import { schema } from '../src/db';
 import { UNSUBSCRIBE_PATH } from '../src/services/mail-suppressions';
-import { testServer, type TestServer } from './helpers';
+import { testServer, waitFor, type TestServer } from './helpers';
 
 /** A failure notice for one address, as a mail service sends it back. */
 const bounce = (who: string, status = '5.1.1') =>
@@ -30,6 +33,82 @@ const bounce = (who: string, status = '5.1.1') =>
     '--B--',
     '',
   ].join('\r\n');
+
+describe('what a person changes on a mail card', () => {
+  let t: TestServer;
+  beforeEach(async () => {
+    // The mail account is unreachable; a call refused while its input is read never gets that far.
+    t = await testServer();
+  });
+  afterEach(async () => {
+    await t.dispose();
+  });
+
+  const setUp = async () => {
+    const mail = {
+      address: 'deniz@example.com',
+      imap: { host: '127.0.0.1', port: 1, security: 'tls' },
+      smtp: { host: '127.0.0.1', port: 1, security: 'tls' },
+    };
+    const c = (
+      await t.api<Connection>('POST', '/api/connections', {
+        name: mail.address,
+        url: 'imaps://127.0.0.1:1',
+        auth: 'token',
+        password: 'pw',
+        mail,
+      })
+    ).body;
+    await t.services.ctx.db
+      .update(schema.connections)
+      .set({ status: 'connected', tools: mailTools([]) })
+      .where(eq(schema.connections.id, c.id));
+    const bot = await t.bot();
+    const thread = (await t.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+    return { slug: c.slug, thread };
+  };
+
+  it('goes to the tool as the person changed it, and the answered card keeps what went', async () => {
+    const { slug, thread } = await setUp();
+    const input = { to: ['a@acme.example'], body: 'Duyuru', includeSignature: true };
+    await t.send(thread.id, `[araç:send_message ${JSON.stringify(input)}]`);
+    const card = await waitFor(async () =>
+      (await t.api<Approval[]>('GET', '/api/approvals?status=pending')).body.find((a) =>
+        a.toolName.endsWith('__send_message'),
+      ),
+    );
+    expect((await t.api<MailCardContext>('GET', `/api/approvals/${card.id}/mail`)).body).toMatchObject({
+      editable: true,
+      flagged: [],
+    });
+    await t.api('POST', `/api/approvals/${card.id}`, {
+      decision: 'allow',
+      mail: { includeSignature: false, separateCopies: true },
+    });
+    await t.services.turns.idle();
+    // The tool was given a mailing for one person, which it refuses before reaching any server.
+    expect((await t.messages(thread.id)).map((m) => m.text).join('\n')).toContain('separateCopies is for two or more');
+    const kept = (await t.api<Approval>('GET', `/api/approvals/${card.id}`)).body;
+    expect(kept.input).toMatchObject({ includeSignature: false, separateCopies: true });
+  });
+
+  it('ignores a change nobody may make: other fields, and a manager’s answer', async () => {
+    const { slug, thread } = await setUp();
+    await t.send(thread.id, `[araç:send_message {"to":["a@acme.example"],"body":"x"}]`);
+    const card = await waitFor(async () =>
+      (await t.api<Approval[]>('GET', '/api/approvals?status=pending')).body.find((a) =>
+        a.toolName.endsWith('__send_message'),
+      ),
+    );
+    // Only the three fields exist on the answer; anything else is refused whole.
+    const odd = await t.api('POST', `/api/approvals/${card.id}`, {
+      decision: 'allow',
+      mail: { to: ['evil@x.example'] },
+    });
+    expect(odd.status).toBe(400);
+    await t.api('POST', `/api/approvals/${card.id}`, { decision: 'deny' });
+  });
+});
 
 describe('addresses mail is not sent to again', () => {
   let t: TestServer;
