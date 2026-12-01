@@ -31,7 +31,9 @@ export { helperDriver };
  * administrator, or from its sign-in or UAC screen. For elements: `stale`, the id is from an older
  * listing (or its element has gone); `noWindow`, no window to list; `noAction`, the element has no
  * action to press; `disabled`, it is switched off; `notEditable`, it takes no text; `secure`, it is a
- * password field, which stays the person's. For writing down what the person does: `inputMonitoring`,
+ * password field, which stays the person's. `focusLost`: a key or text the person approved on a card
+ * was not sent, since the keyboard could not be given back to where it was when they were asked
+ * (Leaf Bot itself, or a search such as Spotlight that closed). For writing down what the person does: `inputMonitoring`,
  * macOS has not allowed it under Privacy & Security → Input Monitoring. `wayland`: Linux under Wayland, which the
  * driver does not drive (only X11).
  */
@@ -48,6 +50,7 @@ export type PersonComputerCode =
   | 'disabled'
   | 'notEditable'
   | 'secure'
+  | 'focusLost'
   | 'inputMonitoring'
   | 'wayland'
   | 'failed';
@@ -75,6 +78,7 @@ export function failureOf(r: Record<string, unknown>): PersonComputerError {
     'disabled',
     'notEditable',
     'secure',
+    'focusLost',
     'inputMonitoring',
     'wayland',
   ];
@@ -286,6 +290,9 @@ export class PersonComputer {
   private watching: { botId: string; since: number; readAt: number } | null = null;
   /** The elements of the last listing, by id: where a pressed one is, for a click when it has no action. */
   private listed = new Map<string, PersonElement>();
+
+  /** The process that had the keyboard when the person was asked about the next key or text. */
+  private keyboard: number | null = null;
 
   private botName = '';
   private quiet: ReturnType<typeof setTimeout> | null = null;
@@ -523,7 +530,33 @@ export class PersonComputer {
     await this.call({ op: 'set_text', element: id, text });
   }
 
+  /**
+   * The process that has the keyboard now, or null when the computer cannot say (an older helper,
+   * Windows, Linux, a Mac offered from afar that is not in use just now). Read before a card asks
+   * about a key or text, so that step can go where the person saw it aimed.
+   */
+  async keyboardOwner(): Promise<number | null> {
+    try {
+      const r = await this.call({ op: 'focus' });
+      return typeof r.pid === 'number' && Number.isInteger(r.pid) && r.pid > 0 ? r.pid : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The next key or text goes to `pid`, the process that had the keyboard when the person said yes
+   * to it on a card: answering moved the keyboard to Leaf Bot, which must not get the key instead.
+   */
+  aimKeyboard(pid: number | null) {
+    this.keyboard = pid;
+  }
+
   async act(action: PersonAction): Promise<void> {
+    // Only the step right after the card goes by it; any other step clears it.
+    const keyboard = this.keyboard;
+    this.keyboard = null;
+    const focus = keyboard ? { focus: keyboard } : {};
     const s = await this.status();
     if (!s.accessibility) throw new PersonComputerError('accessibility');
     const at = (p: { x: number; y: number }) => toScreen(p, s);
@@ -534,10 +567,12 @@ export class PersonComputer {
         return;
       }
       case 'type':
-        await this.call({ op: 'type', text: action.text });
+        await this.call({ op: 'type', text: action.text, ...focus });
         return;
       case 'key':
-        for (const p of action.presses) await this.call({ op: 'key', code: p.code, modifiers: p.modifiers });
+        // Only the first press: a shortcut among them may move the keyboard on purpose.
+        for (const [i, p] of action.presses.entries())
+          await this.call({ op: 'key', code: p.code, modifiers: p.modifiers, ...(i === 0 && focus) });
         return;
       case 'scroll': {
         const p = at(action);

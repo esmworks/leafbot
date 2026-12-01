@@ -58,6 +58,12 @@ export interface AppTool {
   /** Per-call override: some inputs of an internal tool still need a card. */
   gated?: (args: Record<string, unknown>) => Promise<boolean>;
   /**
+   * Called just before the person is asked about a call of this tool on a card; what it returns is
+   * called once they said yes. A key on the person's computer notes where the keyboard was, since
+   * answering the card moves it to Leaf Bot.
+   */
+  beforeCard?: (args: Record<string, unknown>) => Promise<(() => void) | undefined>;
+  /**
    * The MCP server the tool is shown under (`mcp__<server>__<name>`): a connection's own name for
    * its tools; unset for the app's own tools (`leafbot`).
    */

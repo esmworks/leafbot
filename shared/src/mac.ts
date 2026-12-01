@@ -299,6 +299,9 @@ const shift = z.number().int().min(-30).max(30);
  */
 const elementId = z.string().regex(/^\d{1,9}\.\d{1,4}$/);
 
+/** A process on the Mac, as the helper names the one that has the keyboard. */
+const pid = z.number().int().min(1).max(2_147_483_647);
+
 /** A job's id: the server makes it, so it stays the same across reconnects. */
 const jobId = z.string().regex(/^[\w-]{1,64}$/);
 
@@ -328,12 +331,18 @@ export const MacRequest = z.discriminatedUnion('op', [
     button: z.enum(['left', 'right', 'middle']),
     count: z.number().int().min(1).max(3),
   }),
-  z.object({ op: z.literal('type'), text: z.string().min(1).max(5000) }),
+  // `focus`: the process that had the keyboard when the person was asked about this step on a
+  // card. Answering the card moves the keyboard to Leaf Bot, so the helper gives it back to that
+  // process first, and refuses (`focusLost`) when it cannot. An older helper ignores it.
+  z.object({ op: z.literal('type'), text: z.string().min(1).max(5000), focus: pid.optional() }),
   z.object({
     op: z.literal('key'),
     code: z.number().int().min(0).max(127),
     modifiers: z.array(z.enum(['command', 'control', 'option', 'shift', 'fn'])).max(5),
+    focus: pid.optional(),
   }),
+  // Which process has the keyboard now, read before a card is shown (see `focus` above).
+  z.object({ op: z.literal('focus') }),
   // The front window's useful elements (or those of the front window of the app named), to press
   // or fill by id instead of by a point in a picture.
   z.object({ op: z.literal('elements'), app: z.string().min(1).max(200).optional() }),
@@ -378,6 +387,7 @@ export const MAC_TOUCHES: ReadonlySet<MacRequest['op']> = new Set([
   'elements',
   'press',
   'set_text',
+  'focus',
   'watch_start',
   'watch_read',
   'watch_stop',

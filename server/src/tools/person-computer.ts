@@ -12,6 +12,9 @@ const SETTLE_MS = 500;
 /** A window with fewer elements to press or fill than this is probably drawn, not made of elements. */
 const FEW = 3;
 
+/** How long a card waits to learn where the keyboard is before it is shown anyway. */
+const KEYBOARD_MS = 3000;
+
 export function personComputerErrorText(err: unknown, t: T): string {
   if (err instanceof PersonComputerError) {
     if (err.code === 'accessibility') return t('personComputer.accessibility');
@@ -27,6 +30,7 @@ export function personComputerErrorText(err: unknown, t: T): string {
     if (err.code === 'secure') return t('personComputer.secure');
     if (err.code === 'wayland') return t('personComputer.wayland');
     if (err.code === 'noAction') return t('personComputer.noAction', { click: '' });
+    if (err.code === 'focusLost') return t('personComputer.focusLost');
   }
   return t('personComputer.failed', { message: (err as Error).message });
 }
@@ -115,6 +119,15 @@ export function personComputerTools(opts: {
     return parts.join('\n');
   };
 
+  /** A key or text asked about on a card goes where the keyboard was when the person was asked. */
+  const keepKeyboard = async () => {
+    const pid = await Promise.race([
+      computer.keyboardOwner(),
+      new Promise<null>((r) => setTimeout(() => r(null), KEYBOARD_MS).unref?.()),
+    ]);
+    return () => computer.aimKeyboard(pid);
+  };
+
   // Coordinates are in the last picture; its size depends on the screen, so the limit is checked
   // by the computer, which keeps a point inside the screen.
   const coord = z.number().int().min(0).max(4000);
@@ -159,24 +172,30 @@ export function personComputerTools(opts: {
           return t('personComputer.filled');
         }),
     ),
-    def('person_computer_type', { text: z.string().min(1).max(5000) }, async (a) =>
-      act({ type: 'type', text: a.text }),
-    ),
-    def(
-      'person_computer_key',
-      {
-        keys: z
-          .string()
-          .min(1)
-          .max(100)
-          .describe('Key names joined by +, several separated by spaces: Return, cmd+s, cmd+shift+4, Tab'),
-      },
-      async (a) => {
-        const presses = keyPresses(a.keys);
-        if (!presses) return t('personComputer.badKeys', { keys: a.keys });
-        return act({ type: 'key', presses });
-      },
-    ),
+    {
+      ...def('person_computer_type', { text: z.string().min(1).max(5000) }, async (a) =>
+        act({ type: 'type', text: a.text }),
+      ),
+      beforeCard: keepKeyboard,
+    },
+    {
+      ...def(
+        'person_computer_key',
+        {
+          keys: z
+            .string()
+            .min(1)
+            .max(100)
+            .describe('Key names joined by +, several separated by spaces: Return, cmd+s, cmd+shift+4, Tab'),
+        },
+        async (a) => {
+          const presses = keyPresses(a.keys);
+          if (!presses) return t('personComputer.badKeys', { keys: a.keys });
+          return act({ type: 'key', presses });
+        },
+      ),
+      beforeCard: keepKeyboard,
+    },
     def(
       'person_computer_scroll',
       {
