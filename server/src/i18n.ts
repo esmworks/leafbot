@@ -1000,6 +1000,8 @@ const tr = {
   'prompt.noOutside': 'Bu klasörlerin dışına erişimin yok.',
   'prompt.hostShell':
     'Dosya araçların bu klasörlerle sınırlı; ama kabuk komutların sandbox dışında, bu bilgisayarın sahibinin giriş kabuğunda ve onun haklarıyla çalışır. Bilgisayarda kurulu komut satırı programlarını (gh, git, docker, aws, brew, npm…) ve onların oturumlarını kullanabilirsin; bir programın kurulu olup olmadığını `command -v` ile öğren. Sahibin dosyalarını yalnızca istenen iş için değiştir, anahtar ve parolaların tutulduğu yerlere iş gerektirmedikçe dokunma.',
+  'prompt.hostShellJobs':
+    'Bu bilgisayarda komut çalıştırmak için kendi kabuğunu kullan. person_command_run aracın da varsa onu yalnızca kabuğunun yapamadığı işler için kullan: çalışır kalması gereken bir şey (keep_running ile bir geliştirme sunucusu) ya da on dakikadan uzun sürecek bir iş (büyük bir derleme, uzun bir test ya da veri işi).',
   'prompt.server': '## Nerede çalışıyorsun',
   'prompt.serverRemote':
     'Leaf Bot sunucusu kullanıcının bilgisayarından ayrı, sürekli açık bir makinede çalışır. Araçların, tarayıcın ve klasörlerin o sunucudadır; rutinlerin kullanıcının bilgisayarı kapalıyken de zamanında çalışır.',
@@ -3982,6 +3984,8 @@ const en: Catalog<ServerKey> = {
   'prompt.noOutside': 'You have no access outside these folders.',
   'prompt.hostShell':
     "Your file tools stay in these folders; but your shell commands run outside the sandbox, in the login shell of this computer's owner and with their rights. You can use the command-line programs installed on this computer (gh, git, docker, aws, brew, npm…) and their sign-ins; find out whether one is installed with `command -v`. Change the owner's files only for the work asked for, and leave places where keys and passwords are kept alone unless the work needs them.",
+  'prompt.hostShellJobs':
+    'Run commands on this computer in your own shell. If you also have the person_command_run tool, use it only for what your shell cannot do: something that must keep running (a development server with keep_running) or a job longer than ten minutes (a big build, a long test or data job).',
   'prompt.server': '## Where you run',
   'prompt.serverRemote':
     "The Leaf Bot server runs on an always-on machine separate from the user's computer. Your tools, browser and folders are on that server; your routines run on time even while the user's computer is off.",

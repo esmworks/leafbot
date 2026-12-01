@@ -48,6 +48,14 @@ describe('sandbox dışı komutlar', () => {
     await t.services.turns.idle();
     expect(last().shell).toBe('host');
     expect(last().systemPrompt).toContain('sandbox dışında');
+    expect(last().systemPrompt).not.toContain('person_command_run aracın da varsa');
+
+    // With the desktop's command tool too, that one is kept for long and lasting work.
+    const both = await t.bot({ permissionMode: 'auto', hostShell: true, personComputer: true });
+    await t.send((await main(both.id)).id, 'merhaba');
+    await t.services.turns.idle();
+    expect(last().shell).toBe('host');
+    expect(last().systemPrompt).toContain('person_command_run aracın da varsa');
 
     // Without the setting the sandbox stays.
     const plain = await t.bot({ permissionMode: 'auto' });

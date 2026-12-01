@@ -184,6 +184,9 @@ export function buildSystemPrompt(opts: {
   lines.push(t('prompt.botFiles', { path: paths.botFiles }));
   if (paths.groupFiles) lines.push(t('prompt.groupFiles', { path: paths.groupFiles }));
   lines.push(t(opts.hostShell ? 'prompt.hostShell' : 'prompt.noOutside'));
+  // Both run on the same computer as the owner: the shell for ordinary commands, the desktop's
+  // command tool only for what it alone does (a server kept running, a job past the shell's limit).
+  if (opts.hostShell && opts.bot.personComputer) lines.push(t('prompt.hostShellJobs'));
 
   lines.push(
     '',
