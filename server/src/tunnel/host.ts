@@ -1,7 +1,7 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import type { Server } from 'node:http';
 import { AccountInvite, type Locale } from '@leafbot/shared';
-import { HostPushResult, type HostPush } from '@leafbot/shared/account';
+import { HostPushResult, Id, type HostPush } from '@leafbot/shared/account';
 import { withServerPin } from '@leafbot/shared/tunnel';
 import { eq } from 'drizzle-orm';
 import { schema, type Db } from '../db';
@@ -181,7 +181,9 @@ export class AccountHost {
   /**
    * Redeems an install code: proves this server holds its new key by signing the code, and keeps
    * the machine token the account service answers with. The same server linked again (a reinstall,
-   * or after unlinking) keeps its id, so its people keep their access.
+   * or after unlinking) keeps its id, so its people keep their access. The account that made the
+   * code owns the server there, so it becomes the owner here too: a server removed from one account
+   * and added to another would otherwise keep the earlier owner and turn the new one away.
    */
   async link(code: string, name: string): Promise<AccountHostState> {
     const trimmed = code.trim();
@@ -207,6 +209,8 @@ export class AccountHost {
       hostId?: string;
       machineToken?: string;
       credentialId?: string;
+      /** The owner's account; an account service from before it said so leaves the owner as it was. */
+      ownerId?: unknown;
     } | null;
     if (!res.ok || !body?.machineToken || body.hostId !== hostId) {
       if (body?.error === 'host_taken') throw new HttpError(409, 'error.installCodeOtherAccount');
@@ -224,6 +228,8 @@ export class AccountHost {
       name: name.trim().slice(0, 80) || 'Leaf Bot',
       linkedAt: new Date().toISOString(),
     });
+    const owner = Id.safeParse(body.ownerId);
+    if (owner.success) await new AccountLinks(this.deps.db).linkOwner(owner.data);
     // A new key: connections made under the old one end, and the tunnel starts again with this one.
     this.stop();
     // The account may list this server anew, with its counter back at 0 (see `forgetEpoch`). What the
