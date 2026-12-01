@@ -95,7 +95,7 @@ export function authorEnv(author: GitAuthor | undefined): Record<string, string>
 
 /** The environment of everything in the session. Nothing else from the controller leaks in. */
 export function sessionEnv(o: SandboxOptions): Record<string, string> {
-  const { home, workdir, locale } = o.start;
+  const { home, workdir, locale, timezone } = o.start;
   const lang = locale === 'tr' ? 'tr_TR.UTF-8' : 'en_US.UTF-8';
   return {
     PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
@@ -104,6 +104,8 @@ export function sessionEnv(o: SandboxOptions): Record<string, string> {
     LOGNAME: 'leafbot',
     SHELL: '/bin/bash',
     TERM: 'xterm-256color',
+    // The desktop's clock, and the zone its browser reports to pages. Chrome reads TZ itself.
+    TZ: timezone ?? 'UTC',
     LANG: lang,
     LC_ALL: lang,
     LANGUAGE: locale === 'tr' ? 'tr_TR:tr' : 'en_US:en',

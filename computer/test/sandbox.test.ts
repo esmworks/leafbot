@@ -152,6 +152,10 @@ describe('sessionEnv', () => {
     });
     expect(sessionEnv(opts(start({ locale: 'en' }))).LANG).toBe('en_US.UTF-8');
   });
+  it('sets TZ from the start request, UTC without one', () => {
+    expect(sessionEnv(opts(start({ timezone: 'Europe/Istanbul' }))).TZ).toBe('Europe/Istanbul');
+    expect(sessionEnv(opts(start())).TZ).toBe('UTC');
+  });
 });
 
 describe('checkSessionPath', () => {

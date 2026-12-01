@@ -53,6 +53,12 @@ version is 0.x, a minor release may change the data format or the API; the serve
   warning" clears it.
 - A set of contact details can hold several email addresses and phone numbers, one marked as the main one, which a
   bot fills unless it asks for another. Details saved before keep their email and phone as the main ones.
+- A bot's computer has the `ssh` and `psql` (PostgreSQL client) programs, so it can reach other machines and databases
+  from its terminal.
+- A bot can hold Shift, Ctrl, Alt or Cmd while it clicks or drags on its computer (Shift-click, Ctrl-click, Shift-drag
+  to extend a selection).
+- A bot's computer and its browser use the server's time zone setting instead of UTC, so the clock and the dates pages
+  show agree with the people using it. It takes effect the next time the computer starts.
 - A routine can start on each new message in a Slack channel, from a person or from an app that posts alerts there,
   and run on that message; replies inside a thread and the bot's own posts start nothing, and filter lines on who
   wrote it, whether an app did, and its text narrow it. It follows only a channel its person is in, checked when it

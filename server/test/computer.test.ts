@@ -267,6 +267,7 @@ describe('botun bilgisayarı', () => {
       internet: true,
       home: join(root, 'bots', bot.id, 'home'),
       workdir: join(root, 'bots', bot.id, 'files'),
+      timezone: 'Europe/Istanbul',
     });
     expect(t.services.ctx.computer!.state(bot.id)).toMatchObject({ status: 'running', busy: false });
 
@@ -276,6 +277,13 @@ describe('botun bilgisayarı', () => {
     expect(fake.calls.find((c) => c.op === 'action')!.body).toMatchObject({ type: 'click', x: 10, y: 20 });
     expect(await tool('computer_click').gated!({ x: 1, y: 1, sends: true })).toBe(true);
     expect(await tool('computer_click').gated!({ x: 1, y: 1 })).toBe(false);
+
+    // Held keys travel with the click and the drag.
+    await tool('computer_click').handler({ x: 3, y: 4, button: 'left', count: 1, modifiers: ['shift'] });
+    await tool('computer_drag').handler({ from_x: 1, from_y: 2, to_x: 5, to_y: 6, modifiers: ['ctrl'] });
+    const sent = fake.calls.filter((c) => c.op === 'action').map((c) => c.body);
+    expect(sent.at(-2)).toMatchObject({ type: 'click', x: 3, y: 4, modifiers: ['shift'] });
+    expect(sent.at(-1)).toMatchObject({ type: 'drag', modifiers: ['ctrl'] });
   });
 
   it('sunucudaki Bash masaüstündekiyle aynı kurallarla sorar ve masaüstünü açmaz', async () => {

@@ -31,6 +31,11 @@ export const DesktopStart = z.object({
   workdir: z.string().startsWith('/').max(500),
   /** Every folder the session may see besides home (home is always writable). */
   folders: z.array(DesktopFolder).max(20),
+  /** An IANA time zone (`Europe/Istanbul`) for the desktop's clock and browser; UTC when absent. */
+  timezone: z
+    .string()
+    .regex(/^[A-Za-z0-9_+\-/]{1,64}$/)
+    .optional(),
 });
 export type DesktopStart = z.infer<typeof DesktopStart>;
 
@@ -138,6 +143,9 @@ export type DesktopJob = z.infer<typeof DesktopJob>;
 const coord = z.number().int().min(0).max(10_000);
 const point = z.object({ x: coord, y: coord });
 const mouseButton = z.enum(['left', 'right', 'middle']);
+/** Keys held down while a mouse action runs (shift-click, ctrl-click, shift-drag to select). */
+export const DESKTOP_MODIFIERS = ['shift', 'ctrl', 'alt', 'super'] as const;
+const modifiers = z.array(z.enum(DESKTOP_MODIFIERS)).max(4).optional();
 
 /** Mouse and keyboard on the desktop, in screen pixels. */
 export const DesktopAction = z.discriminatedUnion('type', [
@@ -147,9 +155,10 @@ export const DesktopAction = z.discriminatedUnion('type', [
     y: coord,
     button: mouseButton.default('left'),
     count: z.number().int().min(1).max(3).default(1),
+    modifiers,
   }),
   z.object({ type: z.literal('move'), x: coord, y: coord }),
-  z.object({ type: z.literal('drag'), from: point, to: point }),
+  z.object({ type: z.literal('drag'), from: point, to: point, modifiers }),
   z.object({ type: z.literal('type'), text: z.string().min(1).max(5000) }),
   /** xdotool key names joined by "+": "ctrl+s", "Return", "alt+F4". */
   z.object({

@@ -212,6 +212,9 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
             internet: true,
             // The desktop image holds Turkish and English; other languages see it in English.
             locale: (await serverLocale(ctx)) === 'tr' ? 'tr' : 'en',
+            // The server's time zone setting, so the desktop's clock and the browser's dates agree
+            // with the people who use it.
+            timezone: (await services.settings.team()).timezone,
             home,
             workdir: files,
             // A read-only bot's folders are read-only on its desktop too (its home stays writable
