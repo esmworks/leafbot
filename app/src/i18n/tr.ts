@@ -396,8 +396,7 @@ export const tr = {
   'engineSwitch.agentLogin': '{name} giriş bekliyor. Terminalde {name} ile giriş yap, sonra yeniden dene.',
   'engineSwitch.agentFailed': '{name} başlatılamadı, modelleri okunamadı.',
   'engineSwitch.retry': 'Yeniden dene',
-  'engineSwitch.bridge':
-    "{name} bu bilgisayarda kurulu. Leaf Bot'un onu kullanabilmesi için küçük bir bağlantı programı eklenmeli; eklenince modelleri burada çıkar.",
+  'engineSwitch.bridge': 'Kurulu, henüz bağlı değil.',
   'engineSwitch.addBridge': 'Bağla…',
   'engineSwitch.settings': 'Tüm ayarlar',
   'engineSwitch.newSession':

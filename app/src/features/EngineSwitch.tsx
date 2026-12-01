@@ -318,9 +318,7 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
                 </>
               ) : viewedAgent && viewedBridge ? (
                 <div className="space-y-3 p-4 text-sm">
-                  <p className="text-muted-foreground">
-                    {t('engineSwitch.bridge', { name: agentName(viewedAgent) })}
-                  </p>
+                  <p className="text-muted-foreground">{t('engineSwitch.bridge')}</p>
                   <Button
                     size="sm"
                     className="rounded-xl"

@@ -418,8 +418,7 @@ export const en: Catalog<MessageKey> = {
     '{name} is waiting for a sign-in. Sign in with {name} in a terminal, then try again.',
   'engineSwitch.agentFailed': '{name} did not start, so its models could not be read.',
   'engineSwitch.retry': 'Try again',
-  'engineSwitch.bridge':
-    '{name} is installed on this computer. For Leaf Bot to use it, a small connecting program has to be added; once it is, its models show here.',
+  'engineSwitch.bridge': 'Installed, not connected yet.',
   'engineSwitch.addBridge': 'Connect {name}…',
   'engineSwitch.settings': 'All settings',
   'engineSwitch.newSession':
