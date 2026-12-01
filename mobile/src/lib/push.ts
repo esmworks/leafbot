@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import * as ExpoCrypto from 'expo-crypto';
 import { AppState, Platform } from 'react-native';
 import { locale } from '@/i18n';
+import { badgeBots } from '@/components/sidebar/mutes';
 import { apiFor } from './api';
 import { useMutes } from './mutes';
 import { noticeKeyFor } from './noticeKeys';
@@ -159,8 +160,9 @@ export function usePush(origin: string | null, signedIn: boolean) {
   const { registerPush } = useServer();
   const active = pushSupported && !!origin && signedIn;
   const unread = useUnread(origin);
+  // A muted bot is left out of the count, on the icon and in the list the server counts on from.
   // The same bots in a new array are not a change.
-  const unreadKey = unread?.join(',');
+  const unreadKey = unread && badgeBots(unread, shownMutes).join(',');
 
   useEffect(() => {
     if (!active || !levelLoaded) return;

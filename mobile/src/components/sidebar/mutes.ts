@@ -11,6 +11,15 @@ export function isMuted(mutes: Mutes, botId: string, now = Date.now()): boolean 
   return until === null || until === undefined || until > now;
 }
 
+/**
+ * The bots the icon's count is made of: those with unread replies that are not muted, as on the
+ * computer's Dock. The server counts on from the same list while the app is closed, and sends a
+ * muted bot no notice, so a muted bot stays out of the count there too.
+ */
+export function badgeBots(unread: readonly string[], mutes: Mutes, now = Date.now()): string[] {
+  return unread.filter((id) => !isMuted(mutes, id, now));
+}
+
 /** The end of a mute for the choices the menu offers. */
 export function muteUntil(choice: 'hour' | 'morning' | 'always', now = new Date()): number | null {
   if (choice === 'always') return null;
