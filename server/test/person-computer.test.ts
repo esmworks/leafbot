@@ -397,6 +397,18 @@ describe('kişinin Mac’i: kullanım', () => {
     expect(personComputerErrorText(err, translator('tr'))).toContain('Leaf Bot');
   });
 
+  it("Leaf Bot'un kendi penceresine giden tıklamanın reddini bota anlatır", async () => {
+    const helper = new FakeHelper();
+    helper.answers.click = { ok: false, error: 'ownWindow' };
+    const { mac } = fakeMac(helper);
+    const err = await mac
+      .act({ type: 'click', x: 10, y: 10, button: 'left', count: 1 })
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'ownWindow' });
+    expect(personComputerErrorText(err, translator('tr'))).toMatch(/Leaf Bot'un kendi penceresine/);
+    expect(personComputerErrorText(err, translator('en'))).toMatch(/Leaf Bot's own windows/);
+  });
+
   it('aynı anda tek bot kullanır; öbürü bir süre bekletilir', async () => {
     const { mac } = fakeMac(new FakeHelper());
     const now = Date.now();
