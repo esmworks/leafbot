@@ -1,5 +1,6 @@
 import type { Bot, TeamsLink, TeamsStatus } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Download } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -141,6 +142,17 @@ function TeamsForm({ status, bots }: { status: TeamsStatus; bots: Bot[] }) {
           <p className="text-xs text-muted-foreground">
             {t('teams.registered', { appId: status.appId, tenantId: status.tenantId ?? '' })}
           </p>
+        )}
+        {status.connected && (
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">{t('teams.packageHint')}</p>
+            <Button asChild variant="secondary" size="sm">
+              <a href={api.teamsPackageUrl()} download="leafbot-teams.zip">
+                <Download className="size-4" />
+                {t('teams.package')}
+              </a>
+            </Button>
+          </div>
         )}
 
         <label className="block space-y-1">

@@ -1,4 +1,6 @@
 import { randomInt } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import {
   questionItems,
   type Approval,
@@ -8,7 +10,7 @@ import {
   type TeamsLink,
   type TeamsStatus,
 } from '@leafbot/shared';
-import { eq, ne } from 'drizzle-orm';
+import { and, desc, eq, ne } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { schema } from '../db';
 import type { T } from '../i18n';
@@ -17,20 +19,24 @@ import type { Services } from '../services';
 import type { VaultService } from '../services/vault';
 import { OWNER_ID } from '../users';
 import { HttpError, newId, truncate } from '../util';
+import { zip } from '../zip';
 import { canOpen, cardView, lastWroteVia, messageFiles, parseChoice, SendQueue } from './common';
 import { namedBot } from './slack';
 import {
   TeamsAuth,
   TeamsConnector,
   TeamsError,
+  teamsMentioned,
   teamsParts,
   teamsText,
   type Http,
   type TeamsActivity,
+  type TeamsMember,
 } from './teams-api';
 
 type Row = typeof schema.channels.$inferSelect;
 type Person = typeof schema.teamsPeople.$inferSelect;
+type Binding = typeof schema.teamsThreads.$inferSelect;
 
 /** Where Teams delivers the bot's messages; needs no access key, each request is signed. */
 export const TEAMS_PATH = '/api/hooks/teams';
@@ -43,17 +49,22 @@ const CODE_LENGTH = 10;
 const CODE_TRIES = 5;
 /** How long a message id is remembered, so one Teams delivers again counts once. */
 const SEEN_MS = 10 * 60_000;
+/** How long who is in a group or team is kept before Teams is asked again. */
+const MEMBERS_MS = 10 * 60_000;
 
 interface Account {
   appId: string;
   tenantId: string;
 }
 
-/** A personal chat with the bot: the service Teams named, the conversation, and the person in it. */
+/**
+ * Where a message goes: the service Teams named and the conversation; in a personal chat also the
+ * person in it.
+ */
 interface Place {
   serviceUrl: string;
   conversationId: string;
-  user: string;
+  user?: string;
 }
 
 /** Teams shows at most this many buttons on a card; a longer choice is a list with one button. */
@@ -62,10 +73,12 @@ const CARD_BUTTONS = 6;
 /**
  * The server's Microsoft Teams bot, registered in Azure as a single-tenant bot. Teams delivers what
  * people write to the server's public address, each request signed by the Bot Framework and checked
- * here; replies go out through the Bot Connector. People link their Teams account with a code from
- * the app, and only messages of linked people from the bot's own directory are read. A personal
- * chat with the bot is the person's own conversation with the bot they last named; the bot's step
- * cards come with buttons, answered as in the app.
+ * here; replies go out through the Bot Connector. Only the bot's own directory is read. People link
+ * their Teams account with a code from the app; a personal chat with the bot is a linked person's
+ * own conversation with the bot they last named. In a group chat or a channel thread the bot answers
+ * when mentioned, as a team conversation of that place: a linked person writes as themselves,
+ * someone with no link as a guest, who only talks with the bot. The bot's step cards come with
+ * buttons, answered by linked people as in the app.
  */
 export class TeamsChannel {
   private auth: TeamsAuth;
@@ -75,6 +88,8 @@ export class TeamsChannel {
   private misses = new Map<string, { count: number; until: number }>();
   private seen = new Map<string, number>();
   private pending = new Set<Promise<void>>();
+  private people = new Map<string, { at: number; list: TeamsMember[] }>();
+  private turnsSeen = new Set<string>();
   private connector: { key: string; api: TeamsConnector } | null = null;
   private unsubs: (() => void)[] = [];
   private stopped = false;
@@ -204,6 +219,50 @@ export class TeamsChannel {
     this.changed();
   }
 
+  /**
+   * The Teams app for the registration, to upload in Teams under Apps → Manage your apps: with it
+   * the bot can be added to a team or a group chat, besides a personal chat. Its icons are the app's.
+   */
+  async appPackage(): Promise<Buffer> {
+    const row = await this.row();
+    const account = row?.account as Partial<Account> | undefined;
+    if (!row?.secret || !account?.appId) throw new HttpError(409, 'error.teamsNotConnected');
+    const t = await this.services.settings.translator();
+    const icons = this.ctx.config.appDir ?? resolve(import.meta.dirname, '../../../app/public');
+    const manifest = {
+      $schema: 'https://developer.microsoft.com/json-schemas/teams/v1.17/MicrosoftTeams.schema.json',
+      manifestVersion: '1.17',
+      version: '1.0.0',
+      id: account.appId,
+      developer: {
+        name: 'Leaf Bot',
+        websiteUrl: 'https://www.leafbot.app',
+        privacyUrl: 'https://www.leafbot.app/privacy',
+        termsOfUseUrl: 'https://www.leafbot.app/privacy',
+      },
+      name: { short: 'Leaf Bot', full: 'Leaf Bot' },
+      description: { short: t('teams.appShort'), full: t('teams.appFull') },
+      icons: { color: 'color.png', outline: 'outline.png' },
+      accentColor: '#2A523B',
+      bots: [
+        {
+          botId: account.appId,
+          scopes: ['personal', 'team', 'groupChat'],
+          supportsFiles: false,
+          isNotificationOnly: false,
+        },
+      ],
+      permissions: ['identity', 'messageTeamMembers'],
+      validDomains: [],
+    };
+    const now = new Date();
+    return zip([
+      { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2)), modifiedAt: now },
+      { name: 'color.png', data: await readFile(join(icons, 'icon-192.png')), modifiedAt: now },
+      { name: 'outline.png', data: await readFile(join(icons, 'teams-outline.png')), modifiedAt: now },
+    ]);
+  }
+
   /** One person's link, and the code they can link with while one waits. */
   async link(userId: string): Promise<TeamsLink> {
     const row = await this.row();
@@ -281,14 +340,12 @@ export class TeamsChannel {
     const tenant = a.conversation?.tenantId ?? a.channelData?.tenant?.id;
     if (tenant !== account.tenantId) return;
     const t = await this.services.settings.translator();
-    const place: Place = { serviceUrl: a.serviceUrl, conversationId: conversation, user: from };
+    const place = placeOf(a);
     const reply = (text: string) => this.say(row, place, text);
-    if (a.conversation?.conversationType !== 'personal') {
-      await reply(t('teams.personalOnly'));
-      return;
-    }
     const person = await this.person(from);
+    // A press comes without a mention, in a group too.
     if (a.value && typeof a.value === 'object') return this.pressed(row, a, person, t);
+    if (!place.user) return this.inGroup(row, a, place, person, t);
     const text = teamsText(a.text);
     const code = /^(?:link|bağla)\s+([A-Za-z0-9]{6,32})$/i.exec(text)?.[1]?.toUpperCase();
     if (code) return this.linked(row, a, code, person, t);
@@ -334,15 +391,197 @@ export class TeamsChannel {
     }
   }
 
+  /**
+   * A message in a group chat or a channel thread. Only one that mentions the bot is for it (Teams
+   * sends no other unless the app may read the whole chat). The place is a team conversation of the
+   * bot named, or of the one that answered there last: a linked person writes as themselves, someone
+   * with no link as a guest, told once what linking adds.
+   */
+  private async inGroup(row: Row, a: TeamsActivity, place: Place, person: Person | null, t: T) {
+    const me = a.recipient?.id;
+    if (!me || !(a.entities ?? []).some((e) => e.type === 'mention' && e.mentioned?.id === me)) return;
+    const from = a.from!.id!;
+    const conversation = place.conversationId;
+    const reply = (text: string) => this.say(row, place, text);
+    const text = teamsText(a.text, me, a.entities);
+    // Someone linked whose account may no longer sign in is not answered, not even as a guest.
+    if (!person && (await this.linkedAccount(from))) return;
+    // A code written in a group is read by everyone there, so it links no one any more.
+    const typed = /^(?:link|bağla)\s+([A-Za-z0-9]{6,32})$/i.exec(text)?.[1]?.toUpperCase();
+    if (typed) {
+      this.codes.delete(typed);
+      return reply(t('teams.codeInGroup'));
+    }
+    const author = truncate((a.from?.name ?? '').trim(), 200) || from;
+    const asUser = person?.userId ?? row.userId;
+    // A linked person may name any bot they reach; someone with no link talks only with the bot
+    // chosen for Teams, as a bot shared with a few people is not theirs to pick.
+    const named = person ? namedBot(text, await this.reachable(person.userId)) : null;
+    const bound = person
+      ? await this.binding(conversation, named?.bot.id)
+      : row.botId
+        ? await this.binding(conversation, row.botId)
+        : null;
+    const botId = bound?.botId ?? named?.bot.id ?? row.botId;
+    if (!botId) return reply(t('slack.noBot'));
+    const bot = await this.usable(asUser, botId);
+    if (!bot) return reply(t('slack.notShared'));
+    // What a bot shared with nobody does is its owner's alone; a group is not that place.
+    if (!(await this.services.access.sharedWithAnyone(bot))) {
+      return reply(t('slack.botPrivate', { bot: bot.name }));
+    }
+    const words = named ? named.rest : text;
+    const files = (a.attachments ?? []).filter((f) => f.contentType && f.contentType !== 'text/html');
+    if (!words) {
+      if (files.length) await reply(t('teams.filesInApp'));
+      else if (named) await reply(t('slack.talkingTo', { bot: bot.name }));
+      return;
+    }
+    const teamId = a.channelData?.team?.id ?? null;
+    let threadId: string;
+    if (bound) {
+      threadId = bound.threadId;
+      if (bound.serviceUrl !== place.serviceUrl || bound.teamId !== teamId)
+        await this.ctx.db
+          .update(schema.teamsThreads)
+          .set({ serviceUrl: place.serviceUrl, teamId })
+          .where(eq(schema.teamsThreads.threadId, threadId));
+    } else {
+      const thread = await this.services.threads.create(bot.id, {
+        kind: 'team',
+        userId: null,
+        title: truncate(words.replace(/\s+/g, ' '), 60) || bot.name,
+      });
+      threadId = thread.id;
+      const inserted = await this.ctx.db
+        .insert(schema.teamsThreads)
+        .values({
+          threadId,
+          botId: bot.id,
+          conversationId: conversation,
+          serviceUrl: place.serviceUrl,
+          teamId,
+        })
+        .onConflictDoNothing()
+        .returning();
+      // Two first mentions at once: the conversation made first is the place's, and this one goes
+      // there too.
+      if (!inserted.length) {
+        await this.services.threads.remove(threadId).catch(() => {});
+        const first = await this.binding(conversation, bot.id);
+        if (!first) return;
+        threadId = first.threadId;
+      }
+    }
+    if (!person) {
+      const [first] = await this.ctx.db
+        .insert(schema.teamsGuests)
+        .values({ teamsUserId: from })
+        .onConflictDoNothing()
+        .returning();
+      if (first) await reply(t('teams.guestNote', { name: author }));
+    }
+    const busy = (await this.services.threads.state(threadId)) !== 'idle';
+    void this.post(row, place, { type: 'typing' }).catch(() => {});
+    try {
+      await this.services.inbox.send(threadId, {
+        text: files.length ? `${words}\n\n${t('teams.filesLeftOut')}` : words,
+        clientId: `teams:${conversation}:${a.id ?? newId()}`,
+        userId: asUser,
+        ...(!person && { author, guest: true }),
+        // Words of someone else than who asked wait their turn: they answer no card of theirs.
+        answers: !busy || (await this.askerIn(threadId))?.id === from,
+        props: { via: 'teams', teams: { author: from, name: author } },
+      });
+    } catch (err) {
+      console.warn('teams inbox', (err as Error).message);
+      await reply(t('channel.updateFailed'));
+    }
+  }
+
+  /**
+   * The team conversation of a group chat or channel thread: the named bot's, or with no name the
+   * one that answered there last.
+   */
+  private async binding(conversationId: string, botId?: string): Promise<Binding | null> {
+    const [row] = await this.ctx.db
+      .select()
+      .from(schema.teamsThreads)
+      .innerJoin(schema.threads, eq(schema.threads.id, schema.teamsThreads.threadId))
+      .where(
+        botId
+          ? and(eq(schema.teamsThreads.conversationId, conversationId), eq(schema.teamsThreads.botId, botId))
+          : eq(schema.teamsThreads.conversationId, conversationId),
+      )
+      .orderBy(desc(schema.threads.updatedAt))
+      .limit(1);
+    return row?.teams_threads ?? null;
+  }
+
+  /** Whether a team conversation is a Teams group chat or channel thread. */
+  async isTeamThread(threadId: string): Promise<boolean> {
+    const [bound] = await this.ctx.db
+      .select({ id: schema.teamsThreads.threadId })
+      .from(schema.teamsThreads)
+      .where(eq(schema.teamsThreads.threadId, threadId))
+      .limit(1);
+    return !!bound;
+  }
+
+  /** Who wrote the last words from Teams in a team conversation (of a turn, with `turnId`). */
+  private async askerIn(threadId: string, turnId?: string | null): Promise<TeamsMember | null> {
+    const [last] = await this.ctx.db
+      .select({ props: schema.messages.props })
+      .from(schema.messages)
+      .where(
+        and(
+          eq(schema.messages.threadId, threadId),
+          eq(schema.messages.role, 'user'),
+          ...(turnId ? [eq(schema.messages.turnId, turnId)] : []),
+        ),
+      )
+      .orderBy(desc(schema.messages.createdAt))
+      .limit(1);
+    const who = (last?.props as { teams?: { author?: unknown; name?: unknown } } | undefined)?.teams;
+    return typeof who?.author === 'string' && typeof who.name === 'string'
+      ? { id: who.author, name: who.name }
+      : null;
+  }
+
+  /** Whether this is the first message of the turn sent to Teams; the last turns are remembered. */
+  private firstOfTurn(turnId: string): boolean {
+    if (this.turnsSeen.has(turnId)) return false;
+    this.turnsSeen.add(turnId);
+    if (this.turnsSeen.size > 500) this.turnsSeen.delete(this.turnsSeen.values().next().value!);
+    return true;
+  }
+
+  /**
+   * A reply part with `@Name` of people in the group made Teams mentions, and the asker mentioned
+   * when given. Who is in it is asked of Teams only when the part names someone, and kept a while;
+   * when Teams does not tell, the names stay plain.
+   */
+  private async mentioning(row: Row, group: Binding, text: string, asker?: TeamsMember) {
+    let people: TeamsMember[] = [];
+    if (text.includes('@')) {
+      const of = group.teamId ?? group.conversationId;
+      const key = `${group.serviceUrl}|${of}`;
+      const kept = this.people.get(key);
+      if (kept && Date.now() - kept.at < MEMBERS_MS) people = kept.list;
+      else {
+        people = await this.api(row)
+          .members(group.serviceUrl, of)
+          .catch(() => kept?.list ?? []);
+        this.people.set(key, { at: Date.now(), list: people });
+      }
+    }
+    return teamsMentioned(text, people, asker);
+  }
+
   /** `link <code>` in a personal chat: the Teams account becomes the person's whose code it is. */
   private async linked(row: Row, a: TeamsActivity, code: string, person: Person | null, t: T) {
     const from = a.from!.id!;
-    const reply = (text: string) =>
-      this.say(
-        row,
-        { serviceUrl: a.serviceUrl!, conversationId: a.conversation!.id!, user: a.from!.id! },
-        text,
-      );
+    const reply = (text: string) => this.say(row, placeOf(a), text);
     const now = Date.now();
     const missed = this.misses.get(from);
     if (missed && missed.until > now && missed.count >= CODE_TRIES) {
@@ -376,16 +615,12 @@ export class TeamsChannel {
 
   /** A button of a step card: answered as the linked person, as in the app. */
   private async pressed(row: Row, a: TeamsActivity, person: Person | null, t: T) {
-    const reply = (text: string) =>
-      this.say(
-        row,
-        { serviceUrl: a.serviceUrl!, conversationId: a.conversation!.id!, user: a.from!.id! },
-        text,
-      );
+    const place = placeOf(a);
+    const reply = (text: string) => this.say(row, place, text);
     const data = (a.value as { choice?: unknown }).choice;
     const choice = typeof data === 'string' ? parseChoice(data) : null;
     if (!choice) return;
-    if (!person) return reply(t('teams.linkFirst'));
+    if (!person) return reply(t(place.user ? 'teams.linkFirst' : 'teams.linkInPersonal'));
     const card = await this.services.approvals.get(choice.approvalId).catch(() => null);
     if (!card || card.status !== 'pending') return reply(t('channel.cardClosed'));
     const thread = await this.services.threads.row(card.threadId).catch(() => null);
@@ -444,21 +679,35 @@ export class TeamsChannel {
     const row = await this.row();
     if (!row?.secret) return;
     const thread = await this.services.threads.row(m.threadId).catch(() => null);
-    if (!thread?.userId || thread.kind === 'team') return;
-    if (!(await lastWroteVia(this.ctx, thread.id, 'teams'))) return;
-    const [person] = await this.ctx.db
-      .select()
-      .from(schema.teamsPeople)
-      .where(eq(schema.teamsPeople.userId, thread.userId))
-      .limit(1);
-    if (!person?.serviceUrl || !person.conversationId) return;
+    if (!thread) return;
+    let where: Place;
+    // A group chat or channel thread: the reply tells whoever asked, and whoever it names.
+    let group: Binding | null = null;
+    if (thread.kind === 'team') {
+      [group = null] = await this.ctx.db
+        .select()
+        .from(schema.teamsThreads)
+        .where(eq(schema.teamsThreads.threadId, thread.id))
+        .limit(1);
+      if (!group) return;
+      where = { serviceUrl: group.serviceUrl, conversationId: group.conversationId };
+    } else {
+      if (!thread.userId) return;
+      if (!(await lastWroteVia(this.ctx, thread.id, 'teams'))) return;
+      const [person] = await this.ctx.db
+        .select()
+        .from(schema.teamsPeople)
+        .where(eq(schema.teamsPeople.userId, thread.userId))
+        .limit(1);
+      if (!person?.serviceUrl || !person.conversationId) return;
+      where = {
+        serviceUrl: person.serviceUrl,
+        conversationId: person.conversationId,
+        user: person.teamsUserId,
+      };
+    }
     const t = await this.services.settings.translator();
-    const where: Place = {
-      serviceUrl: person.serviceUrl,
-      conversationId: person.conversationId,
-      user: person.teamsUserId,
-    };
-    const ok = await this.sends.run(person.conversationId, async () => {
+    const ok = await this.sends.run(where.conversationId, async () => {
       if (m.role === 'approval') {
         const card = await this.services.approvals.get(String(m.props.approvalId)).catch(() => null);
         if (!card || card.status !== 'pending') return;
@@ -509,12 +758,20 @@ export class TeamsChannel {
         return;
       }
       if (m.author !== `bot:${thread.botId}`) return;
-      for (const part of teamsParts(m.text))
+      // Whoever asked is mentioned once a turn, not on each of its messages.
+      const asker =
+        group && m.turnId && this.firstOfTurn(m.turnId) ? await this.askerIn(thread.id, m.turnId) : null;
+      for (const [i, part] of teamsParts(m.text).entries()) {
+        const said = group
+          ? await this.mentioning(row, group, part, i === 0 ? (asker ?? undefined) : undefined)
+          : { text: part, entities: [] };
         await this.post(row, where, {
           type: 'message',
-          text: part,
+          text: said.text,
           textFormat: 'markdown',
+          ...(said.entities.length && { entities: said.entities }),
         });
+      }
       // Files stay in the app: sending them to Teams needs the bot to have OneDrive access.
       for (const f of messageFiles(m))
         await this.post(row, where, {
@@ -534,15 +791,16 @@ export class TeamsChannel {
   }
 
   /**
-   * Posts an activity into a personal chat, naming who it is from (the bot, as Teams addresses it),
-   * who it is for and which conversation, as the Bot Connector expects of a message a bot sends.
+   * Posts an activity into a conversation, naming who it is from (the bot, as Teams addresses it),
+   * in a personal chat who it is for, and which conversation, as the Bot Connector expects of a
+   * message a bot sends.
    */
   private post(row: Row, place: Place, activity: Record<string, unknown>): Promise<void> {
     const account = row.account as unknown as Account;
     return this.api(row).send(place.serviceUrl, place.conversationId, {
       ...activity,
       from: { id: `28:${account.appId}` },
-      recipient: { id: place.user },
+      ...(place.user && { recipient: { id: place.user } }),
       conversation: { id: place.conversationId },
     });
   }
@@ -593,6 +851,16 @@ export class TeamsChannel {
     return user && !user.disabledAt ? row : null;
   }
 
+  /** Whether a Teams account is linked to someone here, whether or not they may sign in. */
+  private async linkedAccount(teamsUserId: string): Promise<boolean> {
+    const [row] = await this.ctx.db
+      .select({ id: schema.teamsPeople.teamsUserId })
+      .from(schema.teamsPeople)
+      .where(eq(schema.teamsPeople.teamsUserId, teamsUserId))
+      .limit(1);
+    return !!row;
+  }
+
   /** The bots a person may talk with, not archived. */
   private async reachable(userId: string): Promise<Bot[]> {
     const ids = new Set(
@@ -619,4 +887,13 @@ export class TeamsChannel {
   private changed() {
     this.ctx.bus.refresh({ scope: 'channels' });
   }
+}
+
+/** Where an answer to an activity goes: its conversation, and the person when it is a personal chat. */
+function placeOf(a: TeamsActivity): Place {
+  return {
+    serviceUrl: a.serviceUrl!,
+    conversationId: a.conversation!.id!,
+    ...(a.conversation?.conversationType === 'personal' && { user: a.from!.id! }),
+  };
 }

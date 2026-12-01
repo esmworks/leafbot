@@ -29,11 +29,25 @@ export interface TeamsActivity {
   from?: { id?: string; name?: string; aadObjectId?: string };
   recipient?: { id?: string; name?: string };
   conversation?: { id?: string; conversationType?: string; tenantId?: string };
-  channelData?: { tenant?: { id?: string } };
+  channelData?: { tenant?: { id?: string }; team?: { id?: string } };
   text?: string;
+  /** Who the message mentions; each `text` is the `<at>…</at>` it stands for in the message. */
+  entities?: TeamsMention[];
   /** What an Adaptive Card's button sends back. */
   value?: unknown;
   attachments?: { contentType?: string; name?: string }[];
+}
+
+export interface TeamsMention {
+  type?: string;
+  text?: string;
+  mentioned?: { id?: string; name?: string };
+}
+
+/** Someone in a Teams conversation, as the Bot Connector lists them. */
+export interface TeamsMember {
+  id: string;
+  name: string;
 }
 
 export class TeamsError extends Error {
@@ -233,16 +247,56 @@ export class TeamsConnector {
     if (res.status === 401) this.token = null;
     if (!res.ok) throw new TeamsError(res.status, `http_${res.status}`);
   }
+
+  /** Who is in a conversation, or in a team when it is a team's id. */
+  async members(serviceUrl: string, conversationId: string): Promise<TeamsMember[]> {
+    const base = serviceAddress(serviceUrl);
+    if (!base) throw new TeamsError(400, 'service_url');
+    const url = `${base.href.replace(/\/+$/, '')}/v3/conversations/${encodeURIComponent(conversationId)}/members`;
+    const res = await this.http(url, {
+      headers: { authorization: `Bearer ${await this.bearer()}` },
+      signal: AbortSignal.timeout(WAIT_MS),
+      redirect: 'error',
+    });
+    if (res.status === 401) this.token = null;
+    if (!res.ok) throw new TeamsError(res.status, `http_${res.status}`);
+    const body = (await res.json().catch(() => [])) as unknown;
+    return (Array.isArray(body) ? body : [])
+      .map((m: { id?: unknown; name?: unknown }) => ({ id: m?.id, name: m?.name }))
+      .filter(
+        (m): m is TeamsMember => typeof m.id === 'string' && typeof m.name === 'string' && !!m.name.trim(),
+      );
+  }
 }
 
 const TAGS =
   /<\/?(?:p|div|span|b|i|u|s|strong|em|code|pre|ul|ol|li|a|img|h[1-6]|blockquote|table|thead|tbody|tr|td|th|strike|del|ins|sup|sub|hr)(?:\s+[\w-]+(?:="[^"]*"|='[^']*'|=[^\s>]+)?)*\s*\/?>/gi;
 
 /** What a person wrote in Teams, as plain text: mentions of the bot and markup taken out. */
-export function teamsText(raw: string | undefined): string {
+export function teamsText(raw: string | undefined, botId?: string, mentions?: TeamsMention[]): string {
+  // The bot's own mention goes; another one stays as the name it shows, so "greet <at>Ayşe</at>"
+  // still says whom. Without the mentions' list every mention goes, as in a personal chat.
+  // A mention's text may differ from the message's tag (`<at>@Ayşe</at>` for `<at>Ayşe</at>`), so
+  // it is also found by the name; one not found keeps the name the message shows.
+  const bare = (s: string) =>
+    s
+      .replace(/<\/?at>/gi, '')
+      .replace(/^@/, '')
+      .trim()
+      .toLocaleLowerCase();
+  const at = (tag: string, inner: string) => {
+    if (!botId || !mentions) return ' ';
+    const all = mentions.filter((e) => e.type === 'mention');
+    const m =
+      all.find((e) => e.text === tag) ??
+      all.find((e) => bare(e.text ?? '') === bare(inner) || bare(e.mentioned?.name ?? '') === bare(inner));
+    if (m?.mentioned?.id === botId) return ' ';
+    const name = (m?.mentioned?.name ?? inner).replace(/^@/, '').trim();
+    return name ? `@${name}` : ' ';
+  };
   return (
     (raw ?? '')
-      .replace(/<at>[^<]*<\/at>/gi, ' ')
+      .replace(/<at>([^<]*)<\/at>/gi, at)
       .replace(/<br\s*\/?>/gi, '\n')
       .replace(/<\/(?:p|div|li)>\s*<(?:p|div|li)(?:\s[^>]*)?>/gi, '\n')
       // Only the markup Teams puts around formatted text; anything else that looks like a tag is
@@ -273,4 +327,54 @@ export function teamsParts(text: string): string[] {
   }
   if (rest) out.push(rest);
   return out;
+}
+
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * A reply with `@Name` of someone in the conversation turned into a Teams mention, so they are
+ * told; the longest name is tried first, so "@Ayşe Yılmaz" is not taken for "@Ayşe". With `asker`,
+ * whoever asked is mentioned at the start unless the reply already names them.
+ */
+export function teamsMentioned(
+  text: string,
+  people: TeamsMember[],
+  asker?: TeamsMember,
+): { text: string; entities: TeamsMention[] } {
+  const entities = new Map<string, TeamsMention>();
+  const tag = (p: TeamsMember) => {
+    const at = `<at>${escapeHtml(p.name)}</at>`;
+    entities.set(p.id, { type: 'mention', text: at, mentioned: { id: p.id, name: p.name } });
+    return at;
+  };
+  const byName = new Map<string, TeamsMember>();
+  for (const p of [...people, ...(asker ? [asker] : [])])
+    if (p.name.trim()) byName.set(p.name.trim().toLocaleLowerCase(), p);
+  // The names as written, as a lowercased "İ" is two letters and would not match the text.
+  const names = [
+    ...new Set([...people, ...(asker ? [asker] : [])].map((p) => p.name.trim()).filter(Boolean)),
+  ].sort((a, b) => b.length - a.length);
+  let out = text;
+  if (names.length) {
+    // Only an @ that starts a word, so a mail address is left alone; code is left as written.
+    const re = new RegExp(`(?<=^|[\\s(\\[])@(${names.map(escapeRe).join('|')})(?![\\p{L}\\p{N}_])`, 'giu');
+    out = out
+      .split(/(```[\s\S]*?```|`[^`\n]*`)/)
+      .map((piece, i) =>
+        i % 2
+          ? piece
+          : piece.replace(re, (all, name: string) => {
+              const p = byName.get(name.toLocaleLowerCase());
+              return p ? tag(p) : all;
+            }),
+      )
+      .join('');
+  }
+  if (asker && !entities.has(asker.id)) {
+    // A reply that opens with a heading, a list, a quote, a table or code keeps it on its own line.
+    const block = /^\s*(?:#|[-*+]\s|>|\||```|\d+[.)]\s)/.test(out);
+    out = `${tag(asker)}${block ? '\n\n' : ' '}${out}`;
+  }
+  return { text: out, entities: [...entities.values()] };
 }

@@ -3879,7 +3879,7 @@ export const tr = {
   'teams.on': 'Bağlı',
   'teams.off': 'Bağlı değil',
   'teams.about':
-    "Microsoft 365 kuruluşunuzdaki kişiler bota Teams'te birebir sohbetten yazar ve adımlarını orada onaylar. Teams mesajları bu sunucuya gönderir; bu yüzden sunucunun herkese açık bir HTTPS adresi olmalı: kendi adresi ya da Leaf Bot hesabının verdiği adres.",
+    "Microsoft 365 kuruluşunuzdaki kişiler bota Teams'te birebir sohbetten yazar ve adımlarını orada onaylar. Teams uygulamasını yüklerseniz bot bir ekibe ya da grup sohbetine de eklenir; orada @ ile anıldığında ekip konuşması olarak cevap verir, hesabını bağlamamış kişilere de (yalnızca sohbet). Teams mesajları bu sunucuya gönderir; bu yüzden sunucunun herkese açık bir HTTPS adresi olmalı: kendi adresi ya da Leaf Bot hesabının verdiği adres.",
   'teams.endpoint': 'Mesajlaşma uç noktası',
   'teams.noEndpoint':
     "Sunucunun henüz herkese açık bir HTTPS adresi yok. Sunucuyu Leaf Bot hesabına bağla ya da LEAFBOT_PUBLIC_URL'yi Teams'in ulaşabileceği bir HTTPS adresine ayarla; uç nokta burada görünür.",
@@ -3894,6 +3894,9 @@ export const tr = {
   'teams.tenantId': 'App Tenant ID',
   'teams.secret': 'Gizli anahtar (client secret)',
   'teams.registered': 'Uygulama {appId} · Kiracı {tenantId}',
+  'teams.package': 'Teams uygulamasını indir',
+  'teams.packageHint':
+    'Botu bir ekibe ya da grup sohbetine eklemek için bu dosyayı Teams\'te Uygulamalar → Uygulamalarınızı yönetin → Uygulama yükleyin bölümünden yükleyin (kuruluşunuz özel uygulama yüklemeye izin vermeli). Sonra ekipte ya da sohbette "Uygulama ekle" ile ekleyin. Bot orada yalnızca @ ile anıldığı mesajları görür.',
   'teams.connected': 'Teams bağlandı',
   'teams.nobodyLinked':
     'Henüz kimse Teams hesabını bağlamadı. Herkes kendi hesabını Profil bölümünden bağlar.',
@@ -4174,6 +4177,7 @@ export const tr = {
   'memory.roomsHint': 'Bir kanalda ya da odada tutulan notlar yalnızca orada okunur.',
   'memory.place.slack': 'Slack kanalı {id}',
   'memory.place.discord': 'Discord kanalı {id}',
+  'memory.place.teams': 'Teams sohbeti {id}',
   'memory.place.room': 'Oda',
   'memory.place.roomNamed': 'Oda: {title}',
   'memory.place.unknown': 'Bilinmeyen yer',

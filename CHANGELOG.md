@@ -20,6 +20,12 @@ version is 0.x, a minor release may change the data format or the API; the serve
 - In a Slack thread, someone can ask the bot to show its answer in the channel too, to give a message's link, or to
   change or delete one of its answers there. Changing or deleting goes by the bot's permission level, and only the
   Slack copy changes.
+- The Teams bot works in group chats and channel threads: when @mentioned it answers in a team conversation of that
+  chat or thread, of the bot named or the one that answered there last. Its reply mentions whoever asked, and writing
+  `@` and someone's name mentions them too. A linked person writes as themselves; someone with no link gets an answer
+  as a guest who only talks with the bot, and is told once what linking adds. Link codes and card presses from
+  someone with no link are asked for in a personal chat. The Teams settings give the app to upload to the
+  organization, which adding the bot to a team or a group chat needs.
 - PagerDuty joins the apps a routine can start on, with its incidents triggered, escalated and resolved ready to
   pick, and each call checked against the signing secret PagerDuty made.
 - The bot sees what starts each of its routines besides the clock (a webhook, a mail, a table row, WhatsApp, Slack,

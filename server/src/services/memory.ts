@@ -183,8 +183,8 @@ export const decides = (
         : !!c.botId && reach.botIds.includes(c.botId);
 
 /**
- * Where a conversation is, for the notes about a place: a Slack or Discord channel (every thread
- * of the channel is in the same place), or a room. Null for the rest (a person's own chat, a
+ * Where a conversation is, for the notes about a place: a Slack or Discord channel, a Teams channel
+ * or group chat (every thread of the channel is in the same place), or a room. Null for the rest (a person's own chat, a
  * routine, a bot talking to a bot): they are in no place, so no place's notes reach them.
  */
 export async function placeOf(
@@ -204,7 +204,14 @@ export async function placeOf(
     .from(schema.discordThreads)
     .where(eq(schema.discordThreads.threadId, thread.id))
     .limit(1);
-  return discord ? `discord:${discord.channel}` : null;
+  if (discord) return `discord:${discord.channel}`;
+  const [teams] = await ctx.db
+    .select({ conversation: schema.teamsThreads.conversationId })
+    .from(schema.teamsThreads)
+    .where(eq(schema.teamsThreads.threadId, thread.id))
+    .limit(1);
+  // A channel thread's id is the channel's with the thread's first message after it.
+  return teams ? `teams:${teams.conversation.split(';')[0]}` : null;
 }
 
 /** The notes of one place; none for null (a conversation that is in no place). */
@@ -909,7 +916,7 @@ export class MemoryService {
     const places = new Set([...rooms, ...joined].map((r) => `room:${r.id}`));
     if (managesServer) {
       const apps = (col: typeof schema.memories.place | typeof schema.memoryChanges.place) =>
-        or(like(col, 'slack:%'), like(col, 'discord:%'))!;
+        or(like(col, 'slack:%'), like(col, 'discord:%'), like(col, 'teams:%'))!;
       const [notes, waiting] = await Promise.all([
         this.ctx.db
           .selectDistinct({ p: schema.memories.place })

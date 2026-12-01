@@ -2656,7 +2656,7 @@ export const de: Partial<Catalog<MessageKey>> = {
   'teams.on': 'Verbunden',
   'teams.off': 'Nicht verbunden',
   'teams.about':
-    'Personen in deiner Microsoft-365-Organisation schreiben dem Bot in einem Einzelchat in Teams und genehmigen dort seine Schritte. Teams sendet Nachrichten an diesen Server, daher braucht der Server eine öffentliche HTTPS-Adresse.',
+    'Personen in deiner Microsoft-365-Organisation schreiben dem Bot in einem Einzelchat in Teams und genehmigen dort seine Schritte. Mit der hochgeladenen Teams-App lässt sich der Bot auch einem Team oder Gruppenchat hinzufügen; dort antwortet er als Teamunterhaltung, wenn er per @ erwähnt wird, auch Personen ohne verknüpftes Konto (nur Chat). Teams sendet Nachrichten an diesen Server, daher braucht der Server eine öffentliche HTTPS-Adresse.',
   'teams.endpoint': 'Messaging-Endpunkt',
   'teams.noEndpoint':
     'Der Server hat noch keine öffentliche HTTPS-Adresse. Setze LEAFBOT_PUBLIC_URL auf eine HTTPS-Adresse, die Teams erreichen kann; der Endpunkt erscheint dann hier.',

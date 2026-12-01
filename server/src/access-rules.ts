@@ -499,6 +499,7 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'PUT /api/teams': 'admin',
   'PATCH /api/teams': 'admin',
   'DELETE /api/teams': 'admin',
+  'GET /api/teams/package': 'admin',
   'GET /api/teams/me': 'self',
   'POST /api/teams/me/code': 'self',
   'DELETE /api/teams/me': 'self',

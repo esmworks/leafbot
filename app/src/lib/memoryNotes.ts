@@ -54,6 +54,7 @@ export function placeLabel(
   if (!id) return t('memory.place.unknown');
   if (kind === 'slack') return t('memory.place.slack', { id });
   if (kind === 'discord') return t('memory.place.discord', { id });
+  if (kind === 'teams') return t('memory.place.teams', { id });
   if (kind === 'room') {
     const title = rooms.find((r) => r.id === id)?.title;
     return title ? t('memory.place.roomNamed', { title }) : t('memory.place.room');

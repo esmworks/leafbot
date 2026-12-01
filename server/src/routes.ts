@@ -3094,6 +3094,14 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.get('/api/teams/me', async (req) => s.teams.link(me(req).userId));
   app.post('/api/teams/me/code', async (req) => s.teams.newCode(me(req).userId));
   app.delete('/api/teams/me', async (req) => s.teams.unlink(me(req).userId));
+  // The Teams app to upload to the organization, so the bot can be added to teams and group chats.
+  app.get('/api/teams/package', async (_req, reply) => {
+    const data = await s.teams.appPackage();
+    reply.header('content-disposition', 'attachment; filename="leafbot-teams.zip"');
+    reply.header('x-content-type-options', 'nosniff');
+    reply.type('application/zip');
+    return reply.send(data);
+  });
   // What Teams delivers: no access key, each request carries the Bot Framework's signed token,
   // which the channel checks before it reads anything.
   app.post(TEAMS_PATH, { bodyLimit: TEAMS_BODY_MAX }, async (req, reply) => {

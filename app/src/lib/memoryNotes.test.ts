@@ -63,6 +63,7 @@ describe('yer adı', () => {
   it('kanalı ve odayı adlandırır', () => {
     expect(placeLabel('slack:C1', t)).toBe('Slack kanalı C1');
     expect(placeLabel('discord:99', t)).toBe('Discord kanalı 99');
+    expect(placeLabel('teams:19:abc@thread.v2', t)).toBe('Teams sohbeti 19:abc@thread.v2');
     expect(placeLabel('room:r1', t)).toBe('Oda');
     expect(placeLabel('room:r1', t, [{ id: 'r1', title: 'Plan' }])).toBe('Oda: Plan');
     expect(placeLabel(null, t)).toBe('Bilinmeyen yer');

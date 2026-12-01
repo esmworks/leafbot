@@ -378,6 +378,8 @@ export function endpoints(send: Transport, base = '') {
     teamsLink: () => http.get<TeamsLink>('/api/teams/me'),
     teamsCode: () => http.post<TeamsLink>('/api/teams/me/code', {}),
     teamsUnlink: () => http.del<TeamsLink>('/api/teams/me'),
+    /** The Teams app to upload, so the bot can be added to teams and group chats. */
+    teamsPackageUrl: () => `${base}/api/teams/package`,
     discord: () => http.get<DiscordStatus>('/api/discord'),
     connectDiscord: (b: DiscordConnect) => http.put<DiscordStatus>('/api/discord', b),
     updateDiscord: (b: DiscordUpdate) => http.patch<DiscordStatus>('/api/discord', b),

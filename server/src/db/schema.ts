@@ -1626,6 +1626,37 @@ export const teamsPeople = pgTable(
   (t) => [uniqueIndex('teams_people_user_uq').on(t.userId)],
 );
 
+/**
+ * Which Teams group chat or channel thread a team conversation is, and with which bot, so its
+ * replies and later mentions find each other. A group chat has no threads of its own, so it is one
+ * conversation per bot named there.
+ */
+export const teamsThreads = pgTable(
+  'teams_threads',
+  {
+    threadId: text('thread_id')
+      .primaryKey()
+      .references(() => threads.id, { onDelete: 'cascade' }),
+    botId: text('bot_id')
+      .notNull()
+      .references(() => bots.id, { onDelete: 'cascade' }),
+    /** Teams' id of the chat or the channel thread (`…;messageid=…`). */
+    conversationId: text('conversation_id').notNull(),
+    /** Where replies go: the service Teams named last. */
+    serviceUrl: text('service_url').notNull(),
+    /** The team a channel is in; who is in it is asked of the team. */
+    teamId: text('team_id'),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex('teams_threads_uq').on(t.conversationId, t.botId)],
+);
+
+/** A Teams account with no link that was told once, in a group, what linking adds. */
+export const teamsGuests = pgTable('teams_guests', {
+  teamsUserId: text('teams_user_id').primaryKey(),
+  createdAt: created(),
+});
+
 /** Which Slack thread a team conversation is, so its replies and later lines find each other. */
 export const slackThreads = pgTable(
   'slack_threads',

@@ -1584,6 +1584,7 @@ export class TurnManager {
     // A team conversation that is a Slack thread: known from the conversation itself, so the prompt
     // and the tool list are the same on every turn of it.
     const slackThread = thread.kind === 'team' && (await this.services.slack.isTeamThread(thread.id));
+    const teamsThread = thread.kind === 'team' && (await this.services.teams.isTeamThread(thread.id));
     // In a room every member keeps its own session, and its prompt is the room's new lines.
     const inRoom = thread.kind === 'room';
     // Only a turn the person's own message or emoji started has them there to answer a card. A
@@ -1737,6 +1738,7 @@ export class TurnManager {
       team: !own,
       // Known from the conversation itself, so it is the same on every turn of it.
       slack: slackThread,
+      teams: teamsThread,
       contact: contact?.role,
       skills,
       room: inRoom ? await this.services.rooms.context(thread.id, bot, settings.userName, t) : undefined,

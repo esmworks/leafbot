@@ -3926,7 +3926,7 @@ export const en: Catalog<MessageKey> = {
   'teams.on': 'Connected',
   'teams.off': 'Not connected',
   'teams.about':
-    'People in your Microsoft 365 organization write to the bot in a one-to-one Teams chat and approve its steps there. Teams sends messages to this server, so the server needs a public HTTPS address: its own, or the one its Leaf Bot account gives it.',
+    'People in your Microsoft 365 organization write to the bot in a one-to-one Teams chat and approve its steps there. Upload the Teams app and the bot can also be added to a team or a group chat; there it answers as a team conversation when @mentioned, people who have not linked their account too (chat only). Teams sends messages to this server, so the server needs a public HTTPS address: its own, or the one its Leaf Bot account gives it.',
   'teams.endpoint': 'Messaging endpoint',
   'teams.noEndpoint':
     'The server has no public HTTPS address yet. Connect it to your Leaf Bot account, or set LEAFBOT_PUBLIC_URL to an HTTPS address Teams can reach; the endpoint appears here.',
@@ -3941,6 +3941,9 @@ export const en: Catalog<MessageKey> = {
   'teams.tenantId': 'App Tenant ID',
   'teams.secret': 'Client secret',
   'teams.registered': 'App ID {appId} · Tenant {tenantId}',
+  'teams.package': 'Download the Teams app',
+  'teams.packageHint':
+    'To add the bot to a team or a group chat, upload this file in Teams under Apps → Manage your apps → Upload an app (your organization must allow custom apps). Then add it in the team or chat with "Add an app". There the bot sees only messages that @mention it.',
   'teams.connected': 'Teams connected',
   'teams.nobodyLinked': 'Nobody has linked their Teams account yet. Everyone links theirs under Profile.',
   'teams.disconnectConfirm': 'Disconnect Teams? The bot stays registered in Azure and people stay linked.',
@@ -4234,6 +4237,7 @@ export const en: Catalog<MessageKey> = {
   'memory.roomsHint': 'Notes kept in a channel or a room are read only there.',
   'memory.place.slack': 'Slack channel {id}',
   'memory.place.discord': 'Discord channel {id}',
+  'memory.place.teams': 'Teams chat {id}',
   'memory.place.room': 'Room',
   'memory.place.roomNamed': 'Room: {title}',
   'memory.place.unknown': 'Unknown place',

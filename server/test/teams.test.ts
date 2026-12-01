@@ -1,10 +1,19 @@
 import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { createServer as httpServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { inflateRawSync } from 'node:zlib';
 import type { Approval, Bot, Message, TeamsLink, TeamsStatus } from '@leafbot/shared';
 import { afterEach, describe, expect, it } from 'vitest';
+import { schema } from '../src/db';
+import { placeOf } from '../src/services/memory';
 import { TEAMS_PATH } from '../src/channels/teams';
-import { TeamsAuth, teamsParts, teamsText, type TeamsActivity } from '../src/channels/teams-api';
+import {
+  TeamsAuth,
+  teamsMentioned,
+  teamsParts,
+  teamsText,
+  type TeamsActivity,
+} from '../src/channels/teams-api';
 import { testServer, waitFor, type Person, type TestServer } from './helpers';
 
 const APP_ID = '11111111-2222-4333-8444-555555555555';
@@ -15,11 +24,17 @@ const SECRET = ['test', 'client', 'secret', '42'].join('-');
 const ISSUER = 'https://api.botframework.com';
 
 const keyPair = () => generateKeyPairSync('rsa', { modulusLength: 2048 });
+const NAMES: Record<string, string> = { '29:ayse': 'Ayşe S.', '29:mert': 'Mert Kaya' };
+/** The bot's mention, as Teams writes it in a group. */
+const BOT_AT = { type: 'mention', text: '<at>Leaf</at>', mentioned: { id: '28:bot', name: 'Leaf' } };
 
 /** Microsoft's sign-in service, the Bot Framework's keys and a Bot Connector, enough for one bot. */
 async function fakeMicrosoft(signing: { publicKey: KeyObject }, endorsements: string[] | null = ['msteams']) {
   const posts: { conversation: string; auth: string | undefined; body: Record<string, unknown> }[] = [];
   let keyReads = 0;
+  /** Who is in each conversation or team, as the Bot Connector lists them. */
+  const members = new Map<string, { id: string; name: string }[]>();
+  const memberReads: string[] = [];
   const read = async (req: IncomingMessage) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -45,6 +60,12 @@ async function fakeMicrosoft(signing: { publicKey: KeyObject }, endorsements: st
         expect(form.get('scope')).toBe('https://api.botframework.com/.default');
         return send(200, { access_token: 'connector-token', expires_in: 3600 });
       }
+      const list = /^\/svc\/v3\/conversations\/([^/]+)\/members$/.exec(url.pathname);
+      if (list && req.method === 'GET') {
+        const id = decodeURIComponent(list[1]!);
+        memberReads.push(id);
+        return members.has(id) ? send(200, members.get(id)) : send(404, {});
+      }
       const m = /^\/svc\/v3\/conversations\/([^/]+)\/activities$/.exec(url.pathname);
       if (m && req.method === 'POST') {
         posts.push({
@@ -63,11 +84,32 @@ async function fakeMicrosoft(signing: { publicKey: KeyObject }, endorsements: st
     base,
     serviceUrl: `${base}/svc/`,
     posts,
+    members,
+    memberReads,
     keyReads: () => keyReads,
     texts: (conversation: string) =>
       posts.filter((p) => p.conversation === conversation && p.body.type === 'message'),
     close: () => new Promise<void>((r) => server.close(() => r())),
   };
+}
+
+/** The files of an archive, read through its central directory. */
+function unzip(buf: Buffer): Record<string, Buffer> {
+  const end = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  let at = buf.readUInt32LE(end + 16);
+  const out: Record<string, Buffer> = {};
+  for (let i = buf.readUInt16LE(end + 10); i > 0; i--) {
+    const method = buf.readUInt16LE(at + 10);
+    const size = buf.readUInt32LE(at + 20);
+    const nameLen = buf.readUInt16LE(at + 28);
+    const local = buf.readUInt32LE(at + 42);
+    const name = buf.subarray(at + 46, at + 46 + nameLen).toString('utf8');
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const body = buf.subarray(start, start + size);
+    out[name] = method === 8 ? inflateRawSync(body) : Buffer.from(body);
+    at += 46 + nameLen + buf.readUInt16LE(at + 30) + buf.readUInt16LE(at + 32);
+  }
+  return out;
 }
 
 const enc = (x: unknown) => Buffer.from(JSON.stringify(x)).toString('base64url');
@@ -189,10 +231,46 @@ describe('Teams sign-in check', () => {
     );
     expect(teamsText('<p>bir</p><p>iki</p>')).toBe('bir\niki');
     expect(teamsText('a<b && c>d')).toBe('a<b && c>d');
+    // In a group the bot's own mention goes and another stays as a name, also when the mention's
+    // text is not the message's tag.
+    const bot = { type: 'mention', text: '<at>Leaf</at>', mentioned: { id: '28:bot', name: 'Leaf' } };
+    const ayse = { type: 'mention', text: '<at>@Ayşe S.</at>', mentioned: { id: '29:a', name: 'Ayşe S.' } };
+    expect(teamsText('<at>Leaf</at> <at>Ayşe S.</at> selamla', '28:bot', [bot, ayse])).toBe(
+      '@Ayşe S. selamla',
+    );
+    expect(teamsText('<at>Leaf</at> <at>Mert</at> ara', '28:bot', [bot])).toBe('@Mert ara');
     const long = `${'a'.repeat(15_000)}\n${'b'.repeat(15_000)}`;
     const parts = teamsParts(long);
     expect(parts).toHaveLength(2);
     expect(parts.join('\n')).toBe(long);
+  });
+});
+
+describe('Teams mentions in a reply', () => {
+  const ibo = { id: '29:i', name: 'İbrahim Öz' };
+  const ali = { id: '29:a', name: 'Ali' };
+  const at = (p: { id: string; name: string }) => ({
+    type: 'mention',
+    text: `<at>${p.name}</at>`,
+    mentioned: p,
+  });
+
+  it('mentions a name written with @, the longest first, and not in a mail address or code', () => {
+    const r = teamsMentioned('@İbrahim Öz ve @Ali: ali@örnek.com yaz, `@Ali` kalsın', [ali, ibo]);
+    expect(r.text).toBe('<at>İbrahim Öz</at> ve <at>Ali</at>: ali@örnek.com yaz, `@Ali` kalsın');
+    expect(r.entities).toEqual([at(ibo), at(ali)]);
+    // Someone not in the chat stays plain.
+    expect(teamsMentioned('@Veli bak', [ali]).text).toBe('@Veli bak');
+  });
+
+  it('mentions whoever asked once, on its own line before a heading or a list', () => {
+    expect(teamsMentioned('Tamam.', [], ali).text).toBe('<at>Ali</at> Tamam.');
+    expect(teamsMentioned('Tamam, @Ali.', [], ali).text).toBe('Tamam, <at>Ali</at>.');
+    expect(teamsMentioned('## Özet\n- bir', [], ali).text).toBe('<at>Ali</at>\n\n## Özet\n- bir');
+    expect(teamsMentioned('<b>', [], { id: '29:x', name: 'A<B' })).toEqual({
+      text: '<at>A&lt;B</at> <b>',
+      entities: [{ type: 'mention', text: '<at>A&lt;B</at>', mentioned: { id: '29:x', name: 'A<B' } }],
+    });
   });
 });
 
@@ -227,22 +305,34 @@ describe('Teams channel', () => {
   const deliver = async (
     from: string,
     text: string,
-    opts: { auth?: string | null; tenant?: string; type?: string; value?: unknown; id?: string } = {},
+    opts: {
+      auth?: string | null;
+      tenant?: string;
+      type?: string;
+      value?: unknown;
+      id?: string;
+      /** The group chat or channel thread it is written in. */
+      conversation?: string;
+      team?: string;
+      entities?: TeamsActivity['entities'];
+    } = {},
   ) => {
     const activity = {
       type: 'message',
       id: opts.id ?? `m${++n}`,
       channelId: 'msteams',
       serviceUrl: ms.serviceUrl,
-      from: { id: from, name: from === '29:ayse' ? 'Ayşe S.' : from },
+      from: { id: from, name: NAMES[from] ?? from },
       recipient: { id: '28:bot', name: 'Leaf' },
       conversation: {
-        id: `a:${from}`,
+        id: opts.conversation ?? `a:${from}`,
         conversationType: opts.type ?? 'personal',
         tenantId: opts.tenant ?? TENANT,
       },
       text,
       ...(opts.value !== undefined && { value: opts.value }),
+      ...(opts.entities && { entities: opts.entities }),
+      ...(opts.team && { channelData: { team: { id: opts.team } } }),
     };
     const headers: Record<string, string> = { host: 'localhost', 'content-type': 'application/json' };
     const auth = opts.auth === undefined ? token(keys.privateKey, ms.serviceUrl) : opts.auth;
@@ -326,8 +416,9 @@ describe('Teams channel', () => {
     await deliver('29:ayse', `link ${code}`, { tenant: OTHER_TENANT });
     expect(ms.posts).toHaveLength(0);
     expect((await ayse.api<TeamsLink>('GET', '/api/teams/me')).body.linked).toBeNull();
-    await deliver('29:ayse', 'selam', { type: 'channel' });
-    await said('29:ayse', 'birebir');
+    // In a group, a message that does not mention the bot is not for it.
+    await deliver('29:ayse', 'selam', { type: 'groupChat', conversation: '19:grup@thread.v2' });
+    expect(ms.posts).toHaveLength(0);
     expect(t.engine.requests).toHaveLength(0);
   });
 
@@ -400,5 +491,151 @@ describe('Teams channel', () => {
     await t.api('DELETE', '/api/teams');
     expect((await t.api<TeamsStatus>('GET', '/api/teams')).body.connected).toBe(false);
     expect(await deliver('29:ayse', 'selam')).toBe(404);
+  });
+
+  const linkAyse = async () => {
+    const { code } = (await ayse.api<TeamsLink>('POST', '/api/teams/me/code')).body;
+    await deliver('29:ayse', `link ${code}`);
+    await said('29:ayse', 'Bağlandın');
+  };
+  const inGroup = (conv: string, has: string) =>
+    waitFor(async () => ms.texts(conv).find((p) => String(p.body.text ?? '').includes(has)));
+
+  it('answers a mention in a group chat, a guest too, and tells a guest once what linking adds', async () => {
+    const bot = await setUp();
+    const conv = '19:grup@thread.v2';
+    const group = { type: 'groupChat', conversation: conv, entities: [BOT_AT] };
+    await deliver('29:mert', '<at>Leaf</at> raporu özetle', group);
+    await t.services.turns.idle();
+    const note = await inGroup(conv, 'bağlı değil');
+    // A group message names no one person it is for.
+    expect(note.body).not.toHaveProperty('recipient');
+    const reply = await waitFor(async () => ms.texts(conv).find((p) => p.body.textFormat === 'markdown'));
+    // The reply tells whoever asked.
+    expect(String(reply.body.text)).toMatch(/^<at>Mert Kaya<\/at> /);
+    expect(reply.body.entities).toEqual([
+      { type: 'mention', text: '<at>Mert Kaya</at>', mentioned: { id: '29:mert', name: 'Mert Kaya' } },
+    ]);
+    const bound = await t.services.ctx.db.select().from(schema.teamsThreads);
+    expect(bound).toEqual([expect.objectContaining({ conversationId: conv, botId: bot.id })]);
+    const msgs = await t.messages(bound[0]!.threadId);
+    expect(msgs.find((m) => m.role === 'user')).toMatchObject({
+      text: 'raporu özetle',
+      props: { via: 'teams', teams: { author: '29:mert', name: 'Mert Kaya' } },
+    });
+    expect(t.engine.requests[0]!.systemPrompt).toContain('## Teams');
+    // Someone with no link only talks with the bot.
+    expect((await t.services.ctx.db.query.turns.findFirst())?.guest).toBe(true);
+
+    // The next mention goes on in the same conversation, without the note again.
+    await deliver('29:mert', '<at>Leaf</at> bir de tabloyu', group);
+    await t.services.turns.idle();
+    await waitFor(async () =>
+      ms.texts(conv).filter((p) => p.body.textFormat === 'markdown').length === 2 ? true : undefined,
+    );
+    expect(ms.texts(conv).filter((p) => String(p.body.text ?? '').includes('bağlı değil'))).toHaveLength(1);
+    expect(await t.services.ctx.db.select().from(schema.teamsThreads)).toHaveLength(1);
+    expect(t.engine.requests).toHaveLength(2);
+  });
+
+  it('a linked person writes as themselves in a channel thread, and the reply mentions whom it names', async () => {
+    await setUp();
+    await linkAyse();
+    const conv = '19:kanal@thread.tacv2;messageid=1700000000000';
+    const team = '19:ekip@thread.tacv2';
+    ms.members.set(team, [
+      { id: '29:ayse', name: 'Ayşe S.' },
+      { id: '29:mert', name: 'Mert Kaya' },
+    ]);
+    const mert = {
+      type: 'mention',
+      text: '<at>Mert Kaya</at>',
+      mentioned: { id: '29:mert', name: 'Mert Kaya' },
+    };
+    await deliver('29:ayse', '<at>Leaf</at> <at>Mert Kaya</at> için not al', {
+      type: 'channel',
+      conversation: conv,
+      team,
+      entities: [BOT_AT, mert],
+    });
+    await t.services.turns.idle();
+    const reply = await waitFor(async () => ms.texts(conv).find((p) => p.body.textFormat === 'markdown'));
+    // The words keep whom they name, and the reply mentions them and whoever asked.
+    expect(String(reply.body.text)).toContain('<at>Mert Kaya</at> için not al');
+    expect(String(reply.body.text)).toMatch(/^<at>Ayşe S\.<\/at> /);
+    expect(reply.body.entities).toEqual(
+      expect.arrayContaining([
+        mert,
+        { type: 'mention', text: '<at>Ayşe S.</at>', mentioned: { id: '29:ayse', name: 'Ayşe S.' } },
+      ]),
+    );
+    // Who is in a channel is asked of its team.
+    expect(ms.memberReads).toEqual([team]);
+    expect(ms.texts(conv).some((p) => String(p.body.text ?? '').includes('bağlı değil'))).toBe(false);
+    const turn = await t.services.ctx.db.query.turns.findFirst();
+    expect(turn).toMatchObject({ guest: false, userId: ayse.id });
+    // Every thread of the channel is one place for the notes about it.
+    expect(await placeOf(t.services.ctx, { id: turn!.threadId, kind: 'team' })).toBe(
+      'teams:19:kanal@thread.tacv2',
+    );
+  });
+
+  it('in a group, a private bot does not answer, and a link code or a card press needs a personal chat', async () => {
+    const shared = await setUp();
+    const conv = '19:grup@thread.v2';
+    const group = { type: 'groupChat', conversation: conv, entities: [BOT_AT] };
+    // A code written in the group is read by all there: it links no one after.
+    const { code } = (await ayse.api<TeamsLink>('POST', '/api/teams/me/code')).body;
+    await deliver('29:ayse', `<at>Leaf</at> link ${code}`, group);
+    await inGroup(conv, 'artık geçmiyor');
+    await deliver('29:mert', `link ${code}`);
+    await said('29:mert', 'geçersiz');
+    expect((await ayse.api<TeamsLink>('GET', '/api/teams/me')).body.linked).toBeNull();
+    await deliver('29:mert', '', { type: 'groupChat', conversation: conv, value: { choice: 'a:x:y' } });
+
+    const mine = await t.bot({ name: 'Benim' });
+    await t.api('PATCH', '/api/teams', { botId: mine.id });
+    await deliver('29:ayse', '<at>Leaf</at> selam', { ...group, conversation: '19:baska@thread.v2' });
+    await inGroup('19:baska@thread.v2', 'kimseyle paylaşılmamış');
+    expect(t.engine.requests).toHaveLength(0);
+    expect(await t.services.ctx.db.select().from(schema.teamsThreads)).toHaveLength(0);
+    await t.api('PATCH', '/api/teams', { botId: shared.id });
+  });
+
+  it('does not answer someone linked whose account may no longer sign in, not even as a guest', async () => {
+    await setUp();
+    await linkAyse();
+    await t.api('PATCH', `/api/people/${ayse.id}`, { disabled: true });
+    const conv = '19:grup@thread.v2';
+    await deliver('29:ayse', '<at>Leaf</at> selam', {
+      type: 'groupChat',
+      conversation: conv,
+      entities: [BOT_AT],
+    });
+    await t.services.turns.idle();
+    expect(ms.texts(conv)).toHaveLength(0);
+    expect(t.engine.requests).toHaveLength(0);
+  });
+
+  it('gives the Teams app to upload, with the registration and both icons', async () => {
+    await setUp();
+    expect((await ayse.api('GET', '/api/teams/package')).status).toBe(403);
+    const res = await t.app.inject({
+      method: 'GET',
+      url: '/api/teams/package',
+      headers: { host: 'localhost', authorization: `Bearer ${t.accessKey}` },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('application/zip');
+    const files = unzip(res.rawPayload);
+    expect(Object.keys(files).sort()).toEqual(['color.png', 'manifest.json', 'outline.png']);
+    const manifest = JSON.parse(files['manifest.json']!.toString()) as {
+      id: string;
+      bots: { botId: string; scopes: string[] }[];
+    };
+    expect(manifest.id).toBe(APP_ID);
+    expect(manifest.bots).toEqual([
+      expect.objectContaining({ botId: APP_ID, scopes: ['personal', 'team', 'groupChat'] }),
+    ]);
   });
 });
