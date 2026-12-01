@@ -14,8 +14,10 @@ import {
   type TurnEvent,
 } from '@leafbot/shared';
 import {
+  HOST_PUSH_MAX_BYTES,
   HOST_PUSH_MAX_DEVICES,
   HOST_PUSH_MAX_USERS,
+  SEALED_NOTICE_MAX,
   Id as AccountId,
   PushDeviceId,
   type HostPush,
@@ -38,12 +40,22 @@ import {
   type ApnsCredentials,
   type ApnsTransport,
 } from './apns';
+import { sealNotice } from './push-seal';
 import type { VaultService } from './vault';
 import { OWNER_ID } from '../users';
 
 const KEY = 'secret.apns';
 /** Long replies are cut; the phone shows only the first lines anyway. */
 const BODY_MAX = 240;
+/** The longest bot name a sealed notice carries. */
+const TITLE_MAX = 64;
+/** A request's body without its people and phones: the kind, the ids and the JSON around them. */
+const BATCH_BASE_BYTES = 300;
+
+/** What a phone's sealing key is bound to in the vault, so it cannot be moved to another phone's row. */
+function sealBinding(token: string): string[] {
+  return ['push-seal', token.toLowerCase()];
+}
 
 /** Apple ends a Live Activity after eight hours; one kept longer here could only be refused. */
 const ACTIVITY_LIFE_MS = 8 * 60 * 60 * 1000;
@@ -151,6 +163,8 @@ export class PushService {
       // An update without the list keeps the one the server has counted up meanwhile.
       ...(input.unread ? { unread: [...new Set(input.unread)] } : {}),
       sessionId: sessionToken ? hashSession(sessionToken) : null,
+      // An app that sends no key cannot open a sealed notice, so one kept from before is dropped.
+      sealKey: input.sealKey ? this.vault.seal(input.sealKey, sealBinding(input.token)) : null,
       updatedAt: new Date(),
     };
     await this.ctx.db
@@ -194,8 +208,9 @@ export class PushService {
    * tried again for a while. The service makes the words itself; nothing a bot wrote is sent.
    */
   private async viaAccount(
-    devices: readonly Pick<Device, 'token' | 'platform' | 'userId'>[],
+    devices: readonly Device[],
     route: Pick<HostPush, 'kind' | 'botId' | 'threadId'>,
+    wordsOf?: (d: Device) => Promise<{ title: string; body: string }>,
   ): Promise<Map<string, number>> {
     const reached = new Map<string, number>();
     const account = this.account;
@@ -214,13 +229,17 @@ export class PushService {
           accountOf.set(l.userId, l.accountUserId);
         }
       }
-      // Each account's phones, by the id the service knows them by.
+      // Each account's phones, by the id the service knows them by, and the words sealed for each
+      // phone that gave a key: the service only passes them on.
       const phones = new Map<string, Set<string>>();
+      const sealed = new Map<string, string>();
       for (const d of devices) {
         const accountId = accountOf.get(d.userId);
         const id = pushDeviceId(d);
         if (!accountId || !id) continue;
         phones.set(accountId, (phones.get(accountId) ?? new Set()).add(id));
+        const words = d.sealKey && wordsOf ? this.sealFor(d, await wordsOf(d)) : null;
+        if (words) sealed.set(id, words);
       }
       // Ids only so a tap opens the conversation; one the service would not take is left out.
       const ids = {
@@ -229,12 +248,14 @@ export class PushService {
           ? { threadId: route.threadId }
           : {}),
       };
-      for (const batch of pushBatches(phones)) {
+      for (const batch of pushBatches(phones, (id) => sealed.get(id)?.length ?? 0)) {
+        const mine = batch.devices.filter((id) => sealed.has(id));
         const res = await account.push({
           users: batch.users,
           devices: batch.devices,
           kind: route.kind,
           ...ids,
+          ...(mine.length ? { sealed: Object.fromEntries(mine.map((id) => [id, sealed.get(id)!])) } : {}),
         });
         if (!res || !res.configured) {
           this.accountPausedUntil = Date.now() + (res ? ACCOUNT_UNCONFIGURED_MS : ACCOUNT_FAILED_MS);
@@ -271,6 +292,7 @@ export class PushService {
     const reached = await this.viaAccount(
       devices.filter((d) => !ownKey || android.has(d.userId)),
       route,
+      async (d) => alertOf(d),
     );
     await Promise.all(
       devices.map(async (d) => {
@@ -624,6 +646,23 @@ export class PushService {
     return row?.unread ? row.unread.length : null;
   }
 
+  /**
+   * The words of a notice sealed with the key the phone gave this server, or null without one (or
+   * when it cannot be read, as with a data folder restored without its vault key). The name is cut
+   * to fit, and a body that would not fit is left to the service's own words.
+   */
+  private sealFor(d: Device, words: { title: string; body: string }): string | null {
+    if (!d.sealKey) return null;
+    try {
+      const key = Buffer.from(this.vault.open(d.sealKey, sealBinding(d.token)), 'base64url');
+      const title = words.title.length > TITLE_MAX ? `${words.title.slice(0, TITLE_MAX - 1)}…` : words.title;
+      const out = sealNotice(key, { title, body: words.body });
+      return out.length <= SEALED_NOTICE_MAX ? out : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Who has the bot muted now, on all their devices. */
   private async mutedBy(botId: string, now = new Date()): Promise<Set<string>> {
     const rows = await this.ctx.db
@@ -776,22 +815,37 @@ export function pushDeviceId(d: { token: string; platform: string }): string | n
 
 /**
  * The people and their phones in requests the account service takes: at most `HOST_PUSH_MAX_USERS`
- * people and `HOST_PUSH_MAX_DEVICES` phones each, a person's phones never split over two.
+ * people, `HOST_PUSH_MAX_DEVICES` phones and about `HOST_PUSH_MAX_BYTES` each (a phone's id with
+ * its sealed words, `sealedLength` long), a person's phones never split over two.
  */
-export function pushBatches(phones: Map<string, Set<string>>): { users: string[]; devices: string[] }[] {
+export function pushBatches(
+  phones: Map<string, Set<string>>,
+  sealedLength: (deviceId: string) => number = () => 0,
+): { users: string[]; devices: string[] }[] {
   const out: { users: string[]; devices: string[] }[] = [];
   let cur = { users: [] as string[], devices: [] as string[] };
+  let bytes = BATCH_BASE_BYTES;
   for (const [user, set] of phones) {
     const mine = [...set].slice(0, HOST_PUSH_MAX_DEVICES);
+    const size =
+      user.length +
+      4 +
+      mine.reduce(
+        (n, id) => n + id.length + 4 + (sealedLength(id) ? id.length + 6 + sealedLength(id) : 0),
+        0,
+      );
     if (
       cur.users.length >= HOST_PUSH_MAX_USERS ||
-      (cur.users.length && cur.devices.length + mine.length > HOST_PUSH_MAX_DEVICES)
+      (cur.users.length &&
+        (cur.devices.length + mine.length > HOST_PUSH_MAX_DEVICES || bytes + size > HOST_PUSH_MAX_BYTES))
     ) {
       out.push(cur);
       cur = { users: [], devices: [] };
+      bytes = BATCH_BASE_BYTES;
     }
     cur.users.push(user);
     cur.devices.push(...mine);
+    bytes += size;
   }
   if (cur.users.length) out.push(cur);
   return out;

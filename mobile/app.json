@@ -3,7 +3,7 @@
     "name": "Leaf Bot",
     "slug": "leafbot",
     "scheme": "leafbot",
-    "version": "0.10.0",
+    "version": "0.11.0",
     "platforms": ["ios", "android"],
     "orientation": "default",
     "icon": "./assets/icon.png",
@@ -106,7 +106,8 @@
           "enablePushNotifications": true,
           "frequentUpdates": false
         }
-      ]
+      ],
+      ["./plugins/notice-opener/withNoticeOpener.cjs", { "groupIdentifier": "group.com.esmworks.leafbot" }]
     ],
     "experiments": {
       "typedRoutes": true

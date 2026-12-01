@@ -1179,6 +1179,12 @@ export const pushDevices = pgTable('push_devices', {
    * the app's icon. Null for an app that keeps no such number; it is then sent none.
    */
   unread: jsonb('unread').$type<string[]>(),
+  /**
+   * The key the phone made for this server, sealed with the vault key: a notice sent through the
+   * account service carries the bot's name and words sealed with it. Null for an app that cannot
+   * open such a notice.
+   */
+  sealKey: text('seal_key'),
   createdAt: created(),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });

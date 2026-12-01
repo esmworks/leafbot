@@ -1,4 +1,11 @@
-import { createHash, createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
+import {
+  createDecipheriv,
+  createHash,
+  createPublicKey,
+  generateKeyPairSync,
+  randomBytes,
+  verify,
+} from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { HostPush, HostPushResult } from '@leafbot/shared/account';
 import { schema } from '../src/db';
@@ -13,6 +20,16 @@ const APNS = { teamId: 'TEAM123456', keyId: 'KEY1234567', bundleId: 'com.leafbot
 const TOKEN = 'ab'.repeat(32);
 /** How the account service knows an iPhone: the SHA-256 of its token. */
 const PHONE_ID = createHash('sha256').update(TOKEN).digest('hex');
+
+/** Opens a sealed notice as the phone does: version byte, 12-byte nonce, ciphertext, 16-byte tag. */
+function openNotice(key: Buffer, sealed: string): unknown {
+  const raw = Buffer.from(sealed, 'base64url');
+  expect(raw[0]).toBe(1);
+  const d = createDecipheriv('aes-256-gcm', key, raw.subarray(1, 13));
+  d.setAAD(raw.subarray(0, 1));
+  d.setAuthTag(raw.subarray(raw.length - 16));
+  return JSON.parse(Buffer.concat([d.update(raw.subarray(13, raw.length - 16)), d.final()]).toString('utf8'));
+}
 
 describe('telefon bildirimleri', () => {
   let t: TestServer;
@@ -320,6 +337,29 @@ describe('telefon bildirimleri', () => {
       expect(sent).toHaveLength(0);
     });
 
+    it('anahtar veren telefona botun adını ve sözlerini yalnız onun açabileceği biçimde mühürler', async () => {
+      const bot = await t.bot({ name: 'Paşa' });
+      const key = randomBytes(32);
+      await device({ sealKey: key.toString('base64url') });
+      await t.services.push.notice({
+        kind: 'needsYou',
+        botId: bot.id,
+        threadId: bot.id,
+        text: 'Termin maili hazır',
+      });
+      const sealed = asked[0]!.sealed![PHONE_ID]!;
+      expect(sealed).not.toContain('Termin');
+      expect(openNotice(key, sealed)).toEqual({ t: 'Paşa seni bekliyor', b: 'Termin maili hazır' });
+      // Kept sealed with the vault key, not as the phone sent it.
+      const [row] = await t.db.db.select().from(schema.pushDevices);
+      expect(row!.sealKey).not.toContain(key.toString('base64url'));
+
+      // An app that sends no key cannot open one: the next notice carries none.
+      await device();
+      await t.services.push.notice({ kind: 'reply', botId: bot.id, threadId: bot.id, text: 'Bitti' });
+      expect(asked[1]!.sealed).toBeUndefined();
+    });
+
     it('hesap servisine yalnızca bu bildirimi isteyen telefonları söyler', async () => {
       const bot = await t.bot();
       const android = 'ef'.repeat(32);
@@ -450,5 +490,14 @@ describe('hesap servisine giden istekler', () => {
     expect(batches.flatMap((b) => b.users)).toHaveLength(61);
     const withMany = batches.find((b) => b.users.includes('many'))!;
     expect(withMany.devices.filter((d) => d.startsWith('m'))).toHaveLength(450);
+  });
+
+  it('mühürlü bildirimleri hesap servisinin alacağı büyüklükte paketlere böler', () => {
+    const phones = new Map<string, Set<string>>();
+    for (let i = 0; i < 30; i++) phones.set(`user-${i}`, new Set(['a'.repeat(63) + (i % 10)]));
+    const batches = pushBatches(phones, () => 1000);
+    expect(batches.length).toBeGreaterThan(2);
+    expect(batches.flatMap((b) => b.users)).toHaveLength(30);
+    expect(batches.every((b) => b.users.length * (1000 + 64 * 2 + 30) < 12 * 1024)).toBe(true);
   });
 });

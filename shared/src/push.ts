@@ -32,6 +32,15 @@ export const PushDeviceSet = z.object({
    * Left out by an app that keeps no such number, and while the phone has not read its list yet.
    */
   unread: z.array(Id).max(1000).optional(),
+  /**
+   * A 32-byte key (base64url) this phone made for this server, so a notice sent through the account
+   * service carries the bot's name and words sealed for this phone alone. Given only by an app that
+   * can open such a notice while closed; without it the phone gets the service's own words.
+   */
+  sealKey: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43}$/)
+    .optional(),
 });
 export type PushDeviceSet = z.infer<typeof PushDeviceSet>;
 
