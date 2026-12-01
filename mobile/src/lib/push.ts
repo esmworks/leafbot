@@ -225,23 +225,24 @@ export function usePush(origin: string | null, signedIn: boolean) {
     void Notifications.setBadgeCountAsync(count).catch(() => undefined);
   }, [unreadKey]);
 
-  // The key the server seals notices for this phone with, when this build can open them; undefined
-  // while it is read.
-  const [noticeKey, setNoticeKey] = useState<string | null | undefined>(undefined);
+  // The key the server seals notices for this phone with, when this build can open them, with the
+  // server it is for: one read for another server is never sent to this one.
+  const [noticeKey, setNoticeKey] = useState<{ origin: string; key: string | null } | null>(null);
   useEffect(() => {
     if (!active || !origin) return;
     let gone = false;
     void noticeKeyFor(origin).then((key) => {
-      if (!gone) setNoticeKey(key);
+      if (!gone) setNoticeKey({ origin, key });
     });
     return () => {
       gone = true;
     };
   }, [active, origin]);
+  const sealKey = noticeKey?.origin === origin ? noticeKey.key : undefined;
 
   // A choice changed on this phone reaches the server at once, and so does a bot read here.
   useEffect(() => {
-    if (!active || !token || !levelLoaded || !mutesLoaded || noticeKey === undefined) return;
+    if (!active || !token || !levelLoaded || !mutesLoaded || sealKey === undefined) return;
     const ids = unreadKey === undefined ? undefined : unreadKey ? unreadKey.split(',') : [];
     apiFor()
       .pushDevice({
@@ -251,10 +252,10 @@ export function usePush(origin: string | null, signedIn: boolean) {
         level,
         mutes,
         ...(ids ? { unread: ids } : {}),
-        ...(noticeKey ? { sealKey: noticeKey } : {}),
+        ...(sealKey ? { sealKey } : {}),
       })
       .catch((err: unknown) => console.warn('push register', err));
-  }, [active, origin, token, level, mutes, levelLoaded, mutesLoaded, unreadKey, noticeKey]);
+  }, [active, origin, token, level, mutes, levelLoaded, mutesLoaded, unreadKey, sealKey]);
 
   useEffect(() => {
     if (!pushSupported) return;
