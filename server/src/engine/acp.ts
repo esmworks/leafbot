@@ -359,9 +359,22 @@ export function offeredModels(
           description: m.description ?? null,
           group: o.name,
         }))
-      : [{ value: o.value, name: o.name, description: o.description ?? null, group: null }],
+      : [{ value: o.value, description: o.description ?? null, ...byProvider(o.name) }],
   );
+  // Each heading's models together, headings in the order the agent first names them; models
+  // under no heading come first, where they cannot read as part of the heading above.
+  const order = [null, ...new Set(models.map((m) => m.group))];
+  models.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
   return { current: option.currentValue ?? null, models };
+}
+
+/**
+ * An ungrouped model named `provider/Name`, as agents that reach many providers name them, listed
+ * under its provider by its own name; a long flat list of prefixed names is hard to scan.
+ */
+function byProvider(name: string): { name: string; group: string | null } {
+  const m = /^([^/\s]+)\/(.+)$/.exec(name);
+  return m ? { group: m[1]!, name: m[2]! } : { name, group: null };
 }
 
 /**

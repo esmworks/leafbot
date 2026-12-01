@@ -255,6 +255,22 @@ describe('ACP motoru', () => {
       ],
     });
     expect(offeredModels([levels as never])).toBeNull();
+    // Names that carry their provider are listed under it, each provider's models together.
+    const prefixed = {
+      ...models,
+      options: [
+        { value: 'deepseek/v4-pro', name: 'deepseek/DeepSeek V4 Pro' },
+        { value: 'opencode/beam', name: 'opencode/Beam Free' },
+        { value: 'deepseek/flash', name: 'deepseek/DeepSeek Flash' },
+        { value: 'yerel', name: 'Yerel' },
+      ],
+    };
+    expect(offeredModels([prefixed as never])!.models.map((m) => [m.group, m.name])).toEqual([
+      [null, 'Yerel'],
+      ['deepseek', 'DeepSeek V4 Pro'],
+      ['deepseek', 'DeepSeek Flash'],
+      ['opencode', 'Beam Free'],
+    ]);
     expect(modelChoice([models as never], 'agir')).toEqual({ configId: 'model', value: 'agir' });
     expect(modelChoice([models as never], 'hizli')).toBeNull();
     expect(modelChoice([models as never], 'yok')).toBeNull();
