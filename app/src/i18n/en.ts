@@ -2443,10 +2443,7 @@ export const en: Catalog<MessageKey> = {
     '{name} is not installed on this computer. Install it and open it once on its own to sign in.',
   'agents.more': 'More agents…',
   'agents.title': 'More coding agents',
-  'agents.intro':
-    'Agents from the public Agent Client Protocol registry. Adding one downloads it onto this computer; it then runs with its own sign-in, files and commands, like the others. Removing one deletes its files, and bots on it stop until you pick another agent.',
-  'agents.hint':
-    'Nothing is added until you press Add. Packages are installed with their install scripts off, so an agent that needs them cannot be added from here. Agents added here are checked for newer versions every hour and updated by themselves once no turn is running on them.',
+  'agents.intro': 'Coding agents you can add to this computer.',
   'agents.add': 'Add',
   'agents.update': 'Update to {version}',
   'agents.added': 'Added',

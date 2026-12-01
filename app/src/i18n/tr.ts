@@ -2411,10 +2411,7 @@ export const tr = {
   'bot.acpMissing': '{name} bu bilgisayarda kurulu değil. Kurup bir kez kendi başına açarak giriş yapın.',
   'agents.more': 'Daha fazla ajan…',
   'agents.title': 'Daha fazla kodlama ajanı',
-  'agents.intro':
-    'Herkese açık Agent Client Protocol kayıt defterindeki ajanlar. Birini eklemek onu bu bilgisayara indirir; sonra diğerleri gibi kendi girişi, dosya ve komut araçlarıyla çalışır. Kaldırmak dosyalarını siler; ajanı kullanan botlar siz başka bir ajan seçene kadar durur.',
-  'agents.hint':
-    "Ekle'ye basana kadar hiçbir şey eklenmez. Paketler kurulum betikleri kapalı kurulur; betiklere ihtiyaç duyan bir ajan buradan eklenemez. Buradan eklenen ajanlar her saat yeni sürüm için denetlenir ve üzerinde çalışan tur kalmayınca kendiliğinden güncellenir.",
+  'agents.intro': 'Bu bilgisayara ekleyebileceğin kodlama ajanları.',
   'agents.add': 'Ekle',
   'agents.update': '{version} sürümüne güncelle',
   'agents.added': 'Eklendi',
