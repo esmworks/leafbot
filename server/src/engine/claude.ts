@@ -598,6 +598,18 @@ export class ClaudeEngine implements Engine {
                     };
                   }
                   req.onActivity?.({ id: input.tool_use_id, name: input.tool_name, running: true });
+                  // The CLI lets a command it takes for a read (`printenv`, `cat`, `gh pr view`)
+                  // run without asking. Out of the sandbox that skipped the turn's own checks:
+                  // a command naming where keys are kept, and the mark that a command brought in
+                  // outside text. Each one is handed to canUseTool instead.
+                  if (req.shell === 'host' && input.tool_name === 'Bash') {
+                    return {
+                      hookSpecificOutput: {
+                        hookEventName: 'PreToolUse' as const,
+                        permissionDecision: 'ask' as const,
+                      },
+                    };
+                  }
                 }
                 return {};
               },

@@ -2593,6 +2593,8 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
     '… ({count} karakter atlandı; çıktının tamamı saklandı: {tool} ile oku, id "{id}", offset {offset}) …',
   'shell.failed': 'Komut sandbox içinde başlatılamadı.',
   'shell.hostFailed': 'Komut bu bilgisayarın kabuğunda başlatılamadı.',
+  'shell.hostToolWindows':
+    'Bir PowerShell komutu çalıştırır (bash değil: PowerShell yazımıyla yaz, ör. `Get-ChildItem`, `;` ile ardışık komutlar). Komut sandbox dışında, bu bilgisayarın sahibinin hesabıyla ve onun haklarıyla çalışır: ev klasörü, ayar dosyaları ve kurulu tüm komut satırı programları (gh, git, docker, aws…) erişilebilir. Konuşmanın klasöründe başlar; başka bir klasör için cd kullan. Anahtar ve parolaların tutulduğu yerlere yalnızca iş gerektiriyorsa dokun.',
   'web.fetch':
     'Bir web sayfasını okur ve okunur metnini (başlıklar, paragraflar, bağlantılar) verir. Yalnızca internetteki herkese açık adresler; http adresi https olarak okunur.',
   'web.fetchUrl': 'Sayfanın tam adresi (https://…)',
@@ -5583,6 +5585,8 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
     '… ({count} characters left out; the whole output is kept: read it with {tool}, id "{id}", offset {offset}) …',
   'shell.failed': 'The command could not be started in the sandbox.',
   'shell.hostFailed': "The command could not be started in this computer's shell.",
+  'shell.hostToolWindows':
+    "Runs a PowerShell command (not bash: write PowerShell, e.g. `Get-ChildItem`, `;` between commands). It runs outside the sandbox, as this computer's owner and with their rights: their home folder, settings files and every command-line program installed (gh, git, docker, aws…) can be reached. It starts in the conversation's folder; use cd for another. Touch places where keys and passwords are kept only when the work needs it.",
   'web.fetch':
     'Reads a web page and gives its readable text (headings, paragraphs, links). Public internet addresses only; an http address is read as https.',
   'web.fetchUrl': 'The full address of the page (https://…)',

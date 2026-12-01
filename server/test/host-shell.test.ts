@@ -4,7 +4,8 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sandboxOptions } from '../src/engine/claude';
-import { joinPaths, loginPath } from '../src/engine/login-path';
+import { joinPaths, loginPath, userShell } from '../src/engine/login-path';
+import { hostTool } from '../src/engine/pi-shell';
 import { hostFetches, hostSecret } from '../src/runtime/host-shell';
 import { testServer, waitFor, type TestServer } from './helpers';
 
@@ -122,6 +123,18 @@ describe('sandbox dışı komutlar', () => {
     expect(last().shell).toBe('sandbox');
     expect(last().systemPrompt).not.toContain('sandbox dışında');
 
+    // Once someone else may change it, the owner's own turns keep the sandbox too: what they
+    // write into the bot would steer commands run as the owner.
+    await t.send((await main(bot.id)).id, 'merhaba');
+    await t.services.turns.idle();
+    expect(last().shell).toBe('sandbox');
+    expect((await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'none', people: {} })).status).toBe(
+      200,
+    );
+    await t.send((await main(bot.id)).id, 'merhaba');
+    await t.services.turns.idle();
+    expect(last().shell).toBe('host');
+
     const other = await t.bot({ permissionMode: 'auto' });
     expect(
       (await t.api('PUT', `/api/bots/${other.id}/access`, { everyone: 'edit', people: {} })).status,
@@ -138,6 +151,30 @@ describe('sandbox dışı komutlar', () => {
     expect(hostSecret('cat ~/.config/gh/hosts.yml', [])).toBe('.config');
     expect(hostSecret('ls "/v/Leaf Bot/data"', ['/v/Leaf Bot'])).toBe('Leaf Bot');
     expect(hostSecret('gh pr list', ['/v/Leaf Bot'])).toBeNull();
+  });
+
+  it('botun kendi klasörünü anahtar yeri saymaz; dışına çıkanı ve başka yazımları sayar', () => {
+    const own = ['/Users/u/Library/Application Support/Leaf Bot'];
+    const bot = `${own[0]}/workspaces/bots/a`;
+    const mine = [bot, `${bot}/threads/t`];
+    const check = (c: string) => hostSecret(c, own, mine, '/Users/u');
+    expect(check(`cd "${bot}/threads/t" && pnpm test`)).toBeNull();
+    expect(check(`ls ${bot.replace(/ /g, '\\ ')}/files`)).toBeNull();
+    // Climbing out, another bot, the folder itself or the data in another spelling still ask.
+    expect(check(`cat "${bot}/threads/t/../../../../leafbot.db"`)).toBe('Leaf Bot');
+    expect(check(`ls "${own[0]}/workspaces/bots/ab"`)).toBe('Leaf Bot');
+    expect(check('sqlite3 ~/Library/Application\\ Support/Leaf\\ Bot/leafbot.db .dump')).toBe('Leaf Bot');
+    expect(check('ls "$HOME/Library/Application Support/Leaf Bot"')).toBe('Leaf Bot');
+    expect(hostSecret('ls ~/.claude/projects', ['/Users/u/.claude'], [], '/Users/u')).not.toBeNull();
+  });
+
+  it('bash yazımını okumayan kabuk yerine sistemin kabuğunu, Windows’ta PowerShell açıklamasını seçer', () => {
+    expect(userShell('darwin', '/opt/homebrew/bin/fish')).toBe('/bin/zsh');
+    expect(userShell('linux', '/usr/bin/tcsh')).toBe('/bin/bash');
+    expect(userShell('darwin', '/opt/homebrew/bin/bash')).toBe('/opt/homebrew/bin/bash');
+    expect(userShell('linux', '')).toBe('/bin/bash');
+    expect(hostTool('win32')).toBe('shell.hostToolWindows');
+    expect(hostTool('darwin')).toBe('shell.hostTool');
   });
 
   it('bir hizmetten veri getiren komutu dış metin sayar, yereldekini saymaz', () => {

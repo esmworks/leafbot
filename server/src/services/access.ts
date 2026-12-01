@@ -346,6 +346,16 @@ export class AccessService {
   }
 
   /**
+   * Whether only its owner can reach or change a bot: shared with nobody and in no team space,
+   * where those who look after the server may change it even with no members. What it reads then
+   * (its instructions, skills, notes, files) was written by its owner or by the bot in their work.
+   */
+  async ownerAlone(bot: { access?: BotAccess; groupId: string | null }): Promise<boolean> {
+    if (await this.sharedWithAnyone(bot)) return false;
+    return !(await spaceOf(this.ctx, bot.groupId)).inSpace;
+  }
+
+  /**
    * Refuses a place a person may not put a bot in. A new bot goes only to its owner's Private:
    * none, or a folder of theirs. A folder holds only its owner's bots, put there by them. A bot
    * goes into a team space, or back out of one, by its owner (who must be in the space) or by

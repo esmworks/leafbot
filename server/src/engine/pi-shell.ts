@@ -7,6 +7,7 @@ import type { T } from '../i18n';
 import type { DialOptions } from '@leafbot/shared/egress';
 import { startSandboxProxy, type SandboxProxy } from './sandbox-proxy';
 import type { FileTool } from './pi-files';
+import { userShell } from './login-path';
 import { RESULT_TOOL } from './pi-results';
 import type { Sandbox, ToolResult } from './types';
 
@@ -57,16 +58,13 @@ const HOST_ENV = [
 
 /**
  * The person's own shell as their terminal opens it, login and interactive, so the programs their
- * shell settings add are found; PowerShell on Windows. Its input is closed, so nothing in those
- * settings waits on a question.
+ * shell settings add are found; the system's when theirs does not read bash, PowerShell on
+ * Windows. Its input is closed, so nothing in those settings waits on a question.
  */
 export function loginShell(command: string, platform = process.platform): { file: string; args: string[] } {
   if (platform === 'win32')
     return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', command] };
-  return {
-    file: process.env.SHELL || (platform === 'linux' ? '/bin/bash' : '/bin/zsh'),
-    args: ['-ilc', command],
-  };
+  return { file: userShell(platform), args: ['-ilc', command] };
 }
 
 export interface ShellRun {
@@ -97,7 +95,13 @@ export interface ShellOptions {
    * computer, as them, with their home and network. Tests pass a stand-in for the shell.
    */
   host?: boolean | { shell: (command: string) => { file: string; args: string[] } };
+  /** Tests pass another system's name; the tool says which shell its commands run in. */
+  platform?: NodeJS.Platform;
 }
+
+/** How the tool out of the sandbox is described: on Windows its commands run in PowerShell. */
+export const hostTool = (platform: NodeJS.Platform = process.platform) =>
+  platform === 'win32' ? 'shell.hostToolWindows' : 'shell.hostTool';
 
 /**
  * The shell for API-key models: each command runs in the OS sandbox (bubblewrap on Linux, Seatbelt
@@ -144,7 +148,7 @@ export function shellRun(sb: Sandbox, t: T, o: ShellOptions): ShellRun {
   const tool: FileTool = {
     name: 'bash',
     permissionName: 'Bash',
-    description: t(o.host ? 'shell.hostTool' : 'shell.tool'),
+    description: t(o.host ? hostTool(o.platform) : 'shell.tool'),
     input: {
       command: z.string().min(1).max(100_000).describe(t('shell.command')),
       timeout_seconds: z.number().int().min(1).max(MAX_SECONDS).optional().describe(t('shell.timeout')),
@@ -161,7 +165,10 @@ export function shellRun(sb: Sandbox, t: T, o: ShellOptions): ShellRun {
           if (v) env[k] = v;
         }
         Object.assign(env, { TERM: 'dumb', NO_COLOR: '1', CI: '1' });
-        const { file, args } = (typeof o.host === 'object' ? o.host.shell : loginShell)(String(a.command));
+        const { file, args } =
+          typeof o.host === 'object'
+            ? o.host.shell(String(a.command))
+            : loginShell(String(a.command), o.platform);
         return result(
           await runCommand(file, args, { cwd: sb.cwd, env, timeoutMs: seconds * 1000, signal }),
           seconds,

@@ -1688,16 +1688,20 @@ export class TurnManager {
     // The owner let this bot's commands out of the sandbox onto their computer: only in their own
     // work there, never a guest's, a team's or a contact's, nor a rehearsal or a bot that may only
     // read. A coding agent runs its own commands and is not changed by it. A bot kept off the
-    // internet keeps its sandbox: out of it nothing could hold its commands to that.
+    // internet keeps its sandbox: out of it nothing could hold its commands to that. Nor a bot
+    // anyone else reaches: what they write into it (its instructions, skills, notes, a talk that
+    // leaves a note behind) would steer the commands run as the owner.
     const hostShell =
       !!bot.hostShell &&
       bot.internet &&
       this.ctx.config.onUserComputer &&
       own === OWNER_ID &&
+      bot.ownerUserId === OWNER_ID &&
       !turn.guest &&
       !turn.rehearsalId &&
       bot.permissionMode !== 'readonly' &&
-      bot.engine !== 'acp';
+      bot.engine !== 'acp' &&
+      (await this.services.access.ownerAlone(bot));
     const systemPrompt = buildSystemPrompt({
       bot,
       goal: thread.goal,
@@ -2002,8 +2006,9 @@ export class TurnManager {
       this.ctx.config.dataDir,
       process.env.CLAUDE_CONFIG_DIR ?? '',
       join(homedir(), '.claude'),
-      '~/.claude',
     ].filter(Boolean);
+    // The bot's own folders lie inside that data; they are its to work in.
+    const botFolders = [sandbox.cwd, ...sandbox.additionalDirectories, ...sandbox.writable];
     const shell: 'computer' | 'sandbox' | 'host' = hostShell
       ? 'host'
       : this.ctx.computer && !bot.projectDir && bot.internet && this.ctx.shellUnavailable?.()
@@ -2058,7 +2063,7 @@ export class TurnManager {
         shell === 'host' &&
         ask.toolName === 'Bash' &&
         typeof ask.input.command === 'string' &&
-        !!hostSecretOf(ask.input.command, ownFolders);
+        !!hostSecretOf(ask.input.command, ownFolders, botFolders);
       // The person's own Mac: the first look or touch in a turn asks at every level, with no "always
       // allow", since a bot sees whatever is on their screen and acts with their rights. Once they
       // said yes, looking, moving and plain typing go on in this piece of work without another

@@ -5,23 +5,38 @@ const END = '__LEAFBOT_END__';
 const WAIT_MS = 5_000;
 /** A PATH read is kept this long; the person rarely changes their shell settings. */
 const KEEP_MS = 5 * 60_000;
+/** A read that failed is not tried again for this long, so each turn does not wait for it anew. */
+const FAILED_MS = 60_000;
 
-let kept: { path: string; at: number } | null = null;
+let kept: { path: string | null; at: number } | null = null;
+
+/** Shells that read a bash command as bash does, the syntax the models write commands in. */
+const POSIX_SHELLS = new Set(['sh', 'bash', 'zsh', 'ksh', 'mksh', 'dash']);
+
+/**
+ * The person's own shell when it reads bash syntax, else the system's: fish, tcsh or nu would
+ * refuse the commands a bot writes and print PATH in a form of their own.
+ */
+export function userShell(platform: NodeJS.Platform = process.platform, shell = process.env.SHELL): string {
+  const name = shell?.split('/').at(-1) ?? '';
+  if (shell && POSIX_SHELLS.has(name)) return shell;
+  return platform === 'linux' ? '/bin/bash' : '/bin/zsh';
+}
 
 /**
  * The PATH the person's own terminal has: their login shell, opened interactively so the tools
  * their shell settings add (Homebrew, a Node version manager, `~/.local/bin`…) are in it. An app
  * opened from the Finder or the Dock gets only the system folders. Null where it cannot be read
- * (Windows, no shell, a shell that waits or fails); a failure is not kept, so the next call tries
- * again.
+ * (Windows, no shell, a shell that waits or fails); a failure is kept for a minute only, so a fixed
+ * shell is soon read again.
  */
 export async function loginPath(
   o: { shell?: string; platform?: NodeJS.Platform; waitMs?: number } = {},
 ): Promise<string | null> {
   const platform = o.platform ?? process.platform;
   if (platform === 'win32') return null;
-  if (kept && Date.now() - kept.at < KEEP_MS && !o.shell) return kept.path;
-  const shell = o.shell ?? (process.env.SHELL || (platform === 'linux' ? '/bin/bash' : '/bin/zsh'));
+  if (kept && !o.shell && Date.now() - kept.at < (kept.path ? KEEP_MS : FAILED_MS)) return kept.path;
+  const shell = o.shell ?? userShell(platform);
   const path = await new Promise<string | null>((resolve) => {
     let out = '';
     // Detached, so the shell has no terminal to wait on, and its whole group can be ended.
@@ -52,7 +67,7 @@ export async function loginPath(
       resolve(found >= 0 && end > found ? out.slice(found + START.length, end) || null : null);
     });
   });
-  if (path && !o.shell) kept = { path, at: Date.now() };
+  if (!o.shell) kept = { path, at: Date.now() };
   return path;
 }
 

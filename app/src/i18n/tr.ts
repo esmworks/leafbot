@@ -2283,7 +2283,7 @@ export const tr = {
 
   'bot.hostShell': 'Bu bilgisayarda komut çalıştırabilir',
   'bot.hostShellHint':
-    'Komutları sandbox dışında, senin giriş kabuğunda ve senin haklarınla çalışır; böylece burada kurulu tüm komut satırı programlarını (gh, git, docker, aws…) ve oturumlarını kullanabilir. Yalnızca senin kendi işlerinde ve internet erişimi açıkken; dosya araçları kendi klasörlerinde kalır. Komutlar botun izin seviyesine göre sorulur; dışarıdan bir metin (sayfa, e-posta, gh ya da curl gibi bir komutun getirdiği) okuduktan sonra, her zaman izin vermediğin her komut sorulur; anahtar ve token’ların tutulduğu yerlere dokunanlar her seferinde sorulur.',
+    'Komutları sandbox dışında, senin giriş kabuğunda ve senin haklarınla çalışır; böylece burada kurulu tüm komut satırı programlarını (gh, git, docker, aws…) ve oturumlarını kullanabilir. Yalnızca senin kendi işlerinde, internet erişimi açıkken ve bot kimseyle paylaşılmamış, bir ekip alanında da değilken; dosya araçları kendi klasörlerinde kalır. Komutlar botun izin seviyesine göre sorulur; dışarıdan bir metin (sayfa, e-posta, gh ya da curl gibi bir komutun getirdiği) okuduktan sonra, her zaman izin vermediğin her komut sorulur; anahtar ve token’ların tutulduğu yerlere dokunanlar her seferinde sorulur.',
   'bot.personComputer': 'Bilgisayarımı kullanabilir',
   'bot.personComputerHint':
     'Senin istediğin işlerde ekranına bakabilir, fareyi ve klavyeyi kullanabilir. Her işte ilk adımdan önce sorar. Masaüstü uygulamasında "Botlar bu bilgisayarda komut çalıştırabilir" açıksa orada komut da çalıştırabilir; her komut kartla sorulur.',

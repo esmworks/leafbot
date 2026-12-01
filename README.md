@@ -157,7 +157,8 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   few catastrophic commands are refused whatever is allowed. Where the server runs on your own computer, the owner can
   let a bot's commands out of the sandbox ("Runs commands on this computer" in the bot's settings): in the owner's own
   work they then run in the owner's login shell, with their home, sign-ins and every command-line program installed
-  there, for a bot with internet access on. They go by the bot's permission level, except that once the turn has read
+  there (a shell that does not read bash, such as fish, is replaced by the system's; PowerShell on Windows), for a
+  bot with internet access on that nobody else may use or change and that is in no team space. They go by the bot's permission level, except that once the turn has read
   outside text (a page, a mail, what a command such as `gh` or `curl` brought in) each one asks unless the owner always
   allowed it, and commands that name places where keys and tokens are kept, or the server's own data, ask every
   time. These checks read the command's words: a script that reaches such a place by itself is not caught.

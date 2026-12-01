@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { secretPlace } from '@leafbot/shared/mac';
 import { reachesOut } from './outside';
 
@@ -28,14 +29,42 @@ const SERVICE_COMMAND =
 /**
  * What a command out of the sandbox names that holds keys: a place (`.ssh`, `.env`…), a command that
  * prints a token or the environment, or one of the server's own folders (`own`: its data, the Claude
- * login), which the sandbox kept from every command. Null for none.
+ * login), which the sandbox kept from every command. The bot's own folders (`mine`), which lie inside
+ * the server's data, are its to work in and do not count, unless the command climbs out of them with
+ * `..`. Null for none.
  */
-export function hostSecret(command: string, own: string[]): string | null {
+export function hostSecret(
+  command: string,
+  own: string[],
+  mine: string[] = [],
+  home = homedir(),
+): string | null {
   const place = secretPlace(command);
   if (place) return place;
   if (TOKEN_COMMAND.test(command)) return 'token';
-  return own.some((dir) => dir && command.includes(dir)) ? 'Leaf Bot' : null;
+  let text = spelled(command, home);
+  // A path that climbs with `..` may leave the bot's folders by any of them; then none is taken
+  // out. Otherwise longest first, so a folder inside another is taken out whole.
+  if (!/(?:^|[\s/=:])\.\.(?:$|[\s/;&|)])/.test(text))
+    for (const dir of [...mine].filter(Boolean).sort((a, b) => b.length - a.length))
+      text = text.replace(new RegExp(`${escaped(dir)}(?=$|[\\s/;&|()<>])`, 'g'), ' ');
+  return own.some((dir) => dir && text.includes(dir)) ? 'Leaf Bot' : null;
 }
+
+/**
+ * A command's text as the shell reads its paths: quotes and escapes dropped, the home folder
+ * (`~`, `$HOME`, `${HOME}`) written out. A path written any of these ways is then found by its
+ * plain spelling.
+ */
+function spelled(command: string, home: string): string {
+  return command
+    .replace(/\\(.)/g, '$1')
+    .replace(/["']/g, '')
+    .replace(/\$\{HOME\}|\$HOME(?!\w)/g, home)
+    .replace(/(^|[\s=:(])~(?=\/|$|[\s;&|)])/g, `$1${home}`);
+}
+
+const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Whether what a command out of the sandbox prints may come from outside: it names a network
