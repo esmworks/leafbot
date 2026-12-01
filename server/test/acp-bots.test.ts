@@ -45,6 +45,7 @@ describe('kodlama ajanıyla çalışan botlar', () => {
     await t.services.turns.idle();
     expect(t.engine.requests).toHaveLength(1);
     expect(t.engine.requests[0]!.model).toBe('gemini');
+    expect(t.engine.requests[0]!.agentModel).toBeUndefined();
 
     // Sharing and approvals decide who may use the bot, as for any engine: a routine's run reaches
     // the agent too.
@@ -149,6 +150,19 @@ describe('kodlama ajanıyla çalışan botlar', () => {
     expect(picked.agentModel).toBe('deepseek/v4');
     const claude = (await t.api<Bot>('PATCH', `/api/bots/${bot.id}`, { engine: 'claude', model: '' })).body;
     expect(claude.agentModel).toBe('');
+  });
+
+  it('botun seçtiği ajan modeli tura gider', async () => {
+    t = await testServer({ onUserComputer: true });
+    const bot = await t.bot({
+      engine: 'acp',
+      model: 'opencode',
+      agentModel: 'deepseek/v4',
+      permissionMode: 'auto',
+    });
+    await t.send((await main(bot.id)).id, 'merhaba');
+    await t.services.turns.idle();
+    expect(t.engine.requests[0]).toMatchObject({ model: 'opencode', agentModel: 'deepseek/v4' });
   });
 
   it('ajanın modellerini yalnızca sahip, yalnızca kendi bilgisayarındaki sunucuda listeler', async () => {

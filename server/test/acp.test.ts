@@ -265,6 +265,17 @@ describe('ACP motoru', () => {
     expect((await engineWith(app).run(request({ agentModel: 'agir', effort: 'high' }).req)).ok).toBe(true);
     expect(seen.configs).toEqual(['model=agir', 'reasoning=high']);
 
+    // A conversation already under way takes the new model in its own session.
+    const loaded = fakeAgent({
+      loadSession: true,
+      configOptions: [models],
+      onPrompt: async () => 'end_turn',
+    });
+    const later = await engineWith(loaded.app).run(request({ sessionId: 's1', agentModel: 'agir' }).req);
+    expect(later).toMatchObject({ ok: true, sessionId: 's1' });
+    expect(loaded.seen.loads).toEqual(['s1']);
+    expect(loaded.seen.configs).toEqual(['model=agir']);
+
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const other = fakeAgent({ configOptions: [models], onPrompt: async () => 'end_turn' });
     expect((await engineWith(other.app).run(request({ agentModel: 'kalkti' }).req)).ok).toBe(true);

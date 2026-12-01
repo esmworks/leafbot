@@ -78,7 +78,7 @@ export function fakeAgent(opts: {
         sessionId: 's1',
         update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'OLD ' } },
       });
-      return {};
+      return opts.configOptions ? { configOptions: opts.configOptions as never } : {};
     })
     .onNotification('session/cancel', () => {
       seen.cancelled = true;

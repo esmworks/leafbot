@@ -220,7 +220,8 @@ export class BotService {
         // Only bots on another provider move to Claude, so none of them keeps a model there.
         await tx
           .update(schema.bots)
-          .set({ engine: target.engine, model: target.model, updatedAt: new Date() })
+          // The target is never a coding agent, so no agent's model goes with it.
+          .set({ engine: target.engine, model: target.model, agentModel: '', updatedAt: new Date() })
           .where(eq(schema.bots.id, bot.id));
       }
     });
