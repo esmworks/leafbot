@@ -83,15 +83,40 @@ afterEach(() => fetchSignedIn.mockReset());
 
 describe('withGmailTools', () => {
   it("adds to Gmail each tool its server does not list, and keeps the server's own", () => {
-    const tools = withGmailTools(GMAIL, [tool('create_draft'), tool('reply', { hinted: 'write' })], []);
+    const tools = withGmailTools(
+      GMAIL,
+      [tool('create_draft'), tool('trash_message', { hinted: 'write' })],
+      [],
+    );
     expect(tools.map((t) => t.name)).toEqual([
       'create_draft',
-      'reply',
-      ...ADDED.filter((n) => n !== 'reply'),
+      'trash_message',
+      ...ADDED.filter((n) => n !== 'trash_message'),
     ]);
     expect(tools[1]?.local).toBeUndefined();
     expect(tools[2]).toMatchObject({ local: 'gmail', hinted: 'write', enabled: true });
     expect(withGmailTools('https://mcp.slack.com/mcp', [tool('search')], [])).toHaveLength(1);
+  });
+
+  // Gmail's own sending tools stop at a confirmation the app cannot show (CONFIRMATION_REQUIRED),
+  // so nothing would go out; the app's own send through the Gmail API under its own card.
+  it("keeps its own sending tools even when Gmail's server lists them", () => {
+    const listed = ['send_message', 'reply', 'forward'].map((n) => tool(n, { hinted: 'write' }));
+    const tools = withGmailTools(GMAIL, [tool('create_draft'), ...listed], []);
+    expect(tools.filter((t) => t.name === 'send_message')).toHaveLength(1);
+    for (const name of ['send_message', 'reply', 'forward'])
+      expect(tools.find((t) => t.name === name)).toMatchObject({ local: 'gmail', hinted: 'write' });
+    expect(tools.map((t) => t.name)).toEqual(['create_draft', ...ADDED]);
+  });
+
+  it("keeps the person switching off Gmail's sending tool when its own takes its place", () => {
+    const before = [
+      tool('send_message', { hinted: 'write', enabled: false }),
+      tool('reply', { hinted: 'write' }),
+    ];
+    const tools = withGmailTools(GMAIL, before, before);
+    expect(tools.find((t) => t.name === 'send_message')).toMatchObject({ local: 'gmail', enabled: false });
+    expect(tools.find((t) => t.name === 'reply')).toMatchObject({ local: 'gmail', enabled: true });
   });
 
   it('keeps the person switching an added tool off, also from before the other tools came', () => {
