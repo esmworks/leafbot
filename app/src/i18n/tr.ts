@@ -2418,6 +2418,9 @@ export const tr = {
   'bot.engineHint.acp':
     '{name} aracını kendi girişi, kendi dosya ve komut araçlarıyla, botun korunan klasörünün dışında çalıştırır. Botla konuşabilen herkese cevap verir; bu yüzden botu yalnızca bu bilgisayarda güvendiğin kişilerle paylaş. Sorduğu adımlar kart olarak gelir.',
   'bot.acpModel': 'Modeli {name} kendi ayarlarından seçer.',
+  'bot.acpModelChosen': '{model}. Sohbetin başındaki model menüsünden değiştirebilirsin.',
+  'bot.acpModelDefault':
+    '{name} kendi varsayılan modelini kullanır. Başka birini sohbetin başındaki model menüsünden seçebilirsin.',
   'bot.acpMissing': '{name} bu bilgisayarda kurulu değil. Kurup bir kez kendi başına açarak giriş yapın.',
   'agents.more': 'Daha fazla ajan…',
   'agents.title': 'Daha fazla kodlama ajanı',
