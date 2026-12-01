@@ -2024,13 +2024,13 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'tool.person_computer_set_text':
     "Kişinin bilgisayarında person_computer_elements listesindeki yazılabilir bir öğenin (edit) içeriğini kimliğiyle değiştir; klavye ve fare kullanılmaz, eski içerik yerine geçer. Parola alanlarına yazılmaz: parolayı kişi kendisi girer. Yazdıktan sonra göndermek için gerekirse Return'e bas.",
   'tool.person_computer_screenshot':
-    'Kişinin kendi bilgisayarının (Mac, Windows ya da Linux) ana ekranının görüntüsünü al. Bu senin bilgisayarın değil, onun gerçek bilgisayarı: açık uygulamaları, dosyaları ve oturumları onun. Yalnızca istediği iş için kullan. Koordinatlar bu görüntüdeki piksel (soldan, üstten).',
+    'Kişinin kendi bilgisayarının (Mac, Windows ya da Linux) ana ekranının görüntüsünü al. Bu senin bilgisayarın değil, onun gerçek bilgisayarı: açık uygulamaları, dosyaları ve oturumları onun. Yalnızca istediği iş için kullan. Koordinatlar bu görüntüdeki piksel (soldan, üstten). Komut çalıştırmak için (disk doluluğu, dosyalar, sistem bilgisi) Terminal\'i ekrandan kullanma: person_command_run aracın varsa onu kullan; yoksa kişiye Leaf Bot simgesinin menüsündeki "Botlar bu bilgisayarda komut çalıştırabilir" anahtarını açmasını söyle.',
   'tool.person_computer_click':
     'Kişinin bilgisayarında ekran görüntüsündeki bir noktaya tıkla (x, y son görüntüdeki piksel; count: 2 çift tıklama). Düğme, alan ve menü gibi öğeler için önce person_computer_elements ile listele ve person_computer_press / person_computer_set_text kullan; noktaya tıklamayı yalnızca çizilmiş görünümlerde (tuval, oyun, harita) ya da öğenin basılacak eylemi olmadığında kullan. Önce ekrana bak.',
   'tool.person_computer_type':
-    "Kişinin bilgisayarında odaktaki yere yazı yaz. Satır sonu Return'e (Enter) basar.",
+    "Kişinin bilgisayarında odaktaki yere yazı yaz. Satır sonu Return'e (Enter) basar ve Return gibi her seferinde kişiye kartla sorulur (bkz. person_computer_key).",
   'tool.person_computer_key':
-    "Kişinin bilgisayarında bir tuşa ya da birleşime bas (Return, Escape, Tab, ok tuşları: left/right/up/down). Mac'te kısayollar cmd ile (cmd+s, cmd+tab, cmd+space); Windows ve Linux'ta ctrl ile (ctrl+s, alt+tab), cmd orada Windows (Super) tuşudur.",
+    "Kişinin bilgisayarında bir tuşa ya da birleşime bas (Return, Escape, Tab, ok tuşları: left/right/up/down). Mac'te kısayollar cmd ile (cmd+s, cmd+tab, cmd+space); Windows ve Linux'ta ctrl ile (ctrl+s, alt+tab), cmd orada Windows (Super) tuşudur. Return ve kısayollar, bilgisayarı kullanma izninden sonra da her seferinde kişiye kartla sorulur; kişi kartı yanıtlarken odak Leaf Bot penceresine geçer ve Spotlight gibi açık aramalar kapanır. Bu yüzden bir uygulamayı açmak için cmd+space ile arama yerine Dock'taki, Finder'daki ya da Başlat menüsündeki simgesine tıkla. Bastıktan sonra ekrana bakıp tuşun istediğin yere gittiğini doğrula.",
   'tool.person_computer_scroll':
     'Kişinin bilgisayarında bir noktanın üstünde kaydır (direction, amount: kaç satır).',
   'tool.person_computer_drag': 'Kişinin bilgisayarında bir noktadan diğerine sürükle.',
@@ -4997,13 +4997,13 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'tool.person_computer_set_text':
     "Replace the content of an editable element (edit) of the person_computer_elements list on the person's computer by its id; no keyboard or mouse is used, and the old content is replaced. Password fields are never filled: the person types the password themselves. Press Return afterwards if the text has to be sent.",
   'tool.person_computer_screenshot':
-    "Take a picture of the main screen of the person's own computer (Mac, Windows or Linux). This is not your computer but their real one: the open apps, files and sign-ins are theirs. Use it only for the work they asked for. Coordinates are pixels in this picture (from the left and the top).",
+    'Take a picture of the main screen of the person\'s own computer (Mac, Windows or Linux). This is not your computer but their real one: the open apps, files and sign-ins are theirs. Use it only for the work they asked for. Coordinates are pixels in this picture (from the left and the top). To run a command (disk usage, files, system information) do not drive Terminal on the screen: use person_command_run if you have it; otherwise ask the person to turn on "Bots may run commands on this computer" in the menu of the Leaf Bot icon.',
   'tool.person_computer_click':
     "Click a point on the person's computer (x, y are pixels in the last picture; count: 2 double-clicks). For buttons, fields and menus list the elements with person_computer_elements first and use person_computer_press / person_computer_set_text; click a point only in rendered views (a canvas, a game, a map) or when an element has no action to press. Look at the screen first.",
   'tool.person_computer_type':
-    "Type text where the focus is on the person's computer. A line break presses Return (Enter).",
+    "Type text where the focus is on the person's computer. A line break presses Return (Enter) and, like Return, is asked about on a card every time (see person_computer_key).",
   'tool.person_computer_key':
-    "Press a key or a combination on the person's computer (Return, Escape, Tab, arrows: left/right/up/down). On a Mac shortcuts use cmd (cmd+s, cmd+tab, cmd+space); on Windows and Linux they use ctrl (ctrl+s, alt+tab), and cmd is the Windows (Super) key there.",
+    "Press a key or a combination on the person's computer (Return, Escape, Tab, arrows: left/right/up/down). On a Mac shortcuts use cmd (cmd+s, cmd+tab, cmd+space); on Windows and Linux they use ctrl (ctrl+s, alt+tab), and cmd is the Windows (Super) key there. Return and shortcuts are asked about on a card every time, even after the person let you use the computer; while they answer the card the focus moves to the Leaf Bot window and an open search such as Spotlight closes. So open an app by clicking its icon in the Dock, Finder or the Start menu rather than searching with cmd+space. After pressing, look at the screen to check that the key went where you meant.",
   'tool.person_computer_scroll':
     "Scroll over a point on the person's computer (direction, amount: how many lines).",
   'tool.person_computer_drag': "Drag from one point to another on the person's computer.",
