@@ -31,7 +31,9 @@ export { helperDriver };
  * administrator, or from its sign-in or UAC screen. For elements: `stale`, the id is from an older
  * listing (or its element has gone); `noWindow`, no window to list; `noAction`, the element has no
  * action to press; `disabled`, it is switched off; `notEditable`, it takes no text; `secure`, it is a
- * password field, which stays the person's. For writing down what the person does: `inputMonitoring`,
+ * password field, which stays the person's. `focusLost`: a key or text the person approved on a card
+ * was not sent, since the keyboard could not be given back to where it was when they were asked
+ * (Leaf Bot itself, or a search such as Spotlight that closed). For writing down what the person does: `inputMonitoring`,
  * macOS has not allowed it under Privacy & Security → Input Monitoring. `wayland`: Linux under Wayland, which the
  * driver does not drive (only X11).
  */
@@ -48,6 +50,7 @@ export type PersonComputerCode =
   | 'disabled'
   | 'notEditable'
   | 'secure'
+  | 'focusLost'
   | 'inputMonitoring'
   | 'wayland'
   | 'failed';
@@ -75,6 +78,7 @@ export function failureOf(r: Record<string, unknown>): PersonComputerError {
     'disabled',
     'notEditable',
     'secure',
+    'focusLost',
     'inputMonitoring',
     'wayland',
   ];
@@ -523,7 +527,30 @@ export class PersonComputer {
     await this.call({ op: 'set_text', element: id, text });
   }
 
-  async act(action: PersonAction): Promise<void> {
+  /**
+   * The process that has the keyboard now, and whether it is Leaf Bot's own; null when the computer
+   * cannot say (an older helper, Windows, Linux, a Mac offered from afar that is not in use just
+   * now). Read before a card asks about a key or text, so that step can go where the person saw it
+   * aimed.
+   */
+  async keyboardOwner(): Promise<{ pid: number; own: boolean } | null> {
+    try {
+      const r = await this.call({ op: 'focus' });
+      return typeof r.pid === 'number' && Number.isInteger(r.pid) && r.pid > 0
+        ? { pid: r.pid, own: r.own === true }
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * `keyboard`: for a key or text the person said yes to on a card, the process that had the
+   * keyboard when they were asked. Answering moved the keyboard to Leaf Bot, which must not get the
+   * key instead; the helper gives it back first.
+   */
+  async act(action: PersonAction, keyboard?: number | null): Promise<void> {
+    const focus = keyboard ? { focus: keyboard } : {};
     const s = await this.status();
     if (!s.accessibility) throw new PersonComputerError('accessibility');
     const at = (p: { x: number; y: number }) => toScreen(p, s);
@@ -534,10 +561,12 @@ export class PersonComputer {
         return;
       }
       case 'type':
-        await this.call({ op: 'type', text: action.text });
+        await this.call({ op: 'type', text: action.text, ...focus });
         return;
       case 'key':
-        for (const p of action.presses) await this.call({ op: 'key', code: p.code, modifiers: p.modifiers });
+        // Only the first press: a shortcut among them may move the keyboard on purpose.
+        for (const [i, p] of action.presses.entries())
+          await this.call({ op: 'key', code: p.code, modifiers: p.modifiers, ...(i === 0 && focus) });
         return;
       case 'scroll': {
         const p = at(action);

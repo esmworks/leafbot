@@ -58,6 +58,11 @@ export interface AppTool {
   /** Per-call override: some inputs of an internal tool still need a card. */
   gated?: (args: Record<string, unknown>) => Promise<boolean>;
   /**
+   * Called just before the person is asked about a call of this tool on a card. A key on the
+   * person's computer notes where the keyboard was, since answering the card moves it to Leaf Bot.
+   */
+  beforeCard?: (args: Record<string, unknown>) => Promise<CardPrep>;
+  /**
    * The MCP server the tool is shown under (`mcp__<server>__<name>`): a connection's own name for
    * its tools; unset for the app's own tools (`leafbot`).
    */
@@ -72,6 +77,14 @@ export interface AppTool {
   /** The input as JSON Schema, for tools another server describes; `input` is then unused. */
   jsonSchema?: Record<string, unknown>;
   handler(args: Record<string, unknown>): Promise<ToolResult>;
+}
+
+/** What a tool says just before a card asks about one of its calls (see `AppTool.beforeCard`). */
+export interface CardPrep {
+  /** The call is refused with these words, and the person is not asked. */
+  refuse?: string;
+  /** Called once the person said yes. */
+  onYes?: () => void;
 }
 
 export const APP_SERVER = 'leafbot';

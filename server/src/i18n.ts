@@ -2304,6 +2304,10 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'personComputer.notEditable': 'Bu öğeye yazı yazılamıyor. Tıklayıp person_computer_type ile yazmayı dene.',
   'personComputer.secure':
     'Bu bir parola alanı: parolayı kişi kendisi girer. Kişiden alanı doldurmasını iste ve bitince haber vermesini bekle.',
+  'personComputer.focusLost':
+    "Tuşa basılmadı, yazı yazılmadı: kişi kartı yanıtlarken klavye istediğin yerden Leaf Bot'a geçti ve oraya geri getirilemedi (Spotlight gibi bir arama kapanmış olabilir ya da o sırada önde Leaf Bot vardı). Ekrana bak; bir uygulamayı açmak için Dock'taki ya da Finder'daki simgesine tıkla, yazacağın pencereye tıklayıp sonra yeniden dene.",
+  'personComputer.leafBotFront':
+    "Klavye şu an Leaf Bot penceresinde: bu tuş ya da yazı Leaf Bot'a giderdi, o yüzden gönderilmedi ve kişiye sorulmadı. Önce yazacağın pencereye ya da uygulamanın Dock'taki simgesine tıkla, sonra yeniden dene.",
   'personComputer.busy': 'Bilgisayarı şu an başka bir bot kullanıyor; biraz sonra yeniden dene.',
   'personComputer.blocked':
     'Windows bu adımı öndeki pencereye iletmedi: o pencere yönetici olarak çalışıyor ya da ekranda oturum açma veya kullanıcı hesabı denetimi (UAC) var. Bunu kişinin kendisinin yapmasını iste.',
@@ -5279,6 +5283,10 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
     'This element takes no text. Try clicking it and typing with person_computer_type.',
   'personComputer.secure':
     'This is a password field: the person types the password themselves. Ask them to fill it in and wait for them to say it is done.',
+  'personComputer.focusLost':
+    'No key was pressed and nothing was typed: while the person answered the card the keyboard moved from where you aimed to Leaf Bot and could not be given back (a search such as Spotlight may have closed, or Leaf Bot was in front at the time). Look at the screen; open an app by clicking its icon in the Dock or Finder, click the window you want to type in, then try again.',
+  'personComputer.leafBotFront':
+    "The keyboard is in the Leaf Bot window right now: this key or text would have gone into Leaf Bot, so it was not sent and the person was not asked. First click the window you want to type in, or the app's icon in the Dock, then try again.",
   'personComputer.busy': 'Another bot is using the computer right now; try again a little later.',
   'personComputer.blocked':
     'Windows did not pass this step to the window in front: it runs as administrator, or a sign-in or User Account Control screen is showing. Ask the person to do this themselves.',

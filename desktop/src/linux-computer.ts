@@ -535,6 +535,10 @@ export function createLinuxComputer(o: LinuxComputerOptions) {
         case 'stop':
         case 'jobs':
           return fail('badRequest');
+        // The driver cannot say which process has the keyboard: a key asked about on a card goes
+        // where the keyboard is, as before.
+        case 'focus':
+          return fail('badRequest');
         default:
           return unknownOp(req);
       }

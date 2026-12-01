@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { keyPresses, type PersonAction, type PersonComputer, PersonComputerError } from '../computer/person';
 import { stuckResult, type ScreenWatch } from '../computer/screen-watch';
 import { screenshotImage } from '../engine/fit-image';
-import type { AppTool, ToolResult } from '../engine/types';
+import type { AppTool, CardPrep, ToolResult } from '../engine/types';
 import type { T } from '../i18n';
 import type { Define } from './index';
 
@@ -11,6 +11,9 @@ const SETTLE_MS = 500;
 
 /** A window with fewer elements to press or fill than this is probably drawn, not made of elements. */
 const FEW = 3;
+
+/** How long a card waits to learn where the keyboard is before it is shown anyway. */
+const KEYBOARD_MS = 3000;
 
 export function personComputerErrorText(err: unknown, t: T): string {
   if (err instanceof PersonComputerError) {
@@ -27,6 +30,7 @@ export function personComputerErrorText(err: unknown, t: T): string {
     if (err.code === 'secure') return t('personComputer.secure');
     if (err.code === 'wayland') return t('personComputer.wayland');
     if (err.code === 'noAction') return t('personComputer.noAction', { click: '' });
+    if (err.code === 'focusLost') return t('personComputer.focusLost');
   }
   return t('personComputer.failed', { message: (err as Error).message });
 }
@@ -79,9 +83,9 @@ export function personComputerTools(opts: {
     };
   };
 
-  const act = (action: PersonAction) =>
+  const act = (action: PersonAction, keyboard?: number | null) =>
     guard(async () => {
-      await computer.act(action);
+      await computer.act(action, keyboard);
       await new Promise((r) => setTimeout(r, SETTLE_MS));
       return look();
     });
@@ -113,6 +117,28 @@ export function personComputerTools(opts: {
     if (r.elements.filter((e) => e.action).length < FEW) parts.push(t('personComputer.elementsFew'));
     if (r.truncated) parts.push(t('personComputer.elementsCut'));
     return parts.join('\n');
+  };
+
+  /**
+   * Where the keyboard was when the person was asked on a card about the key or text that comes
+   * next. Taken by that step as it starts, whatever becomes of it, so it never carries over to a
+   * later step the person was not asked about.
+   */
+  let aimed: number | null = null;
+  const takeAim = () => {
+    const pid = aimed;
+    aimed = null;
+    return pid;
+  };
+  const keepKeyboard = async (): Promise<CardPrep> => {
+    aimed = null;
+    const owner = await Promise.race([
+      computer.keyboardOwner(),
+      new Promise<null>((r) => setTimeout(() => r(null), KEYBOARD_MS).unref?.()),
+    ]);
+    // Leaf Bot itself has the keyboard: the key would go into Leaf Bot, so the person is not asked.
+    if (owner?.own) return { refuse: t('personComputer.leafBotFront') };
+    return { onYes: () => (aimed = owner?.pid ?? null) };
   };
 
   // Coordinates are in the last picture; its size depends on the screen, so the limit is checked
@@ -159,24 +185,31 @@ export function personComputerTools(opts: {
           return t('personComputer.filled');
         }),
     ),
-    def('person_computer_type', { text: z.string().min(1).max(5000) }, async (a) =>
-      act({ type: 'type', text: a.text }),
-    ),
-    def(
-      'person_computer_key',
-      {
-        keys: z
-          .string()
-          .min(1)
-          .max(100)
-          .describe('Key names joined by +, several separated by spaces: Return, cmd+s, cmd+shift+4, Tab'),
-      },
-      async (a) => {
-        const presses = keyPresses(a.keys);
-        if (!presses) return t('personComputer.badKeys', { keys: a.keys });
-        return act({ type: 'key', presses });
-      },
-    ),
+    {
+      ...def('person_computer_type', { text: z.string().min(1).max(5000) }, async (a) =>
+        act({ type: 'type', text: a.text }, takeAim()),
+      ),
+      beforeCard: keepKeyboard,
+    },
+    {
+      ...def(
+        'person_computer_key',
+        {
+          keys: z
+            .string()
+            .min(1)
+            .max(100)
+            .describe('Key names joined by +, several separated by spaces: Return, cmd+s, cmd+shift+4, Tab'),
+        },
+        async (a) => {
+          const keyboard = takeAim();
+          const presses = keyPresses(a.keys);
+          if (!presses) return t('personComputer.badKeys', { keys: a.keys });
+          return act({ type: 'key', presses }, keyboard);
+        },
+      ),
+      beforeCard: keepKeyboard,
+    },
     def(
       'person_computer_scroll',
       {

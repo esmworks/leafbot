@@ -464,6 +464,47 @@ func isOwn(_ pid: pid_t) -> Bool {
   return (NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "").hasPrefix("com.esmworks.leafbot")
 }
 
+/// The process that has the keyboard: the owner of the focused element (a search such as Spotlight
+/// has it without becoming the front app), else the focused app; 0 when macOS says neither. Never
+/// the front app instead: while Spotlight is open that is the app behind it, and an approved Return
+/// would be sent there.
+func keyboardOwner() -> pid_t {
+  let system = AXUIElementCreateSystemWide()
+  for name in [kAXFocusedUIElementAttribute, kAXFocusedApplicationAttribute] {
+    if let el = attr(system, name), CFGetTypeID(el) == AXUIElementGetTypeID() {
+      let pid = elementPid(el as! AXUIElement)
+      if pid > 0 { return pid }
+    }
+  }
+  return 0
+}
+
+/// Before a key or text the person said yes to on a card: the keyboard goes back to `pid`, which had
+/// it when they were asked, since answering the card gave it to Leaf Bot. Refused when that was Leaf
+/// Bot itself, or when it cannot come back (an app that quit, or a search such as Spotlight, which
+/// closed when it lost the keyboard): the key would land somewhere the person did not see it aimed.
+func giveKeyboardBack(to pid: pid_t) throws {
+  if ownPids.isEmpty { ownPids = ancestorPids() }
+  if isOwn(pid) { throw Failure(code: "focusLost") }
+  if keyboardOwner() == pid { return }
+  guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated, app.activationPolicy == .regular
+  else { throw Failure(code: "focusLost") }
+  // The newer cooperative activation is turned down for a helper in the background; this one, though
+  // marked old, still brings the app forward (tried on macOS 27).
+  _ = app.activate(options: [.activateIgnoringOtherApps])
+  let until = Date().addingTimeInterval(1.0)
+  while Date() < until {
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    if keyboardOwner() == pid { return }
+  }
+  throw Failure(code: "focusLost")
+}
+
+func keyboardTarget(_ req: [String: Any]) throws {
+  guard let v = req["focus"], !(v is NSNull) else { return }
+  try giveKeyboardBack(to: pid_t(try number(v)))
+}
+
 func appName(_ pid: pid_t) -> String {
   clip(NSRunningApplication(processIdentifier: pid)?.localizedName ?? "")
 }
@@ -919,12 +960,19 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
   case "scroll":
     try requireAccess()
     try scroll(at: try point(req, "x", "y"), dx: Int32(try number(req["dx"] ?? 0)), dy: Int32(try number(req["dy"] ?? 0)))
+  case "focus":
+    try requireAccess()
+    if ownPids.isEmpty { ownPids = ancestorPids() }
+    let pid = keyboardOwner()
+    return ["pid": Int(pid), "own": pid > 0 && isOwn(pid)]
   case "type":
     try requireAccess()
     guard let text = req["text"] as? String else { throw Failure(code: "badRequest") }
+    try keyboardTarget(req)
     try type(text)
   case "key":
     try requireAccess()
+    try keyboardTarget(req)
     let code = CGKeyCode(try number(req["code"]))
     try press(code: code, modifiers: req["modifiers"] as? [String] ?? [])
   case "elements":

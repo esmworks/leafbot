@@ -364,6 +364,39 @@ describe('kişinin Mac’i: kullanım', () => {
     expect(helper.ops()).toHaveLength(before);
   });
 
+  it('kartla sorulan tuşu, sorulduğu an klavyenin olduğu yere gönderir', async () => {
+    const helper = new FakeHelper();
+    helper.answers.focus = { ok: true, pid: 812 };
+    const { mac } = fakeMac(helper);
+    expect(await mac.keyboardOwner()).toEqual({ pid: 812, own: false });
+    helper.answers.focus = { ok: true, pid: 77, own: true };
+    expect(await mac.keyboardOwner()).toEqual({ pid: 77, own: true });
+    // Only the first press: a shortcut among them may move the keyboard on purpose.
+    await mac.act({ type: 'key', presses: keyPresses('Return Tab')! }, 812);
+    expect(helper.ops().slice(-2)).toEqual([
+      { op: 'key', code: 36, modifiers: [], focus: 812 },
+      { op: 'key', code: 48, modifiers: [] },
+    ]);
+    await mac.act({ type: 'type', text: 'ls' });
+    expect(helper.ops().at(-1)).toEqual({ op: 'type', text: 'ls' });
+
+    await mac.act({ type: 'type', text: 'pwd' }, 812);
+    expect(helper.ops().at(-1)).toEqual({ op: 'type', text: 'pwd', focus: 812 });
+  });
+
+  it('klavyenin yerini söyleyemeyen bilgisayarda tuşu bugünkü gibi gönderir', async () => {
+    const helper = new FakeHelper();
+    helper.answers.focus = { ok: false, error: 'badRequest' };
+    const { mac } = fakeMac(helper);
+    expect(await mac.keyboardOwner()).toBeNull();
+    helper.answers.focus = { ok: true, pid: 'x' };
+    expect(await mac.keyboardOwner()).toBeNull();
+    helper.answers.key = { ok: false, error: 'focusLost' };
+    const err = await mac.act({ type: 'key', presses: keyPresses('Return')! }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'focusLost' });
+    expect(personComputerErrorText(err, translator('tr'))).toContain('Leaf Bot');
+  });
+
   it('aynı anda tek bot kullanır; öbürü bir süre bekletilir', async () => {
     const { mac } = fakeMac(new FakeHelper());
     const now = Date.now();
@@ -541,10 +574,67 @@ describe('kişinin Mac’i: botlar ve onay', () => {
     await t.api('POST', `/api/approvals/${first.id}`, { decision: 'allow' });
     const second = await waitFor(async () => (await pending())[0]);
     expect(second.toolName).toBe('mcp__leafbot__person_computer_key');
-    expect(helper.ops().map((o) => o.op)).toEqual(['click', 'type']);
+    // Only where the keyboard is was read before the card; nothing was pressed.
+    expect(helper.ops().map((o) => o.op)).toEqual(['click', 'type', 'focus']);
     await t.api('POST', `/api/approvals/${second.id}`, { decision: 'deny' });
     await t.services.turns.idle();
-    expect(helper.ops().map((o) => o.op)).toEqual(['click', 'type']);
+    expect(helper.ops().map((o) => o.op)).toEqual(['click', 'type', 'focus']);
+  });
+
+  it('onaylanan tuşu, kart açıldığında klavyenin olduğu yere gönderir', async () => {
+    helper.answers.focus = { ok: true, pid: 812 };
+    const bot = await t.bot({ permissionMode: 'auto', personComputer: true });
+    const thread = await main(bot.id);
+    await t.send(
+      thread.id,
+      '[araç:person_computer_click {"x":1,"y":1}] [araç:person_computer_type {"text":"ls"}] [araç:person_computer_key {"keys":"Return"}]',
+    );
+    const first = await waitFor(async () => (await pending())[0]);
+    await t.api('POST', `/api/approvals/${first.id}`, { decision: 'allow' });
+    const second = await waitFor(async () => (await pending())[0]);
+    expect(second.toolName).toBe('mcp__leafbot__person_computer_key');
+    // Read before the card, while the keyboard was still where the bot aimed.
+    expect(helper.ops().map((o) => o.op)).toEqual(['click', 'type', 'focus']);
+    await t.api('POST', `/api/approvals/${second.id}`, { decision: 'allow' });
+    await t.services.turns.idle();
+    expect(helper.ops().at(-1)).toEqual({ op: 'key', code: 36, modifiers: [], focus: 812 });
+    // The free step before it went as before.
+    expect(helper.ops().find((o) => o.op === 'type')).toEqual({ op: 'type', text: 'ls' });
+  });
+
+  it('klavye Leaf Bot’tayken tuşu kart açmadan geri çevirir', async () => {
+    helper.answers.focus = { ok: true, pid: 77, own: true };
+    const bot = await t.bot({ permissionMode: 'auto', personComputer: true });
+    const thread = await main(bot.id);
+    await t.send(
+      thread.id,
+      '[araç:person_computer_click {"x":1,"y":1}] [araç:person_computer_key {"keys":"cmd+space"}]',
+    );
+    const first = await waitFor(async () => (await pending())[0]);
+    await t.api('POST', `/api/approvals/${first.id}`, { decision: 'allow' });
+    await t.services.turns.idle();
+    expect(await pending()).toEqual([]);
+    expect(helper.ops().map((o) => o.op)).toEqual(['click', 'focus']);
+    expect((await t.messages(thread.id)).at(-1)!.text).toContain('Klavye şu an Leaf Bot penceresinde');
+  });
+
+  it('kartla sorulup gönderilmeyen tuşun hedefi sonraki adıma kalmaz', async () => {
+    helper.answers.focus = { ok: true, pid: 812 };
+    const bot = await t.bot({ permissionMode: 'auto', personComputer: true });
+    const thread = await main(bot.id);
+    // A key name it does not know asks on a card, then is not sent; the text after it is free.
+    await t.send(
+      thread.id,
+      '[araç:person_computer_click {"x":1,"y":1}] [araç:person_computer_key {"keys":"cmd+nokey"}] [araç:person_computer_type {"text":"ls"}]',
+    );
+    const first = await waitFor(async () => (await pending())[0]);
+    await t.api('POST', `/api/approvals/${first.id}`, { decision: 'allow' });
+    const second = await waitFor(async () => (await pending())[0]);
+    expect(second.toolName).toBe('mcp__leafbot__person_computer_key');
+    await t.api('POST', `/api/approvals/${second.id}`, { decision: 'allow' });
+    await t.services.turns.idle();
+    expect(helper.ops().map((o) => o.op)).toEqual(['click', 'focus', 'type']);
+    expect(helper.ops().at(-1)).toEqual({ op: 'type', text: 'ls' });
   });
 
   it('öğeleri listeler, kimlikle basar ve yazar; eylemi olmayan öğe için merkezine tıklamayı söyler', async () => {

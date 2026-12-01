@@ -64,6 +64,11 @@ describe('what a server may ask of a Mac', () => {
     expect(MacRequest.safeParse({ op: 'click', x: -1, y: 2, button: 'left', count: 1 }).success).toBe(false);
     expect(MacRequest.safeParse({ op: 'key', code: 1, modifiers: ['command'] }).success).toBe(true);
     expect(MacRequest.safeParse({ op: 'key', code: 1, modifiers: ['hyper'] }).success).toBe(false);
+    // Where the keyboard was when the person was asked goes along, and is kept for the helper.
+    const keyed = MacRequest.safeParse({ op: 'key', code: 36, modifiers: [], focus: 812 });
+    expect(keyed.success && keyed.data).toMatchObject({ focus: 812 });
+    expect(MacRequest.safeParse({ op: 'type', text: 'ls', focus: 0 }).success).toBe(false);
+    expect(MacRequest.safeParse({ op: 'focus' }).success).toBe(true);
     expect(MacRequest.safeParse({ op: 'shell', command: 'ls' }).success).toBe(false);
     expect(MacRequest.safeParse({ op: 'type', text: '' }).success).toBe(false);
   });
