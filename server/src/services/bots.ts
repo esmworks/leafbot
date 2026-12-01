@@ -159,7 +159,12 @@ export class BotService {
     if (patch.groupId) await this.getGroup(patch.groupId);
     if (patch.projectDir !== undefined && patch.projectDir !== before.projectDir)
       this.checkProjectDir(patch.projectDir);
-    const leaves = !!patch.engine && patch.engine !== before.engine;
+    // Another coding agent is another program, as foreign to the old one's sessions as another engine.
+    const leaves =
+      (!!patch.engine && patch.engine !== before.engine) ||
+      ((patch.engine ?? before.engine) === 'acp' &&
+        patch.model !== undefined &&
+        patch.model !== before.model);
     if (patch.backupAccounts !== undefined)
       patch = {
         ...patch,

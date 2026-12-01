@@ -382,6 +382,20 @@ export const tr = {
   'usage.plan.seen.chatgpt': 'ChatGPT’den son okunan: {time}',
   'planMeter.used': '%{percent} kullanıldı',
   'planMeter.none': 'Sınıra ulaşıldı',
+  'engineSwitch.open': 'Modeli değiştir ({model})',
+  'engineSwitch.note': 'Botun modeli; bu botun tüm konuşmalarında kullanılır.',
+  'engineSwitch.search': 'Modellerde ara',
+  'engineSwitch.claudeDefault': 'Varsayılan',
+  'engineSwitch.useTyped': '“{model}” kullan',
+  'engineSwitch.useAgent': '{name} kullan',
+  'engineSwitch.inUse': 'Bu bot şu an bunu kullanıyor',
+  'engineSwitch.noModels': 'Listelenen model yok',
+  'engineSwitch.effort': 'Efor',
+  'engineSwitch.settings': 'Tüm ayarlar',
+  'engineSwitch.newSession':
+    'Bot artık {name} ile çalışıyor. Sonraki mesaj yeni bir oturum açar, son konuşma ona aktarılır.',
+  'engineSwitch.sharedAgent':
+    '{name} bu bilgisayarda, senin girişlerinle ve korunan klasörün dışında çalışır. Bu bot başkalarıyla paylaşılıyor: onların mesajları ve botun rutinleri de {name} aracını burada çalıştırır. Geçilsin mi?',
   'planMeter.label': 'Claude planı: %{percent} kullanıldı ({window})',
   'planMeter.label.chatgpt': 'ChatGPT planı: %{percent} kullanıldı ({window})',
   'usage.parallel.hint':

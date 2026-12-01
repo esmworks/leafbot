@@ -403,6 +403,20 @@ export const en: Catalog<MessageKey> = {
   'usage.plan.seen.chatgpt': 'As last read from ChatGPT: {time}',
   'planMeter.used': '{percent}% used',
   'planMeter.none': 'Limit reached',
+  'engineSwitch.open': 'Change model ({model})',
+  'engineSwitch.note': "The bot's model, used in all of this bot's conversations.",
+  'engineSwitch.search': 'Search models',
+  'engineSwitch.claudeDefault': 'Default',
+  'engineSwitch.useTyped': 'Use “{model}”',
+  'engineSwitch.useAgent': 'Use {name}',
+  'engineSwitch.inUse': 'This bot uses it now',
+  'engineSwitch.noModels': 'No models listed',
+  'engineSwitch.effort': 'Effort',
+  'engineSwitch.settings': 'All settings',
+  'engineSwitch.newSession':
+    'The bot now runs on {name}. The next message starts a new session, with the recent conversation handed over.',
+  'engineSwitch.sharedAgent':
+    '{name} runs on this computer with your own sign-ins, outside the protected folder. This bot is shared: the messages of the people it is shared with, and its routines, will run {name} here too. Switch?',
   'planMeter.label': 'Claude plan: {percent}% used ({window})',
   'planMeter.label.chatgpt': 'ChatGPT plan: {percent}% used ({window})',
   'usage.parallel.hint':

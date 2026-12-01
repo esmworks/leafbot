@@ -114,4 +114,18 @@ describe('kodlama ajanıyla çalışan botlar', () => {
     await t.services.turns.idle();
     expect((await t.api<Bot>('GET', `/api/bots/${worker.id}`)).body.engine).toBe('claude');
   });
+
+  it('başka bir ajana geçen botun oturumu bırakılır; aynı ajanda kalan oturumunu korur', async () => {
+    t = await testServer({ onUserComputer: true });
+    const bot = await t.bot({ engine: 'acp', model: 'gemini' });
+    const thread = await main(bot.id);
+    await t.services.threads.setSession(thread.id, 'oturum-1');
+    await t.api('PATCH', `/api/bots/${bot.id}`, { effort: 'high' });
+    expect((await t.services.threads.row(thread.id)).engineSessionId).toBe('oturum-1');
+    await t.api('PATCH', `/api/bots/${bot.id}`, { engine: 'acp', model: 'gemini' });
+    expect((await t.services.threads.row(thread.id)).engineSessionId).toBe('oturum-1');
+    // Codex cannot resume Gemini's session: the next turn starts anew with the recent exchange.
+    await t.api('PATCH', `/api/bots/${bot.id}`, { model: 'codex' });
+    expect((await t.services.threads.row(thread.id)).engineSessionId).toBeNull();
+  });
 });

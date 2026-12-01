@@ -1,0 +1,336 @@
+import { EFFORTS, type Bot, type Effort } from '@leafbot/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, ChevronDown, Search, Settings2 } from 'lucide-react';
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useT } from '@/i18n';
+import { api } from '@/lib/api';
+import { splitPiModel } from '@/lib/new-bot';
+import { useClaudeModels, useProviderModelInfo, useProviders } from '@/lib/queries';
+import { useUi } from '@/lib/store';
+import { cn } from '@/lib/utils';
+import { AgentCatalog } from './AgentCatalog';
+import { connectionName } from './ProviderConnect';
+
+/** The connection rows: Claude, a provider by its id, or a coding agent as `acp:<agent>`. */
+const CLAUDE = '__claude__';
+const AGENT = 'acp:';
+/** Claude's own "default" row means "no model named", which an empty model says. */
+const CLI_DEFAULT = 'default';
+/** The effort select's value for the model's own default. */
+const DEFAULT_EFFORT = '*';
+
+type Patch = { engine?: Bot['engine']; model?: string; effort?: Effort | '' };
+
+function connectionOf(bot: Bot): string {
+  if (bot.engine === 'acp') return `${AGENT}${bot.model}`;
+  if (bot.engine === 'pi') return splitPiModel(bot.model).provider;
+  return CLAUDE;
+}
+
+/** Whether people besides the owner may talk with the bot. */
+function shared(bot: Bot): boolean {
+  const a = bot.access;
+  return !!a && (a.everyone !== 'none' || Object.keys(a.people).length > 0);
+}
+
+/**
+ * The bot's connection, model and effort from the chat's header: the same fields as the bot's
+ * settings, saved at once, for every conversation of the bot. Only someone who may change the bot
+ * sees it; the coding agents are listed only for the owner on their own computer, as the server
+ * allows only them. A shared bot is asked about before it moves to an agent, which runs here
+ * outside the sandbox for everyone it is shared with.
+ */
+export function EngineSwitch({ bot }: { bot: Bot }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [catalog, setCatalog] = useState(false);
+  const [viewed, setViewed] = useState(() => connectionOf(bot));
+  const [query, setQuery] = useState('');
+  const { data: providers = [] } = useProviders();
+  const { data: claudeModels = [] } = useClaudeModels(open || bot.engine === 'claude');
+  const { data: agents = [] } = useQuery({
+    queryKey: ['acp-agents'],
+    queryFn: api.acpAgents,
+    retry: false,
+    staleTime: 60_000,
+    enabled: open || bot.engine === 'acp',
+  });
+  const viewedPi = viewed !== CLAUDE && !viewed.startsWith(AGENT) ? viewed : null;
+  const botPi = bot.engine === 'pi' ? splitPiModel(bot.model) : null;
+  const { data: piModels = [] } = useProviderModelInfo(open ? viewedPi : null);
+  const { data: botPiModels = [] } = useProviderModelInfo(botPi?.provider ?? null);
+
+  const claudeName = (value: string) =>
+    value ? (claudeModels.find((m) => m.value === value)?.name ?? value) : t('engineSwitch.claudeDefault');
+  const agentName = (id: string) => agents.find((a) => a.id === id)?.name ?? id;
+  const nameOf = (b: Bot): string => {
+    if (b.engine === 'acp') return agentName(b.model);
+    if (b.engine === 'pi') {
+      const { model } = splitPiModel(b.model);
+      return botPiModels.find((m) => m.id === model)?.name ?? model;
+    }
+    return b.model ? claudeName(b.model) : t('bot.engine.claude');
+  };
+
+  const save = useMutation({
+    mutationFn: (patch: Patch) => api.updateBot(bot.id, patch),
+    onSuccess: (saved, patch) => {
+      qc.setQueryData<Bot[]>(['bots'], (old = []) => old.map((b) => (b.id === saved.id ? saved : b)));
+      void qc.invalidateQueries({ queryKey: ['bots'] });
+      // Another engine or agent cannot resume the conversation's session; the server starts anew.
+      if (patch.engine !== undefined && connectionOf(saved) !== connectionOf(bot))
+        toast.success(t('engineSwitch.newSession', { name: nameOf(saved) }));
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  // Only someone who may change the bot; an older server does not say, and the server decides.
+  if (bot.yourLevel !== undefined && bot.yourLevel !== 'edit') return null;
+
+  /** The levels the bot's current model takes; null when unknown, and every level is offered. */
+  const efforts: readonly Effort[] | null =
+    bot.engine === 'claude'
+      ? (claudeModels.find((m) => m.value === (bot.model || CLI_DEFAULT))?.efforts ?? null)
+      : bot.engine === 'pi'
+        ? (botPiModels.find((m) => m.id === botPi?.model)?.efforts ?? null)
+        : null;
+  const effortOptions = efforts ?? EFFORTS;
+
+  /** Saves a model; an effort the new model does not take is left to the model. */
+  const pick = (engine: Bot['engine'], model: string, takes: readonly Effort[] | null) => {
+    if (engine === bot.engine && model === bot.model) return setOpen(false);
+    if (engine === 'acp' && bot.engine !== 'acp' && shared(bot)) {
+      if (!window.confirm(t('engineSwitch.sharedAgent', { name: agentName(model) }))) return;
+    }
+    const keep = !bot.effort || !takes || takes.includes(bot.effort as Effort);
+    save.mutate({ engine, model, ...(!keep && { effort: '' }) });
+    setOpen(false);
+  };
+
+  const connections = providers.filter((p) => p.configured || p.id === botPi?.provider);
+  const installed = agents.filter((a) => a.installed || `${AGENT}${a.id}` === connectionOf(bot));
+  const q = query.trim().toLowerCase();
+  const matches = (value: string, name?: string) =>
+    !q || value.toLowerCase().includes(q) || !!name?.toLowerCase().includes(q);
+
+  const rail: { id: string; label: string }[] = [
+    { id: CLAUDE, label: t('bot.engine.claude') },
+    ...connections.map((p) => ({ id: p.id, label: connectionName(p) })),
+    ...installed.map((a) => ({ id: `${AGENT}${a.id}`, label: a.name })),
+  ];
+  const current = connectionOf(bot);
+
+  let models: { value: string; name: string; efforts: readonly Effort[] | null }[] = [];
+  if (viewed === CLAUDE) {
+    const named = claudeModels.filter((m) => m.value !== CLI_DEFAULT);
+    models = [
+      {
+        value: '',
+        name: t('engineSwitch.claudeDefault'),
+        efforts: claudeModels.find((m) => m.value === CLI_DEFAULT)?.efforts ?? null,
+      },
+      ...named.map((m) => ({ value: m.value, name: m.name || m.value, efforts: m.efforts })),
+    ];
+  } else if (viewedPi) {
+    models = piModels.map((m) => ({ value: m.id, name: m.name, efforts: m.efforts ?? null }));
+  }
+  const shown = models.filter((m) => matches(m.value, m.name));
+  const engineOf = (): Bot['engine'] => (viewed === CLAUDE ? 'claude' : 'pi');
+  const refOf = (value: string) => (viewedPi ? `${viewedPi}/${value}` : value);
+  const typed = query.trim();
+  const offerTyped = !!viewedPi && !!typed && !models.some((m) => m.value === typed);
+  const viewedAgent = viewed.startsWith(AGENT) ? viewed.slice(AGENT.length) : null;
+  const label = nameOf(bot);
+
+  return (
+    <>
+      <Popover
+        open={open}
+        onOpenChange={(o) => {
+          setOpen(o);
+          if (o) {
+            setViewed(connectionOf(bot));
+            setQuery('');
+          }
+        }}
+      >
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <PopoverTrigger asChild>
+              <Button
+                variant="ghost"
+                className="wallpaper-chip h-9 max-w-52 gap-1 rounded-full px-3"
+                aria-label={t('engineSwitch.open', { model: label })}
+                data-engine-switch={bot.engine}
+              >
+                <span className="truncate text-sm font-medium">{label}</span>
+                <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+              </Button>
+            </PopoverTrigger>
+          </TooltipTrigger>
+          <TooltipContent>{t('engineSwitch.open', { model: label })}</TooltipContent>
+        </Tooltip>
+        <PopoverContent align="end" className="w-[30rem] max-w-[calc(100vw-2rem)] rounded-2xl p-0">
+          <p className="border-b px-4 py-2.5 text-xs text-muted-foreground">{t('engineSwitch.note')}</p>
+          <div className="flex h-64 min-h-0">
+            <ul
+              className="scroll-thin w-40 shrink-0 overflow-y-auto border-e p-1.5"
+              aria-label={t('bot.connection')}
+            >
+              {rail.map((c) => (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewed(c.id);
+                      setQuery('');
+                    }}
+                    aria-current={c.id === viewed}
+                    className={cn(
+                      'flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-start text-sm',
+                      c.id === viewed ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60',
+                    )}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{c.label}</span>
+                    {c.id === current && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="flex min-w-0 flex-1 flex-col">
+              {viewedAgent ? (
+                <div className="space-y-3 p-4 text-sm">
+                  <p className="text-muted-foreground">
+                    {t('bot.acpModel', { name: agentName(viewedAgent) })}
+                  </p>
+                  {viewed === current ? (
+                    <p className="flex items-center gap-1.5 font-medium">
+                      <Check className="size-4" /> {t('engineSwitch.inUse')}
+                    </p>
+                  ) : (
+                    <Button size="sm" className="rounded-xl" onClick={() => pick('acp', viewedAgent, null)}>
+                      {t('engineSwitch.useAgent', { name: agentName(viewedAgent) })}
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="relative border-b">
+                    <Search className="pointer-events-none absolute top-1/2 start-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && offerTyped) pick('pi', refOf(typed), null);
+                      }}
+                      placeholder={t('engineSwitch.search')}
+                      aria-label={t('engineSwitch.search')}
+                      spellCheck={false}
+                      autoComplete="off"
+                      className="h-10 rounded-none border-0 bg-transparent ps-9 shadow-none focus-visible:ring-0"
+                    />
+                  </div>
+                  <ul className="scroll-thin min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox">
+                    {shown.map((m) => {
+                      const on = engineOf() === bot.engine && refOf(m.value) === bot.model;
+                      return (
+                        <li key={m.value || CLI_DEFAULT} role="option" aria-selected={on}>
+                          <button
+                            type="button"
+                            onClick={() => pick(engineOf(), refOf(m.value), m.efforts)}
+                            className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-start text-sm hover:bg-accent/60"
+                          >
+                            <span className="min-w-0 flex-1 truncate">{m.name}</span>
+                            {on && <Check className="size-4 shrink-0 text-muted-foreground" />}
+                          </button>
+                        </li>
+                      );
+                    })}
+                    {offerTyped && (
+                      <li role="option" aria-selected={false}>
+                        <button
+                          type="button"
+                          onClick={() => pick('pi', refOf(typed), null)}
+                          className="flex w-full items-center rounded-xl px-2.5 py-1.5 text-start text-sm hover:bg-accent/60"
+                        >
+                          <span className="truncate">{t('engineSwitch.useTyped', { model: typed })}</span>
+                        </button>
+                      </li>
+                    )}
+                    {!shown.length && !offerTyped && (
+                      <li className="px-2.5 py-1.5 text-xs text-muted-foreground">
+                        {t('engineSwitch.noModels')}
+                      </li>
+                    )}
+                  </ul>
+                </>
+              )}
+            </div>
+          </div>
+          {effortOptions.length > 0 && (
+            <div className="flex items-center justify-between gap-3 border-t px-4 py-2.5">
+              <span className="text-sm text-muted-foreground">{t('engineSwitch.effort')}</span>
+              <Select
+                value={
+                  bot.effort && effortOptions.includes(bot.effort as Effort) ? bot.effort : DEFAULT_EFFORT
+                }
+                onValueChange={(e) => save.mutate({ effort: e === DEFAULT_EFFORT ? '' : (e as Effort) })}
+              >
+                <SelectTrigger
+                  className="h-8 w-auto max-w-64 rounded-xl"
+                  aria-label={t('engineSwitch.effort')}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={DEFAULT_EFFORT}>
+                    {t(bot.engine === 'claude' ? 'bot.effortDefault' : 'bot.effortModelDefault')}
+                  </SelectItem>
+                  {effortOptions.map((e) => (
+                    <SelectItem key={e} value={e}>
+                      {t(`effort.${e}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-2 border-t px-2 py-1.5">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="gap-1.5 rounded-xl text-muted-foreground"
+              onClick={() => {
+                setOpen(false);
+                useUi.getState().openBotPage({ mode: 'edit', botId: bot.id });
+              }}
+            >
+              <Settings2 className="size-4" /> {t('engineSwitch.settings')}
+            </Button>
+            {agents.length > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="rounded-xl text-muted-foreground"
+                onClick={() => {
+                  setOpen(false);
+                  setCatalog(true);
+                }}
+              >
+                {t('agents.more')}
+              </Button>
+            )}
+          </div>
+        </PopoverContent>
+      </Popover>
+      {agents.length > 0 && <AgentCatalog open={catalog} onOpenChange={setCatalog} />}
+    </>
+  );
+}
