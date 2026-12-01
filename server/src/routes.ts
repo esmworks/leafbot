@@ -147,7 +147,7 @@ import {
   skillSlug,
 } from '@leafbot/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteShorthandOptions } from 'fastify';
-import { ACP_COMMANDS, onPath, shellPath } from './engine/acp';
+import { ACP_COMMANDS, bridgesToOffer, onPath, shellPath } from './engine/acp';
 import { eventHeader } from './services/webhook-signatures';
 import { z } from 'zod';
 import {
@@ -1915,7 +1915,9 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
         added: true,
         version: a.version,
       }));
-    return [...builtIn, ...extra];
+    const present = new Set([...added.keys(), ...builtIn.filter((a) => a.installed).map((a) => a.id)]);
+    const bridges = await bridgesToOffer((cli) => onPath(cli, path), present);
+    return [...builtIn, ...extra, ...bridges];
   };
   app.get('/api/acp-agents', acpAgentStates);
   // The registry's coding agents that run here, and adding, updating and removing them.

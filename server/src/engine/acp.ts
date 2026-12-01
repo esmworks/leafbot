@@ -34,6 +34,7 @@ import {
   type AcpAgentId,
   type AcpAgentModel,
   type AcpAgentModels,
+  type AcpAgentState,
   type Effort,
 } from '@leafbot/shared';
 import { z } from 'zod';
@@ -73,6 +74,33 @@ export const ACP_COMMANDS: Record<AcpAgentId, { command: string; args: string[] 
   opencode: { command: 'opencode', args: ['acp'] },
   kimi: { command: 'kimi', args: ['acp'] },
 };
+
+/**
+ * Command-line agents that speak the protocol only through a bridge the registry offers: one found
+ * on the computer is listed with a way to add its bridge, rather than not at all. `builtIn` is the
+ * built-in agent the bridge stands for, when there is one.
+ */
+export const ACP_BRIDGES = [
+  { cli: 'codex', id: 'codex-acp', name: 'Codex', builtIn: 'codex' },
+  { cli: 'pi', id: 'pi-acp', name: 'Pi', builtIn: null },
+] as const;
+
+/**
+ * The bridges to offer: those whose command-line agent is on the computer, when neither the bridge
+ * nor the built-in agent it stands for is there already.
+ */
+export async function bridgesToOffer(
+  found: (cli: string) => Promise<boolean>,
+  present: ReadonlySet<string>,
+): Promise<AcpAgentState[]> {
+  const offered = await Promise.all(
+    ACP_BRIDGES.map(async (b): Promise<AcpAgentState | null> => {
+      if (present.has(b.id) || (b.builtIn && present.has(b.builtIn)) || !(await found(b.cli))) return null;
+      return { id: b.id, name: b.name, installed: false, bridge: b.cli };
+    }),
+  );
+  return offered.filter((b): b is AcpAgentState => !!b);
+}
 
 /** Between these the shell prints its PATH, apart from whatever its start-up files print. */
 const PATH_MARK = '__LEAFBOT_PATH__';

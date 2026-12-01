@@ -1,0 +1,4 @@
+{"type":"phase","filePath":"<pi-lens>","phase":"extension_loaded","durationMs":1269,"metadata":{"loadedFrom":"dist"},"ts":"2026-12-01T18:42:36.370Z","pid":87192,"turnId":"turn:0"}
+{"type":"phase","filePath":"<pi-lens>","phase":"host_boot","durationMs":1252,"metadata":{"loadedFrom":"dist","evaluationOrdinal":1},"ts":"2026-12-01T18:42:36.371Z","pid":87192,"turnId":"turn:0"}
+{"type":"phase","filePath":"<pi-lens>","phase":"extension_eval","durationMs":17,"metadata":{"loadedFrom":"dist"},"ts":"2026-12-01T18:42:36.371Z","pid":87192,"turnId":"turn:0"}
+{"type":"phase","phase":"ast_grep_rules_resolved","filePath":"/Users/erhanerbas/.pi/agent/npm/node_modules/pi-lens/rules","durationMs":0,"metadata":{"status":"healthy","entryCount":297},"ts":"2026-12-01T18:42:36.373Z","pid":87192,"turnId":"turn:0"}

@@ -9,6 +9,7 @@ import { z } from 'zod';
 import {
   AcpEngine,
   agentEnv,
+  bridgesToOffer,
   appToolCall,
   modelChoice,
   offeredModels,
@@ -320,6 +321,17 @@ describe('ACP motoru', () => {
     const plain = fakeAgent({});
     expect(await engineWith(plain.app).agentModels('gemini')).toMatchObject({ state: 'none', models: [] });
     expect((await engineWith(plain.app).agentModels('yok')).state).toBe('failed');
+  });
+
+  it('köprüyle konuşan bir CLI bulununca köprüsünü önerir; köprü ya da ajan varken önermez', async () => {
+    const on = (clis: string[]) => async (cli: string) => clis.includes(cli);
+    expect((await bridgesToOffer(on(['codex', 'pi']), new Set())).map((b) => [b.id, b.bridge])).toEqual([
+      ['codex-acp', 'codex'],
+      ['pi-acp', 'pi'],
+    ]);
+    expect(await bridgesToOffer(on(['codex', 'pi']), new Set(['codex', 'pi-acp']))).toEqual([]);
+    expect(await bridgesToOffer(on(['codex']), new Set(['codex-acp']))).toEqual([]);
+    expect(await bridgesToOffer(on([]), new Set())).toEqual([]);
   });
 
   it('kart açıkken ajan beklemeyi bırakırsa geç gelen onayla araç çalışmaz', async () => {

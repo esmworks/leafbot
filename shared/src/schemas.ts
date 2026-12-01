@@ -38,6 +38,11 @@ export const AcpAgentState = z.object({
   /** Set for an agent the person added from the registry; its version is the one installed. */
   added: z.boolean().optional(),
   version: z.string().optional(),
+  /**
+   * Set for an agent whose command-line tool is on the computer but speaks the protocol only through
+   * a bridge from the registry, not added yet: the command it found. Its id is the bridge's there.
+   */
+  bridge: z.string().optional(),
 });
 export type AcpAgentState = z.infer<typeof AcpAgentState>;
 

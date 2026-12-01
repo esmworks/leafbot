@@ -19,7 +19,8 @@ describe('kodlama ajanıyla çalışan botlar', () => {
   it('yalnızca sahip, yalnızca bilinen bir ajana geçirir', async () => {
     t = await testServer({ onUserComputer: true });
     const agents = (await t.api<AcpAgentState[]>('GET', '/api/acp-agents')).body;
-    expect(agents.map((a) => a.id)).toEqual(['gemini', 'codex', 'opencode', 'kimi']);
+    // Bridges for command-line agents found on this computer come after; they differ from one to another.
+    expect(agents.filter((a) => !a.bridge).map((a) => a.id)).toEqual(['gemini', 'codex', 'opencode', 'kimi']);
     expect((await t.api('POST', '/api/bots', { name: 'X', engine: 'acp', model: 'nope' })).status).toBe(400);
     const bot = await t.bot({ engine: 'acp', model: 'gemini' });
     expect(bot.engine).toBe('acp');

@@ -889,11 +889,14 @@ function ModelPicker({
                 {connectionName(p)}
               </SelectItem>
             ))}
-            {agents.map((a) => (
-              <SelectItem key={a.id} value={`${AGENT}${a.id}`}>
-                {t(a.installed ? 'bot.engine.acp' : 'bot.engine.acpMissing', { name: a.name })}
-              </SelectItem>
-            ))}
+            {/* A command-line agent whose bridge is not added yet is offered in the catalog below. */}
+            {agents
+              .filter((a) => !a.bridge)
+              .map((a) => (
+                <SelectItem key={a.id} value={`${AGENT}${a.id}`}>
+                  {t(a.installed ? 'bot.engine.acp' : 'bot.engine.acpMissing', { name: a.name })}
+                </SelectItem>
+              ))}
             {/* A bot already on an agent this list does not show (another server, no list) keeps it. */}
             {acp && !agent && (
               <SelectItem value={`${AGENT}${value.model}`}>

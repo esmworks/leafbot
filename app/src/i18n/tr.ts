@@ -396,6 +396,9 @@ export const tr = {
   'engineSwitch.agentLogin': '{name} giriş bekliyor. Terminalde {name} ile giriş yap, sonra yeniden dene.',
   'engineSwitch.agentFailed': '{name} başlatılamadı, modelleri okunamadı.',
   'engineSwitch.retry': 'Yeniden dene',
+  'engineSwitch.bridge':
+    '{cli} bu bilgisayarda kurulu, ama Leaf Bot onunla ACP köprüsü üzerinden konuşur. Ajan kataloğundan {name} köprüsünü ekleyince modelleriyle burada listelenir.',
+  'engineSwitch.addBridge': 'Köprüyü ekle…',
   'engineSwitch.settings': 'Tüm ayarlar',
   'engineSwitch.newSession':
     'Bot artık {name} ile çalışıyor. Sonraki mesaj yeni bir oturum açar, son konuşma ona aktarılır.',
