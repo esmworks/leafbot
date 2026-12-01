@@ -24,8 +24,18 @@ const READ_MAX = 64 * 1024 * 1024;
 
 const fieldsOf = (properties: unknown) =>
   properties && typeof properties === 'object' ? Object.keys(properties).sort().join(',') : '';
+/**
+ * A description's words alone. The CLI keeps a tool's description in its own spelling of signs (a
+ * connected app's `…` is kept as `...`), so an unchanged tool read with its signs would count as
+ * changed at every turn, and every turn would hand the conversation to a new session.
+ */
+const wordsOf = (description: string) => description.normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '');
 const digest = (description: string, properties: unknown) =>
-  createHash('sha256').update(description).update('\0').update(fieldsOf(properties)).digest('base64url');
+  createHash('sha256')
+    .update(wordsOf(description))
+    .update('\0')
+    .update(fieldsOf(properties))
+    .digest('base64url');
 
 /** The folder the CLI keeps a working folder's sessions in: every other sign becomes `-`. */
 export const projectFolder = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, '-');

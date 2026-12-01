@@ -682,7 +682,7 @@ const tr = {
   'turn.contextHandoff':
     'Sohbet modelin bağlamına sığmıyor; son konuşma yeni bir oturuma aktarılıp devam ediliyor.',
   'turn.toolsHandoff':
-    'Leaf Bot güncellendi ve bu sohbette yüklü araçların tanımı değişti ({tools}); son konuşma yeni bir oturuma aktarılıp güncel tanımlarla devam ediliyor.',
+    'Bu sohbette yüklü araçların tanımı değişti ({tools}): Leaf Bot ya da bağlı bir uygulama güncellendi. Son konuşma yeni bir oturuma aktarılıp güncel tanımlarla devam ediliyor.',
   'turn.backupBilling':
     'Sağlayıcının bakiyesi bitti; bu iş yedek model {model} ile sürüyor. Bakiyeyi sağlayıcının hesabından yükle.',
   'turn.retryCrash': 'Claude Code işlemi beklenmedik biçimde kapandı; aynı modelle bir kez daha deneniyor.',
@@ -3683,7 +3683,7 @@ const en: Catalog<ServerKey> = {
   'turn.contextHandoff':
     "The conversation no longer fits the model's context; the recent exchange moves to a new session and the work goes on.",
   'turn.toolsHandoff':
-    'Leaf Bot was updated and tools this conversation had loaded changed ({tools}); the recent exchange moves to a new session and goes on with their current definitions.',
+    'Tools this conversation had loaded changed ({tools}): Leaf Bot or a connected app was updated. The recent exchange moves to a new session and goes on with their current definitions.',
   'turn.backupBilling':
     "The provider's balance is used up; this work goes on with the backup model {model}. Add credit in the provider's account.",
   'turn.retryCrash': 'The Claude Code process stopped unexpectedly; trying the same model once more.',

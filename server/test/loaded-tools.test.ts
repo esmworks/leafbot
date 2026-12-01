@@ -73,6 +73,31 @@ describe('tools a session loaded', () => {
     ]);
   });
 
+  it('counts a description the CLI kept with its own spelling of signs as unchanged', async () => {
+    writeFileSync(
+      file('s5'),
+      record([
+        {
+          name: 'mcp__notes__find',
+          description: '[Notes] Find more tools - views (table, board, chart...) and their filters.',
+          properties: { query: {} },
+        },
+      ]),
+    );
+    const find = {
+      ...tool('find', '[Notes] Find more tools — views (table, board, chart…) and their filters.', {}),
+      server: 'notes',
+      jsonSchema: { properties: { query: {} } },
+    } as AppTool;
+    const loaded = new LoadedTools();
+    expect(await loaded.changed(dir, cwd, 's5', [find])).toEqual([]);
+    expect(
+      await loaded.changed(dir, cwd, 's5', [
+        { ...find, description: '[Notes] Find more tools — views (table, board) and their filters.' },
+      ]),
+    ).toEqual(['find']);
+  });
+
   it('reads a connection tool by its JSON fields, and finds a transcript kept in another folder', async () => {
     const other = join(dir, 'projects', 'cut-short-1a2b');
     mkdirSync(other, { recursive: true });
