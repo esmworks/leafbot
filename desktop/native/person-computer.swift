@@ -532,12 +532,13 @@ func keyboardTarget(_ req: [String: Any]) throws {
 /// Answers from the accessibility tree about the point under a click may take a busy app a moment.
 let hitSeconds = 1.0
 
-/// The owner of the topmost window at `p` in the window server's list, 0 when there is none. Leaf
-/// Bot's pointer overlay is passed over: it lets clicks through, sits right where the bot points, and
-/// is the one window of Leaf Bot kept out of screen pictures, which is how it is told apart.
-func windowOwnerAt(_ p: CGPoint) -> pid_t {
+/// The windows at `p` in the window server's list, front to back, each with its owner and whether it
+/// is kept out of screen pictures. Leaf Bot's pointer overlay is the one window of Leaf Bot that is:
+/// it lets clicks through and sits right where the bot points, which is how it is told apart.
+func windowsAt(_ p: CGPoint) -> [(pid: pid_t, hidden: Bool)] {
   guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-  else { return 0 }
+  else { return [] }
+  var out: [(pid: pid_t, hidden: Bool)] = []
   for w in list {
     guard let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
       let b = w[kCGWindowBounds as String], CFGetTypeID(b as CFTypeRef) == CFDictionaryGetTypeID(),
@@ -545,16 +546,19 @@ func windowOwnerAt(_ p: CGPoint) -> pid_t {
     else { continue }
     if let alpha = (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, alpha <= 0 { continue }
     let hidden = (w[kCGWindowSharingState as String] as? NSNumber)?.uint32Value == CGWindowSharingType.none.rawValue
-    if hidden && isOwn(pid) { continue }
-    return pid
+    out.append((pid, hidden))
   }
-  return 0
+  return out
 }
+
+func isOverlay(_ w: (pid: pid_t, hidden: Bool)) -> Bool { w.hidden && isOwn(w.pid) }
 
 /// Whether a click at `p` would reach Leaf Bot. The accessibility tree is asked first: it goes by the
 /// window that takes the click, so it passes over the strip at the top where that lets clicks
-/// through. When it names Leaf Bot or cannot say, the window list decides, which passes over the
-/// pointer overlay the tree may have named instead of what is under it.
+/// through. When it names something else, that stands. When it names Leaf Bot, that stands too,
+/// unless the topmost window there is the pointer overlay, which the tree may have named instead of
+/// what is under it: then the first window under the overlay decides. When the tree cannot say, the
+/// topmost window other than the overlay decides.
 func leafBotAt(_ p: CGPoint) -> Bool {
   if ownPids.isEmpty { ownPids = ancestorPids() }
   let hit = bounded(hitSeconds) { () -> pid_t? in
@@ -565,8 +569,10 @@ func leafBotAt(_ p: CGPoint) -> Bool {
     return pid > 0 ? pid : nil
   }
   if let hit, !isOwn(hit) { return false }
-  let under = windowOwnerAt(p)
-  return under > 0 && isOwn(under)
+  let windows = windowsAt(p)
+  if hit != nil, let top = windows.first, !isOverlay(top) { return true }
+  guard let under = windows.first(where: { !isOverlay($0) }) else { return false }
+  return isOwn(under.pid)
 }
 
 func keepOffLeafBot(_ p: CGPoint) throws {
