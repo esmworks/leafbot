@@ -18,7 +18,15 @@ import {
   DesktopJobStart,
   type GitAuthor,
 } from '@leafbot/shared';
-import { clearForeignProfileLock, isOpenableUrl, Jobs, pngSize, TailBuffer, xdotoolArgs } from './lib';
+import {
+  clearForeignProfileLock,
+  isOpenableUrl,
+  markProfileExitedCleanly,
+  Jobs,
+  pngSize,
+  TailBuffer,
+  xdotoolArgs,
+} from './lib';
 import { authorEnv, commandGitEnv } from './sandbox';
 
 const CTL = process.env.LEAFBOT_CTL ?? '/run/ctl';
@@ -42,6 +50,9 @@ const chromiumArgs = [
   '--user-data-dir=' + PROFILE,
   '--no-first-run',
   '--no-default-browser-check',
+  // The offer to restore pages after a crash: newer Chrome reads the first flag, older builds the
+  // second. markProfileExitedCleanly keeps the offer away where neither is honoured.
+  '--hide-crash-restore-bubble',
   '--disable-session-crashed-bubble',
   '--start-maximized',
   ...browserLanguage,
@@ -193,6 +204,7 @@ function ensureChromium(url?: string): boolean {
   if (chromium && chromium.exitCode === null) return false;
   if (clearForeignProfileLock(PROFILE, hostname()))
     console.error('chromium: removed a lock left by another host');
+  markProfileExitedCleanly(PROFILE);
   const args = ['--remote-debugging-pipe', ...chromiumArgs, ...(url ? ['--', url] : [])];
   // fd 3: Chromium reads our commands; fd 4: Chromium writes its answers and events.
   const child = spawn(CHROMIUM, args, { stdio: ['ignore', 'inherit', 'inherit', 'pipe', 'pipe'] });

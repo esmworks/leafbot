@@ -1,5 +1,13 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -13,6 +21,7 @@ import {
   encodeCdp,
   Jobs,
   isOpenableUrl,
+  markProfileExitedCleanly,
   pngSize,
   TailBuffer,
   xdotoolArgs,
@@ -242,5 +251,46 @@ describe('Chromium profile lock', () => {
     const empty = mkdtempSync(join(tmpdir(), 'leafbot-profile-'));
     made.push(empty);
     expect(clearForeignProfileLock(empty, 'h')).toBe(false);
+  });
+});
+
+describe('Chromium profile exit record', () => {
+  const made: string[] = [];
+  afterEach(() => {
+    for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+  const profile = (prefs?: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'leafbot-profile-'));
+    made.push(dir);
+    if (prefs !== undefined) {
+      mkdirSync(join(dir, 'Default'));
+      writeFileSync(join(dir, 'Default', 'Preferences'), prefs);
+    }
+    return dir;
+  };
+  const read = (dir: string) => JSON.parse(readFileSync(join(dir, 'Default', 'Preferences'), 'utf8'));
+
+  it('marks a crashed last exit as normal and keeps the other preferences', () => {
+    const dir = profile(
+      JSON.stringify({
+        profile: { exit_type: 'Crashed', exited_cleanly: false, name: 'Bot' },
+        intl: { x: 1 },
+      }),
+    );
+    expect(markProfileExitedCleanly(dir)).toBe(true);
+    expect(read(dir)).toEqual({
+      profile: { exit_type: 'Normal', exited_cleanly: true, name: 'Bot' },
+      intl: { x: 1 },
+    });
+    expect(readdirSync(join(dir, 'Default'))).toEqual(['Preferences']);
+    // Already normal: the file is not written again.
+    expect(markProfileExitedCleanly(dir)).toBe(false);
+  });
+
+  it('leaves a profile without readable preferences alone', () => {
+    expect(markProfileExitedCleanly(profile())).toBe(false);
+    const broken = profile('{"profile":');
+    expect(markProfileExitedCleanly(broken)).toBe(false);
+    expect(readFileSync(join(broken, 'Default', 'Preferences'), 'utf8')).toBe('{"profile":');
   });
 });
