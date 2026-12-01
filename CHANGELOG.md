@@ -78,6 +78,16 @@ version is 0.x, a minor release may change the data format or the API; the serve
 - A card warns when a command or text on it holds invisible or deceptive characters (zero-width, direction-changing,
   tag, control, or a Cyrillic or Greek letter inside a Latin word), writes them out in the details, and offers no
   "Always allow" or narrow rule. The cards in chat apps carry the same warning and the characters written out.
+- Listened-to calls now carry names and chat. While a call is listened to, the page's own live captions are read
+  (Meet, Teams, Jitsi, Zoom): each finished caption becomes a transcript line with the speaker's name, and the sound
+  of that stretch is then not sent to the speech-to-text service a second time. Without captions the sound is written
+  out as before, with the name of the one person the page marks as speaking, when it marks exactly one. The people
+  the page lists are shown in `call_status`, and the bot is told to turn on the call's captions when none show. The
+  call's chat messages go into the transcript too once its panel is open. A new `call_chat` tool lets the bot write
+  in the call's chat; it asks on a card like other steps that write to other people, and is offered only while a
+  call is listened to in work your own message started. Zoom works through its browser client (the bot opens
+  `zoom.us/wc/join/<meeting id>`); the captions and chat of its page are read, but whether Zoom's web client lets
+  the page's sound be heard is not checked, so a Zoom call may only be followed by its captions.
 
 ### Fixed
 

@@ -750,6 +750,7 @@ export type ToolName =
   | 'person_browser_read'
   | 'call_listen'
   | 'call_status'
+  | 'call_chat'
   | 'call_stop';
 
 /** What a note is about and how it stands, as a bot reads it beside the note's owner: ` · person · stale`. */
@@ -3640,7 +3641,18 @@ export class ToolFactory {
       bot.permissionMode !== 'readonly';
     if (listen || s.calls.listeningIn(bot.id, thread.id)) {
       tools.push(
-        ...callTools({ def, t, calls: s.calls, bot, threadId: thread.id, person: writer ?? '', listen }),
+        ...callTools({
+          def,
+          t,
+          calls: s.calls,
+          bot,
+          threadId: thread.id,
+          person: writer ?? '',
+          listen,
+          // Posting is an outward act: only where listening could have started, never in a turn
+          // that may merely check or stop the call.
+          chat: listen && s.calls.listeningIn(bot.id, thread.id),
+        }),
       );
     }
     if (bot.isManager && !team) {

@@ -1,4 +1,5 @@
 import type { Bot } from '@leafbot/shared';
+import { z } from 'zod';
 import type { AppTool } from '../engine/types';
 import type { T } from '../i18n';
 import type { CallService, CallSummary } from '../services/calls';
@@ -14,6 +15,9 @@ const summaryText = (s: CallSummary, t: T) =>
           ...(s.state.audio === 'suspended' ? [t('call.suspended')] : []),
         ]
       : []),
+    ...(s.people.length ? [t('call.people', { names: s.people.join(', ') })] : []),
+    // Captions carry the speakers' names; without them the lines are not attributed.
+    ...(s.captions ? [] : [t('call.noCaptions')]),
     ...(s.missed ? [t('call.missed', { count: s.missed })] : []),
     ...(s.cut ? [t('call.cut', { file: s.file })] : []),
     '',
@@ -34,6 +38,8 @@ export function callTools(opts: {
   person: string;
   /** Whether a call may be started here; otherwise only the one already heard is checked or stopped. */
   listen: boolean;
+  /** Whether the bot may post in the call's chat: only in work the person's own message started. */
+  chat: boolean;
 }): AppTool[] {
   const { def, t, calls, bot, threadId, person } = opts;
   return [
@@ -59,6 +65,14 @@ export function callTools(opts: {
       },
       'read',
     ),
+    ...(opts.chat
+      ? [
+          def('call_chat', { text: z.string().min(1).max(1000) }, async ({ text }) => {
+            const ok = await calls.chatSend(bot.id, threadId, text);
+            return ok === null ? t('call.notListening') : t(ok ? 'call.chatSent' : 'call.chatNoInput');
+          }),
+        ]
+      : []),
     def(
       'call_stop',
       {},

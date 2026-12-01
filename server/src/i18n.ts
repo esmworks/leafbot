@@ -1151,8 +1151,15 @@ const tr = {
   'call.noSpeech':
     'Sunucuda konuşmayı yazıya çeviren bir servis yok. Kişiye Ayarlar › Yapay zekâ servisleri altında bir konuşma servisi ya da OpenAI veya Groq anahtarı eklemesini söyle.',
   'call.listening':
-    'Dinliyorum; yazı {file} dosyasına gidiyor. Şimdi görüşmeye katıl (katılmadıysan). Ses ancak sayfaya bir tıklama ya da tuş gelince başlar; katıl düğmesine basman yeter.',
+    'Dinliyorum; yazı {file} dosyasına gidiyor. Şimdi görüşmeye katıl (katılmadıysan). Ses ancak sayfaya bir tıklama ya da tuş gelince başlar; katıl düğmesine basman yeter. Görüşmenin kendi canlı altyazısını aç (Meet’te ve Teams’te altyazı düğmesi, Jitsi’de ... menüsü, Zoom’da canlı transkript): altyazılı satırlar konuşanın adını taşır; altyazı yoksa ses adsız yazıya dökülür. Görüşmenin sohbeti yazıya katılsın istiyorsan sohbet panelini de aç.',
   'call.notListening': 'Şu an dinlenen bir görüşme yok.',
+  'call.people': 'Görüşmedekiler: {names}.',
+  'call.noCaptions':
+    'Sayfada altyazı görünmüyor; satırlar konuşanın adı olmadan yazılıyor. Daha iyisi için görüşmenin canlı altyazısını aç.',
+  'call.chatLabel': 'sohbet',
+  'call.chatSent': 'Mesaj görüşmenin sohbetine yazıldı.',
+  'call.chatNoInput':
+    'Sohbet kutusu bulunamadı. Sayfada sohbet panelini aç (katılımcılar panelinin yerine açılabilir) ve yeniden dene.',
   'call.summary': '{minutes} dakika dinlendi; {count} satır, {file} dosyasında.',
   'call.missed': { one: '1 parça yazıya dökülemedi.', other: '{count} parça yazıya dökülemedi.' },
   'call.cut': 'Yazı uzun; baştaki satırlar yalnızca {file} dosyasında.',
@@ -2437,8 +2444,10 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
     'Kişinin telefon rehberinde adla ara (yalnız okur); telefon numaraları, e-postalar ve şirket gelir.',
   'tool.person_phone_location': 'Kişinin telefonunun şu anki konumunu oku (yalnız okur).',
   'tool.call_listen':
-    'Tarayıcında açık görüşmeyi (Jitsi, Google Meet, Microsoft Teams sayfası) dinlemeye ve yazıya dökmeye başla. Önce görüşmenin sayfasını aç; katılmadan önce ya da katıldıktan sonra çağırabilirsin, sonra katıl düğmesine sen bas. Görüşmeye katılırken adının yanında not alan bir bot olduğunu söyle. Konuşulanlar 30 saniyelik parçalar hâlinde yazıya dökülür ve sohbet klasöründe bir dosyaya yazılır; kişi her seferinde bir kartla onaylar. Görüşme kendi bitince (sayfadan çıkınca, uzun süre kimse konuşmayınca ya da 3 saat dolunca) yazıyla yeniden çağrılırsın.',
+    'Tarayıcında açık görüşmeyi (Jitsi, Google Meet, Microsoft Teams sayfası; Zoom için zoom.us/wc/join/<toplantı-no>?pwd=<şifre> tarayıcı adresini aç) dinlemeye ve yazıya dökmeye başla. Önce görüşmenin sayfasını aç; katılmadan önce ya da katıldıktan sonra çağırabilirsin, sonra katıl düğmesine sen bas. Görüşmeye katılırken adının yanında not alan bir bot olduğunu söyle. Konuşulanlar 30 saniyelik parçalar hâlinde yazıya dökülür ve sohbet klasöründe bir dosyaya yazılır; kişi her seferinde bir kartla onaylar. Görüşme kendi bitince (sayfadan çıkınca, uzun süre kimse konuşmayınca ya da 3 saat dolunca) yazıyla yeniden çağrılırsın.',
   'tool.call_status': 'Dinlediğin görüşmenin şimdiye kadarki yazısının son satırlarını oku.',
+  'tool.call_chat':
+    'Dinlediğin görüşmenin sohbetine mesaj yaz (görüşmedekiler görür). Yalnızca kişi böyle istediğinde ya da görüşmedekilerin sorusunu cevaplarken kullan; önce sayfada sohbet panelini aç. Sohbette gelen mesajlar da yazıya eklenir.',
   'tool.call_stop':
     'Görüşmeyi dinlemeyi bırak ve yazısının tamamını al. Görüşmeden ayrılmak için sayfadaki ayrıl düğmesine ayrıca bas.',
   'phone.unreachable':
@@ -4257,8 +4266,15 @@ const en: Catalog<ServerKey> = {
   'call.noSpeech':
     'The server has no speech-to-text service. Tell the person to add a speech service, or an OpenAI or Groq key, under Settings › AI services.',
   'call.listening':
-    'Listening; the transcript goes to {file}. Now join the call (if you have not). Sound only starts once the page gets a click or a key; pressing the join button is enough.',
+    'Listening; the transcript goes to {file}. Now join the call (if you have not). Sound only starts once the page gets a click or a key; pressing the join button is enough. Turn on the call’s own live captions (the captions button in Meet and Teams, the ... menu in Jitsi, live transcript in Zoom): caption lines carry the speaker’s name; without captions the sound is written out without names. Open the chat panel too if the call’s chat should go into the transcript.',
   'call.notListening': 'No call is being listened to now.',
+  'call.people': 'In the call: {names}.',
+  'call.noCaptions':
+    'No captions show in the page; lines are written without the speaker’s name. For better, turn on the call’s live captions.',
+  'call.chatLabel': 'chat',
+  'call.chatSent': 'The message was written in the call’s chat.',
+  'call.chatNoInput':
+    'No chat box was found. Open the chat panel in the page (it may replace the participants panel) and try again.',
   'call.summary': 'Listened for {minutes} minutes; {count} lines, in {file}.',
   'call.missed': {
     one: '1 part could not be written out.',
@@ -5551,8 +5567,10 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
     "Search the contacts on the person's phone by name (read only); their phone numbers, emails and company come back.",
   'tool.person_phone_location': "Read where the person's phone is now (read only).",
   'tool.call_listen':
-    "Start listening to the call open in your browser (a Jitsi, Google Meet or Microsoft Teams page) and writing it out. Open the call's page first; call this before or after joining, then press the join button yourself. When you join, put in your name that you are a note-taking bot. What is said is written out in 30-second parts into a file in the conversation's folder; the person agrees on a card each time. When the call ends on its own (the page leaves it, nobody speaks for a long time, or 3 hours pass) you are started again with the transcript.",
+    "Start listening to the call open in your browser (a Jitsi, Google Meet or Microsoft Teams page; for Zoom open the browser address zoom.us/wc/join/<meeting-id>?pwd=<passcode>) and writing it out. Open the call's page first; call this before or after joining, then press the join button yourself. When you join, put in your name that you are a note-taking bot. What is said is written out in 30-second parts into a file in the conversation's folder; the person agrees on a card each time. When the call ends on its own (the page leaves it, nobody speaks for a long time, or 3 hours pass) you are started again with the transcript.",
   'tool.call_status': 'Read the last lines written so far of the call you are listening to.',
+  'tool.call_chat':
+    'Write a message in the chat of the call you listen to (the people in the call see it). Use it only when the person asks, or to answer the people in the call; open the chat panel in the page first. Messages that arrive in the chat are added to the transcript too.',
   'tool.call_stop':
     'Stop listening to the call and get its whole transcript. To leave the call, also press the leave button on the page.',
   'phone.unreachable':

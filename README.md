@@ -136,8 +136,9 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
 - **Connections** — connect remote MCP servers (Notion, GitHub, Linear, Google Workspace, Slack and many more) once and
   choose which bots may use them.
 - **A browser per bot** — each bot drives its own Chromium profile; you can watch it live and take control for sign-ins
-  or verification codes. A bot can also join a Jitsi, Google Meet or Teams call there and write out what is said,
-  once you agree on a card.
+  or verification codes. A bot can also join a Jitsi, Google Meet or Teams call there and write out
+  what is said, with speaker names where the call's captions show them, and post in the call's chat, once you agree
+  on a card.
 - **Password vault** — when a site needs a login, you type the credentials into a card and the server fills them in;
   the bot never sees the password. Stored secrets are encrypted with AES-256-GCM.
 - **A computer per bot** (Docker) — an optional sandboxed Linux desktop for each bot with a browser, terminal, file

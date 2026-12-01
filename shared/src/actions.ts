@@ -233,6 +233,7 @@ const DO: Verb = ['yapmak', 'yapabilir', 'yapmayacak'];
 const SAVE: Verb = ['kaydetmek', 'kaydedebilir', 'kaydetmeyecek'];
 const SET_UP: Verb = ['kurmak', 'kurabilir', 'kurmayacak'];
 const ARCHIVE: Verb = ['arşivlemek', 'arşivleyebilir', 'arşivlemeyecek'];
+const SEND_MESSAGE: Verb = ['mesaj yazmak', 'mesaj yazabilir', 'mesaj yazmayacak'];
 const SEND: Verb = ['göndermek', 'gönderebilir', 'göndermeyecek'];
 const STOP: Verb = ['durdurmak', 'durdurabilir', 'durdurmayacak'];
 const USE: Verb = ['kullanmak', 'kullanabilir', 'kullanmayacak'];
@@ -334,6 +335,12 @@ function phraseFor(name: string, input: Record<string, unknown>): Phrase {
     return {
       tr: ['tarayıcısında açık görüşmeyi', 'bu görüşmeyi', TRANSCRIBE],
       en: ['transcribe the call open in its browser', 'transcribe this call'],
+    };
+  }
+  if (name === 'call_chat') {
+    return {
+      tr: ['görüşmenin sohbetine', 'görüşmenin sohbetine', SEND_MESSAGE],
+      en: ['post in the call’s chat', 'post this in the call’s chat'],
     };
   }
   switch (name) {
@@ -649,6 +656,7 @@ function detailFor(name: string, input: Record<string, unknown>, locale: Locale)
   if (name === `${PERSON_COMPUTER}key`) return str(input.keys);
   if (name === `${PERSON_PHONE}contacts`) return str(input.query);
   // The card says where the voices go, since the people in the call are not the ones asked.
+  if (name === 'call_chat') return str(input.text);
   if (name === 'call_listen')
     return locale === 'tr'
       ? 'Görüşmedeki herkesin sesi yazıya dökülmek üzere konuşmayı yazıya çeviren servise gider; ses saklanmaz, yazısı sohbet klasörüne kaydedilir. Görüşmedekilere kaydedildiklerini söyle.'

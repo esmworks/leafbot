@@ -1,7 +1,8 @@
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { wallClock, type Bot } from '@leafbot/shared';
-import type { CaptureState } from '../browser/call-capture';
+import { SEGMENT_MS, type CaptureState } from '../browser/call-capture';
+import { cleanName, cleanText, type MeetingReport } from '../browser/call-meeting';
 import type { Ctx } from '../context';
 import { translator } from '../i18n';
 import { HttpError } from '../util';
@@ -17,6 +18,10 @@ export const CALL_MAX_SEGMENT_BYTES = 5 * 1024 * 1024;
 const SWEEP_MS = 30_000;
 /** What of the transcript the bot reads while the call goes on, and at its end. */
 const STATUS_LINES = 40;
+/** More lines than this in a minute from the page are not written: a page is not a stream to follow without bound. */
+const MAX_PAGE_LINES_PER_MIN = 240;
+/** The bot's own chat messages remembered, so that they are not written a second time as the page shows them. */
+const SENT_KEPT = 20;
 const MAX_TRANSCRIPT_CHARS = 40_000;
 
 /** Why listening stopped: the bot stopped it, the page left the call, or one of the limits above. */
@@ -44,6 +49,18 @@ interface Listening {
   empty: number;
   /** Checks in a row that found the page not listening, as while it loads another page. */
   away: number;
+  /** The recordings' length, and what the meeting page showed (see `browser/call-meeting.ts`). */
+  segmentMs: number;
+  people: string[];
+  /** Names marked as speaking since the last recording came in. */
+  spoke: Set<string>;
+  /** The page shows captions, and when the last caption line was written. */
+  captions: boolean;
+  captionAt: number;
+  chatLabel: string;
+  /** Texts the bot posted in the chat, as the page shows them (flattened). */
+  sent: string[];
+  rate: { from: number; n: number };
 }
 
 export interface CallSummary {
@@ -57,6 +74,9 @@ export interface CallSummary {
   state?: CaptureState | null;
   /** Earlier lines left out of `text`; they are in the file. */
   cut: boolean;
+  /** The people the meeting page lists, and whether it shows captions (whose lines carry names). */
+  people: string[];
+  captions: boolean;
 }
 
 /**
@@ -147,10 +167,23 @@ export class CallService {
       lines: 0,
       missed: 0,
       chain: Promise.resolve(),
+      segmentMs: o.segmentMs ?? SEGMENT_MS,
+      people: [],
+      spoke: new Set(),
+      captions: false,
+      captionAt: 0,
+      chatLabel: t('call.chatLabel'),
+      sent: [],
+      rate: { from: now.getTime(), n: 0 },
     };
     this.calls.set(o.bot.id, call);
     try {
-      await this.ctx.browser.listen(o.bot.id, (audio) => this.heard(o.bot.id, audio), o.segmentMs);
+      await this.ctx.browser.listen(
+        o.bot.id,
+        (audio) => this.heard(o.bot.id, audio),
+        o.segmentMs,
+        (report) => this.meeting(o.bot.id, report),
+      );
     } catch (err) {
       if (this.calls.get(o.bot.id) === call) this.calls.delete(o.bot.id);
       throw err;
@@ -225,15 +258,19 @@ export class CallService {
     // A recording comes only with sound in it: someone is in the call.
     c.voices = true;
     const at = this.clock();
+    // Who the page marked as speaking while this part was recorded; one name is taken as the speaker.
+    const named = [...c.spoke];
+    c.spoke.clear();
+    // The meeting's own captions are on and came in during this part: they name their speakers and
+    // say the same words, so the recording is not written out a second time.
+    const captioned = c.captionAt > 0 && at.getTime() - c.captionAt <= c.segmentMs + 5_000;
+    if (captioned) return;
     c.chain = c.chain.then(async () => {
       try {
         // No language is given: people in a call may speak another one than the person's.
         const text = (await this.services.transcribe.transcribe(audio, 'audio/webm')).replace(/\s+/g, ' ');
         if (!text.trim()) return;
-        const w = wallClock(at, c.timezone);
-        const stamp = `${String(w.hour).padStart(2, '0')}:${String(w.minute).padStart(2, '0')}`;
-        await appendFile(c.file, `[${stamp}] ${text.trim()}\n`);
-        c.lines++;
+        await this.write(c, at, named.length === 1 ? `${named[0]}: ${text.trim()}` : text.trim());
         c.lastHeard = Math.max(c.lastHeard, at.getTime());
       } catch {
         // Words the speech service could not give back were still someone speaking: a failing
@@ -242,6 +279,69 @@ export class CallService {
         c.missed++;
       }
     });
+  }
+
+  /** One line of the transcript, stamped with the time of day. */
+  private async write(c: Listening, at: Date, line: string) {
+    const w = wallClock(at, c.timezone);
+    const stamp = `${String(w.hour).padStart(2, '0')}:${String(w.minute).padStart(2, '0')}`;
+    await appendFile(c.file, `[${stamp}] ${line}\n`);
+    c.lines++;
+  }
+
+  /**
+   * What the meeting page showed: who is in the call, who speaks, captions (one line per finished
+   * caption, with the speaker's name) and chat messages. Everything in it was typed or said by
+   * people in the call, so it is cleaned of line breaks here again and is outside text like the rest.
+   */
+  private meeting(botId: string, report: MeetingReport) {
+    const c = this.calls.get(botId);
+    if (!c || c.stopping) return;
+    const at = this.clock();
+    if (report.people) c.people = report.people;
+    for (const n of report.speaking ?? []) c.spoke.add(n);
+    if (report.captions !== undefined) c.captions = report.captions;
+    for (const l of report.lines ?? []) {
+      if (at.getTime() - c.rate.from >= 60_000) c.rate = { from: at.getTime(), n: 0 };
+      if (++c.rate.n > MAX_PAGE_LINES_PER_MIN) return;
+      const who = cleanName(l.who);
+      const text = cleanText(l.text, l.kind === 'chat' ? 1000 : 2000);
+      if (!text) continue;
+      if (l.kind === 'chat' && c.sent.includes(text)) continue;
+      if (l.kind === 'caption') {
+        c.captionAt = at.getTime();
+        c.captions = true;
+      }
+      c.voices = true;
+      c.lastHeard = Math.max(c.lastHeard, at.getTime());
+      const line =
+        l.kind === 'chat' ? `${who || '?'} [${c.chatLabel}]: ${text}` : who ? `${who}: ${text}` : text;
+      c.chain = c.chain.then(() => this.write(c, at, line)).catch(() => {});
+    }
+  }
+
+  /**
+   * Posts a message in the chat of the meeting being listened to, in the conversation the call was
+   * started in. Null when no call is listened to there; otherwise whether the page took it.
+   */
+  async chatSend(botId: string, threadId: string, text: string): Promise<boolean | null> {
+    const c = this.calls.get(botId);
+    if (!c || c.stopping || c.threadId !== threadId) return null;
+    const flat = cleanText(text, 1000);
+    if (!flat) return false;
+    // Remembered first: the page may show the message before the browser answers.
+    c.sent = [...c.sent, flat].slice(-SENT_KEPT);
+    const result = await this.ctx.browser.callChatSend(botId, flat);
+    if (result !== 'sent') {
+      const i = c.sent.lastIndexOf(flat);
+      if (i >= 0) c.sent.splice(i, 1);
+      return false;
+    }
+    const at = this.clock();
+    c.chain = c.chain
+      .then(() => this.write(c, at, `${c.bot.name} [${c.chatLabel}]: ${flat}`))
+      .catch(() => {});
+    return true;
   }
 
   private async summary(c: Listening, part: 'last' | 'all'): Promise<CallSummary> {
@@ -256,6 +356,8 @@ export class CallService {
       minutes: Math.round((this.clock().getTime() - c.startedAt) / 60_000),
       text: kept.join('\n'),
       cut: kept.length < lines.length,
+      people: c.people,
+      captions: c.captions,
     };
   }
 

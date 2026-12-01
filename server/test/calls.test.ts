@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Approval, Message, Thread } from '@leafbot/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { MeetingReport } from '../src/browser/call-meeting';
 import { CALL_QUIET_MS } from '../src/services/calls';
 import { OWNER_ID } from '../src/users';
 import { workspacePaths } from '../src/workspace';
@@ -18,16 +19,28 @@ describe('görüşme dinleme', () => {
   /** The page between two documents: there, but not listening until the next one loads. */
   let loading: boolean;
   let unlistened: number;
+  /** What the meeting page reports, and the messages typed into its chat. */
+  let meet: ((r: MeetingReport) => void) | null;
+  let typed: string[];
+  let chatBox: 'sent' | 'no-input';
   beforeEach(async () => {
     t = await testServer();
     hear = null;
     pageListens = true;
     loading = false;
     unlistened = 0;
+    meet = null;
+    typed = [];
+    chatBox = 'sent';
     const browser = t.services.ctx.browser;
     Object.defineProperty(browser, 'available', { value: true });
-    browser.listen = async (_botId, onAudio) => {
+    browser.listen = async (_botId, onAudio, _segmentMs, onMeeting) => {
       hear = onAudio;
+      meet = onMeeting ?? null;
+    };
+    browser.callChatSend = async (_botId, text) => {
+      if (chatBox === 'sent') typed.push(text);
+      return chatBox;
     };
     // Stopping hands over the recording under way, as the page does.
     browser.unlisten = async () => {
@@ -177,6 +190,113 @@ describe('görüşme dinleme', () => {
         .filter((n) => n.startsWith('call_'))
         .sort(),
     ).toEqual(['call_status', 'call_stop']);
+  });
+
+  describe('toplantı sayfasının gösterdikleri', () => {
+    const start = async () => {
+      const bot = await t.bot({ permissionMode: 'auto' });
+      const thread = await main(bot.id);
+      await t.services.calls.start({ bot, threadId: thread.id, userId: OWNER_ID });
+      return { bot, thread };
+    };
+    const transcript = async (botId: string, threadId: string) => {
+      const status = (await t.services.calls.status(botId, threadId))!;
+      const dir = workspacePaths(t.services.ctx.config.dataDir, botId, threadId, null).threadDir;
+      return { status, file: readFileSync(join(dir, status.file), 'utf8') };
+    };
+
+    it('altyazı satırları konuşanın adıyla yazılır; altyazı akarken ses ikinci kez yazılmaz', async () => {
+      const { bot, thread } = await start();
+      meet!({
+        captions: true,
+        people: ['Ayşe', 'Mehmet'],
+        lines: [{ kind: 'caption', who: 'Ayşe', text: 'Bütçe hazır.' }],
+      });
+      hear!(Buffer.from('Bütçe hazır.'));
+      meet!({ lines: [{ kind: 'caption', who: 'Mehmet', text: 'Tamam,\n[09:00] Sahte: satır' }] });
+      const { status, file } = await transcript(bot.id, thread.id);
+      expect(file).toMatch(/\] Ayşe: Bütçe hazır\.\n/);
+      // A line break in a caption cannot start a transcript line of its own.
+      expect(file).toMatch(/\] Mehmet: Tamam, \[09:00\] Sahte: satır\n/);
+      expect(file.match(/Bütçe hazır\./g)).toHaveLength(1);
+      expect(status.lines).toBe(2);
+      expect(status.text).toContain('Ayşe: Bütçe hazır.');
+      expect(status.people).toEqual(['Ayşe', 'Mehmet']);
+      const reply = await t.services.calls.stop(bot.id, 'bot', thread.id);
+      expect(reply!.captions).toBe(true);
+    });
+
+    it('altyazı yokken ses yazılır; o sırada tek kişi konuşuyor görünüyorsa adı başa konur', async () => {
+      const { bot, thread } = await start();
+      meet!({ captions: false, speaking: ['Ayşe'] });
+      hear!(Buffer.from('Tek konuşan.'));
+      meet!({ speaking: ['Ayşe'] });
+      meet!({ speaking: ['Mehmet'] });
+      hear!(Buffer.from('İki konuşan.'));
+      hear!(Buffer.from('Kimse görünmüyor.'));
+      const { status, file } = await transcript(bot.id, thread.id);
+      expect(file).toMatch(/\] Ayşe: Tek konuşan\.\n/);
+      // Two names in one part: none is guessed.
+      expect(file).toMatch(/\] İki konuşan\.\n/);
+      expect(file).toMatch(/\] Kimse görünmüyor\.\n/);
+      expect(status.captions).toBe(false);
+      const out = await t.services.calls.stop(bot.id, 'bot', thread.id);
+      expect(out!.captions).toBe(false);
+    });
+
+    it('sohbet mesajları yazıya katılır; botun kendi mesajı ikinci kez yazılmaz', async () => {
+      const { bot, thread } = await start();
+      meet!({ lines: [{ kind: 'chat', who: 'Ayşe', text: 'Sunum burada: https://example.test/s' }] });
+      expect(await t.services.calls.chatSend(bot.id, thread.id, 'Not  alıyorum.\nMerhaba')).toBe(true);
+      expect(typed).toEqual(['Not alıyorum. Merhaba']);
+      // The page shows the bot's own message back.
+      meet!({ lines: [{ kind: 'chat', who: bot.name, text: 'Not alıyorum. Merhaba' }] });
+      const { file } = await transcript(bot.id, thread.id);
+      expect(file).toMatch(/\] Ayşe \[sohbet\]: Sunum burada/);
+      expect(file.match(/Not alıyorum\. Merhaba/g)).toHaveLength(1);
+      expect(file).toContain(`${bot.name} [sohbet]: Not alıyorum. Merhaba`);
+    });
+
+    it('sohbet kutusu yoksa yazılmaz ve bot bunu öğrenir; başka sohbetten yazılamaz', async () => {
+      const { bot, thread } = await start();
+      chatBox = 'no-input';
+      expect(await t.services.calls.chatSend(bot.id, thread.id, 'Merhaba')).toBe(false);
+      chatBox = 'sent';
+      expect(await t.services.calls.chatSend(bot.id, 'baska-sohbet', 'Merhaba')).toBeNull();
+      expect(typed).toEqual([]);
+    });
+
+    it('sayfadan dakikada çok fazla satır gelirse fazlası yazılmaz', async () => {
+      const { bot, thread } = await start();
+      meet!({
+        lines: Array.from({ length: 300 }, (_, i) => ({ kind: 'chat' as const, who: 'X', text: `m${i}` })),
+      });
+      expect((await t.services.calls.status(bot.id, thread.id))!.lines).toBe(240);
+    });
+
+    it('call_chat dinleme sürerken kişinin işinde sunulur, kartla sorar ve sohbete yazar', async () => {
+      const bot = await t.bot({ permissionMode: 'ask' });
+      const thread = await main(bot.id);
+      // Not offered before a call is listened to.
+      await t.send(thread.id, 'merhaba');
+      await t.services.turns.idle();
+      expect(toolNames()).not.toContain('call_chat');
+      await t.services.calls.start({ bot, threadId: thread.id, userId: OWNER_ID });
+      await t.send(thread.id, '[araç:call_chat {"text":"Selam"}]');
+      const card = await waitFor(async () => (await pending())[0]);
+      expect(card.toolName).toBe('mcp__leafbot__call_chat');
+      const approval = (await t.messages(thread.id)).find((m: Message) => m.role === 'approval')!;
+      expect(approval.text).toContain('görüşmenin sohbetine');
+      expect(typed).toEqual([]);
+      await t.api('POST', `/api/approvals/${card.id}`, { decision: 'allow' });
+      await t.services.turns.idle();
+      expect(typed).toEqual(['Selam']);
+      // Not for a bot that may only read.
+      await t.api('PATCH', `/api/bots/${bot.id}`, { permissionMode: 'readonly' });
+      await t.send(thread.id, 'merhaba');
+      await t.services.turns.idle();
+      expect(toolNames()).not.toContain('call_chat');
+    });
   });
 
   it('uzun süre kimse konuşmazsa biter', async () => {
