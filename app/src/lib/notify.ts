@@ -1,7 +1,15 @@
-import { cardPlace, type Approval, type Bot, type NoticeEvent } from '@leafbot/shared';
+import {
+  cardPlace,
+  summaryMutes,
+  type Approval,
+  type Bot,
+  type BotSummary,
+  type NoticeEvent,
+} from '@leafbot/shared';
 import type { QueryClient } from '@tanstack/react-query';
 import { create } from 'zustand';
 import { getT } from '@/i18n';
+import { api } from './api';
 import { useUi } from './store';
 
 /** Which notices become notifications on this device. */
@@ -15,6 +23,7 @@ const MUTED_KEY = 'leafbot.notify.muted';
 /** Muted bots and until when (ms since the epoch); null keeps a bot muted until unmuted. */
 export type Mutes = Record<string, number | null>;
 
+/** This device's own mutes, kept for servers that keep none. */
 function readMutes(): Mutes {
   try {
     const v = JSON.parse(localStorage.getItem(MUTED_KEY) ?? '{}') as unknown;
@@ -73,35 +82,98 @@ function readSound(): boolean {
   }
 }
 
-/** The person's choice is kept per device: a phone and a desktop may want different things. */
+/** The mutes with this bot muted until `until`; mutes that ran out are dropped on the way. */
+function withMute(mutes: Mutes, botId: string, until: number | null, now = Date.now()): Mutes {
+  const kept = Object.fromEntries(
+    Object.keys(mutes)
+      .filter((id) => isMuted(mutes, id, now))
+      .map((id) => [id, mutes[id]!]),
+  );
+  return { ...kept, [botId]: until };
+}
+
+function withoutMute(mutes: Mutes, botId: string): Mutes {
+  return Object.fromEntries(Object.entries(mutes).filter(([id]) => id !== botId));
+}
+
+const iso = (until: number | null) => (until === null ? null : new Date(until).toISOString());
+
+/**
+ * Mutes on their way to the server, by bot (undefined: being turned on again), laid over the bot
+ * list until they arrive so a list fetched meanwhile does not undo them on screen.
+ */
+const sending = new Map<string, number | null | undefined>();
+
+function overlay(mutes: Mutes): Mutes {
+  let out = mutes;
+  for (const [id, until] of sending)
+    out = until === undefined ? withoutMute(out, id) : withMute(out, id, until);
+  return out;
+}
+
+/**
+ * The level and sound are kept per device: a phone and a desktop may want different things. Mutes
+ * follow the person to all their devices when the server keeps them; an older server keeps none,
+ * and this device keeps its own as before.
+ */
 export const useNotify = create<{
   level: NotifyLevel;
   /** A short chime with each notice that passes the level, notification or not. */
   sound: boolean;
-  /** Bots that make no notification or sound on this device, and until when. */
+  /** Bots that make no notification or sound, and until when. */
   mutes: Mutes;
+  /** Whether the server keeps the mutes for all the person's devices. */
+  synced: boolean;
   setLevel(l: NotifyLevel): void;
   setSound(on: boolean): void;
   mute(botId: string, until: number | null): void;
   unmute(botId: string): void;
+  /** Takes the person's mutes from the bot list, when the server sends them. */
+  fromServer(summaries: readonly Pick<BotSummary, 'botId' | 'mute'>[]): void;
 }>((set, get) => ({
   level: readLevel(),
   sound: readSound(),
   mutes: readMutes(),
+  synced: false,
   mute: (botId, until) => {
-    const now = Date.now();
-    // Mutes that ran out are dropped as the list is written again.
-    const kept = Object.fromEntries(
-      Object.entries(get().mutes).filter(([id]) => isMuted(get().mutes, id, now)),
-    );
-    const mutes = { ...kept, [botId]: until };
-    save(MUTED_KEY, JSON.stringify(mutes));
-    set({ mutes });
+    if (!get().synced) {
+      const mutes = withMute(get().mutes, botId, until);
+      save(MUTED_KEY, JSON.stringify(mutes));
+      return set({ mutes });
+    }
+    send(botId, until);
+    set({ mutes: withMute(get().mutes, botId, until) });
   },
   unmute: (botId) => {
-    const { [botId]: _gone, ...mutes } = get().mutes;
-    save(MUTED_KEY, JSON.stringify(mutes));
-    set({ mutes });
+    if (!get().synced) {
+      const mutes = withoutMute(get().mutes, botId);
+      save(MUTED_KEY, JSON.stringify(mutes));
+      return set({ mutes });
+    }
+    send(botId, undefined);
+    set({ mutes: withoutMute(get().mutes, botId) });
+  },
+  fromServer: (summaries) => {
+    const server = summaryMutes(summaries);
+    if (!server) {
+      if (get().synced) set({ synced: false, mutes: readMutes() });
+      return;
+    }
+    // Mutes this device kept before the server did are handed to it once, for the bots it lists,
+    // and are then the server's to keep: a bot turned on elsewhere is not muted again from here.
+    const local = readMutes();
+    const listed = new Set(summaries.map((s) => s.botId));
+    const handed = Object.keys(local).filter((id) => listed.has(id));
+    if (handed.length) {
+      for (const id of handed) {
+        if (isMuted(local, id) && !(id in server)) send(id, local[id] ?? null);
+      }
+      save(
+        MUTED_KEY,
+        JSON.stringify(Object.fromEntries(Object.entries(local).filter(([id]) => !listed.has(id)))),
+      );
+    }
+    set({ synced: true, mutes: overlay(server) });
   },
   setLevel: (level) => {
     save(KEY, level);
@@ -112,6 +184,18 @@ export const useNotify = create<{
     set({ sound });
   },
 }));
+
+/** Tells the server of a mute (undefined: turned on again); the bot list it sends next shows it. */
+function send(botId: string, until: number | null | undefined) {
+  sending.set(botId, until);
+  const done = () => {
+    if (sending.get(botId) === until) sending.delete(botId);
+  };
+  (until === undefined ? api.unmuteBot(botId) : api.muteBot(botId, iso(until))).then(done, (err: unknown) => {
+    done();
+    console.warn('mute', err);
+  });
+}
 
 /** What a notice sounds like: each kind its own, so it can be told apart without looking. */
 export type SoundKind = 'reply' | 'question' | 'approval' | 'error';

@@ -18,14 +18,17 @@ export function tick() {
   void Haptics.selectionAsync().catch(() => undefined);
 }
 
-/** A dot for a bot that wrote since the person last looked at its chat on this phone. */
-export function UnreadDot({ style }: { style?: object }) {
+/**
+ * A dot for a bot that wrote since the person last looked at its chat. A muted bot's is grey: still
+ * there for someone looking at the list, without calling them over.
+ */
+export function UnreadDot({ style, muted = false }: { style?: object; muted?: boolean }) {
   const c = useColors();
   return (
     <View
       accessibilityRole="image"
       accessibilityLabel={t('sidebar.unread')}
-      style={[styles.dot, { backgroundColor: c.unread }, style]}
+      style={[styles.dot, { backgroundColor: muted ? c.mutedForeground : c.unread }, style]}
     />
   );
 }
@@ -62,17 +65,19 @@ function AvatarWithBadges({
   summary,
   size,
   unread,
+  muted,
 }: {
   bot: Bot;
   summary?: BotSummary;
   size: number;
   unread?: boolean;
+  muted?: boolean;
 }) {
   const c = useColors();
   return (
     <View>
       <Avatar name={bot.name} color={bot.color} avatar={bot.avatar} size={size} seed={bot.id} motion="busy" />
-      {unread ? <UnreadDot style={[styles.unreadCorner, { borderColor: c.sidebar }]} /> : null}
+      {unread ? <UnreadDot muted={muted} style={[styles.unreadCorner, { borderColor: c.sidebar }]} /> : null}
       {bot.isManager ? (
         <View style={[styles.manager, { backgroundColor: c.background, borderColor: c.border }]}>
           <Feather name="shield" size={11} color={bot.color} />
@@ -88,12 +93,14 @@ export function PinnedTile({
   bot,
   summary,
   unread,
+  muted,
   onOpen,
   onMenu,
 }: {
   bot: Bot;
   summary?: BotSummary;
   unread: boolean;
+  muted: boolean;
   onOpen: () => void;
   onMenu: () => void;
 }) {
@@ -107,7 +114,7 @@ export function PinnedTile({
       delayLongPress={350}
       style={({ pressed }) => [styles.tile, pressed && { backgroundColor: c.accent }]}
     >
-      <AvatarWithBadges bot={bot} summary={summary} size={80} unread={unread} />
+      <AvatarWithBadges bot={bot} summary={summary} size={80} unread={unread} muted={muted} />
       <Text style={[styles.tileName, { color: c.foreground }]} numberOfLines={1}>
         {bot.name}
       </Text>
@@ -187,7 +194,7 @@ export function BotRow({
             >
               {summary?.preview ?? (bot.description || t('sidebar.noMessages'))}
             </Text>
-            {unread ? <UnreadDot /> : null}
+            {unread ? <UnreadDot muted={muted} /> : null}
           </View>
         )}
       </View>

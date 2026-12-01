@@ -32,6 +32,7 @@ import {
   ApnsSet,
   ClaudeAuthSet,
   LiveActivitySet,
+  MuteSet,
   PushDeviceSet,
   type ClaudeAuthStatus,
   type ClaudeModel,
@@ -1077,8 +1078,29 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   app.get('/api/bots/:id/audit', async (req) => s.tools.auditFor(IdParams.parse(req.params).id));
   app.get('/api/summaries', async (req) =>
-    s.reads.attach(me(req).userId, await s.threads.summaries(await s.access.summaryScope(me(req)))),
+    s.mutes.attach(
+      me(req).userId,
+      await s.reads.attach(me(req).userId, await s.threads.summaries(await s.access.summaryScope(me(req)))),
+    ),
   );
+  // Mutes a bot, or turns it on again, for every device of the person: the app stops showing its
+  // notifications and the server stops sending them to the person's phones.
+  app.put('/api/mutes/:id', async (req) => {
+    const { id } = IdParams.parse(req.params);
+    const { until } = MuteSet.parse(req.body);
+    const { userId } = me(req);
+    if (!(await s.access.botIds(me(req))).includes(id)) throw new HttpError(403, 'error.botNotShared');
+    await s.mutes.mute(userId, id, until ? new Date(until) : null);
+    s.ctx.bus.refresh({ scope: 'mutes', userId });
+    return { ok: true };
+  });
+  app.delete('/api/mutes/:id', async (req) => {
+    const { id } = IdParams.parse(req.params);
+    const { userId } = me(req);
+    await s.mutes.unmute(userId, id);
+    s.ctx.bus.refresh({ scope: 'mutes', userId });
+    return { ok: true };
+  });
   // Marks bots read up to the reply the person had in front of them, or back to unread (null), for
   // every device of theirs. Bots they no longer reach are passed over.
   app.post('/api/reads', async (req) => {

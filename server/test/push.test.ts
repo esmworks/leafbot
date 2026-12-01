@@ -134,6 +134,28 @@ describe('telefon bildirimleri', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('kişinin başka cihazda susturduğu bot telefonuna gitmez; sesi açılınca ya da süresi dolunca gider', async () => {
+    await t.api('PUT', '/api/push/apns', APNS);
+    const bot = await t.bot({ name: 'Sessiz' });
+    // A phone that leaves the mutes to the server sends none of its own.
+    await device({ mutes: {} });
+    expect((await t.api('PUT', `/api/mutes/${bot.id}`, { until: null })).status).toBe(200);
+    await notice('needsYou', bot.id);
+    await notice('error', bot.id);
+    expect(sent).toHaveLength(0);
+
+    expect((await t.api('DELETE', `/api/mutes/${bot.id}`)).status).toBe(200);
+    await notice('reply', bot.id);
+    expect(sent).toHaveLength(1);
+
+    await t.api('PUT', `/api/mutes/${bot.id}`, { until: new Date(Date.now() + 3_600_000).toISOString() });
+    await notice('reply', bot.id);
+    expect(sent).toHaveLength(1);
+    await t.api('PUT', `/api/mutes/${bot.id}`, { until: new Date(Date.now() - 1000).toISOString() });
+    await notice('reply', bot.id);
+    expect(sent).toHaveLength(2);
+  });
+
   it('Xcode’dan kurulan uygulamanın test servisini kullandığını öğrenir', async () => {
     await t.api('PUT', '/api/push/apns', APNS);
     const bot = await t.bot();

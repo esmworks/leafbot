@@ -378,6 +378,10 @@ function refresh(origin: string, e: RefreshScope, inv: (...key: unknown[]) => vo
       // Read, or set back to unread, on another device of the person.
       inv('summaries', origin);
       break;
+    case 'mutes':
+      // Muted, or turned on again, on one of the person's devices.
+      inv('summaries', origin);
+      break;
     case 'routines':
       inv('routines', origin);
       inv('routine-health', origin);

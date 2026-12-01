@@ -1,8 +1,9 @@
 import type { BotSummary } from '@leafbot/shared';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { api } from './api';
 import { desktop } from './desktop';
+import { isMuted, useNotify, type Mutes } from './notify';
 import { useLayout } from './layout';
 import { useSummaries } from './queries';
 import { useUi } from './store';
@@ -198,7 +199,9 @@ export function useUnreadTracking() {
   const chatShown = !!botId && (!phone || phonePane === 'chat');
 
   useEffect(() => {
-    if (summaries) useSeen.getState().sync(summaries);
+    if (!summaries) return;
+    useSeen.getState().sync(summaries);
+    useNotify.getState().fromServer(summaries);
   }, [summaries]);
 
   useEffect(() => {
@@ -221,9 +224,28 @@ export function useUnreadTracking() {
     void desktop?.setBusy?.(busy);
   }, [busy]);
 
-  const count = summaries?.filter((s) => isUnread(s, seen)).length ?? 0;
+  // A muted bot is left out of the number, as it makes no notification either.
+  const mutes = useNotify((s) => s.mutes);
+  const now = useMuteClock(mutes);
+  const count = summaries?.filter((s) => isUnread(s, seen) && !isMuted(mutes, s.botId, now)).length ?? 0;
   useEffect(() => {
     document.title = titleWithCount('Leaf Bot', count);
     void desktop?.setUnread?.(badgeCount(count));
   }, [count]);
+}
+
+/** The time, moved on when the next of these mutes runs out, so what it left out counts again. */
+function useMuteClock(mutes: Mutes): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = Date.now();
+    const next = Math.min(
+      ...Object.values(mutes).filter((until): until is number => typeof until === 'number' && until > t),
+    );
+    if (!Number.isFinite(next)) return;
+    // Timers longer than about 24.8 days fire at once; a later mute is looked at again then.
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(next - t + 50, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [mutes, now]);
+  return now;
 }

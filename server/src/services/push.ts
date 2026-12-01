@@ -21,7 +21,7 @@ import {
   type HostPush,
   type HostPushResult,
 } from '@leafbot/shared/account';
-import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { hashSession } from '../auth';
 import type { Ctx } from '../context';
 import { schema } from '../db';
@@ -475,8 +475,11 @@ export class PushService {
   /** Tells the devices of `users` (everyone's without it) about a reply, a card or a failure. */
   async notice(e: NoticeEvent, users?: string[]): Promise<void> {
     try {
+      // A bot the person muted on any of their devices is quiet on all their phones.
+      const muted = await this.mutedBy(e.botId);
       const devices = (await this.liveDevices()).filter(
-        (d) => pushWanted(e, d.level, d.mutes) && (!users || users.includes(d.userId)),
+        (d) =>
+          pushWanted(e, d.level, d.mutes) && !muted.has(d.userId) && (!users || users.includes(d.userId)),
       );
       if (!devices.length) return;
       const [bot] = await this.ctx.db
@@ -619,6 +622,20 @@ export class PushService {
       .where(and(eq(schema.pushDevices.token, d.token), isNotNull(schema.pushDevices.unread)))
       .returning({ unread: schema.pushDevices.unread });
     return row?.unread ? row.unread.length : null;
+  }
+
+  /** Who has the bot muted now, on all their devices. */
+  private async mutedBy(botId: string, now = new Date()): Promise<Set<string>> {
+    const rows = await this.ctx.db
+      .select({ userId: schema.botMutes.userId })
+      .from(schema.botMutes)
+      .where(
+        and(
+          eq(schema.botMutes.botId, botId),
+          or(isNull(schema.botMutes.until), gt(schema.botMutes.until, now)),
+        ),
+      );
+    return new Set(rows.map((r) => r.userId));
   }
 
   /**

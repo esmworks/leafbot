@@ -797,16 +797,24 @@ function StateDot({ summary }: { summary?: BotSummary }) {
   );
 }
 
-/** A dot for a bot that wrote since the person last looked at its chat on this device. */
+/**
+ * A dot for a bot that wrote since the person last looked at its chat. A muted bot's is grey: still
+ * there for someone looking at the list, without calling them over.
+ */
 function UnreadDot({ summary, className }: { summary?: BotSummary; className?: string }) {
   const t = useT();
   const unread = useSeen((s) => !!summary && isUnread(summary, s.seen));
+  const muted = useNotify((s) => !!summary && isMuted(s.mutes, summary.botId));
   if (!unread) return null;
   return (
     <span
       role="img"
       aria-label={t('sidebar.unread')}
-      className={cn('block size-2.5 shrink-0 rounded-full bg-sky-500', className)}
+      className={cn(
+        'block size-2.5 shrink-0 rounded-full',
+        muted ? 'bg-muted-foreground/60' : 'bg-sky-500',
+        className,
+      )}
     />
   );
 }

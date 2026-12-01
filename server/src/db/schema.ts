@@ -1141,6 +1141,26 @@ export const botReads = pgTable(
 );
 
 /**
+ * Bots each person has muted: no notification of theirs reaches any of the person's devices until
+ * then (null: until turned on again). Kept on the server so a bot muted on the computer is quiet on
+ * the phone too, closed or not.
+ */
+export const botMutes = pgTable(
+  'bot_mutes',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    botId: text('bot_id')
+      .notNull()
+      .references(() => bots.id, { onDelete: 'cascade' }),
+    until: ts('until'),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.botId] })],
+);
+
+/**
  * Phones that want notifications while the app is closed. A device belongs to the session that
  * registered it: once that session ends, the device gets nothing more.
  */

@@ -60,6 +60,7 @@ import { MeetingBriefService } from './meeting-briefs';
 import { CallService } from './calls';
 import { PushService } from './push';
 import { ReadService } from './reads';
+import { MuteService } from './mutes';
 import { RoutineService } from './routines';
 import { RehearsalService } from './rehearsals';
 import { RoutineHealthService } from './routine-health';
@@ -119,6 +120,8 @@ export class Services {
   readonly push: PushService;
   /** How far each person has read each bot, the same on all their devices. */
   readonly reads: ReadService;
+  /** Bots each person has muted, the same on all their devices. */
+  readonly mutes: MuteService;
   readonly settings: SettingsService;
   readonly botImport: BotImportService;
   readonly keys: ProviderKeyService;
@@ -197,6 +200,7 @@ export class Services {
     this.memory = new MemoryService(ctx);
     this.push = new PushService(ctx, this.vault);
     this.reads = new ReadService(ctx);
+    this.mutes = new MuteService(ctx);
     this.settings = new SettingsService(ctx);
     this.botImport = new BotImportService(ctx, this.settings);
     this.subscriptions = new SubscriptionService(ctx, this.vault, undefined, this.accounts);

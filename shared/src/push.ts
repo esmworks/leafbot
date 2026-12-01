@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { NoticeEvent } from './events.js';
 import { LOCALES } from './i18n';
-import { Id } from './schemas.js';
+import { Id, type BotSummary } from './schemas.js';
 
 /** Which notices reach a device: every reply and request, only requests, or none. */
 export const PushLevel = z.enum(['all', 'needsYou', 'off']);
@@ -94,6 +94,21 @@ export interface ApnsStatus {
   bundleId: string | null;
   /** The account service sends notifications for this server, so it needs no key of its own. */
   account?: boolean;
+}
+
+/** Turns a bot's notifications off on all the person's devices: until then, or until turned on (null). */
+export const MuteSet = z.object({ until: z.string().datetime({ offset: true }).nullable() });
+export type MuteSet = z.infer<typeof MuteSet>;
+
+/**
+ * The person's mutes as the bot list carries them, in the form the devices keep; null when the
+ * server keeps none (an older one), and each device goes on with its own.
+ */
+export function summaryMutes(summaries: readonly Pick<BotSummary, 'botId' | 'mute'>[]): PushMutes | null {
+  if (!summaries.some((s) => s.mute !== undefined)) return null;
+  return Object.fromEntries(
+    summaries.flatMap((s) => (s.mute ? [[s.botId, s.mute.until ? Date.parse(s.mute.until) : null]] : [])),
+  );
 }
 
 /** Whether a notice is worth a notification on a device with these choices. */
