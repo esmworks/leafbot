@@ -55,6 +55,7 @@ export class TicketChecker {
   private loaded: Promise<void> | null = null;
   /** Writes to the store, one after the other so the counter is never saved lower than before. */
   private saving: Promise<unknown> = Promise.resolve();
+  private closed = false;
 
   constructor(private opts: TicketCheckerOptions) {}
 
@@ -75,13 +76,23 @@ export class TicketChecker {
 
   private persist(write: (s: TicketStore) => Promise<void>): Promise<unknown> {
     const store = this.opts.store;
-    if (!store) return Promise.resolve();
+    if (!store || this.closed) return Promise.resolve();
     this.saving = this.saving.then(() => write(store)).catch(() => {});
     return this.saving;
   }
 
   /** Resolves when what was handed to the store has been written; for a clean shutdown and tests. */
   flush(): Promise<unknown> {
+    return this.saving;
+  }
+
+  /**
+   * Writes nothing more to the store, and resolves once what was already handed to it is written. A
+   * checker that is replaced (the server linked again) must not write its counter after the new one
+   * has started from what the store holds.
+   */
+  close(): Promise<unknown> {
+    this.closed = true;
     return this.saving;
   }
 

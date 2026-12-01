@@ -94,6 +94,9 @@ export class AccountHost {
   private fetcher: typeof fetch;
   /** The setting as read when serving started; new connections follow it. */
   private lan = false;
+  /** The ticket checker serving now, and the writes of the last one stopped. */
+  private checker: TicketChecker | null = null;
+  private stopped: Promise<unknown> = Promise.resolve();
 
   constructor(
     private deps: {
@@ -223,7 +226,9 @@ export class AccountHost {
     });
     // A new key: connections made under the old one end, and the tunnel starts again with this one.
     this.stop();
-    // The account may list this server anew, with its counter back at 0 (see `forgetEpoch`).
+    // The account may list this server anew, with its counter back at 0 (see `forgetEpoch`). What the
+    // old checker still had to write lands first, so it cannot put the old counter back afterwards.
+    await this.stopped;
     await forgetEpoch(this.deps.db, hostId);
     await this.start();
     return this.state();
@@ -238,6 +243,7 @@ export class AccountHost {
     this.stop();
     if (s) {
       await this.write({ hostId: s.hostId, linked: false });
+      await this.stopped;
       await forgetEpoch(this.deps.db, s.hostId);
     }
     return this.state();
@@ -456,6 +462,8 @@ export class AccountHost {
     if (!s) return;
     const { config } = this.deps;
     this.lan = await this.readLan();
+    // The checker before this one may still be writing; this one starts from what it wrote.
+    await this.stopped;
     const checker = new TicketChecker({
       issuer: config.issuer,
       hostId: s.hostId,
@@ -468,6 +476,7 @@ export class AccountHost {
       store: new DbTicketStore(this.deps.db, s.hostId),
     });
     void checker.loadStore();
+    this.checker = checker;
     const links = new AccountLinks(this.deps.db, this.deps.onNameChanged, this.deps.onJoined);
     this.gateway = new TunnelGateway({
       server: this.deps.server,
@@ -484,6 +493,7 @@ export class AccountHost {
       gateway: this.gateway,
       onAuthEvent: (ev) => this.gateway?.revoke(ev),
       lanOnly: () => this.lan,
+      iceRestart: RTC_RESTARTS_ICE,
       ...(this.deps.onIngress && { onIngress: this.deps.onIngress }),
       ...(this.deps.onIngressUrl && { onIngressUrl: this.deps.onIngressUrl }),
     });
@@ -505,5 +515,7 @@ export class AccountHost {
     this.signal = null;
     this.gateway?.close();
     this.gateway = null;
+    if (this.checker) this.stopped = this.checker.close();
+    this.checker = null;
   }
 }

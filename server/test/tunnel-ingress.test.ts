@@ -286,7 +286,7 @@ describe('the server on the relay socket', () => {
     expect(c.ingressUrl).toBeNull();
   });
 
-  it('answers 500 when the handler fails, and cuts a body that is too long for the relay', async () => {
+  it('answers 500 when the handler fails, and a short word for a body too long for the relay', async () => {
     const r = await relay({ ingressUrl: 'https://signal.test/v1/in/host_aaaaaaaa' });
     let fail = true;
     await connect(r.url, {
@@ -312,7 +312,9 @@ describe('the server on the relay socket', () => {
     send('request-0000000002');
     await r.answered();
     expect(r.answers[0]?.status).toBe(200);
-    expect(Buffer.byteLength(r.answers[0]!.body)).toBeLessThanOrEqual(16 * 1024);
+    // Not cut partway, which a caller would read as broken JSON.
+    expect(JSON.parse(r.answers[0]!.body)).toEqual({ error: 'response-too-large' });
+    expect(r.answers[0]!.headers).toEqual({ 'content-type': 'application/json' });
   });
 
   it('keeps quiet about calls without a handler, and ignores an address it did not ask for', async () => {

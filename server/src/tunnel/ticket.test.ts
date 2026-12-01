@@ -118,6 +118,38 @@ describe('TicketChecker', () => {
     expect(restarted.epoch).toBe(7);
   });
 
+  it('writes nothing once closed, and lets what it had begun land first', async () => {
+    const iss = issuer();
+    const { store, kept } = memoryStore();
+    let release!: () => void;
+    const slow: TicketStore = {
+      ...store,
+      saveEpoch: (epoch) =>
+        new Promise<void>((r) => {
+          release = () => {
+            kept.epoch = epoch;
+            r();
+          };
+        }),
+    };
+    const old = checker([iss], undefined, slow);
+    old.raiseEpoch(7);
+    const closed = old.close();
+    // A server linked again forgets the counter only once the old checker's write is in.
+    let landed = false;
+    void closed.then(() => (landed = true));
+    await Promise.resolve();
+    expect(landed).toBe(false);
+    release();
+    await closed;
+    expect(kept.epoch).toBe(7);
+    kept.epoch = 0;
+    // Nothing the closed checker sees later reaches the store.
+    old.raiseEpoch(9);
+    await old.flush();
+    expect(kept.epoch).toBe(0);
+  });
+
   it('does not bring back ids of tickets that expired while it was off', async () => {
     const iss = issuer();
     const { store, kept } = memoryStore();

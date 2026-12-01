@@ -3868,6 +3868,8 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       reply.header('content-length', range.end - range.start + 1);
       return reply.send(createReadStream(full, range));
     }
+    // The size lets a download that broke off ask for the rest, and show how far it got.
+    reply.header('content-length', st.size);
     return reply.send(createReadStream(full));
   });
 }

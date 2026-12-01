@@ -263,10 +263,42 @@ describe('SignalClient', () => {
     const FP = 'sha-256 AB:CD';
     const offer = (ufrag: string) => `v=0\r\na=ice-ufrag:${ufrag}\r\na=fingerprint:${FP}\r\n`;
 
-    it('keeps the connection when it is refused, and tells the browser', async () => {
+    it('takes no connection over while the library cannot restart ICE', async () => {
       const r = await relay();
       cleanup.push(r.close);
       const { rtcs, client } = setup(r);
+      await until(() => r.got.length > 0);
+      r.welcome();
+      r.say({ type: 'offer', connectionId: CID1, sdp: offer('a') });
+      await until(() => rtcs.length === 1);
+      rtcs[0]!.connect();
+      // Another browser naming the same certificate gets a connection of its own, not this one.
+      r.say({ type: 'ice-restart', connectionId: CID2 });
+      r.say({ type: 'offer', connectionId: CID2, sdp: offer('b') });
+      await until(() => rtcs.length === 2);
+      expect(rtcs[0]!.offers.length).toBe(1);
+      expect(client['restartIntent'].size).toBe(0);
+    });
+
+    it('keeps no more restarts waiting than there may be connections', async () => {
+      const r = await relay();
+      cleanup.push(r.close);
+      const { client } = setup(r, () => NOW, { iceRestart: true });
+      await until(() => r.got.length > 0);
+      r.welcome();
+      for (let i = 0; i < 10; i++)
+        r.say({ type: 'ice-restart', connectionId: `restart-id-${String(i).padStart(8, '0')}` });
+      r.say({ type: 'ice-restart', connectionId: CID1 });
+      await until(() => client['restartIntent'].size > 0);
+      await new Promise((res) => setTimeout(res, 50));
+      // maxConnections is 2 in these tests.
+      expect(client['restartIntent'].size).toBe(2);
+    });
+
+    it('keeps the connection when it is refused, and tells the browser', async () => {
+      const r = await relay();
+      cleanup.push(r.close);
+      const { rtcs, client } = setup(r, () => NOW, { iceRestart: true });
       await until(() => r.got.length > 0);
       r.welcome();
       r.say({ type: 'offer', connectionId: CID1, sdp: offer('a') });
@@ -284,7 +316,7 @@ describe('SignalClient', () => {
     it('finds the connection again under a new id by the certificate it was made with', async () => {
       const r = await relay();
       cleanup.push(r.close);
-      const { rtcs, client } = setup(r);
+      const { rtcs, client } = setup(r, () => NOW, { iceRestart: true });
       await until(() => r.got.length > 0);
       r.welcome();
       r.say({ type: 'offer', connectionId: CID1, sdp: offer('a') });
@@ -306,7 +338,7 @@ describe('SignalClient', () => {
     it('opens a new connection for a browser that made one with the same certificate, without saying it restarts', async () => {
       const r = await relay();
       cleanup.push(r.close);
-      const { rtcs, client } = setup(r);
+      const { rtcs, client } = setup(r, () => NOW, { iceRestart: true });
       await until(() => r.got.length > 0);
       r.welcome();
       r.say({ type: 'offer', connectionId: CID1, sdp: offer('a') });
@@ -323,7 +355,7 @@ describe('SignalClient', () => {
     it('does not hand a connection to an offer naming another certificate, or one still being set up', async () => {
       const r = await relay();
       cleanup.push(r.close);
-      const { rtcs, client } = setup(r);
+      const { rtcs, client } = setup(r, () => NOW, { iceRestart: true });
       await until(() => r.got.length > 0);
       r.welcome();
       r.say({ type: 'offer', connectionId: CID1, sdp: offer('a') });

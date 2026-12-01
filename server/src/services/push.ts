@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   isLocale,
   LIVE_ACTIVITY_NAME,
@@ -13,8 +14,10 @@ import {
   type TurnEvent,
 } from '@leafbot/shared';
 import {
+  HOST_PUSH_MAX_DEVICES,
   HOST_PUSH_MAX_USERS,
   Id as AccountId,
+  PushDeviceId,
   type HostPush,
   type HostPushResult,
 } from '@leafbot/shared/account';
@@ -183,30 +186,41 @@ export class PushService {
   }
 
   /**
-   * Hands a notice to the account service for the phones of these people (by the ids they have
+   * Hands a notice to the account service for these phones (each with the person it is signed in as
    * here), and says how many of each person's phones it reached. Only people who come in with an
-   * account can be reached this way. Empty when the service has no keys, is away or answers badly,
-   * which the caller takes as "use your own way", and which is not tried again for a while. The
-   * service makes the words itself; nothing a bot wrote is sent.
+   * account can be reached this way, and of their phones only the ones named: a phone whose notices
+   * are off here is not among them, so the service leaves it alone. Empty when the service has no
+   * keys, is away or answers badly, which the caller takes as "use your own way", and which is not
+   * tried again for a while. The service makes the words itself; nothing a bot wrote is sent.
    */
   private async viaAccount(
-    users: readonly string[],
+    devices: readonly Pick<Device, 'token' | 'platform' | 'userId'>[],
     route: Pick<HostPush, 'kind' | 'botId' | 'threadId'>,
   ): Promise<Map<string, number>> {
     const reached = new Map<string, number>();
     const account = this.account;
-    if (!account || !users.length || Date.now() < this.accountPausedUntil) return reached;
+    if (!account || !devices.length || Date.now() < this.accountPausedUntil) return reached;
     try {
-      const wanted = [...new Set(users)];
+      const wanted = [...new Set(devices.map((d) => d.userId))];
       const links = await this.ctx.db
         .select({ userId: schema.accountLinks.userId, accountUserId: schema.accountLinks.accountUserId })
         .from(schema.accountLinks)
         .where(inArray(schema.accountLinks.userId, wanted));
       const people = new Map<string, string>();
+      const accountOf = new Map<string, string>();
       for (const l of links) {
         if (l.userId && l.accountUserId && AccountId.safeParse(l.accountUserId).success) {
           people.set(l.accountUserId, l.userId);
+          accountOf.set(l.userId, l.accountUserId);
         }
+      }
+      // Each account's phones, by the id the service knows them by.
+      const phones = new Map<string, Set<string>>();
+      for (const d of devices) {
+        const accountId = accountOf.get(d.userId);
+        const id = pushDeviceId(d);
+        if (!accountId || !id) continue;
+        phones.set(accountId, (phones.get(accountId) ?? new Set()).add(id));
       }
       // Ids only so a tap opens the conversation; one the service would not take is left out.
       const ids = {
@@ -215,10 +229,10 @@ export class PushService {
           ? { threadId: route.threadId }
           : {}),
       };
-      const accounts = [...people.keys()];
-      for (let i = 0; i < accounts.length; i += HOST_PUSH_MAX_USERS) {
+      for (const batch of pushBatches(phones)) {
         const res = await account.push({
-          users: accounts.slice(i, i + HOST_PUSH_MAX_USERS),
+          users: batch.users,
+          devices: batch.devices,
           kind: route.kind,
           ...ids,
         });
@@ -255,7 +269,7 @@ export class PushService {
     const ownKey = (await this.credentials()) !== null;
     const android = new Set(devices.filter((d) => d.platform !== 'ios').map((d) => d.userId));
     const reached = await this.viaAccount(
-      devices.map((d) => d.userId).filter((u) => !ownKey || android.has(u)),
+      devices.filter((d) => !ownKey || android.has(d.userId)),
       route,
     );
     await Promise.all(
@@ -634,8 +648,10 @@ export class PushService {
     // Another person's phone answers as one that is not registered, so a token cannot be tried out.
     if (!device || !(await this.mayChange(token, userId)))
       throw new HttpError(404, 'error.pushDeviceUnknown');
-    // Through the account when it reaches the person's phones; an Android phone has no other way.
-    if ((await this.viaAccount([userId], { kind: 'test' })).has(userId)) return;
+    // An iPhone's notices go out with the owner's own Apple key when there is one, so that is what its
+    // test tries. Otherwise through the account, to this phone alone; an Android phone has no other way.
+    const ownKey = device.platform === 'ios' && (await this.credentials()) !== null;
+    if (!ownKey && (await this.viaAccount([{ ...device, userId }], { kind: 'test' })).has(userId)) return;
     if (device.platform !== 'ios') throw new HttpError(409, 'error.apnsUnconfigured');
     const t = translator(isLocale(device.locale) ? device.locale : 'tr');
     const result = await this.send(device, {
@@ -729,4 +745,37 @@ export class PushService {
     await this.forget(d.token);
     return 'gone';
   }
+}
+
+/**
+ * A phone's id at the account service: the SHA-256 of an iPhone's token; an Android phone's token
+ * here already is that hash of Google's. Null for one that is neither.
+ */
+export function pushDeviceId(d: { token: string; platform: string }): string | null {
+  const token = d.token.toLowerCase();
+  const id = d.platform === 'ios' ? createHash('sha256').update(token).digest('hex') : token;
+  return PushDeviceId.safeParse(id).success ? id : null;
+}
+
+/**
+ * The people and their phones in requests the account service takes: at most `HOST_PUSH_MAX_USERS`
+ * people and `HOST_PUSH_MAX_DEVICES` phones each, a person's phones never split over two.
+ */
+export function pushBatches(phones: Map<string, Set<string>>): { users: string[]; devices: string[] }[] {
+  const out: { users: string[]; devices: string[] }[] = [];
+  let cur = { users: [] as string[], devices: [] as string[] };
+  for (const [user, set] of phones) {
+    const mine = [...set].slice(0, HOST_PUSH_MAX_DEVICES);
+    if (
+      cur.users.length >= HOST_PUSH_MAX_USERS ||
+      (cur.users.length && cur.devices.length + mine.length > HOST_PUSH_MAX_DEVICES)
+    ) {
+      out.push(cur);
+      cur = { users: [], devices: [] };
+    }
+    cur.users.push(user);
+    cur.devices.push(...mine);
+  }
+  if (cur.users.length) out.push(cur);
+  return out;
 }

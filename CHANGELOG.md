@@ -3,6 +3,25 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## Unreleased
+
+### Fixed
+
+- A file saved from a bot's library over the account's connection picks up where it stopped when the connection
+  breaks, and shows how far it got in percent: the server now says the file's size.
+- A phone whose notifications are off on a server, or which mutes the bot, is no longer notified through the
+  account: the server names the phones that want each notice, and the account notifies only those. The test
+  notification goes to the phone being tried, not to every phone of yours. This needs the account service of
+  this version; an older one still notifies all of a person's phones.
+- On an iPhone, the test notification uses the server owner's own Apple key when one is set, as real notifications
+  do, so a wrong key shows in the test instead of only later.
+- Linking a server to the account again can no longer leave behind an old access counter that refuses every
+  connection.
+- A webhook, mail or Teams answer too long for the relay now reaches the caller as a short error, not as JSON cut
+  off partway.
+- While the server cannot restart ICE, a browser can no longer take another browser's connection over by naming
+  its certificate, and restart requests waiting for an offer are capped.
+
 ## 0.11.5 — 2026-12-01
 
 ### Added

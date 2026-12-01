@@ -72,6 +72,12 @@ export interface SignalOptions {
    * local network, not even through the relay's TURN server.
    */
   lanOnly?(): boolean;
+  /**
+   * Whether the WebRTC library restarts ICE on a connection that is up. Without it, `ice-restart` is
+   * ignored and an offer under a new id is always a new connection, never one taken over by the
+   * certificate it names.
+   */
+  iceRestart?: boolean;
   /** How long a connection may take to reach DTLS in "only this network", in ms; for tests. */
   lanSetupMs?: number;
   /** Opens the WebSocket; tests pass their own. */
@@ -153,6 +159,10 @@ export class SignalClient {
     for (const cid of [...this.peers.keys()]) this.drop(cid);
     for (const t of this.restartIntent.values()) clearTimeout(t);
     this.restartIntent.clear();
+  }
+
+  private get maxConnections() {
+    return this.opts.maxConnections ?? MAX_CONNECTIONS;
   }
 
   /** Whether the relay accepted this server on the socket that is open now. */
@@ -322,8 +332,10 @@ export class SignalClient {
       case 'ice-restart': {
         // What follows from this id is a restart of a connection that is up, not a new one: a browser that
         // opens a new connection with the same certificate must not be taken for one.
-        if (!msg.connectionId) return;
+        if (!this.opts.iceRestart || !msg.connectionId) return;
         const cid = msg.connectionId;
+        // No more waiting at once than there may be connections; any further one is ignored.
+        if (!this.restartIntent.has(cid) && this.restartIntent.size >= this.maxConnections) return;
         clearTimeout(this.restartIntent.get(cid));
         this.restartIntent.set(
           cid,
@@ -348,20 +360,21 @@ export class SignalClient {
     } catch {
       out = { status: 500, headers: {}, body: '{"error":"server"}' };
     }
-    // The relay refuses a longer body outright, which would leave the caller waiting.
-    const body =
-      Buffer.byteLength(out.body) > INGRESS_RESPONSE_BODY_MAX_BYTES
-        ? Buffer.from(out.body)
-            .subarray(0, INGRESS_RESPONSE_BODY_MAX_BYTES)
-            .toString('utf8')
-            .replace(/\uFFFD$/, '')
-        : out.body;
+    // The relay refuses a longer body outright, which would leave the caller waiting. A cut one would
+    // reach it as broken JSON, so the status goes with a short word of its own instead.
+    if (Buffer.byteLength(out.body) > INGRESS_RESPONSE_BODY_MAX_BYTES) {
+      out = {
+        status: out.status,
+        headers: { 'content-type': 'application/json' },
+        body: '{"error":"response-too-large"}',
+      };
+    }
     this.send({
       type: 'ingress-response',
       requestId: call.requestId,
       status: out.status,
       headers: out.headers,
-      body,
+      body: out.body,
     });
   }
 
@@ -392,7 +405,7 @@ export class SignalClient {
   }
 
   private connectPeer(cid: string, sdp: string): Peer | null {
-    if (this.peers.size >= (this.opts.maxConnections ?? MAX_CONNECTIONS)) return null;
+    if (this.peers.size >= this.maxConnections) return null;
     const lan = this.opts.lanOnly?.() ?? false;
     const rtc = this.opts.rtc({ iceServers: lan ? [] : this.iceServers });
     const setup = setTimeout(

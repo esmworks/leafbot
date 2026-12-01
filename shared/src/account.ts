@@ -141,10 +141,24 @@ export type PushKind = z.infer<typeof PushKind>;
 
 /** The most people one request may name; larger audiences are sent in several. */
 export const HOST_PUSH_MAX_USERS = 50;
+/** The most phones one request may name. */
+export const HOST_PUSH_MAX_DEVICES = 500;
+
+/**
+ * A phone as a server names it to the service: the SHA-256, in lowercase hex, of its push token (an
+ * iPhone's in lower case). A server never holds an Android phone's token, only this.
+ */
+export const PushDeviceId = z.string().regex(/^[0-9a-f]{64}$/);
 
 /** A server asking the service to notify people (account user ids) who are members of it. */
 export const HostPush = z.object({
   users: z.array(Id).min(1).max(HOST_PUSH_MAX_USERS),
+  /**
+   * The phones of those people that want this notice on this server. When it is given, only these
+   * are notified: a phone whose notices are off here, or which mutes this bot, is left alone.
+   * Without it, every phone of theirs.
+   */
+  devices: z.array(PushDeviceId).max(HOST_PUSH_MAX_DEVICES).optional(),
   kind: PushKind,
   /** Opaque ids, so a tap on the notification opens the conversation. Never text. */
   botId: Id.optional(),

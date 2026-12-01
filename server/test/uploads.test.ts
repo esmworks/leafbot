@@ -242,6 +242,10 @@ describe('dosya ekleme', () => {
     const whole = await part('bytes=20-30');
     expect(whole.statusCode).toBe(200);
     expect(whole.body).toBe('0123456789');
+    // The whole file names its size and version, which a download needs to ask for the rest later.
+    expect(whole.headers['content-length']).toBe('10');
+    expect(whole.headers['accept-ranges']).toBe('bytes');
+    expect(whole.headers.etag).toBe(mid.headers.etag);
     // Yarım kalan bir indirme, dosya değişmediyse kaldığı yerden sürer; değiştiyse baştan gelir.
     const tag = String(mid.headers.etag);
     const resume = (ifRange: string) =>

@@ -1,8 +1,9 @@
-import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
+import { createHash, createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { HostPush, HostPushResult } from '@leafbot/shared/account';
 import { schema } from '../src/db';
 import type { ApnsRequest, ApnsResponse } from '../src/services/apns';
+import { pushBatches } from '../src/services/push';
 import { OWNER_ID } from '../src/users';
 import { KEY, testServer, waitFor, type TestServer } from './helpers';
 
@@ -10,6 +11,8 @@ const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const P8 = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
 const APNS = { teamId: 'TEAM123456', keyId: 'KEY1234567', bundleId: 'com.leafbot.app', key: P8 };
 const TOKEN = 'ab'.repeat(32);
+/** How the account service knows an iPhone: the SHA-256 of its token. */
+const PHONE_ID = createHash('sha256').update(TOKEN).digest('hex');
 
 describe('telefon bildirimleri', () => {
   let t: TestServer;
@@ -289,8 +292,21 @@ describe('telefon bildirimleri', () => {
       const bot = await t.bot({ name: 'Yazıcı' });
       await device();
       await t.services.push.notice({ kind: 'needsYou', botId: bot.id, threadId: bot.id, text: 'Onay ver' });
-      expect(asked).toEqual([{ users: [ACCOUNT_USER], kind: 'needsYou', botId: bot.id, threadId: bot.id }]);
+      expect(asked).toEqual([
+        { users: [ACCOUNT_USER], devices: [PHONE_ID], kind: 'needsYou', botId: bot.id, threadId: bot.id },
+      ]);
       expect(sent).toHaveLength(0);
+    });
+
+    it('hesap servisine yalnızca bu bildirimi isteyen telefonları söyler', async () => {
+      const bot = await t.bot();
+      const android = 'ef'.repeat(32);
+      await device({ level: 'off' });
+      await device({ token: android, platform: 'android' });
+      await t.services.push.notice({ kind: 'reply', botId: bot.id, threadId: bot.id, text: 'Bitti' });
+      // The iPhone turned its notices off here: the service is not asked to wake it.
+      expect(asked).toHaveLength(1);
+      expect(asked[0]!.devices).toEqual([android]);
     });
 
     it('sahibin Apple anahtarı varsa iPhone’a bugünkü gibi kendi yoluyla gider, hesap servisine sorulmaz', async () => {
@@ -370,8 +386,10 @@ describe('telefon bildirimleri', () => {
 
     it('deneme bildirimi hesap servisinden gider; Android’de başka yol yoktur', async () => {
       await device();
+      await device({ token: 'cd'.repeat(32) });
       expect((await t.api('POST', '/api/push/test', { token: TOKEN })).status).toBe(200);
-      expect(asked[0]).toMatchObject({ kind: 'test' });
+      // Only the phone being tried, not every phone of the person.
+      expect(asked[0]).toMatchObject({ kind: 'test', devices: [PHONE_ID] });
       expect(sent).toHaveLength(0);
 
       reply = { configured: false, sent: {} };
@@ -380,9 +398,35 @@ describe('telefon bildirimleri', () => {
       expect((await t.api('POST', '/api/push/test', { token: 'ef'.repeat(32) })).status).toBe(409);
     });
 
+    it('sahibin Apple anahtarı varsa iPhone denemesi o anahtarla gider, gerçek bildirimler gibi', async () => {
+      await t.api('PUT', '/api/push/apns', APNS);
+      await device();
+      expect((await t.api('POST', '/api/push/test', { token: TOKEN })).status).toBe(200);
+      expect(asked).toEqual([]);
+      expect(sent).toHaveLength(1);
+
+      // A broken key shows in the test, not only later when real notices stop arriving.
+      answer = () => ({ status: 403, reason: 'InvalidProviderToken' });
+      expect((await t.api('POST', '/api/push/test', { token: TOKEN })).status).toBe(502);
+      expect(asked).toEqual([]);
+    });
+
     it('ayarlar sayfasına hesap servisinin anahtarı olup olmadığını söyler', async () => {
       const status = await t.services.push.apnsStatus();
       expect(status).toMatchObject({ configured: false, account: true });
     });
+  });
+});
+
+describe('hesap servisine giden istekler', () => {
+  it('kişileri ve telefonlarını sınırlar içinde böler, bir kişinin telefonlarını ayırmaz', () => {
+    const phones = new Map<string, Set<string>>();
+    for (let i = 0; i < 60; i++) phones.set(`user-${i}`, new Set([`a${i}`, `b${i}`]));
+    phones.set('many', new Set(Array.from({ length: 450 }, (_, i) => `m${i}`)));
+    const batches = pushBatches(phones);
+    expect(batches.every((b) => b.users.length <= 50 && b.devices.length <= 500)).toBe(true);
+    expect(batches.flatMap((b) => b.users)).toHaveLength(61);
+    const withMany = batches.find((b) => b.users.includes('many'))!;
+    expect(withMany.devices.filter((d) => d.startsWith('m'))).toHaveLength(450);
   });
 });
