@@ -86,14 +86,13 @@ export function AgentToolBar({
   const signedOut = tool.signedIn === false || loginAsked;
   return (
     <div className="space-y-1 border-t px-3 py-2 text-xs text-muted-foreground">
-      <div className="flex min-h-6 items-center gap-2">
-        <span className="truncate">
+      <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="min-w-0 basis-full">
           {tool.version ? t('agentTool.version', { version: tool.version }) : name}
           {tool.latest && ` · ${t('agentTool.newer', { version: tool.latest })}`}
           {/* When the agent asked, the panel above already says it waits for a sign-in. */}
           {signedOut && !loginAsked && ` · ${t('agentTool.signedOut')}`}
         </span>
-        <span className="flex-1" />
         {signedOut && tool.signIn && (
           <Button size="xs" variant="outline" disabled={signIn.isPending} onClick={() => signIn.mutate()}>
             {t('agentTool.signIn')}
