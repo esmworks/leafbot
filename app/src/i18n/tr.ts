@@ -425,7 +425,7 @@ export const tr = {
   'agentSettings.installHint': 'Leaf Bot kendi klasörüne kurar.',
   'agentSettings.installManual': 'Kendi kurulum talimatıyla kurun.',
   'agentSettings.use': 'Sohbetlerde göster',
-  'agentSettings.bridge': 'Eklenen köprüyle çalışıyor',
+  'agentSettings.bridge': 'Kayıttan eklenen köprü: {name}',
   'agentSettings.bridgeHint': 'Kaldırınca botları Leaf Bot’un kendi bağlantısıyla sürer.',
   'agentSettings.bridgeNeedsTool': 'Kaldırmadan önce programı kurun.',
   'agentSettings.removeBridge': 'Köprüyü kaldır',
@@ -433,6 +433,7 @@ export const tr = {
   'agentSettings.modelsLater': 'Modeller giriş yapınca görünür.',
   'agentSettings.modelsNone': 'Model listesi alınamadı.',
   'agentSettings.openSettings': 'Ayarlar',
+  'engineSwitch.installAgent': 'Ajan kur…',
   'engineSwitch.agentReading': '{name} modelleri okunuyor…',
   'engineSwitch.agentLogin': '{name} giriş bekliyor. Terminalde {name} ile giriş yap, sonra yeniden dene.',
   'engineSwitch.agentLoginHere':

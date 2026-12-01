@@ -335,15 +335,6 @@ describe('kayıt defterinden ajan kurma', () => {
     expect(await svc.has('demo')).toBe(false);
   });
 
-  it('aynı adla çalışan kendi ajanı varken botları onda bırakıp kaldırır', async () => {
-    const archive = tarGz([{ name: 'demo', data: 'x' }]);
-    const { svc } = await setup([binaryAgent(URL_TGZ, sha(archive))], { [URL_TGZ]: archive });
-    await finish(svc);
-    await t.bot({ engine: 'acp', model: 'demo' });
-    await svc.remove('demo', { fallback: true });
-    expect(await svc.has('demo')).toBe(false);
-  });
-
   it('günceller: yeni sürüm kaydedildikten sonra eskisini siler; kaldırınca her şey gider', async () => {
     const v1 = tarGz([{ name: 'demo', data: 'bir' }]);
     const v2 = tarGz([{ name: 'demo', data: 'iki' }]);
@@ -433,6 +424,36 @@ describe('ajan kataloğu yolları', () => {
     expect(
       (await t.api<AcpCatalog>('GET', '/api/acp-registry')).body.agents[0]!.addedVersion,
     ).toBeUndefined();
+  });
+
+  it('Codex köprüsünü kaldırınca botları uygulamanın kendi Codex’ine geçirir; Codex yoksa kaldırmaz', async () => {
+    t = await testServer();
+    const bridge = { ...agent(sha(archive)), id: 'codex-acp', name: 'Codex ACP' };
+    const svc = new AcpAgentService(t.services.ctx, {
+      registry: registryOf([bridge]),
+      fetcher: net({ [URL_TGZ]: archive }).fetcher,
+      ...platform,
+      ...tools,
+    });
+    let codexHere = false;
+    Object.assign(t.services, { acpAgents: svc });
+    Object.assign(t.services.agentTools, {
+      state: async (id: string) => (id === 'codex' && codexHere ? { version: '1.0.0' } : null),
+    });
+    expect((await t.api('POST', '/api/acp-registry/codex-acp/install')).status).toBe(202);
+    await svc.settled();
+    const bot = await t.bot({ engine: 'acp', model: 'codex-acp' });
+    await t.services.bots.update(bot.id, { agentModel: 'gpt-5.2-codex/high' });
+
+    expect((await t.api('DELETE', '/api/acp-registry/codex-acp')).status).toBe(409);
+    codexHere = true;
+    expect((await t.api('DELETE', '/api/acp-registry/codex-acp')).status).toBe(200);
+    expect(await svc.has('codex-acp')).toBe(false);
+    expect(await t.services.bots.get(bot.id)).toMatchObject({
+      engine: 'acp',
+      model: 'codex',
+      agentModel: '',
+    });
   });
 
   it('başarısız kurulumun nedenini kullanıcının dilinde verir', async () => {

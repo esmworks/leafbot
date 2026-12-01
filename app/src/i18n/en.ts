@@ -446,7 +446,7 @@ export const en: Catalog<MessageKey> = {
   'agentSettings.installHint': 'Leaf Bot installs it in its own folder.',
   'agentSettings.installManual': 'Install it with its own instructions.',
   'agentSettings.use': 'Show in chats',
-  'agentSettings.bridge': 'Runs through an added bridge',
+  'agentSettings.bridge': 'Bridge added from the registry: {name}',
   'agentSettings.bridgeHint': 'Once removed, its bots go on with Leaf Bot’s own connection.',
   'agentSettings.bridgeNeedsTool': 'Install the program before removing it.',
   'agentSettings.removeBridge': 'Remove bridge',
@@ -454,6 +454,7 @@ export const en: Catalog<MessageKey> = {
   'agentSettings.modelsLater': 'Models show once signed in.',
   'agentSettings.modelsNone': 'Could not read the models.',
   'agentSettings.openSettings': 'Settings',
+  'engineSwitch.installAgent': 'Install an agent…',
   'engineSwitch.agentReading': "Reading {name}'s models…",
   'engineSwitch.agentLogin':
     '{name} is waiting for a sign-in. Sign in with {name} in a terminal, then try again.',

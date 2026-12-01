@@ -2080,9 +2080,15 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.delete('/api/acp-registry/:id', async (req) => {
     registryOn();
     const { id } = AgentParams.parse(req.params);
-    // A bridge added under a built-in's id hands its bots to the built-in, when its tool is here.
-    const fallback = builtInAgent(id) && !!(await s.agentTools.state(id));
-    await s.acpAgents.remove(id, { fallback });
+    // A bridge to a tool the app now runs itself (`codex-acp`, `pi-acp`) hands its bots to the
+    // app's own agent when that tool is on this computer; the bridge's model names may not be the
+    // tool's, so they start on its default.
+    const own = builtInOf(id);
+    if (own && own !== id && (await s.agentTools.state(own))) {
+      for (const b of await s.bots.list())
+        if (b.engine === 'acp' && b.model === id) await s.bots.update(b.id, { model: own, agentModel: '' });
+    }
+    await s.acpAgents.remove(id);
     return { ok: true };
   });
   app.get('/api/acp-registry/:id/icon', async (req) => {

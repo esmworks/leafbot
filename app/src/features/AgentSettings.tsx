@@ -1,4 +1,4 @@
-import type { AcpAgentSignIn, AcpAgentToolEntry } from '@leafbot/shared';
+import { builtInOf, type AcpAgentSignIn, type AcpAgentToolEntry } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -257,6 +257,7 @@ function Connection({ entry: e, onTerminal }: { entry: AcpAgentToolEntry; onTerm
 
 function Program({ entry: e }: { entry: AcpAgentToolEntry }) {
   const t = useT();
+  const qc = useQueryClient();
   const refresh = useRefresh();
   const { data: agents = [] } = useQuery({
     queryKey: ['acp-agents'],
@@ -264,7 +265,8 @@ function Program({ entry: e }: { entry: AcpAgentToolEntry }) {
     retry: false,
     staleTime: 60_000,
   });
-  const bridge = agents.find((a) => a.id === e.id)?.added;
+  // A bridge to the same tool added from the registry earlier (`codex-acp`), now a second way to it.
+  const bridge = agents.find((a) => a.added && a.id !== e.id && builtInOf(a.id) === e.id);
   const onError = (err: unknown) => toast.error((err as Error).message);
   const install = useMutation({
     mutationFn: () => api.installAcpAgentTool(e.id),
@@ -285,10 +287,12 @@ function Program({ entry: e }: { entry: AcpAgentToolEntry }) {
     onError,
   });
   const removeBridge = useMutation({
-    mutationFn: () => api.removeAcpAgent(e.id),
+    mutationFn: (id: string) => api.removeAcpAgent(id),
     onSuccess: () => {
       toast.success(t('agentSettings.bridgeRemoved'));
       refresh(e.id, true);
+      // Its bots now run on this agent.
+      void qc.invalidateQueries({ queryKey: ['bots'] });
     },
     onError,
   });
@@ -345,7 +349,7 @@ function Program({ entry: e }: { entry: AcpAgentToolEntry }) {
       )}
       {bridge && (
         <Row
-          label={t('agentSettings.bridge')}
+          label={t('agentSettings.bridge', { name: bridge.name })}
           hint={tool ? t('agentSettings.bridgeHint') : t('agentSettings.bridgeNeedsTool')}
         >
           <Button
@@ -353,7 +357,7 @@ function Program({ entry: e }: { entry: AcpAgentToolEntry }) {
             size="sm"
             className="rounded-xl"
             disabled={!tool || removeBridge.isPending}
-            onClick={() => removeBridge.mutate()}
+            onClick={() => removeBridge.mutate(bridge.id)}
           >
             {t('agentSettings.removeBridge')}
           </Button>

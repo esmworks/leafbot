@@ -813,21 +813,18 @@ export class AcpAgentService {
     }
   }
 
-  /**
-   * Removes an added agent and its files. `fallback`: an agent of the app's own runs under the same
-   * id on this computer, so the bots on the added one go on with it.
-   */
-  async remove(id: string, o: { fallback?: boolean } = {}): Promise<void> {
+  /** Removes an added agent and its files. */
+  async remove(id: string): Promise<void> {
     if (this.running || this.starting) throw new HttpError(409, 'acpAgent.busy');
     const list = await this.added();
     if (!list.some((a) => a.id === id)) throw new HttpError(404, 'acpAgent.notAdded', { agent: id });
-    // Bots on it would fail at their next message, unless the app's own agent takes them over:
-    // they are moved to another agent first.
+    // Bots on it would fail at their next message, and a turn running now would lose its program's
+    // files under it: they are moved to another agent first.
     const users = await this.ctx.db
       .select({ name: schema.bots.name })
       .from(schema.bots)
       .where(and(eq(schema.bots.engine, 'acp'), eq(schema.bots.model, id), isNull(schema.bots.archivedAt)));
-    if (users.length && !o.fallback)
+    if (users.length)
       throw new HttpError(409, 'acpAgent.inUse', { bots: users.map((b) => b.name).join(', ') });
     await this.save(list.filter((a) => a.id !== id));
     this.pending.delete(id);

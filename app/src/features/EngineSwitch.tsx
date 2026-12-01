@@ -282,6 +282,20 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
                   </button>
                 </li>
               ))}
+              {agents.some((a) => !a.installed && builtIn(a.id)) && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      useUi.getState().openSettings('providers');
+                    }}
+                    className="flex w-full items-center rounded-xl px-2.5 py-1.5 text-start text-sm text-muted-foreground hover:bg-accent/60"
+                  >
+                    <span className="min-w-0 truncate">{t('engineSwitch.installAgent')}</span>
+                  </button>
+                </li>
+              )}
             </ul>
             <div className="flex min-w-0 flex-1 flex-col">
               {viewedAgent && listed?.state === 'ok' ? (
