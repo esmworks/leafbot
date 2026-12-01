@@ -157,7 +157,9 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   few catastrophic commands are refused whatever is allowed. Where the server runs on your own computer, the owner can
   let a bot's commands out of the sandbox ("Runs commands on this computer" in the bot's settings): in the owner's own
   work they then run in the owner's login shell, with their home, sign-ins and every command-line program installed
-  there, still going by the bot's permission level; commands that touch places where keys are kept ask every time.
+  there. They go by the bot's permission level, except that once the turn has read outside text each one asks unless
+  the owner always allowed it, and commands that touch places where keys are kept ask every time. The internet switch
+  no longer limits such a bot's commands, and they can read the server's own data folder.
 - **Import and backup** — bring in bots exported from other assistants, and keep everything in one password-sealed
   backup file that restores on another computer.
 

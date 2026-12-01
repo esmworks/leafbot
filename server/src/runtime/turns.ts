@@ -2266,8 +2266,19 @@ export class TurnManager {
         readOnlyTools: free,
         guest: locked,
       });
+      // Out of the sandbox a command runs as the owner. Once the turn has read outside text (a page,
+      // a mail, another bot's words), that text could be steering the bot, so the bot's level alone
+      // no longer lets a command through there: only an "always allow" rule the owner made does,
+      // and the card offers no "always allow", which would raise the bot to full access.
+      const hostLevel =
+        shell === 'host' &&
+        ask.toolName === 'Bash' &&
+        !!reads &&
+        decided === 'allow' &&
+        !allowRulesFor(rules, ask.toolName, ask.input);
       const verdict =
-        (copied || onMac || onPhone || onChrome || onCall || agentAct || hostSecret) && decided === 'allow'
+        (copied || onMac || onPhone || onChrome || onCall || agentAct || hostSecret || hostLevel) &&
+        decided === 'allow'
           ? 'ask'
           : decided;
       if (verdict === 'allow') {
@@ -2335,7 +2346,16 @@ export class TurnManager {
         // A copy of a site gets no "always allow", nor an answer from another card's rule; nor does
         // the person's Mac.
         outside:
-          locked || capped || !!copied || onMac || onPhone || onChrome || onCall || agentAct || hostSecret,
+          locked ||
+          capped ||
+          !!copied ||
+          onMac ||
+          onPhone ||
+          onChrome ||
+          onCall ||
+          agentAct ||
+          hostSecret ||
+          hostLevel,
         second,
         onCreated: async (a) => {
           const { message: card } = await threads.addMessage({
@@ -2347,7 +2367,15 @@ export class TurnManager {
               approvalId: a.id,
               ...held,
               ...(second ? { needsSecond: true } : {}),
-              ...(locked || capped || onMac || onPhone || onChrome || onCall || agentAct || hostSecret
+              ...(locked ||
+              capped ||
+              onMac ||
+              onPhone ||
+              onChrome ||
+              onCall ||
+              agentAct ||
+              hostSecret ||
+              hostLevel
                 ? { noAlways: true }
                 : {}),
               ...(copied ? { resembles: copied.charAt(0).toUpperCase() + copied.slice(1) } : {}),
