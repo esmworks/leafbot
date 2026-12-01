@@ -959,6 +959,8 @@ function BotRow({ bot, summary, section }: { bot: Bot; summary?: BotSummary; sec
   const selectThread = useUi((s) => s.selectThread);
   const muted = useNotify((s) => isMuted(s.mutes, bot.id));
   const unread = useSeen((s) => !!summary && isUnread(summary, s.seen));
+  // A muted bot's unread reply shows as quietly as a read one, but for its grey dot.
+  const loud = unread && !muted;
   const compact = useDensity((s) => s.density === 'compact');
   const d = useDragItem(bot, 'y', section);
   return (
@@ -1006,7 +1008,7 @@ function BotRow({ bot, summary, section }: { bot: Bot; summary?: BotSummary; sec
                 <span
                   className={cn(
                     'ms-auto shrink-0 text-[13px] text-muted-foreground',
-                    unread && 'font-semibold text-foreground',
+                    loud && 'font-semibold text-foreground',
                   )}
                 >
                   {shortTime(summary.previewAt)}
@@ -1026,7 +1028,7 @@ function BotRow({ bot, summary, section }: { bot: Bot; summary?: BotSummary; sec
                 <div
                   className={cn(
                     'min-w-0 flex-1 truncate text-sm leading-5 text-muted-foreground',
-                    unread && 'font-medium text-foreground',
+                    loud && 'font-medium text-foreground',
                   )}
                 >
                   {summary?.preview || bot.description || t('sidebar.noMessages')}

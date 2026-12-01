@@ -139,6 +139,8 @@ export function BotRow({
 }) {
   const c = useColors();
   const unread = !!summary && isUnread(summary, seen);
+  // A muted bot's unread reply shows as quietly as a read one, but for its grey dot.
+  const loud = unread && !muted;
   const waiting = summary?.waiting;
   return (
     <Pressable
@@ -164,11 +166,7 @@ export function BotRow({
           ) : null}
           {summary?.previewAt ? (
             <Text
-              style={[
-                styles.time,
-                { color: unread ? c.foreground : c.mutedForeground },
-                unread && styles.bold,
-              ]}
+              style={[styles.time, { color: loud ? c.foreground : c.mutedForeground }, loud && styles.bold]}
             >
               {fmt.shortTime(summary.previewAt)}
             </Text>
@@ -187,8 +185,8 @@ export function BotRow({
               style={[
                 styles.preview,
                 styles.grow,
-                { color: unread ? c.foreground : c.mutedForeground },
-                unread && styles.medium,
+                { color: loud ? c.foreground : c.mutedForeground },
+                loud && styles.medium,
               ]}
               numberOfLines={1}
             >
