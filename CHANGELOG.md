@@ -3,6 +3,15 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## Unreleased
+
+### Fixed
+
+- A muted bot is left out of the count on the phone's app icon too, as it is on the Dock.
+- A server removed from one Leaf Bot account and added to another with an install code turned the new owner away,
+  saying the account no longer had access to it. Linking with an install code now makes the account that made the
+  code the server's owner.
+
 ## 0.11.6 — 2026-12-01
 
 ### Added
