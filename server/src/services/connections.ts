@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   MAX_CONNECTIONS,
   MailSettings,
@@ -37,7 +38,14 @@ import {
 } from '../connections/client';
 import type { CallToolResult, ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import type { ElicitForm } from '../connections/elicit';
-import { gmailSender, gmailSentTo, isGmailMcp, runGmailTool, withGmailTools } from '../connections/gmail';
+import {
+  gmailSender,
+  gmailSentTo,
+  gmailToolsNow,
+  isGmailMcp,
+  runGmailTool,
+  withGmailTools,
+} from '../connections/gmail';
 import { calendarMeetings, isCalendarMcp, type CalendarEvent } from '../connections/gcal';
 import {
   MailAccountError,
@@ -340,6 +348,28 @@ export class ConnectionService {
       console.warn('mail sender', err instanceof Error ? err.message : err);
       return none;
     }
+  }
+
+  /**
+   * Brings each Gmail connection's stored tools to this release's rules when the server starts
+   * (see `gmailToolsNow`), so a bot sends mail with this server's own tools from its first turn and
+   * not with Gmail's, which end in a confirmation this app cannot show.
+   */
+  async settleStoredTools(): Promise<number> {
+    const rows = await this.ctx.db
+      .select({ id: schema.connections.id, url: schema.connections.url, tools: schema.connections.tools })
+      .from(schema.connections);
+    let settled = 0;
+    for (const r of rows) {
+      if (!isGmailMcp(r.url)) continue;
+      const tools = gmailToolsNow(r.url, r.tools);
+      // The database gives each tool's keys back in its own order: compared by content.
+      if (isDeepStrictEqual(tools, r.tools)) continue;
+      await this.ctx.db.update(schema.connections).set({ tools }).where(eq(schema.connections.id, r.id));
+      settled++;
+    }
+    if (settled) this.changed();
+    return settled;
   }
 
   private async row(id: string): Promise<Row> {

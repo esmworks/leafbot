@@ -4,7 +4,7 @@ import type { StoredConnectionTool } from '../db/schema';
 const fetchSignedIn = vi.fn();
 vi.mock('./client', () => ({ fetchSignedIn: (...a: unknown[]) => fetchSignedIn(...a) }));
 
-const { GmailSendInput, gmailSender, gmailSentTo, runGmailTool, toolKind, withGmailTools } =
+const { GmailSendInput, gmailSender, gmailSentTo, gmailToolsNow, runGmailTool, toolKind, withGmailTools } =
   await import('./gmail');
 
 const GMAIL = 'https://gmailmcp.googleapis.com/mcp/v1';
@@ -117,6 +117,31 @@ describe('withGmailTools', () => {
     const tools = withGmailTools(GMAIL, before, before);
     expect(tools.find((t) => t.name === 'send_message')).toMatchObject({ local: 'gmail', enabled: false });
     expect(tools.find((t) => t.name === 'reply')).toMatchObject({ local: 'gmail', enabled: true });
+  });
+});
+
+describe('gmailToolsNow', () => {
+  // A list stored before the sending tools stayed here still called Gmail's until its next refresh,
+  // hours later; the bot's mail stopped at CONFIRMATION_REQUIRED meanwhile.
+  it("puts this server's sending tools in a list stored with Gmail's, without asking Gmail", () => {
+    const before = withGmailTools(GMAIL, [tool('create_draft')], []).map((t) =>
+      ['send_message', 'reply', 'forward'].includes(t.name)
+        ? tool(t.name, { hinted: 'write', enabled: t.name !== 'forward' })
+        : t,
+    );
+    const now = gmailToolsNow(GMAIL, before);
+    expect(now.map((t) => t.name).sort()).toEqual(before.map((t) => t.name).sort());
+    for (const name of ['send_message', 'reply', 'forward'])
+      expect(now.find((t) => t.name === name)).toMatchObject({ local: 'gmail' });
+    expect(now.find((t) => t.name === 'forward')?.enabled).toBe(false);
+    expect(now.find((t) => t.name === 'create_draft')?.local).toBeUndefined();
+  });
+
+  it('leaves a list already by these rules, and another app, as they are', () => {
+    const settled = withGmailTools(GMAIL, [tool('create_draft')], []);
+    expect(gmailToolsNow(GMAIL, settled)).toEqual(settled);
+    const slack = [tool('send_message')];
+    expect(gmailToolsNow('https://mcp.slack.com/mcp', slack)).toEqual(slack);
   });
 
   it('keeps the person switching an added tool off, also from before the other tools came', () => {
