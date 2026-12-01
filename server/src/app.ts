@@ -349,7 +349,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   });
   // Coding agents on the computer, only where the server runs on the owner's own computer.
   const acp = config.onUserComputer
-    ? new AcpEngine({ version: '0.11.6', added: (id) => services.acpAgents.resolve(id) })
+    ? new AcpEngine({ version: '0.12.0', added: (id) => services.acpAgents.resolve(id) })
     : null;
   const engineFor = (bot: Bot): Engine =>
     opts.engine ??
@@ -568,7 +568,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   let relayIngressUrl: string | null = null;
   const info = (): ServerInfo => ({
     name: 'leafbot',
-    version: '0.11.6',
+    version: '0.12.0',
     bootId,
     buildId,
     claude: claudeStatus,

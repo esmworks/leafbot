@@ -3,7 +3,25 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
-## Unreleased
+## 0.12.0 — 2026-12-01
+
+### Added
+
+- A bot can run its commands on your own computer outside the sandbox, so the command-line programs you installed (gh,
+  aws, docker, kubectl and the like) and their sign-ins are within its reach. The setting is off by default, only the
+  owner can turn it on, and only on a server that runs on their own computer. It applies only to the owner's own
+  turns with a bot nobody else reaches: a bot shared with anyone or kept in a team space, a bot with internet access
+  off, and turns for other people, contacts, guests and rehearsals keep the sandbox. File tools keep their folder
+  limits and every command still goes by the bot's permission level. A command that names where keys are kept, the
+  server's own data or the Claude login, or prints a token or the environment, asks every time with no "always
+  allow"; so does any such command once the turn has read outside text, unless an allow rule you made covers it.
+
+### Changed
+
+- A Dokploy app installed without `--version` follows the latest release: the panel's Deploy button alone updates it,
+  with no branch or variable to edit. `--version` keeps an installation on one release.
+- A bot that can both run its own commands and use your computer runs ordinary commands in its own shell, and keeps
+  the desktop's command tool for what keeps running or takes longer than ten minutes.
 
 ### Fixed
 
