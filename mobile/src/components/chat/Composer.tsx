@@ -26,6 +26,7 @@ import { nav } from '@/lib/nav';
 import { useSkills } from '@/lib/queries';
 import { useApi, useServer } from '@/lib/server';
 import { writeStored, useStored } from '@/lib/stored';
+import { COMPOSER_PASTE_ID, usePastedImages } from '@/lib/composerPaste';
 import { useColors } from '@/lib/theme';
 import { useAttachments, type Attachment, type Picked, type StagedFile } from './attachments';
 import { replyExcerpt } from './text';
@@ -266,6 +267,19 @@ export function Composer({
   };
 
   const picked = (files: Picked[]) => attachments.add(files);
+  // A picture pasted into the box is attached like a chosen photo.
+  usePastedImages((files) => {
+    if (!input.current?.isFocused()) return;
+    // Pictures pasted together arrive in the same millisecond, so each name gets its place too.
+    picked(
+      files.map((f, i) => ({
+        uri: f.uri,
+        name: photoName(f.uri, files.length > 1 ? i + 1 : undefined),
+        size: f.size,
+        mimeType: f.mimeType,
+      })),
+    );
+  });
   const pickPhotos = async () => {
     try {
       const r = await ImagePicker.launchImageLibraryAsync({
@@ -443,6 +457,8 @@ export function Composer({
               fitHeight ? { height: Math.min(fitHeight, INPUT_MAX_HEIGHT) } : null,
             ]}
             multiline
+            // Only a box that can attach files offers Paste for a picture.
+            nativeID={bot ? COMPOSER_PASTE_ID : undefined}
             accessibilityLabel={placeholder}
           />
           <Pressable
@@ -533,9 +549,9 @@ function Chip({ item, onRemove, onRetry }: { item: Attachment; onRemove: () => v
 }
 
 /** A name for a photo that came without one, keeping the picture's own extension. */
-function photoName(uri: string): string {
+function photoName(uri: string, place?: number): string {
   const ext = /\.([A-Za-z0-9]{2,5})(?:\?|$)/.exec(uri)?.[1]?.toLowerCase() ?? 'jpg';
-  return `photo-${Date.now()}.${ext}`;
+  return `photo-${Date.now()}${place ? `-${place}` : ''}.${ext}`;
 }
 
 /** Whether the on-screen keyboard is up, so the box drops the home-indicator gap under it. */
