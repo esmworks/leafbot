@@ -69,7 +69,7 @@ describe('what a person changes on a mail card', () => {
   };
 
   it('goes to the tool as the person changed it, and the answered card keeps what went', async () => {
-    const { slug, thread } = await setUp();
+    const { thread } = await setUp();
     const input = { to: ['a@acme.example'], body: 'Duyuru', includeSignature: true };
     await t.send(thread.id, `[araç:send_message ${JSON.stringify(input)}]`);
     const card = await waitFor(async () =>
@@ -87,13 +87,15 @@ describe('what a person changes on a mail card', () => {
     });
     await t.services.turns.idle();
     // The tool was given a mailing for one person, which it refuses before reaching any server.
-    expect((await t.messages(thread.id)).map((m) => m.text).join('\n')).toContain('separateCopies is for two or more');
+    expect((await t.messages(thread.id)).map((m) => m.text).join('\n')).toContain(
+      'separateCopies is for two or more',
+    );
     const kept = (await t.api<Approval>('GET', `/api/approvals/${card.id}`)).body;
     expect(kept.input).toMatchObject({ includeSignature: false, separateCopies: true });
   });
 
   it('ignores a change nobody may make: other fields, and a manager’s answer', async () => {
-    const { slug, thread } = await setUp();
+    const { thread } = await setUp();
     await t.send(thread.id, `[araç:send_message {"to":["a@acme.example"],"body":"x"}]`);
     const card = await waitFor(async () =>
       (await t.api<Approval[]>('GET', '/api/approvals?status=pending')).body.find((a) =>

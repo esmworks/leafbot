@@ -744,7 +744,13 @@ describe('a mailing, one copy for each recipient', () => {
     unsubscribeUrl: (a: string) => `https://leaf.example/api/mail/unsubscribe/tok-${a.split('@')[0]}`,
   };
   const go = (args: Record<string, unknown>, ctx: Record<string, unknown> = { mailing }) =>
-    runGmailTool(target, 'send_message', { body: 'Duyuru', subject: 'Yeni', separateCopies: true, ...args }, undefined, ctx);
+    runGmailTool(
+      target,
+      'send_message',
+      { body: 'Duyuru', subject: 'Yeni', separateCopies: true, ...args },
+      undefined,
+      ctx,
+    );
   const sends = (calls: Call[]) => calls.filter((c) => c.url.endsWith('/messages/send'));
 
   it('sends each address its own mail with unsubscribe headers and a link, and skips a bounced one', async () => {

@@ -117,7 +117,9 @@ describe('a mail card', () => {
   });
 
   it('warns about a recipient that bounced, and says a mailing skips it', async () => {
-    approvalMail.mockResolvedValue(context({ flagged: [{ address: 'dead@acme.example', reason: 'bounce' }] }));
+    approvalMail.mockResolvedValue(
+      context({ flagged: [{ address: 'dead@acme.example', reason: 'bounce' }] }),
+    );
     draw(approval('mcp__gmail__send_message', { to: ['dead@acme.example'], body: 'x' }));
     expect(await screen.findByText(/dead@acme.example bounced for good/)).toBeTruthy();
     expect(screen.getByText(/Check the address before sending/)).toBeTruthy();
