@@ -55,6 +55,10 @@ const ALLOWED = new Map<string, string>([
   ['mobile/src/i18n/parts/apps.ts', 'part of the phone app catalogs'],
   ['server/src/engine/fake.ts', 'test engine: its directives and replies are Turkish test input'],
   [
+    'server/src/browser/call-meeting.ts',
+    'page script that reads a meeting site by its own labels (some in Turkish), matched against what the site writes, not shown as our own',
+  ],
+  [
     'shared/src/browser-consent.ts',
     'text of the page script that refuses cookie boxes, matched against what sites write, not shown as our own',
   ],

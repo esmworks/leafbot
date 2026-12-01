@@ -28,6 +28,17 @@ const CALL_PAGE = `<!doctype html><body><audio id="far" autoplay></audio><script
   window.hangUp = () => out.stream.getTracks().forEach((t) => t.stop());
 </script></body>`;
 
+/** A Jitsi-like page: its subtitles name the speaker, and its chat box is where messages are typed. */
+const MEETING_PAGE = `<!doctype html><meta charset="utf-8"><body><div id="videoconference_page">
+  <span class="videocontainer"><span class="displayname">Can</span></span>
+  <div class="transcription-subtitles"><span>Can: Merhaba herkese.</span></div>
+  <textarea id="usermsg"></textarea></div>
+  <script>
+    document.getElementById('usermsg').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { window.typed = e.target.value; e.target.value = ''; e.preventDefault(); }
+    });
+  </script></body>`;
+
 describe.skipIf(!BROWSER)('görüşme dinleme: botun gerçek tarayıcısında', () => {
   let site: Server;
   let base = '';
@@ -36,8 +47,8 @@ describe.skipIf(!BROWSER)('görüşme dinleme: botun gerçek tarayıcısında', 
 
   beforeAll(async () => {
     site = createServer((_req, res) => {
-      res.setHeader('content-type', 'text/html');
-      res.end(CALL_PAGE);
+      res.setHeader('content-type', 'text/html; charset=utf-8');
+      res.end(_req.url === '/meeting' ? MEETING_PAGE : CALL_PAGE);
     });
     await new Promise<void>((r) => site.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
@@ -84,5 +95,23 @@ describe.skipIf(!BROWSER)('görüşme dinleme: botun gerçek tarayıcısında', 
     expect(t.services.calls.listening(bot.id)).toBe(false);
     await t.services.turns.idle();
     expect(t.engine.requests.at(-1)!.prompt).toContain('sayfa görüşmeden çıktı');
+  }, 60_000);
+
+  it('toplantı sayfasının altyazısını adıyla yazar, katılımcıları bilir ve sohbet kutusuna yazar', async () => {
+    const browser = t.services.ctx.browser;
+    const bot = await t.bot({ permissionMode: 'auto' });
+    const thread = await main(bot.id);
+    await browser.use(bot.id, (page) => page.goto(`${base}/meeting`, { waitUntil: 'load' }));
+    await t.services.calls.start({ bot, threadId: thread.id, userId: OWNER_ID });
+    // The caption settles after a few seconds; the first look reports people at once.
+    await waitFor(async () => (await t.services.calls.status(bot.id, thread.id))?.lines === 1, 15_000);
+    const status = (await t.services.calls.status(bot.id, thread.id))!;
+    expect(status.text).toMatch(/\] Can: Merhaba herkese\./);
+    expect(status.people).toEqual(['Can']);
+    expect(await t.services.calls.chatSend(bot.id, thread.id, 'Merhaba, not alıyorum.')).toBe(true);
+    expect(await browser.use(bot.id, (page) => page.evaluate('window.typed'))).toBe('Merhaba, not alıyorum.');
+    await t.services.calls.stop(bot.id, 'bot', thread.id);
+    // Without a call there is nothing to type into.
+    expect(await browser.callChatSend(bot.id, 'x')).toBe('no-call');
   }, 60_000);
 });

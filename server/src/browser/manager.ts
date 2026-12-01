@@ -1,4 +1,13 @@
 import { CALL_BINDING, CALL_CAPTURE_SCRIPT, type CaptureState } from './call-capture';
+import {
+  CHAT_INPUT_SELECTORS,
+  MEETING_BINDING,
+  MEETING_SCRIPT,
+  MEETING_START,
+  MEETING_STOP,
+  parseReport,
+  type MeetingReport,
+} from './call-meeting';
 import { refuseBanner, stopBanner } from './consent';
 import { browserLocale } from './locale';
 import { watchPage, type PageLog } from './logs';
@@ -11,7 +20,15 @@ import { isIP } from 'node:net';
 import { basename, extname, join } from 'node:path';
 import type { BrowserInput, BrowserState } from '@leafbot/shared';
 import type * as PlaywrightModule from 'playwright-core';
-import type { Browser, BrowserContext, CDPSession, Download, FileChooser, Page } from 'playwright-core';
+import type {
+  Browser,
+  BrowserContext,
+  CDPSession,
+  Download,
+  FileChooser,
+  Frame as PwFrame,
+  Page,
+} from 'playwright-core';
 import type * as PatchrightModule from 'patchright-core';
 import { privateAddress } from '../services/skill-link';
 
@@ -331,8 +348,11 @@ interface Live {
   call: {
     page: Page;
     onAudio: (audio: Buffer) => void;
+    /** What the meeting page shows: captions, people, chat (see `call-meeting.ts`). */
+    onMeeting?: (report: MeetingReport) => void;
     /** Starts the page script again after the tab loads another page, as joining a call may. */
     rearm: () => void;
+    frameLoaded: (frame: PwFrame) => void;
     release?: () => void;
   } | null;
   /** The page script and binding for listening are in this browser; added on the first call only. */
@@ -1163,7 +1183,12 @@ export class BrowserManager {
    * both are marks a site could see, so a bot that never listens to a call never has them.
    * While it listens, the browser and its computer are not closed for being idle.
    */
-  async listen(botId: string, onAudio: (audio: Buffer) => void, segmentMs?: number) {
+  async listen(
+    botId: string,
+    onAudio: (audio: Buffer) => void,
+    segmentMs?: number,
+    onMeeting?: (report: MeetingReport) => void,
+  ) {
     const live = await this.get(botId);
     if (live.call) throw new BrowserError('busy');
     if (!live.callReady) {
@@ -1173,17 +1198,36 @@ export class BrowserManager {
           call.onAudio(Buffer.from(audio, 'base64'));
       });
       await live.context.addInitScript(CALL_CAPTURE_SCRIPT);
+      await live.context.exposeBinding(MEETING_BINDING, (source, raw: unknown) => {
+        const call = this.live.get(botId)?.call;
+        const report = parseReport(raw);
+        if (call && report && source.page === call.page) call.onMeeting?.(report);
+      });
+      await live.context.addInitScript(MEETING_SCRIPT);
       live.callReady = true;
     }
     const page = live.page;
     const start = `window.__leafbotCall && window.__leafbotCall.start(${segmentMs ?? 0})`;
     await page.evaluate(CALL_CAPTURE_SCRIPT);
     await page.evaluate(start);
+    // The meeting's own page script runs in every frame: sites draw the call in a frame.
+    const startMeeting = (frame: PwFrame) =>
+      frame
+        .evaluate(MEETING_SCRIPT)
+        .then(() => frame.evaluate(MEETING_START))
+        .catch(() => {});
+    for (const frame of page.frames()) void startMeeting(frame);
     const rearm = () => {
-      if (this.live.get(botId)?.call?.page === page) void page.evaluate(start).catch(() => {});
+      if (this.live.get(botId)?.call?.page !== page) return;
+      void page.evaluate(start).catch(() => {});
+      for (const frame of page.frames()) void startMeeting(frame);
+    };
+    const frameLoaded = (frame: PwFrame) => {
+      if (this.live.get(botId)?.call?.page === page) void startMeeting(frame);
     };
     page.on('load', rearm);
-    live.call = { page, onAudio, rearm, release: this.opts.hold?.(botId) };
+    page.on('framenavigated', frameLoaded);
+    live.call = { page, onAudio, onMeeting, rearm, frameLoaded, release: this.opts.hold?.(botId) };
   }
 
   /** Stops listening; the recording under way is still handed over before this returns. */
@@ -1192,12 +1236,36 @@ export class BrowserManager {
     const call = live?.call;
     if (!live || !call) return;
     call.page.off('load', call.rearm);
+    call.page.off('framenavigated', call.frameLoaded);
+    for (const frame of call.page.frames()) await frame.evaluate(MEETING_STOP).catch(() => {});
     await call.page.evaluate('window.__leafbotCall && window.__leafbotCall.stop()').catch(() => {});
     // The page sends the last recording once the recorder has closed it, a moment after stopping.
     await new Promise((r) => setTimeout(r, LAST_RECORDING_MS));
     if (live.call === call) live.call = null;
     call.release?.();
     live.lastUsed = Date.now();
+  }
+
+  /**
+   * Types a message into the chat of the meeting page being listened to and sends it with Enter.
+   * `no-input` when no chat box is open in the page (the bot opens the chat panel itself first).
+   */
+  async callChatSend(botId: string, text: string): Promise<'sent' | 'no-input' | 'no-call'> {
+    const call = this.live.get(botId)?.call;
+    if (!call || call.page.isClosed()) return 'no-call';
+    for (const frame of call.page.frames())
+      for (const selector of CHAT_INPUT_SELECTORS) {
+        const box = frame.locator(selector).first();
+        if (!(await box.isVisible().catch(() => false))) continue;
+        try {
+          await box.fill(text, { timeout: 5_000 });
+          await box.press('Enter', { timeout: 5_000 });
+          return 'sent';
+        } catch {
+          // Not this field: try the next one.
+        }
+      }
+    return 'no-input';
   }
 
   /**
