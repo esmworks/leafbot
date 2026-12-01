@@ -7,8 +7,10 @@
 #
 # LEAFBOT_VERSION picks a release (0.10.0, without the v); unset, it is the latest release, pulled
 # again on every deploy. The checkout the panel deploys from is usually its branch, newer than the
-# release, so its compose files run an older server than they were written for; deploy from the
-# release's tag where the panel allows it.
+# release, so its compose files run an older server than they were written for; compose.yml is kept
+# able to run the published release's images for that reason. The installer sets a Dokploy app up
+# this way (main, LEAFBOT_VERSION empty), so its Deploy button brings each new release; with
+# --version it pins the app to that release's tag and images instead.
 services:
   leafbot:
     # Without the build compose.yml gives, a panel's `--build` has nothing to build here.
