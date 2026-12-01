@@ -225,6 +225,27 @@ describe('yapay zekâ servisleri', () => {
     expect(t.engine.requests.at(-1)!.prompt).toContain('Yarın saat dokuzda toplantı var.');
   });
 
+  it('a voice note recorded in the composer is written out for the bot, and the recording stays attached', async () => {
+    await t.api('PUT', '/api/ai-endpoints/stt', { baseUrl: base, model: 'whisper-large' });
+    const bot = await t.bot();
+    const thread = (await t.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+    const staging = stagingDir(t.dataDir, thread.id);
+    mkdirSync(staging, { recursive: true });
+    writeFileSync(`${staging}/voice-20261202-090507.webm`, Buffer.from('webm-ses'));
+    writeFileSync(`${staging}/notlar.webm`, Buffer.from('baska'));
+    const { message } = await t.services.inbox.send(thread.id, {
+      text: 'Bunu dinle',
+      files: ['voice-20261202-090507.webm', 'notlar.webm'],
+    });
+    expect(message.text).toBe('Bunu dinle\n\n🎤 Yarın saat dokuzda toplantı var.');
+    expect((message.props.files as { name: string }[]).map((f) => f.name)).toEqual([
+      'voice-20261202-090507.webm',
+      'notlar.webm',
+    ]);
+    // Only the voice note went to the service; a file that merely ends in .webm did not.
+    expect(svc.calls.filter((c) => c.path === '/v1/audio/transcriptions')).toHaveLength(1);
+  });
+
   it('goes through a provider: its saved key serves the service, and a removed key turns it off', async () => {
     // A provider that has no key yet, or does not do this, cannot be picked.
     expect(

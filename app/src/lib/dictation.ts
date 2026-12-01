@@ -13,6 +13,57 @@ import { desktop } from './desktop';
  */
 export type DictationState = 'idle' | 'recording' | 'working';
 
+/** What a recording becomes: its words in the message box, or the recording itself as a voice note. */
+export type RecordingMode = 'text' | 'note';
+
+/** Two digits. */
+const two = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * The file name of a voice note: `voice-` first, which the server reads as a voice note and writes
+ * out for the bot, then the time it was made, then the extension its format takes.
+ */
+export function voiceNoteName(type: string, now = new Date()): string {
+  const ext = /mp4|aac|m4a/.test(type) ? 'm4a' : /ogg/.test(type) ? 'ogg' : 'webm';
+  const day = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}`;
+  return `voice-${day}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}.${ext}`;
+}
+
+const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
+
+/**
+ * ⌘D / Ctrl+D, the key that starts and stops dictation in the message box. A key another part of the
+ * page already took (a desktop being controlled) is left to it, and ⌘⇧D / Ctrl+Alt+D are not this. On a
+ * Mac only ⌘ counts, since Ctrl+D there is the text field's own "delete the next letter".
+ */
+export function isDictationKey(
+  e: Pick<
+    KeyboardEvent,
+    'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'defaultPrevented' | 'isComposing'
+  >,
+  onMac = mac,
+): boolean {
+  return (
+    (onMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) &&
+    !e.altKey &&
+    !e.shiftKey &&
+    !e.defaultPrevented &&
+    !e.isComposing &&
+    e.key.toLowerCase() === 'd'
+  );
+}
+
+/** The dictation key as it reads on this system, and for assistive technology. */
+export const dictationShortcut = mac
+  ? { label: '⌘D', aria: 'Meta+D' }
+  : { label: 'Ctrl+D', aria: 'Control+D' };
+
+/** Whether this browser can record the microphone at all, which a voice note needs and nothing else. */
+export const canRecordVoice = () =>
+  typeof navigator !== 'undefined' &&
+  !!navigator.mediaDevices?.getUserMedia &&
+  typeof MediaRecorder !== 'undefined';
+
 /** A microphone problem the person can fix; `key` is its guidance in the translation catalogs. */
 export type DictationError = {
   key?: 'chat.micDenied' | 'chat.micDeniedDesktop' | 'chat.micMissing' | 'chat.micBusy';
@@ -68,11 +119,6 @@ function browserRecognition(): (new () => Recognition) | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
-const canRecord = () =>
-  typeof navigator !== 'undefined' &&
-  !!navigator.mediaDevices?.getUserMedia &&
-  typeof MediaRecorder !== 'undefined';
-
 /** Picks a recording format the browser makes and the providers read. */
 function recordingType(): string | undefined {
   for (const type of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']) {
@@ -125,13 +171,16 @@ export function useDictation(opts: {
   locale: Locale;
   /** Text to add to the message box: each finished phrase, or the whole recording at once. */
   onText(text: string): void;
+  /** The recording itself, to go as a voice note; without it no voice note is offered. */
+  onVoiceNote?(file: File): void;
   onError(error: DictationError): void;
 }) {
   const { data } = useQuery({ queryKey: ['transcribe'], queryFn: api.transcribeStatus, staleTime: 60_000 });
-  const server = !!data?.available && canRecord();
+  const server = !!data?.available && canRecordVoice();
   const Browser = browserRecognition();
   const supported = server || !!Browser;
   const [state, setState] = useState<DictationState>('idle');
+  const [mode, setMode] = useState<RecordingMode>('text');
   const stopRef = useRef<(() => void) | null>(null);
   const choice = useDictationLanguage((s) => s.language);
   const latest = useRef({ ...opts, choice });
@@ -141,7 +190,8 @@ export function useDictation(opts: {
   // Leaving the conversation stops listening.
   useEffect(() => () => stopRef.current?.(), []);
 
-  const startServer = async () => {
+  /** Records the microphone; stopped, it is written out (`text`) or handed over as it is (`note`). */
+  const startRecording = async (as: RecordingMode) => {
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -160,6 +210,10 @@ export function useDictation(opts: {
       stopRef.current = null;
       const blob = new Blob(chunks, { type: recorder.mimeType || type || 'audio/webm' });
       if (!blob.size) return setState('idle');
+      if (as === 'note') {
+        latest.current.onVoiceNote?.(new File([blob], voiceNoteName(blob.type), { type: blob.type }));
+        return setState('idle');
+      }
       setState('working');
       try {
         const { text } = await api.transcribe(
@@ -177,6 +231,7 @@ export function useDictation(opts: {
     stopRef.current = () => {
       if (recorder.state !== 'inactive') recorder.stop();
     };
+    setMode(as);
     setState('recording');
   };
 
@@ -203,15 +258,30 @@ export function useDictation(opts: {
     };
     r.start();
     stopRef.current = () => r.stop();
+    setMode('text');
     setState('recording');
   };
 
   const toggle = () => {
     if (state === 'recording') return stopRef.current?.();
     if (state !== 'idle') return;
-    if (server) void startServer();
+    if (server) void startRecording('text');
     else if (Browser) startBrowser();
   };
 
-  return { supported, state, toggle };
+  /** Starts a recording that will go as a voice note, or stops the one under way. */
+  const toggleNote = () => {
+    if (state === 'recording') return stopRef.current?.();
+    if (state === 'idle') void startRecording('note');
+  };
+
+  return {
+    supported,
+    state,
+    mode,
+    toggle,
+    /** Whether a recording can go as a voice note: the browser records, and the caller takes it. */
+    noteSupported: canRecordVoice() && !!opts.onVoiceNote,
+    toggleNote,
+  };
 }

@@ -19,6 +19,7 @@ import {
   ArrowDown,
   ArrowUp,
   Loader2,
+  AudioLines,
   Mic,
   ChevronDown,
   ChevronLeft,
@@ -76,7 +77,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { api } from '@/lib/api';
 import { useBotActivityById, useThreadActivity } from '@/lib/botActivity';
 import { useLocale, useT } from '@/i18n';
-import { useDictation } from '@/lib/dictation';
+import { dictationShortcut, isDictationKey, useDictation } from '@/lib/dictation';
 import { useServerVoice } from '@/lib/speech';
 import { useVoiceCall } from '@/lib/voiceCall';
 import { useLiveCards } from '@/lib/liveCards';
@@ -1547,9 +1548,29 @@ function Composer({
   const dictation = useDictation({
     locale,
     onText: (spoken) => setText((now) => (now && !/\s$/.test(now) ? `${now} ${spoken}` : `${now}${spoken}`)),
+    // The recording itself goes with the message as a file; the server writes it out for the bot.
+    onVoiceNote: (file) => attachments.add([file]),
     onError: (error) =>
       toast.error(t('chat.dictationFailed', { message: error.key ? t(error.key) : error.message })),
   });
+
+  // ⌘D / Ctrl+D starts and stops dictation, from anywhere on the page.
+  const dictationNow = useRef(dictation);
+  useEffect(() => {
+    dictationNow.current = dictation;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const d = dictationNow.current;
+      // Taken only where there is a microphone button to press, else the browser keeps its own key
+      // (a bookmark).
+      if (!isDictationKey(e) || !d.supported) return;
+      e.preventDefault();
+      if (d.state !== 'working') d.toggle();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Typing `$` lists the bot's skills; the picked one is named in the message for the bot to read.
   const { data: allSkills = [] } = useSkills();
@@ -2165,9 +2186,13 @@ function Composer({
                     dictation.state !== 'recording' && 'text-muted-foreground',
                   )}
                   onClick={dictation.toggle}
-                  disabled={dictation.state === 'working'}
-                  aria-pressed={dictation.state === 'recording'}
+                  disabled={
+                    dictation.state === 'working' ||
+                    (dictation.state === 'recording' && dictation.mode === 'note')
+                  }
+                  aria-pressed={dictation.state === 'recording' && dictation.mode === 'text'}
                   aria-label={t(dictation.state === 'recording' ? 'chat.dictationStop' : 'chat.dictation')}
+                  aria-keyshortcuts={dictationShortcut.aria}
                 >
                   {dictation.state === 'working' ? (
                     <Loader2 className="size-[18px] animate-spin" />
@@ -2180,6 +2205,49 @@ function Composer({
               </TooltipTrigger>
               <TooltipContent>
                 {t(dictation.state === 'recording' ? 'chat.dictationStop' : 'chat.dictation')}
+                {` (${dictationShortcut.label})`}
+              </TooltipContent>
+            </Tooltip>
+          )}
+          {dictation.noteSupported && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant={
+                    dictation.state === 'recording' && dictation.mode === 'note' ? 'destructive' : 'ghost'
+                  }
+                  className={cn(
+                    'size-9 shrink-0 rounded-full',
+                    !(dictation.state === 'recording' && dictation.mode === 'note') &&
+                      'text-muted-foreground',
+                  )}
+                  onClick={dictation.toggleNote}
+                  disabled={
+                    dictation.state === 'working' ||
+                    (dictation.state === 'recording' && dictation.mode === 'text')
+                  }
+                  aria-pressed={dictation.state === 'recording' && dictation.mode === 'note'}
+                  aria-label={t(
+                    dictation.state === 'recording' && dictation.mode === 'note'
+                      ? 'chat.voiceNoteStop'
+                      : 'chat.voiceNote',
+                  )}
+                >
+                  {dictation.state === 'recording' && dictation.mode === 'note' ? (
+                    <Square className="size-3.5 fill-current" />
+                  ) : (
+                    <AudioLines className="size-[18px]" />
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {t(
+                  dictation.state === 'recording' && dictation.mode === 'note'
+                    ? 'chat.voiceNoteStop'
+                    : 'chat.voiceNote',
+                )}
               </TooltipContent>
             </Tooltip>
           )}

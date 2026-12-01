@@ -40,6 +40,7 @@ export function ShortcutsDialog() {
     [[MOD, 'Shift', 'N'], 'shortcuts.newThread'],
     [[MOD, '1–9'], 'shortcuts.bots'],
     [[MOD, 'Shift', '[ ]'], 'shortcuts.cycleBots'],
+    [[MOD, 'D'], 'shortcuts.dictate'],
     [[MOD, ','], 'shortcuts.settings'],
     [[MOD, '/'], 'shortcuts.list'],
     [sendKey === 'enter' ? ['Enter'] : [MOD, 'Enter'], 'shortcuts.send'],

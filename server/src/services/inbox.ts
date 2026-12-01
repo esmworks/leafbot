@@ -156,10 +156,10 @@ export class Inbox {
       path: relative(root, join(dir, f.name)),
     }));
     const extra = input.props ?? {};
-    // A voice note from a chat app is written out when a speech service is at hand, so the bot
-    // reads what was said; the recording stays attached.
+    // A voice note, from a chat app or recorded in the composer, is written out when a speech service
+    // is at hand, so the bot reads what was said; the recording stays attached.
     let text = input.text;
-    if (extra.via && files.length) {
+    if (files.length) {
       const heard = await this.heard(dir, files);
       if (heard.length) text = [text, ...heard.map((h) => `🎤 ${h}`)].filter(Boolean).join('\n\n');
     }
