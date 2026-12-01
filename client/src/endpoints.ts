@@ -13,6 +13,7 @@ import type {
   AcpAgentSignIn,
   AcpAgentState,
   AcpAgentTool,
+  AcpAgentToolEntry,
   AcpCatalog,
   AcpCatalogInstall,
   TurnChanges,
@@ -644,6 +645,24 @@ export function endpoints(send: Transport, base = '') {
     signInAcpAgentTool: (id: string) =>
       http.post<AcpAgentSignIn>(`/api/acp-agents/${encodeURIComponent(id)}/sign-in`, {}),
     /** Hides a built-in agent from what bots may pick, or offers it again. */
+    signOutAcpAgentTool: (id: string) =>
+      http.post<{ ok: true }>(`/api/acp-agents/${encodeURIComponent(id)}/sign-out`, {}),
+    /** Ends a sign-in that is still waiting for the person. */
+    cancelSignInAcpAgentTool: (id: string) =>
+      http.del<{ ok: true }>(`/api/acp-agents/${encodeURIComponent(id)}/sign-in`),
+    /** Every coding agent the app knows, installed or not, with its program on this computer. */
+    agentTools: () => http.get<AcpAgentToolEntry[]>('/api/agent-tools'),
+    /** Installs the agent's program into the app's own folder; it runs in the background. */
+    installAcpAgentTool: (id: string) =>
+      http.post<{ ok: true }>(`/api/acp-agents/${encodeURIComponent(id)}/install`, {}),
+    /** Asks for the newest version now instead of waiting for the hourly look. */
+    checkAcpAgentTool: (id: string) =>
+      http.post<AcpAgentTool | null>(`/api/acp-agents/${encodeURIComponent(id)}/check`, {}),
+    hideAcpAgentModel: (id: string, model: string, hidden: boolean) =>
+      http.put<{ hiddenModels: string[] }>(`/api/acp-agents/${encodeURIComponent(id)}/hidden-models`, {
+        model,
+        hidden,
+      }),
     hideAcpAgent: (id: string, hidden: boolean) =>
       http.put<{ ok: true }>(`/api/acp-agents/${encodeURIComponent(id)}/hidden`, { hidden }),
     /** The agents of the public ACP registry that run here; `refresh` reads the registry again. */

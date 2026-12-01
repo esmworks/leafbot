@@ -108,6 +108,14 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
     ...agentModelsQuery(viewedAgent ?? ''),
     enabled: open && !!viewedAgent,
   });
+  // The same reading the tool bar under the models makes.
+  const agentTool = useQuery({
+    queryKey: ['acp-tool', viewedAgent ?? ''],
+    queryFn: () => api.acpAgentTool(viewedAgent ?? ''),
+    retry: false,
+    staleTime: 60_000,
+    enabled: open && !!viewedAgent && builtIn(viewedAgent),
+  });
   const nameOf = (b: Bot): string => {
     if (b.engine === 'acp') {
       if (!b.agentModel) return agentName(b.model);
@@ -202,12 +210,21 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
   const offerTyped = !!viewedPi && !!typed && !models.some((m) => m.value === typed);
   const label = nameOf(bot);
   const listed = agentModels.data;
-  const agentList = listed?.state === 'ok' ? listed.models.filter((m) => matches(m.value, m.name)) : [];
   /** The agent's model the bot runs on: its own choice, else the one the agent starts with. */
   const agentOn =
     viewedAgent && bot.engine === 'acp' && bot.model === viewedAgent
       ? bot.agentModel || listed?.current || null
       : null;
+  // Models the person keeps out of the menu in the settings; the one in use and the default stay.
+  const hiddenModels = new Set(agentTool.data?.hiddenModels ?? []);
+  const agentList =
+    listed?.state === 'ok'
+      ? listed.models.filter(
+          (m) =>
+            matches(m.value, m.name) &&
+            (!hiddenModels.has(m.value) || m.value === agentOn || m.value === listed.current),
+        )
+      : [];
 
   return (
     <>

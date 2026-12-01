@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
+import { openAgentSettings } from './AgentSettings';
 
 /** How often the tool is read again while it updates, or while a sign-in waits in the terminal. */
 const POLL_MS = 3000;
@@ -15,7 +16,8 @@ const LOGIN_POLL_MS = 10_000;
 
 /**
  * One line under a built-in coding agent's models: its tool's version, a newer one with a way to
- * update, and a way to sign in when the person is not. Nothing shows for a tool that is not installed.
+ * update, a way to sign in when the person is not, and its page in the settings for the rest.
+ * Nothing shows for a tool that is not installed.
  * `loginAsked` is the agent's own word that it wants a sign-in: a login file can be there and its
  * sign-in still have run out, so the way to sign in shows then too.
  */
@@ -37,7 +39,9 @@ export function AgentToolBar({
     retry: false,
     staleTime: 60_000,
     refetchInterval: (q) =>
-      q.state.data?.updating || (waitingSince !== null && Date.now() - waitingSince < SIGN_IN_WAIT_MS)
+      q.state.data?.updating ||
+      q.state.data?.signingIn ||
+      (waitingSince !== null && Date.now() - waitingSince < SIGN_IN_WAIT_MS)
         ? POLL_MS
         : false,
   });
@@ -74,7 +78,10 @@ export function AgentToolBar({
   const signIn = useMutation({
     mutationFn: () => api.signInAcpAgentTool(id),
     onSuccess: (r) => {
-      if (r.opened) toast.success(t('agentTool.signInOpened'));
+      // A page in the browser, or a code to enter there: its page in the settings shows both.
+      if (r.url && (!r.opened || r.code)) return openAgentSettings(id);
+      if (r.url) toast.success(t('agentSettings.browserOpened'));
+      else if (r.opened) toast.success(t('agentTool.signInOpened'));
       else toast(t('agentTool.signInRun', { command: r.command }));
       setWaitingSince(Date.now());
     },
@@ -92,10 +99,11 @@ export function AgentToolBar({
           {tool.latest && ` · ${t('agentTool.newer', { version: tool.latest })}`}
           {/* When the agent asked, the panel above already says it waits for a sign-in. */}
           {signedOut && !loginAsked && ` · ${t('agentTool.signedOut')}`}
+          {tool.updateError && ` · ${t('settings.status.error')}`}
         </span>
         {signedOut && tool.signIn && (
           <Button size="xs" variant="outline" disabled={signIn.isPending} onClick={() => signIn.mutate()}>
-            {t('agentTool.signIn')}
+            {t('agentSettings.connect')}
           </Button>
         )}
         {tool.update && (updating || tool.update.runs) && (
@@ -104,11 +112,10 @@ export function AgentToolBar({
             {updating ? t('agentTool.updating') : t('agentTool.update')}
           </Button>
         )}
+        <Button size="xs" variant="ghost" onClick={() => openAgentSettings(id)}>
+          {t('agentSettings.openSettings')}
+        </Button>
       </div>
-      {tool.update && !tool.update.runs && (
-        <p className="select-all">{t('agentTool.runUpdate', { command: tool.update.command })}</p>
-      )}
-      {tool.updateError && <p className="line-clamp-2 text-destructive">{tool.updateError}</p>}
     </div>
   );
 }
