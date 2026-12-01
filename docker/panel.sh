@@ -484,6 +484,20 @@ panel_images() {
   [ "$PANEL_IMAGES" = 1 ]
 }
 
+# Whether the Dokploy app follows the latest release rather than staying on the one installed now, so
+# that its Deploy button alone brings the next release: the case when no --version picked one and the
+# release has ready-made images. The app then deploys from main, whose compose files are written to
+# run the published release's images too, and leaves LEAFBOT_VERSION empty, so compose.images.yml
+# pulls latest. Coolify builds its images from the branch, so there it would deploy unreleased code.
+panel_follows_latest() {
+  [ "$RUNTIME" = dokploy ] && [ -z "$VERSION" ] && panel_images
+}
+
+# The branch or tag the app deploys from.
+panel_branch() {
+  if panel_follows_latest; then printf main; else printf '%s' "$REF"; fi
+}
+
 # The settings the installer hands the app, as KEY=VALUE lines: the server's secrets, the port and the
 # bridge it claimed, AppArmor, the containers' sizes and the web address. Set on every run from the
 # installer's docker/.env; the rest of the app's variables are the person's.
@@ -500,7 +514,13 @@ panel_settings() {
   if [ -n "$domain" ]; then
     printf 'LEAFBOT_PUBLIC_URL=https://%s\nLEAFBOT_ALLOWED_HOSTS=%s\nLEAFBOT_SECURE_COOKIES=1\n' "$domain" "$domain"
   fi
-  ! panel_images || printf 'LEAFBOT_VERSION=%s\n' "$IMAGE_TAG"
+  # Written empty rather than left out when following the latest release, so the version an earlier
+  # run pinned in the app is cleared; compose.images.yml takes an empty one as latest.
+  if panel_follows_latest; then
+    printf 'LEAFBOT_VERSION=\n'
+  elif panel_images; then
+    printf 'LEAFBOT_VERSION=%s\n' "$IMAGE_TAG"
+  fi
 }
 
 # Settings set only where the app has none yet, so a value the person changed in the panel stays: the
@@ -531,7 +551,7 @@ dokploy_configure() {
     # Dokploy's own line, which a custom command replaces whole, with the images' file added and no build.
     command="compose -p $(project_name) --env-file ./docker/.env -f ./docker/compose.yml -f ./docker/compose.images.yml up -d --remove-orphans"
   fi
-  body=$(jq -n --arg id "$app" --arg repo "$(panel_repo)" --arg ref "$REF" --arg command "$command" '{
+  body=$(jq -n --arg id "$app" --arg repo "$(panel_repo)" --arg ref "$(panel_branch)" --arg command "$command" '{
     composeId: $id, sourceType: "git", customGitUrl: $repo, customGitBranch: $ref,
     composePath: "./docker/compose.yml", command: $command, autoDeploy: false}')
   panel_api POST /compose.update "$body" >/dev/null ||

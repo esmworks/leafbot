@@ -122,9 +122,11 @@ Sorudan panel seçilince (ya da `--dokploy` / `--coolify` ile) sırasıyla:
 2. Paneldeki projeleri listeler: birini seçersiniz ya da yeni projenin adını yazarsınız. Sonra uygulamanın adını ve
    web sayfası için bir alan adı sorar; alan adı boş kalırsa web sayfası olmaz, sunucuya Leaf Bot hesabınızdan
    ulaşırsınız.
-3. Uygulamayı oluşturur: kaynak bu depo ve kurulan sürümün etiketi, dosya `docker/compose.yml`. Sürümün hazır
-   imajları varsa Dokploy derlemez, imajları indirir (`compose.images.yml`); Coolify şimdilik her yayında derler
-   (10–20 dakika).
+3. Uygulamayı oluşturur: kaynak bu depo, dosya `docker/compose.yml`. Sürümün hazır imajları varsa Dokploy
+   derlemez, imajları indirir (`compose.images.yml`); uygulama `main` dalından yayınlanır ve `LEAFBOT_VERSION`
+   boş kalır, yani paneldeki Deploy her seferinde en son sürümün imajını indirir. `--version` verilmişse
+   uygulama o sürümün etiketinde ve imajında kalır. Coolify şimdilik her yayında derler (10–20 dakika) ve
+   kurulan sürümün etiketinden yayınlanır.
 4. Ortam değişkenlerini yazar: erişim anahtarı ve öteki gizli değerler, makinedeki başka kurulumların kullanmadığı
    bir port ve köprü, `LEAFBOT_APPARMOR`, kapsayıcıların boyutları; alan adı varsa `LEAFBOT_PUBLIC_URL`,
    `COMPOSE_PROFILES=gateway` ve alan adı `gateway` servisinin `4319` portuna bağlanır (bkz. "Dokploy ve benzeri
@@ -134,7 +136,8 @@ Sorudan panel seçilince (ya da `--dokploy` / `--coolify` ile) sırasıyla:
 6. Güvenlik duvarı servisini (`leafbot-firewall-<uygulama>`) kurar, kurulum kodu varsa sunucuyu hesabınıza bağlar.
 
 Yarıda kalan bir kurulum yeniden çalıştırılınca aynı anahtar ve uygulamayla devam eder; ikinci bir uygulama
-oluşturmaz. `sudo leafbot update` yeni sürümün etiketini uygulamaya yazıp panelden yayınlar. Betiğin yazdığı
+oluşturmaz. Yeni sürüm için Dokploy'da Deploy'a basmak yeter; `sudo leafbot update` de panelden yayınlar
+(Coolify'da ve `--version` ile sabitlenmiş bir uygulamada yeni sürümün etiketini uygulamaya yazarak). Betiğin yazdığı
 değişkenler (anahtarlar, port, köprü, boyutlar, adres) her çalışmada `/opt/leafbot/docker/.env`'den yeniden yazılır;
 panelde eklediğiniz başka değişkenler (ör. `WEB_SEARCH_URL`) kalır. `leafbot status`, `logs`, `restart`, `login` ve
 `phone` panelin kapsayıcılarıyla çalışır; `compose`, `rollback`, `export` ve `import` panelde yoktur: yedek ve geri
