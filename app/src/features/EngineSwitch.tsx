@@ -1,6 +1,6 @@
-import { EFFORTS, type Bot, type Effort } from '@leafbot/shared';
+import { EFFORTS, type Bot, type Effort, type Group } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, Search, Settings2 } from 'lucide-react';
+import { Check, ChevronDown, Cpu, Search, Settings2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -11,7 +11,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { splitPiModel } from '@/lib/new-bot';
-import { useClaudeModels, useProviderModelInfo, useProviders } from '@/lib/queries';
+import { isMine, isSpace } from '@/lib/places';
+import { useClaudeModels, useGroups, useProviderModelInfo, useProviders, useSession } from '@/lib/queries';
 import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { AgentCatalog } from './AgentCatalog';
@@ -33,20 +34,38 @@ function connectionOf(bot: Bot): string {
   return CLAUDE;
 }
 
-/** Whether people besides the owner may talk with the bot. */
-function shared(bot: Bot): boolean {
+/** What resumes a conversation: a session made by one engine, or by one coding agent, is its own. */
+const sessionOf = (bot: Bot) => (bot.engine === 'acp' ? `${AGENT}${bot.model}` : bot.engine);
+
+/** Whether people besides the owner may talk with the bot: shared with them, or kept in a space. */
+function shared(bot: Bot, groups: readonly Group[]): boolean {
   const a = bot.access;
-  return !!a && (a.everyone !== 'none' || Object.keys(a.people).length > 0);
+  const group = groups.find((g) => g.id === bot.groupId);
+  return (!!a && (a.everyone !== 'none' || Object.keys(a.people).length > 0)) || (!!group && isSpace(group));
 }
 
 /**
  * The bot's connection, model and effort from the chat's header: the same fields as the bot's
  * settings, saved at once, for every conversation of the bot. Only someone who may change the bot
- * sees it; the coding agents are listed only for the owner on their own computer, as the server
- * allows only them. A shared bot is asked about before it moves to an agent, which runs here
- * outside the sandbox for everyone it is shared with.
+ * sees it, and on a shared bot only its owner: one person's quick change would otherwise change
+ * the bot under everyone else. The coding agents are listed only for the owner on their own
+ * computer, as the server allows only them.
  */
 export function EngineSwitch({ bot }: { bot: Bot }) {
+  const me = useSession().data?.user?.id;
+  const { data: groups = [] } = useGroups();
+  // An older server does not say the level; the server decides on the save.
+  if (bot.yourLevel !== undefined && bot.yourLevel !== 'edit') return null;
+  const isShared = shared(bot, groups);
+  if (isShared && !isMine(bot, me)) return null;
+  return <EngineMenu bot={bot} isShared={isShared} />;
+}
+
+/**
+ * The menu itself. A shared bot is asked about before it moves to a coding agent, which runs here
+ * outside the sandbox for everyone it is shared with and for its routines.
+ */
+function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
   const t = useT();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -74,7 +93,7 @@ export function EngineSwitch({ bot }: { bot: Bot }) {
     if (b.engine === 'acp') return agentName(b.model);
     if (b.engine === 'pi') {
       const { model } = splitPiModel(b.model);
-      return botPiModels.find((m) => m.id === model)?.name ?? model;
+      return [...botPiModels, ...piModels].find((m) => m.id === model)?.name ?? model;
     }
     return b.model ? claudeName(b.model) : t('bot.engine.claude');
   };
@@ -85,14 +104,11 @@ export function EngineSwitch({ bot }: { bot: Bot }) {
       qc.setQueryData<Bot[]>(['bots'], (old = []) => old.map((b) => (b.id === saved.id ? saved : b)));
       void qc.invalidateQueries({ queryKey: ['bots'] });
       // Another engine or agent cannot resume the conversation's session; the server starts anew.
-      if (patch.engine !== undefined && connectionOf(saved) !== connectionOf(bot))
+      if (patch.engine !== undefined && sessionOf(saved) !== sessionOf(bot))
         toast.success(t('engineSwitch.newSession', { name: nameOf(saved) }));
     },
     onError: (e) => toast.error((e as Error).message),
   });
-
-  // Only someone who may change the bot; an older server does not say, and the server decides.
-  if (bot.yourLevel !== undefined && bot.yourLevel !== 'edit') return null;
 
   /** The levels the bot's current model takes; null when unknown, and every level is offered. */
   const efforts: readonly Effort[] | null =
@@ -106,7 +122,7 @@ export function EngineSwitch({ bot }: { bot: Bot }) {
   /** Saves a model; an effort the new model does not take is left to the model. */
   const pick = (engine: Bot['engine'], model: string, takes: readonly Effort[] | null) => {
     if (engine === bot.engine && model === bot.model) return setOpen(false);
-    if (engine === 'acp' && bot.engine !== 'acp' && shared(bot)) {
+    if (engine === 'acp' && bot.engine !== 'acp' && isShared) {
       if (!window.confirm(t('engineSwitch.sharedAgent', { name: agentName(model) }))) return;
     }
     const keep = !bot.effort || !takes || takes.includes(bot.effort as Effort);
@@ -166,12 +182,14 @@ export function EngineSwitch({ bot }: { bot: Bot }) {
             <PopoverTrigger asChild>
               <Button
                 variant="ghost"
-                className="wallpaper-chip h-9 max-w-52 gap-1 rounded-full px-3"
+                className="wallpaper-chip h-9 max-w-52 gap-1 rounded-full px-3 @max-xl/chathead:px-2"
                 aria-label={t('engineSwitch.open', { model: label })}
                 data-engine-switch={bot.engine}
               >
-                <span className="truncate text-sm font-medium">{label}</span>
-                <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+                {/* In a narrow header the bot's name needs the room; the model shows as an icon. */}
+                <Cpu className="hidden size-5 @max-xl/chathead:block" />
+                <span className="truncate text-sm font-medium @max-xl/chathead:hidden">{label}</span>
+                <ChevronDown className="size-4 shrink-0 text-muted-foreground @max-xl/chathead:hidden" />
               </Button>
             </PopoverTrigger>
           </TooltipTrigger>
