@@ -328,7 +328,9 @@ describe('ACP motoru', () => {
     expect(builtInOf('opencode-v2')).toBe('opencode');
     expect(builtInOf('gemini')).toBe('gemini');
     expect(builtInOf('codex-acp')).toBe('codex');
-    expect(builtInOf('pi-acp')).toBeNull();
+    expect(builtInOf('pi-acp')).toBe('pi');
+    expect(builtInOf('kimi-code')).toBe('kimi');
+    expect(builtInOf('kimi')).toBeNull();
     expect(builtInOf('amp-acp')).toBeNull();
   });
 

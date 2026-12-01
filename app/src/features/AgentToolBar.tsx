@@ -10,12 +10,24 @@ import { api } from '@/lib/api';
 const POLL_MS = 3000;
 /** How long a sign-in in the terminal is waited for before the bar stops reading. */
 const SIGN_IN_WAIT_MS = 3 * 60_000;
+/** How often the agent is asked again while it says it waits for a sign-in; each asking starts it. */
+const LOGIN_POLL_MS = 10_000;
 
 /**
  * One line under a built-in coding agent's models: its tool's version, a newer one with a way to
  * update, and a way to sign in when the person is not. Nothing shows for a tool that is not installed.
+ * `loginAsked` is the agent's own word that it wants a sign-in: a login file can be there and its
+ * sign-in still have run out, so the way to sign in shows then too.
  */
-export function AgentToolBar({ id, name }: { id: string; name: string }) {
+export function AgentToolBar({
+  id,
+  name,
+  loginAsked = false,
+}: {
+  id: string;
+  name: string;
+  loginAsked?: boolean;
+}) {
   const t = useT();
   const qc = useQueryClient();
   const [waitingSince, setWaitingSince] = useState<number | null>(null);
@@ -44,6 +56,16 @@ export function AgentToolBar({ id, name }: { id: string; name: string }) {
       void qc.fetchQuery({ queryKey: ['acp-models', id], queryFn: () => api.acpAgentModels(id, true) });
   }, [tool, id, name, qc, t]);
 
+  // A sign-in the login file cannot tell of (one that ran out) is seen by asking the agent again.
+  useEffect(() => {
+    if (!loginAsked || waitingSince === null) return;
+    const timer = setInterval(() => {
+      if (Date.now() - waitingSince > SIGN_IN_WAIT_MS) return clearInterval(timer);
+      void qc.fetchQuery({ queryKey: ['acp-models', id], queryFn: () => api.acpAgentModels(id, true) });
+    }, LOGIN_POLL_MS);
+    return () => clearInterval(timer);
+  }, [loginAsked, waitingSince, id, qc]);
+
   const update = useMutation({
     mutationFn: () => api.updateAcpAgentTool(id),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['acp-tool', id] }),
@@ -61,16 +83,17 @@ export function AgentToolBar({ id, name }: { id: string; name: string }) {
 
   if (!tool) return null;
   const updating = !!tool.updating || update.isPending;
+  const signedOut = tool.signedIn === false || loginAsked;
   return (
     <div className="space-y-1 border-t px-3 py-2 text-xs text-muted-foreground">
       <div className="flex min-h-6 items-center gap-2">
         <span className="truncate">
           {tool.version ? t('agentTool.version', { version: tool.version }) : name}
           {tool.latest && ` · ${t('agentTool.newer', { version: tool.latest })}`}
-          {tool.signedIn === false && ` · ${t('agentTool.signedOut')}`}
+          {signedOut && ` · ${t('agentTool.signedOut')}`}
         </span>
         <span className="flex-1" />
-        {tool.signedIn === false && tool.signIn && (
+        {signedOut && tool.signIn && (
           <Button size="xs" variant="outline" disabled={signIn.isPending} onClick={() => signIn.mutate()}>
             {t('agentTool.signIn')}
           </Button>

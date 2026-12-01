@@ -426,6 +426,8 @@ export const en: Catalog<MessageKey> = {
   'engineSwitch.agentReading': "Reading {name}'s models…",
   'engineSwitch.agentLogin':
     '{name} is waiting for a sign-in. Sign in with {name} in a terminal, then try again.',
+  'engineSwitch.agentLoginHere':
+    '{name} is waiting for a sign-in. Press “Sign in” below; its models show once you are in.',
   'engineSwitch.agentFailed': '{name} did not start, so its models could not be read.',
   'engineSwitch.retry': 'Try again',
   'engineSwitch.settings': 'All settings',

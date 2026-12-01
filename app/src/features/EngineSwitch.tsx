@@ -321,7 +321,12 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
                     {agentModels.isPending
                       ? t('engineSwitch.agentReading', { name: agentName(viewedAgent) })
                       : listed?.state === 'login'
-                        ? t('engineSwitch.agentLogin', { name: agentName(viewedAgent) })
+                        ? t(
+                            builtIn(viewedAgent) ? 'engineSwitch.agentLoginHere' : 'engineSwitch.agentLogin',
+                            {
+                              name: agentName(viewedAgent),
+                            },
+                          )
                         : listed?.state === 'none'
                           ? t('bot.acpModel', { name: agentName(viewedAgent) })
                           : t('engineSwitch.agentFailed', { name: agentName(viewedAgent) })}
@@ -400,7 +405,11 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
                 </>
               )}
               {viewedAgent && builtIn(viewedAgent) && (
-                <AgentToolBar id={viewedAgent} name={agentName(viewedAgent)} />
+                <AgentToolBar
+                  id={viewedAgent}
+                  name={agentName(viewedAgent)}
+                  loginAsked={listed?.state === 'login'}
+                />
               )}
             </div>
           </div>

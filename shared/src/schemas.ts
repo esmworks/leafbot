@@ -33,11 +33,15 @@ export type AcpAgentId = (typeof ACP_AGENTS)[number]['id'];
 
 /**
  * The built-in agent a registry entry is, when it is one: the same id, OpenCode under any of its
- * ids, or Codex's bridge, which is a way to the tool the built-in Codex runs.
+ * ids, Kimi Code, or the bridges for Codex and Pi, which are ways to the tools the built-ins run.
+ * The registry's `kimi` is the older Kimi CLI, a tool of its own, while the built-in runs Kimi Code.
  */
 export function builtInOf(registryId: string): AcpAgentId | null {
   if (/^opencode(-v\d+)?$/.test(registryId)) return 'opencode';
   if (registryId === 'codex-acp') return 'codex';
+  if (registryId === 'pi-acp') return 'pi';
+  if (registryId === 'kimi-code') return 'kimi';
+  if (registryId === 'kimi') return null;
   return ACP_AGENTS.find((a) => a.id === registryId)?.id ?? null;
 }
 

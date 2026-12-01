@@ -404,6 +404,8 @@ export const tr = {
   'agentTool.signInRun': 'Giriş için terminalde çalıştırın: {command}',
   'engineSwitch.agentReading': '{name} modelleri okunuyor…',
   'engineSwitch.agentLogin': '{name} giriş bekliyor. Terminalde {name} ile giriş yap, sonra yeniden dene.',
+  'engineSwitch.agentLoginHere':
+    '{name} giriş bekliyor. Aşağıdaki “Giriş yap”a bas; giriş bitince modeller gelir.',
   'engineSwitch.agentFailed': '{name} başlatılamadı, modelleri okunamadı.',
   'engineSwitch.retry': 'Yeniden dene',
   'engineSwitch.settings': 'Tüm ayarlar',
