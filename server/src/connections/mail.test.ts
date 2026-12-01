@@ -440,6 +440,37 @@ describe('sending', () => {
     expect(decoded(sent[1]!.raw)).not.toContain('example.com');
   });
 
+  it('sends a mailing as one mail per recipient with the unsubscribe headers, over SMTP', async () => {
+    const mailing = {
+      blocked: async () => new Map<string, 'bounce' | 'unsubscribe'>([['dead@client.test', 'unsubscribe']]),
+      unsubscribeUrl: (a: string) => `https://leaf.example/api/mail/unsubscribe/${a.split('@')[0]}`,
+    };
+    const a = answer(
+      await runMailTool(
+        target,
+        'send_message',
+        { to: ['a@client.test', 'dead@client.test', 'b@client.test'], body: 'Duyuru', separateCopies: true },
+        undefined,
+        { mailing },
+      ),
+    );
+    expect(a.json).toMatchObject({ mailing: true, copies: 2, skipped: [{ address: 'dead@client.test' }] });
+    expect(sent.map((s) => s.envelope.to)).toEqual([['a@client.test'], ['b@client.test']]);
+    expect(sent[0]!.raw).toContain('List-Unsubscribe: <https://leaf.example/api/mail/unsubscribe/a>');
+    expect(sent[0]!.raw).toContain('List-Unsubscribe-Post: List-Unsubscribe=One-Click');
+    expect(sent[0]!.raw).not.toContain('b@client.test');
+    // A mailing that mixes in cc is refused before any server is reached.
+    const refused = answer(
+      await runMailTool(target, 'send_message', {
+        to: ['a@client.test', 'b@client.test'],
+        cc: ['c@client.test'],
+        body: 'x',
+        separateCopies: true,
+      }),
+    );
+    expect(refused.text).toMatch(/^Nothing was done/);
+  });
+
   it('refuses a mail with no recipient before reaching any server', async () => {
     const a = answer(await run('send_message', { body: 'x' }));
     expect(a.text).toMatch(/^Nothing was done: to/);

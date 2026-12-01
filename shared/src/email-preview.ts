@@ -40,6 +40,25 @@ export interface MailSender {
   aliases?: { address: string; signature: string | null }[];
 }
 
+/** The mail a reply or forward answers, as its card shows it. Outside text: shown, never followed. */
+export interface MailOriginal {
+  from: string;
+  subject: string;
+  /** The first words of its text. */
+  excerpt: string;
+  /** Where the conversation opens in the mail service, when there is such an address. */
+  link: string | null;
+}
+
+/** What a mail card learns from the server beyond the call itself. */
+export interface MailCardContext {
+  /** The card may change the sender, the signature and the copies: the call is one this server runs. */
+  editable: boolean;
+  original: MailOriginal | null;
+  /** Recipients that bounced for good or asked to stop, so the card warns before the mail goes. */
+  flagged: { address: string; reason: 'bounce' | 'unsubscribe' }[];
+}
+
 /** The tools of a mail connection whose card lets the person change the mail's sender, signature and copies. */
 export const CARD_EDITABLE_MAIL_TOOLS = ['send_message', 'reply', 'forward'] as const;
 

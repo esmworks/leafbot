@@ -1,6 +1,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { MAX_UPLOAD_BYTES, type MailSender } from '@leafbot/shared';
+import { MAX_UPLOAD_BYTES, type MailOriginal, type MailSender } from '@leafbot/shared';
+import { hardBounces, type HardBounce } from '../services/bounces';
 import type { StoredConnectionTool } from '../db/schema';
 import { fetchSignedIn, type ClientTarget } from './client';
 import { xToolKind } from './x';
@@ -381,6 +382,8 @@ interface GmailMessage {
   id?: string;
   threadId?: string;
   labelIds?: string[];
+  /** The first words of the text, HTML-escaped. */
+  snippet?: string;
   payload?: GmailPart;
 }
 
@@ -1365,6 +1368,53 @@ export async function gmailSender(target: ClientTarget, signal?: AbortSignal): P
     signature: s.signature.trim() || null,
     aliases: s.aliases.map((a) => ({ address: a.address, signature: a.signature.trim() || null })),
   };
+}
+
+/**
+ * The mail a reply answers, for the card: who wrote it, the subject, the first words, and the link
+ * that opens its conversation in Gmail. The link names the account so a browser signed in to several
+ * opens the right one.
+ */
+export async function gmailOriginal(
+  target: ClientTarget,
+  messageId: string,
+  signal?: AbortSignal,
+): Promise<MailOriginal> {
+  const gmail = new Gmail(target, signal, false);
+  const id = gmailId.parse(messageId);
+  const [m, me] = await Promise.all([gmail.message(id, 'metadata'), gmail.sendAs()]);
+  return {
+    from: oneLineOf(headerOf(m.payload, 'From')),
+    subject: oneLineOf(headerOf(m.payload, 'Subject')),
+    excerpt: textFromHtml(m.snippet ?? '').slice(0, 300),
+    link: m.threadId
+      ? `https://mail.google.com/mail/${me.address ? `?authuser=${encodeURIComponent(me.address)}` : 'u/0/'}#all/${encodeURIComponent(m.threadId)}`
+      : null,
+  };
+}
+
+/**
+ * Bounce notices the account got lately, read for the addresses that failed for good. `seen` holds
+ * the notices already read, so each is fetched once.
+ */
+export async function gmailBounces(
+  target: ClientTarget,
+  seen: Set<string>,
+  signal?: AbortSignal,
+): Promise<HardBounce[]> {
+  const gmail = new Gmail(target, signal, false);
+  const q = 'from:(mailer-daemon OR postmaster) newer_than:30d';
+  const list = await gmail.get<{ messages?: { id: string }[] }>(
+    `/messages?maxResults=25&q=${encodeURIComponent(q)}`,
+  );
+  const out: HardBounce[] = [];
+  for (const { id } of list.messages ?? []) {
+    if (seen.has(id)) continue;
+    const m = await gmail.get<{ raw?: string }>(`/messages/${id}?format=raw`);
+    seen.add(id);
+    out.push(...hardBounces(Buffer.from(m.raw ?? '', 'base64url').toString('utf8')));
+  }
+  return out;
 }
 
 /**

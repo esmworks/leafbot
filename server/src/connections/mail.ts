@@ -9,6 +9,7 @@ import { z } from 'zod';
 import {
   MAX_UPLOAD_BYTES,
   mailUsername,
+  type MailOriginal,
   type MailSender,
   type MailServer,
   type MailSettings,
@@ -998,7 +999,10 @@ const sendMessage: Run = (t, args, ctx, signal) => {
             signal,
           );
           if (one.sent !== true)
-            throw new StepError('sending', String(one.note ?? 'the server may not have taken it'));
+            throw new StepError(
+              'sending',
+              String(one.note ?? 'the server did not confirm it; it may have gone'),
+            );
           return { id: one.messageId };
         },
         describe: (err) =>
@@ -1432,6 +1436,27 @@ export function toolKind(
 ): 'read' | 'write' {
   if (t.local === 'mail') return BY_NAME.get(t.name)?.kind !== 'read' ? 'write' : (t.kind ?? t.hinted);
   return gmailToolKind(t);
+}
+
+/**
+ * The mail a reply answers, for the card: who wrote it, the subject and the first words. A mail
+ * account has no address that opens a conversation, so there is no link.
+ */
+export async function mailOriginal(
+  t: MailTarget,
+  messageId: string,
+  signal?: AbortSignal,
+): Promise<MailOriginal> {
+  const ref = refOf(messageId);
+  return withImap(t, signal, async (c) => {
+    const { parsed } = await readMail(c, ref);
+    return {
+      from: oneLineOf(plain([parsed.from]).join(', ') || (parsed.from?.name ?? '')),
+      subject: oneLineOf(parsed.subject),
+      excerpt: bodyText(parsed).replace(/\s+/g, ' ').trim().slice(0, 300),
+      link: null,
+    };
+  });
 }
 
 /** Who the account sends as, for the mail card: its address, and its signature as HTML. */

@@ -4,8 +4,17 @@ import type { StoredConnectionTool } from '../db/schema';
 const fetchSignedIn = vi.fn();
 vi.mock('./client', () => ({ fetchSignedIn: (...a: unknown[]) => fetchSignedIn(...a) }));
 
-const { GmailSendInput, gmailSender, gmailSentTo, gmailToolsNow, runGmailTool, toolKind, withGmailTools } =
-  await import('./gmail');
+const {
+  GmailSendInput,
+  gmailBounces,
+  gmailOriginal,
+  gmailSender,
+  gmailSentTo,
+  gmailToolsNow,
+  runGmailTool,
+  toolKind,
+  withGmailTools,
+} = await import('./gmail');
 
 const GMAIL = 'https://gmailmcp.googleapis.com/mcp/v1';
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
@@ -723,6 +732,140 @@ describe('sending from a send-as address', () => {
     const calls = gmail(account);
     await run('send_message', { to: ['a@example.com'], body: 'Selam' });
     expect(readable(sentMail(calls.at(-1)!).mime)).not.toContain('Ben');
+  });
+});
+
+describe('a mailing, one copy for each recipient', () => {
+  const mailing = {
+    blocked: async (list: string[]) =>
+      new Map<string, 'bounce' | 'unsubscribe'>(
+        list.filter((a) => a === 'dead@acme.example').map((a) => [a, 'bounce'] as const),
+      ),
+    unsubscribeUrl: (a: string) => `https://leaf.example/api/mail/unsubscribe/tok-${a.split('@')[0]}`,
+  };
+  const go = (args: Record<string, unknown>, ctx: Record<string, unknown> = { mailing }) =>
+    runGmailTool(target, 'send_message', { body: 'Duyuru', subject: 'Yeni', separateCopies: true, ...args }, undefined, ctx);
+  const sends = (calls: Call[]) => calls.filter((c) => c.url.endsWith('/messages/send'));
+
+  it('sends each address its own mail with unsubscribe headers and a link, and skips a bounced one', async () => {
+    const calls = gmail({ 'POST /messages/send': { id: 'm1', threadId: 't1' } });
+    const r = await go({ to: ['ali@acme.example', 'dead@acme.example', 'veli@acme.example'] });
+    expect(r.isError).toBeUndefined();
+    const out = JSON.parse(textOf(r));
+    expect(out).toMatchObject({
+      mailing: true,
+      copies: 2,
+      skipped: [{ address: 'dead@acme.example', reason: 'bounce' }],
+    });
+    const mails = sends(calls).map((c) => sentMail(c).mime);
+    expect(mails).toHaveLength(2);
+    expect(mails[0]).toContain('To: ali@acme.example');
+    expect(mails[0]).not.toContain('veli@');
+    expect(mails[0]).toContain('List-Unsubscribe: <https://leaf.example/api/mail/unsubscribe/tok-ali>');
+    expect(mails[0]).toContain('List-Unsubscribe-Post: List-Unsubscribe=One-Click');
+    expect(readable(mails[1]!)).toContain('https://leaf.example/api/mail/unsubscribe/tok-veli');
+    expect(mails.join('')).not.toContain('dead@');
+  });
+
+  it('says which copies failed and goes on with the rest', async () => {
+    let n = 0;
+    fetchSignedIn.mockImplementation((_t: unknown, url: string) =>
+      Promise.resolve(
+        url.endsWith('/messages/send') && ++n === 1
+          ? new Response('{"error":{"message":"rate"}}', { status: 429 })
+          : new Response(JSON.stringify({ id: 'm' })),
+      ),
+    );
+    const out = JSON.parse(textOf(await go({ to: ['a@acme.example', 'b@acme.example'] })));
+    expect(out.results).toMatchObject([
+      { address: 'a@acme.example', sent: false },
+      { address: 'b@acme.example', sent: true },
+    ]);
+  });
+
+  it('refuses what is not a mailing before anything goes out', async () => {
+    const calls = gmail({ 'POST /messages/send': { id: 'm1' } });
+    const to = ['a@acme.example', 'b@acme.example'];
+    for (const extra of [{ cc: ['c@acme.example'] }, { bcc: ['c@acme.example'] }, { replyThreadId: 't1' }]) {
+      expect((await go({ to, ...extra, separateCopies: true })).isError).toBe(true);
+    }
+    expect((await go({ to: ['a@acme.example'], separateCopies: true })).isError).toBe(true);
+    // Without the server's list, or a public address to put the link at, no mailing goes.
+    expect((await go({ to, separateCopies: true }, {})).isError).toBe(true);
+    const noLink = { ...mailing, unsubscribeUrl: () => null };
+    expect(textOf(await go({ to, separateCopies: true }, { mailing: noLink }))).toContain('unsubscribe');
+    const allDead = {
+      ...mailing,
+      blocked: async (l: string[]) => new Map(l.map((a) => [a, 'bounce' as const])),
+    };
+    expect((await go({ to, separateCopies: true }, { mailing: allDead })).isError).toBe(true);
+    expect(sends(calls)).toHaveLength(0);
+  });
+
+  it('stops between copies when the run is stopped', async () => {
+    const calls = gmail({ 'POST /messages/send': { id: 'm1' } });
+    const stop = new AbortController();
+    stop.abort();
+    const r = await runGmailTool(
+      target,
+      'send_message',
+      { to: ['a@acme.example', 'b@acme.example'], body: 'x', separateCopies: true },
+      stop.signal,
+      { mailing },
+    );
+    expect(JSON.parse(textOf(r)).results.every((x: { sent: boolean }) => !x.sent)).toBe(true);
+    expect(sends(calls)).toHaveLength(0);
+  });
+});
+
+describe('gmailOriginal', () => {
+  it('gives the sender, subject, first words and a link naming the account', async () => {
+    gmail({
+      'GET /messages/m9?format=metadata': {
+        id: 'm9',
+        threadId: 'abc123',
+        snippet: 'Merhaba, toplant&#39;&#305; yarın',
+        payload: { headers: headers({ From: 'Ayşe <ayse@acme.example>', Subject: 'Toplantı' }) },
+      },
+      'GET /settings/sendAs': { sendAs: [{ sendAsEmail: 'ben@example.com', isDefault: true }] },
+    });
+    expect(await gmailOriginal(target, 'm9')).toEqual({
+      from: 'Ayşe <ayse@acme.example>',
+      subject: 'Toplantı',
+      excerpt: "Merhaba, toplant'&#305; yarın",
+      link: 'https://mail.google.com/mail/?authuser=ben%40example.com#all/abc123',
+    });
+  });
+});
+
+describe('gmailBounces', () => {
+  const dsn = [
+    'Content-Type: multipart/report; report-type=delivery-status; boundary="B"',
+    '',
+    '--B',
+    'Content-Type: message/delivery-status',
+    '',
+    'Reporting-MTA: dns; x',
+    '',
+    'Final-Recipient: rfc822; yok@acme.example',
+    'Action: failed',
+    'Status: 5.1.1',
+    '',
+    '--B--',
+  ].join('\r\n');
+
+  it('reads each notice once and returns the addresses that failed for good', async () => {
+    const calls = gmail({
+      [`GET /messages?maxResults=25&q=${encodeURIComponent('from:(mailer-daemon OR postmaster) newer_than:30d')}`]:
+        {
+          messages: [{ id: 'n1' }],
+        },
+      'GET /messages/n1?format=raw': { raw: Buffer.from(dsn).toString('base64url') },
+    });
+    const seen = new Set<string>();
+    expect((await gmailBounces(target, seen)).map((b) => b.address)).toEqual(['yok@acme.example']);
+    expect(await gmailBounces(target, seen)).toEqual([]);
+    expect(calls.filter((c) => c.url.includes('format=raw'))).toHaveLength(1);
   });
 });
 

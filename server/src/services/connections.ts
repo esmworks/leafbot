@@ -16,7 +16,11 @@ import {
   type ConnectionCreate,
   type ConnectionToolPatch,
   type ConnectionUpdate,
+  type MailCardContext,
   type MailSender,
+  CARD_EDITABLE_MAIL_TOOLS,
+  connectionToolParts,
+  emailPreview,
 } from '@leafbot/shared';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
 import {
@@ -39,6 +43,8 @@ import {
 import type { CallToolResult, ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import type { ElicitForm } from '../connections/elicit';
 import {
+  gmailBounces,
+  gmailOriginal,
   gmailSender,
   gmailSentTo,
   gmailToolsNow,
@@ -50,6 +56,7 @@ import { calendarMeetings, isCalendarMcp, type CalendarEvent } from '../connecti
 import {
   MailAccountError,
   checkMailAccount,
+  mailOriginal,
   mailSender as mailSenderOf,
   mailSentTo,
   mailTools,
@@ -82,6 +89,9 @@ const PREVIEW = 4_000;
 const SIGNIN_TTL_MS = 15 * 60_000;
 /** Tool names models accept: letters, digits, `_` and `-`, at most 64 in all. */
 const MAX_TOOL_NAME = 64;
+
+/** How often a Gmail account's bounce notices are read again, at most. */
+const BOUNCE_SCAN_MS = 5 * 60_000;
 
 export const OAUTH_CALLBACK_PATH = '/api/connections/oauth/callback';
 /** The catalog's GitHub, whose sign-in git on a bot's desktop may use. */
@@ -361,6 +371,72 @@ export class ConnectionService {
       console.warn('mail sender', err instanceof Error ? err.message : err);
       return none;
     }
+  }
+
+  /** Gmail's bounce notices read lately, per connection: which were read, and when. */
+  private bounceScans = new Map<string, { at: number; seen: Set<string> }>();
+
+  /**
+   * Reads the bounce notices a Gmail account got lately and ends the addresses they name for good.
+   * Gmail sends this server nothing, so it is read when a card or a mailing needs to know; at most
+   * every few minutes per account, and each notice once.
+   */
+  private async scanBounces(row: Row): Promise<void> {
+    if (!this.suppressions || !isGmailMcp(row.url) || row.status !== 'connected') return;
+    const last = this.bounceScans.get(row.id);
+    if (last && Date.now() - last.at < BOUNCE_SCAN_MS) return;
+    const scan = { at: Date.now(), seen: last?.seen ?? new Set<string>() };
+    this.bounceScans.set(row.id, scan);
+    try {
+      await this.suppressions.recordBounces(
+        await gmailBounces(
+          this.target(row),
+          scan.seen,
+          AbortSignal.timeout(this.ctx.config.mcpCallTimeoutMs),
+        ),
+      );
+    } catch (err) {
+      // The card and the mailing go on with what is known; the next try reads again.
+      this.bounceScans.delete(row.id);
+      console.warn('bounce scan', err instanceof Error ? err.message : err);
+    }
+  }
+
+  /**
+   * What a pending mail card shows beyond the call: whether the person may change its sender,
+   * signature and copies, the mail a reply answers, and the recipients mail is not to go to again.
+   */
+  async mailContext(card: { toolName: string; input: Record<string, unknown> }): Promise<MailCardContext> {
+    const none: MailCardContext = { editable: false, original: null, flagged: [] };
+    const parts = connectionToolParts(card.toolName);
+    const preview = emailPreview(card.toolName, card.input);
+    if (!parts || !preview) return none;
+    const [row] = await this.ctx.db
+      .select()
+      .from(schema.connections)
+      .where(eq(schema.connections.slug, parts.server));
+    const gmail = !!row && isGmailMcp(row.url);
+    const imap = !!row && isMailUrl(row.url);
+    if (!row || (!gmail && !imap)) return none;
+    const editable = (CARD_EDITABLE_MAIL_TOOLS as readonly string[]).includes(parts.tool) && !preview.draftId;
+    if (gmail) await this.scanBounces(row);
+    const flagged = [
+      ...((await this.suppressions?.blocked(row.id, [...preview.to, ...preview.cc, ...preview.bcc])) ?? []),
+    ].map(([address, reason]) => ({ address, reason }));
+    const answers = typeof card.input.messageId === 'string' ? card.input.messageId : null;
+    let original: MailCardContext['original'] = null;
+    if (answers && row.status === 'connected' && (preview.kind === 'reply' || preview.kind === 'forward')) {
+      const stop = AbortSignal.timeout(this.ctx.config.mcpCallTimeoutMs);
+      try {
+        original = gmail
+          ? await gmailOriginal(this.target(row), answers, stop)
+          : await mailOriginal(this.mailTarget(row), answers, stop);
+      } catch (err) {
+        // The card goes without the excerpt: the mail may be gone, or the account unreachable.
+        console.warn('mail original', err instanceof Error ? err.message : err);
+      }
+    }
+    return { editable, original, flagged };
   }
 
   /**
@@ -1612,6 +1688,10 @@ export class ConnectionService {
           return t('connection.unavailable', { name: row.name });
         }
         // A call the service would hand to a form in its view goes out as already sent from it.
+        // A mailing skips addresses that bounced: the notices are read first.
+        if (tool.local === 'gmail' && tool.name === 'send_message' && args.separateCopies === true) {
+          await this.scanBounces(current);
+        }
         const sent = tool.local ? args : botToolArgs(current, tool.name, args);
         try {
           const result =

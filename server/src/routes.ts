@@ -2498,6 +2498,14 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     stopped: await s.personJobs.stop(IdParams.parse(req.params).id, me(req).userId),
   }));
   app.get('/api/approvals/:id', async (req) => s.approvals.get(IdParams.parse(req.params).id));
+  // What a waiting mail card shows beyond its call. Keyed by the card, and only for whoever may
+  // answer it, so it cannot be used to read the account's mail by id.
+  app.get('/api/approvals/:id/mail', async (req) => {
+    const card = await s.approvals.get(IdParams.parse(req.params).id);
+    if (card.kind !== 'tool' || card.status !== 'pending') throw new HttpError(404, 'error.notFound');
+    if (!(await s.approvals.mayAnswer(card, me(req).userId))) throw new HttpError(403, 'error.cardNotYours');
+    return s.connections.mailContext(card);
+  });
   // Several waiting cards, one decision; each is checked and kept as its own answer.
   app.post('/api/approvals-batch', async (req) => {
     const body = ApprovalBatch.parse(req.body);
