@@ -1,4 +1,4 @@
-import type { AcpCatalogAgent } from '@leafbot/shared';
+import { builtInOf, type AcpCatalogAgent } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleCheck, Loader2, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -72,6 +72,15 @@ export function AgentCatalog({ open, onOpenChange }: { open: boolean; onOpenChan
     },
     onError: (e) => toast.error((e as Error).message),
   });
+  // A built-in agent found on the computer is hidden from what bots may pick, or shown again.
+  const hide = useMutation({
+    mutationFn: ({ id, hidden }: { id: string; hidden: boolean }) => api.hideAcpAgent(id, hidden),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['acp-agents'] });
+      void refetch();
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
   const refresh = useMutation({
     mutationFn: () => api.acpCatalog(true),
     onSuccess: (d) => qc.setQueryData(['acp-catalog'], d),
@@ -94,11 +103,21 @@ export function AgentCatalog({ open, onOpenChange }: { open: boolean; onOpenChan
       <li key={a.id} className="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3">
         {a.hasIcon ? <AgentIcon id={a.id} /> : <span className="size-9 shrink-0" />}
         <div className="min-w-48 flex-1">
-          <div className="flex flex-wrap items-baseline gap-x-2">
+          {/* The details stay one hover away: the list reads as names and what each does. */}
+          <div
+            className="flex flex-wrap items-baseline gap-x-2"
+            title={[
+              t('agents.version', { version: a.addedVersion ?? a.version }),
+              a.license ? t('agents.license', { license: a.license }) : null,
+              t(`agents.how.${a.how}`),
+              a.addedVersion && a.update
+                ? t('agents.checkedAt', { time: new Date(a.update.checkedAt).toLocaleString() })
+                : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          >
             <span className="text-sm font-medium">{a.name}</span>
-            <span className="text-xs text-muted-foreground">
-              {t('agents.version', { version: a.addedVersion ?? a.version })}
-            </span>
             {a.addedVersion && !update && (
               <span className="flex items-center gap-1 text-xs text-muted-foreground">
                 <CircleCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -106,12 +125,11 @@ export function AgentCatalog({ open, onOpenChange }: { open: boolean; onOpenChan
               </span>
             )}
           </div>
-          {a.description && <p className="text-xs text-muted-foreground">{a.description}</p>}
-          <p className="mt-1 text-xs text-muted-foreground">
-            {[a.license ? t('agents.license', { license: a.license }) : null, t(`agents.how.${a.how}`)]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
+          {a.description && (
+            <p className="line-clamp-1 text-xs text-muted-foreground" title={a.description}>
+              {a.description}
+            </p>
+          )}
           {a.needs && (
             <p className="mt-1 text-xs text-amber-500">
               {t(a.needs === 'npm' ? 'agents.needsNpm' : 'agents.needsUv')}
@@ -137,7 +155,6 @@ export function AgentCatalog({ open, onOpenChange }: { open: boolean; onOpenChan
               {a.update.updatedTo && <p>{t('agents.updatedTo', { version: a.update.updatedTo })}</p>}
               {a.update.waitingFor && <p>{t('agents.waitingFor', { version: a.update.waitingFor })}</p>}
               {a.update.error && <p className="text-destructive">{a.update.error}</p>}
-              <p>{t('agents.checkedAt', { time: new Date(a.update.checkedAt).toLocaleString() })}</p>
             </div>
           )}
         </div>
@@ -153,7 +170,26 @@ export function AgentCatalog({ open, onOpenChange }: { open: boolean; onOpenChan
               {t('common.remove')}
             </Button>
           )}
-          {(!a.addedVersion || update) && (
+          {a.onComputer && !a.addedVersion && (
+            <>
+              <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                <CircleCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                {a.hidden ? t('agents.hidden') : t('agents.onComputer')}
+              </span>
+              {builtInOf(a.id) && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="rounded-full"
+                  disabled={hide.isPending}
+                  onClick={() => hide.mutate({ id: builtInOf(a.id)!, hidden: !a.hidden })}
+                >
+                  {a.hidden ? t('agents.show') : t('agents.hide')}
+                </Button>
+              )}
+            </>
+          )}
+          {((!a.addedVersion && !a.onComputer) || update) && (
             <Button
               size="sm"
               className="rounded-full"
@@ -193,8 +229,7 @@ export function AgentCatalog({ open, onOpenChange }: { open: boolean; onOpenChan
             )
           )}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="min-w-40 flex-1 text-xs text-muted-foreground">{t('agents.hint')}</p>
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <div className="flex gap-2">
             {hasAdded && (
               <Button
@@ -217,9 +252,6 @@ export function AgentCatalog({ open, onOpenChange }: { open: boolean; onOpenChan
             >
               <RefreshCw className={isFetching || refresh.isPending ? 'animate-spin' : undefined} />
               {t('agents.refresh')}
-            </Button>
-            <Button size="sm" variant="ghost" className="rounded-full" onClick={() => onOpenChange(false)}>
-              {t('common.close')}
             </Button>
           </div>
         </div>

@@ -426,6 +426,36 @@ describe('ajan kataloğu yolları', () => {
     ).toBeUndefined();
   });
 
+  it('Codex köprüsünü kaldırınca botları uygulamanın kendi Codex’ine geçirir; Codex yoksa kaldırmaz', async () => {
+    t = await testServer();
+    const bridge = { ...agent(sha(archive)), id: 'codex-acp', name: 'Codex ACP' };
+    const svc = new AcpAgentService(t.services.ctx, {
+      registry: registryOf([bridge]),
+      fetcher: net({ [URL_TGZ]: archive }).fetcher,
+      ...platform,
+      ...tools,
+    });
+    let codexHere = false;
+    Object.assign(t.services, { acpAgents: svc });
+    Object.assign(t.services.agentTools, {
+      state: async (id: string) => (id === 'codex' && codexHere ? { version: '1.0.0' } : null),
+    });
+    expect((await t.api('POST', '/api/acp-registry/codex-acp/install')).status).toBe(202);
+    await svc.settled();
+    const bot = await t.bot({ engine: 'acp', model: 'codex-acp' });
+    await t.services.bots.update(bot.id, { agentModel: 'gpt-5.2-codex/high' });
+
+    expect((await t.api('DELETE', '/api/acp-registry/codex-acp')).status).toBe(409);
+    codexHere = true;
+    expect((await t.api('DELETE', '/api/acp-registry/codex-acp')).status).toBe(200);
+    expect(await svc.has('codex-acp')).toBe(false);
+    expect(await t.services.bots.get(bot.id)).toMatchObject({
+      engine: 'acp',
+      model: 'codex',
+      agentModel: '',
+    });
+  });
+
   it('başarısız kurulumun nedenini kullanıcının dilinde verir', async () => {
     const svc = await serve({}, 'c'.repeat(64));
     await t.api('POST', '/api/acp-registry/demo/install');
@@ -453,7 +483,7 @@ describe('ajan kataloğu yolları', () => {
   it('eklenen ajan seçilebilir olur; bilinmeyen kimlik yine reddedilir', async () => {
     const svc = await serve();
     const before = (await t.api<AcpAgentState[]>('GET', '/api/acp-agents')).body;
-    expect(before.map((a) => a.id)).toEqual(['gemini', 'codex', 'opencode', 'kimi']);
+    expect(before.map((a) => a.id)).toEqual(['gemini', 'codex', 'opencode', 'kimi', 'pi']);
     expect((await t.api('POST', '/api/bots', { name: 'D', engine: 'acp', model: 'demo' })).status).toBe(400);
 
     await t.api('POST', '/api/acp-registry/demo/install');

@@ -9,7 +9,10 @@ import { z } from 'zod';
 import {
   AcpEngine,
   agentEnv,
+  builtInOf,
   appToolCall,
+  modelChoice,
+  offeredModels,
   pickOption,
   serveTools,
   stepAsk,
@@ -215,6 +218,120 @@ describe('ACP motoru', () => {
     const { app, seen } = fakeAgent({ configOptions: [levels], onPrompt: async () => 'end_turn' });
     expect((await engineWith(app).run(request({ effort: 'xhigh' }).req)).ok).toBe(true);
     expect(seen.configs).toEqual(['reasoning=high']);
+  });
+
+  const models = {
+    id: 'model',
+    name: 'Model',
+    category: 'model',
+    type: 'select',
+    currentValue: 'hizli',
+    options: [
+      { value: 'hizli', name: 'Hızlı' },
+      {
+        group: 'eski',
+        name: 'Eski modeller',
+        options: [{ value: 'agir', name: 'Ağır', description: 'Yavaş' }],
+      },
+    ],
+  };
+  const levels = {
+    id: 'reasoning',
+    name: 'Reasoning',
+    category: 'thought_level',
+    type: 'select',
+    currentValue: 'medium',
+    options: [
+      { value: 'medium', name: 'Medium' },
+      { value: 'high', name: 'High' },
+    ],
+  };
+
+  it('ajanın sunduğu modelleri başlıklarıyla okur; sunmadığı modeli seçmez', () => {
+    expect(offeredModels([models as never])).toEqual({
+      current: 'hizli',
+      models: [
+        { value: 'hizli', name: 'Hızlı', description: null, group: null },
+        { value: 'agir', name: 'Ağır', description: 'Yavaş', group: 'Eski modeller' },
+      ],
+    });
+    expect(offeredModels([levels as never])).toBeNull();
+    // Names that carry their provider are listed under it, each provider's models together.
+    const prefixed = {
+      ...models,
+      options: [
+        { value: 'deepseek/v4-pro', name: 'deepseek/DeepSeek V4 Pro' },
+        { value: 'opencode/beam', name: 'opencode/Beam Free' },
+        { value: 'deepseek/flash', name: 'deepseek/DeepSeek Flash' },
+        { value: 'yerel', name: 'Yerel' },
+      ],
+    };
+    expect(offeredModels([prefixed as never])!.models.map((m) => [m.group, m.name])).toEqual([
+      [null, 'Yerel'],
+      ['deepseek', 'DeepSeek V4 Pro'],
+      ['deepseek', 'DeepSeek Flash'],
+      ['opencode', 'Beam Free'],
+    ]);
+    expect(modelChoice([models as never], 'agir')).toEqual({ configId: 'model', value: 'agir' });
+    expect(modelChoice([models as never], 'hizli')).toBeNull();
+    expect(modelChoice([models as never], 'yok')).toBeNull();
+  });
+
+  it('botun modelini düşünme düzeyinden önce seçer; sunulmayan modelde turu bozmadan kendi modelinde kalır', async () => {
+    const { app, seen } = fakeAgent({ configOptions: [models, levels], onPrompt: async () => 'end_turn' });
+    expect((await engineWith(app).run(request({ agentModel: 'agir', effort: 'high' }).req)).ok).toBe(true);
+    expect(seen.configs).toEqual(['model=agir', 'reasoning=high']);
+
+    // A conversation already under way takes the new model in its own session.
+    const loaded = fakeAgent({
+      loadSession: true,
+      configOptions: [models],
+      onPrompt: async () => 'end_turn',
+    });
+    const later = await engineWith(loaded.app).run(request({ sessionId: 's1', agentModel: 'agir' }).req);
+    expect(later).toMatchObject({ ok: true, sessionId: 's1' });
+    expect(loaded.seen.loads).toEqual(['s1']);
+    expect(loaded.seen.configs).toEqual(['model=agir']);
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const other = fakeAgent({ configOptions: [models], onPrompt: async () => 'end_turn' });
+    expect((await engineWith(other.app).run(request({ agentModel: 'kalkti' }).req)).ok).toBe(true);
+    expect(other.seen.configs).toEqual([]);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('modelleri bir kez okur ve saklar; giriş bekleyen ajanı söyler', async () => {
+    const { app, seen } = fakeAgent({ configOptions: [models] });
+    const engine = engineWith(app);
+    const [a, b] = await Promise.all([engine.agentModels('gemini'), engine.agentModels('gemini')]);
+    expect(a).toEqual(b);
+    expect(a).toMatchObject({ state: 'ok', version: '1.2.3', current: 'hizli' });
+    expect(a.models.map((m) => m.value)).toEqual(['hizli', 'agir']);
+    await engine.agentModels('gemini');
+    expect(seen.news).toBe(1);
+    await engine.agentModels('gemini', true);
+    expect(seen.news).toBe(2);
+
+    const out = fakeAgent({ signedOut: true });
+    expect(await engineWith(out.app).agentModels('gemini')).toMatchObject({
+      state: 'login',
+      version: '1.2.3',
+    });
+    const plain = fakeAgent({});
+    expect(await engineWith(plain.app).agentModels('gemini')).toMatchObject({ state: 'none', models: [] });
+    expect((await engineWith(plain.app).agentModels('yok')).state).toBe('failed');
+  });
+
+  it('kayıt defterindeki girişin hangi yerleşik ajan olduğunu bilir', () => {
+    expect(builtInOf('opencode')).toBe('opencode');
+    expect(builtInOf('opencode-v2')).toBe('opencode');
+    expect(builtInOf('gemini')).toBe('gemini');
+    expect(builtInOf('codex-acp')).toBe('codex');
+    expect(builtInOf('pi-acp')).toBe('pi');
+    expect(builtInOf('kimi-code')).toBe('kimi');
+    expect(builtInOf('kimi')).toBeNull();
+    expect(builtInOf('amp-acp')).toBeNull();
   });
 
   it('kart açıkken ajan beklemeyi bırakırsa geç gelen onayla araç çalışmaz', async () => {

@@ -2630,6 +2630,7 @@ export class TurnManager {
         botId: bot.id,
         ...(account && !backup && { account }),
         model: backup ?? model,
+        ...(!backup && bot.engine === 'acp' && bot.agentModel && { agentModel: bot.agentModel }),
         // The bot's own effort wins over the setting for every bot; the setting is Claude's alone.
         ...(!backup && (bot.effort || (bot.engine === 'claude' && settings.effort))
           ? { effort: (bot.effort || settings.effort) as Effort }

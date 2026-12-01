@@ -48,6 +48,7 @@ import {
 import { settingsMatch } from '@/lib/settingsMatch';
 import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
+import { AgentPage, AgentSection, AGENT_VIEW, useAgentTools } from './AgentSettings';
 import { AiAccounts } from './AiAccounts';
 import { ClaudeConnect } from './ClaudeConnect';
 import { ModelDefaults } from './ModelDefaults';
@@ -84,11 +85,17 @@ const show = (id: string | null) => useUi.setState({ settingsView: id });
 export function ProvidersTab() {
   const view = useUi((s) => s.settingsView);
   const { data: providers, isLoading } = useProviders();
-  const known = view === CLAUDE || !!providers?.some((p) => p.id === view && p.configured);
+  const agents = useAgentTools();
+  const agent = view?.startsWith(AGENT_VIEW) ? view.slice(AGENT_VIEW.length) : null;
+  const known = agent
+    ? !!agents.data?.some((a) => a.id === agent)
+    : view === CLAUDE || !!providers?.some((p) => p.id === view && p.configured);
+  const loading = agent ? agents.isLoading : isLoading;
   // A provider whose last key or sign-in was just removed has no page left; back to the list.
   useEffect(() => {
-    if (view && !isLoading && !known) show(null);
-  }, [view, isLoading, known]);
+    if (view && !loading && !known) show(null);
+  }, [view, loading, known]);
+  if (agent && known) return <AgentPage id={agent} />;
   if (view && known) return <ProviderPage id={view} />;
   return <ProviderList />;
 }
@@ -97,8 +104,10 @@ export function ProvidersTab() {
 export function useProviderTitle(id: string | null): string | null {
   const t = useT();
   const { data: providers = [] } = useProviders();
+  const { data: agents } = useAgentTools(!!id?.startsWith(AGENT_VIEW));
   if (!id) return null;
   if (id === CLAUDE) return t('ai.claude');
+  if (id.startsWith(AGENT_VIEW)) return agents?.find((a) => `${AGENT_VIEW}${a.id}` === id)?.name ?? null;
   const p = providers.find((x) => x.id === id);
   return p ? connectionName(p) : null;
 }
@@ -210,6 +219,7 @@ function ProviderList() {
           </p>
         )}
       </section>
+      <AgentSection find={find} onOpen={show} />
       <Available find={find} />
     </>
   );

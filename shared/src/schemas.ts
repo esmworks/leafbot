@@ -27,8 +27,23 @@ export const ACP_AGENTS = [
   { id: 'codex', name: 'Codex' },
   { id: 'opencode', name: 'OpenCode' },
   { id: 'kimi', name: 'Kimi Code' },
+  { id: 'pi', name: 'Pi' },
 ] as const;
 export type AcpAgentId = (typeof ACP_AGENTS)[number]['id'];
+
+/**
+ * The built-in agent a registry entry is, when it is one: the same id, OpenCode under any of its
+ * ids, Kimi Code, or the bridges for Codex and Pi, which are ways to the tools the built-ins run.
+ * The registry's `kimi` is the older Kimi CLI, a tool of its own, while the built-in runs Kimi Code.
+ */
+export function builtInOf(registryId: string): AcpAgentId | null {
+  if (/^opencode(-v\d+)?$/.test(registryId)) return 'opencode';
+  if (registryId === 'codex-acp') return 'codex';
+  if (registryId === 'pi-acp') return 'pi';
+  if (registryId === 'kimi-code') return 'kimi';
+  if (registryId === 'kimi') return null;
+  return ACP_AGENTS.find((a) => a.id === registryId)?.id ?? null;
+}
 
 /** One of the coding agents, and whether its tool is installed where the server runs. */
 export const AcpAgentState = z.object({
@@ -40,6 +55,87 @@ export const AcpAgentState = z.object({
   version: z.string().optional(),
 });
 export type AcpAgentState = z.infer<typeof AcpAgentState>;
+
+/** A built-in agent's command-line tool as installed on the computer. */
+export const AcpAgentTool = z.object({
+  /** What it prints for `--version`; null when it printed none. */
+  version: z.string().nullable(),
+  /** A newer version than the one installed, when one is out. */
+  latest: z.string().nullable(),
+  /** Whether the person is signed in to it; null when it does not tell. */
+  signedIn: z.boolean().nullable(),
+  /** How to update it, when a newer version is out; `runs` when the app can run it. */
+  update: z.object({ command: z.string(), runs: z.boolean() }).optional(),
+  updating: z.boolean().optional(),
+  updateError: z.string().optional(),
+  /** The command that signs in to it, typed in a terminal. */
+  signIn: z.string().optional(),
+  /** Who is signed in, when the tool tells: an e-mail, or `apiKey` for a key. */
+  account: z.string().optional(),
+  /** The file that runs. */
+  path: z.string().optional(),
+  /** The app installed this copy in its own folder, and updates it there. */
+  own: z.boolean().optional(),
+  /** The app can sign out of it with the tool's own command. */
+  signOut: z.boolean().optional(),
+  /** A sign-in in the browser under way: its page, and the code to enter there when it takes one. */
+  signingIn: z.object({ url: z.string(), code: z.string().optional() }).optional(),
+  /** Why the last sign-in in the browser did not go through. */
+  signInError: z.string().optional(),
+  /** Its models the person keeps out of the model menu. */
+  hiddenModels: z.array(z.string()).optional(),
+});
+export type AcpAgentTool = z.infer<typeof AcpAgentTool>;
+
+/**
+ * A built-in agent as the settings list it, installed or not: `install` says how it is installed
+ * when it is not, `runs` when the app can install it itself.
+ */
+export const AcpAgentToolEntry = z.object({
+  id: z.string(),
+  name: z.string(),
+  hidden: z.boolean(),
+  tool: AcpAgentTool.nullable(),
+  install: z.object({ runs: z.boolean(), command: z.string() }).optional(),
+  installing: z.boolean().optional(),
+  installError: z.string().optional(),
+});
+export type AcpAgentToolEntry = z.infer<typeof AcpAgentToolEntry>;
+
+/**
+ * A sign-in started for a tool: whether a terminal or the browser opened for it, the command typed
+ * in a terminal, and for a sign-in in the browser its page and the code to enter there, if any.
+ */
+export const AcpAgentSignIn = z.object({
+  opened: z.boolean(),
+  command: z.string(),
+  url: z.string().optional(),
+  code: z.string().optional(),
+});
+export type AcpAgentSignIn = z.infer<typeof AcpAgentSignIn>;
+
+/** One model a coding agent offers, as it names it; `group` is the heading it lists it under. */
+export const AcpAgentModel = z.object({
+  value: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  group: z.string().nullable(),
+});
+export type AcpAgentModel = z.infer<typeof AcpAgentModel>;
+
+/**
+ * The models a coding agent offers, read from a session the server opens and closes for it:
+ * `none` when it offers no choice, `login` when it waits for the person to sign in to it, `failed`
+ * when it did not start. `current` is the model it starts with.
+ */
+export const AcpAgentModels = z.object({
+  state: z.enum(['ok', 'none', 'login', 'failed']),
+  version: z.string().nullable(),
+  current: z.string().nullable(),
+  models: z.array(AcpAgentModel),
+  detail: z.string().nullable(),
+});
+export type AcpAgentModels = z.infer<typeof AcpAgentModels>;
 
 /** How an agent from the registry is put on the computer. */
 export const ACP_INSTALL_KINDS = ['binary', 'npx', 'uvx'] as const;
@@ -64,6 +160,13 @@ export const AcpCatalogAgent = z.object({
   hasIcon: z.boolean(),
   /** The version added here, when one is. */
   addedVersion: z.string().optional(),
+  /**
+   * The agent is one of the built-in ones and its tool is on the computer already: bots can use it
+   * as it is, with nothing to add. Missing on older servers.
+   */
+  onComputer: z.boolean().optional(),
+  /** A built-in agent the person hid: bots are not offered it until it is shown again. */
+  hidden: z.boolean().optional(),
   /** What the last look for a newer version of an added agent found. */
   update: z
     .object({
@@ -308,6 +411,11 @@ export const Bot = z.object({
   memory: z.boolean(),
   /** Effort for this Claude bot; empty uses the setting for all bots. */
   effort: z.string(),
+  /**
+   * For a coding-agent bot, the model it asks its agent for, by the agent's own id for it; empty
+   * leaves the agent on its own default. Missing on older servers.
+   */
+  agentModel: z.string().optional(),
   /** Which tools the bot gets (see `ToolSelection`). */
   toolSelection: ToolSelection,
   /**
@@ -487,6 +595,8 @@ export const BotCreate = z.object({
   projectDir: z.string().max(1000).nullable().default(null),
   memory: z.boolean().default(true),
   effort: z.union([z.enum(['low', 'medium', 'high', 'xhigh', 'max']), z.literal('')]).default(''),
+  /** For a coding-agent bot, one of the models its agent offers; empty for the agent's own default. */
+  agentModel: z.string().trim().max(200).default(''),
   /** Which tools the bot gets; by default every tool its settings allow. */
   toolSelection: ToolSelection.default(ALL_TOOLS),
   /** The most the bot may spend in a day, in US dollars; 0 for no limit of its own. */

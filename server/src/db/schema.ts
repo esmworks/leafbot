@@ -130,6 +130,11 @@ export const bots = pgTable('bots', {
   memory: boolean('memory').notNull().default(true),
   /** How hard a Claude bot thinks; empty takes the server-wide setting. */
   effort: text('effort').notNull().default(''),
+  /**
+   * The model a coding-agent bot asks its agent for, by the agent's own id for it; empty leaves the
+   * agent on the model it starts with.
+   */
+  agentModel: text('agent_model').notNull().default(''),
   /** Which tools the bot gets (`ToolSelection`); null for every tool. */
   toolSelection: jsonb('tool_selection'),
   /**

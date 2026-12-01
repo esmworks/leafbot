@@ -159,7 +159,12 @@ export class BotService {
     if (patch.groupId) await this.getGroup(patch.groupId);
     if (patch.projectDir !== undefined && patch.projectDir !== before.projectDir)
       this.checkProjectDir(patch.projectDir);
-    const leaves = !!patch.engine && patch.engine !== before.engine;
+    // Another coding agent is another program, as foreign to the old one's sessions as another engine.
+    const leaves =
+      (!!patch.engine && patch.engine !== before.engine) ||
+      ((patch.engine ?? before.engine) === 'acp' &&
+        patch.model !== undefined &&
+        patch.model !== before.model);
     if (patch.backupAccounts !== undefined)
       patch = {
         ...patch,
@@ -177,6 +182,8 @@ export class BotService {
           ...patch,
           // An account belongs to one provider: a bot that moves to another engine starts on its default.
           ...(leaves && patch.account === undefined && { account: null }),
+          // One agent's name for a model means nothing to another.
+          ...(leaves && patch.agentModel === undefined && { agentModel: '' }),
           // Reviews start from when they were turned on: the conversations before are not read and billed.
           ...(patch.evaluation !== undefined &&
             evaluates(patch.evaluation) !== evaluates(before.evaluation) && {
@@ -213,7 +220,8 @@ export class BotService {
         // Only bots on another provider move to Claude, so none of them keeps a model there.
         await tx
           .update(schema.bots)
-          .set({ engine: target.engine, model: target.model, updatedAt: new Date() })
+          // The target is never a coding agent, so no agent's model goes with it.
+          .set({ engine: target.engine, model: target.model, agentModel: '', updatedAt: new Date() })
           .where(eq(schema.bots.id, bot.id));
       }
     });

@@ -71,6 +71,7 @@ import { readCodexWindows } from './chatgptPlan';
 import { SubscriptionService } from './subscriptions';
 import { ProviderKeyService } from './keys';
 import { AcpAgentService } from './acp-agents';
+import { AgentToolService } from './agent-tools';
 import { ModelCatalogService } from './model-catalog';
 import { ImageService } from './images';
 import { VideoService } from './videos';
@@ -127,6 +128,7 @@ export class Services {
   readonly keys: ProviderKeyService;
   readonly modelCatalog: ModelCatalogService;
   readonly acpAgents: AcpAgentService;
+  readonly agentTools: AgentToolService;
   readonly images: ImageService;
   readonly videos: VideoService;
   readonly tailscale: TailscaleService;
@@ -208,6 +210,7 @@ export class Services {
       ...this.keys.builtIn(),
       ...this.subscriptions.providers(),
     ]);
+    this.agentTools = new AgentToolService(ctx);
     this.acpAgents = new AcpAgentService(ctx, {
       // A turn running on an agent holds its program's files, so its bots' turns say when it is busy.
       busy: async (agentId) => {

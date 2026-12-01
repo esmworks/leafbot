@@ -1,6 +1,8 @@
 import { execFile, spawn } from 'node:child_process';
-import { access, constants } from 'node:fs/promises';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { createServer, type Server as HttpServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
@@ -28,10 +30,19 @@ import {
   CancelledNotificationSchema,
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { ACP_AGENTS, type AcpAgentId, type Effort } from '@leafbot/shared';
+import {
+  ACP_AGENTS,
+  type AcpAgentId,
+  type AcpAgentModel,
+  type AcpAgentModels,
+  type Effort,
+} from '@leafbot/shared';
 import { z } from 'zod';
 import { translator, type T } from '../i18n';
 import type { AddedCommand } from '../services/acp-agents';
+import { AGENT_TOOLS, knownDirs, ownBinDirs, which, withDirs } from './agent-tools';
+import { codexAgent, OUTDATED } from './codex-app';
+import { PI_EXTENSION_PATH, piAgent, writePiExtension } from './pi-rpc-app';
 import {
   resultImages,
   resultText,
@@ -62,10 +73,15 @@ import {
 /** How each agent's tool is started in its protocol mode. */
 export const ACP_COMMANDS: Record<AcpAgentId, { command: string; args: string[] }> = {
   gemini: { command: 'gemini', args: ['--acp'] },
-  codex: { command: 'codex-acp', args: [] },
+  // Codex's own app server, spoken to through `codexAgent`: no bridge program is needed.
+  codex: { command: 'codex', args: ['app-server'] },
   opencode: { command: 'opencode', args: ['acp'] },
   kimi: { command: 'kimi', args: ['acp'] },
+  // pi's own RPC mode, spoken to through `piAgent`, with the extension that asks before its steps.
+  pi: { command: 'pi', args: ['--mode', 'rpc', '-e', PI_EXTENSION_PATH] },
 };
+
+export { builtInOf } from '@leafbot/shared';
 
 /** Between these the shell prints its PATH, apart from whatever its start-up files print. */
 const PATH_MARK = '__LEAFBOT_PATH__';
@@ -86,36 +102,23 @@ export function shellPath(env: NodeJS.ProcessEnv = process.env): Promise<string>
       { timeout: 5000, env, encoding: 'utf8' },
       (_err, stdout) => {
         const found = String(stdout ?? '').split(PATH_MARK)[1];
+        const path = found ? withDirs(found, fallback.split(delimiter)) : fallback;
         resolve(
-          found
-            ? [...new Set([...found.split(delimiter), ...fallback.split(delimiter)])]
-                .filter(Boolean)
-                .join(delimiter)
-            : fallback,
+          withDirs(
+            path,
+            knownDirs().filter((d) => existsSync(d)),
+          ),
         );
       },
     ).stdin?.end();
   });
-  return shellPathOnce;
+  // The app's own copies come last, read each time: one installed later is found at once.
+  return shellPathOnce.then((path) => withDirs(path, ownBinDirs()));
 }
 
 /** Whether a command is found on a PATH, as the shell would find it. */
 export async function onPath(command: string, path: string): Promise<boolean> {
-  const candidates = isAbsolute(command)
-    ? [command]
-    : path
-        .split(delimiter)
-        .filter(Boolean)
-        .map((d) => join(d, command));
-  for (const c of candidates) {
-    try {
-      await access(c, constants.X_OK);
-      return true;
-    } catch {
-      // Not here.
-    }
-  }
-  return false;
+  return (await which(command, path)) !== null;
 }
 
 /** A started agent: where to talk to it, and how to end it. */
@@ -143,6 +146,10 @@ export interface AcpEngineOptions {
   startTimeoutMs?: number;
   /** How each agent's tool starts, where it differs from `ACP_COMMANDS`; for tests. */
   commands?: Partial<typeof ACP_COMMANDS>;
+  /** How long an agent has to list its models; `MODELS_TIMEOUT_MS` unless a test says. */
+  modelsTimeoutMs?: number;
+  /** Where pi keeps the sessions of the turns it runs; a folder of the system's temporary ones otherwise. */
+  piSessionDir?: string;
   version: string;
 }
 
@@ -194,10 +201,22 @@ export function agentEnv(env: NodeJS.ProcessEnv, agent?: string): NodeJS.Process
   return out;
 }
 
+/**
+ * Built-in agents whose tool speaks a protocol of its own, turned into the Agent Client Protocol in
+ * this process; the others speak it themselves.
+ */
+const ADAPTERS: Partial<
+  Record<string, (io: { stdin: Writable; stdout: Readable }, version: string) => AgentApp>
+> = {
+  codex: (io, version) => codexAgent(io, { version }),
+  pi: (io) => piAgent(io),
+};
+
 function startProcess(
   { command, args }: { command: string; args: string[] },
   cwd: string,
   env: NodeJS.ProcessEnv,
+  adapt?: (io: { stdin: Writable; stdout: Readable }) => AgentApp,
 ): AcpProcess {
   // A group of its own, so ending it also ends the commands it started.
   const child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
@@ -222,10 +241,12 @@ function startProcess(
   });
   exited.catch(() => {});
   return {
-    target: ndJsonStream(
-      Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
-      Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
-    ),
+    target: adapt
+      ? adapt({ stdin: child.stdin, stdout: child.stdout })
+      : ndJsonStream(
+          Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
+          Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
+        ),
     exited,
     close() {
       if (child.exitCode !== null || child.signalCode !== null) return;
@@ -328,6 +349,59 @@ export function thoughtLevel(
   if (!ranked.length) return null;
   const best = ranked.reduce((a, b) => (Math.abs(rank(b) - want) < Math.abs(rank(a) - want) ? b : a));
   return best.value === option.currentValue ? null : { configId: option.id, value: best.value };
+}
+
+/** An agent's choice of model among its session settings, when it offers one. */
+function modelOption(options: SessionConfigOption[]) {
+  const option = options.find((o) => o.category === 'model' && o.type === 'select');
+  return option && option.type === 'select' ? option : null;
+}
+
+/** The models an agent offers in its session settings, and the one the session stands on. */
+export function offeredModels(
+  options: SessionConfigOption[],
+): { current: string | null; models: AcpAgentModel[] } | null {
+  const option = modelOption(options);
+  if (!option) return null;
+  const models = option.options.flatMap((o): AcpAgentModel[] =>
+    'options' in o
+      ? o.options.map((m) => ({
+          value: m.value,
+          name: m.name,
+          description: m.description ?? null,
+          group: o.name,
+        }))
+      : [{ value: o.value, description: o.description ?? null, ...byProvider(o.name) }],
+  );
+  // Each heading's models together, headings in the order the agent first names them; models
+  // under no heading come first, where they cannot read as part of the heading above.
+  const order = [null, ...new Set(models.map((m) => m.group))];
+  models.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
+  return { current: option.currentValue ?? null, models };
+}
+
+/**
+ * An ungrouped model named `provider/Name`, as agents that reach many providers name them, listed
+ * under its provider by its own name; a long flat list of prefixed names is hard to scan.
+ */
+function byProvider(name: string): { name: string; group: string | null } {
+  const m = /^([^/\s]+)\/(.+)$/.exec(name);
+  return m ? { group: m[1]!, name: m[2]! } : { name, group: null };
+}
+
+/**
+ * The agent's model choice set to the bot's. Null when the session already stands there, and when
+ * the agent no longer offers that model: it then keeps its own rather than failing the turn.
+ */
+export function modelChoice(
+  options: SessionConfigOption[],
+  want: string,
+): { configId: string; value: string } | null {
+  const option = modelOption(options);
+  if (!option || option.currentValue === want) return null;
+  return offeredModels(options)!.models.some((m) => m.value === want)
+    ? { configId: option.id, value: want }
+    : null;
 }
 
 /** How often a tool call waiting on a card tells the agent it is still under way. */
@@ -469,6 +543,13 @@ export const CANCEL_GRACE_MS = 5000;
  */
 export const START_TIMEOUT_MS = 90_000;
 
+/** How long an agent has to start and list its models before the menu says it did not. */
+export const MODELS_TIMEOUT_MS = 30_000;
+/** How long a listing is kept: an agent's models change with its updates, not from one minute to the next. */
+const MODELS_KEEP_MS = 10 * 60_000;
+/** How long an agent waiting for a sign-in, or one that did not start, is left before asking again. */
+const MODELS_RETRY_MS = 15_000;
+
 const START_TIMEOUT = 'START_TIMEOUT';
 
 /** The agent says it needs its own login (the protocol's "auth required"). */
@@ -486,11 +567,121 @@ export class AcpEngine implements Engine {
     return own(this.opts.commands) ?? own(ACP_COMMANDS) ?? { command: agent, args: [] };
   }
 
+  /** An agent by id: one the person added, else a built-in one; none for an id that is neither. */
+  private async agentOf(id: string) {
+    const added = (await this.opts.added?.(id).catch(() => null)) ?? null;
+    const agent = added ? { id, name: added.name } : ACP_AGENTS.find((a) => a.id === id);
+    return { agent, added };
+  }
+
+  private async startAgent(agent: { id: string }, added: AddedCommand | null, cwd: string) {
+    if (this.opts.start) return this.opts.start(agent.id, cwd);
+    const env = this.opts.env ?? { ...process.env, PATH: await shellPath() };
+    const quiet = added ? undefined : AGENT_TOOLS[agent.id]?.quiet;
+    const adapter = added || this.opts.commands?.[agent.id as AcpAgentId] ? undefined : ADAPTERS[agent.id];
+    let command = this.command(agent.id, added);
+    if (adapter && agent.id === 'pi') {
+      await writePiExtension();
+      const dir = this.opts.piSessionDir ?? join(tmpdir(), 'leafbot-pi', 'sessions');
+      await mkdir(dir, { recursive: true });
+      command = { ...command, args: [...command.args, '--session-dir', dir] };
+    }
+    return startProcess(
+      command,
+      cwd,
+      { ...agentEnv(env, agent.id), ...quiet, ...added?.env },
+      adapter && ((io) => adapter(io, this.opts.version)),
+    );
+  }
+
+  private listings = new Map<
+    string,
+    { at: number; keep: number; done: boolean; result: Promise<AcpAgentModels> }
+  >();
+
+  /**
+   * The models an agent offers, for choosing one. Kept for a while, and one listing at a time per
+   * agent: each starts the agent's tool and opens a session of its own.
+   */
+  agentModels(id: string, refresh = false): Promise<AcpAgentModels> {
+    const kept = this.listings.get(id);
+    if (kept && (!kept.done || (!refresh && Date.now() - kept.at < kept.keep))) return kept.result;
+    const entry = {
+      at: Date.now(),
+      keep: MODELS_RETRY_MS,
+      done: false,
+      result: null as unknown as Promise<AcpAgentModels>,
+    };
+    entry.result = this.listModels(id).then((r) => {
+      Object.assign(entry, {
+        at: Date.now(),
+        done: true,
+        keep: r.state === 'ok' || r.state === 'none' ? MODELS_KEEP_MS : MODELS_RETRY_MS,
+      });
+      return r;
+    });
+    this.listings.set(id, entry);
+    return entry.result;
+  }
+
+  private async listModels(id: string): Promise<AcpAgentModels> {
+    const answer = (state: AcpAgentModels['state'], over: Partial<AcpAgentModels> = {}): AcpAgentModels => ({
+      state,
+      version: null,
+      current: null,
+      models: [],
+      detail: null,
+      ...over,
+    });
+    const { agent, added } = await this.agentOf(id);
+    if (!agent) return answer('failed');
+    // A folder of its own, so the session it opens to read the list touches no project.
+    const cwd = join(tmpdir(), 'leafbot-agent-models');
+    let proc: AcpProcess;
+    try {
+      await mkdir(cwd, { recursive: true });
+      proc = await this.startAgent(agent, added, cwd);
+    } catch (err) {
+      return answer('failed', { detail: (err as Error).message.slice(0, 300) });
+    }
+    let version: string | null = null;
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('timeout')), this.opts.modelsTimeoutMs ?? MODELS_TIMEOUT_MS);
+      timer.unref();
+    });
+    const app = acpClient({ name: 'leafbot' })
+      .onRequest('session/request_permission', () => ({ outcome: { outcome: 'cancelled' } }))
+      .onNotification('session/update', () => {});
+    try {
+      return await Promise.race([
+        app.connectWith(proc.target, async (peer) => {
+          const init = await peer.request('initialize', {
+            protocolVersion: PROTOCOL_VERSION,
+            clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+            clientInfo: { name: 'leafbot', version: this.opts.version },
+          });
+          version = init.agentInfo?.version || null;
+          const created = await peer.request('session/new', { cwd, mcpServers: [] });
+          const offered = offeredModels(created.configOptions ?? []);
+          return offered ? answer('ok', { version, ...offered }) : answer('none', { version });
+        }),
+        proc.exited,
+        timeout,
+      ]);
+    } catch (err) {
+      const e = err as Error & { code?: unknown };
+      if (e.code === AUTH_REQUIRED) return answer('login', { version });
+      return answer('failed', { version, detail: e.message.slice(0, 300) });
+    } finally {
+      clearTimeout(timer);
+      proc.close();
+    }
+  }
+
   async run(req: TurnRequest): Promise<TurnOutcome> {
     const t = translator(req.locale);
-    const added = await this.opts.added?.(req.model).catch(() => null);
-    const builtIn = ACP_AGENTS.find((a) => a.id === req.model);
-    const agent = added ? { id: req.model, name: added.name } : builtIn;
+    const { agent, added } = await this.agentOf(req.model);
     type Failed = Extract<TurnOutcome, { ok: false }>;
     const fail = (message: string, extra: Partial<Failed> = {}): Failed => ({
       ok: false,
@@ -506,13 +697,7 @@ export class AcpEngine implements Engine {
 
     let proc: AcpProcess;
     try {
-      const env = this.opts.env ?? { ...process.env, PATH: await shellPath() };
-      proc = this.opts.start
-        ? this.opts.start(agent.id, req.sandbox.cwd)
-        : startProcess(this.command(agent.id, added ?? null), req.sandbox.cwd, {
-            ...agentEnv(env, agent.id),
-            ...added?.env,
-          });
+      proc = await this.startAgent(agent, added, req.sandbox.cwd);
     } catch (err) {
       return fail(t('engine.acpMissing', { agent: agent.name, detail: (err as Error).message }));
     }
@@ -655,6 +840,23 @@ export class AcpEngine implements Engine {
       live = true;
       startDone();
       const sid = sessionId!;
+      // The model first: what thinking levels there are can depend on it.
+      const pick = req.agentModel ? modelChoice(options, req.agentModel) : null;
+      if (req.agentModel && !pick && offeredModels(options)?.current !== req.agentModel)
+        console.warn(`${agent.name} does not offer ${req.agentModel}; it stays on its own model`);
+      if (pick) {
+        options = await peer
+          .request('session/set_config_option', {
+            sessionId: sid,
+            configId: pick.configId,
+            value: pick.value,
+          })
+          .then((r) => (r.configOptions?.length ? r.configOptions : options))
+          .catch((err: unknown) => {
+            console.warn(`${agent.name} kept its model: ${String(err)}`);
+            return options;
+          });
+      }
       const level = req.effort && thoughtLevel(options, req.effort);
       if (level) {
         await peer
@@ -716,7 +918,10 @@ export class AcpEngine implements Engine {
           }),
         );
       // Not `auth`: that is Claude's own login, which this says nothing about.
-      if (e.code === AUTH_REQUIRED) return fail(t('engine.acpLogin', { agent: agent.name }));
+      // Only a built-in agent's tool gets a "Sign in" button where its model is picked.
+      if (e.code === AUTH_REQUIRED)
+        return fail(t(added ? 'engine.acpLoginByHand' : 'engine.acpLogin', { agent: agent.name }));
+      if (e.code === OUTDATED) return fail(t('engine.acpOutdated', { agent: agent.name }));
       if (req.signal.aborted)
         return { ok: false, kind: 'interrupted', message: t('engine.stopped'), text, sessionId };
       if (e.code === START_TIMEOUT) return fail(t('engine.acpStartTimeout', { agent: agent.name }));

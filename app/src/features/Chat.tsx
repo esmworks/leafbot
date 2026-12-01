@@ -117,6 +117,7 @@ import { ActionLogDialog } from './ActionLog';
 import { ComputerButton } from './Computer';
 import { EmojiButton } from '@/components/EmojiPicker';
 import { PlanMeter } from './PlanMeter';
+import { EngineSwitch } from './EngineSwitch';
 import { cn } from '@/lib/utils';
 import { useFitHeight } from '@/lib/fitHeight';
 import {
@@ -707,6 +708,7 @@ function Header({
           {/* The ChatGPT windows are read from the Codex tool's own sign-in, which is the account a
               Codex bot runs on; a bot on the server's ChatGPT sign-in may be on another account. */}
           {bot.engine === 'acp' && bot.model === 'codex' && <PlanMeter provider="chatgpt" />}
+          <EngineSwitch bot={bot} />
           <Tooltip>
             <TooltipTrigger asChild>
               <Button

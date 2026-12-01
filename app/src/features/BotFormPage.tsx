@@ -9,6 +9,7 @@ import {
   shownMode,
   selectorLines,
   ToolSelection,
+  type AcpAgentModels,
   type Bot,
   type Group,
   type Effort,
@@ -562,6 +563,8 @@ function BotForm({
           </Field>
           <ModelPicker
             value={v}
+            // The agent's model stays only while the bot stays on the same agent; saving clears it otherwise.
+            agentModel={bot?.engine === v.engine && bot.model === v.model ? (bot.agentModel ?? '') : ''}
             error={err.model?.message}
             onChange={(patch) => {
               for (const [k, val] of Object.entries(patch)) {
@@ -830,10 +833,13 @@ function useModelEfforts(v: Pick<Form, 'engine' | 'provider' | 'model'>): Effort
  */
 function ModelPicker({
   value,
+  agentModel = '',
   error,
   onChange,
 }: {
   value: Pick<Form, 'engine' | 'provider' | 'model'>;
+  /** For a coding-agent bot, the model chosen for it in the chat's model menu; empty for the agent's own. */
+  agentModel?: string;
   error?: string;
   onChange(patch: Partial<Pick<Form, 'engine' | 'provider' | 'model'>>): void;
 }) {
@@ -854,6 +860,11 @@ function ModelPicker({
   const acp = value.engine === 'acp';
   const agent = acp ? agents.find((a) => a.id === value.model) : undefined;
   const agentName = agent?.name ?? value.model;
+  const qc = useQueryClient();
+  // The model's name, when the chat's menu has read the agent's models; its id otherwise.
+  const agentModelName =
+    qc.getQueryData<AcpAgentModels>(['acp-models', value.model])?.models.find((m) => m.value === agentModel)
+      ?.name ?? agentModel;
   // The bot's own provider stays listed after its key is gone, with the warning below.
   const connections = providers.filter((p) => p.configured || (pi && p.id === value.provider));
   const keyMissing =
@@ -928,7 +939,11 @@ function ModelPicker({
       </Field>
       {acp ? (
         <Field label={t('bot.model')} error={error}>
-          <p className="pt-2 text-sm text-muted-foreground">{t('bot.acpModel', { name: agentName })}</p>
+          <p className="pt-2 text-sm text-muted-foreground">
+            {agentModel
+              ? t('bot.acpModelChosen', { model: agentModelName })
+              : t('bot.acpModelDefault', { name: agentName })}
+          </p>
           {agent && !agent.installed && (
             <p className="text-xs text-amber-500">{t('bot.acpMissing', { name: agentName })}</p>
           )}

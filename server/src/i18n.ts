@@ -728,7 +728,11 @@ const tr = {
   'engine.acpMissing':
     '{agent} bu bilgisayarda kurulu değil ya da başlatılamadı ({detail}). Kurup bir kez kendi başına açarak giriş yapın.',
   'engine.acpLogin':
+    '{agent} giriş istiyor. Modelini seçtiğiniz yerde “Giriş yap”a basın, sonra yeniden deneyin.',
+  'engine.acpLoginByHand':
     '{agent} giriş istiyor. Bu bilgisayarda bir kez kendi başına açıp giriş yapın, sonra yeniden deneyin.',
+  'engine.acpOutdated':
+    "{agent} bu sürümüyle Leaf Bot'un istediklerini bilmiyor. Modeli seçtiğiniz yerden güncelleyip yeniden deneyin.",
   'engine.acpFailed': '{agent} bir hatayla durdu: {detail}',
   'engine.acpRefused': '{agent} bu isteği yapmayı reddetti.',
   'engine.acpStartTimeout': '{agent} zamanında başlamadı; tur durduruldu.',
@@ -743,6 +747,11 @@ const tr = {
     'ACP ajan kayıt defterine ulaşılamadı ve bilgisayarda saklanmış bir kopyası yok. İnternet bağlantısını kontrol edip yeniden deneyin.',
   'acpAgent.updatesOff': 'Bu sunucuda kayıt defterine erişim kapalı; ajanların güncellemesi denetlenmiyor.',
   'acpAgent.busy': 'Başka bir ajan kuruluyor ya da kaldırılıyor; bitmesini bekleyin.',
+  'acpAgent.updateByHand': 'Bu aracı uygulama güncelleyemiyor; gösterilen komutu terminalde çalıştırın.',
+  'agentTools.cannotInstall': 'Bu ajanı Leaf Bot kendisi kuramıyor; kendi kurulum yönergesiyle kurun.',
+  'agentTools.noNpm':
+    'Kurmak için bu bilgisayarda Node.js (npm) gerekiyor. nodejs.org adresinden kurup yeniden deneyin.',
+  'agentTools.signOutFailed': 'Çıkış yapılamadı: {detail}',
   'acpAgent.notListed': '"{agent}" kayıt defterinde yok ya da bu bilgisayarda çalışmıyor.',
   'acpAgent.needsTool': 'Bu ajanı kurmak için bu bilgisayarda {tool} gerekiyor.',
   'acpAgent.current': '{agent} zaten kayıt defterindeki güncel sürümde.',
@@ -3745,7 +3754,11 @@ const en: Catalog<ServerKey> = {
   'engine.acpMissing':
     '{agent} is not installed on this computer or could not start ({detail}). Install it and open it once on its own to sign in.',
   'engine.acpLogin':
+    '{agent} wants you to sign in. Press “Sign in” where you pick its model, then try again.',
+  'engine.acpLoginByHand':
     '{agent} wants you to sign in. Open it once on its own on this computer, sign in, then try again.',
+  'engine.acpOutdated':
+    '{agent} is too old for what Leaf Bot asks of it. Update it where you pick its model, then try again.',
   'engine.acpFailed': '{agent} stopped with an error: {detail}',
   'engine.acpRefused': '{agent} refused to do this.',
   'engine.acpStartTimeout': '{agent} did not start in time; the turn was stopped.',
@@ -3761,6 +3774,12 @@ const en: Catalog<ServerKey> = {
   'acpAgent.updatesOff':
     'Access to the registry is off on this server, so agents are not checked for updates.',
   'acpAgent.busy': 'Another agent is being installed or removed; wait for it to finish.',
+  'acpAgent.updateByHand': 'The app cannot update this tool; run the command shown in a terminal.',
+  'agentTools.cannotInstall':
+    'Leaf Bot cannot install this agent itself; install it as its own instructions say.',
+  'agentTools.noNpm':
+    'Installing it needs Node.js (npm) on this computer. Install it from nodejs.org, then try again.',
+  'agentTools.signOutFailed': 'Could not sign out: {detail}',
   'acpAgent.notListed': '"{agent}" is not in the registry or does not run on this computer.',
   'acpAgent.needsTool': 'Installing this agent needs {tool} on this computer.',
   'acpAgent.current': "{agent} is already at the registry's current version.",
