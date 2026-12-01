@@ -128,6 +128,35 @@ describe('xdotoolArgs', () => {
       '2',
     ]);
   });
+  it('click: holds modifiers down around the click and lets go after', () => {
+    expect(args({ type: 'click', x: 1, y: 2, modifiers: ['shift', 'ctrl'] })).toEqual([
+      'keydown',
+      'shift',
+      'keydown',
+      'ctrl',
+      'mousemove',
+      '1',
+      '2',
+      'click',
+      '--repeat',
+      '1',
+      '1',
+      'keyup',
+      'shift',
+      'keyup',
+      'ctrl',
+    ]);
+  });
+  it('drag: holds modifiers for the whole drag, each once', () => {
+    const a = args({ type: 'drag', from: { x: 1, y: 2 }, to: { x: 3, y: 4 }, modifiers: ['shift', 'shift'] });
+    expect(a.slice(0, 2)).toEqual(['keydown', 'shift']);
+    expect(a.slice(-2)).toEqual(['keyup', 'shift']);
+    expect(a.filter((x) => x === 'keydown')).toHaveLength(1);
+    expect(a).toContain('mouseup');
+  });
+  it('rejects a modifier that is not a plain key name', () => {
+    expect(() => args({ type: 'click', x: 1, y: 2, modifiers: ['shift; rm'] })).toThrow();
+  });
   it('move', () => {
     expect(args({ type: 'move', x: 5, y: 6 })).toEqual(['mousemove', '5', '6']);
   });

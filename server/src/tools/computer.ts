@@ -1,5 +1,5 @@
 import { stuckResult, type ScreenWatch } from '../computer/screen-watch';
-import { DESKTOP_SIZE, type Bot, type DesktopAction } from '@leafbot/shared';
+import { DESKTOP_MODIFIERS, DESKTOP_SIZE, type Bot, type DesktopAction } from '@leafbot/shared';
 import { z } from 'zod';
 import { ComputerError, type ComputerClient } from '../computer/client';
 import type { ComputerService } from '../computer/service';
@@ -18,6 +18,13 @@ const y = z
   .int()
   .min(0)
   .max(DESKTOP_SIZE.height - 1);
+const modifiers = z
+  .array(z.enum(DESKTOP_MODIFIERS))
+  .max(4)
+  .optional()
+  .describe(
+    'keys held during the action: shift, ctrl, alt, super (Cmd); e.g. ["shift"] to extend a selection',
+  );
 const sends = z
   .boolean()
   .default(false)
@@ -149,9 +156,11 @@ export function computerTools(opts: {
         y,
         button: z.enum(['left', 'right', 'middle']).default('left'),
         count: z.number().int().min(1).max(3).default(1),
+        modifiers,
         sends,
       },
-      async (a) => act({ type: 'click', x: a.x, y: a.y, button: a.button, count: a.count }),
+      async (a) =>
+        act({ type: 'click', x: a.x, y: a.y, button: a.button, count: a.count, modifiers: a.modifiers }),
       'internal',
       touch,
     ),
@@ -191,8 +200,14 @@ export function computerTools(opts: {
     ),
     def(
       'computer_drag',
-      { from_x: x, from_y: y, to_x: x, to_y: y },
-      async (a) => act({ type: 'drag', from: { x: a.from_x, y: a.from_y }, to: { x: a.to_x, y: a.to_y } }),
+      { from_x: x, from_y: y, to_x: x, to_y: y, modifiers },
+      async (a) =>
+        act({
+          type: 'drag',
+          from: { x: a.from_x, y: a.from_y },
+          to: { x: a.to_x, y: a.to_y },
+          modifiers: a.modifiers,
+        }),
       'internal',
       touch,
     ),

@@ -148,6 +148,16 @@ export class CdpDecoder {
 const SCROLL_BUTTON = { up: '4', down: '5', left: '6', right: '7' } as const;
 const MOUSE_BUTTON = { left: '1', middle: '2', right: '3' } as const;
 
+/** The X key a modifier name holds down; `super` is the Cmd key of a Mac keyboard. */
+const MODIFIER_KEY = { shift: 'shift', ctrl: 'ctrl', alt: 'alt', super: 'super' } as const;
+
+/** Holds the modifiers down around `steps`: keydown first, keyup after, each key once. */
+function withModifiers(mods: readonly (keyof typeof MODIFIER_KEY)[] | undefined, steps: string[]): string[] {
+  const keys = [...new Set(mods ?? [])].map((m) => MODIFIER_KEY[m]);
+  if (!keys.length) return steps;
+  return [...keys.flatMap((k) => ['keydown', k]), ...steps, ...keys.flatMap((k) => ['keyup', k])];
+}
+
 /**
  * The xdotool argument list (chained commands) for one action. Always passed to execFile as an
  * array, never through a shell. Takes the parsed action, so defaults are already filled in.
@@ -156,11 +166,19 @@ export function xdotoolArgs(a: ParsedAction): string[] {
   const s = String;
   switch (a.type) {
     case 'click':
-      return ['mousemove', s(a.x), s(a.y), 'click', '--repeat', s(a.count), MOUSE_BUTTON[a.button]];
+      return withModifiers(a.modifiers, [
+        'mousemove',
+        s(a.x),
+        s(a.y),
+        'click',
+        '--repeat',
+        s(a.count),
+        MOUSE_BUTTON[a.button],
+      ]);
     case 'move':
       return ['mousemove', s(a.x), s(a.y)];
     case 'drag':
-      return [
+      return withModifiers(a.modifiers, [
         'mousemove',
         s(a.from.x),
         s(a.from.y),
@@ -171,7 +189,7 @@ export function xdotoolArgs(a: ParsedAction): string[] {
         s(a.to.y),
         'mouseup',
         '1',
-      ];
+      ]);
     case 'type':
       return ['type', '--delay', '12', '--', a.text];
     case 'key':
