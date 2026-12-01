@@ -11,6 +11,10 @@ web-build/
 # The Expo account and project the app is released from; app.config.ts reads them
 app.local.json
 
+# The Firebase project Android notices go through belongs to whoever releases the app, like app.local.json;
+# an EAS build gets it from the GOOGLE_SERVICES_JSON file variable instead
+google-services.json
+
 # Signing material
 *.jks
 *.p8
