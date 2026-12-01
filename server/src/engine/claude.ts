@@ -19,6 +19,7 @@ import { failureStreak } from './failures';
 import { fitResult } from './fit-image';
 import { gatePrompt, parseGate } from './gate';
 import { LoadedTools } from './loaded-tools';
+import { joinPaths, loginPath } from './login-path';
 import { startSandboxProxy } from './sandbox-proxy';
 import {
   announcesAction,
@@ -538,6 +539,11 @@ export class ClaudeEngine implements Engine {
     const options: Options = {
       ...base,
       ...sandboxed,
+      // Out of the sandbox the commands find what the owner's terminal finds: the server, started
+      // from the Dock, has only the system folders and a few known ones.
+      ...(req.shell === 'host' && {
+        env: { ...base.env, PATH: joinPaths(await loginPath(), base.env?.PATH) },
+      }),
       settings: sessionSettings(sandboxed.settings as Record<string, unknown>, req),
       ...(req.model ? { model: req.model } : {}),
       ...(req.effort ? { effort: req.effort } : {}),

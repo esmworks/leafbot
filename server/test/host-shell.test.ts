@@ -1,12 +1,24 @@
 import type { Approval, Message, Thread } from '@leafbot/shared';
 import { afterEach, describe, expect, it } from 'vitest';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { sandboxOptions } from '../src/engine/claude';
+import { joinPaths, loginPath } from '../src/engine/login-path';
+import { hostFetches, hostSecret } from '../src/runtime/host-shell';
 import { testServer, waitFor, type TestServer } from './helpers';
 
 describe('sandbox dışı komutlar', () => {
+  // Set by the tests that start a server; the others leave it unset.
   let t: TestServer;
+  let started = false;
+  const start = async (o?: Parameters<typeof testServer>[0]) => {
+    t = await testServer(o);
+    started = true;
+  };
   afterEach(async () => {
-    await t?.dispose();
+    if (started) await t.dispose();
+    started = false;
   });
 
   const main = async (botId: string) => (await t.api<Thread>('GET', `/api/bots/${botId}/main-thread`)).body;
@@ -28,7 +40,7 @@ describe('sandbox dışı komutlar', () => {
   });
 
   it("sahibin kendi işinde bilgisayarın kabuğunu verir, bot'a bunu söyler", async () => {
-    t = await testServer();
+    await start();
     const bot = await t.bot({ permissionMode: 'auto', hostShell: true });
     expect(bot.hostShell).toBe(true);
     await t.send((await main(bot.id)).id, 'merhaba');
@@ -44,7 +56,7 @@ describe('sandbox dışı komutlar', () => {
   });
 
   it('dış metin okunduktan sonra komut kartla sorulur; sahibin kuralı yine geçirir', async () => {
-    t = await testServer();
+    await start();
     const bot = await t.bot({ permissionMode: 'auto', hostShell: true });
     const thread = await main(bot.id);
     const bash = (command: string) => `[izin:Bash ${JSON.stringify({ command })}]`;
@@ -76,7 +88,7 @@ describe('sandbox dışı komutlar', () => {
   });
 
   it('anahtar yerine dokunan komut kurala rağmen her seferinde sorar, "her zaman izin ver" sunmaz', async () => {
-    t = await testServer();
+    await start();
     const bot = await t.bot({ permissionMode: 'auto', hostShell: true });
     const thread = await main(bot.id);
     expect(
@@ -94,7 +106,7 @@ describe('sandbox dışı komutlar', () => {
   });
 
   it('başka birinin işinde sandbox kalır; ayarı yalnızca sahip açar', async () => {
-    t = await testServer();
+    await start();
     const bot = await t.bot({ permissionMode: 'auto', hostShell: true });
     const member = await t.person('ayse');
     expect((await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'edit', people: {} })).status).toBe(
@@ -118,8 +130,69 @@ describe('sandbox dışı komutlar', () => {
     expect((await member.api('POST', '/api/bots', { name: 'Yeni', hostShell: true })).status).toBe(403);
   });
 
+  it('token döken ve sunucunun klasörünü adlandıran komutu anahtar yeri sayar', () => {
+    expect(hostSecret('gh auth token', [])).toBe('token');
+    expect(hostSecret('printenv', [])).toBe('token');
+    expect(hostSecret('cd x && env | sort', [])).toBe('token');
+    expect(hostSecret('env NODE_ENV=test pnpm build', [])).toBeNull();
+    expect(hostSecret('cat ~/.config/gh/hosts.yml', [])).toBe('.config');
+    expect(hostSecret('ls "/v/Leaf Bot/data"', ['/v/Leaf Bot'])).toBe('Leaf Bot');
+    expect(hostSecret('gh pr list', ['/v/Leaf Bot'])).toBeNull();
+  });
+
+  it('bir hizmetten veri getiren komutu dış metin sayar, yereldekini saymaz', () => {
+    for (const c of ['gh pr list', 'aws s3 ls', 'git pull', 'curl https://x.dev', 'kubectl get pods'])
+      expect(hostFetches(c)).toBe(true);
+    for (const c of ['git status', 'ls -la', 'pnpm test', 'docker ps']) expect(hostFetches(c)).toBe(false);
+  });
+
+  it('giriş kabuğunun PATH’ini ayarların yazdıklarından ayırır; takılan kabuğu bekleyip bırakır', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'leafbot-loginpath-'));
+    try {
+      const noisy = join(dir, 'noisy.sh');
+      writeFileSync(noisy, '#!/bin/sh\necho "hoş geldin"\nPATH=/opt/kendi/bin:$PATH\neval "$2"\necho son\n');
+      chmodSync(noisy, 0o755);
+      expect(await loginPath({ shell: noisy })).toMatch(/^\/opt\/kendi\/bin:/);
+      const stuck = join(dir, 'stuck.sh');
+      writeFileSync(stuck, '#!/bin/sh\nsleep 30\n');
+      chmodSync(stuck, 0o755);
+      expect(await loginPath({ shell: stuck, waitMs: 300 })).toBeNull();
+      expect(await loginPath({ shell: noisy, platform: 'win32' })).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(joinPaths('/a:/b', '/b:/c')).toBe('/a:/b:/c');
+    expect(joinPaths(null, '/c')).toBe('/c');
+  });
+
+  it('internet kapalı bot sandbox’ta kalır', async () => {
+    await start();
+    const bot = await t.bot({ permissionMode: 'auto', hostShell: true, internet: false });
+    await t.send((await main(bot.id)).id, 'merhaba');
+    await t.services.turns.idle();
+    expect(last().shell).toBe('sandbox');
+  });
+
+  it('bir hizmetten veri getiren komuttan sonra sıradaki komut sorulur; token komutu hep sorulur', async () => {
+    await start();
+    const bot = await t.bot({ permissionMode: 'auto', hostShell: true });
+    const thread = await main(bot.id);
+    const bash = (command: string) => `[izin:Bash ${JSON.stringify({ command })}]`;
+    await t.send(thread.id, `${bash('gh issue view 7')} ${bash('git status')}`);
+    const card = await waitFor(async () => (await pending())[0]);
+    expect(card.input).toMatchObject({ command: 'git status' });
+    await t.api('POST', `/api/approvals/${card.id}`, { decision: 'deny' });
+    await t.services.turns.idle();
+
+    await t.send(thread.id, bash('gh auth token'));
+    const token = await waitFor(async () => (await pending())[0]);
+    expect(token.input).toMatchObject({ command: 'gh auth token' });
+    await t.api('POST', `/api/approvals/${token.id}`, { decision: 'deny' });
+    await t.services.turns.idle();
+  });
+
   it('sunucu kişinin bilgisayarında değilse açılmaz', async () => {
-    t = await testServer({ onUserComputer: false });
+    await start({ onUserComputer: false });
     const r = await t.api('POST', '/api/bots', { name: 'Uzak', hostShell: true });
     expect(r.status).toBe(400);
   });

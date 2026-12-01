@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
 import { Readable } from 'node:stream';
 import {
   describeAction,
@@ -18,7 +19,6 @@ import {
   PERSON_COMPUTER,
   PERSON_PHONE,
 } from '@leafbot/shared';
-import { secretPlace } from '@leafbot/shared/mac';
 import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { schema } from '../db';
@@ -55,6 +55,7 @@ import type { PlanItem } from '../engine/types';
 import { isUniqueViolation, newId, readableError, truncate } from '../util';
 import { submitsOnMac } from '../computer/person';
 import { refusingEngine } from '../engine/acp';
+import { hostFetches, hostSecret as hostSecretOf } from './host-shell';
 import { markedOutside, outsideRead, outsideSource, resembledSite } from './outside';
 import { worthReview } from '../services/reviewer';
 import { MAX_SOURCES } from '../services/canary';
@@ -1686,9 +1687,11 @@ export class TurnManager {
     const canaryToken = this.services.canary.token(bot.id);
     // The owner let this bot's commands out of the sandbox onto their computer: only in their own
     // work there, never a guest's, a team's or a contact's, nor a rehearsal or a bot that may only
-    // read. A coding agent runs its own commands and is not changed by it.
+    // read. A coding agent runs its own commands and is not changed by it. A bot kept off the
+    // internet keeps its sandbox: out of it nothing could hold its commands to that.
     const hostShell =
       !!bot.hostShell &&
+      bot.internet &&
       this.ctx.config.onUserComputer &&
       own === OWNER_ID &&
       !turn.guest &&
@@ -1993,6 +1996,14 @@ export class TurnManager {
     // for an `ls` or a short script kept it up for nothing. The desktop's run_command stays for
     // what only it has (its programs, git to GitHub with the team's key). Where the sandbox cannot
     // start here, a bot with a desktop runs every command there instead, as it has no other shell.
+    // The server's own folders, which the sandbox keeps from every command: its data and the Claude
+    // login (the default one too, which holds every conversation's session).
+    const ownFolders = [
+      this.ctx.config.dataDir,
+      process.env.CLAUDE_CONFIG_DIR ?? '',
+      join(homedir(), '.claude'),
+      '~/.claude',
+    ].filter(Boolean);
     const shell: 'computer' | 'sandbox' | 'host' = hostShell
       ? 'host'
       : this.ctx.computer && !bot.projectDir && bot.internet && this.ctx.shellUnavailable?.()
@@ -2047,7 +2058,7 @@ export class TurnManager {
         shell === 'host' &&
         ask.toolName === 'Bash' &&
         typeof ask.input.command === 'string' &&
-        !!secretPlace(ask.input.command);
+        !!hostSecretOf(ask.input.command, ownFolders);
       // The person's own Mac: the first look or touch in a turn asks at every level, with no "always
       // allow", since a bot sees whatever is on their screen and acts with their rights. Once they
       // said yes, looking, moving and plain typing go on in this piece of work without another
@@ -2671,6 +2682,18 @@ export class TurnManager {
           if (answer.behavior === 'allow' && WEB_READS.includes(ask.toolName)) {
             const host = ask.toolName === 'WebSearch' ? '' : urlHost(ask.input.url ?? ask.input.host);
             noteSource(host ? `${t('outside.trigger.web')}: ${host}` : t('outside.trigger.web'));
+            await readOutside('web');
+          }
+          // So does a command out of the sandbox that fetches something: no proxy of the turn's own
+          // sees the hosts it reaches, so the command's words decide.
+          else if (
+            answer.behavior === 'allow' &&
+            shell === 'host' &&
+            ask.toolName === 'Bash' &&
+            typeof ask.input.command === 'string' &&
+            hostFetches(ask.input.command)
+          ) {
+            noteSource(t('outside.trigger.web'));
             await readOutside('web');
           }
           if (

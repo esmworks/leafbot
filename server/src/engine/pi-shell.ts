@@ -45,7 +45,15 @@ const KEPT_ENV = ['PATH', 'LANG', 'LC_ALL', 'TZ', 'USER', 'LOGNAME', 'SHELL', 'E
  * (their PATH, version managers, tokens they export), as their own terminal would. Nothing of the
  * server's own environment goes along: its keys and settings stay with it.
  */
-const HOST_ENV = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR', 'PATH'];
+const HOST_ENV = [
+  ...['HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR', 'PATH'],
+  // Windows starts PowerShell without a profile, so nothing fills these in there; without them
+  // it cannot find itself, the user's folders or which files run.
+  ...['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'PSModulePath', 'TEMP', 'TMP'],
+  ...['USERPROFILE', 'USERNAME', 'USERDOMAIN', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA'],
+  ...['ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'CommonProgramFiles', 'COMPUTERNAME', 'OS'],
+  ...['PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS'],
+];
 
 /**
  * The person's own shell as their terminal opens it, login and interactive, so the programs their
