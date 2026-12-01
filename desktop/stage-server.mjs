@@ -15,11 +15,21 @@ const dist = join(root, 'server', 'dist', 'index.mjs');
 if (!existsSync(dist)) throw new Error('Önce sunucuyu derleyin: pnpm --filter @leafbot/server build');
 
 rmSync(out, { recursive: true, force: true });
-execFileSync('pnpm', ['--filter', '@leafbot/server', 'deploy', '--prod', '--legacy', out], {
-  cwd: root,
-  stdio: 'inherit',
-  shell,
-});
+// A flat node_modules of real folders, as npm lays it out, rather than pnpm's store of links. Read
+// through its links, the linked folder holds some 64,000 files and 1.9 GB against 13,000 files and
+// 570 MB laid out flat, and a copy that follows links gets all of them: the Windows installer built
+// from it was twice the size of the macOS disk image and took many minutes to write its files. Worse,
+// a package copied out of its link no longer finds the dependencies pnpm keeps beside it (ssh2 could
+// not load asn1), so the installed server did not start; laid out flat they sit at the top.
+execFileSync(
+  'pnpm',
+  ['--filter', '@leafbot/server', 'deploy', '--prod', '--legacy', '--config.node-linker=hoisted', out],
+  {
+    cwd: root,
+    stdio: 'inherit',
+    shell,
+  },
+);
 // `deploy --prod` records the workspace install as production-only, after which pnpm wants
 // to reinstall before every script. A frozen offline install puts the record back.
 execFileSync('pnpm', ['install', '--frozen-lockfile', '--offline'], { cwd: root, stdio: 'inherit', shell });
