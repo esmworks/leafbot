@@ -3188,6 +3188,8 @@ export const tr = {
   'profile.about': 'Kendinizden bahsedin',
   'profile.aboutPlaceholder': 'Çalışma saatleriniz, tercihleriniz, sık kullandığınız araçlar…',
   'profile.aboutHint': 'Bütün botlar bunu okur. Şifre ya da gizli bilgi yazmayın.',
+  'profile.account.email': 'E-posta',
+  'profile.account.emailHint': 'Leaf Bot hesabınızda bu adresle oturum açtınız.',
   'profile.oldServer':
     'Bağlı sunucu profil bilgilerini saklamıyor; yalnızca adınız kaydedilir. Sunucuyu güncelleyin.',
   'profile.open': 'Profil',

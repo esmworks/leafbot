@@ -318,12 +318,26 @@ export function BotsApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start]);
 
+  // The account's address, for the profile settings to show who is signed in. Read again each time a
+  // server opens, so signing in as someone else from the menu bar shows the new address.
+  const [accountEmail, setAccountEmail] = useState<string | null>(null);
+  const opened = view.at === 'open';
+  useEffect(() => {
+    if (!opened) return;
+    let live = true;
+    void account.email().then((e) => live && setAccountEmail(e));
+    return () => {
+      live = false;
+    };
+  }, [opened]);
+
   // In the desktop app the person may sign in or out from the menu bar: the page starts again.
   useEffect(
     () =>
       desktopAccount?.onChange(() => {
         // Signed in or out: what was pinned for the account before is not carried to the next one.
         void pins.forgetAccount(DESKTOP_SCOPE);
+        setAccountEmail(null);
         attempt.current++;
         leave();
         setView({ at: 'checking' });
@@ -436,10 +450,11 @@ export function BotsApp() {
         },
         add: addServer,
         refresh: refreshNow,
+        email: accountEmail,
       },
     });
     return () => useServerHost.setState({ host: null });
-  }, [openNow, open, leave, refreshNow]);
+  }, [openNow, open, leave, refreshNow, accountEmail]);
 
   // A link to this computer's server while the page shows another one: the page moves to it, and the
   // app there takes the link when it starts.

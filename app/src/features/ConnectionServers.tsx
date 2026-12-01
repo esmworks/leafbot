@@ -166,23 +166,31 @@ function AccountCards() {
  * website the page has no account sign-out it can call, so there is nothing here; ending the tunnel
  * alone would only leave the page signed out of this server.
  */
-function AccountSignOutRow({ signOut }: { signOut(): Promise<void> }) {
+export function AccountSignOutRow({ signOut }: { signOut(): Promise<void> }) {
+  const t = useT();
+  return (
+    <Row label={t('connection.accountSignOut')} hint={t('connection.accountSignOutHint')}>
+      <AccountSignOutButton signOut={signOut} />
+    </Row>
+  );
+}
+
+/** The desktop app's sign-out of the Leaf Bot account, for the rows that offer it. */
+export function AccountSignOutButton({ signOut }: { signOut(): Promise<void> }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   return (
-    <Row label={t('connection.accountSignOut')} hint={t('connection.accountSignOutHint')}>
-      <Button
-        variant="secondary"
-        size="sm"
-        className="rounded-full"
-        disabled={busy}
-        onClick={() => {
-          setBusy(true);
-          void signOut().finally(() => setBusy(false));
-        }}
-      >
-        <LogOut /> {t('connection.logout')}
-      </Button>
-    </Row>
+    <Button
+      variant="secondary"
+      size="sm"
+      className="rounded-full"
+      disabled={busy}
+      onClick={() => {
+        setBusy(true);
+        void signOut().finally(() => setBusy(false));
+      }}
+    >
+      <LogOut /> {t('connection.logout')}
+    </Button>
   );
 }

@@ -1700,6 +1700,14 @@ function registerIpc() {
       true,
     ),
   );
+  // Who is signed in, for the profile settings to show the account's address. The account's id stays
+  // here: the page keys nothing by it (see `pinScope` in the page's account module).
+  ipcMain.handle('leafbot:account-me', (e) =>
+    answer(e, async () => {
+      const { email, name } = await account.me();
+      return { email, name: name ?? null };
+    }),
+  );
   ipcMain.handle('leafbot:account-ticket', (e, serverId: unknown, jkt: unknown) =>
     typeof serverId === 'string' && typeof jkt === 'string' && serverId.length <= 200 && jkt.length <= 200
       ? answer(e, () => account.ticket(serverId, jkt), true, true)

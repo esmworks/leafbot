@@ -5,7 +5,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useT } from '@/i18n';
+import { desktop } from '@/lib/desktop';
 import { useSettings } from '@/lib/queries';
+import { useServerHost } from '@/lib/serverSwitch';
+import { AccountSignOutButton, AccountSignOutRow } from './ConnectionServers';
 import { Chip } from './onboarding/Chip';
 import { Card, Row, useSaveSettings } from './SettingsPage';
 import { SlackLinkCard } from './SlackCards';
@@ -27,6 +30,7 @@ export function ProfileTab() {
           {t('profile.oldServer')}
         </p>
       )}
+      <AccountCard />
       <Card title={t('profile.section.you')}>
         <Row label={t('profile.name')} hint={t('profile.nameHint')}>
           <TextSetting
@@ -136,6 +140,32 @@ export function ProfileTab() {
       <SlackLinkCard />
       <TeamsLinkCard />
     </>
+  );
+}
+
+/**
+ * The Leaf Bot account this window is signed in to, where the page reached the server through it:
+ * its address, and in the desktop app the sign-out. A server opened at its own address has no
+ * account here, so the card is left out. Without the address (an account that did not answer) the
+ * desktop app still offers its sign-out, so the page does not look signed out.
+ */
+export function AccountCard() {
+  const t = useT();
+  const host = useServerHost((s) => s.host);
+  const signOut = desktop?.account?.signOut;
+  const email = host?.email;
+  if (!host || !(email || signOut)) return null;
+  return (
+    <Card title={t('accountHost.title')}>
+      {email ? (
+        <Row label={t('profile.account.email')} hint={t('profile.account.emailHint')}>
+          <span className="min-w-0 truncate text-sm">{email}</span>
+          {signOut && <AccountSignOutButton signOut={signOut} />}
+        </Row>
+      ) : (
+        signOut && <AccountSignOutRow signOut={signOut} />
+      )}
+    </Card>
   );
 }
 

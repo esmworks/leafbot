@@ -10,6 +10,8 @@ type Answer<T> = { ok: true; data: T } | { ok: false; status: number; code: stri
 
 const account = {
   servers: (): Promise<Answer<unknown>> => ipcRenderer.invoke('leafbot:account-servers'),
+  /** The signed-in account's address and name, without its id. */
+  me: (): Promise<Answer<unknown>> => ipcRenderer.invoke('leafbot:account-me'),
   ticket: (serverId: string, jkt: string): Promise<Answer<unknown>> =>
     ipcRenderer.invoke('leafbot:account-ticket', serverId, jkt),
   connectCode: (): Promise<Answer<unknown>> => ipcRenderer.invoke('leafbot:account-connect-code'),

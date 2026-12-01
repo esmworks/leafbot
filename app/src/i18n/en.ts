@@ -3240,6 +3240,8 @@ export const en: Catalog<MessageKey> = {
   'profile.about': 'Tell your bots about yourself',
   'profile.aboutPlaceholder': 'Working hours, preferences, tools you use…',
   'profile.aboutHint': 'Every bot reads this. Do not put passwords or secrets here.',
+  'profile.account.email': 'Email',
+  'profile.account.emailHint': 'You are signed in to your Leaf Bot account with this address.',
   'profile.oldServer':
     'The connected server does not store profile details; only your name is saved. Update the server.',
   'profile.open': 'Profile',

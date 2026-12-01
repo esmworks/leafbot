@@ -34,6 +34,7 @@ export const desktopAccount = desktop?.account ?? null;
 
 let csrf: string | undefined;
 let userId: string | null = null;
+let userEmail: string | null = null;
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
@@ -76,6 +77,21 @@ export const account = {
     const s = await call<{ user: { id: string; email: string }; csrf?: string }>('GET', '/session');
     csrf = s.csrf;
     userId = s.user.id;
+    userEmail = s.user.email;
+  },
+  /**
+   * The signed-in account's address, for the profile settings; null when it cannot be read, as in
+   * a desktop app older than the call.
+   */
+  async email(): Promise<string | null> {
+    if (desktopAccount) {
+      const me = desktopAccount.me;
+      if (!me) return null;
+      const u = await fromDesktop<{ email?: unknown }>(() => me()).catch(() => null);
+      return typeof u?.email === 'string' && u.email ? u.email : null;
+    }
+    if (!userEmail) await account.session().catch(() => undefined);
+    return userEmail;
   },
   /**
    * Whose pins of the servers' keys apply: the signed-in account's id, or one shared scope in the

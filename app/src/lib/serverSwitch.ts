@@ -24,6 +24,8 @@ export interface ServerHost {
   add(): void;
   /** Reads the list from the account again, as one may have been added since the page read it. */
   refresh(): void;
+  /** The signed-in account's address; null until read, or when it cannot be. */
+  email?: string | null;
 }
 
 export const useServerHost = create<{ host: ServerHost | null }>(() => ({ host: null }));

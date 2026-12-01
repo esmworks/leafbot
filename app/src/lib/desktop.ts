@@ -141,6 +141,8 @@ export type DesktopAnswer<T> = { ok: true; data: T } | { ok: false; status: numb
 
 export interface DesktopAccount {
   servers(): Promise<DesktopAnswer<unknown>>;
+  /** The signed-in account's address and name, without its id. Missing in older shells. */
+  me?(): Promise<DesktopAnswer<unknown>>;
   ticket(serverId: string, jkt: string): Promise<DesktopAnswer<unknown>>;
   connectCode(): Promise<DesktopAnswer<unknown>>;
   /** Opens the sign-in in the browser; resolves once the browser sent the person back, or it ended. */
