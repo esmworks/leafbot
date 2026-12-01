@@ -9,6 +9,7 @@ import { schema } from '../src/db';
 import { AccountHost, claimMessage } from '../src/tunnel/host';
 import type { RtcConnection } from '../src/tunnel/signal';
 import { connectInProcess } from '../src/tunnel/identity';
+import { OWNER_ID } from '../src/users';
 import { testServer, waitFor, type TestServer } from './helpers';
 
 const ISSUER = 'https://accounts.example';
@@ -21,6 +22,7 @@ function fakeAccount(
     inviteError?: [number, string];
     forgot?: boolean;
     refuse?: { token: string; until: Promise<void> };
+    owner?: string;
   } = {},
 ) {
   const claims: { hostId: string; publicKey: string; name: string; desktop?: unknown }[] = [];
@@ -49,6 +51,7 @@ function fakeAccount(
         hostId: b.hostId,
         machineToken: `mt_${claims.length}_secret`,
         credentialId: `cred_${claims.length}`,
+        ...(opts.owner && { ownerId: opts.owner }),
       });
     }
     if (url === `${ISSUER}/v1/host/invites` && init?.method === 'POST') {
@@ -164,6 +167,27 @@ describe('linking the server to an account', () => {
     expect(row?.value).toEqual({ hostId: first, linked: false });
     await h.link(CODE, 'Office');
     expect(account.claims[1]!.hostId).toBe(first);
+  });
+
+  it('takes the account that made the code as its owner, so a server added to another account lets it in', async () => {
+    const { db } = t.services.ctx;
+    const ownerLink = async () =>
+      (
+        await db
+          .select({ account: schema.accountLinks.accountUserId })
+          .from(schema.accountLinks)
+          .where(eq(schema.accountLinks.userId, OWNER_ID))
+      ).map((r) => r.account);
+    await db.insert(schema.accountLinks).values({ accountUserId: 'acct_earlier_owner', userId: OWNER_ID });
+    try {
+      // An account service that does not name the owner leaves the one here as it was.
+      await host(fakeAccount()).link(CODE, 'Office');
+      expect(await ownerLink()).toEqual(['acct_earlier_owner']);
+      await host(fakeAccount({ owner: 'acct_new_owner_01' })).link(CODE, 'Office');
+      expect(await ownerLink()).toEqual(['acct_new_owner_01']);
+    } finally {
+      await db.delete(schema.accountLinks).where(eq(schema.accountLinks.userId, OWNER_ID));
+    }
   });
 
   it('says why a code did not work', async () => {
