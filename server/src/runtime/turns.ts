@@ -62,7 +62,7 @@ import { MAX_SOURCES } from '../services/canary';
 import { ownerWords, requestedBy } from './owner-words';
 import { MemoryGate, type Seat } from './memory';
 import { maxTurnsCap } from '../services/settings';
-import { elicitContent, elicitQuestions } from '../connections/elicit';
+import { answerElicitation } from '../connections/elicit';
 import { askPerson } from '../tools';
 import { outgoingFile } from '../tools/files';
 import { sandboxFor, workspacePaths } from '../workspace';
@@ -1782,24 +1782,21 @@ export class TurnManager {
         own,
         t,
         controller.signal,
-        async (form, connection) => {
-          const items = elicitQuestions(form, [t('elicit.yes'), t('elicit.no')]);
-          if (!items.length) return { action: 'accept', content: {} };
-          // A rehearsal asks no one anything.
-          if (turn.rehearsalId) return { action: 'cancel' };
-          const r = await askPerson(this.services, {
-            bot,
-            thread,
-            turn,
-            signal: controller.signal,
-            timeoutMs: present ? undefined : this.ctx.config.unattendedApprovalMs,
-            title: truncate(form.message ? `${connection}: ${form.message}` : connection, 120),
-            items: items.map((q) => ({ question: q.question, options: q.options })),
-          });
-          if (r.status !== 'allowed') return { action: r.status === 'denied' ? 'decline' : 'cancel' };
-          const content = elicitContent(items, r.answers);
-          return content ? { action: 'accept', content } : { action: 'decline' };
-        },
+        (form, connection) =>
+          answerElicitation(form, connection, {
+            t,
+            rehearsal: !!turn.rehearsalId,
+            ask: (title, items) =>
+              askPerson(this.services, {
+                bot,
+                thread,
+                turn,
+                signal: controller.signal,
+                timeoutMs: present ? undefined : this.ctx.config.unattendedApprovalMs,
+                title,
+                items,
+              }),
+          }),
         keepToolResult(paths.threadDir),
         async (view) => {
           // The view's page waits in the conversation folder; the card names it by id.
