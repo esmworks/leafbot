@@ -15,6 +15,7 @@ export * from './cron';
 export * from './mcp-setup';
 export * from './webhook-filter';
 export * from './skill-scan';
+export * from './hidden-text';
 export * from './frame';
 export * from './mentions';
 export * from './push';

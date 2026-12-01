@@ -1049,6 +1049,17 @@ export const ApprovalStatus = z.enum(['pending', 'allowed', 'denied', 'expired']
 export const APPROVAL_TIMED_OUT = 'timeout';
 export type ApprovalStatus = z.infer<typeof ApprovalStatus>;
 
+/**
+ * A narrower "always allow" a card can offer than full access: this exact step, the step's first
+ * words or folder or site, this tool, or every tool of the connection it comes from.
+ */
+export const NarrowKind = z.enum(['exact', 'prefix', 'tool', 'connection']);
+export type NarrowKind = z.infer<typeof NarrowKind>;
+
+/** One narrow rule a card offers: its kind, and the allow-rule patterns it would keep. */
+export const NarrowOption = z.object({ kind: NarrowKind, patterns: z.array(z.string()) });
+export type NarrowOption = z.infer<typeof NarrowOption>;
+
 export const Approval = z.object({
   id: Id,
   threadId: Id,
@@ -1092,6 +1103,11 @@ export const Approval = z.object({
    * cards and from older servers.
    */
   line: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * For a waiting step: the narrow rules "always allow" can keep instead of full access, from the
+   * narrowest. Missing when none fits and from older servers.
+   */
+  narrow: z.array(NarrowOption).optional(),
 });
 export type Approval = z.infer<typeof Approval>;
 
@@ -1176,6 +1192,11 @@ export const ApprovalDecision = z.object({
    * refused from now on without asking.
    */
   remember: z.boolean().default(false),
+  /**
+   * With allow and `remember`: keep this narrow rule (one of the card's `narrow` options) instead
+   * of giving the bot full access.
+   */
+  narrow: NarrowKind.optional(),
   /**
    * With allow, on a card for a free command on the person's server: the same bot's next commands
    * on that server in this conversation run without a card for a while. Narrower than `remember`,
@@ -3304,3 +3325,16 @@ export const DoctorReport = z.object({
 });
 export type DoctorReport = z.infer<typeof DoctorReport>;
 export const DoctorRepair = z.object({ checks: z.array(DoctorCheckId).min(1) });
+
+/** Several waiting cards answered with one decision; each is still checked and kept as its own answer. */
+export const ApprovalBatch = z.object({
+  ids: z.array(Id).min(1).max(50),
+  decision: z.enum(['allow', 'deny']),
+});
+export type ApprovalBatch = z.infer<typeof ApprovalBatch>;
+
+/** How a batch went: the cards answered, and for each other the reason it was left waiting. */
+export interface ApprovalBatchResult {
+  answered: string[];
+  skipped: { id: string; reason: 'hidden' | 'kind' | 'failed'; message?: string }[];
+}

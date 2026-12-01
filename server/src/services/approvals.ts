@@ -2,6 +2,10 @@ import {
   APPROVAL_TIMED_OUT,
   type Approver,
   commandRulePattern,
+  connectionToolParts,
+  hiddenInInput,
+  type ApprovalBatchResult,
+  type NarrowOption,
   hideSecretAnswers,
   PERSON_COMMAND,
   PERSON_COMMAND_RUN,
@@ -254,6 +258,39 @@ export function rememberedSteps(toolName: string, input: Record<string, unknown>
   }
   const pattern = rememberedPattern(toolName, input);
   return pattern ? [{ pattern, input }] : null;
+}
+
+/**
+ * The narrow rules a card can keep instead of "always allow"'s full access, narrowest first: the
+ * exact step, its first words (a command), folder (a file) or site (a page), the tool, or every
+ * tool of the connection it comes from. An option that would keep the same rule as a narrower one,
+ * or a pattern that holds a secret or a wildcard character, is left out; a step whose words hide
+ * something (`hiddenInInput`) offers none, since a rule would keep what the person could not read.
+ */
+export function narrowOptions(toolName: string, input: Record<string, unknown>): NarrowOption[] {
+  if (hiddenInInput(input)) return [];
+  const out: NarrowOption[] = [];
+  const seen = new Set<string>();
+  const add = (kind: NarrowOption['kind'], patterns: string[] | null) => {
+    if (!patterns?.length || patterns.some(holdsSecret)) return;
+    const key = patterns.join('\n');
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ kind, patterns });
+  };
+  const subject = ruleSubject(toolName, input).trim();
+  if (subject && !/[*?]/.test(subject)) add('exact', [`${toolName}(${subject})`]);
+  // A rule for a whole shell tool, or a file tool, would be full access to it: not offered.
+  if (toolName === 'Bash') add('prefix', rememberedSteps(toolName, input)?.map((x) => x.pattern) ?? null);
+  else if (FILE_TOOLS.has(toolName) || toolName === 'WebFetch') {
+    const pattern = rememberedPattern(toolName, input);
+    if (pattern?.includes('(')) add('prefix', [pattern]);
+  } else {
+    add('tool', [toolName]);
+    const server = connectionToolParts(toolName)?.server;
+    if (server) add('connection', [`mcp__${server}__*`]);
+  }
+  return out;
 }
 
 /** A plain decimal number as text: `1500`, `-20`, `99.95`; no thousands marks, no exponent. */
@@ -617,6 +654,7 @@ export class ApprovalService {
         ...toApproval(c),
         ...(place && { answerIn: { ...place, props: line ?? { approvalId: c.id } } }),
         ...(c.status === 'pending' && line && { line }),
+        ...(c.status === 'pending' && c.kind === 'tool' && !c.outside && !c.needsSecond && narrowFor(c)),
       };
     });
   }
@@ -917,6 +955,13 @@ export class ApprovalService {
       current.input.free === true &&
       !opts.via &&
       !twoKeys;
+    // A narrow rule from the card keeps that rule only: the bot stays at its level. The server
+    // writes the rule from the step itself, never from a pattern the caller sends.
+    const narrow =
+      remembered && !command && d.narrow
+        ? narrowOptions(current.toolName, current.input).find((o) => o.kind === d.narrow)
+        : undefined;
+    if (remembered && !command && d.narrow && !narrow) throw new HttpError(409, 'error.narrowGone');
     let answer = d.answers ? JSON.stringify(d.answers) : (d.answer ?? null);
     /** What the waiting bot gets, when it differs from what the card keeps. */
     let given: string | null | undefined;
@@ -979,7 +1024,8 @@ export class ApprovalService {
         botId: stored.botId,
         userId: by,
       });
-    } else if (remembered) await this.goFullAccess(stored.botId, by);
+    } else if (narrow) await this.keepNarrow(stored.botId, narrow);
+    else if (remembered) await this.goFullAccess(stored.botId, by);
     // "Never allow": the step is refused from now on, in every mode, without a card. As narrow as
     // the step, and for the bot that asked: one refused command does not take the whole tool from
     // every bot.
@@ -1006,9 +1052,44 @@ export class ApprovalService {
       ...(forChat && { forChat: true }),
     });
     this.waiters.delete(id);
-    if (remembered && !command) await this.allowAllWaiting(stored.botId, id, by);
+    if (remembered && !command) await this.allowAllWaiting(stored.botId, id, by, !!narrow);
     this.ctx.bus.refresh({ scope: 'approvals' });
     return toApproval(row);
+  }
+
+  /**
+   * Answers several waiting cards with one decision. Each goes through `answer` on its own, so it
+   * is checked (who may answer it, a second yes, rules) and kept as its own answer; a card that
+   * is not a step, or whose words hide something, is left waiting for the person to read it.
+   */
+  async answerMany(
+    ids: string[],
+    decision: 'allow' | 'deny',
+    by: string | null,
+  ): Promise<ApprovalBatchResult> {
+    const result: ApprovalBatchResult = { answered: [], skipped: [] };
+    for (const id of new Set(ids)) {
+      const card = await this.get(id).catch(() => null);
+      if (!card || card.status !== 'pending') {
+        result.skipped.push({ id, reason: 'failed' });
+        continue;
+      }
+      if (card.kind !== 'tool') {
+        result.skipped.push({ id, reason: 'kind' });
+        continue;
+      }
+      if (decision === 'allow' && hiddenInInput(card.input)) {
+        result.skipped.push({ id, reason: 'hidden' });
+        continue;
+      }
+      try {
+        await this.answer(id, { decision, remember: false }, by);
+        result.answered.push(id);
+      } catch (e) {
+        result.skipped.push({ id, reason: 'failed', message: e instanceof Error ? e.message : undefined });
+      }
+    }
+    return result;
   }
 
   /**
@@ -1250,13 +1331,23 @@ export class ApprovalService {
     if (changed) this.ctx.bus.refresh({ scope: 'bots' });
   }
 
+  /** A narrow rule from a card, for this bot only; one already kept is not written twice. */
+  private async keepNarrow(botId: string, option: NarrowOption) {
+    const t = await serverTranslator(this.ctx);
+    const have = new Set((await this.rules(botId)).filter((r) => r.list === 'allow').map((r) => r.pattern));
+    for (const pattern of option.patterns) {
+      if (have.has(pattern)) continue;
+      await this.addRule({ list: 'allow', pattern, note: t('approval.narrowNote'), botId });
+    }
+  }
+
   /**
    * After "always allow", the same bot's other cards still waiting are answered too, as the bot
    * would now go ahead with them by itself: the person's answer, given once for all of them. Not
    * one an "always ask" rule covers, nor one that offers no "always allow" (a copy of a site, a
    * guest's request, a turn a stricter bot holds to its level).
    */
-  private async allowAllWaiting(botId: string, except: string, by: string | null) {
+  private async allowAllWaiting(botId: string, except: string, by: string | null, onlyCovered = false) {
     const rules = await this.rules(botId);
     const rows = await this.ctx.db
       .select()
@@ -1271,6 +1362,8 @@ export class ApprovalService {
     for (const r of rows) {
       if (r.id === except || r.outside || r.needsSecond || !this.waiters.has(r.id)) continue;
       if (askRuleMatches(rules, r.toolName, r.input)) continue;
+      // After a narrow rule only the waiting steps it covers go ahead; and never one whose words hide something.
+      if (onlyCovered && (!allowRuleFor(rules, r.toolName, r.input) || hiddenInInput(r.input))) continue;
       const [done] = await this.ctx.db
         .update(schema.approvals)
         .set({ status: 'allowed', decidedBy: 'person', decidedByUserId: by, decidedAt: new Date() })
@@ -1483,4 +1576,10 @@ export class ApprovalService {
     await this.ctx.db.delete(schema.permissionRules).where(eq(schema.permissionRules.id, id));
     this.ctx.bus.refresh({ scope: 'rules' });
   }
+}
+
+/** The `narrow` field of a waiting step's card, when it offers any. */
+function narrowFor(c: { toolName: string; input: Record<string, unknown> }) {
+  const narrow = narrowOptions(c.toolName, c.input);
+  return narrow.length ? { narrow } : {};
 }

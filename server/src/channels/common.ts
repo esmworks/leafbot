@@ -1,11 +1,13 @@
 import {
   connectionToolParts,
   describeAction,
+  hiddenInInput,
   outsideTrigger,
   questionItems,
   type Approval,
   type Locale,
   type Message,
+  revealHidden,
 } from '@leafbot/shared';
 import { and, desc, eq, ne } from 'drizzle-orm';
 import type { Ctx } from '../context';
@@ -66,9 +68,21 @@ export function cardView(
       typeof props.resembles === 'string' && props.resembles
         ? `\n⚠️ **${t('channel.resembles', { site: props.resembles })}**`
         : '';
+    // A step whose words hide something (a zero-width or direction-changing character, a letter of
+    // another script in a word): warned first, with the characters written out, and never "always allow".
+    const hidden = hiddenInInput(a.input ?? {});
+    const hiddenWarn = hidden
+      ? `\n⚠️ **${t('channel.hidden', { what: [...hidden.codes, ...hidden.mixed].join(', ') })}**`
+      : '';
     // Nor a card that offers none: a guest's request, or a turn a stricter bot holds to its level.
     const always =
-      !props.askRule && !props.heldBy && !outside && !copy && props.noAlways !== true && !a.needsSecond;
+      !props.askRule &&
+      !props.heldBy &&
+      !outside &&
+      !copy &&
+      !hidden &&
+      props.noAlways !== true &&
+      !a.needsSecond;
     // What the app shows under "What?": the command, file or address, so the step is not
     // allowed from the chat app without seeing it.
     const detail = describeAction(a.toolName, a.input ?? {}, {
@@ -77,7 +91,7 @@ export function cardView(
       service: connectionToolParts(a.toolName)?.server,
     }).detail;
     const shown = detail
-      ? `\n\`\`\`\n${truncate(masked(detail), DETAIL_MAX).replace(/```/g, "'''")}\n\`\`\``
+      ? `\n\`\`\`\n${truncate(revealHidden(masked(detail)), DETAIL_MAX).replace(/```/g, "'''")}\n\`\`\``
       : '';
     // A step that needs two people's yes says so: the first says it here, the second elsewhere.
     const two = a.needsSecond ? `\n_${t('channel.needsSecond')}_` : '';
@@ -87,7 +101,7 @@ export function cardView(
         ? `\n⚠️ ${t('channel.reviewNote', { note: masked(props.reviewNote) })}`
         : '';
     return {
-      text: `🔐 ${a.summary}${copy}${review}${shown}${why}${two}${reason}`,
+      text: `🔐 ${a.summary}${copy}${hiddenWarn}${review}${shown}${why}${two}${reason}`,
       buttons: [
         { label: t('channel.allow'), data: `a:${a.id}:y` },
         ...(always ? [{ label: t('channel.always'), data: `a:${a.id}:r` }] : []),

@@ -11,7 +11,7 @@ export type SkillWarning = 'hidden' | 'pipeShell' | 'encoded';
  * write with (ZWNJ, LRM, RLM) are not counted.
  */
 const HIDDEN = /\u200B|\u200D|[\u202A-\u202E]|[\u2060-\u2064]|[\u2066-\u2069]|\uFEFF/;
-const EMOJI_JOINER =
+export const EMOJI_JOINER =
   /(\p{Extended_Pictographic}\p{M}*\uFE0F?\p{Emoji_Modifier}?)\u200D(?=\p{Extended_Pictographic})/gu;
 /** A download handed to a shell as it arrives: curl … | sh, wget -O- … | bash, iwr … | iex. */
 const PIPE_SHELL =

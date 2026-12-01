@@ -449,6 +449,7 @@ const tr = {
     'Bu bir Claude abonelik belirteci değil; claude setup-token çıktısı sk-ant-oat ile başlar',
   'error.notAnthropicKey': 'Bu bir Anthropic API anahtarı değil',
   'error.cardAnswered': 'Bu kart zaten yanıtlandı',
+  'error.narrowGone': 'Bu kart bu kuralı artık sunmuyor',
   'error.cardNotYours': 'Bu kartı yalnızca soran kişi ya da botu değiştirebilenler yanıtlayabilir',
   'error.secondNobody':
     'Bu adımın ikinci onayını verebilecek başka kimse yok; botu değiştirebilen en az iki kişi gerekir',
@@ -841,6 +842,7 @@ const tr = {
   'approval.typedInstead':
     'Kullanıcı bu adımı onaylamadı; kartı cevaplamak yerine sohbete şunu yazdı. Buna göre devam et:\n<<<\n{text}\n>>>',
   'approval.blockNote': 'Karttan engellendi',
+  'approval.narrowNote': 'Karttan: yalnız bu adım türü için izin',
   'approval.commandRuleNote': 'Karttan: bu komut bu klasörde, bu kişinin bilgisayarında',
   'approval.secondGone': 'İkinci onayı verecek kişi artık yok ya da bota erişemiyor; adım yapılmadı.',
   'turn.secondNobody':
@@ -2992,6 +2994,8 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'channel.always': 'Hep izin ver (tam yetki)',
   'channel.deny': 'Reddet',
   'channel.resembles': 'Dikkat: bu adres {site} değil, ona benzeyen başka bir site olabilir.',
+  'channel.hidden':
+    'Dikkat: bu adımda görünmeyen ya da yanıltıcı karakterler var ({what}). Gördüğün, çalışandan farklı olabilir.',
   'channel.outside.email': 'Bu çalıştırma bir e-posta okuyor; bu adım için senin sözün gerekiyor.',
   'channel.alwaysWord': 'hep',
   'channel.alwaysHow': 'hep izin vermek için “{answer}” yaz',
@@ -3500,6 +3504,7 @@ const en: Catalog<ServerKey> = {
     'This is not a Claude subscription token; the output of claude setup-token starts with sk-ant-oat',
   'error.notAnthropicKey': 'This is not an Anthropic API key',
   'error.cardAnswered': 'This card has already been answered',
+  'error.narrowGone': 'This card no longer offers that rule',
   'error.cardNotYours': 'Only the person who asked, or someone who may change the bot, can answer this card',
   'error.secondNobody':
     'Nobody else could give the second yes on this step; at least two people who may change the bot are needed',
@@ -3896,6 +3901,7 @@ const en: Catalog<ServerKey> = {
   'approval.typedInstead':
     'The user did not approve this step; instead of answering the card they wrote this in the chat. Go on from it:\n<<<\n{text}\n>>>',
   'approval.blockNote': 'Blocked from a card',
+  'approval.narrowNote': 'From a card: allowed for this kind of step only',
   'approval.commandRuleNote': 'From a card: this command in this folder, on this person’s computer',
   'approval.secondGone':
     'The person who was to give the second yes is gone or can no longer reach the bot; the step was not taken.',
@@ -6059,6 +6065,8 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'channel.always': 'Always allow (full access)',
   'channel.deny': 'Deny',
   'channel.resembles': 'Careful: this address is not {site}, but may be another site made to look like it.',
+  'channel.hidden':
+    'Careful: this step holds invisible or deceptive characters ({what}). What you see may differ from what runs.',
   'channel.outside.email': 'This run reads a mail; this step needs your word.',
   'channel.alwaysWord': 'always',
   'channel.alwaysHow': 'write “{answer}” to always allow',

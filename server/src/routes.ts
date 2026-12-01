@@ -16,6 +16,7 @@ import {
   PersonUpdate,
   connectionToolParts,
   describeAction,
+  ApprovalBatch,
   ApprovalDecision,
   type Approver,
   type SecondYes,
@@ -2496,6 +2497,11 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     stopped: await s.personJobs.stop(IdParams.parse(req.params).id, me(req).userId),
   }));
   app.get('/api/approvals/:id', async (req) => s.approvals.get(IdParams.parse(req.params).id));
+  // Several waiting cards, one decision; each is checked and kept as its own answer.
+  app.post('/api/approvals-batch', async (req) => {
+    const body = ApprovalBatch.parse(req.body);
+    return s.approvals.answerMany(body.ids, body.decision, me(req).userId);
+  });
   app.post('/api/approvals/:id', async (req) =>
     s.approvals.answer(IdParams.parse(req.params).id, ApprovalDecision.parse(req.body), me(req).userId),
   );
