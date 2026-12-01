@@ -112,6 +112,8 @@ import {
   ACP_AGENTS,
   type AcpAgentModels,
   type AcpAgentState,
+  type AcpAgentSignIn,
+  type AcpAgentTool,
   type AcpCatalog,
   type AcpCatalogInstall,
   RoutineWebhookSecret,
@@ -1895,16 +1897,19 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if (!s.ctx.config.onUserComputer) return [];
     const path = await shellPath();
     const added = new Map((await s.acpAgents.added()).map((a) => [a.id, a]));
+    const hidden = new Set(await s.agentTools.hidden());
     const builtIn = await Promise.all(
-      ACP_AGENTS.map(async (a): Promise<AcpAgentState> => {
-        const own = added.get(a.id);
-        return {
-          id: a.id,
-          name: a.name,
-          installed: !!own || (await onPath(ACP_COMMANDS[a.id].command, path)),
-          ...(own && { added: true, version: own.version }),
-        };
-      }),
+      ACP_AGENTS.filter((a) => !hidden.has(a.id) || added.has(a.id)).map(
+        async (a): Promise<AcpAgentState> => {
+          const own = added.get(a.id);
+          return {
+            id: a.id,
+            name: a.name,
+            installed: !!own || (await onPath(ACP_COMMANDS[a.id].command, path)),
+            ...(own && { added: true, version: own.version }),
+          };
+        },
+      ),
     );
     const extra = [...added.values()]
       .filter((a) => !ACP_AGENTS.some((b) => b.id === a.id))
@@ -1924,11 +1929,13 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   const registryOn = () => {
     if (!s.ctx.config.onUserComputer) throw new HttpError(400, 'engine.acpOff');
   };
+  const builtInAgent = (id: string) => ACP_AGENTS.some((a) => a.id === id);
   const AgentParams = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/) });
   const catalog = async (refresh: boolean): Promise<AcpCatalog> => {
     const { error, ...rest } = await s.acpAgents.catalog(refresh);
     const t = await s.settings.translator();
     const checks = await s.acpAgents.updateStates();
+    const hidden = new Set(await s.agentTools.hidden());
     // A built-in agent whose tool is installed needs nothing from the registry.
     const path = await shellPath();
     const onComputer = new Set(
@@ -1942,7 +1949,10 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       ...rest,
       agents: rest.agents.map((entry) => {
         const own = builtInOf(entry.id);
-        const a = own && onComputer.has(own) ? { ...entry, onComputer: true } : entry;
+        const a =
+          own && onComputer.has(own)
+            ? { ...entry, onComputer: true, ...(hidden.has(own) && { hidden: true }) }
+            : entry;
         const c = checks[a.id];
         return c && a.addedVersion
           ? {
@@ -1988,6 +1998,38 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     // An id that is no agent, or one whose tool is not there, answers as an agent that did not start.
     if (!d.acpModels) throw new HttpError(404, 'error.notFound');
     return d.acpModels(id, refresh);
+  });
+  // A built-in agent's tool as installed here: its version, a newer one, and whether the person is
+  // signed in; null when it is not installed.
+  app.get('/api/acp-agents/:id/tool', async (req): Promise<AcpAgentTool | null> => {
+    registryOn();
+    const { id } = AgentParams.parse(req.params);
+    if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
+    return s.agentTools.state(id);
+  });
+  // Updates a built-in agent's tool with its own update command, in the background.
+  app.post('/api/acp-agents/:id/update', async (req, reply) => {
+    registryOn();
+    const { id } = AgentParams.parse(req.params);
+    if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
+    await s.agentTools.update(id);
+    reply.code(202);
+    return { ok: true };
+  });
+  // Opens a terminal with the tool's sign-in command; the person signs in there.
+  app.post('/api/acp-agents/:id/sign-in', async (req): Promise<AcpAgentSignIn> => {
+    registryOn();
+    const { id } = AgentParams.parse(req.params);
+    if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
+    return s.agentTools.signIn(id);
+  });
+  // Hides a built-in agent from what bots may pick, or offers it again.
+  app.put('/api/acp-agents/:id/hidden', async (req) => {
+    registryOn();
+    const { id } = AgentParams.parse(req.params);
+    if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
+    await s.agentTools.setHidden(id, z.object({ hidden: z.boolean() }).parse(req.body).hidden);
+    return { ok: true };
   });
   app.delete('/api/acp-registry/:id', async (req) => {
     registryOn();

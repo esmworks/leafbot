@@ -30,6 +30,16 @@ export const ACP_AGENTS = [
 ] as const;
 export type AcpAgentId = (typeof ACP_AGENTS)[number]['id'];
 
+/**
+ * The built-in agent a registry entry is, when it is one: the same id, OpenCode under any of its
+ * ids, or Codex's bridge, which is a way to the tool the built-in Codex runs.
+ */
+export function builtInOf(registryId: string): AcpAgentId | null {
+  if (/^opencode(-v\d+)?$/.test(registryId)) return 'opencode';
+  if (registryId === 'codex-acp') return 'codex';
+  return ACP_AGENTS.find((a) => a.id === registryId)?.id ?? null;
+}
+
 /** One of the coding agents, and whether its tool is installed where the server runs. */
 export const AcpAgentState = z.object({
   id: z.string(),
@@ -45,6 +55,27 @@ export const AcpAgentState = z.object({
   bridge: z.string().optional(),
 });
 export type AcpAgentState = z.infer<typeof AcpAgentState>;
+
+/** A built-in agent's command-line tool as installed on the computer. */
+export const AcpAgentTool = z.object({
+  /** What it prints for `--version`; null when it printed none. */
+  version: z.string().nullable(),
+  /** A newer version than the one installed, when one is out. */
+  latest: z.string().nullable(),
+  /** Whether the person is signed in to it; null when it does not tell. */
+  signedIn: z.boolean().nullable(),
+  /** How to update it, when a newer version is out; `runs` when the app can run it. */
+  update: z.object({ command: z.string(), runs: z.boolean() }).optional(),
+  updating: z.boolean().optional(),
+  updateError: z.string().optional(),
+  /** The command that signs in to it, typed in a terminal. */
+  signIn: z.string().optional(),
+});
+export type AcpAgentTool = z.infer<typeof AcpAgentTool>;
+
+/** A sign-in started for a tool: whether a terminal opened with its command, and that command. */
+export const AcpAgentSignIn = z.object({ opened: z.boolean(), command: z.string() });
+export type AcpAgentSignIn = z.infer<typeof AcpAgentSignIn>;
 
 /** One model a coding agent offers, as it names it; `group` is the heading it lists it under. */
 export const AcpAgentModel = z.object({
@@ -97,6 +128,8 @@ export const AcpCatalogAgent = z.object({
    * as it is, with nothing to add. Missing on older servers.
    */
   onComputer: z.boolean().optional(),
+  /** A built-in agent the person hid: bots are not offered it until it is shown again. */
+  hidden: z.boolean().optional(),
   /** What the last look for a newer version of an added agent found. */
   update: z
     .object({

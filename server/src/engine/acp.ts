@@ -1,7 +1,8 @@
 import { execFile, spawn } from 'node:child_process';
-import { access, constants, mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { createServer, type Server as HttpServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
@@ -40,6 +41,7 @@ import {
 import { z } from 'zod';
 import { translator, type T } from '../i18n';
 import type { AddedCommand } from '../services/acp-agents';
+import { AGENT_TOOLS, knownDirs, which, withDirs } from './agent-tools';
 import {
   resultImages,
   resultText,
@@ -75,15 +77,7 @@ export const ACP_COMMANDS: Record<AcpAgentId, { command: string; args: string[] 
   kimi: { command: 'kimi', args: ['acp'] },
 };
 
-/**
- * The built-in agent a registry entry is, when it is one: the same id, OpenCode under any of its
- * ids, or Codex's bridge, which is the tool the built-in Codex runs.
- */
-export function builtInOf(registryId: string): AcpAgentId | null {
-  if (OPENCODE_ID.test(registryId)) return 'opencode';
-  if (registryId === 'codex-acp') return 'codex';
-  return ACP_AGENTS.find((a) => a.id === registryId)?.id ?? null;
-}
+export { builtInOf } from '@leafbot/shared';
 
 /**
  * Command-line agents that speak the protocol only through a bridge the registry offers: one found
@@ -131,12 +125,12 @@ export function shellPath(env: NodeJS.ProcessEnv = process.env): Promise<string>
       { timeout: 5000, env, encoding: 'utf8' },
       (_err, stdout) => {
         const found = String(stdout ?? '').split(PATH_MARK)[1];
+        const path = found ? withDirs(found, fallback.split(delimiter)) : fallback;
         resolve(
-          found
-            ? [...new Set([...found.split(delimiter), ...fallback.split(delimiter)])]
-                .filter(Boolean)
-                .join(delimiter)
-            : fallback,
+          withDirs(
+            path,
+            knownDirs().filter((d) => existsSync(d)),
+          ),
         );
       },
     ).stdin?.end();
@@ -146,21 +140,7 @@ export function shellPath(env: NodeJS.ProcessEnv = process.env): Promise<string>
 
 /** Whether a command is found on a PATH, as the shell would find it. */
 export async function onPath(command: string, path: string): Promise<boolean> {
-  const candidates = isAbsolute(command)
-    ? [command]
-    : path
-        .split(delimiter)
-        .filter(Boolean)
-        .map((d) => join(d, command));
-  for (const c of candidates) {
-    try {
-      await access(c, constants.X_OK);
-      return true;
-    } catch {
-      // Not here.
-    }
-  }
-  return false;
+  return (await which(command, path)) !== null;
 }
 
 /** A started agent: where to talk to it, and how to end it. */
@@ -603,7 +583,12 @@ export class AcpEngine implements Engine {
   private async startAgent(agent: { id: string }, added: AddedCommand | null, cwd: string) {
     if (this.opts.start) return this.opts.start(agent.id, cwd);
     const env = this.opts.env ?? { ...process.env, PATH: await shellPath() };
-    return startProcess(this.command(agent.id, added), cwd, { ...agentEnv(env, agent.id), ...added?.env });
+    const quiet = added ? undefined : AGENT_TOOLS[agent.id]?.quiet;
+    return startProcess(this.command(agent.id, added), cwd, {
+      ...agentEnv(env, agent.id),
+      ...quiet,
+      ...added?.env,
+    });
   }
 
   private listings = new Map<

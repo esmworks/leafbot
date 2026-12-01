@@ -1,4 +1,4 @@
-import type { AcpCatalogAgent } from '@leafbot/shared';
+import { builtInOf, type AcpCatalogAgent } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleCheck, Loader2, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -76,6 +76,15 @@ export function AgentCatalog({
   });
   const remove = useMutation({
     mutationFn: (id: string) => api.removeAcpAgent(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['acp-agents'] });
+      void refetch();
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  // A built-in agent found on the computer is hidden from what bots may pick, or shown again.
+  const hide = useMutation({
+    mutationFn: ({ id, hidden }: { id: string; hidden: boolean }) => api.hideAcpAgent(id, hidden),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['acp-agents'] });
       void refetch();
@@ -178,10 +187,23 @@ export function AgentCatalog({
             </Button>
           )}
           {a.onComputer && !a.addedVersion && (
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              <CircleCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-              {t('agents.onComputer')}
-            </span>
+            <>
+              <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                <CircleCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                {a.hidden ? t('agents.hidden') : t('agents.onComputer')}
+              </span>
+              {builtInOf(a.id) && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="rounded-full"
+                  disabled={hide.isPending}
+                  onClick={() => hide.mutate({ id: builtInOf(a.id)!, hidden: !a.hidden })}
+                >
+                  {a.hidden ? t('agents.show') : t('agents.hide')}
+                </Button>
+              )}
+            </>
           )}
           {((!a.addedVersion && !a.onComputer) || update) && (
             <Button

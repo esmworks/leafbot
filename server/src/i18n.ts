@@ -733,6 +733,7 @@ const tr = {
     'ACP ajan kayıt defterine ulaşılamadı ve bilgisayarda saklanmış bir kopyası yok. İnternet bağlantısını kontrol edip yeniden deneyin.',
   'acpAgent.updatesOff': 'Bu sunucuda kayıt defterine erişim kapalı; ajanların güncellemesi denetlenmiyor.',
   'acpAgent.busy': 'Başka bir ajan kuruluyor ya da kaldırılıyor; bitmesini bekleyin.',
+  'acpAgent.updateByHand': 'Bu aracı uygulama güncelleyemiyor; gösterilen komutu terminalde çalıştırın.',
   'acpAgent.notListed': '"{agent}" kayıt defterinde yok ya da bu bilgisayarda çalışmıyor.',
   'acpAgent.needsTool': 'Bu ajanı kurmak için bu bilgisayarda {tool} gerekiyor.',
   'acpAgent.current': '{agent} zaten kayıt defterindeki güncel sürümde.',
@@ -3717,6 +3718,7 @@ const en: Catalog<ServerKey> = {
   'acpAgent.updatesOff':
     'Access to the registry is off on this server, so agents are not checked for updates.',
   'acpAgent.busy': 'Another agent is being installed or removed; wait for it to finish.',
+  'acpAgent.updateByHand': 'The app cannot update this tool; run the command shown in a terminal.',
   'acpAgent.notListed': '"{agent}" is not in the registry or does not run on this computer.',
   'acpAgent.needsTool': 'Installing this agent needs {tool} on this computer.',
   'acpAgent.current': "{agent} is already at the registry's current version.",

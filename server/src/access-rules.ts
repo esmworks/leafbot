@@ -129,6 +129,10 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'GET /api/acp-agents': 'owner',
   // Listing an agent's models starts its tool on the owner's computer.
   'GET /api/acp-agents/:id/models': 'owner',
+  'GET /api/acp-agents/:id/tool': 'owner',
+  'POST /api/acp-agents/:id/update': 'owner',
+  'POST /api/acp-agents/:id/sign-in': 'owner',
+  'PUT /api/acp-agents/:id/hidden': 'owner',
   // Adding coding agents from the registry puts programs on the owner's computer: the owner's alone.
   'GET /api/acp-registry': 'owner',
   'POST /api/acp-registry/:id/install': 'owner',

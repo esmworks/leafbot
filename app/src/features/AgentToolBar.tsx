@@ -1,0 +1,91 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Loader2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { useT } from '@/i18n';
+import { api } from '@/lib/api';
+
+/** How often the tool is read again while it updates, or while a sign-in waits in the terminal. */
+const POLL_MS = 3000;
+/** How long a sign-in in the terminal is waited for before the bar stops reading. */
+const SIGN_IN_WAIT_MS = 3 * 60_000;
+
+/**
+ * One line under a built-in coding agent's models: its tool's version, a newer one with a way to
+ * update, and a way to sign in when the person is not. Nothing shows for a tool that is not installed.
+ */
+export function AgentToolBar({ id, name }: { id: string; name: string }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [waitingSince, setWaitingSince] = useState<number | null>(null);
+  const { data: tool } = useQuery({
+    queryKey: ['acp-tool', id],
+    queryFn: () => api.acpAgentTool(id),
+    retry: false,
+    staleTime: 60_000,
+    refetchInterval: (q) =>
+      q.state.data?.updating || (waitingSince !== null && Date.now() - waitingSince < SIGN_IN_WAIT_MS)
+        ? POLL_MS
+        : false,
+  });
+
+  // An update that ends, or a sign-in that lands, changes what the agent offers: its models are read anew.
+  const was = useRef(tool);
+  useEffect(() => {
+    const before = was.current;
+    was.current = tool;
+    if (!before || !tool) return;
+    const updated = before.updating && !tool.updating && !tool.updateError;
+    const signedIn = before.signedIn === false && tool.signedIn === true;
+    if (updated) toast.success(t('agentTool.updated', { name }));
+    if (signedIn) setWaitingSince(null);
+    if (updated || signedIn)
+      void qc.fetchQuery({ queryKey: ['acp-models', id], queryFn: () => api.acpAgentModels(id, true) });
+  }, [tool, id, name, qc, t]);
+
+  const update = useMutation({
+    mutationFn: () => api.updateAcpAgentTool(id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['acp-tool', id] }),
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const signIn = useMutation({
+    mutationFn: () => api.signInAcpAgentTool(id),
+    onSuccess: (r) => {
+      if (r.opened) toast.success(t('agentTool.signInOpened'));
+      else toast(t('agentTool.signInRun', { command: r.command }));
+      setWaitingSince(Date.now());
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  if (!tool) return null;
+  const updating = !!tool.updating || update.isPending;
+  return (
+    <div className="space-y-1 border-t px-3 py-2 text-xs text-muted-foreground">
+      <div className="flex min-h-6 items-center gap-2">
+        <span className="truncate">
+          {tool.version ? t('agentTool.version', { version: tool.version }) : name}
+          {tool.latest && ` · ${t('agentTool.newer', { version: tool.latest })}`}
+          {tool.signedIn === false && ` · ${t('agentTool.signedOut')}`}
+        </span>
+        <span className="flex-1" />
+        {tool.signedIn === false && tool.signIn && (
+          <Button size="xs" variant="outline" disabled={signIn.isPending} onClick={() => signIn.mutate()}>
+            {t('agentTool.signIn')}
+          </Button>
+        )}
+        {tool.update && (updating || tool.update.runs) && (
+          <Button size="xs" disabled={updating} onClick={() => update.mutate()}>
+            {updating && <Loader2 className="animate-spin" />}
+            {updating ? t('agentTool.updating') : t('agentTool.update')}
+          </Button>
+        )}
+      </div>
+      {tool.update && !tool.update.runs && (
+        <p className="select-all">{t('agentTool.runUpdate', { command: tool.update.command })}</p>
+      )}
+      {tool.updateError && <p className="line-clamp-2 text-destructive">{tool.updateError}</p>}
+    </div>
+  );
+}

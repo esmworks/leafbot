@@ -10,7 +10,9 @@ import type {
   ComputerPermission,
   PersonComputerState,
   AcpAgentModels,
+  AcpAgentSignIn,
   AcpAgentState,
+  AcpAgentTool,
   AcpCatalog,
   AcpCatalogInstall,
   TurnChanges,
@@ -632,6 +634,18 @@ export function endpoints(send: Transport, base = '') {
       http.get<AcpAgentModels>(
         `/api/acp-agents/${encodeURIComponent(id)}/models${refresh ? '?refresh=1' : ''}`,
       ),
+    /** A built-in agent's tool as installed: version, a newer one, sign-in; null when not installed. */
+    acpAgentTool: (id: string) =>
+      http.get<AcpAgentTool | null>(`/api/acp-agents/${encodeURIComponent(id)}/tool`),
+    /** Runs a built-in agent's tool's own update in the background. */
+    updateAcpAgentTool: (id: string) =>
+      http.post<{ ok: true }>(`/api/acp-agents/${encodeURIComponent(id)}/update`, {}),
+    /** Opens a terminal on the computer with the tool's sign-in command. */
+    signInAcpAgentTool: (id: string) =>
+      http.post<AcpAgentSignIn>(`/api/acp-agents/${encodeURIComponent(id)}/sign-in`, {}),
+    /** Hides a built-in agent from what bots may pick, or offers it again. */
+    hideAcpAgent: (id: string, hidden: boolean) =>
+      http.put<{ ok: true }>(`/api/acp-agents/${encodeURIComponent(id)}/hidden`, { hidden }),
     /** The agents of the public ACP registry that run here; `refresh` reads the registry again. */
     acpCatalog: (refresh = false) => http.get<AcpCatalog>(`/api/acp-registry${refresh ? '?refresh=1' : ''}`),
     /** Adds the registry's current version of an agent, or updates it to that; runs in the background. */

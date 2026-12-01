@@ -1,4 +1,4 @@
-import { EFFORTS, type AcpAgentModels, type Bot, type Effort, type Group } from '@leafbot/shared';
+import { ACP_AGENTS, EFFORTS, type AcpAgentModels, type Bot, type Effort, type Group } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, Cpu, Search, Settings2 } from 'lucide-react';
 import { useState } from 'react';
@@ -16,6 +16,7 @@ import { useClaudeModels, useGroups, useProviderModelInfo, useProviders, useSess
 import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { AgentCatalog } from './AgentCatalog';
+import { AgentToolBar } from './AgentToolBar';
 import { connectionName } from './ProviderConnect';
 
 /** The connection rows: Claude, a provider by its id, or a coding agent as `acp:<agent>`. */
@@ -103,6 +104,9 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
   const viewedAgent = viewed.startsWith(AGENT) ? viewed.slice(AGENT.length) : null;
   // A command-line agent whose bridge is not added yet has nothing to start.
   const viewedBridge = agents.find((a) => a.id === viewedAgent)?.bridge ?? null;
+  /** A built-in agent run by the person's own tool, not one added from the registry. */
+  const builtIn = (id: string) =>
+    ACP_AGENTS.some((a) => a.id === id) && !agents.find((a) => a.id === id)?.added;
   const agentModels = useQuery({
     ...agentModelsQuery(viewedAgent ?? ''),
     enabled: open && !!viewedAgent && !viewedBridge,
@@ -414,6 +418,9 @@ function EngineMenu({ bot, isShared }: { bot: Bot; isShared: boolean }) {
                     )}
                   </ul>
                 </>
+              )}
+              {viewedAgent && builtIn(viewedAgent) && (
+                <AgentToolBar id={viewedAgent} name={agentName(viewedAgent)} />
               )}
             </div>
           </div>
