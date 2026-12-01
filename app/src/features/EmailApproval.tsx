@@ -1,5 +1,5 @@
-import type { Approval, EmailPreview } from '@leafbot/shared';
-import { Ban, ChevronDown, Mail, Paperclip } from 'lucide-react';
+import type { Approval, EmailPreview, MailCardContext, MailCardEdits, MailSender } from '@leafbot/shared';
+import { Ban, ChevronDown, ExternalLink, Mail, Paperclip, TriangleAlert } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -10,7 +10,9 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useT, type T } from '@/i18n';
 import { htmlPreviewDocument } from '@/lib/preview';
-import { useMailSender } from '@/lib/queries';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { useMailCard, useMailSender } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
 /** The tallest a mail's formatted body is drawn before it scrolls inside the card. */
@@ -44,10 +46,28 @@ export function EmailApprovalCard({
   /** "Always allow" is offered: no rule asks for every time, and no outside text started the run. */
   offerAlways: boolean;
   busy: boolean;
-  onDecide(d: { decision: 'allow' | 'deny'; remember?: boolean }): void;
+  onDecide(d: { decision: 'allow' | 'deny'; remember?: boolean; mail?: MailCardEdits }): void;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const pending = a.status === 'pending';
+  const { data: card } = useMailCard(a.id, pending);
+  const { data: sender } = useMailSender(connectionId);
+  // What the person changes on the card before sending; it goes with their yes.
+  const [signature, setSignature] = useState(mail.signature);
+  const [from, setFrom] = useState(mail.from ?? '');
+  const [copies, setCopies] = useState(mail.separateCopies);
+  const editable = !!card?.editable;
+  const edits = (): MailCardEdits | undefined => {
+    if (!editable) return undefined;
+    const e: MailCardEdits = {};
+    if (signature !== mail.signature) e.includeSignature = signature;
+    if (from !== (mail.from ?? '')) e.from = from;
+    if (copies !== mail.separateCopies) e.separateCopies = copies;
+    return Object.keys(e).length ? e : undefined;
+  };
+  const allow = (remember?: boolean) =>
+    onDecide({ decision: 'allow', ...(remember && { remember }), ...(edits() && { mail: edits() }) });
   const draft = mail.kind === 'draft';
   if (a.status !== 'pending') {
     return (
@@ -69,7 +89,7 @@ export function EmailApprovalCard({
         </button>
         {open && (
           <div className="border-t px-5 pt-3 pb-4">
-            <MailBody mail={mail} service={service} connectionId={connectionId} />
+            <MailBody mail={mail} service={service} sender={sender} />
           </div>
         )}
       </div>
@@ -80,7 +100,26 @@ export function EmailApprovalCard({
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <Mail className="size-4" /> {t(`email.kind.${mail.kind}`)}
       </div>
-      <MailBody mail={mail} service={service} connectionId={connectionId} />
+      {card?.original && <Answering original={card.original} />}
+      <MailBody
+        mail={{ ...mail, signature, from: from || null, separateCopies: copies }}
+        service={service}
+        sender={sender}
+        aliases={editable ? sender?.aliases : undefined}
+        onFrom={setFrom}
+      />
+      {editable && (
+        <MailChoices
+          mail={mail}
+          sender={sender}
+          signature={signature}
+          onSignature={setSignature}
+          copies={copies}
+          onCopies={setCopies}
+          card={card}
+        />
+      )}
+      {card && card.flagged.length > 0 && <Flagged card={card} copies={copies} />}
       {notes && <div className="space-y-1 text-xs text-muted-foreground">{notes}</div>}
       <RawInput raw={mail.raw} />
       <div className="flex flex-wrap items-center justify-end gap-2">
@@ -98,7 +137,7 @@ export function EmailApprovalCard({
             size="sm"
             className="rounded-s-full rounded-e-none pe-3"
             disabled={busy}
-            onClick={() => onDecide({ decision: 'allow' })}
+            onClick={() => allow()}
           >
             {t(`email.action.${mail.kind}`)}
           </Button>
@@ -115,10 +154,7 @@ export function EmailApprovalCard({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-64 rounded-2xl">
               {offerAlways && (
-                <DropdownMenuItem
-                  title={t('approval.allowAlwaysHint')}
-                  onSelect={() => onDecide({ decision: 'allow', remember: true })}
-                >
+                <DropdownMenuItem title={t('approval.allowAlwaysHint')} onSelect={() => allow(true)}>
                   {t('approval.allowAlways')}
                 </DropdownMenuItem>
               )}
@@ -147,17 +183,47 @@ function statusText(a: Approval, draft: boolean, t: T): string {
 function MailBody({
   mail,
   service,
-  connectionId,
+  sender,
+  aliases,
+  onFrom,
 }: {
   mail: EmailPreview;
   service?: string;
-  connectionId?: string;
+  sender?: MailSender;
+  /** The addresses the person may pick the sender from, when the card lets them. */
+  aliases?: MailSender['aliases'];
+  onFrom?: (address: string) => void;
 }) {
   const t = useT();
-  const { data: sender } = useMailSender(connectionId);
-  const rows: [string, string][] = [];
-  const from = sender?.address ?? service;
-  if (from) rows.push([t('email.from'), from]);
+  const rows: [string, ReactNode][] = [];
+  const from = mail.from ?? sender?.address ?? service;
+  // The signature that goes is the chosen address's own.
+  const signature =
+    sender?.aliases?.find((x) => x.address.toLowerCase() === (mail.from ?? '').toLowerCase())?.signature ??
+    sender?.signature;
+  if (aliases && aliases.length > 1 && onFrom) {
+    const current = (mail.from ?? sender?.address ?? '').toLowerCase();
+    rows.push([
+      t('email.from'),
+      <Select
+        key="from"
+        value={aliases.find((x) => x.address.toLowerCase() === current)?.address ?? ''}
+        // The default address is "no address of its own" for the tool.
+        onValueChange={(v) => onFrom(v.toLowerCase() === (sender?.address ?? '').toLowerCase() ? '' : v)}
+      >
+        <SelectTrigger size="sm" className="h-8 rounded-lg" aria-label={t('email.from')}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {aliases.map((x) => (
+            <SelectItem key={x.address} value={x.address}>
+              {x.address}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>,
+    ]);
+  } else if (from) rows.push([t('email.from'), from]);
   if (mail.to.length) rows.push([t('email.to'), mail.to.join(', ')]);
   else if (mail.kind === 'reply')
     rows.push([t('email.to'), t(mail.replyAll ? 'email.replyAllTo' : 'email.replyTo')]);
@@ -172,7 +238,7 @@ function MailBody({
       {subject && <div className="text-lg font-medium break-words">{subject}</div>}
       <div className="divide-y border-b text-[15px]">
         {rows.map(([label, value]) => (
-          <div key={label} className="flex gap-3 py-2">
+          <div key={label} className="flex items-center gap-3 py-2">
             <span className="shrink-0 text-muted-foreground">{label}</span>
             <span className="min-w-0 break-words">{value}</span>
           </div>
@@ -189,12 +255,8 @@ function MailBody({
       ) : null}
       {/* The signature goes right under the text, where the mail carries it. */}
       {mail.signature &&
-        (sender?.signature ? (
-          <HtmlFrame
-            html={sender.signature}
-            title={t('email.signatureFrame')}
-            maxHeight={MAX_SIGNATURE_HEIGHT}
-          />
+        (signature ? (
+          <HtmlFrame html={signature} title={t('email.signatureFrame')} maxHeight={MAX_SIGNATURE_HEIGHT} />
         ) : (
           <div className="text-sm text-muted-foreground">{t('email.signature')}</div>
         ))}
@@ -211,6 +273,100 @@ function MailBody({
         <div className="text-sm text-muted-foreground">{t('email.forwardedBelow')}</div>
       )}
       {mail.inThread && <div className="text-sm text-muted-foreground">{t('email.inThread')}</div>}
+    </div>
+  );
+}
+
+/** The mail a reply or forward answers: who wrote it, its subject and first words, and where it opens. */
+function Answering({ original }: { original: NonNullable<MailCardContext['original']> }) {
+  const t = useT();
+  return (
+    <div className="space-y-1 rounded-2xl bg-secondary px-4 py-3 text-sm">
+      <div className="text-muted-foreground">{t('email.answering')}</div>
+      <div className="font-medium break-words">{original.from || t('common.someone')}</div>
+      {original.subject && <div className="break-words">{original.subject}</div>}
+      {/* Plain text: it is someone else's, and nothing in it is followed. */}
+      {original.excerpt && <div className="break-words text-muted-foreground">{original.excerpt}</div>}
+      {original.link && (
+        <a
+          href={original.link}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
+        >
+          <ExternalLink className="size-3.5" /> {t('email.openThread')}
+        </a>
+      )}
+    </div>
+  );
+}
+
+/** What the person may change before sending: the signature, and one copy for each recipient. */
+function MailChoices({
+  mail,
+  sender,
+  signature,
+  onSignature,
+  copies,
+  onCopies,
+}: {
+  mail: EmailPreview;
+  sender?: MailSender;
+  signature: boolean;
+  onSignature(on: boolean): void;
+  copies: boolean;
+  onCopies(on: boolean): void;
+  card?: MailCardContext;
+}) {
+  const t = useT();
+  const hasSignature = mail.signature || !!sender?.signature || !!sender?.aliases?.some((x) => x.signature);
+  const canCopy =
+    mail.kind === 'send' &&
+    !mail.draftId &&
+    !mail.inThread &&
+    mail.to.length > 1 &&
+    mail.cc.length === 0 &&
+    mail.bcc.length === 0;
+  if (!hasSignature && !canCopy && !copies) return null;
+  return (
+    <div className="space-y-2 text-sm">
+      {hasSignature && (
+        <label className="flex items-center gap-2">
+          <Switch checked={signature} onCheckedChange={onSignature} />
+          {t('email.addSignature')}
+        </label>
+      )}
+      {(canCopy || copies) && (
+        <label className="flex items-center gap-2">
+          <Switch checked={copies} onCheckedChange={onCopies} />
+          {t('email.separateCopies')}
+        </label>
+      )}
+      {copies && (
+        <div className="text-muted-foreground">
+          {t('email.separateCopiesNote', { count: mail.to.length })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Recipients that bounced for good or asked to stop: a mailing skips them; a single mail warns. */
+function Flagged({ card, copies }: { card: MailCardContext; copies: boolean }) {
+  const t = useT();
+  return (
+    <div className="space-y-1 rounded-2xl border border-destructive/40 px-4 py-3 text-sm">
+      {card.flagged.map((f) => (
+        <div key={f.address} className="flex items-start gap-2">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
+          <span className="min-w-0 break-words">
+            {t(`email.flagged.${f.reason}`, { address: f.address })}{' '}
+            <span className="text-muted-foreground">
+              {t(copies ? 'email.flagged.skipped' : 'email.flagged.warn')}
+            </span>
+          </span>
+        </div>
+      ))}
     </div>
   );
 }

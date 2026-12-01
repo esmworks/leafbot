@@ -97,6 +97,18 @@ export const useMailSender = (connectionId: string | undefined) =>
     enabled: !!connectionId,
     staleTime: 10 * 60_000,
   });
+/**
+ * What a waiting mail card shows beyond its call: the mail a reply answers, recipients mail is not
+ * to go to again, and whether the card may change the sender, signature and copies.
+ */
+export const useMailCard = (approvalId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['approval-mail', approvalId],
+    queryFn: () => api.approvalMail(approvalId),
+    enabled,
+    staleTime: 60_000,
+    retry: false,
+  });
 export const useMemory = () => useQuery({ queryKey: ['memory'], queryFn: api.memory });
 // Under `memory`, so a change to any note brings the list up to date.
 export const useStaleMemory = () => useQuery({ queryKey: ['memory', 'stale'], queryFn: api.staleMemory });
