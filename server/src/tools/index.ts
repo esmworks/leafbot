@@ -3847,6 +3847,8 @@ export class ToolFactory {
               internet: false,
               // The person's Mac is theirs to open to a bot, never a manager bot's.
               personComputer: false,
+              // Commands outside the sandbox are the owner's to allow, never a manager bot's.
+              hostShell: false,
               reviewer: null,
               account: null,
               backupAccounts: [],

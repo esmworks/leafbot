@@ -2310,6 +2310,9 @@ export const en: Catalog<MessageKey> = {
   'bot.browserProfileClear': 'Clear its sign-ins',
   'bot.browserProfileDelete': 'Delete profile',
 
+  'bot.hostShell': 'Runs commands on this computer',
+  'bot.hostShellHint':
+    'Its commands run outside the sandbox, in your login shell and with your rights, so it can use every command-line program installed here (gh, git, docker, aws…) and their sign-ins. Only in your own work; its file tools stay in its folders. Commands still go by its permission level, and ones that touch places where keys are kept ask every time.',
   'bot.personComputer': 'Can use my computer',
   'bot.personComputerHint':
     'In work you ask for, it can look at your screen and use the mouse and keyboard. It asks before its first step each time. With “Bots may run commands” on in the desktop app, it can also run commands there, each asked on a card.',

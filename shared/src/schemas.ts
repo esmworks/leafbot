@@ -281,6 +281,13 @@ export const Bot = z.object({
    */
   personComputer: z.boolean().optional(),
   /**
+   * Whether the bot's commands run on the computer the server runs on as the owner, outside the
+   * sandbox: with the owner's home, login shell and every program installed there. Only where the
+   * server runs on the owner's own computer, and only in the owner's own work. Missing on older
+   * servers.
+   */
+  hostShell: z.boolean().optional(),
+  /**
    * A second model that reads a mail about to go out, or data about to leave, while its card waits,
    * and adds a line to the card when something looks wrong: `claude`, or `provider/model` from a
    * connected provider. Null is none. Missing on older servers.
@@ -461,6 +468,7 @@ export const BotCreate = z.object({
   permissionMode: PermissionMode.default('auto'),
   internet: z.boolean().default(true),
   personComputer: z.boolean().default(false),
+  hostShell: z.boolean().default(false),
   reviewer: z
     .string()
     .trim()
@@ -1821,6 +1829,11 @@ export const ServerInfo = z.object({
     status: z.enum(['ok', 'off', 'unreachable']),
     detail: z.string().nullable(),
   }),
+  /**
+   * Whether a bot's commands may be let out of the sandbox onto this computer: the server runs on the
+   * person's own computer. Missing on older servers.
+   */
+  hostShell: z.boolean().optional(),
   /** The address set for other services to reach the server at; null or missing when none is. */
   publicUrl: z.string().nullable().optional(),
   /**

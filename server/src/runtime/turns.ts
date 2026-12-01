@@ -18,6 +18,7 @@ import {
   PERSON_COMPUTER,
   PERSON_PHONE,
 } from '@leafbot/shared';
+import { secretPlace } from '@leafbot/shared/mac';
 import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { schema } from '../db';
@@ -1683,6 +1684,17 @@ export class TurnManager {
         : undefined;
     // The bot's private line; the same every turn.
     const canaryToken = this.services.canary.token(bot.id);
+    // The owner let this bot's commands out of the sandbox onto their computer: only in their own
+    // work there, never a guest's, a team's or a contact's, nor a rehearsal or a bot that may only
+    // read. A coding agent runs its own commands and is not changed by it.
+    const hostShell =
+      !!bot.hostShell &&
+      this.ctx.config.onUserComputer &&
+      own === OWNER_ID &&
+      !turn.guest &&
+      !turn.rehearsalId &&
+      bot.permissionMode !== 'readonly' &&
+      bot.engine !== 'acp';
     const systemPrompt = buildSystemPrompt({
       bot,
       goal: thread.goal,
@@ -1710,6 +1722,7 @@ export class TurnManager {
       locale,
       browser: !door && this.ctx.browser.available && bot.internet,
       onUserComputer: this.ctx.config.onUserComputer,
+      hostShell,
       routines: own ? await this.services.routines.list(bot.isManager ? undefined : bot.id) : [],
       team: !own,
       contact: contact?.role,
@@ -1980,8 +1993,9 @@ export class TurnManager {
     // for an `ls` or a short script kept it up for nothing. The desktop's run_command stays for
     // what only it has (its programs, git to GitHub with the team's key). Where the sandbox cannot
     // start here, a bot with a desktop runs every command there instead, as it has no other shell.
-    const shell: 'computer' | 'sandbox' =
-      this.ctx.computer && !bot.projectDir && bot.internet && this.ctx.shellUnavailable?.()
+    const shell: 'computer' | 'sandbox' | 'host' = hostShell
+      ? 'host'
+      : this.ctx.computer && !bot.projectDir && bot.internet && this.ctx.shellUnavailable?.()
         ? 'computer'
         : 'sandbox';
     // The card the person answered yes on before this bot first used their Mac in this turn; later
@@ -2027,6 +2041,13 @@ export class TurnManager {
       ) {
         return { behavior: 'deny', message: t('turn.safetyFloor') };
       }
+      // A command out of the sandbox that names a place where keys are kept (.ssh, .aws, .env…)
+      // asks at every level, each time, with no "always allow": it would run as the owner.
+      const hostSecret =
+        shell === 'host' &&
+        ask.toolName === 'Bash' &&
+        typeof ask.input.command === 'string' &&
+        !!secretPlace(ask.input.command);
       // The person's own Mac: the first look or touch in a turn asks at every level, with no "always
       // allow", since a bot sees whatever is on their screen and acts with their rights. Once they
       // said yes, looking, moving and plain typing go on in this piece of work without another
@@ -2246,7 +2267,7 @@ export class TurnManager {
         guest: locked,
       });
       const verdict =
-        (copied || onMac || onPhone || onChrome || onCall || agentAct) && decided === 'allow'
+        (copied || onMac || onPhone || onChrome || onCall || agentAct || hostSecret) && decided === 'allow'
           ? 'ask'
           : decided;
       if (verdict === 'allow') {
@@ -2313,7 +2334,8 @@ export class TurnManager {
         timeoutMs: present ? undefined : this.ctx.config.unattendedApprovalMs,
         // A copy of a site gets no "always allow", nor an answer from another card's rule; nor does
         // the person's Mac.
-        outside: locked || capped || !!copied || onMac || onPhone || onChrome || onCall || agentAct,
+        outside:
+          locked || capped || !!copied || onMac || onPhone || onChrome || onCall || agentAct || hostSecret,
         second,
         onCreated: async (a) => {
           const { message: card } = await threads.addMessage({
@@ -2325,7 +2347,7 @@ export class TurnManager {
               approvalId: a.id,
               ...held,
               ...(second ? { needsSecond: true } : {}),
-              ...(locked || capped || onMac || onPhone || onChrome || onCall || agentAct
+              ...(locked || capped || onMac || onPhone || onChrome || onCall || agentAct || hostSecret
                 ? { noAlways: true }
                 : {}),
               ...(copied ? { resembles: copied.charAt(0).toUpperCase() + copied.slice(1) } : {}),

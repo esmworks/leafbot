@@ -154,7 +154,10 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   see your open tabs and read the pages of the sites you allow, signed in as you. Only messages written in that panel
   while sharing is on reach Chrome, and the first read in each piece of work asks on a card.
 - **Sandboxed shell** — Claude's Bash commands run in a bubblewrap sandbox that only sees the bot's own folders, and a
-  few catastrophic commands are refused whatever is allowed.
+  few catastrophic commands are refused whatever is allowed. Where the server runs on your own computer, the owner can
+  let a bot's commands out of the sandbox ("Runs commands on this computer" in the bot's settings): in the owner's own
+  work they then run in the owner's login shell, with their home, sign-ins and every command-line program installed
+  there, still going by the bot's permission level; commands that touch places where keys are kept ask every time.
 - **Import and backup** — bring in bots exported from other assistants, and keep everything in one password-sealed
   backup file that restores on another computer.
 

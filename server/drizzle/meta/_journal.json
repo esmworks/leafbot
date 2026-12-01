@@ -988,6 +988,13 @@
       "when": 1796118656847,
       "tag": "0140_push_seal_key",
       "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1796121788418,
+      "tag": "0141_bot_host_shell",
+      "breakpoints": true
     }
   ]
 }
