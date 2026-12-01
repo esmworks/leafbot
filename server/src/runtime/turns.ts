@@ -2295,7 +2295,8 @@ export class TurnManager {
         return { behavior: 'deny', message: t('turn.secondNobody') };
       }
       // A key or text on the person's Mac notes where the keyboard is before the card takes it away.
-      const onYes = onMac ? await appTool?.beforeCard?.(ask.input).catch(() => undefined) : undefined;
+      const prep = onMac ? await appTool?.beforeCard?.(ask.input).catch(() => undefined) : undefined;
+      if (prep?.refuse) return { behavior: 'deny', message: prep.refuse };
       const result = await approvals.ask({
         threadId: thread.id,
         botId: bot.id,
@@ -2348,7 +2349,7 @@ export class TurnManager {
       this.emitState(thread.id, bot.id);
       const answer = approvals.toAnswer(result, t);
       if (onMac && answer.behavior === 'allow' && result.approvalId) macApproval = result.approvalId;
-      if (answer.behavior === 'allow') onYes?.();
+      if (answer.behavior === 'allow') prep?.onYes?.();
       if (onPhone && answer.behavior === 'allow' && result.approvalId) phoneApproval = result.approvalId;
       if (onChrome && answer.behavior === 'allow' && result.approvalId) chromeApproval = result.approvalId;
       return answer.behavior === 'allow'

@@ -291,9 +291,6 @@ export class PersonComputer {
   /** The elements of the last listing, by id: where a pressed one is, for a click when it has no action. */
   private listed = new Map<string, PersonElement>();
 
-  /** The process that had the keyboard when the person was asked about the next key or text. */
-  private keyboard: number | null = null;
-
   private botName = '';
   private quiet: ReturnType<typeof setTimeout> | null = null;
 
@@ -531,31 +528,28 @@ export class PersonComputer {
   }
 
   /**
-   * The process that has the keyboard now, or null when the computer cannot say (an older helper,
-   * Windows, Linux, a Mac offered from afar that is not in use just now). Read before a card asks
-   * about a key or text, so that step can go where the person saw it aimed.
+   * The process that has the keyboard now, and whether it is Leaf Bot's own; null when the computer
+   * cannot say (an older helper, Windows, Linux, a Mac offered from afar that is not in use just
+   * now). Read before a card asks about a key or text, so that step can go where the person saw it
+   * aimed.
    */
-  async keyboardOwner(): Promise<number | null> {
+  async keyboardOwner(): Promise<{ pid: number; own: boolean } | null> {
     try {
       const r = await this.call({ op: 'focus' });
-      return typeof r.pid === 'number' && Number.isInteger(r.pid) && r.pid > 0 ? r.pid : null;
+      return typeof r.pid === 'number' && Number.isInteger(r.pid) && r.pid > 0
+        ? { pid: r.pid, own: r.own === true }
+        : null;
     } catch {
       return null;
     }
   }
 
   /**
-   * The next key or text goes to `pid`, the process that had the keyboard when the person said yes
-   * to it on a card: answering moved the keyboard to Leaf Bot, which must not get the key instead.
+   * `keyboard`: for a key or text the person said yes to on a card, the process that had the
+   * keyboard when they were asked. Answering moved the keyboard to Leaf Bot, which must not get the
+   * key instead; the helper gives it back first.
    */
-  aimKeyboard(pid: number | null) {
-    this.keyboard = pid;
-  }
-
-  async act(action: PersonAction): Promise<void> {
-    // Only the step right after the card goes by it; any other step clears it.
-    const keyboard = this.keyboard;
-    this.keyboard = null;
+  async act(action: PersonAction, keyboard?: number | null): Promise<void> {
     const focus = keyboard ? { focus: keyboard } : {};
     const s = await this.status();
     if (!s.accessibility) throw new PersonComputerError('accessibility');

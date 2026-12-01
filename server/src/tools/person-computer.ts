@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { keyPresses, type PersonAction, type PersonComputer, PersonComputerError } from '../computer/person';
 import { stuckResult, type ScreenWatch } from '../computer/screen-watch';
 import { screenshotImage } from '../engine/fit-image';
-import type { AppTool, ToolResult } from '../engine/types';
+import type { AppTool, CardPrep, ToolResult } from '../engine/types';
 import type { T } from '../i18n';
 import type { Define } from './index';
 
@@ -83,9 +83,9 @@ export function personComputerTools(opts: {
     };
   };
 
-  const act = (action: PersonAction) =>
+  const act = (action: PersonAction, keyboard?: number | null) =>
     guard(async () => {
-      await computer.act(action);
+      await computer.act(action, keyboard);
       await new Promise((r) => setTimeout(r, SETTLE_MS));
       return look();
     });
@@ -119,13 +119,26 @@ export function personComputerTools(opts: {
     return parts.join('\n');
   };
 
-  /** A key or text asked about on a card goes where the keyboard was when the person was asked. */
-  const keepKeyboard = async () => {
-    const pid = await Promise.race([
+  /**
+   * Where the keyboard was when the person was asked on a card about the key or text that comes
+   * next. Taken by that step as it starts, whatever becomes of it, so it never carries over to a
+   * later step the person was not asked about.
+   */
+  let aimed: number | null = null;
+  const takeAim = () => {
+    const pid = aimed;
+    aimed = null;
+    return pid;
+  };
+  const keepKeyboard = async (): Promise<CardPrep> => {
+    aimed = null;
+    const owner = await Promise.race([
       computer.keyboardOwner(),
       new Promise<null>((r) => setTimeout(() => r(null), KEYBOARD_MS).unref?.()),
     ]);
-    return () => computer.aimKeyboard(pid);
+    // Leaf Bot itself has the keyboard: the key would go into Leaf Bot, so the person is not asked.
+    if (owner?.own) return { refuse: t('personComputer.leafBotFront') };
+    return { onYes: () => (aimed = owner?.pid ?? null) };
   };
 
   // Coordinates are in the last picture; its size depends on the screen, so the limit is checked
@@ -174,7 +187,7 @@ export function personComputerTools(opts: {
     ),
     {
       ...def('person_computer_type', { text: z.string().min(1).max(5000) }, async (a) =>
-        act({ type: 'type', text: a.text }),
+        act({ type: 'type', text: a.text }, takeAim()),
       ),
       beforeCard: keepKeyboard,
     },
@@ -189,9 +202,10 @@ export function personComputerTools(opts: {
             .describe('Key names joined by +, several separated by spaces: Return, cmd+s, cmd+shift+4, Tab'),
         },
         async (a) => {
+          const keyboard = takeAim();
           const presses = keyPresses(a.keys);
           if (!presses) return t('personComputer.badKeys', { keys: a.keys });
-          return act({ type: 'key', presses });
+          return act({ type: 'key', presses }, keyboard);
         },
       ),
       beforeCard: keepKeyboard,

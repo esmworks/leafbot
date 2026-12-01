@@ -364,15 +364,15 @@ describe('kişinin Mac’i: kullanım', () => {
     expect(helper.ops()).toHaveLength(before);
   });
 
-  it('kartla sorulan tuşu, sorulduğu an klavyenin olduğu yere gönderir; yalnız bir sonraki adımda', async () => {
+  it('kartla sorulan tuşu, sorulduğu an klavyenin olduğu yere gönderir', async () => {
     const helper = new FakeHelper();
     helper.answers.focus = { ok: true, pid: 812 };
     const { mac } = fakeMac(helper);
-    const pid = await mac.keyboardOwner();
-    expect(pid).toBe(812);
-    mac.aimKeyboard(pid);
+    expect(await mac.keyboardOwner()).toEqual({ pid: 812, own: false });
+    helper.answers.focus = { ok: true, pid: 77, own: true };
+    expect(await mac.keyboardOwner()).toEqual({ pid: 77, own: true });
     // Only the first press: a shortcut among them may move the keyboard on purpose.
-    await mac.act({ type: 'key', presses: keyPresses('Return Tab')! });
+    await mac.act({ type: 'key', presses: keyPresses('Return Tab')! }, 812);
     expect(helper.ops().slice(-2)).toEqual([
       { op: 'key', code: 36, modifiers: [], focus: 812 },
       { op: 'key', code: 48, modifiers: [] },
@@ -380,15 +380,8 @@ describe('kişinin Mac’i: kullanım', () => {
     await mac.act({ type: 'type', text: 'ls' });
     expect(helper.ops().at(-1)).toEqual({ op: 'type', text: 'ls' });
 
-    mac.aimKeyboard(812);
-    await mac.act({ type: 'type', text: 'pwd' });
+    await mac.act({ type: 'type', text: 'pwd' }, 812);
     expect(helper.ops().at(-1)).toEqual({ op: 'type', text: 'pwd', focus: 812 });
-
-    // A click in between clears it: the key after it is not the one asked about.
-    mac.aimKeyboard(812);
-    await mac.act({ type: 'click', x: 1, y: 1, button: 'left', count: 1 });
-    await mac.act({ type: 'key', presses: keyPresses('Return')! });
-    expect(helper.ops().at(-1)).toEqual({ op: 'key', code: 36, modifiers: [] });
   });
 
   it('klavyenin yerini söyleyemeyen bilgisayarda tuşu bugünkü gibi gönderir', async () => {
@@ -607,6 +600,41 @@ describe('kişinin Mac’i: botlar ve onay', () => {
     expect(helper.ops().at(-1)).toEqual({ op: 'key', code: 36, modifiers: [], focus: 812 });
     // The free step before it went as before.
     expect(helper.ops().find((o) => o.op === 'type')).toEqual({ op: 'type', text: 'ls' });
+  });
+
+  it('klavye Leaf Bot’tayken tuşu kart açmadan geri çevirir', async () => {
+    helper.answers.focus = { ok: true, pid: 77, own: true };
+    const bot = await t.bot({ permissionMode: 'auto', personComputer: true });
+    const thread = await main(bot.id);
+    await t.send(
+      thread.id,
+      '[araç:person_computer_click {"x":1,"y":1}] [araç:person_computer_key {"keys":"cmd+space"}]',
+    );
+    const first = await waitFor(async () => (await pending())[0]);
+    await t.api('POST', `/api/approvals/${first.id}`, { decision: 'allow' });
+    await t.services.turns.idle();
+    expect(await pending()).toEqual([]);
+    expect(helper.ops().map((o) => o.op)).toEqual(['click', 'focus']);
+    expect((await t.messages(thread.id)).at(-1)!.text).toContain('Klavye şu an Leaf Bot penceresinde');
+  });
+
+  it('kartla sorulup gönderilmeyen tuşun hedefi sonraki adıma kalmaz', async () => {
+    helper.answers.focus = { ok: true, pid: 812 };
+    const bot = await t.bot({ permissionMode: 'auto', personComputer: true });
+    const thread = await main(bot.id);
+    // A key name it does not know asks on a card, then is not sent; the text after it is free.
+    await t.send(
+      thread.id,
+      '[araç:person_computer_click {"x":1,"y":1}] [araç:person_computer_key {"keys":"cmd+nokey"}] [araç:person_computer_type {"text":"ls"}]',
+    );
+    const first = await waitFor(async () => (await pending())[0]);
+    await t.api('POST', `/api/approvals/${first.id}`, { decision: 'allow' });
+    const second = await waitFor(async () => (await pending())[0]);
+    expect(second.toolName).toBe('mcp__leafbot__person_computer_key');
+    await t.api('POST', `/api/approvals/${second.id}`, { decision: 'allow' });
+    await t.services.turns.idle();
+    expect(helper.ops().map((o) => o.op)).toEqual(['click', 'focus', 'type']);
+    expect(helper.ops().at(-1)).toEqual({ op: 'type', text: 'ls' });
   });
 
   it('öğeleri listeler, kimlikle basar ve yazar; eylemi olmayan öğe için merkezine tıklamayı söyler', async () => {
