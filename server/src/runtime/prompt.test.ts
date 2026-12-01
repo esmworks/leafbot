@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Bot } from '@leafbot/shared';
+import type { Bot, Routine } from '@leafbot/shared';
 import { translator } from '../i18n';
-import { buildSystemPrompt } from './prompt';
+import { buildSystemPrompt, routineEvents } from './prompt';
 import type { WorkspacePaths } from '../workspace';
 
 const bot = {
@@ -40,4 +40,40 @@ describe('prompt rules about status and routines', () => {
       expect(build(locale, { contact: 'route' })).not.toContain(t('prompt.ruleRoutineFacts'));
     });
   }
+});
+
+describe('routines in the prompt', () => {
+  const routine = {
+    id: 'r1',
+    botId: 'b1',
+    name: 'Triage',
+    schedule: { type: 'unscheduled' },
+    timezone: 'UTC',
+    nextRunAt: null,
+    model: '',
+    webhookToken: 'secret-token-part',
+    emailTrigger: true,
+    tableTrigger: null,
+    whatsappGroup: null,
+    whatsappPeople: false,
+    slackReaction: '',
+    onStartup: false,
+  } as unknown as Routine;
+
+  for (const locale of ['en', 'tr'] as const) {
+    const t = translator(locale);
+    it(`names what starts a routine, never its webhook secret (${locale})`, () => {
+      const text = build(locale, { routines: [routine] });
+      expect(text).toContain(
+        t('prompt.routineStarts', {
+          events: [t('prompt.routineEvent.webhook'), t('prompt.routineEvent.email')].join(', '),
+        }),
+      );
+      expect(text).not.toContain('secret-token-part');
+    });
+  }
+
+  it('lists no events for a routine that only runs on its clock', () => {
+    expect(routineEvents({ ...routine, webhookToken: null, emailTrigger: false })).toEqual([]);
+  });
 });

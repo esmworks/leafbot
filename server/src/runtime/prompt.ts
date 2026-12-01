@@ -24,6 +24,32 @@ export interface UserProfile {
   about: string;
 }
 
+/**
+ * What starts a routine besides its schedule, so a bot looking over its routines sees which already
+ * wait for an event and which only run on the clock. Never the webhook's address or secret.
+ */
+export function routineEvents(
+  r: Pick<
+    Routine,
+    | 'webhookToken'
+    | 'emailTrigger'
+    | 'tableTrigger'
+    | 'whatsappGroup'
+    | 'whatsappPeople'
+    | 'slackReaction'
+    | 'onStartup'
+  >,
+): ('webhook' | 'email' | 'table' | 'whatsapp' | 'slackReaction' | 'startup')[] {
+  const out: ReturnType<typeof routineEvents> = [];
+  if (r.webhookToken) out.push('webhook');
+  if (r.emailTrigger) out.push('email');
+  if (r.tableTrigger) out.push('table');
+  if (r.whatsappGroup || r.whatsappPeople) out.push('whatsapp');
+  if (r.slackReaction) out.push('slackReaction');
+  if (r.onStartup) out.push('startup');
+  return out;
+}
+
 function profileLines(p: UserProfile, t: ReturnType<typeof translator>): string[] {
   const lines: string[] = [];
   if (p.name.trim()) lines.push(`- ${t('prompt.profileName', { name: p.name.trim() })}`);
@@ -205,7 +231,9 @@ export function buildSystemPrompt(opts: {
       const next = r.nextRunAt ? '' : `, ${t('prompt.routineOff')}`;
       const model = r.model ? `, ${t('prompt.routineModel', { model: listed(r.model, 80) })}` : '';
       const owner = r.botId === bot.id ? '' : `${names.get(r.botId)} · `;
-      lines.push(`- ${owner}${r.name}: ${when} (${r.timezone})${model}${next}`);
+      const events = routineEvents(r).map((e) => t(`prompt.routineEvent.${e}`));
+      const starts = events.length ? `; ${t('prompt.routineStarts', { events: events.join(', ') })}` : '';
+      lines.push(`- ${owner}${r.name}: ${when} (${r.timezone})${model}${next}${starts}`);
     }
   } else {
     lines.push(t('prompt.noRoutines'));
