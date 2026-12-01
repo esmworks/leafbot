@@ -31,13 +31,24 @@ export function updatesConfig(projectId: string | undefined): Pick<ExpoConfig, '
   };
 }
 
+// Android reaches Google's push service only with the Firebase project's google-services.json built in. Like
+// app.local.json it belongs to whoever releases the app, so git ignores it: an EAS build gets it as the
+// GOOGLE_SERVICES_JSON file variable, a local build reads it from this folder, and a build with neither still works
+// but gets no notices on Android.
+function googleServicesFile(): string | undefined {
+  if (process.env.GOOGLE_SERVICES_JSON) return process.env.GOOGLE_SERVICES_JSON;
+  return existsSync(join(__dirname, 'google-services.json')) ? './google-services.json' : undefined;
+}
+
 // The phone reaches a server only through the tunnel and the account service over https, so app.json allows no plain
 // http: no local-network exception on iOS and no cleartext traffic on Android.
 export default ({ config }: ConfigContext): ExpoConfig => {
   const local = readLocalConfig();
   const projectId = local.projectId ?? process.env.EAS_BUILD_PROJECT_ID;
+  const firebase = googleServicesFile();
   return {
     ...config,
+    ...(firebase ? { android: { ...config.android, googleServicesFile: firebase } } : {}),
     ...updatesConfig(projectId),
     ...(local.owner ? { owner: local.owner } : {}),
     extra: { ...config.extra, ...(projectId ? { eas: { projectId } } : {}) },

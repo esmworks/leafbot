@@ -106,6 +106,14 @@
           "enablePushNotifications": true,
           "frequentUpdates": false
         }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "-keep class org.webrtc.** { *; }\n-dontwarn org.webrtc.**"
+          }
+        }
       ]
     ],
     "experiments": {
