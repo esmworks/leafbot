@@ -2079,7 +2079,10 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   app.delete('/api/acp-registry/:id', async (req) => {
     registryOn();
-    await s.acpAgents.remove(AgentParams.parse(req.params).id);
+    const { id } = AgentParams.parse(req.params);
+    // A bridge added under a built-in's id hands its bots to the built-in, when its tool is here.
+    const fallback = builtInAgent(id) && !!(await s.agentTools.state(id));
+    await s.acpAgents.remove(id, { fallback });
     return { ok: true };
   });
   app.get('/api/acp-registry/:id/icon', async (req) => {

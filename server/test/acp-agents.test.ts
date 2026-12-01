@@ -335,6 +335,15 @@ describe('kayıt defterinden ajan kurma', () => {
     expect(await svc.has('demo')).toBe(false);
   });
 
+  it('aynı adla çalışan kendi ajanı varken botları onda bırakıp kaldırır', async () => {
+    const archive = tarGz([{ name: 'demo', data: 'x' }]);
+    const { svc } = await setup([binaryAgent(URL_TGZ, sha(archive))], { [URL_TGZ]: archive });
+    await finish(svc);
+    await t.bot({ engine: 'acp', model: 'demo' });
+    await svc.remove('demo', { fallback: true });
+    expect(await svc.has('demo')).toBe(false);
+  });
+
   it('günceller: yeni sürüm kaydedildikten sonra eskisini siler; kaldırınca her şey gider', async () => {
     const v1 = tarGz([{ name: 'demo', data: 'bir' }]);
     const v2 = tarGz([{ name: 'demo', data: 'iki' }]);
