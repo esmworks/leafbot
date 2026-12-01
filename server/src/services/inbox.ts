@@ -114,6 +114,11 @@ export class Inbox {
       userId?: string | null;
       /** Earlier lines of the chat app's thread, `Name: text` each; read by the bot as outside text. */
       history?: string;
+      /**
+       * Messages the person forwarded along with their words, `Name: text` each: others' words, read
+       * by the bot as outside text after the person's own.
+       */
+      shared?: string;
       /** Who wrote it, when that is not `userId`: a person of a chat app with no account here. */
       author?: string;
       /**
@@ -258,7 +263,10 @@ export class Inbox {
     const history = input.history?.trim()
       ? `${asOutsideData(t('outside.chatHistory'), input.history.trim(), t)}\n\n`
       : '';
-    const said = `${history}${name ? `${name}: ` : ''}${written}`;
+    const shared = input.shared?.trim()
+      ? `\n\n${asOutsideData(t('outside.shared'), input.shared.trim(), t)}`
+      : '';
+    const said = `${history}${name ? `${name}: ` : ''}${written}${shared}`;
     // Said aloud in a call, and the answer will be read aloud: the bot is told to keep it speakable.
     const spoken = extra.spoken === true ? `\n\n${t('inbox.spoken')}` : '';
     // Checklist items the person ticked since the bot's last turn here, as they now stand.
@@ -273,7 +281,7 @@ export class Inbox {
       botId: bot.id,
       source: 'user',
       prompt,
-      outside: forwarded || history ? 'forward' : chatAnswer ? 'whatsapp' : null,
+      outside: forwarded || history || shared ? 'forward' : chatAnswer ? 'whatsapp' : null,
       userId: input.userId ?? null,
       ...(input.guest && { guest: true, modeCap: 'ask' as const }),
       messageId: message.id,

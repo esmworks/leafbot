@@ -13,7 +13,7 @@ import {
   type SlackStatus,
   type TurnEvent,
 } from '@leafbot/shared';
-import { and, eq, like, desc, ne } from 'drizzle-orm';
+import { and, eq, like, desc, ne, sql } from 'drizzle-orm';
 import { atLeast } from '../services/access';
 import type { Ctx } from '../context';
 import { schema } from '../db';
@@ -38,7 +38,14 @@ import {
   withMissingFiles,
 } from './common';
 import { slackMessages, slackPlain } from './format';
-import { SlackApi, SlackError, slackToken, type SlackFile, type SlackMessage } from './slack-api';
+import {
+  SlackApi,
+  SlackError,
+  slackToken,
+  type SlackAttachment,
+  type SlackFile,
+  type SlackMessage,
+} from './slack-api';
 import { SlackSocket, type SlackEnvelope } from './slack-socket';
 
 type Row = typeof schema.channels.$inferSelect;
@@ -73,6 +80,13 @@ const MEMBER_MS = 10 * 60_000;
  * account is in it; `noScope` when the app may not read who is in channels; `noChannel` when the app
  * cannot see the channel; `notLinked` when they linked no Slack account; `off` when Slack is not set up.
  */
+/** What the bot did, or could not do, with its own posts in a Slack thread. */
+export type OwnPost =
+  | { done: 'broadcast' }
+  | { done: 'link'; link: string }
+  | { done: 'edited' | 'deleted'; text: string }
+  | { done: null; why: 'notSlack' | 'noReply' | 'noRequest' | 'tooLong' | 'refused' };
+
 export type SlackFollow = 'yes' | 'no' | 'noScope' | 'noChannel' | 'notLinked' | 'off';
 
 interface Account {
@@ -99,6 +113,24 @@ interface Place {
  * Slack text as plain words: mentions as names, links as their address, Slack's escapes undone.
  * The bot's own mention is taken out; `names` gives each user's name.
  */
+/**
+ * What a message carries besides its own text, `Name: text` each: a message someone forwarded into it,
+ * or an alerting app's attachment, which often holds all of its words. The fallback is read only
+ * when the message has no text of its own, since it repeats the rest.
+ */
+export function attachedText(attachments: SlackAttachment[] | undefined, own: string): string {
+  return (attachments ?? [])
+    .map((a) => {
+      const body = [a.pretext, a.title, a.text || (own.trim() ? '' : a.fallback)]
+        .filter((x) => x?.trim())
+        .join('\n');
+      const who = a.author_name?.trim();
+      return body && who ? `${who}: ${body}` : body;
+    })
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 export function slackText(raw: string, botUserId: string, names: Map<string, string>): string {
   return raw
     .replace(new RegExp(`<@${botUserId}(\\|[^>]*)?>`, 'g'), '')
@@ -167,6 +199,8 @@ export class SlackChannel {
   private lines = new SendQueue();
   /** Conversations whose reply did not reach Slack, so their message is not marked as answered. */
   private undelivered = new Set<string>();
+  /** Team conversations whose next answer is shown in the channel too, as asked there. */
+  private broadcast = new Set<string>();
   /** Why the bot token is refused (null while it works), and the note shown for it. */
   private tokenError: { code: string; note: string } | null = null;
   /** Permissions the app lacks, found when it connected; shown with the status, not stored. */
@@ -477,7 +511,10 @@ export class SlackChannel {
     const api = this.botApi(row);
     // A thread's replies come with the message they answer: the one reacted to is found by its time.
     const found = await api.replies(item.channel, item.ts, 200, 1).catch(() => []);
-    const raw = found.find((m) => m.ts === item.ts)?.text ?? '';
+    const m = found.find((x) => x.ts === item.ts);
+    const raw = [m?.text ?? '', attachedText(m?.attachments, m?.text ?? '')]
+      .filter((x) => x.trim())
+      .join('\n\n');
     if (!raw.trim()) return;
     const text = slackText(raw, account.botUserId, await this.namesIn(api, raw));
     await this.services.routines
@@ -509,15 +546,9 @@ export class SlackChannel {
     if (ev.user === account.botUserId || (account.botId && ev.bot_id === account.botId)) return;
     if (!this.once(`follow:${ev.channel}:${ev.ts}`)) return;
     // Alerting apps often leave the text empty and put it in attachments.
-    const parts = [
-      ev.text ?? '',
-      ...(ev.attachments ?? []).map((a) =>
-        [a.pretext, a.title, a.text || (ev.text?.trim() ? '' : a.fallback)]
-          .filter((x) => x?.trim())
-          .join('\n'),
-      ),
-    ].filter((x) => x.trim());
-    const raw = parts.join('\n\n');
+    const raw = [ev.text ?? '', attachedText(ev.attachments, ev.text ?? '')]
+      .filter((x) => x.trim())
+      .join('\n\n');
     if (!raw.trim()) return;
     const api = this.botApi(row);
     const text = slackText(raw, account.botUserId, await this.namesIn(api, raw));
@@ -568,6 +599,96 @@ export class SlackChannel {
     return result;
   }
 
+  /**
+   * What a bot does with its own answers in a team conversation's Slack thread, as someone there
+   * asked: show its next answer in the channel too, give a message's link, or change or delete one
+   * of its answers (`which` counts back from the latest). Only the Slack copy changes; the answer
+   * stays as it was in the app. Approval cards and notes are not answers and are never touched.
+   */
+  /** Whether a conversation is a Slack thread, which it stays for its whole life. */
+  async isTeamThread(threadId: string): Promise<boolean> {
+    const [bound] = await this.ctx.db
+      .select({ id: schema.slackThreads.threadId })
+      .from(schema.slackThreads)
+      .where(eq(schema.slackThreads.threadId, threadId))
+      .limit(1);
+    return !!bound;
+  }
+
+  async ownPost(
+    threadId: string,
+    a: {
+      action: 'broadcast' | 'link' | 'edit' | 'delete';
+      of?: 'reply' | 'request' | 'thread';
+      which?: number;
+      text?: string;
+    },
+  ): Promise<OwnPost> {
+    const row = await this.row();
+    const [bound] = row?.secret
+      ? await this.ctx.db
+          .select()
+          .from(schema.slackThreads)
+          .where(eq(schema.slackThreads.threadId, threadId))
+          .limit(1)
+      : [];
+    if (!row || !bound) return { done: null, why: 'notSlack' };
+    if (a.action === 'broadcast') {
+      this.broadcast.add(threadId);
+      return { done: 'broadcast' };
+    }
+    const api = this.botApi(row);
+    if (a.action === 'link' && a.of !== 'reply') {
+      const ts = a.of === 'request' ? this.working.get(threadId)?.ts : bound.threadTs;
+      if (!ts) return { done: null, why: 'noRequest' };
+      return { done: 'link', link: await api.permalink(bound.channel, ts) };
+    }
+    const [answer] = await this.ctx.db
+      .select({ id: schema.messages.id, text: schema.messages.text, props: schema.messages.props })
+      .from(schema.messages)
+      .where(
+        and(
+          eq(schema.messages.threadId, threadId),
+          eq(schema.messages.role, 'assistant'),
+          sql`${schema.messages.props} ? 'slack'`,
+        ),
+      )
+      .orderBy(desc(schema.messages.createdAt))
+      .offset(Math.max(0, (a.which ?? 1) - 1))
+      .limit(1);
+    const posted = (answer?.props as { slack?: { channel: string; ts: string[] } } | undefined)?.slack;
+    if (!answer || !posted?.ts.length) return { done: null, why: 'noReply' };
+    const keep = (slack: { channel: string; ts: string[] } | null) =>
+      this.ctx.db
+        .update(schema.messages)
+        .set({
+          props: slack
+            ? sql`${schema.messages.props} || ${JSON.stringify({ slack })}::jsonb`
+            : sql`${schema.messages.props} - 'slack'`,
+        })
+        .where(eq(schema.messages.id, answer.id));
+    const was = truncate(answer.text, 300);
+    try {
+      if (a.action === 'link')
+        return { done: 'link', link: await api.permalink(posted.channel, posted.ts[0]!) };
+      if (a.action === 'delete') {
+        for (const ts of posted.ts) await api.remove(posted.channel, ts);
+        await keep(null);
+        return { done: 'deleted', text: was };
+      }
+      // Written as the bot's answers are, so no one is mentioned by it; one Slack message at most.
+      const parts = slackMessages(a.text ?? '');
+      if (parts.length !== 1) return { done: null, why: 'tooLong' };
+      await api.update(posted.channel, posted.ts[0]!, parts[0]!);
+      for (const ts of posted.ts.slice(1)) await api.remove(posted.channel, ts);
+      await keep({ channel: posted.channel, ts: [posted.ts[0]!] });
+      return { done: 'edited', text: was };
+    } catch (err) {
+      if (err instanceof SlackError) return { done: null, why: 'refused' };
+      throw err;
+    }
+  }
+
   /** Whether this message was handled already (Slack sends a mention as two events). */
   private once(key: string): boolean {
     const now = Date.now();
@@ -590,6 +711,10 @@ export class SlackChannel {
     const raw = ev.text ?? '';
     const mentioned = raw.includes(`<@${account.botUserId}`);
     const text = slackText(raw, account.botUserId, await this.namesIn(api, raw));
+    // A message forwarded along with the person's line is someone else's words: it goes to the bot
+    // as outside text, and a mention inside it wakes nobody.
+    const sharedRaw = attachedText(ev.attachments, raw);
+    const shared = sharedRaw && slackText(sharedRaw, account.botUserId, await this.namesIn(api, sharedRaw));
     const direct = ev.type === 'message' && ev.channel_type === 'im';
     const person = await this.person(ev.user);
     if (direct) {
@@ -599,7 +724,7 @@ export class SlackChannel {
         await api.post(ev.channel, slackPlain(t('slack.linkFirst')));
         return;
       }
-      return this.direct(row, api, ev, person, text, t);
+      return this.direct(row, api, ev, person, text, shared, t);
     }
     const threadTs = ev.thread_ts ?? ev.ts;
     const [bound] = await this.ctx.db
@@ -607,16 +732,29 @@ export class SlackChannel {
       .from(schema.slackThreads)
       .where(and(eq(schema.slackThreads.channel, ev.channel), eq(schema.slackThreads.threadTs, threadTs)))
       .limit(1);
-    // In a channel the bot answers when it is mentioned, and in a thread it is already in; a line
+    // In a group DM a line that opens with the app's name or a bot's ("Leaf, …") calls it as a
+    // mention does; only for a linked person, since a name may be a colleague's too.
+    let words = text;
+    let called = mentioned;
+    if (!called && ev.channel_type === 'mpim' && person) {
+      const app = { name: account.botName, app: true };
+      const named = namedBot(text, [app, ...(await this.reachable(person.userId))]);
+      if (named) {
+        called = true;
+        // The app's own name is not a bot's: the line goes on without it, to the usual bot.
+        if (named.bot === app) words = named.rest;
+      }
+    }
+    // In a channel the bot answers when it is called, and in a thread it is already in; a line
     // there that starts by addressing someone else is for them.
-    if (!mentioned && (!bound || /^\s*<@[A-Z0-9]+/.test(raw))) return;
+    if (!called && (!bound || /^\s*<@[A-Z0-9]+/.test(raw))) return;
     if (!person) {
       await api
         .ephemeral(ev.channel, ev.user, slackPlain(t('slack.linkFirst')), ev.thread_ts)
         .catch(() => {});
       return;
     }
-    return this.inChannel(row, api, ev, person, text, bound?.threadId ?? null, t);
+    return this.inChannel(row, api, ev, person, words, shared, bound?.threadId ?? null, t);
   }
 
   /** `link <code>` in a direct message: the Slack account becomes the person's whose code it is. */
@@ -654,7 +792,15 @@ export class SlackChannel {
   }
 
   /** A direct message: the person's own conversation with the bot they last named. */
-  private async direct(row: Row, api: SlackApi, ev: SlackMessage, person: Person, text: string, t: T) {
+  private async direct(
+    row: Row,
+    api: SlackApi,
+    ev: SlackMessage,
+    person: Person,
+    text: string,
+    shared: string,
+    t: T,
+  ) {
     const named = namedBot(text, await this.reachable(person.userId));
     const botId = named?.bot.id ?? person.botId ?? row.botId;
     const bot = botId ? await this.usable(person.userId, botId) : null;
@@ -670,7 +816,7 @@ export class SlackChannel {
     const thread = await this.services.threads.main(bot.id, person.userId);
     const got = await this.files(api, ev, thread.id, t);
     const files = got.names;
-    if (!words && !files.length) {
+    if (!words && !files.length && !shared) {
       if (named) await api.post(ev.channel!, slackPlain(t('slack.talkingTo', { bot: bot.name })));
       return;
     }
@@ -684,6 +830,7 @@ export class SlackChannel {
         files,
         clientId: `slack:${ev.channel}:${ev.ts}`,
         userId: person.userId,
+        ...(shared && { shared }),
         props: { via: 'slack' },
       },
       t,
@@ -729,6 +876,7 @@ export class SlackChannel {
     ev: SlackMessage,
     person: Person,
     text: string,
+    shared: string,
     boundId: string | null,
     t: T,
   ) {
@@ -786,7 +934,7 @@ export class SlackChannel {
     }
     const got = await this.files(api, ev, threadId, t);
     const files = got.names;
-    if (!words && !files.length) return;
+    if (!words && !files.length && !shared) return;
     // Called into a thread that was going on without it: what was said before, as others' words. In
     // a thread it is already in, what was said since its last request there (lines that were for
     // someone else do not reach it otherwise).
@@ -809,6 +957,7 @@ export class SlackChannel {
         clientId: `slack:${ev.channel}:${ev.ts}`,
         userId: person.userId,
         ...(history && { history }),
+        ...(shared && { shared }),
         props: { via: 'slack' },
       },
       t,
@@ -846,12 +995,15 @@ export class SlackChannel {
       .catch(() => [] as SlackMessage[]);
     const lines: string[] = [];
     for (const m of messages) {
-      if (m.ts === before || Number(m.ts) > Number(before) || !m.text?.trim()) continue;
+      const said = [m.text ?? '', attachedText(m.attachments, m.text ?? '')]
+        .filter((x) => x.trim())
+        .join('\n\n');
+      if (m.ts === before || Number(m.ts) > Number(before) || !said.trim()) continue;
       if (since && Number(m.ts) <= Number(since)) continue;
       // The bot's own lines are its words, not something it has missed.
       if (m.user === account.botUserId) continue;
       const who = m.user ? await this.nameOf(api, m.user) : m.bot_id ? 'bot' : '?';
-      const words = slackText(m.text, account.botUserId, await this.namesIn(api, m.text));
+      const words = slackText(said, account.botUserId, await this.namesIn(api, said));
       lines.push(`${who}: ${words}`);
     }
     const kept: string[] = [];
@@ -1072,7 +1224,22 @@ export class SlackChannel {
         return;
       }
       if (m.author !== `bot:${thread.botId}`) return;
-      for (const part of slackMessages(m.text)) await api.post(place.channel, part, where);
+      // Kept with the answer, so the bot can later change or delete what it posted, when asked.
+      const posted: string[] = [];
+      const shown = thread.kind === 'team' && this.broadcast.delete(thread.id);
+      for (const part of slackMessages(m.text)) {
+        const first = !posted.length;
+        posted.push(
+          await api.post(place.channel, part, { ...where, ...(first && shown && { reply_broadcast: true }) }),
+        );
+      }
+      if (posted.length)
+        await this.ctx.db
+          .update(schema.messages)
+          .set({
+            props: sql`${schema.messages.props} || ${JSON.stringify({ slack: { channel: place.channel, ts: posted } })}::jsonb`,
+          })
+          .where(eq(schema.messages.id, m.id));
       for (const f of messageFiles(m)) {
         const path = join(this.ctx.config.dataDir, 'workspaces', f.path);
         const size = await stat(path).then(

@@ -1581,6 +1581,9 @@ export class TurnManager {
     const skills = door ? [] : await this.services.skills.forBot(bot.id);
     const email = door ? null : await this.services.email.addressOf(bot.id);
     const apiSources = door ? [] : await this.services.apiSources.forBot(bot.id);
+    // A team conversation that is a Slack thread: known from the conversation itself, so the prompt
+    // and the tool list are the same on every turn of it.
+    const slackThread = thread.kind === 'team' && (await this.services.slack.isTeamThread(thread.id));
     // In a room every member keeps its own session, and its prompt is the room's new lines.
     const inRoom = thread.kind === 'room';
     // Only a turn the person's own message or emoji started has them there to answer a card. A
@@ -1732,6 +1735,8 @@ export class TurnManager {
       hostShell,
       routines: own ? await this.services.routines.list(bot.isManager ? undefined : bot.id) : [],
       team: !own,
+      // Known from the conversation itself, so it is the same on every turn of it.
+      slack: slackThread,
       contact: contact?.role,
       skills,
       room: inRoom ? await this.services.rooms.context(thread.id, bot, settings.userName, t) : undefined,
@@ -1756,6 +1761,7 @@ export class TurnManager {
         email,
         emailCodes: !!email && (await this.services.email.codesAllowed(bot.id)),
         apiSources,
+        slackThread,
         hasTables: await this.services.tables.any(bot.id),
         mayEditBot: atLeast(
           await this.services.access.level(await this.services.access.viewerOf(person), bot.id),

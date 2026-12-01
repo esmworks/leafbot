@@ -578,6 +578,7 @@ function publicText(text: string, marker: string): string {
 export type ToolName =
   | 'ask_user'
   | 'react'
+  | 'slack_message'
   | 'send_file'
   | 'show_page'
   | 'image_create'
@@ -796,6 +797,8 @@ export class ToolFactory {
     emailCodes?: boolean;
     /** OpenAPI documents the bot may call operations of. */
     apiSources?: ApiSource[];
+    /** The conversation is a team's Slack thread. */
+    slackThread?: boolean;
     /** Shows the bot's plan in the chat; given to engines without a to-do tool of their own. */
     plan?: (items: PlanItem[]) => Promise<void>;
     /** Whether the bot keeps any table; without one it gets only the tools to start one. */
@@ -2963,6 +2966,33 @@ export class ToolFactory {
         'internal',
       ),
     );
+    // Its own posts in a team conversation's Slack thread. Listed for such a conversation on every
+    // turn (whether it is one does not change), and done only on a person's request there; changing
+    // or deleting a post goes by the bot's permission level.
+    if (thread.kind === 'team' && opts.slackThread) {
+      tools.push(
+        def(
+          'slack_message',
+          {
+            action: z.enum(['broadcast', 'link', 'edit', 'delete']),
+            of: z.enum(['reply', 'request', 'thread']).optional(),
+            which: z.number().int().min(1).max(50).optional(),
+            text: z.string().max(4000).optional(),
+          },
+          async (a) => {
+            if (turn.source !== 'user') return t('tool.slack.notNow');
+            if (a.action === 'edit' && !a.text?.trim()) return t('tool.slack.noText');
+            const r = await s.slack.ownPost(thread.id, a);
+            if (r.done === 'broadcast') return t('tool.slack.broadcast');
+            if (r.done === 'link') return t('tool.slack.link', { link: r.link });
+            if (r.done) return t(`tool.slack.${r.done}`, { text: r.text });
+            return t(`tool.slack.${r.why}`);
+          },
+          'internal',
+          async (a) => a.action === 'edit' || a.action === 'delete',
+        ),
+      );
+    }
     // The description goes to an outside service, so a bot with the internet off makes no pictures.
     // Listed without a saved key too: the bot then tells the person which key to add.
     if (bot.internet) {

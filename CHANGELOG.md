@@ -12,6 +12,14 @@ version is 0.x, a minor release may change the data format or the API; the serve
   wrote it, whether an app did, and its text narrow it. It follows only a channel its person is in, checked when it
   is saved and again before each run. A Slack app set up earlier needs the `channels:read` and `groups:read`
   permissions added and the app reinstalled.
+- In Slack the bot reads a message someone forwarded, as their words and not the person's, and a mention inside a
+  forwarded message does not call it. In a group direct message, opening a line with the bot's name calls it as a
+  mention does, for a linked person.
+- In a Slack thread the bot writes as people do in Slack, short and plain, and lets a line that only thanks it or
+  agrees go without a message.
+- In a Slack thread, someone can ask the bot to show its answer in the channel too, to give a message's link, or to
+  change or delete one of its answers there. Changing or deleting goes by the bot's permission level, and only the
+  Slack copy changes.
 - PagerDuty joins the apps a routine can start on, with its incidents triggered, escalated and resolved ready to
   pick, and each call checked against the signing secret PagerDuty made.
 - The bot sees what starts each of its routines besides the clock (a webhook, a mail, a table row, WhatsApp, Slack,

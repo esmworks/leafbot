@@ -109,9 +109,10 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
 - **Slack** — one Slack app for the server, over Socket Mode (no public address). Each person links their Slack
   account with a code. A direct message goes to their own conversation; mentioning the app in a channel starts a team
   conversation that uses only what the team shares and that everyone who may talk with the bot sees in the app.
-  Approval buttons answer only for the person who asked, and a routine can post its report to a channel, run on a
-  message its person reacts to, or run on each new message in a channel its person is in, such as another app's
-  alerts.
+  Approval buttons answer only for the person who asked. The bot reads forwarded messages, answers its name in a group
+  direct message, and, when asked, shows an answer in the channel too, links to a message, or changes or deletes its
+  own answer. A routine can post its report to a channel, run on a message its person reacts to, or run on each new
+  message in a channel its person is in, such as another app's alerts.
 - **Discord** — one Discord bot for the server, over the Gateway (no public address). Anyone in a Discord server it is
   in, or only the members of chosen roles, mentions it in a channel to start a team conversation; a reply to its post
   goes on with it. They have no account here, so their requests use only what the team shares and change nothing

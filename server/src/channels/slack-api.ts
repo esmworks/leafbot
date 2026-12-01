@@ -47,6 +47,10 @@ export interface SlackAttachment {
   title?: string;
   text?: string;
   fallback?: string;
+  /** Who wrote a message someone forwarded (shared) into this one. */
+  author_name?: string;
+  /** Set on a forwarded message. */
+  is_share?: boolean;
 }
 
 export interface SlackFile {
@@ -195,6 +199,23 @@ export class SlackApi {
       ...extra,
     });
     return r.ts;
+  }
+
+  /** Changes the text of one of the app's own messages. */
+  async update(channel: string, ts: string, text: string): Promise<void> {
+    await this.call('chat.update', { channel, ts, text });
+  }
+
+  /** Deletes one of the app's own messages. */
+  async remove(channel: string, ts: string): Promise<void> {
+    await this.call('chat.delete', { channel, ts });
+  }
+
+  /** A message's link, which opens it in Slack for whoever may read it. */
+  async permalink(channel: string, ts: string): Promise<string> {
+    const r = await this.call<{ permalink?: string }>('chat.getPermalink', { channel, message_ts: ts });
+    if (!r.permalink) throw new SlackError('no_permalink');
+    return r.permalink;
   }
 
   /** A message only `user` sees, in a channel. */

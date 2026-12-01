@@ -102,6 +102,8 @@ async function fakeSlack() {
           response_metadata: { next_cursor: more ? String(to) : '' },
         });
       }
+      if (method === 'chat.getPermalink')
+        return reply({ permalink: `https://gunay.slack.com/archives/${body.channel}/p${body.message_ts}` });
       if (method === 'conversations.members') {
         if (membersError)
           return void res
@@ -145,10 +147,11 @@ async function fakeSlack() {
       text: string,
       where: {
         channel: string;
-        type?: 'im' | 'channel';
+        type?: 'im' | 'channel' | 'mpim';
         thread?: string;
         mention?: boolean;
         files?: Record<string, unknown>[];
+        attachments?: Record<string, unknown>[];
       },
     ) {
       const at = String(ts++);
@@ -161,6 +164,7 @@ async function fakeSlack() {
         ts: at,
         ...(where.thread && { thread_ts: where.thread }),
         ...(where.files && { files: where.files, subtype: 'file_share' }),
+        ...(where.attachments && { attachments: where.attachments }),
       };
       await send('events_api', { event_id: `Ev${at}`, event });
       // A mention comes once more, as its own event.
@@ -313,6 +317,127 @@ describe('Slack', () => {
     expect(slack.sent('reactions.add').some((c) => c.body.timestamp === at && c.body.name === 'eyes')).toBe(
       true,
     );
+  });
+
+  it('iletilen mesajı başkasının sözü olarak okur; içindeki etiket botu uyandırmaz', async () => {
+    await setUp();
+    await link(ayse, 'UAYSE');
+    const forward = (text: string) => [
+      { is_share: true, author_name: 'mert.k', text, fallback: `[10:00] mert.k: ${text}` },
+    ];
+    await slack.write('UAYSE', 'bunu özetler misin', {
+      channel: 'DUAYSE',
+      type: 'im',
+      attachments: forward('Teklif cuma günü bitiyor'),
+    });
+    await posted('DUAYSE', 'Yankı');
+    const asked = t.engine.requests.at(-1)!;
+    expect(asked.prompt).toContain('bunu özetler misin');
+    expect(asked.prompt).toContain('kişinin mesajıyla birlikte ilettiği mesaj');
+    expect(asked.prompt).toContain('mert.k: Teklif cuma günü bitiyor');
+
+    // Forwarded on its own, with no words of the person's.
+    await slack.write('UAYSE', '', { channel: 'DUAYSE', type: 'im', attachments: forward('Toplantı 15:00') });
+    await waitFor(async () => t.engine.requests.at(-1)!.prompt.includes('Toplantı 15:00'));
+
+    // In a channel, a mention inside the forwarded message is not one.
+    const before = t.engine.requests.length;
+    await slack.write('UAYSE', 'bakın', { channel: 'C0GENEL01', attachments: forward('<@UBOT> yardım') });
+    await t.services.turns.idle();
+    expect(t.engine.requests).toHaveLength(before);
+  });
+
+  it('grup DM’de satırı botun adıyla açmak onu çağırır; başka bir ad çağırmaz', async () => {
+    await setUp();
+    await link(ayse, 'UAYSE');
+    const where = { channel: 'G0GRUP001', type: 'mpim' as const };
+    await slack.write('UAYSE', 'Ali, yarın gel', where);
+    await slack.write('UAYSE', 'Leaf geliyor mu?', where);
+    // Someone not linked is not answered on a name, which may be a colleague's.
+    await slack.write('UYABAN', 'Leaf, selam', where);
+    await t.services.turns.idle();
+    expect(t.engine.requests).toHaveLength(0);
+    expect(slack.sent('chat.postEphemeral')).toHaveLength(0);
+
+    await slack.write('UAYSE', 'Leaf, bugün ne var', where);
+    await waitFor(async () => t.engine.requests.length === 1);
+    expect(t.engine.requests[0]!.prompt).toContain('bugün ne var');
+    expect(t.engine.requests[0]!.prompt).not.toContain('Leaf,');
+    await slack.write('UAYSE', 'Ortak: raporu yaz', where);
+    await waitFor(async () => t.engine.requests.length === 2);
+    expect(t.engine.requests[1]!.prompt).toContain('raporu yaz');
+  });
+
+  it('Slack thread’inde Slack üslubunu bilir ve teşekküre mesajla cevap vermez', async () => {
+    await setUp();
+    await link(ayse, 'UAYSE');
+    const top = await slack.write('UAYSE', `<@${BOT_USER}> haftalık özet`, { channel: 'C1', mention: true });
+    await posted('C1', 'Yankı');
+    expect(t.engine.requests[0]!.systemPrompt).toContain('## Slack');
+    const posts = slack.sent().filter((c) => c.body.channel === 'C1').length;
+    const thanks = await slack.write('UAYSE', 'teşekkürler [sessiz]', { channel: 'C1', thread: top });
+    await waitFor(async () => t.engine.requests.length === 2);
+    await t.services.turns.idle();
+    expect(slack.sent().filter((c) => c.body.channel === 'C1')).toHaveLength(posts);
+    // The 👀 it put on the line goes once the turn is over.
+    await waitFor(async () =>
+      slack.sent('reactions.remove').find((c) => c.body.timestamp === thanks && c.body.name === 'eyes'),
+    );
+  });
+
+  it('istenince kendi Slack cevabını kanala da gösterir, linkini verir, düzeltir ve siler', async () => {
+    await setUp();
+    await link(ayse, 'UAYSE');
+    const top = await slack.write('UAYSE', `<@${BOT_USER}> haftalık özet`, { channel: 'C1', mention: true });
+    await posted('C1', 'haftalık özet');
+    const thread = { channel: 'C1', thread: top };
+    const say = async (text: string) => {
+      const n = t.engine.requests.length;
+      await slack.write('UAYSE', text, thread);
+      await waitFor(async () => t.engine.requests.length > n);
+      await t.services.turns.idle();
+    };
+    const answers = async () =>
+      (
+        await t.services.ctx.db
+          .select({ props: schema.messages.props })
+          .from(schema.messages)
+          .where(eq(schema.messages.role, 'assistant'))
+          .orderBy(schema.messages.createdAt)
+      )
+        .map((r) => (r.props as { slack?: { ts: string[] } }).slack?.ts[0])
+        .filter(Boolean);
+
+    await say('[araç:slack_message {"action":"link","of":"thread"}]');
+    await posted('C1', `https://gunay.slack.com/archives/C1/p${top}`);
+    await say('[araç:slack_message {"action":"broadcast"}]');
+    const shown = await posted('C1', 'kanalda da görünecek');
+    expect(shown.body.reply_broadcast).toBe('true');
+    expect(shown.body.thread_ts).toBe(top);
+    const [first, , third] = await answers();
+
+    // Changing or deleting a post goes by the bot's permission level: it asks first.
+    const pending = async () =>
+      waitFor(async () => (await ayse.api<Approval[]>('GET', '/api/approvals?status=pending')).body[0]);
+    await slack.write('UAYSE', '[araç:slack_message {"action":"delete","which":1}]', thread);
+    const card = await pending();
+    expect(card?.toolName).toContain('slack_message');
+    expect(slack.sent('chat.delete')).toHaveLength(0);
+    await ayse.api('POST', `/api/approvals/${card!.id}`, { decision: 'allow' });
+    await waitFor(async () => slack.sent('chat.delete').find((c) => c.body.ts === third));
+    await t.services.turns.idle();
+
+    // A deleted answer is no longer counted: the first is now the third from the end.
+    await slack.write(
+      'UAYSE',
+      '[araç:slack_message {"action":"edit","which":3,"text":"Özet: <@UAYSE> düzeltildi"}]',
+      thread,
+    );
+    const again = await pending();
+    await ayse.api('POST', `/api/approvals/${again!.id}`, { decision: 'allow' });
+    const changed = await waitFor(async () => slack.sent('chat.update').find((c) => c.body.ts === first));
+    // Written as its answers are: a mention in the new text pings no one.
+    expect(changed.body.text).not.toContain('<@UAYSE>');
   });
 
   it('yanlış kodu çok deneyen hesap bir süre dinlenmez', async () => {
