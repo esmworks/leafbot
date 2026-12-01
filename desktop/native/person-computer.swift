@@ -465,7 +465,9 @@ func isOwn(_ pid: pid_t) -> Bool {
 }
 
 /// The process that has the keyboard: the owner of the focused element (a search such as Spotlight
-/// has it without becoming the front app), else the focused app, else the front app.
+/// has it without becoming the front app), else the focused app; 0 when macOS says neither. Never
+/// the front app instead: while Spotlight is open that is the app behind it, and an approved Return
+/// would be sent there.
 func keyboardOwner() -> pid_t {
   let system = AXUIElementCreateSystemWide()
   for name in [kAXFocusedUIElementAttribute, kAXFocusedApplicationAttribute] {
@@ -474,7 +476,7 @@ func keyboardOwner() -> pid_t {
       if pid > 0 { return pid }
     }
   }
-  return NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+  return 0
 }
 
 /// Before a key or text the person said yes to on a card: the keyboard goes back to `pid`, which had
