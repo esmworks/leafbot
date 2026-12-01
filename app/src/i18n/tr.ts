@@ -1471,6 +1471,21 @@ export const tr = {
     'Bu bot bu sunucuda bu sohbette bir saat boyunca komutları sormadan çalıştırır; her komut sohbete yazılır. Kurulum, güncelleme gibi adımlar yine sorulur.',
   'approval.deny': 'İzin verme',
   'approval.never': 'Hiç izin verme',
+  'approval.hidden':
+    'Dikkat: bu adımda görünmeyen ya da yanıltıcı karakterler var ({what}). Gördüğün, çalışandan farklı olabilir; ayrıntıda yazıyla gösterildi.',
+  'approval.narrowMore': 'Yalnız şuna izin ver…',
+  'approval.narrowHint':
+    'Tam yetki yerine bu bot için dar bir kural kaydeder; başka her şey için yine sorar.',
+  'approval.narrow.exact': 'Yalnız bu adım',
+  'approval.narrow.prefix': 'Bu türden adımlar (aynı komut, klasör ya da site)',
+  'approval.narrow.tool': 'Yalnız bu araç',
+  'approval.narrow.connection': 'Bu bağlantının tüm araçları',
+  'approval.batch.title': '{count} adım bekliyor',
+  'approval.batch.allow': 'Hepsine izin ver ({count})',
+  'approval.batch.deny': 'Hepsini reddet ({count})',
+  'approval.batch.someStay':
+    'Gizli karakterli adımlar, e-postalar ve site kopyaları dışarıda kalır; onları kendi kartında yanıtla.',
+  'approval.batch.skipped': '{count} adım okuman için bekletildi',
   'email.kind.send': 'E-posta',
   'email.kind.reply': 'Yanıt',
   'email.kind.forward': 'İletme',

@@ -131,6 +131,7 @@ import { FindBar } from './FindBar';
 import {
   AssistantCard,
   AwayCard,
+  CardBatch,
   CardDock,
   ExchangeCards,
   MessageItem,
@@ -1320,6 +1321,8 @@ function Conversation({
                 )}
                 {/* Cards waiting in exchanges between bots, out of sight where they were asked. */}
                 {threadId && <ExchangeCards threadId={threadId} bots={botMap} />}
+                {/* Two or more steps waiting here: answered together, each still its own answer. */}
+                {threadId && <CardBatch threadId={threadId} />}
                 {away}
                 {activity !== 'idle' && !streamDone && (
                   <Working bot={bot} activity={activity} threadId={threadId ?? undefined} />

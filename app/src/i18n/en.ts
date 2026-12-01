@@ -1509,6 +1509,21 @@ export const en: Catalog<MessageKey> = {
     'This bot runs commands on this server in this conversation without asking for an hour; each command is written in the conversation. Steps such as an install or an update still ask.',
   'approval.deny': "Don't allow",
   'approval.never': 'Never allow',
+  'approval.hidden':
+    'Careful: this step holds invisible or deceptive characters ({what}). What you see may differ from what runs; they are written out in the details.',
+  'approval.narrowMore': 'Allow only…',
+  'approval.narrowHint':
+    'Keeps a narrow rule for this bot instead of full access; it asks again for anything else.',
+  'approval.narrow.exact': 'This exact step',
+  'approval.narrow.prefix': 'This kind of step (same command, folder or site)',
+  'approval.narrow.tool': 'This tool only',
+  'approval.narrow.connection': 'Every tool of this connection',
+  'approval.batch.title': '{count} steps waiting',
+  'approval.batch.allow': 'Allow all ({count})',
+  'approval.batch.deny': 'Deny all ({count})',
+  'approval.batch.someStay':
+    'Steps with hidden characters, mails and copies of a site stay out; answer them on their own cards.',
+  'approval.batch.skipped': '{count} left waiting for you to read',
   'email.kind.send': 'Email',
   'email.kind.reply': 'Reply',
   'email.kind.forward': 'Forward',

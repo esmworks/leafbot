@@ -24,6 +24,9 @@ import {
   subagentsOf,
   subagentTime,
   type SubagentCard as Subagent,
+  hiddenInInput,
+  revealHidden,
+  type NarrowOption,
 } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -69,6 +72,12 @@ import {
   type ReactNode,
 } from 'react';
 import { toast } from 'sonner';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { create } from 'zustand';
 import { BotAvatar } from '@/components/BotAvatar';
 import { MessageFiles } from './Attachments';
@@ -1777,8 +1786,7 @@ function ApprovalCard({
   const connection = useToolConnection(a?.toolName);
   const service = connection?.name;
   const decide = useMutation({
-    mutationFn: (d: { decision: 'allow' | 'deny'; remember?: boolean; forChat?: boolean }) =>
-      api.answer(approvalId, d),
+    mutationFn: (d: Parameters<typeof api.answer>[1]) => api.answer(approvalId, d),
     onError: (e) => toast.error((e as Error).message),
   });
   if (!a) return <AnsweredLine text={fallback} />;
@@ -1824,7 +1832,10 @@ function ApprovalCard({
   if (a.kind === 'login' && a.status === 'pending') return <LoginCard a={a} />;
   // A step that needs two people's yes, and has the first: it waits for the second.
   const waitingSecond = a.needsSecond && a.status === 'pending' && !!a.firstAt;
-  const notes = (heldBy ||
+  // A step whose words hide something: warned first, the characters written out, never saved as a rule.
+  const hidden = a.kind === 'tool' ? hiddenInInput(a.input) : null;
+  const notes = (hidden ||
+    heldBy ||
     reviewReason ||
     reviewNote ||
     askRule ||
@@ -1832,6 +1843,11 @@ function ApprovalCard({
     resembles ||
     a.needsSecond) && (
     <>
+      {hidden && (
+        <div className="text-sm font-medium text-destructive">
+          {t('approval.hidden', { what: [...hidden.codes, ...hidden.mixed].join(', ') })}
+        </div>
+      )}
       {resembles && (
         <div className="text-sm font-medium text-destructive">
           {t('approval.resembles', { site: resembles })}
@@ -1891,6 +1907,7 @@ function ApprovalCard({
         {via}
       </>
     );
+  const offerAlways = !heldBy && !askRule && !outside && !resembles && !noAlways && !a.needsSecond && !hidden;
   const action = describeAction(a.toolName, a.input, { bot: botName, locale, service });
   return (
     <div className="wallpaper-frost [--frost-tint:color-mix(in_oklab,var(--color-amber-500)_5%,transparent)] max-w-(--bubble-width) space-y-3 rounded-3xl border border-amber-500/40 bg-amber-500/5 px-5 py-4">
@@ -1900,7 +1917,7 @@ function ApprovalCard({
           <div className="font-medium">{action.want}</div>
           <div className="text-muted-foreground">{t('approval.question')}</div>
           {notes}
-          {action.detail && <Detail text={action.detail} />}
+          {action.detail && <Detail text={revealHidden(action.detail)} open={!!hidden} />}
         </div>
       </div>
       <div className="flex flex-wrap gap-2 ps-8">
@@ -1917,7 +1934,7 @@ function ApprovalCard({
         )}
         {/* An "always ask" rule outranks "always allow": offering it would change nothing. Nor is it
             taken from a run outside text started. */}
-        {!heldBy && !askRule && !outside && !resembles && !noAlways && !a.needsSecond && (
+        {offerAlways && (
           <Button
             size="sm"
             variant="secondary"
@@ -1928,6 +1945,13 @@ function ApprovalCard({
           >
             {t('approval.allowAlways')}
           </Button>
+        )}
+        {offerAlways && !!a.narrow?.length && (
+          <NarrowMenu
+            options={a.narrow}
+            disabled={decide.isPending}
+            onPick={(narrow) => decide.mutate({ decision: 'allow', remember: true, narrow })}
+          />
         )}
         {forChat && !waitingSecond && (
           <Button
@@ -1961,6 +1985,111 @@ function ApprovalCard({
           <Ban /> {t('approval.never')}
         </Button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The narrower "always allow" a card offers: this exact step, its first words, folder or site, the
+ * tool, or the connection, kept as a rule for this bot only. The bot stays at its level.
+ */
+function NarrowMenu({
+  options,
+  disabled,
+  onPick,
+}: {
+  options: NarrowOption[];
+  disabled: boolean;
+  onPick(kind: NarrowOption['kind']): void;
+}) {
+  const t = useT();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          size="sm"
+          variant="secondary"
+          className="rounded-full"
+          disabled={disabled}
+          title={t('approval.narrowHint')}
+        >
+          {t('approval.narrowMore')} <ChevronDown />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-80 max-w-[90vw] rounded-2xl">
+        {options.map((o) => (
+          <DropdownMenuItem
+            key={o.kind}
+            className="flex-col items-start gap-0.5"
+            onSelect={() => onPick(o.kind)}
+          >
+            <span>{t(`approval.narrow.${o.kind}`)}</span>
+            <span className="max-w-full font-mono text-xs break-all text-muted-foreground">
+              {o.patterns.join('  ')}
+            </span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * Two or more steps waiting in one conversation: one stack with one "allow all" and one "deny
+ * all". Each card is still checked and kept as its own answer; a step whose words hide something,
+ * a mail or a copy of a site stays out of "allow all" and is answered on its own card.
+ */
+export function CardBatch({ threadId }: { threadId: string }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const { data: approvals } = useApprovals();
+  const waiting = (approvals ?? []).filter(
+    (a) =>
+      a.status === 'pending' &&
+      a.kind === 'tool' &&
+      (a.answerIn?.threadId ?? a.threadId) === threadId &&
+      !(a.needsSecond && a.firstAt),
+  );
+  const answer = useMutation({
+    mutationFn: (v: { ids: string[]; decision: 'allow' | 'deny' }) => api.answerMany(v.ids, v.decision),
+    onSuccess: (r) => {
+      if (r.skipped.length) toast.message(t('approval.batch.skipped', { count: r.skipped.length }));
+      return qc.invalidateQueries({ queryKey: ['approvals'] });
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  if (waiting.length < 2) return null;
+  const readable = waiting.filter(
+    (a) =>
+      !hiddenInInput(a.input) &&
+      !emailPreview(a.toolName, a.input) &&
+      !(a.answerIn?.props ?? a.line)?.resembles &&
+      !a.needsSecond,
+  );
+  return (
+    <div className="wallpaper-frost flex max-w-(--bubble-width) flex-wrap items-center gap-2 rounded-3xl border border-amber-500/40 bg-amber-500/5 px-5 py-3">
+      <ShieldAlert className="size-5 shrink-0 text-amber-500" />
+      <div className="min-w-0 flex-1 text-sm font-medium">
+        {t('approval.batch.title', { count: waiting.length })}
+      </div>
+      <Button
+        size="sm"
+        className="rounded-full"
+        disabled={answer.isPending || readable.length < 2}
+        title={readable.length < waiting.length ? t('approval.batch.someStay') : undefined}
+        onClick={() => answer.mutate({ ids: readable.map((a) => a.id), decision: 'allow' })}
+      >
+        <Check /> {t('approval.batch.allow', { count: readable.length })}
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="rounded-full"
+        disabled={answer.isPending}
+        onClick={() => answer.mutate({ ids: waiting.map((a) => a.id), decision: 'deny' })}
+      >
+        <X /> {t('approval.batch.deny', { count: waiting.length })}
+      </Button>
     </div>
   );
 }
@@ -2093,9 +2222,9 @@ function AnsweredLine({ text }: { text: string }) {
 }
 
 /** What exactly the bot will run or touch, hidden until asked for. */
-export function Detail({ text }: { text: string }) {
+export function Detail({ text, open: shown = false }: { text: string; open?: boolean }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(shown);
   return (
     <div>
       <button

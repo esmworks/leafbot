@@ -1074,7 +1074,8 @@ export class ApprovalService {
         result.skipped.push({ id, reason: 'failed' });
         continue;
       }
-      if (card.kind !== 'tool') {
+      // A saved card, a secret: the person's own answer on that card, never one among many.
+      if (card.kind !== 'tool' || (decision === 'allow' && card.toolName in PERSON_ONLY_TOOLS)) {
         result.skipped.push({ id, reason: 'kind' });
         continue;
       }

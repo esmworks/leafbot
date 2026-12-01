@@ -38,6 +38,15 @@ version is 0.x, a minor release may change the data format or the API; the serve
   pick, and each call checked against the signing secret PagerDuty made.
 - The bot sees what starts each of its routines besides the clock (a webhook, a mail, a table row, WhatsApp, Slack,
   the server starting), so it can tell which already wait for an event.
+- Two or more steps waiting in one conversation show as one stack with "Allow all" and "Deny all". Each card is still
+  checked and kept as its own answer; a step with hidden characters, a mail or a copy of a site stays out of "Allow
+  all" and is answered on its own card.
+- A card for a step that asks first offers "Allow only…" next to "Always allow": the exact step, the command's first
+  words, the folder or site, the tool, or every tool of its connection, kept as an allow rule for that bot while it
+  stays at its level. The other waiting cards the rule covers go ahead; the rest keep asking.
+- A card warns when a command or text on it holds invisible or deceptive characters (zero-width, direction-changing,
+  tag, control, or a Cyrillic or Greek letter inside a Latin word), writes them out in the details, and offers no
+  "Always allow" or narrow rule. The cards in chat apps carry the same warning and the characters written out.
 
 ### Fixed
 

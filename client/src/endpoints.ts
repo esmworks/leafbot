@@ -70,6 +70,8 @@ import type {
   BotImportResult,
   GrokTemplateCard,
   Approval,
+  ApprovalBatchResult,
+  NarrowKind,
   Bot,
   BotSummary,
   SessionInfo,
@@ -759,10 +761,15 @@ export function endpoints(send: Transport, base = '') {
         answer?: string;
         answers?: string[];
         remember?: boolean;
+        /** With `remember`: keep this narrow rule (one of the card's `narrow` options), not full access. */
+        narrow?: NarrowKind;
         forChat?: boolean;
         login?: { username: string; password: string; save: boolean; exact?: boolean };
       },
     ) => http.post<Approval>(`/api/approvals/${id}`, d),
+    /** Answers several waiting cards with one decision; each is checked and kept as its own answer. */
+    answerMany: (ids: string[], decision: 'allow' | 'deny') =>
+      http.post<ApprovalBatchResult>('/api/approvals-batch', { ids, decision }),
     connections: () => http.get<Connection[]>('/api/connections'),
     connectionRedirectUrl: () => http.get<{ url: string }>('/api/connections/redirect-url'),
     addConnection: (c: ConnectionCreate) => http.post<Connection>('/api/connections', c),

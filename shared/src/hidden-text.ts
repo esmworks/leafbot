@@ -10,6 +10,7 @@ import { EMOJI_JOINER } from './skill-scan';
  * marks some languages write with (ZWNJ, LRM, RLM) or a stray control character.
  */
 const INVISIBLE = new RegExp(
+  // eslint-disable-next-line no-misleading-character-class -- the classes name these characters on purpose
   [
     // Controls other than tab, line feed and carriage return; and the C1 controls.
     '[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]',
@@ -40,7 +41,8 @@ const code = (ch: string) => `U+${ch.codePointAt(0)!.toString(16).toUpperCase().
 
 /** What `text` hides, or null when nothing looks off. */
 export function hiddenText(text: string): HiddenText | null {
-  const plain = text.replace(/^﻿/, '').replace(EMOJI_JOINER, '$1');
+  // A file's leading byte-order mark is not a hidden character.
+  const plain = (text.startsWith('﻿') ? text.slice(1) : text).replace(EMOJI_JOINER, '$1');
   const codes = [...new Set([...plain.matchAll(INVISIBLE)].map((m) => code(m[0])))];
   const words = plain.split(/[\s"'`=:/\\|;&()<>,]+/);
   const mixed = [...new Set(words.filter((w) => LATIN.test(w) && LOOKALIKE.test(w)))];
