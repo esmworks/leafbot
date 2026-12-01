@@ -2854,7 +2854,7 @@ export const tr = {
   'health.ask.stepFails':
     '“{name}” rutinimin {step}. adımı sık sık hatayla bitiyor. Rutini ve son çalışmalarını oku, o adımın neden hata verdiğini anlat ve bir düzeltme öner. Rutini değiştirmeden önce bana sor.',
   'health.ask.mostlyQuiet':
-    '“{name}” rutinim çoğu çalışmasında anlatacak bir şey bulmuyor. Rutini oku ve saatine göre çalışmak yerine yalnızca beklediği şey olunca (bir mailin gelmesi, bir uygulamanın webhook’unu çağırması, yeni bir tablo satırı, bir WhatsApp ya da Slack mesajı) başlayıp başlayamayacağına bak. Olmuyorsa sen çalışmadan önce AI kullanmadan bakılabilecek bir koşul öner (bir dosyanın gelmesi, bir mailin gelmesi, izlenecek bir sayfa gibi). Rutini değiştirmeden önce bana sor.',
+    '“{name}” rutinim çoğu çalışmasında anlatacak bir şey bulmuyor. Rutini oku ve saatine göre çalışmak yerine yalnızca beklediği şey olunca (bir mailin gelmesi, bir uygulamanın webhook’unu çağırması, yeni bir tablo satırı, bir WhatsApp mesajı, bir Slack mesajına bırakılan tepki) başlayıp başlayamayacağına bak. Olmuyorsa sen çalışmadan önce AI kullanmadan bakılabilecek bir koşul öner (bir dosyanın gelmesi, bir mailin gelmesi, izlenecek bir sayfa gibi). Rutini değiştirmeden önce bana sor.',
   'health.ask.idle':
     '“{name}” rutinim 30 gündür hiç çalışmadı. Rutini oku, koşulunun ya da izlediği şeyin neden hiç tutmadığını bul ve ne yapalım öner. Rutini değiştirmeden önce bana sor.',
 

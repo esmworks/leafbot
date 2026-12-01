@@ -2902,7 +2902,7 @@ export const en: Catalog<MessageKey> = {
   'health.ask.stepFails':
     'Step {step} of my routine “{name}” keeps ending in an error. Read the routine and its recent runs, tell me why that step fails and suggest a fix. Ask me before you change the routine.',
   'health.ask.mostlyQuiet':
-    'My routine “{name}” finds nothing to report in most of its runs. Read the routine and see whether it could start only when what it waits for happens (a mail arriving, an app calling its webhook, a new table row, a WhatsApp or Slack message) instead of on its clock. If not, suggest a condition that can be checked without AI before you run (a file arriving, a mail arriving, a page to watch). Ask me before you change the routine.',
+    'My routine “{name}” finds nothing to report in most of its runs. Read the routine and see whether it could start only when what it waits for happens (a mail arriving, an app calling its webhook, a new table row, a WhatsApp message, a reaction on a Slack message) instead of on its clock. If not, suggest a condition that can be checked without AI before you run (a file arriving, a mail arriving, a page to watch). Ask me before you change the routine.',
   'health.ask.idle':
     'My routine “{name}” has not run in 30 days. Read the routine, find out why its condition or what it watches never held, and suggest what to do. Ask me before you change the routine.',
 
