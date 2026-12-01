@@ -738,6 +738,10 @@ const tr = {
   'acpAgent.updatesOff': 'Bu sunucuda kayıt defterine erişim kapalı; ajanların güncellemesi denetlenmiyor.',
   'acpAgent.busy': 'Başka bir ajan kuruluyor ya da kaldırılıyor; bitmesini bekleyin.',
   'acpAgent.updateByHand': 'Bu aracı uygulama güncelleyemiyor; gösterilen komutu terminalde çalıştırın.',
+  'agentTools.cannotInstall': 'Bu ajanı Leaf Bot kendisi kuramıyor; kendi kurulum yönergesiyle kurun.',
+  'agentTools.noNpm':
+    'Kurmak için bu bilgisayarda Node.js (npm) gerekiyor. nodejs.org adresinden kurup yeniden deneyin.',
+  'agentTools.signOutFailed': 'Çıkış yapılamadı: {detail}',
   'acpAgent.notListed': '"{agent}" kayıt defterinde yok ya da bu bilgisayarda çalışmıyor.',
   'acpAgent.needsTool': 'Bu ajanı kurmak için bu bilgisayarda {tool} gerekiyor.',
   'acpAgent.current': '{agent} zaten kayıt defterindeki güncel sürümde.',
@@ -3727,6 +3731,11 @@ const en: Catalog<ServerKey> = {
     'Access to the registry is off on this server, so agents are not checked for updates.',
   'acpAgent.busy': 'Another agent is being installed or removed; wait for it to finish.',
   'acpAgent.updateByHand': 'The app cannot update this tool; run the command shown in a terminal.',
+  'agentTools.cannotInstall':
+    'Leaf Bot cannot install this agent itself; install it as its own instructions say.',
+  'agentTools.noNpm':
+    'Installing it needs Node.js (npm) on this computer. Install it from nodejs.org, then try again.',
+  'agentTools.signOutFailed': 'Could not sign out: {detail}',
   'acpAgent.notListed': '"{agent}" is not in the registry or does not run on this computer.',
   'acpAgent.needsTool': 'Installing this agent needs {tool} on this computer.',
   'acpAgent.current': "{agent} is already at the registry's current version.",

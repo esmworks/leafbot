@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
-import { stat } from 'node:fs/promises';
+import { chmod, mkdir, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import type { AcpAgentTool } from '@leafbot/shared';
+import { ACP_AGENTS, type AcpAgentSignIn, type AcpAgentTool, type AcpAgentToolEntry } from '@leafbot/shared';
 import type { Ctx } from '../context';
 import { schema } from '../db';
 import { agentEnv, shellPath } from '../engine/acp';
@@ -11,23 +13,32 @@ import {
   installedBy,
   latestVersion,
   newer,
+  ownToolsDir,
   readVersion,
+  setOwnToolsDir,
   signedIn,
   updateCommand,
   which,
+  type AgentTool,
   type Exec,
   type InstalledBy,
 } from '../engine/agent-tools';
+import { codexAccount, startCodexLogin, type CodexLogin } from '../engine/codex-account';
 import { HttpError } from '../util';
 
 const HIDDEN_KEY = 'acp.agents.hidden';
+const HIDDEN_MODELS_KEY = 'acp.models.hidden';
 /** A newest version found is kept this long, and a failed look this long, before looking again. */
 const LATEST_KEEP_MS = 60 * 60_000;
 const LATEST_RETRY_MS = 5 * 60_000;
 /** Whether the person is signed in is read again after this long, so a sign-in shows soon. */
 const SIGNED_IN_KEEP_MS = 15_000;
-/** How long an update command has before it is given up on. */
-const UPDATE_TIMEOUT_MS = 10 * 60_000;
+/** Codex's account is read by starting Codex, so it is kept longer; a sign-in or out forgets it. */
+const ACCOUNT_KEEP_MS = 60_000;
+/** How long an install or update has before it is given up on. */
+const JOB_TIMEOUT_MS = 10 * 60_000;
+/** How long a sign-in in the browser is waited for. */
+const SIGN_IN_TIMEOUT_MS = 10 * 60_000;
 
 export interface AgentToolOptions {
   /** The PATH tools are looked for on; tests choose. */
@@ -37,8 +48,19 @@ export interface AgentToolOptions {
   home?: string;
   now?: () => number;
   platform?: NodeJS.Platform;
+  arch?: string;
+  /** Where the app installs tools itself; `<data>/agent-tools` unless a test says. */
+  toolsDir?: string;
   /** Opens a terminal window running a command; tests see what it would run. */
   openTerminal?: (command: string) => Promise<boolean>;
+  /** Opens a page in the browser of this computer; tests see what it would open. */
+  openPage?: (url: string) => Promise<boolean>;
+  /** Codex's account and sign-in; tests give their own. */
+  codex?: {
+    account: typeof codexAccount;
+    login: typeof startCodexLogin;
+  };
+  version?: string;
 }
 
 /** Quotes a word for a POSIX shell. */
@@ -46,42 +68,63 @@ export function shellWord(w: string): string {
   return /^[A-Za-z0-9_./:=@-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`;
 }
 
-/** Opens Terminal on a Mac with a command typed into it; elsewhere there is none to open. */
-function macTerminal(command: string): Promise<boolean> {
-  const quoted = command.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  return new Promise((resolve) => {
-    execFile(
-      'osascript',
-      [
-        '-e',
-        `tell application "Terminal" to do script "${quoted}"`,
-        '-e',
-        'tell application "Terminal" to activate',
-      ],
-      { timeout: 15_000 },
-      (err) => resolve(!err),
-    );
-  });
+/**
+ * Opens Terminal on a Mac running a command, through a `.command` file it opens like any other:
+ * telling Terminal what to type would need the person's leave to control it.
+ */
+async function macTerminal(command: string): Promise<boolean> {
+  const dir = join(tmpdir(), 'leafbot-sign-in');
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, `sign-in-${Date.now()}.command`);
+  await writeFile(file, `#!/bin/sh\nclear\n${command}\n`, 'utf8');
+  await chmod(file, 0o700);
+  return new Promise((resolve) => execFile('open', [file], { timeout: 15_000 }, (err) => resolve(!err)));
 }
+
+/** Opens a page in this computer's browser. */
+function openOnHost(url: string, platform: NodeJS.Platform): Promise<boolean> {
+  const [cmd, args] =
+    platform === 'darwin'
+      ? ['open', [url]]
+      : platform === 'win32'
+        ? ['cmd', ['/c', 'start', '', url]]
+        : ['xdg-open', [url]];
+  return new Promise((resolve) => execFile(cmd, args, { timeout: 15_000 }, (err) => resolve(!err)));
+}
+
+type Job = { kind: 'install' | 'update'; running: boolean; error: string | null; done: Promise<void> };
+type Login = { url: string; code: string | null; login: CodexLogin };
 
 /**
  * The built-in agents' command-line tools on this computer: their versions, newer ones, sign-in,
- * updating them and hiding the ones the person does not want offered.
+ * installing and updating them, and hiding the agents or the models the person does not want offered.
  */
 export class AgentToolService {
   private hiddenMemo: string[] | undefined;
+  private hiddenModelsMemo: Record<string, string[]> | undefined;
   private versions = new Map<string, { key: string; version: string | null }>();
   private latests = new Map<string, { at: number; version: string | null }>();
-  private signIns = new Map<string, { at: number; value: Promise<boolean | null> }>();
-  private updates = new Map<string, { running: boolean; error: string | null; done: Promise<void> }>();
+  private signIns = new Map<
+    string,
+    { at: number; value: Promise<{ signedIn: boolean | null; account?: string }> }
+  >();
+  private jobs = new Map<string, Job>();
+  private logins = new Map<string, Login>();
+  private loginErrors = new Map<string, string>();
 
   constructor(
     private ctx: Ctx,
     private opts: AgentToolOptions = {},
-  ) {}
+  ) {
+    setOwnToolsDir(opts.toolsDir ?? join(ctx.config.dataDir, 'agent-tools'));
+  }
 
   private now() {
     return this.opts.now?.() ?? Date.now();
+  }
+
+  private platform() {
+    return this.opts.platform ?? process.platform;
   }
 
   private async env(id: string): Promise<NodeJS.ProcessEnv> {
@@ -98,10 +141,22 @@ export class AgentToolService {
 
   async hidden(): Promise<string[]> {
     if (this.hiddenMemo) return this.hiddenMemo;
-    const [row] = await this.ctx.db.select().from(schema.kv).where(eq(schema.kv.key, HIDDEN_KEY)).limit(1);
-    const list = (row?.value as { ids?: unknown } | undefined)?.ids;
+    const value = await this.readKv(HIDDEN_KEY);
+    const list = (value as { ids?: unknown } | undefined)?.ids;
     this.hiddenMemo = Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
     return this.hiddenMemo;
+  }
+
+  private async readKv(key: string): Promise<unknown> {
+    const [row] = await this.ctx.db.select().from(schema.kv).where(eq(schema.kv.key, key)).limit(1);
+    return row?.value;
+  }
+
+  private async writeKv(key: string, value: Record<string, unknown>) {
+    await this.ctx.db
+      .insert(schema.kv)
+      .values({ key, value })
+      .onConflictDoUpdate({ target: schema.kv.key, set: { value } });
   }
 
   /** Hides a built-in agent from what bots may pick, or offers it again; its tool stays installed. */
@@ -111,11 +166,36 @@ export class AgentToolService {
     if (hide) ids.add(id);
     else ids.delete(id);
     const value = { ids: [...ids] };
-    await this.ctx.db
-      .insert(schema.kv)
-      .values({ key: HIDDEN_KEY, value })
-      .onConflictDoUpdate({ target: schema.kv.key, set: { value } });
+    await this.writeKv(HIDDEN_KEY, value);
     this.hiddenMemo = value.ids;
+  }
+
+  /** The models of an agent the person keeps out of the model menu. */
+  async hiddenModels(id: string): Promise<string[]> {
+    if (!this.hiddenModelsMemo) {
+      const raw = (await this.readKv(HIDDEN_MODELS_KEY)) as { byAgent?: unknown } | undefined;
+      const by =
+        raw?.byAgent && typeof raw.byAgent === 'object' ? (raw.byAgent as Record<string, unknown>) : {};
+      this.hiddenModelsMemo = Object.fromEntries(
+        Object.entries(by).map(([k, v]) => [
+          k,
+          Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [],
+        ]),
+      );
+    }
+    return this.hiddenModelsMemo[id] ?? [];
+  }
+
+  async setModelHidden(id: string, model: string, hide: boolean): Promise<string[]> {
+    if (!AGENT_TOOLS[id]) throw new HttpError(404, 'error.notFound');
+    const list = new Set(await this.hiddenModels(id));
+    if (hide) list.add(model);
+    else list.delete(model);
+    const next = [...list];
+    const byAgent = { ...this.hiddenModelsMemo, [id]: next };
+    await this.writeKv(HIDDEN_MODELS_KEY, { byAgent });
+    this.hiddenModelsMemo = byAgent;
+    return next;
   }
 
   /** The version of the tool at a path; read again only once its file changes. */
@@ -142,17 +222,36 @@ export class AgentToolService {
     return version;
   }
 
-  private async signedIn(id: string, file: string): Promise<boolean | null> {
+  /** Whether the person is signed in, and to which account when the tool tells. */
+  private async signedIn(id: string, file: string): Promise<{ signedIn: boolean | null; account?: string }> {
     const kept = this.signIns.get(id);
-    if (kept && this.now() - kept.at < SIGNED_IN_KEEP_MS) return kept.value;
-    const value = this.env(id).then((env) =>
-      signedIn(AGENT_TOOLS[id]!, file, env, {
-        ...(this.opts.run && { run: this.opts.run }),
-        ...(this.opts.home && { home: this.opts.home }),
-      }),
-    );
+    const keep = id === 'codex' ? ACCOUNT_KEEP_MS : SIGNED_IN_KEEP_MS;
+    if (kept && this.now() - kept.at < keep) return kept.value;
+    const value = this.env(id).then(async (env) => {
+      if (id === 'codex') {
+        const read = await (this.opts.codex?.account ?? codexAccount)(file, env, {
+          version: this.opts.version ?? '0.12.0',
+        });
+        if (read)
+          return {
+            signedIn: read.signedIn,
+            ...(read.email ? { account: read.email } : read.apiKey ? { account: 'apiKey' } : {}),
+          };
+      }
+      return {
+        signedIn: await signedIn(AGENT_TOOLS[id]!, file, env, {
+          ...(this.opts.run && { run: this.opts.run }),
+          ...(this.opts.home && { home: this.opts.home }),
+        }),
+      };
+    });
     this.signIns.set(id, { at: this.now(), value });
     return value;
+  }
+
+  /** Whether the app can install this tool itself here. */
+  private installable(tool: AgentTool): boolean {
+    return !!tool.npm && !!ownToolsDir() && this.platform() !== 'win32';
   }
 
   /** What is known of a built-in agent's tool; null for an id that is none or a tool not installed. */
@@ -160,24 +259,61 @@ export class AgentToolService {
     const tool = AGENT_TOOLS[id];
     const file = await this.where(id);
     if (!tool || !file) return null;
-    const [version, latest, signed, by] = await Promise.all([
+    const [version, latest, signed, by, hiddenModels] = await Promise.all([
       this.version(id, file),
       this.latest(id),
       this.signedIn(id, file),
       installedBy(file),
+      this.hiddenModels(id),
     ]);
-    const job = this.updates.get(id);
+    const job = this.jobs.get(id);
     const out = !!version && !!latest && newer(latest, version);
+    const own = by === 'leafbot';
     const how = updateCommand(tool, file, by);
+    const login = this.logins.get(id);
+    const loginError = this.loginErrors.get(id);
     return {
       version,
       latest: out ? latest : null,
-      signedIn: signed,
-      ...(out && { update: { command: how.manual, runs: !!how.run } }),
+      signedIn: signed.signedIn,
+      ...(signed.account && { account: signed.account }),
+      path: file,
+      ...(own && { own: true }),
+      ...(out && { update: { command: how.manual, runs: own ? this.installable(tool) : !!how.run } }),
       ...(job?.running && { updating: true }),
       ...(job?.error && { updateError: job.error }),
       ...(tool.signIn && { signIn: [tool.cli, ...tool.signIn].join(' ') }),
+      ...(tool.signOut && { signOut: true }),
+      ...(login && { signingIn: { url: login.url, ...(login.code && { code: login.code }) } }),
+      ...(loginError && { signInError: loginError }),
+      hiddenModels,
     };
+  }
+
+  /** Every built-in agent, installed or not, as the settings list them. */
+  async entries(): Promise<AcpAgentToolEntry[]> {
+    const hidden = new Set(await this.hidden());
+    return Promise.all(
+      ACP_AGENTS.map(async (a): Promise<AcpAgentToolEntry> => {
+        const tool = AGENT_TOOLS[a.id];
+        const state = await this.state(a.id);
+        const job = this.jobs.get(a.id);
+        return {
+          id: a.id,
+          name: a.name,
+          hidden: hidden.has(a.id),
+          tool: state,
+          ...(!state && {
+            install: {
+              runs: this.installable(tool),
+              command: tool.npm ? `npm install -g ${tool.npm}` : '',
+            },
+          }),
+          ...(!state && job?.running && { installing: true }),
+          ...(!state && job?.error && { installError: job.error }),
+        };
+      }),
+    );
   }
 
   /** Forgets what was read about a tool, so the next look reads it anew. */
@@ -186,47 +322,182 @@ export class AgentToolService {
     this.signIns.delete(id);
   }
 
-  /** Runs a tool's update in the background; its outcome shows in the tool's state. */
+  /** Looks for a newer version now, past the hour the last look is kept. */
+  async check(id: string): Promise<AcpAgentTool | null> {
+    if (!AGENT_TOOLS[id]) throw new HttpError(404, 'error.notFound');
+    this.latests.delete(id);
+    this.forget(id);
+    return this.state(id);
+  }
+
+  /**
+   * Updates a tool in the background: the app's own copy by installing the new version beside it,
+   * one the person installed with its own update command. Its outcome shows in the tool's state.
+   */
   async update(id: string): Promise<void> {
     const tool = AGENT_TOOLS[id];
     const file = await this.where(id);
     if (!tool || !file) throw new HttpError(404, 'error.notFound');
-    if (this.updates.get(id)?.running) return;
+    if (this.jobs.get(id)?.running) return;
     const by: InstalledBy = await installedBy(file);
+    if (by === 'leafbot') return this.install(id);
     const how = updateCommand(tool, file, by);
     if (!how.run) throw new HttpError(400, 'acpAgent.updateByHand');
     const { file: cmd, args } = how.run;
     const env = await this.env(id);
-    const job = { running: true, error: null as string | null, done: Promise.resolve() };
-    job.done = (this.opts.run ?? exec)(cmd, args, { env, timeout: UPDATE_TIMEOUT_MS }).then((r) => {
-      job.running = false;
-      if (r.code !== 0) job.error = (r.stderr.trim() || r.stdout.trim() || `exit ${r.code}`).slice(-500);
+    this.startJob(id, 'update', async () => {
+      const r = await (this.opts.run ?? exec)(cmd, args, { env, timeout: JOB_TIMEOUT_MS });
+      if (r.code !== 0) throw new Error(r.stderr.trim() || r.stdout.trim() || `exit ${r.code}`);
+    });
+  }
+
+  private startJob(id: string, kind: Job['kind'], work: () => Promise<void>) {
+    const job: Job = { kind, running: true, error: null, done: Promise.resolve() };
+    job.done = work().then(
+      () => {
+        job.running = false;
+      },
+      (err: unknown) => {
+        job.running = false;
+        job.error = String((err as Error).message ?? err).slice(-500);
+      },
+    );
+    void job.done.then(() => {
       this.forget(id);
       this.latests.delete(id);
     });
-    this.updates.set(id, job);
-  }
-
-  /** The update under way, for tests. */
-  async settled(id: string): Promise<void> {
-    await this.updates.get(id)?.done;
+    this.jobs.set(id, job);
   }
 
   /**
-   * Opens a terminal on this computer with the tool's sign-in command typed in, where the person
-   * signs in as they would by hand; elsewhere tells the command to run. The tool stores its own login.
+   * Installs a tool's newest version into the app's own folder with npm, with install scripts off,
+   * and points the tool's link at it once it has printed its version: until then the version in use
+   * stays. Older versions are removed after.
    */
-  async signIn(id: string): Promise<{ opened: boolean; command: string }> {
+  async install(id: string): Promise<void> {
+    const tool = AGENT_TOOLS[id];
+    const base = ownToolsDir();
+    if (!tool?.npm || !base || !this.installable(tool)) throw new HttpError(400, 'agentTools.cannotInstall');
+    if (this.jobs.get(id)?.running) return;
+    const path = await (this.opts.path ?? shellPath)();
+    const npm = await which('npm', path);
+    if (!npm) throw new HttpError(400, 'agentTools.noNpm');
+    const env = await this.env(id);
+    const run = this.opts.run ?? exec;
+    const pkg = tool.npm;
+    this.startJob(id, 'install', async () => {
+      this.latests.delete(id);
+      const version = (await this.latest(id)) ?? 'latest';
+      const home = join(base, id);
+      const dir = join(home, `${version}-${this.now().toString(36)}`);
+      await mkdir(dir, { recursive: true });
+      try {
+        const r = await run(
+          npm,
+          [
+            'install',
+            '--prefix',
+            dir,
+            '--ignore-scripts',
+            '--save-exact',
+            '--no-audit',
+            '--no-fund',
+            '--loglevel=error',
+            `${pkg}@${version}`,
+          ],
+          { env, timeout: JOB_TIMEOUT_MS },
+        );
+        if (r.code !== 0) throw new Error(r.stderr.trim() || r.stdout.trim() || `exit ${r.code}`);
+        const native = tool.native?.(this.platform(), this.opts.arch ?? process.arch);
+        const program = native
+          ? join(dir, 'node_modules', ...native)
+          : join(dir, 'node_modules', '.bin', tool.cli);
+        if (!(await readVersion(program, env, run))) throw new Error(`${tool.cli} --version`);
+        const bin = join(home, 'bin');
+        await mkdir(bin, { recursive: true });
+        const link = join(bin, tool.cli);
+        await rm(`${link}.new`, { force: true });
+        await symlink(program, `${link}.new`);
+        await rename(`${link}.new`, link);
+      } catch (err) {
+        await rm(dir, { recursive: true, force: true });
+        throw err;
+      }
+      for (const name of await readdir(home)) {
+        if (name !== 'bin' && join(home, name) !== dir)
+          await rm(join(home, name), { recursive: true, force: true });
+      }
+    });
+  }
+
+  /** The job under way, for tests. */
+  async settled(id: string): Promise<void> {
+    await this.jobs.get(id)?.done;
+  }
+
+  /**
+   * Starts signing in to a tool. Codex signs in through its own app server: on this computer its
+   * page opens in the browser; from another device the person gets a page and a code to enter.
+   * The other tools open a terminal with their sign-in command; elsewhere the command is told.
+   * The tool stores its own login.
+   */
+  async signIn(id: string, o: { local: boolean } = { local: true }): Promise<AcpAgentSignIn> {
     const tool = AGENT_TOOLS[id];
     const file = await this.where(id);
     if (!tool?.signIn || !file) throw new HttpError(404, 'error.notFound');
-    const command = [file, ...tool.signIn].map(shellWord).join(' ');
-    const platform = this.opts.platform ?? process.platform;
+    const command = [tool.cli, ...tool.signIn].join(' ');
+    this.loginErrors.delete(id);
+    if (id === 'codex') {
+      const mode = o.local ? 'browser' : 'code';
+      let current = this.logins.get(id);
+      if (current && (mode === 'code') !== !!current.code) {
+        current.login.cancel();
+        current = undefined;
+      }
+      if (!current) {
+        const login = await (this.opts.codex?.login ?? startCodexLogin)(file, await this.env(id), {
+          version: this.opts.version ?? '0.12.0',
+          mode,
+          timeoutMs: SIGN_IN_TIMEOUT_MS,
+        });
+        current = { url: login.url, code: login.code, login };
+        this.logins.set(id, current);
+        void login.done.then((r) => {
+          if (this.logins.get(id)?.login === login) this.logins.delete(id);
+          if (!r.ok && r.error) this.loginErrors.set(id, r.error.slice(0, 300));
+          this.forget(id);
+        });
+      }
+      const opened =
+        mode === 'browser'
+          ? await (this.opts.openPage ?? ((u) => openOnHost(u, this.platform())))(current.url)
+          : false;
+      return { opened, command, url: current.url, ...(current.code && { code: current.code }) };
+    }
+    const shell = [file, ...tool.signIn].map(shellWord).join(' ');
     const opened =
-      this.opts.openTerminal || platform === 'darwin'
-        ? await (this.opts.openTerminal ?? macTerminal)(command)
+      this.opts.openTerminal || this.platform() === 'darwin'
+        ? await (this.opts.openTerminal ?? macTerminal)(shell)
         : false;
     this.signIns.delete(id);
-    return { opened, command: [tool.cli, ...tool.signIn].join(' ') };
+    return { opened, command };
+  }
+
+  /** Ends a sign-in in the browser that is still waiting. */
+  cancelSignIn(id: string) {
+    this.logins.get(id)?.login.cancel();
+  }
+
+  /** Signs out of a tool with its own command. */
+  async signOut(id: string): Promise<void> {
+    const tool = AGENT_TOOLS[id];
+    const file = await this.where(id);
+    if (!tool?.signOut || !file) throw new HttpError(404, 'error.notFound');
+    const r = await (this.opts.run ?? exec)(file, tool.signOut, { env: await this.env(id), timeout: 30_000 });
+    this.forget(id);
+    if (r.code !== 0)
+      throw new HttpError(500, 'agentTools.signOutFailed', {
+        detail: (r.stderr || r.stdout).trim().slice(-300),
+      });
   }
 }

@@ -133,6 +133,12 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'POST /api/acp-agents/:id/update': 'owner',
   'POST /api/acp-agents/:id/sign-in': 'owner',
   'PUT /api/acp-agents/:id/hidden': 'owner',
+  'DELETE /api/acp-agents/:id/sign-in': 'owner',
+  'POST /api/acp-agents/:id/sign-out': 'owner',
+  'GET /api/agent-tools': 'owner',
+  'POST /api/acp-agents/:id/install': 'owner',
+  'POST /api/acp-agents/:id/check': 'owner',
+  'PUT /api/acp-agents/:id/hidden-models': 'owner',
   // Adding coding agents from the registry puts programs on the owner's computer: the owner's alone.
   'GET /api/acp-registry': 'owner',
   'POST /api/acp-registry/:id/install': 'owner',

@@ -114,6 +114,7 @@ import {
   type AcpAgentState,
   type AcpAgentSignIn,
   type AcpAgentTool,
+  type AcpAgentToolEntry,
   type AcpCatalog,
   type AcpCatalogInstall,
   RoutineWebhookSecret,
@@ -2014,12 +2015,59 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     reply.code(202);
     return { ok: true };
   });
-  // Opens a terminal with the tool's sign-in command; the person signs in there.
+  // Starts signing in to a tool: Codex in the browser (on this computer) or with a code (from
+  // another device); the others in a terminal with their sign-in command.
   app.post('/api/acp-agents/:id/sign-in', async (req): Promise<AcpAgentSignIn> => {
     registryOn();
     const { id } = AgentParams.parse(req.params);
     if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
-    return s.agentTools.signIn(id);
+    const local = !tunnelIdentity(req.raw.socket) && isLocalRequest(req.headers, req.ip, d.config);
+    return s.agentTools.signIn(id, { local });
+  });
+  app.delete('/api/acp-agents/:id/sign-in', async (req) => {
+    registryOn();
+    const { id } = AgentParams.parse(req.params);
+    if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
+    s.agentTools.cancelSignIn(id);
+    return { ok: true };
+  });
+  app.post('/api/acp-agents/:id/sign-out', async (req) => {
+    registryOn();
+    const { id } = AgentParams.parse(req.params);
+    if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
+    await s.agentTools.signOut(id);
+    return { ok: true };
+  });
+  // Every built-in agent, installed or not, for the settings.
+  app.get('/api/agent-tools', async (): Promise<AcpAgentToolEntry[]> => {
+    registryOn();
+    return s.agentTools.entries();
+  });
+  // Installs a built-in agent's tool into the app's own folder, in the background.
+  app.post('/api/acp-agents/:id/install', async (req, reply) => {
+    registryOn();
+    const { id } = AgentParams.parse(req.params);
+    if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
+    await s.agentTools.install(id);
+    reply.code(202);
+    return { ok: true };
+  });
+  // Looks for a newer version of a tool now.
+  app.post('/api/acp-agents/:id/check', async (req): Promise<AcpAgentTool | null> => {
+    registryOn();
+    const { id } = AgentParams.parse(req.params);
+    if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
+    return s.agentTools.check(id);
+  });
+  // Keeps one of an agent's models out of the model menu, or shows it again.
+  app.put('/api/acp-agents/:id/hidden-models', async (req) => {
+    registryOn();
+    const { id } = AgentParams.parse(req.params);
+    if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
+    const { model, hidden } = z
+      .object({ model: z.string().min(1).max(200), hidden: z.boolean() })
+      .parse(req.body);
+    return { hiddenModels: await s.agentTools.setModelHidden(id, model, hidden) };
   });
   // Hides a built-in agent from what bots may pick, or offers it again.
   app.put('/api/acp-agents/:id/hidden', async (req) => {

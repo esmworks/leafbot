@@ -5,10 +5,11 @@ import { delimiter, dirname, isAbsolute, join, sep } from 'node:path';
 import type { AcpAgentId } from '@leafbot/shared';
 
 /**
- * The command-line tools behind the built-in coding agents, as the person installed them: where
- * they are, which version, whether a newer one is out, whether the person is signed in, and how each
- * updates and signs in. The app starts these tools for its turns but never installs them; updating
- * or signing in runs the tool's own command, at the person's click.
+ * The command-line tools behind the built-in coding agents: where they are, which version, whether
+ * a newer one is out, whether the person is signed in, and how each updates and signs in. A tool the
+ * person installed is updated with its own command, at their click. A tool that is not on the
+ * computer can be installed by the app into a folder of its own (`setOwnToolsDir`), where the app
+ * also updates it; it never installs anything elsewhere.
  */
 
 /** Where a tool says its newest version is. */
@@ -43,6 +44,14 @@ export interface AgentTool {
   signedIn?: SignInCheck;
   /** What the person runs in a terminal to sign in, as arguments to the tool; empty runs it bare. */
   signIn?: string[];
+  /** The tool's own command that signs out, as arguments to it. */
+  signOut?: string[];
+  /**
+   * For a package whose npm program needs its install script to find the real one: where that
+   * program is, as path parts under `node_modules`, for this computer. The app runs it straight,
+   * as it installs with scripts off.
+   */
+  native?: (platform: NodeJS.Platform, arch: string) => string[];
 }
 
 export const AGENT_TOOLS: Partial<Record<string, AgentTool>> & Record<AcpAgentId, AgentTool> = {
@@ -62,6 +71,7 @@ export const AGENT_TOOLS: Partial<Record<string, AgentTool>> & Record<AcpAgentId
     brew: 'codex',
     signedIn: { run: ['login', 'status'] },
     signIn: ['login'],
+    signOut: ['logout'],
   },
   opencode: {
     cli: 'opencode',
@@ -72,6 +82,11 @@ export const AGENT_TOOLS: Partial<Record<string, AgentTool>> & Record<AcpAgentId
     brew: 'opencode',
     // Free models answer without signing in; a provider is added with `opencode auth login`.
     signIn: ['auth', 'login'],
+    native: (platform, arch) => [
+      `opencode-${platform === 'win32' ? 'windows' : platform}-${arch}`,
+      'bin',
+      platform === 'win32' ? 'opencode.exe' : 'opencode',
+    ],
   },
   kimi: {
     cli: 'kimi',
@@ -82,6 +97,7 @@ export const AGENT_TOOLS: Partial<Record<string, AgentTool>> & Record<AcpAgentId
     update: ['upgrade'],
     signedIn: { files: [['.kimi-code', 'credentials', 'kimi-code.json']], env: ['KIMI_API_KEY'] },
     signIn: ['login'],
+    signOut: ['logout'],
   },
   pi: {
     cli: 'pi',
@@ -93,6 +109,27 @@ export const AGENT_TOOLS: Partial<Record<string, AgentTool>> & Record<AcpAgentId
     signIn: [],
   },
 };
+
+let ownBase: string | null = null;
+
+/** Where the app installs the tools it installs itself, one folder per tool; null for none. */
+export function setOwnToolsDir(dir: string | null) {
+  ownBase = dir;
+}
+
+export function ownToolsDir(): string | null {
+  return ownBase;
+}
+
+/**
+ * The folders the app's own copies run from, one per tool: each holds a link to the version in use,
+ * which changes only once a new version has answered. They come after the person's own folders on
+ * the PATH, so a copy the person installed is the one used.
+ */
+export function ownBinDirs(): string[] {
+  const base = ownBase;
+  return base ? Object.keys(AGENT_TOOLS).map((id) => join(base, id, 'bin')) : [];
+}
 
 /**
  * Folders command-line tools are commonly installed into, beside what the person's shell puts on
@@ -193,8 +230,8 @@ export async function readVersion(
   return parseVersion(`${r.stdout}\n${r.stderr}`);
 }
 
-/** How an install of a tool was made, from where its file really lives. */
-export type InstalledBy = 'brew' | { npm: string } | 'other';
+/** How an install of a tool was made, from where its file really lives; `leafbot` for the app's own. */
+export type InstalledBy = 'brew' | 'leafbot' | { npm: string } | 'other';
 
 /**
  * Whether Homebrew or npm made this install: the real file of a Homebrew tool is in its Cellar, and
@@ -202,6 +239,10 @@ export type InstalledBy = 'brew' | { npm: string } | 'other';
  */
 export async function installedBy(file: string): Promise<InstalledBy> {
   const real = await realpath(file).catch(() => file);
+  if (ownBase) {
+    const own = await realpath(ownBase).catch(() => ownBase!);
+    if (real.startsWith(own + sep)) return 'leafbot';
+  }
   if (real.includes(`${sep}Cellar${sep}`) || real.includes(`${sep}Caskroom${sep}`)) return 'brew';
   const at = real.indexOf(`${sep}lib${sep}node_modules${sep}`);
   if (at > 0) return { npm: real.slice(0, at) };
@@ -221,6 +262,9 @@ export function updateCommand(
   file: string,
   by: InstalledBy,
 ): { run: { file: string; args: string[] } | null; manual: string } {
+  // The app's own copy is installed again in its folder by the app; the tool's own update could
+  // put the new version somewhere else.
+  if (by === 'leafbot') return { run: null, manual: '' };
   if (by === 'brew' && tool.brew) return { run: null, manual: `brew upgrade ${tool.brew}` };
   if (tool.update) return { run: { file, args: tool.update }, manual: [tool.cli, ...tool.update].join(' ') };
   if (tool.npm && typeof by === 'object') {

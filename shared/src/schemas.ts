@@ -70,11 +70,48 @@ export const AcpAgentTool = z.object({
   updateError: z.string().optional(),
   /** The command that signs in to it, typed in a terminal. */
   signIn: z.string().optional(),
+  /** Who is signed in, when the tool tells: an e-mail, or `apiKey` for a key. */
+  account: z.string().optional(),
+  /** The file that runs. */
+  path: z.string().optional(),
+  /** The app installed this copy in its own folder, and updates it there. */
+  own: z.boolean().optional(),
+  /** The app can sign out of it with the tool's own command. */
+  signOut: z.boolean().optional(),
+  /** A sign-in in the browser under way: its page, and the code to enter there when it takes one. */
+  signingIn: z.object({ url: z.string(), code: z.string().optional() }).optional(),
+  /** Why the last sign-in in the browser did not go through. */
+  signInError: z.string().optional(),
+  /** Its models the person keeps out of the model menu. */
+  hiddenModels: z.array(z.string()).optional(),
 });
 export type AcpAgentTool = z.infer<typeof AcpAgentTool>;
 
-/** A sign-in started for a tool: whether a terminal opened with its command, and that command. */
-export const AcpAgentSignIn = z.object({ opened: z.boolean(), command: z.string() });
+/**
+ * A built-in agent as the settings list it, installed or not: `install` says how it is installed
+ * when it is not, `runs` when the app can install it itself.
+ */
+export const AcpAgentToolEntry = z.object({
+  id: z.string(),
+  name: z.string(),
+  hidden: z.boolean(),
+  tool: AcpAgentTool.nullable(),
+  install: z.object({ runs: z.boolean(), command: z.string() }).optional(),
+  installing: z.boolean().optional(),
+  installError: z.string().optional(),
+});
+export type AcpAgentToolEntry = z.infer<typeof AcpAgentToolEntry>;
+
+/**
+ * A sign-in started for a tool: whether a terminal or the browser opened for it, the command typed
+ * in a terminal, and for a sign-in in the browser its page and the code to enter there, if any.
+ */
+export const AcpAgentSignIn = z.object({
+  opened: z.boolean(),
+  command: z.string(),
+  url: z.string().optional(),
+  code: z.string().optional(),
+});
 export type AcpAgentSignIn = z.infer<typeof AcpAgentSignIn>;
 
 /** One model a coding agent offers, as it names it; `group` is the heading it lists it under. */

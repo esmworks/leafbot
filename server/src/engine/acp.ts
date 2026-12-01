@@ -40,7 +40,7 @@ import {
 import { z } from 'zod';
 import { translator, type T } from '../i18n';
 import type { AddedCommand } from '../services/acp-agents';
-import { AGENT_TOOLS, knownDirs, which, withDirs } from './agent-tools';
+import { AGENT_TOOLS, knownDirs, ownBinDirs, which, withDirs } from './agent-tools';
 import { codexAgent, OUTDATED } from './codex-app';
 import { PI_EXTENSION_PATH, piAgent, writePiExtension } from './pi-rpc-app';
 import {
@@ -112,7 +112,8 @@ export function shellPath(env: NodeJS.ProcessEnv = process.env): Promise<string>
       },
     ).stdin?.end();
   });
-  return shellPathOnce;
+  // The app's own copies come last, read each time: one installed later is found at once.
+  return shellPathOnce.then((path) => withDirs(path, ownBinDirs()));
 }
 
 /** Whether a command is found on a PATH, as the shell would find it. */
