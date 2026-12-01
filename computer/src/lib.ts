@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { readlinkSync, rmSync } from 'node:fs';
+import { readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DesktopAction } from '@leafbot/shared';
 
@@ -23,6 +23,43 @@ export function clearForeignProfileLock(profileDir: string, host: string): boole
   if (dash > 0 && target.slice(0, dash) === host) return false;
   for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
     rmSync(join(profileDir, name), { force: true });
+  }
+  return true;
+}
+
+/**
+ * Records in a Chromium profile that the browser last closed normally. A desktop stops by
+ * signalling its whole process group, so the X server goes away while Chromium is still closing
+ * and Chromium records a crash; on the next start it then offers to restore the pages over the
+ * page the bot opened, in every new desktop. Chromium no longer honours the flag that hid that
+ * offer, so the record it reads is set back before each start. A profile with no preferences
+ * yet (the first start) or ones that cannot be read is left alone. Returns whether it changed.
+ */
+export function markProfileExitedCleanly(profileDir: string): boolean {
+  const file = join(profileDir, 'Default', 'Preferences');
+  let prefs: unknown;
+  try {
+    prefs = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return false;
+  }
+  if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) return false;
+  const root = prefs as Record<string, unknown>;
+  const current = root.profile;
+  const profile =
+    current && typeof current === 'object' && !Array.isArray(current)
+      ? (current as Record<string, unknown>)
+      : {};
+  if (profile.exit_type === 'Normal' && profile.exited_cleanly === true) return false;
+  root.profile = { ...profile, exit_type: 'Normal', exited_cleanly: true };
+  // Through a new file and a rename, so a stop in the middle never leaves the preferences cut short.
+  const tmp = `${file}.leafbot-tmp`;
+  try {
+    writeFileSync(tmp, JSON.stringify(root));
+    renameSync(tmp, file);
+  } catch {
+    rmSync(tmp, { force: true });
+    return false;
   }
   return true;
 }

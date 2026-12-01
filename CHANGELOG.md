@@ -27,6 +27,9 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Fixed
 
+- A bot's desktop browser no longer asks to restore its pages each time the desktop starts. Stopping a desktop
+  closes its screen while Chrome is still closing, so Chrome took it for a crash, and the flag that hid the offer is
+  gone from newer Chrome.
 - Bots send mail through a Gmail connection again. Gmail's own server now lists `send_message`, `reply` and
   `forward` and stops each mail to someone else at a confirmation this app cannot show, so nothing went out and no
   card appeared; Leaf Bot keeps its own sending tools in their place, which go by the bot's level and the person's
