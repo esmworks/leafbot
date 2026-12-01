@@ -18,6 +18,7 @@ FROM node:22-bookworm-slim
 # install script writes) is removed afterwards: nothing updates packages inside the image. python3
 # with openpyxl and python-docx: bots edit spreadsheets and documents with them. git: bots work on
 # repositories, with GitHub reached through the controller's relay (computer/src/git-relay.ts).
+# openssh-client and postgresql-client (psql, no server): bots reach other machines and databases.
 # fonts: Turkish letters, emoji and CJK.
 # The slim base leaves out every translation; keep Turkish so the desktop's menus follow the locale.
 RUN printf 'path-include /usr/share/locale/tr/*\n' > /etc/dpkg/dpkg.cfg.d/zz-leafbot-locales \
@@ -34,7 +35,7 @@ RUN printf 'path-include /usr/share/locale/tr/*\n' > /etc/dpkg/dpkg.cfg.d/zz-lea
     xfce4-panel xfwm4 xfdesktop4 xfce4-settings xfce4-terminal thunar mousepad \
     adwaita-icon-theme gnome-themes-extra-data \
     google-chrome-stable libreoffice-calc libreoffice-writer libreoffice-gtk3 libreoffice-l10n-tr \
-    python3 python3-openpyxl python3-docx xdotool scrot git \
+    python3 python3-openpyxl python3-docx xdotool scrot git openssh-client postgresql-client \
     fonts-dejavu-core fonts-liberation fonts-noto-color-emoji fonts-noto-cjk \
  && rm -rf /var/lib/apt/lists/* /etc/apt/sources.list.d/google-chrome.* \
  && printf 'tr_TR.UTF-8 UTF-8\nen_US.UTF-8 UTF-8\n' >> /etc/locale.gen && locale-gen \
