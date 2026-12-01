@@ -74,7 +74,10 @@ describe('alanı olmayan bir form (sunucunun onay sorusu)', () => {
       content: {},
     });
     expect(yes.cards).toEqual([
-      { title: 'Gmail', items: [{ question: 'Taslağı gönder?', options: ['Onayla', 'Reddet'] }] },
+      {
+        title: 'Gmail: Taslağı gönder?',
+        items: [{ question: 'Taslağı gönder?', options: ['Onayla', 'Reddet'] }],
+      },
     ]);
     const no = asking({ status: 'allowed', answers: [t('tool.reject')] });
     expect(await answerElicitation(approval, 'Gmail', { t, rehearsal: false, ask: no.ask })).toEqual({
@@ -91,7 +94,7 @@ describe('alanı olmayan bir form (sunucunun onay sorusu)', () => {
     expect(await answerElicitation(approval, 'Gmail', { t, rehearsal: false, ask: denied.ask })).toEqual({
       action: 'decline',
     });
-    const timedOut = asking({ status: 'timeout', answers: [] });
+    const timedOut = asking({ status: 'expired', answers: [] });
     expect(await answerElicitation(approval, 'Gmail', { t, rehearsal: false, ask: timedOut.ask })).toEqual({
       action: 'cancel',
     });

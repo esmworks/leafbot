@@ -125,7 +125,7 @@ export function elicitContent(questions: ElicitQuestion[], answers: string[]): E
 
 /** How the person answered a card: whether they answered at all, and their answers in order. */
 export interface CardAnswer {
-  status: string;
+  status: 'allowed' | 'denied' | 'expired';
   answers: string[];
 }
 
@@ -145,16 +145,17 @@ export async function answerElicitation(
 ): Promise<ElicitResult> {
   if (o.rehearsal) return { action: 'cancel' };
   const { t } = o;
+  const title = truncate(form.message.trim() ? `${connection}: ${form.message.trim()}` : connection, 120);
   const items = elicitQuestions(form, [t('elicit.yes'), t('elicit.no')]);
   if (!items.length) {
     const approve = t('tool.approve');
     const question = truncate(form.message.trim() || t('elicit.approval', { name: connection }), 500);
-    const r = await o.ask(truncate(connection, 120), [{ question, options: [approve, t('tool.reject')] }]);
+    const r = await o.ask(title, [{ question, options: [approve, t('tool.reject')] }]);
     if (r.status !== 'allowed') return { action: r.status === 'denied' ? 'decline' : 'cancel' };
     return r.answers[0]?.trim() === approve ? { action: 'accept', content: {} } : { action: 'decline' };
   }
   const r = await o.ask(
-    truncate(form.message ? `${connection}: ${form.message}` : connection, 120),
+    title,
     items.map((q) => ({ question: q.question, options: q.options })),
   );
   if (r.status !== 'allowed') return { action: r.status === 'denied' ? 'decline' : 'cancel' };
