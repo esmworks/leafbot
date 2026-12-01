@@ -336,6 +336,11 @@ export class RoutineService {
       await this.checkGroup(userId ?? (await this.services.access.botOwner(input.botId)));
     }
     if (input.tableTrigger) await this.checkTable(input.botId, input.tableTrigger, input.tableFilter);
+    if (input.slackTrigger)
+      await this.checkSlackFollow(
+        userId ?? (await this.services.access.botOwner(input.botId)),
+        input.slackTrigger,
+      );
     const now = this.clock();
     this.checkOnce(input.schedule, input.timezone, now);
     if (input.enabled) checkEnd(input.endsOn, input.timezone, now);
@@ -449,6 +454,11 @@ export class RoutineService {
         (patch.whatsappPeople && !current.whatsappPeople);
       if (turnedOn || person !== was) await this.checkGroup(person);
     }
+    // A channel is followed for a person who is in it: a new channel, or the old one for its new person.
+    const slackTrigger =
+      patch.slackTrigger !== undefined ? patch.slackTrigger : (current.slackTrigger ?? null);
+    if (slackTrigger && (patch.slackTrigger !== undefined || person !== was))
+      await this.checkSlackFollow(person, slackTrigger);
     const tableId = patch.tableTrigger !== undefined ? patch.tableTrigger : current.tableTrigger;
     if (tableId && (patch.tableTrigger !== undefined || patch.tableFilter !== undefined))
       await this.checkTable(current.botId, tableId, patch.tableFilter ?? current.tableFilter ?? '');
@@ -3114,6 +3124,69 @@ export class RoutineService {
       .where(eq(schema.routineRuns.id, run.id));
     this.ctx.bus.refresh({ scope: 'routines' });
     await this.startQueued(run.routineId);
+  }
+
+  /** Refuses a Slack channel the routine's person may not have it follow, saying why. */
+  private async checkSlackFollow(person: string, channel: string) {
+    const result = await this.services.slack.follows(person, channel, true);
+    if (result === 'yes') return;
+    throw new HttpError(400, `error.slackFollow.${result}`);
+  }
+
+  /** Whether an enabled routine follows this Slack channel, so a message there is looked at at all. */
+  async followsSlack(channel: string): Promise<boolean> {
+    const [row] = await this.ctx.db
+      .select({ id: schema.routines.id })
+      .from(schema.routines)
+      .where(and(eq(schema.routines.enabled, true), eq(schema.routines.slackTrigger, channel)))
+      .limit(1);
+    return !!row;
+  }
+
+  /**
+   * Runs the routines that follow a Slack channel, on a new message posted there that meets each
+   * one's filter. A routine runs only while its person is still in the channel: once they leave,
+   * what is said there no longer reaches their routine. The message is outside text, like a mail;
+   * a message delivered twice runs a routine once.
+   */
+  async runFromSlackMessage(e: {
+    channel: string;
+    ts: string;
+    from: string;
+    bot: boolean;
+    text: string;
+  }): Promise<(RoutineRun | null)[]> {
+    const rows = await this.ctx.db
+      .select()
+      .from(schema.routines)
+      .where(and(eq(schema.routines.enabled, true), eq(schema.routines.slackTrigger, e.channel)));
+    if (!rows.length) return [];
+    const t = await this.services.settings.translator();
+    const fields = JSON.stringify({ from: e.from, bot: e.bot, text: e.text });
+    const payload = `${t('routine.slackFrom', { name: e.from })}\n\n${e.text}`;
+    const runs: (RoutineRun | null)[] = [];
+    for (const row of rows) {
+      if (row.slackFilter.trim() && !passesFilter(row.slackFilter, fields)) continue;
+      const routine = toRoutine(row);
+      // Slack not answering is not a yes: the routine waits for the next message.
+      const follows = await this.services.slack
+        .follows(await this.personOf(routine), e.channel)
+        .catch(() => 'no' as const);
+      if (follows !== 'yes') continue;
+      runs.push(
+        await this.fire(
+          routine,
+          `slackmsg:${e.channel}:${e.ts}`,
+          payload,
+          false,
+          undefined,
+          undefined,
+          'forward',
+        ),
+      );
+    }
+    if (runs.length) this.ctx.bus.refresh({ scope: 'routines' });
+    return runs;
   }
 
   /**

@@ -230,6 +230,11 @@ export const Form = z.object({
     .string()
     .trim()
     .regex(/^:?[a-zA-Z0-9_+'-]{0,80}:?$/, 'routine.slackReactionInvalid'),
+  slackTrigger: z
+    .string()
+    .trim()
+    .regex(/^([CG][A-Z0-9]{6,20})?$/, 'routine.slackChannelInvalid'),
+  slackFilter: z.string().max(2000),
   watchUrl: z
     .string()
     .trim()
@@ -345,6 +350,8 @@ export function fromRoutine(r?: Routine): Form {
     watchUrl: r?.watchUrl ?? '',
     slackChannel: r?.slackChannel ?? '',
     slackReaction: r?.slackReaction ?? '',
+    slackTrigger: r?.slackTrigger ?? '',
+    slackFilter: r?.slackFilter ?? '',
     webhookFilter: r?.webhookFilter ?? '',
     webhookPost: r?.webhookPost ?? false,
     emailTrigger: r?.emailTrigger ?? false,
@@ -470,6 +477,8 @@ export function RoutinePage({
         watchUrl: f.watchUrl.trim() || null,
         slackChannel: f.slackChannel.trim() || null,
         slackReaction: f.slackReaction.trim(),
+        slackTrigger: f.slackTrigger.trim() || null,
+        slackFilter: f.slackFilter.trim(),
         webhookFilter: f.webhookFilter.trim(),
         webhookPost: f.webhookPost,
         emailTrigger: f.emailTrigger,
@@ -531,6 +540,7 @@ export function RoutinePage({
     ...(values.whatsappGroup || values.whatsappPeople ? [t('flow.whatsapp')] : []),
     ...(values.tableTrigger ? [t('flow.table')] : []),
     ...(values.slackReaction?.trim() ? [t('flow.slackReaction')] : []),
+    ...(values.slackTrigger?.trim() ? [t('flow.slackMessage')] : []),
     ...(values.watchUrl?.trim() ? [t('flow.watch')] : []),
     ...(values.condition ? [t('flow.condition')] : []),
   ];
@@ -689,6 +699,28 @@ export function RoutinePage({
             <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
               {t('routine.slackReactionNoPermission')}
             </p>
+          )}
+        </Field>
+      )}
+      {(slack?.available || !!values.slackTrigger) && (
+        <Field label={t('routine.slackFollow')} error={err.slackTrigger?.message}>
+          <Input {...form.register('slackTrigger')} placeholder="C0123456789" className="rounded-xl" />
+          <p className="mt-1 text-xs text-muted-foreground">{t('routine.slackFollowHint')}</p>
+          {!!values.slackTrigger?.trim() &&
+            slack?.optionalMissing.some((s) => s === 'channels:read' || s === 'groups:read') && (
+              <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                {t('routine.slackFollowNoPermission')}
+              </p>
+            )}
+          {!!values.slackTrigger?.trim() && (
+            <Textarea
+              {...form.register('slackFilter')}
+              placeholder={t('routine.slackFollowFilterPlaceholder')}
+              className="mt-2 min-h-16 rounded-xl font-mono text-xs"
+            />
+          )}
+          {!!values.slackTrigger?.trim() && (
+            <p className="mt-1 text-xs text-muted-foreground">{t('routine.slackFollowFilterHint')}</p>
           )}
         </Field>
       )}

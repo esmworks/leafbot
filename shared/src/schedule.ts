@@ -568,6 +568,10 @@ export const Routine = z.object({
    * for none. Missing on older servers.
    */
   slackReaction: z.string().optional(),
+  /** The Slack channel whose new messages also start it; null for none. Missing on older servers. */
+  slackTrigger: z.string().nullable().optional(),
+  /** Conditions a Slack message must meet to start it, one per line. Missing on older servers. */
+  slackFilter: z.string().optional(),
   /** Also runs once each time the server starts. */
   onStartup: z.boolean(),
   /** A page checked before each scheduled run, without the AI; the bot runs only when it changed. */
@@ -691,6 +695,19 @@ export const RoutineCreate = z.object({
     .transform((v) => v.replace(/^:|:$/g, '').toLowerCase())
     .pipe(z.string().regex(/^[a-z0-9_+'-]{0,80}$/, 'validation.slackReaction'))
     .default(''),
+  /**
+   * A Slack channel's id: each new message posted there, by a person or by another app (an alert),
+   * starts a run on it. Only a channel the routine's own person is in, so a routine never carries
+   * a channel they cannot read into the app; replies inside threads do not start it. Null for none.
+   */
+  slackTrigger: z
+    .string()
+    .trim()
+    .regex(/^[CG][A-Z0-9]{6,20}$/, 'validation.slackChannel')
+    .nullable()
+    .default(null),
+  /** `field=value`, `field!=value`, `field~=text` or `field` lines on from, bot and text; a message must meet all. */
+  slackFilter: z.string().max(2000).default(''),
   /** Also runs once each time the server starts: on a desktop, when the computer is turned on. */
   onStartup: z.boolean().default(false),
   /**

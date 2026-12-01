@@ -3,6 +3,18 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## Unreleased
+
+### Added
+
+- A routine can start on each new message in a Slack channel, from a person or from an app that posts alerts there,
+  and run on that message; replies inside a thread and the bot's own posts start nothing, and filter lines on who
+  wrote it, whether an app did, and its text narrow it. It follows only a channel its person is in, checked when it
+  is saved and again before each run. A Slack app set up earlier needs the `channels:read` and `groups:read`
+  permissions added and the app reinstalled.
+- The bot sees what starts each of its routines besides the clock (a webhook, a mail, a table row, WhatsApp, Slack,
+  the server starting), so it can tell which already wait for an event.
+
 ## 0.12.0 — 2026-12-01
 
 ### Added

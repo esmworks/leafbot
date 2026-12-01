@@ -20,6 +20,7 @@ export const startedBySomething = (
     | 'whatsappGroup'
     | 'whatsappPeople'
     | 'slackReaction'
+    | 'slackTrigger'
     | 'tableTrigger'
   >,
 ) =>
@@ -30,6 +31,7 @@ export const startedBySomething = (
   !!r.whatsappGroup ||
   !!r.whatsappPeople ||
   !!r.slackReaction ||
+  !!r.slackTrigger ||
   !!r.tableTrigger;
 
 /** Whole seconds a rehearsal took; null while it is still going. */

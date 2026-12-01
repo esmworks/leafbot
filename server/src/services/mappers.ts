@@ -195,6 +195,8 @@ export const toRoutine = (r: Row<typeof schema.routines>): Routine => ({
   inMain: r.inMain,
   slackChannel: r.slackChannel,
   slackReaction: r.slackReaction,
+  slackTrigger: r.slackTrigger,
+  slackFilter: r.slackFilter,
   onStartup: r.onStartup,
   watchUrl: r.watchUrl,
   check: (r.check as RoutineCheck | null) ?? null,

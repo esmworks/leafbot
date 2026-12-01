@@ -772,6 +772,10 @@ export const routines = pgTable('routines', {
   slackChannel: text('slack_channel'),
   /** The Slack reaction that runs the routine on the message its person reacts to; empty for none. */
   slackReaction: text('slack_reaction').notNull().default(''),
+  /** The Slack channel whose new messages also start it, from people and from other apps; null for none. */
+  slackTrigger: text('slack_trigger'),
+  /** Conditions a Slack message must meet to start it, one per line. */
+  slackFilter: text('slack_filter').notNull().default(''),
   /** Also runs once each time the server starts (the computer was turned on, the app opened). */
   onStartup: boolean('on_startup').notNull().default(false),
   /** A page checked before each scheduled run; the bot runs only when its text changed. */

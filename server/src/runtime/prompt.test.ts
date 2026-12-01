@@ -57,6 +57,7 @@ describe('routines in the prompt', () => {
     whatsappGroup: null,
     whatsappPeople: false,
     slackReaction: '',
+    slackTrigger: null,
     onStartup: false,
   } as unknown as Routine;
 
@@ -75,5 +76,11 @@ describe('routines in the prompt', () => {
 
   it('lists no events for a routine that only runs on its clock', () => {
     expect(routineEvents({ ...routine, webhookToken: null, emailTrigger: false })).toEqual([]);
+  });
+
+  it('names a followed Slack channel as an event', () => {
+    expect(
+      routineEvents({ ...routine, webhookToken: null, emailTrigger: false, slackTrigger: 'C0123ABCD' }),
+    ).toEqual(['slackMessage']);
   });
 });

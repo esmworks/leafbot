@@ -252,6 +252,23 @@ describe('routine tools with steps', () => {
     expect((await mine(bot.id)).slackReaction).toBe('');
   });
 
+  it('refuses to follow a Slack channel while Slack is not set up, and says so', async () => {
+    const bot = await t.bot({ permissionMode: 'auto' });
+    const thread = await main(bot.id);
+    const base = { name: 'Alarm', prompt: 'Alarmı incele.', schedule: { type: 'unscheduled' } };
+    expect(await ask(thread.id, 'routine_create', { ...base, slack_follow: '#alarm' })).toContain(
+      'C ya da G',
+    );
+    expect(
+      await ask(thread.id, 'routine_create', {
+        ...base,
+        slack_follow: 'C0ALARM01',
+        slack_filter: 'bot=true',
+      }),
+    ).toContain('Slack kurulu değil');
+    expect(await t.services.routines.list(bot.id)).toHaveLength(0);
+  });
+
   it('lets a manager set a routine up for a bot it looks after, never for another manager', async () => {
     const m = await t.bot({ name: 'Kahya', isManager: true, permissionMode: 'auto' });
     const other = await t.bot({ name: 'Şef', isManager: true });

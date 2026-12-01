@@ -37,15 +37,17 @@ export function routineEvents(
     | 'whatsappGroup'
     | 'whatsappPeople'
     | 'slackReaction'
+    | 'slackTrigger'
     | 'onStartup'
   >,
-): ('webhook' | 'email' | 'table' | 'whatsapp' | 'slackReaction' | 'startup')[] {
+): ('webhook' | 'email' | 'table' | 'whatsapp' | 'slackReaction' | 'slackMessage' | 'startup')[] {
   const out: ReturnType<typeof routineEvents> = [];
   if (r.webhookToken) out.push('webhook');
   if (r.emailTrigger) out.push('email');
   if (r.tableTrigger) out.push('table');
   if (r.whatsappGroup || r.whatsappPeople) out.push('whatsapp');
   if (r.slackReaction) out.push('slackReaction');
+  if (r.slackTrigger) out.push('slackMessage');
   if (r.onStartup) out.push('startup');
   return out;
 }

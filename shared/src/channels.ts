@@ -222,9 +222,11 @@ export const SLACK_BOT_SCOPES = [
 
 /**
  * Permissions the manifest asks for that the server does without: an app set up before they were
- * added is not told it lacks them, and only what needs one (a routine run by a reaction) stays off.
+ * added is not told it lacks them, and only what needs one stays off: a routine run by a reaction
+ * (`reactions:read`), or by the messages of a channel, whose members it must read (`channels:read`,
+ * `groups:read`).
  */
-export const SLACK_OPTIONAL_SCOPES = ['reactions:read'] as const;
+export const SLACK_OPTIONAL_SCOPES = ['reactions:read', 'channels:read', 'groups:read'] as const;
 
 /**
  * What to paste into Slack's "Create an app from a manifest": Socket Mode (no public address),

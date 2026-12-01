@@ -760,6 +760,8 @@ export const ROUTINE_KEYS = [
   'reportOnly',
   'slackChannel',
   'slackReaction',
+  'slackTrigger',
+  'slackFilter',
   'onStartup',
   'watchUrl',
   'check',

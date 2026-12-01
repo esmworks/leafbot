@@ -198,6 +198,8 @@ describe('taking back what one turn changed', () => {
       inMain: false,
       slackChannel: null,
       slackReaction: 'eyes',
+      slackTrigger: null,
+      slackFilter: '',
       onStartup: false,
       watchUrl: null,
       check: null,

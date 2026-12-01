@@ -35,6 +35,18 @@ export interface SlackMessage {
   ts: string;
   thread_ts?: string;
   files?: SlackFile[];
+  /** The name another app posted under, and its profile's. */
+  username?: string;
+  bot_profile?: { name?: string };
+  /** The older rich layout many alerting apps still send their text in. */
+  attachments?: SlackAttachment[];
+}
+
+export interface SlackAttachment {
+  pretext?: string;
+  title?: string;
+  text?: string;
+  fallback?: string;
 }
 
 export interface SlackFile {
@@ -235,6 +247,25 @@ export class SlackApi {
       0,
       80,
     );
+  }
+
+  /**
+   * Whether a Slack user is in a channel. Needs `channels:read` (public channels) or `groups:read`
+   * (private ones); Slack's refusal comes through as a `SlackError`. A channel with more members
+   * than `pages` pages hold is read only that far, and someone not found by then counts as not in it.
+   */
+  async isMember(channel: string, user: string, pages = 10): Promise<boolean> {
+    let cursor: string | undefined;
+    for (let page = 0; page < pages; page++) {
+      const r = await this.call<{ members?: string[]; response_metadata?: { next_cursor?: string } }>(
+        'conversations.members',
+        { channel, limit: 200, cursor },
+      );
+      if (r.members?.includes(user)) return true;
+      cursor = r.response_metadata?.next_cursor || undefined;
+      if (!cursor) return false;
+    }
+    return false;
   }
 
   react(channel: string, ts: string, name: string) {

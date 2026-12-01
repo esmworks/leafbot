@@ -2016,6 +2016,14 @@ export const tr = {
   'routine.slackReactionHint':
     "Slack'te bir mesaja bu tepkiyi (ör. eyes) siz verdiğinizde rutin o mesajla çalışır. Slack uygulamasında reactions:read izni olmalı.",
   'routine.slackReactionInvalid': "Tepkinin Slack'teki adını yazın, ör. eyes",
+  'routine.slackFollow': 'Slack kanalına gelen mesajla çalıştır',
+  'routine.slackFollowHint':
+    'İçinde olduğunuz bir Slack kanalının kimliği (C ya da G ile başlar): oraya kişilerden ya da uyarı gönderen uygulamalardan gelen her yeni mesaj rutini o mesajla çalıştırır. Konu içindeki yanıtlar çalıştırmaz. Slack uygulaması kanalda olmalı ve channels:read ile groups:read izinleri olmalı.',
+  'routine.slackFollowNoPermission':
+    "Slack uygulamasında channels:read ya da groups:read izni yok: kanala gelen mesajlar bu rutini başlatmaz. Ayarlar → Sohbet uygulamaları → Slack'te ne yapılacağı yazıyor.",
+  'routine.slackFollowFilterPlaceholder': 'text~=down\nbot=true',
+  'routine.slackFollowFilterHint':
+    'İsteğe bağlı: her satıra from (yazan), bot (bir uygulama yazdıysa true) ve text üzerine bir kural. Rutin yalnızca her satır tutunca çalışır.',
   'routine.step.wait': 'Bekleme adımı',
   'routine.view': 'Adımları göster',
   'routine.view.list': 'Liste',
@@ -2081,6 +2089,7 @@ export const tr = {
   'flow.whatsapp': 'WhatsApp mesajı gelince',
   'flow.table': 'tablo satırı hazır olunca',
   'flow.slackReaction': 'Slack tepkisiyle',
+  'flow.slackMessage': 'Slack kanalına gelen mesajla',
   'flow.watch': 'yalnız sayfa değişince',
   'routine.condition': 'Yalnız bir koşul sağlanınca (isteğe bağlı)',
   'routine.conditionHint':
@@ -2854,7 +2863,7 @@ export const tr = {
   'health.ask.stepFails':
     '“{name}” rutinimin {step}. adımı sık sık hatayla bitiyor. Rutini ve son çalışmalarını oku, o adımın neden hata verdiğini anlat ve bir düzeltme öner. Rutini değiştirmeden önce bana sor.',
   'health.ask.mostlyQuiet':
-    '“{name}” rutinim çoğu çalışmasında anlatacak bir şey bulmuyor. Rutini oku ve saatine göre çalışmak yerine yalnızca beklediği şey olunca (bir mailin gelmesi, bir uygulamanın webhook’unu çağırması, yeni bir tablo satırı, bir WhatsApp mesajı, bir Slack mesajına bırakılan tepki) başlayıp başlayamayacağına bak. Olmuyorsa sen çalışmadan önce AI kullanmadan bakılabilecek bir koşul öner (bir dosyanın gelmesi, bir mailin gelmesi, izlenecek bir sayfa gibi). Rutini değiştirmeden önce bana sor.',
+    '“{name}” rutinim çoğu çalışmasında anlatacak bir şey bulmuyor. Rutini oku ve saatine göre çalışmak yerine yalnızca beklediği şey olunca (bir mailin gelmesi, bir uygulamanın webhook’unu çağırması, yeni bir tablo satırı, bir WhatsApp mesajı, bir Slack kanalına gelen yeni bir mesaj, bir Slack mesajına bırakılan tepki) başlayıp başlayamayacağına bak. Olmuyorsa sen çalışmadan önce AI kullanmadan bakılabilecek bir koşul öner (bir dosyanın gelmesi, bir mailin gelmesi, izlenecek bir sayfa gibi). Rutini değiştirmeden önce bana sor.',
   'health.ask.idle':
     '“{name}” rutinim 30 gündür hiç çalışmadı. Rutini oku, koşulunun ya da izlediği şeyin neden hiç tutmadığını bul ve ne yapalım öner. Rutini değiştirmeden önce bana sor.',
 
@@ -3758,7 +3767,7 @@ export const tr = {
   'slack.connectedTo': '{workspace} çalışma alanına bağlı',
   'slack.error': 'Slack bağlantısı çalışmıyor: {error}',
   'slack.optionalMissing':
-    "Slack uygulamasında {scopes} izni yok, bu yüzden tepkiyle başlayan rutinler çalışmaz. api.slack.com/apps'te uygulamana bu izni ve reaction_added olayını ekleyip uygulamayı yeniden kur.",
+    "Slack uygulamasında {scopes} izni yok, bu yüzden tepkiyle ya da kanala gelen mesajla başlayan rutinler çalışmaz. api.slack.com/apps'te uygulamana bu izni (tepkiler için reaction_added olayını da) ekleyip uygulamayı yeniden kur.",
   'slack.about':
     "Ekip botlarla Slack'ten konuşur. Doğrudan mesajlar kişinin kendi konuşmasına gider; bir kanalda botu etiketleyince ekibin ortak konuşması açılır: botla konuşabilen herkes onu uygulamada görür ve bot orada yalnızca ekibin paylaştıklarını kullanır. Yalnızca hesabını bağlamış kişilerin istekleri çalışır.",
   'slack.step1': "Slack'te manifestten yeni bir uygulama oluştur ve aşağıdaki manifesti yapıştır:",

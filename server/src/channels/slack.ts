@@ -63,6 +63,17 @@ const SEND_MAX = 100 * 1024 * 1024;
 const SEEN_MS = 10 * 60_000;
 /** Message kinds that are a person writing; the rest (edits, joins, bots) are not read. */
 const WRITTEN = new Set([undefined, 'file_share', 'thread_broadcast']);
+/** Messages that start a routine following their channel: also another app's posts, its alerts among them. */
+const FOLLOWED = new Set([undefined, 'file_share', 'thread_broadcast', 'bot_message']);
+/** How long whether someone is in a channel is trusted before Slack is asked again. */
+const MEMBER_MS = 10 * 60_000;
+
+/**
+ * Whether a person may have a routine follow a Slack channel: `yes` when their linked Slack
+ * account is in it; `noScope` when the app may not read who is in channels; `noChannel` when the app
+ * cannot see the channel; `notLinked` when they linked no Slack account; `off` when Slack is not set up.
+ */
+export type SlackFollow = 'yes' | 'no' | 'noScope' | 'noChannel' | 'notLinked' | 'off';
 
 interface Account {
   teamId: string;
@@ -433,6 +444,8 @@ export class SlackChannel {
       }
       if (ev?.type === 'reaction_added') return this.reacted(ev as unknown as Reaction);
       if (!ev || (ev.type !== 'message' && ev.type !== 'app_mention')) return;
+      // Apart from a reply: a routine following the channel runs on the message whoever wrote it.
+      void this.followed(ev).catch((err: unknown) => console.warn('slack channel routine', err));
       await this.received(ev);
     } else if (e.type === 'interactive') {
       await this.pressed(e.payload as Pressed);
@@ -468,6 +481,83 @@ export class SlackChannel {
         text,
       })
       .catch((err: unknown) => console.warn('slack reaction routine', err));
+  }
+
+  /**
+   * A new message in a channel the app is in: the routines that follow that channel run on it,
+   * whoever posted it, another app's alert included. Replies inside a thread, changed or deleted
+   * messages and this app's own posts (a routine's report among them) start nothing, so a routine
+   * reporting to the channel it follows does not start itself again.
+   */
+  private async followed(ev: SlackMessage & { type: string }) {
+    if (ev.type !== 'message' || !ev.channel) return;
+    if (ev.channel_type !== 'channel' && ev.channel_type !== 'group') return;
+    if (!FOLLOWED.has(ev.subtype)) return;
+    if (ev.thread_ts && ev.thread_ts !== ev.ts && ev.subtype !== 'thread_broadcast') return;
+    if (!(await this.services.routines.followsSlack(ev.channel))) return;
+    const row = await this.row();
+    if (!row?.secret) return;
+    const account = row.account as unknown as Account;
+    if (ev.user === account.botUserId) return;
+    if (!this.once(`follow:${ev.channel}:${ev.ts}`)) return;
+    // Alerting apps often leave the text empty and put it in attachments.
+    const parts = [
+      ev.text ?? '',
+      ...(ev.attachments ?? []).map((a) =>
+        [a.pretext, a.title, a.text || (ev.text?.trim() ? '' : a.fallback)]
+          .filter((x) => x?.trim())
+          .join('\n'),
+      ),
+    ].filter((x) => x.trim());
+    const raw = parts.join('\n\n');
+    if (!raw.trim()) return;
+    const api = this.botApi(row);
+    const text = slackText(raw, account.botUserId, await this.namesIn(api, raw));
+    const bot = !!ev.bot_id || !ev.user;
+    const from = bot
+      ? (ev.bot_profile?.name || ev.username || 'app').slice(0, 80)
+      : await this.nameOf(api, ev.user!);
+    await this.services.routines.runFromSlackMessage({ channel: ev.channel, ts: ev.ts, from, bot, text });
+  }
+
+  /** Whether each person is in each channel, as Slack last said, and when. */
+  private members = new Map<string, { result: SlackFollow; at: number }>();
+
+  /**
+   * Whether a person may have a routine follow a Slack channel: their linked Slack account must
+   * be in it, so a routine never carries a channel they cannot read into the app. `fresh` asks
+   * Slack again, as when the routine is saved.
+   */
+  async follows(userId: string, channel: string, fresh = false): Promise<SlackFollow> {
+    const row = await this.row();
+    if (!row?.secret) return 'off';
+    const linked = await this.ctx.db
+      .select({ slackUserId: schema.slackPeople.slackUserId })
+      .from(schema.slackPeople)
+      .where(eq(schema.slackPeople.userId, userId));
+    if (!linked.length) return 'notLinked';
+    const key = `${userId}:${channel}`;
+    const known = this.members.get(key);
+    if (!fresh && known && Date.now() - known.at < MEMBER_MS) return known.result;
+    const api = this.botApi(row);
+    let result: SlackFollow = 'no';
+    try {
+      for (const { slackUserId } of linked) {
+        if (await api.isMember(channel, slackUserId)) {
+          result = 'yes';
+          break;
+        }
+      }
+    } catch (err) {
+      if (!(err instanceof SlackError)) throw err;
+      if (err.code === 'missing_scope') result = 'noScope';
+      else if (err.code === 'channel_not_found' || err.code === 'not_in_channel') result = 'noChannel';
+      // Anything else (Slack down, a limit) is not an answer: nothing is kept and nothing runs.
+      else throw err;
+    }
+    if (this.members.size > 2000) this.members.clear();
+    this.members.set(key, { result, at: Date.now() });
+    return result;
   }
 
   /** Whether this message was handled already (Slack sends a mention as two events). */

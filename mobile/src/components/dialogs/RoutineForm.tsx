@@ -216,6 +216,7 @@ function setElsewhere(r: Routine): string[] {
   if (r.tableTrigger) parts.push(t('routine.tableTrigger'));
   if (r.slackChannel) parts.push(t('routine.slackChannel'));
   if (r.slackReaction) parts.push(t('routine.slackReaction'));
+  if (r.slackTrigger) parts.push(t('routine.slackFollow'));
   return parts;
 }
 

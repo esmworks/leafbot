@@ -2,6 +2,7 @@ import { createServer as httpServer, type IncomingMessage, type Server } from 'n
 import type { AddressInfo } from 'node:net';
 import {
   SLACK_BOT_SCOPES,
+  SLACK_OPTIONAL_SCOPES,
   type Approval,
   type Bot,
   type Routine,
@@ -43,6 +44,9 @@ async function fakeSlack() {
   let refusePosts = false;
   let tokenError: string | null = null;
   let scopes: string | null = null;
+  // Who is in each channel, for conversations.members; a channel left out is one the app is not in.
+  const members = new Map<string, string[]>();
+  let membersError: string | null = null;
   const read = async (req: IncomingMessage) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -98,6 +102,18 @@ async function fakeSlack() {
           response_metadata: { next_cursor: more ? String(to) : '' },
         });
       }
+      if (method === 'conversations.members') {
+        if (membersError)
+          return void res
+            .writeHead(200, { 'content-type': 'application/json' })
+            .end(JSON.stringify({ ok: false, error: membersError }));
+        const all = members.get(body.channel!);
+        if (!all)
+          return void res
+            .writeHead(200, { 'content-type': 'application/json' })
+            .end('{"ok":false,"error":"channel_not_found"}');
+        return reply({ members: all, response_metadata: { next_cursor: '' } });
+      }
       if (method === 'files.getUploadURLExternal')
         return reply({ upload_url: `${base}/upload`, file_id: 'F1' });
       return reply({});
@@ -152,6 +168,25 @@ async function fakeSlack() {
         await send('events_api', { event_id: `Ev${at}m`, event: { ...event, type: 'app_mention' } });
       return at;
     },
+    /** A message another app posts to a channel, such as an alert; its `ts`. */
+    async alert(channel: string, from: string, attachments: Record<string, unknown>[], text = '') {
+      const at = String(ts++);
+      await send('events_api', {
+        event_id: `Ev${at}a`,
+        event: {
+          type: 'message',
+          subtype: 'bot_message',
+          channel,
+          channel_type: 'channel',
+          bot_id: 'BALERT',
+          username: from,
+          text,
+          attachments,
+          ts: at,
+        },
+      });
+      return at;
+    },
     /** A reaction someone adds to a message, as the Events API hands it over. */
     async react(user: string, reaction: string, channel: string, messageTs: string) {
       const at = String(ts++);
@@ -179,6 +214,8 @@ async function fakeSlack() {
     refuse: (on: boolean) => (refusePosts = on),
     revoke: (code: string | null) => (tokenError = code),
     scopes: (list: string | null) => (scopes = list),
+    members: (channel: string, people: string[]) => members.set(channel, people),
+    membersRefused: (code: string | null) => (membersError = code),
     root: base,
     sent: (method = 'chat.postMessage') => calls.filter((c) => c.method === method),
     close: async () => {
@@ -474,6 +511,77 @@ describe('Slack', () => {
     expect(await runs()).toHaveLength(1);
   });
 
+  it('kanala gelen mesaj, kanalda olan kişinin rutinini süzgeçten geçerse çalıştırır', async () => {
+    const bot = await setUp();
+    await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'chat', people: { ayse: 'edit' } });
+    const routine = {
+      botId: bot.id,
+      name: 'Alarm',
+      prompt: 'Alarmı incele',
+      schedule: { type: 'unscheduled' },
+      slackTrigger: 'C0ALARM01',
+      slackFilter: 'text~=down',
+    };
+    // Not linked, not in the channel, a channel the app cannot see: each is refused and says why.
+    const unlinked = await ayse.api<{ error: string }>('POST', '/api/routines', routine);
+    expect(unlinked.status).toBe(400);
+    expect(JSON.stringify(unlinked.body)).toContain('Slack');
+    await link(ayse, 'UAYSE');
+    slack.members('C0ALARM01', ['UMERT', BOT_USER]);
+    expect((await ayse.api('POST', '/api/routines', routine)).status).toBe(400);
+    expect((await ayse.api('POST', '/api/routines', { ...routine, slackTrigger: 'C0BASKA01' })).status).toBe(
+      400,
+    );
+    slack.members('C0ALARM01', ['UAYSE', 'UMERT', BOT_USER]);
+    const r = await ayse.api<Routine>('POST', '/api/routines', routine);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ slackTrigger: 'C0ALARM01', slackFilter: 'text~=down' });
+    const runs = async () => (await ayse.api<RoutineRun[]>('GET', `/api/routines/${r.body.id}/runs`)).body;
+
+    // What the filter leaves out, a reply in a thread, this app's own post and another channel start nothing.
+    await slack.write('UMERT', 'günaydın', { channel: 'C0ALARM01' });
+    await slack.write('UMERT', 'api down mı?', { channel: 'C0ALARM01', thread: '1700000000.000200' });
+    await slack.write(BOT_USER, 'rapor: api down', { channel: 'C0ALARM01' });
+    await slack.write('UMERT', 'api down', { channel: 'C0BASKA01' });
+    await t.services.turns.idle();
+    expect(await runs()).toHaveLength(0);
+
+    // An alerting app puts its text in attachments.
+    await slack.alert('C0ALARM01', 'Grafana', [{ title: 'api is down', text: '5xx oranı %40' }]);
+    await waitFor(async () => ((await runs()).length ? true : null));
+    await t.services.turns.idle();
+    const asked = t.engine.requests.at(-1)!;
+    expect(asked.prompt).toContain('api is down');
+    expect(asked.prompt).toContain('5xx oranı %40');
+    expect(asked.prompt).toContain('Grafana');
+    const [run] = await runs();
+    const [row] = await t.services.ctx.db
+      .select({ trigger: schema.routineRuns.trigger })
+      .from(schema.routineRuns)
+      .where(eq(schema.routineRuns.id, run!.id));
+    expect(row!.trigger).toBe('forward');
+
+    // A person's message that meets the filter runs it too.
+    await slack.write('UMERT', 'ödeme servisi down', { channel: 'C0ALARM01' });
+    await waitFor(async () => ((await runs()).length === 2 ? true : null));
+  });
+
+  it('kanal üyelerini okuma izni yoksa rutin kaydedilmez ve nedeni söylenir', async () => {
+    const bot = await setUp();
+    await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'chat', people: { ayse: 'edit' } });
+    await link(ayse, 'UAYSE');
+    slack.membersRefused('missing_scope');
+    const r = await ayse.api('POST', '/api/routines', {
+      botId: bot.id,
+      name: 'Alarm',
+      prompt: 'Alarmı incele',
+      schedule: { type: 'unscheduled' },
+      slackTrigger: 'C0ALARM01',
+    });
+    expect(r.status).toBe(400);
+    expect(JSON.stringify(r.body)).toContain('channels:read');
+  });
+
   const reacted = (name: string, ts: string) =>
     slack.sent('reactions.add').some((c) => c.body.timestamp === ts && c.body.name === name);
 
@@ -586,12 +694,16 @@ describe('Slack', () => {
     const r = await t.api<SlackStatus>('PUT', '/api/slack', { appToken: APP, botToken: BOT, botId: null });
     expect(r.status).toBe(200);
     expect(r.body.error).toBeNull();
-    expect(r.body.optionalMissing).toEqual(['reactions:read']);
+    expect(r.body.optionalMissing).toEqual(['reactions:read', 'channels:read', 'groups:read']);
     // A person setting up a routine is told too, not only whoever looks after the Slack app.
-    expect((await t.api<SlackLink>('GET', '/api/slack/me')).body.optionalMissing).toEqual(['reactions:read']);
+    expect((await t.api<SlackLink>('GET', '/api/slack/me')).body.optionalMissing).toEqual([
+      'reactions:read',
+      'channels:read',
+      'groups:read',
+    ]);
 
     // Once the app has it, nothing is said.
-    slack.scopes([...SLACK_BOT_SCOPES, 'reactions:read'].join(','));
+    slack.scopes([...SLACK_BOT_SCOPES, ...SLACK_OPTIONAL_SCOPES].join(','));
     const again = await t.api<SlackStatus>('PUT', '/api/slack', {
       appToken: APP,
       botToken: BOT,

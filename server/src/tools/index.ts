@@ -1635,6 +1635,9 @@ export class ToolFactory {
           slack_channel: RoutineCreate.shape.slackChannel.unwrap().unwrap().optional(),
           /** An emoji's name: the person's reaction with it in Slack runs it on that message. */
           slack_reaction: z.string().max(82).optional(),
+          /** A Slack channel (`C…`) the person is in: each new message there runs it, meeting `slack_filter`. */
+          slack_follow: RoutineCreate.shape.slackTrigger.unwrap().unwrap().optional(),
+          slack_filter: z.string().max(2000).optional(),
           /** Also run when mail arrives at the bot's address, when the mail meets `email_filter`. */
           on_email: z.boolean().default(false),
           email_filter: z.string().max(2000).optional(),
@@ -1680,6 +1683,8 @@ export class ToolFactory {
               // The person sees each step on the card before the routine is made.
               steps,
               slackReaction: reaction,
+              slackTrigger: a.slack_follow ?? null,
+              slackFilter: a.slack_filter ?? '',
               schedule: a.schedule,
               timezone: settings.timezone,
               enabled: true,
@@ -1774,6 +1779,9 @@ export class ToolFactory {
             ...(r.whatsappGroup && { whatsapp_group: r.whatsappGroup }),
             ...(r.whatsappPeople && { whatsapp_people: true }),
             ...(r.slackChannel && { slack_channel: r.slackChannel }),
+            ...(r.slackReaction && { slack_reaction: r.slackReaction }),
+            ...(r.slackTrigger && { slack_follow: r.slackTrigger }),
+            ...(r.slackFilter && { slack_filter: r.slackFilter }),
             ...(r.pausedReason && { paused_reason: r.pausedReason }),
             ...(r.signInWait && { waits_for_sign_in: true }),
           };
@@ -1884,6 +1892,11 @@ export class ToolFactory {
             .optional(),
           /** An empty string stops starting on a reaction. */
           slack_reaction: z.string().max(82).optional(),
+          /** An empty string stops following the channel. */
+          slack_follow: z
+            .union([RoutineCreate.shape.slackTrigger.unwrap().unwrap(), z.literal('')])
+            .optional(),
+          slack_filter: z.string().max(2000).optional(),
         },
         async (a) => {
           // The bot changes itself only for someone who may change it.
@@ -1984,6 +1997,8 @@ export class ToolFactory {
             ...(condition !== undefined && { condition }),
             ...(a.slack_channel !== undefined && { slackChannel: a.slack_channel || null }),
             ...(reaction !== undefined && { slackReaction: reaction }),
+            ...(a.slack_follow !== undefined && { slackTrigger: a.slack_follow || null }),
+            ...(a.slack_filter !== undefined && { slackFilter: a.slack_filter }),
           };
           // The address is kept apart from the routine's fields: a routine that has one keeps it.
           const hookOn = (a.webhook === true || (steps && waitsOnHook(steps))) && !r.webhookToken;

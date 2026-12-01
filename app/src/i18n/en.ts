@@ -2048,6 +2048,14 @@ export const en: Catalog<MessageKey> = {
   'routine.slackReactionHint':
     'When you react to a message in Slack with this (e.g. eyes), the routine runs on that message. The Slack app needs the reactions:read permission.',
   'routine.slackReactionInvalid': "Write the reaction's name as Slack has it, e.g. eyes",
+  'routine.slackFollow': 'Run on messages in a Slack channel',
+  'routine.slackFollowHint':
+    'The id of a Slack channel you are in (starting with C or G): each new message there, from people or from apps that post alerts, runs the routine on that message. Replies in threads do not. The Slack app must be in the channel and needs the channels:read and groups:read permissions.',
+  'routine.slackFollowNoPermission':
+    'The Slack app lacks the channels:read or groups:read permission: messages in the channel will not start this routine. Settings → Chat apps → Slack says what to do.',
+  'routine.slackFollowFilterPlaceholder': 'text~=down\nbot=true',
+  'routine.slackFollowFilterHint':
+    'Optional: one rule per line on from (who wrote it), bot (true when an app wrote it) and text. The routine runs only when every line holds.',
   'routine.step.wait': 'Wait step',
   'routine.view': 'Show the steps as',
   'routine.view.list': 'List',
@@ -2113,6 +2121,7 @@ export const en: Catalog<MessageKey> = {
   'flow.whatsapp': 'when a WhatsApp message comes',
   'flow.table': 'when a table row is ready',
   'flow.slackReaction': 'on a Slack reaction',
+  'flow.slackMessage': 'on a message in a Slack channel',
   'flow.watch': 'only when the page changes',
   'routine.condition': 'Only when something holds (optional)',
   'routine.conditionHint':
@@ -2902,7 +2911,7 @@ export const en: Catalog<MessageKey> = {
   'health.ask.stepFails':
     'Step {step} of my routine “{name}” keeps ending in an error. Read the routine and its recent runs, tell me why that step fails and suggest a fix. Ask me before you change the routine.',
   'health.ask.mostlyQuiet':
-    'My routine “{name}” finds nothing to report in most of its runs. Read the routine and see whether it could start only when what it waits for happens (a mail arriving, an app calling its webhook, a new table row, a WhatsApp message, a reaction on a Slack message) instead of on its clock. If not, suggest a condition that can be checked without AI before you run (a file arriving, a mail arriving, a page to watch). Ask me before you change the routine.',
+    'My routine “{name}” finds nothing to report in most of its runs. Read the routine and see whether it could start only when what it waits for happens (a mail arriving, an app calling its webhook, a new table row, a WhatsApp message, a new message in a Slack channel, a reaction on a Slack message) instead of on its clock. If not, suggest a condition that can be checked without AI before you run (a file arriving, a mail arriving, a page to watch). Ask me before you change the routine.',
   'health.ask.idle':
     'My routine “{name}” has not run in 30 days. Read the routine, find out why its condition or what it watches never held, and suggest what to do. Ask me before you change the routine.',
 
@@ -3805,7 +3814,7 @@ export const en: Catalog<MessageKey> = {
   'slack.connectedTo': 'Connected to the {workspace} workspace',
   'slack.error': 'The Slack connection is not working: {error}',
   'slack.optionalMissing':
-    'The Slack app lacks the {scopes} permission, so routines run by a reaction do not work. At api.slack.com/apps, add it and the reaction_added event to your app, then reinstall the app.',
+    'The Slack app lacks the {scopes} permission, so routines run by a reaction or by the messages of a channel do not work. At api.slack.com/apps, add it (and the reaction_added event, for reactions) to your app, then reinstall the app.',
   'slack.about':
     "The team talks to bots from Slack. Direct messages go to the person's own conversation; mentioning a bot in a channel starts a team conversation that everyone who may talk with the bot sees in the app, where the bot uses only what the team shares. Only people who linked their account are answered.",
   'slack.step1': 'In Slack, create a new app from a manifest and paste the manifest below:',
