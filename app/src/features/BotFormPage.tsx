@@ -61,6 +61,8 @@ import { MissingApps } from './MissingApps';
 import { AccountPicker, BackupAccounts } from './AccountPicker';
 import { EvaluationEditor, evaluationToSave, NO_EVALUATION } from './BotEvaluation';
 import { Field } from './Field';
+import { VoiceSelect } from './VoiceSelect';
+import { useServerVoice } from '@/lib/speech';
 import { connectionName, ModelSearch, providerName, type ModelOption } from './ProviderConnect';
 
 export const COLORS = [
@@ -115,6 +117,8 @@ const Form = z
     permissionMode: z.enum(PERMISSION_MODES),
     isManager: z.boolean(),
     memory: z.boolean(),
+    /** The voice its replies are read in; '' for the person's own or the server's. */
+    voice: z.string(),
     effort: z.string(),
     toolsOnly: z.boolean(),
     toolsAllow: z.string().max(80_000),
@@ -172,6 +176,7 @@ function initial(bot?: Bot, start: BotEngine = { engine: 'claude', model: '' }):
     permissionMode: bot ? shownMode(bot.permissionMode) : 'auto',
     isManager: bot?.isManager ?? false,
     memory: bot?.memory ?? true,
+    voice: bot?.voice ?? '',
     effort: bot?.effort ?? '',
     toolsOnly: bot?.toolSelection.only ?? false,
     toolsAllow: bot?.toolSelection.allow.join('\n') ?? '',
@@ -300,6 +305,7 @@ function BotForm({
   const selectBot = useUi((s) => s.selectBot);
   const openChat = useUi((s) => s.openChat);
   const { data: settings } = useSettings();
+  const serverVoice = useServerVoice();
   // A new bot starts on the AI picked in the settings; Claude when none was picked.
   const form = useForm<Form>({
     resolver: zodResolver(Form),
@@ -369,6 +375,8 @@ function BotForm({
         permissionMode: f.permissionMode,
         isManager: f.isManager,
         memory: f.memory,
+        // An older server does not know the field; it goes only when there is something to say.
+        ...((f.voice || bot?.voice) && { voice: f.voice }),
         // A level the model does not take would be changed by the engine; the model's own is kept.
         effort: (efforts && f.effort && !efforts.includes(f.effort as Effort) ? '' : f.effort) as Effort | '',
         toolSelection: {
@@ -613,6 +621,17 @@ function BotForm({
               value={v.backupAccounts}
               onChange={(ids) => form.setValue('backupAccounts', ids, { shouldDirty: true })}
             />
+          )}
+          {serverVoice && (
+            <Field label={t('bot.voice')}>
+              <VoiceSelect
+                value={v.voice}
+                onChange={(voice) => form.setValue('voice', voice, { shouldDirty: true })}
+                defaultLabel={t('bot.voiceDefault')}
+                aria-label={t('bot.voice')}
+              />
+              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{t('bot.voiceHint')}</p>
+            </Field>
           )}
           {bot && <BotSharing bot={bot} />}
           {bot && <TelegramPanel botId={bot.id} />}

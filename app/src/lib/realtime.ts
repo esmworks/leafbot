@@ -173,6 +173,10 @@ function refresh(qc: QueryClient, e: RefreshScope) {
       // Muted, or turned on again, on one of the person's devices.
       inv('summaries');
       break;
+    case 'speech':
+      // Voice, speed or language changed on another device, or by a bot in the chat: read aloud from now on as set.
+      inv('speech-prefs');
+      break;
     case 'routineMade': {
       // Set up while the person may be reading something else; the routine is a click away.
       const open = useUi.getState().routine;

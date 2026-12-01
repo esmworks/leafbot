@@ -100,6 +100,7 @@ import {
   useSpeech,
 } from '@/lib/speech';
 import { Slider } from '@/components/ui/slider';
+import { VoiceSelect } from './VoiceSelect';
 import { useSendKey, type SendKey } from '@/lib/sendKey';
 import { TONES, useTheme, type ThemeChoice, type ToneChoice } from '@/lib/theme';
 import { DIM_MAX, DIM_MIN, type OwnBubble, useWallpaper, WallpaperError } from '@/lib/wallpaper';
@@ -744,6 +745,21 @@ function General() {
   const speechRate = useSpeech((s) => s.rate);
   const setSpeechRate = useSpeech((s) => s.setRate);
   const serverVoice = useServerVoice();
+  const qc = useQueryClient();
+  const speechLanguage = useSpeech((s) => s.language);
+  const { data: speechPrefs } = useQuery({
+    queryKey: ['speech-prefs'],
+    queryFn: api.speechPrefs,
+    staleTime: 60_000,
+  });
+  const saveSpeech = useMutation({
+    mutationFn: api.setSpeechPrefs,
+    onSuccess: (prefs) => {
+      qc.setQueryData(['speech-prefs'], prefs);
+      useSpeech.getState().applyPrefs(prefs);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
   const changeLanguage = (language: Locale) => {
     setLocale(language, { unsaved: true });
     save.mutate({ language }, { onSuccess: () => useLocale.setState({ unsaved: false }) });
@@ -893,6 +909,38 @@ function General() {
             </SelectContent>
           </Select>
         </Row>
+        {serverVoice && (
+          <Row label={t('general.speechVoice')} hint={t('general.speechVoiceHint')}>
+            <VoiceSelect
+              value={speechPrefs?.voice ?? ''}
+              onChange={(voice) => saveSpeech.mutate({ voice: voice || null })}
+              defaultLabel={t('general.speechVoice.default')}
+              language={speechLanguage ?? undefined}
+              className="w-56 rounded-full"
+              aria-label={t('general.speechVoice')}
+            />
+          </Row>
+        )}
+        {(serverVoice || speechSupported()) && (
+          <Row label={t('general.speechLanguage')} hint={t('general.speechLanguageHint')}>
+            <Select
+              value={speechLanguage ?? 'auto'}
+              onValueChange={(v) => saveSpeech.mutate({ language: v === 'auto' ? null : (v as Locale) })}
+            >
+              <SelectTrigger className="w-56 rounded-full" aria-label={t('general.speechLanguage')}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">{t('general.speechLanguage.auto')}</SelectItem>
+                {LOCALES.map((l) => (
+                  <SelectItem key={l} value={l} lang={l}>
+                    {LOCALE_NAMES[l]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Row>
+        )}
         {(serverVoice || speechSupported()) && (
           <Row label={t('general.speechRate')} hint={t('general.speechRateHint')}>
             <div className="flex w-56 items-center gap-3">

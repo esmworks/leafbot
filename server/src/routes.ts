@@ -70,6 +70,7 @@ import {
   ProviderKeyInput,
   ProviderSignInStart,
   LOCALES,
+  SpeechPrefsSet,
   pickLocale,
   RoutineCreate,
   RoutineInputs,
@@ -2281,11 +2282,29 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   // A reply read aloud by the speech service the settings name; the app plays it.
   app.get('/api/speech', async () => ({ available: await s.speech.available() }));
   app.post('/api/speech', async (req, reply) => {
-    const { text } = z.object({ text: z.string().min(1).max(100_000) }).parse(req.body);
-    const locale = pickLocale(req.headers['accept-language'], await s.settings.locale());
-    const { audio, type } = await s.speech.speak(text, locale);
+    const { text, botId } = z
+      .object({ text: z.string().min(1).max(100_000), botId: z.string().min(1).optional() })
+      .parse(req.body);
+    const { userId } = me(req);
+    const prefs = await s.speechPrefs.get(userId);
+    const locale = prefs.language ?? pickLocale(req.headers['accept-language'], await s.settings.locale());
+    // The bot's own voice, else the person's; a bot the person cannot reach lends no voice.
+    const reachable = botId && (await s.access.botIds(me(req))).includes(botId);
+    const voice = await s.speechPrefs.voiceFor(userId, reachable ? botId : null);
+    const { audio, type } = await s.speech.speak(text, locale, voice);
     return reply.header('cache-control', 'no-store').type(type).send(audio);
   });
+  // The voices the speech service offers, for the voice pickers; `language` narrows a list the
+  // service can narrow.
+  app.get('/api/speech/voices', async (req) => {
+    const { language } = z.object({ language: z.enum(LOCALES).optional() }).parse(req.query);
+    return { voices: await s.speech.voices(language) };
+  });
+  // How this person has replies read to them, the same on every device of theirs.
+  app.get('/api/speech/prefs', async (req) => s.speechPrefs.get(me(req).userId));
+  app.put('/api/speech/prefs', async (req) =>
+    s.speechPrefs.set(me(req).userId, SpeechPrefsSet.parse(req.body)),
+  );
   app.post('/api/transcribe', async (req) => {
     if (!(req.body instanceof Readable)) throw new HttpError(415, 'error.uploadType');
     const chunks: Buffer[] = [];

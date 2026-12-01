@@ -274,6 +274,7 @@ export const tr = {
   'shortcuts.settings': 'Ayarları aç',
   'shortcuts.list': 'Bu listeyi göster',
   'shortcuts.send': 'Mesajı gönder',
+  'shortcuts.dictate': 'Dikteyi başlat ya da durdur',
   'shortcuts.newline': 'Yeni satır',
   'shortcuts.commands': 'Komutlar, mesaj kutusunun başında',
   'shortcuts.skills': 'Botun bir becerisini an',
@@ -687,6 +688,8 @@ export const tr = {
     'Bu çalıştırma daha önce dışarıdan gelmiş kayıtlı bir metni (bir konuşma, bir iş kartı, bir tablo) okudu: içindeki hiçbir şey bir adım isteyemez, bu adım için senin sözün gerekiyor.',
   'chat.dictation': 'Yazmak yerine konuş',
   'chat.dictationStop': 'Durdur ve yazıya dök',
+  'chat.voiceNote': 'Sesli not kaydet',
+  'chat.voiceNoteStop': 'Durdur ve kaydı ekle',
   'call.start': 'Sesli görüş',
   'call.hangUp': 'Kapat',
   'call.listening': 'Dinliyorum…',
@@ -2512,6 +2515,13 @@ export const tr = {
   'bot.engineHint.acp':
     '{name} aracını kendi girişi, kendi dosya ve komut araçlarıyla, botun korunan klasörünün dışında çalıştırır. Botla konuşabilen herkese cevap verir; bu yüzden botu yalnızca bu bilgisayarda güvendiğin kişilerle paylaş. Sorduğu adımlar kart olarak gelir.',
   'bot.acpModel': 'Modeli {name} kendi ayarlarından seçer.',
+  'bot.voice': 'Ses',
+  'bot.voiceDefault': 'Seçtiğin ses ya da sunucunun sesi',
+  'bot.voiceHint':
+    'Bu botun yanıtlarının sesli okunduğu ses; sunucunun konuşma servisinin sunduğu seslerden seçilir.',
+  'voice.loading': 'Sesler yükleniyor…',
+  'voice.failed': 'Sesler listelenemedi.',
+  'voice.noneListed': 'Konuşma servisi ses listelemiyor; sunucunun kendi sesi okur.',
   'bot.acpModelChosen': '{model}. Sohbetin başındaki model menüsünden değiştirebilirsin.',
   'bot.acpModelDefault':
     '{name} kendi varsayılan modelini kullanır. Başka birini sohbetin başındaki model menüsünden seçebilirsin.',
@@ -2622,7 +2632,14 @@ export const tr = {
   'general.behavior': 'Yazma',
   'general.sendKey': 'Mesajı gönder',
   'general.speechRate': 'Sesli okuma hızı',
-  'general.speechRateHint': 'Mesajlar bu hızda okunur. Bu cihazda saklanır.',
+  'general.speechRateHint': 'Mesajlar bu hızda okunur. Bütün cihazlarında aynıdır.',
+  'general.speechVoice': 'Okuma sesi',
+  'general.speechVoiceHint':
+    'Sunucunun yanıtları sana okuduğu ses. Kendi sesi olan bot onunla okur. Sohbette bir bota “daha kalın bir ses kullan” da diyebilirsin.',
+  'general.speechVoice.default': 'Sunucunun sesi',
+  'general.speechLanguage': 'Okuma dili',
+  'general.speechLanguageHint': 'Yanıtların okunduğu dil. Varsayılanı, her yanıtın kendi dilidir.',
+  'general.speechLanguage.auto': 'Yanıtın kendi dili',
   'general.speechRateReset': 'Sesin kendi hızına dön (1×)',
   'general.dictationLanguage': 'Dikte dili',
   'general.dictationLanguageHint':

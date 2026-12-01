@@ -135,6 +135,11 @@ export const bots = pgTable('bots', {
    * agent on the model it starts with.
    */
   agentModel: text('agent_model').notNull().default(''),
+  /**
+   * The voice its replies are read aloud in, by the speech service's id for it; empty reads in the
+   * person's chosen voice, or the server's.
+   */
+  voice: text('voice').notNull().default(''),
   /** Which tools the bot gets (`ToolSelection`); null for every tool. */
   toolSelection: jsonb('tool_selection'),
   /**

@@ -2450,6 +2450,22 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
     'Dinlediğin görüşmenin sohbetine mesaj yaz (görüşmedekiler görür). Yalnızca kişi böyle istediğinde ya da görüşmedekilerin sorusunu cevaplarken kullan; önce sayfada sohbet panelini aç. Sohbette gelen mesajlar da yazıya eklenir.',
   'tool.call_stop':
     'Görüşmeyi dinlemeyi bırak ve yazısının tamamını al. Görüşmeden ayrılmak için sayfadaki ayrıl düğmesine ayrıca bas.',
+  'tool.speech_voices':
+    'Yanıtların sesli okunmasında seçilebilecek sesleri ve kişinin şu anki okuma ayarlarını (ses, hız, dil) listele. "Daha kalın bir ses" gibi bir istekte önce bunu çağırıp uygun sesi seç, sonra speech_set ile ayarla.',
+  'tool.speech_set':
+    'Kişinin yanıtları sesli okuma ayarını değiştir: ses (speech_voices\'taki kimlik ya da ad; "default" sunucunun sesine döner), hız (speed: 0,5–2) ya da dil (language: tr, en… ya da "auto": yanıtın dili). "Daha yavaş oku" için speed_by ile bir çarpan ver (0,8 gibi). Bu yalnız bu kişinin kendi ayarıdır, sunucununki değil; uygulama hemen uyar.',
+  'speech.none':
+    'Sunucuda sesli okuma servisi yok; okuma cihazın kendi sesiyle olur. Hız ve dil yine de değişir.',
+  'speech.current': 'Şu anki okuma ayarı: ses {voice}, hız {rate}×, dil {language}.',
+  'speech.valueDefault': 'varsayılan',
+  'speech.valueAuto': 'yanıtın dili',
+  'speech.botVoice':
+    'Bu botun kendi sesi var ({voice}); onun yanıtları kişinin seçtiği ses yerine bu sesle okunur. Kişi botun ayarlarından değiştirebilir.',
+  'speech.voices': 'Sesler (kimlik · ad · cinsiyet · not):',
+  'speech.noVoices': 'Servis seslerini listelemiyor; ses adını kişiden öğren.',
+  'speech.voiceUnknown': '"{voice}" adında bir ses yok. Seçilebilecekler: {voices}',
+  'speech.nothing': 'Değiştirilecek bir şey verilmedi (voice, speed, speed_by, language ya da reset).',
+  'speech.changed': 'Okuma ayarı değişti: ses {voice}, hız {rate}×, dil {language}.',
   'phone.unreachable':
     'Telefona ulaşılamadı: kişinin telefonunda uygulama açık ve bağlı değil. Kişiden uygulamayı açmasını isteyebilirsin.',
   'phone.off': 'Kişi bunu telefondaki uygulamada kapattı.',
@@ -5573,6 +5589,22 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
     'Write a message in the chat of the call you listen to (the people in the call see it). Use it only when the person asks, or to answer the people in the call; open the chat panel in the page first. Messages that arrive in the chat are added to the transcript too.',
   'tool.call_stop':
     'Stop listening to the call and get its whole transcript. To leave the call, also press the leave button on the page.',
+  'tool.speech_voices':
+    "List the voices replies can be read aloud in, and the person's current reading settings (voice, speed, language). For a request like \"a deeper voice\", call this first and pick a fitting voice, then set it with speech_set.",
+  'tool.speech_set':
+    "Change how replies are read aloud to the person: the voice (an id or name from speech_voices; \"default\" goes back to the server's voice), the speed (speed: 0.5–2) or the language (language: tr, en… or \"auto\": the language of the reply). For \"read slower\" give a factor in speed_by (such as 0.8). This is only this person's own setting, not the server's; the app follows at once.",
+  'speech.none':
+    "The server has no speech service; replies are read with the device's own voice. Speed and language still change.",
+  'speech.current': 'Current reading settings: voice {voice}, speed {rate}×, language {language}.',
+  'speech.valueDefault': 'default',
+  'speech.valueAuto': "the reply's language",
+  'speech.botVoice':
+    "This bot has a voice of its own ({voice}); its replies are read in it instead of the person's chosen voice. The person can change it in the bot's settings.",
+  'speech.voices': 'Voices (id · name · gender · note):',
+  'speech.noVoices': 'The service does not list its voices; ask the person for the voice name.',
+  'speech.voiceUnknown': 'There is no voice called "{voice}". Available: {voices}',
+  'speech.nothing': 'Nothing to change was given (voice, speed, speed_by, language or reset).',
+  'speech.changed': 'Reading settings changed: voice {voice}, speed {rate}×, language {language}.',
   'phone.unreachable':
     "The phone could not be reached: the app is not open and connected on the person's phone. You can ask them to open it.",
   'phone.off': 'The person turned this off in the phone app.',

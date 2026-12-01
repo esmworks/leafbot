@@ -1,21 +1,26 @@
 import { useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { toast } from 'sonner';
 import { create } from 'zustand';
-import { INTL_LOCALE, LOCALE_NAMES, type Locale } from '@leafbot/shared';
+import {
+  clampSpeechRate,
+  INTL_LOCALE,
+  LOCALE_NAMES,
+  SPEECH_RATE_MAX,
+  SPEECH_RATE_MIN,
+  type Locale,
+  type SpeechPrefs,
+} from '@leafbot/shared';
 import { getT } from '@/i18n';
 import { api } from './api';
 
 const RATE_KEY = 'leafbot.speech.rate';
 /** The reading speeds the bar spans; 1 is the voice's own. */
-export const SPEECH_RATE_MIN = 0.5;
-export const SPEECH_RATE_MAX = 2;
+export { SPEECH_RATE_MAX, SPEECH_RATE_MIN };
 export const SPEECH_RATE_STEP = 0.01;
 
 /** A speed the voices can take: within the bar, to the hundredth. */
-export function clampRate(rate: number): number {
-  if (!Number.isFinite(rate)) return 1;
-  return Math.round(Math.min(SPEECH_RATE_MAX, Math.max(SPEECH_RATE_MIN, rate)) * 100) / 100;
-}
+export const clampRate = clampSpeechRate;
 
 function readRate(): number {
   try {
@@ -26,25 +31,62 @@ function readRate(): number {
   }
 }
 
-/** Which message is being read aloud, if any, and how fast this device reads. */
-export const useSpeech = create<{ speaking: string | null; rate: number; setRate(rate: number): void }>(
-  (set) => ({
-    speaking: null,
-    rate: readRate(),
-    setRate: (value) => {
-      const rate = clampRate(value);
-      try {
-        localStorage.setItem(RATE_KEY, String(rate));
-      } catch {
-        // Kept for this page when storage is off.
-      }
-      // A reply the server's voice is reading follows the bar as it moves, so the speed can be
-      // found by ear.
-      if (playing) playing.playbackRate = rate;
-      set({ rate });
-    },
-  }),
-);
+function keepRate(rate: number) {
+  try {
+    localStorage.setItem(RATE_KEY, String(rate));
+  } catch {
+    // Kept for this page when storage is off.
+  }
+  // A reply the server's voice is reading follows the bar as it moves, so the speed can be found by ear.
+  if (playing) playing.playbackRate = rate;
+}
+
+/** The bar's moves reach the server once it rests, so the person's other devices read at that speed too. */
+let pushTimer: ReturnType<typeof setTimeout> | undefined;
+function pushRate(rate: number) {
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => void api.setSpeechPrefs({ rate }).catch(() => {}), 400);
+}
+
+/**
+ * Which message is being read aloud, if any, and how this person has replies read: the speed and
+ * the language they chose (null: the reply's own), which the server keeps for all their devices.
+ */
+export const useSpeech = create<{
+  speaking: string | null;
+  rate: number;
+  language: Locale | null;
+  /** The speed from this device's bar. */
+  setRate(rate: number): void;
+  /** The person's settings as the server keeps them: set on another device, or by a bot in the chat. */
+  applyPrefs(prefs: SpeechPrefs): void;
+}>((set) => ({
+  speaking: null,
+  rate: readRate(),
+  language: null,
+  setRate: (value) => {
+    const rate = clampRate(value);
+    keepRate(rate);
+    pushRate(rate);
+    set({ rate });
+  },
+  applyPrefs: (prefs) => {
+    // A speed never chosen on the server stays the device's own.
+    if (prefs.rate === null) return set({ language: prefs.language });
+    const rate = clampRate(prefs.rate);
+    keepRate(rate);
+    set({ rate, language: prefs.language });
+  },
+}));
+
+/** Keeps the reading settings on this device in step with the server's. */
+export function useSpeechPrefs() {
+  const { data } = useQuery({ queryKey: ['speech-prefs'], queryFn: api.speechPrefs, staleTime: 60_000 });
+  const apply = useSpeech((s) => s.applyPrefs);
+  useEffect(() => {
+    if (data) apply(data);
+  }, [data, apply]);
+}
 
 export const speechSupported = () => typeof window !== 'undefined' && 'speechSynthesis' in window;
 
@@ -200,15 +242,16 @@ function stopAll() {
 /**
  * Reads a message aloud; again on the same one stops. `server`: with the server's speech service,
  * whose voices read Turkish far better than most systems'; else, or when it fails, with the
- * system's voice for the language.
+ * system's voice for the language. `botId`: whose reply it is, so the server reads in that bot's own
+ * voice when it has one.
  */
-export function toggleSpeech(id: string, markdown: string, locale: Locale, server = false) {
+export function toggleSpeech(id: string, markdown: string, locale: Locale, server = false, botId?: string) {
   const was = useSpeech.getState().speaking;
   stopAll();
   if (was === id) return useSpeech.setState({ speaking: null });
   if (server) {
     useSpeech.setState({ speaking: id });
-    void api.speech(speakable(markdown)).then(
+    void api.speech(speakable(markdown), botId).then(
       (blob) => {
         // Stopped, or another reply started, while the audio was on its way.
         if (useSpeech.getState().speaking !== id) return;
@@ -260,7 +303,7 @@ function speakSystem(id: string, markdown: string, locale: Locale) {
   void systemVoices().then((voices) => {
     // Stopped, or another reply started, while the voices were loading.
     if (useSpeech.getState().speaking !== id) return;
-    const lang = speechLanguage(text, locale);
+    const lang = useSpeech.getState().language ?? speechLanguage(text, locale);
     const u = new SpeechSynthesisUtterance(text);
     u.lang = INTL_LOCALE[lang];
     u.rate = useSpeech.getState().rate;
@@ -313,9 +356,15 @@ export function stopSpeech() {
 export const speechDeadline = (markdown: string) => Math.max(15_000, speakable(markdown).length * 120);
 
 /** Reads a message aloud and resolves once it has been read, was stopped, or ran past its deadline. */
-export function speakAndWait(id: string, markdown: string, locale: Locale, server = false): Promise<void> {
+export function speakAndWait(
+  id: string,
+  markdown: string,
+  locale: Locale,
+  server = false,
+  botId?: string,
+): Promise<void> {
   if (useSpeech.getState().speaking === id) stopSpeech();
-  toggleSpeech(id, markdown, locale, server);
+  toggleSpeech(id, markdown, locale, server, botId);
   if (useSpeech.getState().speaking !== id) return Promise.resolve();
   return new Promise((resolve) => {
     const end = () => {

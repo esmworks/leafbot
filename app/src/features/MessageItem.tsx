@@ -906,7 +906,15 @@ function MessageActions({ m, onReply }: { m: Message; onReply?(m: Message): void
         {m.text && (serverVoice || speechSupported()) && (
           <ActionButton
             label={speaking ? t('message.stopReading') : t('message.readAloud')}
-            onClick={() => toggleSpeech(m.id, m.text, locale, serverVoice)}
+            onClick={() =>
+              toggleSpeech(
+                m.id,
+                m.text,
+                locale,
+                serverVoice,
+                m.author.startsWith('bot:') ? m.author.slice(4) : undefined,
+              )
+            }
           >
             {speaking ? <Square /> : <Volume2 />}
           </ActionButton>

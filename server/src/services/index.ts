@@ -32,6 +32,7 @@ import { AiEndpointService } from './ai-endpoints';
 import { EmbeddingService } from './embeddings';
 import { TranscribeService } from './transcribe';
 import { SpeechService } from './speech';
+import { SpeechPrefsService } from './speech-prefs';
 import { PluginService } from './plugins';
 import { ApiSourceService } from './api-sources';
 import { TicketService } from './tickets';
@@ -159,6 +160,7 @@ export class Services {
   readonly embeddings: EmbeddingService;
   readonly transcribe: TranscribeService;
   readonly speech: SpeechService;
+  readonly speechPrefs: SpeechPrefsService;
   readonly plugins: PluginService;
   readonly apiSources: ApiSourceService;
   readonly tickets: TicketService;
@@ -271,6 +273,7 @@ export class Services {
     this.memory.useEmbeddings(this.embeddings);
     this.transcribe = new TranscribeService(this.keys, this.ai);
     this.speech = new SpeechService(this.ai);
+    this.speechPrefs = new SpeechPrefsService(ctx);
     this.plugins = new PluginService(this);
     this.apiSources = new ApiSourceService(ctx, this.apiCredentials);
     this.tickets = new TicketService(ctx, this);

@@ -7,6 +7,21 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- A person has reading settings of their own: the voice the server's speech service reads replies to them in, the
+  speed and the language, the same on all their devices (Settings, General). A bot can change them from the chat
+  ("speak slower", "use a deeper voice", "read in English") with `speech_voices` and `speech_set`; the app follows at
+  once. The change is the person's alone, not the server's. The voices come from the configured speech service:
+  Google's voices call (Chirp 3 HD, or the known Gemini voices), ElevenLabs' voice list, a speech server that lists
+  its voices (`/audio/voices`), or OpenAI's fixed set.
+- A bot can have a voice of its own, chosen in its settings from the voices the speech service offers. Its replies are
+  read in it, else in the person's chosen voice, else the server's; a voice the service no longer knows falls back to
+  the settings' voice instead of failing.
+- A voice note can be recorded in the message box (the waveform button beside the microphone) and goes with the
+  message as an audio file. With a speech-to-text service the server writes it out, so the bot reads what was said
+  and the recording stays attached to play or forward; this now also holds for a file named `voice-…` from the app,
+  not only from a chat app.
+- ⌘D (Ctrl+D elsewhere) starts and stops dictation in the message box. On a Mac Ctrl+D is left to the text field.
+
 - A mail card can be changed before it is sent: a switch adds or removes the account's signature, and for a Gmail
   account a picker changes the address it goes from. The bot can name a `from` address in `send_message`, `reply` and
   `forward`; only a confirmed send-as address of the account is accepted (checked again when the mail is sent, so a

@@ -124,12 +124,12 @@ export const api = {
   /** Puts a file in the conversation's folder; the server may pick another name if it is taken. */
   uploadFile: (threadId: string, file: File, opts: UploadOptions = {}) =>
     shared.uploadFile(threadId, file.name, file, { ...opts, onProgress: opts.onProgress ?? (() => {}) }),
-  /** A reply read aloud, as audio; null when the server could not. */
-  speech: async (text: string): Promise<Blob> => {
+  /** A reply read aloud, as audio, in the voice of the bot that wrote it when it has one. */
+  speech: async (text: string, botId?: string): Promise<Blob> => {
     const res = await serverFetch('/api/speech', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'accept-language': useLocale.getState().locale },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, ...(botId && { botId }) }),
     });
     if (!res.ok) {
       const data = (await res.json().catch(() => null)) as { error?: string } | null;

@@ -180,6 +180,9 @@ import type {
   BotAccess,
   StorageReport,
   LiveActivitySet,
+  SpeechPrefs,
+  SpeechPrefsSet,
+  SpeechVoice,
 } from '@leafbot/shared';
 import { FRAME_KEY_PATH } from '@leafbot/shared/frame';
 import { httpOf, type Transport } from './http';
@@ -984,6 +987,12 @@ export function endpoints(send: Transport, base = '') {
       http.post<{ ok: boolean; detail: string }>(`/api/ai-endpoints/${kind}/test`),
     /** Whether replies can be read aloud by the server's speech service. */
     speechStatus: () => http.get<{ available: boolean }>('/api/speech'),
+    /** The voices the speech service offers; `language` narrows a list the service can narrow. */
+    speechVoices: (language?: Locale) =>
+      http.get<{ voices: SpeechVoice[] }>(`/api/speech/voices${language ? `?language=${language}` : ''}`),
+    /** How this person has replies read to them, the same on all their devices. */
+    speechPrefs: () => http.get<SpeechPrefs>('/api/speech/prefs'),
+    setSpeechPrefs: (b: SpeechPrefsSet) => http.put<SpeechPrefs>('/api/speech/prefs', b),
     emailSettings: () => http.get<EmailSettings>('/api/email'),
     renewEmailSecret: () => http.post<EmailSettings>('/api/email/secret'),
     claimEmail: (botId: string, name: string) =>

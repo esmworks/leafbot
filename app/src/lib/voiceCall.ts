@@ -203,7 +203,13 @@ export function useVoiceCall(opts: {
     set('speaking');
     reading.current = answer.text;
     call.current?.pause();
-    void speakAndWait(answer.id, answer.text, latest.current.locale, latest.current.serverVoice).then(() => {
+    void speakAndWait(
+      answer.id,
+      answer.text,
+      latest.current.locale,
+      latest.current.serverVoice,
+      answer.author.startsWith('bot:') ? answer.author.slice(4) : undefined,
+    ).then(() => {
       if (stateRef.current === 'speaking') call.current?.listen();
     });
   };

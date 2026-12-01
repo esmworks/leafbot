@@ -61,6 +61,7 @@ export const toBot = (r: Row<typeof schema.bots>): Bot => ({
   memory: r.memory,
   effort: r.effort,
   agentModel: r.agentModel,
+  voice: r.voice,
   toolSelection: (r.toolSelection as ToolSelection | null) ?? ALL_TOOLS,
   instructionsUrl: r.instructionsUrl,
   instructionsPending: r.instructionsPending,

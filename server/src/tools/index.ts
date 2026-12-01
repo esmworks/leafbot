@@ -75,6 +75,7 @@ import { computerTools } from './computer';
 import { personCommandTools } from './person-commands';
 import { personComputerTools } from './person-computer';
 import { callTools } from './calls';
+import { speechTools } from './speech';
 import { personPhoneTools } from './person-phone';
 import { personBrowserTools } from './person-browser';
 import { handFiles, pageImageTool, pageVideoTool, sendFileTool, showPageTool } from './files';
@@ -751,7 +752,9 @@ export type ToolName =
   | 'call_listen'
   | 'call_status'
   | 'call_chat'
-  | 'call_stop';
+  | 'call_stop'
+  | 'speech_voices'
+  | 'speech_set';
 
 /** What a note is about and how it stands, as a bot reads it beside the note's owner: ` · person · stale`. */
 export function noteKindLabel(m: Pick<Memory, 'kind' | 'state'>, t: T): string {
@@ -3655,6 +3658,11 @@ export class ToolFactory {
         }),
       );
     }
+    // How replies are read aloud to the person: their own settings, so only in work their own
+    // message started, in their own conversation. A guest has no settings here.
+    if (writer && turn.source === 'user' && !team && !turn.guest && !turn.rehearsalId) {
+      tools.push(...speechTools({ def, t, s, bot, person: writer }));
+    }
     if (bot.isManager && !team) {
       tools.push(
         ...this.managerTools(
@@ -4040,6 +4048,7 @@ export class ToolFactory {
               effort: a.effort ?? '',
               // A manager's bots run on Claude or Pi, never on a coding agent.
               agentModel: '',
+              voice: '',
               toolSelection: ALL_TOOLS,
               instructionsUrl: null,
               // A bot's spending limits are the person's to set, never another bot's.

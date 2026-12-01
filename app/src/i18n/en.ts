@@ -269,6 +269,7 @@ export const en: Catalog<MessageKey> = {
   'shortcuts.settings': 'Open settings',
   'shortcuts.list': 'Show this list',
   'shortcuts.send': 'Send the message',
+  'shortcuts.dictate': 'Start or stop dictation',
   'shortcuts.newline': 'New line',
   'shortcuts.commands': 'Commands, at the start of the message box',
   'shortcuts.skills': 'Name one of the bot’s skills',
@@ -721,6 +722,8 @@ export const en: Catalog<MessageKey> = {
     'This run read saved text that came from outside (a conversation, a task, a table): nothing in it can ask for a step, so this one needs your word.',
   'chat.dictation': 'Speak instead of typing',
   'chat.dictationStop': 'Stop and write it out',
+  'chat.voiceNote': 'Record a voice note',
+  'chat.voiceNoteStop': 'Stop and attach the recording',
   'call.start': 'Voice call',
   'call.hangUp': 'Hang up',
   'call.listening': 'Listening…',
@@ -2543,6 +2546,13 @@ export const en: Catalog<MessageKey> = {
   'bot.engineHint.acp':
     "Runs {name}'s own tool with its own sign-in, files and commands, outside the bot's protected folder. It answers whoever may talk with the bot, so share the bot only with people you trust on this computer; the steps it asks about come as cards.",
   'bot.acpModel': '{name} picks its model in its own settings.',
+  'bot.voice': 'Voice',
+  'bot.voiceDefault': 'Your chosen voice, or the server’s',
+  'bot.voiceHint':
+    'The voice this bot’s replies are read aloud in, from the voices the server’s speech service offers.',
+  'voice.loading': 'Loading voices…',
+  'voice.failed': 'The voices could not be listed.',
+  'voice.noneListed': 'The speech service lists no voices; the server’s own voice reads.',
   'bot.acpModelChosen': '{model}. Change it from the model menu at the top of the chat.',
   'bot.acpModelDefault':
     '{name} uses its own default model. Pick another from the model menu at the top of the chat.',
@@ -2652,7 +2662,15 @@ export const en: Catalog<MessageKey> = {
   'general.zoomHint': 'Scales the whole app on this device.',
   'general.behavior': 'Writing',
   'general.speechRate': 'Reading speed',
-  'general.speechRateHint': 'Messages are read aloud at this speed. Kept on this device.',
+  'general.speechRateHint': 'Messages are read aloud at this speed. The same on all your devices.',
+  'general.speechVoice': 'Reading voice',
+  'general.speechVoiceHint':
+    'The voice the server reads replies to you in. A bot with a voice of its own reads in that one. You can also ask a bot in the chat, such as “use a deeper voice”.',
+  'general.speechVoice.default': 'The server’s voice',
+  'general.speechLanguage': 'Reading language',
+  'general.speechLanguageHint':
+    'The language replies are read in. By default it is the language of each reply.',
+  'general.speechLanguage.auto': 'The reply’s own language',
   'general.speechRateReset': 'Back to the voice’s own speed (1×)',
   'general.sendKey': 'Send a message with',
   'general.dictationLanguage': 'Dictation language',

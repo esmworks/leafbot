@@ -38,7 +38,9 @@ export type RefreshScope =
   /** The person read a bot, or set one back to unread, on one of their devices. Sent to them alone. */
   | { scope: 'reads'; userId: string }
   /** The person muted a bot, or turned it on again, on one of their devices. Sent to them alone. */
-  | { scope: 'mutes'; userId: string };
+  | { scope: 'mutes'; userId: string }
+  /** The person's reading settings (voice, speed, language) changed, by a bot or on another device. Sent to them alone. */
+  | { scope: 'speech'; userId: string };
 
 export interface HelloEvent {
   bootId: string;

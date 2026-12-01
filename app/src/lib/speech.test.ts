@@ -1,8 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from './api';
-import { clampRate, pickVoice, speakable, speakAndWait, speechLanguage, useSpeech } from './speech';
+import {
+  clampRate,
+  pickVoice,
+  speakable,
+  speakAndWait,
+  speechLanguage,
+  stopSpeech,
+  toggleSpeech,
+  useSpeech,
+} from './speech';
 
-vi.mock('./api', () => ({ api: { speech: vi.fn() } }));
+vi.mock('./api', () => ({ api: { speech: vi.fn(), setSpeechPrefs: vi.fn(async () => ({})) } }));
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({ toast: { error: toastError } }));
 
@@ -112,5 +121,67 @@ describe('sesli okumayı bekleme', () => {
     await vi.advanceTimersByTimeAsync(15_000);
     await p;
     expect(useSpeech.getState().speaking).toBeNull();
+  });
+});
+
+describe('okuma ayarları', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    useSpeech.setState({ speaking: null, rate: 1, language: null });
+  });
+
+  it('sunucudaki ayarı hemen uygular; sunucuda hız yoksa cihazın hızı kalır', () => {
+    useSpeech.setState({ rate: 1.2 });
+    useSpeech.getState().applyPrefs({ voice: null, rate: 0.7, language: 'en' });
+    expect(useSpeech.getState()).toMatchObject({ rate: 0.7, language: 'en' });
+    useSpeech.getState().applyPrefs({ voice: null, rate: null, language: null });
+    expect(useSpeech.getState()).toMatchObject({ rate: 0.7, language: null });
+  });
+
+  it('çubuğun hızını durulunca sunucuya yazar, hareket ederken yazmaz', async () => {
+    vi.useFakeTimers();
+    vi.mocked(api.setSpeechPrefs).mockClear();
+    useSpeech.getState().setRate(1.3);
+    useSpeech.getState().setRate(1.4);
+    expect(api.setSpeechPrefs).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(api.setSpeechPrefs).toHaveBeenCalledOnce();
+    expect(api.setSpeechPrefs).toHaveBeenCalledWith({ rate: 1.4 });
+  });
+
+  it('yanıtı yazan botu sunucuya söyler, kişinin seçtiği dil sezilen dilin önüne geçer', async () => {
+    vi.mocked(api.speech).mockResolvedValue(new Blob(['x']));
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} });
+    vi.stubGlobal(
+      'Audio',
+      class {
+        play = () => Promise.resolve();
+      },
+    );
+    toggleSpeech('b1', 'Merhaba', 'tr', true, 'bot-7');
+    expect(api.speech).toHaveBeenLastCalledWith('Merhaba.', 'bot-7');
+    stopSpeech();
+
+    const said: { lang: string }[] = [];
+    vi.stubGlobal(
+      'SpeechSynthesisUtterance',
+      class {
+        lang = '';
+        rate = 1;
+        onend = null;
+        onerror = null;
+        constructor(public text: string) {}
+      },
+    );
+    vi.stubGlobal('speechSynthesis', {
+      getVoices: () => [voice('Samantha', 'en-US')],
+      speak: (u: { lang: string }) => said.push(u),
+      cancel: vi.fn(),
+    });
+    useSpeech.setState({ language: 'en' });
+    toggleSpeech('b2', 'Bugün satışlar arttı.', 'tr', false);
+    await vi.waitFor(() => expect(said).toHaveLength(1));
+    expect(said[0]!.lang).toBe('en-US');
   });
 });

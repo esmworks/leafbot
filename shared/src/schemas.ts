@@ -416,6 +416,11 @@ export const Bot = z.object({
    * leaves the agent on its own default. Missing on older servers.
    */
   agentModel: z.string().optional(),
+  /**
+   * The voice its replies are read in, by the speech service's id for it; empty for the person's or
+   * the server's. Missing on older servers.
+   */
+  voice: z.string().optional(),
   /** Which tools the bot gets (see `ToolSelection`). */
   toolSelection: ToolSelection,
   /**
@@ -597,6 +602,8 @@ export const BotCreate = z.object({
   effort: z.union([z.enum(['low', 'medium', 'high', 'xhigh', 'max']), z.literal('')]).default(''),
   /** For a coding-agent bot, one of the models its agent offers; empty for the agent's own default. */
   agentModel: z.string().trim().max(200).default(''),
+  /** The voice its replies are read in; empty for the person's own or the server's. */
+  voice: z.string().trim().max(200).default(''),
   /** Which tools the bot gets; by default every tool its settings allow. */
   toolSelection: ToolSelection.default(ALL_TOOLS),
   /** The most the bot may spend in a day, in US dollars; 0 for no limit of its own. */

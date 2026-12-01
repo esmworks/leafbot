@@ -32,6 +32,7 @@ import { loadingShown } from '@/lib/appLoading';
 import { pageAppWindowOf } from '@/lib/pageAppWindow';
 import { isQuickView } from '@/lib/quick';
 import { screenBotOf } from '@/lib/screen';
+import { useSpeechPrefs } from '@/lib/speech';
 import { openSetupBot } from '@/lib/setupBot';
 import { takeLinkedThread } from '@/lib/threadLink';
 import { desktop } from '@/lib/desktop';
@@ -256,6 +257,7 @@ function Workspace() {
   const { phone, panelBeside } = useLayout();
 
   useEffect(() => connectRealtime(qc), [qc]);
+  useSpeechPrefs();
   useUnreadTracking();
   // Once the first screen is up, a page served from afar fetches the rest while idle.
   useEffect(() => preloadWhenIdle(LAZY_SCREENS), []);
