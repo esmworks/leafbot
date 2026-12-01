@@ -230,6 +230,23 @@ describe('Claude API hatası', () => {
     expect(last.maxTurns).toBe(50);
   });
 
+  it("names the step limit in the person's language when the SDK lists its own English error", async () => {
+    frames.current = [
+      {
+        type: 'result',
+        subtype: 'error_max_turns',
+        errors: ['Reached maximum number of turns (50)'],
+        total_cost_usd: 0.8,
+      },
+    ];
+    const out = await run();
+    expect(out).toMatchObject({ ok: false, stepLimit: true });
+    if (!out.ok) {
+      expect(out.message).toContain('50');
+      expect(out.message).not.toContain('Reached maximum number of turns');
+    }
+  });
+
   it('gives Claude the step limit the turn was given, and names it when the turn stops there', async () => {
     frames.current = [{ type: 'result', subtype: 'error_max_turns', errors: [], total_cost_usd: 0.8 }];
     const out = await new ClaudeEngine({ credential: async () => null }).run({ ...request(), maxSteps: 200 });

@@ -859,10 +859,11 @@ export class ClaudeEngine implements Engine {
                 ? m.result || apiError || t('engine.error')
                 : outOfBudget
                   ? t('engine.spendLimit')
-                  : m.errors?.length
-                    ? m.errors.join('; ')
-                    : m.subtype === 'error_max_turns'
-                      ? t('engine.stepLimit', { max: req.maxSteps ?? MAX_TURNS })
+                  : // The SDK names the step limit in English in `errors`; the person reads it in their language.
+                    m.subtype === 'error_max_turns'
+                    ? t('engine.stepLimit', { max: req.maxSteps ?? MAX_TURNS })
+                    : m.errors?.length
+                      ? m.errors.join('; ')
                       : apiError || t('engine.unfinished');
           }
           // A model that says what it is about to do ("Let me check the file:") and stops there, with
