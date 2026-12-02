@@ -319,6 +319,10 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'POST /api/skill-changes/:id/accept': 'self',
   'POST /api/skill-changes/:id/reject': 'self',
   'PUT /api/skills/:id/bots/:botId': edit('botParam'),
+  // The ready-made bots' skills, read by anyone who may add a bot; adding one checks each bot it
+  // is turned on for, as writing a skill does.
+  'GET /api/starter-catalog': 'signedIn',
+  'POST /api/starter-catalog/skills/:name': 'signedIn',
   'GET /api/groups': 'signedIn',
   // Each person keeps folders in their own Private; team spaces are for those who look after the
   // server. The handlers tell the two apart.
