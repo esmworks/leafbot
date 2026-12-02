@@ -1248,13 +1248,13 @@ async function draftsFolder(c: ImapFlow): Promise<string> {
  * deleted). The newest copy wins: a save appends the new one before the old one is deleted.
  */
 async function findDraft(c: ImapFlow, path: string, key: string) {
-  const { uids, validity } = await inFolder(c, path, false, async (validity) => ({
-    validity,
-    uids:
+  const { uids, validity } = await inFolder(c, path, false, async (validity) => {
+    const found =
       (await step('looking for the draft', () =>
         c.search({ header: { 'message-id': `${key}.draft@` } }, { uid: true }),
-      )) || [],
-  }));
+      )) || [];
+    return { validity, uids: found.length ? found : await draftsByEnvelope(c, key) };
+  });
   for (const uid of [...uids].sort((a, b) => b - a)) {
     const ref = { folder: path, validity, uid };
     const { parsed } = await readMail(c, ref);
@@ -1262,6 +1262,23 @@ async function findDraft(c: ImapFlow, path: string, key: string) {
     if (messageIds(headerIn(parsed, 'Message-ID'))[0]?.startsWith(`<${key}.draft@`)) return { ref, parsed };
   }
   return null;
+}
+
+/** How many of the newest mails in Drafts are read one by one when the server's search finds none. */
+const DRAFT_SCAN = 500;
+
+/**
+ * The UIDs in the open Drafts folder whose Message-ID starts with the key, read from each newest
+ * mail's envelope. Some servers do not search Message-ID, or leave a mail just added out of their
+ * search for a while, so a draft saved a moment ago would look deleted.
+ */
+async function draftsByEnvelope(c: ImapFlow, key: string): Promise<number[]> {
+  const count = c.mailbox ? c.mailbox.exists : 0;
+  if (!count) return [];
+  const rows = await step('looking for the draft', () =>
+    c.fetchAll(`${Math.max(1, count - DRAFT_SCAN + 1)}:*`, { uid: true, envelope: true }),
+  );
+  return rows.filter((r) => r.envelope?.messageId?.startsWith(`<${key}.draft@`)).map((r) => r.uid);
 }
 
 async function findDraftOrRefuse(c: ImapFlow, path: string, key: string) {

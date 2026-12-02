@@ -32,7 +32,7 @@ const imap = {
 };
 vi.mock('imapflow', () => ({
   ImapFlow: class {
-    mailbox: { uidValidity: bigint } | false = false;
+    mailbox: { uidValidity: bigint; exists: number } | false = false;
     constructor(options: Record<string, unknown>) {
       imap.options.push(options);
     }
@@ -58,7 +58,7 @@ vi.mock('imapflow', () => ({
       return true;
     }
     async getMailboxLock() {
-      this.mailbox = { uidValidity: imap.validity };
+      this.mailbox = { uidValidity: imap.validity, exists: imap.mails.size };
       return { release: () => undefined };
     }
     async fetchOne(uid: string, query: { source?: boolean }) {
@@ -89,6 +89,18 @@ vi.mock('imapflow', () => ({
       return imap.found;
     }
     async fetchAll(range: string) {
+      // A sequence range reads the folder's mails in order, each envelope with its Message-ID.
+      if (range.includes(':')) {
+        return [...imap.mails.keys()]
+          .sort((a, b) => a - b)
+          .map((uid) => ({
+            uid,
+            envelope: {
+              ...imap.envelopes.get(uid),
+              messageId: /^Message-ID: (.*)$/im.exec(imap.mails.get(uid) ?? '')?.[1]?.trim(),
+            },
+          }));
+      }
       return range.split(',').map((u) => ({
         uid: Number(u),
         size: 100,
@@ -798,7 +810,22 @@ describe('drafts', () => {
       link: null,
     });
     imap.found = [];
+    imap.mails.delete(30);
     expect(await mail.mailDraft(target, KEY)).toBeNull();
+  });
+
+  it("finds a draft by its envelope when the server's search does not find it", async () => {
+    // Some servers do not search Message-ID, or not yet for a mail just added.
+    imap.mails.set(30, DRAFT);
+    imap.mails.set(31, DRAFT.replace(`<${KEY}.draft@`, `<x${KEY}.draft@`));
+    imap.found = [];
+    expect(await mail.mailDraft(target, KEY)).toMatchObject({
+      subject: 'Re: Teklif',
+      to: ['ali@client.test'],
+    });
+    const a = answer(await run('update_draft', { draftId: KEY, subject: 'Yeni' }));
+    expect(a.error).toBeFalsy();
+    expect(imap.deleted).toEqual(['30']);
   });
 
   it("saves the card's fields exactly, an emptied list emptied", async () => {
