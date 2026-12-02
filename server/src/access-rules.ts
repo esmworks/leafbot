@@ -353,6 +353,7 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'PATCH /api/messages/:id': manage('message'),
   'POST /api/messages/:id/steer': write('message'),
   'POST /api/messages/:id/retry': write('message'),
+  'POST /api/messages/:id/dismiss-limit': write('message'),
   'POST /api/messages/:id/offer': write('message'),
   'POST /api/messages/:id/card': write('message'),
   'POST /api/messages/:id/card/tick': write('message'),
