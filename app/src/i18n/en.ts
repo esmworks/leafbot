@@ -1390,6 +1390,8 @@ export const en: Catalog<MessageKey> = {
   'preview.cut': 'The file is long; only its first 1 MB is shown. Download it for the rest.',
   'preview.tooLarge': 'This file is too large to show here; download it to open it.',
   'preview.sheetCut': 'Showing part of this sheet; download the file for all of it.',
+  'preview.sheetGrid': 'Sheet cells',
+  'preview.cellsCopied': '{count} cells copied',
   'preview.sheetEmpty': 'This sheet is empty.',
   'preview.sheets': 'Sheets',
   'message.reaction': 'Reaction: {emoji}',

@@ -16,11 +16,18 @@ export interface Sheet {
 export interface WorkbookLimits {
   rows: number;
   cols: number;
+  /** The most cells (rows times columns) one sheet keeps; the preview draws only those in view. */
+  cells: number;
   /** The most one part of the file may unpack to; a file claiming less can still try more. */
   partBytes: number;
 }
 
-export const WORKBOOK_LIMITS: WorkbookLimits = { rows: 2000, cols: 200, partBytes: 64 * 1024 * 1024 };
+export const WORKBOOK_LIMITS: WorkbookLimits = {
+  rows: 100_000,
+  cols: 200,
+  cells: 2_000_000,
+  partBytes: 64 * 1024 * 1024,
+};
 
 /** How a date or time cell is written; the preview passes one in the person's language. */
 export type DateFormat = (ms: number, show: 'date' | 'time' | 'both') => string;
@@ -331,7 +338,12 @@ function readSheet(
   }
   // Sparse rows and cells become empty ones, every row as wide as the widest.
   const width = rows.reduce((w, r) => Math.max(w, r?.length ?? 0), 0);
-  const dense = Array.from(rows, (r) => Array.from({ length: width }, (_, i) => r?.[i] ?? ''));
+  // A tall and wide sheet is cut by its cells, so one wide column cannot make a million empty strings.
+  const keep = width ? Math.min(rows.length, Math.floor(limits.cells / width)) : rows.length;
+  if (keep < rows.length) cut = true;
+  const dense = Array.from({ length: keep }, (_, k) =>
+    Array.from({ length: width }, (_, i) => rows[k]?.[i] ?? ''),
+  );
   return { rows: dense, cut };
 }
 

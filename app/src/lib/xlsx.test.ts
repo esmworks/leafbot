@@ -65,6 +65,17 @@ describe('reading a workbook', () => {
     ]);
   });
 
+  it('keeps well past a couple of thousand rows, and cuts a sheet by its cells', async () => {
+    expect(WORKBOOK_LIMITS.rows).toBeGreaterThan(2000);
+    const [whole] = await readWorkbook(fixture('openpyxl.xlsx'));
+    const width = whole!.rows[0]!.length;
+    const [cut] = await readWorkbook(fixture('openpyxl.xlsx'), {
+      limits: { ...WORKBOOK_LIMITS, cells: width * 2 + 1 },
+    });
+    expect(cut!.cut).toBe(true);
+    expect(cut!.rows).toHaveLength(2);
+  });
+
   it('refuses a part that unpacks past the limit', async () => {
     await expect(
       readWorkbook(fixture('openpyxl.xlsx'), { limits: { ...WORKBOOK_LIMITS, partBytes: 100 } }),

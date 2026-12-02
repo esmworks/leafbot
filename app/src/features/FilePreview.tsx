@@ -37,7 +37,8 @@ import {
   WORKBOOK_PREVIEW_BYTES,
 } from '@/lib/preview';
 import { cn } from '@/lib/utils';
-import { columnName, readWorkbook, type DateFormat } from '@/lib/xlsx';
+import { readWorkbook, type DateFormat } from '@/lib/xlsx';
+import { SheetGrid } from './SheetGrid';
 import { ServerAudio, ServerImg, ServerVideo } from '@/components/ServerMedia';
 import { usePreview, type PreviewFile } from './previewStore';
 
@@ -355,46 +356,11 @@ function WorkbookPreview({ file }: { file: PreviewFile }) {
   if (error instanceof TooLargeError) return <Note>{t('preview.tooLarge')}</Note>;
   if (error || !data?.length) return <Note>{t('preview.failed')}</Note>;
   const sheet = data[Math.min(at, data.length - 1)]!;
-  const width = sheet.rows[0]?.length ?? 0;
   return (
     <div className="flex size-full flex-col">
-      <div className="scroll-thin min-h-0 flex-1 overflow-auto bg-background">
-        {sheet.cut && (
-          <p className="sticky top-0 start-0 z-20 border-b bg-amber-500/10 px-4 py-2 text-xs text-amber-700 backdrop-blur dark:text-amber-300">
-            {t('preview.sheetCut')}
-          </p>
-        )}
+      <div className="min-h-0 flex-1 bg-background">
         {sheet.rows.length ? (
-          <table className="w-max min-w-full border-collapse text-[13px]">
-            <thead className="sticky top-0 z-10 bg-secondary text-xs text-muted-foreground">
-              <tr>
-                <th className="sticky start-0 border-b border-e bg-secondary px-2 py-1" />
-                {Array.from({ length: width }, (_, i) => (
-                  <th key={i} className="min-w-16 border-b border-e px-3 py-1 text-center font-normal">
-                    {columnName(i)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {sheet.rows.map((r, i) => (
-                <tr key={i}>
-                  <th className="sticky start-0 border-b border-e bg-secondary px-2 py-1 text-end text-xs font-normal text-muted-foreground tabular-nums">
-                    {i + 1}
-                  </th>
-                  {r.map((c, j) => (
-                    <td
-                      key={j}
-                      className="max-w-96 truncate border-b border-e px-3 py-1 align-top"
-                      title={c || undefined}
-                    >
-                      {c}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <SheetGrid key={at} rows={sheet.rows} cut={sheet.cut} />
         ) : (
           <Note>{t('preview.sheetEmpty')}</Note>
         )}

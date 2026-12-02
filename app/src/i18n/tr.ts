@@ -1352,6 +1352,8 @@ export const tr = {
   'preview.cut': "Dosya çok uzun; yalnızca ilk 1 MB'ı gösteriliyor. Tamamı için indirin.",
   'preview.tooLarge': 'Bu dosya burada gösterilemeyecek kadar büyük; indirip açabilirsiniz.',
   'preview.sheetCut': 'Sayfanın bir kısmı gösteriliyor; tamamı için dosyayı indirin.',
+  'preview.sheetGrid': 'Sayfa hücreleri',
+  'preview.cellsCopied': '{count} hücre kopyalandı',
   'preview.sheetEmpty': 'Bu sayfa boş.',
   'preview.sheets': 'Sayfalar',
   'message.reaction': 'Tepki: {emoji}',
