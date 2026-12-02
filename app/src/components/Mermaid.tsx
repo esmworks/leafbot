@@ -1,6 +1,9 @@
-import { Code2, ImageIcon } from 'lucide-react';
+import { Code2, Download, ImageIcon, Maximize2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { useT } from '@/i18n';
+import { pictureSvg, pictureToPng, saveBlob } from '@/lib/diagramExport';
+import { DiagramDialog } from './DiagramDialog';
 
 /** Drawn diagrams by theme and source, so a conversation drawn again does not wait for them. */
 const cache = new Map<string, Picture>();
@@ -28,10 +31,11 @@ const MERMAID_SECURE = [
   'maxEdges',
 ];
 
-/** A drawn diagram as a picture: its address and its natural width in CSS pixels, when it says. */
+/** A drawn diagram as a picture: its address and its natural size in CSS pixels, when it says. */
 export interface Picture {
   src: string;
   width: number | null;
+  height: number | null;
 }
 
 /**
@@ -45,16 +49,17 @@ export function asPicture(svg: string): Picture {
   const doc = new DOMParser().parseFromString(svg, 'text/html');
   const root = doc.querySelector('svg');
   if (!root) throw new Error('no svg');
-  const viewWidth = Number(
-    root
-      .getAttribute('viewBox')
-      ?.trim()
-      .split(/[\s,]+/)[2],
-  );
+  const box = root
+    .getAttribute('viewBox')
+    ?.trim()
+    .split(/[\s,]+/);
+  const viewWidth = Number(box?.[2]);
+  const viewHeight = Number(box?.[3]);
   const xml = new XMLSerializer().serializeToString(root);
   return {
     src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`,
     width: Number.isFinite(viewWidth) && viewWidth > 0 ? Math.ceil(viewWidth) : null,
+    height: Number.isFinite(viewHeight) && viewHeight > 0 ? Math.ceil(viewHeight) : null,
   };
 }
 
@@ -71,6 +76,7 @@ export function MermaidDiagram({ code }: { code: string }) {
   // A drawing or a failure belongs to the source and theme it was made for.
   const [drawn, setDrawn] = useState<{ key: string; picture: Picture | null }>({ key: '', picture: null });
   const [source, setSource] = useState(false);
+  const [enlarged, setEnlarged] = useState(false);
   const picture = cache.get(key) ?? (drawn.key === key ? drawn.picture : null);
   const failed = drawn.key === key && drawn.picture === null;
 
@@ -112,6 +118,17 @@ export function MermaidDiagram({ code }: { code: string }) {
   }, [key, code, dark]);
 
   const showSource = source || failed || !picture;
+  // Saved from the picture as drawn, on the page's own background in a PNG.
+  const save = async (kind: 'png' | 'svg') => {
+    if (!picture) return;
+    const name = t('diagram.fileName');
+    try {
+      if (kind === 'svg') saveBlob(new Blob([pictureSvg(picture)], { type: 'image/svg+xml' }), `${name}.svg`);
+      else saveBlob(await pictureToPng(picture, dark ? '#171717' : '#ffffff'), `${name}.png`);
+    } catch {
+      toast.error(t('diagram.saveFailed'));
+    }
+  };
   return (
     <div className="group/diagram relative my-2">
       {showSource ? (
@@ -132,16 +149,58 @@ export function MermaidDiagram({ code }: { code: string }) {
         </div>
       )}
       {picture && !failed && (
-        <button
-          type="button"
-          onClick={() => setSource((v) => !v)}
-          aria-label={source ? t('diagram.showDiagram') : t('diagram.showSource')}
-          title={source ? t('diagram.showDiagram') : t('diagram.showSource')}
-          className="absolute top-1.5 end-1.5 flex size-7 items-center justify-center rounded-lg bg-background/70 text-muted-foreground opacity-0 transition-opacity group-hover/diagram:opacity-100 hover:text-foreground focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-        >
-          {source ? <ImageIcon className="size-3.5" /> : <Code2 className="size-3.5" />}
-        </button>
+        <div className="absolute top-1.5 end-1.5 flex gap-1 opacity-0 transition-opacity group-hover/diagram:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+          {!source && (
+            <>
+              <ToolButton label={t('diagram.enlarge')} onClick={() => setEnlarged(true)}>
+                <Maximize2 className="size-3.5" />
+              </ToolButton>
+              <ToolButton label={t('diagram.savePng')} onClick={() => void save('png')}>
+                <Download className="size-3.5" />
+              </ToolButton>
+              <ToolButton label={t('diagram.saveSvg')} onClick={() => void save('svg')}>
+                <span className="text-[10px] leading-none font-semibold">{t('diagram.formatSvg')}</span>
+              </ToolButton>
+            </>
+          )}
+          <ToolButton
+            label={source ? t('diagram.showDiagram') : t('diagram.showSource')}
+            onClick={() => setSource((v) => !v)}
+          >
+            {source ? <ImageIcon className="size-3.5" /> : <Code2 className="size-3.5" />}
+          </ToolButton>
+        </div>
+      )}
+      {picture && !failed && (
+        <DiagramDialog
+          picture={picture}
+          open={enlarged}
+          onClose={() => setEnlarged(false)}
+          onSave={(kind) => void save(kind)}
+        />
       )}
     </div>
+  );
+}
+
+function ToolButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick(): void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className="flex size-7 items-center justify-center rounded-lg bg-background/70 text-muted-foreground hover:text-foreground"
+    >
+      {children}
+    </button>
   );
 }
