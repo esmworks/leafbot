@@ -91,6 +91,8 @@ export const STARTER_SKILLS = [
   'spend-audit',
   'post-ideas',
   'site-audit',
+  'life-admin',
+  'getting-to-know',
 ] as const;
 export type StarterSkill = (typeof STARTER_SKILLS)[number];
 
@@ -110,6 +112,7 @@ export const STARTER_ROUTINES = [
   'weeklyHome',
   'monthlyClose',
   'monthlySpend',
+  'weekAhead',
 ] as const;
 export type StarterRoutineKey = (typeof STARTER_ROUTINES)[number];
 
@@ -127,7 +130,22 @@ export interface StarterKit {
 }
 
 export const STARTER_KITS: Record<StarterId, StarterKit> = {
-  general: { skills: [], routines: [], apps: [] },
+  general: {
+    skills: [
+      'getting-to-know',
+      'daily-brief',
+      'follow-up-list',
+      'life-admin',
+      'meeting-prep',
+      'careful-web-task',
+      'reply-draft',
+    ],
+    routines: [
+      { key: 'morningBrief', schedule: { type: 'weekdays', time: '08:30' } },
+      { key: 'weekAhead', schedule: { type: 'weekly', days: [0], time: '19:00' } },
+    ],
+    apps: ['google-calendar', 'gmail'],
+  },
   research: { skills: ['sourced-brief'], routines: [], apps: ['notion', 'readwise'] },
   writing: { skills: ['voice-edit', 'reply-draft'], routines: [], apps: ['notion', 'google-docs'] },
   documents: {
@@ -266,7 +284,7 @@ export const STARTER_SKILL_GROUPS = {
   learning: ['study-plan', 'practice-quiz'],
   customers: ['support-reply', 'account-brief', 'call-review'],
   company: ['invoice-check', 'spend-audit', 'candidate-review', 'interview-kit'],
-  everyday: ['careful-web-task', 'bill-review', 'care-log'],
+  everyday: ['getting-to-know', 'life-admin', 'careful-web-task', 'bill-review', 'care-log'],
 } as const satisfies Record<string, readonly StarterSkill[]>;
 export type StarterSkillGroup = keyof typeof STARTER_SKILL_GROUPS;
 

@@ -35,7 +35,9 @@ describe('starter bots', () => {
       for (const id of STARTER_IDS) {
         const key = `starter.${id}.formerName`;
         const former = t(key as Parameters<typeof t>[0]);
-        if (former !== key) expect(names, `${locale} ${id}`).not.toContain(former.toLocaleLowerCase());
+        const own = starterBot(id, t).name;
+        if (former !== key && former !== own)
+          expect(names, `${locale} ${id}`).not.toContain(former.toLocaleLowerCase());
       }
     }
   });

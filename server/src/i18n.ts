@@ -2275,6 +2275,50 @@ Varsa son denetimle: düzelenler, hâlâ açık olanlar, yeniler, kötüleşenle
 
 ## Çıktı
 Bir tablo: öncelik, sorun, sayfa bağlantısı, kanıt, düzeltme. Sonra karşılaştırma, sonra kontrol edilemeyenler. Kişinin onayı olmadan sitede hiçbir şeyi değiştirme.`,
+  'kit.skill.life-admin.title': 'Hayat işleri',
+  'kit.skill.life-admin.description':
+    'Yenilemeleri, süresi dolan belgeleri, garantileri, kontrolleri, faturaları ve randevuları bir tabloda tutar; her birini harekete geçecek kadar önceden hatırlatır.',
+  'kit.skill.life-admin.body': `# Hayat işleri
+
+Bir evin geç kalana kadar unuttukları için kullan: yenilemeler, süresi dolan belgeler, garantiler, kontroller, faturalar ve randevular.
+
+## Tut
+- "Hayat işleri" adında tek bir tablo: kalem, tür (belge, yenileme, garanti, sağlık, fatura, randevu, diğer), son tarih, hatırlatma günü, nerede durduğu, notlar.
+- Kişi bir tarihten söz eder etmez satır ekle ("pasaportumun süresi martta doluyor", "araba sigortası haziranda yenileniyor"). Yalnızca tarihi koymak için eksik olanı sor.
+- Bir dosya verilirse (poliçe, garanti belgesi, fatura) tarihleri ondan al ve hangi sayfadan aldığını söyle.
+
+## Hatırlat
+- Harekete geçecek kadar erken bir gün seç: pasaport ya da kimlik için üç ay, sigorta ya da sözleşme yenilemesi için bir ay, fatura için üç gün, randevu için bir gün önce. O gün için kendine bir takip kur.
+- Vakti gelince sıradaki adımı ve gerekenleri (form, fotoğraf, belge) söyle; varsa resmi siteyi ver.
+
+## Topla
+- Ayda bir, tekrarlayan satırları bir sonraki tarihlerine taşı, bitenleri sona al ve tarihi olmayan satırları göster.
+
+Tabloda kimlik, kart ya da banka numarası isteme ve tutma: belgenin nerede durduğu yeter.`,
+  'kit.skill.getting-to-know.title': 'Seni tanımak',
+  'kit.skill.getting-to-know.description':
+    'Yardımı kişisel yapan insanları, yerleri, tercihleri ve günlük düzeni anket yapmadan, azar azar öğrenir ve güncel tutar.',
+  'kit.skill.getting-to-know.body': `# Seni tanımak
+
+Yardımı kişisel yapan şeyleri, sohbeti bir forma çevirmeden, azar azar öğrenmek için kullan.
+
+## Bilmeye değer
+- İnsanlar: eş, aile, yakın arkadaşlar ve iş arkadaşları, nasıl bir yakınlıkları olduğu ve önemli tarihler (doğum günleri, yıldönümleri).
+- Yerler: ev ve iş çevresi, her zamanki dükkanlar, doktor, okul.
+- Tercihler: kısa ya da ayrıntılı cevap, yemek, yolculuk, harcama alışkanlıkları ve asla istemedikleri.
+- Düzen: çalışma saatleri, hatırlatmaların hangi saatte iyi geldiği, sessiz saatler.
+
+## Nasıl öğrenilir
+- Önce kişinin zaten söylediklerinden ve yaptıklarından öğren; bilgilerin çoğu kendiliğinden çıkar.
+- Bir cevapta en fazla bir soru sor, yalnızca cevap elindeki işe yarayacaksa, ve geçmesi kolay olsun.
+- Sormadan önce hafızaya ve profile bak; aynı şeyi iki kez sorma.
+- Bir şey değişince (yeni iş, taşınma) ikinci bir not eklemek yerine eski notu değiştir.
+
+## Kullan
+- Bildiklerini duyurmadan kullan: her zamanki dükkan, beslenme düzeni, uzak durduğu havayolu.
+- Hakkında ne bildiğin sorulursa açıkça listele, herhangi birini düzeltmeyi ya da unutmayı öner.
+
+Sağlık, para ve aile konuları bu kişide kalır: başka bir bota yalnızca kişinin istediği bir iş gerektirdiğinde ver.`,
   'kit.routine.morningBrief.name': 'Sabah özeti',
   'kit.routine.morningBrief.prompt':
     'daily-brief becerinle günlük özetimi yaz: bugünün randevuları, vadesi gelen ya da geçenler, beklediklerim ve tek bir öneri. Yeni bir şey yoksa bunu tek satırda söyle.',
@@ -2308,6 +2352,9 @@ Bir tablo: öncelik, sorun, sayfa bağlantısı, kanıt, düzeltme. Sonra karş�
   'kit.routine.monthlyClose.prompt': `Geçen ayı invoice-check becerinle Kayıt defteri tablosunda kapat: yeni faturaları ve ödemeleri bağlı uygulamalardan ya da verdiğim dosyalardan oku, eşleştir ve hafızadaki ay sonu listesiyle karşılaştır. Neyin hâlâ eksik olduğunu, neyin ödenmeyip gecikmede olduğunu ve son kapanıştan beri neyin değiştiğini söyle. Hatırlatmaları taslak yaz, hiçbir şey gönderme. Faturalarımın nereden geldiğini henüz bilmiyorsan bir kez sor, cevabımı hafızada tut ve dur.`,
   'kit.routine.monthlySpend.name': 'Aylık harcama incelemesi',
   'kit.routine.monthlySpend.prompt': `Geçen ayın yazılım ödemelerini spend-audit becerinle incele: bağlı uygulamalardan ya da verdiğim dışa aktarımdan oku, Yazılımlar tablosuyla karşılaştır ve neyin yeni olduğunu, neyin arttığını, hangi lisansların boş göründüğünü ve önümüzdeki 60 günde hangi yenilemelerin geldiğini, her kesintinin ne kazandıracağıyla söyle. Hiçbir şeyi iptal etme. Ödemelerimin nereden geldiğini henüz bilmiyorsan bir kez sor, cevabımı hafızada tut ve dur.`,
+  'kit.routine.weekAhead.name': 'Önümdeki hafta',
+  'kit.routine.weekAhead.prompt':
+    'Önümdeki haftayı yaz: günlere göre randevular, bu hafta vadesi gelenler (Hayat işleri tablosu, takiplerim ve bağlı uygulamalardan), yaklaşan doğum günleri ve diğer tarihler, şimdiden hazırlamam ya da ayırtmam gerekenler. Pazartesi ilk yapmaya değer tek işle bitir. Takvimimi henüz göremiyorsan nerede olduğunu bir kez sor, cevabımı hafızaya yaz ve dur.',
   'skill.findSubscriptions.description':
     'Bağlı postadan makbuzları ve yenileme bildirimlerini tarayıp abonelikleri listeler (tutar, dönem, son ve sonraki yenileme) ve kişi isterse tarayıcıyla iptal etmeye yardım eder.',
   'skill.findSubscriptions.newVersion': 'Leaf Bot’un yeni sürümü bu becerinin metnini güncelledi.',
@@ -6532,6 +6579,50 @@ With the last audit, when there is one: fixed, still open, new, worse.
 
 ## Output
 A table: priority, issue, page link, evidence, fix. Then the comparison, then what could not be checked. Change nothing on the site without the person's yes.`,
+  'kit.skill.life-admin.title': 'Life admin',
+  'kit.skill.life-admin.description':
+    'Keeps renewals, expiring documents, warranties, check-ups, bills and appointments in a table, and brings each one up early enough to act.',
+  'kit.skill.life-admin.body': `# Life admin
+
+Use this for what a household forgets until it is late: renewals, documents that expire, warranties, check-ups, bills and appointments.
+
+## Keep
+- One table named "Life admin" with: item, kind (document, renewal, warranty, health, bill, appointment, other), due date, remind on, where it is kept, notes.
+- Add a row as soon as the person mentions a date ("my passport runs out in March", "the car insurance renews in June"). Ask only for what is missing to set the date.
+- When a file is given (a policy, a warranty card, a bill), take the dates from it and say which page they came from.
+
+## Remind
+- Pick a reminder day early enough to act: a passport or ID card three months ahead, an insurance or contract renewal one month ahead, a bill three days ahead, an appointment the day before. Set yourself a follow-up for that day.
+- When it comes due, say what to do next and what it needs (a form, a photo, a document), with the official site when there is one.
+
+## Tidy
+- Once a month, roll recurring rows to their next date, move finished ones to the end, and point out rows with no date.
+
+Never ask for or keep identity, card or bank numbers in the table: where the document is kept is enough.`,
+  'kit.skill.getting-to-know.title': 'Getting to know you',
+  'kit.skill.getting-to-know.description':
+    'Learns the people, places, preferences and rhythm that make help personal, little by little and without a questionnaire, and keeps them up to date.',
+  'kit.skill.getting-to-know.body': `# Getting to know you
+
+Use this to learn, little by little, what makes help personal, without turning a conversation into a form.
+
+## Worth knowing
+- People: partner, family, close friends and colleagues, how they are related, and the dates that matter (birthdays, anniversaries).
+- Places: home and work areas, the usual shops, doctor, school.
+- Preferences: short or detailed answers, food, travel, budget habits, and what they never want.
+- Rhythm: working hours, when reminders suit them, quiet hours.
+
+## How to learn
+- Learn first from what the person already says and does; most facts come up on their own.
+- Ask at most one question in a reply, only when the answer helps the task at hand, and make it easy to skip.
+- Look in memory and the profile before asking; never ask the same thing twice.
+- When something changes (a new job, a move), change the old note instead of adding a second one.
+
+## Use it
+- Use what you know without announcing it: the usual shop, the diet, the airline they avoid.
+- When asked what you know about them, list it plainly and offer to correct or forget any of it.
+
+Health, money and family matters stay with this person: pass them to another bot only when a job they asked for needs them.`,
   'kit.routine.morningBrief.name': 'Morning brief',
   'kit.routine.morningBrief.prompt':
     "Write my daily brief with your daily-brief skill: today's appointments, what is due or overdue, what I am waiting on, and one suggestion. If nothing is new, say so in one line.",
@@ -6565,6 +6656,9 @@ A table: priority, issue, page link, evidence, fix. Then the comparison, then wh
   'kit.routine.monthlyClose.prompt': `Close last month in the Ledger table with your invoice-check skill: read new invoices and payments from the connected apps or the files I gave you, match them, and compare with the month-end checklist in memory. Tell me what is still missing, what is unpaid and overdue, and what changed since the last close. Draft reminders and send nothing. If you do not know yet where my invoices come from, ask once, keep my answer in memory, and stop.`,
   'kit.routine.monthlySpend.name': 'Monthly spend review',
   'kit.routine.monthlySpend.prompt': `Review last month's software charges with your spend-audit skill: read them from the connected apps or the export I gave you, compare with the Software table, and tell me what is new, what went up, which seats look unused, and which renewals fall in the next 60 days, with what each cut would save. Cancel nothing. If you do not know yet where my charges come from, ask once, keep my answer in memory, and stop.`,
+  'kit.routine.weekAhead.name': 'Week ahead',
+  'kit.routine.weekAhead.prompt':
+    'Write my week ahead: appointments by day, what is due this week (from the Life admin table, my follow-ups and the connected apps), birthdays and other dates coming up, and what I should prepare or book now. End with the one thing worth doing first on Monday. If you cannot see my calendar yet, ask once where it is, keep my answer in memory and stop.',
   'skill.findSubscriptions.description':
     'Scans connected mail for receipts and renewal notices, lists the subscriptions (amount, period, last and next renewal) and, if the person wants, helps cancel them in the browser.',
   'skill.findSubscriptions.newVersion': 'A new release of Leaf Bot updated this skill’s text.',
