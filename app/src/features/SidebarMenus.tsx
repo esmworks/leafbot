@@ -27,7 +27,7 @@ import {
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { isMuted, muteUntil, useNotify } from '@/lib/notify';
+import { isHushed, muteUntil, useNotify } from '@/lib/notify';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -66,7 +66,8 @@ export function BotMenu({ bot, children }: { bot: Bot; children: React.ReactElem
   const moveBot = useMoveBot();
   const openBotPage = useUi((s) => s.openBotPage);
   const selectBot = useUi((s) => s.selectBot);
-  const muted = useNotify((s) => isMuted(s.mutes, bot.id));
+  const muted = useNotify((s) => isHushed(s, bot.id));
+  const quietKept = useNotify((s) => s.quietKept);
   const mute = useNotify((s) => s.mute);
   const unmute = useNotify((s) => s.unmute);
   const { data: summaries } = useSummaries();
@@ -234,6 +235,15 @@ export function BotMenu({ bot, children }: { bot: Bot; children: React.ReactElem
                 <BellOff /> {t('sidebarMenu.mute')}
               </ContextMenuSubTrigger>
               <ContextMenuSubContent>
+                {/* Its replies only: its cards and failures still call the person over. */}
+                {quietKept && (
+                  <>
+                    <ContextMenuItem onSelect={() => mute(bot.id, null, true)}>
+                      {t('sidebarMenu.mute.keepCards')}
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
+                  </>
+                )}
                 {(['hour', 'morning', 'always'] as const).map((choice) => (
                   <ContextMenuItem key={choice} onSelect={() => mute(bot.id, muteUntil(choice))}>
                     {t(`sidebarMenu.mute.${choice}`)}

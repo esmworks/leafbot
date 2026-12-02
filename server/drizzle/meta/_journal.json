@@ -1065,6 +1065,13 @@
       "when": 1796173872074,
       "tag": "0151_connection_ca",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1796248576875,
+      "tag": "0152_bot_manager_mute_cards",
+      "breakpoints": true
     }
   ]
 }

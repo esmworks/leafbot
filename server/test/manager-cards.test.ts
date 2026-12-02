@@ -1,8 +1,8 @@
-import type { Approval, Thread } from '@leafbot/shared';
+import type { Approval, Bot, NoticeEvent, Thread } from '@leafbot/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '../src/db';
-import { managerMayNotAnswer } from '../src/services/approvals';
+import { cardOfTeam, managerMayNotAnswer } from '../src/services/approvals';
 import { OWNER_ID } from '../src/users';
 import { testServer, waitFor, type TestServer } from './helpers';
 
@@ -28,9 +28,9 @@ describe('a manager answering waiting cards', () => {
     });
   const answer = (items: unknown[]) => `[araç:cards_answer ${JSON.stringify({ answers: items })}]`;
 
-  /** A bot waiting on a question card in its own conversation. */
-  const asking = async (name: string, isManager = false) => {
-    const bot = await t.bot({ name, isManager });
+  /** A bot waiting on a question card in its own conversation; `managerId`: the manager it reports to. */
+  const asking = async (name: string, isManager = false, managerId: string | null = null) => {
+    const bot = await t.bot({ name, isManager, managerId });
     const thread = await main(bot.id);
     const call = { questions: [{ question: 'Hangi şehir?', options: ['İstanbul', 'Ankara'] }] };
     await t.send(thread.id, `[araç:ask_user ${JSON.stringify(call)}]`);
@@ -214,6 +214,140 @@ describe('a manager answering waiting cards', () => {
         { via: { botId: m.id, name: m.name } },
       ),
     ).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+/** A bot reports to a manager: its cards are that manager's to bring up, and reach the person through it. */
+describe('a manager and the bots that report to it', () => {
+  let t: TestServer;
+  beforeEach(async () => {
+    // The waiting bots' turns stay open on their cards; the manager's turn needs a place beside them.
+    t = await testServer({ maxConcurrentTurns: 6 });
+  });
+  afterEach(() => t.dispose());
+
+  const main = async (botId: string) => (await t.api<Thread>('GET', `/api/bots/${botId}/main-thread`)).body;
+  const pending = async () => (await t.api<Approval[]>('GET', '/api/approvals?status=pending')).body;
+  const said = (threadId: string, text: string) =>
+    waitFor(async () => {
+      const last = (await t.messages(threadId)).filter((m) => m.role === 'assistant').at(-1)?.text ?? '';
+      return last.includes(text) ? last : null;
+    });
+  const asking = async (name: string, managerId: string | null = null) => {
+    const bot = await t.bot({ name, managerId });
+    const thread = await main(bot.id);
+    const call = { questions: [{ question: 'Hangi şehir?', options: ['İstanbul', 'Ankara'] }] };
+    await t.send(thread.id, `[araç:ask_user ${JSON.stringify(call)}]`);
+    const c = await waitFor(async () => (await pending()).find((x) => x.botId === bot.id));
+    return { bot, thread, card: c };
+  };
+
+  it('lists its own team’s cards and those of bots with no manager, not another manager’s', async () => {
+    const m = await t.bot({ name: 'Paşa', isManager: true });
+    const other = await t.bot({ name: 'Vezir', isManager: true });
+    const mine = await asking('Depo', m.id);
+    const theirs = await asking('Sosyal', other.id);
+    const nobodys = await asking('Satış');
+    const home = await main(m.id);
+    await t.send(home.id, '[araç:cards_waiting {}]');
+    const listed = await said(home.id, mine.card.id);
+    expect(listed).toContain(nobodys.card.id);
+    expect(listed).not.toContain(theirs.card.id);
+
+    // Nor can it answer one of another manager's team.
+    await t.send(
+      home.id,
+      `[araç:cards_answer ${JSON.stringify({ answers: [{ card: theirs.card.id, bot: 'Sosyal', decision: 'yes', answer: 'Ankara' }] })}]`,
+    );
+    await said(home.id, theirs.card.id);
+    expect((await pending()).some((x) => x.id === theirs.card.id)).toBe(true);
+  });
+
+  it('hears with each message which of its team wait on the person, without the cards’ words', async () => {
+    const m = await t.bot({ name: 'Paşa', isManager: true });
+    await asking('Depo', m.id);
+    await asking('Satış');
+    const home = await main(m.id);
+    await t.send(home.id, 'Günaydın');
+    await said(home.id, '');
+    const context = t.engine.requests.filter((r) => r.threadId === home.id).at(-1)?.context ?? '';
+    expect(context).toContain('Depo (1 kart');
+    // Only its own team, and never what a card says: that may quote a mail.
+    expect(context).not.toContain('Satış');
+    expect(context).not.toContain('Hangi şehir?');
+
+    // A bot not a manager hears nothing of the sort.
+    const plain = await main((await t.bot({ name: 'Sıradan' })).id);
+    await t.send(plain.id, 'Merhaba');
+    await said(plain.id, '');
+    expect(t.engine.requests.filter((r) => r.threadId === plain.id).at(-1)?.context ?? '').not.toContain(
+      'kart',
+    );
+  });
+
+  it('names the manager on its team’s card notices', async () => {
+    const notices: NoticeEvent[] = [];
+    t.services.ctx.bus.on('notice', (e) => notices.push(e));
+    const m = await t.bot({ name: 'Paşa', isManager: true });
+    const depo = await asking('Depo', m.id);
+    const satis = await asking('Satış');
+    expect(notices.find((e) => e.kind === 'needsYou' && e.botId === depo.bot.id)?.via).toBe(m.id);
+    expect(notices.find((e) => e.kind === 'needsYou' && e.botId === satis.bot.id)?.via).toBeUndefined();
+  });
+
+  it('takes only a manager, never itself; a manager reports to no one and, demoted, loses its team', async () => {
+    const m = await t.bot({ name: 'Paşa', isManager: true });
+    const plain = await t.bot({ name: 'Sıradan' });
+    const depo = await t.bot({ name: 'Depo' });
+    expect((await t.api('PATCH', `/api/bots/${depo.id}`, { managerId: plain.id })).status).toBe(400);
+    expect((await t.api('PATCH', `/api/bots/${depo.id}`, { managerId: depo.id })).status).toBe(400);
+    const linked = await t.api<Bot>('PATCH', `/api/bots/${depo.id}`, { managerId: m.id });
+    expect(linked.body.managerId).toBe(m.id);
+
+    const other = await t.bot({ name: 'Vezir', isManager: true, managerId: m.id });
+    expect(other.managerId).toBeNull();
+
+    await t.api('PATCH', `/api/bots/${m.id}`, { isManager: false });
+    const after = await t.api<Bot>('GET', `/api/bots/${depo.id}`);
+    expect(after.body.managerId).toBeNull();
+  });
+
+  it('links a bot it makes, and changes whom a bot reports to with bot_update', async () => {
+    const m = await t.bot({ name: 'Paşa', isManager: true });
+    await t.bot({ name: 'Vezir', isManager: true });
+    const home = await main(m.id);
+    await t.send(home.id, `[araç:bot_create ${JSON.stringify({ name: 'Yeni' })}]`);
+    const made = await waitFor(async () =>
+      (await t.api<Bot[]>('GET', '/api/bots')).body.find((b) => b.name === 'Yeni'),
+    );
+    expect(made.managerId).toBe(m.id);
+
+    await t.send(home.id, `[araç:bot_update ${JSON.stringify({ bot: 'Yeni', manager: 'vezir' })}]`);
+    await waitFor(async () =>
+      (await t.api<Bot[]>('GET', '/api/bots')).body.find((b) => b.name === 'Yeni' && b.managerId !== m.id),
+    );
+    await t.send(home.id, `[araç:bot_update ${JSON.stringify({ bot: 'Yeni', manager: 'Kimse' })}]`);
+    expect(await said(home.id, 'Kimse')).toContain('müdür bot yok');
+  });
+});
+
+describe('which cards are a manager’s', () => {
+  const bots = [
+    { id: 'm', isManager: true, managerId: null, archivedAt: null },
+    { id: 'v', isManager: true, managerId: null, archivedAt: null },
+    { id: 'old', isManager: true, managerId: null, archivedAt: '2026-01-01' },
+    { id: 'a', isManager: false, managerId: 'm', archivedAt: null },
+    { id: 'b', isManager: false, managerId: 'v', archivedAt: null },
+    { id: 'c', isManager: false, managerId: null, archivedAt: null },
+    { id: 'd', isManager: false, managerId: 'old', archivedAt: null },
+  ];
+  it('its team, bots with no manager, and those whose manager is gone; not another manager’s team', () => {
+    expect(cardOfTeam('a', 'm', bots)).toBe(true);
+    expect(cardOfTeam('b', 'm', bots)).toBe(false);
+    expect(cardOfTeam('c', 'm', bots)).toBe(true);
+    expect(cardOfTeam('d', 'm', bots)).toBe(true);
+    expect(cardOfTeam('v', 'm', bots)).toBe(true);
+    expect(cardOfTeam('unknown', 'm', bots)).toBe(true);
   });
 });
 

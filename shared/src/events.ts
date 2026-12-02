@@ -83,6 +83,12 @@ export interface NoticeEvent {
   threadId: string;
   text: string;
   /**
+   * For `needsYou`: the manager bot that `botId` reports to. While `botId` is muted its card still
+   * reaches the person, under this manager's name, unless the manager is muted too. Missing when
+   * the bot reports to no manager, and from older servers.
+   */
+  via?: string;
+  /**
    * Only these people are told, instead of those who see the conversation: a step waits for their
    * second yes and they do not see the conversation, so `threadId` is empty.
    */

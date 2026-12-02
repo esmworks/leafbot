@@ -94,6 +94,11 @@ export const bots = pgTable('bots', {
   /** Order within its sidebar section (the pinned bots, or a group). */
   position: integer('position').notNull().default(0),
   groupId: text('group_id').references(() => groups.id, { onDelete: 'set null' }),
+  /**
+   * The manager bot this bot reports to: the cards it waits on the person for are put to that
+   * manager, and reach the person under the manager's name while this bot is muted. Null for none.
+   */
+  managerId: text('manager_id').references((): AnyPgColumn => bots.id, { onDelete: 'set null' }),
   color: text('color').notNull().default('#4f6bed'),
   avatar: text('avatar').notNull().default('object:circle'),
   /** How an object avatar's body is finished: a plain fill, a coat of fur or tinted glass. */
@@ -1182,6 +1187,8 @@ export const botMutes = pgTable(
       .notNull()
       .references(() => bots.id, { onDelete: 'cascade' }),
     until: ts('until'),
+    /** Only the bot's replies are muted: its cards, questions and failures still reach the person. */
+    keepCards: boolean('keep_cards').notNull().default(false),
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.botId] })],

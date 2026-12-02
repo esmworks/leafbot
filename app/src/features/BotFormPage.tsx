@@ -80,6 +80,8 @@ export const COLORS = [
 ];
 
 const NO_GROUP = '__none__';
+/** The manager choice for a bot that reports to no manager. */
+const NO_MANAGER = '__none__';
 
 /**
  * The folders and spaces to offer, with the bot's own place kept so the field still names it when
@@ -116,6 +118,8 @@ const Form = z
     material: BotMaterial,
     permissionMode: z.enum(PERMISSION_MODES),
     isManager: z.boolean(),
+    /** The manager bot it reports to, or NO_MANAGER. */
+    managerId: z.string(),
     memory: z.boolean(),
     /** The voice its replies are read in; '' for the person's own or the server's. */
     voice: z.string(),
@@ -175,6 +179,7 @@ function initial(bot?: Bot, start: BotEngine = { engine: 'claude', model: '' }):
     material: bot?.material ?? 'flat',
     permissionMode: bot ? shownMode(bot.permissionMode) : 'auto',
     isManager: bot?.isManager ?? false,
+    managerId: bot?.managerId ?? NO_MANAGER,
     memory: bot?.memory ?? true,
     voice: bot?.voice ?? '',
     effort: bot?.effort ?? '',
@@ -294,6 +299,12 @@ function BotForm({
   const readOnly = bot?.yourLevel === 'chat';
   const qc = useQueryClient();
   const { data: groups = [] } = useGroups();
+  const { data: allBots } = useBots();
+  // The managers it may report to; an older server keeps no such link, and the choice is not shown.
+  const managers =
+    allBots?.some((b) => b.managerId !== undefined) === true
+      ? allBots.filter((b) => b.isManager && b.id !== bot?.id)
+      : [];
   const session = useSession().data;
   const me = session?.user?.id;
   // Commands outside the sandbox: only where the server runs on this computer, for its owner.
@@ -350,6 +361,11 @@ function BotForm({
         material: f.material,
         permissionMode: f.permissionMode,
         isManager: f.isManager,
+        // Only a change goes: an older server does not know the field. A manager reports to no one.
+        ...(!f.isManager &&
+          (f.managerId === NO_MANAGER ? null : f.managerId) !== (bot?.managerId ?? null) && {
+            managerId: f.managerId === NO_MANAGER ? null : f.managerId,
+          }),
         memory: f.memory,
         // An older server does not know the field; it goes only when there is something to say.
         ...((f.voice || bot?.voice) && { voice: f.voice }),
@@ -677,6 +693,31 @@ function BotForm({
                 </span>
                 <Switch checked={v.isManager} onCheckedChange={(c) => form.setValue('isManager', c)} />
               </label>
+              {!v.isManager && managers.length > 0 && (
+                <div className="space-y-2 rounded-2xl bg-secondary/60 px-4 py-3">
+                  <span className="block">
+                    <span className="block text-sm font-medium">{t('bot.reportsTo')}</span>
+                    <span className="block text-xs text-muted-foreground">{t('bot.reportsToHint')}</span>
+                  </span>
+                  <Select
+                    value={v.managerId}
+                    onValueChange={(m) => form.setValue('managerId', m, { shouldDirty: true })}
+                    disabled={readOnly}
+                  >
+                    <SelectTrigger className="w-full rounded-xl bg-background">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_MANAGER}>{t('bot.reportsToNone')}</SelectItem>
+                      {managers.map((m) => (
+                        <SelectItem key={m.id} value={m.id}>
+                          {m.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
               <label className="flex items-center justify-between gap-4 rounded-2xl bg-secondary/60 px-4 py-3">
                 <span>
                   <span className="block text-sm font-medium">{t('bot.memory')}</span>

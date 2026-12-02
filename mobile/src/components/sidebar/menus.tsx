@@ -43,7 +43,7 @@ export function useSidebarMenus({
   const qc = useQueryClient();
   const { origin } = useServer();
   const seen = useSeen(origin!);
-  const { mutes, mute, unmute } = useMutes(origin);
+  const { mutes, quiet, quietKept, mute, unmute } = useMutes(origin);
   // The menu stays set while the sheet slides out, so it does not empty first.
   const [menu, setMenuState] = useState<Menu | null>(null);
   const [open, setOpen] = useState(false);
@@ -90,11 +90,18 @@ export function useSidebarMenus({
       ];
     }
     if (stage === 'mute') {
-      return (['hour', 'morning', 'always'] as const).map((choice) => ({
-        icon: 'bell-off',
-        label: t(`sidebarMenu.mute.${choice}`),
-        onPress: () => mute(bot.id, muteUntil(choice)),
-      }));
+      // Its replies only: its cards and failures still call the person over.
+      const keep: SheetItem[] = quietKept
+        ? [{ icon: 'bell', label: t('sidebarMenu.mute.keepCards'), onPress: () => mute(bot.id, null, true) }]
+        : [];
+      return [
+        ...keep,
+        ...(['hour', 'morning', 'always'] as const).map((choice): SheetItem => ({
+          icon: 'bell-off',
+          label: t(`sidebarMenu.mute.${choice}`),
+          onPress: () => mute(bot.id, muteUntil(choice)),
+        })),
+      ];
     }
     const repliedAt = summaries.find((s) => s.botId === bot.id)?.repliedAt ?? null;
     const unread = isUnread({ botId: bot.id, repliedAt }, seen);
@@ -122,7 +129,7 @@ export function useSidebarMenus({
           label: t('sidebarMenu.markRead'),
           onPress: () => markSeen(origin!, bot.id, repliedAt, api.markRead),
         },
-      isMuted(mutes, bot.id)
+      isMuted(mutes, bot.id) || isMuted(quiet, bot.id)
         ? {
             icon: 'bell',
             label: t('sidebarMenu.unmute'),

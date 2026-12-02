@@ -1250,10 +1250,10 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   // notifications and the server stops sending them to the person's phones.
   app.put('/api/mutes/:id', async (req) => {
     const { id } = IdParams.parse(req.params);
-    const { until } = MuteSet.parse(req.body);
+    const { until, keepCards } = MuteSet.parse(req.body);
     const { userId } = me(req);
     if (!(await s.access.botIds(me(req))).includes(id)) throw new HttpError(403, 'error.botNotShared');
-    await s.mutes.mute(userId, id, until ? new Date(until) : null);
+    await s.mutes.mute(userId, id, until ? new Date(until) : null, !!keepCards);
     s.ctx.bus.refresh({ scope: 'mutes', userId });
     return { ok: true };
   });

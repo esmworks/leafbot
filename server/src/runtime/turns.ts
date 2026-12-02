@@ -49,6 +49,7 @@ import {
   modeFor,
   READ_ONLY_TOOLS,
   reportOnlyTurn,
+  reportsTo,
 } from '../services/approvals';
 import { carriesToken, scrubCanary, type CanaryHit } from '../services/canary';
 import { publicHost } from '../services/skill-link';
@@ -1995,6 +1996,17 @@ export class TurnManager {
           apps: down.map((c) => `${c.name} (${t(`prompt.appDown.${c.status}`)})`).join(', '),
         })
       : '';
+    // A manager hears, with each message, which of its team's bots wait on the person: it can bring
+    // them up and answer them when told to. Only who waits and since when; the cards' own words may
+    // come from outside text, so the manager reads them with cards_waiting, which keeps track of that.
+    // Never in a guest's turn or one not the person's own: the cards are theirs.
+    const teamWaiting =
+      bot.isManager && own && !turn.guest
+        ? await this.teamWaiting(bot.id, own, t).catch((err: unknown) => {
+            console.warn('team cards', err);
+            return '';
+          })
+        : '';
 
     // Who asked for the work: the person's message, their routine, or nobody just now; read once,
     // when it first matters.
@@ -2666,7 +2678,7 @@ export class TurnManager {
         // The backup only stands in until the limit lifts; it runs plain, without an advisor of its own.
         ...(!backup && advisor),
         prompt,
-        context: [nowLine(new Date(), timezone, locale), appsDown].filter(Boolean).join('\n'),
+        context: [nowLine(new Date(), timezone, locale), appsDown, teamWaiting].filter(Boolean).join('\n'),
         sessionId: backup ? null : session,
         sessionCostUsd: backup ? null : sessionCost,
         systemPrompt,
@@ -3325,6 +3337,41 @@ export class TurnManager {
    */
   private rest(id: string, resetsAt: Date | null) {
     this.accountRests.set(id, resetsAt ? resetsAt.getTime() + LIMIT_RETRY_DELAY_MS : Date.now() + 3_600_000);
+  }
+
+  /**
+   * The bots reporting to this manager that wait on the person, as a line for the manager's turn:
+   * each bot with how many cards and how long the oldest has waited, at most ten bots. Empty when
+   * none waits. A step that already has its first yes waits for a second person, not this one.
+   */
+  private async teamWaiting(managerId: string, person: string, t: T): Promise<string> {
+    const viewer = await this.services.access.viewerOf(person);
+    const { seen, answerable } = await this.services.access.summaryScope(viewer);
+    const [cards, bots] = await Promise.all([
+      this.services.approvals.list({ status: 'pending', seen, answerable }),
+      this.services.bots.list(),
+    ]);
+    const team = new Map(bots.filter((b) => reportsTo(b, managerId)).map((b) => [b.id, b.name]));
+    const by = new Map<string, { count: number; oldest: number }>();
+    for (const c of cards) {
+      if (!team.has(c.botId) || (c.needsSecond && c.firstAt)) continue;
+      const at = Date.parse(c.createdAt);
+      const one = by.get(c.botId) ?? { count: 0, oldest: at };
+      by.set(c.botId, { count: one.count + 1, oldest: Math.min(one.oldest, at) });
+    }
+    if (!by.size) return '';
+    const now = Date.now();
+    const list = [...by]
+      .sort(([, a], [, b]) => a.oldest - b.oldest)
+      .slice(0, 10)
+      .map(([id, w]) =>
+        t('prompt.teamWaitingBot', {
+          bot: team.get(id)!,
+          count: w.count,
+          hours: Math.max(0, Math.round((now - w.oldest) / 3_600_000)),
+        }),
+      );
+    return t('prompt.teamWaiting', { bots: list.join(', ') });
   }
 
   /** The name the person gave an account, for the line that says which one carries the turn. */
