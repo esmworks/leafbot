@@ -22,7 +22,7 @@ function initials(name: string): string {
 
 /**
  * The person and the server the phone has open, with the connection dot, and the buttons for
- * Today, Dashboards, Apps (the pages saved as apps, with the connections a tap further) and Settings. The person opens a menu of the account's servers, to move
+ * Today, Dashboards, Apps (the pages saved as apps) and Settings. The person opens a menu of the account's servers, to move
  * the phone to another, with the profile and the connection settings under them.
  */
 export function BottomBar() {

@@ -1,6 +1,5 @@
 import { INTL_LOCALE, type PageApp } from '@leafbot/shared';
 import Feather from '@expo/vector-icons/Feather';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
@@ -142,15 +141,7 @@ export function PageAppsView() {
   const botOf = (app: PageApp) => bots.find((b) => b.id === app.botId);
   const menuBot = menu ? botOf(menu) : undefined;
   return (
-    <Page
-      title={t('apps.open')}
-      scroll={false}
-      right={
-        <IconButton label={t('discover.connections')} onPress={() => nav.apps()}>
-          <MaterialCommunityIcons name="power-plug-outline" size={22} color={c.foreground} />
-        </IconButton>
-      }
-    >
+    <Page title={t('apps.open')} scroll={false}>
       <Sheet
         open={!!menu}
         onClose={() => setMenu(null)}

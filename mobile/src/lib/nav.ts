@@ -45,6 +45,15 @@ export const nav = {
   /** Apps (connections): the catalog, a bot's access, or one connection or catalog entry. */
   apps: (opts: { botId?: string; connectionId?: string; catalogId?: string } = {}) =>
     router.push({ pathname: '/apps', params: clean(opts) }),
+  /** Discover: the connections, the ready-made bots and the skill catalog. */
+  discover: () => router.push('/discover'),
+  starterBots: () => router.push('/starter-bots'),
+  starterBot: (starterId: string) =>
+    router.push({ pathname: '/starter-bot/[starterId]', params: { starterId } }),
+  skillLibrary: () => router.push('/skill-library'),
+  /** A skill of the catalog by its name, or the person's own by its id. */
+  catalogSkill: (name: string, id?: string) =>
+    router.push({ pathname: '/catalog-skill', params: clean({ name, id }) }),
   /** The pages the person saved as apps, or one of them, open on its own. */
   pageApps: () => router.push('/page-apps'),
   pageApp: (appId: string) => router.push({ pathname: '/page-app/[appId]', params: { appId } }),

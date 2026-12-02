@@ -140,6 +140,15 @@ export const useSkills = () => {
   const api = useApi();
   return useQuery({ queryKey: ['skills', useOrigin()], queryFn: api.skills });
 };
+/** What the ready-made bots and the skill catalog are made of; it changes only with the server. */
+export const useStarterCatalog = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['starter-catalog', useOrigin()],
+    queryFn: api.starterCatalog,
+    staleTime: 5 * 60_000,
+  });
+};
 export const useUsage = (days: UsageRange, botId?: string) => {
   const api = useApi();
   return useQuery({

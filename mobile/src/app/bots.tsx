@@ -120,6 +120,7 @@ export default function Bots() {
               </Text>
             </Pressable>
             <RoundButton icon="search" label={t('sidebar.search')} onPress={() => setSearching(true)} />
+            <RoundButton icon="compass" label={t('discover.title')} onPress={nav.discover} />
             <RoundButton icon="plus" label={t('sidebar.newBot')} onPress={() => nav.botEdit()} />
           </>
         )}
@@ -166,7 +167,7 @@ function RoundButton({
   label,
   onPress,
 }: {
-  icon: 'search' | 'plus';
+  icon: 'search' | 'compass' | 'plus';
   label: string;
   onPress: () => void;
 }) {
