@@ -3,6 +3,7 @@ import {
   describeSchedule,
   FEATURED_STARTERS,
   parseSkillFile,
+  skillFileText,
   skillWarnings,
   STARTER_GROUPS,
   STARTER_IDS,
@@ -22,6 +23,8 @@ import {
   Check,
   ChevronLeft,
   Code2,
+  Copy,
+  Download,
   FileUp,
   Globe,
   GraduationCap,
@@ -36,15 +39,15 @@ import {
   ShieldAlert,
   Sparkles,
   Table2,
+  Trash2,
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { BotAvatar } from '@/components/BotAvatar';
 import { Markdown } from '@/components/Markdown';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogBody, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -54,6 +57,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { useLocale, useT } from '@/i18n';
 import { api } from '@/lib/api';
+import { useFormat } from '@/lib/format';
 import { newBotEngine } from '@/lib/new-bot';
 import { useBots, useConnections, useSettings, useSkills } from '@/lib/queries';
 import { useUi } from '@/lib/store';
@@ -61,6 +65,7 @@ import { cn } from '@/lib/utils';
 import { AppLogo } from './Connections';
 import { starterBot, starterKitParts } from './onboarding/profile';
 import { PluginDialog } from './PluginDialog';
+import { askBot } from './RoutineHealth';
 import { BringInDialog, MAX_FILE, SkillChanges, SkillDialog } from './SkillsTab';
 
 /*
@@ -382,6 +387,7 @@ function StarterBotPage({ id, onBack }: { id: StarterId; onBack(): void }) {
       },
     });
   const nothing = !kit.skills.length && !kit.routines.length && !kit.apps.length;
+  if (reading) return <SkillPage name={reading} back={s.name} onBack={() => setReading(null)} />;
   return (
     <>
       <Header title={t('discover.bots')} onBack={onBack} />
@@ -475,15 +481,27 @@ function StarterBotPage({ id, onBack }: { id: StarterId; onBack(): void }) {
           </DetailBlock>
         </div>
       </div>
-      {reading && <CatalogSkillDialog name={reading} onClose={() => setReading(null)} />}
     </>
   );
 }
 
-function DetailBlock({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+function DetailBlock({
+  title,
+  hint,
+  action,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section>
-      <h3 className="mb-2 text-sm font-semibold">{title}</h3>
+      <div className="mb-2 flex items-center gap-2">
+        <h3 className="min-w-0 flex-1 text-sm font-semibold">{title}</h3>
+        {action}
+      </div>
       {hint && <p className="-mt-1 mb-2 text-xs text-muted-foreground">{hint}</p>}
       <div className="divide-y overflow-hidden rounded-2xl border bg-card/40">{children}</div>
     </section>
@@ -502,9 +520,10 @@ export function SkillLibraryPage() {
   const { data: catalog } = useStarterCatalog();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<SkillFilter>('all');
-  const [editing, setEditing] = useState<Skill | 'new' | null>(null);
+  // A new skill is written in the editor; one that exists, or one from the catalog, opens as a page.
+  const [writing, setWriting] = useState(false);
   const [draft, setDraft] = useState<{ name: string; description: string; body: string } | null>(null);
-  const [reading, setReading] = useState<StarterSkill | null>(null);
+  const [open, setOpen] = useState<{ name: string; id?: string } | null>(null);
   const [bringOpen, setBringOpen] = useState(false);
   const [pluginOpen, setPluginOpen] = useState(false);
   const file = useRef<HTMLInputElement>(null);
@@ -517,7 +536,7 @@ export function SkillLibraryPage() {
     mutationFn: api.fetchSkill,
     onSuccess: ({ text, name }) => {
       setDraft(parseSkillFile(text, name));
-      setEditing('new');
+      setWriting(true);
       setQ('');
     },
     onError: (e) => toast.error((e as Error).message),
@@ -527,7 +546,7 @@ export function SkillLibraryPage() {
     if (!f) return;
     if (f.size > MAX_FILE) return void toast.error(t('skills.fileTooLarge'));
     setDraft(parseSkillFile(await f.text(), f.name === 'SKILL.md' ? '' : f.name));
-    setEditing('new');
+    setWriting(true);
   };
 
   const owned = new Set(skills.map((s) => s.name));
@@ -548,6 +567,10 @@ export function SkillLibraryPage() {
     [catalog, query],
   );
 
+  if (open)
+    return (
+      <SkillPage name={open.name} id={open.id} back={t('discover.skills')} onBack={() => setOpen(null)} />
+    );
   return (
     <>
       <Header
@@ -585,7 +608,7 @@ export function SkillLibraryPage() {
               className="h-10 rounded-full"
               onClick={() => {
                 setDraft(null);
-                setEditing('new');
+                setWriting(true);
               }}
             >
               <Plus /> {t('skills.new')}
@@ -657,7 +680,7 @@ export function SkillLibraryPage() {
                       skill={s}
                       title={skillTitle(s.name, catalog?.skills)}
                       total={bots.length}
-                      onOpen={() => setEditing(s)}
+                      onOpen={() => setOpen({ name: s.name, id: s.id })}
                     />
                   ))}
                 </div>
@@ -674,11 +697,7 @@ export function SkillLibraryPage() {
                       key={k.name}
                       skill={k}
                       added={owned.has(k.name)}
-                      onOpen={() => {
-                        const have = skills.find((s) => s.name === k.name);
-                        if (have) setEditing(have);
-                        else setReading(k.name);
-                      }}
+                      onOpen={() => setOpen({ name: k.name })}
                     />
                   ))}
                 </div>
@@ -686,16 +705,9 @@ export function SkillLibraryPage() {
             ))}
         </div>
       </div>
-      {reading && <CatalogSkillDialog name={reading} onClose={() => setReading(null)} />}
       {bringOpen && found && <BringInDialog found={found} onClose={() => setBringOpen(false)} />}
       {pluginOpen && <PluginDialog onClose={() => setPluginOpen(false)} />}
-      {editing && (
-        <SkillDialog
-          skill={editing === 'new' ? null : editing}
-          draft={editing === 'new' ? draft : null}
-          onClose={() => setEditing(null)}
-        />
-      )}
+      {writing && <SkillDialog skill={null} draft={draft} onClose={() => setWriting(false)} />}
     </>
   );
 }
@@ -764,89 +776,340 @@ function CatalogSkillCard({ skill, added, onOpen }: { skill: CatalogSkill; added
   );
 }
 
+type SkillView = 'read' | 'file';
+
 /**
- * A catalog skill read whole before it is added: what it says, which ready-made bots bring it, and
- * the bots to turn it on for. One the person has already opens in the editor instead.
+ * One skill whole: what it is for, the bots it is on (switched here, at once), how often bots read
+ * it, and its text, readable or as the SKILL.md file. It is tried by putting a message in a bot's
+ * chat box, never sent for the person. A catalog skill not added yet reads the same way and is added
+ * for the bots picked.
  */
-function CatalogSkillDialog({ name, onClose }: { name: StarterSkill; onClose(): void }) {
+function SkillPage({ name, id, back, onBack }: { name: string; id?: string; back: string; onBack(): void }) {
   const t = useT();
   const qc = useQueryClient();
-  const { data: catalog } = useStarterCatalog();
-  const { data: skills = [] } = useSkills();
+  const { dayLabel } = useFormat();
+  const { data: skills = [], isPending } = useSkills();
   const { data: bots = [] } = useBots();
-  const [botIds, setBotIds] = useState<string[]>([]);
-  const skill = catalog?.skills.find((k) => k.name === name);
-  const have = skills.find((s) => s.name === name);
-  const bringers = STARTER_IDS.filter((id) =>
-    (STARTER_KITS[id].skills as readonly string[]).includes(name),
-  ).map((id) => starterBot(id, t).name);
+  const { data: catalog, isPending: catalogPending } = useStarterCatalog();
+  const [view, setView] = useState<SkillView>('read');
+  const [picked, setPicked] = useState<string[]>([]);
+  const [editing, setEditing] = useState(false);
+  const have = (id ? skills.find((s) => s.id === id) : undefined) ?? skills.find((s) => s.name === name);
+  const skillName = have?.name ?? name;
+  const entry = catalog?.skills.find((k) => k.name === skillName);
+  const group = SKILL_GROUP.get(skillName);
+  const title = skillTitle(skillName, catalog?.skills);
+  const description = have?.description ?? entry?.description ?? '';
+  const body = have?.body ?? entry?.body ?? '';
+  const fileText = skillFileText({ name: skillName, description, body });
+  const bringers = STARTER_IDS.filter((s) =>
+    (STARTER_KITS[s].skills as readonly string[]).includes(skillName),
+  ).map((s) => starterBot(s, t).name);
+  const onIds = have ? have.botIds : picked;
+  const onBots = bots.filter((b) => have?.botIds.includes(b.id));
+  const warnings = have ? skillWarnings(`${have.name}\n${have.description}\n${have.body}`) : [];
+  const gone = !isPending && !catalogPending && !have && !entry;
+  useEffect(() => {
+    if (gone) onBack();
+  }, [gone, onBack]);
+
+  const toggle = useMutation({
+    mutationFn: async ({ botIds, on }: { botIds: string[]; on: boolean }) => {
+      for (const botId of botIds) await api.setSkillBot(have!.id, botId, on);
+    },
+    // Switched on the page at once; the server's answer replaces it.
+    onMutate: ({ botIds, on }) =>
+      qc.setQueryData<Skill[]>(['skills'], (old) =>
+        old?.map((s) =>
+          s.id === have?.id
+            ? {
+                ...s,
+                botIds: on
+                  ? [...new Set([...s.botIds, ...botIds])]
+                  : s.botIds.filter((b) => !botIds.includes(b)),
+              }
+            : s,
+        ),
+      ),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['skills'] }),
+    onError: (e) => toast.error((e as Error).message),
+  });
   const add = useMutation({
-    mutationFn: () => api.addCatalogSkill(name, botIds),
+    mutationFn: () => api.addCatalogSkill(skillName, picked),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['skills'] });
-      toast.success(t('skills.addedTo', { name: skill?.title ?? name }));
-      onClose();
+      toast.success(t('skills.addedTo', { name: title }));
     },
     onError: (e) => toast.error((e as Error).message),
   });
-  if (have) return <SkillDialog skill={have} draft={null} onClose={onClose} />;
+  const remove = useMutation({
+    mutationFn: () => api.removeSkill(have!.id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['skills'] });
+      onBack();
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const tryWith = (botId: string) => void askBot(botId, t('skills.tryPrompt', { title, name: skillName }));
+  const copy = () =>
+    void navigator.clipboard.writeText(fileText).then(
+      () => toast.success(t('skills.copied')),
+      (e: Error) => toast.error(e.message),
+    );
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([fileText], { type: 'text/markdown' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'SKILL.md';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  const setBot = (botId: string, on: boolean) => {
+    if (have) toggle.mutate({ botIds: [botId], on });
+    else setPicked((ids) => (on ? [...ids, botId] : ids.filter((x) => x !== botId)));
+  };
+  const allOn = bots.length > 0 && bots.every((b) => onIds.includes(b.id));
+  const setAll = () => {
+    const ids = bots.map((b) => b.id);
+    if (!have) return setPicked(allOn ? [] : ids);
+    toggle.mutate({ botIds: allOn ? ids : ids.filter((b) => !have.botIds.includes(b)), on: !allOn });
+  };
+
+  if (gone || (!have && !entry)) return null;
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden rounded-3xl sm:max-w-2xl">
-        <div className="flex items-start gap-3">
-          <SkillMark name={name} size={44} />
-          <div className="min-w-0 flex-1">
-            <DialogTitle>{skill?.title ?? name}</DialogTitle>
-            <DialogDescription className="mt-1">{skill?.description}</DialogDescription>
-            {bringers.length > 0 && (
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t('skills.comesWith', { bots: bringers.join(', ') })}
-              </p>
-            )}
+    <>
+      <Header title={back} onBack={onBack} />
+      <div className="scroll-thin flex-1 overflow-y-auto px-5 pb-10 sm:px-8">
+        <div className="mx-auto max-w-3xl space-y-6">
+          <div className="flex flex-wrap items-start gap-4">
+            <SkillMark name={skillName} size={64} />
+            <div className="min-w-0 flex-1 basis-64">
+              <div className="flex items-center gap-2">
+                <h2 className="text-2xl font-semibold">{title}</h2>
+                {warnings.length > 0 && <ShieldAlert className="size-5 shrink-0 text-amber-500" />}
+              </div>
+              <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                <span className="flex items-center gap-1.5">
+                  <span
+                    className={cn(
+                      'size-1.5 rounded-full',
+                      onBots.length ? 'bg-emerald-500' : 'bg-muted-foreground/40',
+                    )}
+                  />
+                  {!have
+                    ? t('skills.notAdded')
+                    : onBots.length
+                      ? t('skills.onIn', { on: onBots.length, total: Math.max(bots.length, onBots.length) })
+                      : t('skills.onNone')}
+                </span>
+                {have && (
+                  <span>
+                    {have.uses ? t('skills.uses', { count: have.uses }) : t('skills.neverUsed')}
+                    {have.lastUsedAt && ` · ${t('skills.lastUsed', { when: dayLabel(have.lastUsedAt) })}`}
+                  </span>
+                )}
+                {have?.steps && <span>{t('skills.taught')}</span>}
+                {group && <span>{t(`skills.group.${group}`)}</span>}
+                {bringers.length > 0 && <span>{t('skills.comesWith', { bots: bringers.join(', ') })}</span>}
+              </div>
+            </div>
+            <div className="flex shrink-0 gap-2">
+              {have ? (
+                <>
+                  <TryButton bots={onBots} onTry={tryWith} />
+                  <Button variant="secondary" className="rounded-full" onClick={() => setEditing(true)}>
+                    <PenLine /> {t('skills.editShort')}
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="rounded-full"
+                        aria-label={t('skills.more')}
+                      >
+                        <MoreHorizontal />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={copy}>
+                        <Copy /> {t('skills.copyFile')}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={download}>
+                        <Download /> {t('skills.downloadFile')}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="text-destructive focus:text-destructive"
+                        disabled={remove.isPending}
+                        onSelect={() =>
+                          confirm(t('skills.confirmDelete', { name: have.name })) && remove.mutate()
+                        }
+                      >
+                        <Trash2 /> {t('common.delete')}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </>
+              ) : (
+                <Button className="rounded-full" disabled={add.isPending} onClick={() => add.mutate()}>
+                  <Plus /> {t('discover.add')}
+                </Button>
+              )}
+            </div>
           </div>
-        </div>
-        <DialogBody className="space-y-4">
-          {skill && (
-            <div className="rounded-2xl border bg-muted/30 px-4 py-3 text-sm">
-              <Markdown text={skill.body} />
+
+          {warnings.length > 0 && (
+            <div
+              role="alert"
+              className="flex gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm"
+            >
+              <ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-500" />
+              <ul className="space-y-1">
+                {warnings.map((w) => (
+                  <li key={w}>{t(`skills.warn.${w}`)}</li>
+                ))}
+              </ul>
             </div>
           )}
+
           {bots.length > 0 && (
-            <div className="space-y-1.5">
-              <div className="text-sm font-medium">{t('skills.chooseBots')}</div>
-              <div className="divide-y rounded-2xl border">
-                {bots.map((b) => (
-                  <label key={b.id} className="flex items-center gap-3 px-3 py-2">
+            <DetailBlock
+              title={have ? t('skills.bots') : t('skills.chooseBots')}
+              hint={have ? t('skills.tryHint') : undefined}
+              action={
+                bots.length > 1 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 rounded-full text-xs text-muted-foreground"
+                    disabled={toggle.isPending}
+                    onClick={setAll}
+                  >
+                    {allOn ? t('skills.allOff') : t('skills.allOn')}
+                  </Button>
+                )
+              }
+            >
+              {bots.map((b) => {
+                const on = onIds.includes(b.id);
+                return (
+                  <div key={b.id} className="flex items-center gap-3 px-4 py-2.5">
                     <BotAvatar
                       avatar={b.avatar}
                       material={b.material}
                       color={b.color}
                       seed={b.id}
-                      size={24}
+                      size={28}
                     />
                     <span className="min-w-0 flex-1 truncate text-sm">{b.name}</span>
-                    <Switch
-                      checked={botIds.includes(b.id)}
-                      onCheckedChange={(on) =>
-                        setBotIds((ids) => (on ? [...ids, b.id] : ids.filter((x) => x !== b.id)))
-                      }
-                      aria-label={b.name}
-                    />
-                  </label>
+                    {have && on && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 rounded-full text-xs text-muted-foreground"
+                        onClick={() => tryWith(b.id)}
+                      >
+                        <MessageSquare className="size-3.5" /> {t('skills.try')}
+                      </Button>
+                    )}
+                    <Switch checked={on} onCheckedChange={(v) => setBot(b.id, v)} aria-label={b.name} />
+                  </div>
+                );
+              })}
+            </DetailBlock>
+          )}
+
+          <section>
+            <div className="mb-2 flex items-center gap-2">
+              <h3 className="min-w-0 flex-1 text-sm font-semibold">{t('discover.detail.instructions')}</h3>
+              <div
+                role="tablist"
+                className="flex h-8 items-center gap-0.5 rounded-lg border bg-card/40 p-0.5"
+              >
+                {(['read', 'file'] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="tab"
+                    aria-selected={view === v}
+                    onClick={() => setView(v)}
+                    className={cn(
+                      'h-full rounded-md px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground',
+                      view === v && 'bg-accent font-medium text-foreground',
+                    )}
+                  >
+                    {t(`skills.view.${v}`)}
+                  </button>
                 ))}
               </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-8 rounded-full"
+                onClick={copy}
+                aria-label={t('skills.copyFile')}
+              >
+                <Copy className="size-4" />
+              </Button>
             </div>
-          )}
-        </DialogBody>
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" className="rounded-full" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button className="rounded-full" disabled={add.isPending || !skill} onClick={() => add.mutate()}>
-            <Plus /> {t('discover.add')}
-          </Button>
+            <div className="rounded-2xl border bg-card/40 px-5 py-4 sm:px-6 sm:py-5">
+              {view === 'read' ? (
+                <Markdown text={body} className={SKILL_PROSE} />
+              ) : (
+                <pre className="font-mono text-[13px] leading-relaxed whitespace-pre-wrap break-words">
+                  {fileText}
+                </pre>
+              )}
+            </div>
+          </section>
         </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+      {editing && have && <SkillDialog skill={have} draft={null} onClose={() => setEditing(false)} />}
+    </>
+  );
+}
+
+/**
+ * The chat's own prose with headings a skill is read by; the first heading repeats the title above
+ * it, so it is left out.
+ */
+const SKILL_PROSE = cn(
+  'prose-chat text-[15px] leading-relaxed break-words',
+  '[&>h1:first-child]:hidden [&_h1]:mt-5 [&_h1]:mb-2 [&_h1]:text-lg [&_h1]:font-semibold',
+  '[&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:text-base [&_h2]:font-semibold [&_h2:first-child]:mt-0',
+  '[&_h3]:mt-4 [&_h3]:mb-1.5 [&_h3]:font-semibold',
+);
+
+/** Tries the skill with the bot it is on, or lets the person pick when it is on for several. */
+function TryButton({ bots, onTry }: { bots: Bot[]; onTry(botId: string): void }) {
+  const t = useT();
+  if (bots.length <= 1)
+    return (
+      <Button
+        className="rounded-full"
+        disabled={!bots.length}
+        title={bots.length ? undefined : t('skills.tryOff')}
+        onClick={() => bots[0] && onTry(bots[0].id)}
+      >
+        <MessageSquare /> {t('skills.try')}
+      </Button>
+    );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button className="rounded-full">
+          <MessageSquare /> {t('skills.try')}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {bots.map((b) => (
+          <DropdownMenuItem key={b.id} onSelect={() => onTry(b.id)}>
+            <BotAvatar avatar={b.avatar} material={b.material} color={b.color} seed={b.id} size={18} />
+            {t('skills.tryWith', { bot: b.name })}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

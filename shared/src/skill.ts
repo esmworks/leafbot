@@ -62,3 +62,12 @@ export function parseSkillFile(text: string, fallbackName = ''): SkillFile {
     body,
   };
 }
+
+/**
+ * A skill as a SKILL.md file, the form other tools read, so it can be copied or saved and brought
+ * back as it was. The description stays on one line, which is how `parseSkillFile` reads it.
+ */
+export function skillFileText(skill: SkillFile): string {
+  const description = skill.description.replace(/\s*\n\s*/g, ' ').trim();
+  return `---\nname: ${skill.name}\ndescription: ${description}\n---\n\n${skill.body.trim()}\n`;
+}

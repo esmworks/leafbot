@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSkillFile, skillSlug } from './skill';
+import { parseSkillFile, skillFileText, skillSlug } from './skill';
 
 describe('beceri dosyası', () => {
   it('ön bilgiden ad ve açıklamayı, gerisini gövde olarak alır', () => {
@@ -29,5 +29,15 @@ describe('beceri dosyası', () => {
   it('adı küçük harf ve tirelere çevirir', () => {
     expect(skillSlug('  Haftalık Rapor!! ')).toBe('haftalik-rapor');
     expect(skillSlug('Çok Şık Ödev')).toBe('cok-sik-odev');
+  });
+
+  it('writes a skill as a file that reads back the same', () => {
+    const skill = {
+      name: 'daily-brief',
+      description: 'Morning brief: today, then\nwhat is due',
+      body: '# Daily\n\n- one',
+    };
+    const back = parseSkillFile(skillFileText(skill));
+    expect(back).toEqual({ ...skill, description: 'Morning brief: today, then what is due' });
   });
 });
