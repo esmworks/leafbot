@@ -200,6 +200,23 @@ export const RoutineConditionCheck = z.discriminatedUnion('kind', [
 export type RoutineConditionCheck = z.infer<typeof RoutineConditionCheck>;
 
 /**
+ * Starts a routine from the person's Google Calendar: `minutes` before a meeting starts or after
+ * it ends. The meeting is handed to the run as outside text, since guests write what it says.
+ */
+export const RoutineCalendarTrigger = z.object({
+  /** Whether a run starts before a meeting begins or after it ends. */
+  when: z.enum(['before', 'after']),
+  /** How many minutes before the start or after the end. */
+  minutes: z.number().int().min(0).max(1440).default(15),
+  /**
+   * `field=value`, `field!=value`, `field~=text` or `field` lines on `title`, `guest` (any guest's
+   * address or name), `organizer` and `description`; a meeting must meet all of them.
+   */
+  filter: z.string().max(2000).default(''),
+});
+export type RoutineCalendarTrigger = z.infer<typeof RoutineCalendarTrigger>;
+
+/**
  * What must hold, looked at with no AI, before a scheduled run starts: every check. When it does
  * not, the run does not start and nothing is spent (but a check's `ask`, put to a small model); it is looked at again every `recheckMinutes`
  * until `recheckUntil` (the same day, in the routine's time zone) when both are set, and at the
@@ -607,6 +624,8 @@ export const Routine = z.object({
   tableTrigger: z.string().nullable().optional(),
   /** Conditions a new row's cells must meet to start it, one per line. Missing on older servers. */
   tableFilter: z.string().optional(),
+  /** The meetings on the person's calendar that also start it; null for none. Missing on older servers. */
+  calendarTrigger: RoutineCalendarTrigger.nullable().optional(),
   /**
    * The id of the connection a run found signed out: its scheduled runs are skipped until the
    * person signs in to it again. Null when nothing waits; missing on older servers.
@@ -769,6 +788,8 @@ export const RoutineCreate = z.object({
   tableTrigger: z.string().min(1).max(64).nullable().default(null),
   /** `column=value`, `column!=value`, `column~=text` or `column` lines; a new row must meet all of them. */
   tableFilter: z.string().max(2000).default(''),
+  /** Meetings on the routine's person's Google Calendar that start a run; null for none. */
+  calendarTrigger: RoutineCalendarTrigger.nullable().default(null),
   /** Where its flow view's boxes sit; null places them in order. */
   flowLayout: FlowLayout.nullable().default(null),
   /** The notes written on its flow view. */

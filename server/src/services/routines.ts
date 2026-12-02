@@ -1630,6 +1630,16 @@ export class RoutineService {
   }
 
   /**
+   * Starts a routine on a meeting from its person's calendar. Guests write what a meeting says, so
+   * the run reads it as outside text and changes nothing without a card. `occurrence` names the
+   * meeting and when it fires, so the same one does not start the routine twice, even when the
+   * run it started has long ended; a routine that is busy keeps the meeting for when its run ends.
+   */
+  runFromCalendar(routine: Routine, occurrence: string, payload: string): Promise<RoutineRun | null> {
+    return this.fire(routine, occurrence, payload, false, undefined, undefined, 'stored');
+  }
+
+  /**
    * The enabled routines that read WhatsApp, and only those working for the person whose WhatsApp
    * is linked now: once someone else links theirs, another person's routine reads none of it.
    */

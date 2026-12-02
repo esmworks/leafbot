@@ -1733,6 +1733,10 @@ export class ToolFactory {
           /** The name of one of its tables: a row the person adds there in the app starts it. */
           on_table: z.string().min(1).max(200).optional(),
           table_filter: z.string().max(2000).optional(),
+          /** Also run before a meeting starts or after it ends on the person's Google Calendar. */
+          calendar_when: z.enum(['before', 'after']).optional(),
+          calendar_minutes: z.number().int().min(0).max(1440).optional(),
+          calendar_filter: z.string().max(2000).optional(),
           /** The model its runs use, on the bot's own engine; left out for the bot's own model. */
           model: z.string().trim().max(200).optional(),
         },
@@ -1804,6 +1808,13 @@ export class ToolFactory {
               whatsappPeople: false,
               tableTrigger: watched?.id ?? null,
               tableFilter: a.table_filter ?? '',
+              calendarTrigger: a.calendar_when
+                ? {
+                    when: a.calendar_when,
+                    minutes: a.calendar_minutes ?? 15,
+                    filter: a.calendar_filter ?? '',
+                  }
+                : null,
               flowLayout: null,
               flowNotes: [],
               inputs: {},
@@ -1874,6 +1885,11 @@ export class ToolFactory {
             ...(r.emailFilter && { email_filter: r.emailFilter }),
             ...(r.tableTrigger && { on_table: table ?? r.tableTrigger }),
             ...(r.tableFilter && { table_filter: r.tableFilter }),
+            ...(r.calendarTrigger && {
+              calendar_when: r.calendarTrigger.when,
+              calendar_minutes: r.calendarTrigger.minutes,
+              ...(r.calendarTrigger.filter && { calendar_filter: r.calendarTrigger.filter }),
+            }),
             ...(r.whatsappGroup && { whatsapp_group: r.whatsappGroup }),
             ...(r.whatsappPeople && { whatsapp_people: true }),
             ...(r.slackChannel && { slack_channel: r.slackChannel }),
@@ -1978,6 +1994,10 @@ export class ToolFactory {
           /** An empty string stops starting on the table's new rows. */
           on_table: z.string().max(200).optional(),
           table_filter: z.string().max(2000).optional(),
+          /** "off" stops starting on meetings; "before" or "after" starts on them (see routine_create). */
+          calendar_when: z.enum(['before', 'after', 'off']).optional(),
+          calendar_minutes: z.number().int().min(0).max(1440).optional(),
+          calendar_filter: z.string().max(2000).optional(),
           /** true gives it a webhook address when it has none; false takes the address away. */
           webhook: z.boolean().optional(),
           webhook_filter: z.string().max(2000).optional(),
@@ -2022,6 +2042,22 @@ export class ToolFactory {
           // The table is the routine's own bot's, which may be another one for a manager.
           const watched = a.on_table ? await tableNamed(r.botId, a.on_table) : null;
           if (typeof watched === 'string') return watched;
+          // Meetings: "off" stops them; a change of minutes or filter keeps what it does not name.
+          const hadMeetings = r.calendarTrigger;
+          const calendarWhen = a.calendar_when === 'off' ? null : (a.calendar_when ?? hadMeetings?.when);
+          const calendarTrigger =
+            a.calendar_when === 'off'
+              ? null
+              : calendarWhen &&
+                  (a.calendar_when !== undefined ||
+                    a.calendar_minutes !== undefined ||
+                    a.calendar_filter !== undefined)
+                ? {
+                    when: calendarWhen,
+                    minutes: a.calendar_minutes ?? hadMeetings?.minutes ?? 15,
+                    filter: a.calendar_filter ?? hadMeetings?.filter ?? '',
+                  }
+                : undefined;
           const written = a.steps ? stepsFrom(a.steps, t) : undefined;
           if (typeof written === 'string') return written;
           const steps = written && (await stepBotsFrom(written, r.botId, r.steps ?? []));
@@ -2097,6 +2133,7 @@ export class ToolFactory {
             ...(a.email_filter !== undefined && { emailFilter: a.email_filter }),
             ...(a.on_table !== undefined && { tableTrigger: watched?.id ?? null }),
             ...(a.table_filter !== undefined && { tableFilter: a.table_filter }),
+            ...(calendarTrigger !== undefined && { calendarTrigger }),
             ...(a.webhook_filter !== undefined && { webhookFilter: a.webhook_filter }),
             ...(a.webhook_post !== undefined && { webhookPost: a.webhook_post }),
             ...(steps !== undefined && { steps }),

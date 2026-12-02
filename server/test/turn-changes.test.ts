@@ -215,6 +215,7 @@ describe('taking back what one turn changed', () => {
       whatsappPeople: false,
       tableTrigger: null,
       tableFilter: '',
+      calendarTrigger: null,
       flowLayout: null,
       flowNotes: [{ id: 'why', x: 24, y: 400, w: 240, h: 160, text: 'Why it runs.', color: 'yellow' }],
       inputs: { topic: 'news' },

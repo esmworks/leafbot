@@ -53,6 +53,10 @@ describe('calendarMeetings', () => {
         series: 'a',
         title: 'Weekly',
         start: new Date('2026-11-30T09:30:00Z'),
+        end: null,
+        organizer: '',
+        description: '',
+        link: '',
         guests: [
           { email: 'me@example.com', self: true, declined: false },
           { email: 'ali@acme.example', self: false, declined: false },
@@ -67,6 +71,31 @@ describe('calendarMeetings', () => {
     expect(asked.searchParams.get('singleEvents')).toBe('true');
     expect(asked.searchParams.get('timeMin')).toBe(from.toISOString());
     expect(opts).toEqual({ noteScope: false });
+  });
+
+  it('reads the end, organiser, description and video link, and can select by end', async () => {
+    const meeting = {
+      id: 'm',
+      summary: 'Review',
+      start: at('08:00'),
+      end: at('09:30'),
+      description: ' Agenda ',
+      hangoutLink: 'https://meet.example/abc',
+      organizer: { email: 'boss@acme.example', displayName: 'Boss' },
+      attendees: [me, { ...ali, displayName: 'Ali' }],
+    };
+    fetchSignedIn
+      .mockReset()
+      .mockImplementation(async () => new Response(JSON.stringify({ items: [meeting] })));
+    expect(await calendarMeetings(target, from, to)).toEqual([]);
+    const [got] = await calendarMeetings(target, from, to, undefined, 'end');
+    expect(got).toMatchObject({
+      end: new Date('2026-11-30T09:30:00Z'),
+      organizer: 'Boss',
+      description: 'Agenda',
+      link: 'https://meet.example/abc',
+    });
+    expect(got!.guests[1]).toMatchObject({ email: 'ali@acme.example', name: 'Ali' });
   });
 
   it('fails on a refusal rather than read it as an empty day', async () => {

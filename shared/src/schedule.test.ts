@@ -249,3 +249,17 @@ describe('last day', () => {
     expect(RoutineUpdate.safeParse({ endsOn: '15.12.2026' }).success).toBe(false);
   });
 });
+
+describe('calendar trigger', () => {
+  it('defaults to 15 minutes and no filter, and is refused out of range', () => {
+    expect(RoutineUpdate.parse({ calendarTrigger: { when: 'before' } })).toEqual({
+      calendarTrigger: { when: 'before', minutes: 15, filter: '' },
+    });
+    expect(RoutineUpdate.parse({ calendarTrigger: null })).toEqual({ calendarTrigger: null });
+    expect(RoutineUpdate.safeParse({ calendarTrigger: { when: 'during' } }).success).toBe(false);
+    expect(RoutineUpdate.safeParse({ calendarTrigger: { when: 'after', minutes: 1441 } }).success).toBe(
+      false,
+    );
+    expect(RoutineUpdate.safeParse({ calendarTrigger: { when: 'after', minutes: 1.5 } }).success).toBe(false);
+  });
+});

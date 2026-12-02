@@ -1666,11 +1666,16 @@ export class ConnectionService {
   }
 
   /**
-   * The meetings starting between `from` and `to` on one of `calendars`, read with its sign-in.
+   * The meetings starting (or, with `by` set to `end`, ending) between `from` and `to` on one of `calendars`, read with its sign-in.
    * A look nobody asked for: when it fails, nothing is coming up, and the connection is left as it
    * was.
    */
-  async meetingsOn(id: string, from: Date, to: Date): Promise<CalendarEvent[]> {
+  async meetingsOn(
+    id: string,
+    from: Date,
+    to: Date,
+    by: 'start' | 'end' = 'start',
+  ): Promise<CalendarEvent[]> {
     const [row] = await this.ctx.db.select().from(schema.connections).where(eq(schema.connections.id, id));
     if (!row || row.status !== 'connected' || !isCalendarMcp(row.url)) return [];
     try {
@@ -1679,6 +1684,7 @@ export class ConnectionService {
         from,
         to,
         AbortSignal.timeout(this.ctx.config.mcpCallTimeoutMs),
+        by,
       );
     } catch (err) {
       console.warn('calendar look', err instanceof Error ? err.message : err);

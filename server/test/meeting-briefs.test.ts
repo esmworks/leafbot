@@ -38,6 +38,10 @@ describe('toplantı öncesi brifing', () => {
     series,
     title,
     start: inMinutes(40),
+    end: inMinutes(70),
+    organizer: '',
+    description: '',
+    link: '',
     guests: [
       { email: 'ben@example.com', self: true, declined: false },
       ...guests.map(([email, declined]) => ({ email, self: false, declined: !!declined })),

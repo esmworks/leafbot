@@ -2083,6 +2083,17 @@ export const tr = {
   'routine.tableFilterPlaceholder': 'Durum=yapılacak',
   'routine.tableFilterHint':
     'Her satıra bir koşul, sütun adı tablodaki gibi aynen yazılarak: = eşit, != eşit değil, ~= içerir. Bir durum sütunuyla satırın ne zaman hazır olduğuna siz karar verirsiniz. Boş: içinde bir şey olan her satır.',
+  'routine.calendarTrigger': 'Takvimdeki toplantıların çevresinde de',
+  'routine.calendarNone': 'Toplantılarda çalışmasın',
+  'routine.calendarBefore': 'Toplantı başlamadan önce',
+  'routine.calendarAfter': 'Toplantı bittikten sonra',
+  'routine.calendarHint':
+    'Google Takvim’inizdeki, konuğu olan ve aşağıdaki koşullara uyan her toplantı için bir kez çalışır; toplantının başlığı, zamanı, katılımcıları ve açıklaması çalışmaya gelir. Toplantı metnini konuklar yazdığı için dışarıdan gelen metin sayılır; çalışma size sormadan hiçbir şeyi değiştirmez. Beş dakikada bir bakılır; zamanı yarım saatten fazla geçmiş toplantı atlanır.',
+  'routine.calendarMinutes': 'Başlangıçtan önce ya da bitişten sonra kaç dakika',
+  'routine.calendarFilter': 'Hangi toplantılar',
+  'routine.calendarFilterPlaceholder': 'title~=müşteri\nguest~=@acme.example',
+  'routine.calendarFilterHint':
+    'Her satıra bir koşul; title, guest (herhangi bir konuğun adresi ya da adı), organizer ya da description üzerinde: = eşit, != eşit değil, ~= içerir. Boş: konuğu olan her toplantı.',
   'routine.whatsappPeople': 'WhatsApp’ta biri yazınca da',
   'routine.whatsappPeopleHint':
     'Her sohbetin yeni mesajları (gruplar ve botlarla sohbetiniz hariç), sohbet birkaç dakika sessiz kalınca sohbetin son mesajlarıyla birlikte ayrı bir çalıştırmaya gelir. Mesajlar 30 gün saklanır (botun bunlarla yaptığı çalıştırmalar ve kartlar konuşmalarda kalır); kodlar, şifreler ve giriş bağlantıları hiç saklanmaz, yalnızca atlandıkları yazılır. Botun hazırladığı cevaplar yalnızca siz onaylayınca gider.',

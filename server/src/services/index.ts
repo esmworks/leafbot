@@ -59,6 +59,7 @@ import { RoutineSuggestionService } from './routine-suggestions';
 import { SkillSuggestionService } from './skill-suggestions';
 import { FollowUpService } from './follow-ups';
 import { MeetingBriefService } from './meeting-briefs';
+import { RoutineCalendarService } from './routine-calendar';
 import { CallService } from './calls';
 import { PushService } from './push';
 import { ReadService } from './reads';
@@ -124,6 +125,7 @@ export class Services {
   readonly skillSuggestions: SkillSuggestionService;
   readonly followUps: FollowUpService;
   readonly meetingBriefs: MeetingBriefService;
+  readonly routineCalendar: RoutineCalendarService;
   readonly calls: CallService;
   readonly meetings: MeetingService;
   readonly push: PushService;
@@ -329,6 +331,7 @@ export class Services {
     this.skillSuggestions = new SkillSuggestionService(ctx, this, engineFor, clock);
     this.followUps = new FollowUpService(ctx, this, engineFor, clock);
     this.meetingBriefs = new MeetingBriefService(ctx, this, clock);
+    this.routineCalendar = new RoutineCalendarService(ctx, this, clock);
     this.checkIns = new CheckInService(ctx, this, clock);
     this.personJobs = new PersonJobService(ctx, this, clock);
     this.turns.onFinished((t, o) => this.checkIns.onTurnFinished(t, o));

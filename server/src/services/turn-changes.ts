@@ -782,6 +782,7 @@ export const ROUTINE_KEYS = [
   'whatsappPeople',
   'tableTrigger',
   'tableFilter',
+  'calendarTrigger',
   'flowLayout',
   'flowNotes',
   'inputs',

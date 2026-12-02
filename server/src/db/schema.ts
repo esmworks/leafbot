@@ -15,7 +15,14 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import type { BotAccess, BotEvaluation, EvaluationAnswer, Schedule, TaughtStep } from '@leafbot/shared';
+import type {
+  BotAccess,
+  BotEvaluation,
+  EvaluationAnswer,
+  RoutineCalendarTrigger,
+  Schedule,
+  TaughtStep,
+} from '@leafbot/shared';
 import { sealedJson, sealedProps, sealedText } from './sealed';
 
 /** The outside text a run can read, as `OUTSIDE_TRIGGERS` in the shared package names it. */
@@ -830,6 +837,8 @@ export const routines = pgTable('routines', {
   tableTrigger: text('table_trigger').references(() => botTables.id, { onDelete: 'set null' }),
   /** Conditions a new row's cells must meet to start it (as the webhook filter, on column names). */
   tableFilter: text('table_filter').notNull().default(''),
+  /** The meetings on the routine's person's calendar that start a run (see `RoutineCalendarTrigger`); null for none. */
+  calendarTrigger: jsonb('calendar_trigger').$type<RoutineCalendarTrigger>(),
   /**
    * The connection a run found signed out. Its scheduled runs are skipped while it stays signed
    * out, since each would only stop at the same sign-in card; the first run after the person signs

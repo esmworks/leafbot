@@ -1072,6 +1072,13 @@
       "when": 1796248576875,
       "tag": "0152_bot_manager_mute_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1796251832062,
+      "tag": "0153_routine_calendar_trigger",
+      "breakpoints": true
     }
   ]
 }

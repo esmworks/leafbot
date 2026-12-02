@@ -201,6 +201,11 @@ export const Form = z.object({
   /** The id of the bot's table whose rows start it; empty for none. */
   tableTrigger: z.string(),
   tableFilter: z.string().max(2000),
+  /** Whether meetings on the calendar start it, and when: empty for no. */
+  calendarWhen: z.enum(['', 'before', 'after']),
+  /** Minutes before a meeting starts or after it ends, as typed. */
+  calendarMinutes: z.string(),
+  calendarFilter: z.string().max(2000),
   /** What must hold before a scheduled run, as the routine has it; null for nothing. */
   condition: z.custom<RoutineCondition | null>(),
   model: z.string().max(200),
@@ -365,6 +370,9 @@ export function fromRoutine(r?: Routine): Form {
     whatsappPeople: r?.whatsappPeople ?? false,
     tableTrigger: r?.tableTrigger ?? '',
     tableFilter: r?.tableFilter ?? '',
+    calendarWhen: r?.calendarTrigger?.when ?? '',
+    calendarMinutes: String(r?.calendarTrigger?.minutes ?? 15),
+    calendarFilter: r?.calendarTrigger?.filter ?? '',
     condition: r?.condition ?? null,
     model: r?.model ?? '',
     inputs: Object.entries(r?.inputs ?? {}).map(([name, value]) => ({ name, value })),
@@ -494,6 +502,13 @@ export function RoutinePage({
         whatsappPeople: f.whatsappPeople,
         tableTrigger: f.tableTrigger || null,
         tableFilter: f.tableFilter.trim(),
+        calendarTrigger: f.calendarWhen
+          ? {
+              when: f.calendarWhen,
+              minutes: Math.min(1440, Math.max(0, Math.round(Number(f.calendarMinutes) || 0))),
+              filter: f.calendarFilter.trim(),
+            }
+          : null,
         condition: f.condition?.checks.length ? f.condition : null,
         model: f.model.trim(),
         flowLayout: layout && keepLayout(layout, ['start', 'prompt', ...f.steps.map((x) => x.id)]),
@@ -793,6 +808,12 @@ export function RoutinePage({
         table={values.tableTrigger}
         onTable={(v) => form.setValue('tableTrigger', v, { shouldDirty: true })}
         filter={form.register('tableFilter')}
+      />
+      <CalendarFields
+        when={values.calendarWhen}
+        onWhen={(v) => form.setValue('calendarWhen', v, { shouldDirty: true })}
+        minutes={form.register('calendarMinutes')}
+        filter={form.register('calendarFilter')}
       />
       <WhatsAppFields
         group={values.whatsappGroup}
@@ -1479,6 +1500,69 @@ function TableFields({
     </>
   );
 }
+
+/**
+ * Meetings on the person's Google Calendar that start the routine, before one starts or after it
+ * ends. Offered once a Google Calendar is connected; a routine already using it keeps showing it.
+ */
+function CalendarFields({
+  when,
+  onWhen,
+  minutes,
+  filter,
+}: {
+  when: '' | 'before' | 'after';
+  onWhen(v: '' | 'before' | 'after'): void;
+  minutes: UseFormRegisterReturn<'calendarMinutes'>;
+  filter: UseFormRegisterReturn<'calendarFilter'>;
+}) {
+  const t = useT();
+  const { data: connections = [] } = useConnections();
+  const has = connections.some(
+    (c) => c.status === 'connected' && c.url.startsWith('https://calendarmcp.googleapis.com/'),
+  );
+  if (!has && !when) return null;
+  return (
+    <>
+      <Field label={t('routine.calendarTrigger')}>
+        <Select
+          value={when || NO_CALENDAR}
+          onValueChange={(v) => onWhen(v === NO_CALENDAR ? '' : (v as 'before' | 'after'))}
+        >
+          <SelectTrigger className="w-full rounded-xl">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_CALENDAR}>{t('routine.calendarNone')}</SelectItem>
+            <SelectItem value="before">{t('routine.calendarBefore')}</SelectItem>
+            <SelectItem value="after">{t('routine.calendarAfter')}</SelectItem>
+          </SelectContent>
+        </Select>
+        <p className="mt-1 text-xs text-muted-foreground">{t('routine.calendarHint')}</p>
+      </Field>
+      {when && (
+        <Field label={t('routine.calendarMinutes')}>
+          <Input {...minutes} type="number" min={0} max={1440} step={1} className="w-32 rounded-xl" />
+        </Field>
+      )}
+      {when && (
+        <Field label={t('routine.calendarFilter')}>
+          <Textarea
+            {...filter}
+            rows={2}
+            placeholder={t('routine.calendarFilterPlaceholder')}
+            className="rounded-xl font-mono text-xs"
+            spellCheck={false}
+          />
+          <p className="mt-1 text-xs text-muted-foreground">{t('routine.calendarFilterHint')}</p>
+        </Field>
+      )}
+    </>
+  );
+}
+
+/** The select's value for "no meetings": a select item cannot have an empty value. */
+const NO_CALENDAR = 'none';
 
 /** The select's value for "no table": a select item cannot have an empty value. */
 const NO_TABLE = 'none';

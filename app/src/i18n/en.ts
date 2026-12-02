@@ -2115,6 +2115,17 @@ export const en: Catalog<MessageKey> = {
   'routine.tableFilterPlaceholder': 'Status=todo',
   'routine.tableFilterHint':
     'One condition per line on a column’s name, written exactly as in the table: = equals, != does not equal, ~= contains. A status column lets you decide when a row is ready. Empty: every row that has something in it.',
+  'routine.calendarTrigger': 'Also around meetings on your calendar',
+  'routine.calendarNone': 'Not around meetings',
+  'routine.calendarBefore': 'Before a meeting starts',
+  'routine.calendarAfter': 'After a meeting ends',
+  'routine.calendarHint':
+    'Runs once for each meeting on your Google Calendar that has a guest and meets the conditions below, with its title, time, guests and description. The meeting text is read as outside text, since guests write it, so the run changes nothing without asking you. Checked every five minutes; a meeting more than half an hour past its moment is skipped.',
+  'routine.calendarMinutes': 'Minutes before the start or after the end',
+  'routine.calendarFilter': 'Which meetings',
+  'routine.calendarFilterPlaceholder': 'title~=customer\nguest~=@acme.example',
+  'routine.calendarFilterHint':
+    'One condition per line on title, guest (any guest’s address or name), organizer or description: = equals, != does not equal, ~= contains. Empty: every meeting with a guest.',
   'routine.whatsappPeople': 'Also when someone writes on WhatsApp',
   'routine.whatsappPeopleHint':
     'Each chat’s new messages (not groups, not your chat with the bots) go to a run of their own a couple of minutes after the chat goes quiet, with the chat’s last messages. Messages are kept 30 days (the runs and cards the bot made from them stay in its conversations); codes, passwords and sign-in links are never kept, only a line saying one was left out. Replies the bot drafts go only after you approve them.',
