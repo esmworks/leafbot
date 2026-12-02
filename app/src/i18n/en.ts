@@ -4535,6 +4535,8 @@ export const en: Catalog<MessageKey> = {
   'tables.type.date': 'date',
   'tables.type.bool': 'yes/no',
   'tables.type.url': 'link',
+  'tables.type.longtext': 'long text',
+  'tables.type.link': 'relation',
   'tables.view': 'View',
   'tables.share': 'Share',
   'tables.shareHint':
@@ -4553,5 +4555,6 @@ export const en: Catalog<MessageKey> = {
   'tables.groupByColumn': 'Group by {column}',
   'tables.noGroup': 'No grouping',
   'tables.noValue': 'Empty',
+  'tables.linkMissing': 'Deleted row',
   'tables.boardHint': 'Drag a card to another lane to change its “{column}”.',
 };

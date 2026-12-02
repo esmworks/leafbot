@@ -19,6 +19,30 @@ import { DREI, KIT_MODULES, KIT_NEEDS, kitName, THREE_ADDONS } from './page-kit-
 export const PAGE_KIT_PATH = '/page-kit';
 
 /** The kit file that brings a module a page imports, however the page writes its name. */
+/** The words leafbot/editor shows, under `page.ui.editor.<word>`. */
+const EDITOR_WORDS = [
+  'placeholder',
+  'text',
+  'h1',
+  'h2',
+  'h3',
+  'bullet',
+  'ordered',
+  'task',
+  'quote',
+  'code',
+  'divider',
+  'bold',
+  'italic',
+  'strike',
+  'inlineCode',
+  'link',
+  'linkPlaceholder',
+  'undo',
+  'redo',
+  'noBlock',
+] as const;
+
 const fileOf = (spec: string): string | undefined => KIT_MODULES[kitName(spec)];
 
 /** The modules a page may import, for the message of a page that imports another. */
@@ -35,6 +59,7 @@ const ALLOWED = [
   'd3',
   'leafbot',
   'leafbot/ui',
+  'leafbot/editor',
 ].join(', ');
 
 interface Kit {
@@ -94,7 +119,7 @@ function helper(theme: 'light' | 'dark' | null): string {
   const set = theme
     ? `document.documentElement.dataset.theme=${JSON.stringify(theme)};`
     : `if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark';`;
-  return `<script>(()=>{${set}let n=0;const w=new Map();const host=window.parent!==window;addEventListener('message',(e)=>{if(e.source!==parent)return;const m=e.data;if(!m||m.jsonrpc!=='2.0'||typeof m.id!=='string'||!w.has(m.id))return;const p=w.get(m.id);w.delete(m.id);if(m.error)p[1](new Error(m.error.message||'Failed'));else p[0](m.result)});const call=(method,params)=>new Promise((ok,no)=>{if(!host)return no(new Error(${JSON.stringify(NO_HOST)}));const id='leafbot:'+ ++n;w.set(id,[ok,no]);parent.postMessage({jsonrpc:'2.0',id,method:'leafbot/'+method,params:params||{}},'*')});const list=(v)=>Array.isArray(v)?v:[v];window.leafbot={theme:document.documentElement.dataset.theme==='dark'?'dark':'light',state:{get:(key)=>call('state.get',{key}),set:(key,value)=>call('state.set',{key,value}),remove:(key)=>call('state.set',{key}),keys:()=>call('state.keys')},data:{tables:()=>call('data.tables'),rows:(table)=>call('data.rows',{table}),add:(table,rows)=>call('data.add',{table,rows:list(rows)}),update:(table,id,values)=>call('data.update',{table,id,values}),remove:(table,ids)=>call('data.remove',{table,ids:list(ids)})},connectors:{list:()=>call('connectors.list'),call:(tool,args)=>call('connectors.call',{tool,args:args||{}})},bot:{tell:(text)=>call('bot.tell',{text:String(text)})}}})()</script>`;
+  return `<script>(()=>{${set}let n=0;const w=new Map();const host=window.parent!==window;addEventListener('message',(e)=>{if(e.source!==parent)return;const m=e.data;if(!m||m.jsonrpc!=='2.0'||typeof m.id!=='string'||!w.has(m.id))return;const p=w.get(m.id);w.delete(m.id);if(m.error)p[1](new Error(m.error.message||'Failed'));else p[0](m.result)});const call=(method,params)=>new Promise((ok,no)=>{if(!host)return no(new Error(${JSON.stringify(NO_HOST)}));const id='leafbot:'+ ++n;w.set(id,[ok,no]);parent.postMessage({jsonrpc:'2.0',id,method:'leafbot/'+method,params:params||{}},'*')});const list=(v)=>Array.isArray(v)?v:[v];window.leafbot={theme:document.documentElement.dataset.theme==='dark'?'dark':'light',state:{get:(key)=>call('state.get',{key}),set:(key,value)=>call('state.set',{key,value}),remove:(key)=>call('state.set',{key}),keys:()=>call('state.keys')},data:{tables:()=>call('data.tables'),define:(table,columns,view)=>call('data.define',view===undefined?{table,columns}:{table,columns,view}),rows:(table)=>call('data.rows',{table}),query:(table,q)=>call('data.query',{...(q||{}),table}),row:(table,id)=>call('data.row',{table,id}),add:(table,rows)=>call('data.add',{table,rows:list(rows)}),update:(table,id,values)=>call('data.update',{table,id,values}),remove:(table,ids)=>call('data.remove',{table,ids:list(ids)})},connectors:{list:()=>call('connectors.list'),call:(tool,args)=>call('connectors.call',{tool,args:args||{}})},bot:{tell:(text)=>call('bot.tell',{text:String(text)})}}})()</script>`;
 }
 
 /** The theme and helper every bot page starts with, before its own markup. */
@@ -161,11 +186,12 @@ export async function jsxPage(source: string, t: T, locale: Locale): Promise<str
       confirm: t('page.ui.confirm'),
       loading: t('page.ui.loading'),
       empty: t('page.ui.empty'),
+      ...Object.fromEntries(EDITOR_WORDS.map((w) => [`editor.${w}`, t(`page.ui.editor.${w}`)])),
     },
   };
   const run = `(()=>{globalThis.__leafbotUi=${scriptText(JSON.stringify(ui))};const K=globalThis.__leafbotKit||{};const R=K.react;const L=window.leafbot;
 const useStored=(key,initial)=>{const[v,setV]=R.useState(initial);const[ready,setReady]=R.useState(false);R.useEffect(()=>{let on=true;L.state.get(key).then((x)=>{if(on){if(x!==undefined&&x!==null)setV(x);setReady(true)}},()=>on&&setReady(true));return()=>{on=false}},[key]);const set=R.useCallback((next)=>{setV((cur)=>{const val=typeof next==='function'?next(cur):next;L.state.set(key,val).catch((e)=>console.error(e));return val})},[key]);return[v,set,ready]};
-const useRows=(table)=>{const[s,setS]=R.useState({rows:[],loading:true,error:null});const load=R.useCallback(()=>L.data.rows(table).then((rows)=>setS({rows,loading:false,error:null}),(e)=>setS({rows:[],loading:false,error:e.message})),[table]);R.useEffect(()=>{load()},[load]);return{...s,reload:load}};
+const useRows=(table,query)=>{const q=query?JSON.stringify(query):'';const[s,setS]=R.useState({rows:[],total:0,titles:{},loading:true,error:null});const load=R.useCallback(()=>(q?L.data.query(table,JSON.parse(q)):L.data.rows(table).then((rows)=>({rows,total:rows.length,titles:{}}))).then((r)=>setS({rows:r.rows,total:r.total,titles:r.titles||{},loading:false,error:null}),(e)=>setS((c)=>({...c,loading:false,error:e.message}))),[table,q]);R.useEffect(()=>{load()},[load]);return{...s,reload:load}};
 const kit={...L,useStored,useRows};
 const name=${String(kitName)};
 const drei=K['@react-three/drei']&&new Proxy(K['@react-three/drei'],{get(t,p){if(typeof p==='string'&&!(p in t)&&/^(?:[A-Z]|use[A-Z])/.test(p))throw new Error(${JSON.stringify(t('page.dreiMissing', { list: DREI.join(', ') }))}.replace('{name}',p));return t[p]}});

@@ -2,7 +2,7 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { translator } from '../src/i18n';
 import { jsxPage } from '../src/page-kit';
-import { DREI, KIT_MODULES, THREE_ADDONS, UI, kitName } from '../src/page-kit-modules';
+import { DREI, EDITOR, KIT_MODULES, THREE_ADDONS, UI, kitName } from '../src/page-kit-modules';
 
 /**
  * Runs a `.jsx` page's own script against a kit of stand-ins, and returns what the page put on
@@ -60,10 +60,18 @@ describe('page kit modules', () => {
     }
   });
 
-  it('botun yönergesi kitteki her drei yardımcısını, three eklentisini ve hazır parçayı adıyla söyler', () => {
+  it('botun yönergesi kitteki her drei yardımcısını, three eklentisini, hazır parçayı, düzenleyiciyi ve tablo yöntemlerini adıyla söyler', () => {
     for (const locale of ['tr', 'en'] as const) {
       const text = translator(locale)('tool.show_page');
-      for (const name of [...DREI, ...THREE_ADDONS, ...UI])
+      for (const name of [
+        ...DREI,
+        ...THREE_ADDONS,
+        ...UI,
+        ...EDITOR,
+        'leafbot/editor',
+        'data.define',
+        'data.query',
+      ])
         expect(text, `${locale}: ${name}`).toContain(name);
     }
   });
@@ -93,7 +101,7 @@ describe('page kit modules', () => {
     expect(page.got).toBe('Button-stand-in');
     expect(page.ui).toMatchObject({
       locale: 'en-US',
-      text: { cancel: 'Cancel', empty: 'Nothing here yet.' },
+      text: { cancel: 'Cancel', empty: 'Nothing here yet.', 'editor.h1': 'Heading 1' },
     });
   }, 60_000);
 });
@@ -142,5 +150,18 @@ describe('leafbot/ui', () => {
     } finally {
       delete (globalThis as { __leafbotUi?: unknown }).__leafbotUi;
     }
+  });
+});
+
+describe('leafbot/editor', () => {
+  it('verdiği adlar botun yönergesindekilerle aynıdır; plainText belgeyi tek satır sözcüğe çevirir', async () => {
+    const mod = (await import(/* @vite-ignore */ '../page-kit/editor.jsx')) as Record<string, unknown> & {
+      plainText: (md: string, max?: number) => string;
+    };
+    expect(Object.keys(mod).sort()).toEqual([...EDITOR].sort());
+    expect(mod.plainText('# Başlık\n\n- [ ] *iş* ve [site](https://a.b)\n\n```\nkod\n```')).toBe(
+      'Başlık iş ve site',
+    );
+    expect(mod.plainText('uzun bir cümle', 6)).toBe('uzun…');
   });
 });

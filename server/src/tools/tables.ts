@@ -1,12 +1,11 @@
 import {
   cellText,
-  cellValue,
-  findColumn,
   MAX_COLUMNS,
   RowValues,
   TableColumn,
   TableName,
   TableView,
+  shortText,
   type BotTable,
   type TableRow,
 } from '@leafbot/shared';
@@ -74,15 +73,35 @@ export function tableTools(opts: {
     return t('tool.tableReadOnly', { table: r.x.name, bot: r.owner ?? '' });
   };
   const columnsLine = (x: BotTable) =>
-    x.columns.map((c) => `${c.name} (${t(`tool.tableType.${c.type}`)})`).join(', ');
+    x.columns
+      .map((c) => `${c.name} (${t(`tool.tableType.${c.type}`)}${c.type === 'link' ? ` → ${c.table}` : ''})`)
+      .join(', ');
   /** What a row is called in the list of a turn's changes: its table and its first cell. */
   const rowLabel = (x: BotTable, r: TableRow) => {
     const first = x.columns[0];
     return `${x.name}: ${first ? cellText(r.values[first.name], yes, no) || r.id : r.id}`;
   };
-  const rowLine = (x: BotTable, r: TableRow) =>
+  /**
+   * A row as a line: a relation by the name of the row it points at, with its id; a long text cut
+   * short unless `whole`.
+   */
+  const rowLine = (
+    x: BotTable,
+    r: TableRow,
+    titles: Record<string, Record<string, string>> = {},
+    whole = false,
+  ) =>
     `- [${r.id}] ${x.columns
-      .map((c) => `${c.name}: ${cellText(r.values[c.name], yes, no) || '—'}`)
+      .map((c) => {
+        const v = r.values[c.name];
+        if (c.type === 'link' && typeof v === 'string') {
+          const title = titles[c.name]?.[v];
+          return `${c.name}: ${title ? `${title} [${v}]` : `[${v}]`}`;
+        }
+        const text = cellText(v, yes, no);
+        if (c.type === 'longtext' && text && whole) return `${c.name}:\n${text}\n`;
+        return `${c.name}: ${(c.type === 'longtext' ? shortText(text) : text) || '—'}`;
+      })
       .join(' · ')}`;
 
   const tools = [
@@ -129,42 +148,33 @@ export function tableTools(opts: {
         table: z.string(),
         where: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
         search: z.string().max(200).optional(),
+        sort: z.string().max(60).optional(),
+        desc: z.boolean().optional(),
         offset: z.number().int().min(0).optional(),
         limit: z.number().int().min(1).max(PAGE).optional(),
+        id: z.string().max(100).optional(),
       },
       async (a) => {
         const got = await table(a.table);
         if (typeof got === 'string') return got;
         const x = got.x;
-        let rows = await s.tables.rows(x.id);
-        for (const [name, wanted] of Object.entries(a.where ?? {})) {
-          const column = findColumn(x.columns, name);
-          if (!column)
-            return t('error.tableNoColumn', {
-              column: name,
-              columns: x.columns.map((c) => c.name).join(', '),
-            });
-          // "evet", "1.250,5" or a date match as they would be written into the column.
-          const fit = cellValue(column.type, wanted);
-          const key = cellText(fit.ok ? fit.value : wanted).toLocaleLowerCase('tr');
-          rows = rows.filter((r) => cellText(r.values[column.name]).toLocaleLowerCase('tr') === key);
+        if (a.id) {
+          const row = await s.tables.rowById(x.id, a.id);
+          if (!row) return t('tool.tableNoRows', { table: x.name });
+          return rowLine(x, row, await s.tables.linkTitles(x, [row]), true);
         }
-        const search = a.search?.trim().toLocaleLowerCase('tr');
-        if (search) {
-          // As stored or in words, so "evet" finds a yes as "true" does.
-          rows = rows.filter((r) =>
-            Object.values(r.values).some((v) =>
-              [cellText(v), cellText(v, yes, no)].some((x) => x.toLocaleLowerCase('tr').includes(search)),
-            ),
-          );
-        }
-        if (!rows.length) return t('tool.tableNoRows', { table: x.name });
         const offset = a.offset ?? 0;
-        const page = rows.slice(offset, offset + (a.limit ?? 50));
-        const more = rows.length - offset - page.length;
+        const { rows: page, total } = await s.tables.query(
+          x,
+          { where: a.where, search: a.search, sort: a.sort, desc: a.desc, offset, limit: a.limit ?? 50 },
+          { yes, no },
+        );
+        if (!total) return t('tool.tableNoRows', { table: x.name });
+        const more = total - offset - page.length;
+        const titles = await s.tables.linkTitles(x, page);
         return [
-          t('tool.tableRowsHeader', { table: x.name, shown: page.length, total: rows.length }),
-          ...page.map((r) => rowLine(x, r)),
+          t('tool.tableRowsHeader', { table: x.name, shown: page.length, total }),
+          ...page.map((r) => rowLine(x, r, titles)),
           ...(more > 0 ? [t('tool.tableMore', { count: more, offset: offset + page.length })] : []),
         ].join('\n');
       },

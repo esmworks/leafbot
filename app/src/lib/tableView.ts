@@ -1,4 +1,4 @@
-import { cellText, type CellValue, type TableColumn, type TableRow } from '@leafbot/shared';
+import { cellText, shortText, type CellValue, type TableColumn, type TableRow } from '@leafbot/shared';
 
 /** Rows the table window draws at once; a search narrows a longer table. */
 export const SHOWN_ROWS = 300;
@@ -23,9 +23,13 @@ export function filterRows(
   );
 }
 
+/** What the rows link columns point at are called, by column name and row id. */
+export type LinkTitles = Record<string, ReadonlyMap<string, string>>;
+
 /**
  * A cell as the person reads it: numbers in their language's digits, a date as written, yes or
- * no in words, empty as nothing.
+ * no in words, a document by its first words, a relation by the name of the row it points at
+ * (`missing` when that row is gone), empty as nothing.
  */
 export function cellLabel(
   value: CellValue | undefined,
@@ -33,9 +37,13 @@ export function cellLabel(
   number: Intl.NumberFormat,
   yes: string,
   no: string,
+  links?: { titles: LinkTitles; missing: string },
 ) {
   if (value === null || value === undefined) return '';
   if (column.type === 'number' && typeof value === 'number') return number.format(value);
+  if (column.type === 'longtext' && typeof value === 'string') return shortText(value, 120);
+  if (column.type === 'link' && typeof value === 'string')
+    return links ? (links.titles[column.name]?.get(value) ?? links.missing) : value;
   return cellText(value, yes, no);
 }
 

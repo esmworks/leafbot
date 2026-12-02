@@ -3,9 +3,12 @@ import {
   cellValue,
   DEFAULT_TABLE_VIEW,
   findColumn,
+  MAX_CELL,
   MAX_COLUMNS,
+  MAX_LONG,
   MAX_ROWS,
   MAX_TABLES,
+  rowTitle,
   type BotTable,
   type CellValue,
   type RowValues,
@@ -192,8 +195,29 @@ export class TableService {
   ): Promise<{ table: BotTable; added: string[] }> {
     const unique: TableColumn[] = [];
     for (const c of columns)
-      if (!findColumn(unique, c.name)) unique.push({ name: c.name.trim(), type: c.type });
+      if (!findColumn(unique, c.name))
+        unique.push(
+          c.type === 'link'
+            ? { name: c.name.trim(), type: c.type, table: c.table }
+            : { name: c.name.trim(), type: c.type },
+        );
     const { found: existing, names } = await this.find(botId, name);
+    // A link points at one of the bot's tables by its name as written there, or at the table itself.
+    for (const c of unique) {
+      if (c.type !== 'link') continue;
+      const want = (c.table ?? '').trim().toLocaleLowerCase('tr');
+      const target =
+        want === name.trim().toLocaleLowerCase('tr')
+          ? (existing?.name ?? name.trim())
+          : names.find((n) => n.toLocaleLowerCase('tr') === want);
+      if (!target)
+        throw new HttpError(400, 'error.tableLinkTarget', {
+          column: c.name,
+          table: c.table ?? '',
+          tables: names.join(', ') || '—',
+        });
+      c.table = target;
+    }
     if (existing) {
       const added = unique.filter((c) => !findColumn(existing.columns, c.name));
       if (!added.length) return { table: existing, added: [] };
@@ -252,6 +276,114 @@ export class TableService {
   }
 
   /**
+   * Rows that match: `where` as cells equal to values written as they would be into the column
+   * ("evet", "1.250,5"), `search` as text in any cell (`yes`/`no` the words a yes or no reads as),
+   * sorted by a column with empty cells last, then a page of them and how many matched.
+   */
+  async query(
+    table: BotTable,
+    q: {
+      where?: Record<string, string | number | boolean | null>;
+      search?: string;
+      sort?: string;
+      desc?: boolean;
+      offset?: number;
+      limit?: number;
+    },
+    words: { yes: string; no: string } = { yes: 'true', no: 'false' },
+  ): Promise<{ rows: TableRow[]; total: number }> {
+    let rows = await this.rows(table.id);
+    for (const [name, wanted] of Object.entries(q.where ?? {})) {
+      const column = this.column(table, name);
+      const fit = cellValue(column.type, wanted);
+      const key = cellText(fit.ok ? fit.value : wanted).toLocaleLowerCase('tr');
+      rows = rows.filter((r) => cellText(r.values[column.name]).toLocaleLowerCase('tr') === key);
+    }
+    const search = q.search?.trim().toLocaleLowerCase('tr');
+    if (search) {
+      // As stored or in words, so "evet" finds a yes as "true" does.
+      rows = rows.filter((r) =>
+        Object.values(r.values).some((v) =>
+          [cellText(v), cellText(v, words.yes, words.no)].some((x) =>
+            x.toLocaleLowerCase('tr').includes(search),
+          ),
+        ),
+      );
+    }
+    if (q.sort) {
+      const column = this.column(table, q.sort);
+      const dir = q.desc ? -1 : 1;
+      const collator = new Intl.Collator('tr', { numeric: true, sensitivity: 'base' });
+      rows = [...rows].sort((a, b) => {
+        const x = a.values[column.name];
+        const y = b.values[column.name];
+        const xe = x === null || x === undefined || x === '';
+        const ye = y === null || y === undefined || y === '';
+        if (xe || ye) return xe === ye ? 0 : xe ? 1 : -1;
+        if (typeof x === 'number' && typeof y === 'number') return (x - y) * dir;
+        if (typeof x === 'boolean' && typeof y === 'boolean') return (Number(x) - Number(y)) * dir;
+        return collator.compare(String(x), String(y)) * dir;
+      });
+    }
+    const offset = q.offset ?? 0;
+    const page = q.limit === undefined ? rows.slice(offset) : rows.slice(offset, offset + q.limit);
+    return { rows: page, total: rows.length };
+  }
+
+  private column(table: BotTable, name: string): TableColumn {
+    const column = findColumn(table.columns, name);
+    if (!column)
+      throw new HttpError(400, 'error.tableNoColumn', {
+        column: name,
+        columns: table.columns.map((c) => c.name).join(', '),
+      });
+    return column;
+  }
+
+  /** The table a link column points at; null once that table is gone. */
+  private async linked(table: BotTable, column: TableColumn): Promise<BotTable | null> {
+    if (column.type !== 'link' || !column.table) return null;
+    if (column.table === table.name) return table;
+    return (await this.find(table.botId, column.table)).found ?? null;
+  }
+
+  /**
+   * What the rows these rows point at are called, by link column and row id, for showing a link
+   * as a name. A row no longer there is left out.
+   */
+  async linkTitles(
+    table: BotTable,
+    rows: readonly TableRow[],
+  ): Promise<Record<string, Record<string, string>>> {
+    const out: Record<string, Record<string, string>> = {};
+    for (const column of table.columns) {
+      if (column.type !== 'link') continue;
+      const ids = new Set(
+        rows.map((r) => r.values[column.name]).filter((v): v is string => typeof v === 'string'),
+      );
+      if (!ids.size) continue;
+      const target = await this.linked(table, column);
+      if (!target) continue;
+      const titles: Record<string, string> = {};
+      for (const r of await this.rows(target.id))
+        if (ids.has(r.id)) titles[r.id] = rowTitle(target.columns, r);
+      out[column.name] = titles;
+    }
+    return out;
+  }
+
+  /** A link to a row that is not in its table stops the write, as a value that does not fit does. */
+  private async checkLinks(table: BotTable, values: Record<string, CellValue>) {
+    for (const column of table.columns) {
+      const id = values[column.name];
+      if (column.type !== 'link' || typeof id !== 'string') continue;
+      const target = await this.linked(table, column);
+      if (!target || !(await this.rowById(target.id, id)))
+        throw new HttpError(400, 'table.badLink', { column: column.name });
+    }
+  }
+
+  /**
    * Values checked against the table's columns: names matched ignoring case, each value made to
    * fit its type. An unknown column or a value that does not fit stops the whole write.
    */
@@ -265,7 +397,11 @@ export class TableService {
           columns: table.columns.map((c) => c.name).join(', '),
         });
       const v = cellValue(column.type, raw);
-      if (!v.ok) throw new HttpError(400, v.problem, { column: column.name });
+      if (!v.ok)
+        throw new HttpError(400, v.problem, {
+          column: column.name,
+          max: column.type === 'longtext' ? MAX_LONG : MAX_CELL,
+        });
       out[column.name] = v.value;
     }
     return out;
@@ -277,6 +413,7 @@ export class TableService {
     if (table.rowCount + list.length > MAX_ROWS) throw new HttpError(400, 'error.tableRows');
     const checked = list.map((v) => this.check(table, v));
     if (!checked.length) return [];
+    for (const values of checked) await this.checkLinks(table, values);
     // Rows written together keep their order: each a moment after the one before.
     const now = Date.now();
     const rows = await this.ctx.db
@@ -312,10 +449,12 @@ export class TableService {
       .where(and(eq(schema.botTableRows.id, rowId), eq(schema.botTableRows.tableId, tableId)))
       .limit(1);
     if (!current) throw notFound('tableRow');
+    const changed = this.check(table, values);
+    await this.checkLinks(table, changed);
     const [row] = await this.ctx.db
       .update(schema.botTableRows)
       .set({
-        values: { ...current.values, ...this.check(table, values) },
+        values: { ...current.values, ...changed },
         writtenBy: by !== null && current.writtenBy === by ? by : null,
         updatedAt: new Date(),
       })
