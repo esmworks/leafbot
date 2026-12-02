@@ -31,6 +31,7 @@ import {
   hostProofMessage,
   ICE_RESTART_FEATURE,
   PUBLIC_FRAMES_FEATURE,
+  WEBSITE_FRAMES_FEATURE,
   RtAssembler,
   FRAME,
   MAX_FRAME_PAYLOAD,
@@ -347,7 +348,7 @@ class TunnelSession {
         features: [
           ...(this.opts.features ?? SERVER_FEATURES),
           ...(this.opts.iceRestart ? [ICE_RESTART_FEATURE] : []),
-          ...(this.opts.publicFrames ? [PUBLIC_FRAMES_FEATURE] : []),
+          ...(this.opts.publicFrames ? [PUBLIC_FRAMES_FEATURE, WEBSITE_FRAMES_FEATURE] : []),
         ],
       });
       send(this.ctl, { t: 'challenge', nonce: this.nonce });
