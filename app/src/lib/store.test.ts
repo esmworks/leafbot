@@ -134,7 +134,7 @@ describe('yan sohbet', () => {
   });
   it('açık botun sohbetini yanda açar ve kapatır', () => {
     useUi.getState().openSideThread('t2');
-    expect(useUi.getState().sideThread).toEqual({ botId: 'b1', threadId: 't2' });
+    expect(useUi.getState().sideThread).toEqual({ botId: 'b1', threadId: 't2', chatId: null });
     useUi.getState().openSideThread(null);
     expect(useUi.getState().sideThread).toBeNull();
   });
@@ -147,10 +147,21 @@ describe('yan sohbet', () => {
     useUi.getState().openSideThread('t3', 't5');
     expect(useUi.getState().threadId).toBe('t5');
   });
+  it('başka bota gidip dönünce sohbet tutulan konuşmayı, yan panel yandakini gösterir', () => {
+    useUi.getState().openSideThread('t2', 't1');
+    useUi.getState().selectBot('b2');
+    expect(useUi.getState().threadId).toBeNull();
+    useUi.getState().selectBot('b1');
+    expect(useUi.getState().threadId).toBe('t1');
+    useUi.getState().openChat('b2');
+    useUi.getState().openChat('b1');
+    expect(useUi.getState().threadId).toBe('t1');
+    expect(useUi.getState().sideThread).toMatchObject({ threadId: 't2' });
+  });
   it('yandaki sohbet ana sohbette açılınca yandan kalkar, başkası açılınca kalır', () => {
     useUi.getState().openSideThread('t2');
     useUi.getState().selectThread('t3');
-    expect(useUi.getState().sideThread).toEqual({ botId: 'b1', threadId: 't2' });
+    expect(useUi.getState().sideThread).toEqual({ botId: 'b1', threadId: 't2', chatId: 't3' });
     useUi.getState().selectThread('t2');
     expect(useUi.getState().threadId).toBe('t2');
     expect(useUi.getState().sideThread).toBeNull();

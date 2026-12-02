@@ -103,6 +103,21 @@ export interface StreamPiece {
   at?: number;
 }
 
+/**
+ * A conversation shown beside a bot's chat, and the one the chat itself shows with it (`chatId`):
+ * left without a choice, the chat would show the bot's latest conversation, which writing beside it
+ * makes the side one. Null `chatId`: the chat's own choice, the latest.
+ */
+export interface SideThread {
+  botId: string;
+  threadId: string;
+  chatId: string | null;
+}
+
+/** The conversation a bot's chat opens to: the one held beside a side conversation, else its latest. */
+const chatFor = (botId: string, side: SideThread | null) =>
+  side?.botId === botId ? (side.chatId ?? null) : null;
+
 export interface UiState {
   authed: boolean | null;
   connection: Connection;
@@ -117,7 +132,7 @@ export interface UiState {
    * Another conversation of a bot, shown beside its chat while that bot is open; kept for the next
    * visit to the bot.
    */
-  sideThread: { botId: string; threadId: string } | null;
+  sideThread: SideThread | null;
   /** The bot panel over the chat, on screens too narrow to show it beside. */
   panelSheet: boolean;
   /** On a phone, whether the list of bots or the chosen bot's chat fills the screen. */
@@ -280,7 +295,7 @@ const saved = (() => {
       threadId?: string | null;
       roomId?: string | null;
       panelOpen?: boolean;
-      sideThread?: { botId: string; threadId: string } | null;
+      sideThread?: SideThread | null;
       sidebarWidth?: number;
       computerFloat?: boolean;
     };
@@ -355,7 +370,7 @@ export const useUi = create<UiState>((set, get) => ({
     if (!get().leavePage()) return;
     set(
       botId
-        ? { botId, threadId: null, roomId: null, findOpen: false, apps: null }
+        ? { botId, threadId: chatFor(botId, get().sideThread), roomId: null, findOpen: false, apps: null }
         : {
             botId,
             threadId: null,
@@ -370,7 +385,7 @@ export const useUi = create<UiState>((set, get) => ({
     if (!get().leavePage()) return;
     set({
       botId,
-      threadId: null,
+      threadId: chatFor(botId, get().sideThread),
       roomId: null,
       phonePane: 'chat',
       panelSheet: false,
@@ -385,7 +400,11 @@ export const useUi = create<UiState>((set, get) => ({
     // Going back to the main conversation is tidying up (a thread archived, a bot cleared), often
     // with no one asking; only opening a conversation takes the place of a page over the chat.
     // A conversation is shown in one place at a time: the chat takes it from beside.
-    const side = threadId && get().sideThread?.threadId === threadId ? { sideThread: null } : {};
+    const was = get().sideThread;
+    const side =
+      threadId && was?.botId === get().botId
+        ? { sideThread: was.threadId === threadId ? null : { ...was, chatId: threadId } }
+        : {};
     set(
       threadId
         ? { threadId, roomId: null, apps: null, boardOpen: false, ...side }
@@ -394,11 +413,11 @@ export const useUi = create<UiState>((set, get) => ({
   },
   openSideThread: (threadId, shownId) => {
     const s = get();
-    const side = threadId && s.botId ? { botId: s.botId, threadId } : null;
     // Without a choice the chat shows the bot's latest conversation, and writing beside it would
     // make that one the latest: the chat is held to the one it shows.
-    const hold = side && !s.threadId && shownId && shownId !== threadId ? { threadId: shownId } : {};
-    set({ sideThread: side, ...hold });
+    const chatId = s.threadId ?? (shownId && shownId !== threadId ? shownId : null);
+    if (!threadId || !s.botId) return set({ sideThread: null });
+    set({ sideThread: { botId: s.botId, threadId, chatId }, threadId: chatId });
   },
   openRoom: (roomId) => {
     if (!roomId) return set({ roomId });

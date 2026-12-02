@@ -209,11 +209,17 @@ export function Chat({ bot }: { bot: Bot }) {
             threadId={threadId}
             thread={thread}
             readUntil={readUntil}
-            away={inMain ? <AwayCards botId={bot.id} mainId={threadId} threads={threads} /> : undefined}
+            away={
+              inMain ? (
+                <AwayCards botId={bot.id} mainId={threadId} threads={threads} sideId={sideId} />
+              ) : undefined
+            }
             elsewhere={
               <>
                 {/* The main chat shows those cards themselves, at its end. */}
-                {!inMain && <WaitingElsewhere threadId={threadId} threads={threads} waiting={waiting} />}
+                {!inMain && (
+                  <WaitingElsewhere threadId={threadId} threads={threads} waiting={waiting} sideId={sideId} />
+                )}
                 <ReplyElsewhere
                   bot={bot}
                   open={thread ?? { id: threadId }}
@@ -383,17 +389,20 @@ function WaitingElsewhere({
   threadId,
   threads,
   waiting,
+  sideId,
 }: {
   threadId: string;
   threads: Thread[];
   waiting: Map<string, number>;
+  /** The conversation beside the chat shows its own cards. */
+  sideId: string | null;
 }) {
   const t = useT();
   const selectThread = useUi((s) => s.selectThread);
   const openRoom = useUi((s) => s.openRoom);
   const { data: rooms = [] } = useRooms();
   const name = useThreadName();
-  const others = [...waiting].filter(([id]) => id !== threadId);
+  const others = [...waiting].filter(([id]) => id !== threadId && id !== sideId);
   if (!others.length) return null;
   const count = others.reduce((n, [, c]) => n + c, 0);
   const [firstId] = others[0]!;
@@ -425,7 +434,18 @@ function WaitingElsewhere({
  * In the bot's main chat, the cards waiting in its other conversations (a ticket's, a routine's), at
  * its end: the person answers them here as well as there, and the work goes on where it was asked.
  */
-function AwayCards({ botId, mainId, threads }: { botId: string; mainId: string; threads: Thread[] }) {
+function AwayCards({
+  botId,
+  mainId,
+  threads,
+  sideId,
+}: {
+  botId: string;
+  mainId: string;
+  threads: Thread[];
+  /** The conversation beside the chat shows its own cards. */
+  sideId: string | null;
+}) {
   const t = useT();
   const { data: approvals } = useApprovals();
   const { data: bots = [] } = useBots();
@@ -437,7 +457,12 @@ function AwayCards({ botId, mainId, threads }: { botId: string; mainId: string; 
   const away = (approvals ?? [])
     .filter((a) => {
       const place = cardPlace(a);
-      return a.status === 'pending' && place.botId === botId && place.threadId !== mainId;
+      return (
+        a.status === 'pending' &&
+        place.botId === botId &&
+        place.threadId !== mainId &&
+        place.threadId !== sideId
+      );
     })
     // Oldest first, as they were asked.
     .reverse();
@@ -572,8 +597,12 @@ function Header({
     onError: (e) => toast.error((e as Error).message),
   });
   // Any conversation but the two in sight opens beside the chat, while two fit.
+  // An archived one is not shown beside: opening it is bringing it back, in the chat.
   const onSide = sideFits
-    ? (id: string) => (id === shownId || id === sideId ? undefined : (to: string) => openBeside(to, shownId))
+    ? (th: Thread) =>
+        th.id === shownId || th.id === sideId || th.archivedAt
+          ? undefined
+          : (to: string) => openBeside(to, shownId)
     : undefined;
   // Archived and snoozed conversations are listed apart, unless a card waits in one.
   const now = useMinuteClock();
@@ -910,7 +939,7 @@ function ThreadGroup({
   waiting: Map<string, number>;
   onPick(id: string): void;
   /** Whether a conversation may open beside the chat, and how; none when two do not fit. */
-  onSide?: (id: string) => ((id: string) => void) | undefined;
+  onSide?: (th: Thread) => ((id: string) => void) | undefined;
   icon?: React.ReactNode;
 }) {
   const t = useT();
@@ -925,7 +954,7 @@ function ThreadGroup({
       <DropdownMenuLabel className="text-xs text-muted-foreground">{label}</DropdownMenuLabel>
       {shown.map((th) => {
         const cards = waiting.get(th.id);
-        const beside = onSide?.(th.id);
+        const beside = onSide?.(th);
         return (
           <DropdownMenuItem
             key={th.id}
