@@ -12,6 +12,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { AppsPage } from '@/features/Discover';
 import { ComputerDialog } from '@/features/Computer';
 import { Chat } from '@/features/Chat';
+import { MeetingLibraryDialog } from '@/features/Meetings';
 import { RoomDialog, RoomView } from '@/features/Rooms';
 import { Login } from '@/features/Login';
 import { RightPanel } from '@/features/RightPanel';
@@ -435,6 +436,7 @@ function Workspace() {
           </div>
         </main>
         <RoomDialog />
+        <MeetingLibraryDialog />
         <ComputerDialog />
         {previewMounted && <FilePreview />}
         <SearchDialog />

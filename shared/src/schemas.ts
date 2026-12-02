@@ -1025,6 +1025,56 @@ export const MeetingSave = z.object({
 });
 export type MeetingSave = z.infer<typeof MeetingSave>;
 
+/** The most meetings one question across the library reads. */
+export const MAX_ASK_MEETINGS = 20;
+
+/** A folder of one person's meetings, with how many it holds. */
+export const MeetingFolder = z.object({ id: Id, name: z.string(), count: z.number().int() });
+export type MeetingFolder = z.infer<typeof MeetingFolder>;
+
+export const MeetingFolderInput = z.object({ name: z.string().trim().min(1).max(80) });
+export type MeetingFolderInput = z.infer<typeof MeetingFolderInput>;
+
+/** A saved meeting as the library lists it: enough to find it, not the whole minutes. */
+export const LibraryMeeting = z.object({
+  id: Id,
+  roomId: Id,
+  roomTitle: z.string(),
+  title: z.string(),
+  summary: z.string(),
+  startedAt: z.string(),
+  /** The folders of the person asking that it sits in. */
+  folderIds: z.array(Id),
+});
+export type LibraryMeeting = z.infer<typeof LibraryMeeting>;
+
+export const MeetingLibrary = z.object({
+  folders: z.array(MeetingFolder),
+  meetings: z.array(LibraryMeeting),
+});
+export type MeetingLibrary = z.infer<typeof MeetingLibrary>;
+
+/** The folders one meeting sits in, as the person chooses them. */
+export const MeetingFoldersSet = z.object({ folderIds: z.array(Id).max(100) });
+export type MeetingFoldersSet = z.infer<typeof MeetingFoldersSet>;
+
+/** A question across meetings: those of a folder, or those named (at most `MAX_ASK_MEETINGS`). */
+export const MeetingAsk = z.object({
+  question: z.string().trim().min(1).max(2000),
+  folderId: Id.optional(),
+  meetingIds: z.array(Id).max(MAX_ASK_MEETINGS).optional(),
+});
+export type MeetingAsk = z.infer<typeof MeetingAsk>;
+
+export const MeetingAskAnswer = z.object({
+  answer: z.string(),
+  /** The meetings the answer was read from, newest first. */
+  used: z.array(z.object({ id: Id, title: z.string(), roomTitle: z.string(), startedAt: z.string() })),
+  /** How many more matched but were left out for the limits on how much is read. */
+  left: z.number().int(),
+});
+export type MeetingAskAnswer = z.infer<typeof MeetingAskAnswer>;
+
 /** A conversation of the person with several bots. Its id is also its thread's id. */
 /** A member bot of a room as everyone in it sees it: its name and look, nothing more. */
 export const RoomFace = z.object({

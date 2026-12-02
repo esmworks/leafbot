@@ -395,6 +395,13 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'POST /api/rooms/:id/meetings/:meetingId/retry': write(),
   'POST /api/rooms/:id/meetings/:meetingId/save': write(),
   'DELETE /api/rooms/:id/meetings/:meetingId': write(),
+  // The meeting library is the person's own: the service shows only the meetings of rooms they may see.
+  'GET /api/meeting-library': 'self',
+  'POST /api/meeting-library/folders': 'self',
+  'PATCH /api/meeting-library/folders/:id': 'self',
+  'DELETE /api/meeting-library/folders/:id': 'self',
+  'PUT /api/meeting-library/meetings/:id/folders': 'self',
+  'POST /api/meeting-library/ask': 'self',
   'GET /api/jobs/:id': read('job'),
   // Stopping one request is for whoever may stop the conversation it came from, not its target's.
   'POST /api/jobs/:id/stop': read('jobFrom'),

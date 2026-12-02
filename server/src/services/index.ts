@@ -51,6 +51,7 @@ import { MailDraftService } from './mail-drafts';
 import { JobService } from './jobs';
 import { MemoryService } from './memory';
 import { MemoryFlagService } from './memory-flags';
+import { MeetingLibraryService } from './meeting-library';
 import { MeetingService } from './meetings';
 import { MemoryReviewService } from './memory-review';
 import { MemoryTidyService } from './memory-tidy';
@@ -129,6 +130,7 @@ export class Services {
   readonly routineCalendar: RoutineCalendarService;
   readonly calls: CallService;
   readonly meetings: MeetingService;
+  readonly meetingLibrary: MeetingLibraryService;
   readonly push: PushService;
   /** How far each person has read each bot, the same on all their devices. */
   readonly reads: ReadService;
@@ -342,6 +344,7 @@ export class Services {
     this.turns.onFinished((t, o) => this.followUps.onTurnFinished(t, o));
     this.meetings = new MeetingService(ctx, this, engineFor, clock);
     this.turns.onFinished((t) => this.meetings.onTurnFinished(t));
+    this.meetingLibrary = new MeetingLibraryService(ctx, this, engineFor);
     this.telegram = new TelegramChannels(ctx, this, this.vault);
     this.whatsapp = new WhatsAppChannel(ctx, this, this.vault);
     this.turns.onFinished((t, o) => this.whatsapp.onTurnFinished(t, o));

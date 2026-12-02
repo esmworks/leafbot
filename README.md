@@ -76,7 +76,8 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   ask a second person too, a bot's turn can be taken back with what it changed listed first, and trip-wires stop a
   turn when text the bot read (a page, a mail, another bot) shows signs of steering it.
 - **Meeting minutes** — a room asks whether a talk is a meeting, writes its minutes when it ends, and once you approve
-  them each bot you pick keeps the decisions and its own tasks in memory.
+  them each bot you pick keeps the decisions and its own tasks in memory. The meeting library keeps saved minutes in
+  folders of your own, searches them, and answers a question across a folder, naming the meeting each point came from.
 - **Memory and routines** — bots keep notes across chats on their own, without asking (or work without memory), and
   look through their past conversations. Once a week each set of notes that changed is tidied: notes that repeat are
   merged and, of two that disagree, the newer one or the one the person wrote stays; a note taken from a page is read

@@ -94,6 +94,9 @@ import {
   RoomPeopleChange,
   RoomSend,
   MeetingAnswer,
+  MeetingAsk,
+  MeetingFolderInput,
+  MeetingFoldersSet,
   MeetingSave,
   RoomUpdate,
   SendMessage,
@@ -2746,6 +2749,40 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     await s.meetings.remove(id, meetingId);
     return { ok: true };
   });
+
+  // The person's library of saved meetings: their own folders, a search, and one question across a
+  // folder. The service keeps each person to the meetings of the rooms they may see.
+  const FolderParams = z.object({ id: z.string().min(1).max(64) });
+  app.get('/api/meeting-library', async (req) => {
+    const { q, folder } = z
+      .object({ q: z.string().max(200).optional(), folder: z.string().min(1).max(64).optional() })
+      .parse(req.query);
+    return s.meetingLibrary.library(me(req), q, folder);
+  });
+  app.post('/api/meeting-library/folders', async (req) =>
+    s.meetingLibrary.create(me(req), MeetingFolderInput.parse(req.body).name),
+  );
+  app.patch('/api/meeting-library/folders/:id', async (req) =>
+    s.meetingLibrary.rename(
+      me(req),
+      FolderParams.parse(req.params).id,
+      MeetingFolderInput.parse(req.body).name,
+    ),
+  );
+  app.delete('/api/meeting-library/folders/:id', async (req) => {
+    await s.meetingLibrary.remove(me(req), FolderParams.parse(req.params).id);
+    return { ok: true };
+  });
+  app.put('/api/meeting-library/meetings/:id/folders', async (req) => ({
+    folderIds: await s.meetingLibrary.setFolders(
+      me(req),
+      FolderParams.parse(req.params).id,
+      MeetingFoldersSet.parse(req.body).folderIds,
+    ),
+  }));
+  app.post('/api/meeting-library/ask', async (req) =>
+    s.meetingLibrary.ask(me(req), MeetingAsk.parse(req.body)),
+  );
 
   // Bot-to-bot exchange behind a marker line: that one request, not the pair's whole history.
   app.get('/api/jobs/:id', async (req) => {

@@ -60,6 +60,10 @@ import type {
   Room,
   Meeting,
   MeetingAnswer,
+  MeetingAsk,
+  MeetingAskAnswer,
+  MeetingFolder,
+  MeetingLibrary,
   MeetingSave,
   RoomCreate,
   RoomUpdate,
@@ -607,6 +611,21 @@ export function endpoints(send: Transport, base = '') {
       http.post<Meeting>(`/api/rooms/${roomId}/meetings/${id}/save`, body),
     deleteMeeting: (roomId: string, id: string) =>
       http.del<{ ok: true }>(`/api/rooms/${roomId}/meetings/${id}`),
+    meetingLibrary: (q = '', folder?: string) =>
+      http.get<MeetingLibrary>(
+        `/api/meeting-library?${new URLSearchParams({ ...(q && { q }), ...(folder && { folder }) })}`,
+      ),
+    createMeetingFolder: (name: string) => http.post<MeetingFolder>('/api/meeting-library/folders', { name }),
+    renameMeetingFolder: (id: string, name: string) =>
+      http.patch<MeetingFolder>(`/api/meeting-library/folders/${encodeURIComponent(id)}`, { name }),
+    deleteMeetingFolder: (id: string) =>
+      http.del<{ ok: true }>(`/api/meeting-library/folders/${encodeURIComponent(id)}`),
+    setMeetingFolders: (meetingId: string, folderIds: string[]) =>
+      http.put<{ folderIds: string[] }>(
+        `/api/meeting-library/meetings/${encodeURIComponent(meetingId)}/folders`,
+        { folderIds },
+      ),
+    askMeetings: (body: MeetingAsk) => http.post<MeetingAskAnswer>('/api/meeting-library/ask', body),
     thread: (id: string) => http.get<Thread>(`/api/threads/${id}`),
     deleteThread: (id: string) => http.del<{ ok: true }>(`/api/threads/${id}`),
     resetThread: (id: string) => http.post<{ ok: true }>(`/api/threads/${id}/reset`),

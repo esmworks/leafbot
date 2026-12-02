@@ -351,6 +351,40 @@ export const meetings = pgTable(
   (t) => [index('meetings_room_idx').on(t.roomId, t.createdAt)],
 );
 
+/**
+ * A folder one person keeps their meetings in. It belongs to them alone: the meetings in it stay
+ * the rooms' own, so deleting a folder only forgets the grouping.
+ */
+export const meetingFolders = pgTable(
+  'meeting_folders',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    createdAt: created(),
+  },
+  (t) => [index('meeting_folders_user_idx').on(t.userId)],
+);
+
+/** Which meetings sit in which folder; a meeting may sit in several. */
+export const meetingFolderItems = pgTable(
+  'meeting_folder_items',
+  {
+    folderId: text('folder_id')
+      .notNull()
+      .references(() => meetingFolders.id, { onDelete: 'cascade' }),
+    meetingId: text('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.folderId, t.meetingId] }),
+    index('meeting_folder_items_meeting_idx').on(t.meetingId),
+  ],
+);
+
 export const roomMembers = pgTable(
   'room_members',
   {
