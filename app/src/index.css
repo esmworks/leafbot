@@ -327,6 +327,10 @@
 .prose-chat ol {
   @apply my-1 list-decimal pl-5;
 }
+/* A quote (`> text`) is set off by a bar at its start, so it reads as quoted, not as plain text. */
+.prose-chat blockquote {
+  @apply my-2 border-s-[3px] border-current/30 ps-3 opacity-80;
+}
 .prose-chat a {
   @apply underline underline-offset-2;
 }

@@ -1,5 +1,5 @@
 /**
- * Shift+Enter inside a Markdown list item: the next line starts with the next marker (`- `, `* `
+ * Shift+Enter inside a Markdown list item or quote: the next line starts with the next marker (`- `, `* `
  * or the next number). On an empty item the marker is removed instead, which ends the list.
  * Null when the caret is not at the end of a list item, so the key does what it always does.
  */
@@ -9,6 +9,13 @@ export function continueList(text: string, caret: number): { text: string; caret
   const lineEnd = end === -1 ? text.length : end;
   if (caret !== lineEnd) return null;
   const line = text.slice(start, lineEnd);
+  // A quoted line (`> text`) goes on as a quote; an empty one ends it.
+  const q = /^(\s*)((?:>\s?)+)(.*)$/.exec(line);
+  if (q) {
+    if (!q[3]!.trim()) return { text: text.slice(0, start) + text.slice(lineEnd), caret: start };
+    const insert = `\n${q[1]}${q[2]!.trimEnd()} `;
+    return { text: text.slice(0, caret) + insert + text.slice(caret), caret: caret + insert.length };
+  }
   const m = /^(\s*)([-*]|(\d+)\.)( +)(.*)$/.exec(line);
   if (!m) return null;
   const [, indent, marker, num, gap, rest] = m;

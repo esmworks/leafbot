@@ -235,6 +235,14 @@ describe('leftover bold', () => {
     expect(html).toContain('href="voice.mp3"');
   });
 
+  it('renders a line starting with "> " as a quote, also with line breaks kept', () => {
+    const html = renderToStaticMarkup(<Markdown text={'> alıntı\n> ikinci satır\n\nsonra'} breaks />);
+    expect(html).toContain('<blockquote>');
+    expect(html).toContain('alıntı');
+    expect(html).toContain('</blockquote>');
+    expect(html.indexOf('sonra')).toBeGreaterThan(html.indexOf('</blockquote>'));
+  });
+
   it('shows no player for media outside the bot folders or without a file context', () => {
     // A web link asks the server what the page is, which needs the app's query client.
     const files = renderToStaticMarkup(

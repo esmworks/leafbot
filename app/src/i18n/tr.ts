@@ -1323,6 +1323,7 @@ export const tr = {
   'emoji.group.symbols': 'Semboller',
   'emoji.group.flags': 'Bayraklar',
   'chat.skillPick': 'Beceriler',
+  'chat.emojiPick': 'Emoji',
   'chat.removeFile': '{name} dosyasını kaldır',
   'chat.dropFiles': 'Dosyaları buraya bırakın',
   'chat.imageLink': 'Görseli yeni sekmede aç',

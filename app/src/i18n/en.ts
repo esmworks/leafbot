@@ -1362,6 +1362,7 @@ export const en: Catalog<MessageKey> = {
   'emoji.group.symbols': 'Symbols',
   'emoji.group.flags': 'Flags',
   'chat.skillPick': 'Skills',
+  'chat.emojiPick': 'Emoji',
   'chat.removeFile': 'Remove {name}',
   'chat.dropFiles': 'Drop files here',
   'chat.imageLink': 'Open the image in a new tab',

@@ -110,6 +110,8 @@ import { continueList } from '@/lib/listContinue';
 import { keyAction, useSendKey } from '@/lib/sendKey';
 import { pickSkill, skillQuery } from '@/lib/skillTag';
 import { goalCommand, slashMatches, slashQuery, type SlashCommand } from '@/lib/slash';
+import { arrowAt, emojiQuery, pickEmoji } from '@/lib/composeText';
+import { loadEmojis, noteRecentEmoji, searchEmojis, type Emoji } from '@/lib/emoji';
 import { editAsTyped } from '@/lib/undoableEdit';
 import { useHoldReload } from '@/lib/update';
 import { holdsFor, isOffline, retryOutbox, useOutbox } from '@/lib/outbox';
@@ -1600,6 +1602,32 @@ function Composer({
   }, [tag, allSkills, bot.id]);
   const skillMenu = !skillsClosed && skillOptions.length > 0;
 
+  // Typing `:` and a few letters lists the emoji of that name; the data loads with the first `:`.
+  const [emojiList, setEmojiList] = useState<Emoji[] | null>(null);
+  const emojiTag = caret === null ? null : emojiQuery(text, caret);
+  useEffect(() => {
+    if (!emojiTag || emojiList) return;
+    let live = true;
+    void loadEmojis().then((list) => live && setEmojiList(list));
+    return () => {
+      live = false;
+    };
+  }, [emojiTag, emojiList]);
+  const emojiOptions = useMemo(
+    () => (emojiTag && emojiList ? searchEmojis(emojiList, emojiTag.query).slice(0, 8) : []),
+    [emojiTag, emojiList],
+  );
+  const emojiMenu = !skillsClosed && emojiOptions.length > 0;
+  const chooseEmoji = (emoji: string) => {
+    const el = ref.current;
+    if (!el || caret === null) return;
+    const next = pickEmoji(text, caret, emoji);
+    if (!next) return;
+    noteRecentEmoji(emoji);
+    editAsTyped(el, next.text, next.caret);
+    setCaret(next.caret);
+  };
+
   // A text of just `/` and letters lists what the box can do itself, without asking the bot.
   const { panelBeside } = useLayout();
   const exportConversation = useExportConversation(bot);
@@ -1954,6 +1982,35 @@ function Composer({
           </div>
         </div>
       )}
+      {emojiMenu && !slashMenu && !skillMenu && (
+        <div className="relative mx-auto max-w-(--chat-width)">
+          <div
+            role="listbox"
+            aria-label={t('chat.emojiPick')}
+            className="absolute bottom-1 start-0 z-20 w-full max-w-sm overflow-hidden rounded-2xl border bg-popover p-1 text-popover-foreground shadow-lg"
+          >
+            {emojiOptions.map((o, i) => (
+              <button
+                key={o.emoji}
+                type="button"
+                role="option"
+                aria-selected={i === skillPick % emojiOptions.length}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  chooseEmoji(o.emoji);
+                }}
+                className={cn(
+                  'flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-start text-sm',
+                  i === skillPick % emojiOptions.length && 'bg-accent text-accent-foreground',
+                )}
+              >
+                <span className="w-6 shrink-0 text-center text-lg leading-none">{o.emoji}</span>
+                <span className="min-w-0 truncate">{o.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -2041,8 +2098,14 @@ function Composer({
             rows={1}
             value={text}
             onChange={(e) => {
-              setText(e.target.value);
-              noteCaret(e.target);
+              const el = e.target;
+              setText(el.value);
+              // `->` becomes an arrow as it is typed; ⌘Z / Ctrl+Z gives the two characters back.
+              const typed = (e.nativeEvent as InputEvent).inputType === 'insertText';
+              const arrow =
+                typed && el.selectionStart === el.selectionEnd ? arrowAt(el.value, el.selectionStart) : null;
+              if (arrow) editAsTyped(el, arrow.text, arrow.caret);
+              noteCaret(el);
               setSkillPick(0);
               setSkillsClosed(false);
             }}
@@ -2064,6 +2127,24 @@ function Composer({
               }
             }}
             onKeyDown={(e) => {
+              if (emojiMenu && !slashMenu && !skillMenu && !e.nativeEvent.isComposing) {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  const n = emojiOptions.length;
+                  setSkillPick((p) => (p + (e.key === 'ArrowDown' ? 1 : n - 1)) % n);
+                  return;
+                }
+                if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+                  e.preventDefault();
+                  chooseEmoji(emojiOptions[skillPick % emojiOptions.length]!.emoji);
+                  return;
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setSkillsClosed(true);
+                  return;
+                }
+              }
               if (slashMenu && !e.nativeEvent.isComposing) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                   e.preventDefault();

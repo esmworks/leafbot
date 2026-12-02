@@ -15,6 +15,13 @@ describe('liste sürdürme', () => {
     expect(continueList('-süt', 4)).toBeNull();
   });
 
+  it('alıntı satırı alıntı olarak sürer; boş alıntı satırı alıntıyı bitirir', () => {
+    expect(continueList('> bir', 5)).toEqual({ text: '> bir\n> ', caret: 8 });
+    expect(continueList('x\n>> iç', 7)).toEqual({ text: 'x\n>> iç\n>> ', caret: 11 });
+    expect(continueList('> bir\n> ', 8)).toEqual({ text: '> bir\n', caret: 6 });
+    expect(continueList('> bir', 3)).toBeNull();
+  });
+
   it('araya giren numaralı maddeden sonra alttakileri yeniden numaralar', () => {
     const text = '1. bir\n2. iki\n   - alt\n3. üç\n\nson 4. değil';
     const next = continueList(text, 6)!;
