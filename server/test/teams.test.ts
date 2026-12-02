@@ -551,7 +551,7 @@ describe('Teams channel', () => {
     await linkAyse();
     const conv = '19:kanal@thread.tacv2;messageid=1700000000000';
     const team = '19:ekip@thread.tacv2';
-    ms.members.set(team, [
+    ms.members.set('19:kanal@thread.tacv2', [
       { id: '29:ayse', name: 'Ayşe S.' },
       { id: '29:mert', name: 'Mert Kaya' },
     ]);
@@ -577,8 +577,8 @@ describe('Teams channel', () => {
         { type: 'mention', text: '<at>Ayşe S.</at>', mentioned: { id: '29:ayse', name: 'Ayşe S.' } },
       ]),
     );
-    // Who is in a channel is asked of its team.
-    expect(ms.memberReads).toEqual([team]);
+    // Who is in a channel is asked of the channel, which may have fewer people than its team.
+    expect(ms.memberReads).toEqual(['19:kanal@thread.tacv2']);
     expect(ms.texts(conv).some((p) => String(p.body.text ?? '').includes('bağlı değil'))).toBe(false);
     const turn = await t.services.ctx.db.query.turns.findFirst();
     expect(turn).toMatchObject({ guest: false, userId: ayse.id });
@@ -641,7 +641,9 @@ describe('Teams channel', () => {
         .set({ permissionMode: 'auto' })
         .where(eq(schema.bots.id, bot.id));
       await linkAyse();
-      ms.members.set(team, [ayseM, mertM]);
+      ms.members.set(chan, [ayseM, mertM]);
+      // The team has more people than the channel: only the channel's own count.
+      ms.members.set(team, [ayseM, mertM, { id: '29:zeki', name: 'Zeki' }]);
       return bot;
     };
     /** A new post in the channel (its own thread's root is itself), or a reply under `root`. */
@@ -709,12 +711,12 @@ describe('Teams channel', () => {
       expect(await runsOf(bot.id)).toBe(before + 1);
 
       // The person has left the team: what is said there no longer reaches their routine.
-      ms.members.set(team, [mertM]);
+      ms.members.set(chan, [mertM]);
       (t.services.teams as unknown as { people: Map<string, unknown> }).people.clear();
       await post('29:mert', 'api down again', { id: '1700000000100' });
       await t.services.turns.idle();
       expect(await runsOf(bot.id)).toBe(before + 1);
-      ms.members.set(team, [ayseM, mertM]);
+      ms.members.set(chan, [ayseM, mertM]);
 
       // Someone who may no longer sign in does not run it either.
       await t.services.ctx.db

@@ -559,7 +559,10 @@ export class TeamsChannel {
     return bound ? { id: followedPlace(bound.conversationId), name: bound.name } : null;
   }
 
-  /** Who is in a team or group chat, kept a while; `fresh` asks Teams again. */
+  /**
+   * Who is in a channel or group chat, kept a while; `fresh` asks Teams again. Asked by the place's
+   * own conversation, not its team: a private or shared channel has fewer people than the team.
+   */
   private async membersOf(row: Row, serviceUrl: string, of: string, fresh = false): Promise<TeamsMember[]> {
     const key = `${serviceUrl}|${of}`;
     const kept = this.people.get(key);
@@ -603,9 +606,7 @@ export class TeamsChannel {
       .orderBy(desc(schema.teamsThreads.createdAt));
     const known = bindings.find((b) => followedPlace(b.conversationId) === place);
     if (!known) return { result: 'noPlace' };
-    const members = await this.membersOf(row, known.serviceUrl, known.teamId ?? place, opts.fresh).catch(
-      () => null,
-    );
+    const members = await this.membersOf(row, known.serviceUrl, place, opts.fresh).catch(() => null);
     if (!members?.some((m) => m.id === linked.teamsUserId)) return { result: 'no' };
     return { result: 'yes', name: bindings.find((b) => b.name)?.name ?? '' };
   }
@@ -627,7 +628,7 @@ export class TeamsChannel {
       .limit(1);
     const linked = who && (await this.person(who.teamsUserId));
     if (!linked) return false;
-    const members = await this.membersOf(row, e.serviceUrl, e.teamId ?? e.place);
+    const members = await this.membersOf(row, e.serviceUrl, e.place);
     return members.some((m) => m.id === linked.teamsUserId);
   }
 
@@ -696,7 +697,7 @@ export class TeamsChannel {
   private async mentioning(row: Row, group: Binding, text: string, asker?: TeamsMember) {
     let people: TeamsMember[] = [];
     if (text.includes('@')) {
-      const of = group.teamId ?? group.conversationId;
+      const of = followedPlace(group.conversationId);
       const kept = this.people.get(`${group.serviceUrl}|${of}`);
       people = await this.membersOf(row, group.serviceUrl, of).catch(() => kept?.list ?? []);
     }
