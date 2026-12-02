@@ -1625,7 +1625,6 @@ export const vi: Partial<Catalog<MessageKey>> = {
   'routine.everyMinutes': 'Cứ mấy phút một lần',
   'routine.dayOfMonth': 'Ngày trong tháng',
   'bot.new': 'Bot mới',
-  'bot.starters': 'Bắt đầu từ bot có sẵn',
   'bot.settingsTitle': 'Cài đặt {name}',
   'bot.discardConfirm': 'Bỏ các thay đổi bạn chưa lưu?',
   'bot.archived': 'Đã lưu trữ bot',

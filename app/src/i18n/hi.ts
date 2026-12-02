@@ -1621,7 +1621,6 @@ export const hi: Partial<Catalog<MessageKey>> = {
   'routine.everyMinutes': 'हर कितने मिनट में',
   'routine.dayOfMonth': 'महीने का दिन',
   'bot.new': 'नया बॉट',
-  'bot.starters': 'तैयार बॉट से शुरू करें',
   'bot.settingsTitle': '{name} की सेटिंग्स',
   'bot.discardConfirm': 'जो बदलाव आपने सहेजे नहीं हैं उन्हें छोड़ दें?',
   'bot.archived': 'बॉट संग्रहीत हुआ',

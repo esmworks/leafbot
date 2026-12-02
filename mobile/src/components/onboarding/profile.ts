@@ -37,6 +37,8 @@ export function suggestedStarters(helpWith: readonly ProfileHelp[]): StarterId[]
 /** The bot to create for a starter, written in the current language. */
 export function starterBot(id: StarterId, t: T) {
   return {
+    // The server adds what the starter brings (its skills, its routines switched off).
+    starter: id,
     name: t(`starter.${id}.name`),
     description: t(`starter.${id}.description`),
     instructions: t(`starter.${id}.instructions`),

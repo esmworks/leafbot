@@ -1622,7 +1622,6 @@ export const id: Partial<Catalog<MessageKey>> = {
   'routine.everyMinutes': 'Setiap berapa menit',
   'routine.dayOfMonth': 'Tanggal dalam bulan',
   'bot.new': 'Bot baru',
-  'bot.starters': 'Mulai dari bot siap pakai',
   'bot.settingsTitle': 'Pengaturan {name}',
   'bot.discardConfirm': 'Buang perubahan yang belum Anda simpan?',
   'bot.archived': 'Bot diarsipkan',

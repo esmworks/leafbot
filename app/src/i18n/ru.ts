@@ -1742,7 +1742,6 @@ export const ru: Partial<Catalog<MessageKey>> = {
   'routine.everyMinutes': 'Каждые сколько минут',
   'routine.dayOfMonth': 'День месяца',
   'bot.new': 'Новый бот',
-  'bot.starters': 'Начать с готового бота',
   'bot.settingsTitle': 'Настройки {name}',
   'bot.discardConfirm': 'Сбросить несохранённые изменения?',
   'bot.archived': 'Бот в архиве',

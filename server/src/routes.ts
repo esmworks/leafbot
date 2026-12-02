@@ -164,6 +164,7 @@ import {
   type LibraryFile,
   TicketUpdate,
   skillSlug,
+  StarterIdSchema,
 } from '@leafbot/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteShorthandOptions } from 'fastify';
 import { ACP_COMMANDS, builtInOf, onPath, shellPath } from './engine/acp';
@@ -1033,7 +1034,16 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     await checkAgent(req, body.engine, body.model);
     checkProjectDir(req, body.projectDir);
     await s.access.checkPlace(me(req), body.groupId, me(req).userId, true);
+    // A bot made from a ready-made one gets what that brings. An older app sends no starter, one
+    // this server does not know brings nothing, and the bot is made all the same when a part of
+    // what it brings cannot be set up.
+    const starter = StarterIdSchema.safeParse((req.body as { starter?: unknown } | null)?.starter).data;
     const bot = await s.bots.create(body, me(req).userId);
+    if (starter) {
+      await s.starterKits
+        .install(bot.id, starter, me(req).userId)
+        .catch((err) => console.warn(`Starter ${starter} for bot ${bot.id} was not set up: ${String(err)}`));
+    }
     return leveled(req, bot.instructionsUrl ? await s.instructionDocs.check(bot.id) : bot);
   });
   // The desktop app's setup bot, which installs Leaf Bot on this computer, a server or a panel over
@@ -1813,6 +1823,15 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     s.plugins.install(PluginInstall.parse(req.body), me(req).userId),
   );
   app.get('/api/skills', async () => s.skills.list());
+  // The skills the ready-made bots bring, to read and add one by one, and their routines' words.
+  app.get('/api/starter-catalog', async () => s.starterKits.catalog());
+  app.post('/api/starter-catalog/skills/:name', async (req) => {
+    const { name } = z.object({ name: z.string().max(64) }).parse(req.params);
+    const { botIds } = z.object({ botIds: z.array(z.string()).max(500).default([]) }).parse(req.body ?? {});
+    // Turning a skill on for a bot changes the bot.
+    for (const botId of botIds) await s.access.requireBot(me(req), botId, 'edit');
+    return s.starterKits.addSkill(name, botIds, me(req).userId);
+  });
   app.post('/api/skills', async (req) => {
     const body = SkillCreate.parse(req.body);
     // Turning a skill on for a bot changes the bot.

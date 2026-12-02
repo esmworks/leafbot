@@ -56,7 +56,6 @@ import { askBeforeLeavingPage, useUi, type BotPreset, type UiState } from '@/lib
 import { cn } from '@/lib/utils';
 import { MODE_LABEL } from './RightPanel';
 import { InstructionsDocStatus } from './InstructionsDoc';
-import { availableStarters, starterBot, type StarterId } from './onboarding/profile';
 import { MissingApps } from './MissingApps';
 import { AccountPicker, BackupAccounts } from './AccountPicker';
 import { EvaluationEditor, evaluationToSave, NO_EVALUATION } from './BotEvaluation';
@@ -310,8 +309,11 @@ function BotForm({
   // A new bot starts on the AI picked in the settings; Claude when none was picked.
   const form = useForm<Form>({
     resolver: zodResolver(Form),
-    defaultValues: { ...initial(bot, newBotEngine(settings)), ...preset },
+    defaultValues: { ...initial(bot, newBotEngine(settings)), ...presetFields(preset) },
   });
+  // The ready-made bot a new one is made from, when it was opened from one: it brings its skills
+  // and routines whatever the person changes here.
+  const starter = bot ? null : (preset?.starter ?? null);
   const v = useWatch({ control: form.control }) as Form;
   const efforts = useModelEfforts(v);
   const effortOptions: readonly Effort[] = efforts ?? EFFORTS;
@@ -329,33 +331,6 @@ function BotForm({
   const err = form.formState.errors;
   // A bot made for a folder shows where the folder is set.
   const [advanced, setAdvanced] = useState(!!preset?.projectDir);
-  const { data: bots = [] } = useBots();
-  // Offered once, when the dialog opens: a bot made meanwhile does not reshuffle the choices.
-  const [starters] = useState(() =>
-    bot
-      ? []
-      : availableStarters(
-          t,
-          bots.map((b) => b.name),
-        ),
-  );
-  const starterOn = (id: StarterId) => {
-    const s = starterBot(id, t);
-    return (
-      v.name === s.name &&
-      v.description === s.description &&
-      v.instructions === s.instructions &&
-      v.avatar === s.avatar &&
-      v.color === s.color
-    );
-  };
-  /** Fills the form from a starter; choosing the chosen one again empties it. */
-  const pickStarter = (id: StarterId) => {
-    const fill = starterOn(id) ? initial() : starterBot(id, t);
-    for (const k of ['name', 'description', 'instructions', 'avatar', 'color'] as const) {
-      form.setValue(k, fill[k], { shouldDirty: true, shouldValidate: !!err[k] });
-    }
-  };
 
   const save = useMutation({
     mutationFn: async (f: Form) => {
@@ -409,7 +384,7 @@ function BotForm({
           evaluation: evaluationToSave(f.evaluation),
         }),
       };
-      return bot ? api.updateBot(bot.id, body) : api.createBot(body);
+      return bot ? api.updateBot(bot.id, body) : api.createBot({ ...body, ...(starter && { starter }) });
     },
     onSuccess: (saved) => {
       // Put the bot in the cache first so selecting it does not fall back to another bot.
@@ -480,35 +455,6 @@ function BotForm({
       <div className="scroll-thin relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto max-w-2xl space-y-5 px-4 py-6 sm:px-6">
           {readOnly && <p className="rounded-2xl bg-secondary/60 px-4 py-3 text-sm">{t('share.readOnly')}</p>}
-          {starters.length > 0 && (
-            <section aria-labelledby="bot-starters">
-              <h3 id="bot-starters" className="mb-2 text-sm font-medium">
-                {t('bot.starters')}
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {starters.map((id) => {
-                  const s = starterBot(id, t);
-                  const on = starterOn(id);
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={on}
-                      title={s.description}
-                      onClick={() => pickStarter(id)}
-                      className={cn(
-                        'inline-flex items-center gap-2 rounded-xl border py-1.5 pe-3 ps-1.5 text-sm transition-colors hover:bg-accent',
-                        on && 'border-[var(--brand)]/60 bg-[var(--brand)]/10 hover:bg-[var(--brand)]/15',
-                      )}
-                    >
-                      <BotAvatar avatar={s.avatar} color={s.color} seed={id} size={24} />
-                      {s.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          )}
           <AvatarEditor
             avatar={v.avatar}
             color={v.color}
@@ -1330,4 +1276,10 @@ function ColorRow({ color, onColor }: { color: string; onColor(c: string): void 
       ))}
     </div>
   );
+}
+
+/** A preset's fields as the form takes them; the starter it names is kept apart. */
+function presetFields(preset: BotPreset | undefined): Omit<BotPreset, 'starter'> {
+  const { starter: _starter, ...fields } = preset ?? {};
+  return fields;
 }
