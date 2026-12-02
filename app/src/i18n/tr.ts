@@ -1168,6 +1168,7 @@ export const tr = {
   'card.chartPlot': 'Grafik olarak göster',
   'card.less': 'Azalt',
   'card.more': 'Artır',
+  'card.now': 'Şimdi',
   'offer.declined': 'Geri çevirdin',
   'chat.quote': 'Alıntıla',
   'chat.pastedName': 'yapistirilan-metin.txt',

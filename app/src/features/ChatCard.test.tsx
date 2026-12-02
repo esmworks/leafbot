@@ -163,4 +163,44 @@ describe('ChatCard', () => {
     expect(screen.getByRole('columnheader', { name: 'Kayıt' })).toBeTruthy();
     expect(screen.getByRole('cell', { name: 'Sal' })).toBeTruthy();
   });
+  it('opens an event of a timeline on the card when its block is pressed, sending nothing', () => {
+    draw(
+      drawn({
+        type: 'Timeline',
+        events: [
+          { label: 'Dişçi', start: '09:00', end: '10:00' },
+          {
+            label: 'Q4 gözden geçirme',
+            start: '14:00',
+            end: '15:30',
+            caption: 'Priya ile',
+            detail: '12 slayt',
+          },
+        ],
+      }),
+    );
+    expect(screen.queryByText('12 slayt')).toBeNull();
+    const block = screen.getByRole('button', { name: '14:00–15:30 Q4 gözden geçirme' });
+    fireEvent.click(block);
+    expect(block.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('12 slayt')).toBeTruthy();
+    expect(screen.getByText('14:00–15:30 · Priya ile')).toBeTruthy();
+    expect(answerCard).not.toHaveBeenCalled();
+  });
+
+  it('adds up the number fields as they change', () => {
+    draw(
+      drawn({
+        type: 'Card',
+        children: [
+          { type: 'Input', name: 'a', inputType: 'number', defaultValue: '10', placeholder: 'A' },
+          { type: 'Input', name: 'b', inputType: 'number', placeholder: 'B' },
+          { type: 'Total', label: 'Toplam', of: ['a', 'b'], unit: 'sa' },
+        ],
+      }),
+    );
+    expect(screen.getByText(/^10\s+sa$/)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText('B'), { target: { value: '2.5' } });
+    expect(screen.getByText(/^12[.,]5\s+sa$/)).toBeTruthy();
+  });
 });

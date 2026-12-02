@@ -34,6 +34,7 @@ import { dayAllowed, monthGrid, monthOf, shiftMonth } from '@/lib/calendar';
 import { useApi } from '@/lib/server';
 import { useColors, type Colors } from '@/lib/theme';
 import { CardChart, CardProgress, CardStat } from './CardChart';
+import { CardTimeline, CardTotal } from './CardTimeline';
 
 /** ChatKit's icon names drawn with the phone's icon set; the nearest one where it has none. */
 const ICONS: Record<string, IconName> = {
@@ -529,6 +530,10 @@ function Part({ node, ctx }: { node: CardNode; ctx: Ctx }): ReactNode {
       return <CardStat node={node} icon={ICONS[str(node.icon)]} c={c} bare={ctx.bare === node.id} />;
     case 'Progress':
       return <CardProgress node={node} c={c} />;
+    case 'Timeline':
+      return <CardTimeline node={node} c={c} />;
+    case 'Total':
+      return <CardTotal node={node} values={ctx.values} c={c} />;
     default:
       return <Field node={node} ctx={ctx} />;
   }

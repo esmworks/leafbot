@@ -1205,6 +1205,7 @@ export const en: Catalog<MessageKey> = {
   'card.chartPlot': 'Show as a chart',
   'card.less': 'Decrease',
   'card.more': 'Increase',
+  'card.now': 'Now',
   'offer.declined': 'You turned it down',
   'chat.pastedName': 'pasted-text.txt',
   'chat.pastedAsFile': {

@@ -41,6 +41,7 @@ export * from './phone';
 export * from './chrome';
 export * from './card';
 export * from './card-chart';
+export * from './card-timeline';
 export * from './dashboards';
 export * from './routine-health';
 export * from './routine-health-text';
