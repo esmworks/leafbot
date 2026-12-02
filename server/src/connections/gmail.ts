@@ -1,6 +1,12 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { MAX_BUFFERED_FILE_BYTES, type MailOriginal, type MailSender } from '@leafbot/shared';
+import {
+  MAX_BUFFERED_FILE_BYTES,
+  type MailDraft,
+  type MailDraftEdit,
+  type MailOriginal,
+  type MailSender,
+} from '@leafbot/shared';
 import { hardBounces, type HardBounce } from '../services/bounces';
 import type { StoredConnectionTool } from '../db/schema';
 import { fetchSignedIn, type ClientTarget } from './client';
@@ -37,7 +43,7 @@ import type { MailingContext } from '../services/mail-suppressions';
  * scopes, which let the Gmail API do what these tools do; this server adds each missing tool
  * under the server's own name and input where it has one, and runs it through that API. Once the
  * server lists a tool itself, the added one goes and the server's is used, except for the tools
- * that send mail (see `SENT_HERE`).
+ * that send mail or save a draft (see `RUN_HERE`).
  */
 const GMAIL_MCP_HOST = 'gmailmcp.googleapis.com';
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
@@ -169,6 +175,28 @@ export const GmailUpdateDraftInput = z
     attachments: attachments.optional(),
   })
   .strict();
+
+/**
+ * What `create_draft` takes. Everything may be left out: a draft is where the person finishes a
+ * mail, so one whose recipient or subject is not known yet is still worth keeping.
+ */
+export const GmailCreateDraftInput = z
+  .object({
+    to: recipients.optional(),
+    cc: recipients.optional(),
+    bcc: recipients.optional(),
+    subject: oneLine(998).optional(),
+    body: text.optional(),
+    htmlBody: text.optional(),
+    attachments: attachments.optional(),
+    replyThreadId: gmailId.optional(),
+    replyToMessageId: gmailId.optional(),
+  })
+  .strict()
+  .refine(
+    (m) => !(m.replyThreadId && m.replyToMessageId),
+    'give replyThreadId or replyToMessageId, not both',
+  );
 
 const DraftIdInput = z.object({ draftId: gmailId }).strict();
 const LabelIdInput = z.object({ labelId: gmailId }).strict();
@@ -519,6 +547,38 @@ function senderFor(
   return { ...(!alias.isDefault && { from: alias.address }), signature: alias.signature };
 }
 
+/**
+ * Where a new mail or draft goes in an existing conversation: its thread, the reply headers and a
+ * matching subject, which a mail app needs together to thread it. Nothing when neither is named.
+ */
+async function inConversation(
+  gmail: Gmail,
+  m: { replyToMessageId?: string; replyThreadId?: string; subject?: string },
+): Promise<{ threadId?: string; headers: { inReplyTo?: string; references?: string }; subject?: string }> {
+  if (m.replyToMessageId) {
+    const original = await step('reading the mail it answers', () =>
+      gmail.message(m.replyToMessageId!, 'metadata'),
+    );
+    return {
+      threadId: original.threadId,
+      headers: threading(original.payload),
+      subject: m.subject ?? replySubject(oneLineOf(headerOf(original.payload, 'Subject'))),
+    };
+  }
+  if (m.replyThreadId) {
+    const thread = await step('reading the conversation', () =>
+      gmail.get<{ id?: string; messages?: GmailMessage[] }>(`/threads/${m.replyThreadId}?format=metadata`),
+    );
+    const last = thread.messages?.at(-1);
+    return {
+      threadId: thread.id ?? m.replyThreadId,
+      headers: threading(last?.payload),
+      subject: m.subject ?? replySubject(oneLineOf(headerOf(last?.payload, 'Subject'))),
+    };
+  }
+  return { headers: {}, subject: m.subject };
+}
+
 const sendMessage: Run = async (gmail, args, ctx) => {
   const m = parse(GmailSendInput, args);
   if (m.draftId) {
@@ -536,26 +596,7 @@ const sendMessage: Run = async (gmail, args, ctx) => {
   }
   const files = filesOf(m.attachments);
   checkSize(files);
-  let threadId: string | undefined;
-  let headers: { inReplyTo?: string; references?: string } = {};
-  let subject = m.subject;
-  // A mail in a conversation needs the thread, the reply headers and a matching subject together.
-  if (m.replyToMessageId) {
-    const original = await step('reading the mail it answers', () =>
-      gmail.message(m.replyToMessageId!, 'metadata'),
-    );
-    threadId = original.threadId;
-    headers = threading(original.payload);
-    subject ??= replySubject(oneLineOf(headerOf(original.payload, 'Subject')));
-  } else if (m.replyThreadId) {
-    const thread = await step('reading the conversation', () =>
-      gmail.get<{ id?: string; messages?: GmailMessage[] }>(`/threads/${m.replyThreadId}?format=metadata`),
-    );
-    const last = thread.messages?.at(-1);
-    threadId = thread.id ?? m.replyThreadId;
-    headers = threading(last?.payload);
-    subject ??= replySubject(oneLineOf(headerOf(last?.payload, 'Subject')));
-  }
+  const { threadId, headers, subject } = await inConversation(gmail, m);
   let body: { text?: string; html?: string } = { text: m.body, html: m.htmlBody };
   let sender: { from?: string; signature: string } = { signature: '' };
   if (m.includeSignature || m.from) {
@@ -693,68 +734,294 @@ const forward: Run = async (gmail, args) => {
   return { sent: true, id: sent.id ?? null, threadId: sent.threadId ?? null, originalMessageId: m.messageId };
 };
 
-const updateDraft: Run = async (gmail, args) => {
-  const m = parse(GmailUpdateDraftInput, args);
-  const draft = await step('reading the draft', () =>
-    gmail.get<{ id?: string; message?: GmailMessage }>(`/drafts/${m.draftId}?format=full`),
-  );
-  const p = draft.message?.payload;
-  const was = readParts(p);
-  const given = (list: string[] | undefined) => (list?.length ? list : undefined);
+type DraftRow = { id?: string; message?: GmailMessage };
+
+const readDraft = (gmail: Gmail, draftId: string) =>
+  step('reading the draft', () => gmail.get<DraftRow>(`/drafts/${draftId}?format=full`));
+
+/** The draft's files, fetched whole: a draft is saved anew as one mail, and files left out are lost. */
+async function draftFiles(gmail: Gmail, draft: DraftRow): Promise<MailFile[]> {
+  const files: MailFile[] = [];
+  const messageId = draft.message?.id;
+  if (!messageId) return files;
+  for (const f of readParts(draft.message?.payload).files) {
+    files.push(
+      await step(`reading the file ${f.filename ?? 'with no name'}`, () => gmail.file(messageId, f)),
+    );
+  }
+  return files;
+}
+
+/** What a saved draft changes. A field left out keeps what the draft has. */
+interface DraftChange {
+  to?: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject?: string;
+  text?: string;
+  html?: string;
+  files?: MailFile[];
+}
+
+/** The mail a draft becomes with `change`: its own sender and reply headers stay, so a reply stays one. */
+function draftMail(
+  p: GmailPart | undefined,
+  was: ReturnType<typeof readParts>,
+  change: DraftChange,
+  files: MailFile[],
+): Mail {
+  const from = addressesIn(headerOf(p, 'From'))[0];
+  const inReplyTo = messageIds(headerOf(p, 'In-Reply-To'))[0];
   // A body given alone replaces both versions, as the server's own tool does.
   const body =
-    m.body !== undefined || m.htmlBody !== undefined
-      ? { text: m.body, html: m.htmlBody }
+    change.text !== undefined || change.html !== undefined
+      ? { text: change.text, html: change.html }
       : { text: was.text, html: was.html };
-  let files: MailFile[];
-  if (m.attachments) {
-    files = filesOf(m.attachments);
-  } else {
-    // Files the draft has stay: dropping them because the bot did not repeat them would lose them.
-    files = [];
-    const messageId = draft.message?.id;
-    for (const f of was.files) {
-      if (!messageId) break;
-      files.push(
-        await step(`reading the file ${f.filename ?? 'with no name'}`, () => gmail.file(messageId, f)),
-      );
-    }
-  }
-  checkSize(files);
-  const raw = mime({
+  return {
     // A draft written from one of the account's aliases keeps going from it.
-    ...(addressesIn(headerOf(p, 'From'))[0] && { from: addressesIn(headerOf(p, 'From'))[0] }),
-    to: given(m.to) ?? addressesIn(headerOf(p, 'To')),
-    cc: given(m.cc) ?? addressesIn(headerOf(p, 'Cc')),
-    bcc: given(m.bcc) ?? addressesIn(headerOf(p, 'Bcc')),
-    subject: m.subject || oneLineOf(headerOf(p, 'Subject')),
+    ...(from && { from }),
+    to: change.to ?? addressesIn(headerOf(p, 'To')),
+    cc: change.cc ?? addressesIn(headerOf(p, 'Cc')),
+    bcc: change.bcc ?? addressesIn(headerOf(p, 'Bcc')),
+    subject: change.subject ?? oneLineOf(headerOf(p, 'Subject')),
     ...body,
     files,
-    // A reply kept as a draft stays a reply.
-    ...(messageIds(headerOf(p, 'In-Reply-To'))[0] && {
-      inReplyTo: messageIds(headerOf(p, 'In-Reply-To'))[0],
-      references: messageIds(headerOf(p, 'References')).join(' '),
-    }),
-  });
+    ...(inReplyTo && { inReplyTo, references: messageIds(headerOf(p, 'References')).join(' ') }),
+  };
+}
+
+/** Saves `change` into the draft in place, under the same id and in the same conversation. */
+async function saveDraft(gmail: Gmail, draftId: string, change: DraftChange) {
+  const draft = await readDraft(gmail, draftId);
+  const p = draft.message?.payload;
+  const files = change.files ?? (await draftFiles(gmail, draft));
+  checkSize(files);
+  const raw = mime(draftMail(p, readParts(p), change, files));
   const threadId = draft.message?.threadId;
   const saved = await step('saving the draft', () =>
     gmail.postMail<{ id?: string; message?: { id?: string; threadId?: string } }>(
       'PUT',
-      `/drafts/${m.draftId}`,
+      `/drafts/${draftId}`,
       raw,
       (r) => ({
-        id: m.draftId,
+        id: draftId,
         message: { ...(r !== undefined && { raw: r }), ...(threadId && { threadId }) },
       }),
     ),
   );
   return {
-    updated: true,
-    id: saved.id ?? m.draftId,
+    id: saved.id ?? draftId,
+    messageId: saved.message?.id ?? null,
+    threadId: saved.message?.threadId ?? null,
+  };
+}
+
+const createDraft: Run = async (gmail, args) => {
+  const m = parse(GmailCreateDraftInput, args);
+  const files = filesOf(m.attachments);
+  checkSize(files);
+  const { threadId, headers, subject } = await inConversation(gmail, m);
+  const raw = mime({
+    to: m.to ?? [],
+    cc: m.cc,
+    bcc: m.bcc,
+    subject,
+    text: m.body,
+    html: m.htmlBody,
+    files,
+    ...headers,
+  });
+  const saved = await step('saving the draft', () =>
+    gmail.postMail<{ id?: string; message?: { id?: string; threadId?: string } }>(
+      'POST',
+      '/drafts',
+      raw,
+      (r) => ({
+        message: { ...(r !== undefined && { raw: r }), ...(threadId && { threadId }) },
+      }),
+    ),
+  );
+  return {
+    created: true,
+    draftId: saved.id ?? null,
     messageId: saved.message?.id ?? null,
     threadId: saved.message?.threadId ?? null,
   };
 };
+
+const updateDraft: Run = async (gmail, args) => {
+  const m = parse(GmailUpdateDraftInput, args);
+  const given = (list: string[] | undefined) => (list?.length ? list : undefined);
+  const saved = await saveDraft(gmail, m.draftId, {
+    to: given(m.to),
+    cc: given(m.cc),
+    bcc: given(m.bcc),
+    ...(m.subject && { subject: m.subject }),
+    ...((m.body !== undefined || m.htmlBody !== undefined) && { text: m.body, html: m.htmlBody }),
+    // The draft's files stay unless the bot gives the whole list.
+    ...(m.attachments && { files: filesOf(m.attachments) }),
+  });
+  return { updated: true, ...saved };
+};
+
+// ---------------------------------------------------------------------------------------------
+// A draft's card in the conversation
+
+/** Gmail refused what the card asked, or the card's input could not make a mail: in Gmail's words. */
+export class GmailCardError extends Error {}
+
+/** Runs a card's step, with Gmail's refusals and bad input as `GmailCardError`. */
+async function forCard<R>(run: () => Promise<R>): Promise<R> {
+  try {
+    return await run();
+  } catch (err) {
+    if (err instanceof InputError || err instanceof MailingRefused) throw new GmailCardError(err.message);
+    if (err instanceof StepError) {
+      throw new GmailCardError(
+        `Gmail refused ${err.step} (HTTP ${err.refusal.status}): ${err.refusal.body.slice(0, 500)}`,
+      );
+    }
+    if (err instanceof GmailError) throw new GmailCardError(err.message.slice(0, 500));
+    if (err instanceof z.ZodError) throw new GmailCardError(err.issues.map((i) => i.message).join('; '));
+    throw err;
+  }
+}
+
+/** The draft, or null when Gmail no longer has it (sent or deleted). */
+export async function gmailDraft(
+  target: ClientTarget,
+  draftId: string,
+  signal?: AbortSignal,
+): Promise<MailDraft | null> {
+  return forCard(() => readDraftView(target, draftId, signal));
+}
+
+async function readDraftView(
+  target: ClientTarget,
+  draftId: string,
+  signal?: AbortSignal,
+): Promise<MailDraft | null> {
+  const gmail = new Gmail(target, signal, false);
+  let draft: DraftRow;
+  try {
+    draft = await gmail.get<DraftRow>(`/drafts/${gmailId.parse(draftId)}?format=full`);
+  } catch (err) {
+    if (err instanceof GmailError && err.status === 404) return null;
+    throw err;
+  }
+  const p = draft.message?.payload;
+  const read = readParts(p);
+  const me = await gmail.sendAs().catch(() => null);
+  const from = addressesIn(headerOf(p, 'From'))[0] ?? null;
+  const own = me?.address && from?.toLowerCase() === me.address.toLowerCase();
+  const messageId = draft.message?.id;
+  return {
+    to: addressesIn(headerOf(p, 'To')),
+    cc: addressesIn(headerOf(p, 'Cc')),
+    bcc: addressesIn(headerOf(p, 'Bcc')),
+    subject: oneLineOf(headerOf(p, 'Subject')),
+    text: read.text ?? null,
+    html: read.html ?? null,
+    from: from && !own ? from : null,
+    attachments: read.files.filter((f) => !f.contentId).map((f, i) => f.filename ?? nameFor(f, i)),
+    inThread: !!messageIds(headerOf(p, 'In-Reply-To'))[0],
+    link: messageId
+      ? `https://mail.google.com/mail/${me?.address ? `?authuser=${encodeURIComponent(me.address)}` : 'u/0/'}#drafts?compose=${encodeURIComponent(messageId)}`
+      : null,
+  };
+}
+
+/**
+ * The draft's fields as the person leaves them on its card, each exactly: an emptied list or
+ * subject is emptied. The body is plain text; the card edits only a draft with no formatted body.
+ */
+export const GmailDraftEditInput = z
+  .object({
+    to: recipients,
+    cc: recipients,
+    bcc: recipients,
+    subject: z
+      .string()
+      .max(998)
+      .transform((s) => oneLineOf(s)),
+    body: text,
+  })
+  .strict();
+
+/** Saves the person's edit from the card into the draft. */
+export async function saveGmailDraft(
+  target: ClientTarget,
+  draftId: string,
+  edit: MailDraftEdit,
+  signal?: AbortSignal,
+) {
+  return forCard(() => {
+    const e = GmailDraftEditInput.parse(edit);
+    return saveDraft(new Gmail(target, signal), gmailId.parse(draftId), {
+      to: e.to,
+      cc: e.cc,
+      bcc: e.bcc,
+      subject: e.subject,
+      text: e.body,
+      html: undefined,
+    });
+  });
+}
+
+/**
+ * Sends the draft from its card. As it is when nothing is asked for; with the account's signature
+ * or another of its send-as addresses, the mail goes with them and the draft is then deleted: the
+ * signature is put in at sending, never into the draft, so a failed send leaves the draft as it was
+ * and a second try does not sign it twice.
+ */
+export async function sendGmailDraft(
+  target: ClientTarget,
+  draftId: string,
+  opts: { includeSignature?: boolean; from?: string },
+  signal?: AbortSignal,
+): Promise<{ id: string | null; threadId: string | null }> {
+  return forCard(() => sendDraft(target, draftId, opts, signal));
+}
+
+async function sendDraft(
+  target: ClientTarget,
+  draftId: string,
+  opts: { includeSignature?: boolean; from?: string },
+  signal?: AbortSignal,
+): Promise<{ id: string | null; threadId: string | null }> {
+  const id = gmailId.parse(draftId);
+  const gmail = new Gmail(target, signal);
+  if (!opts.includeSignature && !opts.from) {
+    const sent = await step('sending the draft', () =>
+      gmail.request<{ id?: string; threadId?: string }>('POST', `${API}/drafts/send`, { json: { id } }),
+    );
+    return { id: sent.id ?? null, threadId: sent.threadId ?? null };
+  }
+  const draft = await readDraft(gmail, id);
+  const p = draft.message?.payload;
+  const was = readParts(p);
+  const files = await draftFiles(gmail, draft);
+  checkSize(files);
+  const me = await step('reading the account', () => gmail.sendAs());
+  const own = addressesIn(headerOf(p, 'From'))[0];
+  const sender = senderFor(me, opts.from ?? (own && me.addresses.has(own.toLowerCase()) ? own : undefined));
+  const mail = draftMail(p, was, {}, files);
+  const body = opts.includeSignature
+    ? withSignature({ text: mail.text, html: mail.html }, sender.signature)
+    : {};
+  const { from: _, ...rest } = mail;
+  const raw = mime({ ...rest, ...(sender.from && { from: sender.from }), ...body });
+  const threadId = draft.message?.threadId;
+  const sent = await step('sending', () =>
+    gmail.postMail<{ id?: string; threadId?: string }>('POST', '/messages/send', raw, (r) => ({
+      ...(r !== undefined && { raw: r }),
+      ...(threadId && { threadId }),
+    })),
+  );
+  // Sent: the draft only stands in the way now. A draft that could not be deleted is left, not an error.
+  await gmail.request('DELETE', `${API}/drafts/${id}`).catch(() => undefined);
+  return { id: sent.id ?? null, threadId: sent.threadId ?? null };
+}
 
 const deleteDraft: Run = async (gmail, args) => {
   const m = parse(DraftIdInput, args);
@@ -1059,10 +1326,29 @@ const TOOLS: LocalTool[] = [
     run: forward,
   },
   {
+    name: 'create_draft',
+    title: 'Create draft',
+    description:
+      "Saves a new draft in the signed-in Gmail account without sending it. The person sees it in the chat as the mail itself, where they can change it and send it. Use it whenever they ask for a draft, or to prepare a mail for them to check, instead of writing the mail in your reply. Give what you know: recipients in `to` (and `cc`, `bcc`), a `subject`, and the content in `body` (plain text) or `htmlBody` (HTML); recipients and subject may be left out when they are not known yet, as the person can fill them in. To put it in an existing conversation as a reply, give `replyThreadId` or `replyToMessageId`. Returns the draft's `draftId`, for update_draft and for send_message.",
+    inputSchema: object({
+      to: recipientsSchema('Recipients; may be left out.'),
+      cc: recipientsSchema('Carbon copy recipients.'),
+      bcc: recipientsSchema('Blind carbon copy recipients.'),
+      subject: { type: 'string', description: 'The subject line.' },
+      body: bodySchema,
+      htmlBody: htmlSchema,
+      attachments: attachmentsSchema,
+      replyThreadId: { type: 'string', description: 'The conversation to keep the draft in.' },
+      replyToMessageId: { type: 'string', description: 'The mail the draft answers, in its conversation.' },
+    }),
+    kind: 'write',
+    run: createDraft,
+  },
+  {
     name: 'update_draft',
     title: 'Update draft',
     description:
-      "Changes a draft in the signed-in Gmail account. Give its `draftId` and only what changes: recipients, `subject`, and `body` and/or `htmlBody` (a body given alone replaces both versions). What is left out stays as it was. The draft's files stay too, unless `attachments` is given: then the draft has exactly those files, none for an empty list. Returns the draft's id, its message id and threadId.",
+      "Changes a draft in the signed-in Gmail account; its card in the chat shows the change. Give its `draftId` and only what changes: recipients, `subject`, and `body` and/or `htmlBody` (a body given alone replaces both versions). What is left out stays as it was. The draft's files stay too, unless `attachments` is given: then the draft has exactly those files, none for an empty list. Returns the draft's id, its message id and threadId.",
     inputSchema: object(
       {
         draftId: { type: 'string', description: 'The draft to change.' },
@@ -1308,8 +1594,21 @@ export function isGmailMcp(url: string): boolean {
 const SENT_HERE = new Set(['send_message', 'reply', 'forward']);
 
 /**
+ * The tools that write a draft. A saved draft shows in the conversation as a card the person
+ * changes and sends from, which needs the draft's id from the tool's answer: only this server's
+ * own give it in a shape known here.
+ */
+const DRAFTED_HERE = new Set(['create_draft', 'update_draft']);
+
+/** The tools that run here even when Gmail's server lists them. */
+const RUN_HERE = new Set([...SENT_HERE, ...DRAFTED_HERE]);
+
+/** A Gmail tool of this server's that saves a draft, whose card then shows in the conversation. */
+export const isDraftTool = (name: string) => DRAFTED_HERE.has(name);
+
+/**
  * The tools of a connection after a refresh: for Gmail, this server's for each one the server does
- * not list, and for each that sends mail (`SENT_HERE`). `kept` is the list before the refresh, whose
+ * not list, and for each that sends mail or saves a draft (`RUN_HERE`). `kept` is the list before the refresh, whose
  * switch on an added tool stays; a sending tool keeps the switch of the server's, if it had that.
  */
 export function withGmailTools(
@@ -1318,7 +1617,7 @@ export function withGmailTools(
   kept: StoredConnectionTool[],
 ): StoredConnectionTool[] {
   if (!isGmailMcp(url)) return listed;
-  const theirs = listed.filter((t) => !SENT_HERE.has(t.name));
+  const theirs = listed.filter((t) => !RUN_HERE.has(t.name));
   const own = new Set(theirs.map((t) => t.name));
   const added = TOOLS.filter((t) => !own.has(t.name)).map((t): StoredConnectionTool => ({
     name: t.name,
@@ -1327,7 +1626,7 @@ export function withGmailTools(
     inputSchema: t.inputSchema,
     hinted: t.kind,
     kind: null,
-    enabled: kept.find((k) => k.name === t.name && (k.local || SENT_HERE.has(t.name)))?.enabled ?? true,
+    enabled: kept.find((k) => k.name === t.name && (k.local || RUN_HERE.has(t.name)))?.enabled ?? true,
     local: 'gmail',
   }));
   return [...theirs, ...added];

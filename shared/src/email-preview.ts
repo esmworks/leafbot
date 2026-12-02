@@ -144,6 +144,59 @@ export function emailPreview(toolName: string, input: Record<string, unknown>): 
   };
 }
 
+/** A draft a bot saved in a mail account, as its card in the conversation shows it. */
+export interface MailDraft {
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  text: string | null;
+  html: string | null;
+  /** The address it goes from when it is not the account's default. */
+  from: string | null;
+  attachments: string[];
+  /** It answers a mail, in that mail's conversation. */
+  inThread: boolean;
+  /** Where it opens in the mail service. */
+  link: string | null;
+}
+
+/** Where a draft's card points: the message keeps it under `mailDraft`, written by the server. */
+export interface MailDraftRef {
+  connectionId: string;
+  draftId: string;
+  /** When it was sent from the card, and by whom. */
+  sentAt?: string;
+  sentBy?: string | null;
+  /** A later card in the conversation shows the same draft. */
+  replaced?: boolean;
+}
+
+/** What a draft's card shows: the draft as the account has it now, or null once it is gone. */
+export interface MailDraftCardData {
+  draft: MailDraft | null;
+  /** The account's name, as the person named the connection. */
+  connection: string;
+  /** Recipients that bounced for good or asked to stop. */
+  flagged: { address: string; reason: 'bounce' | 'unsubscribe' }[];
+}
+
+/** The draft's fields as the person leaves them on its card. */
+export interface MailDraftEdit {
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  body: string;
+}
+
+/** How the person sends a draft from its card. */
+export interface MailDraftSend {
+  includeSignature?: boolean;
+  /** One of the account's send-as addresses; its default when left out. */
+  from?: string;
+}
+
 /** What a person may change on a mail's card (see `ApprovalDecision.mail`). */
 export interface MailCardEdits {
   includeSignature?: boolean;

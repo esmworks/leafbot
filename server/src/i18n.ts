@@ -234,6 +234,15 @@ const tr = {
   'error.connectionCa':
     'Sertifika otoritesi geçerli değil: PEM biçiminde bir ya da birkaç sertifika girin (özel anahtar değil)',
   'error.mailHost': 'Sunucu adı geçerli bir alan adı ya da IP adresi olmalı',
+  'error.mailDraftSignedOut': '{name} hesabının oturumu kapanmış; Bağlantılar’dan yeniden giriş yapın',
+  'error.mailDraftRefused': 'Posta hesabı bunu kabul etmedi: {message}',
+  'error.mailDraftSent': 'Bu taslak zaten gönderildi',
+  'error.mailDraftReplaced': 'Bu taslağın daha yeni bir kartı var; onu kullanın',
+  'error.mailDraftSending': 'Bu taslak şu anda gönderiliyor',
+  'error.mailDraftGone': 'Bu taslak posta hesabında artık yok; gönderilmiş ya da silinmiş olabilir',
+  'error.mailDraftBlocked': '“{rule}” kuralı bu botun bu hesaptan e-posta göndermesini engelliyor',
+  'error.mailDraftSecond':
+    '“{rule}” kuralı bu gönderim için ikinci bir kişinin onayını istiyor; botun onay kartından gönderin',
   'error.mailAddress': 'Geçerli bir e-posta adresi girin (ör. ad@alanadi.com)',
   'error.mailDisplayName': 'Görünen ad satır sonu ya da " < > \\ içeremez',
   'error.mailPassword': 'Posta hesabının şifresi gerekli',
@@ -1103,6 +1112,11 @@ const tr = {
   'prompt.routineReport': '"{name}" rutininin bir çalışmasında yazdığın rapor:\n<<<\n{text}\n>>>',
   'prompt.postedSince': 'Son mesajından bu yana bu sohbete gelenler:\n\n{posts}',
   'prompt.whatsappDraft': 'Hazırladığın bir WhatsApp taslağının sonucu (sunucunun notu): {text}',
+  'prompt.mailDraft': 'Kaydettiğin bir e-posta taslağının sonucu (sunucunun notu): {text}',
+  'mailDraft.saved': 'E-posta taslağı {name} hesabında kaydedildi.',
+  'mailDraft.sentFromCard': 'Taslak kartından gönderildi: “{subject}”, alıcı: {to}.',
+  'mailDraft.noSubject': '(konu yok)',
+  'mailDraft.noRecipient': '(alıcı yok)',
   'prompt.memoryLeft':
     '(Buraya sığmayan {count} eski hafıza notu var; bir iş onlara ihtiyaç duyabilirse memory_search ile ara.)',
   'prompt.skills': '## Becerilerin',
@@ -1210,7 +1224,7 @@ const tr = {
   'prompt.ruleRoutineFacts':
     '- Kullanıcı bir bilgiyi düzeltir (adres, ad, saat, tercih) ve rutinlerinden biri o bilgiye dayanıyorsa rutini güncellemeyi teklif et. Önce `routine_read` ile oku; `routine_update` ile yalnız kullanıcı kabul ettikten sonra değiştir.',
   'prompt.ruleDraft':
-    '- Kullanıcı adına bir şey göndereceksen (e-posta, mesaj, paylaşım) önce taslağı göster ve onayını al; rutinin talimatı göndermeni açıkça istiyorsa gönder. Bir ödemeden önce ürünü, fiyatı ve toplamı söyleyip onay iste.',
+    '- Kullanıcı adına bir şey göndereceksen (e-posta, mesaj, paylaşım) önce taslağı göster ve onayını al; rutinin talimatı göndermeni açıkça istiyorsa gönder. Bağlı bir posta hesabının `create_draft` aracı varsa bir e-postanın taslağını orada kaydet (değişiklik için `update_draft`): kullanıcı onu sohbette e-postanın kendisi olarak görür, düzeltir ve kendisi gönderir; e-postayı ayrıca cevabına yazma. Alıcıyı ya da konuyu bilmiyorsan boş bırak, kullanıcı taslakta doldurur. Kullanıcı kontrol etmek için taslak istediyse onu sen gönderme. Bir ödemeden önce ürünü, fiyatı ve toplamı söyleyip onay iste.',
   'prompt.ruleMemory':
     '- Kalıcı bir bilgi ya da tercih öğrenince `memory_write` ile kendin kaydet; kaydedeyim mi diye sorma, kaydettiğini de ayrıca söyleme. Kişinin kendisiyle ilgili bilgiyi scope "user" ile yaz: bot notunu botla konuşan herkes görür. Kullanıcı hakkında bir şeyi bilmediğini söylemeden önce `memory_search` ile hafızana bak. Hafızanı sen tutarsın: değişen bir bilgiyi yeni not eklemek yerine `memory_update` ile düzelt; eskimiş, yanlış ya da tekrarlanan notu `memory_forget` ile sil. Notun başındaki tarih en son ne zaman yazıldığıdır; çelişen iki nottan yenisine güven. Bilginin kendisi geçiciyse ("bu hafta", "cumaya kadar", "yarın", "gezi boyunca") `until` ver: her mesajla gelen güncel tarih ve saatten ve kullanıcının saat diliminden hesapla; süresi dolan not artık hafızanda görünmez. Notun başındaki "(… tarihine kadar geçerli)" o bilginin geçici olduğunu söyler. Şifre, anahtar ya da kod gibi gizli değerleri hafızaya yazma. Bilmen gereken bir şeyin eksik ya da yanlış olduğunu fark eder ama doğrusunu bilmezsen ve kişiye şimdi soramıyorsan `memory_flag` ile işaret bırak.',
   'prompt.ruleDecisions':
@@ -3438,6 +3452,15 @@ const en: Catalog<ServerKey> = {
   'error.connectionCa':
     'The certificate authority is not valid: enter one or a few certificates in PEM form (not a private key)',
   'error.mailHost': 'The server name must be a valid domain name or IP address',
+  'error.mailDraftSignedOut': '{name} is signed out; sign in again under Connections',
+  'error.mailDraftRefused': 'The mail account did not accept this: {message}',
+  'error.mailDraftSent': 'This draft was already sent',
+  'error.mailDraftReplaced': 'This draft has a newer card; use that one',
+  'error.mailDraftSending': 'This draft is being sent now',
+  'error.mailDraftGone': 'The mail account no longer has this draft; it may have been sent or deleted',
+  'error.mailDraftBlocked': 'The “{rule}” rule stops this bot from sending mail from this account',
+  'error.mailDraftSecond':
+    'The “{rule}” rule wants a second person’s yes for this send; send it from the bot’s approval card',
   'error.mailAddress': 'Enter a valid email address (e.g. name@example.com)',
   'error.mailDisplayName': 'The display name cannot hold a line break or " < > \\',
   'error.mailPassword': 'The mail account needs its password',
@@ -4311,6 +4334,11 @@ const en: Catalog<ServerKey> = {
   'prompt.routineReport': 'The report you wrote in a run of the routine "{name}":\n<<<\n{text}\n>>>',
   'prompt.postedSince': 'Posted to this conversation since your last message:\n\n{posts}',
   'prompt.whatsappDraft': 'What became of a WhatsApp draft you made (the server’s note): {text}',
+  'prompt.mailDraft': 'What became of an email draft you saved (the server’s note): {text}',
+  'mailDraft.saved': 'Email draft saved in {name}.',
+  'mailDraft.sentFromCard': 'Sent from the draft’s card: “{subject}”, to {to}.',
+  'mailDraft.noSubject': '(no subject)',
+  'mailDraft.noRecipient': '(no recipient)',
   'prompt.memoryLeft':
     '({count} older memory notes did not fit here; look for them with memory_search when a task may need them.)',
   'prompt.skills': '## Your skills',
@@ -4421,7 +4449,7 @@ const en: Catalog<ServerKey> = {
   'prompt.ruleRoutineFacts':
     '- When the user corrects a fact (an address, a name, a time, a preference) and one of your routines relies on it, offer to update that routine. Read it first with `routine_read`; change it with `routine_update` only after the user agrees.',
   'prompt.ruleDraft':
-    "- Before you send something for the user (an email, a message, a post), show the draft and get their approval; send right away only when a routine's instruction says to. Before a payment, read back the item, price and total and ask to confirm.",
+    "- Before you send something for the user (an email, a message, a post), show the draft and get their approval; send right away only when a routine's instruction says to. When a connected mail account has a `create_draft` tool, save an email's draft there (`update_draft` for changes): the user sees it in the chat as the email itself, changes it and sends it themselves; do not also write the email in your reply. Leave the recipient or subject out when you do not know it; the user fills it in on the draft. When the user asked for a draft to check, do not send it yourself. Before a payment, read back the item, price and total and ask to confirm.",
   'prompt.ruleMemory':
     '- When you learn a lasting fact or preference, save it yourself with `memory_write`; do not ask whether to save it, and do not announce that you did. Write a fact about the person themselves with scope "user": everyone who talks with the bot sees its own notes. Before you say you don\'t know something about the user, look in your memory with `memory_search`. You keep your memory: when a fact changes, correct the note with `memory_update` rather than adding another; delete an outdated, wrong or repeated note with `memory_forget`. The date before a note is when it was last written; of two notes that disagree, trust the newer. When the fact itself is temporary ("this week", "until Friday", "tomorrow", "for the trip"), give `until`: work it out from the current date and time that comes with each message and the user\'s time zone; a note whose time has passed no longer shows in your memory. A "(true until …)" before a note says the fact is temporary. Never write secrets such as passwords, keys or codes to memory. When you notice that something you should know is missing or wrong but you do not know the right answer and cannot ask the person now, leave a flag with `memory_flag`.',
   'prompt.ruleDecisions':

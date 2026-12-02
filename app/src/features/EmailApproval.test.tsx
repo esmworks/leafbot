@@ -1,12 +1,26 @@
-import { emailPreview, type Approval, type MailCardContext } from '@leafbot/shared';
+import {
+  emailPreview,
+  type Approval,
+  type MailCardContext,
+  type MailDraft,
+  type MailDraftRef,
+  type Message,
+} from '@leafbot/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
-import { EmailApprovalCard } from './EmailApproval';
+import { EmailApprovalCard, MailDraftCard } from './EmailApproval';
 
 vi.mock('@/lib/api', () => ({
-  api: { approvalMail: vi.fn(), connectionSender: vi.fn(), liftBounce: vi.fn() },
+  api: {
+    approvalMail: vi.fn(),
+    connectionSender: vi.fn(),
+    liftBounce: vi.fn(),
+    mailDraft: vi.fn(),
+    saveMailDraft: vi.fn(),
+    sendMailDraft: vi.fn(),
+  },
 }));
 const approvalMail = vi.mocked(api.approvalMail);
 const liftBounce = vi.mocked(api.liftBounce);
@@ -152,5 +166,119 @@ describe('a mail card', () => {
     draw(approval('mcp__outlook__send_mail', { to: ['a@acme.example'], body: 'x', includeSignature: true }));
     await waitFor(() => expect(approvalMail).toHaveBeenCalled());
     expect(screen.queryByRole('switch')).toBeNull();
+  });
+});
+
+describe("a mail draft's card", () => {
+  const mailDraft = vi.mocked(api.mailDraft);
+  const saveMailDraft = vi.mocked(api.saveMailDraft);
+  const sendMailDraft = vi.mocked(api.sendMailDraft);
+  const draft: MailDraft = {
+    to: ['ali@acme.example'],
+    cc: [],
+    bcc: [],
+    subject: 'Teklif',
+    text: 'Ekte teklif var.',
+    html: null,
+    from: null,
+    attachments: [],
+    inThread: false,
+    link: 'https://mail.google.com/mail/?authuser=ben%40example.com#drafts?compose=dm1',
+  };
+  const message = (ref: Partial<MailDraftRef> = {}) =>
+    ({
+      id: 'm1',
+      threadId: 't1',
+      role: 'system',
+      text: 'Email draft saved in Gmail.',
+      props: { mailDraft: { connectionId: 'c1', draftId: 'r1', ...ref } },
+    }) as unknown as Message;
+  const drawDraft = (m: Message) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MailDraftCard m={m} />
+      </QueryClientProvider>,
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    connectionSender.mockResolvedValue({
+      address: 'ben@example.com',
+      signature: '<b>Ben</b>',
+      aliases: [{ address: 'ben@example.com', signature: '<b>Ben</b>' }],
+    });
+    mailDraft.mockResolvedValue({ draft, connection: 'Gmail', flagged: [] });
+  });
+  afterEach(cleanup);
+
+  it('shows the draft as the mail, and sends it with the signature', async () => {
+    sendMailDraft.mockResolvedValue(message({ sentAt: new Date().toISOString() }));
+    drawDraft(message());
+    expect(await screen.findByText('Teklif')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /open in gmail/i }).getAttribute('href')).toBe(draft.link);
+    const toggle = screen.getByRole('switch', { name: /signature/i });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(sendMailDraft).toHaveBeenCalledWith('m1', { includeSignature: true }));
+  });
+
+  it('sends without the signature when the person turns it off', async () => {
+    sendMailDraft.mockResolvedValue(message());
+    drawDraft(message());
+    fireEvent.click(await screen.findByRole('switch', { name: /signature/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(sendMailDraft).toHaveBeenCalledWith('m1', {}));
+  });
+
+  it("saves the person's edit, each address on its own", async () => {
+    saveMailDraft.mockResolvedValue({
+      draft: { ...draft, subject: 'Yeni' },
+      connection: 'Gmail',
+      flagged: [],
+    });
+    drawDraft(message());
+    fireEvent.click(await screen.findByRole('button', { name: /edit/i }));
+    fireEvent.change(screen.getByDisplayValue('ali@acme.example'), {
+      target: { value: 'ali@acme.example, veli@acme.example' },
+    });
+    fireEvent.change(screen.getByDisplayValue('Teklif'), { target: { value: 'Yeni' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(saveMailDraft).toHaveBeenCalledWith('m1', {
+        to: ['ali@acme.example', 'veli@acme.example'],
+        cc: [],
+        bcc: [],
+        subject: 'Yeni',
+        body: 'Ekte teklif var.',
+      }),
+    );
+    expect(await screen.findByText('Yeni')).toBeTruthy();
+  });
+
+  it('waits for a recipient before it sends', async () => {
+    mailDraft.mockResolvedValue({ draft: { ...draft, to: [] }, connection: 'Gmail', flagged: [] });
+    drawDraft(message());
+    await screen.findByText('Teklif');
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('folds to one line once sent, without asking the account', () => {
+    drawDraft(message({ sentAt: new Date().toISOString() }));
+    expect(screen.getByText('Sent')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    expect(mailDraft).not.toHaveBeenCalled();
+  });
+
+  it('says when the account no longer has the draft', async () => {
+    mailDraft.mockResolvedValue({ draft: null, connection: 'Gmail', flagged: [] });
+    drawDraft(message());
+    expect(await screen.findByText(/no longer has it/i)).toBeTruthy();
+  });
+
+  it('says why the draft could not be read and offers another try', async () => {
+    mailDraft.mockRejectedValue(new Error('The mail account refused: HTTP 500'));
+    drawDraft(message());
+    expect(await screen.findByText(/HTTP 500/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 });

@@ -1850,6 +1850,17 @@ export class TurnManager {
         },
         keepToolFile(paths.threadDir),
         async (path) => outgoingFile(this.ctx.config.dataDir, bot, thread.id, path, t),
+        // A mail draft the bot saved shows as the mail itself, which the person changes and sends.
+        async (draft) => {
+          if (turn.rehearsalId) return;
+          await this.services.mailDrafts.show({
+            threadId: thread.id,
+            botId: bot.id,
+            turnId: turn.id,
+            t,
+            ...draft,
+          });
+        },
       )),
     ];
     const connectionNames = await this.services.connections.names();
@@ -2456,7 +2467,7 @@ export class TurnManager {
       this.services.rooms.prompt({ roomId: thread.id, bot, turn, fresh, t, note });
     const started = turn.startedAt ?? turn.createdAt;
     const isPost = (m: { props: Record<string, unknown> }) =>
-      Boolean(m.props.posted || m.props.routineReport || m.props.whatsappDraft);
+      Boolean(m.props.posted || m.props.routineReport || m.props.whatsappDraft || m.props.mailDraftNote);
     // A turn that starts a new session in a thread with a past hands the recent exchange over.
     const handoff = async (summary?: string) => {
       if (inRoom) return roomPrompt(true);

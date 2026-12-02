@@ -115,6 +115,18 @@ export const useMailCard = (approvalId: string, enabled: boolean) =>
     staleTime: 60_000,
     retry: false,
   });
+/**
+ * A mail draft a bot saved, as its card shows it: read from the account each time the card opens,
+ * so a change made in the mail app itself shows too.
+ */
+export const useMailDraft = (messageId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['mail-draft', messageId],
+    queryFn: () => api.mailDraft(messageId),
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+  });
 export const useMemory = () => useQuery({ queryKey: ['memory'], queryFn: api.memory });
 // Under `memory`, so a change to any note brings the list up to date.
 export const useStaleMemory = () => useQuery({ queryKey: ['memory', 'stale'], queryFn: api.staleMemory });

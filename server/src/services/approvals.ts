@@ -771,6 +771,19 @@ export class ApprovalService {
       .where(eq(schema.approvals.id, card.id))
       .limit(1);
     if (!row) return true;
+    return this.mayActFor(row, by);
+  }
+
+  /**
+   * Whether `by` may act on what a turn left in a conversation (a card, a draft): anyone in their
+   * own conversation; in a team one, or a room more than one person is in, only the person whose
+   * message started the turn, or someone who may change the bot.
+   */
+  async mayActFor(
+    row: { kind: string; threadId: string; turnId: string | null; botId: string },
+    by: string | null,
+  ): Promise<boolean> {
+    if (!by) return true;
     if (row.kind === 'room') {
       const [other] = await this.ctx.db
         .select({ userId: schema.roomPeople.userId })
