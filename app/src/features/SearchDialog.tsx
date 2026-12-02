@@ -1,6 +1,6 @@
-import type { Bot, SearchHit } from '@leafbot/shared';
+import type { Bot, Connection, LibraryFile, Routine, SearchHit } from '@leafbot/shared';
 import { useQuery } from '@tanstack/react-query';
-import { CornerDownLeft, Loader2, Search } from 'lucide-react';
+import { CornerDownLeft, FileText, Link2, Loader2, Repeat, Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { BotAvatar } from '@/components/BotAvatar';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -9,13 +9,18 @@ import { api } from '@/lib/api';
 import { useFormat } from '@/lib/format';
 import { matchCommands, paletteCommands, type PaletteCommand } from '@/lib/commands';
 import { useComputerOffered } from './PersonComputer';
-import { useBots, useManagesServer, useSession } from '@/lib/queries';
+import { matchItems } from '@/lib/paletteFind';
+import { usePreview } from './previewStore';
+import { useBots, useConnections, useManagesServer, useRoutines, useSession } from '@/lib/queries';
 import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
 type Result =
   | { kind: 'command'; command: PaletteCommand; bot?: undefined }
   | { kind: 'bot'; bot: Bot }
+  | { kind: 'routine'; routine: Routine; bot: Bot | undefined }
+  | { kind: 'connection'; connection: Connection; bot?: undefined }
+  | { kind: 'file'; file: LibraryFile; bot: Bot | undefined }
   | { kind: 'message'; hit: SearchHit; bot: Bot | undefined };
 
 /** Waits for typing to pause before the query reaches the server. */
@@ -72,6 +77,18 @@ function SearchBody({ onDone }: { onDone(): void }) {
     enabled: q.length >= 2,
     staleTime: 10_000,
   });
+  // Routines and connections come from the lists the settings pages read; files from the library of
+  // the bot in view, read only once there are words to match. What the server lists is what the
+  // person may see, so nothing here widens that.
+  const { data: routines = [] } = useRoutines();
+  const { data: connections = [] } = useConnections();
+  const openBotId = useUi((s) => s.botId);
+  const { data: files = [] } = useQuery({
+    queryKey: ['library', openBotId],
+    queryFn: () => api.library(openBotId!),
+    enabled: !!openBotId && q.length >= 2,
+    staleTime: 10_000,
+  });
   const byId = useMemo(() => new Map(bots.map((b) => [b.id, b])), [bots]);
   const manages = useManagesServer();
   const known = !!useSession().data?.user;
@@ -85,16 +102,31 @@ function SearchBody({ onDone }: { onDone(): void }) {
     const named = needle
       ? bots.filter((b) => b.name.toLocaleLowerCase(intl).includes(needle)).slice(0, 5)
       : [];
+    const botOf = (id: string | null | undefined) => (id ? byId.get(id) : undefined);
     return [
       ...matchCommands(commands, query, intl).map((command) => ({ kind: 'command' as const, command })),
       ...named.map((bot) => ({ kind: 'bot' as const, bot })),
+      ...matchItems(routines, query, intl, (r) => [r.name]).map((routine) => ({
+        kind: 'routine' as const,
+        routine,
+        bot: botOf(routine.botId),
+      })),
+      ...matchItems(connections, query, intl, (c) => [c.name, c.slug]).map((connection) => ({
+        kind: 'connection' as const,
+        connection,
+      })),
+      ...(q.length >= 2 ? matchItems(files, query, intl, (f) => [f.name, f.path]) : []).map((file) => ({
+        kind: 'file' as const,
+        file,
+        bot: botOf(openBotId),
+      })),
       ...(q.length >= 2 ? hits : []).map((hit) => ({
         kind: 'message' as const,
         hit,
         bot: byId.get(hit.botId),
       })),
     ];
-  }, [bots, byId, commands, hits, intl, q, query]);
+  }, [bots, byId, commands, connections, files, hits, intl, openBotId, q, query, routines]);
 
   const pick = (r: Result) => {
     const ui = useUi.getState();
@@ -106,6 +138,17 @@ function SearchBody({ onDone }: { onDone(): void }) {
     }
     if (r.kind === 'bot') {
       ui.openChat(r.bot.id);
+    } else if (r.kind === 'routine') {
+      ui.openRoutine({ botId: r.routine.botId, routineId: r.routine.id });
+    } else if (r.kind === 'connection') {
+      ui.openApps({ botId: null, connectionId: r.connection.id });
+    } else if (r.kind === 'file') {
+      usePreview.getState().open({
+        botId: openBotId!,
+        path: r.file.path,
+        name: r.file.name,
+        size: r.file.size,
+      });
     } else {
       ui.openChat(r.hit.botId);
       ui.selectThread(r.hit.threadId);
@@ -168,7 +211,13 @@ function SearchBody({ onDone }: { onDone(): void }) {
                   ? `c:${r.command.id}`
                   : r.kind === 'bot'
                     ? `b:${r.bot.id}`
-                    : `m:${r.hit.messageId}`
+                    : r.kind === 'routine'
+                      ? `r:${r.routine.id}`
+                      : r.kind === 'connection'
+                        ? `x:${r.connection.id}`
+                        : r.kind === 'file'
+                          ? `f:${r.file.path}`
+                          : `m:${r.hit.messageId}`
               }
               type="button"
               role="option"
@@ -180,9 +229,20 @@ function SearchBody({ onDone }: { onDone(): void }) {
                 i === active && 'bg-accent',
               )}
             >
-              {r.kind === 'command' ? (
+              {r.kind === 'command' ||
+              r.kind === 'routine' ||
+              r.kind === 'connection' ||
+              r.kind === 'file' ? (
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground">
-                  <CornerDownLeft className="size-3.5" />
+                  {r.kind === 'routine' ? (
+                    <Repeat className="size-3.5" />
+                  ) : r.kind === 'connection' ? (
+                    <Link2 className="size-3.5" />
+                  ) : r.kind === 'file' ? (
+                    <FileText className="size-3.5" />
+                  ) : (
+                    <CornerDownLeft className="size-3.5" />
+                  )}
                 </span>
               ) : bot ? (
                 <BotAvatar
@@ -198,6 +258,25 @@ function SearchBody({ onDone }: { onDone(): void }) {
               {r.kind === 'command' ? (
                 <div className="min-w-0 flex-1 self-center truncate text-sm font-medium">
                   {r.command.label}
+                </div>
+              ) : r.kind === 'routine' ? (
+                <div className="min-w-0 flex-1 self-center">
+                  <div className="truncate text-sm font-medium">{r.routine.name}</div>
+                  <div className="truncate text-xs text-muted-foreground">
+                    {t('search.routineOf', { bot: r.bot?.name ?? t('common.bot') })}
+                  </div>
+                </div>
+              ) : r.kind === 'connection' ? (
+                <div className="min-w-0 flex-1 self-center">
+                  <div className="truncate text-sm font-medium">{r.connection.name}</div>
+                  <div className="truncate text-xs text-muted-foreground">{t('search.connection')}</div>
+                </div>
+              ) : r.kind === 'file' ? (
+                <div className="min-w-0 flex-1 self-center">
+                  <div className="truncate text-sm font-medium">{r.file.name}</div>
+                  <div className="truncate text-xs text-muted-foreground">
+                    {t('search.fileOf', { bot: r.bot?.name ?? t('common.bot') })}
+                  </div>
                 </div>
               ) : r.kind === 'bot' ? (
                 <div className="min-w-0 flex-1 self-center">
