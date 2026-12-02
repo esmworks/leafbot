@@ -2,14 +2,16 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { translator } from '../src/i18n';
 import { jsxPage } from '../src/page-kit';
-import { DREI, KIT_MODULES, THREE_ADDONS, kitName } from '../src/page-kit-modules';
+import { DREI, KIT_MODULES, THREE_ADDONS, UI, kitName } from '../src/page-kit-modules';
 
 /**
  * Runs a `.jsx` page's own script against a kit of stand-ins, and returns what the page put on
  * `globalThis.got` and what it wrote in place of itself when it could not start.
  */
-async function runPage(source: string): Promise<{ got: unknown; shown: string; rendered: boolean }> {
-  const html = await jsxPage(source, translator('en'));
+async function runPage(
+  source: string,
+): Promise<{ got: unknown; shown: string; rendered: boolean; ui: unknown }> {
+  const html = await jsxPage(source, translator('en'), 'en');
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
     .map((m) => m[1]!)
     .find((s) => s.includes('const kit='));
@@ -31,11 +33,12 @@ async function runPage(source: string): Promise<{ got: unknown; shown: string; r
       'react-dom/client': { createRoot: () => ({ render: () => (rendered = true) }) },
       'motion/react': { motion: 'motion-stand-in' },
       '@react-three/drei': Object.fromEntries(DREI.map((n) => [n, `${n}-stand-in`])),
+      'leafbot/ui': { Button: 'Button-stand-in' },
     },
   };
   ctx.globalThis = ctx;
   runInNewContext(script, ctx);
-  return { got: ctx.got, shown: root.innerHTML, rendered };
+  return { got: ctx.got, shown: root.innerHTML, rendered, ui: ctx.__leafbotUi };
 }
 
 describe('page kit modules', () => {
@@ -57,10 +60,11 @@ describe('page kit modules', () => {
     }
   });
 
-  it('botun yönergesi kitteki her drei yardımcısını ve three eklentisini adıyla söyler', () => {
+  it('botun yönergesi kitteki her drei yardımcısını, three eklentisini ve hazır parçayı adıyla söyler', () => {
     for (const locale of ['tr', 'en'] as const) {
       const text = translator(locale)('tool.show_page');
-      for (const name of [...DREI, ...THREE_ADDONS]) expect(text, `${locale}: ${name}`).toContain(name);
+      for (const name of [...DREI, ...THREE_ADDONS, ...UI])
+        expect(text, `${locale}: ${name}`).toContain(name);
     }
   });
 
@@ -81,4 +85,62 @@ describe('page kit modules', () => {
     expect(page.shown).toContain('has no Environment on this page');
     expect(page.shown).toContain('OrbitControls');
   }, 60_000);
+
+  it('sayfa leafbot/ui’yi kitten alır ve parçaların sözcükleriyle dilini sayfaya verir', async () => {
+    const page = await runPage(
+      `import { Button } from 'leafbot/ui';\nglobalThis.got = Button;\nexport default () => null;`,
+    );
+    expect(page.got).toBe('Button-stand-in');
+    expect(page.ui).toMatchObject({
+      locale: 'en-US',
+      text: { cancel: 'Cancel', empty: 'Nothing here yet.' },
+    });
+  }, 60_000);
+});
+
+describe('leafbot/ui', () => {
+  // Loaded by names the type checker does not follow: the parts are plain JSX for the page kit, and the
+  // server has no React types.
+  const load = async <M>(file: string) => (await import(/* @vite-ignore */ file)) as M;
+  const parts = () => load<Record<string, unknown>>('../page-kit/ui.jsx');
+
+  it('verdiği parçalar botun yönergesinde adı geçenlerle aynıdır', async () => {
+    expect(Object.keys(await parts()).sort()).toEqual([...UI].sort());
+  });
+
+  it('tablo sayıları kişinin dilinde biçimler, sağa yaslar; boş tablo sayfanın sözcüğünü gösterir', async () => {
+    const { Table } = (await parts()) as { Table: unknown };
+    const { createElement } = await load<{ createElement: (type: unknown, props: object) => unknown }>(
+      'react',
+    );
+    const { renderToStaticMarkup } = await load<{ renderToStaticMarkup: (el: unknown) => string }>(
+      'react-dom/server',
+    );
+    (globalThis as { __leafbotUi?: unknown }).__leafbotUi = {
+      locale: 'tr-TR',
+      text: { empty: 'Henüz bir şey yok.' },
+    };
+    try {
+      const columns = [
+        { key: 'name', label: 'Ad' },
+        { key: 'amount', label: 'Tutar', type: 'money' },
+        { key: 'day', label: 'Gün', type: 'date' },
+      ];
+      const html = renderToStaticMarkup(
+        createElement(Table, {
+          columns,
+          rows: [{ id: 1, name: 'Kira', amount: 12500.5, day: '2026-12-01' }],
+        }),
+      );
+      expect(html).toContain('₺12.500,50');
+      expect(html).toContain('1 Ara 2026');
+      expect(html).toMatch(/<td class="[^"]*text-right[^"]*tabular-nums[^"]*">₺12\.500,50/);
+      expect(html).toMatch(/<td class="[^"]*text-left[^"]*">Kira/);
+      expect(renderToStaticMarkup(createElement(Table, { columns, rows: [] }))).toContain(
+        'Henüz bir şey yok.',
+      );
+    } finally {
+      delete (globalThis as { __leafbotUi?: unknown }).__leafbotUi;
+    }
+  });
 });

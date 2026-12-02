@@ -1,6 +1,6 @@
 // The libraries a bot's page may use, built into files the server hands out itself (see src/page-kit.ts):
 // React, lucide icons, Recharts, Tailwind, three.js with some of its add-ons, React Three Fiber with some of
-// drei's helpers, Motion and d3. Pages run in a sandbox that reaches no CDN when the computer is offline or a
+// drei's helpers, Motion, d3 and Leaf Bot's own ready-made parts (page-kit/ui.jsx). Pages run in a sandbox that reaches no CDN when the computer is offline or a
 // network blocks it, and the same versions are served to every page.
 //
 // Each file is a plain script that adds its library to `globalThis.__leafbotKit`; the others take React, three
@@ -41,6 +41,7 @@ async function bundle(contents, plugins = []) {
     format: 'iife',
     minify: true,
     target: 'es2020',
+    jsx: 'automatic',
     legalComments: 'eof',
     define: { 'process.env.NODE_ENV': '"production"' },
     plugins,
@@ -95,5 +96,6 @@ k['@react-three/drei'] = { Html, ${others.join(', ')} };`;
     'drei.js': await bundle(drei, [shared()]),
     'motion.js': await bundle(put([['motion/react', 'motion/react']]), [shared()]),
     'd3.js': await bundle(put([['d3', 'd3']])),
+    'ui.js': await bundle(put([['leafbot/ui', './page-kit/ui.jsx']]), [shared()]),
   };
 }

@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transform } from 'sucrase';
+import { INTL_LOCALE, type Locale } from '@leafbot/shared';
 import type { T } from './i18n';
 import { DREI, KIT_MODULES, KIT_NEEDS, kitName, THREE_ADDONS } from './page-kit-modules';
 
@@ -33,6 +34,7 @@ const ALLOWED = [
   'motion/react',
   'd3',
   'leafbot',
+  'leafbot/ui',
 ].join(', ');
 
 interface Kit {
@@ -122,9 +124,10 @@ const failedPage = (t: T, why: string) =>
  * A `.jsx` page: one React component file whose default export is the page. It is turned into
  * plain script here; the kit files it needs load first, Tailwind styles its classes, and
  * `import { useStored, useRows } from 'leafbot'` gives it state and tables as React hooks. `t` says
- * why a page cannot start in the person's language.
+ * why a page cannot start in the person's language, and gives `leafbot/ui` its words; `locale` is the
+ * language its numbers and dates are written in.
  */
-export async function jsxPage(source: string, t: T): Promise<string> {
+export async function jsxPage(source: string, t: T, locale: Locale): Promise<string> {
   const { version } = await pageKit();
   const url = (file: string) => `${PAGE_KIT_PATH}/${version}/${file}`;
   const wanted = importsOf(source);
@@ -150,7 +153,17 @@ export async function jsxPage(source: string, t: T): Promise<string> {
     files.add(file);
   }
   const scripts = [...files].map((f) => `<script src="${url(f)}"></script>`).join('');
-  const run = `(()=>{const K=globalThis.__leafbotKit||{};const R=K.react;const L=window.leafbot;
+  const ui = {
+    locale: INTL_LOCALE[locale],
+    text: {
+      close: t('page.ui.close'),
+      cancel: t('page.ui.cancel'),
+      confirm: t('page.ui.confirm'),
+      loading: t('page.ui.loading'),
+      empty: t('page.ui.empty'),
+    },
+  };
+  const run = `(()=>{globalThis.__leafbotUi=${scriptText(JSON.stringify(ui))};const K=globalThis.__leafbotKit||{};const R=K.react;const L=window.leafbot;
 const useStored=(key,initial)=>{const[v,setV]=R.useState(initial);const[ready,setReady]=R.useState(false);R.useEffect(()=>{let on=true;L.state.get(key).then((x)=>{if(on){if(x!==undefined&&x!==null)setV(x);setReady(true)}},()=>on&&setReady(true));return()=>{on=false}},[key]);const set=R.useCallback((next)=>{setV((cur)=>{const val=typeof next==='function'?next(cur):next;L.state.set(key,val).catch((e)=>console.error(e));return val})},[key]);return[v,set,ready]};
 const useRows=(table)=>{const[s,setS]=R.useState({rows:[],loading:true,error:null});const load=R.useCallback(()=>L.data.rows(table).then((rows)=>setS({rows,loading:false,error:null}),(e)=>setS({rows:[],loading:false,error:e.message})),[table]);R.useEffect(()=>{load()},[load]);return{...s,reload:load}};
 const kit={...L,useStored,useRows};
