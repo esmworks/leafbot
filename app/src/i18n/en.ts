@@ -810,6 +810,7 @@ export const en: Catalog<MessageKey> = {
   'pageApp.savedToast': '{name} saved to your apps',
   'pageApp.sectionHint': 'Pages your bots made, opened on their own without the chat.',
   'pageApp.emptyTitle': 'No saved apps yet',
+  'pageApp.noMatch': 'No app matches this search.',
   'pageApp.empty':
     'Ask one of your bots for a small app, for example: “Make an app where I enter payments received and see the month’s total.” Then press “Save as app” on the page it shows in the chat.',
   'pageApp.open': 'Open',

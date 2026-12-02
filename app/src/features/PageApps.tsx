@@ -10,6 +10,7 @@ import {
   Monitor,
   MoreHorizontal,
   Pencil,
+  Search,
   Trash2,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -314,21 +315,25 @@ export function SaveAsApp({
 /** A square with the app's first letter, in its bot's colour. */
 function AppMark({ name, color, className }: { name: string; color?: string; className?: string }) {
   const letter = [...name.trim()][0]?.toLocaleUpperCase() ?? '?';
+  const base = color ?? 'var(--brand)';
   return (
     <span
       aria-hidden
       className={cn(
-        'flex shrink-0 items-center justify-center rounded-2xl text-lg font-semibold text-white',
+        'flex shrink-0 items-center justify-center rounded-2xl text-lg font-semibold text-white shadow-sm ring-1 ring-black/5 ring-inset',
         className,
       )}
-      style={{ background: color ?? 'var(--brand)' }}
+      // Lighter at the top left, as a lit tile, in the bot's own colour.
+      style={{ background: `linear-gradient(145deg, color-mix(in oklab, ${base} 62%, white), ${base} 70%)` }}
     >
       {letter}
     </span>
   );
 }
 
-/** The apps page: the pages the person saved as apps, each opened on its own. */
+type AppsFilter = { kind: 'all' } | { kind: 'installed' } | { kind: 'bot'; botId: string };
+
+/** The apps page: the pages the person saved as apps, as a grid of icons to open, by bot or all. */
 export function SavedAppsPage({
   onClose,
   onOpen,
@@ -342,9 +347,51 @@ export function SavedAppsPage({
   const { data: bots = [] } = useBots();
   const installs = useInstalls();
   const [renaming, setRenaming] = useState<PageApp | null>(null);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<AppsFilter>({ kind: 'all' });
+  // Only the bots that made one of the apps, in the order the person keeps their bots.
+  const makers = bots.filter((b) => apps.some((a) => a.botId === b.id));
+  const anyInstalled = !!installs && apps.some((a) => installs.has(a.id));
+  const shown = apps
+    .filter((a) =>
+      filter.kind === 'bot'
+        ? a.botId === filter.botId
+        : filter.kind === 'installed'
+          ? !!installs?.has(a.id)
+          : true,
+    )
+    .filter((a) => !query.trim() || a.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const chips: { key: string; label: string; on: boolean; pick(): void; color?: string }[] = [
+    {
+      key: 'all',
+      label: t('apps.filter.all'),
+      on: filter.kind === 'all',
+      pick: () => setFilter({ kind: 'all' }),
+    },
+    ...(anyInstalled
+      ? [
+          {
+            key: 'installed',
+            label: t('pageApp.installed'),
+            on: filter.kind === 'installed',
+            pick: () => setFilter({ kind: 'installed' }),
+          },
+        ]
+      : []),
+    ...(makers.length > 1
+      ? makers.map((b) => ({
+          key: b.id,
+          label: b.name,
+          color: b.color,
+          on: filter.kind === 'bot' && filter.botId === b.id,
+          pick: () => setFilter({ kind: 'bot', botId: b.id }),
+        }))
+      : []),
+  ];
   return (
     <section className="@container flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="window-drag flex items-center gap-2 px-3 pt-3 pb-1 sm:px-6">
+      <div className="window-drag flex flex-wrap items-center gap-2 px-3 pt-3 pb-1 sm:px-6">
         <Button
           variant="ghost"
           size="icon"
@@ -355,11 +402,44 @@ export function SavedAppsPage({
           <ChevronLeft className="size-5 rtl:-scale-x-100" />
         </Button>
         <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">{t('apps.open')}</h1>
+        {apps.length > 0 && (
+          <div className="relative w-full @lg:w-64">
+            <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t('apps.search')}
+              aria-label={t('apps.search')}
+              className="h-9 ps-9"
+            />
+          </div>
+        )}
       </div>
-      <p className="px-5 pb-4 text-sm text-muted-foreground sm:px-8 sm:ps-[4.25rem]">
+      <p className="px-5 pb-3 text-sm text-muted-foreground sm:px-8 sm:ps-[4.25rem]">
         {t('pageApp.sectionHint')}
       </p>
-      <div className="scroll-thin relative flex-1 overflow-y-auto px-5 pb-8 sm:px-8">
+      {chips.length > 1 && (
+        <div className="scroll-thin flex shrink-0 gap-2 overflow-x-auto border-b px-5 pb-3 sm:px-8">
+          {chips.map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              onClick={c.pick}
+              aria-pressed={c.on}
+              className={cn(
+                'flex shrink-0 items-center gap-2 rounded-sm border px-3.5 py-1.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                c.on
+                  ? 'border-transparent bg-foreground text-background'
+                  : 'bg-card/50 text-muted-foreground hover:bg-accent hover:text-foreground',
+              )}
+            >
+              {c.color && <span className="size-2 rounded-full" style={{ background: c.color }} />}
+              {c.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="scroll-thin relative flex-1 overflow-y-auto px-3 pt-5 pb-8 sm:px-6">
         {isPending ? (
           <div className="flex justify-center py-16">
             <Loader2 className="size-5 animate-spin text-muted-foreground" />
@@ -370,39 +450,50 @@ export function SavedAppsPage({
             <h2 className="text-base font-semibold">{t('pageApp.emptyTitle')}</h2>
             <p className="text-sm text-muted-foreground">{t('pageApp.empty')}</p>
           </div>
+        ) : shown.length === 0 ? (
+          <p className="py-16 text-center text-sm text-muted-foreground">{t('pageApp.noMatch')}</p>
         ) : (
-          <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @3xl:grid-cols-3">
-            {apps.map((app) => {
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-x-1 gap-y-5 @xl:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] @xl:gap-x-2">
+            {shown.map((app) => {
               const bot = bots.find((b) => b.id === app.botId);
+              const installed = !!installs?.has(app.id);
+              const note = [
+                bot ? t('pageApp.by', { bot: bot.name }) : '',
+                installed ? t('pageApp.installed') : '',
+              ]
+                .filter(Boolean)
+                .join(' · ');
               return (
-                <div
-                  key={app.id}
-                  className="group flex items-center gap-3 rounded-2xl border bg-card/50 p-2 pe-1 transition-colors hover:bg-accent/60"
-                >
+                <li key={app.id} className="group relative">
                   <button
                     type="button"
-                    className="flex min-w-0 flex-1 items-center gap-3 text-start"
+                    className="flex w-full flex-col items-center gap-2.5 rounded-2xl px-1 py-3 text-center outline-none transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => onOpen(app.id)}
+                    title={note ? `${app.name}\n${note}` : app.name}
                   >
-                    <AppMark name={app.name} color={bot?.color} className="size-11" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{app.name}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {bot ? t('pageApp.by', { bot: bot.name }) : ''}
-                        {installs?.has(app.id) && (
-                          <>
-                            {bot ? ' · ' : ''}
-                            {t('pageApp.installed')}
-                          </>
-                        )}
-                      </span>
+                    <span className="relative">
+                      <AppMark
+                        name={app.name}
+                        color={bot?.color}
+                        className="size-20 rounded-[1.4rem] text-3xl transition-transform group-hover:scale-[1.04]"
+                      />
+                      {installed && (
+                        <span className="absolute -end-0.5 -bottom-0.5 size-3.5 rounded-full border-2 border-background bg-emerald-500" />
+                      )}
                     </span>
+                    <span className="line-clamp-2 w-full text-sm leading-tight break-words">{app.name}</span>
+                    {note && <span className="sr-only">{note}</span>}
                   </button>
-                  <AppMenu app={app} installs={installs} onRename={() => setRenaming(app)} />
-                </div>
+                  <AppMenu
+                    app={app}
+                    installs={installs}
+                    onRename={() => setRenaming(app)}
+                    className="absolute end-1 top-1 size-7 bg-background/80 opacity-0 shadow-sm backdrop-blur group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 [@media(pointer:coarse)]:opacity-100"
+                  />
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
       </div>
       <RenameDialog
