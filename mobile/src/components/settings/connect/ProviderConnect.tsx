@@ -91,11 +91,11 @@ const modelList = (text: string) =>
 const SHOWN_MODELS = 8;
 /** The chip that opens the form for the person's own endpoint; never a provider id. */
 const CUSTOM = '+custom';
-/** Plans signed in to instead of a key; the chip value is not a provider id (OpenAI also takes keys). */
-export const PLANS = [
-  { chip: '+chatgpt', provider: 'openai', name: 'ChatGPT' },
-  { chip: '+copilot', provider: 'github-copilot', name: 'GitHub Copilot' },
-] as const;
+/**
+ * Plans signed in to instead of a key. A ChatGPT plan is not among them: it runs through the Codex
+ * engine, and the OpenAI provider takes a key alone.
+ */
+export const PLANS = [{ chip: '+copilot', provider: 'github-copilot', name: 'GitHub Copilot' }] as const;
 /** Providers reached only by signing in to a plan: no key chip for them. */
 export const PLAN_ONLY = new Set(['github-copilot']);
 /** Ollama's address on the same computer; an address, not a word to translate. */
@@ -205,8 +205,8 @@ function PlanRow({ provider: p, plain }: { provider: ProviderInfo; plain: boolea
 
 /**
  * Signing in with the person's own plan: the server runs it; the phone opens the page, shows a
- * code to type there (Copilot), or takes the address the browser ended on (ChatGPT, whose page
- * cannot come back to a phone by itself).
+ * code to type there (Copilot), or takes the address the browser ended on when the page cannot
+ * come back to a phone by itself.
  */
 export function PlanSignIn({ plan, onDone }: { plan: (typeof PLANS)[number]; onDone?: () => void }) {
   const c = useColors();
@@ -255,9 +255,7 @@ export function PlanSignIn({ plan, onDone }: { plan: (typeof PLANS)[number]; onD
   if (!now || now.status === 'cancelled' || now.status === 'error' || now.status === 'done') {
     return (
       <View style={styles.root}>
-        <Text style={[styles.sub, { color: c.mutedForeground }]}>
-          {t(copilot ? 'provider.copilotHint' : 'provider.chatgptHint')}
-        </Text>
+        <Text style={[styles.sub, { color: c.mutedForeground }]}>{t('provider.copilotHint')}</Text>
         {copilot ? (
           <Field
             value={enterprise}
