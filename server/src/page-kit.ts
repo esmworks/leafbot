@@ -3,26 +3,37 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transform } from 'sucrase';
+import type { T } from './i18n';
+import { DREI, KIT_MODULES, KIT_NEEDS, kitName, THREE_ADDONS } from './page-kit-modules';
 
 /*
  * What a bot's page gets to look and work like an app: a theme (colours, font, light and dark),
  * `window.leafbot` to keep its own data, read and change the bot's tables, call the person's
  * connected apps and write to its bot through the host that shows it, and for a `.jsx` page React with Tailwind, lucide
- * icons and Recharts, served by this server so they load without reaching any CDN.
+ * icons, Recharts, three.js (with React Three Fiber and some of drei), Motion and d3, served by this server so
+ * they load without reaching any CDN.
  */
 
 /** Where the kit's files are served, outside /api: a page opened by its share link loads them too. */
 export const PAGE_KIT_PATH = '/page-kit';
 
-/** The modules a `.jsx` page may import, and the kit file that brings each. */
-const MODULES: Record<string, string> = {
-  react: 'react.js',
-  'react/jsx-runtime': 'react.js',
-  'react-dom': 'react.js',
-  'react-dom/client': 'react.js',
-  'lucide-react': 'lucide.js',
-  recharts: 'recharts.js',
-};
+/** The kit file that brings a module a page imports, however the page writes its name. */
+const fileOf = (spec: string): string | undefined => KIT_MODULES[kitName(spec)];
+
+/** The modules a page may import, for the message of a page that imports another. */
+const ALLOWED = [
+  'react',
+  'react-dom',
+  'lucide-react',
+  'recharts',
+  'three',
+  ...THREE_ADDONS.map((a) => `three/addons/${a}`),
+  '@react-three/fiber',
+  '@react-three/drei',
+  'motion/react',
+  'd3',
+  'leafbot',
+].join(', ');
 
 interface Kit {
   files: Map<string, string>;
@@ -101,24 +112,25 @@ function importsOf(source: string): string[] {
   return [...found];
 }
 
+const escapeText = (text: string) => text.replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'));
+
 /** A page that cannot run, saying why, in its place. */
-const failedPage = (why: string) =>
-  `<div style="padding:24px;font-family:var(--lb-font);color:var(--lb-danger)"><b>This page could not start.</b><pre style="white-space:pre-wrap;font-family:var(--lb-mono);font-size:12px;color:var(--lb-muted)">${why.replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'))}</pre></div>`;
+const failedPage = (t: T, why: string) =>
+  `<div style="padding:24px;font-family:var(--lb-font);color:var(--lb-danger)"><b>${escapeText(t('page.couldNotStart'))}</b><pre style="white-space:pre-wrap;font-family:var(--lb-mono);font-size:12px;color:var(--lb-muted)">${escapeText(why)}</pre></div>`;
 
 /**
  * A `.jsx` page: one React component file whose default export is the page. It is turned into
  * plain script here; the kit files it needs load first, Tailwind styles its classes, and
- * `import { useStored, useRows } from 'leafbot'` gives it state and tables as React hooks.
+ * `import { useStored, useRows } from 'leafbot'` gives it state and tables as React hooks. `t` says
+ * why a page cannot start in the person's language.
  */
-export async function jsxPage(source: string): Promise<string> {
+export async function jsxPage(source: string, t: T): Promise<string> {
   const { version } = await pageKit();
   const url = (file: string) => `${PAGE_KIT_PATH}/${version}/${file}`;
   const wanted = importsOf(source);
-  const unknown = wanted.filter((m) => m !== 'leafbot' && !MODULES[m]);
+  const unknown = wanted.filter((m) => m !== 'leafbot' && !fileOf(m));
   if (unknown.length)
-    return failedPage(
-      `It imports ${unknown.join(', ')}; a page may import only react, react-dom, lucide-react, recharts and leafbot.`,
-    );
+    return failedPage(t, t('page.importsOther', { modules: unknown.join(', '), allowed: ALLOWED }));
   let code: string;
   try {
     code = transform(source, {
@@ -127,17 +139,26 @@ export async function jsxPage(source: string): Promise<string> {
       production: true,
     }).code;
   } catch (err) {
-    return failedPage((err as Error).message);
+    return failedPage(t, (err as Error).message);
   }
-  const files = new Set(['react.js', ...wanted.map((m) => MODULES[m]).filter((f): f is string => !!f)]);
+  // React first, then each file after the ones it takes its libraries from.
+  const files = new Set(['react.js']);
+  for (const m of wanted) {
+    const file = fileOf(m);
+    if (!file) continue;
+    for (const need of KIT_NEEDS[file] ?? []) files.add(need);
+    files.add(file);
+  }
   const scripts = [...files].map((f) => `<script src="${url(f)}"></script>`).join('');
   const run = `(()=>{const K=globalThis.__leafbotKit||{};const R=K.react;const L=window.leafbot;
 const useStored=(key,initial)=>{const[v,setV]=R.useState(initial);const[ready,setReady]=R.useState(false);R.useEffect(()=>{let on=true;L.state.get(key).then((x)=>{if(on){if(x!==undefined&&x!==null)setV(x);setReady(true)}},()=>on&&setReady(true));return()=>{on=false}},[key]);const set=R.useCallback((next)=>{setV((cur)=>{const val=typeof next==='function'?next(cur):next;L.state.set(key,val).catch((e)=>console.error(e));return val})},[key]);return[v,set,ready]};
 const useRows=(table)=>{const[s,setS]=R.useState({rows:[],loading:true,error:null});const load=R.useCallback(()=>L.data.rows(table).then((rows)=>setS({rows,loading:false,error:null}),(e)=>setS({rows:[],loading:false,error:e.message})),[table]);R.useEffect(()=>{load()},[load]);return{...s,reload:load}};
 const kit={...L,useStored,useRows};
-const require=(n)=>{if(n==='leafbot')return kit;if(!(n in K))throw new Error('Cannot load '+n);return K[n]};
+const name=${String(kitName)};
+const drei=K['@react-three/drei']&&new Proxy(K['@react-three/drei'],{get(t,p){if(typeof p==='string'&&!(p in t)&&/^(?:[A-Z]|use[A-Z])/.test(p))throw new Error(${JSON.stringify(t('page.dreiMissing', { list: DREI.join(', ') }))}.replace('{name}',p));return t[p]}});
+const require=(n)=>{if(n==='leafbot')return kit;const k=name(n);if(!(k in K))throw new Error('Cannot load '+n);return k==='@react-three/drei'?drei:K[k]};
 const module={exports:{}};const exports=module.exports;
-const show=(e)=>{document.getElementById('root').innerHTML=${JSON.stringify(failedPage('__WHY__'))}.replace('__WHY__',String(e&&e.message||e).replace(/[<&]/g,(c)=>c==='<'?'&lt;':'&amp;'))};
+const show=(e)=>{document.getElementById('root').innerHTML=${JSON.stringify(failedPage(t, '__WHY__'))}.replace('__WHY__',String(e&&e.message||e).replace(/[<&]/g,(c)=>c==='<'?'&lt;':'&amp;'))};
 try{(function(require,module,exports){${scriptText(code)}
 })(require,module,exports);const Page=module.exports.default||module.exports;if(typeof Page!=='function')throw new Error('The file has no default export: export default function App() {…}');
 class Guard extends R.Component{constructor(p){super(p);this.state={e:null}}static getDerivedStateFromError(e){return{e}}componentDidCatch(e){show(e)}render(){return this.state.e?null:this.props.children}}
