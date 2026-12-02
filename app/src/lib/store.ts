@@ -234,6 +234,14 @@ export interface UiState {
    * now, kept there.
    */
   openSideThread(threadId: string | null, shownId?: string | null): void;
+  /**
+   * Holds the chat to a conversation without opening it from anywhere: the chat's own choice when the
+   * one it would show is beside it.
+   */
+  holdChat(threadId: string): void;
+  /** Whether a conversation is drawn beside the chat now; the bot panel makes room for it. */
+  sideShown: boolean;
+  setSideShown(shown: boolean): void;
   /** Opens a room and, on a phone, shows it. */
   openRoom(roomId: string | null): void;
   openRoomDialog(d: UiState['roomDialog']): void;
@@ -334,6 +342,7 @@ export const useUi = create<UiState>((set, get) => ({
   roomDialog: null,
   panelOpen: saved.panelOpen ?? true,
   sideThread: saved.sideThread ?? null,
+  sideShown: false,
   panelSheet: false,
   phonePane: 'list',
   sidebarWidth: sidebarWidthFor(saved.sidebarWidth ?? SIDEBAR.default),
@@ -399,16 +408,17 @@ export const useUi = create<UiState>((set, get) => ({
     if (!get().leavePage()) return;
     // Going back to the main conversation is tidying up (a thread archived, a bot cleared), often
     // with no one asking; only opening a conversation takes the place of a page over the chat.
-    // A conversation is shown in one place at a time: the chat takes it from beside.
+    // A conversation is shown in one place at a time: the chat takes it from beside. Back to the
+    // main one, the chat holds none: the conversation it held may be gone or put away.
     const was = get().sideThread;
     const side =
-      threadId && was?.botId === get().botId
-        ? { sideThread: was.threadId === threadId ? null : { ...was, chatId: threadId } }
+      was?.botId === get().botId
+        ? { sideThread: threadId && was.threadId === threadId ? null : { ...was, chatId: threadId } }
         : {};
     set(
       threadId
         ? { threadId, roomId: null, apps: null, boardOpen: false, ...side }
-        : { threadId, roomId: null, apps: null },
+        : { threadId, roomId: null, apps: null, ...side },
     );
   },
   openSideThread: (threadId, shownId) => {
@@ -418,6 +428,14 @@ export const useUi = create<UiState>((set, get) => ({
     const chatId = s.threadId ?? (shownId && shownId !== threadId ? shownId : null);
     if (!threadId || !s.botId) return set({ sideThread: null });
     set({ sideThread: { botId: s.botId, threadId, chatId }, threadId: chatId });
+  },
+  holdChat: (threadId) =>
+    set((s) => ({
+      threadId,
+      sideThread: s.sideThread?.botId === s.botId ? { ...s.sideThread, chatId: threadId } : s.sideThread,
+    })),
+  setSideShown: (sideShown) => {
+    if (get().sideShown !== sideShown) set({ sideShown });
   },
   openRoom: (roomId) => {
     if (!roomId) return set({ roomId });

@@ -9,7 +9,8 @@ export function useLayout() {
   const phone = useMedia(PHONE);
   const viewport = useViewportWidth();
   const chosen = useUi((s) => s.sidebarWidth);
-  const sideOpen = useUi((s) => !!s.sideThread && s.sideThread.botId === s.botId && !s.roomId);
+  // Only a conversation drawn beside the chat takes room; one chosen but not shown takes none.
+  const sideOpen = useUi((s) => s.sideShown);
   const { sidebar, panelBeside, sideFits } = fitLayout(viewport, chosen, sideOpen);
   return { phone, sidebar, panelBeside: panelBeside && !phone, sideFits: sideFits && !phone };
 }

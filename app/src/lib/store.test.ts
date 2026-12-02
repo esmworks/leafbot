@@ -147,6 +147,20 @@ describe('yan sohbet', () => {
     useUi.getState().openSideThread('t3', 't5');
     expect(useUi.getState().threadId).toBe('t5');
   });
+  it('sohbet ana konuşmaya dönünce (arşiv, silme) eski konuşmayı tutmaz', () => {
+    useUi.getState().openSideThread('t2', 't1');
+    useUi.getState().selectThread(null);
+    expect(useUi.getState().sideThread).toEqual({ botId: 'b1', threadId: 't2', chatId: null });
+    useUi.getState().selectBot('b2');
+    useUi.getState().selectBot('b1');
+    expect(useUi.getState().threadId).toBeNull();
+  });
+  it('sohbeti yandakinden başka bir konuşmaya tutar, yan paneli açık bırakır', () => {
+    useUi.getState().openSideThread('t2');
+    useUi.getState().holdChat('t4');
+    expect(useUi.getState().threadId).toBe('t4');
+    expect(useUi.getState().sideThread).toEqual({ botId: 'b1', threadId: 't2', chatId: 't4' });
+  });
   it('başka bota gidip dönünce sohbet tutulan konuşmayı, yan panel yandakini gösterir', () => {
     useUi.getState().openSideThread('t2', 't1');
     useUi.getState().selectBot('b2');

@@ -175,20 +175,50 @@ export function Chat({ bot }: { bot: Bot }) {
   const inMain = !!threadId && threadId === main.data?.id;
   // Another conversation of this bot beside the chat, while there is room for two.
   const { sideFits } = useLayout();
+  const qc = useQueryClient();
+  const picking = useRef<string | null>(null);
   const sideChosen = useUi((s) => (s.sideThread?.botId === bot.id ? s.sideThread.threadId : null));
   const sideThread = sideChosen
     ? (threads.find((th) => th.id === sideChosen) ?? (main.data?.id === sideChosen ? main.data : undefined))
     : undefined;
-  // One that is gone, put away, or shown in the chat itself is closed beside it.
+  // One that is gone or put away is closed beside the chat. When the chat, holding none, would show
+  // the one beside it (the bot's latest, often just written in there), the chat takes the latest
+  // other conversation instead; with no other, the chat takes it from beside.
   useEffect(() => {
     if (!sideChosen || !listed.data || !main.data) return;
+    const ui = useUi.getState();
     const there =
       listed.data.find((th) => th.id === sideChosen) ?? (main.data.id === sideChosen ? main.data : null);
-    if (!there || there.kind === 'bot' || there.archivedAt || sideChosen === threadId)
-      useUi.getState().openSideThread(null);
-  }, [sideChosen, listed.data, main.data, threadId]);
+    if (!there || there.kind === 'bot' || there.archivedAt) return ui.openSideThread(null);
+    // In a window too narrow for two the chat shows it, and nothing is changed until two fit.
+    if (sideChosen !== threadId || !sideFits || picking.current === sideChosen) return;
+    if (selectedThread) return ui.openSideThread(null);
+    // The list read anew: this happens right after the chat's conversation was archived or deleted,
+    // before the list on screen knows it.
+    picking.current = sideChosen;
+    void qc
+      .fetchQuery({ queryKey: ['threads', bot.id], queryFn: () => api.threads(bot.id), staleTime: 0 })
+      .then((list) => {
+        const now = useUi.getState();
+        // Only while the chat still shows, holding none, the conversation beside it.
+        if (now.botId !== bot.id || now.threadId || now.sideThread?.threadId !== sideChosen) return;
+        const other = list
+          .filter((th) => th.kind === 'user' && !th.archivedAt && th.id !== sideChosen)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+        if (other) now.holdChat(other.id);
+        else now.openSideThread(null);
+      })
+      .catch(() => {})
+      .finally(() => {
+        picking.current = null;
+      });
+  }, [sideChosen, selectedThread, listed.data, main.data, threadId, sideFits, qc, bot.id]);
   const sideId = sideFits && sideThread && sideChosen !== threadId ? sideChosen : null;
   useShownSideThread(sideId);
+  useEffect(() => {
+    useUi.getState().setSideShown(!!sideId);
+    return () => useUi.getState().setSideShown(false);
+  }, [sideId]);
 
   return (
     <div className="flex min-w-0 flex-1">
@@ -234,27 +264,43 @@ export function Chat({ bot }: { bot: Bot }) {
           <div className="flex-1" />
         )}
       </div>
-      {sideId && sideThread && (
-        <SideConversation key={sideId} bot={bot} thread={sideThread} mainId={main.data?.id} />
-      )}
+      {sideId && sideThread && <SideConversation key={sideId} bot={bot} thread={sideThread} />}
     </div>
   );
 }
 
-/** Set as a conversation is opened beside the chat from a menu: its text box takes the focus. */
+/**
+ * Set as a conversation is opened beside the chat from a menu: its text box takes the focus. Only
+ * the pane drawn right then takes it; one drawn later, when the window grows, does not.
+ */
 let focusSideNext = false;
+let focusSideTimer: ReturnType<typeof setTimeout> | undefined;
 function openBeside(threadId: string, shownId: string | null) {
   focusSideNext = true;
+  clearTimeout(focusSideTimer);
+  focusSideTimer = setTimeout(() => {
+    focusSideNext = false;
+  }, 1000);
   useUi.getState().openSideThread(threadId, shownId);
+}
+
+/** A conversation just made, put in the bot's list at once: a pane beside the chat closes on one it lacks. */
+function listCreated(qc: ReturnType<typeof useQueryClient>, botId: string, created: Thread) {
+  qc.setQueryData<Thread[]>(['threads', botId], (list) =>
+    list && !list.some((th) => th.id === created.id) ? [created, ...list] : list,
+  );
+  void qc.invalidateQueries({ queryKey: ['threads', botId] });
 }
 
 /**
  * A second conversation of the bot beside its chat, to follow or write in while the chat goes on.
  * It has its own bar: its name, moving it into the chat, and closing it.
  */
-function SideConversation({ bot, thread, mainId }: { bot: Bot; thread: Thread; mainId?: string }) {
+function SideConversation({ bot, thread }: { bot: Bot; thread: Thread }) {
   const t = useT();
-  const name = useThreadName(mainId);
+  // By its own title: "main" names the bot's latest conversation, which writing here may make it
+  // while the chat shows another.
+  const name = useThreadName();
   const [focus] = useState(() => {
     const was = focusSideNext;
     focusSideNext = false;
@@ -586,11 +632,7 @@ function Header({
   const create = useMutation({
     mutationFn: (beside: boolean) => api.newThread(bot.id).then((created) => ({ created, beside })),
     onSuccess: ({ created, beside }) => {
-      // Listed at once: the side pane closes on a conversation the list does not have.
-      qc.setQueryData<Thread[]>(['threads', bot.id], (list) =>
-        list && !list.some((th) => th.id === created.id) ? [created, ...list] : list,
-      );
-      void qc.invalidateQueries({ queryKey: ['threads', bot.id] });
+      listCreated(qc, bot.id, created);
       if (beside) openBeside(created.id, shownId);
       else selectThread(created.id);
     },
@@ -1566,7 +1608,8 @@ function Conversation({
         />
       )}
       {elsewhere}
-      <PausedBar bot={bot} />
+      {/* The bot's own state, shown once, under the chat. */}
+      {!side && <PausedBar bot={bot} />}
       <HandOffsBar messages={messages} bots={botMap} onOpen={openHandOff} />
       <Composer
         key={threadId}
@@ -1861,14 +1904,15 @@ function Composer({
     const commands = slashMatches(
       slash,
       (c) => t(`slash.${c}`),
-      (c) => c !== 'stop' || busy,
+      // The find bar is the chat's; beside it there is none to open.
+      (c) => (c !== 'stop' || busy) && !(inSide && c === 'find'),
     ).map((id) => ({ kind: 'command' as const, id }));
     const skills = allSkills
       .filter((k) => k.botIds.includes(bot.id) && k.name.includes(slash))
       .slice(0, 5)
       .map((k) => ({ kind: 'skill' as const, name: k.name, description: k.description }));
     return [...commands, ...skills];
-  }, [slash, t, busy, allSkills, bot.id]);
+  }, [slash, t, busy, allSkills, bot.id, inSide]);
   const runOption = (o: SlashOption) => {
     if (o.kind === 'command') return runCommand(o.id);
     const el = ref.current;
@@ -1884,12 +1928,15 @@ function Composer({
       void api
         .newThread(bot.id)
         .then((created) => {
-          void qc.invalidateQueries({ queryKey: ['threads', bot.id] });
-          ui.selectThread(created.id);
+          listCreated(qc, bot.id, created);
+          // From the box beside the chat the new one opens there; the chat keeps its conversation.
+          if (inSide) openBeside(created.id, null);
+          else ui.selectThread(created.id);
         })
         .catch((e: Error) => toast.error(e.message));
-    else if (c === 'find') ui.setFindOpen(true);
-    else if (c === 'stop') stop.mutate();
+    else if (c === 'find') {
+      if (!inSide) ui.setFindOpen(true);
+    } else if (c === 'stop') stop.mutate();
     else if (c === 'routine') useUi.getState().openRoutine({ botId: bot.id, routineId: null });
     else if (c === 'memory') ui.openSettings('memory');
     else if (c === 'export') void exportConversation(threadId);
