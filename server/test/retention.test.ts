@@ -60,6 +60,55 @@ describe('veri saklama süresi', () => {
     expect(log[0]).toMatchObject({ action: 'thread.deleted', actorId: null, fields: ['retention', '1'] });
   });
 
+  it('odadaki her botun klasörünü siler; rutin, görev ve kart bekleyen sohbeti bırakır; listeden sonra yazılanı silmez', async () => {
+    const bot = await t.bot();
+    const other = await t.bot({ name: 'İkinci' });
+    const room = await threadOf(bot.id, 120, { kind: 'room' });
+    const otherDir = join(t.dataDir, 'workspaces', 'bots', other.id, 'threads', room);
+    mkdirSync(otherDir, { recursive: true });
+    writeFileSync(join(otherDir, 'ek.txt'), 'x');
+    const routine = await threadOf(bot.id, 120, { kind: 'routine' });
+    const ticket = await threadOf(bot.id, 120, { kind: 'ticket' });
+    const waiting = await threadOf(bot.id, 120);
+    await t.db.db.insert(schema.approvals).values({
+      id: 'kart-1',
+      threadId: waiting,
+      botId: bot.id,
+      kind: 'tool',
+      toolName: 'Bash',
+      status: 'pending',
+    });
+    await t.api('PATCH', '/api/settings', { retentionDays: 90 });
+    expect(await t.api<RetentionPreview>('GET', '/api/retention/preview?days=90')).toMatchObject({
+      body: { threads: 1, messages: 2 },
+    });
+    expect(await t.services.retention.run()).toBe(1);
+    expect(await exists(room)).toBe(false);
+    expect(existsSync(otherDir)).toBe(false);
+    for (const kept of [routine, ticket, waiting]) expect(await exists(kept)).toBe(true);
+
+    // Someone writes in an old conversation while a run is under way: it is no longer old.
+    const late = await threadOf(bot.id, 120);
+    const later = await threadOf(bot.id, 140);
+    const select = t.services.retention as unknown as {
+      deleteThread: (id: string, b: string) => Promise<void>;
+    };
+    const real = select.deleteThread.bind(select);
+    let first = true;
+    select.deleteThread = async (id, b) => {
+      if (first && id === later) {
+        first = false;
+        await t.db.db
+          .update(schema.threads)
+          .set({ updatedAt: t.now.value })
+          .where(eq(schema.threads.id, late));
+      }
+      return real(id, b);
+    };
+    await t.services.retention.run();
+    expect(await exists(late)).toBe(true);
+  });
+
   it('zaman ilerleyince yeni sohbet de süresi geçmiş olur', async () => {
     const bot = await t.bot();
     const th = await threadOf(bot.id, 10);

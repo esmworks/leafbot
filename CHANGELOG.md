@@ -18,9 +18,10 @@ version is 0.x, a minor release may change the data format or the API; the serve
   not a certificate, and a pasted private key, are refused.
 - A data retention period for admins (Settings, Audit and retention): conversations nobody has written in for 30, 90,
   180 or 365 days are deleted once a day with their messages and their own files. It is off by default; turning it on
-  first shows how many conversations and messages it would delete right now. Pinned conversations and conversations
-  with work under way stay, and so do notes, bots, routines and the audit log (a run adds one line to it with the
-  number of conversations deleted).
+  first shows how many conversations and messages it would delete right now. Pinned conversations, a routine's or a
+  task's own conversation, and conversations with work under way or a card waiting for an answer stay, and so do
+  notes, bots, routines and the audit log (a run adds one line to it with the number of conversations deleted). A run
+  deletes at most 500 and goes on at the next hourly sweep.
 - An audit log for those who look after the server (Settings, Audit and retention): who created, changed, paused or
   deleted a routine, changed who a bot is shared with, deleted a bot, conversation or connection, changed a person's
   role or removed them, or changed the server's settings, newest first, with filters by kind and by person. A line

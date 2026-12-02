@@ -1,6 +1,6 @@
 import type { RetentionPreview } from '@leafbot/shared';
-import { and, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
-import { rm } from 'node:fs/promises';
+import { and, asc, eq, isNull, lt, notInArray, sql } from 'drizzle-orm';
+import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Ctx } from '../context';
 import { schema } from '../db';
@@ -8,6 +8,8 @@ import type { Services } from '.';
 
 const DAY_MS = 86_400_000;
 const LAST_RUN_KEY = 'retention:last-run';
+/** At most this many conversations go in one run; the next sweep goes on with the rest. */
+const PER_RUN = 500;
 
 /**
  * Deletes conversations nobody has written in for the admin's chosen number of days, once a day,
@@ -23,38 +25,39 @@ export class RetentionService {
     private readonly clock: () => Date = () => new Date(),
   ) {}
 
-  /** The conversations a period would delete now. */
-  private async stale(days: number): Promise<{ id: string; botId: string }[]> {
+  /**
+   * Which conversations a period would delete now (`only`: whether that one still would). Kept:
+   * pinned ones, rehearsals, a routine's or a ticket's working conversation (the routine or ticket
+   * still points at it, and a routine's quiet runs do not count as new words), and one with work
+   * under way or a card waiting for an answer.
+   */
+  private stale(days: number, only?: string) {
     const cutoff = new Date(this.clock().getTime() - days * DAY_MS);
     const t = schema.threads;
-    return this.ctx.db
-      .select({ id: t.id, botId: t.botId })
-      .from(t)
-      .where(
-        and(
-          lt(t.updatedAt, cutoff),
-          isNull(t.pinnedAt),
-          ne(t.kind, 'rehearsal'),
-          sql`not exists (select 1 from ${schema.turns} where ${schema.turns.threadId} = ${t.id} and ${schema.turns.status} in ('queued', 'running'))`,
-        ),
-      );
+    return and(
+      only ? eq(t.id, only) : undefined,
+      lt(t.updatedAt, cutoff),
+      isNull(t.pinnedAt),
+      notInArray(t.kind, ['rehearsal', 'routine', 'ticket']),
+      sql`not exists (select 1 from ${schema.turns} where ${schema.turns.threadId} = ${t.id} and ${schema.turns.status} in ('queued', 'running'))`,
+      sql`not exists (select 1 from ${schema.approvals} where ${schema.approvals.threadId} = ${t.id} and ${schema.approvals.status} = 'pending')`,
+    );
   }
 
   /** What a period would delete, for the admin to see before turning it on. */
   async preview(days: number): Promise<RetentionPreview> {
     if (days <= 0) return { threads: 0, messages: 0 };
-    const threads = await this.stale(days);
-    if (!threads.length) return { threads: 0, messages: 0 };
+    const [th] = await this.ctx.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.threads)
+      .where(this.stale(days));
+    if (!th?.n) return { threads: 0, messages: 0 };
     const [row] = await this.ctx.db
       .select({ n: sql<number>`count(*)::int` })
       .from(schema.messages)
-      .where(
-        inArray(
-          schema.messages.threadId,
-          threads.map((th) => th.id),
-        ),
-      );
-    return { threads: threads.length, messages: row?.n ?? 0 };
+      .innerJoin(schema.threads, eq(schema.threads.id, schema.messages.threadId))
+      .where(this.stale(days));
+    return { threads: th.n, messages: row?.n ?? 0 };
   }
 
   /** Deletes a conversation with its turns, its folder and its staged uploads. */
@@ -64,9 +67,12 @@ export class RetentionService {
     await this.services.jobs.stopFrom(id);
     await this.services.threads.remove(id);
     const data = this.ctx.config.dataDir;
-    await rm(join(data, 'workspaces', 'bots', botId, 'threads', id), { recursive: true, force: true }).catch(
-      () => {},
-    );
+    // Each bot that spoke keeps its own folder for the conversation (a room has several).
+    const bots = join(data, 'workspaces', 'bots');
+    const owners = new Set([botId, ...(await readdir(bots).catch(() => [] as string[]))]);
+    for (const b of owners) {
+      await rm(join(bots, b, 'threads', id), { recursive: true, force: true }).catch(() => {});
+    }
     await rm(join(data, 'uploads', id), { recursive: true, force: true }).catch(() => {});
     await rm(join(data, 'upload-ids', id), { recursive: true, force: true }).catch(() => {});
   }
@@ -76,7 +82,19 @@ export class RetentionService {
     const { retentionDays } = await this.services.settings.all();
     if (!retentionDays) return 0;
     let gone = 0;
-    for (const th of await this.stale(retentionDays)) {
+    const list = await this.ctx.db
+      .select({ id: schema.threads.id, botId: schema.threads.botId })
+      .from(schema.threads)
+      .where(this.stale(retentionDays))
+      .orderBy(asc(schema.threads.updatedAt))
+      .limit(PER_RUN);
+    for (const th of list) {
+      // Asked again just before: someone may have written there since the list was made.
+      const [still] = await this.ctx.db
+        .select({ id: schema.threads.id })
+        .from(schema.threads)
+        .where(this.stale(retentionDays, th.id));
+      if (!still) continue;
       // Only what went counts: one that could not be deleted is tried again on the next run.
       const ok = await this.deleteThread(th.id, th.botId).then(
         () => true,
@@ -101,7 +119,8 @@ export class RetentionService {
     if (row && now - Number(row.value) < DAY_MS - 60_000) return;
     // Only a day on which the setting is on counts: turning it on starts its first run at the next sweep.
     if (!(await this.services.settings.all()).retentionDays) return;
-    await this.run();
+    // A full batch leaves more behind: the next hourly sweep goes on, and only then is the day done.
+    if ((await this.run()) >= PER_RUN) return;
     await this.ctx.db
       .insert(schema.kv)
       .values({ key: LAST_RUN_KEY, value: now })
