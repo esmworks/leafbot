@@ -2058,6 +2058,7 @@ function Composer({
           items={attachments.items}
           onRemove={attachments.remove}
           onRetry={attachments.retry}
+          onMove={attachments.move}
           onMarkUp={(a, png, notes) => {
             attachments.add([
               new File([png], markedName(a.name, t('markup.fileSuffix')), { type: 'image/png' }),

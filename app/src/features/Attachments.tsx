@@ -1,10 +1,4 @@
-import {
-  MAX_MESSAGE_FILES,
-  uploadLimit,
-  newUploadId,
-  startUpload,
-  type MessageFile,
-} from '@leafbot/shared';
+import { MAX_MESSAGE_FILES, uploadLimit, newUploadId, startUpload, type MessageFile } from '@leafbot/shared';
 import {
   AlertCircle,
   Download,
@@ -66,6 +60,18 @@ const uploads = new Map<
   string,
   { threadId: string; file: File; uploadId: string; ctrl: AbortController | null }
 >();
+
+/** The list with the item of `key` moved to position `to` (clamped); the same list when nothing moves. */
+export function moveAttachment<T extends { key: string }>(list: T[], key: string, to: number): T[] {
+  const from = list.findIndex((x) => x.key === key);
+  if (from < 0) return list;
+  const target = Math.max(0, Math.min(list.length - 1, to));
+  if (target === from) return list;
+  const next = [...list];
+  const [item] = next.splice(from, 1);
+  next.splice(target, 0, item!);
+  return next;
+}
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
 export const isImage = (name: string) => IMAGE.test(name);
@@ -222,6 +228,9 @@ export function useAttachments(threadId: string) {
     else cancel(a.key);
   };
 
+  /** Moves a file to another place in the row; the files go with the message in that order. */
+  const move = (key: string, to: number) => setFiles(threadId, (list) => moveAttachment(list, key, to));
+
   /** Hands the uploaded files to a message and empties the composer. */
   const take = (): StagedFile[] => {
     const list = filesOf(threadId);
@@ -252,7 +261,7 @@ export function useAttachments(threadId: string) {
   };
 
   // A file that failed counts as not there yet: the message waits until it is tried again or taken off.
-  return { items, uploading: items.some((a) => !a.saved), add, remove, retry, take, restore };
+  return { items, uploading: items.some((a) => !a.saved), add, remove, retry, move, take, restore };
 }
 
 /** Whether any conversation has files waiting in its composer. */
@@ -266,8 +275,11 @@ export function AttachmentChips({
   onRemove,
   onRetry,
   onMarkUp,
+  onMove,
 }: {
   items: Attachment[];
+  /** Puts the file of this key at this place in the row: by dragging it, or Alt+←/→ on a focused chip. */
+  onMove?(key: string, to: number): void;
   onRemove(a: Attachment): void;
   onRetry(a: Attachment): void;
   /** A marked copy of a picture, and the notes left on it; the picture itself stays. */
@@ -278,6 +290,8 @@ export function AttachmentChips({
   // A picture about to be sent, seen at full size before sending.
   const [looking, setLooking] = useState<Attachment | null>(null);
   const [marking, setMarking] = useState<Attachment | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
   if (!items.length) return null;
   return (
     <div className="flex flex-wrap gap-2 px-2 pt-2">
@@ -304,15 +318,52 @@ export function AttachmentChips({
           )}
         </DialogContent>
       </Dialog>
-      {items.map((a) => (
+      {items.map((a, i) => (
         <div
           key={a.key}
           className={cn(
             'flex max-w-60 items-center gap-2 rounded-xl border bg-background py-1.5 pe-1.5 ps-1.5 text-sm',
             !a.saved && !a.error && 'opacity-70',
             a.error && 'border-destructive/50',
+            onMove && items.length > 1 && 'cursor-grab',
+            dragging === a.key && 'opacity-40',
+            over === a.key && dragging !== a.key && 'ring-2 ring-ring/50',
           )}
-          title={a.error ?? undefined}
+          title={a.error ?? (onMove && items.length > 1 ? t('chat.reorderHint') : undefined)}
+          draggable={!!onMove && items.length > 1}
+          tabIndex={onMove && items.length > 1 ? 0 : undefined}
+          onDragStart={(e) => {
+            setDragging(a.key);
+            e.dataTransfer.effectAllowed = 'move';
+            // Firefox starts no drag without data; the text is not read anywhere.
+            e.dataTransfer.setData('text/plain', a.name);
+          }}
+          onDragOver={(e) => {
+            if (!dragging) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            setOver(a.key);
+          }}
+          onDragLeave={() => setOver((k) => (k === a.key ? null : k))}
+          onDrop={(e) => {
+            if (!dragging) return;
+            e.preventDefault();
+            e.stopPropagation();
+            onMove?.(dragging, i);
+            setDragging(null);
+            setOver(null);
+          }}
+          onDragEnd={() => {
+            setDragging(null);
+            setOver(null);
+          }}
+          onKeyDown={(e) => {
+            if (!onMove || !e.altKey || e.target !== e.currentTarget) return;
+            const step = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+            if (!step) return;
+            e.preventDefault();
+            onMove(a.key, i + step);
+          }}
         >
           <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-secondary">
             {a.error ? (

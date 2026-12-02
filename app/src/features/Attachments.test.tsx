@@ -1,7 +1,7 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
-import { useAttachments } from './Attachments';
+import { AttachmentChips, moveAttachment, useAttachments } from './Attachments';
 
 vi.mock('@/lib/api', () => ({
   api: { uploadFile: vi.fn(), cancelUpload: vi.fn(), removeFile: vi.fn() },
@@ -82,5 +82,60 @@ describe('mesaj kutusundaki ekler', () => {
     act(() => result.current.remove(result.current.items[0]!));
     expect(removeFile).toHaveBeenCalledWith('sohbet-kayitli', 'rapor.txt', { keepalive: false });
     expect(cancelUpload).not.toHaveBeenCalled();
+  });
+
+  it('sürüklenen ek yeni yerine geçer; mesaja o sırayla gider', async () => {
+    for (const name of ['a.txt', 'b.txt', 'c.txt'])
+      uploadFile.mockImplementationOnce(async () => ({ name, size: 7 }));
+    const { result } = renderHook(() => useAttachments('sohbet-sira'));
+    act(() => result.current.add([file('a.txt'), file('b.txt'), file('c.txt')]));
+    await waitFor(() => expect(result.current.items.every((a) => a.saved)).toBe(true));
+    const names = () => result.current.items.map((a) => a.name);
+    expect(names()).toEqual(['a.txt', 'b.txt', 'c.txt']);
+
+    act(() => result.current.move(result.current.items[2]!.key, 0));
+    expect(names()).toEqual(['c.txt', 'a.txt', 'b.txt']);
+    expect(result.current.take().map((f) => f.name)).toEqual(['c.txt', 'a.txt', 'b.txt']);
+  });
+
+  it('moveAttachment sınırda kalır, bilinmeyen anahtarı ve aynı yeri atlar', () => {
+    const list = [{ key: 'x' }, { key: 'y' }, { key: 'z' }];
+    expect(moveAttachment(list, 'x', 9).map((i) => i.key)).toEqual(['y', 'z', 'x']);
+    expect(moveAttachment(list, 'z', -3).map((i) => i.key)).toEqual(['z', 'x', 'y']);
+    expect(moveAttachment(list, 'y', 1)).toBe(list);
+    expect(moveAttachment(list, 'q', 0)).toBe(list);
+  });
+
+  it('ek çipinde Alt+ok ve bırakma yeri değiştirir; tek ekte sürüklenemez', () => {
+    const at = (key: string) => ({
+      key,
+      name: `${key}.txt`,
+      size: 1,
+      preview: null,
+      saved: { name: `${key}.txt`, size: 1 },
+      addedAt: 0,
+      progress: 1,
+      error: null,
+    });
+    const onMove = vi.fn();
+    const { container, rerender } = render(
+      <AttachmentChips items={[at('a'), at('b')]} onRemove={vi.fn()} onRetry={vi.fn()} onMove={onMove} />,
+    );
+    const chips = container.querySelectorAll<HTMLElement>('[draggable="true"]');
+    expect(chips).toHaveLength(2);
+    fireEvent.keyDown(chips[0]!, { key: 'ArrowRight', altKey: true });
+    expect(onMove).toHaveBeenLastCalledWith('a', 1);
+    fireEvent.keyDown(chips[0]!, { key: 'ArrowRight' });
+    expect(onMove).toHaveBeenCalledTimes(1);
+
+    const data = { effectAllowed: '', dropEffect: '', setData: vi.fn() };
+    fireEvent.dragStart(chips[1]!, { dataTransfer: data });
+    fireEvent.dragOver(chips[0]!, { dataTransfer: data });
+    fireEvent.drop(chips[0]!, { dataTransfer: data });
+    expect(onMove).toHaveBeenLastCalledWith('b', 0);
+
+    rerender(<AttachmentChips items={[at('a')]} onRemove={vi.fn()} onRetry={vi.fn()} onMove={onMove} />);
+    expect(container.querySelectorAll('[draggable="true"]')).toHaveLength(0);
+    expect(screen.getByText('a.txt')).toBeTruthy();
   });
 });

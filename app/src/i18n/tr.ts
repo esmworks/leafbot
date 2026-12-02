@@ -1324,6 +1324,7 @@ export const tr = {
   'emoji.group.flags': 'Bayraklar',
   'chat.skillPick': 'Beceriler',
   'chat.emojiPick': 'Emoji',
+  'chat.reorderHint': 'Sırayı değiştirmek için sürükleyin ya da Alt+Sol / Alt+Sağ basın',
   'chat.removeFile': '{name} dosyasını kaldır',
   'chat.dropFiles': 'Dosyaları buraya bırakın',
   'chat.imageLink': 'Görseli yeni sekmede aç',
