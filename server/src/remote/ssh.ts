@@ -4,7 +4,7 @@
  * commands, as root where the login allows it. Only the server process uses it; the secrets it is
  * handed never reach a bot.
  */
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import ssh2, { type Client as SshClient } from 'ssh2';
 
 // ssh2 is CommonJS and stays outside the server's bundle: Node gives such a package to an ES module
@@ -48,10 +48,51 @@ export function keyOpens(privateKey: string, passphrase?: string): boolean {
   return !(parsed instanceof Error) && !Array.isArray(parsed) && parsed.isPrivateKey();
 }
 
-/** A new Ed25519 key pair: the private key in OpenSSH form, and the public key's line. */
+/** An SSH wire string: its length as four bytes, then the bytes. */
+const sshString = (b: Buffer | string) => {
+  const body = typeof b === 'string' ? Buffer.from(b) : b;
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(body.length);
+  return Buffer.concat([len, body]);
+};
+
+/**
+ * A new Ed25519 key pair: the private key in OpenSSH form, and the public key's line.
+ *
+ * The keys come from Node and are written out here rather than by ssh2's generator: ssh2 1.17
+ * strips leading zero bytes from the public key as if it were a number, so about one key in 256
+ * (those whose public key starts with a zero byte) came out 31 bytes long and would not open.
+ */
 export function newKeyPair(comment: string): { privateKey: string; publicKey: string } {
-  const pair = utils.generateKeyPairSync('ed25519', { comment });
-  return { privateKey: pair.private, publicKey: pair.public.trim() };
+  const jwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
+  const pub = Buffer.from(jwk.x!, 'base64url');
+  const seed = Buffer.from(jwk.d!, 'base64url');
+  const blob = Buffer.concat([sshString('ssh-ed25519'), sshString(pub)]);
+  const check = randomBytes(4);
+  const secret = Buffer.concat([
+    check,
+    check,
+    sshString('ssh-ed25519'),
+    sshString(pub),
+    sshString(Buffer.concat([seed, pub])),
+    sshString(comment),
+  ]);
+  // Padded with 1, 2, 3, ... to the cipher's block size, which is 8 with no cipher.
+  const pad = Buffer.from(Array.from({ length: (8 - (secret.length % 8)) % 8 }, (_, i) => i + 1));
+  const body = Buffer.concat([
+    Buffer.from('openssh-key-v1\0'),
+    sshString('none'),
+    sshString('none'),
+    sshString(''),
+    Buffer.from([0, 0, 0, 1]),
+    sshString(blob),
+    sshString(Buffer.concat([secret, pad])),
+  ]);
+  const lines = body.toString('base64').match(/.{1,70}/g)!;
+  return {
+    privateKey: `-----BEGIN OPENSSH PRIVATE KEY-----\n${lines.join('\n')}\n-----END OPENSSH PRIVATE KEY-----\n`,
+    publicKey: `ssh-ed25519 ${blob.toString('base64')} ${comment}`,
+  };
 }
 
 export interface RunResult {
