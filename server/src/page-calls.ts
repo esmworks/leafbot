@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import {
+  findColumn,
   MAX_COLUMNS,
   RowValues,
   TableColumn,
@@ -205,18 +206,20 @@ export function pageCalls(s: Services, log: (line: string) => void = () => {}) {
         }));
       case 'data.define': {
         // A page sets up the bot's own tables as the bot does, by name: a new one, or the columns
-        // one lacks. It takes the right to change the bot, as writing rows does.
-        if (!atLeast(who.level, 'edit')) throw new HttpError(403, 'error.pageTableWrite');
+        // one lacks. Changing them takes the right to change the bot, as writing rows does; a page
+        // that asks for what is already there each time it opens still opens for those who may
+        // only use the bot.
         const name = TableName.parse(p.table);
         const columns = z.array(TableColumn).min(1).max(MAX_COLUMNS).parse(p.columns);
-        let { table: x } = await s.tables.define(page.botId, name, columns);
-        if (p.view !== undefined) x = await s.tables.setView(x.id, TableView.parse(p.view));
-        return {
-          name: x.name,
-          columns: x.columns,
-          rows: x.rowCount,
-          write: true,
-        };
+        const view = p.view === undefined ? undefined : TableView.parse(p.view);
+        const edit = atLeast(who.level, 'edit');
+        const { found } = await s.tables.find(page.botId, name);
+        const lacking = !found || columns.some((c) => !findColumn(found.columns, c.name));
+        if (lacking && !edit) throw new HttpError(403, 'error.pageTableWrite');
+        let x = found && !lacking ? found : (await s.tables.define(page.botId, name, columns)).table;
+        // The view is how the bot's panel draws the table: set by those who may change the bot.
+        if (view && edit) x = await s.tables.setView(x.id, view);
+        return { name: x.name, columns: x.columns, rows: x.rowCount, write: edit };
       }
       case 'data.rows': {
         const x = await table(page.botId, p.table);

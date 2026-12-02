@@ -226,6 +226,23 @@ describe('botun tabloları', () => {
     expect(children).not.toContain('Başlık: Ek');
   });
 
+  it('gösterdiği tablo silinen ilişki, tablo yeniden istenince engel olmaz', async () => {
+    const a = await t.bot({ name: 'Ali' });
+    const s = t.services.tables;
+    const { table: people } = await s.define(a.id, 'Kişiler', [{ name: 'Ad', type: 'text' }]);
+    const columns = [
+      { name: 'Konu', type: 'text' as const },
+      { name: 'Kişi', type: 'link' as const, table: 'Kişiler' },
+    ];
+    await s.define(a.id, 'Görüşmeler', columns);
+    await s.remove(people.id);
+    const again = await s.define(a.id, 'Görüşmeler', columns);
+    expect(again.added).toEqual([]);
+    await expect(
+      s.define(a.id, 'Görüşmeler', [{ name: 'Yeni', type: 'link', table: 'Kişiler' }]),
+    ).rejects.toThrow();
+  });
+
   it('tablosu olmayan bot yalnız tablo kurup doldurmanın araçlarını alır', () => {
     const names = (hasTables: boolean) =>
       tableTools({

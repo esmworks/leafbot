@@ -202,8 +202,11 @@ export class TableService {
             : { name: c.name.trim(), type: c.type },
         );
     const { found: existing, names } = await this.find(botId, name);
+    // Only the columns the table lacks are set up; those it has stay as they are, even when the
+    // table a relation of theirs points at has gone since.
+    const adding = existing ? unique.filter((c) => !findColumn(existing.columns, c.name)) : unique;
     // A link points at one of the bot's tables by its name as written there, or at the table itself.
-    for (const c of unique) {
+    for (const c of adding) {
       if (c.type !== 'link') continue;
       const want = (c.table ?? '').trim().toLocaleLowerCase('tr');
       const target =
@@ -219,7 +222,7 @@ export class TableService {
       c.table = target;
     }
     if (existing) {
-      const added = unique.filter((c) => !findColumn(existing.columns, c.name));
+      const added = adding;
       if (!added.length) return { table: existing, added: [] };
       const next = [...existing.columns, ...added];
       if (next.length > MAX_COLUMNS) throw new HttpError(400, 'error.tableColumns');

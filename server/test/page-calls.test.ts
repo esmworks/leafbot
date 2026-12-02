@@ -245,6 +245,39 @@ describe('sayfanın kendi verisi, tablolar ve bağlı uygulamalar', () => {
     });
   });
 
+  it('botu yalnız kullanan kişi için hazır tabloyu isteyen uygulama açılır, ama tablo kuramaz', async () => {
+    const bot = await t.bot();
+    await t.services.tables.define(bot.id, 'Notlar', [
+      { name: 'Başlık', type: 'text' },
+      { name: 'İçerik', type: 'longtext' },
+    ]);
+    await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'chat', people: {} });
+    const ayse = await t.person('ayse');
+    const thread = (await ayse.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+    const dir = join(t.dataDir, 'workspaces', 'bots', bot.id, 'threads', thread.id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'notlar.html'), '<h1>Notlar</h1>');
+    const path = `bots/${bot.id}/threads/${thread.id}/notlar.html`;
+    const as = <T>(method: string, params: object) =>
+      ayse.api<{ result: T; error?: string }>('POST', `/api/bots/${bot.id}/library/page-call`, {
+        path,
+        method,
+        params,
+      });
+    const same = await as<{ write: boolean }>('data.define', {
+      table: 'notlar',
+      columns: [{ name: 'Başlık' }, { name: 'İçerik', type: 'longtext' }],
+      view: { kind: 'list', group: null },
+    });
+    expect(same.status).toBe(200);
+    expect(same.body.result.write).toBe(false);
+    expect((await t.services.tables.find(bot.id, 'Notlar')).found?.view.kind).toBe('grid');
+    expect((await as('data.define', { table: 'Notlar', columns: [{ name: 'Etiket' }] })).status).toBe(403);
+    expect((await as('data.define', { table: 'Yeni', columns: [{ name: 'Ad' }] })).status).toBe(403);
+    expect((await as<{ total: number }>('data.query', { table: 'Notlar' })).body.result.total).toBe(0);
+    expect((await as('data.add', { table: 'Notlar', rows: [{ Başlık: 'x' }] })).status).toBe(403);
+  });
+
   it('sayfa yalnızca söylediği araçları çağırır; değiştiren bir işlem kişinin onayını ister', async () => {
     const tracker = await trackerApp();
     try {

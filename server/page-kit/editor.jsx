@@ -413,7 +413,8 @@ function SlashMenu({ menu, index, onPick, onHover }) {
 
 /**
  * A rich text editor whose text is Markdown. `value` is what it shows; when it changes from outside (another row
- * chosen) the editor shows the new text. `onChange(markdown)` gets the text once writing pauses (`delay`
+ * chosen) the editor shows the new text, and the text it sent coming back is not loaded again. Give it `key` as the
+ * document's id where one editor shows one document after another, so each starts with its own undo history. `onChange(markdown)` gets the text once writing pauses (`delay`
  * milliseconds, 500 by default) and when the editor loses focus, so a page can save it as it goes without a write
  * on every key. `readOnly` shows the text with no editing; `toolbar` adds a bar of buttons above it; `autoFocus`
  * puts the caret in it; `placeholder` shows in an empty editor.
@@ -434,6 +435,9 @@ export function Editor({
   changed.current = onChange;
   // The text last given or sent, so a value coming back from the page is not loaded over the caret.
   const last = useRef(value ?? '');
+  // The texts sent lately: a page that saves each and reads its table back may get an older one
+  // after a newer one went out, which is not a change from outside.
+  const sent = useRef([]);
   const timer = useRef(0);
   const [menu, setMenu] = useState(null);
   const [index, setIndex] = useState(0);
@@ -452,6 +456,7 @@ export function Editor({
       .trim();
     if (md === last.current) return;
     last.current = md;
+    sent.current = [md, ...sent.current].slice(0, 20);
     changed.current?.(md);
   };
 
@@ -524,11 +529,12 @@ export function Editor({
   useEffect(() => {
     if (!editor) return;
     const next = value ?? '';
-    if (next === last.current) return;
+    if (next === last.current || sent.current.includes(next)) return;
     // A text from outside replaces what is shown; what was waiting to be sent belonged to the old one.
     clearTimeout(timer.current);
     timer.current = 0;
     last.current = next;
+    sent.current = [];
     editor.commands.setContent(next, { contentType: 'markdown', emitUpdate: false });
   }, [editor, value]);
 
@@ -536,8 +542,9 @@ export function Editor({
     editor?.setEditable(!readOnly);
   }, [editor, readOnly]);
 
-  // Text still waiting when the editor goes away is sent, so leaving a page loses nothing.
-  useEffect(
+  // Text still waiting when the editor goes away is sent, so leaving a page loses nothing; before
+  // the editor itself is taken down.
+  useLayoutEffect(
     () => () => {
       if (timer.current) send(editor);
     },

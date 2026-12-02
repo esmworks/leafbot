@@ -155,7 +155,9 @@ describe('leafbot/ui', () => {
 
 describe('leafbot/editor', () => {
   it('verdiği adlar botun yönergesindekilerle aynıdır; plainText belgeyi tek satır sözcüğe çevirir', async () => {
-    const mod = (await import(/* @vite-ignore */ '../page-kit/editor.jsx')) as Record<string, unknown> & {
+    // Loaded by a name the type checker does not follow, as leafbot/ui is above.
+    const file = '../page-kit/editor.jsx';
+    const mod = (await import(/* @vite-ignore */ file)) as Record<string, unknown> & {
       plainText: (md: string, max?: number) => string;
     };
     expect(Object.keys(mod).sort()).toEqual([...EDITOR].sort());
