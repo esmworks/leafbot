@@ -14,7 +14,9 @@ import { connect as netConnect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { AcpEngine } from '../src/engine/acp';
 import { agentJail, CODEX_HOSTS, TOOLS_HOST, type AgentJail } from '../src/engine/agent-jail';
+import type { AppTool, TurnRequest } from '../src/engine/types';
 import { probeShellSandbox } from '../src/shell-sandbox';
 
 const sandboxed = (await probeShellSandbox()).status === 'ok';
@@ -35,6 +37,55 @@ echo "tools:$(curl -sS -m 5 "$3" 2>/dev/null)"
 echo "wrongport:$(curl -sS -m 5 "http://${TOOLS_HOST}:1/" 2>/dev/null)"
 echo "site:$(curl -sS -m 5 "http://ornek.test:$4/" 2>/dev/null)"
 echo "service:$(curl -sS -m 5 "http://chatgpt.com:$4/" 2>/dev/null)"
+`;
+
+/**
+ * A stand-in for `codex app-server`: answers the app server's requests, keeps what it was asked in
+ * its home, and for a turn lists the app's tools at the address it was given, as Codex's MCP client
+ * would, through the way out its environment names.
+ */
+const CODEX = `
+const http = require('node:http');
+const fs = require('node:fs');
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+let mcp = null;
+const listTools = () => new Promise((resolve) => {
+  const proxy = new URL(process.env.HTTP_PROXY);
+  const target = new URL(mcp);
+  const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} });
+  const req = http.request({
+    host: proxy.hostname, port: proxy.port, method: 'POST', path: mcp,
+    headers: { host: target.host, 'content-type': 'application/json',
+      accept: 'application/json, text/event-stream', 'content-length': Buffer.byteLength(body) },
+  }, (res) => { let t = ''; res.on('data', (d) => (t += d)); res.on('end', () => resolve(t)); });
+  req.on('error', (e) => resolve('error:' + e.message));
+  req.end(body);
+});
+let buf = '';
+process.stdin.on('data', async (chunk) => {
+  buf += chunk;
+  let at;
+  while ((at = buf.indexOf('\\n')) >= 0) {
+    const m = JSON.parse(buf.slice(0, at));
+    buf = buf.slice(at + 1);
+    fs.appendFileSync(process.env.CODEX_HOME + '/seen.jsonl', JSON.stringify(m) + '\\n');
+    const reply = (result) => send({ id: m.id, result });
+    const p = m.params || {};
+    if (m.method === 'initialize') reply({ userAgent: 'leafbot/0.172.0' });
+    else if (m.method === 'account/read') reply({ account: { type: 'chatgpt' }, requiresOpenaiAuth: true });
+    else if (m.method === 'model/list') reply({ data: [], nextCursor: null });
+    else if (m.method === 'thread/start') {
+      mcp = p.config && p.config.mcp_servers.leafbot.url;
+      reply({ thread: { id: 'th-1' }, model: 'gpt-a', reasoningEffort: null });
+    } else if (m.method === 'turn/start') {
+      reply({ turn: { id: 'turn-1' } });
+      const listed = await listTools();
+      const say = (method, params) => send({ method, params: { threadId: p.threadId, turnId: 'turn-1', ...params } });
+      say('item/agentMessage/delta', { delta: /note_take/.test(listed) ? 'tools:note_take' : 'tools:none ' + listed });
+      say('turn/completed', { turn: { id: 'turn-1', status: 'completed', error: null } });
+    } else if (m.id !== undefined && m.method) send({ id: m.id, error: { code: -32601, message: 'no' } });
+  }
+});
 `;
 
 describe.skipIf(!sandboxed)('a coding agent in the sandbox, on a server for others', () => {
@@ -123,7 +174,8 @@ describe.skipIf(!sandboxed)('a coding agent in the sandbox, on a server for othe
 
   it('passes its input and output through, and sees only its folders, its own login and no server secret', async () => {
     const { out } = await run(false);
-    expect(out).toContain('got:hello');
+    // Its output is the protocol's own stream: nothing of the sandbox's program comes before it.
+    expect(out.startsWith('got:hello\n')).toBe(true);
     expect(out).toContain(`key:none:none:${home}`);
     expect(out).toContain('vault:hidden');
     expect(out).toContain('other:hidden');
@@ -153,6 +205,69 @@ describe.skipIf(!sandboxed)('a coding agent in the sandbox, on a server for othe
     expect(out).toContain('site:outside');
     expect(out).toContain('service:outside');
     expect(reached).toEqual(['ornek.test']);
+  });
+
+  it('runs Codex for a bot inside it, without its own sandbox, with the app’s tools through the way out', async () => {
+    const fake = join(data, 'agent-tools', 'codex.js');
+    writeFileSync(fake, CODEX);
+    const opened: string[] = [];
+    const engine = new AcpEngine({
+      version: 'test',
+      commands: { codex: { command: process.execPath, args: [fake] } },
+      botEnv: async () => ({ CODEX_HOME: home }),
+      jail: {
+        agents: ['codex'],
+        ready: () => true,
+        open: (agent, command, sandbox, env, onReach) => {
+          opened.push(agent);
+          return agentJail(command, {
+            dir: join(data, 'agent-jail'),
+            hidden: [data],
+            sandbox,
+            read: [join(data, 'agent-tools')],
+            write: env.CODEX_HOME ? [env.CODEX_HOME] : [],
+            env,
+            service: CODEX_HOSTS,
+            onReach,
+          });
+        },
+      },
+    });
+    const tool: AppTool = {
+      name: 'note_take',
+      description: 'Takes a note',
+      input: {},
+      readOnly: true,
+      internal: true,
+      handler: async () => 'ok',
+    };
+    const req: TurnRequest = {
+      turnId: 't1',
+      threadId: 'th1',
+      botId: 'b1',
+      model: 'codex',
+      prompt: 'Hi',
+      sessionId: null,
+      systemPrompt: '',
+      permissionMode: 'ask',
+      sandbox: { cwd, additionalDirectories: [], writable: [cwd], internet: false, readOnly: false },
+      tools: [tool],
+      locale: 'en',
+      onText: () => {},
+      onSession: () => {},
+      canUseTool: async () => ({ behavior: 'allow' }),
+      signal: new AbortController().signal,
+    } as unknown as TurnRequest;
+    const out = await engine.run(req);
+    expect(out).toMatchObject({ ok: true, text: 'tools:note_take' });
+    expect(opened).toEqual(['codex']);
+    const seen = readFileSync(join(home, 'seen.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l) as { method?: string; params?: Record<string, unknown> });
+    const start = seen.find((m) => m.method === 'thread/start')!.params!;
+    expect(start).toMatchObject({ approvalPolicy: 'untrusted', sandbox: 'danger-full-access' });
+    expect(JSON.stringify(start)).toContain(`http://${TOOLS_HOST}:`);
   });
 
   it('removes its files once closed', async () => {
