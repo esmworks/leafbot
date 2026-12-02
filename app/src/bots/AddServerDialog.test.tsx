@@ -1,7 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ServerEntry } from './account';
-import { AddServerDialog, installCommand, JOIN_POLL_MS, type AddServerDialogProps } from './AddServerDialog';
+import {
+  AddServerDialog,
+  installCommand,
+  installLines,
+  JOIN_POLL_MS,
+  type AddServerDialogProps,
+} from './AddServerDialog';
 
 const installCode = vi.fn<(name: string) => Promise<string>>();
 const openWebsite = vi.fn();
@@ -50,6 +56,14 @@ describe('the install command', () => {
     // The script speaks Turkish and English only.
     expect(installCommand(CODE, 'de')).toMatch(/--lang en$/);
   });
+
+  it('is shown over short lines that still run as the one line does', () => {
+    const lines = installLines(CODE, 'tr');
+    // Short enough to read whole in the dialog, without scrolling sideways.
+    for (const line of lines.split('\n')) expect(line.length).toBeLessThanOrEqual(80);
+    // A backslash at a line's end joins it to the next, as the shell reads it.
+    expect(lines.replace(/ \\\n */g, ' ')).toBe(installCommand(CODE, 'tr'));
+  });
 });
 
 describe('adding a server', () => {
@@ -58,9 +72,9 @@ describe('adding a server', () => {
     render(<AddServerDialog {...props()} />);
     expect(await screen.findByText(new RegExp(`LEAFBOT_INSTALL_CODE=${CODE}`))).toBeTruthy();
     expect(screen.queryByText('On this computer')).toBeNull();
-    expect(screen.getByText('Waiting for the command to run on your server…')).toBeTruthy();
+    expect(screen.getByText('Waiting for your server…')).toBeTruthy();
     // The setup bot is offered only where this computer runs a server to hold it.
-    expect(screen.queryByText('Install with the setup bot')).toBeNull();
+    expect(screen.queryByText('Let the setup bot install it')).toBeNull();
   });
 
   it('reads the list again while it waits, and offers the server that joined', async () => {
@@ -121,7 +135,7 @@ describe('adding a server', () => {
     const setupByBot = vi.fn();
     const p = props({ setupByBot, servers: [here, office] });
     render(<AddServerDialog {...p} />);
-    fireEvent.click(await screen.findByText('Install with the setup bot'));
+    fireEvent.click(await screen.findByText('Let the setup bot install it'));
     expect(p.onOpenChange).toHaveBeenCalledWith(false);
     expect(setupByBot).toHaveBeenCalled();
   });

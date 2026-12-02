@@ -1,4 +1,14 @@
-import { Bot, Check, ChevronRight, Copy, ExternalLink, Laptop, Loader2, Server } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  Laptop,
+  Loader2,
+  Server,
+  SquareTerminal,
+} from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -21,6 +31,20 @@ export const JOIN_POLL_MS = 4_000;
 export function installCommand(code: string, locale: string): string {
   const lang = locale === 'tr' ? 'tr' : 'en';
   return `{ echo LEAFBOT_INSTALL_CODE=${code}; curl -fsSL ${INSTALL_SCRIPT}; } | sudo bash -s -- --lang ${lang}`;
+}
+
+/**
+ * The same command as shown in the dialog: broken over lines at its parts, so it reads whole without
+ * scrolling and no word is split. Pasted as it is, it still runs; the copy button gives the one line.
+ */
+export function installLines(code: string, locale: string): string {
+  const lang = locale === 'tr' ? 'tr' : 'en';
+  return [
+    `{ echo LEAFBOT_INSTALL_CODE=${code}; \\`,
+    `  curl -fsSL \\`,
+    `  ${INSTALL_SCRIPT}; \\`,
+    `} | sudo bash -s -- --lang ${lang}`,
+  ].join('\n');
 }
 
 export interface AddServerDialogProps {
@@ -51,7 +75,11 @@ export interface AddServerDialogProps {
 export function AddServerDialog(props: AddServerDialogProps) {
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      {/*
+        Wide enough for the install command's longest line, and a step lighter than the page in the dark
+        theme with a clearer edge, so the dialog stands apart from the conversation behind it.
+      */}
+      <DialogContent className="sm:max-w-2xl dark:border-white/15 dark:bg-popover">
         {/* Mounted while open, so each opening starts from the first step with a fresh code. */}
         {props.open && <Steps {...props} close={() => props.onOpenChange(false)} />}
       </DialogContent>
@@ -166,19 +194,32 @@ function PageOnly({
   );
 }
 
-/** The setup bot beside the command: closes the dialog, and the window moves to this computer. */
+/** The setup bot below the command, as the other way: closes the dialog, and the window moves to this computer. */
 function ByBot({ setupByBot, close }: { setupByBot(): void; close(): void }) {
   const t = useT();
   return (
-    <Choice
-      icon={<Bot />}
-      title={t('addServer.byBot')}
-      line={t('addServer.byBotLine')}
-      onClick={() => {
-        close();
-        setupByBot();
-      }}
-    />
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-3 text-[13px] text-muted-foreground" aria-hidden="true">
+        <span className="h-px flex-1 bg-border" />
+        {t('addServer.or')}
+        <span className="h-px flex-1 bg-border" />
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          close();
+          setupByBot();
+        }}
+        className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-start text-sm transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+      >
+        <Bot className="size-[18px] shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1">
+          <span className="font-medium">{t('addServer.byBot')}</span>{' '}
+          <span className="text-muted-foreground">{t('addServer.byBotLine')}</span>
+        </span>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" />
+      </button>
+    </div>
   );
 }
 
@@ -303,49 +344,59 @@ function Command({
         <DialogTitle>{t('addServer.title')}</DialogTitle>
         <DialogDescription>{t('addServer.commandLine')}</DialogDescription>
       </DialogHeader>
-      {code.at === 'making' && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <Loader2 className="size-4 animate-spin" />
-          {t('addServer.making')}
-        </p>
-      )}
-      {code.at === 'failed' && (
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm text-destructive" role="alert">
-            {t('addServer.codeFailed')}
-          </p>
-          <Button variant="secondary" size="sm" onClick={make}>
-            {t('bots.retry')}
-          </Button>
+      {/* Set into the dialog, darker than it, as a terminal reads. */}
+      <div className="overflow-hidden rounded-xl border bg-muted dark:bg-background">
+        <div className="flex items-center justify-between gap-2 border-b py-2 ps-3.5 pe-2">
+          <span className="flex items-center gap-2 text-[13px] text-muted-foreground">
+            <SquareTerminal className="size-4" />
+            {t('addServer.terminal')}
+          </span>
+          {command && (
+            <Button variant="outline" size="sm" onClick={() => void copyText(command).then(setCopied)}>
+              {copied ? <Check /> : <Copy />}
+              {copied ? t('addServer.copied') : t('addServer.copy')}
+            </Button>
+          )}
         </div>
-      )}
-      {command && (
-        <div className="flex flex-col gap-2">
-          <code className="block rounded-lg bg-secondary px-3 py-2.5 font-mono text-xs leading-relaxed break-all select-all">
-            {command}
-          </code>
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">
-              {copied === false ? t('addServer.copyFailed') : t('addServer.once')}
-            </p>
-            <div className="flex gap-2">
-              <Button variant="ghost" size="sm" onClick={make}>
-                {t('addServer.newCommand')}
-              </Button>
-              <Button size="sm" onClick={() => void copyText(command).then(setCopied)}>
-                {copied ? <Check /> : <Copy />}
-                {copied ? t('addServer.copied') : t('addServer.copy')}
-              </Button>
-            </div>
-          </div>
-          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+        {code.at === 'making' && (
+          <p className="flex items-center gap-2 px-3.5 py-4 text-sm text-muted-foreground" role="status">
             <Loader2 className="size-4 animate-spin" />
-            {t('addServer.waiting')}
+            {t('addServer.making')}
           </p>
-        </div>
-      )}
+        )}
+        {code.at === 'failed' && (
+          <div className="flex items-center justify-between gap-2 px-3.5 py-3">
+            <p className="text-sm text-destructive" role="alert">
+              {t('addServer.codeFailed')}
+            </p>
+            <Button variant="secondary" size="sm" onClick={make}>
+              {t('bots.retry')}
+            </Button>
+          </div>
+        )}
+        {code.at === 'ready' && (
+          <>
+            {/* Wraps rather than scrolls where the window is narrower than the longest line. */}
+            <pre className="px-3.5 py-3.5 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap text-foreground select-all">
+              {installLines(code.code, locale)}
+            </pre>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t px-3.5 py-2">
+              <p className="flex items-center gap-2 text-sm" role="status">
+                <span className="size-2 animate-pulse rounded-full bg-amber-500" />
+                {t('addServer.waiting')}
+              </p>
+              <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                {copied === false ? t('addServer.copyFailed') : t('addServer.once')}
+                <Button variant="link" size="sm" className="h-auto p-0 text-[13px]" onClick={make}>
+                  {t('addServer.newCommand')}
+                </Button>
+              </p>
+            </div>
+          </>
+        )}
+      </div>
       {setupByBot && <ByBot setupByBot={setupByBot} close={close} />}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 border-t pt-4">
         {onBack ? (
           <Button variant="ghost" size="sm" onClick={onBack}>
             {t('common.back')}

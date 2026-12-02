@@ -1300,21 +1300,22 @@ export const en: Catalog<MessageKey> = {
   'addServer.startFailed':
     'This computer’s server couldn’t start. Try turning it on from the Leaf Bot menu in the menu bar.',
   'addServer.commandLine':
-    'Run this command on your Linux server or VPS. It installs Leaf Bot and adds the server to your account.',
+    'Run this command on your Ubuntu or Debian server. When the install ends, the server joins your account.',
   'addServer.making': 'Making a command for your account…',
+  'addServer.terminal': 'Your server’s terminal',
+  'addServer.or': 'or',
   'addServer.codeFailed': 'The command couldn’t be made. Check the internet connection.',
-  'addServer.once': 'The command works only once.',
+  'addServer.once': 'Works once.',
   'addServer.copy': 'Copy',
   'addServer.copied': 'Copied',
   'addServer.copyFailed': 'Couldn’t copy. Select the command and copy it yourself.',
   'addServer.newCommand': 'New command',
-  'addServer.waiting': 'Waiting for the command to run on your server…',
+  'addServer.waiting': 'Waiting for your server…',
   'addServer.joined': '{name} is connected',
   'addServer.joinedLine': 'It’s in your servers now.',
   'addServer.open': 'Open',
-  'addServer.byBot': 'Install with the setup bot',
-  'addServer.byBotLine':
-    'Give it the SSH address and the bot installs it. The window moves to “This computer”.',
+  'addServer.byBot': 'Let the setup bot install it',
+  'addServer.byBotLine': 'Give it the SSH address and it does the rest.',
   'addServer.website': 'Install page',
   'addServer.pageLine':
     'The install page on the website gives the install command. Run it on your Linux server or VPS.',
