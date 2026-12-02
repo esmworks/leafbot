@@ -1671,10 +1671,10 @@ Planı gezinin adını taşıyan bir hafıza notuna kaydet. Kişi o kalem ve o f
     'Hafızadaki çalışma planıma bak: bu hafta ne yaptığımı sor, işaretle, kaçırdıklarımı kaydır ve gelecek haftanın oturumlarını ver. Henüz bir çalışma planı yoksa bir kez isteyip istemediğimi sor, sonra sessiz kal.',
   'kit.routine.weeklyNumbers.name': 'Haftalık rakamlar',
   'kit.routine.weeklyNumbers.prompt':
-    'Söylediğim veri kaynaklarına bak ("haftalık rakamlar" adlı hafıza notunda). Bu haftayı geçen haftayla karşılaştır, veriyi data-check becerinle kontrol et ve en büyük üç değişikliği olası nedenleriyle bildir. Henüz bir kaynak söylemediysem hangilerini kullanacağını bir kez sor ve dur.',
+    'Haftalık rakamlar için söylediğim veri kaynaklarına bak (hafızada). Bu haftayı geçen haftayla karşılaştır, veriyi data-check becerinle kontrol et ve en büyük üç değişikliği olası nedenleriyle bildir. Henüz bir kaynak söylemediysem hangilerini kullanacağını bir kez sor, cevabımı hafızada tut ve dur.',
   'kit.routine.weeklyContent.name': 'Haftalık içerik planı',
   'kit.routine.weeklyContent.prompt':
-    'Bu haftanın içeriklerini öner: "içerik" adlı hafıza notumdaki kanallar için başlığı, okuru, açısı ve yayın günüyle üç fikir. Henüz kanal kayıtlı değilse hangileri için plan yapacağını bir kez sor ve dur. Hiçbir şey yayımlama.',
+    'Bu haftanın içeriklerini öner: hafızadaki kanallarım için başlığı, okuru, açısı ve yayın günüyle üç fikir. Henüz kanal kayıtlı değilse hangileri için plan yapacağını bir kez sor, cevabımı hafızada tut ve dur. Hiçbir şey yayımlama.',
   'kit.routine.monthlyBills.name': 'Aylık fatura incelemesi',
   'kit.routine.monthlyBills.prompt':
     'Bu ayın faturalarını ve düzenli ödemelerini bill-review becerinle incele, Faturalar tablosuyla karşılaştır ve neyin arttığını, neyin yeni olduğunu, neyi kesebileceğimi söyle. Okuyacak bir şeyin yoksa neyi kullanacağını bir kez sor ve dur.',
@@ -5296,10 +5296,10 @@ Save the plan as a memory note named after the trip. Book or pay for nothing wit
     "Check my study plan in memory: ask what I did this week, mark it, move what I missed, and give me next week's sessions. If there is no study plan yet, ask once whether I want one, then stay quiet.",
   'kit.routine.weeklyNumbers.name': 'Weekly numbers',
   'kit.routine.weeklyNumbers.prompt':
-    'Look at the data sources I named (in a memory note named "weekly numbers"). Compare this week with last week, check the data with your data-check skill, and report the three biggest changes with a likely reason for each. If I have not named a source yet, ask once which to use and stop.',
+    'Look at the data sources I named for the weekly numbers (in memory). Compare this week with last week, check the data with your data-check skill, and report the three biggest changes with a likely reason for each. If I have not named a source yet, ask once which to use, keep my answer in memory, and stop.',
   'kit.routine.weeklyContent.name': 'Weekly content plan',
   'kit.routine.weeklyContent.prompt':
-    'Suggest this week\'s content: three ideas for the channels in my memory note named "content", each with a title, the reader, the angle and the day to post. If no channel is saved yet, ask once which to plan for and stop. Publish nothing.',
+    "Suggest this week's content: three ideas for my channels in memory, each with a title, the reader, the angle and the day to post. If no channel is saved yet, ask once which to plan for, keep my answer in memory, and stop. Publish nothing.",
   'kit.routine.monthlyBills.name': 'Monthly bill review',
   'kit.routine.monthlyBills.prompt':
     "Review this month's bills and recurring charges with your bill-review skill, compare them with the Bills table, and tell me what went up, what is new and what I could cut. If you have nothing to read from, ask once what to use and stop.",

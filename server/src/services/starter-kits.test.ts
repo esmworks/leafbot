@@ -2,6 +2,7 @@ import {
   catalogEntry,
   RoutineCreate,
   SkillCreate,
+  skillWarnings,
   STARTER_IDS,
   STARTER_KITS,
   STARTER_ROUTINES,
@@ -27,6 +28,8 @@ describe('starter kits', () => {
           body: t(`kit.skill.${name}.body`),
         });
         expect(skill.body).toMatch(/^# /);
+        // A shipped skill must not look like one to be wary of in the skill list.
+        expect(skillWarnings(skill.body)).toEqual([]);
       }
     }
   });
