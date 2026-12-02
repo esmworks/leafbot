@@ -93,6 +93,33 @@ export function pageKit(): Promise<Kit> {
   return kit;
 }
 
+/** The arrow a drop-down list draws once its browser's own look is turned off, in each theme's muted colour. */
+const chevron = (colour: string) =>
+  `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='${encodeURIComponent(colour)}' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E")`;
+
+/**
+ * Drop-down lists look the same in every browser: Safari draws its own grey, glossy box and ignores
+ * the page's border, colours and radius until its own look is turned off. The space on the right
+ * keeps the arrow off the text even when the page sets its own padding.
+ */
+const CONTROLS_CSS = `select:not([multiple]):not([size]){-webkit-appearance:none;appearance:none;background-image:${chevron('#6b6b70')};background-repeat:no-repeat;background-position:right .6rem center;background-size:1rem;padding-inline-end:2.25rem!important}
+:root[data-theme=dark] select:not([multiple]):not([size]){background-image:${chevron('#a1a1a8')}}`;
+
+/**
+ * Charts follow the page's theme: the chart library draws its tooltip, hover band, axes and grid
+ * in fixed light greys, a white box on a dark page. Only those defaults are replaced, so colours a
+ * page gives its chart itself stay.
+ */
+const CHARTS_CSS = `.recharts-default-tooltip{background-color:var(--lb-surface)!important;border:1px solid var(--lb-line)!important;border-radius:10px;color:var(--lb-text);box-shadow:0 4px 16px rgb(0 0 0/.12)}
+.recharts-tooltip-label{color:var(--lb-muted)}
+.recharts-tooltip-cursor[fill="#ccc"]{fill:var(--lb-text);fill-opacity:.07}
+.recharts-tooltip-cursor[stroke="#ccc"]{stroke:var(--lb-line)}
+.recharts-cartesian-grid [stroke="#ccc"],.recharts-polar-grid [stroke="#ccc"],.recharts-polar-radius-axis [stroke="#ccc"]{stroke:var(--lb-line)}
+.recharts-cartesian-axis-line[stroke="#666"],.recharts-cartesian-axis-tick-line[stroke="#666"]{stroke:var(--lb-line)}
+.recharts-cartesian-axis-tick-value[fill="#666"],.recharts-polar-angle-axis-tick-value[fill="#666"]{fill:var(--lb-muted)}
+.recharts-active-dot [stroke="#fff"],.recharts-pie-sector [stroke="#fff"]{stroke:var(--lb-surface)}
+.recharts-line-dots [fill="#fff"]{fill:var(--lb-surface)}`;
+
 /**
  * Colours and type every page starts from, in light and dark, as CSS variables, and the same
  * names as Tailwind colours (`bg-surface`, `text-muted`, `border-line`, `bg-accent`). The host says
@@ -101,7 +128,8 @@ export function pageKit(): Promise<Kit> {
 const THEME_CSS = `:root{color-scheme:light;--lb-bg:#f7f7f5;--lb-surface:#ffffff;--lb-surface-2:#f0f0ed;--lb-text:#1c1c1e;--lb-muted:#6b6b70;--lb-line:#e3e3df;--lb-accent:#2f7d4f;--lb-accent-text:#ffffff;--lb-danger:#d14343;--lb-radius:14px;--lb-font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--lb-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 :root[data-theme=dark]{color-scheme:dark;--lb-bg:#161618;--lb-surface:#1f1f22;--lb-surface-2:#2a2a2e;--lb-text:#ececee;--lb-muted:#a1a1a8;--lb-line:#34343a;--lb-accent:#5cb37f;--lb-accent-text:#0d1f14;--lb-danger:#f07070}
 html{background:var(--lb-bg);color:var(--lb-text);font-family:var(--lb-font);-webkit-font-smoothing:antialiased}
-body{margin:0}`;
+body{margin:0}
+@layer base{${CONTROLS_CSS}${CHARTS_CSS}}`;
 
 /** Tailwind's own theme on the page's variables, and dark: following the host's theme. */
 const TAILWIND_THEME = `@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
