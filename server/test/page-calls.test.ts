@@ -336,4 +336,51 @@ describe('sayfanın kendi verisi, tablolar ve bağlı uygulamalar', () => {
     expect(bad.body).toContain('left-pad');
     expect(bad.body).toContain('could not start');
   }, 60_000);
+
+  it('3B sayfa three, Fiber ve drei’yi ihtiyaç sırasıyla yükler; eklentilerin farklı yazımları da tanınır', async () => {
+    const { bot, path } = await page(
+      [
+        `import { Canvas } from '@react-three/fiber';`,
+        `import { OrbitControls } from '@react-three/drei';`,
+        `import { motion } from 'framer-motion';`,
+        `import { SimplexNoise } from 'three/examples/jsm/math/SimplexNoise.js';`,
+        `import * as d3 from 'd3';`,
+        `export default function App() {`,
+        `  return <motion.div><Canvas><OrbitControls /></Canvas></motion.div>;`,
+        `}`,
+      ].join('\n'),
+      'sahne.jsx',
+    );
+    const show = (p: string, b: string) =>
+      t.app.inject({
+        method: 'GET',
+        url: `/api/bots/${b}/library/page?path=${encodeURIComponent(p)}`,
+        headers: { host: 'localhost', ...AUTH },
+      });
+    const res = await show(path, bot.id);
+    // It runs instead of showing why it cannot.
+    expect(res.body).toContain('<div id="root"></div>');
+    const kit = [...res.body.matchAll(/src="(\/page-kit\/[^"]+)"/g)].map((m) => m[1]!.split('/').pop());
+    // three and Fiber come before what is built on them, once each.
+    expect(kit).toEqual([
+      'tailwind.js',
+      'react.js',
+      'three.js',
+      'r3f.js',
+      'drei.js',
+      'motion.js',
+      'three-addons.js',
+      'd3.js',
+    ]);
+
+    // An add-on that would fetch files is not in the kit, and the page says which modules are.
+    const { bot: b2, path: p2 } = await page(
+      `import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';\nexport default () => null;`,
+      'yukle.jsx',
+    );
+    const bad = await show(p2, b2.id);
+    expect(bad.body).toContain('could not start');
+    expect(bad.body).not.toContain('<div id="root">');
+    expect(bad.body).toContain('@react-three/fiber');
+  }, 120_000);
 });
