@@ -34,6 +34,13 @@ version is 0.x, a minor release may change the data format or the API; the serve
 - "Open in new window" is offered only where it opens: in a browser, and in the desktop app on this computer's own
   server. On an account's server the desktop app cannot open a second window, so the menu no longer shows it there.
 
+### Security
+
+- Libraries other libraries bring in moved past versions with published advisories: tar 8 for the installer build
+  (crafted archives could write outside the folder or exhaust memory), ws and engine.io under the server's live
+  connection (memory exhaustion, an unhandled upgrade error), and cross-spawn, node-forge, terser and glob in build
+  and phone tools.
+
 ### Fixed
 
 - A server that ran for some hours without a restart stopped taking new connections through the account: the phone,
