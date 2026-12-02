@@ -188,6 +188,22 @@ describe('ChatCard', () => {
     expect(answerCard).not.toHaveBeenCalled();
   });
 
+  it('lists the events past the last lane under the track, each opening on the card', () => {
+    draw(
+      drawn({
+        type: 'Timeline',
+        events: ['A', 'B', 'C', 'D', 'E'].map((label) => ({
+          label,
+          start: '09:00',
+          end: '10:00',
+          detail: `${label} ayrıntı`,
+        })),
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /E$/ }));
+    expect(screen.getByText('E ayrıntı')).toBeTruthy();
+  });
+
   it('adds up the number fields as they change', () => {
     draw(
       drawn({

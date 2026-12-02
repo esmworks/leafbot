@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cardText, parseCard, type Card } from './card';
-import { clockMinutes, clockText, timelineLayout, type TimelineEvent } from './card-timeline';
+import { TIMELINE_LANES, clockMinutes, clockText, timelineLayout, type TimelineEvent } from './card-timeline';
 
 const ok = (input: unknown): Card => {
   const r = parseCard(input);
@@ -41,10 +41,10 @@ describe('clock times', () => {
 });
 
 describe('Timeline', () => {
-  it('keeps events in time order, each with a color, and drops an end before its start', () => {
+  it('keeps events in time order, each with a color, and an end at the start as no end', () => {
     const card = ok({
       type: 'Timeline',
-      events: [...events, { label: 'Odd', start: '11:00', end: '10:00' }],
+      events: [...events, { label: 'Odd', start: '11:00', end: '11:00' }],
     });
     const read = card.root.children![0]!.events as TimelineEvent[];
     expect(read.map((e) => e.label)).toEqual(['Dentist', 'Odd', 'Q4 review', 'Gym']);
@@ -68,6 +68,22 @@ describe('Timeline', () => {
     });
   });
 
+  it('reads in text inside a row too', () => {
+    const card = ok({
+      type: 'Card',
+      children: [
+        {
+          type: 'Row',
+          children: [
+            { type: 'Text', value: 'Today' },
+            { type: 'Timeline', events: [{ label: 'Gym', start: '18:00' }] },
+          ],
+        },
+      ],
+    });
+    expect(cardText(card)).toBe('Today\n18:00 Gym');
+  });
+
   it('reads as one line per event in text', () => {
     expect(cardText(ok(day))).toBe(
       'Tuesday, Dec 1\n09:00–10:00 Dentist\n14:00–15:30 Q4 review · with Priya\n18:00 Gym',
@@ -75,7 +91,49 @@ describe('Timeline', () => {
   });
 });
 
+describe('Timeline refusals and colors', () => {
+  it('refuses an event that ends before it starts, rather than drawing it as a point', () => {
+    expect(
+      parseCard({ type: 'Timeline', events: [{ label: 'Night shift', start: '22:00', end: '01:00' }] }),
+    ).toMatchObject({
+      ok: false,
+      error: { path: 'root.children[0].events[0].end', issue: 'endBeforeStart', detail: 'end' },
+    });
+    expect(
+      parseCard({ type: 'Timeline', start: '18:00', end: '08:00', events: [{ label: 'A', start: '9:00' }] }),
+    ).toMatchObject({ ok: false, error: { path: 'root.children[0].end', issue: 'endBeforeStart' } });
+  });
+
+  it('gives an unnamed event a color no other event named', () => {
+    const card = ok({
+      type: 'Timeline',
+      events: [
+        { label: 'A', start: '9:00', color: 'blue' },
+        { label: 'B', start: '9:30' },
+        { label: 'C', start: '10:00', color: 'orange' },
+        { label: 'D', start: '10:30' },
+      ],
+    });
+    const colors = (card.root.children![0]!.events as TimelineEvent[]).map((e) => e.color);
+    expect(colors).toEqual(['blue', 'aqua', 'orange', 'yellow']);
+  });
+});
+
 describe('timelineLayout', () => {
+  it('keeps at most four lanes and lists the events past them apart', () => {
+    const node = ok({
+      type: 'Timeline',
+      events: ['A', 'B', 'C', 'D', 'E', 'F'].map((label) => ({ label, start: '09:00', end: '10:00' })),
+    }).root.children![0]!;
+    const layout = timelineLayout(node);
+    expect(layout.lanes).toBe(TIMELINE_LANES);
+    expect(layout.events.map((e) => e.label)).toEqual(['A', 'B', 'C', 'D']);
+    expect(layout.more.map((e) => [e.label, e.lane])).toEqual([
+      ['E', -1],
+      ['F', -1],
+    ]);
+  });
+
   it('spans the events in whole hours and ticks every two hours across a working day', () => {
     const node = ok(day).root.children![1]!;
     const layout = timelineLayout(node);

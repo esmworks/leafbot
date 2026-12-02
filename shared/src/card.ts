@@ -162,7 +162,8 @@ export type CardIssue =
   | 'listItemOutside'
   | 'noData'
   | 'badSeries'
-  | 'notNumberField';
+  | 'notNumberField'
+  | 'endBeforeStart';
 
 /** Why a card was refused: where (`root.children[2]`), what, and the word it is about. */
 export interface CardError {
@@ -581,10 +582,15 @@ function timeline(raw: Record<string, unknown>, path: string, node: CardNode) {
     label: (v) => str(CARD_LIMITS.label)(v) as string | undefined,
     text: (v) => str(CARD_LIMITS.title)(v) as string | undefined,
   });
-  if (!read.ok) return refuse(`${path}.events[${read.at}]`, 'missing', read.key);
+  if (!read.ok)
+    return refuse(
+      `${path}.events[${read.at}]${read.issue === 'missing' ? '' : `.${read.key}`}`,
+      read.issue,
+      read.key,
+    );
   node.events = read.events;
   if (typeof node.start === 'number' && typeof node.end === 'number' && node.end <= node.start) {
-    delete node.end;
+    refuse(`${path}.end`, 'endBeforeStart', 'end');
   }
 }
 
@@ -746,15 +752,42 @@ function checkTotals(card: Card, totals: Walk['totals']) {
   }
 }
 
-/** What a Total adds up to with the values given: an empty or unreadable field counts as nothing. */
+/**
+ * A number as a person types it: with a point, or with a decimal comma ("12,5"), as phone keyboards
+ * in comma locales give it. Anything else is not one.
+ */
+export function cardNumber(v: unknown): number | undefined {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
+  if (typeof v !== 'string' || !v.trim()) return undefined;
+  const s = v.trim();
+  const n = Number(/^[-+]?\d*,\d+$/.test(s) ? s.replace(',', '.') : s);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/** What a Total adds up to with the values given: an empty field counts as nothing. */
 export function cardTotal(node: CardNode, values: CardValues): number {
   let sum = 0;
-  for (const name of (node.of as string[] | undefined) ?? []) {
-    const v = values[name];
-    const n = typeof v === 'string' && v.trim() ? Number(v) : NaN;
-    if (Number.isFinite(n)) sum += n;
-  }
+  for (const name of (node.of as string[] | undefined) ?? []) sum += cardNumber(values[name]) ?? 0;
   return Number(sum.toPrecision(12));
+}
+
+/** The names a Total adds whose fields hold something that is not a number. */
+export function totalUnread(node: CardNode, values: CardValues): string[] {
+  return ((node.of as string[] | undefined) ?? []).filter((name) => {
+    const v = values[name];
+    return typeof v === 'string' && v.trim() !== '' && cardNumber(v) === undefined;
+  });
+}
+
+/**
+ * A Total's amount in plain text, the same in every language: no grouping marks, which read as a
+ * decimal point in some, and the currency's code or the unit after the number.
+ */
+function totalPlain(node: CardNode, sum: number): string {
+  const cur = typeof node.currency === 'string' ? node.currency : undefined;
+  const n = cur ? sum.toFixed(2) : String(Number(sum.toFixed(2)));
+  const unit = cur ?? (typeof node.unit === 'string' ? node.unit : '');
+  return unit ? `${n} ${unit}` : n;
 }
 
 /** A Total's amount for people: in its currency or with its unit, in the locale given. */
@@ -998,12 +1031,15 @@ export function checkCardValues(
       const { min, max } = f.node as { min?: string; max?: string };
       if ((min && v < min) || (max && v > max)) return { ok: false, field: f, issue: 'outOfRange' };
     } else if (f.type === 'Input' && f.node.inputType === 'number') {
-      const n = Number(v);
-      if (!Number.isFinite(n)) return { ok: false, field: f, issue: 'notNumber' };
+      const n = cardNumber(v);
+      if (n === undefined) return { ok: false, field: f, issue: 'notNumber' };
       const { min, max } = f.node as { min?: number; max?: number };
       if ((min !== undefined && n < min) || (max !== undefined && n > max)) {
         return { ok: false, field: f, issue: 'numberRange' };
       }
+      // A decimal comma reaches the bot with a point, as every number it reads is written.
+      out[f.name] = v.includes(',') ? String(n) : v;
+      continue;
     } else if (f.type === 'Input' && f.node.inputType === 'email') {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return { ok: false, field: f, issue: 'badEmail' };
     }
@@ -1060,7 +1096,7 @@ export function cardText(card: Card, ticks: CardValues = {}): string {
           .map((e) => `${eventTime(e)} ${e.label}${e.caption ? ` · ${e.caption}` : ''}`)
           .join('\n');
       case 'Total':
-        return `${String(n.label)}: ${totalAmount(n, cardTotal(n, values), 'en-US')}`;
+        return `${String(n.label)}: ${totalPlain(n, cardTotal(n, values))}`;
       case 'Button':
         return n.label ? `[${String(n.label)}]` : null;
       case 'Checkbox': {
@@ -1099,6 +1135,7 @@ export function cardText(card: Card, ticks: CardValues = {}): string {
       visit(n, (x) => {
         if (FIELDS.has(x.type)) lines.push(line(x)!);
         if (x.type === 'Chart') lines.push(...chartText(x));
+        if (x.type === 'Timeline' || x.type === 'Total') lines.push(line(x)!);
       });
       return;
     }

@@ -45,22 +45,37 @@ export function eventTime(e: Pick<TimelineEvent, 'start' | 'end'>): string {
   return e.end === undefined ? clockText(e.start) : `${clockText(e.start)}–${clockText(e.end)}`;
 }
 
-/** The events a bot wrote, read: an unnamed color takes the next in the fixed order. */
+/**
+ * The events a bot wrote, read. An end before the start (a night shift past midnight) is refused
+ * rather than dropped, so the bot learns its event was not drawn as it meant. An unnamed color
+ * takes the next one in the fixed order that no other event named, so neighbours stay apart.
+ */
 export function readEvents(
   raw: unknown[],
   read: { label(v: unknown): string | undefined; text(v: unknown): string | undefined },
-): { ok: true; events: TimelineEvent[] } | { ok: false; at: number; key: string } {
+):
+  | { ok: true; events: TimelineEvent[] }
+  | { ok: false; at: number; key: string; issue: 'missing' | 'endBeforeStart' } {
   const events: TimelineEvent[] = [];
+  const named = new Set(
+    raw.map((r) =>
+      r && typeof r === 'object' ? chartColor((r as Record<string, unknown>).color) : undefined,
+    ),
+  );
+  const free = CHART_COLOR_ORDER.filter((c) => !named.has(c));
+  const order = free.length ? free : CHART_COLOR_ORDER;
   let next = 0;
   for (let i = 0; i < raw.length; i++) {
     const rec = raw[i];
-    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return { ok: false, at: i, key: 'label' };
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec))
+      return { ok: false, at: i, key: 'label', issue: 'missing' };
     const r = rec as Record<string, unknown>;
     const label = read.label(r.label ?? r.title);
-    if (!label?.trim()) return { ok: false, at: i, key: 'label' };
+    if (!label?.trim()) return { ok: false, at: i, key: 'label', issue: 'missing' };
     const start = clockMinutes(r.start);
-    if (start === undefined || start >= DAY) return { ok: false, at: i, key: 'start' };
+    if (start === undefined || start >= DAY) return { ok: false, at: i, key: 'start', issue: 'missing' };
     const end = clockMinutes(r.end);
+    if (end !== undefined && end < start) return { ok: false, at: i, key: 'end', issue: 'endBeforeStart' };
     const caption = read.text(r.caption);
     const detail = read.text(r.detail);
     events.push({
@@ -69,7 +84,7 @@ export function readEvents(
       ...(end !== undefined && end > start && { end }),
       ...(caption && { caption }),
       ...(detail && { detail }),
-      color: chartColor(r.color) ?? CHART_COLOR_ORDER[next++ % CHART_COLOR_ORDER.length]!,
+      color: chartColor(r.color) ?? order[next++ % order.length]!,
     });
   }
   events.sort((a, b) => a.start - b.start);
@@ -92,6 +107,8 @@ export interface TimelineLayout {
   ticks: { at: number; left: number; label: string }[];
   events: PlacedEvent[];
   lanes: number;
+  /** Events past the last lane, in time order: drawn under the track rather than growing it. */
+  more: PlacedEvent[];
   /** Where the time the bot called now falls, when it falls inside the span. */
   now?: number;
 }
@@ -100,6 +117,8 @@ export interface TimelineLayout {
 const MIN_WIDTH = 0.14;
 /** A block this wide or wider also has room for its time under the label. */
 const TIMED_WIDTH = 0.2;
+/** At most this many lanes, so a crowded day keeps the card a sensible height. */
+export const TIMELINE_LANES = 4;
 
 /**
  * Places a Timeline's events. The span is the one given, else the events' own hours widened to
@@ -125,6 +144,7 @@ export function timelineLayout(node: CardNode): TimelineLayout {
   }
   const laneEnds: number[] = [];
   const placed: PlacedEvent[] = [];
+  const more: PlacedEvent[] = [];
   events.forEach((e, index) => {
     const left = share(e.start);
     const right = e.end === undefined ? left : share(e.end);
@@ -133,9 +153,14 @@ export function timelineLayout(node: CardNode): TimelineLayout {
     const width = Math.max(MIN_WIDTH, right - left);
     const at = Math.min(left, 1 - width);
     let lane = laneEnds.findIndex((end) => end <= at + 1e-9);
-    if (lane < 0) lane = laneEnds.push(0) - 1;
+    if (lane < 0 && laneEnds.length < TIMELINE_LANES) lane = laneEnds.push(0) - 1;
+    const p = { ...e, index, left: at, width, lane, timed: width >= TIMED_WIDTH };
+    if (lane < 0) {
+      more.push({ ...p, lane: -1 });
+      return;
+    }
     laneEnds[lane] = at + width;
-    placed.push({ ...e, index, left: at, width, lane, timed: width >= TIMED_WIDTH });
+    placed.push(p);
   });
   const now =
     typeof node.now === 'number' && node.now >= from && node.now <= to ? share(node.now) : undefined;
@@ -145,6 +170,7 @@ export function timelineLayout(node: CardNode): TimelineLayout {
     ticks,
     events: placed,
     lanes: Math.max(1, laneEnds.length),
+    more,
     ...(now !== undefined && { now }),
   };
 }

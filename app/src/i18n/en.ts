@@ -1206,6 +1206,7 @@ export const en: Catalog<MessageKey> = {
   'card.less': 'Decrease',
   'card.more': 'Increase',
   'card.now': 'Now',
+  'card.totalSkipped': 'A field that is not a number is left out of the total',
   'offer.declined': 'You turned it down',
   'chat.pastedName': 'pasted-text.txt',
   'chat.pastedAsFile': {

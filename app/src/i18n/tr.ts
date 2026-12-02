@@ -1169,6 +1169,7 @@ export const tr = {
   'card.less': 'Azalt',
   'card.more': 'Artır',
   'card.now': 'Şimdi',
+  'card.totalSkipped': 'Sayı olmayan bir alan toplama katılmadı',
   'offer.declined': 'Geri çevirdin',
   'chat.quote': 'Alıntıla',
   'chat.pastedName': 'yapistirilan-metin.txt',

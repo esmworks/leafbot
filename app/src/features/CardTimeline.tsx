@@ -1,5 +1,6 @@
 import {
   cardTotal,
+  totalUnread,
   eventTime,
   timelineLayout,
   totalAmount,
@@ -29,7 +30,7 @@ export function CardTimeline({ node }: { node: CardNode }) {
   const layout = timelineLayout(node);
   const [open, setOpen] = useState<number | null>(null);
   const detailId = useId();
-  const chosen = layout.events.find((e) => e.index === open);
+  const chosen = [...layout.events, ...layout.more].find((e) => e.index === open);
   return (
     <div className="flex min-w-0 flex-col gap-1.5" style={flexStyle(node)}>
       <div
@@ -78,6 +79,28 @@ export function CardTimeline({ node }: { node: CardNode }) {
           </span>
         ))}
       </div>
+      {layout.more.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {layout.more.map((e) => (
+            <button
+              key={e.index}
+              type="button"
+              aria-expanded={open === e.index}
+              aria-controls={detailId}
+              onClick={() => setOpen(open === e.index ? null : e.index)}
+              className={cn(
+                'flex max-w-full items-center gap-1.5 rounded-md border-l-2 border-(--viz) bg-[color-mix(in_srgb,var(--viz)_16%,transparent)] px-2 py-1 text-xs hover:bg-[color-mix(in_srgb,var(--viz)_26%,transparent)] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+                open === e.index && 'bg-[color-mix(in_srgb,var(--viz)_30%,transparent)]',
+                VIZ,
+              )}
+              style={vizColor(e.color)}
+            >
+              <span className="text-muted-foreground tabular-nums">{eventTime(e)}</span>
+              <span className="truncate font-medium">{e.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div id={detailId} aria-live="polite">
         {chosen && (
           <div
@@ -145,7 +168,9 @@ function EventBlock({
 /** The sum of the card's number fields as they stand, in its currency or with its unit. */
 export function CardTotal({ node, values }: { node: CardNode; values: CardValues }) {
   const intl = useLocale((s) => s.intl);
+  const t = useT();
   const amount = totalAmount(node, cardTotal(node, values), intl);
+  const skipped = totalUnread(node, values).length > 0;
   return (
     <div className="flex min-w-0 flex-col gap-0.5 border-t pt-3" style={flexStyle(node)}>
       <div className="flex items-baseline justify-between gap-3">
@@ -157,6 +182,7 @@ export function CardTotal({ node, values }: { node: CardNode; values: CardValues
       {typeof node.caption === 'string' && (
         <span className="text-xs text-muted-foreground">{node.caption}</span>
       )}
+      {skipped && <span className="text-xs text-destructive">{t('card.totalSkipped')}</span>}
     </div>
   );
 }

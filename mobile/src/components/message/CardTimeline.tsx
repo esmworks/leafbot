@@ -1,6 +1,7 @@
 import {
   CHART_COLORS,
   cardTotal,
+  totalUnread,
   eventTime,
   timelineLayout,
   totalAmount,
@@ -15,6 +16,8 @@ import { locale, t } from '@/i18n';
 import { useIsDark, type Colors } from '@/lib/theme';
 
 const LANE = 40;
+/** The width of an hour's label, wide enough for "24". */
+const TICK = 24;
 
 const pct = (share: number): DimensionValue => `${(share * 100).toFixed(3)}%`;
 
@@ -35,7 +38,7 @@ export function CardTimeline({ node, c }: { node: CardNode; c: Colors }) {
   const viz = (color: ChartColor) => CHART_COLORS[color][dark ? 'dark' : 'light'];
   const layout = timelineLayout(node);
   const [open, setOpen] = useState<number | null>(null);
-  const chosen = layout.events.find((e) => e.index === open);
+  const chosen = [...layout.events, ...layout.more].find((e) => e.index === open);
   return (
     <View style={[styles.wrap, flexOf(node)]}>
       <View
@@ -52,33 +55,35 @@ export function CardTimeline({ node, c }: { node: CardNode; c: Colors }) {
           const time = eventTime(e);
           const on = open === e.index;
           return (
-            <Pressable
+            // The slot takes the event's share of the track and the block sits inside it, so the
+            // gap between blocks never pushes the last one past the track's edge.
+            <View
               key={e.index}
-              accessibilityRole="button"
-              accessibilityLabel={`${time} ${e.label}`}
-              accessibilityState={{ expanded: on }}
-              onPress={() => setOpen(on ? null : e.index)}
               style={[
-                styles.block,
-                {
-                  left: pct(e.left),
-                  width: pct(e.width),
-                  top: e.lane * LANE + 4,
-                  height: LANE - 4,
-                  borderLeftColor: color,
-                  backgroundColor: tint(color, on ? 0.3 : 0.16),
-                },
+                styles.slot,
+                { left: pct(e.left), width: pct(e.width), top: e.lane * LANE + 4, height: LANE - 4 },
               ]}
             >
-              <Text numberOfLines={1} style={[styles.label, { color: c.foreground }]}>
-                {e.label}
-              </Text>
-              {e.timed ? (
-                <Text numberOfLines={1} style={[styles.time, { color: c.mutedForeground }]}>
-                  {time}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${time} ${e.label}`}
+                accessibilityState={{ expanded: on }}
+                onPress={() => setOpen(on ? null : e.index)}
+                style={[
+                  styles.block,
+                  { borderLeftColor: color, backgroundColor: tint(color, on ? 0.3 : 0.16) },
+                ]}
+              >
+                <Text numberOfLines={1} style={[styles.label, { color: c.foreground }]}>
+                  {e.label}
                 </Text>
-              ) : null}
-            </Pressable>
+                {e.timed ? (
+                  <Text numberOfLines={1} style={[styles.time, { color: c.mutedForeground }]}>
+                    {time}
+                  </Text>
+                ) : null}
+              </Pressable>
+            </View>
           );
         })}
         {layout.now !== undefined ? (
@@ -91,18 +96,44 @@ export function CardTimeline({ node, c }: { node: CardNode; c: Colors }) {
       </View>
       <View style={styles.ticks}>
         {layout.ticks.map((tick) => (
+          // A box of a fixed width, its text centred on the line (or held to the track at either end).
           <Text
             key={tick.at}
             style={[
               styles.tick,
               { color: c.mutedForeground, left: pct(tick.left) },
-              tick.left > 0.02 && { transform: [{ translateX: tick.left >= 0.98 ? -14 : -7 }] },
+              tick.left <= 0.02 ? styles.tickFirst : tick.left >= 0.98 ? styles.tickLast : styles.tickMiddle,
             ]}
           >
             {tick.label}
           </Text>
         ))}
       </View>
+      {layout.more.length > 0 ? (
+        <View style={styles.more}>
+          {layout.more.map((e) => {
+            const color = viz(e.color);
+            const on = open === e.index;
+            return (
+              <Pressable
+                key={e.index}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: on }}
+                onPress={() => setOpen(on ? null : e.index)}
+                style={[
+                  styles.chip,
+                  { borderLeftColor: color, backgroundColor: tint(color, on ? 0.3 : 0.16) },
+                ]}
+              >
+                <Text style={[styles.time, { color: c.mutedForeground }]}>{eventTime(e)}</Text>
+                <Text numberOfLines={1} style={[styles.label, { color: c.foreground, flexShrink: 1 }]}>
+                  {e.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
       {chosen ? (
         <View style={[styles.detail, { borderColor: c.border, backgroundColor: c.background }]}>
           <View style={[styles.bar, { backgroundColor: viz(chosen.color) }]} />
@@ -124,6 +155,7 @@ export function CardTimeline({ node, c }: { node: CardNode; c: Colors }) {
 /** The sum of the card's number fields as they stand, in its currency or with its unit. */
 export function CardTotal({ node, values, c }: { node: CardNode; values: CardValues; c: Colors }) {
   const amount = totalAmount(node, cardTotal(node, values), INTL_LOCALE[locale]);
+  const skipped = totalUnread(node, values).length > 0;
   return (
     <View style={[styles.total, { borderTopColor: c.border }, flexOf(node)]}>
       <View style={styles.totalLine}>
@@ -135,6 +167,7 @@ export function CardTotal({ node, values, c }: { node: CardNode; values: CardVal
       {typeof node.caption === 'string' ? (
         <Text style={[styles.time, { color: c.mutedForeground }]}>{node.caption}</Text>
       ) : null}
+      {skipped ? <Text style={[styles.time, { color: c.destructive }]}>{t('card.totalSkipped')}</Text> : null}
     </View>
   );
 }
@@ -143,20 +176,34 @@ const styles = StyleSheet.create({
   wrap: { gap: 6, minWidth: 0 },
   track: { position: 'relative', overflow: 'hidden', borderRadius: 8, borderWidth: StyleSheet.hairlineWidth },
   grid: { position: 'absolute', top: 0, bottom: 0, width: StyleSheet.hairlineWidth },
+  slot: { position: 'absolute', paddingHorizontal: 2 },
   block: {
-    position: 'absolute',
+    flex: 1,
     justifyContent: 'center',
     overflow: 'hidden',
     borderRadius: 6,
     borderLeftWidth: 2,
     paddingHorizontal: 5,
-    marginHorizontal: 2,
+  },
+  more: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    maxWidth: '100%',
+    borderRadius: 6,
+    borderLeftWidth: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
   },
   label: { fontSize: 12, fontWeight: '600' },
   time: { fontSize: 11, fontVariant: ['tabular-nums'] },
   now: { position: 'absolute', top: 0, bottom: 0, width: 2, marginLeft: -1 },
   ticks: { position: 'relative', height: 14 },
-  tick: { position: 'absolute', top: 0, fontSize: 11, fontVariant: ['tabular-nums'] },
+  tick: { position: 'absolute', top: 0, width: TICK, fontSize: 11, fontVariant: ['tabular-nums'] },
+  tickFirst: { textAlign: 'left' },
+  tickMiddle: { textAlign: 'center', transform: [{ translateX: -TICK / 2 }] },
+  tickLast: { textAlign: 'right', transform: [{ translateX: -TICK }] },
   detail: {
     flexDirection: 'row',
     gap: 10,

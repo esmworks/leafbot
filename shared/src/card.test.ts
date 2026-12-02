@@ -15,6 +15,7 @@ import {
   parseCard,
   storedCard,
   totalAmount,
+  totalUnread,
   type Card,
 } from './card';
 
@@ -564,7 +565,42 @@ describe('totals', () => {
     const total = ok(budget).root.children![3]!;
     expect(totalAmount(total, 1650.5, 'en-US')).toBe('$1,650.50');
     expect(totalAmount({ type: 'Total', id: 'x', unit: 'h' }, 7.25, 'en-US')).toBe('7.25 h');
-    expect(cardText(ok(budget))).toContain('Trip: $1,650.50');
+    // Plain text reads the same in every language: no grouping marks, the code after the number.
+    expect(cardText(ok(budget))).toContain('Trip: 1650.50 USD');
+  });
+
+  it('reads a decimal comma as phone keyboards in comma locales type it', () => {
+    const total = ok(budget).root.children![3]!;
+    expect(cardTotal(total, { lodging: '10', food: '12,5' })).toBe(22.5);
+    expect(totalUnread(total, { lodging: '10', food: '12,5' })).toEqual([]);
+    expect(totalUnread(total, { lodging: '1.2.3', food: '' })).toEqual(['lodging']);
+  });
+
+  it('sends a number typed with a decimal comma with a point', () => {
+    const press = cardPress(
+      ok({ ...budget, children: [...budget.children, { type: 'Button', label: 'Save' }] }),
+      'n6',
+    )!;
+    expect(checkCardValues(press, { lodging: '12,5', food: '3' })).toEqual({
+      ok: true,
+      values: { lodging: '12.5', food: '3', note: '' },
+    });
+  });
+
+  it('reads in text inside a row too', () => {
+    const card = ok({
+      type: 'Card',
+      children: [
+        {
+          type: 'Row',
+          children: [
+            { type: 'Input', name: 'a', inputType: 'number', defaultValue: '5' },
+            { type: 'Total', label: 'Sum', of: ['a'] },
+          ],
+        },
+      ],
+    });
+    expect(cardText(card)).toContain('Sum: 5');
   });
 
   it('refuses a name that is not a number field on the card, or none at all', () => {
