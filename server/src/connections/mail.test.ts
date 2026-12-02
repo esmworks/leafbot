@@ -26,6 +26,9 @@ const imap = {
   options: [] as Record<string, unknown>[],
   failAppend: false,
   failLogin: false,
+  /** Mails deleted for good, and whether the account has a Drafts folder. */
+  deleted: [] as string[],
+  noDrafts: false,
 };
 vi.mock('imapflow', () => ({
   ImapFlow: class {
@@ -45,7 +48,14 @@ vi.mock('imapflow', () => ({
         { path: 'INBOX', name: 'INBOX', flags: new Set(), specialUse: '\\Inbox' },
         { path: 'Sent', name: 'Sent', flags: new Set(), specialUse: '\\Sent' },
         { path: 'Trash', name: 'Trash', flags: new Set(), specialUse: '\\Trash' },
+        ...(imap.noDrafts
+          ? []
+          : [{ path: 'Drafts', name: 'Drafts', flags: new Set(), specialUse: '\\Drafts' }]),
       ];
+    }
+    async messageDelete(range: string) {
+      imap.deleted.push(range);
+      return true;
     }
     async getMailboxLock() {
       this.mailbox = { uidValidity: imap.validity };
@@ -176,6 +186,8 @@ beforeEach(() => {
   imap.options = [];
   imap.failAppend = false;
   imap.failLogin = false;
+  imap.deleted = [];
+  imap.noDrafts = false;
   sent.length = 0;
   failSend = null;
   rejected = [];
@@ -649,5 +661,184 @@ describe('whether the person ever wrote to someone', () => {
   it('is no when the search finds nothing', async () => {
     imap.found = [];
     expect(await mail.mailSentTo(target, 'ali@acme.example')).toBe(false);
+  });
+});
+
+describe('drafts', () => {
+  const KEY = '0f8e2c1a-5b7d-4e3f-9a6b-1c2d3e4f5a6b';
+  const DRAFT = [
+    'From: Deniz <deniz@example.com>',
+    'To: ali@client.test',
+    'Bcc: gizli@client.test',
+    'Subject: Re: Teklif',
+    `Message-ID: <${KEY}.draft@example.com>`,
+    'In-Reply-To: <first@client.test>',
+    'References: <first@client.test>',
+    'MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary="b"',
+    '',
+    '--b',
+    'Content-Type: text/plain; charset=utf-8',
+    '',
+    'Taslak metni.',
+    '--b',
+    'Content-Type: application/pdf; name="teklif.pdf"',
+    'Content-Disposition: attachment; filename="teklif.pdf"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    Buffer.from('%PDF-1.4 test').toString('base64'),
+    '--b--',
+    '',
+  ].join('\r\n');
+  /** The draft at UID 30 of the Drafts folder, found by its key. */
+  const withDraft = (source = DRAFT) => {
+    imap.mails.set(30, source);
+    imap.found = [30];
+  };
+  /** The mail's text and HTML, decoded, as a mail app reads them. */
+  const textOf = async (raw: string) => {
+    const { default: PostalMime } = await import('postal-mime');
+    const read = await PostalMime.parse(raw);
+    return `${read.text ?? ''}\n${read.html ?? ''}`;
+  };
+
+  it('keeps a new draft in the Drafts folder under a key in its Message-ID, Bcc and all, sending nothing', async () => {
+    const a = answer(await run('create_draft', { bcc: ['gizli@client.test'], body: 'Merhaba' }));
+    expect(a.json).toMatchObject({ created: true, folder: 'Drafts' });
+    const key = a.json!.draftId as string;
+    expect(key).toMatch(/^[A-Za-z0-9-]{8,64}$/);
+    expect(imap.appended).toHaveLength(1);
+    expect(imap.appended[0]).toMatchObject({ path: 'Drafts', flags: ['\\Draft', '\\Seen'] });
+    expect(imap.appended[0]!.content).toContain(`Message-ID: <${key}.draft@example.com>`);
+    expect(imap.appended[0]!.content).toContain('Bcc: gizli@client.test');
+    expect(imap.appended[0]!.content).not.toMatch(/^To:/m);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('keeps a reply draft in the conversation it answers', async () => {
+    await run('create_draft', { to: ['ayse@client.test'], body: 'Tamam', replyToMessageId: originalId });
+    const content = imap.appended[0]!.content;
+    expect(content).toContain('In-Reply-To: <first@client.test>');
+    expect(content).toContain('Subject: Re: Teklif');
+  });
+
+  it('says so when the account has no Drafts folder', async () => {
+    imap.noDrafts = true;
+    const a = answer(await run('create_draft', { body: 'x' }));
+    expect(a.error).toBe(true);
+    expect(a.text).toContain('no Drafts folder');
+    expect(imap.appended).toHaveLength(0);
+  });
+
+  it('saves a change under the same key, keeping the files and the reply, then deletes the old copy', async () => {
+    withDraft();
+    const a = answer(await run('update_draft', { draftId: KEY, subject: 'Yeni konu' }));
+    expect(a.json).toEqual({ updated: true, id: KEY });
+    expect(imap.searched.at(-1)).toEqual({ header: { 'message-id': `${KEY}.draft@` } });
+    const content = imap.appended[0]!.content;
+    expect(content).toContain(`Message-ID: <${KEY}.draft@example.com>`);
+    expect(content).toContain('Subject: Yeni konu');
+    expect(content).toContain('To: ali@client.test');
+    expect(content).toContain('Bcc: gizli@client.test');
+    expect(content).toContain('In-Reply-To: <first@client.test>');
+    expect(content).toContain('filename="teklif.pdf"');
+    expect(await textOf(content)).toContain('Taslak metni.');
+    // The new copy went in before the old one went out.
+    expect(imap.deleted).toEqual(['30']);
+  });
+
+  it('takes no mail whose Message-ID only holds part of the key', async () => {
+    withDraft(DRAFT.replace(`<${KEY}.draft@`, `<x${KEY}.draft@`));
+    const a = answer(await run('update_draft', { draftId: KEY, subject: 'Yeni' }));
+    expect(a.error).toBe(true);
+    expect(a.text).toContain('no such draft');
+    expect(imap.appended).toHaveLength(0);
+    expect(imap.deleted).toEqual([]);
+  });
+
+  it('sends a draft by its key with the signature, without Bcc on the wire, then deletes it', async () => {
+    withDraft();
+    const a = answer(await run('send_message', { draftId: KEY, includeSignature: true }));
+    expect(a.json).toMatchObject({ sent: true, draftId: KEY });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.envelope.to).toEqual(['ali@client.test', 'gizli@client.test']);
+    expect(sent[0]!.raw).not.toContain('gizli@client.test');
+    expect(sent[0]!.raw).toContain('In-Reply-To: <first@client.test>');
+    expect(await textOf(sent[0]!.raw)).toContain('Deniz');
+    expect(imap.deleted).toEqual(['30']);
+  });
+
+  it('keeps the draft when the mail may not have gone', async () => {
+    withDraft();
+    handedOver = true;
+    failSend = Object.assign(new Error('Connection closed'), { code: 'ECONNECTION' });
+    const a = answer(await run('send_message', { draftId: KEY }));
+    expect(a.json).toMatchObject({ sent: 'unknown', draftKept: true });
+    expect(imap.deleted).toEqual([]);
+  });
+
+  it('sends a draft by itself only', async () => {
+    const a = answer(await run('send_message', { draftId: KEY, to: ['x@client.test'] }));
+    expect(a.error).toBe(true);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('gives the card the draft as the account has it, and nothing once it is gone', async () => {
+    withDraft();
+    expect(await mail.mailDraft(target, KEY)).toEqual({
+      to: ['ali@client.test'],
+      cc: [],
+      bcc: ['gizli@client.test'],
+      subject: 'Re: Teklif',
+      text: expect.stringMatching(/^Taslak metni\.\s*$/) as unknown as string,
+      html: null,
+      from: null,
+      attachments: ['teklif.pdf'],
+      inThread: true,
+      link: null,
+    });
+    imap.found = [];
+    expect(await mail.mailDraft(target, KEY)).toBeNull();
+  });
+
+  it("saves the card's fields exactly, an emptied list emptied", async () => {
+    withDraft();
+    await mail.saveMailDraft(target, KEY, {
+      to: ['ali@client.test', 'veli@client.test'],
+      cc: [],
+      bcc: [],
+      subject: 'Teklif',
+      body: 'Yeni metin',
+    });
+    const content = imap.appended[0]!.content;
+    expect(content).toContain('ali@client.test,');
+    expect(content).toContain('veli@client.test');
+    expect(content).not.toContain('gizli@client.test');
+    expect(await textOf(content)).toContain('Yeni metin');
+    expect(imap.deleted).toEqual(['30']);
+  });
+
+  it('sends from the card, refuses another address, and says when the mail may have gone', async () => {
+    withDraft();
+    await expect(mail.sendMailDraft(target, KEY, { from: 'baska@example.com' })).rejects.toThrow(
+      /sends only from deniz@example.com/,
+    );
+    expect(sent).toHaveLength(0);
+    rejected = ['gizli@client.test'];
+    expect(await mail.sendMailDraft(target, KEY, {})).toMatchObject({ rejected: ['gizli@client.test'] });
+    expect(imap.deleted).toEqual(['30']);
+
+    imap.deleted = [];
+    handedOver = true;
+    failSend = Object.assign(new Error('Connection closed'), { code: 'ECONNECTION' });
+    await expect(mail.sendMailDraft(target, KEY, {})).rejects.toThrow(/may have been sent/);
+    expect(imap.deleted).toEqual([]);
+  });
+
+  it('lists the draft tools, and send_message takes a draft instead of recipients', () => {
+    const tools = mailTools([]);
+    expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(['create_draft', 'update_draft']));
+    const send = tools.find((t) => t.name === 'send_message')!;
+    expect((send.inputSchema as { required?: string[] }).required).toBeUndefined();
   });
 });

@@ -6,7 +6,7 @@ vi.mock('./client', () => ({ fetchSignedIn: (...a: unknown[]) => fetchSignedIn(.
 
 const {
   GmailSendInput,
-  GmailCardError,
+  MailCardError,
   gmailBounces,
   gmailDraft,
   gmailOriginal,
@@ -561,7 +561,7 @@ describe("a draft's card", () => {
     const calls = gmail({});
     await expect(
       saveGmailDraft(target, 'r1', { to: ['not an address'], cc: [], bcc: [], subject: '', body: '' }),
-    ).rejects.toThrow(GmailCardError);
+    ).rejects.toThrow(MailCardError);
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 
@@ -617,7 +617,7 @@ describe("a draft's card", () => {
       'GET /messages/dm1/attachments/A1': { data: b64('pdf') },
       ...sendAs,
     });
-    await expect(sendGmailDraft(target, 'r1', { from: 'baska@example.com' })).rejects.toThrow(GmailCardError);
+    await expect(sendGmailDraft(target, 'r1', { from: 'baska@example.com' })).rejects.toThrow(MailCardError);
     expect(calls.some((c) => c.method === 'POST' || c.method === 'DELETE')).toBe(false);
   });
 });

@@ -46,7 +46,7 @@ import {
 import type { CallToolResult, ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import type { ElicitForm } from '../connections/elicit';
 import {
-  GmailCardError,
+  MailCardError,
   gmailBounces,
   gmailDraft,
   gmailOriginal,
@@ -64,7 +64,10 @@ import { calendarMeetings, isCalendarMcp, type CalendarEvent } from '../connecti
 import {
   MailAccountError,
   checkMailAccount,
+  mailDraft,
   mailOriginal,
+  saveMailDraft,
+  sendMailDraft,
   mailSender as mailSenderOf,
   mailSentTo,
   mailTools,
@@ -350,20 +353,24 @@ export class ConnectionService {
    * Who a mail connection sends as, for the card that shows a mail before it goes. Nothing when
    * the service is not one this server can ask, or the asking fails: the card then goes without.
    */
-  /** The Gmail account a draft's card works through; it says why when it cannot. */
-  private async draftAccount(id: string): Promise<Row> {
+  /**
+   * The mail account a draft's card works through, Gmail or one reached over IMAP; it says why when
+   * it cannot.
+   */
+  private async draftAccount(id: string): Promise<Row & { imap: boolean }> {
     const row = await this.row(id);
-    if (!isGmailMcp(row.url)) throw new HttpError(404, 'error.notFound.connection');
+    const imap = isMailUrl(row.url);
+    if (!imap && !isGmailMcp(row.url)) throw new HttpError(404, 'error.notFound.connection');
     if (row.status !== 'connected') throw new HttpError(409, 'error.mailDraftSignedOut', { name: row.name });
-    return row;
+    return { ...row, imap };
   }
 
-  /** Runs a draft card's step against the account, with Google's refusal in the card's error. */
+  /** Runs a draft card's step against the account, with the account's refusal in the card's error. */
   private async onDraft<R>(row: Row, run: (signal: AbortSignal) => Promise<R>): Promise<R> {
     try {
       return await run(AbortSignal.timeout(this.ctx.config.mcpCallTimeoutMs));
     } catch (err) {
-      if (err instanceof GmailCardError) {
+      if (err instanceof MailCardError) {
         throw new HttpError(502, 'error.mailDraftRefused', { message: err.message });
       }
       const e = err instanceof ConnectionClientError ? err : classify(err);
@@ -384,7 +391,11 @@ export class ConnectionService {
    */
   async draftCard(connectionId: string, draftId: string): Promise<MailDraftCardData> {
     const row = await this.draftAccount(connectionId);
-    const draft = await this.onDraft(row, (signal) => gmailDraft(this.target(row), draftId, signal));
+    const draft = await this.onDraft(row, (signal) =>
+      row.imap
+        ? mailDraft(this.mailTarget(row), draftId, signal)
+        : gmailDraft(this.target(row), draftId, signal),
+    );
     let flagged: MailDraftCardData['flagged'] = [];
     if (draft) {
       await this.scanBounces(row);
@@ -398,14 +409,25 @@ export class ConnectionService {
   /** Saves the person's edit from the card into the draft, and gives the card back as it now is. */
   async saveDraft(connectionId: string, draftId: string, edit: MailDraftEdit): Promise<MailDraftCardData> {
     const row = await this.draftAccount(connectionId);
-    await this.onDraft(row, (signal) => saveGmailDraft(this.target(row), draftId, edit, signal));
+    await this.onDraft(row, async (signal) => {
+      if (row.imap) await saveMailDraft(this.mailTarget(row), draftId, edit, signal);
+      else await saveGmailDraft(this.target(row), draftId, edit, signal);
+    });
     return this.draftCard(connectionId, draftId);
   }
 
-  /** Sends the draft from its card. */
-  async sendDraft(connectionId: string, draftId: string, how: MailDraftSend) {
+  /** Sends the draft from its card; `rejected` names recipients the server turned away. */
+  async sendDraft(
+    connectionId: string,
+    draftId: string,
+    how: MailDraftSend,
+  ): Promise<{ id: string | null; rejected?: string[] }> {
     const row = await this.draftAccount(connectionId);
-    return this.onDraft(row, (signal) => sendGmailDraft(this.target(row), draftId, how, signal));
+    return this.onDraft(row, (signal) =>
+      row.imap
+        ? sendMailDraft(this.mailTarget(row), draftId, how, signal)
+        : sendGmailDraft(this.target(row), draftId, how, signal),
+    );
   }
 
   /**
@@ -1839,9 +1861,15 @@ export class ConnectionService {
           }
           // A saved draft shows as a card the person changes and sends from, whatever the bot's
           // level; a draft the bot sent turns its card to sent.
-          if (showDraft && tool.local === 'gmail' && !result.isError) {
+          if (showDraft && (tool.local === 'gmail' || tool.local === 'mail') && !result.isError) {
+            // Only a mail the server surely took turns its card to sent; one that may have gone
+            // keeps its draft and its card.
             const sentDraft =
-              tool.name === 'send_message' && typeof args.draftId === 'string' ? args.draftId : null;
+              tool.name === 'send_message' &&
+              typeof args.draftId === 'string' &&
+              answerOf(result)?.sent === true
+                ? args.draftId
+                : null;
             const draftId = sentDraft ?? (isDraftTool(tool.name) ? savedDraftId(result) : null);
             if (draftId) {
               await showDraft({
@@ -1918,22 +1946,27 @@ export type ShowDraft = (draft: {
   sent?: boolean;
 }) => Promise<void>;
 
-/** The draft a Gmail tool of this server's saved, by its answer: `draftId` when made, `id` when changed. */
-export function savedDraftId(result: CallToolResult): string | null {
+/** The JSON answer of a mail tool this server runs; null for anything else. */
+function answerOf(result: CallToolResult): Record<string, unknown> | null {
   const first = result.content?.find((c) => c.type === 'text');
   if (!first || first.type !== 'text') return null;
   try {
-    const out = JSON.parse(first.text) as {
-      draftId?: unknown;
-      id?: unknown;
-      created?: unknown;
-      updated?: unknown;
-    };
-    const id = out.created === true ? out.draftId : out.updated === true ? out.id : null;
-    return typeof id === 'string' && id ? id : null;
+    const out: unknown = JSON.parse(first.text);
+    return out && typeof out === 'object' ? (out as Record<string, unknown>) : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * The draft a mail tool of this server's saved (Gmail or IMAP), by its answer: `draftId` when made,
+ * `id` when changed.
+ */
+export function savedDraftId(result: CallToolResult): string | null {
+  const out = answerOf(result);
+  if (!out) return null;
+  const id = out.created === true ? out.draftId : out.updated === true ? out.id : null;
+  return typeof id === 'string' && id ? id : null;
 }
 
 /**
