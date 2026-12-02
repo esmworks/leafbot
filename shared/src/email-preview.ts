@@ -116,7 +116,16 @@ export function emailPreview(toolName: string, input: Record<string, unknown>): 
   const named = to.length + cc.length + bcc.length > 0;
   if (kind === 'send' && !named && !draftId) return null;
   if ((kind === 'reply' || kind === 'forward') && !messageId && !named) return null;
-  if (kind === 'draft' && !named && !draftId && !str(input.subject)) return null;
+  // A draft with no recipient yet still shows as mail when it carries a subject or a text.
+  if (
+    kind === 'draft' &&
+    !named &&
+    !draftId &&
+    !str(input.subject) &&
+    !str(input.body) &&
+    !str(input.htmlBody)
+  )
+    return null;
   const files = Array.isArray(input.attachments) ? input.attachments : [];
   return {
     kind,

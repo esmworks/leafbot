@@ -1,7 +1,9 @@
 import type { AuditPage, Bot, MailDraft, MailDraftCardData, Message, Thread } from '@leafbot/shared';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
 import type * as GmailModule from '../src/connections/gmail';
+import type * as MailModule from '../src/connections/mail';
 import { schema } from '../src/db';
 import { translator } from '../src/i18n';
 import { OWNER_ID } from '../src/users';
@@ -15,6 +17,26 @@ vi.mock('../src/connections/gmail', async (importOriginal) => ({
     content: [{ type: 'text', text: gmailAnswer.text }],
     ...(gmailAnswer.isError && { isError: true }),
   }),
+}));
+// An IMAP account's answers, without a mail server.
+const imapAccount = vi.hoisted(() => ({
+  text: '',
+  draft: null as unknown,
+  sent: [] as { draftId: string; opts: unknown }[],
+  rejected: [] as string[],
+}));
+vi.mock('../src/connections/mail', async (importOriginal) => ({
+  ...(await importOriginal<typeof MailModule>()),
+  runMailTool: async () => ({ content: [{ type: 'text', text: imapAccount.text }] }),
+  mailDraft: async () => imapAccount.draft,
+  sendMailDraft: async (_t: unknown, draftId: string, opts: unknown) => {
+    imapAccount.sent.push({ draftId, opts });
+    return {
+      id: '<m@x>',
+      threadId: null,
+      ...(imapAccount.rejected.length && { rejected: imapAccount.rejected }),
+    };
+  },
 }));
 
 const DRAFT: MailDraft = {
@@ -85,8 +107,7 @@ describe("a mail draft's card", () => {
       t: await t.services.settings.translator(),
     });
   const cards = async () => (await t.messages(thread.id)).filter((m) => m.props.mailDraft);
-  const sendDraft = () =>
-    vi.spyOn(t.services.connections, 'sendDraft').mockResolvedValue({ id: 'm9', threadId: 't1' });
+  const sendDraft = () => vi.spyOn(t.services.connections, 'sendDraft').mockResolvedValue({ id: 'm9' });
 
   it('shows the draft once, as it now is: a saved change folds the earlier card', async () => {
     await show();
@@ -223,5 +244,108 @@ describe("a mail draft's card", () => {
     expect((await t.api('GET', `/api/messages/${card!.id}/mail-draft`)).status).toBe(403);
     expect((await t.api('POST', `/api/messages/${card!.id}/mail-draft/send`, {})).status).toBe(403);
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+// A mail account reached over IMAP keeps its drafts in its Drafts folder; its card works the same.
+describe("an IMAP account's draft card", () => {
+  let t: TestServer;
+  let bot: Bot;
+  let thread: Thread;
+  let connectionId: string;
+
+  beforeEach(async () => {
+    t = await testServer();
+    bot = await t.bot({ permissionMode: 'auto' });
+    thread = (await t.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+    // Nothing listens on port 1: the account's check fails at once, and it is then set up as if read.
+    const servers = {
+      imap: { host: '127.0.0.1', port: 1, security: 'tls' },
+      smtp: { host: '127.0.0.1', port: 1, security: 'tls' },
+    };
+    const r = await t.api<{ id: string }>('POST', '/api/connections', {
+      name: 'deniz@example.com',
+      url: 'imaps://127.0.0.1:1',
+      auth: 'token',
+      password: 'pw',
+      mail: { address: 'deniz@example.com', ...servers },
+    });
+    connectionId = r.body.id;
+    const { mailTools } = await import('../src/connections/mail');
+    await t.services.ctx.db
+      .update(schema.connections)
+      .set({ status: 'connected', tools: mailTools([]) })
+      .where(eq(schema.connections.id, connectionId));
+    imapAccount.draft = { ...DRAFT };
+    imapAccount.sent = [];
+    imapAccount.rejected = [];
+  });
+  afterEach(async () => {
+    await t.dispose();
+  });
+
+  const turnTools = async (shown: (d: unknown) => Promise<void>) =>
+    t.services.connections.toolsFor(
+      bot.id,
+      OWNER_ID,
+      translator('tr'),
+      new AbortController().signal,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      shown,
+    );
+  const cards = async () => (await t.messages(thread.id)).filter((m) => m.props.mailDraft);
+
+  it("follows the bot's create_draft, and leaves the card open when a send may not have gone", async () => {
+    const shown = vi.fn(async () => undefined);
+    const tools = await turnTools(shown);
+    const named = (n: string) => tools.find((x) => x.name === n)!;
+    imapAccount.text = JSON.stringify({ created: true, draftId: 'k-12345678', folder: 'Drafts' });
+    await named('create_draft').handler({ body: 'Merhaba' });
+    expect(shown).toHaveBeenCalledWith({
+      connectionId,
+      connection: 'deniz@example.com',
+      draftId: 'k-12345678',
+    });
+
+    shown.mockClear();
+    imapAccount.text = JSON.stringify({ sent: 'unknown', draftId: 'k-12345678', draftKept: true });
+    await named('send_message').handler({ draftId: 'k-12345678' });
+    expect(shown).not.toHaveBeenCalled();
+
+    imapAccount.text = JSON.stringify({ sent: true, draftId: 'k-12345678', savedToSent: true });
+    await named('send_message').handler({ draftId: 'k-12345678' });
+    expect(shown).toHaveBeenCalledWith(expect.objectContaining({ draftId: 'k-12345678', sent: true }));
+  });
+
+  it('reads the draft from the account, sends it, and says whom the server turned away', async () => {
+    await t.services.mailDrafts.show({
+      threadId: thread.id,
+      botId: bot.id,
+      turnId: 'turn-1',
+      connectionId,
+      connection: 'deniz@example.com',
+      draftId: 'k-12345678',
+      t: await t.services.settings.translator(),
+    });
+    const [card] = await cards();
+    const read = await t.api<MailDraftCardData>('GET', `/api/messages/${card!.id}/mail-draft`);
+    expect(read.status).toBe(200);
+    expect(read.body).toMatchObject({ draft: DRAFT, connection: 'deniz@example.com' });
+
+    imapAccount.rejected = ['ali@example.com'];
+    const sent = await t.api<Message>('POST', `/api/messages/${card!.id}/mail-draft/send`, {
+      includeSignature: true,
+    });
+    expect(sent.status).toBe(200);
+    expect(imapAccount.sent).toEqual([{ draftId: 'k-12345678', opts: { includeSignature: true } }]);
+    const note = (await t.messages(thread.id)).at(-1)!;
+    expect(note.props.mailDraftNote).toBe(card!.id);
+    expect(note.text).toContain('ali@example.com');
+    expect(note.text).toMatch(/geri çevirdi|turned these recipients away/);
   });
 });

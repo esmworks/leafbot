@@ -88,6 +88,27 @@ export const useVault = () => {
   const api = useApi();
   return useQuery({ queryKey: ['vault', useOrigin()], queryFn: api.vault });
 };
+/** A mail draft's card: the draft as the account has it now. Read only while the card is live. */
+export const useMailDraft = (messageId: string, enabled: boolean) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['mail-draft', useOrigin(), messageId],
+    queryFn: () => api.mailDraft(messageId),
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+  });
+};
+/** Who a mail account sends as, for the signature switch on a draft's card. */
+export const useMailSender = (connectionId: string | undefined) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['connection-sender', useOrigin(), connectionId],
+    queryFn: () => api.connectionSender(connectionId!),
+    enabled: !!connectionId,
+    staleTime: 10 * 60_000,
+  });
+};
 export const useConnections = () => {
   const api = useApi();
   return useQuery({ queryKey: ['connections', useOrigin()], queryFn: api.connections });

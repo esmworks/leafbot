@@ -1117,6 +1117,7 @@ const tr = {
   'mailDraft.sentFromCard': 'Taslak kartından gönderildi: “{subject}”, alıcı: {to}.',
   'mailDraft.noSubject': '(konu yok)',
   'mailDraft.noRecipient': '(alıcı yok)',
+  'mailDraft.rejected': 'Sunucu şu alıcıları geri çevirdi, onlara gitmedi: {list}.',
   'prompt.memoryLeft':
     '(Buraya sığmayan {count} eski hafıza notu var; bir iş onlara ihtiyaç duyabilirse memory_search ile ara.)',
   'prompt.skills': '## Becerilerin',
@@ -4339,6 +4340,7 @@ const en: Catalog<ServerKey> = {
   'mailDraft.sentFromCard': 'Sent from the draft’s card: “{subject}”, to {to}.',
   'mailDraft.noSubject': '(no subject)',
   'mailDraft.noRecipient': '(no recipient)',
+  'mailDraft.rejected': 'The server turned these recipients away; it did not reach them: {list}.',
   'prompt.memoryLeft':
     '({count} older memory notes did not fit here; look for them with memory_search when a task may need them.)',
   'prompt.skills': '## Your skills',

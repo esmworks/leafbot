@@ -168,7 +168,7 @@ export class MailDraftService {
         const asked = askRuleFor(rules, tool, input);
         if (asked?.secondPerson) throw new HttpError(403, 'error.mailDraftSecond', { rule: asked.pattern });
       }
-      await connections.sendDraft(ref.connectionId, ref.draftId, how);
+      const sent = await connections.sendDraft(ref.connectionId, ref.draftId, how);
       const sentAt = new Date().toISOString();
       await threads.updateMessage(message.id, {
         props: { ...message.props, mailDraft: { ...ref, sentAt, sentBy: userId } satisfies MailDraftRef },
@@ -182,10 +182,14 @@ export class MailDraftService {
         threadId: thread.id,
         role: 'assistant',
         author: `bot:${thread.botId}`,
-        text: t('mailDraft.sentFromCard', {
-          subject: card.draft.subject || t('mailDraft.noSubject'),
-          to: toLine([...card.draft.to, ...card.draft.cc, ...card.draft.bcc], t('mailDraft.noRecipient')),
-        }),
+        text: [
+          t('mailDraft.sentFromCard', {
+            subject: card.draft.subject || t('mailDraft.noSubject'),
+            to: toLine([...card.draft.to, ...card.draft.cc, ...card.draft.bcc], t('mailDraft.noRecipient')),
+          }),
+          // Recipients the server turned away did not get it: the person and the bot are told.
+          ...(sent.rejected?.length ? [t('mailDraft.rejected', { list: sent.rejected.join(', ') })] : []),
+        ].join(' '),
         props: { mailDraftNote: message.id },
       });
       return threads.message(message.id);

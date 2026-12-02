@@ -867,22 +867,25 @@ const updateDraft: Run = async (gmail, args) => {
 // ---------------------------------------------------------------------------------------------
 // A draft's card in the conversation
 
-/** Gmail refused what the card asked, or the card's input could not make a mail: in Gmail's words. */
-export class GmailCardError extends Error {}
+/**
+ * The mail account refused what a draft's card asked, or the card's input could not make a mail:
+ * in the account's own words. Gmail and IMAP accounts both answer the card with it.
+ */
+export class MailCardError extends Error {}
 
-/** Runs a card's step, with Gmail's refusals and bad input as `GmailCardError`. */
+/** Runs a card's step, with Gmail's refusals and bad input as `MailCardError`. */
 async function forCard<R>(run: () => Promise<R>): Promise<R> {
   try {
     return await run();
   } catch (err) {
-    if (err instanceof InputError || err instanceof MailingRefused) throw new GmailCardError(err.message);
+    if (err instanceof InputError || err instanceof MailingRefused) throw new MailCardError(err.message);
     if (err instanceof StepError) {
-      throw new GmailCardError(
+      throw new MailCardError(
         `Gmail refused ${err.step} (HTTP ${err.refusal.status}): ${err.refusal.body.slice(0, 500)}`,
       );
     }
-    if (err instanceof GmailError) throw new GmailCardError(err.message.slice(0, 500));
-    if (err instanceof z.ZodError) throw new GmailCardError(err.issues.map((i) => i.message).join('; '));
+    if (err instanceof GmailError) throw new MailCardError(err.message.slice(0, 500));
+    if (err instanceof z.ZodError) throw new MailCardError(err.issues.map((i) => i.message).join('; '));
     throw err;
   }
 }
