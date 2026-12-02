@@ -264,8 +264,7 @@ export class Services {
     if (ctx.config.onUserComputer) this.usage.chatgptRead = () => readCodexWindows();
     this.turns.onFinished(async (t) => {
       const bot = await this.bots.get(t.botId).catch(() => null);
-      // Only a Codex bot runs on the account the Codex tool is signed in to; a bot on the server's
-      // own ChatGPT sign-in may be on another, whose usage this would not be.
+      // Only a Codex bot runs on the account the Codex tool is signed in to.
       if (bot && bot.engine === 'acp' && bot.model === 'codex') await this.usage.refreshChatgpt();
     });
     this.botApi = new BotApi(ctx, this);

@@ -867,7 +867,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       z.object({ model: z.string().trim().min(1).max(200) }).parse(req.body).model,
     ),
   );
-  // Signing in with the person's own plan (ChatGPT, Copilot); the app follows the sign-in it starts.
+  // Signing in with the person's own plan (Copilot); the app follows the sign-in it starts.
   app.post('/api/providers/:id/sign-in', async (req) =>
     s.subscriptions.start(ProviderParams.parse(req.params).id, ProviderSignInStart.parse(req.body ?? {})),
   );
@@ -985,6 +985,8 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if (bot.engine === 'acp' || (provider && provider !== row.provider)) {
       throw new HttpError(400, 'error.accountBot');
     }
+    // A plan sign-in this server no longer makes is not chosen anew.
+    if (!s.subscriptions.offers(row.provider)) throw new HttpError(400, 'error.accountBot');
   };
   // A bot linked to a document reads it right away, so its text waits for the person at once.
   app.post('/api/bots', async (req) => {
@@ -1066,6 +1068,12 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       const engine = patch.engine ?? before.engine;
       if (engine === 'acp' && (engine !== before.engine || (patch.model ?? before.model) !== before.model))
         await checkAgent(req, engine, patch.model ?? before.model);
+    }
+    // A bot stopped on a retired ChatGPT sign-in is set going again by choosing its model anew: it
+    // then runs on the provider's key, which the person chose by doing so.
+    if (patch.model !== undefined && patch.model !== before.model && patch.account === undefined) {
+      const was = before.model.includes('/') ? before.model.slice(0, before.model.indexOf('/')) : '';
+      if (await s.subscriptions.retired(was, before.account)) patch.account = null;
     }
     const bot = await s.bots.update(id, patch);
     if (moved) await placeChanged();

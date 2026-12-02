@@ -3668,8 +3668,6 @@ export const en: Catalog<MessageKey> = {
   'provider.signInWith': 'Sign in with {provider}',
   'provider.signInDone': 'Signed in with {provider}',
   'provider.signInWaiting': 'Waiting for the sign-in to finish…',
-  'provider.chatgptHint':
-    'Use your ChatGPT plan instead of an API key: OpenAI asks you to let Leaf Bot use it, and the bots run on OpenAI models from your plan.',
   'provider.copilotHint':
     'Use your GitHub Copilot plan: you sign in on GitHub with a code, and the bots run on the models your plan opens.',
   'provider.enterprise': 'GitHub Enterprise domain (leave empty for github.com)',
@@ -3739,6 +3737,8 @@ export const en: Catalog<MessageKey> = {
   'providers.planNone': 'Not signed in',
   'providers.key': 'API key',
   'providers.keyNone': 'No key saved',
+  'providers.openaiPlanNote':
+    'Each request made with this key is billed to your OpenAI account. To use your ChatGPT plan, switch the bot to the Codex engine.',
   'providers.keyChange': 'Change',
   'providers.keyAdd': 'Add a key',
   'providers.keySaved': 'Key saved.',

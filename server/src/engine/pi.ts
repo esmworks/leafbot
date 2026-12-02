@@ -17,7 +17,7 @@ import { estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate';
 import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow';
 import { TURN_STEPS, type Locale } from '@leafbot/shared';
 import { z } from 'zod';
-import { translator, type T } from '../i18n';
+import { translator, type ServerKey, type T } from '../i18n';
 import { failureStreak } from './failures';
 import { fitResult } from './fit-image';
 import {
@@ -99,6 +99,11 @@ export interface PiEngineOptions {
   auth?(provider: string, botId?: string): Promise<ModelAuth | null>;
   /** Whether `auth` would have something for the provider, without refreshing a sign-in; `apiKey` when unset. */
   hasAuth?(provider: string): Promise<boolean>;
+  /**
+   * Why `auth` gave nothing for the bot, when the plain "no key" would mislead: a message key, or
+   * null for that plain one.
+   */
+  authProblem?(provider: string, botId?: string): Promise<ServerKey | null>;
   /** Tests swap these for an offline provider. */
   resolveModel?: (provider: string, id: string) => Model<string> | undefined;
   /** A model on one of the person's own endpoints, which no built-in list holds. */
@@ -537,7 +542,13 @@ export class PiEngine implements Engine {
     if (!found) return fail('engine', t('engine.modelNotFound', { model: req.model }), '', req.sessionId);
     const authorized = await this.authorize(target.provider, found, req.botId, req.signal);
     if (!authorized) {
-      return fail('engine', t('engine.noApiKey', { provider: target.provider }), '', req.sessionId);
+      const problem = await this.opts.authProblem?.(target.provider, req.botId).catch(() => null);
+      return fail(
+        'engine',
+        t(problem ?? 'engine.noApiKey', { provider: target.provider }),
+        '',
+        req.sessionId,
+      );
     }
     const { apiKey, model, measured } = authorized;
 

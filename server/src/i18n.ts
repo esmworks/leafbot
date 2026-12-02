@@ -751,6 +751,8 @@ const tr = {
   'engine.testFailed': 'Sağlayıcı yanıt vermedi',
   'engine.noApiKey':
     '{provider} için API anahtarı yok, planla açılmış bir oturum da yok (ya da süresi dolmuş). Ayarlar → Bağlantı bölümünden ekleyin ya da yeniden oturum açın.',
+  'engine.planRetired':
+    'Bu bot bir ChatGPT oturumuyla çalışıyordu; ChatGPT planı artık yalnızca Codex motoruyla kullanılıyor. Planla devam etmek için botu Codex motoruna geçirin; OpenAI API anahtarıyla devam etmek için botun modelini yeniden seçin.',
   'engine.stepLimit': 'Adım sınırına ({max}) ulaşıldı; tur durduruldu.',
   'engine.spendLimit': 'Tur için harcama sınırına ulaşıldı; tur durduruldu.',
   'evaluation.flagged': 'Sohbet değerlendirmesinde "evet" çıktı: {questions}',
@@ -3941,6 +3943,8 @@ const en: Catalog<ServerKey> = {
   'engine.testFailed': 'The provider did not answer',
   'engine.noApiKey':
     'No API key for {provider}, and no sign-in with a plan (or it ran out). Add one, or sign in again, under Settings → Connection.',
+  'engine.planRetired':
+    'This bot ran on a ChatGPT sign-in; a ChatGPT plan is now used only through the Codex engine. To go on with the plan, switch the bot to the Codex engine; to go on with the OpenAI API key, choose the bot’s model again.',
   'engine.stepLimit': 'Step limit ({max}) reached; the turn was stopped.',
   'engine.spendLimit': 'The spending limit for the turn was reached; the turn was stopped.',
   'evaluation.flagged': 'A conversation review answered yes: {questions}',

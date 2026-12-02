@@ -70,16 +70,13 @@ const byName = (a: string, b: string) => providerName(a).localeCompare(providerN
 /** The chip that opens the form for the person's own endpoint; never a provider id. */
 const CUSTOM = '+custom';
 /**
- * Plans the person signs in to instead of pasting a key, first among the chips. The chip value is
- * not a provider id for ChatGPT, whose provider (OpenAI) also takes a key.
+ * Plans the person signs in to instead of pasting a key, first among the chips. A ChatGPT plan is
+ * not among them: it runs through the Codex engine, and the OpenAI provider takes a key alone.
  */
-export const PLANS = [
-  { chip: '+chatgpt', provider: 'openai', name: 'ChatGPT' },
-  { chip: '+copilot', provider: 'github-copilot', name: 'GitHub Copilot' },
-] as const;
+export const PLANS = [{ chip: '+copilot', provider: 'github-copilot', name: 'GitHub Copilot' }] as const;
 /**
  * How a usable provider is named in a list of connections: an endpoint by its own name, a provider
- * used only through a plan by the plan (ChatGPT), any other by the provider.
+ * used only through a plan by the plan, any other by the provider.
  */
 export function connectionName(p: ProviderInfo): string {
   if (p.custom) return p.custom.name;
@@ -310,7 +307,7 @@ export function AddProviderForm({ onAdded }: { onAdded?: () => void }) {
 /**
  * Signing in with the person's own plan. The server runs the sign-in; this shows what the person
  * does in their browser: open a page and type a code (Copilot), or sign in on a page that comes
- * back by itself on this computer, or whose final address is pasted here from elsewhere (ChatGPT).
+ * back by itself on this computer, or whose final address is pasted here from elsewhere.
  */
 export function PlanSignIn({
   plan,
@@ -373,9 +370,7 @@ export function PlanSignIn({
   if (!now || now.status === 'cancelled' || now.status === 'error' || now.status === 'done') {
     return (
       <div className="space-y-3">
-        <p className="text-sm text-muted-foreground">
-          {t(copilot ? 'provider.copilotHint' : 'provider.chatgptHint')}
-        </p>
+        <p className="text-sm text-muted-foreground">{t('provider.copilotHint')}</p>
         {copilot && (
           <Input
             value={enterprise}

@@ -1,5 +1,5 @@
 import type { OAuthAuth, OAuthCredential } from '@earendil-works/pi-ai';
-import type { AiAccount, Bot, PlanWindow, UsageReport } from '@leafbot/shared';
+import type { AiAccount, Bot, PlanWindow, ProviderInfo, UsageReport } from '@leafbot/shared';
 import { eq, like } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '../src/db';
@@ -52,14 +52,14 @@ describe('accounts of the same AI', () => {
 
     it('moves a plan sign-in too, and does it again for a row restored later without doubling', async () => {
       const sealed = t.services.vault.seal(JSON.stringify(legacyCredential));
-      await t.db.db.insert(schema.kv).values({ key: 'secret.oauth.openai', value: sealed });
+      await t.db.db.insert(schema.kv).values({ key: 'secret.oauth.github-copilot', value: sealed });
       expect((await accounts()).map((a) => [a.id, a.provider, a.kind, a.isDefault])).toEqual([
-        ['openai-main', 'openai', 'plan', true],
+        ['github-copilot-main', 'github-copilot', 'plan', true],
       ]);
       await t.services.accounts.migrate();
       expect(await accounts()).toHaveLength(1);
       expect(await t.db.db.select().from(schema.kv).where(like(schema.kv.key, 'secret.oauth.%'))).toEqual([]);
-      expect(await t.services.subscriptions.signedIn('openai')).toBe(true);
+      expect(await t.services.subscriptions.signedIn('github-copilot')).toBe(true);
     });
 
     it('an unnamed first account is shown by a name in the person’s language', async () => {
@@ -200,25 +200,33 @@ describe('accounts of the same AI', () => {
       plans.stop();
     });
 
-    it('a chosen plan account beats a saved key, and without a choice the key still goes first', async () => {
+    it('a ChatGPT sign-in kept from before is used neither as itself nor swapped for the saved key', async () => {
       await t.services.keys.set('openai', 'sk-saved-key-1234');
       const plan = await t.services.accounts.add('openai', 'Plan', JSON.stringify(cred('plan-token')), {
         firstIsDefault: true,
       });
+      // Without a choice, or with one that is gone, the key goes as it always did.
       expect((await t.services.keys.auth('openai'))?.apiKey).toBe('sk-saved-key-1234');
       expect((await t.services.keys.auth('openai', null))?.apiKey).toBe('sk-saved-key-1234');
       expect((await t.services.keys.auth('openai', 'gone'))?.apiKey).toBe('sk-saved-key-1234');
-      // The plan has no refresh flow in this server's tests, so an unexpired token goes as it is.
-      expect(plan.id).toBe('openai-main');
+      // A bot that chose the plan would be billed for the key unawares: it gets nothing, and why.
+      expect(await t.services.keys.auth('openai', plan.id)).toBeNull();
+      expect(await t.services.subscriptions.retired('openai', plan.id)).toBe(true);
+      expect(await t.services.subscriptions.signedIn('openai')).toBe(false);
+      const listed = (await t.api<ProviderInfo[]>('GET', '/api/providers')).body.find(
+        (p) => p.id === 'openai',
+      );
+      expect(listed).toMatchObject({ configured: true, hint: '…1234' });
+      expect(listed?.signIn).toBeUndefined();
     });
 
     it('does not remove the default plan sign-in while others remain; choose another default first', async () => {
-      const a = await t.services.accounts.add('openai', 'One', JSON.stringify(cred('a')), {
+      const a = await t.services.accounts.add('github-copilot', 'One', JSON.stringify(cred('a')), {
         firstIsDefault: true,
       });
-      const b = await t.services.accounts.add('openai', 'Two', JSON.stringify(cred('b')));
+      const b = await t.services.accounts.add('github-copilot', 'Two', JSON.stringify(cred('b')));
       expect((await t.api('DELETE', `/api/accounts/${a.id}`)).status).toBe(409);
-      expect((await t.api('DELETE', '/api/providers/openai/sign-in')).status).toBe(409);
+      expect((await t.api('DELETE', '/api/providers/github-copilot/sign-in')).status).toBe(409);
       expect((await accounts()).map((x) => x.id).sort()).toEqual([a.id, b.id].sort());
       await t.api('PATCH', `/api/accounts/${b.id}`, { isDefault: true });
       expect((await t.api('DELETE', `/api/accounts/${a.id}`)).status).toBe(200);
@@ -338,15 +346,35 @@ describe('accounts of the same AI', () => {
 
     it('a bot only takes an account that exists and belongs to its own provider', async () => {
       await t.api('PUT', '/api/claude/auth', { kind: 'token', value: WORK });
-      await t.services.accounts.add('openai', 'Plan', JSON.stringify(legacyCredential), {
+      await t.services.accounts.add('github-copilot', 'Plan', JSON.stringify(legacyCredential), {
         firstIsDefault: true,
       });
       const bot = await t.bot();
       expect((await t.api('PATCH', `/api/bots/${bot.id}`, { account: 'nope' })).status).toBe(404);
-      expect((await t.api('PATCH', `/api/bots/${bot.id}`, { account: 'openai-main' })).status).toBe(400);
-      const pi = await t.bot({ engine: 'pi', model: 'openai/gpt-4o-mini' });
+      expect((await t.api('PATCH', `/api/bots/${bot.id}`, { account: 'github-copilot-main' })).status).toBe(
+        400,
+      );
+      const pi = await t.bot({ engine: 'pi', model: 'github-copilot/gpt-4o' });
       expect((await t.api('PATCH', `/api/bots/${pi.id}`, { account: 'claude-main' })).status).toBe(400);
-      expect((await t.api('PATCH', `/api/bots/${pi.id}`, { account: 'openai-main' })).status).toBe(200);
+      expect((await t.api('PATCH', `/api/bots/${pi.id}`, { account: 'github-copilot-main' })).status).toBe(
+        200,
+      );
+    });
+
+    it('a ChatGPT sign-in kept from before is not chosen anew, and choosing the model again lets go of it', async () => {
+      const plan = await t.services.accounts.add('openai', 'Plan', JSON.stringify(legacyCredential), {
+        firstIsDefault: true,
+      });
+      const fresh = await t.bot({ engine: 'pi', model: 'openai/gpt-4o-mini' });
+      expect((await t.api('PATCH', `/api/bots/${fresh.id}`, { account: plan.id })).status).toBe(400);
+      // One that chose it before the move is let go of when its model is chosen again.
+      const stuck = await t.bot({ engine: 'pi', model: 'openai/gpt-4o-mini' });
+      await t.db.db.update(schema.bots).set({ account: plan.id }).where(eq(schema.bots.id, stuck.id));
+      expect((await t.api<Bot>('PATCH', `/api/bots/${stuck.id}`, { name: 'Renamed' })).body.account).toBe(
+        plan.id,
+      );
+      const moved = await t.api<Bot>('PATCH', `/api/bots/${stuck.id}`, { model: 'openai/gpt-4o' });
+      expect(moved.body.account).toBeNull();
     });
   });
 

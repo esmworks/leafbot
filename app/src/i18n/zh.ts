@@ -2133,8 +2133,6 @@ export const zh: Partial<Catalog<MessageKey>> = {
   'provider.signInWith': '使用 {provider} 登录',
   'provider.signInDone': '已使用 {provider} 登录',
   'provider.signInWaiting': '正在等待登录完成……',
-  'provider.chatgptHint':
-    '使用你的 ChatGPT 套餐而不使用 API 密钥：OpenAI 会请求你允许 Leaf Bot 使用它，机器人将使用你套餐中的 OpenAI 模型运行。',
   'provider.copilotHint':
     '使用你的 GitHub Copilot 套餐：通过验证码在 GitHub 登录，机器人将使用你的套餐开放的模型运行。',
   'provider.enterprise': 'GitHub Enterprise 域名（github.com 请留空）',

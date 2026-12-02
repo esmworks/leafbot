@@ -3619,8 +3619,6 @@ export const tr = {
   'provider.signInWith': '{provider} ile oturum aç',
   'provider.signInDone': '{provider} ile oturum açıldı',
   'provider.signInWaiting': 'Oturum açmanın bitmesi bekleniyor…',
-  'provider.chatgptHint':
-    'API anahtarı yerine ChatGPT planınızı kullanın: OpenAI, Leaf Bot’un planınızı kullanmasına izin vermenizi ister; botlar planınızdaki OpenAI modelleriyle çalışır.',
   'provider.copilotHint':
     'GitHub Copilot planınızı kullanın: GitHub’da bir kodla oturum açarsınız; botlar planınızın açtığı modellerle çalışır.',
   'provider.enterprise': 'GitHub Enterprise alan adı (github.com için boş bırakın)',
@@ -3690,6 +3688,8 @@ export const tr = {
   'providers.planNone': 'Oturum açılmadı',
   'providers.key': 'API anahtarı',
   'providers.keyNone': 'Kayıtlı anahtar yok',
+  'providers.openaiPlanNote':
+    'Bu anahtarla yapılan her istek OpenAI hesabınıza ayrıca faturalanır. ChatGPT planınızı kullanmak için botu Codex motoruna geçirin.',
   'providers.keyChange': 'Değiştir',
   'providers.keyAdd': 'Anahtar ekle',
   'providers.keySaved': 'Anahtar kaydedildi.',

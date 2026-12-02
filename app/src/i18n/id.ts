@@ -2244,8 +2244,6 @@ export const id: Partial<Catalog<MessageKey>> = {
   'provider.signInWith': 'Masuk dengan {provider}',
   'provider.signInDone': 'Masuk dengan {provider}',
   'provider.signInWaiting': 'Menunggu proses masuk selesai…',
-  'provider.chatgptHint':
-    'Pakai paket ChatGPT Anda alih-alih kunci API: OpenAI meminta Anda mengizinkan Leaf Bot memakainya, dan bot berjalan di model OpenAI dari paket Anda.',
   'provider.copilotHint':
     'Pakai paket GitHub Copilot Anda: Anda masuk di GitHub dengan sebuah kode, dan bot berjalan di model yang dibuka paket Anda.',
   'provider.enterprise': 'Domain GitHub Enterprise (biarkan kosong untuk github.com)',

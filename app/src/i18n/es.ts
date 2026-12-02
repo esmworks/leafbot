@@ -2332,8 +2332,6 @@ export const es: Partial<Catalog<MessageKey>> = {
   'provider.signInWith': 'Iniciar sesión con {provider}',
   'provider.signInDone': 'Sesión iniciada con {provider}',
   'provider.signInWaiting': 'Esperando a que termine el inicio de sesión…',
-  'provider.chatgptHint':
-    'Usa tu plan de ChatGPT en lugar de una clave de API: OpenAI te pide permiso para que Leaf Bot lo use y los bots funcionan con modelos de OpenAI incluidos en tu plan.',
   'provider.copilotHint':
     'Usa tu plan de GitHub Copilot: inicias sesión en GitHub con un código y los bots funcionan con los modelos que permite tu plan.',
   'provider.enterprise': 'Dominio de GitHub Enterprise (déjalo vacío para github.com)',

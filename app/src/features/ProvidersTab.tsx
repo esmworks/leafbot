@@ -1130,6 +1130,10 @@ function KeyPage({ provider: p }: { provider: ProviderInfo }) {
           </div>
         )}
       </Card>
+      {/* The key bills each request; a ChatGPT plan is used through the Codex engine instead. */}
+      {p.id === 'openai' && (
+        <p className="px-1 text-sm text-muted-foreground">{t('providers.openaiPlanNote')}</p>
+      )}
       {plan && p.signIn?.signedIn && <AiAccounts provider={p.id} />}
       <ModelList provider={p} />
     </>

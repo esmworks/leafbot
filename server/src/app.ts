@@ -348,6 +348,10 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     // The sign-in the bot chose for this provider, if it chose one; else the provider's default.
     auth: async (provider, botId) => services.keys.auth(provider, await services.accounts.chosenBy(botId)),
     hasAuth: (provider) => services.keys.hasAuth(provider),
+    authProblem: async (provider, botId) =>
+      (await services.subscriptions.retired(provider, await services.accounts.chosenBy(botId)))
+        ? ('engine.planRetired' as const)
+        : null,
     customModel: (provider, id) => services.keys.customModel(provider, id),
     takesTools: (provider, id) => services.keys.takesTools(provider, id),
     liveWindow: (provider, id, signal) => services.keys.liveWindow(provider, id, signal),
