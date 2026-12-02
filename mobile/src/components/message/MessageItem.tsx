@@ -44,6 +44,7 @@ import {
 import { ChatCard } from './ChatCard';
 import { MessageFiles } from './Files';
 import { BotPage, McpAppView } from './Frames';
+import { MailDraftCard } from './MailDraft';
 import { Marker } from './Marker';
 import { UndoTurnSheet } from './UndoTurn';
 import { ON_TINT, bubblePalette, isLocal, messageFiles, replyQuoteOf, toolLabel, useBotMap } from './util';
@@ -184,6 +185,7 @@ function NoteRow({ m, botId, retry, room }: { m: Message; botId?: string; retry:
   if (typeof m.props.connectionSignIn === 'string')
     return <SignInCard connectionId={m.props.connectionSignIn} text={m.text} botId={botId} />;
   if (m.props.app && typeof m.props.app === 'object') return <McpAppView m={m} />;
+  if (m.props.mailDraft && typeof m.props.mailDraft === 'object') return <MailDraftCard m={m} />;
   if (typeof m.props.openedThread === 'string')
     return <OpenedThread threadId={m.props.openedThread} text={m.text} room={room} />;
   if (typeof m.props.suggestApp === 'string')
