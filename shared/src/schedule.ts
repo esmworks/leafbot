@@ -248,6 +248,9 @@ export const ROUTINE_WAIT_MAX_MINUTES = ROUTINE_APPROVAL_MAX_DAYS * 24 * 60;
 /** How many values a run keeps for its wait steps, and how long each may be. */
 export const ROUTINE_VARS_MAX = 20;
 export const ROUTINE_VAR_MAX = 500;
+/** The longest command a command step holds, and the longest it may run. */
+export const ROUTINE_COMMAND_MAX = 4000;
+export const ROUTINE_COMMAND_MAX_SECONDS = 600;
 /** A value's name, as a wait step's filter writes it between `{{` and `}}`. */
 export const ROUTINE_VAR_NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 
@@ -378,7 +381,7 @@ export function parseFields(text: string): { name: string; path: string[] }[] | 
 }
 
 /** The kinds of step that can fail on their own, and so may have a way to go when they do. */
-export const ROUTINE_FAILING_STEPS = ['agent', 'fetch', 'extract'] as const;
+export const ROUTINE_FAILING_STEPS = ['agent', 'fetch', 'extract', 'command'] as const;
 const canFail = (kind: string) => (ROUTINE_FAILING_STEPS as readonly string[]).includes(kind);
 
 export const RoutineStep = z.discriminatedUnion('kind', [
@@ -452,6 +455,17 @@ export const RoutineStep = z.discriminatedUnion('kind', [
         const f = parseFields(v);
         return !!f && f.length >= 1 && f.length <= ROUTINE_VARS_MAX;
       }, 'validation.extractFields'),
+  }),
+  z.object({
+    id: stepId,
+    kind: z.literal('command'),
+    when,
+    next,
+    /** As an agent step's: where the run goes when the command fails or runs out of time. */
+    onError: stepTarget,
+    /** Run by the shell in the bot's files folder, inside the server's sandbox; no AI. */
+    command: z.string().trim().min(1, 'validation.stepCommand').max(ROUTINE_COMMAND_MAX),
+    timeoutSeconds: z.number().int().min(1).max(ROUTINE_COMMAND_MAX_SECONDS).default(60),
   }),
 ]);
 export type RoutineStep = z.infer<typeof RoutineStep>;

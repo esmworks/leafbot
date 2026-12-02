@@ -216,6 +216,42 @@ describe('routine tools with steps', () => {
     expect(await pending()).toHaveLength(0);
   });
 
+  it('asks the person about a new command step even when the bot may act alone, and keeps one it already had', async () => {
+    const bot = await t.bot({ permissionMode: 'auto' });
+    const thread = await main(bot.id);
+    const make = {
+      name: 'Komutlu',
+      prompt: 'Çıktıya bak.',
+      schedule: { type: 'daily', time: '09:00' },
+      steps: [{ kind: 'command', command: 'ls -1 | wc -l' }],
+    };
+    await t.send(thread.id, `[araç:routine_create ${JSON.stringify(make)}]`);
+    const card = await waitFor(async () => (await pending())[0]);
+    expect(card.summary).toContain('ls -1 | wc -l');
+    await t.api('POST', `/api/approvals/${card.id}`, { decision: 'allow', answer: 'Reddet' });
+    await t.services.turns.idle();
+    expect(await t.services.routines.list(bot.id)).toHaveLength(0);
+
+    await t.send(thread.id, `[araç:routine_create ${JSON.stringify(make)}]`);
+    const again = await waitFor(async () => (await pending())[0]);
+    await t.api('POST', `/api/approvals/${again.id}`, { decision: 'allow', answer: 'Onayla' });
+    await t.services.turns.idle();
+    const r = await mine(bot.id);
+    expect(r.steps).toEqual([
+      expect.objectContaining({ kind: 'command', command: 'ls -1 | wc -l', timeoutSeconds: 60 }),
+    ]);
+
+    // The same command left as it was needs no new card; a changed one does.
+    const kept = r.steps![0]!;
+    expect(
+      await ask(thread.id, 'routine_update', {
+        routine: 'Komutlu',
+        steps: [{ id: kept.id, kind: 'command', command: 'ls -1 | wc -l', timeout_seconds: 30 }],
+      }),
+    ).toContain('rutini güncellendi');
+    expect(await pending()).toHaveLength(0);
+  });
+
   it('gives a routine whose step waits for its webhook an address, and keeps the filter', async () => {
     const bot = await t.bot({ permissionMode: 'auto' });
     const thread = await main(bot.id);

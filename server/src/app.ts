@@ -322,6 +322,8 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     chromes,
     // Read once a turn runs, after the startup check below has answered.
     shellUnavailable: () => shellSandbox.status === 'unavailable',
+    // Commands of a routine's steps wait for the startup check to say the sandbox works.
+    commandShell: { ready: () => shellSandbox.status === 'ok' },
   };
   const accessKey = loadAccessKey(config);
   setToolCallTimeout(config.mcpCallTimeoutMs);

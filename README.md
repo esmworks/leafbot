@@ -88,7 +88,8 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   came, a mail arrived, a row is there), looked at with no AI (or with a yes/no question you put to a small model about what was
   found) and rechecked until a time; they can build on their last report, and
   they run in the bot's main conversation unless they read WhatsApp, wait for the person or are started by outside text. A routine's steps can be laid out as boxes on a canvas, edited in place, with each
-  box showing how the latest run went there. A new or changed routine can be rehearsed before it runs for real. A
+  box showing how the latest run went there. A command step runs a shell command in the bot's sandbox with no AI, so a
+  following step with a condition can wake the bot only when the output says so. A new or changed routine can be rehearsed before it runs for real. A
   routine whose runs fail ten times in a row switches itself off and tells the person. A routine set to "Only tell me"
   only looks and reports: a step that would change something is refused, never asked.
 - **Follow-ups** — each bot keeps its own calendar apart from the routines: whatever it learns is coming up (a visit

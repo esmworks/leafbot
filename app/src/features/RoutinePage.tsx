@@ -11,6 +11,8 @@ import {
   parseCron,
   parseFields,
   ROUTINE_APPROVAL_MAX_DAYS,
+  ROUTINE_COMMAND_MAX,
+  ROUTINE_COMMAND_MAX_SECONDS,
   ROUTINE_FETCH_URL,
   ROUTINE_STEP_END,
   ROUTINE_VAR_MAX,
@@ -144,6 +146,15 @@ export const Form = z.object({
               const f = parseFields(v);
               return !!f && f.length >= 1 && f.length <= ROUTINE_VARS_MAX;
             }, 'routine.extractFieldsInvalid'),
+          when: stepWhen,
+          next: stepNext,
+          onError: z.string().optional(),
+        }),
+        z.object({
+          id: z.string(),
+          kind: z.literal('command'),
+          command: z.string().trim().min(1, 'routine.commandInvalid').max(ROUTINE_COMMAND_MAX),
+          timeoutSeconds: z.number().int().min(1).max(ROUTINE_COMMAND_MAX_SECONDS),
           when: stepWhen,
           next: stepNext,
           onError: z.string().optional(),
@@ -477,7 +488,9 @@ export function RoutinePage({
                   ? { ...x, url: x.url.trim() }
                   : x.kind === 'extract'
                     ? x
-                    : { ...x, filter: x.filter.trim() },
+                    : x.kind === 'command'
+                      ? { ...x, command: x.command.trim() }
+                      : { ...x, filter: x.filter.trim() },
         ),
         schedule: toSchedule(f),
         // A one-time routine ends with its one run.

@@ -2260,6 +2260,13 @@ export const en: Catalog<MessageKey> = {
   'routine.extractHint':
     'No AI runs: each name=path line takes that value from the JSON that reached the step (dots go into objects, numbers into lists). The values are saved for the run, for {{name}} in later steps, and go on as JSON. A value that is not there fails the step.',
   'routine.extractFieldsInvalid': 'Write one name=path per line, at most 20, each name once',
+  'routine.addCommandStep': 'Add a command step',
+  'routine.step.command': 'Command step',
+  'routine.commandPlaceholder': "jq -r '.items[] | select(.open) | .title'",
+  'routine.commandTimeout': 'Stop it after this many seconds',
+  'routine.commandHint':
+    "No AI runs: the command runs on the server in the bot's files folder, inside the sandbox (never outside it), with what the step before ended with on its input. What it prints goes to the next step; a failing exit code or a timeout fails the step. Values the run saved are handed over in variables named LEAFBOT_INPUT_NAME, and {{name}} in the command stands for such a variable (put it in double quotes), so text from outside never becomes part of the command. Follow it with a step that has a condition to wake the bot only when the output says so.",
+  'routine.commandInvalid': 'Write the command to run, at most 4000 characters',
   'routine.stepWhen': 'Run this step only if…',
   'routine.stepWhenHint': 'Looked at with no AI, in what the step before ended with.',
   'routine.stepWhenHas': 'It has',

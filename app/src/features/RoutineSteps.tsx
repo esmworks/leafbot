@@ -1,6 +1,7 @@
 import {
   INTL_LOCALE,
   ROUTINE_APPROVAL_MAX_DAYS,
+  ROUTINE_COMMAND_MAX_SECONDS,
   ROUTINE_STEP_END,
   ROUTINE_WAIT_MAX_MINUTES,
   type RoutineRun,
@@ -24,6 +25,7 @@ import {
   Plus,
   RotateCcw,
   Send,
+  SquareTerminal,
   Trash2,
   UserCheck,
 } from 'lucide-react';
@@ -60,6 +62,7 @@ export type StepForm = (
     }
   | { id: string; kind: 'fetch'; url: string; onError?: string }
   | { id: string; kind: 'extract'; fields: string; onError?: string }
+  | { id: string; kind: 'command'; command: string; timeoutSeconds: number; onError?: string }
 ) & { when?: RoutineStepWhen | null; next?: string };
 
 const WAIT_ON = ['time', 'webhook', 'email', 'chat'] as const;
@@ -97,8 +100,12 @@ function newExtractStep(): StepForm {
   return { id: newStepId(), kind: 'extract', fields: '' };
 }
 
+function newCommandStep(): StepForm {
+  return { id: newStepId(), kind: 'command', command: '', timeoutSeconds: 60 };
+}
+
 /** The kinds of step, in the order they are offered. */
-export const STEP_KINDS = ['agent', 'approval', 'wait', 'notify', 'fetch', 'extract'] as const;
+export const STEP_KINDS = ['agent', 'approval', 'wait', 'notify', 'fetch', 'extract', 'command'] as const;
 
 /** A new, empty step of each kind. */
 export const NEW_STEP: Record<StepForm['kind'], () => StepForm> = {
@@ -108,6 +115,7 @@ export const NEW_STEP: Record<StepForm['kind'], () => StepForm> = {
   notify: newNotifyStep,
   fetch: newFetchStep,
   extract: newExtractStep,
+  command: newCommandStep,
 };
 
 const KIND_ICON = {
@@ -117,6 +125,7 @@ const KIND_ICON = {
   notify: Send,
   fetch: Globe,
   extract: ListFilter,
+  command: SquareTerminal,
 } satisfies Record<StepForm['kind'], unknown>;
 
 /** The icon of a step's kind. */
@@ -266,6 +275,15 @@ export function StepsEditor({
         >
           <ListFilter /> {t('routine.addExtractStep')}
         </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          className="rounded-full"
+          onClick={() => onChange([...steps, newCommandStep()])}
+        >
+          <SquareTerminal /> {t('routine.addCommandStep')}
+        </Button>
       </div>
     </div>
   );
@@ -357,6 +375,33 @@ export function StepFields({
           {textError && <p className="text-sm text-destructive">{t(textError as MessageKey)}</p>}
           <p className="text-xs text-muted-foreground">{t('routine.extractHint')}</p>
         </>
+      ) : s.kind === 'command' ? (
+        <>
+          <LongText
+            value={s.command}
+            onChange={(command) => onChange({ ...s, command })}
+            rows={3}
+            placeholder={t('routine.commandPlaceholder')}
+            className="scroll-thin max-h-40 overflow-y-auto rounded-xl font-mono text-sm"
+            label={t('routine.step.command')}
+          />
+          {textError && <p className="text-sm text-destructive">{t(textError as MessageKey)}</p>}
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Hourglass className="size-3.5" aria-hidden />
+            <span className="flex-1">{t('routine.commandTimeout')}</span>
+            <Input
+              type="number"
+              min={1}
+              max={ROUTINE_COMMAND_MAX_SECONDS}
+              value={s.timeoutSeconds}
+              onChange={(e) =>
+                onChange({ ...s, timeoutSeconds: clamp(e.target.value, 1, ROUTINE_COMMAND_MAX_SECONDS) })
+              }
+              className="h-8 w-20 rounded-xl text-sm"
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">{t('routine.commandHint')}</p>
+        </>
       ) : s.kind === 'notify' ? (
         <>
           <LongText
@@ -431,9 +476,11 @@ export function stepText(s: StepForm, t: ReturnType<typeof useT>): string {
           ? s.url.replace(/^https:\/\//, '')
           : s.kind === 'extract'
             ? s.fields
-            : s.on === 'time'
-              ? t('routine.stepWaitMinutes', { minutes: String(s.minutes) })
-              : t(`routine.waitOn.${s.on}`);
+            : s.kind === 'command'
+              ? s.command
+              : s.on === 'time'
+                ? t('routine.stepWaitMinutes', { minutes: String(s.minutes) })
+                : t(`routine.waitOn.${s.on}`);
 }
 
 /** A step as a way's list names it: its kind and the start of what it says. */
@@ -560,7 +607,7 @@ function WayFields({
   onChange(next: StepForm): void;
 }) {
   const t = useT();
-  const fails = s.kind === 'agent' || s.kind === 'fetch' || s.kind === 'extract';
+  const fails = s.kind === 'agent' || s.kind === 'fetch' || s.kind === 'extract' || s.kind === 'command';
   const asks = s.kind === 'approval';
   if (!later.length && !earlier.length && !s.next && !(fails && s.onError) && !(asks && s.onReject))
     return null;

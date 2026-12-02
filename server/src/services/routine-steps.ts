@@ -50,14 +50,14 @@ export function isBotStep(steps: readonly RoutineStep[], position: number): bool
   return kind === 'prompt' || kind === 'agent';
 }
 
-/** Whether the run's step at `position` makes what the steps after it read: a fetch or extract step. */
+/** Whether the run's step at `position` makes what the steps after it read: a fetch, extract or command step. */
 export function isDataStep(steps: readonly RoutineStep[], position: number): boolean {
   const kind = kindAt(steps, position);
-  return kind === 'fetch' || kind === 'extract';
+  return kind === 'fetch' || kind === 'extract' || kind === 'command';
 }
 
 /**
- * What reaches the step at `position`: the output of the nearest bot, fetch or extract step before
+ * What reaches the step at `position`: the output of the nearest bot, fetch, extract or command step before
  * it, and after it, what each wait step in between brought in (a webhook's body, a mail). An
  * approval step lets through what came before it and adds nothing.
  */
@@ -128,7 +128,9 @@ export function varsWanted(steps: readonly RoutineStep[], position: number): str
         ? filterVars(s.filter)
         : s.kind === 'fetch'
           ? filterVars(s.url)
-          : [];
+          : s.kind === 'command'
+            ? filterVars(s.command)
+            : [];
     for (const name of used) if (!given.has(name)) wanted.add(name);
     if (s.kind === 'extract') for (const f of parseFields(s.fields) ?? []) given.add(f.name);
   }

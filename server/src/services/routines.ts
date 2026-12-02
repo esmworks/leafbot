@@ -1,4 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { Bot, BotEmail, BotTable, OutsideTrigger, RoutineUpdate, TableRow } from '@leafbot/shared';
 import {
   APPROVAL_TIMED_OUT,
@@ -73,6 +75,8 @@ import { botStepAt, handedOn, jsonIn, routeFrom, snapshotSteps, stepList, varsWa
 import { fetchPublic, fetchPublicText } from './skill-link';
 import { FIX_RUNS, fixPrompt, parseFix, type FixRun } from './routine-fix';
 import { redactSecrets } from './secrets';
+import { shellRun } from '../engine/pi-shell';
+import { workspacePaths } from '../workspace';
 import { mailText } from './email';
 import { describeWhen, RoutineConditions, stepWhenHolds, type ConditionResult } from './routine-conditions';
 import type { Services } from '.';
@@ -135,6 +139,13 @@ const FETCH_REDIRECTS = 3;
  * a fetch step's answer can be far longer than anything a person reads in a message.
  */
 const DELIVER_MAX = 20_000;
+/** How often a running command step looks whether its run was stopped. */
+const COMMAND_WATCH_MS = 2000;
+/** The last lines of a failing command's errors that its step gives as the reason, and their most. */
+const COMMAND_ERROR_LINES = 5;
+const COMMAND_ERROR_MAX = 500;
+/** The variable a run's value is handed to a command in; names are letters, digits and `_`. */
+export const inputVariable = (name: string) => `LEAFBOT_INPUT_${name.toUpperCase()}`;
 const VAR_IN_TEXT = /\{\{\s*([A-Za-z][A-Za-z0-9_]{0,39})\s*\}\}/g;
 
 /**
@@ -392,6 +403,9 @@ export class RoutineService {
     slackChannel: string | null | undefined,
   ) {
     for (const [i, step] of (steps ?? []).entries()) {
+      // A routine for a team has no one to answer for a command it runs.
+      if (step.kind === 'command' && slackChannel)
+        throw new HttpError(400, 'error.commandSlack', { n: String(i + 1) });
       if (step.kind !== 'agent' || !step.bot || step.bot === botId) continue;
       // Numbered as the routine's window and its health number steps: the instruction is not one.
       if (slackChannel) throw new HttpError(400, 'error.stepBotSlack', { n: String(i + 1) });
@@ -2508,7 +2522,7 @@ export class RoutineService {
     if (step.kind === 'approval') return this.askApproval(run, step, position, before, t);
     if (step.kind === 'wait') return this.holdForWait(run, step, position, t);
     if (step.kind === 'notify') return this.notify(run, routineName, steps, step, position, before, t);
-    if (step.kind === 'fetch' || step.kind === 'extract')
+    if (step.kind === 'fetch' || step.kind === 'extract' || step.kind === 'command')
       return this.startData(run, routineName, steps, step, position, before, t);
     // Another bot does the step for the routine's person, in its conversation with the routine's
     // bot, with its own settings, apps and account. It is looked at again here: the bot may have
@@ -2890,7 +2904,7 @@ export class RoutineService {
   }
 
   /**
-   * Starts a fetch or extract step: the step shows as running, and its work goes on apart from
+   * Starts a fetch, extract or command step: the step shows as running, and its work goes on apart from
    * what started it. Work that throws ends the step as failed, so the run does not stay running.
    */
   private async startData(
@@ -2930,7 +2944,7 @@ export class RoutineService {
     this.dataWork.add(work);
   }
 
-  /** Does a fetch or extract step's work, then goes on along its way, or along its failure's. */
+  /** Does a fetch, extract or command step's work, then goes on along its way, or along its failure's. */
   private async dataStep(
     run: StepRun,
     routineName: string,
@@ -2943,7 +2957,9 @@ export class RoutineService {
     const got =
       step.kind === 'fetch'
         ? await this.fetchFor(run, step, t)
-        : await this.extractFrom(run, step, before, t);
+        : step.kind === 'command'
+          ? await this.commandFor(run, step, before, t)
+          : await this.extractFrom(run, step, before, t);
     if ('error' in got) return this.dataFailed(run, routineName, steps, step, position, got.error, t);
     const now = this.clock();
     const [ended] = await this.ctx.db
@@ -2972,7 +2988,7 @@ export class RoutineService {
   }
 
   /**
-   * A fetch or extract step that failed, or a step whose bot can no longer do it: it goes on along
+   * A fetch, extract or command step that failed, or a step whose bot can no longer do it: it goes on along
    * its failure's way with why, as a bot step does, or the run ends there as failed, to be tried
    * again from this step.
    */
@@ -3065,6 +3081,115 @@ export class RoutineService {
         .where(eq(schema.routineRuns.id, run.id));
     }
     return { output: body };
+  }
+
+  /**
+   * A command step: the shell runs the command in the bot's files folder inside the server's
+   * sandbox, with what the step before ended with on its input and the run's values in
+   * `LEAFBOT_INPUT_<NAME>` variables, never written into the command, so text from outside cannot
+   * become part of it. What it prints is handed on; a failing exit, a timeout or a stop ends the
+   * step. It never runs where the sandbox cannot start.
+   */
+  private async commandFor(
+    run: StepRun,
+    step: Extract<RoutineStep, { kind: 'command' }>,
+    before: string | null,
+    t: T,
+  ): Promise<{ output: string } | { error: string }> {
+    const box = this.ctx.commandShell;
+    if (!box?.ready()) return { error: t('routine.commandNoShell') };
+    const bot = await this.services.bots.get(run.botId).catch(() => null);
+    if (!bot) return { error: t('routine.commandStartFailed') };
+    const [row] = await this.ctx.db
+      .select({
+        vars: schema.routineRuns.vars,
+        inputs: schema.routineRuns.inputs,
+        trigger: schema.routineRuns.trigger,
+        slackChannel: schema.routines.slackChannel,
+      })
+      .from(schema.routineRuns)
+      .innerJoin(schema.routines, eq(schema.routines.id, schema.routineRuns.routineId))
+      .where(eq(schema.routineRuns.id, run.id));
+    // A routine for a team runs for no one in particular: a command there would have no owner to answer for it.
+    if (row?.slackChannel) return { error: t('routine.commandSlack') };
+    const vars: Record<string, string> = { ...row?.vars, ...row?.inputs };
+    const missing = filterVars(step.command).filter((n) => !vars[n]?.trim());
+    if (missing.length) return { error: t('routine.commandMissing', { names: missing.join(', ') }) };
+    const env: Record<string, string> = {};
+    for (const [name, value] of Object.entries(vars)) env[inputVariable(name)] = value;
+    const text = step.command.replace(VAR_IN_TEXT, (_, n: string) => `\${${inputVariable(n)}}`);
+    const paths = workspacePaths(this.ctx.config.dataDir, bot.id, run.threadId, bot.groupId);
+    const readOnly = bot.permissionMode === 'readonly';
+    const folders = [paths.botFiles, ...(paths.groupFiles ? [paths.groupFiles] : [])];
+    let reached = false;
+    const shell = shellRun(
+      {
+        cwd: paths.botFiles,
+        additionalDirectories: folders.slice(1),
+        writable: readOnly ? [] : folders,
+        internet: bot.internet,
+        readOnly,
+      },
+      t,
+      {
+        hidden: [homedir(), this.ctx.config.dataDir, process.env.CLAUDE_CONFIG_DIR].filter(
+          (d): d is string => !!d,
+        ),
+        dir: join(this.ctx.config.dataDir, 'shell'),
+        onReach: () => {
+          reached = true;
+        },
+        cli: box.cli,
+      },
+    );
+    // A run the person stopped meanwhile ends its command with it.
+    const stop = new AbortController();
+    const watch = setInterval(() => {
+      void this.ctx.db
+        .select({ status: schema.routineRuns.status })
+        .from(schema.routineRuns)
+        .where(eq(schema.routineRuns.id, run.id))
+        .then(([r]) => {
+          if (r?.status !== 'running') stop.abort();
+        })
+        .catch(() => {});
+    }, COMMAND_WATCH_MS);
+    let ran;
+    try {
+      ran = await shell.exec({
+        command: text,
+        stdin: before ?? '',
+        env,
+        seconds: step.timeoutSeconds,
+        signal: stop.signal,
+      });
+    } finally {
+      clearInterval(watch);
+      shell.close();
+    }
+    // What a command read on the internet is outside text, as what a fetch step read is.
+    if (reached && !row?.trigger)
+      await this.ctx.db
+        .update(schema.routineRuns)
+        .set({ trigger: 'web' })
+        .where(eq(schema.routineRuns.id, run.id));
+    if (ran.failed) return { error: t('routine.commandStartFailed') };
+    if (ran.stopped) return { error: t('routine.commandStopped') };
+    if (ran.timedOut)
+      return { error: t('routine.commandTimedOut', { seconds: String(step.timeoutSeconds) }) };
+    if (ran.code !== 0) {
+      const last = redactSecrets(
+        ran.stderr.trim().split('\n').slice(-COMMAND_ERROR_LINES).join('\n'),
+        '[…]',
+      ).text;
+      return {
+        error: t('routine.commandExit', {
+          code: String(ran.code ?? '-'),
+          why: last ? `: ${cutAt(last, COMMAND_ERROR_MAX)}` : '',
+        }),
+      };
+    }
+    return { output: cutAt(ran.stdout.trim(), FETCH_MAX) };
   }
 
   /**
@@ -4878,8 +5003,8 @@ function inputsFor(routine: Routine, given?: Readonly<Record<string, string>>): 
   );
 }
 
-/** A step that works with no AI and can fail: it reads an address or takes values from JSON. */
-type DataStep = Extract<RoutineStep, { kind: 'fetch' | 'extract' }>;
+/** A step that works with no AI and can fail: it reads an address, takes values from JSON or runs a command. */
+type DataStep = Extract<RoutineStep, { kind: 'fetch' | 'extract' | 'command' }>;
 
 /** Why a fetch step's address could not be read, in the step's own words rather than a skill link's. */
 function fetchProblem(err: unknown, t: T): string {

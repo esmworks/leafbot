@@ -70,8 +70,35 @@ export function loginShell(command: string, platform = process.platform): { file
 export interface ShellRun {
   /** The tool the model sees, when the turn may run commands. */
   tool: FileTool;
+  /**
+   * Runs one command with no model in between, inside the sandbox, with the text on its input and
+   * `env` set ahead of it; its output and its errors come back apart. Never runs it outside the
+   * sandbox, whatever `host` says.
+   */
+  exec(c: CommandRun): Promise<CommandResult>;
   /** Ends the turn's way out and removes its settings; called once the turn is over. */
   close(): void;
+}
+
+/** A command a routine step runs. */
+export interface CommandRun {
+  command: string;
+  /** What the command reads on its input. */
+  stdin: string;
+  /** Variables set for the command, on top of the sandbox's usual ones. */
+  env: Record<string, string>;
+  seconds: number;
+  signal: AbortSignal;
+}
+
+export interface CommandResult {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+  stopped: boolean;
+  /** The sandbox could not be started at all. */
+  failed: boolean;
 }
 
 export interface ShellOptions {
@@ -174,23 +201,33 @@ export function shellRun(sb: Sandbox, t: T, o: ShellOptions): ShellRun {
           seconds,
         );
       }
-      const env: Record<string, string> = {};
-      for (const k of KEPT_ENV) {
-        const v = process.env[k];
-        if (v) env[k] = v;
-      }
-      Object.assign(env, { HOME: home, TERM: 'dumb', NO_COLOR: '1', CI: '1' });
-      // The sandbox's program opens its sockets in the system's temporary folder, whose short path
-      // fits a socket's; the command gets the turn's own, set ahead of what it runs.
-      const command = `export TMPDIR=${quoted(temp)}\n${String(a.command)}`;
-      const r = await runCommand(
-        process.execPath,
-        [o.cli ?? sandboxCli(), '--settings', await settings(), '-c', command],
-        { cwd: sb.cwd, env, timeoutMs: seconds * 1000, signal },
-      );
-      return result(r, seconds);
+      return result(await inSandbox(String(a.command), {}, undefined, seconds, signal), seconds);
     },
   };
+
+  /** Runs a command in the sandbox with an environment built from scratch plus `extra`. */
+  async function inSandbox(
+    text: string,
+    extra: Record<string, string>,
+    stdin: string | undefined,
+    seconds: number,
+    signal: AbortSignal,
+  ): Promise<Ran> {
+    const env: Record<string, string> = {};
+    for (const k of KEPT_ENV) {
+      const v = process.env[k];
+      if (v) env[k] = v;
+    }
+    Object.assign(env, { HOME: home, TERM: 'dumb', NO_COLOR: '1', CI: '1' }, extra);
+    // The sandbox's program opens its sockets in the system's temporary folder, whose short path
+    // fits a socket's; the command gets the turn's own, set ahead of what it runs.
+    const command = `export TMPDIR=${quoted(temp)}\n${text}`;
+    return runCommand(
+      process.execPath,
+      [o.cli ?? sandboxCli(), '--settings', await settings(), '-c', command],
+      { cwd: sb.cwd, env, timeoutMs: seconds * 1000, signal, stdin },
+    );
+  }
 
   /** What the bot reads back from a command that ran. */
   function result(r: Ran, seconds: number): ToolResult {
@@ -211,6 +248,13 @@ export function shellRun(sb: Sandbox, t: T, o: ShellOptions): ShellRun {
 
   return {
     tool,
+    async exec(c) {
+      if (closed)
+        return { code: null, stdout: '', stderr: '', timedOut: false, stopped: false, failed: true };
+      const r = await inSandbox(c.command, c.env, c.stdin, c.seconds, c.signal);
+      const { code, stdout, stderr, timedOut, stopped, failed } = r;
+      return { code, stdout, stderr, timedOut, stopped, failed };
+    },
     close() {
       if (closed) return;
       closed = true;
@@ -241,6 +285,8 @@ function shorten(text: string, t: T, keep?: (text: string) => string): string {
 interface Ran {
   code: number | null;
   output: string;
+  stdout: string;
+  stderr: string;
   /** Bytes past what is held in memory. */
   dropped: number;
   timedOut: boolean;
@@ -256,10 +302,12 @@ interface Ran {
 function runCommand(
   file: string,
   args: string[],
-  o: { cwd: string; env: Record<string, string>; timeoutMs: number; signal: AbortSignal },
+  o: { cwd: string; env: Record<string, string>; timeoutMs: number; signal: AbortSignal; stdin?: string },
 ): Promise<Ran> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
+    const outs: Buffer[] = [];
+    const errs: Buffer[] = [];
     let held = 0;
     let dropped = 0;
     let timedOut = false;
@@ -268,16 +316,21 @@ function runCommand(
       cwd: o.cwd,
       env: o.env,
       detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
     });
-    const keep = (b: Buffer) => {
+    const keep = (into: Buffer[]) => (b: Buffer) => {
       if (held + b.length <= HELD_MAX) {
         chunks.push(b);
+        into.push(b);
         held += b.length;
       } else dropped += b.length;
     };
-    child.stdout.on('data', keep);
-    child.stderr.on('data', keep);
+    child.stdout.on('data', keep(outs));
+    child.stderr.on('data', keep(errs));
+    // A command that ends before reading all of its input is not an error of ours.
+    // A closed input, as when it was ignored, unless the command is given text to read.
+    child.stdin.on('error', () => {});
+    child.stdin.end(o.stdin ?? '');
     const kill = () => {
       try {
         if (child.pid) process.kill(-child.pid, 'SIGKILL');
@@ -298,7 +351,16 @@ function runCommand(
     const done = (code: number | null, failed: boolean) => {
       clearTimeout(timer);
       o.signal.removeEventListener('abort', onAbort);
-      resolve({ code, output: Buffer.concat(chunks).toString('utf8'), dropped, timedOut, stopped, failed });
+      resolve({
+        code,
+        output: Buffer.concat(chunks).toString('utf8'),
+        stdout: Buffer.concat(outs).toString('utf8'),
+        stderr: Buffer.concat(errs).toString('utf8'),
+        dropped,
+        timedOut,
+        stopped,
+        failed,
+      });
     };
     child.on('error', () => done(null, true));
     child.on('close', (code) => done(code, false));

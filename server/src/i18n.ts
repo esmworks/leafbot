@@ -622,6 +622,7 @@ const tr = {
     'Adres https:// ile başlamalı; {{ad}} değerleri yalnızca sunucu adından sonra yer alabilir',
   'validation.extractFields':
     'Her satıra bir değer yazın: ad=yol (ör. fiyat=items.0.price), en çok 20 ve her ad bir kez',
+  'validation.stepCommand': 'Çalıştırılacak komutu yazın',
   'validation.routineInputs': 'Bir rutinin en çok 20 girdisi olabilir',
   'error.routineRunNotWaiting': 'Bu çalışma bir bekleme adımında beklemiyor.',
   'validation.stepIds': 'İki adımın kimliği aynı olamaz',
@@ -960,6 +961,21 @@ const tr = {
   'routine.extractNotJson': 'Bu adıma ulaşan metin JSON değil',
   'routine.extractMissing': '{name} değeri bulunamadı ({path})',
   'routine.extractFull': 'Çalışmanın değerleri doldu (en çok {max})',
+  'routine.commandNoShell':
+    'Bu sunucuda komutlar korumalı ortamda çalıştırılamıyor; komut korumasız çalıştırılmaz, bu yüzden çalıştırılmadı',
+  'routine.commandMissing': 'Komut için gereken değer kaydedilmemiş: {names}',
+  'routine.commandSlack': 'Slack’e rapor veren bir rutinde komut adımı çalıştırılmaz',
+  'routine.commandStartFailed': 'Komut başlatılamadı',
+  'routine.commandTimedOut': 'Komut {seconds} saniyede bitmedi ve durduruldu',
+  'routine.commandExit': 'Komut {code} koduyla bitti{why}',
+  'routine.commandStopped': 'Komut, çalışma durdurulduğu için kesildi',
+  'error.commandSlack': 'Slack’e rapor veren bir rutin ekibi için çalışır; {n}. adım komut çalıştıramaz',
+  'tool.routineCommandAsk':
+    '"{name}" rutini sunucuda şu komutları yapay zeka olmadan çalıştıracak (botun dosya klasöründe, korumalı ortamda):\n{commands}\nOnaylıyor musunuz?',
+  'tool.routineCommandNo':
+    '"{name}" rutini komut adımlarıyla kaydedilmedi: kişi onaylamadı. Komut adımı olmadan yeniden kurabilirsiniz.',
+  'tool.routineTeamsCommand':
+    'Bir Teams konuşmasından komut adımı eklenemez; komutları rutinin sahibi uygulamadan ekler',
   'routine.stepWhenEnded': '{step}. adımın koşulu tutmadı; çalışma orada bitti.',
   'routine.stepWhenContains': '{not}önceki adımda "{text}"',
   'routine.stepWhenFilter': '{not}önceki adımda {filter}',
@@ -4941,6 +4957,7 @@ const en: Catalog<ServerKey> = {
     'The address must start with https://, with {{name}} values only after the server name',
   'validation.extractFields':
     'Write one value per line: name=path (e.g. price=items.0.price), at most 20, each name once',
+  'validation.stepCommand': 'Write the command to run',
   'validation.routineInputs': 'A routine takes at most 20 inputs',
   'error.routineRunNotWaiting': 'This run is not held at a wait step.',
   'validation.stepIds': 'Two steps cannot have the same id',
@@ -5279,6 +5296,21 @@ const en: Catalog<ServerKey> = {
   'routine.extractNotJson': 'What reached this step is not JSON',
   'routine.extractMissing': 'The value {name} was not found ({path})',
   'routine.extractFull': "The run's values are full (at most {max})",
+  'routine.commandNoShell':
+    'Commands cannot be sandboxed on this server, and a command never runs outside the sandbox, so it did not run',
+  'routine.commandMissing': 'A value the command needs was not saved: {names}',
+  'routine.commandSlack': 'A command step does not run in a routine that reports to Slack',
+  'routine.commandStartFailed': 'The command could not be started',
+  'routine.commandTimedOut': 'The command did not end in {seconds} seconds and was stopped',
+  'routine.commandExit': 'The command ended with code {code}{why}',
+  'routine.commandStopped': 'The command was cut off because the run was stopped',
+  'error.commandSlack': 'A routine that reports to Slack works for its team; step {n} cannot run a command',
+  'tool.routineCommandAsk':
+    'The routine "{name}" will run these commands on the server with no AI (in the bot\'s files folder, inside the sandbox):\n{commands}\nDo you approve?',
+  'tool.routineCommandNo':
+    'The routine "{name}" was not saved with its command steps: the person did not approve. It can be set up again without command steps.',
+  'tool.routineTeamsCommand':
+    "A command step cannot be added from a Teams conversation; the routine's owner adds commands in the app",
   'routine.stepWhenEnded': "Step {step}'s condition did not hold; the run ended there.",
   'routine.stepWhenContains': '{not}"{text}" in the step before',
   'routine.stepWhenFilter': '{not}{filter} in the step before',

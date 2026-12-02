@@ -112,6 +112,7 @@ const TINT: Record<StepForm['kind'] | 'start' | 'prompt', string> = {
   notify: 'bg-teal-500/15 text-teal-600 dark:text-teal-400',
   fetch: 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
   extract: 'bg-pink-500/15 text-pink-600 dark:text-pink-400',
+  command: 'bg-slate-500/15 text-slate-600 dark:text-slate-400',
 };
 
 /** Scrolls a view to `to`, in screen pixels. */

@@ -145,7 +145,7 @@ const choiceLabel = (c: z.infer<typeof Choice>) => (typeof c === 'string' ? c : 
  */
 const StepInput = z.object({
   id: z.string().max(40).optional(),
-  kind: z.enum(['agent', 'approval', 'notify', 'wait', 'fetch', 'extract']),
+  kind: z.enum(['agent', 'approval', 'notify', 'wait', 'fetch', 'extract', 'command']),
   prompt: z.string().max(20_000).optional(),
   model: z.string().trim().max(200).optional(),
   question: z.string().max(2000).optional(),
@@ -159,6 +159,10 @@ const StepInput = z.object({
   url: z.string().max(2000).optional(),
   /** An extract step's `name=path` lines. */
   fields: z.string().max(2000).optional(),
+  /** A command step's shell command: run with no AI, in the bot's files folder, inside the sandbox. */
+  command: z.string().max(4000).optional(),
+  /** A command step's longest run, in seconds. */
+  timeout_seconds: z.number().int().optional(),
   /** Read with no AI in what reaches the step; the step runs only when it holds. */
   when: z
     .object({
@@ -265,14 +269,22 @@ export function stepsFrom(input: z.infer<typeof StepsInput>, t: T): RoutineStep[
               ? { id, kind: s.kind, url: s.url ?? '', ...(onError && { onError }) }
               : s.kind === 'extract'
                 ? { id, kind: s.kind, fields: s.fields ?? '', ...(onError && { onError }) }
-                : {
-                    id,
-                    kind: s.kind,
-                    on: s.on ?? 'time',
-                    minutes: s.minutes,
-                    filter: s.filter ?? '',
-                    timeoutDays: s.timeout_days,
-                  }),
+                : s.kind === 'command'
+                  ? {
+                      id,
+                      kind: s.kind,
+                      command: s.command ?? '',
+                      timeoutSeconds: s.timeout_seconds,
+                      ...(onError && { onError }),
+                    }
+                  : {
+                      id,
+                      kind: s.kind,
+                      on: s.on ?? 'time',
+                      minutes: s.minutes,
+                      filter: s.filter ?? '',
+                      timeoutDays: s.timeout_days,
+                    }),
       ...(when && { when }),
       ...(next && { next }),
     };
@@ -355,13 +367,15 @@ function stepOut(s: RoutineStep): Record<string, unknown> {
           ? { id: s.id, kind: s.kind, url: s.url }
           : s.kind === 'extract'
             ? { id: s.id, kind: s.kind, fields: s.fields }
-            : {
-                id: s.id,
-                kind: s.kind,
-                on: s.on,
-                ...(s.on === 'time' ? { minutes: s.minutes } : { filter: s.filter }),
-                timeout_days: s.timeoutDays,
-              };
+            : s.kind === 'command'
+              ? { id: s.id, kind: s.kind, command: s.command, timeout_seconds: s.timeoutSeconds }
+              : {
+                  id: s.id,
+                  kind: s.kind,
+                  on: s.on,
+                  ...(s.on === 'time' ? { minutes: s.minutes } : { filter: s.filter }),
+                  timeout_days: s.timeoutDays,
+                };
 }
 
 /** Query parameters that carry a sign-in or a signature rather than say which page it is. */
@@ -1155,6 +1169,33 @@ export class ToolFactory {
     const refusedOnCard = (message: string, r: { words: string }) =>
       r.words ? `${message}\n\n${t('tool.changeAnswered', { answer: r.words })}` : message;
     /**
+     * Command steps run on this server with no AI and no card at each run, so the person sees each
+     * new or changed command once, here, whatever the bot may do alone. A Teams conversation never
+     * adds one: its words may come from someone other than the person who owns the routine.
+     * Null when nothing needs asking or the person approved; else what the bot is told.
+     */
+    const commandsAsked = async (
+      name: string,
+      steps: readonly RoutineStep[],
+      kept: readonly RoutineStep[],
+      toolName: string,
+    ): Promise<string | null> => {
+      const fresh = steps.flatMap((x) =>
+        x.kind === 'command' &&
+        !kept.some((k) => k.kind === 'command' && k.id === x.id && k.command === x.command)
+          ? [x.command]
+          : [],
+      );
+      if (!fresh.length) return null;
+      if (opts.teamsThread) return t('tool.routineTeamsCommand');
+      const ok = await askOnCard(
+        t('tool.routineCommandAsk', { name, commands: fresh.map((c) => `$ ${c}`).join('\n') }),
+        { routine: name, commands: fresh },
+        toolName,
+      );
+      return ok === true ? null : refusedOnCard(t('tool.routineCommandNo', { name }), ok);
+    };
+    /**
      * Why the routine's or a step's models will not run on the routine's bot, or null when they
      * will. A misspelt model is caught here: at run time it would only fail, with nobody there.
      */
@@ -1763,6 +1804,8 @@ export class ToolFactory {
           if (typeof written === 'string') return written;
           const steps = await stepBotsFrom(written, owner.id);
           if (typeof steps === 'string') return steps;
+          const notAsked = await commandsAsked(a.name.trim(), steps, [], 'routine_create');
+          if (notAsked) return notAsked;
           const wrongModel = await routineModelProblem(owner.id, [a.model ?? '', ...stepModels(steps)]);
           if (wrongModel) return wrongModel;
           const reaction = slackReaction(a.slack_reaction ?? '');
@@ -2062,6 +2105,8 @@ export class ToolFactory {
           if (typeof written === 'string') return written;
           const steps = written && (await stepBotsFrom(written, r.botId, r.steps ?? []));
           if (typeof steps === 'string') return steps;
+          const notAsked = steps && (await commandsAsked(r.name, steps, r.steps ?? [], 'routine_update'));
+          if (notAsked) return notAsked;
           // Only a model the routine does not have yet is looked at: one it runs on already stays
           // usable, so a step kept as it was never blocks a change to another one.
           const had = new Set([r.model, ...stepModels(r.steps ?? [])]);

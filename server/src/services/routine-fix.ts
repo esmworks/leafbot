@@ -34,6 +34,8 @@ function stepLine(s: RoutineStep, i: number): string {
       return `${head}: reads ${s.url}`;
     case 'extract':
       return `${head}: takes ${s.fields.split('\n').join(', ')}`;
+    case 'command':
+      return `${head}: runs the command ${s.command}`;
     case 'wait':
       return `${head}: waits for ${s.on === 'time' ? `${s.minutes} minutes` : s.on}`;
   }

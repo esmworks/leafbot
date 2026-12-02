@@ -2227,6 +2227,13 @@ export const tr = {
   'routine.extractHint':
     'Yapay zekâ çalışmaz: her ad=yol satırı o değeri adıma ulaşan JSON’dan alır (noktalar nesnelerin, sayılar listelerin içine girer). Değerler çalışma için kaydedilir, sonraki adımlarda {{ad}} ile kullanılır ve JSON olarak sonraki adıma gider. Bulunamayan bir değer adımı başarısız sayar.',
   'routine.extractFieldsInvalid': 'Her satıra bir ad=yol yazın; en çok 20, her ad bir kez',
+  'routine.addCommandStep': 'Komut adımı ekle',
+  'routine.step.command': 'Komut adımı',
+  'routine.commandPlaceholder': "jq -r '.items[] | select(.open) | .title'",
+  'routine.commandTimeout': 'Bu kadar saniye sonra durdur',
+  'routine.commandHint':
+    'Yapay zekâ çalışmaz: komut sunucuda, botun dosya klasöründe ve korumalı ortamın içinde (dışında asla) çalışır; girdisi önceki adımın çıktısıdır. Yazdığı şey sonraki adıma gider; sıfırdan farklı çıkış kodu ya da zaman aşımı adımı başarısız sayar. Çalışmanın kaydettiği değerler LEAFBOT_INPUT_AD adlı değişkenlerle verilir; komuttaki {{ad}} böyle bir değişkeni gösterir (çift tırnak içine yazın), böylece dışarıdan gelen metin komutun parçası olmaz. Çıktı istediğiniz gibi olunca botu yalnızca gerektiğinde uyandırmak için ardına koşullu bir adım koyun.',
+  'routine.commandInvalid': 'Çalıştırılacak komutu yazın; en çok 4000 karakter',
   'routine.stepWhen': 'Bu adım yalnız şu durumda çalışsın…',
   'routine.stepWhenHint': 'Yapay zekâsız bakılır: önceki adımın sonucuna.',
   'routine.stepWhenHas': 'İçinde varsa',
