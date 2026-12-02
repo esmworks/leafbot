@@ -210,31 +210,29 @@ describe('addresses mail is not sent to again', () => {
     }
   });
 
-  it('a bounce notice that reaches a bot’s own address ends that address for that sender only', async () => {
+  it('a bounce counts for the account it came back to; one at a bot’s own address ends nothing', async () => {
+    await t.services.mailSuppressions.recordBounces(
+      [{ address: 'Yok@Acme.example', status: '5.1.1', detail: 'no such user' }],
+      'conn-1',
+    );
+    expect([...(await t.services.mailSuppressions.blocked('conn-1', ['yok@acme.example']))]).toEqual([
+      ['yok@acme.example', 'bounce'],
+    ]);
+    expect((await t.services.mailSuppressions.blocked('conn-2', ['yok@acme.example'])).size).toBe(0);
+
+    // A bot's own address sends nothing, and anyone may write to it: a notice there is only mail.
     await t.api('PATCH', '/api/settings', { emailDomain: 'bots.example.com' });
     const secret = (await t.api<{ secret: string }>('POST', '/api/email/secret')).body.secret;
     const bot = await t.bot({ name: 'Posta' });
     await t.api('POST', `/api/bots/${bot.id}/email`, { name: 'arastirma' });
-    const deliver = (raw: string) =>
-      t.app.inject({
-        method: 'POST',
-        url: `/api/email/inbound?to=${encodeURIComponent('arastirma@bots.example.com')}`,
-        headers: { host: 'localhost', 'content-type': 'message/rfc822', authorization: `Bearer ${secret}` },
-        payload: raw,
-      });
-    expect((await deliver(bounce('Yok@Acme.example'))).statusCode).toBe(200);
-    expect(await row()).toMatchObject([
-      { address: 'yok@acme.example', reason: 'bounce', scope: `bot:${bot.id}` },
-    ]);
-    expect([...(await t.services.mailSuppressions.blocked(`bot:${bot.id}`, ['yok@acme.example']))]).toEqual([
-      ['yok@acme.example', 'bounce'],
-    ]);
-    // Anyone may mail a bot's address: a notice there ends nothing for a connected account's mailings.
-    expect([...(await t.services.mailSuppressions.blocked('any-connection', ['yok@acme.example']))]).toEqual(
-      [],
-    );
-    // A full mailbox is not the end of an address.
-    await deliver(bounce('dolu@acme.example', '5.2.2').replace('<dsn-1@', '<dsn-2@'));
-    expect(await row()).toHaveLength(1);
+    const res = await t.app.inject({
+      method: 'POST',
+      url: `/api/email/inbound?to=${encodeURIComponent('arastirma@bots.example.com')}`,
+      headers: { host: 'localhost', 'content-type': 'message/rfc822', authorization: `Bearer ${secret}` },
+      payload: bounce('baska@acme.example'),
+    });
+    expect(res.statusCode).toBe(200);
+    expect((await row()).map((r) => r.address)).toEqual(['yok@acme.example']);
+    expect(await t.services.email.inbox(bot.id)).toHaveLength(1);
   });
 });

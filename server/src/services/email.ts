@@ -9,7 +9,6 @@ import { schema } from '../db';
 import { safeFileName } from '../uploads';
 import { HttpError, newId, truncate } from '../util';
 import { sameSecret } from '../auth';
-import { hardBounces } from './bounces';
 import type { Services } from './index';
 import { registrableSite } from './vault';
 
@@ -304,11 +303,8 @@ export class EmailService {
     if (!bot || bot.archivedAt) return 'dropped';
 
     const mail = await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer' });
-    // A notice that a mail could not be delivered ends the address it names: nothing is sent to it
-    // again. The notice still goes to the bot's inbox like any mail.
-    await this.services.mailSuppressions
-      .recordBounces(hardBounces(raw.toString('utf8')), `bot:${bot.id}`)
-      .catch((err) => console.warn('recording bounces', err instanceof Error ? err.message : err));
+    // A bounce notice here is kept as mail and ends no address: a bot's own address sends nothing,
+    // so no notice can be about mail of this server, and anyone may write to it.
     const id = newId();
     const text = truncate(mail.text?.trim() || htmlToText(mail.html ?? ''), MAX_TEXT);
     const [inserted] = await this.ctx.db

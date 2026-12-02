@@ -53,9 +53,9 @@ version is 0.x, a minor release may change the data format or the API; the serve
   that only records the opt-out; later mailings from that account skip the address. The card shows the choice and
   lets the person turn it on or off. Without a public address a mailing is refused.
 - An address that bounced for good (a delivery failure notice with a 5.x.x status that is about the address, not a
-  full mailbox, a message too large or a refusal for the sender) is remembered for the sender it came back to: a
-  connected Gmail account (read when a card or a mailing needs it) or a bot's own address. A mailing skips it and says
-  so; a single mail to it shows a warning on its card.
+  full mailbox, a message too large or a refusal for the sender) is remembered for the connected Gmail account it came
+  back to (read when a card or a mailing needs it). A mailing skips it and says so; a single mail to it shows a
+  warning on its card.
 
 - A saved login, card or set of contact details can carry a note on when the bot should use it ("only for the work
   account", "only for purchases under 100 €"). The bot reads it when it chooses a record: a record with a note is never
