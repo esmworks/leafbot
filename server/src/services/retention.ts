@@ -77,10 +77,15 @@ export class RetentionService {
     if (!retentionDays) return 0;
     let gone = 0;
     for (const th of await this.stale(retentionDays)) {
-      await this.deleteThread(th.id, th.botId).catch((err) =>
-        console.warn(`Retention could not delete a conversation: ${String(err)}`),
+      // Only what went counts: one that could not be deleted is tried again on the next run.
+      const ok = await this.deleteThread(th.id, th.botId).then(
+        () => true,
+        (err: unknown) => {
+          console.warn(`Retention could not delete a conversation: ${String(err)}`);
+          return false;
+        },
       );
-      gone++;
+      if (ok) gone++;
     }
     if (gone)
       await this.services.audit.record(null, 'thread.deleted', 'retention', {
