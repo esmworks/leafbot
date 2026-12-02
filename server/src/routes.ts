@@ -772,8 +772,11 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const row = await s.accounts.get(id);
     if (!row) throw new HttpError(404, 'error.accountNotFound');
     // A plan has no fallback to land on: another account is made the default first. Claude and
-    // Codex fall back on the server's own login.
-    await s.accounts.remove(id, row.provider !== 'claude' && row.provider !== CODEX);
+    // Codex fall back on the server's own login; a retired plan sign-in is not used either way.
+    await s.accounts.remove(
+      id,
+      row.provider !== 'claude' && row.provider !== CODEX && s.subscriptions.offers(row.provider),
+    );
     if (row.provider === 'claude' && row.isDefault) await d.claude.defaultChanged();
     if (row.provider === CODEX) await s.codexAccounts.removed(id);
     return { ok: true };
@@ -2277,8 +2280,8 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   // Hides a built-in agent from what bots may pick, or offers it again.
   app.put('/api/acp-agents/:id/hidden', async (req) => {
-    registryOn();
     const { id } = AgentParams.parse(req.params);
+    toolOn(id);
     if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
     await s.agentTools.setHidden(id, z.object({ hidden: z.boolean() }).parse(req.body).hidden);
     return { ok: true };

@@ -350,10 +350,14 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     // The sign-in the bot chose for this provider, if it chose one; else the provider's default.
     auth: async (provider, botId) => services.keys.auth(provider, await services.accounts.chosenBy(botId)),
     hasAuth: (provider) => services.keys.hasAuth(provider),
-    authProblem: async (provider, botId) =>
-      (await services.subscriptions.retired(provider, await services.accounts.chosenBy(botId)))
-        ? ('engine.planRetired' as const)
-        : null,
+    // A bot that chose a ChatGPT sign-in, or ran on the default one, is told where its plan went.
+    authProblem: async (provider, botId) => {
+      if (await services.subscriptions.retired(provider, await services.accounts.chosenBy(botId)))
+        return 'engine.planRetired' as const;
+      return (await services.subscriptions.anyRetired(provider))
+        ? ('engine.planRetiredDefault' as const)
+        : null;
+    },
     customModel: (provider, id) => services.keys.customModel(provider, id),
     takesTools: (provider, id) => services.keys.takesTools(provider, id),
     liveWindow: (provider, id, signal) => services.keys.liveWindow(provider, id, signal),
@@ -393,8 +397,11 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
           jail: {
             agents: ['codex'],
             ready: () => process.platform === 'linux' && shellSandbox.status === 'ok',
-            open: (_agent, command, sandbox, env, onReach) =>
-              agentJail(command, {
+            open: async (_agent, command, sandbox, env, onReach, botId) => {
+              // A folder of the bot's own, holding a copy of its plan's login: never the plan's
+              // folder itself, which other bots run from (see `botHome`).
+              const own = env.CODEX_HOME ? await services.codexAccounts.botHome(botId, env.CODEX_HOME) : null;
+              const jail = await agentJail(command, {
                 dir: agentJailDir,
                 hidden: [homedir(), config.dataDir, process.env.CLAUDE_CONFIG_DIR].filter(
                   (d): d is string => !!d,
@@ -402,12 +409,20 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
                 sandbox,
                 // Codex's program, where the app installs it; one installed elsewhere is not hidden.
                 read: [join(config.dataDir, 'agent-tools')],
-                // Only the login of the plan this bot runs on.
-                write: env.CODEX_HOME ? [env.CODEX_HOME] : [],
-                env,
+                write: own ? [own.home] : [],
+                env: own ? { ...env, CODEX_HOME: own.home } : env,
                 service: CODEX_HOSTS,
                 onReach,
-              }),
+              });
+              if (!own) return jail;
+              return {
+                ...jail,
+                close: () => {
+                  jail.close();
+                  void own.done().catch(() => {});
+                },
+              };
+            },
           },
           ...(opts.acpStart && { start: opts.acpStart }),
         })

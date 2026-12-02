@@ -3585,6 +3585,9 @@ export const en: Catalog<MessageKey> = {
   'accounts.removeConfirm': 'Remove the account "{name}"? Bots that use it go on to the default account.',
   'accounts.loginFallback':
     "No default account: bots that choose none use the Claude login on the server's machine.",
+  'accounts.retiredTitle': 'Old ChatGPT sign-ins',
+  'accounts.retiredHint':
+    'Bots no longer run on these: a ChatGPT plan is used through Codex now. A bot that chose one stops until you choose another account or model for it. You can remove them.',
   'accounts.codexFallback': 'No default account: bots that choose none use Codex’s sign-in above.',
   'accounts.loginName': 'Machine login',
   'usage.plan.account': 'Claude plan · {account}',

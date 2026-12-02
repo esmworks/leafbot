@@ -9,7 +9,7 @@ import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { useAccounts } from '@/lib/queries';
 import { cn } from '@/lib/utils';
-import { CODEX_PLAN, PlanSignIn, PLANS, type Plan } from './ProviderConnect';
+import { CODEX_PLAN, offersAccounts, PlanSignIn, PLANS, type Plan } from './ProviderConnect';
 import { Tag } from './SettingsList';
 
 type Method = 'token' | 'apiKey';
@@ -89,7 +89,43 @@ export function AiAccounts({ provider }: { provider: string }) {
   );
 }
 
-function AccountRow({ account: a, onChanged }: { account: AiAccount; onChanged(): void }) {
+/**
+ * Plan sign-ins kept from before that no bot runs on any more (ChatGPT's on OpenAI, now used
+ * through Codex): shown so they can be removed, with their tokens. A bot that chose one stops and
+ * says why until another account or model is chosen for it.
+ */
+export function RetiredPlans() {
+  const t = useT();
+  const qc = useQueryClient();
+  const { data: all } = useAccounts();
+  const retired = (all ?? []).filter((a) => !offersAccounts(a.provider));
+  if (!retired.length) return null;
+  const refresh = () => qc.invalidateQueries({ queryKey: ['accounts'] });
+  return (
+    <section className="mb-8" data-accounts="retired">
+      <div className="mb-2 space-y-1 px-1">
+        <h3 className="text-sm font-medium">{t('accounts.retiredTitle')}</h3>
+        <p className="text-xs leading-relaxed text-muted-foreground">{t('accounts.retiredHint')}</p>
+      </div>
+      <div className="divide-y rounded-2xl border bg-card/50">
+        {retired.map((a) => (
+          <AccountRow key={a.id} account={a} onChanged={refresh} retired />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function AccountRow({
+  account: a,
+  onChanged,
+  retired = false,
+}: {
+  account: AiAccount;
+  onChanged(): void;
+  /** A sign-in no bot runs on any more: it can only be removed. */
+  retired?: boolean;
+}) {
   const t = useT();
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(a.label);
@@ -149,12 +185,12 @@ function AccountRow({ account: a, onChanged }: { account: AiAccount; onChanged()
         ) : (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-sm">{a.label}</span>
-            {a.isDefault && <Tag>{t('accounts.default')}</Tag>}
+            {a.isDefault && !retired && <Tag>{t('accounts.default')}</Tag>}
           </div>
         )}
         <div className="truncate text-xs text-muted-foreground">{detail}</div>
       </div>
-      {!renaming && (
+      {!renaming && !retired && (
         <Button
           variant="ghost"
           size="sm"
@@ -167,7 +203,7 @@ function AccountRow({ account: a, onChanged }: { account: AiAccount; onChanged()
           <Pencil /> {t('accounts.rename')}
         </Button>
       )}
-      {!a.isDefault && (
+      {!a.isDefault && !retired && (
         <Button
           variant="secondary"
           size="sm"

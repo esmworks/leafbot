@@ -220,6 +220,20 @@ describe('accounts of the same AI', () => {
       expect(listed?.signIn).toBeUndefined();
     });
 
+    it('ChatGPT sign-ins kept from before are removed, the default too, and say so when a bot ran on them', async () => {
+      const work = await t.services.accounts.add('openai', 'Work', JSON.stringify(cred('w')), {
+        firstIsDefault: true,
+      });
+      const home = await t.services.accounts.add('openai', 'Home', JSON.stringify(cred('h')));
+      // A bot that ran on the server's sign-in without choosing one is told where its plan went.
+      expect(await t.services.subscriptions.anyRetired('openai')).toBe(true);
+      expect(await t.services.subscriptions.anyRetired('github-copilot')).toBe(false);
+      // Neither is used again, so the default needs no other one to land on.
+      expect((await t.api('DELETE', `/api/accounts/${work.id}`)).status).toBe(200);
+      expect((await t.api('DELETE', `/api/accounts/${home.id}`)).status).toBe(200);
+      expect(await t.services.subscriptions.anyRetired('openai')).toBe(false);
+    });
+
     it('does not remove the default plan sign-in while others remain; choose another default first', async () => {
       const a = await t.services.accounts.add('github-copilot', 'One', JSON.stringify(cred('a')), {
         firstIsDefault: true,

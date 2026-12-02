@@ -1,10 +1,32 @@
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ProviderSignIn } from '@leafbot/shared';
 import type { Ctx } from '../context';
 import { codexAccount, startCodexLogin, type CodexLogin } from '../engine/codex-account';
 import { HttpError, newId } from '../util';
 import type { AiAccountService } from './ai-accounts';
+
+/** The file Codex keeps its login in, in its folder. */
+const AUTH_FILE = 'auth.json';
+
+/**
+ * Whether a login Codex wrote is the one it was given, renewed: the same ChatGPT account, and no
+ * API key put in its place. Anything else is not taken back into the plan's folder.
+ */
+export function renewedLogin(given: string, now: string): boolean {
+  const read = (text: string) => {
+    try {
+      const j = JSON.parse(text) as { OPENAI_API_KEY?: unknown; tokens?: { account_id?: unknown } };
+      return { key: j.OPENAI_API_KEY ?? null, account: j.tokens?.account_id };
+    } catch {
+      return null;
+    }
+  };
+  const a = read(given);
+  const b = read(now);
+  if (!a || !b || typeof a.account !== 'string' || !a.account) return false;
+  return b.account === a.account && b.key === a.key;
+}
 
 /** The provider name Codex accounts are kept under among the AI accounts. */
 export const CODEX = 'codex';
@@ -31,6 +53,8 @@ export interface CodexRunner {
 }
 
 interface Session extends ProviderSignIn {
+  /** The account signed in again; none for a new one, which signs in to a folder of its own. */
+  account: string | null;
   login: CodexLogin | null;
   timer: NodeJS.Timeout;
 }
@@ -76,6 +100,41 @@ export class CodexAccountService {
     return row ? this.accountHome(row.id) : this.serverHome();
   }
 
+  /**
+   * A folder of the bot's own for Codex, where the server runs it inside the sandbox for others.
+   * The bot's commands can read and write the folder Codex runs from, so it is never one another
+   * bot uses: its settings, instructions and sessions stay the bot's. The plan's login is copied in
+   * at the start; once Codex is done, a login it renewed goes back to the plan's own folder, and only
+   * when it is still a login to the same ChatGPT account, so a bot cannot hand the plan another one.
+   */
+  async botHome(botId: string | null, accountHome: string): Promise<{ home: string; done(): Promise<void> }> {
+    const id = botId ?? '_models';
+    if (!SAFE_ID.test(id)) throw new HttpError(400, 'error.notFound');
+    const home = join(this.root, 'bots', id);
+    await mkdir(home, { recursive: true, mode: 0o700 });
+    const given = await readFile(join(accountHome, AUTH_FILE), 'utf8').catch(() => null);
+    // The bot's commands may have left anything under that name, a link elsewhere among them:
+    // it is removed and written anew, never written through.
+    await rm(join(home, AUTH_FILE), { force: true, recursive: true });
+    if (given !== null) await writeFile(join(home, AUTH_FILE), given, { mode: 0o600, flag: 'wx' });
+    let ended = false;
+    return {
+      home,
+      done: async () => {
+        if (ended || given === null) return;
+        ended = true;
+        const file = join(home, AUTH_FILE);
+        // Only a plain file Codex wrote is read back, not a link to another one.
+        if (!(await lstat(file).catch(() => null))?.isFile()) return;
+        const now = await readFile(file, 'utf8').catch(() => null);
+        if (now === null || now === given || !renewedLogin(given, now)) return;
+        const kept = join(accountHome, `${AUTH_FILE}.${newId()}`);
+        await writeFile(kept, now, { mode: 0o600 });
+        await rename(kept, join(accountHome, AUTH_FILE));
+      },
+    };
+  }
+
   /** Signs a plan in: as another account with a name, or an account again whose login ran out. */
   async start(opts: { add?: { label: string }; account?: string }): Promise<ProviderSignIn> {
     if (!opts.add && !opts.account) throw new HttpError(400, 'error.notFound');
@@ -85,8 +144,10 @@ export class CodexAccountService {
     }
     const ran = await this.codex.run();
     if (!ran) throw new HttpError(400, 'engine.acpMissing', { agent: 'Codex', detail: '' });
-    // One sign-in at a time: two would race to keep theirs.
-    for (const s of this.sessions.values()) this.end(s, 'cancelled');
+    // One sign-in at a time per account, since two would race to keep theirs in its folder; a new
+    // account signs in to a folder of its own, so another person adding one is left alone.
+    if (opts.account)
+      for (const s of this.sessions.values()) if (s.account === opts.account) this.end(s, 'cancelled');
     // A new account signs in to a folder of its own, moved to its place once it has an id.
     const home = opts.account ? this.accountHome(opts.account) : join(this.root, 'pending', newId());
     await mkdir(home, { recursive: true, mode: 0o700 });
@@ -94,6 +155,7 @@ export class CodexAccountService {
     const session: Session = {
       id: newId(),
       provider: CODEX,
+      account: opts.account ?? null,
       status: 'starting',
       url: null,
       userCode: null,

@@ -3534,6 +3534,9 @@ export const tr = {
     '"{name}" hesabı kaldırılsın mı? Onu kullanan botlar varsayılan hesapla devam eder.',
   'accounts.loginFallback':
     'Varsayılan hesap yok: hesap seçmeyen botlar sunucunun makinesindeki Claude girişini kullanır.',
+  'accounts.retiredTitle': 'Eski ChatGPT girişleri',
+  'accounts.retiredHint':
+    'Botlar artık bunlarla çalışmıyor: ChatGPT planı artık Codex üzerinden kullanılıyor. Bunlardan birini seçmiş bot, ona başka bir hesap ya da model seçilene kadar durur. Bunları silebilirsiniz.',
   'accounts.codexFallback':
     'Varsayılan hesap yok: hesap seçmeyen botlar Codex’in yukarıdaki girişini kullanır.',
   'accounts.loginName': 'Makinedeki giriş',

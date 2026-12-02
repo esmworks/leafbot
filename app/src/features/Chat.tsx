@@ -86,6 +86,7 @@ import { newClientId, useFormat } from '@/lib/format';
 
 import { conversationMarkdown, exportFileName } from '@/lib/exportChat';
 import {
+  useAccounts,
   useApprovals,
   useBots,
   useMainThread,
@@ -412,6 +413,17 @@ function ReplyElsewhere({
   );
 }
 
+/**
+ * The ChatGPT windows, which are read from the Codex tool's own sign-in: shown for a Codex bot that
+ * runs on it, not for one on a ChatGPT plan of its own (chosen, or the default), whose windows these
+ * are not.
+ */
+function CodexMeter({ bot }: { bot: Bot }) {
+  const { data: accounts } = useAccounts();
+  const ownPlan = !!bot.account || (accounts ?? []).some((a) => a.provider === 'codex' && a.isDefault);
+  return ownPlan ? null : <PlanMeter provider="chatgpt" />;
+}
+
 function Header({
   bot,
   thread,
@@ -718,9 +730,7 @@ function Header({
         {thread && <ActionLogDialog threadId={thread.id} open={logOpen} onOpenChange={setLogOpen} />}
         <div className="pointer-events-auto flex items-center justify-end gap-1">
           {bot.engine === 'claude' && <PlanMeter botId={bot.id} />}
-          {/* The ChatGPT windows are read from the Codex tool's own sign-in, which is the account a
-              Codex bot runs on. */}
-          {bot.engine === 'acp' && bot.model === 'codex' && <PlanMeter provider="chatgpt" />}
+          {bot.engine === 'acp' && bot.model === 'codex' && <CodexMeter bot={bot} />}
           <EngineSwitch bot={bot} />
           <Tooltip>
             <TooltipTrigger asChild>

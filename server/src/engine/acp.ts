@@ -145,8 +145,17 @@ export interface AcpJail {
     command: { command: string; args: string[] },
     sandbox: AgentJailOptions['sandbox'],
     env: Record<string, string>,
-    onReach?: (host: string) => void,
+    onReach: ((host: string) => void) | undefined,
+    /** The bot the agent runs for; none while it only lists its models. */
+    botId: string | null,
   ): Promise<AgentJail>;
+}
+
+/** Why an agent was not started where the server runs for others, as a message key. */
+export class JailRefused extends Error {
+  constructor(readonly key: 'engine.acpOff' | 'engine.agentNoSandbox' | 'engine.agentNotInstalled') {
+    super(key);
+  }
 }
 
 export interface AcpEngineOptions {
@@ -655,11 +664,11 @@ export class AcpEngine implements Engine {
     onReach?: (host: string) => void,
   ): Promise<AcpProcess> {
     const adapter = ADAPTERS[id];
-    if (added || !jail.agents.includes(id) || !adapter) throw new Error('not allowed here');
-    if (!jail.ready()) throw new Error('no sandbox');
+    if (added || !jail.agents.includes(id) || !adapter) throw new JailRefused('engine.acpOff');
+    if (!jail.ready()) throw new JailRefused('engine.agentNoSandbox');
     const { command, args } = this.command(id, null);
     const file = await which(command, await shellPath());
-    if (!file) throw new Error(`${command}: not found`);
+    if (!file) throw new JailRefused('engine.agentNotInstalled');
     const own = (await this.opts.botEnv?.(id, botId)) ?? {};
     const box = sandbox ?? { cwd, additionalDirectories: [], writable: [cwd], internet: false };
     const jailed = await jail.open(
@@ -668,6 +677,7 @@ export class AcpEngine implements Engine {
       box,
       { ...AGENT_TOOLS[id]?.quiet, ...own },
       onReach,
+      botId,
     );
     let proc: AcpProcess;
     try {
@@ -729,6 +739,8 @@ export class AcpEngine implements Engine {
       await mkdir(cwd, { recursive: true });
       proc = await this.startAgent(agent, added, cwd);
     } catch (err) {
+      // A refusal of the server's own has no words for the person here: the menu says it did not start.
+      if (err instanceof JailRefused) return answer('failed');
       return answer('failed', { detail: (err as Error).message.slice(0, 300) });
     }
     let version: string | null = null;
@@ -789,6 +801,7 @@ export class AcpEngine implements Engine {
     try {
       proc = await this.startAgent(agent, added, req.sandbox.cwd, req.botId, req.sandbox, req.onReach);
     } catch (err) {
+      if (err instanceof JailRefused) return fail(t(err.key, { agent: agent.name }));
       return fail(t('engine.acpMissing', { agent: agent.name, detail: (err as Error).message }));
     }
     let tools: Awaited<ReturnType<typeof serveTools>> | null = null;

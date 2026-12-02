@@ -49,7 +49,7 @@ import { settingsMatch } from '@/lib/settingsMatch';
 import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { AgentPage, AgentSection, AGENT_VIEW, useAgentTools } from './AgentSettings';
-import { AiAccounts } from './AiAccounts';
+import { AiAccounts, RetiredPlans } from './AiAccounts';
 import { ClaudeConnect } from './ClaudeConnect';
 import { ModelDefaults } from './ModelDefaults';
 import {
@@ -220,6 +220,7 @@ function ProviderList() {
         )}
       </section>
       <AgentSection find={find} onOpen={show} />
+      <RetiredPlans />
       <Available find={find} />
     </>
   );

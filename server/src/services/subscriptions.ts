@@ -108,6 +108,11 @@ export class SubscriptionService {
     return (await this.accounts.list(provider)).some((a) => a.id === accountId);
   }
 
+  /** Whether the provider keeps sign-ins this server no longer makes, which bots used by default. */
+  async anyRetired(provider: string): Promise<boolean> {
+    return this.retires(provider) && (await this.accounts.list(provider)).length > 0;
+  }
+
   /**
    * Whether accounts of this provider are still offered: Claude's, Codex's (ChatGPT plans, signed
    * in by Codex itself) and the plans signed in to here.

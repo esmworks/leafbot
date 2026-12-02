@@ -432,6 +432,18 @@ describe('ACP motoru', () => {
     expect(url).toMatch(/^http:\/\/leafbot-tools\.invalid:\d+\/[\w-]+\/mcp$/);
   });
 
+  it('sunucuda kurulu olmayan Codex’i kişinin dilinde söyler; model listesine sunucunun iç sözlerini koymaz', async () => {
+    const t = translator('tr');
+    const engine = new AcpEngine({
+      version: 'test',
+      commands: { codex: { command: '/nonexistent/codex', args: [] } },
+      jail: { agents: ['codex'], ready: () => true, open: () => Promise.reject(new Error('unused')) },
+    });
+    const out = await engine.run(request({ model: 'codex' }).req);
+    expect(out).toMatchObject({ ok: false, message: t('engine.agentNotInstalled', { agent: 'Codex' }) });
+    expect(await engine.agentModels('codex')).toMatchObject({ state: 'failed', detail: null });
+  });
+
   it('bilinmeyen ajan ve kurulu olmayan araç anlaşılır hata verir', async () => {
     const unknown = await new AcpEngine({ version: 't' }).run(request({ model: 'nope' }).req);
     expect(unknown).toMatchObject({ ok: false, kind: 'engine' });

@@ -59,6 +59,14 @@ describe('the bot form’s account picker', () => {
     expect(screen.queryByText('Account')).toBeNull();
   });
 
+  it('offers ChatGPT sign-ins kept from before to no bot, and Codex’s plans to a Codex bot', () => {
+    show([account('a', 'openai', 'Work', true), account('b', 'openai', 'Home')], { provider: 'openai' });
+    expect(screen.queryByText('Account')).toBeNull();
+    cleanup();
+    show([account('a', 'codex', 'Work', true), account('b', 'codex', 'Home')], { provider: 'codex' });
+    expect(screen.getByText('Account')).toBeTruthy();
+  });
+
   it('is for those who look after the server: the accounts are the server’s', () => {
     show([account('a', 'claude', 'Work', true), account('b', 'claude', 'Personal')], { role: 'member' });
     expect(screen.queryByText('Account')).toBeNull();

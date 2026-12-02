@@ -1,22 +1,23 @@
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AiAccount, Bot, ProviderSignIn } from '@leafbot/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CodexLogin } from '../src/engine/codex-account';
-import { CodexAccountService, serverCodexHome } from '../src/services/codex-accounts';
+import { CodexAccountService, renewedLogin, serverCodexHome } from '../src/services/codex-accounts';
 import { testServer, waitFor, type TestServer } from './helpers';
 
 /** Codex as the test drives it: each sign-in waits until the test ends it, as the person would. */
 function fakeCodex() {
   const homes: string[] = [];
+  const ends: ((r: { ok: boolean; error: string | null }) => void)[] = [];
   let end: (r: { ok: boolean; error: string | null }) => void = () => {};
   const runner = {
     version: 'test',
     run: async () => ({ file: '/bin/codex', env: { PATH: '/bin', CODEX_HOME: '/never' } }),
     login: async (_file: string, env: NodeJS.ProcessEnv): Promise<CodexLogin> => {
       homes.push(env.CODEX_HOME!);
-      const done = new Promise<{ ok: boolean; error: string | null }>((r) => (end = r));
+      const done = new Promise<{ ok: boolean; error: string | null }>((r) => ends.push((end = r)));
       return {
         url: 'https://auth.openai.com/codex/device',
         code: 'ABCD-EFGH',
@@ -72,6 +73,62 @@ describe('ChatGPT plans for Codex, each in a folder of its own', () => {
     expect(work!.hint).toBe('pending@example.com');
     expect(existsSync(join(service.accountHome(work!.id), 'auth.json'))).toBe(true);
     expect(existsSync(pending)).toBe(false);
+  });
+
+  it('two people adding plans at once both go on; signing one account in again ends its earlier try', async () => {
+    const one = await service.start({ add: { label: 'One' } });
+    const two = await service.start({ add: { label: 'Two' } });
+    expect(service.status(one.id).status).toBe('waiting');
+    expect(service.status(two.id).status).toBe('waiting');
+    const row = await t.services.accounts.add('codex', 'Work', '{}');
+    const first = await service.start({ account: row.id });
+    await service.start({ account: row.id });
+    expect(service.status(first.id).status).toBe('cancelled');
+    expect(service.status(one.id).status).toBe('waiting');
+  });
+
+  it('a jailed bot runs from a folder of its own with a copy of the plan’s login; only a renewed login of the same account goes back', async () => {
+    const plan = join(t.dataDir, 'codex', 'accounts', 'plan');
+    await mkdir(plan, { recursive: true });
+    const login = (token: string, account = 'acct-1') =>
+      JSON.stringify({ OPENAI_API_KEY: null, tokens: { account_id: account, refresh_token: token } });
+    await writeFile(join(plan, 'auth.json'), login('r1'));
+    const a = await service.botHome('bot-a', plan);
+    const b = await service.botHome('bot-b', plan);
+    expect(a.home).not.toBe(b.home);
+    expect(a.home).not.toBe(plan);
+    expect(await readFile(join(a.home, 'auth.json'), 'utf8')).toBe(login('r1'));
+    // Codex renewed the login: it goes back, for the plan's other bots.
+    await writeFile(join(a.home, 'auth.json'), login('r2'));
+    await a.done();
+    expect(await readFile(join(plan, 'auth.json'), 'utf8')).toBe(login('r2'));
+    // A bot's commands put another account's login there: it stays with that bot.
+    await writeFile(join(b.home, 'auth.json'), login('x', 'acct-other'));
+    await b.done();
+    expect(await readFile(join(plan, 'auth.json'), 'utf8')).toBe(login('r2'));
+    // A link the commands left in the bot's folder is replaced, never written through.
+    const elsewhere = join(t.dataDir, 'vault-like');
+    await writeFile(elsewhere, 'keep');
+    const c = await service.botHome('bot-c', plan);
+    await rm(join(c.home, 'auth.json'));
+    await symlink(elsewhere, join(c.home, 'auth.json'));
+    await c.done();
+    const again = await service.botHome('bot-c', plan);
+    expect(await readFile(elsewhere, 'utf8')).toBe('keep');
+    expect(await readFile(join(again.home, 'auth.json'), 'utf8')).toBe(login('r2'));
+    await expect(service.botHome('../x', plan)).rejects.toThrow();
+  });
+
+  it('takes back only a login to the same account, with no key put in its place', () => {
+    const l = (o: unknown) => JSON.stringify(o);
+    const given = l({ OPENAI_API_KEY: null, tokens: { account_id: 'a', refresh_token: '1' } });
+    expect(
+      renewedLogin(given, l({ OPENAI_API_KEY: null, tokens: { account_id: 'a', refresh_token: '2' } })),
+    ).toBe(true);
+    expect(renewedLogin(given, l({ OPENAI_API_KEY: 'sk-x', tokens: { account_id: 'a' } }))).toBe(false);
+    expect(renewedLogin(given, l({ OPENAI_API_KEY: null, tokens: { account_id: 'b' } }))).toBe(false);
+    expect(renewedLogin(given, 'not json')).toBe(false);
+    expect(renewedLogin(l({ tokens: {} }), l({ tokens: {} }))).toBe(false);
   });
 
   it('a sign-in that did not go through leaves no account and no folder behind', async () => {
@@ -178,6 +235,9 @@ describe('Codex on a server that runs for others', () => {
         400,
       );
       expect((await on.api('POST', '/api/acp-agents/gemini/install')).status).toBe(400);
+      // Codex's own page keeps its switches there.
+      expect((await on.api('PUT', '/api/acp-agents/codex/hidden', { hidden: false })).status).toBe(200);
+      expect((await on.api('PUT', '/api/acp-agents/gemini/hidden', { hidden: false })).status).toBe(400);
       expect((await on.api('GET', '/api/acp-registry')).status).toBe(400);
     } finally {
       await on.dispose();

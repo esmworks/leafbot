@@ -79,6 +79,12 @@ export type Plan = { readonly chip: string; readonly provider: string; readonly 
 /** ChatGPT plans, which Codex signs in to: added on Codex's page, never among the provider chips. */
 export const CODEX_PLAN: Plan = { chip: '+codex', provider: 'codex', name: 'ChatGPT' };
 /**
+ * Whether a provider's saved accounts are still used: Claude's, Codex's and the plans above. Others
+ * are sign-ins kept from before (ChatGPT's on OpenAI), which no bot runs on and may only be removed.
+ */
+export const offersAccounts = (provider: string) =>
+  provider === 'claude' || provider === CODEX_PLAN.provider || PLANS.some((p) => p.provider === provider);
+/**
  * How a usable provider is named in a list of connections: an endpoint by its own name, a provider
  * used only through a plan by the plan, any other by the provider.
  */
