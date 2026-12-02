@@ -776,6 +776,7 @@ export const tr = {
   'pageApp.savedToast': '{name} uygulamalarına kaydedildi',
   'pageApp.sectionHint': 'Botlarının yaptığı sayfalar; sohbeti açmadan kendi başlarına açılırlar.',
   'pageApp.emptyTitle': 'Henüz kaydedilen uygulama yok',
+  'pageApp.noMatch': 'Bu aramaya uyan uygulama yok.',
   'pageApp.empty':
     'Botlarından birine küçük bir uygulama yapmasını söyle, örneğin: “Tahsilatları girdiğim, ayın toplamını gösteren bir uygulama yap.” Sohbette gösterdiği sayfada “Uygulama olarak kaydet”e bas.',
   'pageApp.open': 'Aç',
