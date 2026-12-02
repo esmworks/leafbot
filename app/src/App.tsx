@@ -348,6 +348,10 @@ function Workspace() {
   // A phone shows the list or the chat, never both; the chat needs a bot to show.
   const pane = phone ? (bot || room || routine || botPage || apps || board ? phonePane : 'list') : null;
   const seeThrough = !apps && !board && !botPage && !routine && !!(room || bot);
+  // Discover has a column of its own parts and is set up, not chatted in, so it takes the bots'
+  // list's room too. The list stays mounted under it: its search and scroll wait for the way back.
+  // A phone shows one pane at a time already, so the list it goes back to is never hidden.
+  const discover = !phone && !!apps && apps.tab !== 'apps' && !apps.pageAppId;
   // Only a chat or a room in sight counts as read there; a page over it or the list hides it.
   useConversationShown(seeThrough && !settingsOpen && (!phone || pane === 'chat'));
 
@@ -355,7 +359,11 @@ function Workspace() {
     <>
       <Wallpaper />
       <div className="workspace flex h-full overflow-hidden" inert={settingsOpen}>
-        {pane !== 'chat' && <Sidebar />}
+        {pane !== 'chat' && (
+          <div className={cn('contents', discover && 'hidden')}>
+            <Sidebar />
+          </div>
+        )}
         <main
           className={cn(
             'safe-pane min-w-0 flex-1 bg-background',
