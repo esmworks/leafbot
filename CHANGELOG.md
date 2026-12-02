@@ -129,6 +129,19 @@ version is 0.x, a minor release may change the data format or the API; the serve
   and the selected cells are copied as tab-separated text that Excel or Sheets paste as cells.
 - A Mermaid diagram opens full size with zoom (wheel, pinch, buttons or keys) and drag to move, and saves as PNG or
   SVG from its toolbar.
+- A person can set their own photo (Settings, Profile): it is cut to a square and made small in the browser, kept by
+  the server and sent with the people list, so everyone who can see a person sees it. It shows where the initials
+  showed: the account button, the people list, sharing, messages from other people in a room and the board. Only the
+  person changes theirs; those who look after the server can remove or replace anyone's except the owner's.
+- In the message box `->`, `<-` and `=>` become →, ← and ⇒ as they are typed (not in code; ⌘Z / Ctrl+Z gives the
+  characters back). Typing `:` and a few letters of an emoji's name lists matching emoji to pick with the arrow keys
+  and Enter or Tab. A line starting with `> ` is a quote: Shift+Enter continues it, and sent messages show it set off
+  by a bar.
+- Files attached in the message box can be reordered before sending, by dragging a chip or with Alt+Left / Alt+Right on
+  a focused one; they go with the message in that order.
+- A bot opens in a window of its own (the bot's menu in the sidebar, or the menu in the chat header): the web app
+  opens a new tab on the bot's chat, the desktop app a new window, for this computer's own server.
+- ⌘K / Ctrl+K also finds routines, connections and the files in the library of the bot in view.
 
 ### Changed
 
