@@ -10,8 +10,15 @@ version is 0.x, a minor release may change the data format or the API; the serve
 - The desktop app shows the pages and saved apps a bot made also on a server on another computer, when that server has
   a public HTTPS address (`LEAFBOT_PUBLIC_URL`). The app loads each from that address with a key it asks for through
   the account's tunnel, good for that one load, for a minute and for the person who asked; nothing becomes public, and
-  the page is still served sandboxed so that only the desktop app may show it. A server with no public address, and
-  the website, keep showing the note that the page opens at the server's own address.
+  the page is still served sandboxed with an opaque origin. The website (leafbot.app) does the same with a server that
+  says it frames for it as well; a key asked for on this computer's own way in stays the desktop app's alone. A server
+  with no public address, and an older one, keep showing the note that the page opens at the server's own address.
+- A bot can save a page it made among the person's apps (`app_save`), as the card's "Save as app" button does, when the
+  person asks or agrees. Opening the app still checks that the person may see the page.
+- A mail draft a bot saves in Gmail shows in the conversation as the mail itself, at every permission level: the
+  person can change recipients, subject and text, pick the sending address and signature, and send it. Sending meets
+  the same block and two-person rules as the bot's own send and is kept in the audit log; the bot learns at its next
+  turn that the draft went, and saves a draft instead of writing the mail into its reply.
 - "Add a server" in the desktop app opens a dialog over what the window shows instead of moving the window. It asks
   whether the bots run on this computer, which turns its server on, or on another machine, for which it shows a
   one-time install command and offers to open the new server once it joins.
