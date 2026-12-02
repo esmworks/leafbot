@@ -55,9 +55,16 @@ export function cardBrand(digits: string): CardBrand {
 /**
  * Runs of digits in text, in groups split by single spaces or dashes. A card number is looked for
  * inside each run, group by group, so one written beside other numbers ("4242 4242 4242 4242
- * 12/34") is found as well as one standing alone.
+ * 12/34") is found as well as one standing alone. A run glued to letters is part of a name or a
+ * hash, not a number someone wrote.
  */
-const DIGIT_RUN = /(?<![\d-])\d+(?:[ -]\d+)*/g;
+const DIGIT_RUN = /(?<![\w-])\d+(?:[ -]\d+)*/g;
+
+/**
+ * A UUID, as conversations, bots and files are named by, in a path or an address. Its digits are
+ * not a card number, though a part of one can pass the checks ("…e772-4703-4237-9795-90ea…").
+ */
+const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 
 /**
  * Whether these digits are a card number: 13 to 19 of them, starting as a known card network's
@@ -93,7 +100,10 @@ function maskRun(run: string, marker: string): string {
 
 /** `text` with every payment card number in it replaced by `marker`. */
 export function maskCardNumbers(text: string, marker: string): string {
-  return text.replace(DIGIT_RUN, (run) => maskRun(run, marker));
+  return text
+    .split(new RegExp(`(${UUID.source})`, 'i'))
+    .map((part, i) => (i % 2 ? part : part.replace(DIGIT_RUN, (run) => maskRun(run, marker))))
+    .join('');
 }
 
 /** Whether `text` holds a key or token of a known shape, or a payment card number. */

@@ -172,8 +172,9 @@ describe('kasa kayıtları: not, bot güncellemesi, çoklu adres', () => {
     expect(out).toContain('100 € altı');
     expect(out).toContain('address1');
     expect(out).not.toContain('gizli.example');
-    for (const secret of [PASSWORD, CARD, '123', ADDRESS, 'ayse@ornek.test'])
-      expect(out).not.toContain(secret);
+    for (const secret of [PASSWORD, CARD, ADDRESS, 'ayse@ornek.test']) expect(out).not.toContain(secret);
+    // The security code on its own: the records' ids, listed too, may hold those digits.
+    expect(out).not.toMatch(/\b123\b/);
   });
 
   it('bot kaydı yalnız kullanıcı onaylarsa değiştirir; kart neyin değişeceğini gösterir', async () => {

@@ -31,6 +31,16 @@ describe('kart numaraları', () => {
     ]) {
       expect(maskCardNumbers(plain, '•')).toBe(plain);
     }
+    // Digits inside a UUID or a hash are part of a name: a path keeps them.
+    const path = '/data/threads/9d38e772-4703-4237-9795-90ea42672ba9/fatura.pdf';
+    expect(maskCardNumbers(path, '•')).toBe(path);
+    expect(maskCardNumbers('12345678-4242-4242-4242-424242424242', '•')).toBe(
+      '12345678-4242-4242-4242-424242424242',
+    );
+    expect(maskCardNumbers('sha e4242424242424242', '•')).toBe('sha e4242424242424242');
+    expect(maskCardNumbers('id 9d38e772-4703-4237-9795-90ea42672ba9 kart 4242424242424242', '•')).toBe(
+      'id 9d38e772-4703-4237-9795-90ea42672ba9 kart •',
+    );
     expect(hasSecretShape('numaram 4242424242424242')).toBe(true);
     expect(hasSecretShape('sipariş 4242424242424241')).toBe(false);
   });
