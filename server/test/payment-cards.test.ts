@@ -37,8 +37,13 @@ describe('ödeme kartları', () => {
       expYear: 2031,
       userId: 'ayse',
     });
-    const all = JSON.stringify((await ayse.api('GET', '/api/cards')).body);
-    for (const secret of [VISA, '321', 'Yılmaz']) expect(all).not.toContain(secret);
+    const listed = (await ayse.api('GET', '/api/cards')).body;
+    const all = JSON.stringify(listed);
+    for (const secret of [VISA, 'Yılmaz']) expect(all).not.toContain(secret);
+    // The code is compared value by value: three digits can turn up inside an id or a time.
+    const values: unknown[] = [];
+    JSON.parse(all, (_key, value: unknown) => (values.push(value), value));
+    expect(values.map(String)).not.toContain('321');
     const [row] = await db()
       .select()
       .from(schema.paymentCards)

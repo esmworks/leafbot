@@ -181,7 +181,9 @@ describe.skipIf(!sandboxed)('a coding agent in the sandbox, on a server for othe
     expect(out).toContain('other:hidden');
     expect(out).toContain('home:written');
     expect(readFileSync(join(home, 'auth.json'), 'utf8')).toBe('signed\n');
-    expect(out).toContain('data:unwritable');
+    // macOS refuses the write. Linux hides the folder under an empty tmpfs that takes it and is
+    // thrown away with the sandbox; either way nothing reaches the server's own folder.
+    if (process.platform === 'darwin') expect(out).toContain('data:unwritable');
     expect(existsSync(join(data, 'planted'))).toBe(false);
   });
 

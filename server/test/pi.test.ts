@@ -1998,7 +1998,8 @@ describe('sağlayıcı anahtarları', () => {
     expect(put.status).toBe(200);
     const list = await t.api<ProviderInfo[]>('GET', '/api/providers');
     const openai = list.body.find((p) => p.id === 'openai')!;
-    expect(openai).toEqual({ id: 'openai', configured: true, hint: '…1234', signIn: { signedIn: false } });
+    // No plan sign-in: a ChatGPT plan runs through the Codex engine, OpenAI takes a key alone.
+    expect(openai).toEqual({ id: 'openai', configured: true, hint: '…1234' });
     expect(JSON.stringify(list.body)).not.toContain('abcdefgh');
     expect(await t.services.keys.get('openai')).toBe('sk-test-abcdefgh1234');
     // Settings never include secrets.
