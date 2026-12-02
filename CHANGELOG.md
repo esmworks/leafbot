@@ -109,6 +109,26 @@ version is 0.x, a minor release may change the data format or the API; the serve
   call is listened to in work your own message started. Zoom works through its browser client (the bot opens
   `zoom.us/wc/join/<meeting id>`); the captions and chat of its page are read, but whether Zoom's web client lets
   the page's sound be heard is not checked, so a Zoom call may only be followed by its captions.
+- The Library of a bot's files can be narrowed by kind (documents, pictures, audio and video, pages, code), by who
+  made the file (a person attached it, or the bot made it) and by how recently it changed. A file can be pinned to
+  the top of the list (the pin is the person's own), and each text file shows its first line, or an HTML page its
+  title, under its name.
+- A page open in a conversation tells when the bot has written a newer version: a "New version" button appears and
+  loads it on a click. The page is never reloaded by itself while someone reads it.
+- ⌘F / Ctrl+F in a page the bot made, in a saved app, or in a file preview opens a find bar for that page or file
+  (Enter and Shift+Enter step through the matches), not the conversation's. A drawn HTML page in the preview is
+  searched by its source.
+- An Excel workbook shows up to 100,000 rows of a sheet (it stopped at 2000), drawing only the rows in view. A cell
+  can be clicked, swept with the mouse or moved to with the arrow keys (Shift extends, ⌘ or Ctrl goes to the edge),
+  and the selected cells are copied as tab-separated text that Excel or Sheets paste as cells.
+- A Mermaid diagram opens full size with zoom (wheel, pinch, buttons or keys) and drag to move, and saves as PNG or
+  SVG from its toolbar.
+
+### Changed
+
+- A file attached to a message can be up to 250 MB, and a video up to 1 GB (it was 50 MB for all). The upload is
+  written to disk in chunks, so size is bounded by disk and not memory. Files that Leaf Bot holds whole in memory
+  (mail attachments) and the phone app keep the 50 MB limit, and Telegram its own smaller one.
 
 ### Fixed
 
