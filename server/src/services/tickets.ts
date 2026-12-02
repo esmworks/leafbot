@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import {
   TicketCreate,
   TicketUpdate,
@@ -225,12 +226,23 @@ export class TicketService {
     return this.get(id);
   }
 
-  async remove(id: string): Promise<void> {
+  /**
+   * Deletes a ticket. What the person uploaded to it goes with it, unless `keepUploads`: a bot's
+   * deletion can be taken back, and the files come back with the ticket. Files of a bot's folders
+   * stay where they are either way.
+   */
+  async remove(id: string, opts: { keepUploads?: boolean } = {}): Promise<void> {
     await this.row(id);
     await this.ctx.db.delete(schema.tickets).where(eq(schema.tickets.id, id));
-    // What the person uploaded to it goes with it; files of a bot's folders stay where they are.
-    await rm(ticketFolder(this.ctx.config.dataDir, id), { recursive: true, force: true }).catch(() => {});
+    if (!opts.keepUploads) {
+      await rm(ticketFolder(this.ctx.config.dataDir, id), { recursive: true, force: true }).catch(() => {});
+    }
     this.changed();
+  }
+
+  /** A ticket's files as kept, with where each is: what taking a deletion back puts back. */
+  async fileRows(ticketId: string): Promise<FileRow[]> {
+    return this.ctx.db.select().from(schema.ticketFiles).where(eq(schema.ticketFiles.ticketId, ticketId));
   }
 
   /** One file of a ticket, with where it is kept. */
@@ -282,7 +294,10 @@ export class TicketService {
    * Puts a deleted ticket back as it was, with its number, place and comments. False when its
    * number was given to a ticket opened since: two tickets cannot both be #12.
    */
-  async reinsert(k: Ticket): Promise<boolean> {
+  async reinsert(
+    k: Ticket,
+    files: (Omit<FileRow, 'createdAt'> & { createdAt: string | Date })[] = [],
+  ): Promise<boolean> {
     const [taken] = await this.ctx.db
       .select({ id: schema.tickets.id })
       .from(schema.tickets)
@@ -297,6 +312,20 @@ export class TicketService {
       id
         ? (await this.ctx.db.select({ id: table.id }).from(table).where(eq(table.id, id)).limit(1)).length > 0
         : false;
+    // A file comes back only where it still is: an upload left on disk, a bot that is still there.
+    const back: typeof files = [];
+    for (const f of files) {
+      if (
+        f.botId
+          ? await exists(schema.bots, f.botId)
+          : existsSync(join(this.ctx.config.dataDir, 'workspaces', f.path))
+      )
+        back.push(f);
+    }
+    // Asked before the transaction: a query outside it while it is open waits on it for good.
+    const assignee = (await exists(schema.bots, k.assigneeBotId)) ? k.assigneeBotId : null;
+    const byUser = (await exists(schema.users, k.createdByUserId)) ? k.createdByUserId! : null;
+    const threadId = (await exists(schema.threads, k.threadId)) ? k.threadId : null;
     await this.ctx.db.transaction(async (tx) => {
       await tx.insert(schema.tickets).values({
         id: k.id,
@@ -305,10 +334,10 @@ export class TicketService {
         description: k.description,
         status: k.status,
         priority: k.priority,
-        assigneeBotId: (await exists(schema.bots, k.assigneeBotId)) ? k.assigneeBotId : null,
+        assigneeBotId: assignee,
         createdBy: k.createdBy,
-        createdByUserId: (await exists(schema.users, k.createdByUserId)) ? k.createdByUserId! : null,
-        threadId: (await exists(schema.threads, k.threadId)) ? k.threadId : null,
+        createdByUserId: byUser,
+        threadId,
         position: k.position,
         labels: k.labels ?? [],
         createdAt: new Date(k.createdAt),
@@ -324,6 +353,11 @@ export class TicketService {
             createdAt: new Date(c.createdAt),
           })),
         );
+      }
+      if (back.length) {
+        await tx
+          .insert(schema.ticketFiles)
+          .values(back.map((f) => ({ ...f, ticketId: k.id, createdAt: new Date(f.createdAt) })));
       }
     });
     this.changed();

@@ -224,14 +224,18 @@ export function ticketTools(opts: {
             out.push(t('tool.ticketDeleteSelf', { number: k.number }));
             continue;
           }
-          await s.tickets.remove(k.id);
-          // The whole ticket is kept, so taking the turn back puts it back with its comments.
+          const files = await s.tickets.fileRows(k.id);
+          await s.tickets.remove(k.id, { keepUploads: true });
+          // The whole ticket is kept, so taking the turn back puts it back with its comments and files.
           await note({
             kind: 'ticket',
             op: 'delete',
             targetId: k.id,
             label: `#${k.number} ${k.title}`,
-            before: { ticket: k as unknown as Record<string, unknown> },
+            before: {
+              ticket: k as unknown as Record<string, unknown>,
+              files: files.map((f) => ({ ...f, createdAt: f.createdAt.toISOString() })),
+            },
           });
           deleted.push(`#${k.number}`);
         }

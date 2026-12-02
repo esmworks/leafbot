@@ -2,6 +2,8 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Thread, Ticket } from '@leafbot/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { desc, eq } from 'drizzle-orm';
+import { schema } from '../src/db';
 import { AUTH, testServer, type Person, type TestServer } from './helpers';
 
 describe('görev etiketleri ve dosyaları', () => {
@@ -85,6 +87,50 @@ describe('görev etiketleri ve dosyaları', () => {
     );
     await t.services.turns.idle();
     expect((await get(k.id)).files).toHaveLength(1);
+  });
+
+  it('botun sildiği görev geri alınınca dosyalarıyla döner; botun açtığı göreve dosya eklenmişse geri alma onu silmez', async () => {
+    const bot = await t.bot({ name: 'Temizlikçi', permissionMode: 'auto' });
+    const thread = (await t.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+    const k = (await t.api<Ticket>('POST', '/api/tickets', { title: 'Teslim' })).body;
+    expect((await upload('owner', k.id, 'teslim.txt', 'büyük dosya')).statusCode).toBe(200);
+    put(botFolder(bot.id, 'files'), 'ek.txt', 'botun eki');
+    const abs = join(realpathSync(t.dataDir), 'workspaces', 'bots', bot.id, 'files', 'ek.txt');
+    await t.send(thread.id, `[araç:ticket_attach_file ${JSON.stringify({ ticket: k.number, path: abs })}]`);
+    await t.services.turns.idle();
+    await t.services.tickets.update(k.id, { status: 'done' });
+    await t.send(thread.id, `[araç:ticket_delete ${JSON.stringify({ tickets: [k.number] })}]`);
+    await t.services.turns.idle();
+    expect(await t.services.tickets.find(k.id)).toBeNull();
+    const lastTurn = async () =>
+      (
+        await t.services.ctx.db
+          .select()
+          .from(schema.turns)
+          .where(eq(schema.turns.threadId, thread.id))
+          .orderBy(desc(schema.turns.createdAt))
+          .limit(1)
+      )[0]!.id;
+    const undone = await t.api<{ items: { outcome: string }[] }>(
+      'POST',
+      `/api/turns/${await lastTurn()}/undo`,
+    );
+    expect(undone.body.items[0]!.outcome).toBe('restored');
+    const back = (await get(k.id)).files!;
+    expect(back.map((f) => f.name).sort()).toEqual(['ek.txt', 'teslim.txt']);
+    for (const f of back) expect((await download(k.id, f.id)).status).toBe(200);
+
+    // A ticket the bot opened, with a file put on it since: taking that turn back leaves it.
+    await t.send(thread.id, `[araç:ticket_create ${JSON.stringify({ title: 'Yeni iş' })}]`);
+    await t.services.turns.idle();
+    const made = (await t.services.tickets.list()).find((x) => x.title === 'Yeni iş')!;
+    expect((await upload('owner', made.id, 'taslak.txt', 'taslak')).statusCode).toBe(200);
+    const again = await t.api<{ items: { outcome: string }[] }>(
+      'POST',
+      `/api/turns/${await lastTurn()}/undo`,
+    );
+    expect(again.body.items[0]!.outcome).toBe('later');
+    expect((await get(made.id)).files).toHaveLength(1);
   });
 
   it('yüklenen dosya görevde listelenir, açılır, kaldırılır', async () => {

@@ -138,6 +138,8 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Fixed
 
+- Taking back a turn in which a bot deleted a task someone made in the app no longer stops the server's database for
+  good, and the task comes back with its files: what the person uploaded to it is kept until then.
 - A bot's desktop browser no longer asks to restore its pages each time the desktop starts. Stopping a desktop
   closes its screen while Chrome is still closing, so Chrome took it for a crash, and the flag that hid the offer is
   gone from newer Chrome.
