@@ -107,6 +107,24 @@ export class MailSuppressions {
     return rows.length;
   }
 
+  /**
+   * Lets a sender mail an address its bounce had ended, when the person knows it arrives: a notice
+   * can be wrong or made up. An opt-out stays; it is the recipient's own word.
+   */
+  async liftBounce(scope: string, address: string): Promise<boolean> {
+    const rows = await this.ctx.db
+      .delete(schema.mailSuppressions)
+      .where(
+        and(
+          eq(schema.mailSuppressions.scope, scope),
+          eq(schema.mailSuppressions.address, lower(address)),
+          eq(schema.mailSuppressions.reason, 'bounce'),
+        ),
+      )
+      .returning({ id: schema.mailSuppressions.id });
+    return rows.length > 0;
+  }
+
   async recordUnsubscribe(scope: string, address: string): Promise<void> {
     await this.ctx.db
       .insert(schema.mailSuppressions)

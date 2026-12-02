@@ -210,6 +210,42 @@ describe('addresses mail is not sent to again', () => {
     }
   });
 
+  it('the account’s owner lifts a bounce, never an opt-out; no one else can', async () => {
+    const c = (
+      await t.api<Connection>('POST', '/api/connections', {
+        name: 'deniz@example.com',
+        url: 'imaps://127.0.0.1:1',
+        auth: 'token',
+        password: 'pw',
+        mail: {
+          address: 'deniz@example.com',
+          imap: { host: '127.0.0.1', port: 1, security: 'tls' },
+          smtp: { host: '127.0.0.1', port: 1, security: 'tls' },
+        },
+      })
+    ).body;
+    const ms = t.services.mailSuppressions;
+    await ms.recordBounces([{ address: 'ali@acme.example', status: '5.1.1', detail: '' }], c.id);
+    await ms.recordUnsubscribe(c.id, 'veli@acme.example');
+    const lift = (who: { api: typeof t.api }, address: string) =>
+      who.api<{ lifted: boolean }>(
+        'DELETE',
+        `/api/connections/${c.id}/bounces?address=${encodeURIComponent(address)}`,
+      );
+
+    const ayse = await t.person('ayse');
+    expect((await lift(ayse, 'ali@acme.example')).status).toBe(404);
+    expect((await ms.blocked(c.id, ['ali@acme.example'])).size).toBe(1);
+
+    expect((await lift(t, 'Ali@Acme.example')).body).toEqual({ lifted: true });
+    expect((await ms.blocked(c.id, ['ali@acme.example'])).size).toBe(0);
+    // The recipient asked to stop: that stays.
+    expect((await lift(t, 'veli@acme.example')).body).toEqual({ lifted: false });
+    expect([...(await ms.blocked(c.id, ['veli@acme.example']))]).toEqual([
+      ['veli@acme.example', 'unsubscribe'],
+    ]);
+  });
+
   it('a bounce counts for the account it came back to; one at a bot’s own address ends nothing', async () => {
     await t.services.mailSuppressions.recordBounces(
       [{ address: 'Yok@Acme.example', status: '5.1.1', detail: 'no such user' }],

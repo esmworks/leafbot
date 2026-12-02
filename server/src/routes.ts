@@ -2888,6 +2888,13 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     await connectionFor(req, id, false);
     return s.connections.mailSender(id);
   });
+  // A bounce the person knows to be wrong: the address gets this account's mail again.
+  app.delete('/api/connections/:id/bounces', async (req) => {
+    const { id } = IdParams.parse(req.params);
+    const { address } = z.object({ address: z.string().min(3).max(320) }).parse(req.query);
+    await connectionFor(req, id, true);
+    return { lifted: await s.mailSuppressions.liftBounce(id, address) };
+  });
   app.post('/api/connections/:id/refresh', async (req) => {
     const { id } = IdParams.parse(req.params);
     await connectionFor(req, id, true);

@@ -1,6 +1,8 @@
 import type { Approval, EmailPreview, MailCardContext, MailCardEdits, MailSender } from '@leafbot/shared';
 import { Ban, ChevronDown, ExternalLink, Mail, Paperclip, TriangleAlert } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -12,6 +14,7 @@ import { useT, type T } from '@/i18n';
 import { htmlPreviewDocument } from '@/lib/preview';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { api } from '@/lib/api';
 import { useMailCard, useMailSender } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
@@ -119,7 +122,14 @@ export function EmailApprovalCard({
           card={card}
         />
       )}
-      {card && card.flagged.length > 0 && <Flagged card={card} copies={copies} />}
+      {card && card.flagged.length > 0 && (
+        <Flagged
+          card={card}
+          copies={copies}
+          approvalId={a.id}
+          connectionId={pending ? connectionId : undefined}
+        />
+      )}
       {notes && <div className="space-y-1 text-xs text-muted-foreground">{notes}</div>}
       <RawInput raw={mail.raw} />
       <div className="flex flex-wrap items-center justify-end gap-2">
@@ -352,8 +362,27 @@ function MailChoices({
 }
 
 /** Recipients that bounced for good or asked to stop: a mailing skips them; a single mail warns. */
-function Flagged({ card, copies }: { card: MailCardContext; copies: boolean }) {
+function Flagged({
+  card,
+  copies,
+  approvalId,
+  connectionId,
+}: {
+  card: MailCardContext;
+  copies: boolean;
+  approvalId: string;
+  /** The account the mail goes from, while the card waits: a bounce it holds can be lifted. */
+  connectionId?: string;
+}) {
   const t = useT();
+  const qc = useQueryClient();
+  // A bounce notice can be wrong or made up; the person who knows the address arrives lifts it.
+  // An opt-out cannot be lifted: it is the recipient's own word.
+  const lift = useMutation({
+    mutationFn: (address: string) => api.liftBounce(connectionId!, address),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['approval-mail', approvalId] }),
+    onError: () => toast.error(t('email.flagged.liftFailed')),
+  });
   return (
     <div className="space-y-1 rounded-2xl border border-destructive/40 px-4 py-3 text-sm">
       {card.flagged.map((f) => (
@@ -364,6 +393,19 @@ function Flagged({ card, copies }: { card: MailCardContext; copies: boolean }) {
             <span className="text-muted-foreground">
               {t(copies ? 'email.flagged.skipped' : 'email.flagged.warn')}
             </span>
+            {f.reason === 'bounce' && connectionId && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  disabled={lift.isPending}
+                  className="text-foreground underline underline-offset-4 disabled:opacity-50"
+                  onClick={() => lift.mutate(f.address)}
+                >
+                  {t('email.flagged.lift')}
+                </button>
+              </>
+            )}
           </span>
         </div>
       ))}

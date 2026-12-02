@@ -1551,6 +1551,8 @@ export const tr = {
   'email.separateCopiesNote':
     '{count} kişinin her biri kendi mailini alır; kimse diğerlerinin adresini görmez, abonelikten çıkma bağlantısı eklenir. Daha önce geri dönen ya da abonelikten çıkan adresler atlanır.',
   'email.flagged.bounce': '{address} daha önce kalıcı olarak geri döndü.',
+  'email.flagged.lift': 'Ulaşıyor: yeniden gönder',
+  'email.flagged.liftFailed': 'Adres temizlenemedi.',
   'email.flagged.unsubscribe': '{address} toplu postalarını almak istemediğini bildirdi.',
   'email.flagged.skipped': 'Bu toplu posta onu atlar.',
   'email.flagged.warn': 'Göndermeden önce adresi kontrol et.',

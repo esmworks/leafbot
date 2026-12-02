@@ -5,8 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { EmailApprovalCard } from './EmailApproval';
 
-vi.mock('@/lib/api', () => ({ api: { approvalMail: vi.fn(), connectionSender: vi.fn() } }));
+vi.mock('@/lib/api', () => ({
+  api: { approvalMail: vi.fn(), connectionSender: vi.fn(), liftBounce: vi.fn() },
+}));
 const approvalMail = vi.mocked(api.approvalMail);
+const liftBounce = vi.mocked(api.liftBounce);
 const connectionSender = vi.mocked(api.connectionSender);
 
 const approval = (toolName: string, input: Record<string, unknown>): Approval => ({
@@ -123,6 +126,25 @@ describe('a mail card', () => {
     draw(approval('mcp__gmail__send_message', { to: ['dead@acme.example'], body: 'x' }));
     expect(await screen.findByText(/dead@acme.example bounced for good/)).toBeTruthy();
     expect(screen.getByText(/Check the address before sending/)).toBeTruthy();
+  });
+
+  it('lifts a bounce the person knows to be wrong, but never an opt-out', async () => {
+    approvalMail.mockResolvedValue(
+      context({
+        flagged: [
+          { address: 'yok@acme.example', reason: 'bounce' },
+          { address: 'cikti@acme.example', reason: 'unsubscribe' },
+        ],
+      }),
+    );
+    liftBounce.mockResolvedValue({ lifted: true });
+    draw(approval('mcp__gmail__send_message', { to: ['yok@acme.example', 'cikti@acme.example'], body: 'x' }));
+    const buttons = await screen.findAllByRole('button', { name: /send to it again/i });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    await waitFor(() => expect(liftBounce).toHaveBeenCalledWith('c1', 'yok@acme.example'));
+    // The card asks again for what it shows.
+    await waitFor(() => expect(approvalMail).toHaveBeenCalledTimes(2));
   });
 
   it('offers no changes for a call this server does not run', async () => {

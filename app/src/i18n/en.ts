@@ -1589,6 +1589,8 @@ export const en: Catalog<MessageKey> = {
   'email.separateCopiesNote':
     'Each of the {count} people gets a mail of their own, so no one sees the others’ addresses, with a link to unsubscribe. Anyone who bounced or unsubscribed before is skipped.',
   'email.flagged.bounce': '{address} bounced for good before.',
+  'email.flagged.lift': 'It arrives: send to it again',
+  'email.flagged.liftFailed': 'The address could not be cleared.',
   'email.flagged.unsubscribe': '{address} asked to stop receiving your mailings.',
   'email.flagged.skipped': 'This mailing skips it.',
   'email.flagged.warn': 'Check the address before sending.',

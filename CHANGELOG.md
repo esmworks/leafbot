@@ -55,7 +55,7 @@ version is 0.x, a minor release may change the data format or the API; the serve
 - An address that bounced for good (a delivery failure notice with a 5.x.x status that is about the address, not a
   full mailbox, a message too large or a refusal for the sender) is remembered for the connected Gmail account it came
   back to (read when a card or a mailing needs it). A mailing skips it and says so; a single mail to it shows a
-  warning on its card.
+  warning on its card, where the person who knows the address arrives can lift it (an unsubscribe stays).
 
 - A saved login, card or set of contact details can carry a note on when the bot should use it ("only for the work
   account", "only for purchases under 100 €"). The bot reads it when it chooses a record: a record with a note is never

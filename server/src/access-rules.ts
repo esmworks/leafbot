@@ -460,6 +460,7 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'PATCH /api/connections/:id': 'self',
   'DELETE /api/connections/:id': 'self',
   'GET /api/connections/:id/sender': 'self',
+  'DELETE /api/connections/:id/bounces': 'self',
   'POST /api/connections/:id/refresh': 'self',
   'POST /api/connections/:id/signin': 'self',
   'POST /api/connections/:id/signout': 'self',
