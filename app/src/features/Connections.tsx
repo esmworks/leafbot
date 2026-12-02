@@ -424,6 +424,7 @@ function Browse({ onView }: { onView(v: View): void }) {
                   subTone={tone}
                   action={t('apps.manage')}
                   onClick={() => onView({ kind: 'connection', id: s.accounts[0]!.id })}
+                  onOpen={() => onView({ kind: 'connection', id: s.accounts[0]!.id })}
                 />
               );
             })}
