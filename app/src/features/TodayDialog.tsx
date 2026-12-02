@@ -206,7 +206,7 @@ export function TodayDialog() {
                   {data.pendingSkills ? (
                     <Item
                       onClick={() => {
-                        useUi.getState().openSettings('skills');
+                        useUi.getState().openApps({ botId: null, tab: 'skills' });
                         setOpen(false);
                       }}
                     >

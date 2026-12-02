@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AppWindow,
   ChevronLeft,
+  Compass,
   Download,
   ExternalLink,
   Loader2,
@@ -101,7 +102,7 @@ function useAppActions() {
     },
     onSuccess: (_r, { app }) => {
       const open = useUi.getState().apps;
-      if (open?.pageAppId === app.id) useUi.getState().openApps({ botId: open.botId });
+      if (open?.pageAppId === app.id) useUi.getState().openApps({ botId: open.botId, tab: 'apps' });
       void Promise.all([refreshApps(), refreshInstalls()]);
       toast(t('pageApp.removed', { name: app.name }), {
         action: {
@@ -328,51 +329,90 @@ function AppMark({ name, color, className }: { name: string; color?: string; cla
   );
 }
 
-/** The person's saved apps, at the top of the apps page; nothing while there are none. */
-export function SavedApps({ onOpen }: { onOpen(id: string): void }) {
+/**
+ * The apps page: the pages the person saved as apps, each opened on its own. Discover, where bots
+ * get more to work with, is a button away.
+ */
+export function SavedAppsPage({
+  onClose,
+  onOpen,
+  onDiscover,
+}: {
+  /** Leaves the page for what was under it. */
+  onClose(): void;
+  onOpen(id: string): void;
+  onDiscover(): void;
+}) {
   const t = useT();
-  const { data: apps = [] } = useQuery({ queryKey: APPS_KEY, queryFn: api.pageApps });
+  const { data: apps = [], isPending } = useQuery({ queryKey: APPS_KEY, queryFn: api.pageApps });
   const { data: bots = [] } = useBots();
   const installs = useInstalls();
   const [renaming, setRenaming] = useState<PageApp | null>(null);
-  if (!apps.length) return null;
   return (
-    <section className="mb-6 space-y-3">
-      <div className="px-1">
-        <h2 className="text-sm font-medium">{t('pageApp.section')}</h2>
-        <p className="text-xs text-muted-foreground">{t('pageApp.sectionHint')}</p>
+    <section className="@container flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="window-drag flex items-center gap-2 px-3 pt-3 pb-1 sm:px-6">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="shrink-0 rounded-full"
+          onClick={onClose}
+          aria-label={t('common.back')}
+        >
+          <ChevronLeft className="size-5 rtl:-scale-x-100" />
+        </Button>
+        <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">{t('apps.open')}</h1>
+        <Button variant="outline" className="h-10 shrink-0 rounded-full" onClick={onDiscover}>
+          <Compass /> {t('discover.title')}
+        </Button>
       </div>
-      <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @3xl:grid-cols-3">
-        {apps.map((app) => {
-          const bot = bots.find((b) => b.id === app.botId);
-          return (
-            <div
-              key={app.id}
-              className="group flex items-center gap-3 rounded-2xl border bg-card/50 p-2 pe-1 transition-colors hover:bg-accent/60"
-            >
-              <button
-                type="button"
-                className="flex min-w-0 flex-1 items-center gap-3 text-start"
-                onClick={() => onOpen(app.id)}
-              >
-                <AppMark name={app.name} color={bot?.color} className="size-11" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{app.name}</span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {bot ? t('pageApp.by', { bot: bot.name }) : ''}
-                    {installs?.has(app.id) && (
-                      <>
-                        {bot ? ' · ' : ''}
-                        {t('pageApp.installed')}
-                      </>
-                    )}
-                  </span>
-                </span>
-              </button>
-              <AppMenu app={app} installs={installs} onRename={() => setRenaming(app)} />
-            </div>
-          );
-        })}
+      <p className="px-5 pb-4 text-sm text-muted-foreground sm:px-8 sm:ps-[4.25rem]">
+        {t('pageApp.sectionHint')}
+      </p>
+      <div className="scroll-thin relative flex-1 overflow-y-auto px-5 pb-8 sm:px-8">
+        {isPending ? (
+          <div className="flex justify-center py-16">
+            <Loader2 className="size-5 animate-spin text-muted-foreground" />
+          </div>
+        ) : apps.length === 0 ? (
+          <div className="mx-auto mt-10 flex max-w-md flex-col items-center gap-3 rounded-2xl border border-dashed p-8 text-center">
+            <AppWindow className="size-8 text-muted-foreground" />
+            <h2 className="text-base font-semibold">{t('pageApp.emptyTitle')}</h2>
+            <p className="text-sm text-muted-foreground">{t('pageApp.empty')}</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @3xl:grid-cols-3">
+            {apps.map((app) => {
+              const bot = bots.find((b) => b.id === app.botId);
+              return (
+                <div
+                  key={app.id}
+                  className="group flex items-center gap-3 rounded-2xl border bg-card/50 p-2 pe-1 transition-colors hover:bg-accent/60"
+                >
+                  <button
+                    type="button"
+                    className="flex min-w-0 flex-1 items-center gap-3 text-start"
+                    onClick={() => onOpen(app.id)}
+                  >
+                    <AppMark name={app.name} color={bot?.color} className="size-11" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{app.name}</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {bot ? t('pageApp.by', { bot: bot.name }) : ''}
+                        {installs?.has(app.id) && (
+                          <>
+                            {bot ? ' · ' : ''}
+                            {t('pageApp.installed')}
+                          </>
+                        )}
+                      </span>
+                    </span>
+                  </button>
+                  <AppMenu app={app} installs={installs} onRename={() => setRenaming(app)} />
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
       <RenameDialog
         app={renaming}

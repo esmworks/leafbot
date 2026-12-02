@@ -22,7 +22,6 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
-  ChevronLeft,
   ChevronRight,
   Copy,
   ExternalLink,
@@ -50,7 +49,6 @@ import { api } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
 import { useBots, useConnections, useManagesServer } from '@/lib/queries';
 import { MailForm, MailSettingsPanel } from './MailAccount';
-import { PageAppView, SavedApps } from './PageApps';
 import { TeamChoice } from './VaultTab';
 import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
@@ -164,10 +162,10 @@ export function useToggleBot() {
 }
 
 /**
- * The apps page: services to connect, the connections made, and each one's tools and bots. It
- * covers the main area while open; what was there stays as it was under it.
+ * The connections part of discover: services to connect, the connections made, and each one's
+ * tools and bots.
  */
-export function AppsPage() {
+export function ConnectionsView() {
   const t = useT();
   const apps = useUi((s) => s.apps);
   const openApps = useUi((s) => s.openApps);
@@ -176,84 +174,55 @@ export function AppsPage() {
   const view: View =
     chosen.kind === 'browse' && apps?.connectionId ? { kind: 'connection', id: apps.connectionId } : chosen;
   const back = () => {
-    if (apps?.connectionId) openApps({ botId: apps.botId });
+    if (apps?.connectionId) openApps({ botId: apps.botId, tab: 'connections', fromApps: apps.fromApps });
     setView({ kind: 'browse' });
   };
-  // A page saved as an app fills the area; back is the apps page it was opened from, or the chat.
-  if (apps?.pageAppId)
-    return (
-      <PageAppView
-        key={apps.pageAppId}
-        id={apps.pageAppId}
-        onBack={() => openApps(apps.fromApps ? { botId: apps.botId } : null)}
-      />
-    );
   return (
-    // The whole main area: the lists of apps take as many columns as its width holds.
-    <section className="@container flex min-h-0 min-w-0 flex-1">
-      <div className="flex min-h-0 w-full flex-col">
-        {view.kind === 'browse' && (
-          <Browse
-            onView={setView}
-            onClose={() => openApps(null)}
-            onOpenApp={(id) => openApps({ botId: apps?.botId ?? null, pageAppId: id, fromApps: true })}
-            initialQuery={catalogEntry(apps?.catalogId)?.name ?? ''}
+    <>
+      {view.kind === 'browse' && (
+        <Browse onView={setView} initialQuery={catalogEntry(apps?.catalogId)?.name ?? ''} />
+      )}
+      {view.kind === 'setup' && (
+        <Setup
+          entry={view.entry}
+          sibling={view.sibling}
+          onBack={() =>
+            setView(view.sibling ? { kind: 'connection', id: view.sibling.id } : { kind: 'browse' })
+          }
+          onDone={(id, signInUrl) => setView({ kind: 'connection', id, signInUrl })}
+        />
+      )}
+      {view.kind === 'mail' && (
+        <>
+          <Header
+            onBack={() => setView({ kind: 'browse' })}
+            logo={null}
+            title={t('apps.mail.title')}
+            sub={t('apps.mail.subtitle')}
           />
-        )}
-        {view.kind === 'setup' && (
-          <Setup
-            entry={view.entry}
-            sibling={view.sibling}
-            onBack={() =>
-              setView(view.sibling ? { kind: 'connection', id: view.sibling.id } : { kind: 'browse' })
-            }
-            onDone={(id, signInUrl) => setView({ kind: 'connection', id, signInUrl })}
-          />
-        )}
-        {view.kind === 'mail' && (
-          <>
-            <Header
-              onBack={() => setView({ kind: 'browse' })}
-              logo={null}
-              title={t('apps.mail.title')}
-              sub={t('apps.mail.subtitle')}
+          <div className="scroll-thin relative flex-1 overflow-y-auto px-5 sm:px-8 py-6">
+            <MailForm
+              onCancel={() => setView({ kind: 'browse' })}
+              onSaved={(c) => setView({ kind: 'connection', id: c.id })}
             />
-            <div className="scroll-thin relative flex-1 overflow-y-auto px-5 sm:px-8 py-6">
-              <MailForm
-                onCancel={() => setView({ kind: 'browse' })}
-                onSaved={(c) => setView({ kind: 'connection', id: c.id })}
-              />
-            </div>
-          </>
-        )}
-        {view.kind === 'connection' && (
-          <Detail
-            id={view.id}
-            signInUrl={view.signInUrl}
-            onBack={back}
-            onSignIn={(url) => setView({ kind: 'connection', id: view.id, signInUrl: url })}
-            onOpen={(id) => setView({ kind: 'connection', id })}
-            onAddAccount={(entry, sibling) => setView({ kind: 'setup', entry, sibling })}
-          />
-        )}
-      </div>
-    </section>
+          </div>
+        </>
+      )}
+      {view.kind === 'connection' && (
+        <Detail
+          id={view.id}
+          signInUrl={view.signInUrl}
+          onBack={back}
+          onSignIn={(url) => setView({ kind: 'connection', id: view.id, signInUrl: url })}
+          onOpen={(id) => setView({ kind: 'connection', id })}
+          onAddAccount={(entry, sibling) => setView({ kind: 'setup', entry, sibling })}
+        />
+      )}
+    </>
   );
 }
 
-function Browse({
-  onView,
-  onClose,
-  onOpenApp,
-  initialQuery = '',
-}: {
-  onView(v: View): void;
-  /** Leaves the apps page for what was under it. */
-  onClose(): void;
-  /** Opens a page saved as an app. */
-  onOpenApp(id: string): void;
-  initialQuery?: string;
-}) {
+function Browse({ onView, initialQuery = '' }: { onView(v: View): void; initialQuery?: string }) {
   const t = useT();
   const { data: connections = [] } = useConnections();
   const [query, setQuery] = useState(initialQuery);
@@ -316,7 +285,11 @@ function Browse({
     ? [{ title: t('apps.results'), entries: searchCatalog(q, label) }]
     : filter === 'all'
       ? [
-          { title: t('apps.featured'), entries: CONNECTION_CATALOG.filter((e) => e.featured) },
+          // Suggestions are what is not connected yet; what is shows under the connections above.
+          {
+            title: t('apps.featured'),
+            entries: CONNECTION_CATALOG.filter((e) => e.featured && !accountsOf(e).length),
+          },
           ...CATALOG_CATEGORIES.map((c) => ({
             title: label(c),
             entries: CONNECTION_CATALOG.filter((e) => e.category === c),
@@ -341,21 +314,15 @@ function Browse({
 
   return (
     <>
-      <div className="window-drag flex items-center gap-2 px-3 pt-3 pb-4 sm:px-6">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="shrink-0 rounded-full"
-          onClick={onClose}
-          aria-label={t('common.back')}
-        >
-          <ChevronLeft className="size-5 rtl:-scale-x-100" />
-        </Button>
-        <h1 className="text-xl font-semibold">{t('apps.title')}</h1>
+      <div className="window-drag flex items-start gap-2 px-5 pt-4 pb-4 sm:px-8 @3xl:pt-6">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-xl font-semibold">{t('discover.connections')}</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">{t('apps.subtitle')}</p>
+        </div>
         {connectedCount > 0 && (
           <button
             onClick={() => setFilter('connected')}
-            className="ms-auto flex items-center gap-2 rounded-full px-2 py-1 text-sm text-muted-foreground hover:bg-accent"
+            className="flex shrink-0 items-center gap-2 rounded-full px-2 py-1 text-sm text-muted-foreground hover:bg-accent"
           >
             <span className="flex -space-x-2">
               {services.slice(0, 4).map((s) => (
@@ -367,9 +334,9 @@ function Browse({
           </button>
         )}
       </div>
-      <p className="sr-only">{t('apps.subtitle')}</p>
-      <div className="flex gap-2 px-5 sm:px-8">
-        <div className="relative flex-1">
+      {/* Narrow, the search takes the whole row and the buttons go under it. */}
+      <div className="flex flex-wrap gap-2 px-5 sm:px-8">
+        <div className="relative min-w-0 flex-1 basis-full @lg:basis-0">
           <Search className="pointer-events-none absolute top-1/2 start-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={query}
@@ -410,7 +377,6 @@ function Browse({
         </div>
       )}
       <div className="scroll-thin relative flex-1 overflow-y-auto px-5 sm:px-8 pt-2 pb-8">
-        {!q && filter === 'all' && <SavedApps onOpen={onOpenApp} />}
         {shownServices.length > 0 && (
           <Section title={t('apps.yours')}>
             {shownServices.map((s) => {

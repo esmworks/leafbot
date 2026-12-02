@@ -808,8 +808,10 @@ export const en: Catalog<MessageKey> = {
   'pageApp.saveHint': 'Keeps this page among your apps, to open on its own without the chat',
   'pageApp.saved': 'App · Open',
   'pageApp.savedToast': '{name} saved to your apps',
-  'pageApp.section': 'Saved apps',
   'pageApp.sectionHint': 'Pages your bots made, opened on their own without the chat.',
+  'pageApp.emptyTitle': 'No saved apps yet',
+  'pageApp.empty':
+    'Ask one of your bots for a small app, for example: “Make an app where I enter payments received and see the month’s total.” Then press “Save as app” on the page it shows in the chat.',
   'pageApp.open': 'Open',
   'pageApp.openWindow': 'Open in a window',
   'pageApp.install': 'Install on this computer',
@@ -3868,6 +3870,15 @@ export const en: Catalog<MessageKey> = {
     'No AI is connected yet. The bots are created but cannot answer until you connect one under Settings → Connection.',
   'onboarding.noAiMember':
     'No AI is connected to this server yet. The bots are created but cannot answer until whoever looks after the server connects one.',
+  'discover.title': 'Discover',
+  'discover.connections': 'Connections',
+  'discover.bots': 'Starter bots',
+  'discover.botsHint':
+    'Bots ready to start from. Each opens with its form filled in, so you can change it before you make it.',
+  'discover.skills': 'Skills',
+  'discover.create': 'Create',
+  'discover.openChat': 'Open chat',
+  'discover.botHave': 'Among your bots',
   'apps.open': 'Apps',
   'apps.title': 'Connect apps',
   'apps.subtitle': 'Connect services and MCP servers your bots can use.',

@@ -126,6 +126,8 @@ function SidebarPanel({
   const openBotPage = useUi((s) => s.openBotPage);
   const openApps = useUi((s) => s.openApps);
   const boardOpen = useUi((s) => s.boardOpen);
+  // The apps page or a saved app opened from it; discover is not the apps page.
+  const appsOpen = useUi((s) => s.apps?.tab === 'apps' || (!!s.apps?.pageAppId && !!s.apps.fromApps));
   const connection = useUi((s) => s.connection);
   // While a bot is dragged, empty sections show up so it can be dropped into them.
   const dragging = !!useBotDrag().drag;
@@ -273,7 +275,7 @@ function SidebarPanel({
           </RoundButton>
           <RoundButton
             label={t('apps.open')}
-            onClick={() => openApps({ botId: null })}
+            onClick={() => openApps({ botId: null, tab: 'apps' })}
             variant="ghost"
             side="right"
           >
@@ -455,7 +457,11 @@ function SidebarPanel({
           <NavTile label={t('dashboards.title')} onClick={() => useUi.getState().setDashboardsOpen(true)}>
             <ChartColumnBig />
           </NavTile>
-          <NavTile label={t('apps.open')} onClick={() => openApps({ botId: null })}>
+          <NavTile
+            label={t('apps.open')}
+            active={appsOpen}
+            onClick={() => openApps({ botId: null, tab: 'apps' })}
+          >
             <LayoutGrid />
           </NavTile>
         </div>

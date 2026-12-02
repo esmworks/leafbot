@@ -774,8 +774,10 @@ export const tr = {
   'pageApp.saveHint': 'Bu sayfayı uygulamalarının arasında tutar; sohbeti açmadan kendi başına açılır',
   'pageApp.saved': 'Uygulama · Aç',
   'pageApp.savedToast': '{name} uygulamalarına kaydedildi',
-  'pageApp.section': 'Kaydedilen uygulamalar',
   'pageApp.sectionHint': 'Botlarının yaptığı sayfalar; sohbeti açmadan kendi başlarına açılırlar.',
+  'pageApp.emptyTitle': 'Henüz kaydedilen uygulama yok',
+  'pageApp.empty':
+    'Botlarından birine küçük bir uygulama yapmasını söyle, örneğin: “Tahsilatları girdiğim, ayın toplamını gösteren bir uygulama yap.” Sohbette gösterdiği sayfada “Uygulama olarak kaydet”e bas.',
   'pageApp.open': 'Aç',
   'pageApp.openWindow': 'Ayrı pencerede aç',
   'pageApp.install': 'Bu bilgisayara yükle',
@@ -3817,6 +3819,15 @@ export const tr = {
     'Henüz bir yapay zekâ bağlı değil. Botlar oluşturulur ama Ayarlar → Bağlantı bölümünden bağlayana kadar cevap veremez.',
   'onboarding.noAiMember':
     'Bu sunucuya henüz bir yapay zekâ bağlı değil. Botlar oluşturulur ama sunucuyu yöneten kişi bir tane bağlayana kadar cevap veremez.',
+  'discover.title': 'Keşfet',
+  'discover.connections': 'Bağlantılar',
+  'discover.bots': 'Hazır botlar',
+  'discover.botsHint':
+    'Başlamaya hazır botlar. Her biri dolu bir formla açılır; oluşturmadan önce değiştirebilirsin.',
+  'discover.skills': 'Beceriler',
+  'discover.create': 'Oluştur',
+  'discover.openChat': 'Sohbeti aç',
+  'discover.botHave': 'Botlarında var',
   'apps.open': 'Uygulamalar',
   'apps.title': 'Uygulamaları bağla',
   'apps.subtitle': 'Botların kullanabileceği servisleri ve MCP sunucularını bağlayın.',

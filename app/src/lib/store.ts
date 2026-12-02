@@ -23,7 +23,6 @@ export type SettingsTab =
   | 'memory'
   | 'services'
   | 'routines'
-  | 'skills'
   | 'groups'
   | 'import'
   | 'usage'
@@ -68,6 +67,9 @@ export function sidebarWidthFor(dragged: number): number {
   return Math.round(Math.min(SIDEBAR.max, Math.max(SIDEBAR.min, dragged)));
 }
 
+/** The saved apps, or one part of discover: connections, starter bots, skills. */
+export type AppsTab = 'apps' | 'connections' | 'bots' | 'skills';
+
 export type Stream = LiveStream;
 
 /** The fields a new bot's form opens with besides the defaults. */
@@ -76,6 +78,9 @@ export interface BotPreset {
   description?: string;
   instructions?: string;
   projectDir?: string;
+  /** A starter bot's look. */
+  avatar?: string;
+  color?: string;
 }
 
 /** One piece of a streaming reply, as the socket brings it. */
@@ -146,13 +151,17 @@ export interface UiState {
    */
   pendingDraft: { threadId: string; text: string } | null;
   /**
-   * The apps (connections) page, over whatever the main area shows, which stays as it was under it.
-   * `botId` is the bot it was opened for, whose switch a new connection turns on; `catalogId` opens
-   * it on one service of the catalog, `connectionId` on one connection, `pageAppId` on a page
-   * saved as an app (`fromApps`: opened from the apps page, which its back button returns to).
+   * The apps page or the discover page, over whatever the main area shows, which stays as it was
+   * under it. `tab` says which: the pages saved as apps (`apps`), or one part of discover, where
+   * bots get more to work with (connections, which it opens on when not said, starter bots,
+   * skills). `botId` is the bot it was opened for, whose switch a new connection turns on;
+   * `catalogId` opens it on one service of the catalog, `connectionId` on one connection,
+   * `pageAppId` on a page saved as an app (`fromApps`: opened from the apps page, which its back
+   * button returns to).
    */
   apps: {
     botId: string | null;
+    tab?: AppsTab;
     catalogId?: string;
     connectionId?: string;
     pageAppId?: string;

@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { toast } from 'sonner';
 import { Toaster } from '@/components/ui/sonner';
-import { AppsPage } from '@/features/Connections';
+import { AppsPage } from '@/features/Discover';
 import { ComputerDialog } from '@/features/Computer';
 import { Chat } from '@/features/Chat';
 import { RoomDialog, RoomView } from '@/features/Rooms';
