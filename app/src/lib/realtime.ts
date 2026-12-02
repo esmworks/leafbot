@@ -173,6 +173,12 @@ function refresh(qc: QueryClient, e: RefreshScope) {
       // Muted, or turned on again, on one of the person's devices.
       inv('summaries');
       break;
+    case 'pageApps':
+      // Saved by a bot, or saved, renamed or removed on another device of the person.
+      inv('page-apps');
+      inv('page-app');
+      inv('page-app-of');
+      break;
     case 'speech':
       // Voice, speed or language changed on another device, or by a bot in the chat: read aloud from now on as set.
       inv('speech-prefs');

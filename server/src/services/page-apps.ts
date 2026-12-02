@@ -84,7 +84,9 @@ export class PageAppService {
       .onConflictDoNothing()
       .returning();
     // Saved twice at once: the first one stands.
-    return row ? toApp(row) : (await this.find(userId, page.botId, page.path))!;
+    if (!row) return (await this.find(userId, page.botId, page.path))!;
+    this.changed(userId);
+    return toApp(row);
   }
 
   async rename(userId: string, id: string, name: string): Promise<PageApp | null> {
@@ -93,6 +95,7 @@ export class PageAppService {
       .set({ name })
       .where(and(eq(schema.pageApps.id, id), eq(schema.pageApps.userId, userId)))
       .returning();
+    if (row) this.changed(userId);
     return row ? toApp(row) : null;
   }
 
@@ -101,6 +104,15 @@ export class PageAppService {
       .delete(schema.pageApps)
       .where(and(eq(schema.pageApps.id, id), eq(schema.pageApps.userId, userId)))
       .returning({ id: schema.pageApps.id });
+    if (rows.length) this.changed(userId);
     return rows.length > 0;
+  }
+
+  /**
+   * Tells the person's open windows: a bot may save a page among their apps while they look at
+   * the list, and they may save, rename or remove one on another device.
+   */
+  private changed(userId: string) {
+    this.ctx.bus.refresh({ scope: 'pageApps', userId });
   }
 }
