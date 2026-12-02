@@ -156,4 +156,34 @@ describe('answering cards', () => {
     await t.services.turns.idle();
     expect(await pending()).toHaveLength(0);
   });
+  it('lets a member answer their own cards at once, never a card of a conversation they cannot see', async () => {
+    await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'chat', people: {} });
+    const ayse = await t.person('ayse');
+    const hers = (await ayse.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+    const r = await ayse.api('POST', `/api/threads/${hers.id}/messages`, {
+      clientId: 'c-ayse-1',
+      text: ask('make lint'),
+    });
+    expect(r.status).toBeLessThan(300);
+    await t.send(first.id, ask('make release'));
+    // The owner's list leaves out a member's own conversation, so the cards are read as stored.
+    const cards = await waitFor(async () => {
+      const r = await t.services.approvals.list({ status: 'pending' });
+      return r.length === 2 ? r : undefined;
+    });
+    const own = cards.find((c) => c.threadId === hers.id)!;
+    const other = cards.find((c) => c.threadId === first.id)!;
+    // The mail context of a card is behind the card's own rule, not the admin's.
+    expect((await ayse.api('GET', `/api/approvals/${own.id}/mail`)).status).toBe(200);
+    expect((await ayse.api('GET', `/api/approvals/${other.id}/mail`)).status).toBe(404);
+    const res = await ayse.api<ApprovalBatchResult>('POST', '/api/approvals-batch', {
+      ids: [own.id, other.id],
+      decision: 'allow',
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.answered).toEqual([own.id]);
+    expect(res.body.skipped).toEqual([{ id: other.id, reason: 'failed' }]);
+    await t.api('POST', `/api/approvals/${other.id}`, { decision: 'deny' });
+    await t.services.turns.idle();
+  });
 });

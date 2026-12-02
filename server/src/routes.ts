@@ -2530,7 +2530,13 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   // Several waiting cards, one decision; each is checked and kept as its own answer.
   app.post('/api/approvals-batch', async (req) => {
     const body = ApprovalBatch.parse(req.body);
-    return s.approvals.answerMany(body.ids, body.decision, me(req).userId);
+    const who = me(req);
+    return s.approvals.answerMany(body.ids, body.decision, who.userId, (threadId) =>
+      s.access.requireThread(who, threadId, false).then(
+        () => true,
+        () => false,
+      ),
+    );
   });
   app.post('/api/approvals/:id', async (req) =>
     s.approvals.answer(IdParams.parse(req.params).id, ApprovalDecision.parse(req.body), me(req).userId),

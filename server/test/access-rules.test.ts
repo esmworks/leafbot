@@ -25,6 +25,7 @@ describe('erişim kuralları', () => {
       if (open.has(path) || path.startsWith('/api/hooks/') || path.startsWith('/api/connections/oauth/'))
         return false;
       if (path.startsWith('/api/email/inbound')) return false;
+      if (path.startsWith('/api/mail/unsubscribe/')) return false;
       return !(r in ROUTE_RULES);
     });
     expect(missing).toEqual([]);

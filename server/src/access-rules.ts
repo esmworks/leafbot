@@ -224,6 +224,8 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'GET /api/bots/:id/library/zip': chat(),
   'GET /api/bots/:id/library/page': chat(),
   'GET /api/bots/:id/library/file': chat(),
+  'GET /api/bots/:id/library/stat': chat(),
+  'PUT /api/bots/:id/library/pin': chat(),
   'GET /api/bots/:id/library/share': edit(),
   'POST /api/bots/:id/library/share': edit(),
   'GET /api/page-shares': 'self',
@@ -385,6 +387,9 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'GET /api/approvals': 'self',
   'GET /api/approvals/:id': read('approval'),
   'POST /api/approvals/:id': read('approval'),
+  'GET /api/approvals/:id/mail': read('approval'),
+  // Each card is checked against the conversation it is in by the route itself.
+  'POST /api/approvals-batch': 'self',
   // The service keeps each person to the steps waiting for their second yes.
   'GET /api/approvals-second': 'self',
   'POST /api/approvals-second/:id': 'self',

@@ -1076,11 +1076,13 @@ export class ApprovalService {
     ids: string[],
     decision: 'allow' | 'deny',
     by: string | null,
+    /** Whether the person may see the conversation a card is in; one route carries many cards. */
+    mayOpen?: (threadId: string) => Promise<boolean>,
   ): Promise<ApprovalBatchResult> {
     const result: ApprovalBatchResult = { answered: [], skipped: [] };
     for (const id of new Set(ids)) {
       const card = await this.get(id).catch(() => null);
-      if (!card || card.status !== 'pending') {
+      if (!card || card.status !== 'pending' || (mayOpen && !(await mayOpen(card.threadId)))) {
         result.skipped.push({ id, reason: 'failed' });
         continue;
       }
