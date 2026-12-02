@@ -435,7 +435,8 @@ export class RoutineSuggestionService {
       const text = r.text.trim();
       const props = r.props as Record<string, unknown>;
       if (text.length < MIN_CHARS || text.length > MAX_CHARS) continue;
-      if (props.outside || props.viaApi || props.routineRunId) continue;
+      // Words a page sent are the page's, however often the person lets it send them.
+      if (props.outside || props.viaApi || props.routineRunId || props.fromPage) continue;
       if ((r.source && r.source !== 'user') || r.guest) continue;
       if (!chatApp.has(r.threadId))
         chatApp.set(r.threadId, !!(await this.services.whatsapp.contactOf(r.threadId)));
