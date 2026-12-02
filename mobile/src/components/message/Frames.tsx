@@ -13,7 +13,7 @@ import { locale, t } from '@/i18n';
 import { serverFetch } from '@/lib/connection';
 import { nav } from '@/lib/nav';
 import { usePageBridge } from '@/lib/pageBridge';
-import { inlineKit } from '@/lib/pageKit';
+import { asHosted, inlineKit } from '@/lib/pageKit';
 import { usePageAppOf } from '@/lib/queries';
 import { useApi } from '@/lib/server';
 import { useColors, useIsDark } from '@/lib/theme';
@@ -120,12 +120,15 @@ export function LiveFrame({
     readText(src, ctrl.signal)
       // A kit file is read once for every page and kept, so it is read without this page's signal.
       .then((text) => inlineKit(text, (path) => readText(path)))
+      // In the page itself rather than injected by the web view, which may run it too late on
+      // Android: the page's helper looks for its parent once, as it starts.
+      .then((text) => (hosted ? asHosted(text, HOSTED_BRIDGE) : text))
       .then((text) => {
         if (!ctrl.signal.aborted) setAnswer({ src, html: text });
       })
       .catch(() => !ctrl.signal.aborted && setAnswer({ src, html: null }));
     return () => ctrl.abort();
-  }, [src]);
+  }, [src, hosted]);
   const handlers = useRef({ onRequest, onNotify });
   useEffect(() => {
     handlers.current = { onRequest, onNotify };
@@ -198,7 +201,7 @@ export function LiveFrame({
           ref={view}
           source={{ html }}
           originWhitelist={['about:*']}
-          injectedJavaScriptBeforeContentLoaded={hosted ? HOSTED_BRIDGE : BRIDGE}
+          injectedJavaScriptBeforeContentLoaded={hosted ? undefined : BRIDGE}
           onMessage={onMessage}
           scrollEnabled={!!fill}
           nestedScrollEnabled

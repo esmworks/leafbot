@@ -386,6 +386,7 @@ function refresh(origin: string, e: RefreshScope, inv: (...key: unknown[]) => vo
       // An app saved, renamed or removed, here or on another device.
       inv('page-apps', origin);
       inv('page-app', origin);
+      inv('page-app-of', origin);
       break;
     case 'routines':
       inv('routines', origin);

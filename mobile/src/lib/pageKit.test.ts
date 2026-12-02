@@ -1,8 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { forgetKitFiles, inlineKit } from './pageKit';
+import { asHosted, forgetKitFiles, inlineKit } from './pageKit';
 
 const page = (...files: string[]) =>
   `<head>${files.map((f) => `<script src="/page-kit/abc123/${f}"></script>`).join('')}</head><body><script>run()</script></body>`;
+
+describe('asHosted', () => {
+  const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'">';
+
+  it('runs the script first, after the doctype and the policy, and gives the page the phone width', () => {
+    expect(asHosted(`<!DOCTYPE html>${csp}<script>page()</script>`, 'host()')).toBe(
+      `<!DOCTYPE html>${csp}<meta name="viewport" content="width=device-width,initial-scale=1"><script>host()</script><script>page()</script>`,
+    );
+  });
+
+  it('keeps a viewport the page names, and works on a page with no doctype', () => {
+    const page = '<meta name="viewport" content="width=500"><p>hi</p>';
+    expect(asHosted(page, 'host()')).toBe(`<script>host()</script>${page}`);
+  });
+});
 
 describe('inlineKit', () => {
   beforeEach(forgetKitFiles);

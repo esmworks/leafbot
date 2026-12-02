@@ -38,6 +38,21 @@ export async function inlineKit(html: string, read: (path: string) => Promise<st
   );
 }
 
+/** The doctype and the policy the server's frame document starts with, which stay first. */
+const DOCUMENT_HEAD = /^(\s*<!doctype[^>]*>)?(\s*<meta http-equiv="Content-Security-Policy"[^>]*>)?/i;
+
+/** Lays a page out to the phone's width, for a page that does not say how itself. */
+const VIEWPORT = '<meta name="viewport" content="width=device-width,initial-scale=1">';
+
+/**
+ * The page with `script` as the first thing that runs in it, before the page's own scripts read
+ * what it sets up; a page that names no viewport gets the phone's width.
+ */
+export function asHosted(html: string, script: string): string {
+  const viewport = /<meta[^>]+name=["']?viewport/i.test(html) ? '' : VIEWPORT;
+  return html.replace(DOCUMENT_HEAD, (head) => `${head}${viewport}<script>${scriptText(script)}</script>`);
+}
+
 /** For tests: forgets the kit files read so far. */
 export function forgetKitFiles() {
   kitFiles.clear();
