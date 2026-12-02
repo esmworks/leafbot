@@ -55,6 +55,22 @@ describe('çevirmen', () => {
     expect(de('onlyTr')).toBe('yalnız Türkçe');
   });
 
+  it('Intl.PluralRules olmayan motorda (telefonun iOS motoru) çökmez, biri tekil sayar', () => {
+    const real = Intl.PluralRules;
+    // Daha önce kurala bakılmamış bir dil: kurallar dil başına bir kez kurulur.
+    Object.defineProperty(Intl, 'PluralRules', { value: undefined, configurable: true, writable: true });
+    try {
+      const id = createTranslator<string>(
+        { ...catalogs, id: { files: { one: '{count} berkas', other: '{count} berkas-berkas' } } },
+        'id',
+      );
+      expect(id('files', { count: 1 })).toBe('1 berkas');
+      expect(id('files', { count: 4 })).toBe('4 berkas-berkas');
+    } finally {
+      Object.defineProperty(Intl, 'PluralRules', { value: real, configurable: true, writable: true });
+    }
+  });
+
   it('nesnenin yerleşik üyelerini çeviri sanmaz', () => {
     const en = createTranslator<string>(catalogs, 'en');
     expect(en('constructor')).toBe('constructor');

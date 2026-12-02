@@ -22,7 +22,7 @@ function initials(name: string): string {
 
 /**
  * The person and the server the phone has open, with the connection dot, and the buttons for
- * Today, Dashboards, Apps and Settings. The person opens a menu of the account's servers, to move
+ * Today, Dashboards, Apps (the pages saved as apps) and Settings. The person opens a menu of the account's servers, to move
  * the phone to another, with the profile and the connection settings under them.
  */
 export function BottomBar() {
@@ -89,7 +89,7 @@ export function BottomBar() {
       <IconButton label={t('dashboards.title')} onPress={() => nav.dashboards()}>
         <MaterialCommunityIcons name="view-dashboard-outline" size={20} color={c.foreground} />
       </IconButton>
-      <IconButton label={t('apps.open')} onPress={() => nav.apps()}>
+      <IconButton label={t('apps.open')} onPress={() => nav.pageApps()}>
         <MaterialCommunityIcons name="widgets-outline" size={20} color={c.foreground} />
       </IconButton>
       <IconButton label={t('settings.title')} onPress={() => nav.settings()} filled>

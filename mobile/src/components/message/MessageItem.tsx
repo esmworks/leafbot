@@ -752,6 +752,7 @@ function AssistantRow({
             name={page.name}
             title={m.text}
             height={page.height}
+            threadId={m.threadId}
           />
         ) : (
           <AssistantCard text={m.text} partial={!!m.props.partial} raw={raw} find={find} />
