@@ -35,6 +35,7 @@ import { screenBotOf } from '@/lib/screen';
 import { useSpeechPrefs } from '@/lib/speech';
 import { openSetupBot } from '@/lib/setupBot';
 import { takeLinkedThread } from '@/lib/threadLink';
+import { takeLinkedBot } from '@/lib/botWindow';
 import { desktop } from '@/lib/desktop';
 import { useLayout } from '@/lib/layout';
 import { chatsToPrefetch, prefetchChats } from '@/lib/prefetchChats';
@@ -315,6 +316,11 @@ function Workspace() {
     const linked = takeLinkedThread();
     if (linked) openLinkedThread(linked, t);
   }, [t]);
+  // …?bot=<id>: a bot's chat in a window or tab of its own.
+  useEffect(() => {
+    const linked = takeLinkedBot();
+    if (linked) useUi.getState().openChat(linked);
+  }, []);
   // In the desktop app, a `leafbot://` link opened from outside: now, and whenever one arrives.
   useEffect(() => {
     const take = () =>

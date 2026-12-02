@@ -20,6 +20,11 @@ interface DesktopBridge {
   onOpenSettings?(fn: () => void): () => void;
   /** The chat a `leafbot://` link asked to open, once. Missing in older shells. */
   takeLink?(): Promise<{ kind: 'thread' | 'bot' | 'room' | 'app' | 'setup'; id: string } | null>;
+  /**
+   * Opens a bot's chat in a window of its own; false where the shell cannot (the page of another
+   * server than this computer's own). Missing in older shells.
+   */
+  openBot?(id: string): Promise<boolean>;
   /** Opens a saved app in a window of its own. Missing in older shells. */
   openApp?(id: string): Promise<void>;
   /**

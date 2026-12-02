@@ -2551,6 +2551,9 @@ export const en: Catalog<MessageKey> = {
   'bot.manager': 'Manager bot',
   'bot.managerHint':
     'Can write to every bot and create and edit bots. Still asks you before loosening permissions.',
+  'bot.newWindow': 'Open in new window',
+  'bot.newWindowHere':
+    "This computer's own server can open a bot in its own window; another server's bots open in this window.",
   'bot.archive': 'Archive',
   'bot.spendLimits': 'Spending limit',
   'bot.spendLimitsHint':

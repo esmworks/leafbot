@@ -50,6 +50,7 @@ import {
   UsersRound,
   X,
   SmilePlus,
+  SquareArrowOutUpRight,
   Phone,
   PhoneOff,
 } from 'lucide-react';
@@ -110,6 +111,7 @@ import { continueList } from '@/lib/listContinue';
 import { keyAction, useSendKey } from '@/lib/sendKey';
 import { pickSkill, skillQuery } from '@/lib/skillTag';
 import { goalCommand, slashMatches, slashQuery, type SlashCommand } from '@/lib/slash';
+import { useOpenInOwnWindow } from '@/lib/botWindow';
 import { arrowAt, emojiQuery, pickEmoji } from '@/lib/composeText';
 import { loadEmojis, noteRecentEmoji, searchEmojis, type Emoji } from '@/lib/emoji';
 import { editAsTyped } from '@/lib/undoableEdit';
@@ -435,6 +437,7 @@ function Header({
   const setFindOpen = useUi((s) => s.setFindOpen);
   const [logOpen, setLogOpen] = useState(false);
   const qc = useQueryClient();
+  const openInOwnWindow = useOpenInOwnWindow();
   const create = useMutation({
     mutationFn: () => api.newThread(bot.id),
     onSuccess: (created) => {
@@ -555,6 +558,9 @@ function Header({
           <DropdownMenuContent align="center" className="w-72 max-w-[calc(100vw-2rem)] rounded-2xl">
             <DropdownMenuItem onClick={() => create.mutate()}>
               <MessageSquarePlus /> {t('chat.newThread')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void openInOwnWindow(bot.id)}>
+              <SquareArrowOutUpRight /> {t('bot.newWindow')}
             </DropdownMenuItem>
             {thread && (
               <DropdownMenuItem onClick={() => void exportConversation(thread.id)}>

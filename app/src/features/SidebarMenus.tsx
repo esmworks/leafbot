@@ -15,6 +15,7 @@ import {
   PinOff,
   Plus,
   Settings2,
+  SquareArrowOutUpRight,
   Trash2,
   MessageSquarePlus,
   MessagesSquare,
@@ -42,6 +43,7 @@ import { Input } from '@/components/ui/input';
 import { useMoveBot } from '@/features/botDrag';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
+import { useOpenInOwnWindow } from '@/lib/botWindow';
 import { moveTo, PINNED, UNGROUPED } from '@/lib/botLayout';
 import { usePauseActions } from '@/lib/paused';
 import { isMine, isSpace, placesFor } from '@/lib/places';
@@ -72,6 +74,7 @@ export function BotMenu({ bot, children }: { bot: Bot; children: React.ReactElem
   const unread = useSeen((s) => isUnread({ botId: bot.id, repliedAt }, s.seen));
   const [naming, setNaming] = useState<Naming>(null);
   const dialogNext = useRef(false);
+  const openInOwnWindow = useOpenInOwnWindow();
   const refreshBots = () => qc.invalidateQueries({ queryKey: ['bots'] });
   const fail = (e: Error) => toast.error(e.message);
   const newThread = () =>
@@ -238,6 +241,9 @@ export function BotMenu({ bot, children }: { bot: Bot; children: React.ReactElem
               </ContextMenuSubContent>
             </ContextMenuSub>
           )}
+          <ContextMenuItem onSelect={() => void openInOwnWindow(bot.id)}>
+            <SquareArrowOutUpRight /> {t('bot.newWindow')}
+          </ContextMenuItem>
           <ContextMenuItem
             onSelect={() => {
               dialogNext.current = true;

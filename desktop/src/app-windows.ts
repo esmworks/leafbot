@@ -16,6 +16,16 @@ export function appWindowUrl(origin: string, id: string): string {
   return url.toString();
 }
 
+/** The page a bot's own window shows: the server's page opened on that bot's chat (`?bot=<id>`). */
+export function botWindowUrl(origin: string, id: string): string {
+  const url = new URL(origin);
+  url.searchParams.set('bot', id);
+  return url.toString();
+}
+
+/** What a bot's id is made of; anything else is not opened. */
+export const isBotId = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{1,64}$/.test(v);
+
 const fits = (n: unknown, min: number) =>
   typeof n === 'number' && Number.isFinite(n) && n >= min && n <= 10_000;
 

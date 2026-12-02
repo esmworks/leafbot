@@ -142,6 +142,8 @@ const bridge = {
     ipcRenderer.on('leafbot:open-link', listener);
     return () => ipcRenderer.removeListener('leafbot:open-link', listener);
   },
+  /** Opens a bot's chat in a window of its own; false where that is not possible (another server's page). */
+  openBot: (id: string): Promise<boolean> => ipcRenderer.invoke('leafbot:open-bot', id),
   /** Opens a saved app in a window of its own. */
   openApp: (id: string): Promise<void> => ipcRenderer.invoke('leafbot:open-app', id),
   /** The saved apps installed on this computer; null where launchers cannot be made here. */

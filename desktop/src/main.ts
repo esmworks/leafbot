@@ -53,7 +53,7 @@ import {
   type DesktopConfig,
 } from './desktop-config';
 import { canInstall, createInstaller, isAppId, type InstallEnv, type Installer } from './app-install';
-import { appWindowUrl, readAppWindowSize, writeAppWindowSize } from './app-windows';
+import { appWindowUrl, botWindowUrl, isBotId, readAppWindowSize, writeAppWindowSize } from './app-windows';
 import { BotCursor, cursorSupported, handleAimMessage } from './bot-cursor';
 import { windowCursorView } from './bot-cursor-window';
 import { createCrashGuard, isCrash } from './crash-guard';
@@ -1145,9 +1145,12 @@ function openLaunchedApp(id: string) {
   else showWindow();
 }
 
-/** Opens a saved app in a window of its own, or brings its window forward. */
-function openAppWindow(id: string, at: string) {
-  const key = `${at}#${id}`;
+/**
+ * Opens a saved app, or a bot's chat (`kind` 'bot'), in a window of its own, or brings its window
+ * forward. Both are pages of the server at `at`, with the same bridge and the same limits.
+ */
+function openAppWindow(id: string, at: string, kind: 'app' | 'bot' = 'app') {
+  const key = kind === 'bot' ? `${at}#bot:${id}` : `${at}#${id}`;
   const open = appWindows.get(key);
   if (open && !open.isDestroyed()) {
     if (open.isMinimized()) open.restore();
@@ -1155,7 +1158,7 @@ function openAppWindow(id: string, at: string) {
     open.focus();
     return;
   }
-  const size = readAppWindowSize(userData, id);
+  const size = readAppWindowSize(userData, kind === 'bot' ? `bot:${id}` : id);
   const appWin = new BrowserWindow({
     ...size,
     minWidth: 360,
@@ -1177,13 +1180,13 @@ function openAppWindow(id: string, at: string) {
   appWin.on('close', () => {
     if (!appWin.isMaximized() && !appWin.isFullScreen()) {
       const [width, height] = appWin.getSize();
-      writeAppWindowSize(userData, id, { width: width!, height: height! });
+      writeAppWindowSize(userData, kind === 'bot' ? `bot:${id}` : id, { width: width!, height: height! });
     }
   });
   appWin.on('closed', () => {
     if (appWindows.get(key) === appWin) appWindows.delete(key);
   });
-  void appWin.loadURL(appWindowUrl(at, id));
+  void appWin.loadURL(kind === 'bot' ? botWindowUrl(at, id) : appWindowUrl(at, id));
 }
 
 /** Closes the saved apps' windows, all of them or those of every server but `except`. */
@@ -1578,6 +1581,13 @@ function registerIpc() {
   // from this computer's own server's page, whose apps they open.
   ipcMain.handle('leafbot:open-app', (e, id: unknown) => {
     if ((fromLocalPage(e) || fromBotsLocal(e)) && localOrigin && isAppId(id)) openAppWindow(id, localOrigin);
+  });
+  // A bot's chat in a window of its own: only for this computer's own server, whose page this
+  // app can open on its own; false for any other, so the page can say so.
+  ipcMain.handle('leafbot:open-bot', (e, id: unknown) => {
+    if (!(fromLocalPage(e) || fromBotsLocal(e)) || !localOrigin || !isBotId(id)) return false;
+    openAppWindow(id, localOrigin, 'bot');
+    return true;
   });
   ipcMain.handle('leafbot:app-installs', (e) =>
     fromLocalPage(e) || fromBotsLocal(e) ? (appInstaller()?.installed() ?? null) : null,

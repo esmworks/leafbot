@@ -17,6 +17,8 @@ const bridge = {
   /** The chat a `leafbot://` link asked to open, once; null when there is none. */
   takeLink: (): Promise<{ kind: 'thread' | 'bot' | 'room' | 'app' | 'setup'; id: string } | null> =>
     ipcRenderer.invoke('leafbot:take-link'),
+  /** Opens a bot's chat in a window of its own; false where that is not possible (another server's page). */
+  openBot: (id: string): Promise<boolean> => ipcRenderer.invoke('leafbot:open-bot', id),
   /** Opens a saved app in a window of its own. */
   openApp: (id: string): Promise<void> => ipcRenderer.invoke('leafbot:open-app', id),
   /** The saved apps installed on this computer; null where launchers cannot be made here. */

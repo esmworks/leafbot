@@ -2520,6 +2520,9 @@ export const tr = {
   'bot.manager': 'Yönetici bot',
   'bot.managerHint':
     'Bütün botlara yazabilir, bot oluşturup düzenleyebilir. İzin gevşetmek için yine size sorar.',
+  'bot.newWindow': 'Yeni pencerede aç',
+  'bot.newWindowHere':
+    'Bir botu kendi penceresinde yalnızca bu bilgisayarın kendi sunucusu açabilir; başka sunucuların botları bu pencerede açılır.',
   'bot.archive': 'Arşivle',
   'bot.spendLimits': 'Harcama sınırı',
   'bot.spendLimitsHint':
