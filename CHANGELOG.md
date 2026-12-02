@@ -3,6 +3,24 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## Unreleased
+
+### Added
+
+- A bot can be muted for its replies only ("Only when it needs me" under Mute, on the desktop, the web and the phone):
+  its replies and reports make no notification, its cards and failures still do. The choice follows the person to all
+  their devices. It is kept apart from a whole mute, so an older app keeps showing the bot's cards, and an app offers
+  it only on a server that keeps it.
+- A bot can report to a manager bot ("Reports to" in its settings, or `manager` in a manager's `bot_update`); a bot a
+  manager makes reports to it. With each message the manager hears which of its team wait on the person and since
+  when, without the cards' words, which it reads with `cards_waiting`. While such a bot is muted, its cards still
+  reach the person, under the manager's name, unless the manager is muted too.
+
+### Changed
+
+- `cards_waiting` and `cards_answer` show a manager its own team's cards and those of bots that report to no manager;
+  the cards of another manager's team are that manager's.
+
 ## 0.14.0 — 2026-12-02
 
 ### Added

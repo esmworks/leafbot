@@ -11,6 +11,7 @@ import {
   Pause,
   ShieldCheck,
   X,
+  BellMinus,
   BellOff,
   CircleDot,
   Check,
@@ -54,7 +55,7 @@ import {
 } from '@/lib/queries';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { useLayout } from '@/lib/layout';
-import { isMuted, useNotify } from '@/lib/notify';
+import { isHushed, isMuted, useNotify } from '@/lib/notify';
 import { botShortcut, botStep, sidebarOrder } from '@/lib/botOrder';
 import { SIDEBAR, useUi } from '@/lib/store';
 import { useDensity } from '@/lib/density';
@@ -841,7 +842,7 @@ function StateDot({ summary }: { summary?: BotSummary }) {
 function UnreadDot({ summary, className }: { summary?: BotSummary; className?: string }) {
   const t = useT();
   const unread = useSeen((s) => !!summary && isUnread(summary, s.seen));
-  const muted = useNotify((s) => !!summary && isMuted(s.mutes, summary.botId));
+  const muted = useNotify((s) => !!summary && isHushed(s, summary.botId));
   if (!unread) return null;
   return (
     <span
@@ -995,6 +996,7 @@ function BotRow({ bot, summary, section }: { bot: Bot; summary?: BotSummary; sec
   const select = useUi((s) => s.openChat);
   const selectThread = useUi((s) => s.selectThread);
   const muted = useNotify((s) => isMuted(s.mutes, bot.id));
+  const quiet = useNotify((s) => isMuted(s.quiet, bot.id));
   const unread = useSeen((s) => !!summary && isUnread(summary, s.seen));
   // A muted bot's unread reply shows as quietly as a read one, but for its grey dot.
   const loud = unread && !muted;
@@ -1039,6 +1041,12 @@ function BotRow({ bot, summary, section }: { bot: Bot; summary?: BotSummary; sec
                 <BellOff
                   className="size-3.5 shrink-0 self-center text-muted-foreground"
                   aria-label={t('sidebar.muted')}
+                />
+              )}
+              {quiet && !muted && (
+                <BellMinus
+                  className="size-3.5 shrink-0 self-center text-muted-foreground"
+                  aria-label={t('sidebar.quiet')}
                 />
               )}
               {summary?.previewAt && (

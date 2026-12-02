@@ -110,6 +110,22 @@ export class BotService {
     return unique;
   }
 
+  /**
+   * The manager a bot may report to: another bot that is a manager and not archived. A manager
+   * reports to no one, so its own link is dropped rather than refused.
+   */
+  private async checkManager(id: string | null, managerId: string | null, isManager: boolean) {
+    if (!managerId || isManager) return null;
+    if (managerId === id) throw new HttpError(400, 'error.managerSelf');
+    const [row] = await this.ctx.db
+      .select({ isManager: schema.bots.isManager, archivedAt: schema.bots.archivedAt })
+      .from(schema.bots)
+      .where(eq(schema.bots.id, managerId))
+      .limit(1);
+    if (!row || !row.isManager || row.archivedAt) throw new HttpError(400, 'error.managerNotManager');
+    return managerId;
+  }
+
   /** A new bot of `ownerUserId`'s, shared with nobody else yet. */
   async create(input: BotCreate, ownerUserId: string = OWNER_ID): Promise<Bot> {
     if (input.groupId) await this.getGroup(input.groupId);
@@ -117,6 +133,7 @@ export class BotService {
     input = {
       ...input,
       backupAccounts: await this.backups(input.backupAccounts, input.engine, input.account),
+      managerId: await this.checkManager(null, input.managerId ?? null, input.isManager),
     };
     const [last] = await this.ctx.db.select({ n: max(schema.bots.position) }).from(schema.bots);
     // A new bot goes to the end of its section; managers start out pinned.
@@ -165,6 +182,18 @@ export class BotService {
       ((patch.engine ?? before.engine) === 'acp' &&
         patch.model !== undefined &&
         patch.model !== before.model);
+    const isManager = patch.isManager ?? before.isManager;
+    if (patch.managerId !== undefined || (isManager && before.managerId))
+      patch = {
+        ...patch,
+        managerId: await this.checkManager(
+          id,
+          patch.managerId !== undefined ? patch.managerId : (before.managerId ?? null),
+          isManager,
+        ),
+      };
+    // A bot that is no longer a manager has no one reporting to it.
+    const demoted = before.isManager && patch.isManager === false;
     if (patch.backupAccounts !== undefined)
       patch = {
         ...patch,
@@ -176,6 +205,7 @@ export class BotService {
       };
     const row = await this.ctx.db.transaction(async (tx) => {
       if (leaves) await this.leaveEngine(tx, id);
+      if (demoted) await tx.update(schema.bots).set({ managerId: null }).where(eq(schema.bots.managerId, id));
       const [saved] = await tx
         .update(schema.bots)
         .set({

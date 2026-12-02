@@ -1,6 +1,7 @@
 import {
   cardPlace,
   summaryMutes,
+  summaryQuiet,
   type Approval,
   type Bot,
   type BotSummary,
@@ -45,6 +46,14 @@ export function isMuted(mutes: Mutes, botId: string, now = Date.now()): boolean 
   if (!(botId in mutes)) return false;
   const until = mutes[botId];
   return until === null || until === undefined || until > now;
+}
+
+/**
+ * Whether the bot makes no notification for its replies now: muted, or muted with its cards kept.
+ * The unread dot and the number on the icon leave such a bot out, as it calls no one over.
+ */
+export function isHushed(s: { mutes: Mutes; quiet: Mutes }, botId: string, now = Date.now()): boolean {
+  return isMuted(s.mutes, botId, now) || isMuted(s.quiet, botId, now);
 }
 
 /** The end of a mute for the choices the menu offers. */
@@ -98,18 +107,24 @@ function withoutMute(mutes: Mutes, botId: string): Mutes {
 
 const iso = (until: number | null) => (until === null ? null : new Date(until).toISOString());
 
+/** A mute on its way to the server: until when, and whether it keeps the bot's cards. */
+type Sending = { until: number | null; keepCards: boolean } | undefined;
+
 /**
  * Mutes on their way to the server, by bot (undefined: being turned on again), laid over the bot
  * list until they arrive so a list fetched meanwhile does not undo them on screen.
  */
-const sending = new Map<string, number | null | undefined>();
+const sending = new Map<string, Sending>();
 
-function overlay(mutes: Mutes): Mutes {
+/** The server's mutes, or its mutes that keep the cards (`keepCards`), with those on their way laid over. */
+function overlay(mutes: Mutes, keepCards = false): Mutes {
   let out = mutes;
-  for (const [id, until] of sending)
-    out = until === undefined ? withoutMute(out, id) : withMute(out, id, until);
+  for (const [id, m] of sending)
+    out = m === undefined || m.keepCards !== keepCards ? withoutMute(out, id) : withMute(out, id, m.until);
   return out;
 }
+
+const mutedIds = (mutes: Mutes) => Object.keys(mutes).filter((id) => isMuted(mutes, id));
 
 /**
  * The level and sound are kept per device: a phone and a desktop may want different things. Mutes
@@ -122,27 +137,40 @@ export const useNotify = create<{
   sound: boolean;
   /** Bots that make no notification or sound, and until when. */
   mutes: Mutes;
+  /** Bots whose replies alone make no notification: their cards and failures still do. */
+  quiet: Mutes;
   /** Whether the server keeps the mutes for all the person's devices. */
   synced: boolean;
+  /** Whether the server keeps mutes that leave the cards on; an older one would mute them all. */
+  quietKept: boolean;
   setLevel(l: NotifyLevel): void;
   setSound(on: boolean): void;
-  mute(botId: string, until: number | null): void;
+  /** With `keepCards` only the bot's replies, on servers that keep such a mute. */
+  mute(botId: string, until: number | null, keepCards?: boolean): void;
   unmute(botId: string): void;
   /** Takes the person's mutes from the bot list, when the server sends them. */
-  fromServer(summaries: readonly Pick<BotSummary, 'botId' | 'mute'>[]): void;
+  fromServer(summaries: readonly Pick<BotSummary, 'botId' | 'mute' | 'quiet'>[]): void;
 }>((set, get) => ({
   level: readLevel(),
   sound: readSound(),
   mutes: readMutes(),
+  quiet: {},
   synced: false,
-  mute: (botId, until) => {
+  quietKept: false,
+  mute: (botId, until, keepCards = false) => {
     if (!get().synced) {
+      if (keepCards) return;
       const mutes = withMute(get().mutes, botId, until);
       save(MUTED_KEY, JSON.stringify(mutes));
       return set({ mutes });
     }
-    send(botId, until);
-    set({ mutes: withMute(get().mutes, botId, until) });
+    if (keepCards && !get().quietKept) return;
+    send(botId, until, keepCards);
+    set(
+      keepCards
+        ? { quiet: withMute(get().quiet, botId, until), mutes: withoutMute(get().mutes, botId) }
+        : { mutes: withMute(get().mutes, botId, until), quiet: withoutMute(get().quiet, botId) },
+    );
   },
   unmute: (botId) => {
     if (!get().synced) {
@@ -151,14 +179,15 @@ export const useNotify = create<{
       return set({ mutes });
     }
     send(botId, undefined);
-    set({ mutes: withoutMute(get().mutes, botId) });
+    set({ mutes: withoutMute(get().mutes, botId), quiet: withoutMute(get().quiet, botId) });
   },
   fromServer: (summaries) => {
     const server = summaryMutes(summaries);
     if (!server) {
-      if (get().synced) set({ synced: false, mutes: readMutes() });
+      if (get().synced) set({ synced: false, quietKept: false, quiet: {}, mutes: readMutes() });
       return;
     }
+    const quiet = summaryQuiet(summaries);
     // Mutes this device kept before the server did are handed to it once, for the bots it lists,
     // and are then the server's to keep: a bot turned on elsewhere is not muted again from here.
     const local = readMutes();
@@ -173,7 +202,12 @@ export const useNotify = create<{
         JSON.stringify(Object.fromEntries(Object.entries(local).filter(([id]) => !listed.has(id)))),
       );
     }
-    set({ synced: true, mutes: overlay(server) });
+    set({
+      synced: true,
+      quietKept: quiet !== null,
+      mutes: overlay(server),
+      quiet: overlay(quiet ?? {}, true),
+    });
   },
   setLevel: (level) => {
     save(KEY, level);
@@ -186,15 +220,19 @@ export const useNotify = create<{
 }));
 
 /** Tells the server of a mute (undefined: turned on again); the bot list it sends next shows it. */
-function send(botId: string, until: number | null | undefined) {
-  sending.set(botId, until);
+function send(botId: string, until: number | null | undefined, keepCards = false) {
+  const m: Sending = until === undefined ? undefined : { until, keepCards };
+  sending.set(botId, m);
   const done = () => {
-    if (sending.get(botId) === until) sending.delete(botId);
+    if (sending.get(botId) === m) sending.delete(botId);
   };
-  (until === undefined ? api.unmuteBot(botId) : api.muteBot(botId, iso(until))).then(done, (err: unknown) => {
-    done();
-    console.warn('mute', err);
-  });
+  (until === undefined ? api.unmuteBot(botId) : api.muteBot(botId, iso(until), keepCards)).then(
+    done,
+    (err: unknown) => {
+      done();
+      console.warn('mute', err);
+    },
+  );
 }
 
 /** What a notice sounds like: each kind its own, so it can be told apart without looking. */
@@ -292,15 +330,22 @@ export async function allowNotifications(): Promise<boolean> {
   return Notification.permission === 'granted';
 }
 
-/** Whether a notice is worth a notification at this level, with the page in this state. */
+/**
+ * Whether a notice is worth a notification at this level, with the page in this state. `quiet`
+ * bots make none for their replies. A muted bot's card that reports to a manager (`via`) still
+ * comes, under the manager's name, unless the manager is muted too.
+ */
 export function wanted(
-  e: Pick<NoticeEvent, 'kind' | 'botId'>,
+  e: Pick<NoticeEvent, 'kind' | 'botId' | 'via'>,
   level: NotifyLevel,
   view: { focused: boolean; botId: string | null },
   muted: readonly string[] = [],
+  quiet: readonly string[] = [],
 ): boolean {
-  if (level === 'off' || muted.includes(e.botId)) return false;
+  if (level === 'off') return false;
   if (level === 'needsYou' && e.kind === 'reply') return false;
+  if (e.kind === 'reply' && quiet.includes(e.botId)) return false;
+  if (muted.includes(e.botId) && !(e.kind === 'needsYou' && e.via && !muted.includes(e.via))) return false;
   // Someone looking at that bot sees it already.
   return !(view.focused && view.botId === e.botId);
 }
@@ -352,26 +397,24 @@ export function notice(qc: QueryClient, e: NoticeEvent) {
   if (focused && ui.roomId === e.threadId) return;
   const view = { focused, botId: ui.roomId ? null : ui.botId };
   const prefs = useNotify.getState();
-  if (
-    !wanted(
-      e,
-      prefs.level,
-      view,
-      Object.keys(prefs.mutes).filter((id) => isMuted(prefs.mutes, id)),
-    )
-  )
-    return;
+  const muted = mutedIds(prefs.mutes);
+  if (!wanted(e, prefs.level, view, muted, mutedIds(prefs.quiet))) return;
   if (prefs.sound) chime(soundFor(e));
   if (!notificationsSupported() || Notification.permission !== 'granted') return;
   const t = getT();
-  const bot = qc.getQueryData<Bot[]>(['bots'])?.find((b) => b.id === e.botId);
+  const bots = qc.getQueryData<Bot[]>(['bots']);
+  const bot = bots?.find((b) => b.id === e.botId);
   const name = bot?.name ?? t('common.bot');
+  // The card of a muted bot comes through its manager, and says so.
+  const manager = e.via && muted.includes(e.botId) ? bots?.find((b) => b.id === e.via) : undefined;
   const title =
-    e.kind === 'needsYou'
-      ? t('notify.needsYou', { name })
-      : e.kind === 'error'
-        ? t('notify.error', { name })
-        : name;
+    e.kind === 'needsYou' && manager
+      ? t('notify.needsYouVia', { manager: manager.name, name })
+      : e.kind === 'needsYou'
+        ? t('notify.needsYou', { name })
+        : e.kind === 'error'
+          ? t('notify.error', { name })
+          : name;
   // A review that answered yes waits on no card: answering one there does not take it down.
   const tag = e.need === 'review' ? `review:${e.threadId}` : `${e.kind}:${e.threadId}`;
   show(title, e.text, tag, () => openNotice(qc, e));

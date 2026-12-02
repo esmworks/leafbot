@@ -39,7 +39,9 @@ export function SidebarList({
 }) {
   const c = useColors();
   const { origin } = useServer();
-  const { mutes } = useMutes(origin);
+  const { mutes, quiet } = useMutes(origin);
+  // A bot whose replies alone are muted calls no one over for them either.
+  const hushed = (id: string) => isMuted(mutes, id) || isMuted(quiet, id);
   const [collapsed, setCollapsed] = useStored<string[]>(`leafbot.sidebar.collapsed:${origin}`, []);
   const q = query.trim();
   const searching = q.length > 0;
@@ -73,7 +75,7 @@ export function SidebarList({
       bot={b}
       summary={byBot.get(b.id)}
       seen={seen}
-      muted={isMuted(mutes, b.id)}
+      muted={hushed(b.id)}
       onOpen={() => open(b)}
       onMenu={() => menus.openBot(b)}
     />
@@ -120,7 +122,7 @@ export function SidebarList({
                 bot={b}
                 summary={summary}
                 unread={!!summary && isUnread(summary, seen)}
-                muted={isMuted(mutes, b.id)}
+                muted={hushed(b.id)}
                 onOpen={() => open(b)}
                 onMenu={() => menus.openBot(b)}
               />

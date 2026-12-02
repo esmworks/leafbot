@@ -366,6 +366,11 @@ export const Bot = z.object({
   engine: EngineKind,
   model: z.string(),
   isManager: z.boolean(),
+  /**
+   * The manager bot this bot reports to: its cards are put to that manager, and reach the person
+   * under the manager's name while this bot is muted. Null for none; missing from older servers.
+   */
+  managerId: Id.nullable().optional(),
   /** Shown at the top of the sidebar; a place in the list, not a permission. */
   pinned: z.boolean(),
   /** Order within its sidebar section. */
@@ -571,6 +576,8 @@ export const BotCreate = z.object({
   engine: EngineKind.default('claude'),
   model: z.string().max(100).default(''),
   isManager: z.boolean().default(false),
+  /** The manager bot it reports to; null for none. A manager reports to no one. */
+  managerId: Id.nullable().default(null),
   groupId: Id.nullable().default(null),
   color: z
     .string()
@@ -776,6 +783,13 @@ export const BotSummary = z.object({
    * device keeps its own.
    */
   mute: z.object({ until: z.string().nullable() }).nullable().optional(),
+  /**
+   * The person hears of the bot only when it waits on them or fails: its replies make no
+   * notification, its cards still do. Kept apart from `mute`, so an app that knows only `mute` goes
+   * on showing the cards. Null when not set; missing on servers that keep no such choice, where the
+   * apps do not offer it.
+   */
+  quiet: z.object({ until: z.string().nullable() }).nullable().optional(),
   state: TurnState,
   pendingApprovals: z.number(),
   /** A routine of the bot whose latest run failed, by name; null when none did. */

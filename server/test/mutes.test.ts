@@ -30,6 +30,24 @@ describe('sessize alınan botlar', () => {
     expect(await muteOf(bot.id)).toBeNull();
   });
 
+  it('yalnız yanıtları susturmak ayrı gösterilir; tam sessizle yer değiştirir', async () => {
+    const bot = await t.bot({ name: 'Kartçı' });
+    const of = async () =>
+      (await t.api<BotSummary[]>('GET', '/api/summaries')).body.find((s) => s.botId === bot.id);
+    expect((await of())?.quiet).toBeNull();
+
+    await t.api('PUT', `/api/mutes/${bot.id}`, { until: null, keepCards: true });
+    // Kept apart from `mute`, so an app that knows only `mute` still shows the bot's cards.
+    expect(await of()).toMatchObject({ mute: null, quiet: { until: null } });
+
+    await t.api('PUT', `/api/mutes/${bot.id}`, { until: null });
+    expect(await of()).toMatchObject({ mute: { until: null }, quiet: null });
+
+    await t.api('PUT', `/api/mutes/${bot.id}`, { until: null, keepCards: true });
+    await t.api('DELETE', `/api/mutes/${bot.id}`);
+    expect(await of()).toMatchObject({ mute: null, quiet: null });
+  });
+
   it('süresi dolan sessizlik sayılmaz', async () => {
     const bot = await t.bot({ name: 'Uyanan' });
     await t.api('PUT', `/api/mutes/${bot.id}`, { until: new Date(Date.now() - 1000).toISOString() });

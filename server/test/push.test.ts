@@ -48,8 +48,13 @@ describe('telefon bildirimleri', () => {
 
   const device = (body: Partial<Record<string, unknown>> = {}) =>
     t.api('PUT', '/api/push/device', { token: TOKEN, platform: 'ios', locale: 'tr', level: 'all', ...body });
-  const notice = async (kind: 'reply' | 'needsYou' | 'error', botId: string, text = 'Bitti') => {
-    await t.services.push.notice({ kind, botId, threadId: 'th1', text });
+  const notice = async (
+    kind: 'reply' | 'needsYou' | 'error',
+    botId: string,
+    text = 'Bitti',
+    via?: string,
+  ) => {
+    await t.services.push.notice({ kind, botId, threadId: 'th1', text, ...(via && { via }) });
   };
 
   it('Apple anahtarını şifreli saklar, yalnızca kimlikleri gösterir', async () => {
@@ -170,6 +175,42 @@ describe('telefon bildirimleri', () => {
     expect(sent).toHaveLength(1);
     await t.api('PUT', `/api/mutes/${bot.id}`, { until: new Date(Date.now() - 1000).toISOString() });
     await notice('reply', bot.id);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('yalnız yanıtları susturulan botun kartı ve hatası telefona gider, yanıtı gitmez', async () => {
+    await t.api('PUT', '/api/push/apns', APNS);
+    const bot = await t.bot({ name: 'Kartçı' });
+    await device({ mutes: {} });
+    await t.api('PUT', `/api/mutes/${bot.id}`, { until: null, keepCards: true });
+    await notice('reply', bot.id);
+    expect(sent).toHaveLength(0);
+    await notice('needsYou', bot.id);
+    await notice('error', bot.id);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('susturulan botun kartı müdürünün adıyla gider; müdür de susturulduysa gitmez', async () => {
+    await t.api('PUT', '/api/push/apns', APNS);
+    const manager = await t.bot({ name: 'Paşa', isManager: true });
+    const bot = await t.bot({ name: 'Depo', managerId: manager.id });
+    await device({ mutes: {}, locale: 'tr' });
+    await t.api('PUT', `/api/mutes/${bot.id}`, { until: null });
+    await notice('reply', bot.id, 'Rapor', manager.id);
+    await notice('error', bot.id, 'Hata', manager.id);
+    expect(sent).toHaveLength(0);
+    await notice('needsYou', bot.id, 'Mail gönderilsin mi?', manager.id);
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(sent[0]!.body).aps.alert.title).toBe('Paşa · Depo seni bekliyor');
+
+    // A bot not muted says its own name, as before.
+    await t.api('DELETE', `/api/mutes/${bot.id}`);
+    await notice('needsYou', bot.id, 'Mail gönderilsin mi?', manager.id);
+    expect(JSON.parse(sent[1]!.body).aps.alert.title).toBe('Depo seni bekliyor');
+
+    await t.api('PUT', `/api/mutes/${bot.id}`, { until: null });
+    await t.api('PUT', `/api/mutes/${manager.id}`, { until: null });
+    await notice('needsYou', bot.id, 'Mail gönderilsin mi?', manager.id);
     expect(sent).toHaveLength(2);
   });
 

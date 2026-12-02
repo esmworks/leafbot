@@ -16,6 +16,23 @@ describe('bildirimler', () => {
     expect(wanted({ kind: 'needsYou', botId: 'b' }, 'all', away, ['a'])).toBe(true);
   });
 
+  it('yalnız yanıtları susturulan bot kart ve hata için yine bildirir', () => {
+    expect(wanted({ kind: 'reply', botId: 'a' }, 'all', away, [], ['a'])).toBe(false);
+    expect(wanted({ kind: 'needsYou', botId: 'a' }, 'all', away, [], ['a'])).toBe(true);
+    expect(wanted({ kind: 'error', botId: 'a' }, 'all', away, [], ['a'])).toBe(true);
+    expect(wanted({ kind: 'reply', botId: 'b' }, 'all', away, [], ['a'])).toBe(true);
+  });
+
+  it('sessizdeki botun kartı bağlı olduğu müdür üzerinden gelir; müdür de sessizdeyse gelmez', () => {
+    expect(wanted({ kind: 'needsYou', botId: 'a', via: 'm' }, 'all', away, ['a'])).toBe(true);
+    expect(wanted({ kind: 'needsYou', botId: 'a', via: 'm' }, 'all', away, ['a', 'm'])).toBe(false);
+    // Only cards come through: the muted bot's replies and failures stay quiet.
+    expect(wanted({ kind: 'reply', botId: 'a', via: 'm' }, 'all', away, ['a'])).toBe(false);
+    expect(wanted({ kind: 'error', botId: 'a', via: 'm' }, 'all', away, ['a'])).toBe(false);
+    // A manager whose replies alone are muted still passes its team's cards on.
+    expect(wanted({ kind: 'needsYou', botId: 'a', via: 'm' }, 'all', away, ['a'], ['m'])).toBe(true);
+  });
+
   it('o bota bakan kişiyi rahatsız etmez; başka bota bakarken bildirir', () => {
     expect(wanted({ kind: 'needsYou', botId: 'a' }, 'all', { focused: true, botId: 'a' })).toBe(false);
     expect(wanted({ kind: 'needsYou', botId: 'a' }, 'all', { focused: true, botId: 'b' })).toBe(true);

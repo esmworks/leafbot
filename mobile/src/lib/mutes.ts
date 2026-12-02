@@ -1,4 +1,4 @@
-import { summaryMutes, type BotSummary } from '@leafbot/shared';
+import { summaryMutes, summaryQuiet, type BotSummary } from '@leafbot/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import { isMuted, MUTED_KEY, withMute, withoutMute, type Mutes } from '@/components/sidebar/mutes';
@@ -11,11 +11,16 @@ import { useStored } from './stored';
  */
 export interface MuteState {
   mutes: Mutes;
+  /** Bots whose replies alone are muted: their cards and failures still notify. */
+  quiet: Mutes;
+  /** Whether the server keeps a mute that leaves the cards on; an older one would mute them all. */
+  quietKept: boolean;
   /** Whether the server keeps the mutes; this phone then tells it none of its own. */
   synced: boolean;
   /** Whether the list is known yet: this phone's own is read from storage first. */
   loaded: boolean;
-  mute(botId: string, until: number | null): void;
+  /** With `keepCards` only the bot's replies, on servers that keep such a mute. */
+  mute(botId: string, until: number | null, keepCards?: boolean): void;
   unmute(botId: string): void;
 }
 
@@ -32,6 +37,7 @@ export function useMutes(origin: string | null): MuteState {
   });
   const [local, setLocal, localLoaded] = useStored<Mutes>(MUTED_KEY, {});
   const server = summaries ? summaryMutes(summaries) : null;
+  const quiet = summaries ? summaryQuiet(summaries) : null;
   const synced = server !== null;
 
   // Mutes this phone kept before the server did are handed to it once, for the bots it lists, and
@@ -53,23 +59,35 @@ export function useMutes(origin: string | null): MuteState {
   }, [synced, summaries, local, localLoaded, setLocal, qc, key]);
 
   /** Shows the change in the bot list at once, tells the server, then reads the list again. */
-  const send = (botId: string, until: number | null | undefined) => {
+  const send = (botId: string, until: number | null | undefined, keepCards = false) => {
+    const set = until === undefined ? null : { until: iso(until) };
     qc.setQueryData<BotSummary[]>(key, (list) =>
       list?.map((s) =>
-        s.botId === botId ? { ...s, mute: until === undefined ? null : { until: iso(until) } } : s,
+        s.botId === botId
+          ? {
+              ...s,
+              mute: keepCards ? null : set,
+              ...(s.quiet !== undefined && { quiet: keepCards ? set : null }),
+            }
+          : s,
       ),
     );
     const api = apiFor();
-    (until === undefined ? api.unmuteBot(botId) : api.muteBot(botId, iso(until)))
+    (until === undefined ? api.unmuteBot(botId) : api.muteBot(botId, iso(until), keepCards))
       .catch((err: unknown) => console.warn('mute', err))
       .finally(() => void qc.invalidateQueries({ queryKey: key }));
   };
 
   return {
     mutes: server ?? local,
+    quiet: quiet ?? {},
+    quietKept: synced && quiet !== null,
     synced,
     loaded: synced || localLoaded,
-    mute: (botId, until) => (synced ? send(botId, until) : setLocal(withMute(local, botId, until))),
+    mute: (botId, until, keepCards = false) => {
+      if (keepCards) return synced && quiet !== null ? send(botId, until, true) : undefined;
+      return synced ? send(botId, until) : setLocal(withMute(local, botId, until));
+    },
     unmute: (botId) => (synced ? send(botId, undefined) : setLocal(withoutMute(local, botId))),
   };
 }

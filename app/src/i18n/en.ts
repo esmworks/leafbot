@@ -229,6 +229,7 @@ export const en: Catalog<MessageKey> = {
   'sidebar.waitingFor.tool': 'Review:',
   'sidebar.waitingFor.login': 'Sign in:',
   'sidebar.muted': 'Muted',
+  'sidebar.quiet': 'Notifies only when it needs you',
   'sidebar.onlyUnread': 'Show only unread',
   'sidebar.showAll': 'Show all bots',
   'sidebar.noUnread': 'Nothing unread.',
@@ -1133,6 +1134,7 @@ export const en: Catalog<MessageKey> = {
   'sidebarMenu.mute.hour': 'For 1 hour',
   'sidebarMenu.mute.morning': 'Until 8:00 tomorrow',
   'sidebarMenu.mute.always': 'Until I turn it back on',
+  'sidebarMenu.mute.keepCards': 'Only when it needs me',
   'sidebarMenu.renameBot': 'Rename bot',
   'sidebarMenu.settings': 'Bot settings',
   'sidebarMenu.archived': '{name} archived',
@@ -2617,6 +2619,10 @@ export const en: Catalog<MessageKey> = {
   'bot.managerHint':
     'Can write to every bot and create and edit bots. Still asks you before loosening permissions.',
   'bot.newWindow': 'Open in new window',
+  'bot.reportsTo': 'Reports to',
+  'bot.reportsToHint':
+    'The cards this bot waits on you for are told to this manager too: it reminds you of them and answers them when you say so. Mute the bot and its cards come under the manager’s name.',
+  'bot.reportsToNone': 'None',
   'bot.newWindowHere':
     "This computer's own server can open a bot in its own window; another server's bots open in this window.",
   'bot.archive': 'Archive',
@@ -2830,6 +2836,7 @@ export const en: Catalog<MessageKey> = {
   'apns.keyPlaceholder': 'Paste the contents of the .p8 file or pick the file',
   'apns.pickFile': 'Pick a file',
   'notify.needsYou': '{name} needs you',
+  'notify.needsYouVia': '{manager} · {name} needs you',
   'notify.error': '{name} ran into a problem',
   'search.inMessages': 'Search messages for “{query}”',
   'search.routineOf': 'Routine of {bot}',

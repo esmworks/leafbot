@@ -1,9 +1,9 @@
 import type { BotSummary } from '@leafbot/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { api } from './api';
 import { desktop } from './desktop';
-import { isMuted, useNotify, type Mutes } from './notify';
+import { isHushed, useNotify, type Mutes } from './notify';
 import { useLayout } from './layout';
 import { useSummaries } from './queries';
 import { useUi } from './store';
@@ -224,10 +224,14 @@ export function useUnreadTracking() {
     void desktop?.setBusy?.(busy);
   }, [busy]);
 
-  // A muted bot is left out of the number, as it makes no notification either.
+  // A muted bot is left out of the number, as it makes no notification either; so is one whose
+  // replies alone are muted.
   const mutes = useNotify((s) => s.mutes);
-  const now = useMuteClock(mutes);
-  const count = summaries?.filter((s) => isUnread(s, seen) && !isMuted(mutes, s.botId, now)).length ?? 0;
+  const quiet = useNotify((s) => s.quiet);
+  const both = useMemo(() => ({ ...quiet, ...mutes }), [mutes, quiet]);
+  const now = useMuteClock(both);
+  const count =
+    summaries?.filter((s) => isUnread(s, seen) && !isHushed({ mutes, quiet }, s.botId, now)).length ?? 0;
   useEffect(() => {
     document.title = titleWithCount('Leaf Bot', count);
     void desktop?.setUnread?.(badgeCount(count));

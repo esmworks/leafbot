@@ -59,7 +59,7 @@ import { schema } from '../db';
 import { planItems, type AppTool, type PlanItem, type ToolResult } from '../engine/types';
 import { attended, type TurnRow } from '../runtime/turns';
 import { requestedBy } from '../runtime/owner-words';
-import { managerMayNotAnswer, reportOnlyTurn, STRICTNESS } from '../services/approvals';
+import { cardOfTeam, managerMayNotAnswer, reportOnlyTurn, STRICTNESS } from '../services/approvals';
 import type { Services } from '../services';
 import { isServerKey, type T } from '../i18n';
 import { errorText, HttpError, newId, notFound, truncate } from '../util';
@@ -3835,11 +3835,18 @@ export class ToolFactory {
       const g = await s.bots.getGroup(manager.groupId).catch(() => null);
       return g?.ownerUserId === person ? g.id : null;
     };
-    /** The cards waiting on the person that they may answer, newest first. */
+    /**
+     * The cards waiting on the person that they may answer, newest first: of the manager's team and
+     * of bots no manager looks after; another manager's team is that manager's.
+     */
     const waiting = async () => {
       const viewer = await s.access.viewerOf(person);
       const { seen, answerable } = await s.access.summaryScope(viewer);
-      return s.approvals.list({ status: 'pending', seen, answerable });
+      const [cards, bots] = await Promise.all([
+        s.approvals.list({ status: 'pending', seen, answerable }),
+        s.bots.list({ includeArchived: true }),
+      ]);
+      return cards.filter((c) => cardOfTeam(c.botId, manager.id, bots));
     };
     return [
       def(
@@ -4053,6 +4060,8 @@ export class ToolFactory {
               engine,
               model,
               isManager: false,
+              // A bot a manager makes reports to it: its cards are put to that manager.
+              managerId: manager.isManager ? manager.id : null,
               // A new bot goes to the person's Private: a folder of theirs named, or the manager's
               // when it is one of theirs.
               groupId: a.group !== undefined ? ((await groupId(a.group, true)) ?? null) : await home(),
@@ -4267,10 +4276,24 @@ export class ToolFactory {
           /** One of the object avatars, `object:<id>`; an uploaded picture is the person's to choose. */
           avatar: z.enum(OBJECT_AVATARS.map((x) => `object:${x}`) as [string, ...string[]]).optional(),
           material: BotMaterial.optional(),
+          /** The manager bot it reports to, by name; empty for none. */
+          manager: z.string().max(80).optional(),
         },
         async (a) => {
           const target = await reach(a.bot);
           if (target.isManager && target.id !== manager.id) return t('tool.otherManager');
+          let managerPatch = {};
+          if (a.manager !== undefined) {
+            if (target.isManager) return t('tool.managerReports');
+            const name = a.manager.trim().toLowerCase();
+            const to = name
+              ? (await s.bots.list()).find(
+                  (b) => b.isManager && (b.id === a.manager!.trim() || b.name.toLowerCase() === name),
+                )
+              : null;
+            if (name && !to) return t('tool.managerUnknown', { name: a.manager.trim() });
+            managerPatch = { managerId: to?.id ?? null };
+          }
           // Instructions kept in a document change there, by whoever keeps the document.
           if (a.instructions !== undefined && target.instructionsUrl)
             return t('tool.instructionsLinked', { bot: target.name });
@@ -4341,6 +4364,7 @@ export class ToolFactory {
             ...(a.avatar !== undefined && { avatar: a.avatar }),
             ...(a.material !== undefined && { material: a.material }),
             ...modelPatch,
+            ...managerPatch,
           };
           const moved = patch.groupId !== undefined && patch.groupId !== target.groupId;
           // A bot goes where the person could put it themselves.
