@@ -1980,8 +1980,22 @@ export const PersonInfo = z.object({
   createdAt: z.string(),
   /** Signs in with a Leaf Bot account; set on the people list. */
   linked: z.boolean().optional(),
+  /** Their own picture as a small raster image (a data URL); null for none. Missing on older servers. */
+  avatar: z.string().nullable().optional(),
 });
 export type PersonInfo = z.infer<typeof PersonInfo>;
+/** Longest picture a person may set, as a data URL: the app shrinks it to a small square first. */
+export const PERSON_PICTURE_MAX = 60_000;
+/** A raster picture as a data URL; the format is checked against the bytes where it is saved. */
+export const PersonPicture = z
+  .object({
+    image: z
+      .string()
+      .max(PERSON_PICTURE_MAX, 'validation.avatar')
+      .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/, 'validation.avatar'),
+  })
+  .strict();
+export type PersonPicture = z.infer<typeof PersonPicture>;
 /** The roles a person can be given; there is only ever one owner. */
 export const GivenRole = z.enum(['admin', 'member']);
 /**

@@ -1105,6 +1105,8 @@ export const users = pgTable(
      * newcomer waits for it, which shows them a card; everyone there before spaces counts as placed.
      */
     placedAt: ts('placed_at'),
+    /** The person's own picture: a small raster image as a data URL, like a bot's; null for none. */
+    avatar: text('avatar'),
   },
   (t) => [
     uniqueIndex('users_username_key_uq').on(t.usernameKey),

@@ -51,6 +51,9 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'POST /api/people/invites': 'admin',
   'DELETE /api/people/invites/:id': 'admin',
   'PATCH /api/people/:id': 'admin',
+  // Each person's own picture; the handler keeps others (not admins) out.
+  'PUT /api/people/:id/avatar': 'self',
+  'DELETE /api/people/:id/avatar': 'self',
   'DELETE /api/people/:id': 'admin',
   'DELETE /api/people/:id/account': 'admin',
   'GET /api/people/:id/private-bots': 'admin',

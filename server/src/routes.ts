@@ -21,6 +21,7 @@ import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import {
   AccessRequest,
   PersonInvite,
+  PersonPicture,
   PersonUpdate,
   connectionToolParts,
   describeAction,
@@ -199,7 +200,7 @@ import {
   MoveLink,
   readExports,
 } from './services/grok-move';
-import { avatarPrompt, ImageError } from './services/images';
+import { avatarPrompt, ImageError, imageType } from './services/images';
 import { isPersonal, serverLocale, Settings } from './services/settings';
 import { EMOJI } from './tools';
 import { attachedFiles, cancelStagedUpload, saveStagedUpload, saveUpload, stagingDir } from './uploads';
@@ -455,6 +456,35 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.get('/api/people', async (req) => {
     const all = await d.auth.users.list();
     return managesServer(me(req).role) ? all : all.filter((p) => !p.disabled);
+  });
+  // A person's own picture. Everyone signed in sees it with the rest of the people list; only the
+  // person changes theirs, or those who look after the server (the owner's only by the owner).
+  const pictureOf = async (req: FastifyRequest) => {
+    const { id } = IdParams.parse(req.params);
+    const who = me(req);
+    const person = await d.auth.users.person(id);
+    if (!person) throw notFound('person');
+    const mayChange =
+      id === who.userId || (managesServer(who.role) && (person.role !== 'owner' || who.role === 'owner'));
+    if (!mayChange) throw new HttpError(403, 'error.adminOnly');
+    return id;
+  };
+  app.put('/api/people/:id/avatar', async (req) => {
+    const id = await pictureOf(req);
+    const { image } = PersonPicture.parse(req.body);
+    // The bytes must be the picture the header says, so nothing else is kept under an image's name.
+    const claimed = /^data:image\/(png|jpeg|webp);/.exec(image)![1]!.replace('jpeg', 'jpg');
+    if (imageType(Buffer.from(image.slice(image.indexOf(',') + 1), 'base64')) !== claimed)
+      throw new HttpError(400, 'validation.avatar');
+    const changed = await d.auth.users.setAvatar(id, image);
+    s.ctx.bus.refresh({ scope: 'people' });
+    return changed;
+  });
+  app.delete('/api/people/:id/avatar', async (req) => {
+    const id = await pictureOf(req);
+    const changed = await d.auth.users.setAvatar(id, null);
+    s.ctx.bus.refresh({ scope: 'people' });
+    return changed;
   });
   /** A person the one asking may change: not themselves, not the owner, an admin only by the owner. */
   const changeable = async (req: FastifyRequest, id: string) => {

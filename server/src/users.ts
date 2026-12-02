@@ -37,6 +37,7 @@ const personOf = (r: Row): PersonInfo => ({
   role: r.role,
   disabled: !!r.disabledAt,
   createdAt: r.createdAt.toISOString(),
+  avatar: r.avatar,
 });
 
 /**
@@ -211,6 +212,17 @@ export class Users {
       .returning()
       .catch(usernameTaken);
     return personOf(row!);
+  }
+
+  /** Sets a person's picture, or takes it off with null; the owner's too, unlike `change`. */
+  async setAvatar(id: string, avatar: string | null): Promise<PersonInfo> {
+    const [row] = await this.db
+      .update(schema.users)
+      .set({ avatar })
+      .where(eq(schema.users.id, id))
+      .returning();
+    if (!row) throw new HttpError(404, 'error.notFound.person');
+    return personOf(row);
   }
 
   /** Changes a person other than the owner: name, role, whether they may sign in. */

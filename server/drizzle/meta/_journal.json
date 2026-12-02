@@ -1051,6 +1051,13 @@
       "when": 1796171737633,
       "tag": "0149_ticket_labels_files",
       "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1796172627980,
+      "tag": "0150_person_avatar",
+      "breakpoints": true
     }
   ]
 }
