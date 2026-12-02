@@ -165,13 +165,33 @@ describe('bot ve uygulama sayfaları', () => {
 
   it('yeni bot da botun ayarları da sohbetin yerinde sayfa olarak açılır', () => {
     useUi.getState().openBotPage({ mode: 'create', preset: { name: 'Proje', projectDir: '/p' } });
-    expect(useUi.getState().botPage).toEqual({ mode: 'create', preset: { name: 'Proje', projectDir: '/p' } });
+    expect(useUi.getState().botPage).toMatchObject({
+      mode: 'create',
+      preset: { name: 'Proje', projectDir: '/p' },
+    });
     useUi.getState().openBotPage({ mode: 'edit', botId: 'b2' });
     expect(useUi.getState()).toMatchObject({
       botPage: { mode: 'edit', botId: 'b2' },
       botId: 'b2',
       threadId: null,
     });
+  });
+
+  it('yeni bot formu açıkken seçilen hazır bot formu kendi değerleriyle yeniden açar', () => {
+    const ask = vi.fn(() => true);
+    useUi.getState().openBotPage({ mode: 'create' });
+    const blank = useUi.getState().botPage;
+    askBeforeLeavingPage(ask);
+    // The same empty form again stays as it is, without asking.
+    useUi.getState().openBotPage({ mode: 'create' });
+    expect(ask).not.toHaveBeenCalled();
+    expect(useUi.getState().botPage).toBe(blank);
+    // A starter is another form: what was typed is asked about, and the form starts anew.
+    useUi.getState().openBotPage({ mode: 'create', preset: { name: 'Araştırmacı' } });
+    expect(ask).toHaveBeenCalledOnce();
+    const starter = useUi.getState().botPage;
+    expect(starter).toMatchObject({ mode: 'create', preset: { name: 'Araştırmacı' } });
+    expect(starter?.mode === 'create' && blank?.mode === 'create' && starter.seq !== blank.seq).toBe(true);
   });
 
   it('açık rutinden bota geçerken sorar; yarım kalan bot rutin ya da sohbet açmadan önce sorar', () => {

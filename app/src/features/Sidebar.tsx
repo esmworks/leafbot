@@ -1,5 +1,6 @@
 import type { Bot, BotSummary } from '@leafbot/shared';
 import {
+  Compass,
   LayoutGrid,
   Sun,
   ListTodo,
@@ -126,6 +127,9 @@ function SidebarPanel({
   const openBotPage = useUi((s) => s.openBotPage);
   const openApps = useUi((s) => s.openApps);
   const boardOpen = useUi((s) => s.boardOpen);
+  // The apps page or a saved app opened from it; discover is not the apps page.
+  const appsOpen = useUi((s) => s.apps?.tab === 'apps' || (!!s.apps?.pageAppId && !!s.apps.fromApps));
+  const discoverOpen = useUi((s) => !!s.apps && s.apps.tab !== 'apps' && !s.apps.pageAppId);
   const connection = useUi((s) => s.connection);
   // While a bot is dragged, empty sections show up so it can be dropped into them.
   const dragging = !!useBotDrag().drag;
@@ -273,11 +277,19 @@ function SidebarPanel({
           </RoundButton>
           <RoundButton
             label={t('apps.open')}
-            onClick={() => openApps({ botId: null })}
+            onClick={() => openApps({ botId: null, tab: 'apps' })}
             variant="ghost"
             side="right"
           >
             <LayoutGrid />
+          </RoundButton>
+          <RoundButton
+            label={t('discover.title')}
+            onClick={() => openApps({ botId: null, tab: 'connections' })}
+            variant="ghost"
+            side="right"
+          >
+            <Compass />
           </RoundButton>
           <AccountMenu connection={connection} userName={userName} compact />
         </div>
@@ -441,7 +453,7 @@ function SidebarPanel({
           and the server this window shows, whose menu holds the other servers, the profile and
           Settings. */}
       <div className="border-t px-2 pt-1.5 pb-2">
-        <div className="grid grid-cols-4 gap-0.5 pb-1">
+        <div className="grid grid-cols-5 gap-0.5 pb-1">
           <NavTile label={t('today.title')} onClick={() => useUi.getState().setTodayOpen(true)}>
             <Sun />
           </NavTile>
@@ -455,8 +467,19 @@ function SidebarPanel({
           <NavTile label={t('dashboards.title')} onClick={() => useUi.getState().setDashboardsOpen(true)}>
             <ChartColumnBig />
           </NavTile>
-          <NavTile label={t('apps.open')} onClick={() => openApps({ botId: null })}>
+          <NavTile
+            label={t('apps.open')}
+            active={appsOpen}
+            onClick={() => openApps({ botId: null, tab: 'apps' })}
+          >
             <LayoutGrid />
+          </NavTile>
+          <NavTile
+            label={t('discover.title')}
+            active={discoverOpen}
+            onClick={() => openApps({ botId: null, tab: 'connections' })}
+          >
+            <Compass />
           </NavTile>
         </div>
         <AccountMenu connection={connection} userName={userName} />
@@ -709,20 +732,25 @@ function NavTile({
   onClick(): void;
   children: React.ReactNode;
 }) {
+  // The icon alone keeps the row to one line; its name shows on hover and is read out.
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={label}
-      aria-current={active ? 'page' : undefined}
-      className={cn(
-        'flex min-w-0 flex-col items-center gap-1 rounded-xl px-0.5 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&_svg]:size-5',
-        active && 'bg-accent text-foreground',
-      )}
-    >
-      {children}
-      <span className="w-full truncate text-center text-[11px] leading-none">{label}</span>
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={onClick}
+          aria-label={label}
+          aria-current={active ? 'page' : undefined}
+          className={cn(
+            'flex h-10 min-w-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&_svg]:size-5',
+            active && 'bg-accent text-foreground',
+          )}
+        >
+          {children}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top">{label}</TooltipContent>
+    </Tooltip>
   );
 }
 

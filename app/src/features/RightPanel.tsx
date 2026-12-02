@@ -435,14 +435,18 @@ function BotAppsDialog({
 function BotSkills({ bot }: { bot: Bot }) {
   const t = useT();
   const { data: skills = [] } = useSkills();
-  const openSettings = useUi((s) => s.openSettings);
   const [open, setOpen] = useState(false);
   const on = skills.filter((k) => k.botIds.includes(bot.id));
   return (
     <section>
       <div className="mb-2 flex items-center justify-between">
         <h4 className="text-sm font-semibold">{t('panel.skills')}</h4>
-        <Button size="sm" variant="ghost" className="rounded-full" onClick={() => openSettings('skills')}>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="rounded-full"
+          onClick={() => useUi.getState().openApps({ botId: null, tab: 'skills' })}
+        >
           {skills.length ? (
             t('panel.manageSkills')
           ) : (
@@ -454,7 +458,7 @@ function BotSkills({ bot }: { bot: Bot }) {
       </div>
       {skills.length === 0 ? (
         <button
-          onClick={() => openSettings('skills')}
+          onClick={() => useUi.getState().openApps({ botId: null, tab: 'skills' })}
           className="w-full rounded-2xl bg-secondary/60 px-4 py-3 text-start text-sm text-muted-foreground hover:bg-secondary"
         >
           {t('panel.noSkills')}
@@ -498,7 +502,6 @@ function BotSkillsDialog({
   const t = useT();
   const qc = useQueryClient();
   const { data: skills = [] } = useSkills();
-  const openSettings = useUi((s) => s.openSettings);
   const [query, setQuery] = useState('');
   const q = query.trim().toLocaleLowerCase();
   const shown = q
@@ -626,7 +629,7 @@ function BotSkillsDialog({
             className="rounded-full"
             onClick={() => {
               onOpenChange(false);
-              openSettings('skills');
+              useUi.getState().openApps({ botId: null, tab: 'skills' });
             }}
           >
             <Plus /> {t('panel.skillsNew')}

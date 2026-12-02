@@ -30,8 +30,11 @@ import { PluginDialog } from './PluginDialog';
 /** Largest SKILL.md read from disk; a skill is instructions, not a document store. */
 const MAX_FILE = 200_000;
 
-/** The skill library: write or import skills, and choose which bots have each one. */
-export function SkillsTab() {
+/**
+ * The skill library: write or import skills, and choose which bots have each one. `intro` false
+ * leaves out the line on what a skill is, for a page whose header says it.
+ */
+export function SkillsTab({ intro = true }: { intro?: boolean } = {}) {
   const t = useT();
   const { data: skills = [], isPending } = useSkills();
   const [editing, setEditing] = useState<Skill | 'new' | null>(null);
@@ -66,7 +69,7 @@ export function SkillsTab() {
 
   return (
     <>
-      <p className="mb-4 text-sm text-muted-foreground">{t('skills.intro')}</p>
+      {intro && <p className="mb-4 text-sm text-muted-foreground">{t('skills.intro')}</p>}
       <div className="mb-6 flex flex-wrap gap-2">
         <Button
           className="rounded-full"

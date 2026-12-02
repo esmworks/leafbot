@@ -37,7 +37,6 @@ import {
   Plug,
   Plus,
   Shield,
-  Sparkles,
   Volume2,
   SlidersHorizontal,
   Trash2,
@@ -126,7 +125,6 @@ import { MemoryFlags } from './MemoryFlags';
 import { PendingMemory } from './PendingMemory';
 import { ImportTab } from './ImportTab';
 import { ProfileTab } from './ProfileTab';
-import { SkillsTab } from './SkillsTab';
 import { UsageTab } from './UsageTab';
 import { VaultTab } from './VaultTab';
 import { PeopleTab, personName, personNameOf } from './PeopleTab';
@@ -154,7 +152,6 @@ const TABS: { id: SettingsTab; icon: React.ReactNode; group: TabGroup }[] = [
   { id: 'services', icon: <AudioLines />, group: 'ai' },
   { id: 'memory', icon: <Brain />, group: 'ai' },
   { id: 'routines', icon: <Clock />, group: 'bots' },
-  { id: 'skills', icon: <Sparkles />, group: 'bots' },
   { id: 'channels', icon: <MessageCircle />, group: 'bots' },
   { id: 'groups', icon: <Folder />, group: 'bots' },
   { id: 'people', icon: <Users />, group: 'access' },
@@ -456,7 +453,6 @@ export function SettingsPage() {
               {current.id === 'memory' && <MemoryTab />}
               {current.id === 'services' && <AiServicesTab />}
               {current.id === 'routines' && <RoutinesTab />}
-              {current.id === 'skills' && <SkillsTab />}
               {current.id === 'groups' && <GroupsTab />}
               {current.id === 'import' && <ImportTab />}
               {current.id === 'usage' && <UsageTab />}

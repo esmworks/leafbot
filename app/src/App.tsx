@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { toast } from 'sonner';
 import { Toaster } from '@/components/ui/sonner';
-import { AppsPage } from '@/features/Connections';
+import { AppsPage } from '@/features/Discover';
 import { ComputerDialog } from '@/features/Computer';
 import { Chat } from '@/features/Chat';
 import { RoomDialog, RoomView } from '@/features/Rooms';
@@ -370,7 +370,10 @@ function Workspace() {
           {boardMounted && <BoardPage />}
           <div className={cn('flex min-w-0 flex-1', (apps || board) && 'hidden')}>
             {botPage ? (
-              <BotFormPage key={botPage.mode === 'edit' ? botPage.botId : 'new'} page={botPage} />
+              <BotFormPage
+                key={botPage.mode === 'edit' ? botPage.botId : `new:${botPage.seq ?? 0}`}
+                page={botPage}
+              />
             ) : routine ? (
               <RoutinePage
                 key={`${routine.botId}:${routine.routine?.id ?? 'new'}`}
