@@ -1,4 +1,12 @@
-import { createReadStream, existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import {
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { readFile, rm } from 'node:fs/promises';
 import type { BackupService } from './services/backup';
@@ -143,6 +151,7 @@ import {
   PluginInstall,
   ApiSourceCreate,
   TicketCommentCreate,
+  TicketFileAttach,
   RowValues,
   TableShareSet,
   TableView,
@@ -193,7 +202,8 @@ import {
 import { avatarPrompt, ImageError } from './services/images';
 import { isPersonal, serverLocale, Settings } from './services/settings';
 import { EMOJI } from './tools';
-import { attachedFiles, cancelStagedUpload, saveStagedUpload, stagingDir } from './uploads';
+import { attachedFiles, cancelStagedUpload, saveStagedUpload, saveUpload, stagingDir } from './uploads';
+import { ticketFolder } from './services/tickets';
 import { storageReport } from './storage';
 import { OWNER_ID } from './users';
 import { HttpError, notFound, truncate } from './util';
@@ -1589,6 +1599,87 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const id = IdParams.parse(req.params).id;
     await ticketFor(req, id, false);
     return s.tickets.comment(id, TicketCommentCreate.parse(req.body).text);
+  });
+  // Files on a ticket: those who may change the ticket add and take them off, those who see it open
+  // them. A file of a bot's folders is put on only by someone who may open it there.
+  const TicketFileParams = z.object({ id: z.string().min(1).max(64), fileId: z.string().min(1).max(64) });
+  app.post('/api/tickets/:id/files', async (req) => {
+    const id = IdParams.parse(req.params).id;
+    const { name } = z.object({ name: z.string().min(1).max(500) }).parse(req.query);
+    if (!(req.body instanceof Readable)) throw new HttpError(415, 'error.uploadType');
+    await ticketFor(req, id, true);
+    const dir = ticketFolder(d.config.dataDir, id);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const saved = await saveUpload(dir, name, req.body);
+    return s.tickets.addFile(
+      id,
+      {
+        name: saved.name,
+        size: saved.size,
+        botId: null,
+        path: relative(resolve(d.config.dataDir, 'workspaces'), join(dir, saved.name)),
+      },
+      'user',
+    );
+  });
+  app.post('/api/tickets/:id/files/library', async (req) => {
+    const id = IdParams.parse(req.params).id;
+    const body = TicketFileAttach.parse(req.body);
+    await ticketFor(req, id, true);
+    await s.access.requireBot(me(req), body.botId, 'chat');
+    const { full, st } = await libraryFile(body.botId, body.path, me(req));
+    return s.tickets.addFile(
+      id,
+      {
+        name: basename(full),
+        size: st.size,
+        botId: body.botId,
+        path: relative(realpathSync(resolve(d.config.dataDir, 'workspaces')), full),
+      },
+      'user',
+    );
+  });
+  app.get('/api/tickets/:id/files/:fileId', async (req, reply) => {
+    const { id, fileId } = TicketFileParams.parse(req.params);
+    const { inline } = z.object({ inline: z.enum(['1']).optional() }).parse(req.query);
+    await ticketFor(req, id, false);
+    const file = await s.tickets.fileRow(id, fileId);
+    let full: string;
+    let st;
+    if (file.botId) {
+      ({ full, st } = await libraryFile(file.botId, file.path));
+    } else {
+      try {
+        full = realpathSync(join(d.config.dataDir, 'workspaces', file.path));
+        if (!full.startsWith(realpathSync(ticketFolder(d.config.dataDir, id)) + sep))
+          throw new Error('outside');
+        st = statSync(full);
+        if (!st.isFile()) throw new Error('not a file');
+      } catch {
+        throw new HttpError(404, 'error.fileMissing');
+      }
+    }
+    // As in the library: only pictures, PDFs, sound and video may show on the page.
+    const type = inline ? INLINE_TYPES[extname(full).toLowerCase()] : undefined;
+    if (type === 'image/svg+xml') {
+      reply.header(
+        'content-security-policy',
+        "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'",
+      );
+    }
+    reply.header(
+      'content-disposition',
+      `${type ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+    );
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('cache-control', 'no-cache');
+    reply.header('content-length', st.size);
+    return reply.type(type ?? 'application/octet-stream').send(createReadStream(full));
+  });
+  app.delete('/api/tickets/:id/files/:fileId', async (req) => {
+    const { id, fileId } = TicketFileParams.parse(req.params);
+    await ticketFor(req, id, true);
+    return s.tickets.removeFile(id, fileId);
   });
 
   // Plugins: read first, so the person sees what each would add, then installed as connections

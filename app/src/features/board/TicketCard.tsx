@@ -1,5 +1,5 @@
 import type { Ticket } from '@leafbot/shared';
-import { MessageSquare } from 'lucide-react';
+import { MessageSquare, Paperclip } from 'lucide-react';
 import { BotAvatar } from '@/components/BotAvatar';
 import { useT } from '@/i18n';
 import { useThreadActivity, type BotActivity } from '@/lib/botActivity';
@@ -7,6 +7,7 @@ import { useFormat } from '@/lib/format';
 import { useBots } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { PriorityIcon, Unassigned } from './parts';
+import { LabelChip } from './TicketExtras';
 
 /** A description as one plain line for the card: markdown marks and line breaks would only add noise. */
 export function snippet(text: string): string {
@@ -109,6 +110,16 @@ export function TicketCard({
       >
         {ticket.title}
       </p>
+      {!!ticket.labels?.length && (
+        <div className="flex flex-wrap gap-1">
+          {ticket.labels.slice(0, 3).map((l) => (
+            <LabelChip key={l} label={l} />
+          ))}
+          {ticket.labels.length > 3 && (
+            <span className="text-xs text-muted-foreground">+{ticket.labels.length - 3}</span>
+          )}
+        </div>
+      )}
       {summary && !closed && (
         <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
           {summary}
@@ -134,6 +145,12 @@ export function TicketCard({
           </>
         )}
         <span className="flex-1" />
+        {!!ticket.files?.length && (
+          <span className="flex shrink-0 items-center gap-0.5 tabular-nums">
+            <Paperclip className="size-3" />
+            {ticket.files.length}
+          </span>
+        )}
         {ticket.comments.length > 0 && (
           <span className="flex shrink-0 items-center gap-0.5 tabular-nums">
             <MessageSquare className="size-3" />

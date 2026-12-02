@@ -295,6 +295,11 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'PATCH /api/tickets/:id': 'self',
   'DELETE /api/tickets/:id': 'self',
   'POST /api/tickets/:id/comments': 'self',
+  // Files on a ticket: the route checks the ticket (and, for a bot's file, that the person may open it).
+  'POST /api/tickets/:id/files': 'self',
+  'POST /api/tickets/:id/files/library': 'self',
+  'GET /api/tickets/:id/files/:fileId': 'self',
+  'DELETE /api/tickets/:id/files/:fileId': 'self',
 
   // Skills, plugins, groups.
   'POST /api/plugins/preview': 'admin',

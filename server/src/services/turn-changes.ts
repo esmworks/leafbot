@@ -798,7 +798,7 @@ export const skillShape = (k: { description: string; body: string }) => ({
   description: k.description,
   body: k.body,
 });
-const TICKET_KEYS = ['title', 'description', 'priority', 'status', 'assigneeBotId'];
+const TICKET_KEYS = ['title', 'description', 'priority', 'status', 'assigneeBotId', 'labels'];
 export const ticketShape = (k: object) => pick(k as Json, TICKET_KEYS);
 export const TICKET_FIELDS = TICKET_KEYS;
 export const noteShape = (m: { content: string; validUntil?: string | null; pinned?: boolean | null }) => ({

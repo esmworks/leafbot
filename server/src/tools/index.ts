@@ -491,6 +491,7 @@ const GUEST_OFF = new Set<string>([
   'memory_flag',
   'ticket_create',
   'ticket_update',
+  'ticket_attach_file',
   'ticket_delete',
   'skill_save',
   'browser_card',
@@ -631,6 +632,7 @@ export type ToolName =
   | 'ticket_read'
   | 'ticket_create'
   | 'ticket_update'
+  | 'ticket_attach_file'
   | 'ticket_delete'
   | 'tables_list'
   | 'table_define'
@@ -3288,6 +3290,7 @@ export class ToolFactory {
         t,
         note: journal,
         reach: (ref) => reachBot(ref, 'chat'),
+        dataDir: this.ctx.config.dataDir,
       }),
     );
     tools.push(

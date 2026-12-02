@@ -3361,6 +3361,23 @@ export const TicketComment = z.object({
 });
 export type TicketComment = z.infer<typeof TicketComment>;
 
+/** A label on a ticket: one short line, compared without regard to case. */
+export const TicketLabel = z.string().trim().min(1).max(40);
+export const MAX_TICKET_LABELS = 12;
+export const TicketLabels = z.array(TicketLabel).max(MAX_TICKET_LABELS);
+
+/** A file on a ticket, opened through the ticket's own file route. */
+export const TicketFile = z.object({
+  id: Id,
+  name: z.string(),
+  size: z.number(),
+  /** Whether it is a file of a bot's folders (false: uploaded to the ticket). */
+  fromBot: z.boolean(),
+  addedBy: z.string(),
+  createdAt: z.string(),
+});
+export type TicketFile = z.infer<typeof TicketFile>;
+
 /** A ticket of the board. */
 export const Ticket = z.object({
   id: Id,
@@ -3376,6 +3393,9 @@ export const Ticket = z.object({
   threadId: Id.nullable(),
   /** Its place among the tickets of its column, smallest first. */
   position: z.number(),
+  /** Missing on older servers. */
+  labels: z.array(z.string()).optional(),
+  files: z.array(TicketFile).optional(),
   /** Whether its bot is at work on it now, in the ticket's conversation. */
   turnState: TurnState,
   comments: z.array(TicketComment),
@@ -3389,6 +3409,7 @@ export const TicketCreate = z.object({
   description: z.string().max(20_000).default(''),
   priority: TicketPriority.default('normal'),
   assigneeBotId: Id.nullable().default(null),
+  labels: TicketLabels.default([]),
 });
 export type TicketCreate = z.input<typeof TicketCreate>;
 export const TicketUpdate = z.object({
@@ -3397,10 +3418,15 @@ export const TicketUpdate = z.object({
   status: TicketStatus.optional(),
   priority: TicketPriority.optional(),
   assigneeBotId: Id.nullable().optional(),
+  /** The whole set of labels; an empty list clears them. */
+  labels: TicketLabels.optional(),
   /** A new place in its column; left out, a ticket moved to another column goes to its top. */
   position: z.number().finite().optional(),
 });
 export type TicketUpdate = z.input<typeof TicketUpdate>;
+/** A file of a bot's folders put on a ticket, by the path the library lists it under. */
+export const TicketFileAttach = z.object({ botId: Id, path: z.string().min(1).max(1000) });
+export type TicketFileAttach = z.infer<typeof TicketFileAttach>;
 export const TicketCommentCreate = z.object({ text: z.string().trim().min(1).max(20_000) });
 
 /** What the server's own check looks at; each has its text in the app by this name. */

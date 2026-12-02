@@ -24,6 +24,7 @@ import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { useFormat } from '@/lib/format';
 import { useBots } from '@/lib/queries';
+import { FilesSection, LabelsField } from './TicketExtras';
 import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import {
@@ -56,8 +57,11 @@ export function TicketPanel({
   ticket,
   onStatus,
   onClose,
+  knownLabels = [],
 }: {
   ticket: Ticket;
+  /** Labels used on the board, offered when one is typed. */
+  knownLabels?: string[];
   /** A new status, made by the board, which asks first when it would start the bot. */
   onStatus(status: TicketStatus): void;
   onClose(): void;
@@ -173,6 +177,14 @@ export function TicketPanel({
                 onChange={(p) => update.mutate({ priority: p })}
               />
             </dd>
+            <dt className="self-start pt-1.5 text-muted-foreground">{t('board.labels')}</dt>
+            <dd>
+              <LabelsField
+                labels={ticket.labels ?? []}
+                known={knownLabels}
+                onChange={(labels) => update.mutate({ labels })}
+              />
+            </dd>
             <dt className="text-muted-foreground">{t('board.openedByLabel')}</dt>
             <dd className="flex h-8 min-w-0 items-center gap-2 px-2">
               <AuthorAvatar bot={opener.bot} size={18} />
@@ -191,6 +203,8 @@ export function TicketPanel({
             value={ticket.description}
             onSave={(description) => update.mutate({ description })}
           />
+
+          <FilesSection ticket={ticket} />
 
           <section className="space-y-4">
             <h3 className="text-xs font-medium text-muted-foreground">{t('board.activity')}</h3>

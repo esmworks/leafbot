@@ -1489,12 +1489,12 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'tool.apiParams': 'parametreler',
   'tool.apiOperationsMore': '…ve {count} işlem daha; query ile daralt.',
   'tool.tickets_list':
-    'Görevleri listele: numara, durum, başlık, öncelik ve kime verildiği. status ile durumlara göre süz (todo, in_progress, in_review, blocked, done, wont_do); mine: true yalnız sana verilenleri getirir. Yeni bir görev açmadan önce aynı iş için açılmış bir görev var mı buradan bak.',
+    'Görevleri listele: numara, durum, başlık, öncelik ve kime verildiği. status ile durumlara göre süz (todo, in_progress, in_review, blocked, done, wont_do); mine: true yalnız sana verilenleri getirir; label ile bir etikete göre süz. Yeni bir görev açmadan önce aynı iş için açılmış bir görev var mı buradan bak.',
   'tool.ticket_read': 'Bir görevi açıklaması ve yorumlarıyla oku (ticket: numarası, ör. 12).',
   'tool.ticket_create':
-    'Yeni bir görev aç; bu cevapta bitmeyecek ya da takip edilmesi gereken bir iş için: title, description, priority (low, normal, high, urgent), assign_to (bir botun adı; verilirse o bot hemen, göreve ait ayrı bir konuşmada işe başlar ve sonucu göreve yazılır; sonucu takip edilecek bir işi bir bota vermenin yolu budur). Kullanıcı Görevler’den görür.',
+    'Yeni bir görev aç; bu cevapta bitmeyecek ya da takip edilmesi gereken bir iş için: title, description, priority (low, normal, high, urgent), labels (kısa etiketler), assign_to (bir botun adı; verilirse o bot hemen, göreve ait ayrı bir konuşmada işe başlar ve sonucu göreve yazılır; sonucu takip edilecek bir işi bir bota vermenin yolu budur). Kullanıcı Görevler’den görür.',
   'tool.ticket_update':
-    'Bir görevi işi ilerledikçe güncelle (ticket: numarası): status, comment (göreve yorum: ne yapıldı ya da ne eksik), assign_to (bir botun adı; boş bırakmak için ""), priority, title, description. Yalnız değişecek alanları ver.',
+    'Bir görevi işi ilerledikçe güncelle (ticket: numarası): status, comment (göreve yorum: ne yapıldı ya da ne eksik), assign_to (bir botun adı; boş bırakmak için ""), priority, title, description, labels (etiketlerin tamamı; boş liste hepsini kaldırır). Yalnız değişecek alanları ver.',
   'tool.tables_list':
     'Kendi tablolarını ve başka botların seninle paylaştığı tabloları listele: adı, satır sayısı ve sütunları (türleriyle). Tablolar, takip ettiğin kayıtları (müşteri adayları, fiyatlar, siparişler) satır satır tuttuğun yerdir; kullanıcı da görür, düzeltir ve dışa aktarır. Paylaşılan bir tabloyu adıyla ya da “Sahibi / Adı” diye an; yalnızca okuman için paylaşılana satır yazamazsın, sütun da ekleyemezsin.',
   'tool.table_define':
@@ -1591,6 +1591,10 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'tool.ticket_delete':
     'Biten görevleri sil (tickets: numaraları, ör. [12, 13]). Yalnız durumu bitti (done) ya da yapılmayacak (wont_do) olanlar silinir; hâlâ açık bir işi bırakmak için önce durumunu wont_do yap. Görev yorumlarıyla birlikte gider; kullanıcı turu geri alarak geri getirebilir.',
   'tool.ticketsDeleted': 'Silinen görevler: {list}.',
+  'tool.ticketFiles': 'Dosyalar:',
+  'tool.ticketFileAttached': '#{number} numaralı göreve "{name}" dosyası eklendi.',
+  'tool.ticket_attach_file':
+    'Bir görevin üzerine kendi klasörlerindeki bir dosyayı ekle (ticket: numarası, path: dosyanın yolu). Kullanıcı dosyayı görevin içinden açar ve indirir; ürettiğin raporu ya da çıktıyı göreve böyle bağla.',
   'tool.ticketNotClosed': '#{number} silinmedi: durumu "{status}"; yalnız biten görevler silinir.',
   'tool.ticketDeleteSelf': '#{number} silinmedi: bu konuşma o görev üzerinde çalışıyor.',
   'tool.image_create':
@@ -4624,12 +4628,12 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'tool.apiParams': 'parameters',
   'tool.apiOperationsMore': '…and {count} more operations; narrow with query.',
   'tool.tickets_list':
-    'List the tasks: number, status, title, priority and who has it. Filter by status (todo, in_progress, in_review, blocked, done, wont_do); mine: true lists only yours. Before opening a task, look here for one about the same work.',
+    'List the tasks: number, status, title, priority and who has it. Filter by status (todo, in_progress, in_review, blocked, done, wont_do); mine: true lists only yours; label filters by one label. Before opening a task, look here for one about the same work.',
   'tool.ticket_read': 'Read a task with its description and comments (ticket: its number, e.g. 12).',
   'tool.ticket_create':
-    "Open a task, for work that will not be finished in this reply or should be followed: title, description, priority (low, normal, high, urgent), assign_to (a bot's name; if given, that bot starts on it at once in the task's own conversation and its result is written on the task; this is how to give a bot work whose result should be followed). The user sees it under Tasks.",
+    "Open a task, for work that will not be finished in this reply or should be followed: title, description, priority (low, normal, high, urgent), labels (short labels), assign_to (a bot's name; if given, that bot starts on it at once in the task's own conversation and its result is written on the task; this is how to give a bot work whose result should be followed). The user sees it under Tasks.",
   'tool.ticket_update':
-    'Update a task as its work moves (ticket: its number): status, comment (a comment on it: what was done or what is missing), assign_to (a bot\'s name; "" to clear), priority, title, description. Give only the fields that change.',
+    'Update a task as its work moves (ticket: its number): status, comment (a comment on it: what was done or what is missing), assign_to (a bot\'s name; "" to clear), priority, title, description, labels (the whole set of labels; an empty list clears them). Give only the fields that change.',
   'tool.tables_list':
     'List your tables and those other bots shared with you: name, row count and columns (with their types). Tables are where you keep records you track (leads, prices, orders) row by row; the person sees, corrects and exports them too. Name a shared table by its name or as “Owner / Name”; you cannot write rows into one shared with you to read only, nor add columns to another bot’s table.',
   'tool.table_define':
@@ -4725,6 +4729,10 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'tool.ticket_delete':
     'Delete finished tasks (tickets: their numbers, e.g. [12, 13]). Only tasks whose status is done or wont_do are deleted; to drop work that is still open, set it to wont_do first. A task goes with its comments; the user can bring it back by taking the turn back.',
   'tool.ticketsDeleted': 'Deleted tasks: {list}.',
+  'tool.ticketFiles': 'Files:',
+  'tool.ticketFileAttached': 'Attached "{name}" to task #{number}.',
+  'tool.ticket_attach_file':
+    "Attach a file from your own folders to a task (ticket: its number, path: the file's path). The user opens and downloads the file from the task; use it to tie a report or output you made to the task.",
   'tool.ticketNotClosed':
     'Task #{number} was not deleted: its status is "{status}"; only finished tasks are deleted.',
   'tool.ticketDeleteSelf': 'Task #{number} was not deleted: this conversation is working on it.',

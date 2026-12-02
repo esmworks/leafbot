@@ -19,6 +19,7 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useT } from '@/i18n';
@@ -78,6 +79,7 @@ export function BoardPage() {
   const [query, setQuery] = useState('');
   const [people, setPeople] = useState<string[]>([]);
   const [priorities, setPriorities] = useState<TicketPriority[]>([]);
+  const [labels, setLabels] = useState<string[]>([]);
   const [showWontDo, setShowWontDo] = useState(false);
   const [asking, setAsking] = useState<Move | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -157,17 +159,27 @@ export function BoardPage() {
       .filter((k) => {
         if (people.length && !people.includes(k.assigneeBotId ?? NOBODY)) return false;
         if (priorities.length && !priorities.includes(k.priority)) return false;
+        if (labels.length && !(k.labels ?? []).some((l) => labels.includes(l))) return false;
         if (!words.length) return true;
-        const hay = `#${k.number} ${k.title} ${snippet(k.description)}`.toLocaleLowerCase();
+        const hay =
+          `#${k.number} ${k.title} ${snippet(k.description)} ${(k.labels ?? []).join(' ')}`.toLocaleLowerCase();
         return words.every((w) => hay.includes(w));
       })
       .sort(byPosition);
-  }, [tickets, query, people, priorities]);
-  const filtering = !!query.trim() || people.length > 0 || priorities.length > 0;
+  }, [tickets, query, people, priorities, labels]);
+  // Every label in use, each once (the first spelling wins), for the filter and for typing a label.
+  const allLabels = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const k of tickets)
+      for (const l of k.labels ?? []) seen.set(l.toLocaleLowerCase(), seen.get(l.toLocaleLowerCase()) ?? l);
+    return [...seen.values()].sort((a, b) => a.localeCompare(b));
+  }, [tickets]);
+  const filtering = !!query.trim() || people.length > 0 || priorities.length > 0 || labels.length > 0;
   const clearFilters = () => {
     setQuery('');
     setPeople([]);
     setPriorities([]);
+    setLabels([]);
   };
 
   // Bots with a ticket first, as the ones to filter by; then the rest of the team.
@@ -307,9 +319,12 @@ export function BoardPage() {
             <Button
               variant="ghost"
               size="icon-sm"
-              className={cn('rounded-xl phone:order-4', priorities.length && 'bg-accent text-foreground')}
-              aria-label={t('board.filterPriority')}
-              title={t('board.filterPriority')}
+              className={cn(
+                'rounded-xl phone:order-4',
+                (priorities.length > 0 || labels.length > 0) && 'bg-accent text-foreground',
+              )}
+              aria-label={t('board.filterTickets')}
+              title={t('board.filterTickets')}
             >
               <ListFilter />
             </Button>
@@ -331,6 +346,26 @@ export function BoardPage() {
                 {t(`board.priority.${p}`)}
               </DropdownMenuCheckboxItem>
             ))}
+            {allLabels.length > 0 && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-xs text-muted-foreground">
+                  {t('board.labels')}
+                </DropdownMenuLabel>
+                {allLabels.map((l) => (
+                  <DropdownMenuCheckboxItem
+                    key={l}
+                    checked={labels.includes(l)}
+                    onSelect={(e) => e.preventDefault()}
+                    onCheckedChange={(on) =>
+                      setLabels((all) => (on ? [...all, l] : all.filter((x) => x !== l)))
+                    }
+                  >
+                    {l}
+                  </DropdownMenuCheckboxItem>
+                ))}
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
         <label className="relative flex items-center phone:order-3 phone:min-w-0 phone:flex-1 phone:basis-48">
@@ -397,6 +432,7 @@ export function BoardPage() {
             ticket={current}
             onStatus={(status) => move({ ticket: current, status })}
             onClose={() => setOpenId(null)}
+            knownLabels={allLabels}
           />
         )}
       </div>

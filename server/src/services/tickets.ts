@@ -3,11 +3,14 @@ import {
   TicketUpdate,
   type Ticket,
   type TicketComment,
+  type TicketFile,
   type TicketCreate as CreateInput,
   type TicketStatus,
   type TicketUpdate as UpdateInput,
   type TurnState,
 } from '@leafbot/shared';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import type { TurnOutcome } from '../engine/types';
@@ -18,6 +21,34 @@ import type { Services } from './index';
 
 type Row = typeof schema.tickets.$inferSelect;
 type CommentRow = typeof schema.ticketComments.$inferSelect;
+type FileRow = typeof schema.ticketFiles.$inferSelect;
+
+/** Labels as kept: trimmed, no repeat that differs only in case, in the order given. */
+export function cleanLabels(labels: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const l of labels) {
+    const label = l.trim().replace(/\s+/g, ' ');
+    const key = label.toLocaleLowerCase();
+    if (!label || seen.has(key)) continue;
+    seen.add(key);
+    out.push(label);
+  }
+  return out;
+}
+
+const toFile = (f: FileRow): TicketFile => ({
+  id: f.id,
+  name: f.name,
+  size: f.size,
+  fromBot: !!f.botId,
+  addedBy: f.addedBy,
+  createdAt: f.createdAt.toISOString(),
+});
+
+/** The folder (under `<data>/workspaces`) that holds the files the person uploaded to a ticket. */
+export const ticketFolder = (dataDir: string, ticketId: string) =>
+  join(dataDir, 'workspaces', 'tickets', ticketId);
 
 /** A report the bot writes back is kept to this length as a comment. */
 const MAX_REPORT = 8000;
@@ -34,7 +65,7 @@ const toComment = (c: CommentRow): TicketComment => ({
 /** A place above every ticket, so one that comes into a column stands at its top. */
 const TOP = sql<number>`(select coalesce(min(${schema.tickets.position}), 0) - 1 from ${schema.tickets})`;
 
-const toTicket = (r: Row, comments: CommentRow[], turnState: TurnState): Ticket => ({
+const toTicket = (r: Row, comments: CommentRow[], files: FileRow[], turnState: TurnState): Ticket => ({
   id: r.id,
   number: r.number,
   title: r.title,
@@ -46,6 +77,8 @@ const toTicket = (r: Row, comments: CommentRow[], turnState: TurnState): Ticket 
   createdByUserId: r.createdByUserId,
   threadId: r.threadId,
   position: r.position,
+  labels: r.labels,
+  files: files.map(toFile),
   turnState,
   comments: comments.map(toComment),
   createdAt: r.createdAt.toISOString(),
@@ -83,11 +116,22 @@ export class TicketService {
         ),
       )
       .orderBy(asc(schema.ticketComments.createdAt));
+    const files = await this.ctx.db
+      .select()
+      .from(schema.ticketFiles)
+      .where(
+        inArray(
+          schema.ticketFiles.ticketId,
+          rows.map((r) => r.id),
+        ),
+      )
+      .orderBy(asc(schema.ticketFiles.createdAt));
     const states = await this.services.threads.states(rows.flatMap((r) => (r.threadId ? [r.threadId] : [])));
     return rows.map((r) =>
       toTicket(
         r,
         comments.filter((c) => c.ticketId === r.id),
+        files.filter((f) => f.ticketId === r.id),
         (r.threadId && states.get(r.threadId)) || 'idle',
       ),
     );
@@ -141,6 +185,7 @@ export class TicketService {
         description: input.description,
         priority: input.priority,
         assigneeBotId: input.assigneeBotId,
+        labels: cleanLabels(input.labels),
         createdBy: by,
         createdByUserId: userId,
         position: TOP,
@@ -160,7 +205,12 @@ export class TicketService {
     const position = patch.position ?? (moved ? TOP : undefined);
     const [row] = await this.ctx.db
       .update(schema.tickets)
-      .set({ ...patch, ...(position !== undefined && { position }), updatedAt: new Date() })
+      .set({
+        ...patch,
+        ...(patch.labels && { labels: cleanLabels(patch.labels) }),
+        ...(position !== undefined && { position }),
+        updatedAt: new Date(),
+      })
       .where(eq(schema.tickets.id, id))
       .returning();
     this.changed();
@@ -178,7 +228,54 @@ export class TicketService {
   async remove(id: string): Promise<void> {
     await this.row(id);
     await this.ctx.db.delete(schema.tickets).where(eq(schema.tickets.id, id));
+    // What the person uploaded to it goes with it; files of a bot's folders stay where they are.
+    await rm(ticketFolder(this.ctx.config.dataDir, id), { recursive: true, force: true }).catch(() => {});
     this.changed();
+  }
+
+  /** One file of a ticket, with where it is kept. */
+  async fileRow(ticketId: string, fileId: string): Promise<FileRow> {
+    const [row] = await this.ctx.db
+      .select()
+      .from(schema.ticketFiles)
+      .where(sql`${schema.ticketFiles.id} = ${fileId} and ${schema.ticketFiles.ticketId} = ${ticketId}`)
+      .limit(1);
+    if (!row) throw new HttpError(404, 'error.fileMissing');
+    return row;
+  }
+
+  /** Puts a file on a ticket; the same file twice is kept once. */
+  async addFile(
+    ticketId: string,
+    f: { name: string; size: number; botId: string | null; path: string },
+    by: string,
+  ): Promise<Ticket> {
+    await this.row(ticketId);
+    const [same] = await this.ctx.db
+      .select({ id: schema.ticketFiles.id })
+      .from(schema.ticketFiles)
+      .where(sql`${schema.ticketFiles.ticketId} = ${ticketId} and ${schema.ticketFiles.path} = ${f.path}`)
+      .limit(1);
+    if (!same) {
+      await this.ctx.db.insert(schema.ticketFiles).values({ id: newId(), ticketId, ...f, addedBy: by });
+      await this.ctx.db
+        .update(schema.tickets)
+        .set({ updatedAt: new Date() })
+        .where(eq(schema.tickets.id, ticketId));
+      this.changed();
+    }
+    return this.get(ticketId);
+  }
+
+  /** Takes a file off a ticket; an uploaded one is deleted, one of a bot's folders is left there. */
+  async removeFile(ticketId: string, fileId: string): Promise<Ticket> {
+    const file = await this.fileRow(ticketId, fileId);
+    await this.ctx.db.delete(schema.ticketFiles).where(eq(schema.ticketFiles.id, fileId));
+    if (!file.botId) {
+      await rm(join(this.ctx.config.dataDir, 'workspaces', file.path), { force: true }).catch(() => {});
+    }
+    this.changed();
+    return this.get(ticketId);
   }
 
   /**
@@ -213,6 +310,7 @@ export class TicketService {
         createdByUserId: (await exists(schema.users, k.createdByUserId)) ? k.createdByUserId! : null,
         threadId: (await exists(schema.threads, k.threadId)) ? k.threadId : null,
         position: k.position,
+        labels: k.labels ?? [],
         createdAt: new Date(k.createdAt),
         updatedAt: new Date(k.updatedAt),
       });

@@ -976,6 +976,19 @@ export function endpoints(send: Transport, base = '') {
     updateTicket: (id: string, patch: TicketUpdate) => http.patch<Ticket>(`/api/tickets/${id}`, patch),
     removeTicket: (id: string) => http.del<{ ok: true }>(`/api/tickets/${id}`),
     commentTicket: (id: string, text: string) => http.post<Ticket>(`/api/tickets/${id}/comments`, { text }),
+    /** Where a file of a ticket opens (or, with `inline`, shows on the page); checked as the ticket is. */
+    ticketFileUrl: (id: string, fileId: string, opts: { inline?: boolean } = {}) =>
+      `${base}/api/tickets/${id}/files/${fileId}${opts.inline ? '?inline=1' : ''}`,
+    /** Uploads a file onto a ticket; the ticket comes back with it listed. */
+    uploadTicketFile: (id: string, name: string, file: Blob, opts: UploadOptions = {}) =>
+      send<Ticket>('POST', `/api/tickets/${id}/files?name=${encodeURIComponent(name)}`, file, {
+        onProgress: opts.onProgress,
+        signal: opts.signal,
+      }),
+    /** Puts a file of a bot's folders on a ticket, by the path the library lists. */
+    attachTicketFile: (id: string, botId: string, path: string) =>
+      http.post<Ticket>(`/api/tickets/${id}/files/library`, { botId, path }),
+    removeTicketFile: (id: string, fileId: string) => http.del<Ticket>(`/api/tickets/${id}/files/${fileId}`),
     apiSources: () => http.get<ApiSource[]>('/api/api-sources'),
     addApiSource: (input: ApiSourceCreate) => http.post<ApiSource>('/api/api-sources', input),
     refreshApiSource: (id: string) => http.post<ApiSource>(`/api/api-sources/${id}/refresh`),

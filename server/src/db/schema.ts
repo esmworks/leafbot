@@ -2250,6 +2250,8 @@ export const tickets = pgTable(
      * moved between two others takes a place between theirs without the rest moving.
      */
     position: doublePrecision('position').notNull().default(0),
+    /** Short words the person and the bots sort the board by; the board filters on them. */
+    labels: jsonb('labels').$type<string[]>().notNull().default([]),
     createdAt: created(),
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },
@@ -2269,6 +2271,31 @@ export const ticketComments = pgTable(
     createdAt: created(),
   },
   (t) => [index('ticket_comments_ticket_idx').on(t.ticketId, t.createdAt)],
+);
+
+/**
+ * A file on a ticket. It points at a file the server already keeps: one in a bot's folders
+ * (`botId` set, `path` as the library lists it) or one the person uploaded to the ticket (`botId`
+ * null, `path` under the ticket's own folder). Nothing is copied into a second store.
+ */
+export const ticketFiles = pgTable(
+  'ticket_files',
+  {
+    id: text('id').primaryKey(),
+    ticketId: text('ticket_id')
+      .notNull()
+      .references(() => tickets.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    size: integer('size').notNull(),
+    /** The bot whose folders hold the file; null for a file uploaded to the ticket. */
+    botId: text('bot_id').references(() => bots.id, { onDelete: 'cascade' }),
+    /** Relative to `<data>/workspaces`. */
+    path: text('path').notNull(),
+    /** `user` or `bot:<id>`. */
+    addedBy: text('added_by').notNull(),
+    createdAt: created(),
+  },
+  (t) => [index('ticket_files_ticket_idx').on(t.ticketId, t.createdAt)],
 );
 
 /**

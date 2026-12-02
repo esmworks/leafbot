@@ -59,6 +59,12 @@ version is 0.x, a minor release may change the data format or the API; the serve
   to extend a selection).
 - A bot's computer and its browser use the server's time zone setting instead of UTC, so the clock and the dates pages
   show agree with the people using it. It takes effect the next time the computer starts.
+- A task on the board can carry labels, set in its details or by the bot (`ticket_create`, `ticket_update`), shown on
+  its card; the board filters by label (the filter next to the search) and the search also matches them.
+- A task can carry files: the person adds one from their computer or from the assigned bot's folders, and the bot
+  attaches a file it made (`ticket_attach_file`). They are listed on the task and open or download through the task,
+  so whoever sees the task can open its files, and only those who may change the task can add or remove them. A
+  person can put on a task only a file they may open in the bot's library.
 - A routine can start on each new message in a Slack channel, from a person or from an app that posts alerts there,
   and run on that message; replies inside a thread and the bot's own posts start nothing, and filter lines on who
   wrote it, whether an app did, and its text narrow it. It follows only a channel its person is in, checked when it
