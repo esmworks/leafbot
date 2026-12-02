@@ -82,7 +82,9 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   look through their past conversations. Once a week each set of notes that changed is tidied: notes that repeat are
   merged and, of two that disagree, the newer one or the one the person wrote stays; a note taken from a page is read
   against the page again and corrected when it changed. A kind of many-step task asked for again and again is offered
-  on Today as a skill, written from the steps that worked and what the person corrected. Routines run on a schedule
+  on Today as a skill, written from the steps that worked and what the person corrected. A skill is the team's or a
+  person's own: a personal skill is read only in its owner's turns, replaces the team skill of the same name for them,
+  and can be shared with the team or copied from a team skill. Routines run on a schedule
   (including cron and day/hour windows), when the server starts, from a filtered webhook or an app's event (GitHub,
   GitLab, Stripe, Shopify, Linear, Sentry, PagerDuty, Calendly, Typeform, each with its signature checked), when a row of a bot's table
   is ready, a set time before a meeting starts or after it ends on the person's Google Calendar, or only when a watched page or a connected app's answer changes, or only when a condition holds (files

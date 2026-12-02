@@ -1100,6 +1100,13 @@
       "when": 1796253660563,
       "tag": "0156_meeting_folders",
       "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1796254495498,
+      "tag": "0157_personal_skills",
+      "breakpoints": true
     }
   ]
 }

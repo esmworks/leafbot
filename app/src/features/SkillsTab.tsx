@@ -1,4 +1,4 @@
-import { skillWarnings, textDiff, type Skill, type SkillChange } from '@leafbot/shared';
+import { skillWarnings, textDiff, type Skill, type SkillChange, type SkillScope } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ShieldAlert, Sparkles, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -11,7 +11,8 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
-import { useBots } from '@/lib/queries';
+import { cn } from '@/lib/utils';
+import { useBots, usePeople } from '@/lib/queries';
 import { Card } from './SettingsPage';
 
 /** Largest SKILL.md read from disk; a skill is instructions, not a document store. */
@@ -168,10 +169,15 @@ export function SkillDialog({
   const [description, setDescription] = useState(start?.description ?? '');
   const [body, setBody] = useState(start?.body ?? '');
   const [botIds, setBotIds] = useState<string[]>(skill?.botIds ?? []);
+  // With other people on the server a new skill starts as the person's own: it changes only their
+  // turns until they choose to share it.
+  const { data: people = [] } = usePeople();
+  const [chosen, setChosen] = useState<SkillScope | null>(null);
+  const scope: SkillScope = chosen ?? (people.length > 1 ? 'personal' : 'team');
   const save = useMutation({
     mutationFn: async () => {
       const fields = { name: name.trim(), description: description.trim(), body };
-      if (!skill) return api.createSkill({ ...fields, botIds });
+      if (!skill) return api.createSkill({ ...fields, botIds, scope });
       const saved = await api.updateSkill(skill.id, fields);
       for (const b of bots) {
         const on = botIds.includes(b.id);
@@ -237,6 +243,31 @@ export function SkillDialog({
                 className="min-h-48 rounded-xl font-mono text-sm"
               />
             </label>
+            {!skill && people.length > 1 && (
+              <div className="space-y-1.5">
+                <div className="text-sm font-medium">{t('skills.scopeLabel')}</div>
+                <div role="radiogroup" className="grid gap-2 sm:grid-cols-2">
+                  {(['personal', 'team'] as const).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      role="radio"
+                      aria-checked={scope === v}
+                      onClick={() => setChosen(v)}
+                      className={cn(
+                        'rounded-xl border px-3 py-2 text-start transition-colors hover:bg-accent/40',
+                        scope === v && 'border-foreground/40 bg-accent/60',
+                      )}
+                    >
+                      <span className="block text-sm font-medium">{t(`skills.scope.${v}`)}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {t(v === 'personal' ? 'skills.scopePersonalHint' : 'skills.scopeTeamHint')}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {warnings.length > 0 && (
               <div
                 role="alert"

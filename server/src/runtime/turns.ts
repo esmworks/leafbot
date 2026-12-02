@@ -1599,7 +1599,7 @@ export class TurnManager {
     // The person's own language; the server's until they choose one.
     const locale = settings.language ?? (await this.services.settings.locale());
     const t = translator(locale);
-    const skills = door ? [] : await this.services.skills.forBot(bot.id);
+    const skills = door ? [] : await this.services.skills.forBot(bot.id, own);
     const email = door ? null : await this.services.email.addressOf(bot.id);
     const apiSources = door ? [] : await this.services.apiSources.forBot(bot.id);
     // A team conversation that is a Slack thread: known from the conversation itself, so the prompt

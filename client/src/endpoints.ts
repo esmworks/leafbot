@@ -536,6 +536,10 @@ export function endpoints(send: Transport, base = '') {
     createSkill: (input: SkillCreate) => http.post<Skill>('/api/skills', input),
     updateSkill: (id: string, patch: SkillUpdate) => http.patch<Skill>(`/api/skills/${id}`, patch),
     removeSkill: (id: string) => http.del<{ ok: true }>(`/api/skills/${id}`),
+    /** Copies the person's own skill as a team skill; theirs stays. */
+    shareSkill: (id: string) => http.post<Skill>(`/api/skills/${id}/share`),
+    /** Copies a team skill as one of the person's own, to change it for themselves. */
+    copySkillForMe: (id: string) => http.post<Skill>(`/api/skills/${id}/personal-copy`),
     /** Does a taught skill again in the bot's browser without the model. */
     replaySkill: (botId: string, skillId: string) =>
       http.post<ReplayResult>(`/api/bots/${botId}/skills/${skillId}/replay`),

@@ -1579,7 +1579,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.post('/api/bots/:id/skills/:skillId/replay', async (req) => {
     const p = z.object({ id: z.string().min(1), skillId: z.string().min(1) }).parse(req.params);
     const bot = await s.bots.get(p.id);
-    const skill = await s.skills.get(p.skillId);
+    const skill = await s.skills.get(p.skillId, me(req).userId);
     if (!skill.botIds.includes(bot.id)) throw notFound('skill');
     if (!skill.steps?.length) throw new HttpError(409, 'error.notTaught');
     if (!d.services.ctx.browser.available) throw new HttpError(409, 'error.teachNoBrowser');
@@ -1849,7 +1849,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.post('/api/plugins/install', async (req) =>
     s.plugins.install(PluginInstall.parse(req.body), me(req).userId),
   );
-  app.get('/api/skills', async () => s.skills.list());
+  app.get('/api/skills', async (req) => s.skills.list(me(req).userId));
   // The skills the ready-made bots bring, to read and add one by one, and their routines' words.
   app.get('/api/starter-catalog', async () => s.starterKits.catalog());
   app.post('/api/starter-catalog/skills/:name', async (req) => {
@@ -1861,8 +1861,9 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   app.post('/api/skills', async (req) => {
     const body = SkillCreate.parse(req.body);
-    // Turning a skill on for a bot changes the bot.
-    for (const botId of body.botIds ?? []) await s.access.requireBot(me(req), botId, 'edit');
+    // Turning a team skill on for a bot changes the bot; a personal one changes only the owner's turns.
+    for (const botId of body.botIds ?? [])
+      await s.access.requireBot(me(req), botId, body.scope === 'personal' ? 'chat' : 'edit');
     return s.skills.create(body, me(req).userId);
   });
   // A skill file from a link (a GitHub page of a SKILL.md, or any https address); read here, so
@@ -1870,17 +1871,44 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.post('/api/skills/fetch', async (req) =>
     fetchSkillFile(z.object({ url: z.string().min(1).max(2000) }).parse(req.body).url),
   );
-  /** A skill is changed by whoever made it and by those who look after the server. */
+  /**
+   * A team skill is changed by whoever made it and by those who look after the server. A personal
+   * one is its owner's alone, and does not exist for anyone else.
+   */
   const ownSkill = async (req: FastifyRequest, id: string) => {
     const p = me(req);
     const [row] = await s.ctx.db
-      .select({ by: schema.skills.createdByUserId })
+      .select({ by: schema.skills.createdByUserId, scope: schema.skills.scope, owner: schema.skills.userId })
       .from(schema.skills)
       .where(eq(schema.skills.id, id))
       .limit(1);
     if (!row) throw notFound('skill');
+    if (row.scope === 'personal') {
+      if (row.owner !== p.userId) throw notFound('skill');
+      return;
+    }
     if (!canAdminister(p.role) && row.by !== p.userId) throw new HttpError(403, 'error.adminOnly');
   };
+  // Copies between a person's own skills and the team's; each is the person's own doing.
+  app.post('/api/skills/:id/share', async (req) => {
+    const id = IdParams.parse(req.params).id;
+    // The team copy is turned on only for the bots the person may change.
+    const mine = await s.skills.get(id, me(req).userId);
+    const botIds: string[] = [];
+    for (const botId of mine.botIds) {
+      if (
+        await s.access.requireBot(me(req), botId, 'edit').then(
+          () => true,
+          () => false,
+        )
+      )
+        botIds.push(botId);
+    }
+    return s.skills.share(id, me(req).userId, botIds);
+  });
+  app.post('/api/skills/:id/personal-copy', async (req) =>
+    s.skills.personalCopy(IdParams.parse(req.params).id, me(req).userId),
+  );
   app.patch('/api/skills/:id', async (req) => {
     const id = IdParams.parse(req.params).id;
     await ownSkill(req, id);
@@ -1903,7 +1931,10 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   app.put('/api/skills/:id/bots/:botId', async (req) => {
     const p = z.object({ id: z.string().min(1), botId: z.string().min(1) }).parse(req.params);
-    await s.skills.get(p.id);
+    // Another person's own skill is not found; a team skill is as it was.
+    const skill = await s.skills.get(p.id, me(req).userId);
+    // Turning a team skill on or off for a bot changes the bot; a personal one only the owner's turns.
+    if (skill.scope !== 'personal') await s.access.requireBot(me(req), p.botId, 'edit');
     await s.skills.setBot(p.id, p.botId, SkillBot.parse(req.body).on);
     return s.skills.get(p.id);
   });

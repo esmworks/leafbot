@@ -1571,6 +1571,13 @@ export const skills = pgTable(
     steps: jsonb('steps').$type<TaughtStep[]>(),
     /** The person who added it; they may change it as well as the admins. Null when a bot or an import did. */
     createdByUserId: text('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    /**
+     * `team`: every person's turns with a bot that has it on read it. `personal`: only the turns of
+     * `userId` do, and it takes the place of a team skill of the same name for them.
+     */
+    scope: text('scope').notNull().default('team'),
+    /** The person a personal skill belongs to; it goes away with them. Null for a team skill. */
+    userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
     /** How many times a bot read it for a task, so the library shows which methods carry the work. */
     uses: integer('uses').notNull().default(0),
     /**
@@ -1587,7 +1594,15 @@ export const skills = pgTable(
     createdAt: created(),
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('skills_name_uq').on(t.name)],
+  (t) => [
+    // A name is one team skill's alone; each person may also keep a skill of their own under it.
+    uniqueIndex('skills_name_uq')
+      .on(t.name)
+      .where(sql`${t.scope} = 'team'`),
+    uniqueIndex('skills_personal_name_uq')
+      .on(t.userId, t.name)
+      .where(sql`${t.scope} = 'personal'`),
+  ],
 );
 
 /**

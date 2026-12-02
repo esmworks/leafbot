@@ -3067,6 +3067,10 @@ export const ReplayResult = z.object({
 });
 export type ReplayResult = z.infer<typeof ReplayResult>;
 
+/** Who a skill reaches: `team` every person's turns with a bot that has it, `personal` its owner's alone. */
+export const SkillScope = z.enum(['team', 'personal']);
+export type SkillScope = z.infer<typeof SkillScope>;
+
 export const Skill = z.object({
   id: Id,
   name: z.string(),
@@ -3077,6 +3081,10 @@ export const Skill = z.object({
   steps: TaughtSteps.nullable().optional(),
   /** Bots that have it on. */
   botIds: z.array(Id),
+  /** Missing on older servers, where every skill is the team's. */
+  scope: SkillScope.optional(),
+  /** The person a personal skill belongs to (always the one reading the list). */
+  userId: Id.nullable().optional(),
   /** How many times a bot read it for a task, and when it last did. */
   uses: z.number().int(),
   lastUsedAt: z.string().nullable(),
@@ -3115,9 +3123,11 @@ export const SkillCreate = z.object({
   steps: TaughtSteps.nullable().optional(),
   /** Bots to turn it on for at once. */
   botIds: z.array(Id).max(500).optional(),
+  /** `team` when left out, as before; `personal` keeps it for the person who makes it. */
+  scope: SkillScope.optional(),
 });
 export type SkillCreate = z.input<typeof SkillCreate>;
-export const SkillUpdate = SkillCreate.omit({ botIds: true }).partial();
+export const SkillUpdate = SkillCreate.omit({ botIds: true, scope: true }).partial();
 export type SkillUpdate = z.infer<typeof SkillUpdate>;
 
 /** A skill offered from a kind of task the person asked a bot for again and again. */

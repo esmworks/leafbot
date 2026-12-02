@@ -315,12 +315,15 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'GET /api/skills': 'signedIn',
   'POST /api/skills': 'signedIn',
   'POST /api/skills/fetch': 'signedIn',
+  'POST /api/skills/:id/share': 'signedIn',
+  'POST /api/skills/:id/personal-copy': 'signedIn',
   'PATCH /api/skills/:id': 'self',
   'DELETE /api/skills/:id': 'self',
   'GET /api/skill-changes': 'self',
   'POST /api/skill-changes/:id/accept': 'self',
   'POST /api/skill-changes/:id/reject': 'self',
-  'PUT /api/skills/:id/bots/:botId': edit('botParam'),
+  // A person's own skill is switched per bot by anyone who may chat with it; a team skill's route checks edit.
+  'PUT /api/skills/:id/bots/:botId': { bot: 'chat', via: 'botParam' },
   // The ready-made bots' skills, read by anyone who may add a bot; adding one checks each bot it
   // is turned on for, as writing a skill does.
   'GET /api/starter-catalog': 'signedIn',

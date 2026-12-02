@@ -2452,11 +2452,17 @@ export class ToolFactory {
           description: z.string().min(1).max(1024),
           body: z.string().max(50_000),
           reason: z.string().max(1000).optional(),
+          // Left out, a new skill is the person's own once the server has more than one person (so
+          // their way of doing a task does not reach the others), the team's while it has one.
+          // "personal" for a name a team skill has makes the person's own version of it.
+          scope: z.enum(['team', 'personal']).optional(),
         },
         async (a) => {
           const name = skillSlug(a.name);
           if (!name) return t('tool.skillBadName');
-          const mine = skills.find((k) => k.name === name);
+          const found = skills.find((k) => k.name === name);
+          const mine =
+            found && a.scope === 'personal' && found.scope !== 'personal' && !team ? undefined : found;
           if (mine) {
             // A skill reaches every bot that has it: a better way found for someone who may not
             // change the skill waits for its owner, and changes nothing until they accept it.
@@ -2484,12 +2490,17 @@ export class ToolFactory {
             });
             return t('tool.skillUpdated', { name });
           }
-          // A new skill changes the bot: only for someone who may change it.
+          // No one's own skill is read in a team conversation, so a skill saved there is the team's.
+          const scope = team ? 'team' : (a.scope ?? (await s.skills.defaultScope()));
+          // A new skill is offered only to someone who may change the bot, as the tool's description
+          // tells the bot; the person's own skill is theirs, but it is still turned on for the bot.
           if (!(await mayChange())) return t('tool.changeNotAllowed');
-          const taken = (await s.skills.list()).find((k) => k.name === name);
+          const taken = (await s.skills.list(person)).find(
+            (k) => k.name === name && (k.scope === 'personal') === (scope === 'personal'),
+          );
           if (taken) return t('tool.skillTaken', { name });
           const created = await s.skills.create(
-            { name, description: a.description, body: a.body, botIds: [bot.id] },
+            { name, description: a.description, body: a.body, botIds: [bot.id], scope },
             person,
           );
           await journal({
@@ -2500,7 +2511,7 @@ export class ToolFactory {
             scopeBotId: bot.id,
             after: { sig: sig(skillShape(created)) },
           });
-          return t('tool.skillCreated', { name });
+          return t(scope === 'personal' ? 'tool.skillCreatedPersonal' : 'tool.skillCreated', { name });
         },
         // The person sees the skill on a card before it is saved.
       ),
@@ -4483,7 +4494,7 @@ export class ToolFactory {
         async ({ bot: ref }) => {
           const target = await reach(ref);
           const groups = await s.bots.listGroups();
-          const skills = (await s.skills.forBot(target.id)).map((k) => k.name);
+          const skills = (await s.skills.forBot(target.id, person)).map((k) => k.name);
           const routines = await s.routines.list(target.id);
           const apps = (await s.connections.list(person))
             .filter((c) => c.allBots || c.botIds.includes(target.id))
@@ -4519,7 +4530,7 @@ export class ToolFactory {
         async (a) => {
           const target = await reach(a.bot);
           if (target.isManager && target.id !== manager.id) return t('tool.otherManager');
-          const all = await s.skills.list();
+          const all = await s.skills.list(person);
           const skill = all.find((k) => k.name === a.skill.trim().toLowerCase() || k.id === a.skill);
           if (!skill)
             return t('tool.noSuchSkill', { name: a.skill, names: all.map((k) => k.name).join(', ') || '-' });

@@ -695,7 +695,9 @@ export class TurnChangeService {
       return 'restored';
     }
     if (before.what === 'skill') {
-      const on = (await s.skills.forBot(row.targetId)).some((k) => k.id === before.skillId);
+      const on = !!(await s.skills.get(String(before.skillId)).catch(() => null))?.botIds.includes(
+        row.targetId,
+      );
       if (on !== (after?.on as boolean)) return 'later';
       await s.skills.setBot(String(before.skillId), row.targetId, before.was as boolean);
       return 'restored';
