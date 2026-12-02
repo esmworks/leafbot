@@ -1,5 +1,6 @@
 import {
   cardPlace,
+  cardsUnderReplies,
   awayMark,
   CHAT_PAGE,
   firstNewReply,
@@ -953,11 +954,13 @@ function Conversation({
   const [dragging, setDragging] = useState(false);
   // Quick replies are not messages to read: the latest set shows as buttons at the end, and only
   // while nothing was said after it. An error whose request was run again has its answer, or a
-  // new error, after it.
+  // new error, after it. A draft card the bot made on the way goes under the reply it wrote then.
   const listed = useMemo(
     () =>
-      messages.filter(
-        (m) => !Array.isArray(m.props.quickReplies) && !(m.role === 'error' && m.props.retried),
+      cardsUnderReplies(
+        messages.filter(
+          (m) => !Array.isArray(m.props.quickReplies) && !(m.role === 'error' && m.props.retried),
+        ),
       ),
     [messages],
   );

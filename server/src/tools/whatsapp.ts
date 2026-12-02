@@ -28,6 +28,10 @@ export function whatsappTools(opts: {
   person: string;
   /** The conversation the turn runs in: a draft's outcome is noted in the main one, maybe not this. */
   threadId: string;
+  /** The turn: a draft made in its own conversation goes under its reply there. */
+  turnId: string;
+  /** The routine run the turn works for: its report is where a draft made from elsewhere goes under. */
+  routineRunId: string | null;
   /** The folders the bot's files may come from, and the one a relative name is read in. */
   roots: string[];
   cwd: string;
@@ -143,6 +147,12 @@ export function whatsappTools(opts: {
       botId: bot.id,
       threadId: thread.id,
       replace: d.kind === 'message' && opts.unattended,
+      under:
+        thread.id === opts.threadId
+          ? { afterTurn: opts.turnId }
+          : opts.routineRunId
+            ? { afterRun: opts.routineRunId }
+            : undefined,
     });
     // The outcome is noted in the main conversation. A routine's or a ticket's run never sees that
     // note, and a bot told it would wrote "on the card" into its own records and a later run read

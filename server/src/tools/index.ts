@@ -3166,6 +3166,8 @@ export class ToolFactory {
           bot,
           person,
           threadId: thread.id,
+          turnId: turn.id,
+          routineRunId: turn.routineRunId ?? null,
           roots: whatsappRoots(this.ctx.config.dataDir, bot),
           cwd: bot.projectDir ?? workspacePaths(this.ctx.config.dataDir, bot.id, thread.id, null).threadDir,
           drafts: bot.permissionMode !== 'readonly',
