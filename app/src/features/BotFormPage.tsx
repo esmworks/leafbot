@@ -56,7 +56,7 @@ import { askBeforeLeavingPage, useUi, type BotPreset, type UiState } from '@/lib
 import { cn } from '@/lib/utils';
 import { MODE_LABEL } from './RightPanel';
 import { InstructionsDocStatus } from './InstructionsDoc';
-import { availableStarters, starterBot, type StarterId } from './onboarding/profile';
+import { availableStarters, starterBot, starterKitParts, type StarterId } from './onboarding/profile';
 import { MissingApps } from './MissingApps';
 import { AccountPicker, BackupAccounts } from './AccountPicker';
 import { EvaluationEditor, evaluationToSave, NO_EVALUATION } from './BotEvaluation';
@@ -310,8 +310,11 @@ function BotForm({
   // A new bot starts on the AI picked in the settings; Claude when none was picked.
   const form = useForm<Form>({
     resolver: zodResolver(Form),
-    defaultValues: { ...initial(bot, newBotEngine(settings)), ...preset },
+    defaultValues: { ...initial(bot, newBotEngine(settings)), ...presetFields(preset) },
   });
+  // The starter a new bot is made from: kept by choice, not by the fields still matching it, so
+  // renaming the bot keeps what the starter brings.
+  const [starter, setStarter] = useState<StarterId | null>(preset?.starter ?? null);
   const v = useWatch({ control: form.control }) as Form;
   const efforts = useModelEfforts(v);
   const effortOptions: readonly Effort[] = efforts ?? EFFORTS;
@@ -339,23 +342,16 @@ function BotForm({
           bots.map((b) => b.name),
         ),
   );
-  const starterOn = (id: StarterId) => {
-    const s = starterBot(id, t);
-    return (
-      v.name === s.name &&
-      v.description === s.description &&
-      v.instructions === s.instructions &&
-      v.avatar === s.avatar &&
-      v.color === s.color
-    );
-  };
   /** Fills the form from a starter; choosing the chosen one again empties it. */
   const pickStarter = (id: StarterId) => {
-    const fill = starterOn(id) ? initial() : starterBot(id, t);
+    const off = starter === id;
+    const fill = off ? initial() : starterBot(id, t);
     for (const k of ['name', 'description', 'instructions', 'avatar', 'color'] as const) {
       form.setValue(k, fill[k], { shouldDirty: true, shouldValidate: !!err[k] });
     }
+    setStarter(off ? null : id);
   };
+  const kit = !bot && starter ? starterKitParts(starter, t) : null;
 
   const save = useMutation({
     mutationFn: async (f: Form) => {
@@ -409,7 +405,7 @@ function BotForm({
           evaluation: evaluationToSave(f.evaluation),
         }),
       };
-      return bot ? api.updateBot(bot.id, body) : api.createBot(body);
+      return bot ? api.updateBot(bot.id, body) : api.createBot({ ...body, ...(starter && { starter }) });
     },
     onSuccess: (saved) => {
       // Put the bot in the cache first so selecting it does not fall back to another bot.
@@ -488,7 +484,7 @@ function BotForm({
               <div className="flex flex-wrap gap-2">
                 {starters.map((id) => {
                   const s = starterBot(id, t);
-                  const on = starterOn(id);
+                  const on = starter === id;
                   return (
                     <button
                       key={id}
@@ -507,6 +503,12 @@ function BotForm({
                   );
                 })}
               </div>
+              {kit && (kit.parts.length > 0 || kit.apps.length > 0) && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {kit.parts.length > 0 && t('bot.starterKit', { parts: kit.parts.join(' · ') })}{' '}
+                  {kit.apps.length > 0 && t('bot.starterKitApps', { apps: kit.apps.join(', ') })}
+                </p>
+              )}
             </section>
           )}
           <AvatarEditor
@@ -1330,4 +1332,10 @@ function ColorRow({ color, onColor }: { color: string; onColor(c: string): void 
       ))}
     </div>
   );
+}
+
+/** A preset's fields as the form takes them; the starter it names is kept apart. */
+function presetFields(preset: BotPreset | undefined): Omit<BotPreset, 'starter'> {
+  const { starter: _starter, ...fields } = preset ?? {};
+  return fields;
 }

@@ -7,7 +7,7 @@ import { useBots } from '@/lib/queries';
 import { type AppsTab, type BotPreset, useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { ConnectionsView } from './Connections';
-import { STARTERS, starterBot } from './onboarding/profile';
+import { STARTERS, starterBot, starterKitParts, type StarterId } from './onboarding/profile';
 import { PageAppView, SavedAppsPage } from './PageApps';
 import { SkillsTab } from './SkillsTab';
 
@@ -175,6 +175,7 @@ function StarterBots() {
                           instructions: s.instructions,
                           avatar: s.avatar,
                           color: s.color,
+                          starter: id,
                         })
                       }
                     >
@@ -186,6 +187,7 @@ function StarterBots() {
                   <div className="truncate text-sm font-medium">{s.name}</div>
                   <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{s.description}</p>
                 </div>
+                <StarterKitLine id={id} />
                 {have && (
                   <span className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
                     <span className="size-1.5 rounded-full bg-current" />
@@ -198,6 +200,19 @@ function StarterBots() {
         </div>
       </div>
     </>
+  );
+}
+
+/** What a starter brings: its skills and routines, then the apps it works best with. */
+function StarterKitLine({ id }: { id: StarterId }) {
+  const t = useT();
+  const { parts, apps } = starterKitParts(id, t);
+  if (!parts.length && !apps.length) return null;
+  return (
+    <div className="mt-auto space-y-1 text-xs text-muted-foreground">
+      {parts.length > 0 && <p>{parts.join(' · ')}</p>}
+      {apps.length > 0 && <p className="line-clamp-1">{t('discover.kitApps', { apps: apps.join(', ') })}</p>}
+    </div>
   );
 }
 

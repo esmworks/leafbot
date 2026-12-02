@@ -143,19 +143,14 @@ function BotFormPage({ bot }: { bot?: Bot }) {
           bots.map((b) => b.name),
         ),
   );
-  const starterOn = (id: StarterId) => {
-    const s = starterBot(id, t);
-    return (
-      v.name === s.name &&
-      v.description === s.description &&
-      v.instructions === s.instructions &&
-      v.avatar === s.avatar &&
-      v.color === s.color
-    );
-  };
+  // The starter a new bot is made from: kept by choice, not by the fields still matching it, so
+  // renaming the bot keeps what the starter brings.
+  const [starter, setStarter] = useState<StarterId | null>(null);
   /** Fills the form from a starter; choosing the chosen one again empties it. */
   const pickStarter = (id: StarterId) => {
-    const fill = starterOn(id) ? initial(undefined, newBotEngine(settings)) : starterBot(id, t);
+    const off = starter === id;
+    setStarter(off ? null : id);
+    const fill = off ? initial(undefined, newBotEngine(settings)) : starterBot(id, t);
     setV((f) => ({
       ...f,
       name: fill.name,
@@ -200,7 +195,7 @@ function BotFormPage({ bot }: { bot?: Bot }) {
         engine: v.engine,
         model: v.model.trim(),
       };
-      return bot ? api.updateBot(bot.id, body) : api.createBot(body);
+      return bot ? api.updateBot(bot.id, body) : api.createBot({ ...body, ...(starter && { starter }) });
     },
     onSuccess: (saved) => {
       // Put the bot in the cache first so the chat opened next does not fall back to another bot.
@@ -270,7 +265,7 @@ function BotFormPage({ bot }: { bot?: Bot }) {
             <ChipRow>
               {starters.map((id) => {
                 const s = starterBot(id, t);
-                const on = starterOn(id);
+                const on = starter === id;
                 return (
                   <Pressable
                     key={id}

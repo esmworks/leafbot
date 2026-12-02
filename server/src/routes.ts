@@ -164,6 +164,7 @@ import {
   type LibraryFile,
   TicketUpdate,
   skillSlug,
+  StarterIdSchema,
 } from '@leafbot/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteShorthandOptions } from 'fastify';
 import { ACP_COMMANDS, builtInOf, onPath, shellPath } from './engine/acp';
@@ -1033,7 +1034,16 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     await checkAgent(req, body.engine, body.model);
     checkProjectDir(req, body.projectDir);
     await s.access.checkPlace(me(req), body.groupId, me(req).userId, true);
+    // A bot made from a ready-made one gets what that brings. An older app sends no starter, one
+    // this server does not know brings nothing, and the bot is made all the same when a part of
+    // what it brings cannot be set up.
+    const starter = StarterIdSchema.safeParse((req.body as { starter?: unknown } | null)?.starter).data;
     const bot = await s.bots.create(body, me(req).userId);
+    if (starter) {
+      await s.starterKits
+        .install(bot.id, starter, me(req).userId)
+        .catch((err) => console.warn(`Starter ${starter} for bot ${bot.id} was not set up: ${String(err)}`));
+    }
     return leveled(req, bot.instructionsUrl ? await s.instructionDocs.check(bot.id) : bot);
   });
   // The desktop app's setup bot, which installs Leaf Bot on this computer, a server or a panel over

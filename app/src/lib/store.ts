@@ -4,6 +4,7 @@ import {
   type LiveStream,
   type LiveText,
   seedStream,
+  type StarterId,
   type TurnState,
 } from '@leafbot/shared';
 import { create } from 'zustand';
@@ -81,6 +82,8 @@ export interface BotPreset {
   /** A starter bot's look. */
   avatar?: string;
   color?: string;
+  /** The starter it is made from, which brings its skills, routines and app suggestions. */
+  starter?: StarterId;
 }
 
 /** One piece of a streaming reply, as the socket brings it. */

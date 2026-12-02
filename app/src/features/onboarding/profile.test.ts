@@ -1,4 +1,4 @@
-import { Avatar, createTranslator, LOCALES, PROFILE_HELP } from '@leafbot/shared';
+import { Avatar, createTranslator, LOCALES, STARTER_IDS } from '@leafbot/shared';
 import { describe, expect, it } from 'vitest';
 import { en } from '@/i18n/en';
 import { tr } from '@/i18n/tr';
@@ -13,7 +13,7 @@ describe('starter bots', () => {
   it('has a name, description and instructions in every language', () => {
     for (const locale of LOCALES) {
       const t = createTranslator({ tr, en }, locale);
-      for (const id of ['general', ...PROFILE_HELP] as const) {
+      for (const id of STARTER_IDS) {
         const bot = starterBot(id, t);
         for (const text of [bot.name, bot.description, bot.instructions]) {
           expect(text).not.toMatch(/^starter\./);
@@ -22,6 +22,7 @@ describe('starter bots', () => {
         expect(Avatar.parse(bot.avatar)).toBe(bot.avatar);
         expect(bot.avatar).toMatch(/^object:/);
         expect(bot.color).toMatch(/^#[0-9a-f]{6}$/);
+        expect(bot.starter).toBe(id);
       }
     }
   });

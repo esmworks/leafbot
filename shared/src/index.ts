@@ -7,6 +7,7 @@ export * from './actions';
 export * from './i18n';
 export * from './computer';
 export * from './connections';
+export * from './starter-kits';
 export * from './bot-import';
 export * from './bot-import-text';
 export * from './quote';

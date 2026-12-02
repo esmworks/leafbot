@@ -82,6 +82,7 @@ import { ImageService } from './images';
 import { VideoService } from './videos';
 import { TailscaleService } from './tailscale';
 import { SkillService } from './skills';
+import { StarterKitService } from './starter-kits';
 import { ReactionNotifier } from './reactions';
 import { RoomService } from './rooms';
 import { SettingsService } from './settings';
@@ -171,6 +172,8 @@ export class Services {
   readonly speech: SpeechService;
   readonly speechPrefs: SpeechPrefsService;
   readonly plugins: PluginService;
+  /** What a ready-made bot brings: its skills, routines (off) and the apps it is offered. */
+  readonly starterKits: StarterKitService;
   readonly apiSources: ApiSourceService;
   readonly tickets: TicketService;
   readonly tables: TableService;
@@ -298,6 +301,7 @@ export class Services {
     this.speech = new SpeechService(this.ai);
     this.speechPrefs = new SpeechPrefsService(ctx);
     this.plugins = new PluginService(this);
+    this.starterKits = new StarterKitService(this);
     this.apiSources = new ApiSourceService(ctx, this.apiCredentials);
     this.tickets = new TicketService(ctx, this);
     this.tables = new TableService(ctx);
