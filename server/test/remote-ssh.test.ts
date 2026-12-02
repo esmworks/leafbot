@@ -4,13 +4,13 @@ import { Server, utils, type ServerChannel } from 'ssh2';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { connect, fingerprintOf, keyOpens, newKeyPair, shellWord, SshError } from '../src/remote/ssh';
 
-const HOST_KEY = utils.generateKeyPairSync('ed25519');
+const HOST_KEY = newKeyPair('host');
 const CLIENT = newKeyPair('test');
 const PASSWORD = 'correct horse battery staple';
 
 /** A server on loopback: `root` and `deploy` sign in with the password, `keyed` with CLIENT's key. */
 function fakeServer(handle: (command: string, user: string, input: string, ch: ServerChannel) => void) {
-  const server = new Server({ hostKeys: [HOST_KEY.private] }, (client) => {
+  const server = new Server({ hostKeys: [HOST_KEY.privateKey] }, (client) => {
     let user = '';
     // A client that hangs up over the host key ends the key exchange; that is the test, not a fault.
     client.on('error', () => {});
@@ -85,7 +85,7 @@ describe('SSH to the person’s server', () => {
     ...extra,
   });
   const hostFingerprint = () => {
-    const parsed = utils.parseKey(HOST_KEY.public);
+    const parsed = utils.parseKey(HOST_KEY.publicKey);
     if (parsed instanceof Error || Array.isArray(parsed)) throw new Error('key');
     return fingerprintOf(parsed.getPublicSSH());
   };
@@ -105,6 +105,23 @@ describe('SSH to the person’s server', () => {
     const s = await connect(login('keyed', { privateKey: CLIENT.privateKey }));
     expect((await s.run('echo hi')).code).toBe(0);
     s.close();
+  });
+
+  it('makes key pairs that open every time, also when the public key starts with a zero byte', () => {
+    // About one key in 256 starts with a zero byte: 3000 tries meet one but in about 1e-5 runs.
+    for (let i = 0; i < 3000; i++) {
+      const pair = newKeyPair(`k${i}`);
+      const priv = utils.parseKey(pair.privateKey);
+      const pub = utils.parseKey(pair.publicKey);
+      if (priv instanceof Error || Array.isArray(priv) || pub instanceof Error || Array.isArray(pub)) {
+        throw new Error(`key ${i} did not parse:\n${pair.privateKey}`);
+      }
+      expect(priv.isPrivateKey()).toBe(true);
+      expect(priv.getPublicSSH().equals(pub.getPublicSSH())).toBe(true);
+      expect(pub.comment).toBe(`k${i}`);
+      const data = Buffer.from(`sign ${i}`);
+      expect(pub.verify(data, priv.sign(data))).toBe(true);
+    }
   });
 
   it('refuses a server whose host key is not the one confirmed, before signing in', async () => {
