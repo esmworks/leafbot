@@ -3350,6 +3350,14 @@ export const en: Catalog<MessageKey> = {
   'import.warn.otherGroup': '{bot} can be in one group only; it was not added to {group}',
   'settings.tab.usage': 'Usage',
   'settings.tab.records': 'Audit and retention',
+  'retention.title': 'Keeping conversations',
+  'retention.hint':
+    'Deletes conversations nobody has written in for this long, with their messages and files, once a day. Pinned conversations stay. Notes, bots, routines and the audit log are not touched.',
+  'retention.label': 'Delete conversations idle for',
+  'retention.off': 'Keep everything',
+  'retention.days': '{days} days',
+  'retention.confirm':
+    'Conversations idle for {days} days will be deleted for good, now and then every day. Right now that is {threads} conversations with {messages} messages. Turn it on?',
   'audit.title': 'Audit log',
   'audit.hint':
     'Who changed what: routines, who a bot is shared with, deletions, people’s roles and the server’s settings. It holds names of changed fields only, never values, messages or files.',

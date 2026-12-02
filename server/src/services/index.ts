@@ -69,6 +69,7 @@ import { CheckInService } from './check-ins';
 import { PersonJobService } from './person-jobs';
 import { UnusedService } from './unused';
 import { AuditService } from './audit';
+import { RetentionService } from './retention';
 import { readCodexWindows } from './chatgptPlan';
 import { SubscriptionService } from './subscriptions';
 import { ProviderKeyService } from './keys';
@@ -129,6 +130,8 @@ export class Services {
   readonly mutes: MuteService;
   /** Who changed routines, sharing, people and settings, and what was deleted. */
   readonly audit: AuditService;
+  /** Deletes conversations idle past the admin's chosen number of days. */
+  readonly retention: RetentionService;
   readonly settings: SettingsService;
   readonly botImport: BotImportService;
   readonly keys: ProviderKeyService;
@@ -247,6 +250,7 @@ export class Services {
     this.turns.onRehearsalFinished((t, o) => this.rehearsals.onTurnFinished(t, o));
     this.routineHealth = new RoutineHealthService(ctx, this, clock);
     this.unused = new UnusedService(ctx, this, clock);
+    this.retention = new RetentionService(ctx, this, clock);
     this.turns.onFinished((t, o) => this.rooms.onTurnFinished(t, o));
     this.reactions = new ReactionNotifier(ctx, this);
     this.usage = new UsageService(ctx, this.settings, clock);

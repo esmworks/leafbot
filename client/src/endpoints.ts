@@ -105,6 +105,7 @@ import type {
   RoutineVersionReport,
   UnusedReport,
   AuditPage,
+  RetentionPreview,
   AuditKind,
   RoutineHealth,
   RoutineHealthFindingId,
@@ -271,6 +272,8 @@ export interface Settings {
   idleCompact?: boolean;
   /** The most the bots may spend in a day, in US dollars; 0 for none. Missing on older servers. */
   dailyLimitUsd?: number;
+  /** Days after which an idle conversation is deleted by itself; 0 keeps everything. Missing on older servers. */
+  retentionDays?: number;
   timezone: string;
   /** The most the bots may spend in a calendar month, in US dollars; 0 for none. Missing on older servers. */
   monthlyLimitUsd?: number;
@@ -900,6 +903,7 @@ export function endpoints(send: Transport, base = '') {
     proposeRoutineFix: (id: string) => http.post<RoutineFix>(`/api/routines/${id}/fix`),
     routineVersions: (id: string) => http.get<RoutineVersionReport>(`/api/routines/${id}/versions`),
     unused: () => http.get<UnusedReport>('/api/unused'),
+    retentionPreview: (days: number) => http.get<RetentionPreview>(`/api/retention/preview?days=${days}`),
     /** Who changed what on the server, newest first; `cursor` is the `next` of the page before. */
     audit: (q: { kind?: AuditKind; person?: string; cursor?: string } = {}) => {
       const query = new URLSearchParams();

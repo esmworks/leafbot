@@ -727,6 +727,12 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     return s.audit.list({ kind: q.kind, actorId: q.person, cursor: q.cursor, limit: q.limit });
   });
 
+  // What a retention period would delete now, shown before the period is turned on.
+  app.get('/api/retention/preview', async (req) => {
+    const { days } = z.object({ days: z.coerce.number().int().min(0).max(3650) }).parse(req.query);
+    return s.retention.preview(days);
+  });
+
   // API keys for the Pi engine; responses carry only a hint of each key.
   const ProviderParams = z.object({ id: z.string().regex(/^[a-z0-9-]{2,60}$/) });
   // How Claude bots sign in. The token or key is write-only: reads return a hint.
@@ -1959,17 +1965,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     return s.threads.get(id);
   });
   /** Deletes a conversation with its turns, its folder and its staged uploads. */
-  const deleteThread = async (id: string, botId: string) => {
-    await s.turns.interrupt(id);
-    // Work it gave other bots would answer into a conversation that is gone.
-    await s.jobs.stopFrom(id);
-    await s.threads.remove(id);
-    // The conversation's own folder (its attachments and what the bot made there) goes with it.
-    const root = join(d.config.dataDir, 'workspaces', 'bots', botId, 'threads');
-    await rm(join(root, id), { recursive: true, force: true }).catch(() => {});
-    await rm(join(d.config.dataDir, 'uploads', id), { recursive: true, force: true }).catch(() => {});
-    await rm(join(d.config.dataDir, 'upload-ids', id), { recursive: true, force: true }).catch(() => {});
-  };
+  const deleteThread = (id: string, botId: string) => s.retention.deleteThread(id, botId);
   app.delete('/api/threads/:id', async (req) => {
     const id = IdParams.parse(req.params).id;
     const { botId } = await s.threads.row(id);

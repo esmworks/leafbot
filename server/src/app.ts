@@ -549,6 +549,9 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     // Each set of notes that changed is tidied once a week; likewise not with a test's engine.
     if (!opts.engine && !fake)
       void services.memoryTidy.runDue().catch((err) => console.warn(`Memory tidy-up failed: ${String(err)}`));
+    // Conversations idle past the admin's chosen number of days, once a day; not with a test's engine.
+    if (!opts.engine && !fake)
+      void services.retention.runDue().catch((err) => console.warn(`Retention failed: ${String(err)}`));
     // A command on someone's computer that never said how it ended, past that computer's own limit.
     void services.personJobs.sweep().catch((err) => console.warn(`Job sweep failed: ${String(err)}`));
   };

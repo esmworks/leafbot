@@ -48,3 +48,14 @@ export const AuditPage = z.object({
 export type AuditPage = z.infer<typeof AuditPage>;
 
 export const AUDIT_PAGE_SIZE = 50;
+
+/** The days after which an idle conversation may be deleted by itself, as the admin picks; 0 keeps everything. */
+export const RETENTION_CHOICES = [0, 30, 90, 180, 365] as const;
+export type RetentionDays = (typeof RETENTION_CHOICES)[number];
+
+/** What a retention period would delete now: conversations and the messages in them. */
+export const RetentionPreview = z.object({
+  threads: z.number().int(),
+  messages: z.number().int(),
+});
+export type RetentionPreview = z.infer<typeof RetentionPreview>;

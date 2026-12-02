@@ -3298,6 +3298,14 @@ export const tr = {
   'import.warn.otherGroup': '{bot} yalnızca bir grupta olabilir; {group} grubuna eklenmedi',
   'settings.tab.usage': 'Kullanım',
   'settings.tab.records': 'Denetim ve saklama',
+  'retention.title': 'Sohbetleri saklama',
+  'retention.hint':
+    'Bu kadar süredir kimsenin yazmadığı sohbetleri mesajları ve dosyalarıyla her gün bir kez siler. Sabitlenmiş sohbetler kalır. Notlara, botlara, rutinlere ve denetim kaydına dokunulmaz.',
+  'retention.label': 'Şu kadar süre boşta kalan sohbetleri sil',
+  'retention.off': 'Hepsini sakla',
+  'retention.days': '{days} gün',
+  'retention.confirm':
+    '{days} gündür boşta olan sohbetler kalıcı olarak silinecek: şimdi, sonra da her gün. Şu an bu, {messages} mesajlı {threads} sohbet. Açılsın mı?',
   'audit.title': 'Denetim kaydı',
   'audit.hint':
     'Kim neyi değiştirdi: rutinler, bir botun kimlerle paylaşıldığı, silinenler, kişilerin rolleri ve sunucu ayarları. Yalnızca değişen alanların adları tutulur; değerler, mesajlar ve dosyalar tutulmaz.',

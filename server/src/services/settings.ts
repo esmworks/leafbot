@@ -124,6 +124,13 @@ export const Settings = z.object({
    */
   dailyLimitUsd: z.number().min(0).max(1_000_000).default(0),
   /**
+   * Conversations idle for this many days are deleted each day, with their files; 0 keeps
+   * everything. Pinned conversations stay.
+   */
+  retentionDays: z
+    .union([z.literal(0), z.literal(30), z.literal(90), z.literal(180), z.literal(365)])
+    .default(0),
+  /**
    * The small-model check before a routine run that a watched page or a webhook started: off,
    * watching only (it records what it would do), or on (it skips runs with nothing new).
    */

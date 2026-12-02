@@ -1,13 +1,14 @@
-import { AUDIT_KINDS, type AuditKind } from '@leafbot/shared';
+import { AUDIT_KINDS, RETENTION_CHOICES, type AuditKind } from '@leafbot/shared';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { useFormat } from '@/lib/format';
-import { usePeople } from '@/lib/queries';
-import { Card, Row } from './SettingsPage';
+import { usePeople, useSettings } from '@/lib/queries';
+import { Card, Row, useSaveSettings } from './SettingsPage';
 
 const ALL = 'all';
 
@@ -15,6 +16,7 @@ const ALL = 'all';
 export function RecordsTab() {
   return (
     <>
+      <RetentionCard />
       <AuditCard />
     </>
   );
@@ -92,6 +94,49 @@ function AuditCard() {
           </Button>
         </div>
       )}
+    </Card>
+  );
+}
+
+/**
+ * How long idle conversations are kept. Turning a period on first shows how many conversations
+ * and messages it deletes at once, so nothing is lost by surprise; pinned ones stay.
+ */
+function RetentionCard() {
+  const t = useT();
+  const { data: settings } = useSettings();
+  const save = useSaveSettings();
+  const days = settings?.retentionDays ?? 0;
+  const choose = async (value: string) => {
+    const next = Number(value);
+    if (next > 0) {
+      try {
+        const p = await api.retentionPreview(next);
+        if (!confirm(t('retention.confirm', { days: next, threads: p.threads, messages: p.messages })))
+          return;
+      } catch (e) {
+        toast.error((e as Error).message);
+        return;
+      }
+    }
+    save.mutate({ retentionDays: next });
+  };
+  return (
+    <Card title={t('retention.title')} hint={t('retention.hint')}>
+      <Row label={t('retention.label')}>
+        <Select value={String(days)} onValueChange={(v) => void choose(v)}>
+          <SelectTrigger className="w-44">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {RETENTION_CHOICES.map((n) => (
+              <SelectItem key={n} value={String(n)}>
+                {n === 0 ? t('retention.off') : t('retention.days', { days: n })}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Row>
     </Card>
   );
 }
