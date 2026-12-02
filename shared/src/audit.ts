@@ -18,6 +18,8 @@ export const AUDIT_ACTIONS = [
   'bot.deleted',
   'thread.deleted',
   'connection.deleted',
+  // A mail sent from a draft's card in a conversation: the person's own send, outside any turn.
+  'connection.mailSent',
   'person.role',
   'person.removed',
   'settings.changed',

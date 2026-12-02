@@ -46,6 +46,7 @@ import { LinkPreviews } from './link-preview';
 import { OfferService } from './offers';
 import { NextMessageService } from './next-message';
 import { CardService } from './cards';
+import { MailDraftService } from './mail-drafts';
 import { JobService } from './jobs';
 import { MemoryService } from './memory';
 import { MemoryFlagService } from './memory-flags';
@@ -182,6 +183,8 @@ export class Services {
   readonly nextMessage: NextMessageService;
   /** Interactive cards bots show in conversations; `cards` are the vault's payment cards. */
   readonly chatCards: CardService;
+  /** Mail drafts bots saved, shown in conversations as the mail the person changes and sends. */
+  readonly mailDrafts: MailDraftService;
   readonly linkPreviews = new LinkPreviews();
   readonly telegram: TelegramChannels;
   readonly whatsapp: WhatsAppChannel;
@@ -311,6 +314,7 @@ export class Services {
     this.turns.onFinished((t, o) => this.titles.onTurnFinished(t, o));
     this.offers = new OfferService(ctx, this);
     this.chatCards = new CardService(ctx, this, clock);
+    this.mailDrafts = new MailDraftService(ctx, this);
     this.dashboards = new DashboardService(ctx, this, clock);
     this.nextMessage = new NextMessageService(ctx, this, engineFor);
     this.turns.onFinished((t, o) => this.nextMessage.onTurnFinished(t, o));

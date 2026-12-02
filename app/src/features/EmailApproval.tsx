@@ -1,5 +1,13 @@
-import type { Approval, EmailPreview, MailCardContext, MailCardEdits, MailSender } from '@leafbot/shared';
-import { Ban, ChevronDown, ExternalLink, Mail, Paperclip, TriangleAlert } from 'lucide-react';
+import type {
+  Approval,
+  EmailPreview,
+  MailCardContext,
+  MailCardEdits,
+  MailDraftRef,
+  MailSender,
+  Message,
+} from '@leafbot/shared';
+import { Ban, ChevronDown, ExternalLink, Mail, Paperclip, Pencil, Send, TriangleAlert } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
@@ -13,9 +21,11 @@ import {
 import { useT, type T } from '@/i18n';
 import { htmlPreviewDocument } from '@/lib/preview';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/api';
-import { useMailCard, useMailSender } from '@/lib/queries';
+import { useMailCard, useMailDraft, useMailSender } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
 /** The tallest a mail's formatted body is drawn before it scrolls inside the card. */
@@ -124,9 +134,9 @@ export function EmailApprovalCard({
       )}
       {card && card.flagged.length > 0 && (
         <Flagged
-          card={card}
+          flagged={card.flagged}
           copies={copies}
-          approvalId={a.id}
+          queryKey={['approval-mail', a.id]}
           connectionId={pending ? connectionId : undefined}
         />
       )}
@@ -363,14 +373,15 @@ function MailChoices({
 
 /** Recipients that bounced for good or asked to stop: a mailing skips them; a single mail warns. */
 function Flagged({
-  card,
+  flagged,
   copies,
-  approvalId,
+  queryKey,
   connectionId,
 }: {
-  card: MailCardContext;
+  flagged: MailCardContext['flagged'];
   copies: boolean;
-  approvalId: string;
+  /** The card's own query, read again once a bounce is lifted. */
+  queryKey: readonly unknown[];
   /** The account the mail goes from, while the card waits: a bounce it holds can be lifted. */
   connectionId?: string;
 }) {
@@ -380,12 +391,12 @@ function Flagged({
   // An opt-out cannot be lifted: it is the recipient's own word.
   const lift = useMutation({
     mutationFn: (address: string) => api.liftBounce(connectionId!, address),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['approval-mail', approvalId] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey }),
     onError: () => toast.error(t('email.flagged.liftFailed')),
   });
   return (
     <div className="space-y-1 rounded-2xl border border-destructive/40 px-4 py-3 text-sm">
-      {card.flagged.map((f) => (
+      {flagged.map((f) => (
         <div key={f.address} className="flex items-start gap-2">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
           <span className="min-w-0 break-words">
@@ -432,6 +443,253 @@ function RawInput({ raw }: { raw: string }) {
           {raw}
         </pre>
       )}
+    </div>
+  );
+}
+
+/** Addresses typed on one line, apart at commas, semicolons and spaces. */
+export const splitAddresses = (s: string) =>
+  s
+    .split(/[\s,;]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+interface DraftFields {
+  to: string;
+  cc: string;
+  bcc: string;
+  subject: string;
+  body: string;
+}
+
+/**
+ * A mail draft a bot saved in a connected account, shown as the mail itself whatever the bot's
+ * level: the person changes it here or in the mail app and sends it with their own press, with the
+ * account's signature and any of its send-as addresses. Once sent, or shown again by a later card,
+ * it folds to one line.
+ */
+export function MailDraftCard({ m }: { m: Message }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const ref = m.props.mailDraft as MailDraftRef;
+  const live = !ref.sentAt && !ref.replaced;
+  const { data, error, isPending, refetch } = useMailDraft(m.id, live);
+  const { data: sender } = useMailSender(live ? ref.connectionId : undefined);
+  const [editing, setEditing] = useState<DraftFields | null>(null);
+  const [signature, setSignature] = useState(true);
+  /** The send-as address picked on the card ('' for the default); null keeps the draft's own. */
+  const [from, setFrom] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: (f: DraftFields) =>
+      api.saveMailDraft(m.id, {
+        to: splitAddresses(f.to),
+        cc: splitAddresses(f.cc),
+        bcc: splitAddresses(f.bcc),
+        subject: f.subject,
+        body: f.body,
+      }),
+    onSuccess: (next) => {
+      qc.setQueryData(['mail-draft', m.id], next);
+      setEditing(null);
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const draft = data?.draft;
+  const hasSignature = !!sender?.signature || !!sender?.aliases?.some((x) => x.signature);
+  const own = draft?.from ?? '';
+  const chosen = from ?? own;
+  const send = useMutation({
+    mutationFn: () =>
+      api.sendMailDraft(m.id, {
+        ...(signature && hasSignature && { includeSignature: true }),
+        // The default address is named outright when it replaces one of the draft's own.
+        ...(chosen !== own && { from: chosen || sender?.address || undefined }),
+      }),
+    onSuccess: () => {
+      toast.success(t('mailDraft.sentToast'));
+      void qc.invalidateQueries({ queryKey: ['mail-draft', m.id] });
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  if (!live || (data && !draft)) {
+    const status = ref.sentAt ? 'sent' : ref.replaced ? 'replaced' : 'gone';
+    return (
+      <div className="flex max-w-(--bubble-width) min-w-0 items-center gap-3 rounded-3xl border bg-card px-5 py-3 text-[15px]">
+        <Mail className="size-4 shrink-0 text-muted-foreground" />
+        <span className="shrink-0 font-medium">{t('mailDraft.title')}</span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">
+          {t(`mailDraft.status.${status}`)}
+        </span>
+      </div>
+    );
+  }
+  const head = (
+    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+      <Mail className="size-4" /> {t('mailDraft.title')}
+      {data?.connection && <span className="truncate">· {data.connection}</span>}
+    </div>
+  );
+  if (!draft) {
+    return (
+      <div className="max-w-(--bubble-width) space-y-3 rounded-3xl border bg-card px-5 py-4">
+        {head}
+        {isPending ? (
+          <div className="text-sm text-muted-foreground">{t('mailDraft.loading')}</div>
+        ) : (
+          <div className="space-y-2 text-sm">
+            <div className="text-destructive">
+              {(error as Error | null)?.message ?? t('mailDraft.loadFailed')}
+            </div>
+            <Button size="sm" variant="outline" className="rounded-full" onClick={() => void refetch()}>
+              {t('mailDraft.retry')}
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  }
+  const preview: EmailPreview = {
+    kind: 'draft',
+    to: draft.to,
+    cc: draft.cc,
+    bcc: draft.bcc,
+    subject: draft.subject || null,
+    text: draft.text,
+    html: draft.html,
+    replyAll: false,
+    signature: signature && hasSignature,
+    from: chosen || null,
+    separateCopies: false,
+    attachments: draft.attachments,
+    draftId: null,
+    inThread: draft.inThread,
+    raw: '',
+  };
+  const addressed = draft.to.length + draft.cc.length + draft.bcc.length > 0;
+  const busy = save.isPending || send.isPending;
+  return (
+    <div className="max-w-(--bubble-width) space-y-4 rounded-3xl border bg-card px-5 py-4">
+      {head}
+      {editing ? (
+        <DraftForm fields={editing} onChange={setEditing} busy={busy} />
+      ) : (
+        <MailBody mail={preview} sender={sender} aliases={sender?.aliases} onFrom={setFrom} />
+      )}
+      {!editing && hasSignature && (
+        <label className="flex items-center gap-2 text-sm">
+          <Switch checked={signature} onCheckedChange={setSignature} />
+          {t('email.addSignature')}
+        </label>
+      )}
+      {!editing && data.flagged.length > 0 && (
+        <Flagged
+          flagged={data.flagged}
+          copies={false}
+          queryKey={['mail-draft', m.id]}
+          connectionId={ref.connectionId}
+        />
+      )}
+      {!editing && draft.html && (
+        <div className="text-sm text-muted-foreground">{t('mailDraft.htmlNote')}</div>
+      )}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {editing ? (
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="rounded-full"
+              disabled={busy}
+              onClick={() => setEditing(null)}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button size="sm" className="rounded-full" disabled={busy} onClick={() => save.mutate(editing)}>
+              {t('common.save')}
+            </Button>
+          </>
+        ) : (
+          <>
+            {draft.link && (
+              <Button size="sm" variant="ghost" className="rounded-full" asChild>
+                <a href={draft.link} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink /> {t('mailDraft.openInMail')}
+                </a>
+              </Button>
+            )}
+            {!draft.html && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="rounded-full"
+                disabled={busy}
+                onClick={() =>
+                  setEditing({
+                    to: draft.to.join(', '),
+                    cc: draft.cc.join(', '),
+                    bcc: draft.bcc.join(', '),
+                    subject: draft.subject,
+                    body: draft.text ?? '',
+                  })
+                }
+              >
+                <Pencil /> {t('mailDraft.edit')}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              className="rounded-full"
+              disabled={busy || !addressed}
+              title={addressed ? undefined : t('mailDraft.needsRecipient')}
+              onClick={() => send.mutate()}
+            >
+              <Send /> {t('mailDraft.send')}
+            </Button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The draft's fields while the person changes them; addresses go on one line each. */
+function DraftForm({
+  fields,
+  onChange,
+  busy,
+}: {
+  fields: DraftFields;
+  onChange(f: DraftFields): void;
+  busy: boolean;
+}) {
+  const t = useT();
+  const line = (key: 'to' | 'cc' | 'bcc' | 'subject', label: string, placeholder?: string) => (
+    <label className="flex items-center gap-3 py-1 text-[15px]">
+      <span className="w-16 shrink-0 text-muted-foreground">{label}</span>
+      <Input
+        value={fields[key]}
+        disabled={busy}
+        placeholder={placeholder}
+        onChange={(e) => onChange({ ...fields, [key]: e.target.value })}
+        className="h-9"
+      />
+    </label>
+  );
+  return (
+    <div className="space-y-1">
+      {line('to', t('email.to'), t('mailDraft.addressHint'))}
+      {line('cc', t('email.cc'))}
+      {line('bcc', t('email.bcc'))}
+      {line('subject', t('mailDraft.subject'))}
+      <Textarea
+        value={fields.body}
+        disabled={busy}
+        rows={10}
+        aria-label={t('email.body')}
+        onChange={(e) => onChange({ ...fields, body: e.target.value })}
+        className="mt-2 text-[15px]"
+      />
     </div>
   );
 }

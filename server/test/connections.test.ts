@@ -40,7 +40,13 @@ import {
 } from '../src/connections/client';
 import { mcpServers } from '../src/engine/claude';
 import { translator } from '../src/i18n';
-import { exposedNames, maskSecrets, modelSchema, oauthRedirectUrl } from '../src/services/connections';
+import {
+  exposedNames,
+  maskSecrets,
+  modelSchema,
+  oauthRedirectUrl,
+  savedDraftId,
+} from '../src/services/connections';
 import { AUTH, testServer, waitFor, type TestServer } from './helpers';
 import { OWNER_ID } from '../src/users';
 
@@ -1318,7 +1324,12 @@ describe('bağlantılar', () => {
       url: 'https://gmailmcp.googleapis.com/mcp/v1',
       auth: 'oauth',
       status: 'connected',
-      tools: [gmailTool('create_draft'), gmailTool('send_message'), gmailTool('forward', false)],
+      tools: [
+        gmailTool('search_threads'),
+        gmailTool('create_draft'),
+        gmailTool('send_message'),
+        gmailTool('forward', false),
+      ],
     });
     expect(await t.services.connections.settleStoredTools()).toBe(1);
     const [row] = await t.services.ctx.db
@@ -1329,8 +1340,10 @@ describe('bağlantılar', () => {
     expect(tools.find((x) => x.name === 'send_message')).toMatchObject({ local: 'gmail', enabled: true });
     expect(tools.find((x) => x.name === 'forward')).toMatchObject({ local: 'gmail', enabled: false });
     expect(tools.find((x) => x.name === 'reply')).toMatchObject({ local: 'gmail' });
-    expect(tools.find((x) => x.name === 'create_draft')?.local).toBeUndefined();
+    expect(tools.find((x) => x.name === 'create_draft')).toMatchObject({ local: 'gmail' });
+    expect(tools.find((x) => x.name === 'search_threads')?.local).toBeUndefined();
     expect(tools.filter((x) => x.name === 'send_message')).toHaveLength(1);
+    expect(tools.filter((x) => x.name === 'create_draft')).toHaveLength(1);
     // Already settled: nothing to write the next time.
     expect(await t.services.connections.settleStoredTools()).toBe(0);
   });
@@ -1747,6 +1760,16 @@ describe('bağlantılar', () => {
 });
 
 describe('bağlantı yardımcıları', () => {
+  it('kaydedilen taslağın kimliğini aracın cevabından okur: yeni taslakta draftId, değişende id', () => {
+    const answer = (o: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(o) }] });
+    expect(savedDraftId(answer({ created: true, draftId: 'r1', messageId: 'm1' }))).toBe('r1');
+    expect(savedDraftId(answer({ updated: true, id: 'r2', messageId: 'm2' }))).toBe('r2');
+    expect(savedDraftId(answer({ deleted: true, draftId: 'r3' }))).toBeNull();
+    expect(savedDraftId(answer({ created: true, draftId: '' }))).toBeNull();
+    expect(savedDraftId({ content: [{ type: 'text', text: 'not json' }] })).toBeNull();
+    expect(savedDraftId({ content: [] })).toBeNull();
+  });
+
   it('model API’lerinin reddettiği üst seviye şema seçenekleri tek nesneye döner', () => {
     expect(modelSchema({ $schema: 'x', type: 'object', properties: { a: {} } })).toEqual({
       type: 'object',

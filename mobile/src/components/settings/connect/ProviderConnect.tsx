@@ -256,7 +256,7 @@ export function PlanSignIn({ plan, onDone }: { plan: (typeof PLANS)[number]; onD
     return (
       <View style={styles.root}>
         <Text style={[styles.sub, { color: c.mutedForeground }]}>
-          {t(copilot ? 'provider.copilotHint' : 'provider.chatgptHint')}
+          {t(copilot ? 'provider.copilotHint' : 'provider.codexHint')}
         </Text>
         {copilot ? (
           <Field

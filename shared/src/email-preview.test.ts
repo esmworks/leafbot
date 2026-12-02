@@ -43,6 +43,12 @@ describe('emailPreview', () => {
     ).toMatchObject({ kind: 'forward', to: ['c@example.com'], text: 'Bilginize' });
   });
 
+  it('reads a draft that names no recipient yet by its text, and leaves out an empty one', () => {
+    const p = emailPreview('mcp__gmail__create_draft', { body: 'Merhaba', replyToMessageId: 'm1' });
+    expect(p).toMatchObject({ kind: 'draft', to: [], text: 'Merhaba', inThread: true });
+    expect(emailPreview('mcp__gmail__create_draft', {})).toBeNull();
+  });
+
   it('reads a draft sent as it is', () => {
     expect(emailPreview('mcp__gmail__send_message', { draftId: 'd1' })).toMatchObject({
       kind: 'send',

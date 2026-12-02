@@ -6,12 +6,16 @@ vi.mock('./client', () => ({ fetchSignedIn: (...a: unknown[]) => fetchSignedIn(.
 
 const {
   GmailSendInput,
+  MailCardError,
   gmailBounces,
+  gmailDraft,
   gmailOriginal,
   gmailSender,
   gmailSentTo,
   gmailToolsNow,
   runGmailTool,
+  saveGmailDraft,
+  sendGmailDraft,
   toolKind,
   withGmailTools,
 } = await import('./gmail');
@@ -22,6 +26,7 @@ const ADDED = [
   'send_message',
   'reply',
   'forward',
+  'create_draft',
   'update_draft',
   'delete_draft',
   'update_label',
@@ -94,11 +99,11 @@ describe('withGmailTools', () => {
   it("adds to Gmail each tool its server does not list, and keeps the server's own", () => {
     const tools = withGmailTools(
       GMAIL,
-      [tool('create_draft'), tool('trash_message', { hinted: 'write' })],
+      [tool('search_threads'), tool('trash_message', { hinted: 'write' })],
       [],
     );
     expect(tools.map((t) => t.name)).toEqual([
-      'create_draft',
+      'search_threads',
       'trash_message',
       ...ADDED.filter((n) => n !== 'trash_message'),
     ]);
@@ -111,11 +116,18 @@ describe('withGmailTools', () => {
   // so nothing would go out; the app's own send through the Gmail API under its own card.
   it("keeps its own sending tools even when Gmail's server lists them", () => {
     const listed = ['send_message', 'reply', 'forward'].map((n) => tool(n, { hinted: 'write' }));
-    const tools = withGmailTools(GMAIL, [tool('create_draft'), ...listed], []);
+    const tools = withGmailTools(GMAIL, [tool('search_threads'), ...listed], []);
     expect(tools.filter((t) => t.name === 'send_message')).toHaveLength(1);
     for (const name of ['send_message', 'reply', 'forward'])
       expect(tools.find((t) => t.name === name)).toMatchObject({ local: 'gmail', hinted: 'write' });
-    expect(tools.map((t) => t.name)).toEqual(['create_draft', ...ADDED]);
+    expect(tools.map((t) => t.name)).toEqual(['search_threads', ...ADDED]);
+  });
+
+  // The draft's card follows a draft this server saved, by the answer only its own tool gives.
+  it("puts its own create_draft in place of Gmail's", () => {
+    const tools = withGmailTools(GMAIL, [tool('create_draft', { hinted: 'write' })], []);
+    expect(tools.filter((t) => t.name === 'create_draft')).toHaveLength(1);
+    expect(tools.find((t) => t.name === 'create_draft')).toMatchObject({ local: 'gmail', hinted: 'write' });
   });
 
   it("keeps the person switching off Gmail's sending tool when its own takes its place", () => {
@@ -133,7 +145,7 @@ describe('gmailToolsNow', () => {
   // A list stored before the sending tools stayed here still called Gmail's until its next refresh,
   // hours later; the bot's mail stopped at CONFIRMATION_REQUIRED meanwhile.
   it("puts this server's sending tools in a list stored with Gmail's, without asking Gmail", () => {
-    const before = withGmailTools(GMAIL, [tool('create_draft')], []).map((t) =>
+    const before = withGmailTools(GMAIL, [tool('search_threads')], []).map((t) =>
       ['send_message', 'reply', 'forward'].includes(t.name)
         ? tool(t.name, { hinted: 'write', enabled: t.name !== 'forward' })
         : t,
@@ -143,11 +155,11 @@ describe('gmailToolsNow', () => {
     for (const name of ['send_message', 'reply', 'forward'])
       expect(now.find((t) => t.name === name)).toMatchObject({ local: 'gmail' });
     expect(now.find((t) => t.name === 'forward')?.enabled).toBe(false);
-    expect(now.find((t) => t.name === 'create_draft')?.local).toBeUndefined();
+    expect(now.find((t) => t.name === 'search_threads')?.local).toBeUndefined();
   });
 
   it('leaves a list already by these rules, and another app, as they are', () => {
-    const settled = withGmailTools(GMAIL, [tool('create_draft')], []);
+    const settled = withGmailTools(GMAIL, [tool('search_threads')], []);
     expect(gmailToolsNow(GMAIL, settled)).toEqual(settled);
     const slack = [tool('send_message')];
     expect(gmailToolsNow('https://mcp.slack.com/mcp', slack)).toEqual(slack);
@@ -426,6 +438,187 @@ describe('update_draft', () => {
     const put = JSON.parse(calls.at(-1)!.body) as { message: { raw: string } };
     expect(Buffer.from(put.message.raw, 'base64url').toString()).not.toContain('teklif.pdf');
     expect(calls.some((c) => c.url.includes('/attachments/'))).toBe(false);
+  });
+});
+
+describe('create_draft', () => {
+  it('saves a draft with no recipient or subject yet, and answers with its id', async () => {
+    const calls = gmail({ 'POST /drafts': { id: 'r1', message: { id: 'dm1', threadId: 't9' } } });
+    const r = await run('create_draft', { body: 'Merhaba' });
+    expect(JSON.parse(textOf(r))).toEqual({ created: true, draftId: 'r1', messageId: 'dm1', threadId: 't9' });
+    const post = JSON.parse(calls.at(-1)!.body) as { message: { raw: string; threadId?: string } };
+    expect(post.message.threadId).toBeUndefined();
+    const mime = Buffer.from(post.message.raw, 'base64url').toString();
+    expect(mime).not.toMatch(/^To:/m);
+    expect(mime).toContain(Buffer.from('Merhaba').toString('base64'));
+  });
+
+  it('saves a reply in its conversation with the reply headers and subject', async () => {
+    const calls = gmail({
+      'GET /messages/m1?format=metadata': {
+        id: 'm1',
+        threadId: 't1',
+        payload: { headers: headers({ Subject: 'Teklif', 'Message-ID': '<m1@x>' }) },
+      },
+      'POST /drafts': { id: 'r2', message: { id: 'dm2', threadId: 't1' } },
+    });
+    await run('create_draft', { to: ['ali@example.com'], body: 'Tamam', replyToMessageId: 'm1' });
+    const post = JSON.parse(calls.at(-1)!.body) as { message: { raw: string; threadId?: string } };
+    expect(post.message.threadId).toBe('t1');
+    const mime = Buffer.from(post.message.raw, 'base64url').toString();
+    expect(mime).toContain('To: ali@example.com');
+    expect(mime).toContain('Subject: Re: Teklif');
+    expect(mime).toContain('In-Reply-To: <m1@x>');
+  });
+
+  it('refuses both a message and a conversation to answer, before asking Gmail', async () => {
+    gmail({});
+    const r = await run('create_draft', { body: 'x', replyToMessageId: 'm1', replyThreadId: 't1' });
+    expect(r.isError).toBe(true);
+    expect(fetchSignedIn).not.toHaveBeenCalled();
+  });
+});
+
+describe("a draft's card", () => {
+  const draft = {
+    id: 'r1',
+    message: {
+      id: 'dm1',
+      threadId: 't1',
+      payload: {
+        mimeType: 'multipart/mixed',
+        headers: headers({
+          From: 'ben@example.com',
+          To: 'ali@example.com, veli@example.com',
+          Cc: 'can@example.com',
+          Subject: 'Teklif',
+          'In-Reply-To': '<m1@x>',
+          References: '<m1@x>',
+        }),
+        parts: [
+          { mimeType: 'text/plain', body: { data: b64('Ekte teklif var.') } },
+          { mimeType: 'application/pdf', filename: 'teklif.pdf', body: { attachmentId: 'A1', size: 3 } },
+        ],
+      },
+    },
+  };
+  const sendAs = {
+    'GET /settings/sendAs': {
+      sendAs: [
+        { sendAsEmail: 'ben@example.com', isDefault: true, signature: '<b>Ben</b>' },
+        { sendAsEmail: 'destek@example.com', signature: '<i>Destek</i>' },
+      ],
+    },
+  };
+
+  it('reads the draft as the card shows it, with a link to it in Gmail', async () => {
+    gmail({ 'GET /drafts/r1?format=full': draft, ...sendAs });
+    expect(await gmailDraft(target, 'r1')).toEqual({
+      to: ['ali@example.com', 'veli@example.com'],
+      cc: ['can@example.com'],
+      bcc: [],
+      subject: 'Teklif',
+      text: 'Ekte teklif var.',
+      html: null,
+      from: null,
+      attachments: ['teklif.pdf'],
+      inThread: true,
+      link: 'https://mail.google.com/mail/?authuser=ben%40example.com#drafts?compose=dm1',
+    });
+  });
+
+  it('gives nothing for a draft Gmail no longer has', async () => {
+    gmail({});
+    expect(await gmailDraft(target, 'r1')).toBeNull();
+  });
+
+  it("saves the card's fields exactly, an emptied list emptied, keeping the files and the reply", async () => {
+    const calls = gmail({
+      'GET /drafts/r1?format=full': draft,
+      'GET /messages/dm1/attachments/A1': { data: b64('pdf') },
+      'PUT /drafts/r1': { id: 'r1', message: { id: 'dm2', threadId: 't1' } },
+    });
+    await saveGmailDraft(target, 'r1', {
+      to: ['ali@example.com'],
+      cc: [],
+      bcc: [],
+      subject: 'Yeni\nkonu',
+      body: 'Yeni metin',
+    });
+    const put = JSON.parse(calls.at(-1)!.body) as { message: { raw: string; threadId: string } };
+    expect(put.message.threadId).toBe('t1');
+    const mime = Buffer.from(put.message.raw, 'base64url').toString();
+    expect(mime).toContain('To: ali@example.com');
+    expect(mime).not.toContain('veli@example.com');
+    expect(mime).not.toMatch(/^Cc:/m);
+    expect(mime).toContain('Subject: Yeni konu');
+    expect(mime).toContain('In-Reply-To: <m1@x>');
+    expect(mime).toContain('filename="teklif.pdf"');
+    expect(mime).toContain(Buffer.from('Yeni metin').toString('base64'));
+  });
+
+  it('turns a bad address into a refusal the card can show, before asking Gmail to save', async () => {
+    const calls = gmail({});
+    await expect(
+      saveGmailDraft(target, 'r1', { to: ['not an address'], cc: [], bcc: [], subject: '', body: '' }),
+    ).rejects.toThrow(MailCardError);
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it("sends the draft as it is through Gmail's own draft sending", async () => {
+    const calls = gmail({ 'POST /drafts/send': { id: 'm9', threadId: 't1' } });
+    expect(await sendGmailDraft(target, 'r1', {})).toEqual({ id: 'm9', threadId: 't1' });
+    expect(calls.map((c) => `${c.method} ${c.url.replace(API, '')}`)).toEqual(['POST /drafts/send']);
+    expect(JSON.parse(calls[0]!.body)).toEqual({ id: 'r1' });
+  });
+
+  it('sends with the signature in the conversation, then deletes the draft', async () => {
+    const calls = gmail({
+      'GET /drafts/r1?format=full': draft,
+      'GET /messages/dm1/attachments/A1': { data: b64('pdf') },
+      ...sendAs,
+      'POST /messages/send': { id: 'm9', threadId: 't1' },
+      'DELETE /drafts/r1': null,
+    });
+    expect(await sendGmailDraft(target, 'r1', { includeSignature: true })).toEqual({
+      id: 'm9',
+      threadId: 't1',
+    });
+    const send = calls.find((c) => c.method === 'POST')!;
+    const { mime, threadId } = sentMail(send);
+    expect(threadId).toBe('t1');
+    expect(readable(mime)).toContain('<b>Ben</b>');
+    expect(mime).not.toMatch(/^From:/m);
+    expect(mime).toContain('In-Reply-To: <m1@x>');
+    expect(mime).toContain('filename="teklif.pdf"');
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', url: `${API}/drafts/r1` });
+    // The draft itself was never changed: a failed send leaves it unsigned.
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it("sends from another of the account's addresses with that address's signature", async () => {
+    const calls = gmail({
+      'GET /drafts/r1?format=full': draft,
+      'GET /messages/dm1/attachments/A1': { data: b64('pdf') },
+      ...sendAs,
+      'POST /messages/send': { id: 'm9', threadId: 't1' },
+      'DELETE /drafts/r1': null,
+    });
+    await sendGmailDraft(target, 'r1', { includeSignature: true, from: 'destek@example.com' });
+    const { mime } = sentMail(calls.find((c) => c.method === 'POST')!);
+    expect(mime).toContain('From: destek@example.com');
+    expect(readable(mime)).toContain('<i>Destek</i>');
+    expect(readable(mime)).not.toContain('<b>Ben</b>');
+  });
+
+  it("sends nothing from an address that is not the account's", async () => {
+    const calls = gmail({
+      'GET /drafts/r1?format=full': draft,
+      'GET /messages/dm1/attachments/A1': { data: b64('pdf') },
+      ...sendAs,
+    });
+    await expect(sendGmailDraft(target, 'r1', { from: 'baska@example.com' })).rejects.toThrow(MailCardError);
+    expect(calls.some((c) => c.method === 'POST' || c.method === 'DELETE')).toBe(false);
   });
 });
 

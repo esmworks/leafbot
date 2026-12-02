@@ -9,6 +9,8 @@ import { z } from 'zod';
 import {
   MAX_BUFFERED_FILE_BYTES,
   mailUsername,
+  type MailDraft,
+  type MailDraftEdit,
   type MailOriginal,
   type MailSender,
   type MailServer,
@@ -20,7 +22,9 @@ import { ConnectionClientError } from './client';
 import {
   attachments,
   filesOf,
+  GmailDraftEditInput,
   toolKind as gmailToolKind,
+  MailCardError,
   nameFor,
   oneLine,
   oneLineOf,
@@ -136,9 +140,18 @@ const day = z
   }, 'a day that is on the calendar');
 
 /** What `send_message` takes. Unknown keys are refused: the card shows every field that goes out. */
+/**
+ * A draft as the tools name it: the key written into its Message-ID. Saving a draft over IMAP
+ * appends it anew under a new UID, so the UID cannot name it; the Message-ID it keeps can.
+ */
+const draftKey = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9-]{8,64}$/, 'a draftId as create_draft gave it');
+
 export const MailSendInput = z
   .object({
-    to: recipients.min(1),
+    to: recipients.optional(),
     cc: recipients.optional(),
     bcc: recipients.optional(),
     subject: oneLine(998).optional(),
@@ -148,17 +161,53 @@ export const MailSendInput = z
     includeSignature: z.boolean().optional(),
     separateCopies: z.boolean().optional(),
     replyToMessageId: id.optional(),
+    draftId: draftKey.optional(),
   })
   .strict()
-  .refine(
-    (m) => m.body !== undefined || m.htmlBody !== undefined || !!m.attachments?.length,
-    'body or htmlBody is required',
-  )
   .superRefine((m, ctx) => {
-    for (const message of mailingIssues({ ...m, reply: !!m.replyToMessageId })) {
-      ctx.addIssue({ code: 'custom', message });
+    const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
+    if (m.draftId !== undefined) {
+      // The draft goes as it is, with the signature if asked; anything else would not go.
+      const other = Object.keys(m).filter((k) => k !== 'draftId' && k !== 'includeSignature');
+      if (other.length)
+        issue('draftId sends the draft as it is: give nothing else with it but includeSignature');
+      return;
     }
+    if (!m.to?.length)
+      ctx.addIssue({ code: 'custom', path: ['to'], message: 'at least one recipient is required' });
+    if (m.body === undefined && m.htmlBody === undefined && !m.attachments?.length) {
+      issue('body or htmlBody is required');
+    }
+    for (const message of mailingIssues({ ...m, reply: !!m.replyToMessageId })) issue(message);
   });
+
+/** What `create_draft` takes: all of it may wait, recipients and subject too. */
+export const MailCreateDraftInput = z
+  .object({
+    to: recipients.optional(),
+    cc: recipients.optional(),
+    bcc: recipients.optional(),
+    subject: oneLine(998).optional(),
+    body: text.optional(),
+    htmlBody: text.optional(),
+    attachments: attachments.optional(),
+    replyToMessageId: id.optional(),
+  })
+  .strict();
+
+/** What `update_draft` takes: a field left out keeps what the draft has. */
+export const MailUpdateDraftInput = z
+  .object({
+    draftId: draftKey,
+    to: recipients.optional(),
+    cc: recipients.optional(),
+    bcc: recipients.optional(),
+    subject: oneLine(998).optional(),
+    body: text.optional(),
+    htmlBody: text.optional(),
+    attachments: attachments.optional(),
+  })
+  .strict();
 
 export const MailReplyInput = z
   .object({
@@ -501,11 +550,17 @@ export interface Outgoing {
 
 /**
  * A mail ready for SMTP. Gmail's API fills in From, Date and Message-ID and drops Bcc itself; an
- * SMTP server does none of that, so they are written here.
+ * SMTP server does none of that, so they are written here. A draft gives its own Message-ID, which
+ * names it across saves.
  */
-export function outgoing(settings: Pick<MailSettings, 'address' | 'displayName'>, mail: Mail, now: Date) {
+export function outgoing(
+  settings: Pick<MailSettings, 'address' | 'displayName'>,
+  mail: Mail,
+  now: Date,
+  ownId?: string,
+) {
   const domain = settings.address.split('@')[1] ?? 'localhost';
-  const messageId = `<${randomUUID()}@${domain}>`;
+  const messageId = ownId ?? `<${randomUUID()}@${domain}>`;
   const head = [`From: ${fromHeader(settings)}`, `Date: ${mailDate(now)}`, `Message-ID: ${messageId}`].join(
     '\r\n',
   );
@@ -967,6 +1022,13 @@ async function markAnswered(c: ImapFlow, ref: MailRef) {
 
 const sendMessage: Run = (t, args, ctx, signal) => {
   const m = parse(MailSendInput, args);
+  if (m.draftId) {
+    const key = m.draftId;
+    return withImap(t, signal, (c) =>
+      sendDraftIn(c, t, key, { includeSignature: m.includeSignature }, signal),
+    );
+  }
+  const to = m.to ?? [];
   const files = filesOf(m.attachments);
   checkSize(files);
   const answering = m.replyToMessageId ? refOf(m.replyToMessageId) : null;
@@ -982,7 +1044,7 @@ const sendMessage: Run = (t, args, ctx, signal) => {
     if (m.separateCopies) {
       // One copy per recipient, each with the opt-out link and headers; a reply was refused with it.
       return sendMailing({
-        to: m.to,
+        to,
         mailing: ctx.mailing,
         signal,
         send: async (address, url) => {
@@ -1012,7 +1074,7 @@ const sendMessage: Run = (t, args, ctx, signal) => {
     const out = await deliver(
       c,
       t,
-      { to: m.to, cc: m.cc, bcc: m.bcc, subject, ...body, files, ...headers },
+      { to, cc: m.cc, bcc: m.bcc, subject, ...body, files, ...headers },
       signal,
     );
     // A mail that may not have gone does not mark the one it answers as answered.
@@ -1167,6 +1229,277 @@ const trashMessages: Run = (t, args, _ctx, signal) => {
 };
 
 // ---------------------------------------------------------------------------------------------
+// Drafts
+
+/** The Message-ID a draft carries its key in. */
+const draftMessageId = (key: string, settings: Pick<MailSettings, 'address'>) =>
+  `<${key}.draft@${settings.address.split('@')[1] ?? 'localhost'}>`;
+
+/** The account's Drafts folder; an account without one cannot keep a draft. */
+async function draftsFolder(c: ImapFlow): Promise<string> {
+  const list = await step('listing the folders', () => c.list());
+  const drafts = list.find((f) => f.specialUse === '\\Drafts');
+  if (!drafts) throw new InputError('the account has no Drafts folder to keep a draft in');
+  return drafts.path;
+}
+
+/**
+ * The draft with this key in the Drafts folder, read whole; null when it is not there (sent, or
+ * deleted). The newest copy wins: a save appends the new one before the old one is deleted.
+ */
+async function findDraft(c: ImapFlow, path: string, key: string) {
+  const { uids, validity } = await inFolder(c, path, false, async (validity) => ({
+    validity,
+    uids:
+      (await step('looking for the draft', () =>
+        c.search({ header: { 'message-id': `${key}.draft@` } }, { uid: true }),
+      )) || [],
+  }));
+  for (const uid of [...uids].sort((a, b) => b - a)) {
+    const ref = { folder: path, validity, uid };
+    const { parsed } = await readMail(c, ref);
+    // The server's search matches a part of the header: the whole key must be there.
+    if (messageIds(headerIn(parsed, 'Message-ID'))[0]?.startsWith(`<${key}.draft@`)) return { ref, parsed };
+  }
+  return null;
+}
+
+async function findDraftOrRefuse(c: ImapFlow, path: string, key: string) {
+  const found = await findDraft(c, path, key);
+  if (!found) throw new InputError('no such draft now: it may have been sent or deleted');
+  return found;
+}
+
+/** What a saved draft changes. A field left out keeps what the draft has. */
+interface DraftChange {
+  to?: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject?: string;
+  text?: string;
+  html?: string;
+  files?: MailFile[];
+}
+
+/** The mail a draft becomes with `change`: its reply headers stay, so a reply stays one. */
+function draftMail(parsed: Email, change: DraftChange): Mail {
+  const inReplyTo = messageIds(headerIn(parsed, 'In-Reply-To'))[0];
+  // A body given alone replaces both versions.
+  const body =
+    change.text !== undefined || change.html !== undefined
+      ? { text: change.text, html: change.html }
+      : { text: parsed.text, html: parsed.html };
+  return {
+    to: change.to ?? plain(parsed.to),
+    cc: change.cc ?? plain(parsed.cc),
+    bcc: change.bcc ?? plain(parsed.bcc),
+    subject: change.subject ?? oneLineOf(parsed.subject),
+    ...body,
+    files: change.files ?? filesIn(parsed),
+    ...(inReplyTo && { inReplyTo, references: messageIds(headerIn(parsed, 'References')).join(' ') }),
+  };
+}
+
+/** Keeps a draft in the Drafts folder under its key, Bcc and all, as mail apps keep drafts. */
+async function appendDraft(c: ImapFlow, t: MailTarget, path: string, key: string, mail: Mail) {
+  checkSize(mail.files ?? []);
+  const out = outgoing(t.settings, mail, new Date(), draftMessageId(key, t.settings));
+  await step('saving the draft', () => c.append(path, out.copy, ['\\Draft', '\\Seen']));
+}
+
+/** Deletes one mail for good: a draft that was sent, or the old copy of one saved again. */
+async function deleteMail(c: ImapFlow, ref: MailRef) {
+  await inFolder(c, ref.folder, true, async (validity) => {
+    uidsIn([ref], validity);
+    await step('deleting the old draft', () => c.messageDelete(String(ref.uid), { uid: true }));
+  });
+}
+
+/**
+ * Saves `change` into the draft: the new copy is appended first and the old one deleted after, so
+ * a failure in between leaves two copies rather than none. A leftover old copy is only a stale
+ * draft; the newest is the one the key finds.
+ */
+async function saveDraftIn(c: ImapFlow, t: MailTarget, key: string, change: DraftChange) {
+  const path = await draftsFolder(c);
+  const found = await findDraftOrRefuse(c, path, key);
+  await appendDraft(c, t, path, key, draftMail(found.parsed, change));
+  await deleteMail(c, found.ref).catch(() => undefined);
+}
+
+/**
+ * Sends the draft over SMTP and deletes it once the server took it. A mail that may have gone keeps
+ * its draft: the person checks before sending again.
+ */
+async function sendDraftIn(
+  c: ImapFlow,
+  t: MailTarget,
+  key: string,
+  opts: { includeSignature?: boolean },
+  signal?: AbortSignal,
+) {
+  const path = await draftsFolder(c);
+  const found = await findDraftOrRefuse(c, path, key);
+  const mail = draftMail(found.parsed, {});
+  if (!mail.to.length && !mail.cc?.length && !mail.bcc?.length) {
+    throw new InputError('the draft names no recipient: add one with update_draft first');
+  }
+  checkSize(mail.files ?? []);
+  const body = signed({ text: mail.text, html: mail.html }, t.settings, opts.includeSignature);
+  const out = await deliver(c, t, { ...mail, ...body }, signal);
+  if (out.sent !== true) return { ...out, draftId: key, draftKept: true };
+  // Sent: the draft only stands in the way now. One that could not be deleted is left, not an error.
+  const deleted = await deleteMail(c, found.ref).then(
+    () => true,
+    () => false,
+  );
+  return { ...out, draftId: key, ...(!deleted && { draftKept: true }) };
+}
+
+const createDraft: Run = (t, args, _ctx, signal) => {
+  const m = parse(MailCreateDraftInput, args);
+  const files = filesOf(m.attachments);
+  checkSize(files);
+  const answering = m.replyToMessageId ? refOf(m.replyToMessageId) : null;
+  return withImap(t, signal, async (c) => {
+    const path = await draftsFolder(c);
+    let headers: { inReplyTo?: string; references?: string } = {};
+    let subject = m.subject;
+    if (answering) {
+      const { parsed } = await readMail(c, answering);
+      headers = threading(parsed);
+      subject ??= replySubject(oneLineOf(parsed.subject));
+    }
+    const key = randomUUID();
+    await appendDraft(c, t, path, key, {
+      to: m.to ?? [],
+      cc: m.cc,
+      bcc: m.bcc,
+      subject,
+      text: m.body,
+      html: m.htmlBody,
+      files,
+      ...headers,
+    });
+    return { created: true, draftId: key, folder: path };
+  });
+};
+
+const updateDraft: Run = (t, args, _ctx, signal) => {
+  const m = parse(MailUpdateDraftInput, args);
+  const given = (list: string[] | undefined) => (list?.length ? list : undefined);
+  return withImap(t, signal, async (c) => {
+    await saveDraftIn(c, t, m.draftId, {
+      to: given(m.to),
+      cc: given(m.cc),
+      bcc: given(m.bcc),
+      ...(m.subject && { subject: m.subject }),
+      ...((m.body !== undefined || m.htmlBody !== undefined) && { text: m.body, html: m.htmlBody }),
+      // The draft's files stay unless the bot gives the whole list.
+      ...(m.attachments && { files: filesOf(m.attachments) }),
+    });
+    return { updated: true, id: m.draftId };
+  });
+};
+
+// ---------------------------------------------------------------------------------------------
+// A draft's card in the conversation
+
+/** Runs a card's step, with the server's refusals and bad input as `MailCardError`. */
+async function forCard<R>(run: () => Promise<R>): Promise<R> {
+  try {
+    return await run();
+  } catch (err) {
+    if (err instanceof InputError || err instanceof MailingRefused) throw new MailCardError(err.message);
+    if (err instanceof StepError) {
+      throw new MailCardError(`The mail server refused ${err.step}: ${err.said.slice(0, 500)}`);
+    }
+    if (err instanceof z.ZodError) throw new MailCardError(err.issues.map((i) => i.message).join('; '));
+    throw err;
+  }
+}
+
+/** The draft as its card shows it, or null when the account no longer has it. */
+export async function mailDraft(
+  t: MailTarget,
+  draftId: string,
+  signal?: AbortSignal,
+): Promise<MailDraft | null> {
+  return forCard(() =>
+    withImap(t, signal, async (c) => {
+      const found = await findDraft(c, await draftsFolder(c), draftKey.parse(draftId));
+      if (!found) return null;
+      const p = found.parsed;
+      return {
+        to: plain(p.to),
+        cc: plain(p.cc),
+        bcc: plain(p.bcc),
+        subject: oneLineOf(p.subject),
+        text: p.text ?? null,
+        html: p.html ?? null,
+        from: null,
+        attachments: filesIn(p)
+          .filter((f) => !f.contentId)
+          .map((f, i) => f.filename ?? nameFor(f, i)),
+        inThread: !!messageIds(headerIn(p, 'In-Reply-To'))[0],
+        // A mail account has no address that opens one draft.
+        link: null,
+      };
+    }),
+  );
+}
+
+/** Saves the person's edit from the card into the draft, each field exactly. */
+export async function saveMailDraft(
+  t: MailTarget,
+  draftId: string,
+  edit: MailDraftEdit,
+  signal?: AbortSignal,
+) {
+  return forCard(() => {
+    const key = draftKey.parse(draftId);
+    const e = GmailDraftEditInput.parse(edit);
+    return withImap(t, signal, (c) =>
+      saveDraftIn(c, t, key, {
+        to: e.to,
+        cc: e.cc,
+        bcc: e.bcc,
+        subject: e.subject,
+        text: e.body,
+        html: undefined,
+      }),
+    );
+  });
+}
+
+/**
+ * Sends the draft from its card. The account sends only from its own address. A mail that may have
+ * gone is not reported as sent: its draft stays, and the person is told to check first.
+ */
+export async function sendMailDraft(
+  t: MailTarget,
+  draftId: string,
+  opts: { includeSignature?: boolean; from?: string },
+  signal?: AbortSignal,
+): Promise<{ id: string | null; threadId: null; rejected?: string[] }> {
+  return forCard(async () => {
+    const key = draftKey.parse(draftId);
+    if (opts.from && opts.from.toLowerCase() !== t.settings.address.toLowerCase()) {
+      throw new InputError(`this account sends only from ${t.settings.address}`);
+    }
+    const out = await withImap(t, signal, (c) =>
+      sendDraftIn(c, t, key, { includeSignature: opts.includeSignature }, signal),
+    );
+    if (out.sent !== true) {
+      throw new InputError(
+        String(out.note ?? 'the server did not confirm the mail; check the Sent folder before sending again'),
+      );
+    }
+    return { id: out.messageId, threadId: null, ...(out.rejected?.length && { rejected: out.rejected }) };
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
 // The tools' descriptions, as the bot reads them
 
 const recipientsSchema = (what: string) => ({
@@ -1297,25 +1630,62 @@ const TOOLS: LocalTool[] = [
     name: 'send_message',
     title: 'Send email',
     description:
-      "Sends an email from the mail account right away. Give recipients in `to` (and `cc`, `bcc`), a `subject`, and the content in `body` (plain text) or `htmlBody` (HTML). To send it as an answer inside a conversation, give `replyToMessageId`; the subject then defaults to that mail's. Returns the sent mail's Message-ID." +
+      "Sends an email from the mail account right away. Give recipients in `to` (and `cc`, `bcc`), a `subject`, and the content in `body` (plain text) or `htmlBody` (HTML). To send it as an answer inside a conversation, give `replyToMessageId`; the subject then defaults to that mail's. To send a saved draft as it is, give only its `draftId` (and `includeSignature` if wanted); the draft is then deleted. Returns the sent mail's Message-ID." +
       SENT_NOTE,
+    inputSchema: object({
+      to: recipientsSchema('Recipients. Required unless draftId is given.'),
+      cc: recipientsSchema('Carbon copy recipients.'),
+      bcc: recipientsSchema('Blind carbon copy recipients.'),
+      subject: { type: 'string', description: 'The subject line.' },
+      body: bodySchema,
+      htmlBody: htmlSchema,
+      attachments: attachmentsSchema,
+      includeSignature: signatureSchema,
+      separateCopies: separateCopiesSchema,
+      replyToMessageId: messageIdSchema('The mail this one answers, in its conversation'),
+      draftId: { type: 'string', description: 'A draft to send as it is, as create_draft gave it.' },
+    }),
+    kind: 'write',
+    run: sendMessage,
+  },
+  {
+    name: 'create_draft',
+    title: 'Create email draft',
+    description:
+      "Saves an email as a draft in the account's Drafts folder without sending it. Use it whenever the person asks for a draft, or to write an email they will check before it goes: the person sees the draft in the chat as the email itself, changes it there and sends it themselves. Recipients and subject may be left out while unknown. To keep it in a conversation, give `replyToMessageId`; the subject then defaults to that mail's. Returns the draft's `draftId`, which update_draft and send_message take.",
+    inputSchema: object({
+      to: recipientsSchema('Recipients.'),
+      cc: recipientsSchema('Carbon copy recipients.'),
+      bcc: recipientsSchema('Blind carbon copy recipients.'),
+      subject: { type: 'string', description: 'The subject line.' },
+      body: bodySchema,
+      htmlBody: htmlSchema,
+      attachments: attachmentsSchema,
+      replyToMessageId: messageIdSchema('The mail this draft answers, in its conversation'),
+    }),
+    kind: 'write',
+    run: createDraft,
+  },
+  {
+    name: 'update_draft',
+    title: 'Update email draft',
+    description:
+      "Changes a saved draft. Give its `draftId` and only what changes: a field left out keeps what the draft has, and the draft's files stay unless `attachments` gives the whole new list. Its card in the chat shows the change.",
     inputSchema: object(
       {
-        to: recipientsSchema('Recipients.'),
-        cc: recipientsSchema('Carbon copy recipients.'),
-        bcc: recipientsSchema('Blind carbon copy recipients.'),
-        subject: { type: 'string', description: 'The subject line.' },
+        draftId: { type: 'string', description: 'The draft, as create_draft gave it.' },
+        to: recipientsSchema('Replaces the recipients.'),
+        cc: recipientsSchema('Replaces the carbon copy recipients.'),
+        bcc: recipientsSchema('Replaces the blind carbon copy recipients.'),
+        subject: { type: 'string', description: 'Replaces the subject line.' },
         body: bodySchema,
         htmlBody: htmlSchema,
         attachments: attachmentsSchema,
-        includeSignature: signatureSchema,
-        separateCopies: separateCopiesSchema,
-        replyToMessageId: messageIdSchema('The mail this one answers, in its conversation'),
       },
-      ['to'],
+      ['draftId'],
     ),
     kind: 'write',
-    run: sendMessage,
+    run: updateDraft,
   },
   {
     name: 'reply',
