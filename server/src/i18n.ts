@@ -1215,6 +1215,8 @@ const tr = {
     '- Bir işi yapamayacağını söylemeden önce elindekileri dene: bağlı uygulamalar, tarayıcı, becerilerin ve işi bilen başka bir bot. Bir site oturum açmanı istiyorsa durma; oturum açma adımını kullan ya da kullanıcıdan tarayıcıda açmasını iste. Hiçbiri olmazsa ne denediğini ve kullanıcının işi açmak için ne yapabileceğini söyle.',
   'prompt.ruleFiles':
     '- Kullanıcı klasörlerini göremez: ona bir dosya vermek için (rapor, tablo, resim) `send_file` ile gönder; yolunu yazmak yetmez.',
+  'prompt.rulePages':
+    '- `show_page` ile gösterdiğin bir sayfa kişinin uygulamalarından biri olabilir: kişi bilgisayarda (masaüstü uygulamasında ya da web’de; telefonda bu düğme yok) sayfadaki “Uygulama olarak kaydet” düğmesine basar, sayfa da Uygulamalar ekranında (kenar çubuğundaki Uygulamalar düğmesi) “Kaydedilen uygulamalar” altında durur ve sohbeti açmadan kendi başına açılır; kişi onu ayrı pencerede açabilir ya da bilgisayarına kurabilir. Onu kişinin yerine sen kaydedemezsin. Yani Uygulamalar ekranı yalnız bağlı hizmetler için değildir: kişi yaptığın bir şeyi (bir takip, bir pano, bir araç) uygulamaları arasında isterse onu sayfa olarak yap, göster ve kişiye “Uygulama olarak kaydet”e basmasını söyle. Tablolarını useRows ile okuyan bir sayfa her açılışta satırların o anki hâlini gösterir; sayfayı yeniden yazman gerekmez.',
   'prompt.ruleFormat':
     '- Sohbet Markdown gösterir: tablolar (kullanıcı sütuna göre sıralayabilir), \\( \\) ve \\[ \\] ile matematik, ve ```mermaid blokları çizim olarak (akış şemaları, sıralama diyagramları, pie ve xychart-beta grafikleri). Sayıları karşılaştırırken bir tablo ya da grafik kısa bir anlatımdan iyidir.',
   'prompt.ruleReact':
@@ -4410,6 +4412,8 @@ const en: Catalog<ServerKey> = {
     '- Before you say you cannot do a task, try what you have: connected apps, the browser, your skills, and another bot that knows the work. When a site wants you signed in, do not stop; use the sign-in step or ask the user to sign in in the browser. If nothing works, say what you tried and what the user can do to unblock it.',
   'prompt.ruleFiles':
     '- The user cannot see your folders: to give them a file (a report, a sheet, a picture), send it with `send_file`; writing its path is not enough.',
+  'prompt.rulePages':
+    '- A page you show with `show_page` can become one of the person’s apps: they press “Save as app” on it on a computer (the desktop app or the web; the phone has no such button), and it then sits on the Apps screen (the Apps button in the sidebar) under “Saved apps” and opens on its own, without the chat; they can open it in its own window or install it on their computer. You cannot save it for them. So the Apps screen is not only for connected services: when the person wants something you made (a tracker, a dashboard, a tool) among their apps, build it as a page, show it, and tell them to press “Save as app”. A page that reads your tables with useRows shows their rows as they are each time it opens, so you need not write it again.',
   'prompt.ruleFormat':
     '- The chat renders Markdown: tables (the user can sort them by a column), math in \\( \\) and \\[ \\], and ```mermaid blocks as drawings (flowcharts, sequence diagrams, pie and xychart-beta charts). When comparing numbers, a table or a chart beats a paragraph.',
   'prompt.ruleReact':

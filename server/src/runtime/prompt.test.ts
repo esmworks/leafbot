@@ -39,6 +39,12 @@ describe('prompt rules about status and routines', () => {
       expect(build(locale, { team: true })).not.toContain(t('prompt.ruleRoutineFacts'));
       expect(build(locale, { contact: 'route' })).not.toContain(t('prompt.ruleRoutineFacts'));
     });
+
+    it(`says a shown page can be saved among the person's apps, where the app has that button (${locale})`, () => {
+      expect(build(locale)).toContain(t('prompt.rulePages'));
+      expect(build(locale, { team: true })).not.toContain(t('prompt.rulePages'));
+      expect(build(locale, { contact: 'route' })).not.toContain(t('prompt.rulePages'));
+    });
   }
 });
 
