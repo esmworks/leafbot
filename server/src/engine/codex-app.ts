@@ -23,7 +23,8 @@ import { JsonLines, RpcError } from './json-lines';
  * MCP, the same model and effort choices. Codex needs no bridge program to be installed for this.
  *
  * Codex asks before what its rules do not trust (`untrusted`) and writes only in its folder
- * (`workspace-write`); each question becomes a permission request. Every request Codex makes is
+ * (`workspace-write`, or the app's own sandbox where the server runs for others); each question
+ * becomes a permission request. Every request Codex makes is
  * answered, the ones the app has no use for with a refusal, so a turn never waits on an unanswered one.
  */
 
@@ -206,7 +207,17 @@ const SIGNED_OUT = new Set(['unauthorized']);
  * An agent of the protocol that runs a Codex app server over the given streams of its process.
  * `version` is the app's own, told to Codex as its client.
  */
-export function codexAgent(io: { stdin: Writable; stdout: Readable }, o: { version: string }): AgentApp {
+export function codexAgent(
+  io: { stdin: Writable; stdout: Readable },
+  o: {
+    version: string;
+    /**
+     * Codex's own sandbox: `workspace-write` on the owner's computer; none (`danger-full-access`)
+     * only where the app runs Codex inside its own sandbox, which then holds it to the bot's folders.
+     */
+    sandbox?: 'workspace-write' | 'danger-full-access';
+  },
+): AgentApp {
   let models: CodexModel[] | null = null;
   const settings = new Map<string, Settings>();
   /** The turn under way, with how to reach the client and end the prompt it answers. */
@@ -427,7 +438,12 @@ export function codexAgent(io: { stdin: Writable; stdout: Readable }, o: { versi
 
   const threadParams = (cwd: string, mcpServers: McpServer[]) => {
     const config = mcpConfig(mcpServers);
-    return { cwd, approvalPolicy: 'untrusted', sandbox: 'workspace-write', ...(config && { config }) };
+    return {
+      cwd,
+      approvalPolicy: 'untrusted',
+      sandbox: o.sandbox ?? 'workspace-write',
+      ...(config && { config }),
+    };
   };
 
   return acpAgent({ name: 'codex' })

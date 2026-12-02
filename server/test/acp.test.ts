@@ -390,6 +390,48 @@ describe('ACP motoru', () => {
     expect(quiet).toEqual([]);
   });
 
+  it('başkaları için çalışan sunucuda yalnız Codex’i, yalnız yalıtım çalışırken açar; araçları yalıtımın adresinden verir', async () => {
+    const t = translator('tr');
+    let ready = false;
+    let url: string | null = null;
+    const { app } = fakeAgent({
+      http: true,
+      onPrompt: async (_say, ctx) => {
+        url = ctx.mcpUrl;
+        return 'end_turn';
+      },
+    });
+    const engine = new AcpEngine({
+      version: 'test',
+      jail: {
+        agents: ['codex'],
+        ready: () => ready,
+        open: () => Promise.reject(new Error('unused')),
+      },
+      start: () => ({
+        target: app,
+        exited: new Promise<never>(() => {}),
+        close: () => {},
+        tools: (u) => u.replace('127.0.0.1', 'leafbot-tools.invalid'),
+      }),
+    });
+    const other = await engine.run(request({ model: 'gemini' }).req);
+    expect(other).toMatchObject({ ok: false, message: t('engine.acpOff') });
+    const off = await engine.run(request({ model: 'codex' }).req);
+    expect(off).toMatchObject({ ok: false, message: t('engine.agentNoSandbox') });
+    ready = true;
+    const tool: AppTool = {
+      name: 'not_al',
+      description: 'Not alır',
+      input: {},
+      readOnly: true,
+      internal: true,
+      handler: async () => 'tamam',
+    };
+    expect(await engine.run(request({ model: 'codex', tools: [tool] }).req)).toMatchObject({ ok: true });
+    expect(url).toMatch(/^http:\/\/leafbot-tools\.invalid:\d+\/[\w-]+\/mcp$/);
+  });
+
   it('bilinmeyen ajan ve kurulu olmayan araç anlaşılır hata verir', async () => {
     const unknown = await new AcpEngine({ version: 't' }).run(request({ model: 'nope' }).req);
     expect(unknown).toMatchObject({ ok: false, kind: 'engine' });

@@ -46,6 +46,7 @@ function fakeCodex(
   o: {
     signedIn?: boolean;
     resumable?: string[];
+    sandbox?: 'workspace-write' | 'danger-full-access';
     onTurn?: (c: {
       notify(method: string, params: Record<string, unknown>): void;
       ask(method: string, params: Record<string, unknown>): Promise<unknown>;
@@ -132,7 +133,7 @@ function fakeCodex(
       }
     }
   });
-  const app = codexAgent({ stdin: toCodex, stdout: fromCodex }, { version: 't' });
+  const app = codexAgent({ stdin: toCodex, stdout: fromCodex }, { version: 't', sandbox: o.sandbox });
   return { app, seen, ask };
 }
 
@@ -255,6 +256,13 @@ describe('Codex uygulama sunucusu', () => {
     // gpt-b takes only `low`: the level is left to it.
     expect(turnStart?.params).toMatchObject({ model: 'gpt-b' });
     expect(JSON.stringify(turnStart?.params)).toContain('Talimat');
+  });
+
+  it('uygulamanın kendi yalıtımında Codex’in iç içe sandbox’ını açmaz, onay kuralını korur', async () => {
+    const { app, seen } = fakeCodex({ sandbox: 'danger-full-access' });
+    expect(await engineOf(app).run(request().req)).toMatchObject({ ok: true });
+    const start = seen.find((m) => m.method === 'thread/start');
+    expect(start?.params).toMatchObject({ approvalPolicy: 'untrusted', sandbox: 'danger-full-access' });
   });
 
   it('durdurulan turu Codex’te keser', async () => {

@@ -780,6 +780,8 @@ const tr = {
     'Bu bot bilgisayardaki bir kodlama ajanıyla çalışıyor; uygulama bir ajanı yalnızca okumaya tutamaz. Botun izin düzeyini "Önce sor" ya da üstü yapın.',
   'engine.acpOff':
     'Kodlama ajanları yalnızca sunucu, sahibinin kendi bilgisayarında çalışırken kullanılabilir (masaüstü uygulaması).',
+  'engine.agentNoSandbox':
+    'Bu sunucuda Codex yalnızca Bash yalıtımının içinde çalışır ve yalıtım burada çalışmıyor. Ayarlar → Hakkında bölümünde "Bash yalıtımı" satırına bakın.',
   'acpAgent.registryDown':
     'ACP ajan kayıt defterine ulaşılamadı ve bilgisayarda saklanmış bir kopyası yok. İnternet bağlantısını kontrol edip yeniden deneyin.',
   'acpAgent.updatesOff': 'Bu sunucuda kayıt defterine erişim kapalı; ajanların güncellemesi denetlenmiyor.',
@@ -3972,6 +3974,8 @@ const en: Catalog<ServerKey> = {
     'This bot runs on a coding agent on the computer, and the app cannot hold an agent to only reading. Set the bot\'s level to "Ask first" or above.',
   'engine.acpOff':
     "Coding agents can be used only while the server runs on the owner's own computer (the desktop app).",
+  'engine.agentNoSandbox':
+    'On this server Codex runs only inside the Bash sandbox, and the sandbox does not work here. See the "Bash sandbox" line under Settings → About.',
   'acpAgent.registryDown':
     'The ACP agent registry could not be reached and there is no kept copy on this computer. Check the connection and try again.',
   'acpAgent.updatesOff':

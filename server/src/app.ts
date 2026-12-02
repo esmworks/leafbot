@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fastifyCookie from '@fastify/cookie';
@@ -61,6 +62,7 @@ import { atLeast, managesServer } from './services/access';
 import { enforceRule, ruleFor } from './access-rules';
 import { setContentKey } from './db/sealed';
 import { AcpEngine, refusingEngine, type AcpEngineOptions } from './engine/acp';
+import { agentJail, CODEX_HOSTS } from './engine/agent-jail';
 import { ClaudeEngine, engineEnv, FALLBACK_MODELS } from './engine/claude';
 import { FakeEngine } from './engine/fake';
 import { PiEngine } from './engine/pi';
@@ -361,26 +363,55 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     shellReady: () => shellSandbox.status === 'ok',
     shellDir,
   });
-  // Coding agents on the computer, only where the server runs on the owner's own computer.
+  // A Codex bot runs on the ChatGPT plan chosen for it, in that plan's own folder.
+  const codexEnv = async (agent: string, botId: string | null): Promise<Record<string, string>> => {
+    if (agent !== 'codex') return {};
+    const home = botId ? await services.codexAccounts.homeFor(botId) : services.codexAccounts.serverHome();
+    if (!home) return {};
+    mkdirSync(home, { recursive: true, mode: 0o700 });
+    return { CODEX_HOME: home };
+  };
+  // Where Codex bots on a server for others keep their sandbox's settings, home and temporary files.
+  const agentJailDir = join(config.dataDir, 'agent-jail');
+  if (config.codexOnServer) rmSync(agentJailDir, { recursive: true, force: true });
+  // Coding agents on the computer where the server runs on the owner's own computer; on a server
+  // for others, Codex alone when its owner turned it on, and only inside the Bash sandbox, which
+  // keeps it to the bot's folders and its own plan's login, away from the rest of the data folder.
   const acp = config.onUserComputer
     ? new AcpEngine({
         version: '0.13.0',
         added: (id) => services.acpAgents.resolve(id),
         // pi's sessions for bots stay apart from the person's own pi history.
         piSessionDir: join(config.dataDir, 'pi-sessions'),
-        // A Codex bot runs on the ChatGPT plan chosen for it, in that plan's own folder.
-        botEnv: async (agent, botId): Promise<Record<string, string>> => {
-          if (agent !== 'codex') return {};
-          const home = botId
-            ? await services.codexAccounts.homeFor(botId)
-            : services.codexAccounts.serverHome();
-          if (!home) return {};
-          mkdirSync(home, { recursive: true, mode: 0o700 });
-          return { CODEX_HOME: home };
-        },
+        botEnv: codexEnv,
         ...(opts.acpStart && { start: opts.acpStart }),
       })
-    : null;
+    : config.codexOnServer
+      ? new AcpEngine({
+          version: '0.13.0',
+          botEnv: codexEnv,
+          jail: {
+            agents: ['codex'],
+            ready: () => process.platform === 'linux' && shellSandbox.status === 'ok',
+            open: (_agent, command, sandbox, env, onReach) =>
+              agentJail(command, {
+                dir: agentJailDir,
+                hidden: [homedir(), config.dataDir, process.env.CLAUDE_CONFIG_DIR].filter(
+                  (d): d is string => !!d,
+                ),
+                sandbox,
+                // Codex's program, where the app installs it; one installed elsewhere is not hidden.
+                read: [join(config.dataDir, 'agent-tools')],
+                // Only the login of the plan this bot runs on.
+                write: env.CODEX_HOME ? [env.CODEX_HOME] : [],
+                env,
+                service: CODEX_HOSTS,
+                onReach,
+              }),
+          },
+          ...(opts.acpStart && { start: opts.acpStart }),
+        })
+      : null;
   const engineFor = (bot: Bot): Engine =>
     opts.engine ??
     fake ??

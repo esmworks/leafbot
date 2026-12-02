@@ -151,3 +151,36 @@ describe('ChatGPT plans for Codex, each in a folder of its own', () => {
     expect(() => service.accountHome('../x')).toThrow();
   });
 });
+
+describe('Codex on a server that runs for others', () => {
+  it('stays off unless the owner turns it on, and then opens Codex alone', async () => {
+    const off = await testServer({ onUserComputer: false });
+    try {
+      expect((await off.api('GET', '/api/acp-agents')).body).toEqual([]);
+      expect((await off.api('POST', '/api/bots', { name: 'C', engine: 'acp', model: 'codex' })).status).toBe(
+        400,
+      );
+      expect((await off.api('POST', '/api/acp-agents/codex/install')).status).toBe(400);
+    } finally {
+      await off.dispose();
+    }
+    const on = await testServer({ onUserComputer: false, codexOnServer: true });
+    try {
+      const agents = (await on.api<{ id: string }[]>('GET', '/api/acp-agents')).body;
+      expect(agents.map((a) => a.id)).toEqual(['codex']);
+      const tools = (await on.api<{ id: string }[]>('GET', '/api/agent-tools')).body;
+      expect(tools.map((a) => a.id)).toEqual(['codex']);
+      expect((await on.api('POST', '/api/bots', { name: 'C', engine: 'acp', model: 'codex' })).status).toBe(
+        200,
+      );
+      // Another agent, its tool, or one from the registry stays off.
+      expect((await on.api('POST', '/api/bots', { name: 'G', engine: 'acp', model: 'gemini' })).status).toBe(
+        400,
+      );
+      expect((await on.api('POST', '/api/acp-agents/gemini/install')).status).toBe(400);
+      expect((await on.api('GET', '/api/acp-registry')).status).toBe(400);
+    } finally {
+      await on.dispose();
+    }
+  });
+});
