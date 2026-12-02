@@ -47,6 +47,40 @@ export const DREI = [
   'useHelper',
 ] as const;
 
+/** What `leafbot/ui` gives a page (page-kit/ui.jsx), as the bot's guidance names it. */
+export const UI = [
+  'cx',
+  'formatNumber',
+  'formatMoney',
+  'formatPercent',
+  'formatDate',
+  'formatRelative',
+  'AppShell',
+  'NavList',
+  'Page',
+  'Card',
+  'Stat',
+  'Grid',
+  'Button',
+  'IconButton',
+  'Field',
+  'Input',
+  'Textarea',
+  'Select',
+  'Checkbox',
+  'Switch',
+  'Badge',
+  'Tabs',
+  'Table',
+  'EmptyState',
+  'Spinner',
+  'Loading',
+  'Dialog',
+  'confirm',
+  'toast',
+  'useShortcut',
+] as const;
+
 /** The modules a `.jsx` page may import, by the name the kit keeps each under, and the kit file that brings it. */
 export const KIT_MODULES: Record<string, string> = {
   react: 'react.js',
@@ -61,6 +95,7 @@ export const KIT_MODULES: Record<string, string> = {
   '@react-three/drei': 'drei.js',
   'motion/react': 'motion.js',
   d3: 'd3.js',
+  'leafbot/ui': 'ui.js',
 };
 
 /** The kit files a file needs on the page before it, in the order they load. */
