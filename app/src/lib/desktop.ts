@@ -104,6 +104,8 @@ export interface DesktopLocal {
    * which server it shows, so a conversation opened from the strip for that server reaches it.
    */
   shown?(on: boolean, serverId?: string): Promise<void>;
+  /** Sets this computer's server to run, as the menu bar's item does; true once it is set. Missing in older shells. */
+  start?(): Promise<boolean>;
   /** Whether a link waits for this computer's server, so the page opens that one first. */
   wanted?(): Promise<boolean>;
   /** Calls `fn` when a link for this computer's server arrives while the page shows another one. */
@@ -150,6 +152,8 @@ export interface DesktopAccount {
   me?(): Promise<DesktopAnswer<unknown>>;
   ticket(serverId: string, jkt: string): Promise<DesktopAnswer<unknown>>;
   connectCode(): Promise<DesktopAnswer<unknown>>;
+  /** A one-time code that joins a server to this account at the end of its install. Missing in older shells. */
+  installCode?(name: string): Promise<DesktopAnswer<unknown>>;
   /** Opens the sign-in in the browser; resolves once the browser sent the person back, or it ended. */
   signIn(): Promise<{ ok: true } | { ok: false; reason: string }>;
   /** Mails a six-digit sign-in code to the address. Missing in older shells. */

@@ -15,6 +15,9 @@ const account = {
   ticket: (serverId: string, jkt: string): Promise<Answer<unknown>> =>
     ipcRenderer.invoke('leafbot:account-ticket', serverId, jkt),
   connectCode: (): Promise<Answer<unknown>> => ipcRenderer.invoke('leafbot:account-connect-code'),
+  /** A one-time code that joins a server to this account at the end of its install. */
+  installCode: (name: string): Promise<Answer<unknown>> =>
+    ipcRenderer.invoke('leafbot:account-install-code', name),
   /** Opens the sign-in in the browser; resolves once the browser sent the person back, or it ended. */
   signIn: (): Promise<{ ok: true } | { ok: false; reason: string }> =>
     ipcRenderer.invoke('leafbot:account-sign-in'),
@@ -72,6 +75,8 @@ const local = {
    */
   shown: (on: boolean, serverId?: string): Promise<void> =>
     ipcRenderer.invoke('leafbot:local-shown', on, serverId),
+  /** Sets this computer's server to run, as the menu bar's item does; true once it is set. */
+  start: (): Promise<boolean> => ipcRenderer.invoke('leafbot:local-start'),
   /** Whether a link waits for this computer's server, so the page opens that one first. */
   wanted: (): Promise<boolean> => ipcRenderer.invoke('leafbot:local-wanted'),
   /** Calls `fn` when a link for this computer's server arrives while the page shows another one. */

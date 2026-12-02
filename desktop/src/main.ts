@@ -369,10 +369,19 @@ const appWindows = new Map<string, BrowserWindow>();
 
 /**
  * Opens the setup bot of this computer's server, which installs Leaf Bot on a server over SSH: the
- * window moves to this computer's server first, and its page opens the bot when it starts.
+ * window moves to this computer's server first, and its page opens the bot when it starts. Where
+ * this computer runs no server there is no bot to open and the page would leave the link waiting,
+ * so the website's page with the one-line install command opens in the browser instead.
  */
 function setupServer() {
+  if (!config.local) return openWebsitePage('/setup');
   openLink({ kind: 'setup', id: 'server' });
+}
+
+/** A page of the website in the person's browser, in the language the app shows. */
+function openWebsitePage(path: string) {
+  const prefix = locale() === 'tr' ? '/tr' : '';
+  void shell.openExternal(`${WEBSITE}${prefix}${path}`);
 }
 
 /**
@@ -1628,6 +1637,13 @@ function registerIpc() {
     botsShowLocal = on === true;
     botsShownServer = typeof serverId === 'string' && serverId.length <= 200 ? serverId : null;
   });
+  // Adding a server on this computer from the page: the menu bar's "Run this computer's server", on.
+  // True once it is set to run; the page then lists it and opens it.
+  ipcMain.handle('leafbot:local-start', async (e) => {
+    if (!fromBotsPage(e)) return false;
+    if (!config.local) await turnLocal(true);
+    return config.local;
+  });
   // Whether a link waits for this computer's server, so the page opens that one first.
   ipcMain.handle('leafbot:local-wanted', (e) => fromBotsPage(e) && !!pendingLink && !pendingServer);
   // The account server a conversation from the strip waits on, for a page that was not up to be told.
@@ -1787,6 +1803,17 @@ function registerIpc() {
     return up && pass ? { origin: up.at, pass } : null;
   });
   ipcMain.handle('leafbot:account-connect-code', (e) => answer(e, () => account.connectCode(), false));
+  // A one-time install code for a server the person installs with the command the page shows; the
+  // server joins the account when the install ends. The server names itself then, so this name only
+  // stands until it does.
+  ipcMain.handle('leafbot:account-install-code', (e, name: unknown) =>
+    answer(
+      e,
+      () =>
+        account.installCode(typeof name === 'string' && name.trim() ? name.trim().slice(0, 80) : 'Leaf Bot'),
+      false,
+    ),
+  );
   // What an account server's page showed last, for drawing it at once the next time it opens; kept
   // only while someone is signed in, and gone when that changes (setAccountSession).
   ipcMain.handle('leafbot:kept-read', (e, serverId: unknown) =>
@@ -1848,8 +1875,7 @@ function registerIpc() {
   });
   ipcMain.handle('leafbot:account-website', (e, path: unknown) => {
     if (!fromBotsPage(e) || typeof path !== 'string' || !/^\/[a-z0-9/_-]*$/i.test(path)) return;
-    const prefix = locale() === 'tr' ? '/tr' : '';
-    void shell.openExternal(`${WEBSITE}${prefix}${path}`);
+    openWebsitePage(path);
   });
   // The app reports its language so the menu and windows match it.
   ipcMain.handle('leafbot:set-locale', (e, next: unknown) => {

@@ -24,17 +24,9 @@ import { useUi } from '@/lib/store';
 import { catchServerLinks, dropServerFiles } from '@/lib/server-files';
 import { useServerHost } from '@/lib/serverSwitch';
 import { setMissingFeatureHandler, setTunnel } from '@/lib/transport';
+import { AddServerDialog } from './AddServerDialog';
 import { ArrivingBots } from './ArrivingBots';
-import {
-  account,
-  AccountError,
-  addServer,
-  desktopAccount,
-  openWebsite,
-  setupByBot,
-  signInUrl,
-  type ServerEntry,
-} from './account';
+import { account, AccountError, desktopAccount, signInUrl, type ServerEntry } from './account';
 import { openServer, THIS_COMPUTER, thisComputer } from './connect';
 import { IdentityChanged } from './IdentityChanged';
 import { DESKTOP_SCOPE, pins } from './pins';
@@ -385,6 +377,30 @@ export function BotsApp() {
     viewNow.current = view;
   }, [view]);
 
+  /** The window moves to another server; the open one's tunnel closes once the next has started. */
+  const moveTo = useCallback(
+    (servers: ServerEntry[], server: ServerEntry) => {
+      const v = viewNow.current;
+      if (v.at !== 'open') return open(servers, server);
+      if (v.server.id === server.id) return;
+      leave();
+      open(servers, server);
+      v.tunnel.close();
+    },
+    [leave, open],
+  );
+
+  // Adding a server, from the sidebar, the connection settings or the empty list.
+  const [adding, setAdding] = useState(false);
+  /** This computer's server set to run, listed first and opened, as the menu bar's item would. */
+  const startHere = useCallback(async () => {
+    if (!(await desktop?.local?.start?.())) throw new Error('not started');
+    const here = await thisComputer(hereName);
+    if (!here) throw new Error('not started');
+    const v = viewNow.current;
+    moveTo(withHere(here, 'servers' in v ? v.servers : []), here.entry);
+  }, [hereName, moveTo]);
+
   // The list the page read when it started, read again: when the person looks at it (the sidebar's
   // menu, the connection settings) and when the window comes back to the front. The server or the
   // tunnel open meanwhile stay as they are; only the list changes.
@@ -448,7 +464,7 @@ export function BotsApp() {
           open(servers, next);
           tunnel.close();
         },
-        add: addServer,
+        add: () => setAdding(true),
         refresh: refreshNow,
         email: accountEmail,
       },
@@ -517,10 +533,26 @@ export function BotsApp() {
       </div>
     </div>
   );
+  const listed = 'servers' in view ? view.servers : null;
+  const hasHere = !!listed?.some((s) => s.id === THIS_COMPUTER);
+  const setupServer = desktopAccount?.setupServer;
+  const addDialog = listed && (
+    <AddServerDialog
+      open={adding}
+      onOpenChange={setAdding}
+      servers={listed}
+      startHere={desktop?.local?.start && !hasHere ? startHere : null}
+      setupByBot={setupServer && hasHere ? () => void setupServer() : null}
+      makesCode={!desktopAccount || !!desktopAccount.installCode}
+      refresh={refreshNow}
+      onOpen={(s) => moveTo(listed, s)}
+    />
+  );
   if (view.at === 'open')
     return (
       <>
         {bots}
+        {addDialog}
         <App key={view.server.id} signedOut={<NoAccess onChoose={() => choose(view.servers)} />} />
       </>
     );
@@ -528,6 +560,7 @@ export function BotsApp() {
   return (
     <>
       {bots}
+      {addDialog}
       <div className="flex min-h-full flex-col">
         {/* In the desktop app's window without a title bar, the top edge moves the window. */}
         <div className="window-drag hidden h-10 shrink-0 frameless:block" />
@@ -579,7 +612,11 @@ export function BotsApp() {
               />
             )}
             {view.at === 'servers' && (
-              <ServerList servers={view.servers} onOpen={(s) => open(view.servers, s)} />
+              <ServerList
+                servers={view.servers}
+                onOpen={(s) => open(view.servers, s)}
+                onAdd={() => setAdding(true)}
+              />
             )}
           </div>
         </div>
@@ -766,17 +803,20 @@ function Notice({ text, children }: { text: string; children?: React.ReactNode }
   );
 }
 
-function ServerList({ servers, onOpen }: { servers: ServerEntry[]; onOpen: (s: ServerEntry) => void }) {
+function ServerList({
+  servers,
+  onOpen,
+  onAdd,
+}: {
+  servers: ServerEntry[];
+  onOpen: (s: ServerEntry) => void;
+  onAdd: () => void;
+}) {
   const t = useT();
   if (servers.length === 0) {
     return (
       <Notice text={t('bots.none')}>
-        <Button onClick={addServer}>{t('bots.addServer')}</Button>
-        {setupByBot && (
-          <Button variant="ghost" onClick={() => openWebsite('/setup')}>
-            {t('bots.addByCommand')}
-          </Button>
-        )}
+        <Button onClick={onAdd}>{t('bots.addServer')}</Button>
       </Notice>
     );
   }
