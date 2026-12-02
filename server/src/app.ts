@@ -1248,13 +1248,23 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   bus.on('notice', (e) => {
     services.push.activityNotice(e);
     // A notice for named people (a second yes wanted) goes to them alone.
-    void (e.to ? Promise.resolve(e.to) : services.access.noticeAudience(e.threadId)).then((users) => {
-      toPeople(users).emit('notice', e);
+    void (e.to ? Promise.resolve(e.to) : services.access.noticeAudience(e.threadId)).then(async (users) => {
+      // The manager a card comes through counts only for those who reach that manager: someone
+      // else who muted the bot hears nothing of it, as before, and sees no manager they cannot open.
+      const reach = e.via ? new Set(await services.access.botPeople(e.via, 'chat')) : null;
+      if (reach) {
+        const { via: _via, ...plain } = e;
+        toPeople(users.filter((u) => reach.has(u))).emit('notice', e);
+        toPeople(users.filter((u) => !reach.has(u))).emit('notice', plain);
+      } else {
+        toPeople(users).emit('notice', e);
+      }
       // Someone looking at the conversation on a page reads it there; their phone stays quiet.
       const looking = viewers.looking(e.threadId);
       return services.push.notice(
         e,
         users.filter((u) => !looking.has(u)),
+        reach ?? undefined,
       );
     });
   });

@@ -16,6 +16,7 @@ import {
   ROUTINE_APPROVAL_TOOL,
   type Approval,
   type ApprovalDecision,
+  type Bot,
   type PermissionMode,
   type PermissionRule,
   type PermissionSuggestions,
@@ -426,6 +427,28 @@ const PERSON_ONLY_TOOLS: Record<string, ServerKey> = {
 };
 
 /**
+ * Whether a card is the manager's to see and put to the person: one of a bot that reports to it,
+ * or of a bot no manager looks after (none named, or the one named is no longer a manager), and a
+ * manager's own. A card of a bot that reports to another manager is that manager's.
+ */
+export function cardOfTeam(
+  cardBotId: string,
+  managerId: string,
+  bots: readonly Pick<Bot, 'id' | 'isManager' | 'managerId' | 'archivedAt'>[],
+): boolean {
+  const asker = bots.find((b) => b.id === cardBotId);
+  if (!asker?.managerId || asker.isManager) return true;
+  if (asker.managerId === managerId) return true;
+  const other = bots.find((b) => b.id === asker.managerId);
+  return !other?.isManager || !!other.archivedAt;
+}
+
+/** Of a team's bots (`cardOfTeam`), those that report to this manager by name. */
+export function reportsTo(bot: Pick<Bot, 'isManager' | 'managerId'>, managerId: string): boolean {
+  return !bot.isManager && bot.managerId === managerId;
+}
+
+/**
  * Why a manager may not answer a card for the person, as a catalog key; null when it may. What
  * hands over a secret or money, works on the person's own computer, phone or server, wants a second
  * person, or comes from a site that imitates another stays theirs; so does a manager's own card,
@@ -831,6 +854,31 @@ export class ApprovalService {
     );
   }
 
+  /**
+   * The manager the bot reports to, when there is one to report to: a manager, not archived. Its
+   * cards reach the person under that manager's name while the bot is muted.
+   */
+  async managerOf(botId: string): Promise<string | null> {
+    const [row] = await this.ctx.db
+      .select({ managerId: schema.bots.managerId })
+      .from(schema.bots)
+      .where(eq(schema.bots.id, botId))
+      .limit(1);
+    if (!row?.managerId) return null;
+    const [manager] = await this.ctx.db
+      .select({ id: schema.bots.id })
+      .from(schema.bots)
+      .where(
+        and(
+          eq(schema.bots.id, row.managerId),
+          eq(schema.bots.isManager, true),
+          isNull(schema.bots.archivedAt),
+        ),
+      )
+      .limit(1);
+    return manager?.id ?? null;
+  }
+
   private async row(id: string) {
     const [row] = await this.ctx.db
       .select()
@@ -896,12 +944,15 @@ export class ApprovalService {
     this.ctx.bus.refresh({ scope: 'approvals' });
     // A card asked between bots is shown where the work began; the notice leads there.
     const place = (await this.threads.answerPlaces([row!]).catch(() => null))?.get(id);
+    const noticeBot = place?.botId ?? opts.botId;
+    const via = await this.managerOf(noticeBot).catch(() => null);
     this.ctx.bus.notice({
       kind: 'needsYou',
       need: row!.kind,
-      botId: place?.botId ?? opts.botId,
+      botId: noticeBot,
       threadId: place?.threadId ?? opts.threadId,
       text: truncate(row!.summary, 200),
+      ...(via && { via }),
     });
     try {
       return { ...(await result), approvalId: id };

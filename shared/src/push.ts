@@ -105,8 +105,14 @@ export interface ApnsStatus {
   account?: boolean;
 }
 
-/** Turns a bot's notifications off on all the person's devices: until then, or until turned on (null). */
-export const MuteSet = z.object({ until: z.string().datetime({ offset: true }).nullable() });
+/**
+ * Turns a bot's notifications off on all the person's devices: until then, or until turned on
+ * (null). With `keepCards` only its replies are turned off: its cards and failures still notify.
+ */
+export const MuteSet = z.object({
+  until: z.string().datetime({ offset: true }).nullable(),
+  keepCards: z.boolean().optional(),
+});
 export type MuteSet = z.infer<typeof MuteSet>;
 
 /**
@@ -120,18 +126,39 @@ export function summaryMutes(summaries: readonly Pick<BotSummary, 'botId' | 'mut
   );
 }
 
-/** Whether a notice is worth a notification on a device with these choices. */
+/**
+ * The bots the person hears of only when they wait on them, as the bot list carries them, in the
+ * form the devices keep mutes; null when the server keeps no such choice (an older one).
+ */
+export function summaryQuiet(summaries: readonly Pick<BotSummary, 'botId' | 'quiet'>[]): PushMutes | null {
+  if (!summaries.some((s) => s.quiet !== undefined)) return null;
+  return Object.fromEntries(
+    summaries.flatMap((s) => (s.quiet ? [[s.botId, s.quiet.until ? Date.parse(s.quiet.until) : null]] : [])),
+  );
+}
+
+/** Whether the bot is in these mutes now; one whose time has passed no longer counts. */
+export function mutedNow(mutes: PushMutes, botId: string, now = Date.now()): boolean {
+  if (!(botId in mutes)) return false;
+  const until = mutes[botId];
+  return until === null || until === undefined || until > now;
+}
+
+/**
+ * Whether a notice is worth a notification on a device with these choices. A card of a muted bot
+ * that reports to a manager (`via`) comes under the manager's name, unless the manager is muted too.
+ * `quiet` holds the bots whose replies alone are muted.
+ */
 export function pushWanted(
-  e: Pick<NoticeEvent, 'kind' | 'botId'>,
+  e: Pick<NoticeEvent, 'kind' | 'botId' | 'via'>,
   level: PushLevel,
   mutes: PushMutes,
   now = Date.now(),
+  quiet: PushMutes = {},
 ): boolean {
   if (level === 'off') return false;
   if (level === 'needsYou' && e.kind === 'reply') return false;
-  if (e.botId in mutes) {
-    const until = mutes[e.botId];
-    if (until === null || until === undefined || until > now) return false;
-  }
+  if (e.kind === 'reply' && mutedNow(quiet, e.botId, now)) return false;
+  if (mutedNow(mutes, e.botId, now)) return e.kind === 'needsYou' && !!e.via && !mutedNow(mutes, e.via, now);
   return true;
 }

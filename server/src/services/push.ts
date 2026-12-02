@@ -495,13 +495,28 @@ export class PushService {
 
   /** Sends a notice to every phone that wants it; failures are logged, never thrown. */
   /** Tells the devices of `users` (everyone's without it) about a reply, a card or a failure. */
-  async notice(e: NoticeEvent, users?: string[]): Promise<void> {
+  /** `viaFor`: the people who reach `e.via`; for anyone else the card does not come through it. */
+  async notice(e: NoticeEvent, users?: string[], viaFor?: ReadonlySet<string>): Promise<void> {
     try {
-      // A bot the person muted on any of their devices is quiet on all their phones.
+      // A bot the person muted on any of their devices is quiet on all their phones; one muted
+      // with its cards kept still sends them. A card of a muted bot comes under its manager's name
+      // (`via`), unless the person muted the manager too.
       const muted = await this.mutedBy(e.botId);
+      const managerMuted = e.via ? await this.mutedBy(e.via) : null;
+      const through = (userId: string) => !!e.via && (!viaFor || viaFor.has(userId));
+      const heard = (userId: string) => {
+        const mute = muted.get(userId);
+        if (mute === undefined) return true;
+        if (mute === 'replies') return e.kind !== 'reply';
+        return (
+          e.kind === 'needsYou' && through(userId) && !!managerMuted && managerMuted.get(userId) !== 'all'
+        );
+      };
       const devices = (await this.liveDevices()).filter(
         (d) =>
-          pushWanted(e, d.level, d.mutes) && !muted.has(d.userId) && (!users || users.includes(d.userId)),
+          pushWanted(through(d.userId) ? e : { ...e, via: undefined }, d.level, d.mutes) &&
+          heard(d.userId) &&
+          (!users || users.includes(d.userId)),
       );
       if (!devices.length) return;
       const [bot] = await this.ctx.db
@@ -509,18 +524,28 @@ export class PushService {
         .from(schema.bots)
         .where(eq(schema.bots.id, e.botId))
         .limit(1);
+      const [manager] = e.via
+        ? await this.ctx.db
+            .select({ name: schema.bots.name })
+            .from(schema.bots)
+            .where(eq(schema.bots.id, e.via))
+            .limit(1)
+        : [];
       await this.deliver(
         devices,
         { kind: e.kind === 'needsYou' ? 'needsYou' : 'activity', botId: e.botId, threadId: e.threadId },
         async (d) => {
           const t = translator(isLocale(d.locale) ? d.locale : 'tr');
           const name = bot?.name ?? t('push.bot');
+          // The card of a bot the person muted reaches them through its manager, and says so.
           const title =
-            e.kind === 'needsYou'
-              ? t('push.needsYou', { name })
-              : e.kind === 'error'
-                ? t('push.error', { name })
-                : name;
+            e.kind === 'needsYou' && manager && muted.get(d.userId) === 'all' && through(d.userId)
+              ? t('push.needsYouVia', { manager: manager.name, name })
+              : e.kind === 'needsYou'
+                ? t('push.needsYou', { name })
+                : e.kind === 'error'
+                  ? t('push.error', { name })
+                  : name;
           const text = e.text.length > BODY_MAX ? `${e.text.slice(0, BODY_MAX - 1)}…` : e.text;
           const badge = await this.countUnread(d, e.botId);
           return {
@@ -663,10 +688,13 @@ export class PushService {
     }
   }
 
-  /** Who has the bot muted now, on all their devices. */
-  private async mutedBy(botId: string, now = new Date()): Promise<Set<string>> {
+  /**
+   * Who has the bot muted now, on all their devices: all of it, or its replies only (a mute that
+   * keeps the cards).
+   */
+  private async mutedBy(botId: string, now = new Date()): Promise<Map<string, 'all' | 'replies'>> {
     const rows = await this.ctx.db
-      .select({ userId: schema.botMutes.userId })
+      .select({ userId: schema.botMutes.userId, keepCards: schema.botMutes.keepCards })
       .from(schema.botMutes)
       .where(
         and(
@@ -674,7 +702,7 @@ export class PushService {
           or(isNull(schema.botMutes.until), gt(schema.botMutes.until, now)),
         ),
       );
-    return new Set(rows.map((r) => r.userId));
+    return new Map(rows.map((r) => [r.userId, r.keepCards ? 'replies' : 'all']));
   }
 
   /**

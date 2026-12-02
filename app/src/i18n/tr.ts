@@ -234,6 +234,7 @@ export const tr = {
   'sidebar.waitingFor.tool': 'Onayla:',
   'sidebar.waitingFor.login': 'Oturum aç:',
   'sidebar.muted': 'Sessizde',
+  'sidebar.quiet': 'Yalnızca seni beklerken bildirir',
   'sidebar.onlyUnread': 'Yalnızca okunmamışları göster',
   'sidebar.showAll': 'Bütün botları göster',
   'sidebar.noUnread': 'Okunmamış bir şey yok.',
@@ -1103,6 +1104,7 @@ export const tr = {
   'sidebarMenu.mute.hour': '1 saat',
   'sidebarMenu.mute.morning': 'Yarın sabah 08.00’e kadar',
   'sidebarMenu.mute.always': 'Ben açana kadar',
+  'sidebarMenu.mute.keepCards': 'Yalnızca beni beklerken bildir',
   'sidebarMenu.renameBot': 'Botu yeniden adlandır',
   'sidebarMenu.settings': 'Bot ayarları',
   'sidebarMenu.archived': '{name} arşivlendi',
@@ -2586,6 +2588,10 @@ export const tr = {
   'bot.managerHint':
     'Bütün botlara yazabilir, bot oluşturup düzenleyebilir. İzin gevşetmek için yine size sorar.',
   'bot.newWindow': 'Yeni pencerede aç',
+  'bot.reportsTo': 'Bağlı olduğu müdür',
+  'bot.reportsToHint':
+    'Botun seni bekleyen kartları bu müdüre de bildirilir; müdür onları sana hatırlatır, sen söylersen yanıtlar. Botu sessize alırsan kartları müdürün adıyla gelir.',
+  'bot.reportsToNone': 'Hiçbiri',
   'bot.newWindowHere':
     'Bir botu kendi penceresinde yalnızca bu bilgisayarın kendi sunucusu açabilir; başka sunucuların botları bu pencerede açılır.',
   'bot.archive': 'Arşivle',
@@ -2798,6 +2804,7 @@ export const tr = {
   'apns.keyPlaceholder': '.p8 dosyasının içeriğini yapıştır ya da dosyayı seç',
   'apns.pickFile': 'Dosya seç',
   'notify.needsYou': '{name} seni bekliyor',
+  'notify.needsYouVia': '{manager} · {name} seni bekliyor',
   'notify.error': '{name} bir sorunla karşılaştı',
   'search.inMessages': 'Mesajlarda “{query}” ara',
   'search.routineOf': '{bot} rutini',
