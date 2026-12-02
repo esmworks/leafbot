@@ -114,6 +114,8 @@ export function LiveFrame({
   // What came for one `src`; an answer for an earlier `src` counts as none.
   const [answer, setAnswer] = useState<{ src: string; html: string | null } | null>(null);
   const html = answer?.src === src ? answer.html : null;
+  // The `src` whose page the web view has finished loading; until then a full-screen page shows a spinner.
+  const [loaded, setLoaded] = useState<string | null>(null);
   const failed = answer?.src === src && answer.html === null;
   useEffect(() => {
     const ctrl = new AbortController();
@@ -192,17 +194,20 @@ export function LiveFrame({
           {t('preview.failed')}
         </Text>
       ) : null}
-      {html === null ? (
-        fill && !failed ? (
-          <ActivityIndicator style={styles.fillNote} color={c.mutedForeground} />
-        ) : null
-      ) : (
+      {fill && !failed && loaded !== src ? (
+        <ActivityIndicator
+          style={[styles.fillNote, html !== null && styles.over]}
+          color={c.mutedForeground}
+        />
+      ) : null}
+      {html === null ? null : (
         <WebView<object>
           ref={view}
           source={{ html }}
           originWhitelist={['about:*']}
           injectedJavaScriptBeforeContentLoaded={hosted ? undefined : BRIDGE}
           onMessage={onMessage}
+          onLoadEnd={() => setLoaded(src)}
           scrollEnabled={!!fill}
           nestedScrollEnabled
           // Links the page offers open in the browser, after asking, so the conversation never
@@ -409,4 +414,5 @@ const styles = StyleSheet.create({
   web: { flex: 1, backgroundColor: 'transparent' },
   fill: { flex: 1 },
   fillNote: { marginTop: 32, alignSelf: 'center', textAlign: 'center' },
+  over: { position: 'absolute', top: 0, zIndex: 1 },
 });
