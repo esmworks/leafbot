@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  MAX_UPLOAD_BYTES,
+  uploadLimit,
   SLACK_BOT_SCOPES,
   SLACK_OPTIONAL_SCOPES,
   questionItems,
@@ -1039,14 +1039,19 @@ export class SlackChannel {
     const tooLarge: string[] = [];
     for (const f of (ev.files ?? []) as SlackFile[]) {
       const name = receivedName('file', f.id, f.mimetype, f.name);
-      if (!f.url_private_download || (f.size ?? 0) > MAX_UPLOAD_BYTES) {
+      if (!f.url_private_download || (f.size ?? 0) > uploadLimit(name, f.mimetype)) {
         tooLarge.push(name);
         await this.say(api, ev, t('channel.fileTooLarge', { name }));
         continue;
       }
       try {
         const body = await api.download(f.url_private_download);
-        const saved = await saveUpload(stagingDir(this.ctx.config.dataDir, threadId), name, body);
+        const saved = await saveUpload(
+          stagingDir(this.ctx.config.dataDir, threadId),
+          name,
+          body,
+          uploadLimit(name, f.mimetype),
+        );
         names.push(saved.name);
       } catch (err) {
         console.warn('slack file', (err as Error).message);

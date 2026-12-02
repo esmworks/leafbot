@@ -792,8 +792,22 @@ export const Message = z.object({
 });
 export type Message = z.infer<typeof Message>;
 
-/** Largest file the person can attach to a message. */
-export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+/** Largest file the person can attach to a message; a video may be larger (see {@link uploadLimit}). */
+export const MAX_UPLOAD_BYTES = 250 * 1024 * 1024;
+/** Largest video the person can attach: footage runs far past what a document does. */
+export const MAX_VIDEO_UPLOAD_BYTES = 1024 * 1024 * 1024;
+/**
+ * Largest file a path that holds the whole file in memory takes (a chat service's download, a mail
+ * attachment, a file sent out): the upload from the app is written to disk in chunks and can be
+ * bigger, these cannot without loading the machine.
+ */
+export const MAX_BUFFERED_FILE_BYTES = 50 * 1024 * 1024;
+const VIDEO_EXTENSIONS = /\.(mp4|m4v|mov|mkv|webm|avi|mpe?g|wmv|flv|3gp|mts|m2ts)$/i;
+/** How large an attached file may be, by its name and type: a video gets the larger limit. */
+export function uploadLimit(name: string, mimeType?: string | null): number {
+  if (mimeType?.startsWith('video/') || VIDEO_EXTENSIONS.test(name)) return MAX_VIDEO_UPLOAD_BYTES;
+  return MAX_UPLOAD_BYTES;
+}
 export const MAX_MESSAGE_FILES = 20;
 
 /** A file name as stored in a conversation's folder: one plain name, no folders. */

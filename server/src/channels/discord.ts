@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import {
   discordInviteUrl,
   discordToken,
-  MAX_UPLOAD_BYTES,
+  uploadLimit,
   questionItems,
   type Approval,
   type Bot,
@@ -687,7 +687,7 @@ export class DiscordChannel {
     const tooLarge: string[] = [];
     for (const f of msg.attachments ?? []) {
       const name = receivedName('file', f.id, f.content_type, f.filename);
-      if ((f.size ?? 0) > MAX_UPLOAD_BYTES) {
+      if ((f.size ?? 0) > uploadLimit(name, f.content_type)) {
         tooLarge.push(name);
         await api
           .post(msg.channel_id, t('channel.fileTooLarge', { name }), { replyTo: msg.id })
@@ -696,7 +696,12 @@ export class DiscordChannel {
       }
       try {
         const body = await api.download(f.url);
-        const saved = await saveUpload(stagingDir(this.ctx.config.dataDir, threadId), name, body);
+        const saved = await saveUpload(
+          stagingDir(this.ctx.config.dataDir, threadId),
+          name,
+          body,
+          uploadLimit(name, f.content_type),
+        );
         names.push(saved.name);
       } catch (err) {
         console.warn('discord file', (err as Error).message);

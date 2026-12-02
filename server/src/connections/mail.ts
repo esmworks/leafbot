@@ -7,7 +7,7 @@ import nodemailer from 'nodemailer';
 import PostalMime, { type Address, type Email } from 'postal-mime';
 import { z } from 'zod';
 import {
-  MAX_UPLOAD_BYTES,
+  MAX_BUFFERED_FILE_BYTES,
   mailUsername,
   type MailOriginal,
   type MailSender,
@@ -946,8 +946,8 @@ const downloadAttachment: Run = (t, args, ctx, signal) => {
         size: f.data.length,
       };
       if (!f.data.length) saved.push({ ...entry, error: 'the file is empty' });
-      else if (f.data.length > MAX_UPLOAD_BYTES) {
-        saved.push({ ...entry, error: `larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB, not kept` });
+      else if (f.data.length > MAX_BUFFERED_FILE_BYTES) {
+        saved.push({ ...entry, error: `larger than ${MAX_BUFFERED_FILE_BYTES / 1024 / 1024} MB, not kept` });
       } else saved.push({ ...entry, path: await save(nameFor(f, i), f.data) });
     }
     return {

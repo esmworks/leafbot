@@ -424,6 +424,18 @@ describe('saveUpload', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+  it('takes a file past the old 50 MB limit, written to disk in chunks', async () => {
+    const chunk = Buffer.alloc(1024 * 1024);
+    const saved = await saveUpload(
+      dir,
+      'big.bin',
+      Readable.from((function* () {
+        for (let i = 0; i < 51; i++) yield chunk;
+      })()),
+    );
+    expect(saved.size).toBe(51 * 1024 * 1024);
+  });
+
   it('sınırı aşan dosyayı keser ve yarım dosyayı bırakmaz', async () => {
     await expect(
       saveUpload(dir, 'buyuk.bin', Readable.from([Buffer.alloc(8), Buffer.alloc(8)]), 10),

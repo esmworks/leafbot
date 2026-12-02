@@ -1,6 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { MAX_UPLOAD_BYTES, type MailOriginal, type MailSender } from '@leafbot/shared';
+import { MAX_BUFFERED_FILE_BYTES, type MailOriginal, type MailSender } from '@leafbot/shared';
 import { hardBounces, type HardBounce } from '../services/bounces';
 import type { StoredConnectionTool } from '../db/schema';
 import { fetchSignedIn, type ClientTarget } from './client';
@@ -865,7 +865,7 @@ const downloadAttachment: Run = async (gmail, args, ctx) => {
   }
   // Too large by what Gmail says of the files: none is fetched.
   const said = chosen.reduce((n, x) => n + x.f.size, 0);
-  if (said > MAX_UPLOAD_BYTES * 1.4) {
+  if (said > MAX_BUFFERED_FILE_BYTES * 1.4) {
     throw new InputError(`the files come to ${Math.ceil(said / 1024 / 1024)} MB; ask for one at a time`);
   }
   const saved: Record<string, unknown>[] = [];
@@ -880,8 +880,8 @@ const downloadAttachment: Run = async (gmail, args, ctx) => {
       size: file.data.length,
     };
     if (!file.data.length) saved.push({ ...entry, error: 'the file is empty' });
-    else if (file.data.length > MAX_UPLOAD_BYTES) {
-      saved.push({ ...entry, error: `larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB, not kept` });
+    else if (file.data.length > MAX_BUFFERED_FILE_BYTES) {
+      saved.push({ ...entry, error: `larger than ${MAX_BUFFERED_FILE_BYTES / 1024 / 1024} MB, not kept` });
     } else saved.push({ ...entry, path: await save(nameFor(f, i), file.data) });
   }
   return {

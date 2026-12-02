@@ -1,6 +1,6 @@
 import {
   MAX_MESSAGE_FILES,
-  MAX_UPLOAD_BYTES,
+  uploadLimit,
   newUploadId,
   startUpload,
   type MessageFile,
@@ -186,8 +186,9 @@ export function useAttachments(threadId: string) {
         toast.error(t('chat.fileEmpty', { name: file.name }));
         continue;
       }
-      if (file.size > MAX_UPLOAD_BYTES) {
-        toast.error(t('chat.fileTooLarge', { name: file.name, max: MAX_UPLOAD_BYTES / 1024 / 1024 }));
+      const limit = uploadLimit(file.name, file.type);
+      if (file.size > limit) {
+        toast.error(t('chat.fileTooLarge', { name: file.name, max: limit / 1024 / 1024 }));
         continue;
       }
       const key = crypto.randomUUID();

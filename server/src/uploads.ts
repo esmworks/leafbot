@@ -15,7 +15,7 @@ import {
 } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import type { Readable } from 'node:stream';
-import { FileName, MAX_UPLOAD_BYTES } from '@leafbot/shared';
+import { FileName, MAX_UPLOAD_BYTES, uploadLimit } from '@leafbot/shared';
 import type { T } from './i18n';
 import { HttpError } from './util';
 
@@ -185,14 +185,15 @@ export async function saveStagedUpload(
   rawName: string,
   body: Readable,
   uploadId?: string,
+  max = uploadLimit(rawName),
 ): Promise<{ name: string; size: number }> {
   const dir = stagingDir(dataDir, threadId);
   if (!uploadId) {
-    const saved = await saveUpload(dir, rawName, body);
+    const saved = await saveUpload(dir, rawName, body, max);
     return { name: saved.name, size: saved.size };
   }
   const ids = uploadIdsDir(dataDir, threadId);
-  const part = await saveUpload(ids, `${uploadId}.part`, body);
+  const part = await saveUpload(ids, `${uploadId}.part`, body, max);
   const partPath = join(ids, part.name);
   try {
     const earlier = await readRecord(ids, uploadId);
