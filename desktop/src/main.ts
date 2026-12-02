@@ -1166,6 +1166,13 @@ function openAppWindow(id: string, at: string, kind: 'app' | 'bot' = 'app') {
     title: 'Leaf Bot',
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1b1b' : '#fafafa',
     show: false,
+    // A bot's window shows the whole app, which draws to the top edge on macOS (the page reads the
+    // bridge's `framelessTitleBar`), so it has no title bar either, like the main window.
+    ...(kind === 'bot' &&
+      process.platform === 'darwin' && {
+        titleBarStyle: 'hidden' as const,
+        trafficLightPosition: { x: 20, y: 17 },
+      }),
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -1552,6 +1559,12 @@ function fromLocalPage(e: IpcMainInvokeEvent) {
   if (quickWin && !quickWin.isDestroyed() && e.sender === quickWin.webContents) return true;
   return [...appWindows.values()].some((w) => !w.isDestroyed() && w.webContents === e.sender);
 }
+/** From a bot's own window (`openAppWindow` with kind 'bot'). */
+function fromBotWindow(e: IpcMainInvokeEvent) {
+  return [...appWindows].some(
+    ([key, w]) => key.includes('#bot:') && !w.isDestroyed() && w.webContents === e.sender,
+  );
+}
 /** From the strip at the top of the screen. */
 function fromIsland(e: IpcMainInvokeEvent) {
   return !!islandWin && !islandWin.isDestroyed() && e.sender === islandWin.webContents;
@@ -1623,6 +1636,8 @@ function registerIpc() {
   // links name this computer's server's chats, so another server's page leaves them waiting; one
   // the strip opened on an account server waits for the page of that server.
   ipcMain.handle('leafbot:take-link', (e) => {
+    // A bot's own window shows the whole app but is not where a link waits for: the main window is.
+    if (fromBotWindow(e)) return null;
     const may = pendingServer
       ? fromBotsPage(e) && botsShownServer === pendingServer
       : fromLocalPage(e) || fromBotsLocal(e);

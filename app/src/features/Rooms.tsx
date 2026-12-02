@@ -59,6 +59,9 @@ import { useShownThread } from '@/lib/viewing';
 import { useLiveCards } from '@/lib/liveCards';
 import { PHONE } from '@/lib/media';
 import { PersonAvatar } from '@/components/PersonAvatar';
+import { arrowAt } from '@/lib/composeText';
+import { continueList } from '@/lib/listContinue';
+import { editAsTyped } from '@/lib/undoableEdit';
 import { useBots, useMessages, usePeople, useRooms, useSession } from '@/lib/queries';
 import { useLiveCatchUp } from '@/lib/liveCatchUp';
 import { useUi } from '@/lib/store';
@@ -995,6 +998,11 @@ function RoomPeopleDialog({
           <ul className="space-y-0.5">
             {inRoom.map((id) => (
               <li key={id} className="flex min-h-9 items-center gap-3 rounded-xl px-2.5">
+                <PersonAvatar
+                  name={nameOf(id)}
+                  avatar={everyone.find((x) => x.id === id)?.avatar}
+                  size={24}
+                />
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">
                   {nameOf(id)}
                   {id === me && (
@@ -1039,6 +1047,7 @@ function RoomPeopleDialog({
                         on && 'bg-accent/70',
                       )}
                     >
+                      <PersonAvatar name={nameOf(p.id)} avatar={p.avatar} size={24} />
                       <span className="min-w-0 flex-1 truncate text-sm font-medium">{nameOf(p.id)}</span>
                       <span
                         className={cn(
@@ -1224,11 +1233,32 @@ function RoomComposer({
             rows={1}
             value={text}
             onChange={(e) => {
-              setText(e.target.value);
-              setCaret(e.target.selectionStart);
+              const el = e.target;
+              setText(el.value);
+              // `->` becomes an arrow as it is typed; ⌘Z / Ctrl+Z gives the two characters back.
+              const typed = (e.nativeEvent as InputEvent).inputType === 'insertText';
+              const arrow =
+                typed && el.selectionStart === el.selectionEnd ? arrowAt(el.value, el.selectionStart) : null;
+              if (arrow) editAsTyped(el, arrow.text, arrow.caret);
+              setCaret(el.selectionStart);
             }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onKeyDown={(e) => {
+              if (
+                e.key === 'Enter' &&
+                e.shiftKey &&
+                !e.nativeEvent.isComposing &&
+                e.currentTarget.selectionStart === e.currentTarget.selectionEnd
+              ) {
+                // A quoted or listed line goes on with its marker.
+                const el = e.currentTarget;
+                const next = continueList(text, el.selectionStart);
+                if (next) {
+                  e.preventDefault();
+                  editAsTyped(el, next.text, next.caret);
+                  return;
+                }
+              }
               if ((e.key === 'Tab' || e.key === 'Enter') && choices.length && !e.shiftKey) {
                 e.preventDefault();
                 pick(choices[0]!);

@@ -335,8 +335,8 @@ export function AttachmentChips({
           onDragStart={(e) => {
             setDragging(a.key);
             e.dataTransfer.effectAllowed = 'move';
-            // Firefox starts no drag without data; the text is not read anywhere.
-            e.dataTransfer.setData('text/plain', a.name);
+            // Firefox starts no drag without data; a type of its own keeps a drop on the text box from typing the name.
+            e.dataTransfer.setData('application/x-leafbot-attachment', a.key);
           }}
           onDragOver={(e) => {
             if (!dragging) return;
@@ -377,7 +377,7 @@ export function AttachmentChips({
                 title={t('preview.open', { name: a.name })}
                 className="size-full cursor-zoom-in"
               >
-                <img src={a.preview} alt="" className="size-full object-cover" />
+                <img src={a.preview} alt="" draggable={false} className="size-full object-cover" />
               </button>
             ) : (
               <FileText className="size-4" />

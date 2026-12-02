@@ -12,6 +12,11 @@ export async function downscale(
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
+  // JPEG has no transparency: a transparent PNG would come out black.
+  if (type === 'image/jpeg') {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, size, size);
+  }
   const s = Math.min(bitmap.width, bitmap.height);
   ctx.drawImage(bitmap, (bitmap.width - s) / 2, (bitmap.height - s) / 2, s, s, 0, 0, size, size);
   bitmap.close?.();
