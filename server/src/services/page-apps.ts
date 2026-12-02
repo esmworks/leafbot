@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { PageApp } from '@leafbot/shared';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { schema } from '../db';
 
@@ -106,6 +106,58 @@ export class PageAppService {
       .returning({ id: schema.pageApps.id });
     if (rows.length) this.changed(userId);
     return rows.length > 0;
+  }
+
+  /**
+   * The pages of a bot that keep data for a person (`useStored`, `state.set`), latest change
+   * first, for the bot to read what the person did in them.
+   */
+  async storedPages(
+    userId: string,
+    botId: string,
+  ): Promise<{ path: string; keys: number; bytes: number; updatedAt: Date }[]> {
+    const updated = sql<Date>`max(${schema.pageState.updatedAt})`;
+    const rows = await this.ctx.db
+      .select({
+        path: schema.pageState.path,
+        keys: sql<number>`count(*)`,
+        bytes: sql<number>`coalesce(sum(${schema.pageState.size}), 0)`,
+        updatedAt: updated,
+      })
+      .from(schema.pageState)
+      .where(and(eq(schema.pageState.userId, userId), eq(schema.pageState.botId, botId)))
+      .groupBy(schema.pageState.path)
+      .orderBy(desc(updated));
+    return rows.map((r) => ({
+      path: r.path,
+      keys: Number(r.keys),
+      bytes: Number(r.bytes),
+      updatedAt: new Date(r.updatedAt),
+    }));
+  }
+
+  /** What one page keeps for a person, key by key. */
+  async stored(
+    userId: string,
+    botId: string,
+    path: string,
+  ): Promise<{ key: string; value: unknown; size: number; updatedAt: Date }[]> {
+    return this.ctx.db
+      .select({
+        key: schema.pageState.key,
+        value: schema.pageState.value,
+        size: schema.pageState.size,
+        updatedAt: schema.pageState.updatedAt,
+      })
+      .from(schema.pageState)
+      .where(
+        and(
+          eq(schema.pageState.userId, userId),
+          eq(schema.pageState.botId, botId),
+          eq(schema.pageState.path, path),
+        ),
+      )
+      .orderBy(asc(schema.pageState.key));
   }
 
   /**

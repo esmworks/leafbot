@@ -31,6 +31,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
+  AppWindow,
   Ban,
   ListTodo,
   Check,
@@ -214,6 +215,7 @@ export const MessageItem = memo(function MessageItem({
           ) : (
             <>
               {m.props.sentOffline === true && <OfflineLine text={t('message.sentOffline')} />}
+              {fromPage(m) && <FromPageLine text={t('message.fromPage', { page: fromPage(m)! })} />}
               {m.author === 'user' && !m.props.queued && <OwnMessageActions m={m} />}
             </>
           )}
@@ -2535,6 +2537,21 @@ export function QuestionCard({ a, color }: { a: Approval; color: string }) {
 }
 
 /** Under a message written while the server could not be reached. */
+/** The app a message was sent from with `window.leafbot.bot.tell`, by its name. */
+function fromPage(m: Message): string | null {
+  const from = m.props.fromPage as { name?: unknown } | undefined;
+  return typeof from?.name === 'string' && from.name ? from.name : null;
+}
+
+function FromPageLine({ text }: { text: string }) {
+  return (
+    <span className="flex items-center gap-1 px-2 pt-1 text-xs text-muted-foreground">
+      <AppWindow className="size-3" />
+      {text}
+    </span>
+  );
+}
+
 function OfflineLine({ text }: { text: string }) {
   return (
     <span className="flex items-center gap-1 px-2 pt-1 text-xs text-muted-foreground">

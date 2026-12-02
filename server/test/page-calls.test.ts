@@ -7,6 +7,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { schema } from '../src/db';
 import { AUTH, testServer, type TestServer } from './helpers';
 
 /** An issue tracker with a tool that lists issues and one that opens an issue. */
@@ -201,6 +202,99 @@ describe('sayfanın kendi verisi, tablolar ve bağlı uygulamalar', () => {
     } finally {
       await tracker.close();
     }
+  });
+
+  it('sayfa bota kişi onaylayınca yazar; başkasının sohbetine yazamaz', async () => {
+    const { bot, thread, path } = await page();
+    const tell = (text: unknown, extra: object = {}) =>
+      t.api<{ result: { threadId: string; messageId: string } }>(
+        'POST',
+        `/api/bots/${bot.id}/library/page-call`,
+        {
+          path,
+          method: 'bot.tell',
+          params: { text },
+          ...extra,
+        },
+      );
+
+    // Without the person's yes in the app, nothing goes.
+    expect((await tell('Pınar Soğutma 400.000 ödedi')).status).toBe(403);
+    expect((await tell('', { confirmed: true })).status).toBe(400);
+    expect((await t.messages(thread.id)).filter((m) => m.role === 'user')).toHaveLength(0);
+
+    const sent = await tell('Pınar Soğutma 400.000 ödedi', { confirmed: true, threadId: thread.id });
+    expect(sent.status).toBe(200);
+    expect(sent.body.result.threadId).toBe(thread.id);
+    await t.services.turns.idle();
+    const message = (await t.messages(thread.id)).find((m) => m.id === sent.body.result.messageId)!;
+    expect(message).toMatchObject({ role: 'user', text: 'Pınar Soğutma 400.000 ödedi' });
+    expect(message.props.fromPage).toEqual({ name: 'uygulama.html', path });
+    // The bot reads the words and where they came from.
+    const prompt = t.engine.requests.at(-1)!.prompt;
+    expect(prompt).toContain('Pınar Soğutma 400.000 ödedi');
+    expect(prompt).toContain('“uygulama.html” sayfasından');
+
+    // A conversation of another bot is not where this page's words go: they go to this bot's own.
+    const other = await t.bot({ name: 'Başka' });
+    const theirs = (await t.api<Thread>('GET', `/api/bots/${other.id}/main-thread`)).body;
+    const moved = await tell('ikinci', { confirmed: true, threadId: theirs.id });
+    expect(moved.body.result.threadId).toBe(thread.id);
+    await t.services.turns.idle();
+    expect((await t.messages(theirs.id)).some((m) => m.text === 'ikinci')).toBe(false);
+
+    // A saved app writes to the conversation it was saved from, by its own name.
+    const { body: app } = await t.api<PageApp>('POST', `/api/bots/${bot.id}/library/app`, {
+      path,
+      name: 'Tahsilat',
+      threadId: thread.id,
+    });
+    const viaApp = await t.api<{ result: { threadId: string; messageId: string } }>(
+      'POST',
+      `/api/page-apps/${app.id}/call`,
+      { method: 'bot.tell', params: { text: 'üçüncü' }, confirmed: true, threadId: theirs.id },
+    );
+    expect(viaApp.body.result.threadId).toBe(thread.id);
+    await t.services.turns.idle();
+    const fromApp = (await t.messages(thread.id)).find((m) => m.id === viaApp.body.result.messageId)!;
+    expect((fromApp.props.fromPage as { name: string }).name).toBe('Tahsilat');
+  });
+
+  it('bot kişinin sayfada sakladığı veriyi page_data ile okur, başkasınınkini değil', async () => {
+    const { bot, thread, path } = await page();
+    const tool = async (text: string) => {
+      await t.send(thread.id, text);
+      await t.services.turns.idle();
+      return (await t.messages(thread.id)).at(-1)!.text;
+    };
+    expect(await tool('[araç:page_data {}]')).toContain('sakladığı bir veri yok');
+
+    await call(bot.id, path, 'state.set', { key: 'odemeler', value: [{ musteri: 'Pınar', tutar: 400000 }] });
+    await call(bot.id, path, 'state.set', { key: 'ay', value: 'Aralık' });
+    // Someone else's data in the same page stays theirs.
+    const ayse = await t.person('ayse');
+    await t.services.ctx.db.insert(schema.pageState).values({
+      userId: ayse.id,
+      botId: bot.id,
+      path,
+      key: 'gizli',
+      value: 'Ayşe’nin notu',
+      size: 20,
+    });
+
+    const list = await tool('[araç:page_data {}]');
+    expect(list).toContain(path);
+    expect(list).toContain('2 anahtar');
+    // By its path in the folder, as the bot knows it.
+    const all = await tool('[araç:page_data {"path":"uygulama.html"}]');
+    expect(all).toContain('Pınar');
+    expect(all).toContain('Aralık');
+    expect(all).not.toContain('Ayşe');
+    expect(await tool('[araç:page_data {"path":"uygulama.html","key":"ay"}]')).toContain(
+      'page_data: "Aralık"',
+    );
+    expect(await tool('[araç:page_data {"path":"uygulama.html","key":"yok"}]')).toContain('anahtarı yok');
+    expect(await tool('[araç:page_data {"path":"baska.html"}]')).toContain('tek bir sayfa bulunamadı');
   });
 
   it('JSX sayfası tema, yardımcı ve kitle birlikte sunulur; kit dosyaları oturumsuz açılır', async () => {
