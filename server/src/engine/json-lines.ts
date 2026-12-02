@@ -46,6 +46,9 @@ export class JsonLines {
       input.on('end', end);
       input.on('close', end);
       input.on('error', end);
+      // A write to a process that already quit fails with EPIPE on its input stream: the same end,
+      // and with no listener there it would bring the whole server down.
+      output.on('error', end);
     });
     this.closed.catch(() => {});
     input.setEncoding('utf8');

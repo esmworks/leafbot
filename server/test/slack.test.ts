@@ -434,7 +434,11 @@ describe('Slack', () => {
     await say('sonraki soru');
     const next = await posted('C1', 'sonraki soru');
     expect(next.body.reply_broadcast).toBeUndefined();
-    const before = await answers();
+    // An answer's Slack post is kept with it just after the turn ends: count once all four are.
+    const before = await waitFor(async () => {
+      const a = await answers();
+      return a.length === 4 ? a : null;
+    });
     const first = before[0];
     const last = before.at(-1);
 
@@ -449,7 +453,11 @@ describe('Slack', () => {
     await waitFor(async () => slack.sent('chat.delete').find((c) => c.body.ts === last));
     await t.services.turns.idle();
     // A deleted answer is no longer counted.
-    const after = await answers();
+    // The deleted answer drops out and the answer to the request comes in, once its post is kept.
+    const after = await waitFor(async () => {
+      const a = await answers();
+      return a.length === before.length && !a.includes(last) ? a : null;
+    });
     expect(after).not.toContain(last);
     const which = after.length - after.indexOf(first);
 
