@@ -122,6 +122,8 @@ export class AccountHost {
       onIngress?: (call: IngressCall) => Promise<IngressAnswer>;
       /** The address the relay gives for those calls came or went. */
       onIngressUrl?: (url: string | null) => void;
+      /** The server has a public HTTPS address its frames load from (`PUBLIC_FRAMES_FEATURE`). */
+      publicFrames?: boolean;
     },
   ) {
     this.fetcher = deps.fetcher ?? ((i, init) => fetch(i, init));
@@ -491,6 +493,7 @@ export class AccountHost {
       host: config.webHost,
       hostKey: s.key,
       iceRestart: RTC_RESTARTS_ICE,
+      publicFrames: this.deps.publicFrames ?? false,
     });
     this.signal = new SignalClient({
       url: config.relayUrl,

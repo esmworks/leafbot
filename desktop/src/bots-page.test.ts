@@ -33,12 +33,13 @@ describe('hesap sunucuları sayfası', () => {
     expect(pageOrigin('javascript:alert(1)')).toBeNull();
   });
 
-  it('güvenlik politikası yalnızca uygulamanın dosyalarına, aktarıcıya ve bu bilgisayarın sunucusuna izin verir', () => {
+  it('güvenlik politikası yalnızca uygulamanın dosyalarına, aktarıcıya ve sunucuların çerçevelerine izin verir', () => {
     const p = botsPolicy('wss://signal.leafbot.app/v1/signal');
     expect(p).toContain("script-src 'self'");
     expect(p).toContain("connect-src 'self' wss://signal.leafbot.app ws://127.0.0.1:*;");
-    // Frames only from this computer's own server, never from the website or elsewhere.
-    expect(p).toContain('frame-src http://127.0.0.1:*;');
+    // Frames from this computer's own server on loopback, or from a server's public address over
+    // HTTPS; never over plain HTTP from anywhere else.
+    expect(p).toContain('frame-src http://127.0.0.1:* https:;');
     expect(p).not.toContain('unsafe-eval');
   });
 });

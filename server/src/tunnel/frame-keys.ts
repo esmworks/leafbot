@@ -14,8 +14,24 @@ export const FRAME_ROUTES: ReadonlySet<string> = new Set([
 
 /** Long enough for the page to set the frame's address, short enough that a key left over is useless. */
 const KEY_MS = 60_000;
-/** Keys waiting at once; the oldest go first, as a page asks for a few at a time. */
+/** Keys waiting at once, of each kind; the oldest go first, as a page asks for a few at a time. */
 const MAX_KEYS = 200;
+
+/**
+ * Where a key may be used. `local`: from loopback, asked for on this computer's own way in.
+ * `public`: at the server's public address, asked for through the account's tunnel by the desktop
+ * app's page on another computer.
+ */
+export type FrameKeyKind = 'local' | 'public';
+
+/**
+ * Where a frame asked for through the account's tunnel loads from: the server's public address,
+ * only over HTTPS, as the key travels in the frame's address. Null when the server has none, and
+ * the desktop app then says the page opens at the server's own address.
+ */
+export function publicFrameBase(publicUrl: string | null): string | null {
+  return publicUrl?.startsWith('https://') ? publicUrl : null;
+}
 
 /**
  * An address as the browser sends it: its parser escapes some characters an encoded path keeps
@@ -35,37 +51,44 @@ interface Entry {
 }
 
 /**
- * Keys for the desktop app's page to load a frame from this computer's server. The page reaches the
- * server through the tunnel, and a frame cannot: it is a document the browser loads by its address.
- * A key, asked for over the local way in, opens exactly one address once, from loopback, as the
- * person who asked, for a minute.
+ * Keys for the desktop app's page to load a frame from a server it reaches through a tunnel, which a
+ * frame cannot go through: it is a document the browser loads by its address. A key opens exactly
+ * one address once, as the person who asked, for a minute: from loopback when this computer's own
+ * server, or at the server's public address when another computer's. Each kind is kept apart, so
+ * the keys asked for through the account's tunnel never push out this computer's own.
  */
 export class FrameKeys {
-  private keys = new Map<string, Entry>();
+  private keys: Record<FrameKeyKind, Map<string, Entry>> = { local: new Map(), public: new Map() };
 
   constructor(private now: () => number = Date.now) {}
 
-  issue(userId: string, path: string): string {
-    this.sweep();
-    while (this.keys.size >= MAX_KEYS) this.keys.delete(this.keys.keys().next().value!);
+  issue(userId: string, path: string, kind: FrameKeyKind = 'local'): string {
+    const keys = this.keys[kind];
+    this.sweep(keys);
+    while (keys.size >= MAX_KEYS) keys.delete(keys.keys().next().value!);
     const key = randomBytes(24).toString('base64url');
-    this.keys.set(key, { userId, url: asSent(keyedFrameUrl(path, key)), expires: this.now() + KEY_MS });
+    keys.set(key, { userId, url: asSent(keyedFrameUrl(path, key)), expires: this.now() + KEY_MS });
     return key;
   }
 
   /**
-   * The person a key stands for, when `url` is the very address it was asked for; the key is used
-   * up either way, so a wrong guess at the address does not leave it for another try.
+   * The person a key stands for, when `url` is the very address it was asked for and the request
+   * comes the way the key allows (`fromLoopback` for a local key). The key is used up either way,
+   * so a wrong guess at the address does not leave it for another try.
    */
-  take(key: string, url: string): string | null {
-    const e = this.keys.get(key);
-    if (!e) return null;
-    this.keys.delete(key);
-    return e.expires > this.now() && e.url === asSent(url) ? e.userId : null;
+  take(key: string, url: string, fromLoopback: boolean): string | null {
+    for (const kind of ['local', 'public'] as const) {
+      const e = this.keys[kind].get(key);
+      if (!e) continue;
+      this.keys[kind].delete(key);
+      if (kind === 'local' && !fromLoopback) return null;
+      return e.expires > this.now() && e.url === asSent(url) ? e.userId : null;
+    }
+    return null;
   }
 
-  private sweep() {
+  private sweep(keys: Map<string, Entry>) {
     const now = this.now();
-    for (const [key, e] of this.keys) if (e.expires <= now) this.keys.delete(key);
+    for (const [key, e] of keys) if (e.expires <= now) keys.delete(key);
   }
 }

@@ -95,7 +95,7 @@ import { ingressHandler } from './tunnel/ingress';
 import { LocalTunnelGateway } from './tunnel/gateway';
 import { deskAvailable } from './remote/desktop';
 import { LocalPasses, serveLocalTunnel } from './tunnel/local';
-import { FRAME_ROUTES, FrameKeys } from './tunnel/frame-keys';
+import { FRAME_ROUTES, FrameKeys, publicFrameBase } from './tunnel/frame-keys';
 import type { RtcFactory } from './tunnel/signal';
 import { launchMark, launchSpan } from './launch-timings';
 
@@ -719,16 +719,17 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     // Judged by the route matched, not the URL as written: the router undoes percent escapes, so
     // `/%61pi/bots` runs the /api/bots handler while its URL does not start with /api/.
     if (!needsSignIn(req.routeOptions.url, req.url, openRoute)) return;
-    // A frame the desktop app's page shows, loaded from loopback with a key the page asked for over
-    // this computer's own way in: one GET of one frame address, as the person who asked.
+    // A frame the desktop app's page shows, loaded with a key the page asked for through a tunnel:
+    // from loopback for this computer's own server, or at the public address for another's. One GET
+    // of one frame address, as the person who asked.
     // Any other route reads the parameter as nothing and signs in as usual.
     const frameKey = FRAME_ROUTES.has(req.routeOptions.url ?? '')
       ? new URLSearchParams(req.url.split('?')[1] ?? '').get(FRAME_KEY_PARAM)
       : null;
     if (frameKey !== null) {
       const userId =
-        req.method === 'GET' && isLocalRequest(req.headers, req.ip, config)
-          ? frameKeys.take(frameKey, req.url)
+        req.method === 'GET'
+          ? frameKeys.take(frameKey, req.url, isLocalRequest(req.headers, req.ip, config))
           : null;
       const principal = userId ? await auth.tunnelPrincipal(userId) : null;
       if (!principal) return sendError(req, reply, new HttpError(401, 'error.accessKeyRequired'));
@@ -786,6 +787,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     config: accountHostConfig(config),
     rtc: opts.rtc ?? null,
     desktop: deskAvailable(),
+    publicFrames: publicFrameBase(config.publicUrl) !== null,
     onForgotten: () => bus.refresh({ scope: 'info' }),
     // Webhooks, mail and Teams reach this server through the relay, run as requests from outside.
     onIngress: ingressHandler(app),
@@ -822,11 +824,13 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     return { pass: localPasses.issue(req.principal.userId) };
   });
   app.post(FRAME_KEY_PATH, async (req) => {
-    // Only for the desktop app's page on this computer's own way in: a page anywhere else cannot
-    // reach loopback, and the web app does not show these frames.
-    if (!tunnelIdentity(req.raw.socket)?.local || !req.principal) {
-      throw new HttpError(403, 'error.notOverTunnel');
-    }
+    // Only for the desktop app's page, which reaches the server through a tunnel: on this
+    // computer's own way in the frame loads from loopback; through the account's tunnel, from the
+    // server's public address, when it has one over HTTPS, as the key travels in the address. The
+    // website's page frames nothing.
+    const via = tunnelIdentity(req.raw.socket);
+    const kind = via?.local ? 'local' : via && publicFrameBase(config.publicUrl) ? 'public' : null;
+    if (!kind || !req.principal) throw new HttpError(403, 'error.notOverTunnel');
     const { path } = z
       .object({
         path: z
@@ -835,7 +839,8 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
           .regex(/^\/api\//),
       })
       .parse(req.body);
-    return { key: frameKeys.issue(req.principal.userId, path) };
+    const key = frameKeys.issue(req.principal.userId, path, kind);
+    return kind === 'public' ? { key, base: publicFrameBase(config.publicUrl)! } : { key };
   });
   const accountSignIn = new AccountSignIn({
     issuer: accountHostConfig(config).issuer,

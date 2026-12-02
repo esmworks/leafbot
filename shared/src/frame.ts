@@ -73,15 +73,17 @@ export function frameHeader(csp: string, opts: { print?: boolean; embedder?: str
 }
 
 /**
- * The desktop app's own page (the account's servers, served from the app's files). It reaches
- * this computer's server through the tunnel, so a frame it shows is loaded from the server's
- * loopback address, which then lets this page, and no other, frame it.
+ * The desktop app's own page (the account's servers, served from the app's files). It reaches its
+ * servers through a tunnel, so a frame it shows is loaded from this computer's server's loopback
+ * address, or from another server's public address, which then lets this page, and no other,
+ * frame it.
  */
 export const DESKTOP_PAGE_ORIGIN = 'leafbot-app://bots';
 
 /**
- * Where the desktop app's page asks, over this computer's own way in, for a frame key: one load of
- * one frame address from loopback, as the person who asked (see `server/src/tunnel/frame-keys.ts`).
+ * Where the desktop app's page asks through a tunnel for a frame key: one load of one frame
+ * address, as the person who asked, from loopback on this computer's own way in, or at the
+ * server's public address through the account's (see `server/src/tunnel/frame-keys.ts`).
  */
 export const FRAME_KEY_PATH = '/api/frame-key';
 export const FRAME_KEY_PARAM = 'fk';

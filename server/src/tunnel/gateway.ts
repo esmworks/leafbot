@@ -30,6 +30,7 @@ import {
   encodeRt,
   hostProofMessage,
   ICE_RESTART_FEATURE,
+  PUBLIC_FRAMES_FEATURE,
   RtAssembler,
   FRAME,
   MAX_FRAME_PAYLOAD,
@@ -82,6 +83,8 @@ export interface TunnelServing {
   features?: readonly string[];
   /** Whether the WebRTC library restarts ICE on a connection that is up; said to clients as a feature. */
   iceRestart?: boolean;
+  /** Whether frames load from the server's public address (`PUBLIC_FRAMES_FEATURE`); said to clients. */
+  publicFrames?: boolean;
 }
 
 export interface GatewayOptions extends TunnelServing {
@@ -344,6 +347,7 @@ class TunnelSession {
         features: [
           ...(this.opts.features ?? SERVER_FEATURES),
           ...(this.opts.iceRestart ? [ICE_RESTART_FEATURE] : []),
+          ...(this.opts.publicFrames ? [PUBLIC_FRAMES_FEATURE] : []),
         ],
       });
       send(this.ctl, { t: 'challenge', nonce: this.nonce });

@@ -337,6 +337,14 @@ export type ServerFeature = (typeof SERVER_FEATURES)[number];
  */
 export const ICE_RESTART_FEATURE = 'ice-restart';
 
+/**
+ * Offered by a server with a public HTTPS address. A frame cannot go through the tunnel, so the
+ * desktop app's page on another computer loads a bot's page or a saved app from that address, with
+ * a one-time key it asks for through the tunnel. To any other server the app says the page opens at
+ * the server's own address, as it always did.
+ */
+export const PUBLIC_FRAMES_FEATURE = 'public-frames';
+
 const FeatureName = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
 
 /**

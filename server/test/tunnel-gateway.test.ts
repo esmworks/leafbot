@@ -272,6 +272,18 @@ describe('TunnelGateway', () => {
       iceRestart: true,
     });
     expect((await connected()).ok).toMatchObject({ features: ['rooms', 'ice-restart'] });
+    gateway.close();
+    // Said only by a server with a public HTTPS address its frames load from.
+    gateway = new TunnelGateway({
+      server: app.server,
+      checker,
+      host: 'myserver.servers.example',
+      hostKey: hostKey.privateKey,
+      resolve: async (c) => (access.has(c.sub) ? { userId: access.get(c.sub)! } : null),
+      features: ['rooms'],
+      publicFrames: true,
+    });
+    expect((await connected()).ok).toMatchObject({ features: ['rooms', 'public-frames'] });
   });
 
   it('serves requests as the person the ticket names, whatever headers the page sends', async () => {

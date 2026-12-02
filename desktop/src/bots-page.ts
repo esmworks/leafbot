@@ -106,9 +106,11 @@ export function botsPolicy(relayUrl: string): string {
     "media-src 'self' blob: data:",
     "font-src 'self' data:",
     `connect-src 'self' ${relay} ws://127.0.0.1:*`,
-    // A bot's page, a saved app or an MCP app's view, from this computer's server only: each is
-    // served sandboxed with an opaque origin and loads with a key good for that one load.
-    'frame-src http://127.0.0.1:*',
+    // A bot's page, a saved app or an MCP app's view: from this computer's server on loopback, or
+    // from another server's public HTTPS address, which differs for each server. Each is served
+    // sandboxed with an opaque origin, lets only this page frame it, and loads with a key good for
+    // that one load.
+    'frame-src http://127.0.0.1:* https:',
     "worker-src 'none'",
     "object-src 'none'",
     "base-uri 'none'",

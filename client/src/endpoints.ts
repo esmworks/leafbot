@@ -1108,10 +1108,11 @@ export function endpoints(send: Transport, base = '') {
     pageAppUrl: (id: string, theme?: 'light' | 'dark') =>
       `${base}/api/page-apps/${encodeURIComponent(id)}/page${theme ? `?theme=${theme}` : ''}`,
     /**
-     * A key to load one frame address (`pageUrl`, `pageAppUrl`, an MCP app's view) from this
-     * computer's server on loopback, for the desktop app's page on the local way in.
+     * A key to load one frame address (`pageUrl`, `pageAppUrl`, an MCP app's view) for the desktop
+     * app's page: from this computer's server on loopback on the local way in, or, through the
+     * account's tunnel, from the server's public address, which comes back as `base`.
      */
-    frameKey: (path: string) => http.post<{ key: string }>(FRAME_KEY_PATH, { path }),
+    frameKey: (path: string) => http.post<{ key: string; base?: string }>(FRAME_KEY_PATH, { path }),
     unsharePage: (token: string) => http.del<{ ok: true }>(`/api/page-shares/${encodeURIComponent(token)}`),
     /** Several files of a bot's folders as one ZIP download. */
     zipUrl: (botId: string, paths: string[], name?: string) =>

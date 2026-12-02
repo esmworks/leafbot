@@ -7,6 +7,16 @@ import { rememberLoopback, setTunnel } from '@/lib/transport';
 import { ServerFrame } from './ServerFrame';
 
 vi.mock('@/lib/api', () => ({ api: { frameKey: vi.fn() } }));
+/** The desktop app's bridge: set in the desktop app, null on the website. */
+const shell = vi.hoisted(() => ({ desktop: null as object | null }));
+vi.mock('@/lib/desktop', () => ({
+  get desktop() {
+    return shell.desktop;
+  },
+}));
+/** A tunnel of the account to a server offering `features`. */
+const accountTunnel = (...features: string[]) =>
+  ({ local: false, has: (f: string) => features.includes(f) }) as unknown as Tunnel;
 
 const PATH = '/api/page-apps/a1/page?theme=dark';
 
@@ -23,6 +33,7 @@ describe('sunucunun çerçevesi', () => {
     act(() => root.unmount());
     box.remove();
     setTunnel(null);
+    shell.desktop = null;
     vi.mocked(api.frameKey).mockReset();
   });
   const draw = async () => {
@@ -38,11 +49,49 @@ describe('sunucunun çerçevesi', () => {
   });
 
   it('hesabın tüneliyle açılan sayfada çerçeve yerine not çıkar', async () => {
-    setTunnel({ local: false } as Tunnel);
+    setTunnel(accountTunnel());
     await draw();
     expect(box.querySelector('iframe')).toBeNull();
     expect(box.textContent).toBe('başka yerde');
   });
+
+  it('masaüstü uygulamasında başka bilgisayarın sunucusundan çerçeve anahtarla genel adresinden yüklenir', async () => {
+    shell.desktop = {};
+    setTunnel(accountTunnel('public-frames'));
+    vi.mocked(api.frameKey).mockResolvedValue({ key: 'k2', base: 'https://asistan.example.com' });
+    await draw();
+    expect(api.frameKey).toHaveBeenCalledWith(PATH);
+    const frame = box.querySelector('iframe');
+    expect(frame?.getAttribute('src')).toBe(`https://asistan.example.com${PATH}&fk=k2`);
+    expect(frame?.getAttribute('sandbox')).toBe('allow-scripts allow-forms');
+  });
+
+  it('genel adresi olmayan sunucuda masaüstü uygulaması da not gösterir, anahtar istemez', async () => {
+    shell.desktop = {};
+    setTunnel(accountTunnel());
+    await draw();
+    expect(api.frameKey).not.toHaveBeenCalled();
+    expect(box.textContent).toBe('başka yerde');
+  });
+
+  it('web sitesinde, sunucu sunsa da çerçeve yerine not çıkar', async () => {
+    setTunnel(accountTunnel('public-frames'));
+    await draw();
+    expect(api.frameKey).not.toHaveBeenCalled();
+    expect(box.textContent).toBe('başka yerde');
+  });
+
+  it.each([{ key: 'k3' }, { key: 'k4', base: 'http://asistan.example.com' }])(
+    'sunucu HTTPS adres vermezse masaüstü uygulaması not gösterir (%o)',
+    async (answer) => {
+      shell.desktop = {};
+      setTunnel(accountTunnel('public-frames'));
+      vi.mocked(api.frameKey).mockResolvedValue(answer);
+      await draw();
+      expect(box.querySelector('iframe')).toBeNull();
+      expect(box.textContent).toBe('başka yerde');
+    },
+  );
 
   it("bu bilgisayarın yerel girişinde çerçeve anahtarla loopback'ten yüklenir", async () => {
     const tunnel = { local: true } as Tunnel;
