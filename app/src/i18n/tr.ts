@@ -1137,6 +1137,10 @@ export const tr = {
 
   // Chat
   'chat.newThread': 'Yeni sohbet',
+  'chat.newThreadBeside': 'Yanda yeni sohbet',
+  'chat.openBeside': 'Sohbetin yanında aç',
+  'chat.sideToChat': 'Sohbete taşı',
+  'chat.sideClose': 'Bu sohbeti kapat',
   'chat.threads': 'Sohbetler',
   'chat.routineThreads': 'Rutinler',
   'chat.mainThread': 'Ana sohbet',

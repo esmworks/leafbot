@@ -40,6 +40,8 @@ const SIDEBAR_SNAP = (SIDEBAR.rail + SIDEBAR.min) / 2;
 export const PANEL_WIDTH = 360;
 /** The chat keeps at least this width beside the sidebar and the panel. */
 export const CHAT_MIN = 480;
+/** A second conversation of the bot, beside its chat, keeps at least this width. */
+export const SIDE_CHAT_MIN = 400;
 
 /**
  * Width the sidebar takes when `room` px is left for it: its chosen width, narrower when that
@@ -56,9 +58,18 @@ export function sidebarFit(width: number, room: number): number {
  * narrows the panel gives way first, moving over the chat, and only then does the sidebar narrow;
  * so each part only ever shrinks while the window does, and grows back in the same order.
  */
-export function fitLayout(viewport: number, chosen: number): { sidebar: number; panelBeside: boolean } {
+export function fitLayout(
+  viewport: number,
+  chosen: number,
+  sideOpen = false,
+): { sidebar: number; panelBeside: boolean; sideFits: boolean } {
   const sidebar = sidebarFit(chosen, viewport - CHAT_MIN);
-  return { sidebar, panelBeside: viewport - sidebar - CHAT_MIN >= PANEL_WIDTH };
+  const room = viewport - sidebar - CHAT_MIN;
+  // A second conversation opened beside the chat comes before the bot panel: the person asked for
+  // it last, and the panel still opens over the chat.
+  const sideFits = room >= SIDE_CHAT_MIN;
+  const side = sideOpen && sideFits;
+  return { sidebar, panelBeside: room - (side ? SIDE_CHAT_MIN : 0) >= PANEL_WIDTH, sideFits };
 }
 
 /** Width the sidebar takes for a dragged width: the rail, or a width between min and max. */
@@ -102,6 +113,11 @@ export interface UiState {
   /** The window that starts a room or changes one. */
   roomDialog: { mode: 'create' } | { mode: 'edit'; roomId: string } | null;
   panelOpen: boolean;
+  /**
+   * Another conversation of a bot, shown beside its chat while that bot is open; kept for the next
+   * visit to the bot.
+   */
+  sideThread: { botId: string; threadId: string } | null;
   /** The bot panel over the chat, on screens too narrow to show it beside. */
   panelSheet: boolean;
   /** On a phone, whether the list of bots or the chosen bot's chat fills the screen. */
@@ -151,8 +167,8 @@ export interface UiState {
       }
     | { mode: 'edit'; botId: string }
     | null;
-  /** Text picked in a message, waiting to be quoted at the top of the draft. */
-  pendingQuote: string | null;
+  /** Text picked in a message, waiting to be quoted at the top of the draft of its conversation. */
+  pendingQuote: { threadId: string; text: string } | null;
   /**
    * A message written for the person to read and send themselves (asking a bot about a routine's
    * health), waiting for the text box of the conversation it is for. Never sent on its own.
@@ -198,6 +214,11 @@ export interface UiState {
   openChat(botId: string): void;
   showList(): void;
   selectThread(threadId: string | null): void;
+  /**
+   * Shows a conversation of the open bot beside its chat, or none. `shownId`: the one the chat shows
+   * now, kept there.
+   */
+  openSideThread(threadId: string | null, shownId?: string | null): void;
   /** Opens a room and, on a phone, shows it. */
   openRoom(roomId: string | null): void;
   openRoomDialog(d: UiState['roomDialog']): void;
@@ -223,7 +244,7 @@ export interface UiState {
   leavePage(): boolean;
   /** Closes that page without asking, once its changes are saved or it is gone. */
   closePage(): void;
-  quote(text: string | null): void;
+  quote(quote: UiState['pendingQuote']): void;
   draft(draft: UiState['pendingDraft']): void;
   openApps(apps: UiState['apps']): void;
   /** Opens a new bot, or a bot's settings, in place of the chat; `null` leaves it as `leavePage` does. */
@@ -259,6 +280,7 @@ const saved = (() => {
       threadId?: string | null;
       roomId?: string | null;
       panelOpen?: boolean;
+      sideThread?: { botId: string; threadId: string } | null;
       sidebarWidth?: number;
       computerFloat?: boolean;
     };
@@ -296,6 +318,7 @@ export const useUi = create<UiState>((set, get) => ({
   roomId: saved.roomId ?? null,
   roomDialog: null,
   panelOpen: saved.panelOpen ?? true,
+  sideThread: saved.sideThread ?? null,
   panelSheet: false,
   phonePane: 'list',
   sidebarWidth: sidebarWidthFor(saved.sidebarWidth ?? SIDEBAR.default),
@@ -361,11 +384,21 @@ export const useUi = create<UiState>((set, get) => ({
     if (!get().leavePage()) return;
     // Going back to the main conversation is tidying up (a thread archived, a bot cleared), often
     // with no one asking; only opening a conversation takes the place of a page over the chat.
+    // A conversation is shown in one place at a time: the chat takes it from beside.
+    const side = threadId && get().sideThread?.threadId === threadId ? { sideThread: null } : {};
     set(
       threadId
-        ? { threadId, roomId: null, apps: null, boardOpen: false }
+        ? { threadId, roomId: null, apps: null, boardOpen: false, ...side }
         : { threadId, roomId: null, apps: null },
     );
+  },
+  openSideThread: (threadId, shownId) => {
+    const s = get();
+    const side = threadId && s.botId ? { botId: s.botId, threadId } : null;
+    // Without a choice the chat shows the bot's latest conversation, and writing beside it would
+    // make that one the latest: the chat is held to the one it shows.
+    const hold = side && !s.threadId && shownId && shownId !== threadId ? { threadId: shownId } : {};
+    set({ sideThread: side, ...hold });
   },
   openRoom: (roomId) => {
     if (!roomId) return set({ roomId });
@@ -540,6 +573,7 @@ useUi.subscribe((s) => {
         threadId: s.threadId,
         roomId: s.roomId,
         panelOpen: s.panelOpen,
+        sideThread: s.sideThread,
         sidebarWidth: s.sidebarWidth,
         computerFloat: s.computerFloat,
       }),

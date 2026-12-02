@@ -203,4 +203,6 @@ export interface ClientToServerEvents {
    * once a minute; null when they look away. Their phone is not notified about it meanwhile.
    */
   view: (threadId: string | null) => void;
+  /** Likewise the conversation shown beside the chat; null when none is or they look away. */
+  'view:side': (threadId: string | null) => void;
 }
