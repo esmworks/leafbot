@@ -24,6 +24,7 @@ import {
   type InstalledBy,
 } from '../engine/agent-tools';
 import { codexAccount, startCodexLogin, type CodexLogin } from '../engine/codex-account';
+import { serverCodexHome } from './codex-accounts';
 import { HttpError } from '../util';
 
 const HIDDEN_KEY = 'acp.agents.hidden';
@@ -129,7 +130,21 @@ export class AgentToolService {
 
   private async env(id: string): Promise<NodeJS.ProcessEnv> {
     const path = await (this.opts.path ?? shellPath)();
-    return { ...agentEnv({ ...process.env, PATH: path }, id), ...AGENT_TOOLS[id]?.quiet };
+    const home = id === 'codex' ? serverCodexHome(this.ctx.config) : undefined;
+    if (home) await mkdir(home, { recursive: true, mode: 0o700 });
+    return {
+      ...agentEnv({ ...process.env, PATH: path }, id),
+      ...AGENT_TOOLS[id]?.quiet,
+      ...(home && { CODEX_HOME: home }),
+    };
+  }
+
+  /** Codex's program and the variables it starts with, for signing in accounts of its own; null when not here. */
+  async codexRun(): Promise<{ file: string; env: NodeJS.ProcessEnv } | null> {
+    const file = await this.where('codex');
+    if (!file) return null;
+    const { CODEX_HOME: _, ...env } = await this.env('codex');
+    return { file, env };
   }
 
   /** Where a built-in agent's tool is; null when it is not on this computer. */

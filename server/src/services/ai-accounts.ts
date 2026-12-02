@@ -238,6 +238,13 @@ export class AiAccountService {
       } catch {
         // A secret that cannot be opened shows no hint.
       }
+    } else if (row.provider === 'codex') {
+      // A ChatGPT plan signed in by Codex: which plan it is shows by its e-mail.
+      try {
+        hint = (JSON.parse(secret ?? '') as { email?: string | null }).email ?? null;
+      } catch {
+        // Nothing to show.
+      }
     }
     return {
       id: row.id,

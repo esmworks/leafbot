@@ -12,6 +12,7 @@ import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { Heading, ListRow, Mark, PageHead, Status, type Health } from './SettingsList';
 import { Card, Row } from './SettingsPage';
+import { AiAccounts } from './AiAccounts';
 
 /**
  * The coding agents in the settings: one line each in the providers' list, and a page per agent
@@ -161,6 +162,8 @@ export function AgentPage({ id }: { id: string }) {
         }
       />
       {e.tool && <Connection entry={e} onTerminal={waitForSignIn} />}
+      {/* More ChatGPT plans beside the one Codex is signed in to, each chosen by the bots it carries. */}
+      {e.id === 'codex' && e.tool && <AiAccounts provider="codex" />}
       <Program entry={e} />
       {e.tool && <Use entry={e} />}
       {e.tool && e.tool.signedIn !== false && <Models entry={e} />}

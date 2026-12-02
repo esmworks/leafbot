@@ -2223,8 +2223,6 @@ export const hi: Partial<Catalog<MessageKey>> = {
   'provider.signInWith': '{provider} से साइन इन करें',
   'provider.signInDone': '{provider} से साइन इन हो गया',
   'provider.signInWaiting': 'साइन इन पूरा होने का इंतज़ार…',
-  'provider.chatgptHint':
-    'API कुंजी के बजाय अपना ChatGPT प्लान इस्तेमाल करें: OpenAI आपसे Leaf Bot को इसका इस्तेमाल करने देने को कहता है, और बॉट आपके प्लान के OpenAI मॉडल पर चलते हैं।',
   'provider.copilotHint':
     'अपना GitHub Copilot प्लान इस्तेमाल करें: आप GitHub में एक कोड से साइन इन करते हैं, और बॉट उन मॉडलों पर चलते हैं जो आपका प्लान खोलता है।',
   'provider.enterprise': 'GitHub Enterprise डोमेन (github.com के लिए खाली छोड़ें)',

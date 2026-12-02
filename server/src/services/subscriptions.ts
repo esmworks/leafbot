@@ -2,21 +2,24 @@ import { randomUUID } from 'node:crypto';
 import type { AuthEvent, AuthPrompt, ModelAuth, OAuthAuth, OAuthCredential } from '@earendil-works/pi-ai';
 import { registerBunOAuthFlows } from '@earendil-works/pi-ai/bun-oauth';
 import { githubCopilotProvider } from '@earendil-works/pi-ai/providers/github-copilot';
-import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
 import type { ProviderSignIn } from '@leafbot/shared';
 import { eq } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { schema } from '../db';
 import { HttpError, newId } from '../util';
 import { AiAccountService, type AccountRow } from './ai-accounts';
+import { CODEX } from './codex-accounts';
 import type { VaultService } from './vault';
 
 /**
- * Signing in to a provider with the person's own plan instead of an API key: ChatGPT through
- * OpenAI's "Sign in with ChatGPT" (made for agents to use a person's plan, with this app named on
- * the consent page), and GitHub Copilot through GitHub's device code. The sign-in runs here on the
- * server; the person only opens a page in their browser, and for ChatGPT on a server elsewhere,
- * pastes back the address the browser ended on.
+ * Signing in to a provider with the person's own plan instead of an API key: GitHub Copilot through
+ * GitHub's device code. The sign-in runs here on the server; the person only opens a page in their
+ * browser, and where the page cannot come back by itself, pastes back the address it ended on.
+ *
+ * A ChatGPT plan is not signed in to here: OpenAI's sign-in for other apps covers apps that run on
+ * the person's own computer, not a server several people use. A ChatGPT plan runs through the Codex
+ * engine, OpenAI's own program, and the OpenAI provider here takes an API key alone. Sign-ins kept
+ * from before stay where they are, unused (`retired`).
  *
  * The tokens are sealed with the vault key like API keys, and refreshed here when they run out.
  * A provider may have several sign-ins (accounts); a request runs on the one the bot chose, else
@@ -37,10 +40,7 @@ export function defaultFlows(): SubscriptionFlows {
   // The library loads each sign-in flow from a file next to its own on first use, which the bundled
   // server does not have; this hands it the flows bundled in instead.
   registerBunOAuthFlows();
-  return {
-    openai: openaiProvider().auth.oauth!,
-    'github-copilot': githubCopilotProvider().auth.oauth!,
-  };
+  return { 'github-copilot': githubCopilotProvider().auth.oauth! };
 }
 
 interface Session extends ProviderSignIn {
@@ -88,12 +88,41 @@ export class SubscriptionService {
    * null. One that cannot be opened (the vault key changed) reads as none.
    */
   async credential(provider: string, chosen?: string | null): Promise<OAuthCredential | null> {
+    if (!this.flows[provider]) return null;
     return this.parse(await this.accounts.resolve(provider, chosen));
   }
 
   /** Whether the account is one of this provider's: only then does a bot's choice beat a saved key. */
   async has(provider: string, accountId: string | null | undefined): Promise<boolean> {
+    if (!this.flows[provider]) return false;
     return !!accountId && (await this.accounts.list(provider)).some((a) => a.id === accountId);
+  }
+
+  /**
+   * Whether the account a bot chose is a plan sign-in this server no longer makes (ChatGPT's, from
+   * before it moved to the Codex engine). Such a bot is stopped with a word of why rather than sent
+   * on the provider's key: the person chose a plan, and would be billed for the key unawares.
+   */
+  async retired(provider: string, accountId: string | null | undefined): Promise<boolean> {
+    if (!accountId || !this.retires(provider)) return false;
+    return (await this.accounts.list(provider)).some((a) => a.id === accountId);
+  }
+
+  /** Whether the provider keeps sign-ins this server no longer makes, which bots used by default. */
+  async anyRetired(provider: string): Promise<boolean> {
+    return this.retires(provider) && (await this.accounts.list(provider)).length > 0;
+  }
+
+  /**
+   * Whether accounts of this provider are still offered: Claude's, Codex's (ChatGPT plans, signed
+   * in by Codex itself) and the plans signed in to here.
+   */
+  offers(provider: string): boolean {
+    return provider === 'claude' || provider === CODEX || !!this.flows[provider];
+  }
+
+  private retires(provider: string): boolean {
+    return !this.offers(provider);
   }
 
   private async save(row: AccountRow, credential: OAuthCredential) {
@@ -101,6 +130,7 @@ export class SubscriptionService {
   }
 
   async signedIn(provider: string): Promise<boolean> {
+    if (!this.flows[provider]) return false;
     return (await this.accounts.list(provider)).length > 0;
   }
 
@@ -155,7 +185,7 @@ export class SubscriptionService {
     return Array.isArray(ids) && ids.every((x) => typeof x === 'string') ? new Set(ids as string[]) : null;
   }
 
-  /** This installation's own id, which OpenAI names it by on the consent page and in its records. */
+  /** This installation's own id, which a provider may name it by on its consent page and in its records. */
   private async deviceId(): Promise<string> {
     const [row] = await this.ctx.db.select().from(schema.kv).where(eq(schema.kv.key, DEVICE_ID)).limit(1);
     if (typeof row?.value === 'string') return row.value;
@@ -175,7 +205,7 @@ export class SubscriptionService {
     if (opts.account && !(await this.has(provider, opts.account))) {
       throw new HttpError(404, 'error.accountNotFound');
     }
-    // One sign-in per provider at a time: ChatGPT's waits on a fixed local port.
+    // One sign-in per provider at a time, so two windows do not race to keep theirs.
     for (const s of this.sessions.values()) if (s.provider === provider) this.end(s, 'cancelled');
     const deviceId = await this.deviceId();
     const session: Session = {

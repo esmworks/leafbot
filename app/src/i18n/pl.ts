@@ -2384,8 +2384,6 @@ export const pl: Partial<Catalog<MessageKey>> = {
   'provider.signInWith': 'Zaloguj się przez {provider}',
   'provider.signInDone': 'Zalogowano przez {provider}',
   'provider.signInWaiting': 'Czekanie na zakończenie logowania…',
-  'provider.chatgptHint':
-    'Użyj swojego planu ChatGPT zamiast klucza API: OpenAI poprosi o pozwolenie na korzystanie z Leaf Bot, a boty będą działać na modelach OpenAI z Twojego planu.',
   'provider.copilotHint':
     'Użyj swojego planu GitHub Copilot: logujesz się na GitHubie kodem, a boty działają na modelach, które otwiera Twój plan.',
   'provider.enterprise': 'Domena GitHub Enterprise (zostaw puste dla github.com)',

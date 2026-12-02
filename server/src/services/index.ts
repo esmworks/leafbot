@@ -72,6 +72,7 @@ import { AuditService } from './audit';
 import { RetentionService } from './retention';
 import { readCodexWindows } from './chatgptPlan';
 import { SubscriptionService } from './subscriptions';
+import { CodexAccountService } from './codex-accounts';
 import { ProviderKeyService } from './keys';
 import { AcpAgentService } from './acp-agents';
 import { AgentToolService } from './agent-tools';
@@ -138,6 +139,7 @@ export class Services {
   readonly modelCatalog: ModelCatalogService;
   readonly acpAgents: AcpAgentService;
   readonly agentTools: AgentToolService;
+  readonly codexAccounts: CodexAccountService;
   readonly images: ImageService;
   readonly videos: VideoService;
   readonly tailscale: TailscaleService;
@@ -223,6 +225,10 @@ export class Services {
       ...this.subscriptions.providers(),
     ]);
     this.agentTools = new AgentToolService(ctx);
+    this.codexAccounts = new CodexAccountService(ctx, this.accounts, {
+      run: () => this.agentTools.codexRun(),
+      version: '0.13.0',
+    });
     this.acpAgents = new AcpAgentService(ctx, {
       // A turn running on an agent holds its program's files, so its bots' turns say when it is busy.
       busy: async (agentId) => {
@@ -264,9 +270,15 @@ export class Services {
     if (ctx.config.onUserComputer) this.usage.chatgptRead = () => readCodexWindows();
     this.turns.onFinished(async (t) => {
       const bot = await this.bots.get(t.botId).catch(() => null);
-      // Only a Codex bot runs on the account the Codex tool is signed in to; a bot on the server's
-      // own ChatGPT sign-in may be on another, whose usage this would not be.
-      if (bot && bot.engine === 'acp' && bot.model === 'codex') await this.usage.refreshChatgpt();
+      // The windows read are those of the Codex tool's own sign-in: only a Codex bot that runs on it
+      // changes them, not one on a ChatGPT plan of its own (`codexAccounts`).
+      if (
+        bot &&
+        bot.engine === 'acp' &&
+        bot.model === 'codex' &&
+        (await this.codexAccounts.homeFor(bot.id)) === this.codexAccounts.serverHome()
+      )
+        await this.usage.refreshChatgpt();
     });
     this.botApi = new BotApi(ctx, this);
     this.inbox = new Inbox(ctx, this);

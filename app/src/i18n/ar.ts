@@ -2412,8 +2412,6 @@ export const ar: Partial<Catalog<MessageKey>> = {
   'provider.signInWith': 'تسجيل الدخول بـ {provider}',
   'provider.signInDone': 'تم تسجيل الدخول بـ {provider}',
   'provider.signInWaiting': 'جارٍ انتظار اكتمال تسجيل الدخول…',
-  'provider.chatgptHint':
-    'استخدم خطة ChatGPT بدل مفتاح API: يطلب منك OpenAI أن تسمح لـ Leaf Bot باستخدامها، وتعمل البوتات على نماذج OpenAI من خطتك.',
   'provider.copilotHint':
     'استخدم خطة GitHub Copilot: تسجّل الدخول على GitHub برمز، وتعمل البوتات على النماذج التي تتيحها خطتك.',
   'provider.enterprise': 'نطاق GitHub Enterprise (اتركه فارغًا لـ github.com)',

@@ -3,6 +3,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { useAccounts, useManagesServer } from '@/lib/queries';
 import { Field } from './Field';
+import { offersAccounts } from './ProviderConnect';
 
 /** Select items cannot carry an empty value, so "the default account" travels under this one. */
 const DEFAULT_ACCOUNT = 'default';
@@ -27,7 +28,8 @@ export function AccountPicker({
   const t = useT();
   const manages = useManagesServer();
   const { data: all } = useAccounts();
-  const choices = (all ?? []).filter((a) => a.provider === provider);
+  // A sign-in kept from before that no bot may run on any more is not offered.
+  const choices = (all ?? []).filter((a) => a.provider === provider && offersAccounts(a.provider));
   if (!manages || !provider || choices.length < 2) return null;
   const chosen = choices.find((a) => a.id === value);
   const fallback = choices.find((a) => a.isDefault);

@@ -3615,6 +3615,10 @@ export const en: Catalog<MessageKey> = {
   'accounts.removeConfirm': 'Remove the account "{name}"? Bots that use it go on to the default account.',
   'accounts.loginFallback':
     "No default account: bots that choose none use the Claude login on the server's machine.",
+  'accounts.retiredTitle': 'Old ChatGPT sign-ins',
+  'accounts.retiredHint':
+    'Bots no longer run on these: a ChatGPT plan is used through Codex now. A bot that chose one stops until you choose another account or model for it. You can remove them.',
+  'accounts.codexFallback': 'No default account: bots that choose none use Codex’s sign-in above.',
   'accounts.loginName': 'Machine login',
   'usage.plan.account': 'Claude plan · {account}',
   'claude.usingToken': 'Claude subscription token ({hint})',
@@ -3698,8 +3702,8 @@ export const en: Catalog<MessageKey> = {
   'provider.signInWith': 'Sign in with {provider}',
   'provider.signInDone': 'Signed in with {provider}',
   'provider.signInWaiting': 'Waiting for the sign-in to finish…',
-  'provider.chatgptHint':
-    'Use your ChatGPT plan instead of an API key: OpenAI asks you to let Leaf Bot use it, and the bots run on OpenAI models from your plan.',
+  'provider.codexHint':
+    'Add your ChatGPT plan: you open OpenAI’s page and enter the code shown; Codex keeps the sign-in in this account’s own folder. Bots that choose this account run on this plan.',
   'provider.copilotHint':
     'Use your GitHub Copilot plan: you sign in on GitHub with a code, and the bots run on the models your plan opens.',
   'provider.enterprise': 'GitHub Enterprise domain (leave empty for github.com)',
@@ -3769,6 +3773,8 @@ export const en: Catalog<MessageKey> = {
   'providers.planNone': 'Not signed in',
   'providers.key': 'API key',
   'providers.keyNone': 'No key saved',
+  'providers.openaiPlanNote':
+    'Each request made with this key is billed to your OpenAI account. To use your ChatGPT plan, switch the bot to the Codex engine.',
   'providers.keyChange': 'Change',
   'providers.keyAdd': 'Add a key',
   'providers.keySaved': 'Key saved.',

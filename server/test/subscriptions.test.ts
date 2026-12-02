@@ -114,13 +114,14 @@ describe('planla oturum açma', () => {
       configured: false,
       signIn: { signedIn: false },
     });
-    expect(list.find((p) => p.id === 'openai')).toMatchObject({ signIn: { signedIn: false } });
+    // A ChatGPT plan runs through the Codex engine: OpenAI here takes a key alone.
+    expect(list.find((p) => p.id === 'openai')?.signIn).toBeUndefined();
+    expect((await t.api('POST', '/api/providers/openai/sign-in', {})).status).toBe(404);
     // Through the API: an unknown provider has no sign-in.
     expect((await t.api('POST', '/api/providers/nope/sign-in', {})).status).toBe(404);
     const s = (await t.api<ProviderSignIn>('POST', '/api/providers/github-copilot/sign-in', {})).body;
     expect(s.provider).toBe('github-copilot');
     expect((await t.api('DELETE', `/api/sign-ins/${s.id}`)).status).toBe(200);
-    // A key comes before a sign-in for the same provider.
     expect(await t.services.keys.hasAuth('openai')).toBe(false);
     await t.api('PUT', '/api/providers/openai/key', { key: 'sk-test-123456789' });
     expect(await t.services.keys.hasAuth('openai')).toBe(true);

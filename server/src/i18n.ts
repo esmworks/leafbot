@@ -751,6 +751,10 @@ const tr = {
   'engine.testFailed': 'Sağlayıcı yanıt vermedi',
   'engine.noApiKey':
     '{provider} için API anahtarı yok, planla açılmış bir oturum da yok (ya da süresi dolmuş). Ayarlar → Bağlantı bölümünden ekleyin ya da yeniden oturum açın.',
+  'engine.planRetired':
+    'Bu bot bir ChatGPT oturumuyla çalışıyordu; ChatGPT planı artık yalnızca Codex motoruyla kullanılıyor. Planla devam etmek için botu Codex motoruna geçirin; OpenAI API anahtarıyla devam etmek için botun modelini yeniden seçin.',
+  'engine.planRetiredDefault':
+    'Bu bot sunucunun ChatGPT oturumuyla çalışıyordu; ChatGPT planı artık yalnızca Codex motoruyla kullanılıyor. Planla devam etmek için botu Codex motoruna geçirin ya da Sağlayıcılar → OpenAI bölümüne bir API anahtarı ekleyin.',
   'engine.stepLimit': 'Adım sınırına ({max}) ulaşıldı; tur durduruldu.',
   'engine.spendLimit': 'Tur için harcama sınırına ulaşıldı; tur durduruldu.',
   'evaluation.flagged': 'Sohbet değerlendirmesinde "evet" çıktı: {questions}',
@@ -778,6 +782,10 @@ const tr = {
     'Bu bot bilgisayardaki bir kodlama ajanıyla çalışıyor; uygulama bir ajanı yalnızca okumaya tutamaz. Botun izin düzeyini "Önce sor" ya da üstü yapın.',
   'engine.acpOff':
     'Kodlama ajanları yalnızca sunucu, sahibinin kendi bilgisayarında çalışırken kullanılabilir (masaüstü uygulaması).',
+  'engine.agentNoSandbox':
+    'Bu sunucuda Codex yalnızca Bash yalıtımının içinde çalışır ve yalıtım burada çalışmıyor. Ayarlar → Hakkında bölümünde "Bash yalıtımı" satırına bakın.',
+  'engine.agentNotInstalled':
+    '{agent} bu sunucuda kurulu değil. Ayarlar → Sağlayıcılar → {agent} sayfasından kurun.',
   'acpAgent.registryDown':
     'ACP ajan kayıt defterine ulaşılamadı ve bilgisayarda saklanmış bir kopyası yok. İnternet bağlantısını kontrol edip yeniden deneyin.',
   'acpAgent.updatesOff': 'Bu sunucuda kayıt defterine erişim kapalı; ajanların güncellemesi denetlenmiyor.',
@@ -3943,6 +3951,10 @@ const en: Catalog<ServerKey> = {
   'engine.testFailed': 'The provider did not answer',
   'engine.noApiKey':
     'No API key for {provider}, and no sign-in with a plan (or it ran out). Add one, or sign in again, under Settings → Connection.',
+  'engine.planRetired':
+    'This bot ran on a ChatGPT sign-in; a ChatGPT plan is now used only through the Codex engine. To go on with the plan, switch the bot to the Codex engine; to go on with the OpenAI API key, choose the bot’s model again.',
+  'engine.planRetiredDefault':
+    'This bot ran on the server’s ChatGPT sign-in; a ChatGPT plan is now used only through the Codex engine. To go on with the plan, switch the bot to the Codex engine, or add an API key under Providers → OpenAI.',
   'engine.stepLimit': 'Step limit ({max}) reached; the turn was stopped.',
   'engine.spendLimit': 'The spending limit for the turn was reached; the turn was stopped.',
   'evaluation.flagged': 'A conversation review answered yes: {questions}',
@@ -3970,6 +3982,10 @@ const en: Catalog<ServerKey> = {
     'This bot runs on a coding agent on the computer, and the app cannot hold an agent to only reading. Set the bot\'s level to "Ask first" or above.',
   'engine.acpOff':
     "Coding agents can be used only while the server runs on the owner's own computer (the desktop app).",
+  'engine.agentNoSandbox':
+    'On this server Codex runs only inside the Bash sandbox, and the sandbox does not work here. See the "Bash sandbox" line under Settings → About.',
+  'engine.agentNotInstalled':
+    '{agent} is not installed on this server. Install it from Settings → Providers → {agent}.',
   'acpAgent.registryDown':
     'The ACP agent registry could not be reached and there is no kept copy on this computer. Check the connection and try again.',
   'acpAgent.updatesOff':

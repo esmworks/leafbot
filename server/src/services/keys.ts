@@ -346,6 +346,8 @@ export class ProviderKeyService {
    * stand-in for an endpoint that takes none.
    */
   async auth(provider: string, chosen?: string | null): Promise<ModelAuth | null> {
+    // A plan sign-in this server no longer makes is not swapped for the key, which bills otherwise.
+    if (await this.plans?.retired(provider, chosen)) return null;
     // A plan sign-in the bot chose is its own choice, which a saved key does not outrank.
     if (chosen && (await this.plans?.has(provider, chosen))) {
       const own = await this.plans!.auth(provider, chosen);

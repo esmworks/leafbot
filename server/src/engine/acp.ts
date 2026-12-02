@@ -41,6 +41,7 @@ import { z } from 'zod';
 import { translator, type T } from '../i18n';
 import type { AddedCommand } from '../services/acp-agents';
 import { AGENT_TOOLS, knownDirs, ownBinDirs, which, withDirs } from './agent-tools';
+import type { AgentJail, AgentJailOptions } from './agent-jail';
 import { codexAgent, OUTDATED } from './codex-app';
 import { PI_EXTENSION_PATH, piAgent, writePiExtension } from './pi-rpc-app';
 import {
@@ -127,6 +128,34 @@ export interface AcpProcess {
   /** Rejects once the tool exits by itself, with what it wrote to stderr last. */
   exited: Promise<never>;
   close(): void;
+  /** The address the agent reaches the app's tools by, where it runs in a sandbox of its own. */
+  tools?(url: string): string;
+}
+
+/**
+ * Where the server runs for others rather than on its owner's computer: which agents may run, each
+ * only inside the OS sandbox, and how that sandbox is opened.
+ */
+export interface AcpJail {
+  agents: readonly string[];
+  /** Whether the sandbox works here; read for each turn, since the server learns it after it starts. */
+  ready(): boolean;
+  open(
+    agent: string,
+    command: { command: string; args: string[] },
+    sandbox: AgentJailOptions['sandbox'],
+    env: Record<string, string>,
+    onReach: ((host: string) => void) | undefined,
+    /** The bot the agent runs for; none while it only lists its models. */
+    botId: string | null,
+  ): Promise<AgentJail>;
+}
+
+/** Why an agent was not started where the server runs for others, as a message key. */
+export class JailRefused extends Error {
+  constructor(readonly key: 'engine.acpOff' | 'engine.agentNoSandbox' | 'engine.agentNotInstalled') {
+    super(key);
+  }
 }
 
 export interface AcpEngineOptions {
@@ -140,6 +169,13 @@ export interface AcpEngineOptions {
   added?(id: string): Promise<AddedCommand | null>;
   /** The variables the tool starts with; the server's own secrets are left out. */
   env?: NodeJS.ProcessEnv;
+  /**
+   * Variables of the bot's own for an agent: for Codex, the folder of the plan the bot runs on. No
+   * bot (listing models) gets the server's own.
+   */
+  botEnv?(agent: string, botId: string | null): Promise<Record<string, string>>;
+  /** Set where the server runs for others: only these agents run, and only in the sandbox. */
+  jail?: AcpJail;
   /** How long a stopped agent has before it is ended; `CANCEL_GRACE_MS` unless a test says. */
   cancelGraceMs?: number;
   /** How long an agent has to open its session; `START_TIMEOUT_MS` unless a test says. */
@@ -198,6 +234,12 @@ export function agentEnv(env: NodeJS.ProcessEnv, agent?: string): NodeJS.Process
   const out = Object.fromEntries(Object.entries(env).filter(([k]) => !PRIVATE_ENV.test(k)));
   if (agent && OPENCODE_ID.test(agent))
     out.OPENCODE_CONFIG_CONTENT = openCodeConfig(env.OPENCODE_CONFIG_CONTENT);
+  // Codex is the way to a ChatGPT plan: a key or another address in the environment would move it
+  // to billing by the request without anyone choosing it.
+  if (agent === 'codex') {
+    delete out.OPENAI_API_KEY;
+    delete out.OPENAI_BASE_URL;
+  }
   return out;
 }
 
@@ -206,9 +248,12 @@ export function agentEnv(env: NodeJS.ProcessEnv, agent?: string): NodeJS.Process
  * this process; the others speak it themselves.
  */
 const ADAPTERS: Partial<
-  Record<string, (io: { stdin: Writable; stdout: Readable }, version: string) => AgentApp>
+  Record<string, (io: { stdin: Writable; stdout: Readable }, version: string, jailed: boolean) => AgentApp>
 > = {
-  codex: (io, version) => codexAgent(io, { version }),
+  // In the app's own sandbox Codex's would be a sandbox inside another, which does not start there;
+  // the outer one holds it to the bot's folders instead. Never without it.
+  codex: (io, version, jailed) =>
+    codexAgent(io, { version, sandbox: jailed ? 'danger-full-access' : 'workspace-write' }),
   pi: (io) => piAgent(io),
 };
 
@@ -569,14 +614,25 @@ export class AcpEngine implements Engine {
 
   /** An agent by id: one the person added, else a built-in one; none for an id that is neither. */
   private async agentOf(id: string) {
-    const added = (await this.opts.added?.(id).catch(() => null)) ?? null;
+    // Where the server runs for others no agent added from the registry runs, even under a built-in id.
+    const added = this.opts.jail ? null : ((await this.opts.added?.(id).catch(() => null)) ?? null);
     const agent = added ? { id, name: added.name } : ACP_AGENTS.find((a) => a.id === id);
     return { agent, added };
   }
 
-  private async startAgent(agent: { id: string }, added: AddedCommand | null, cwd: string) {
+  private async startAgent(
+    agent: { id: string },
+    added: AddedCommand | null,
+    cwd: string,
+    botId: string | null = null,
+    sandbox?: AgentJailOptions['sandbox'],
+    onReach?: (host: string) => void,
+  ): Promise<AcpProcess> {
     if (this.opts.start) return this.opts.start(agent.id, cwd);
+    if (this.opts.jail)
+      return this.startJailed(this.opts.jail, agent.id, added, cwd, botId, sandbox, onReach);
     const env = this.opts.env ?? { ...process.env, PATH: await shellPath() };
+    const own = added ? {} : ((await this.opts.botEnv?.(agent.id, botId)) ?? {});
     const quiet = added ? undefined : AGENT_TOOLS[agent.id]?.quiet;
     const adapter = added || this.opts.commands?.[agent.id as AcpAgentId] ? undefined : ADAPTERS[agent.id];
     let command = this.command(agent.id, added);
@@ -589,9 +645,50 @@ export class AcpEngine implements Engine {
     return startProcess(
       command,
       cwd,
-      { ...agentEnv(env, agent.id), ...quiet, ...added?.env },
-      adapter && ((io) => adapter(io, this.opts.version)),
+      { ...agentEnv(env, agent.id), ...quiet, ...added?.env, ...own },
+      adapter && ((io) => adapter(io, this.opts.version, false)),
     );
+  }
+
+  /**
+   * An agent where the server runs for others: a built-in one the jail lets run, from its own
+   * program, inside the sandbox, with nothing of the server's environment but a few plain variables.
+   */
+  private async startJailed(
+    jail: AcpJail,
+    id: string,
+    added: AddedCommand | null,
+    cwd: string,
+    botId: string | null,
+    sandbox: AgentJailOptions['sandbox'] | undefined,
+    onReach?: (host: string) => void,
+  ): Promise<AcpProcess> {
+    const adapter = ADAPTERS[id];
+    if (added || !jail.agents.includes(id) || !adapter) throw new JailRefused('engine.acpOff');
+    if (!jail.ready()) throw new JailRefused('engine.agentNoSandbox');
+    const { command, args } = this.command(id, null);
+    const file = await which(command, await shellPath());
+    if (!file) throw new JailRefused('engine.agentNotInstalled');
+    const own = (await this.opts.botEnv?.(id, botId)) ?? {};
+    const box = sandbox ?? { cwd, additionalDirectories: [], writable: [cwd], internet: false };
+    const jailed = await jail.open(
+      id,
+      { command: file, args },
+      box,
+      { ...AGENT_TOOLS[id]?.quiet, ...own },
+      onReach,
+      botId,
+    );
+    let proc: AcpProcess;
+    try {
+      proc = startProcess(jailed.command, cwd, jailed.env, (io) => adapter(io, this.opts.version, true));
+    } catch (err) {
+      jailed.close();
+      throw err;
+    }
+    // The way out and the jail's files go with the agent, however it ends.
+    proc.exited.catch(() => jailed.close());
+    return { ...proc, tools: (url) => jailed.tools(url) };
   }
 
   private listings = new Map<
@@ -642,6 +739,8 @@ export class AcpEngine implements Engine {
       await mkdir(cwd, { recursive: true });
       proc = await this.startAgent(agent, added, cwd);
     } catch (err) {
+      // A refusal of the server's own has no words for the person here: the menu says it did not start.
+      if (err instanceof JailRefused) return answer('failed');
       return answer('failed', { detail: (err as Error).message.slice(0, 300) });
     }
     let version: string | null = null;
@@ -695,10 +794,14 @@ export class AcpEngine implements Engine {
     let sessionId: string | null = req.sessionId;
     if (!agent) return fail(t('engine.acpUnknown', { agent: req.model }));
 
+    const jail = this.opts.jail;
+    if (jail && (added || !jail.agents.includes(agent.id))) return fail(t('engine.acpOff'));
+    if (jail && !jail.ready()) return fail(t('engine.agentNoSandbox'));
     let proc: AcpProcess;
     try {
-      proc = await this.startAgent(agent, added, req.sandbox.cwd);
+      proc = await this.startAgent(agent, added, req.sandbox.cwd, req.botId, req.sandbox, req.onReach);
     } catch (err) {
+      if (err instanceof JailRefused) return fail(t(err.key, { agent: agent.name }));
       return fail(t('engine.acpMissing', { agent: agent.name, detail: (err as Error).message }));
     }
     let tools: Awaited<ReturnType<typeof serveTools>> | null = null;
@@ -811,7 +914,7 @@ export class AcpEngine implements Engine {
       // The app's tools reach an agent that takes MCP servers over HTTP; others go without them.
       if (req.tools.length && caps.mcpCapabilities?.http) tools = await serveTools(req, t);
       const mcpServers: McpServer[] = tools
-        ? [{ type: 'http', name: 'leafbot', url: tools.url, headers: [] }]
+        ? [{ type: 'http', name: 'leafbot', url: proc.tools?.(tools.url) ?? tools.url, headers: [] }]
         : [];
       const base = { cwd: req.sandbox.cwd, mcpServers };
       let fresh = false;

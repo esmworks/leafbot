@@ -2372,8 +2372,6 @@ export const ru: Partial<Catalog<MessageKey>> = {
   'provider.signInWith': 'Войти через {provider}',
   'provider.signInDone': 'Вы вошли через {provider}',
   'provider.signInWaiting': 'Ожидание завершения входа…',
-  'provider.chatgptHint':
-    'Используйте свою подписку ChatGPT вместо API-ключа: OpenAI попросит разрешить Leaf Bot использовать её, и боты будут работать на моделях OpenAI по вашей подписке.',
   'provider.copilotHint':
     'Используйте свою подписку GitHub Copilot: вы входите на GitHub по коду, и боты работают на моделях, которые открывает ваша подписка.',
   'provider.enterprise': 'Домен GitHub Enterprise (оставьте пустым для github.com)',

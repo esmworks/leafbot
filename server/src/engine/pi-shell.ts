@@ -20,7 +20,7 @@ const OUTPUT_MAX = 30_000;
 const HELD_MAX = 4 * 1024 * 1024;
 
 /** The sandbox's own command-line program, run once per command with the turn's settings. */
-function sandboxCli(): string {
+export function sandboxCli(): string {
   return join(dirname(createRequire(import.meta.url).resolve('@anthropic-ai/sandbox-runtime')), 'cli.js');
 }
 
@@ -29,7 +29,7 @@ function sandboxCli(): string {
  * When the server is installed under the home folder, which commands may not read, the helper was
  * hidden too and every command failed with "No such file or directory"; its folder is read again.
  */
-function sandboxHelpers(): string[] {
+export function sandboxHelpers(): string[] {
   if (process.platform !== 'linux') return [];
   return [join(dirname(sandboxCli()), '..', 'vendor', 'seccomp')];
 }
@@ -39,7 +39,7 @@ function sandboxHelpers(): string[] {
  * In the desktop app the server runs on Electron's own binary as Node; without ELECTRON_RUN_AS_NODE
  * that binary, started again for the sandbox's program, would open the app instead.
  */
-const KEPT_ENV = ['PATH', 'LANG', 'LC_ALL', 'TZ', 'USER', 'LOGNAME', 'SHELL', 'ELECTRON_RUN_AS_NODE'];
+export const KEPT_ENV = ['PATH', 'LANG', 'LC_ALL', 'TZ', 'USER', 'LOGNAME', 'SHELL', 'ELECTRON_RUN_AS_NODE'];
 
 /**
  * Variables a command outside the sandbox starts with; the person's login shell fills in the rest
@@ -221,7 +221,7 @@ export function shellRun(sb: Sandbox, t: T, o: ShellOptions): ShellRun {
 }
 
 /** A path as one shell word. */
-const quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+export const quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 /**
  * The start and the end of a long output, with a line saying how much was left out; with `keep`,

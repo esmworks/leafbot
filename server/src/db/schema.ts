@@ -1331,7 +1331,8 @@ export const kv = pgTable('kv', {
 });
 
 /**
- * More than one sign-in of the same AI: a Claude token or key, a ChatGPT or Copilot plan sign-in.
+ * More than one sign-in of the same AI: a Claude token or key, a Copilot plan sign-in (ChatGPT plan
+ * sign-ins from before it moved to the Codex engine stay, unused).
  * `secret` is sealed with the vault key (the same JSON the single entry held before); the app only
  * ever gets a hint. At most one account per provider is the default; none means the provider's
  * own fallback (Claude: the machine's login).

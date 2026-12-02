@@ -1,7 +1,8 @@
-import { createServer, type Server, type Socket } from 'node:net';
+import { connect, createServer, type Server, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import {
   dialPublic,
+  EgressError,
   join,
   socksAccept,
   socksReply,
@@ -25,6 +26,23 @@ export interface SandboxProxyOptions {
   onReach?: (host: string) => void;
   /** Tests pass stand-ins for the name lookup and the connection. */
   dial?: DialOptions;
+  /**
+   * The only host names that may be reached, each with the names under it; unset lets any public
+   * host through. A coding agent with the internet off still reaches its own service this way.
+   */
+  only?: readonly string[];
+  /**
+   * A name no resolver knows, sent to a port on this computer: the app's tools for an agent whose
+   * sandbox has a network of its own, where this computer's loopback cannot be reached. Only the
+   * port it gives at the time is reached, and only while it gives one.
+   */
+  inside?: { host: string; port: () => number | null };
+}
+
+/** Whether a host is one of the names, or under one of them. */
+export function hostIn(host: string, names: readonly string[]): boolean {
+  const h = host.toLowerCase().replace(/\.$/, '');
+  return names.some((n) => h === n || h.endsWith(`.${n}`));
 }
 
 /**
@@ -36,7 +54,15 @@ export interface SandboxProxyOptions {
  * on the public internet (see `dialPublic`).
  */
 export async function startSandboxProxy(o: SandboxProxyOptions = {}): Promise<SandboxProxy> {
-  const dial = (host: string, port: number) => dialPublic(host, port, o.dial);
+  const dial = async (host: string, port: number): Promise<Socket> => {
+    if (o.inside && host.toLowerCase() === o.inside.host) {
+      const own = o.inside.port();
+      if (own === null || own !== port) throw new EgressError('refused');
+      return dialLoopback(port);
+    }
+    if (o.only && !hostIn(host, o.only)) throw new EgressError('refused');
+    return dialPublic(host, port, o.dial);
+  };
   const reached = (host: string) => {
     try {
       o.onReach?.(host);
@@ -78,6 +104,18 @@ export async function startSandboxProxy(o: SandboxProxyOptions = {}): Promise<Sa
       http.close();
     },
   };
+}
+
+/** A connection to a port on this computer, once it is open. */
+function dialLoopback(port: number): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const socket = connect({ host: '127.0.0.1', port });
+    socket.once('connect', () => {
+      socket.off('error', reject);
+      resolve(socket);
+    });
+    socket.once('error', reject);
+  });
 }
 
 function listen(server: Server): Promise<number> {

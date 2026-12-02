@@ -70,16 +70,23 @@ const byName = (a: string, b: string) => providerName(a).localeCompare(providerN
 /** The chip that opens the form for the person's own endpoint; never a provider id. */
 const CUSTOM = '+custom';
 /**
- * Plans the person signs in to instead of pasting a key, first among the chips. The chip value is
- * not a provider id for ChatGPT, whose provider (OpenAI) also takes a key.
+ * Plans the person signs in to instead of pasting a key, first among the chips. A ChatGPT plan is
+ * not among them: it runs through the Codex engine, and the OpenAI provider takes a key alone.
  */
-export const PLANS = [
-  { chip: '+chatgpt', provider: 'openai', name: 'ChatGPT' },
-  { chip: '+copilot', provider: 'github-copilot', name: 'GitHub Copilot' },
-] as const;
+export const PLANS = [{ chip: '+copilot', provider: 'github-copilot', name: 'GitHub Copilot' }] as const;
+/** A plan the server signs in to; the chip is the plan's in the provider form. */
+export type Plan = { readonly chip: string; readonly provider: string; readonly name: string };
+/** ChatGPT plans, which Codex signs in to: added on Codex's page, never among the provider chips. */
+export const CODEX_PLAN: Plan = { chip: '+codex', provider: 'codex', name: 'ChatGPT' };
+/**
+ * Whether a provider's saved accounts are still used: Claude's, Codex's and the plans above. Others
+ * are sign-ins kept from before (ChatGPT's on OpenAI), which no bot runs on and may only be removed.
+ */
+export const offersAccounts = (provider: string) =>
+  provider === 'claude' || provider === CODEX_PLAN.provider || PLANS.some((p) => p.provider === provider);
 /**
  * How a usable provider is named in a list of connections: an endpoint by its own name, a provider
- * used only through a plan by the plan (ChatGPT), any other by the provider.
+ * used only through a plan by the plan, any other by the provider.
  */
 export function connectionName(p: ProviderInfo): string {
   if (p.custom) return p.custom.name;
@@ -310,7 +317,7 @@ export function AddProviderForm({ onAdded }: { onAdded?: () => void }) {
 /**
  * Signing in with the person's own plan. The server runs the sign-in; this shows what the person
  * does in their browser: open a page and type a code (Copilot), or sign in on a page that comes
- * back by itself on this computer, or whose final address is pasted here from elsewhere (ChatGPT).
+ * back by itself on this computer, or whose final address is pasted here from elsewhere.
  */
 export function PlanSignIn({
   plan,
@@ -318,7 +325,7 @@ export function PlanSignIn({
   add,
   onStart,
 }: {
-  plan: (typeof PLANS)[number];
+  plan: Plan;
   onDone?: () => void;
   /** Signs in as another account with this name, keeping the one signed in already. */
   add?: { label: string };
@@ -374,7 +381,7 @@ export function PlanSignIn({
     return (
       <div className="space-y-3">
         <p className="text-sm text-muted-foreground">
-          {t(copilot ? 'provider.copilotHint' : 'provider.chatgptHint')}
+          {t(copilot ? 'provider.copilotHint' : 'provider.codexHint')}
         </p>
         {copilot && (
           <Input

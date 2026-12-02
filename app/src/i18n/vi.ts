@@ -2238,8 +2238,6 @@ export const vi: Partial<Catalog<MessageKey>> = {
   'provider.signInWith': 'Đăng nhập bằng {provider}',
   'provider.signInDone': 'Đã đăng nhập bằng {provider}',
   'provider.signInWaiting': 'Đang chờ đăng nhập xong…',
-  'provider.chatgptHint':
-    'Dùng gói ChatGPT của bạn thay cho khóa API: OpenAI sẽ hỏi bạn có cho Leaf Bot dùng gói hay không, và các bot chạy trên mô hình OpenAI từ gói của bạn.',
   'provider.copilotHint':
     'Dùng gói GitHub Copilot của bạn: bạn đăng nhập vào GitHub bằng một mã, và các bot chạy trên những mô hình mà gói của bạn mở ra.',
   'provider.enterprise': 'Tên miền GitHub Enterprise (để trống nếu dùng github.com)',

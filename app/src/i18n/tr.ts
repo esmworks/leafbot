@@ -3563,6 +3563,11 @@ export const tr = {
     '"{name}" hesabı kaldırılsın mı? Onu kullanan botlar varsayılan hesapla devam eder.',
   'accounts.loginFallback':
     'Varsayılan hesap yok: hesap seçmeyen botlar sunucunun makinesindeki Claude girişini kullanır.',
+  'accounts.retiredTitle': 'Eski ChatGPT girişleri',
+  'accounts.retiredHint':
+    'Botlar artık bunlarla çalışmıyor: ChatGPT planı artık Codex üzerinden kullanılıyor. Bunlardan birini seçmiş bot, ona başka bir hesap ya da model seçilene kadar durur. Bunları silebilirsiniz.',
+  'accounts.codexFallback':
+    'Varsayılan hesap yok: hesap seçmeyen botlar Codex’in yukarıdaki girişini kullanır.',
   'accounts.loginName': 'Makinedeki giriş',
   'usage.plan.account': 'Claude planı · {account}',
   'claude.usingToken': 'Claude abonelik belirteci ({hint})',
@@ -3648,8 +3653,8 @@ export const tr = {
   'provider.signInWith': '{provider} ile oturum aç',
   'provider.signInDone': '{provider} ile oturum açıldı',
   'provider.signInWaiting': 'Oturum açmanın bitmesi bekleniyor…',
-  'provider.chatgptHint':
-    'API anahtarı yerine ChatGPT planınızı kullanın: OpenAI, Leaf Bot’un planınızı kullanmasına izin vermenizi ister; botlar planınızdaki OpenAI modelleriyle çalışır.',
+  'provider.codexHint':
+    'ChatGPT planınızı ekleyin: OpenAI’ın sayfasını açıp gösterilen kodu girersiniz; Codex girişi bu hesabın kendi klasöründe tutar. Bu hesabı seçen botlar bu planla çalışır.',
   'provider.copilotHint':
     'GitHub Copilot planınızı kullanın: GitHub’da bir kodla oturum açarsınız; botlar planınızın açtığı modellerle çalışır.',
   'provider.enterprise': 'GitHub Enterprise alan adı (github.com için boş bırakın)',
@@ -3719,6 +3724,8 @@ export const tr = {
   'providers.planNone': 'Oturum açılmadı',
   'providers.key': 'API anahtarı',
   'providers.keyNone': 'Kayıtlı anahtar yok',
+  'providers.openaiPlanNote':
+    'Bu anahtarla yapılan her istek OpenAI hesabınıza ayrıca faturalanır. ChatGPT planınızı kullanmak için botu Codex motoruna geçirin.',
   'providers.keyChange': 'Değiştir',
   'providers.keyAdd': 'Anahtar ekle',
   'providers.keySaved': 'Anahtar kaydedildi.',

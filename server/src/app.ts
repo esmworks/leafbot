@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fastifyCookie from '@fastify/cookie';
@@ -61,6 +62,7 @@ import { atLeast, managesServer } from './services/access';
 import { enforceRule, ruleFor } from './access-rules';
 import { setContentKey } from './db/sealed';
 import { AcpEngine, refusingEngine, type AcpEngineOptions } from './engine/acp';
+import { agentJail, CODEX_HOSTS } from './engine/agent-jail';
 import { ClaudeEngine, engineEnv, FALLBACK_MODELS } from './engine/claude';
 import { FakeEngine } from './engine/fake';
 import { PiEngine } from './engine/pi';
@@ -348,6 +350,14 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     // The sign-in the bot chose for this provider, if it chose one; else the provider's default.
     auth: async (provider, botId) => services.keys.auth(provider, await services.accounts.chosenBy(botId)),
     hasAuth: (provider) => services.keys.hasAuth(provider),
+    // A bot that chose a ChatGPT sign-in, or ran on the default one, is told where its plan went.
+    authProblem: async (provider, botId) => {
+      if (await services.subscriptions.retired(provider, await services.accounts.chosenBy(botId)))
+        return 'engine.planRetired' as const;
+      return (await services.subscriptions.anyRetired(provider))
+        ? ('engine.planRetiredDefault' as const)
+        : null;
+    },
     customModel: (provider, id) => services.keys.customModel(provider, id),
     takesTools: (provider, id) => services.keys.takesTools(provider, id),
     liveWindow: (provider, id, signal) => services.keys.liveWindow(provider, id, signal),
@@ -357,16 +367,66 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     shellReady: () => shellSandbox.status === 'ok',
     shellDir,
   });
-  // Coding agents on the computer, only where the server runs on the owner's own computer.
+  // A Codex bot runs on the ChatGPT plan chosen for it, in that plan's own folder.
+  const codexEnv = async (agent: string, botId: string | null): Promise<Record<string, string>> => {
+    if (agent !== 'codex') return {};
+    const home = botId ? await services.codexAccounts.homeFor(botId) : services.codexAccounts.serverHome();
+    if (!home) return {};
+    mkdirSync(home, { recursive: true, mode: 0o700 });
+    return { CODEX_HOME: home };
+  };
+  // Where Codex bots on a server for others keep their sandbox's settings, home and temporary files.
+  const agentJailDir = join(config.dataDir, 'agent-jail');
+  if (config.codexOnServer) rmSync(agentJailDir, { recursive: true, force: true });
+  // Coding agents on the computer where the server runs on the owner's own computer; on a server
+  // for others, Codex alone when its owner turned it on, and only inside the Bash sandbox, which
+  // keeps it to the bot's folders and its own plan's login, away from the rest of the data folder.
   const acp = config.onUserComputer
     ? new AcpEngine({
         version: '0.13.0',
         added: (id) => services.acpAgents.resolve(id),
         // pi's sessions for bots stay apart from the person's own pi history.
         piSessionDir: join(config.dataDir, 'pi-sessions'),
+        botEnv: codexEnv,
         ...(opts.acpStart && { start: opts.acpStart }),
       })
-    : null;
+    : config.codexOnServer
+      ? new AcpEngine({
+          version: '0.13.0',
+          botEnv: codexEnv,
+          jail: {
+            agents: ['codex'],
+            ready: () => process.platform === 'linux' && shellSandbox.status === 'ok',
+            open: async (_agent, command, sandbox, env, onReach, botId) => {
+              // A folder of the bot's own, holding a copy of its plan's login: never the plan's
+              // folder itself, which other bots run from (see `botHome`).
+              const own = env.CODEX_HOME ? await services.codexAccounts.botHome(botId, env.CODEX_HOME) : null;
+              const jail = await agentJail(command, {
+                dir: agentJailDir,
+                hidden: [homedir(), config.dataDir, process.env.CLAUDE_CONFIG_DIR].filter(
+                  (d): d is string => !!d,
+                ),
+                sandbox,
+                // Codex's program, where the app installs it; one installed elsewhere is not hidden.
+                read: [join(config.dataDir, 'agent-tools')],
+                write: own ? [own.home] : [],
+                env: own ? { ...env, CODEX_HOME: own.home } : env,
+                service: CODEX_HOSTS,
+                onReach,
+              });
+              if (!own) return jail;
+              return {
+                ...jail,
+                close: () => {
+                  jail.close();
+                  void own.done().catch(() => {});
+                },
+              };
+            },
+          },
+          ...(opts.acpStart && { start: opts.acpStart }),
+        })
+      : null;
   const engineFor = (bot: Bot): Engine =>
     opts.engine ??
     fake ??
@@ -1268,6 +1328,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       await services.reactions.stop();
       services.push.stop();
       services.subscriptions.stop();
+      services.codexAccounts.stop();
       claudeSignIn.stop();
       await services.turns.shutdown();
       await services.memoryReview.shutdown();

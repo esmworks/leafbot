@@ -70,6 +70,11 @@ export interface Config {
    */
   onUserComputer: boolean;
   /**
+   * Codex bots on a server that runs for others (`LEAFBOT_CODEX_ON_SERVER=1`), each run inside the
+   * Bash sandbox. Off unless set, so a server takes it on only when its owner chooses to.
+   */
+  codexOnServer: boolean;
+  /**
    * The macOS helper that moves the mouse and types on this computer for a bot the person allowed
    * to use it; the desktop app passes its path. Null where there is none (another system, or a
    * server that does not run on the person's own computer).
@@ -238,6 +243,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     routineTickMs: 30_000,
     routinesEnabled: true,
     onUserComputer: env.LEAFBOT_ON_USER_COMPUTER === '1',
+    codexOnServer: env.LEAFBOT_ON_USER_COMPUTER !== '1' && env.LEAFBOT_CODEX_ON_SERVER === '1',
     personComputer:
       env.LEAFBOT_ON_USER_COMPUTER === '1' &&
       (process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux') &&

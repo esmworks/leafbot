@@ -11,6 +11,7 @@ import { homedir } from 'node:os';
 import { readFile, rm } from 'node:fs/promises';
 import type { BackupService } from './services/backup';
 import type { ClaudeSignInService } from './services/claude-sign-in';
+import { CODEX } from './services/codex-accounts';
 import { noteAddress, type MemoryReach } from './services/memory';
 import type { SkillReach } from './services/skills';
 import { MAX_AUDIO_BYTES, type TranscribeService } from './services/transcribe';
@@ -770,9 +771,14 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const id = IdParams.parse(req.params).id;
     const row = await s.accounts.get(id);
     if (!row) throw new HttpError(404, 'error.accountNotFound');
-    // A plan has no fallback to land on: another account is made the default first.
-    await s.accounts.remove(id, row.provider !== 'claude');
+    // A plan has no fallback to land on: another account is made the default first. Claude and
+    // Codex fall back on the server's own login; a retired plan sign-in is not used either way.
+    await s.accounts.remove(
+      id,
+      row.provider !== 'claude' && row.provider !== CODEX && s.subscriptions.offers(row.provider),
+    );
     if (row.provider === 'claude' && row.isDefault) await d.claude.defaultChanged();
+    if (row.provider === CODEX) await s.codexAccounts.removed(id);
     return { ok: true };
   });
   // Signing in to Claude with the person's own account; the app follows the sign-in it starts.
@@ -867,11 +873,17 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       z.object({ model: z.string().trim().min(1).max(200) }).parse(req.body).model,
     ),
   );
-  // Signing in with the person's own plan (ChatGPT, Copilot); the app follows the sign-in it starts.
-  app.post('/api/providers/:id/sign-in', async (req) =>
-    s.subscriptions.start(ProviderParams.parse(req.params).id, ProviderSignInStart.parse(req.body ?? {})),
-  );
-  app.get('/api/sign-ins/:id', async (req) => s.subscriptions.status(IdParams.parse(req.params).id));
+  // Signing in with the person's own plan (Copilot, and ChatGPT for Codex); the app follows the
+  // sign-in it starts.
+  app.post('/api/providers/:id/sign-in', async (req) => {
+    const id = ProviderParams.parse(req.params).id;
+    const body = ProviderSignInStart.parse(req.body ?? {});
+    return id === CODEX ? s.codexAccounts.start(body) : s.subscriptions.start(id, body);
+  });
+  app.get('/api/sign-ins/:id', async (req) => {
+    const id = IdParams.parse(req.params).id;
+    return s.codexAccounts.owns(id) ? s.codexAccounts.status(id) : s.subscriptions.status(id);
+  });
   app.post('/api/sign-ins/:id/paste', async (req) =>
     s.subscriptions.paste(
       IdParams.parse(req.params).id,
@@ -879,7 +891,9 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     ),
   );
   app.delete('/api/sign-ins/:id', async (req) => {
-    s.subscriptions.cancel(IdParams.parse(req.params).id);
+    const id = IdParams.parse(req.params).id;
+    if (s.codexAccounts.owns(id)) s.codexAccounts.cancel(id);
+    else s.subscriptions.cancel(id);
     return { ok: true };
   });
   app.delete('/api/providers/:id/sign-in', async (req) => {
@@ -942,7 +956,11 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   const checkAgent = async (req: FastifyRequest, engine: string | undefined, model: string | undefined) => {
     if (engine !== 'acp') return;
     if (me(req).role !== 'owner') throw new HttpError(403, 'error.ownerOnly');
-    if (!s.ctx.config.onUserComputer) throw new HttpError(400, 'engine.acpOff');
+    if (!s.ctx.config.onUserComputer) {
+      // A server for others runs Codex alone, when its owner turned it on (see `codexOnServer`).
+      if (model === CODEX && s.ctx.config.codexOnServer) return;
+      throw new HttpError(400, 'engine.acpOff');
+    }
     if (!ACP_AGENTS.some((a) => a.id === model) && !(model && (await s.acpAgents.has(model))))
       throw new HttpError(400, 'engine.acpUnknown', { agent: model || '-' });
   };
@@ -981,10 +999,15 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
         ? 'claude'
         : bot.engine === 'pi' && bot.model.includes('/')
           ? bot.model.slice(0, bot.model.indexOf('/'))
-          : null;
-    if (bot.engine === 'acp' || (provider && provider !== row.provider)) {
+          : bot.engine === 'acp' && bot.model === 'codex'
+            ? CODEX
+            : null;
+    // Of the coding agents only Codex runs on an account of the server's: a ChatGPT plan.
+    if ((bot.engine === 'acp' && provider !== CODEX) || (provider && provider !== row.provider)) {
       throw new HttpError(400, 'error.accountBot');
     }
+    // A plan sign-in this server no longer makes is not chosen anew.
+    if (!s.subscriptions.offers(row.provider)) throw new HttpError(400, 'error.accountBot');
   };
   // A bot linked to a document reads it right away, so its text waits for the person at once.
   app.post('/api/bots', async (req) => {
@@ -1066,6 +1089,12 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       const engine = patch.engine ?? before.engine;
       if (engine === 'acp' && (engine !== before.engine || (patch.model ?? before.model) !== before.model))
         await checkAgent(req, engine, patch.model ?? before.model);
+    }
+    // A bot stopped on a retired ChatGPT sign-in is set going again by choosing its model anew: it
+    // then runs on the provider's key, which the person chose by doing so.
+    if (patch.model !== undefined && patch.model !== before.model && patch.account === undefined) {
+      const was = before.model.includes('/') ? before.model.slice(0, before.model.indexOf('/')) : '';
+      if (await s.subscriptions.retired(was, before.account)) patch.account = null;
     }
     const bot = await s.bots.update(id, patch);
     if (moved) await placeChanged();
@@ -2063,7 +2092,11 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   // Whether bots can use the person's own Mac, and opening macOS's prompts for its two permissions.
   // The coding agents a bot may run on, and which are installed; none where the server is elsewhere.
   const acpAgentStates = async (): Promise<AcpAgentState[]> => {
-    if (!s.ctx.config.onUserComputer) return [];
+    if (!s.ctx.config.onUserComputer) {
+      if (!s.ctx.config.codexOnServer) return [];
+      const codex = ACP_AGENTS.find((a) => a.id === CODEX)!;
+      return [{ id: codex.id, name: codex.name, installed: !!(await s.agentTools.where(CODEX)) }];
+    }
     const path = await shellPath();
     const added = new Map((await s.acpAgents.added()).map((a) => [a.id, a]));
     const hidden = new Set(await s.agentTools.hidden());
@@ -2095,6 +2128,12 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   // The registry's coding agents that run here, and adding, updating and removing them.
   const registryOn = () => {
     if (!s.ctx.config.onUserComputer) throw new HttpError(400, 'engine.acpOff');
+  };
+  /** A built-in agent's own tool: every one on the owner's computer, Codex alone on a server that runs it. */
+  const toolOn = (id: string) => {
+    if (s.ctx.config.onUserComputer) return;
+    if (id === CODEX && s.ctx.config.codexOnServer) return;
+    throw new HttpError(400, 'engine.acpOff');
   };
   const builtInAgent = (id: string) => ACP_AGENTS.some((a) => a.id === id);
   const AgentParams = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/) });
@@ -2159,8 +2198,8 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   // The models an installed agent offers; reading them starts its tool once and is kept a while.
   app.get('/api/acp-agents/:id/models', async (req): Promise<AcpAgentModels> => {
-    registryOn();
     const { id } = AgentParams.parse(req.params);
+    toolOn(id);
     const refresh = z.object({ refresh: z.literal('1').optional() }).parse(req.query).refresh === '1';
     // An id that is no agent, or one whose tool is not there, answers as an agent that did not start.
     if (!d.acpModels) throw new HttpError(404, 'error.notFound');
@@ -2169,15 +2208,15 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   // A built-in agent's tool as installed here: its version, a newer one, and whether the person is
   // signed in; null when it is not installed.
   app.get('/api/acp-agents/:id/tool', async (req): Promise<AcpAgentTool | null> => {
-    registryOn();
     const { id } = AgentParams.parse(req.params);
+    toolOn(id);
     if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
     return s.agentTools.state(id);
   });
   // Updates a built-in agent's tool with its own update command, in the background.
   app.post('/api/acp-agents/:id/update', async (req, reply) => {
-    registryOn();
     const { id } = AgentParams.parse(req.params);
+    toolOn(id);
     if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
     await s.agentTools.update(id);
     reply.code(202);
@@ -2186,35 +2225,37 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   // Starts signing in to a tool: Codex in the browser (on this computer) or with a code (from
   // another device); the others in a terminal with their sign-in command.
   app.post('/api/acp-agents/:id/sign-in', async (req): Promise<AcpAgentSignIn> => {
-    registryOn();
     const { id } = AgentParams.parse(req.params);
+    toolOn(id);
     if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
     const local = !tunnelIdentity(req.raw.socket) && isLocalRequest(req.headers, req.ip, d.config);
     return s.agentTools.signIn(id, { local });
   });
   app.delete('/api/acp-agents/:id/sign-in', async (req) => {
-    registryOn();
     const { id } = AgentParams.parse(req.params);
+    toolOn(id);
     if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
     s.agentTools.cancelSignIn(id);
     return { ok: true };
   });
   app.post('/api/acp-agents/:id/sign-out', async (req) => {
-    registryOn();
     const { id } = AgentParams.parse(req.params);
+    toolOn(id);
     if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
     await s.agentTools.signOut(id);
     return { ok: true };
   });
   // Every built-in agent, installed or not, for the settings.
   app.get('/api/agent-tools', async (): Promise<AcpAgentToolEntry[]> => {
+    if (!s.ctx.config.onUserComputer && s.ctx.config.codexOnServer)
+      return (await s.agentTools.entries()).filter((e) => e.id === CODEX);
     registryOn();
     return s.agentTools.entries();
   });
   // Installs a built-in agent's tool into the app's own folder, in the background.
   app.post('/api/acp-agents/:id/install', async (req, reply) => {
-    registryOn();
     const { id } = AgentParams.parse(req.params);
+    toolOn(id);
     if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
     await s.agentTools.install(id);
     reply.code(202);
@@ -2222,15 +2263,15 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   // Looks for a newer version of a tool now.
   app.post('/api/acp-agents/:id/check', async (req): Promise<AcpAgentTool | null> => {
-    registryOn();
     const { id } = AgentParams.parse(req.params);
+    toolOn(id);
     if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
     return s.agentTools.check(id);
   });
   // Keeps one of an agent's models out of the model menu, or shows it again.
   app.put('/api/acp-agents/:id/hidden-models', async (req) => {
-    registryOn();
     const { id } = AgentParams.parse(req.params);
+    toolOn(id);
     if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
     const { model, hidden } = z
       .object({ model: z.string().min(1).max(200), hidden: z.boolean() })
@@ -2239,8 +2280,8 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   // Hides a built-in agent from what bots may pick, or offers it again.
   app.put('/api/acp-agents/:id/hidden', async (req) => {
-    registryOn();
     const { id } = AgentParams.parse(req.params);
+    toolOn(id);
     if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
     await s.agentTools.setHidden(id, z.object({ hidden: z.boolean() }).parse(req.body).hidden);
     return { ok: true };
