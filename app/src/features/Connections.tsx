@@ -4,6 +4,7 @@ import {
   CONNECTION_CATALOG,
   addressKey,
   catalogEntry,
+  catalogAbout,
   catalogLogo,
   formHeaders,
   headerNameAllowed,
@@ -12,6 +13,7 @@ import {
   searchCatalog,
   sharesApp,
   type Bot,
+  type CatalogAbout,
   type CatalogCategory,
   type CatalogGroup,
   type CatalogEntry,
@@ -22,6 +24,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  ArrowRight,
   ChevronRight,
   Copy,
   ExternalLink,
@@ -29,6 +32,7 @@ import {
   LogIn,
   LogOut,
   Mail,
+  MessageSquare,
   Pencil,
   Plug,
   Plus,
@@ -49,6 +53,7 @@ import { api } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
 import { useBots, useConnections, useManagesServer } from '@/lib/queries';
 import { MailForm, MailSettingsPanel } from './MailAccount';
+import { askBot } from './RoutineHealth';
 import { TeamChoice } from './VaultTab';
 import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
@@ -56,7 +61,8 @@ import { cn } from '@/lib/utils';
 type Filter = 'all' | 'connected' | CatalogGroup;
 type View =
   | { kind: 'browse' }
-  | { kind: 'setup'; entry: CatalogEntry | null; sibling?: Connection }
+  | { kind: 'setup'; entry: CatalogEntry | null; sibling?: Connection; from?: CatalogEntry }
+  | { kind: 'service'; entry: CatalogEntry }
   | { kind: 'mail' }
   | { kind: 'connection'; id: string; signInUrl?: string };
 
@@ -169,25 +175,44 @@ export function ConnectionsView() {
   const t = useT();
   const apps = useUi((s) => s.apps);
   const openApps = useUi((s) => s.openApps);
+  const { data: connections = [] } = useConnections();
   const [chosen, setView] = useState<View>({ kind: 'browse' });
-  // Opened on one connection (a card in the chat asked to sign in to it) until the person moves on.
+  // Opened on one connection (a card in the chat asked to sign in to it), or on one service of the
+  // catalog (a card suggested it), until the person moves on. A suggested service already connected
+  // opens its connection.
+  const asked = catalogEntry(apps?.catalogId);
+  const askedAccount = asked && connections.find((c) => addressKey(c.url) === addressKey(asked.url));
   const view: View =
-    chosen.kind === 'browse' && apps?.connectionId ? { kind: 'connection', id: apps.connectionId } : chosen;
+    chosen.kind !== 'browse'
+      ? chosen
+      : apps?.connectionId
+        ? { kind: 'connection', id: apps.connectionId }
+        : askedAccount
+          ? { kind: 'connection', id: askedAccount.id }
+          : asked
+            ? { kind: 'service', entry: asked }
+            : chosen;
   const back = () => {
-    if (apps?.connectionId) openApps({ botId: apps.botId, tab: 'connections', fromApps: apps.fromApps });
+    if (apps?.connectionId || apps?.catalogId)
+      openApps({ botId: apps.botId, tab: 'connections', fromApps: apps.fromApps });
     setView({ kind: 'browse' });
   };
   return (
     <>
-      {view.kind === 'browse' && (
-        <Browse onView={setView} initialQuery={catalogEntry(apps?.catalogId)?.name ?? ''} />
-      )}
+      {view.kind === 'browse' && <Browse onView={setView} />}
+      {view.kind === 'service' && <ServicePage entry={view.entry} onBack={back} onView={setView} />}
       {view.kind === 'setup' && (
         <Setup
           entry={view.entry}
           sibling={view.sibling}
           onBack={() =>
-            setView(view.sibling ? { kind: 'connection', id: view.sibling.id } : { kind: 'browse' })
+            setView(
+              view.sibling
+                ? { kind: 'connection', id: view.sibling.id }
+                : view.from
+                  ? { kind: 'service', entry: view.from }
+                  : { kind: 'browse' },
+            )
           }
           onDone={(id, signInUrl) => setView({ kind: 'connection', id, signInUrl })}
         />
@@ -222,14 +247,14 @@ export function ConnectionsView() {
   );
 }
 
-function Browse({ onView, initialQuery = '' }: { onView(v: View): void; initialQuery?: string }) {
-  const t = useT();
+/**
+ * Connects a catalog service: one already added opens its connection; one that needs a token, or an
+ * app registered with the service, opens the form first, which goes back to `from` when given; any
+ * other is added and its sign-in opened.
+ */
+function useConnectEntry(onView: (v: View) => void) {
   const { data: connections = [] } = useConnections();
-  const [query, setQuery] = useState(initialQuery);
-  const [filter, setFilter] = useState<Filter>('all');
   const qc = useQueryClient();
-  const label = (c: CatalogCategory) => t(`apps.category.${c}`);
-
   // A catalog service already added opens its connection instead of adding it again.
   const byAddress = useMemo(() => {
     const m = new Map<string, Connection[]>();
@@ -237,7 +262,6 @@ function Browse({ onView, initialQuery = '' }: { onView(v: View): void; initialQ
     return m;
   }, [connections]);
   const accountsOf = (e: CatalogEntry) => byAddress.get(addressKey(e.url)) ?? [];
-  const existing = (e: CatalogEntry) => accountsOf(e)[0];
 
   // A connection of the same provider whose registered app this service can sign in with.
   const lenderOf = (e: CatalogEntry) =>
@@ -268,15 +292,25 @@ function Browse({ onView, initialQuery = '' }: { onView(v: View): void; initialQ
     onError: (e) => toast.error((e as Error).message),
   });
 
-  const start = (entry: CatalogEntry) => {
-    const c = existing(entry);
+  const start = (entry: CatalogEntry, from?: CatalogEntry) => {
+    const c = accountsOf(entry)[0];
     if (c) return onView({ kind: 'connection', id: c.id });
     // A token, or an app registered with the service, is asked for first, unless another service
     // of the same provider already has the app: then only the sign-in opens.
     const lender = lenderOf(entry);
-    if (entry.auth === 'token' || (entry.client && !lender)) return onView({ kind: 'setup', entry });
+    if (entry.auth === 'token' || (entry.client && !lender)) return onView({ kind: 'setup', entry, from });
     connect.mutate({ entry, lender });
   };
+  return { accountsOf, lenderOf, connect, start };
+}
+
+function Browse({ onView }: { onView(v: View): void }) {
+  const t = useT();
+  const { data: connections = [] } = useConnections();
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const label = (c: CatalogCategory) => t(`apps.category.${c}`);
+  const { accountsOf, connect, start } = useConnectEntry(onView);
 
   const q = query.trim();
   const services = useMemo(() => servicesOf(connections), [connections]);
@@ -414,6 +448,7 @@ function Browse({ onView, initialQuery = '' }: { onView(v: View): void; initialQ
                     action={status ? t('apps.manage') : t('apps.connect')}
                     busy={connect.isPending && connect.variables?.entry.id === e.id}
                     onClick={() => start(e)}
+                    onOpen={() => (all.length ? start(e) : onView({ kind: 'service', entry: e }))}
                   />
                 );
               })}
@@ -428,6 +463,283 @@ function Browse({ onView, initialQuery = '' }: { onView(v: View): void; initialQ
         )}
       </div>
     </>
+  );
+}
+
+/** A scope as the service names it; Google's are long addresses whose last part says what they are. */
+const scopeName = (scope: string) => scope.replace(/^https:\/\/www\.googleapis\.com\/auth\//, '');
+
+/**
+ * A catalog service before it is connected: what connecting asks of the person (a sign-in, a token
+ * made at the service, or an app registered there first), the permissions its sign-in asks for, and
+ * where it runs. Everything said here comes from the catalog, so it holds for this server.
+ */
+function ServicePage({
+  entry,
+  onBack,
+  onView,
+}: {
+  entry: CatalogEntry;
+  onBack(): void;
+  onView(v: View): void;
+}) {
+  const t = useT();
+  const { lenderOf, connect, start } = useConnectEntry(onView);
+  const { about, made } = useServiceAbout(entry);
+  const lender = lenderOf(entry);
+  const host = new URL(entry.url).host;
+  const scopes = entry.scope?.split(/\s+/).filter(Boolean).map(scopeName) ?? [];
+  const busy = connect.isPending && connect.variables?.entry.id === entry.id;
+  const steps: { text: string; link?: { href: string; label: string } }[] =
+    entry.auth === 'none'
+      ? [{ text: t('apps.how.none') }]
+      : entry.auth === 'token'
+        ? [
+            {
+              text: t('apps.how.token', { name: entry.name }),
+              ...(entry.tokenHelp && {
+                link: { href: entry.tokenHelp, label: t('apps.tokenHelp', { name: entry.name }) },
+              }),
+            },
+            { text: t('apps.trustNote') },
+          ]
+        : [
+            lender
+              ? { text: t('apps.how.lender', { name: lender.name }) }
+              : entry.client
+                ? {
+                    text: t('apps.how.client', { name: entry.name }),
+                    link: { href: entry.client.help, label: t('apps.clientWhere') },
+                  }
+                : null,
+            { text: t('apps.how.oauth', { name: entry.name }) },
+            { text: t('apps.trustNote') },
+          ].filter((x): x is { text: string; link?: { href: string; label: string } } => !!x);
+  const copyAddress = async () => {
+    if (await copyText(entry.url)) toast.success(t('apps.copied'));
+  };
+  return (
+    <>
+      <Header onBack={onBack} logo={entry.id} title={entry.name} sub={t(`apps.category.${entry.category}`)} />
+      <div className="scroll-thin relative flex-1 overflow-y-auto px-5 py-6 sm:px-8">
+        <div className="mx-auto max-w-3xl space-y-6">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="me-auto flex items-center gap-2 text-sm font-medium text-muted-foreground">
+              <span className="size-2 rounded-full bg-muted-foreground/40" />
+              {t('apps.notConnected')}
+            </p>
+            <Button className="rounded-full" disabled={busy} onClick={() => start(entry, entry)}>
+              {busy ? <Loader2 className="animate-spin" /> : <Plug />}
+              {entry.auth === 'oauth' && !entry.client ? t('apps.connectSignIn') : t('apps.connect')}
+            </Button>
+          </div>
+
+          {about && <p className="text-[15px] leading-relaxed">{about}</p>}
+
+          <AskExamples entry={entry} />
+
+          <section>
+            <h3 className="mb-2 text-sm font-semibold">{t('apps.how')}</h3>
+            <ol className="divide-y overflow-hidden rounded-2xl border bg-card/40">
+              {steps.map((step, i) => (
+                <li key={step.text} className="flex gap-3 px-4 py-3 text-sm">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-medium">
+                    {i + 1}
+                  </span>
+                  <div className="min-w-0 flex-1 pt-0.5">
+                    <p>{step.text}</p>
+                    {step.link && <HelpLink href={step.link.href}>{step.link.label}</HelpLink>}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          {scopes.length > 0 && (
+            <section>
+              <h3 className="mb-1 text-sm font-semibold">{t('apps.scopes')}</h3>
+              <p className="mb-2 text-xs text-muted-foreground">
+                {t('apps.scopesHint', { name: entry.name })}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {scopes.map((s) => (
+                  <span key={s} className="rounded-lg border bg-card/40 px-2 py-1 font-mono text-xs">
+                    {s}
+                  </span>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section>
+            <h3 className="mb-2 text-sm font-semibold">{t('apps.info')}</h3>
+            <dl className="divide-y overflow-hidden rounded-2xl border bg-card/40 text-sm">
+              <div className="flex gap-4 px-4 py-2.5">
+                <dt className="w-32 shrink-0 text-muted-foreground">{t('apps.info.category')}</dt>
+                <dd>{t(`apps.category.${entry.category}`)}</dd>
+              </div>
+              <MadeByRows made={made} />
+              <div className="flex gap-4 px-4 py-2.5">
+                <dt className="w-32 shrink-0 text-muted-foreground">{t('apps.auth')}</dt>
+                <dd>{t(`apps.auth.${entry.auth}`)}</dd>
+              </div>
+              <div className="flex items-center gap-4 px-4 py-2.5">
+                <dt className="w-32 shrink-0 text-muted-foreground">{t('apps.url')}</dt>
+                <dd className="min-w-0 flex-1 truncate font-mono text-xs" title={entry.url}>
+                  {host}
+                </dd>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 shrink-0 rounded-full"
+                  onClick={() => void copyAddress()}
+                  aria-label={t('apps.copy')}
+                >
+                  <Copy className="size-3.5" />
+                </Button>
+              </div>
+            </dl>
+          </section>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/**
+ * What the catalog says about a service: what it does and things to ask a bot of it, in the
+ * person's language, and who makes it. Each part is there only when the catalog has it.
+ */
+function useServiceAbout(entry: CatalogEntry | undefined) {
+  const t = useT();
+  if (!entry) return { about: null, asks: [] as string[], made: undefined };
+  // A key the catalog lacks comes back as itself.
+  const said = (key: string) => {
+    const text = t(key as MessageKey);
+    return text === key ? null : text;
+  };
+  return {
+    about: said(`apps.about.${entry.id}`),
+    asks: [1, 2, 3].map((n) => said(`apps.ask.${entry.id}.${n}`)).filter((x): x is string => !!x),
+    made: catalogAbout(entry.id),
+  };
+}
+
+/** The site's address as a person reads it: no scheme, no trailing slash. */
+const siteLabel = (site: string) => site.replace(/^https?:\/\//, '').replace(/\/$/, '');
+
+/**
+ * Things to ask a bot of a service. Before it is connected they only show what it is good for;
+ * once connected, one goes into the chat box of a bot that has the connection, for the person to
+ * send.
+ */
+function AskExamples({ entry, connection }: { entry: CatalogEntry; connection?: Connection }) {
+  const t = useT();
+  const { asks } = useServiceAbout(entry);
+  const { data: bots = [] } = useBots();
+  const able = connection
+    ? bots.filter((b) => !b.archivedAt && (connection.allBots || connection.botIds.includes(b.id)))
+    : [];
+  const [picked, setPicked] = useState<string | null>(null);
+  const botId = picked && able.some((b) => b.id === picked) ? picked : (able[0]?.id ?? null);
+  if (!asks.length) return null;
+  const live = !!connection && connection.status === 'connected' && !!botId;
+  return (
+    <section>
+      <div className="mb-1 flex items-center gap-2">
+        <h3 className="min-w-0 flex-1 text-sm font-semibold">{t('apps.asks')}</h3>
+        {live && able.length > 1 && (
+          <Select value={botId!} onValueChange={setPicked}>
+            <SelectTrigger className="h-8 w-auto gap-2 rounded-full text-xs" aria-label={t('apps.asksWhich')}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {able.map((b) => (
+                <SelectItem key={b.id} value={b.id}>
+                  {b.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </div>
+      <p className="mb-2 text-xs text-muted-foreground">
+        {!connection ? t('apps.asksBefore') : live ? t('apps.asksTry') : t('apps.asksNoBot')}
+      </p>
+      <div className="divide-y overflow-hidden rounded-2xl border bg-card/40">
+        {asks.map((ask) =>
+          live ? (
+            <button
+              key={ask}
+              type="button"
+              onClick={() => void askBot(botId!, ask)}
+              className="flex w-full items-center gap-3 px-4 py-3 text-start text-sm transition-colors hover:bg-accent/40"
+            >
+              <MessageSquare className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1">{ask}</span>
+              <ArrowRight className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
+            </button>
+          ) : (
+            <div key={ask} className="flex items-center gap-3 px-4 py-3 text-sm">
+              <MessageSquare className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1">{ask}</span>
+            </div>
+          ),
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Who makes the service and its site, as rows of the details list. */
+function MadeByRows({ made }: { made: CatalogAbout | undefined }) {
+  const t = useT();
+  if (!made) return null;
+  return (
+    <>
+      {made.vendor && (
+        <div className="flex gap-4 px-4 py-2.5">
+          <dt className="w-32 shrink-0 text-muted-foreground">{t('apps.info.vendor')}</dt>
+          <dd>{made.vendor}</dd>
+        </div>
+      )}
+      {made.site && (
+        <div className="flex gap-4 px-4 py-2.5">
+          <dt className="w-32 shrink-0 text-muted-foreground">{t('apps.info.site')}</dt>
+          <dd className="min-w-0">
+            <a
+              href={made.site}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 hover:underline"
+            >
+              {siteLabel(made.site)}
+              <ExternalLink className="size-3" />
+            </a>
+          </dd>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A connected service's description and maker, under its settings. */
+function ServiceAbout({ entry }: { entry: CatalogEntry }) {
+  const t = useT();
+  const { about, made } = useServiceAbout(entry);
+  if (!about && !made) return null;
+  return (
+    <section>
+      <h3 className="mb-2 text-sm font-semibold">{t('apps.aboutTitle')}</h3>
+      <div className="overflow-hidden rounded-2xl border bg-card/40 text-sm">
+        {about && <p className="px-4 py-3 leading-relaxed">{about}</p>}
+        {made && (
+          <dl className={cn('divide-y', about && 'border-t')}>
+            <MadeByRows made={made} />
+          </dl>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -448,6 +760,7 @@ function AppRow({
   action,
   busy,
   onClick,
+  onOpen,
 }: {
   logo: string | null;
   name: string;
@@ -456,9 +769,20 @@ function AppRow({
   action: string;
   busy?: boolean;
   onClick(): void;
+  /** The row itself opens the service's page; its button acts at once. */
+  onOpen?: () => void;
 }) {
   return (
-    <div className="flex items-center gap-3 rounded-2xl px-2 py-2 hover:bg-accent/50">
+    <div
+      role={onOpen ? 'button' : undefined}
+      tabIndex={onOpen ? 0 : undefined}
+      onClick={onOpen}
+      onKeyDown={onOpen && ((e) => e.key === 'Enter' && e.target === e.currentTarget && onOpen())}
+      className={cn(
+        'flex items-center gap-3 rounded-2xl px-2 py-2 hover:bg-accent/50',
+        onOpen && 'cursor-pointer',
+      )}
+    >
       <AppLogo id={logo} name={name} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">{name}</div>
@@ -473,7 +797,16 @@ function AppRow({
           {sub}
         </div>
       </div>
-      <Button size="sm" variant="secondary" className="rounded-full" disabled={busy} onClick={onClick}>
+      <Button
+        size="sm"
+        variant="secondary"
+        className="rounded-full"
+        disabled={busy}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+      >
         {busy && <Loader2 className="animate-spin" />}
         {action}
       </Button>
@@ -1051,6 +1384,8 @@ function Detail({
           </p>
         )}
 
+        {entry && c.status === 'connected' && <AskExamples entry={entry} connection={c} />}
+
         {mailAccount && <MailSettingsPanel connection={c} />}
         {c.auth === 'token' && !mailAccount && (
           <form
@@ -1085,6 +1420,7 @@ function Detail({
         <BotAccess connection={c} bots={live} />
         {!mailAccount && <AppViews connection={c} />}
         <Tools connection={c} />
+        {entry && <ServiceAbout entry={entry} />}
       </div>
     </>
   );

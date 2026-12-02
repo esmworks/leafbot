@@ -19,6 +19,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
+  Briefcase,
   Calendar,
   Check,
   ChevronLeft,
@@ -41,6 +42,7 @@ import {
   Table2,
   Trash2,
   Users,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -55,8 +57,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
-import { useLocale, useT } from '@/i18n';
+import { useLocale, useT, type MessageKey } from '@/i18n';
 import { api } from '@/lib/api';
+import { copyText } from '@/lib/clipboard';
 import { useFormat } from '@/lib/format';
 import { newBotEngine } from '@/lib/new-bot';
 import { useBots, useConnections, useSettings, useSkills } from '@/lib/queries';
@@ -79,6 +82,7 @@ const useStarterCatalog = () =>
 
 /** Each catalog group's mark: an icon on a tinted tile. */
 const GROUP_LOOK: Record<StarterSkillGroup, { icon: LucideIcon; tint: string }> = {
+  team: { icon: Workflow, tint: 'bg-fuchsia-500/15 text-fuchsia-600 dark:text-fuchsia-300' },
   research: { icon: Search, tint: 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-300' },
   writing: { icon: PenLine, tint: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300' },
   data: { icon: Table2, tint: 'bg-teal-500/15 text-teal-600 dark:text-teal-300' },
@@ -86,6 +90,7 @@ const GROUP_LOOK: Record<StarterSkillGroup, { icon: LucideIcon; tint: string }> 
   code: { icon: Code2, tint: 'bg-slate-500/15 text-slate-600 dark:text-slate-300' },
   learning: { icon: GraduationCap, tint: 'bg-amber-500/15 text-amber-600 dark:text-amber-300' },
   customers: { icon: Users, tint: 'bg-rose-500/15 text-rose-600 dark:text-rose-300' },
+  company: { icon: Briefcase, tint: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' },
   everyday: { icon: Globe, tint: 'bg-violet-500/15 text-violet-600 dark:text-violet-300' },
 };
 const SKILL_GROUP = new Map<string, StarterSkillGroup>(
@@ -219,8 +224,12 @@ function useHave() {
   const { data: bots = [] } = useBots();
   const t = useT();
   return (id: StarterId) => {
-    const name = starterBot(id, t).name.trim().toLocaleLowerCase();
-    return bots.find((b) => b.name.trim().toLocaleLowerCase() === name);
+    // A bot made before the ready-made one was renamed still has the name it had then.
+    const former = `starter.${id}.formerName`;
+    const names = [starterBot(id, t).name, t(former as MessageKey)]
+      .filter((n) => n !== former)
+      .map((n) => n.trim().toLocaleLowerCase());
+    return bots.find((b) => names.includes(b.name.trim().toLocaleLowerCase()));
   };
 }
 
@@ -383,6 +392,7 @@ function StarterBotPage({ id, onBack }: { id: StarterId; onBack(): void }) {
         instructions: s.instructions,
         avatar: s.avatar,
         color: s.color,
+        isManager: s.isManager,
         starter: id,
       },
     });
@@ -409,6 +419,13 @@ function StarterBotPage({ id, onBack }: { id: StarterId; onBack(): void }) {
               <StarterAction id={id} size="default" />
             </div>
           </div>
+
+          {s.isManager && (
+            <div className="flex gap-3 rounded-2xl border bg-card/40 px-4 py-3 text-sm">
+              <ShieldAlert className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+              <p>{t('discover.managerNote')}</p>
+            </div>
+          )}
 
           {nothing && <p className="text-sm text-muted-foreground">{t('discover.detail.nothing')}</p>}
 
@@ -851,11 +868,7 @@ function SkillPage({ name, id, back, onBack }: { name: string; id?: string; back
     onError: (e) => toast.error((e as Error).message),
   });
   const tryWith = (botId: string) => void askBot(botId, t('skills.tryPrompt', { title, name: skillName }));
-  const copy = () =>
-    void navigator.clipboard.writeText(fileText).then(
-      () => toast.success(t('skills.copied')),
-      (e: Error) => toast.error(e.message),
-    );
+  const copy = () => void copyText(fileText).then((ok) => ok && toast.success(t('skills.copied')));
   const download = () => {
     const url = URL.createObjectURL(new Blob([fileText], { type: 'text/markdown' }));
     const a = document.createElement('a');
