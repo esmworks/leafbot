@@ -5600,9 +5600,9 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'tool.call_stop':
     'Stop listening to the call and get its whole transcript. To leave the call, also press the leave button on the page.',
   'tool.speech_voices':
-    "List the voices replies can be read aloud in, and the person's current reading settings (voice, speed, language). For a request like \"a deeper voice\", call this first and pick a fitting voice, then set it with speech_set.",
+    'List the voices replies can be read aloud in, and the person\'s current reading settings (voice, speed, language). For a request like "a deeper voice", call this first and pick a fitting voice, then set it with speech_set.',
   'tool.speech_set':
-    "Change how replies are read aloud to the person: the voice (an id or name from speech_voices; \"default\" goes back to the server's voice), the speed (speed: 0.5–2) or the language (language: tr, en… or \"auto\": the language of the reply). For \"read slower\" give a factor in speed_by (such as 0.8). This is only this person's own setting, not the server's; the app follows at once.",
+    'Change how replies are read aloud to the person: the voice (an id or name from speech_voices; "default" goes back to the server\'s voice), the speed (speed: 0.5–2) or the language (language: tr, en… or "auto": the language of the reply). For "read slower" give a factor in speed_by (such as 0.8). This is only this person\'s own setting, not the server\'s; the app follows at once.',
   'speech.none':
     "The server has no speech service; replies are read with the device's own voice. Speed and language still change.",
   'speech.current': 'Current reading settings: voice {voice}, speed {rate}×, language {language}.',
