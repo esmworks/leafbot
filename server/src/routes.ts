@@ -4227,15 +4227,22 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     return { ok: true };
   });
   // What a bot's page asks through `window.leafbot` (its own data, the bot's tables, connected
-  // apps), as the person viewing it: only for a page they may open, of a bot they may talk with.
+  // apps, a message to its bot), as the person viewing it: only for a page they may open, of a bot
+  // they may talk with.
   const callPage = pageCalls(s, (line) => app.log.info(line));
-  const pageCall = async (req: FastifyRequest, botId: string, path: string, body: Omit<PageCall, 'path'>) => {
+  const pageCall = async (
+    req: FastifyRequest,
+    botId: string,
+    path: string,
+    body: Omit<PageCall, 'path'>,
+    name?: string,
+  ) => {
     const { full } = await libraryFile(botId, path, me(req));
     if (!isPageFile(full)) throw new HttpError(404, 'error.notFound');
     const level = await s.access.level(me(req), botId);
     if (!atLeast(level, 'chat')) throw new HttpError(404, 'error.notFound');
     return {
-      result: (await callPage({ userId: me(req).userId, level }, { botId, path, full }, body)) ?? null,
+      result: (await callPage({ userId: me(req).userId, level }, { botId, path, full, name }, body)) ?? null,
     };
   };
   app.post('/api/bots/:id/library/page-call', async (req) => {
@@ -4244,7 +4251,9 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   app.post('/api/page-apps/:id/call', async (req) => {
     const found = await ownApp(req);
-    return pageCall(req, found.botId, found.path, PageCall.omit({ path: true }).parse(req.body));
+    // A saved app writes to the conversation it was saved from, whatever its page says.
+    const body = { ...PageCall.omit({ path: true }).parse(req.body), threadId: found.threadId ?? undefined };
+    return pageCall(req, found.botId, found.path, body, found.name);
   });
   // The app's page, filling its view: sandboxed like the page in the conversation.
   app.get('/api/page-apps/:id/page', async (req, reply) => {

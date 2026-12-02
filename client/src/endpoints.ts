@@ -1098,12 +1098,21 @@ export function endpoints(send: Transport, base = '') {
       http.patch<PageApp>(`/api/page-apps/${encodeURIComponent(id)}`, { name }),
     removePageApp: (id: string) => http.del<{ ok: true }>(`/api/page-apps/${encodeURIComponent(id)}`),
     /** A call a bot's page makes through `window.leafbot`, as the person viewing it. */
-    pageCall: (botId: string, path: string, method: string, params: object, confirmed?: boolean) =>
+    pageCall: (
+      botId: string,
+      path: string,
+      method: string,
+      params: object,
+      confirmed?: boolean,
+      /** The conversation the page is shown in, where a message to its bot goes. */
+      threadId?: string,
+    ) =>
       http.post<{ result: unknown }>(`/api/bots/${botId}/library/page-call`, {
         path,
         method,
         params,
         ...(confirmed && { confirmed }),
+        ...(threadId && { threadId }),
       }),
     /** The same, from a saved app's own view. */
     pageAppCall: (id: string, method: string, params: object, confirmed?: boolean) =>

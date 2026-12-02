@@ -45,7 +45,7 @@ export function BotPage({
   const tunnel = useTransport((s) => s.tunnel);
   const theme = useAppTheme();
   // The page's own data, the bot's tables and connected apps, through `window.leafbot`.
-  const onRequest = usePageBridge({ kind: 'page', botId, path }, title || name);
+  const onRequest = usePageBridge({ kind: 'page', botId, path, threadId }, title || name);
   const find = usePageFind();
   const { track, stale, reload, reloads } = usePageVersion(botId, path);
   const link = 'flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground';

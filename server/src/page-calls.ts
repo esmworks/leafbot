@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { RowValues, type BotLevel, type BotTable, type TableRow } from '@leafbot/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -26,6 +27,13 @@ const MAX_VALUE_BYTES = 256 * 1024;
 const MAX_ARGS_BYTES = 64 * 1024;
 /** Calls to connected apps per person per minute, across their pages. */
 const CONNECTOR_CALLS_PER_MINUTE = 30;
+/** What a page writes to its bot, at most. */
+const MAX_TELL_CHARS = 4000;
+/**
+ * Messages to bots per person per minute, across their pages: each one starts a turn, so a page
+ * that sends on every render must not run the bot over and over.
+ */
+const TELLS_PER_MINUTE = 6;
 
 export const PageCall = z.object({
   path: z.string().min(1).max(2000),
@@ -33,6 +41,8 @@ export const PageCall = z.object({
   params: z.record(z.string(), z.unknown()).default({}),
   /** The person said yes in the app to this call, which changes something. */
   confirmed: z.boolean().optional(),
+  /** The conversation the page was shown in, where a message to its bot goes. */
+  threadId: z.string().min(1).max(100).optional(),
 });
 export type PageCall = z.infer<typeof PageCall>;
 
@@ -43,6 +53,8 @@ export interface PageRef {
   path: string;
   /** The page file on disk, for what it declares. */
   full: string;
+  /** What the person knows the page by: a saved app's name, else its file's. */
+  name?: string;
 }
 
 /** What the page gets back from a connected app: its text, its structured answer, whether it failed. */
@@ -55,12 +67,13 @@ function answer(result: CallToolResult) {
 }
 
 const recent = new Map<string, number[]>();
-function rateLimit(userId: string) {
+const recentTells = new Map<string, number[]>();
+function rateLimit(userId: string, seen = recent, most = CONNECTOR_CALLS_PER_MINUTE) {
   const now = Date.now();
-  const kept = (recent.get(userId) ?? []).filter((at) => now - at < 60_000);
-  if (kept.length >= CONNECTOR_CALLS_PER_MINUTE) throw new HttpError(429, 'error.pageCallRate');
+  const kept = (seen.get(userId) ?? []).filter((at) => now - at < 60_000);
+  if (kept.length >= most) throw new HttpError(429, 'error.pageCallRate');
   kept.push(now);
-  recent.set(userId, kept);
+  seen.set(userId, kept);
 }
 
 export function pageCalls(s: Services, log: (line: string) => void = () => {}) {
@@ -89,6 +102,16 @@ export function pageCalls(s: Services, log: (line: string) => void = () => {}) {
     return hits[0]!;
   }
   const rowOut = (r: TableRow) => ({ id: r.id, ...r.values });
+
+  /**
+   * Where a page's message to its bot goes: the person's own conversation it was shown in or saved
+   * from, else their main conversation with the bot. Never someone else's, nor a team's.
+   */
+  async function tellThread(userId: string, botId: string, hint: string | undefined): Promise<string> {
+    const row = hint ? await s.threads.row(hint).catch(() => null) : null;
+    if (row && row.botId === botId && row.kind === 'user' && row.userId === userId) return row.id;
+    return (await s.threads.main(botId, userId)).id;
+  }
 
   return async function call(
     who: { userId: string; level: BotLevel },
@@ -210,6 +233,26 @@ export function pageCalls(s: Services, log: (line: string) => void = () => {}) {
           log(`page connector call: bot ${page.botId} tool ${tool} refused (${(err as Error).message})`);
           throw err;
         }
+      }
+      case 'bot.tell': {
+        // The person's own words once they said yes in the app, which shows them first: a page is
+        // the bot's script and may carry what a connected app or a table held.
+        if (body.confirmed !== true) throw new HttpError(403, 'error.pageCallConfirm');
+        const text = z.string().trim().min(1).max(MAX_TELL_CHARS).parse(p.text);
+        rateLimit(who.userId, recentTells, TELLS_PER_MINUTE);
+        const threadId = await tellThread(who.userId, page.botId, body.threadId);
+        const name = page.name || basename(page.path);
+        const t = await s.settings.translator();
+        const { message } = await s.inbox.send(threadId, {
+          text,
+          userId: who.userId,
+          // Words a page sends neither stop the bot nor answer a card it waits on: they wait their turn.
+          answers: false,
+          props: { fromPage: { name, path: page.path } },
+          forBot: t('inbox.fromPage', { name }),
+        });
+        log(`page told its bot: bot ${page.botId} thread ${threadId}`);
+        return { threadId, messageId: message.id };
       }
       default:
         throw new HttpError(400, 'error.pageMethod');

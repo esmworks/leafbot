@@ -8,6 +8,7 @@ import type { AppTool } from '../engine/types';
 import type { T } from '../i18n';
 import type { Services } from '../services';
 import { safeFileName } from '../uploads';
+import { truncate } from '../util';
 import { workspacePaths } from '../workspace';
 import type { Define } from './index';
 import {
@@ -397,6 +398,76 @@ export function saveAppTool(opts: {
       return t(before ? 'tool.appAlreadySaved' : 'tool.appSaved', { name: app.name });
     },
     'internal',
+  );
+}
+
+/** What page_data shows of one value, and of all of a page's values together, at most. */
+const PAGE_VALUE_CHARS = 4000;
+const PAGE_ONE_VALUE_CHARS = 100_000;
+const PAGE_DATA_CHARS = 40_000;
+
+/**
+ * `page_data`: what the person keeps in the bot's pages and saved apps (`useStored`,
+ * `state.set`). A page keeps it apart from the bot's tables, so without this the bot could not see
+ * a payment the person entered in a tracker it made for them. Only the person's own, for this
+ * bot's pages; the values were written by page script and may carry what a connected app or a
+ * table held, so they are read as stored outside text.
+ */
+export function pageDataTool(opts: {
+  def: Define;
+  services: Services;
+  bot: Bot;
+  person: string;
+  t: T;
+}): AppTool {
+  const { def, services, bot, person, t } = opts;
+  return def(
+    'page_data',
+    { path: z.string().max(2000).optional(), key: z.string().max(200).optional() },
+    async ({ path, key }) => {
+      const pages = await services.pageApps.storedPages(person, bot.id);
+      if (!pages.length) return t('tool.pageDataNone');
+      const apps = new Map(
+        (await services.pageApps.list(person)).filter((a) => a.botId === bot.id).map((a) => [a.path, a.name]),
+      );
+      if (!path) {
+        const lines = pages.map(
+          (p) =>
+            `- ${apps.has(p.path) ? `${apps.get(p.path)} — ` : ''}${p.path}: ${t('tool.pageDataKeys', {
+              keys: p.keys,
+              kb: Math.max(1, Math.round(p.bytes / 1024)),
+              at: p.updatedAt.toISOString(),
+            })}`,
+        );
+        return `${t('tool.pageDataPages')}\n${lines.join('\n')}`;
+      }
+      // As listed, or as the bot knows the page: its path in the folder, or a saved app's name.
+      const want = path.trim().replace(/^\.?\/+/, '');
+      const hits = pages.filter(
+        (p) => p.path === want || p.path.endsWith(`/${want}`) || apps.get(p.path) === path.trim(),
+      );
+      if (hits.length !== 1) return t('tool.pageDataNoPage', { path });
+      const page = hits[0]!.path;
+      const values = await services.pageApps.stored(person, bot.id, page);
+      if (key !== undefined) {
+        const one = values.find((v) => v.key === key);
+        if (!one) return t('tool.pageDataNoKey', { key, keys: values.map((v) => v.key).join(', ') });
+        return truncate(JSON.stringify(one.value, null, 2), PAGE_ONE_VALUE_CHARS);
+      }
+      const out: string[] = [];
+      let used = 0;
+      for (const v of values) {
+        const line = `${v.key} (${v.updatedAt.toISOString()}): ${truncate(JSON.stringify(v.value), PAGE_VALUE_CHARS)}`;
+        if (used + line.length > PAGE_DATA_CHARS) {
+          out.push(t('tool.pageDataCut', { shown: out.length, total: values.length }));
+          break;
+        }
+        out.push(line);
+        used += line.length;
+      }
+      return `${page}\n${out.join('\n')}`;
+    },
+    'read',
   );
 }
 

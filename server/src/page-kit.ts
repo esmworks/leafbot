@@ -6,8 +6,8 @@ import { transform } from 'sucrase';
 
 /*
  * What a bot's page gets to look and work like an app: a theme (colours, font, light and dark),
- * `window.leafbot` to keep its own data, read and change the bot's tables and call the person's
- * connected apps through the host that shows it, and for a `.jsx` page React with Tailwind, lucide
+ * `window.leafbot` to keep its own data, read and change the bot's tables, call the person's
+ * connected apps and write to its bot through the host that shows it, and for a `.jsx` page React with Tailwind, lucide
  * icons and Recharts, served by this server so they load without reaching any CDN.
  */
 
@@ -70,7 +70,8 @@ const TAILWIND_THEME = `@custom-variant dark (&:where([data-theme=dark], [data-t
 @theme inline{--color-bg:var(--lb-bg);--color-surface:var(--lb-surface);--color-surface-2:var(--lb-surface-2);--color-fg:var(--lb-text);--color-muted:var(--lb-muted);--color-line:var(--lb-line);--color-accent:var(--lb-accent);--color-accent-fg:var(--lb-accent-text);--color-danger:var(--lb-danger);--font-sans:var(--lb-font);--font-mono:var(--lb-mono)}`;
 
 /** What the helper's calls reject with where nothing shows the page (a share link, an image). */
-const NO_HOST = 'This page is open on its own: it cannot keep data, read tables or call connected apps here.';
+const NO_HOST =
+  'This page is open on its own: it cannot keep data, read tables, call connected apps or write to its bot here.';
 
 /**
  * `window.leafbot`: the page's calls, sent to the host that shows it as JSON-RPC requests
@@ -80,7 +81,7 @@ function helper(theme: 'light' | 'dark' | null): string {
   const set = theme
     ? `document.documentElement.dataset.theme=${JSON.stringify(theme)};`
     : `if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark';`;
-  return `<script>(()=>{${set}let n=0;const w=new Map();const host=window.parent!==window;addEventListener('message',(e)=>{if(e.source!==parent)return;const m=e.data;if(!m||m.jsonrpc!=='2.0'||typeof m.id!=='string'||!w.has(m.id))return;const p=w.get(m.id);w.delete(m.id);if(m.error)p[1](new Error(m.error.message||'Failed'));else p[0](m.result)});const call=(method,params)=>new Promise((ok,no)=>{if(!host)return no(new Error(${JSON.stringify(NO_HOST)}));const id='leafbot:'+ ++n;w.set(id,[ok,no]);parent.postMessage({jsonrpc:'2.0',id,method:'leafbot/'+method,params:params||{}},'*')});const list=(v)=>Array.isArray(v)?v:[v];window.leafbot={theme:document.documentElement.dataset.theme==='dark'?'dark':'light',state:{get:(key)=>call('state.get',{key}),set:(key,value)=>call('state.set',{key,value}),remove:(key)=>call('state.set',{key}),keys:()=>call('state.keys')},data:{tables:()=>call('data.tables'),rows:(table)=>call('data.rows',{table}),add:(table,rows)=>call('data.add',{table,rows:list(rows)}),update:(table,id,values)=>call('data.update',{table,id,values}),remove:(table,ids)=>call('data.remove',{table,ids:list(ids)})},connectors:{list:()=>call('connectors.list'),call:(tool,args)=>call('connectors.call',{tool,args:args||{}})}}})()</script>`;
+  return `<script>(()=>{${set}let n=0;const w=new Map();const host=window.parent!==window;addEventListener('message',(e)=>{if(e.source!==parent)return;const m=e.data;if(!m||m.jsonrpc!=='2.0'||typeof m.id!=='string'||!w.has(m.id))return;const p=w.get(m.id);w.delete(m.id);if(m.error)p[1](new Error(m.error.message||'Failed'));else p[0](m.result)});const call=(method,params)=>new Promise((ok,no)=>{if(!host)return no(new Error(${JSON.stringify(NO_HOST)}));const id='leafbot:'+ ++n;w.set(id,[ok,no]);parent.postMessage({jsonrpc:'2.0',id,method:'leafbot/'+method,params:params||{}},'*')});const list=(v)=>Array.isArray(v)?v:[v];window.leafbot={theme:document.documentElement.dataset.theme==='dark'?'dark':'light',state:{get:(key)=>call('state.get',{key}),set:(key,value)=>call('state.set',{key,value}),remove:(key)=>call('state.set',{key}),keys:()=>call('state.keys')},data:{tables:()=>call('data.tables'),rows:(table)=>call('data.rows',{table}),add:(table,rows)=>call('data.add',{table,rows:list(rows)}),update:(table,id,values)=>call('data.update',{table,id,values}),remove:(table,ids)=>call('data.remove',{table,ids:list(ids)})},connectors:{list:()=>call('connectors.list'),call:(tool,args)=>call('connectors.call',{tool,args:args||{}})},bot:{tell:(text)=>call('bot.tell',{text:String(text)})}}})()</script>`;
 }
 
 /** The theme and helper every bot page starts with, before its own markup. */

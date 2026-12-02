@@ -78,7 +78,15 @@ import { callTools } from './calls';
 import { speechTools } from './speech';
 import { personPhoneTools } from './person-phone';
 import { personBrowserTools } from './person-browser';
-import { handFiles, pageImageTool, pageVideoTool, saveAppTool, sendFileTool, showPageTool } from './files';
+import {
+  handFiles,
+  pageDataTool,
+  pageImageTool,
+  pageVideoTool,
+  saveAppTool,
+  sendFileTool,
+  showPageTool,
+} from './files';
 import { imageTool } from './images';
 import { videoTool } from './videos';
 import { slidesTool } from './slides';
@@ -441,6 +449,8 @@ const TEAM_OFF = new Set<string>([
   'app_add',
   // Saved apps are one person's own list; a team or a chat app's stranger has none here.
   'app_save',
+  // What a person keeps in a page is theirs alone: a team conversation is read by others.
+  'page_data',
   // A card is a person's own, filled only for them; so are their contact details.
   'browser_card',
   'browser_card_declined',
@@ -489,6 +499,8 @@ const TEAM_OFF = new Set<string>([
 const GUEST_OFF = new Set<string>([
   // Someone with no account here has no apps; the page would join the person's own.
   'app_save',
+  // Nor data kept in pages: what it would read is the person's own.
+  'page_data',
   // A problem report carries the server's version, system and recent errors.
   'report_problem',
   // A flag asks the person to fill a gap; a stranger's question is no gap in what the bot knows.
@@ -614,6 +626,7 @@ export type ToolName =
   | 'send_file'
   | 'show_page'
   | 'app_save'
+  | 'page_data'
   | 'image_create'
   | 'video_create'
   | 'slides_create'
@@ -3009,6 +3022,7 @@ export class ToolFactory {
       sendFileTool({ def, services: s, dataDir: this.ctx.config.dataDir, bot, thread, t }),
       showPageTool({ def, services: s, dataDir: this.ctx.config.dataDir, bot, thread, t }),
       saveAppTool({ def, services: s, dataDir: this.ctx.config.dataDir, bot, thread, person, t }),
+      pageDataTool({ def, services: s, bot, person, t }),
       slidesTool({ def, services: s, dataDir: this.ctx.config.dataDir, bot, thread, t }),
     );
     // A page becomes a picture in a browser program on this server; without one there is none.

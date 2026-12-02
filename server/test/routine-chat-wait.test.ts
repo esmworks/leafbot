@@ -65,6 +65,21 @@ describe('a wait step for a chat reply', () => {
     expect(await triggerOf(run.id)).toBeNull();
   });
 
+  it('does not take a message a page of the bot sent, which starts a turn of its own', async () => {
+    const bot = await t.bot();
+    const r = await make(bot.id);
+    const run = await runOnce(r);
+    const before = (await turnsIn(run.threadId!)).length;
+    await t.services.inbox.send(run.threadId!, {
+      text: 'Pınar Soğutma 400.000 ödedi',
+      userId: 'owner',
+      answers: false,
+      props: { fromPage: { name: 'Tahsilat', path: 'x.jsx' } },
+    });
+    expect((await after(r, run.id)).status).toBe('waiting');
+    expect((await turnsIn(run.threadId!)).length).toBe(before + 1);
+  });
+
   it('goes on with a reply to the run’s message from the main conversation', async () => {
     const bot = await t.bot();
     const r = await make(bot.id);

@@ -178,6 +178,9 @@ export class Inbox {
     const forwarded = extra.outside === 'forward';
     // An answer from someone a bot wrote to on WhatsApp is likewise theirs, not the person's.
     const chatAnswer = extra.outside === 'whatsapp';
+    // Sent by a page the bot made, with the person's yes: news for the bot, not a reply a routine
+    // waits for.
+    const fromPage = !!extra.fromPage;
     // Words someone else wrote, forwarded along with the person's: the line is not a bare one.
     const withShared = !!input.shared?.trim();
     const bare =
@@ -231,6 +234,7 @@ export class Inbox {
       !input.guest &&
       !forwarded &&
       !withShared &&
+      !fromPage &&
       (await s.routines.takeChatReply({
         threadId,
         botId: bot.id,
