@@ -1200,6 +1200,16 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
         body: t('skill.serverSetup.body'),
         reason: t('skill.serverSetup.newVersion'),
       });
+      await services.skills.seedBuiltIn('find-subscriptions', {
+        description: t('skill.findSubscriptions.description'),
+        body: t('skill.findSubscriptions.body'),
+        reason: t('skill.findSubscriptions.newVersion'),
+      });
+      await services.skills.seedBuiltIn('data-broker-opt-out', {
+        description: t('skill.brokerOptOut.description'),
+        body: t('skill.brokerOptOut.body'),
+        reason: t('skill.brokerOptOut.newVersion'),
+      });
     });
   }
   await begin('turn recovery', () => services.turns.recover());

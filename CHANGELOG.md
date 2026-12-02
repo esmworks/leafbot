@@ -7,6 +7,11 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- Two built-in skills every bot has: "find-subscriptions" scans connected mail for receipts and renewal notices, lists
+  each service with amount, period and last and next renewal, helps cancel through the browser only when the person asks
+  (the final click goes through the approval card) and can set up a monthly routine that watches renewal prices;
+  "data-broker-opt-out" walks the person through opt-out requests on people-search sites in the browser, taking
+  personal details only from what they write in that conversation and never storing them. Neither handles payments.
 - A remote MCP connection can carry its own certificate authority (paste the PEM text or choose the file when adding
   it, or later in the connection's page). A server whose certificate a private or company authority signed now
   connects; the authority is trusted for that connection's requests only, not by the rest of the server. Text that is
