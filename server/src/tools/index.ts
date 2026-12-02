@@ -618,7 +618,7 @@ export type Define = ReturnType<typeof definer>;
 const MAX_OPENED = 5;
 
 /** The version a problem report names. */
-export const LEAFBOT_VERSION = '0.14.0';
+export const LEAFBOT_VERSION = '0.15.0';
 /** Errors of the conversation a problem report carries: the latest few of the last hour. */
 const REPORT_ERRORS = 5;
 const REPORT_ERRORS_MS = 60 * 60_000;

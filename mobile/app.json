@@ -3,7 +3,7 @@
     "name": "Leaf Bot",
     "slug": "leafbot",
     "scheme": "leafbot",
-    "version": "0.14.0",
+    "version": "0.15.0",
     "platforms": ["ios", "android"],
     "orientation": "default",
     "icon": "./assets/icon.png",
