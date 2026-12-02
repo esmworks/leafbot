@@ -309,8 +309,8 @@ export function buildSystemPrompt(opts: {
     t('prompt.ruleDraft'),
     t('prompt.ruleFiles'),
     // Asked to put something it made among the person's apps, a bot that knows only connected
-    // services there says it cannot; a page it shows can be saved as an app, but only by the person.
-    // A chat app or a team conversation has no such button.
+    // services there says it cannot; a page it shows can be saved as an app, by the person or by
+    // the bot. A chat app or a team conversation has no saved apps of one person.
     ...(opts.team || opts.contact ? [] : [t('prompt.rulePages')]),
     t('prompt.ruleFormat'),
     t('prompt.ruleReact'),

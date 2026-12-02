@@ -345,6 +345,14 @@ export const ICE_RESTART_FEATURE = 'ice-restart';
  */
 export const PUBLIC_FRAMES_FEATURE = 'public-frames';
 
+/**
+ * Offered with `PUBLIC_FRAMES_FEATURE` by a server that also lets the website's page frame what it
+ * serves from its public address. The website asks for a frame key only from such a server: one
+ * that offers frames to the desktop app alone would refuse the website's frame, and the page would
+ * stay blank where the app should say where the page opens.
+ */
+export const WEBSITE_FRAMES_FEATURE = 'website-frames';
+
 const FeatureName = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
 
 /**

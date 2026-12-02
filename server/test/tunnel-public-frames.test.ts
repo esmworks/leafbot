@@ -50,7 +50,7 @@ async function page(server: TestServer) {
   return `/api/bots/${bot.id}/library/page?path=${encodeURIComponent(lib)}&theme=dark`;
 }
 
-describe('başka bilgisayardaki masaüstü uygulamasının çerçeveleri', () => {
+describe('başka bilgisayardaki masaüstü uygulamasının ve web sitesinin çerçeveleri', () => {
   it('hesabın tünelinden istenen anahtar sayfayı genel adresten bir kez açar', async () => {
     t = await testServer({ host: '127.0.0.1', port: 0, publicUrl: PUBLIC });
     const origin = (await t.listen()).replace('0.0.0.0', '127.0.0.1');
@@ -65,8 +65,19 @@ describe('başka bilgisayardaki masaüstü uygulamasının çerçeveleri', () =>
     expect(await frame.text()).toContain('<h1>Pano</h1>');
     const policy = frame.headers.get('content-security-policy') ?? '';
     expect(policy).toMatch(/^sandbox allow-scripts allow-forms;/);
-    expect(policy).toContain(`frame-ancestors 'self' ${DESKTOP_PAGE_ORIGIN}`);
+    // The desktop app's page and the website's page may frame it, and no other.
+    expect(policy).toMatch(
+      new RegExp(`frame-ancestors 'self' ${DESKTOP_PAGE_ORIGIN} https://www\\.leafbot\\.app$`),
+    );
     expect((await fetch(url)).status).toBe(401);
+
+    // A key asked for on this computer's own way in is the desktop app's alone.
+    const local = (await overAccountTunnel(t, FRAME_KEY_PATH, { path }, true)).body.key as string;
+    const own = await fetch(`${origin}${keyedFrameUrl(path, local)}`);
+    expect(own.status).toBe(200);
+    expect(own.headers.get('content-security-policy')).toMatch(
+      new RegExp(`frame-ancestors 'self' ${DESKTOP_PAGE_ORIGIN}$`),
+    );
   });
 
   it('genel adrese internetten gelen istekte genel anahtar bir kez açar, bu bilgisayarın anahtarı hiç açmaz', async () => {

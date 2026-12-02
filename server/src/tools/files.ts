@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { constants, existsSync, realpathSync, statSync } from 'node:fs';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -338,6 +339,62 @@ export function showPageTool(opts: {
       if (!leftOut.length) return shown;
       const names = leftOut.slice(0, 10).map((l) => `${l.name} (${t(`tool.pageLeftOut.${l.why}`)})`);
       return `${shown} ${t('tool.pageLeftOut', { files: names.join(', ') })}`;
+    },
+    'internal',
+  );
+}
+
+/**
+ * `app_save`: saves a page the bot made among the person's apps, as the page card's "Save as app"
+ * does, so that a person who asks for something among their apps gets it without hunting for the
+ * button. The app is the person's own, linked to the conversation they read; opening it checks
+ * again that they may see the page, as for one they saved themselves.
+ */
+export function saveAppTool(opts: {
+  def: Define;
+  services: Services;
+  dataDir: string;
+  bot: Bot;
+  thread: ThreadRef;
+  /** Whose apps the page joins: the person the turn works for. */
+  person: string;
+  t: T;
+}): AppTool {
+  const { def, services, dataDir, bot, thread, person, t } = opts;
+  return def(
+    'app_save',
+    { path: z.string().max(2000), name: z.string().trim().min(1).max(120).optional() },
+    async ({ path, name }) => {
+      const full = pageFile(dataDir, bot, thread.id, path, t);
+      if (!full) return t('tool.pageNotHtml');
+      const to = await personThread(services, bot, thread);
+      const workspaces = real(resolve(dataDir, 'workspaces'))!;
+      let page = full;
+      if (!botFile(dataDir, bot, thread.id, full, t).served) {
+        // From the project folder, which the library does not serve: a copy in the conversation
+        // folder, always at the same place for the same file, so saving it again gives the same
+        // app and brings the copy up to date instead of adding another.
+        const dir = join(
+          workspacePaths(dataDir, bot.id, to.id, bot.groupId).threadDir,
+          'apps',
+          createHash('sha256').update(full).digest('hex').slice(0, 12),
+        );
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+        page = join(real(dir)!, safeFileName(basename(full)));
+        await copyFile(full, page);
+      }
+      const at = relative(workspaces, page);
+      const before = await services.pageApps.find(person, bot.id, at);
+      const file = basename(page);
+      const app =
+        before ??
+        (await services.pageApps.save(person, {
+          botId: bot.id,
+          path: at,
+          name: name ?? (basename(file, extname(file)) || file),
+          threadId: to.id,
+        }));
+      return t(before ? 'tool.appAlreadySaved' : 'tool.appSaved', { name: app.name });
     },
     'internal',
   );

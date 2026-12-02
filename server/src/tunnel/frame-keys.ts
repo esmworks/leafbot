@@ -20,7 +20,7 @@ const MAX_KEYS = 200;
 /**
  * Where a key may be used. `local`: from loopback, asked for on this computer's own way in.
  * `public`: at the server's public address, asked for through the account's tunnel by the desktop
- * app's page on another computer.
+ * app's page on another computer or by the website's page.
  */
 export type FrameKeyKind = 'local' | 'public';
 
@@ -72,17 +72,17 @@ export class FrameKeys {
   }
 
   /**
-   * The person a key stands for, when `url` is the very address it was asked for and the request
-   * comes the way the key allows (`fromLoopback` for a local key). The key is used up either way,
-   * so a wrong guess at the address does not leave it for another try.
+   * The person a key stands for, and its kind, when `url` is the very address it was asked for and
+   * the request comes the way the key allows (`fromLoopback` for a local key). The key is used up
+   * either way, so a wrong guess at the address does not leave it for another try.
    */
-  take(key: string, url: string, fromLoopback: boolean): string | null {
+  take(key: string, url: string, fromLoopback: boolean): { userId: string; kind: FrameKeyKind } | null {
     for (const kind of ['local', 'public'] as const) {
       const e = this.keys[kind].get(key);
       if (!e) continue;
       this.keys[kind].delete(key);
       if (kind === 'local' && !fromLoopback) return null;
-      return e.expires > this.now() && e.url === asSent(url) ? e.userId : null;
+      return e.expires > this.now() && e.url === asSent(url) ? { userId: e.userId, kind } : null;
     }
     return null;
   }

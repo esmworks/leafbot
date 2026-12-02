@@ -13,7 +13,10 @@ describe('çerçeve anahtarları', () => {
   it('süresi içinde istendiği adresi bir kez, isteyen kişi olarak açar', () => {
     const keys = new FrameKeys(() => 0);
     const key = keys.issue('u1', '/api/page-apps/a1/page?theme=dark');
-    expect(keys.take(key, `/api/page-apps/a1/page?theme=dark&fk=${key}`, true)).toBe('u1');
+    expect(keys.take(key, `/api/page-apps/a1/page?theme=dark&fk=${key}`, true)).toEqual({
+      userId: 'u1',
+      kind: 'local',
+    });
     expect(keys.take(key, `/api/page-apps/a1/page?theme=dark&fk=${key}`, true)).toBeNull();
   });
 
@@ -27,7 +30,10 @@ describe('çerçeve anahtarları', () => {
   it('genel adresin anahtarı loopback dışından da bir kez açar', () => {
     const keys = new FrameKeys(() => 0);
     const key = keys.issue('u2', '/api/bots/b1/library/page?path=a.jsx', 'public');
-    expect(keys.take(key, `/api/bots/b1/library/page?path=a.jsx&fk=${key}`, false)).toBe('u2');
+    expect(keys.take(key, `/api/bots/b1/library/page?path=a.jsx&fk=${key}`, false)).toEqual({
+      userId: 'u2',
+      kind: 'public',
+    });
     expect(keys.take(key, `/api/bots/b1/library/page?path=a.jsx&fk=${key}`, false)).toBeNull();
   });
 
@@ -35,6 +41,9 @@ describe('çerçeve anahtarları', () => {
     const keys = new FrameKeys(() => 0);
     const local = keys.issue('u1', '/api/page-apps/a1/page', 'local');
     for (let i = 0; i < 500; i++) keys.issue('u2', `/api/page-apps/p${i}/page`, 'public');
-    expect(keys.take(local, `/api/page-apps/a1/page?fk=${local}`, true)).toBe('u1');
+    expect(keys.take(local, `/api/page-apps/a1/page?fk=${local}`, true)).toEqual({
+      userId: 'u1',
+      kind: 'local',
+    });
   });
 });
