@@ -78,6 +78,9 @@ import type {
   TodayReport,
   Group,
   MailCardContext,
+  MailDraftCardData,
+  MailDraftEdit,
+  MailDraftSend,
   MailSender,
   LiveText,
   Memory,
@@ -787,6 +790,11 @@ export function endpoints(send: Transport, base = '') {
     removeConnection: (id: string) => http.del<{ ok: true }>(`/api/connections/${id}`),
     connectionSender: (id: string) => http.get<MailSender>(`/api/connections/${id}/sender`),
     approvalMail: (id: string) => http.get<MailCardContext>(`/api/approvals/${id}/mail`),
+    mailDraft: (messageId: string) => http.get<MailDraftCardData>(`/api/messages/${messageId}/mail-draft`),
+    saveMailDraft: (messageId: string, edit: MailDraftEdit) =>
+      http.put<MailDraftCardData>(`/api/messages/${messageId}/mail-draft`, edit),
+    sendMailDraft: (messageId: string, how: MailDraftSend) =>
+      http.post<Message>(`/api/messages/${messageId}/mail-draft/send`, how),
     liftBounce: (id: string, address: string) =>
       http.del<{ lifted: boolean }>(`/api/connections/${id}/bounces?address=${encodeURIComponent(address)}`),
     refreshConnection: (id: string) => http.post<Connection>(`/api/connections/${id}/refresh`, {}),

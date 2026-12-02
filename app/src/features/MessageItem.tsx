@@ -108,7 +108,7 @@ import { isRefusal } from '@/lib/refusal';
 import { BotPage } from './BotPage';
 import { ChatCard } from './ChatCard';
 import { McpAppView } from './McpAppView';
-import { EmailApprovalCard } from './EmailApproval';
+import { EmailApprovalCard, MailDraftCard } from './EmailApproval';
 import { PersonJobCard } from './PersonJobCard';
 import { HandOffOpener, StopHandOff, type HandOffProps } from './HandOffs';
 import { speechSupported, toggleSpeech, useServerVoice, useSpeech } from '@/lib/speech';
@@ -320,6 +320,7 @@ export const MessageItem = memo(function MessageItem({
       if (typeof m.props.connectionSignIn === 'string')
         return <SignInCard connectionId={m.props.connectionSignIn} text={m.text} botId={botId} />;
       if (m.props.app && typeof m.props.app === 'object') return <McpAppView m={m} />;
+      if (m.props.mailDraft && typeof m.props.mailDraft === 'object') return <MailDraftCard m={m} />;
       if (typeof m.props.openedThread === 'string') {
         const id = m.props.openedThread;
         return (

@@ -17,6 +17,9 @@ import {
   type ConnectionToolPatch,
   type ConnectionUpdate,
   type MailCardContext,
+  type MailDraftCardData,
+  type MailDraftEdit,
+  type MailDraftSend,
   type MailSender,
   CARD_EDITABLE_MAIL_TOOLS,
   connectionToolParts,
@@ -43,13 +46,18 @@ import {
 import type { CallToolResult, ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import type { ElicitForm } from '../connections/elicit';
 import {
+  GmailCardError,
   gmailBounces,
+  gmailDraft,
   gmailOriginal,
   gmailSender,
   gmailSentTo,
   gmailToolsNow,
+  isDraftTool,
   isGmailMcp,
   runGmailTool,
+  saveGmailDraft,
+  sendGmailDraft,
   withGmailTools,
 } from '../connections/gmail';
 import { calendarMeetings, isCalendarMcp, type CalendarEvent } from '../connections/gcal';
@@ -342,6 +350,77 @@ export class ConnectionService {
    * Who a mail connection sends as, for the card that shows a mail before it goes. Nothing when
    * the service is not one this server can ask, or the asking fails: the card then goes without.
    */
+  /** The Gmail account a draft's card works through; it says why when it cannot. */
+  private async draftAccount(id: string): Promise<Row> {
+    const row = await this.row(id);
+    if (!isGmailMcp(row.url)) throw new HttpError(404, 'error.notFound.connection');
+    if (row.status !== 'connected') throw new HttpError(409, 'error.mailDraftSignedOut', { name: row.name });
+    return row;
+  }
+
+  /** Runs a draft card's step against the account, with Google's refusal in the card's error. */
+  private async onDraft<R>(row: Row, run: (signal: AbortSignal) => Promise<R>): Promise<R> {
+    try {
+      return await run(AbortSignal.timeout(this.ctx.config.mcpCallTimeoutMs));
+    } catch (err) {
+      if (err instanceof GmailCardError) {
+        throw new HttpError(502, 'error.mailDraftRefused', { message: err.message });
+      }
+      const e = err instanceof ConnectionClientError ? err : classify(err);
+      if (e.code === 'scope') {
+        await this.scopeNeeded(row);
+        this.changed();
+      }
+      if (e.code === 'scope' || e.code === 'unauthorized') {
+        throw new HttpError(409, 'error.mailDraftSignedOut', { name: row.name });
+      }
+      throw new HttpError(502, 'error.mailDraftRefused', { message: e.message });
+    }
+  }
+
+  /**
+   * What a draft's card shows: the draft as the account has it now (null once it was sent or
+   * deleted there), and the recipients mail is not to go to again.
+   */
+  async draftCard(connectionId: string, draftId: string): Promise<MailDraftCardData> {
+    const row = await this.draftAccount(connectionId);
+    const draft = await this.onDraft(row, (signal) => gmailDraft(this.target(row), draftId, signal));
+    let flagged: MailDraftCardData['flagged'] = [];
+    if (draft) {
+      await this.scanBounces(row);
+      flagged = [
+        ...((await this.suppressions?.blocked(row.id, [...draft.to, ...draft.cc, ...draft.bcc])) ?? []),
+      ].map(([address, reason]) => ({ address, reason }));
+    }
+    return { draft, connection: row.name, flagged };
+  }
+
+  /** Saves the person's edit from the card into the draft, and gives the card back as it now is. */
+  async saveDraft(connectionId: string, draftId: string, edit: MailDraftEdit): Promise<MailDraftCardData> {
+    const row = await this.draftAccount(connectionId);
+    await this.onDraft(row, (signal) => saveGmailDraft(this.target(row), draftId, edit, signal));
+    return this.draftCard(connectionId, draftId);
+  }
+
+  /** Sends the draft from its card. */
+  async sendDraft(connectionId: string, draftId: string, how: MailDraftSend) {
+    const row = await this.draftAccount(connectionId);
+    return this.onDraft(row, (signal) => sendGmailDraft(this.target(row), draftId, how, signal));
+  }
+
+  /**
+   * The name a bot calls the account's send tool by, as rules name it, so a send from a draft's
+   * card meets the same block and two-person rules as the bot's own; null when it has none.
+   */
+  async sendToolName(connectionId: string): Promise<string | null> {
+    const row = await this.row(connectionId);
+    const name = exposedNames(
+      row.slug,
+      row.tools.map((x) => x.name),
+    ).get('send_message');
+    return name ? `mcp__${row.slug}__${name}` : null;
+  }
+
   async mailSender(id: string): Promise<MailSender> {
     const none: MailSender = { address: null, signature: null };
     const row = await this.row(id);
@@ -1630,6 +1709,8 @@ export class ConnectionService {
     keepFile?: KeepFile,
     /** Finds a file a tool sends out (a video to X) in the bot's own or group folder. */
     openFile?: OpenFile,
+    /** Shows a mail draft the bot saved as a card the person changes and sends from. */
+    showDraft?: ShowDraft,
   ): Promise<AppTool[]> {
     const rows = await this.openTo(botId, userId);
     // One card per connection for the turn: a bot that calls several tools in a row, or at once,
@@ -1667,6 +1748,7 @@ export class ConnectionService {
             signIn,
             keepFile,
             openFile,
+            showDraft,
           ),
         );
     }
@@ -1685,6 +1767,7 @@ export class ConnectionService {
     showSignIn?: ShowSignIn,
     keepFile?: KeepFile,
     openFile?: OpenFile,
+    showDraft?: ShowDraft,
   ): AppTool {
     const kind = toolKind(tool);
     const about = [tool.title, tool.description].filter(Boolean).join(' — ');
@@ -1754,6 +1837,21 @@ export class ConnectionService {
               )
               .catch((err) => console.warn('mcp app view', err));
           }
+          // A saved draft shows as a card the person changes and sends from, whatever the bot's
+          // level; a draft the bot sent turns its card to sent.
+          if (showDraft && tool.local === 'gmail' && !result.isError) {
+            const sentDraft =
+              tool.name === 'send_message' && typeof args.draftId === 'string' ? args.draftId : null;
+            const draftId = sentDraft ?? (isDraftTool(tool.name) ? savedDraftId(result) : null);
+            if (draftId) {
+              await showDraft({
+                connectionId: row.id,
+                connection: row.name,
+                draftId,
+                ...(sentDraft && { sent: true }),
+              }).catch((err) => console.warn('mail draft card', err instanceof Error ? err.message : err));
+            }
+          }
           return await toResult(result, t, keep && ((text) => keep(`${row.slug}-${tool.name}`, text)));
         } catch (err) {
           const e = err instanceof ConnectionClientError ? err : classify(err);
@@ -1808,6 +1906,35 @@ export interface AppView {
   result: CallToolResult;
 }
 export type ShowApp = (view: AppView) => Promise<void>;
+
+/**
+ * Puts a card for a draft the bot saved in a mail account in the conversation; with `sent`, the
+ * bot sent that draft and its card says so.
+ */
+export type ShowDraft = (draft: {
+  connectionId: string;
+  connection: string;
+  draftId: string;
+  sent?: boolean;
+}) => Promise<void>;
+
+/** The draft a Gmail tool of this server's saved, by its answer: `draftId` when made, `id` when changed. */
+export function savedDraftId(result: CallToolResult): string | null {
+  const first = result.content?.find((c) => c.type === 'text');
+  if (!first || first.type !== 'text') return null;
+  try {
+    const out = JSON.parse(first.text) as {
+      draftId?: unknown;
+      id?: unknown;
+      created?: unknown;
+      updated?: unknown;
+    };
+    const id = out.created === true ? out.draftId : out.updated === true ? out.id : null;
+    return typeof id === 'string' && id ? id : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Puts a card in the conversation where the person can sign in to a connection (or enter its

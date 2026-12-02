@@ -334,13 +334,20 @@ export const HANDOFF_CHARS = 30_000;
 export function postedText(
   m: {
     text: string;
-    props?: { routineName?: unknown; posted?: unknown; routineReport?: unknown; whatsappDraft?: unknown };
+    props?: {
+      routineName?: unknown;
+      posted?: unknown;
+      routineReport?: unknown;
+      whatsappDraft?: unknown;
+      mailDraftNote?: unknown;
+    };
   },
   t: T,
 ): string {
   const text = m.text.length > HANDOFF_MESSAGE_CHARS ? `${cutAt(m.text, HANDOFF_MESSAGE_CHARS)}…` : m.text;
   // The server's own word on a draft the person answered on its card.
   if (m.props?.whatsappDraft) return t('prompt.whatsappDraft', { text });
+  if (m.props?.mailDraftNote) return t('prompt.mailDraft', { text });
   const name = String(m.props?.routineName ?? '');
   return m.props?.routineReport && !m.props.posted
     ? t('prompt.routineReport', { name, text })

@@ -292,6 +292,21 @@ const IdParams = z.object({ id: z.string().min(1) });
 const RunParams = z.object({ id: z.string().min(1), runId: z.string().min(1) });
 /** Pauses (true) or resumes (false) a bot, a group or every bot. */
 const PauseBody = z.object({ paused: z.boolean() });
+/** A draft's fields as the person leaves them on its card; the mail account checks each address. */
+const addressList = z.array(z.string().trim().min(1).max(320)).max(100);
+const MailDraftEditBody = z
+  .object({
+    to: addressList,
+    cc: addressList,
+    bcc: addressList,
+    subject: z.string().max(998),
+    body: z.string().max(500_000),
+  })
+  .strict();
+/** How the person sends a draft from its card. */
+const MailDraftSendBody = z
+  .object({ includeSignature: z.boolean().optional(), from: z.string().trim().min(3).max(320).optional() })
+  .strict();
 
 /** Library files the page may show as pictures. */
 /** What the page may show in place: raster images, and PDFs in the browser's own viewer. */
@@ -2417,6 +2432,18 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.post('/api/messages/:id/card/tick', async (req) => {
     return s.chatCards.tick(IdParams.parse(req.params).id, CardTick.parse(req.body));
   });
+  // A mail draft a bot saved, shown as the mail itself: the draft as the account has it now, the
+  // person's change to it, and their send. Which account and draft is the server's own record on
+  // the message, never the request's.
+  app.get('/api/messages/:id/mail-draft', async (req) =>
+    s.mailDrafts.card(IdParams.parse(req.params).id, me(req).userId),
+  );
+  app.put('/api/messages/:id/mail-draft', async (req) =>
+    s.mailDrafts.save(IdParams.parse(req.params).id, MailDraftEditBody.parse(req.body), me(req).userId),
+  );
+  app.post('/api/messages/:id/mail-draft/send', async (req) =>
+    s.mailDrafts.send(IdParams.parse(req.params).id, MailDraftSendBody.parse(req.body), me(req).userId),
+  );
 
   // Hand a waiting message to the turn running now, so the bot reads it at its next step.
   app.post('/api/messages/:id/steer', async (req) => {
