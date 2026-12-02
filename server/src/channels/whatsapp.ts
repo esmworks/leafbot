@@ -1815,6 +1815,11 @@ export class WhatsAppChannel {
     reject: string;
     /** It takes the place of the bot's drafts to the chat still waiting in the conversation. */
     replace?: boolean;
+    /**
+     * The reply the card goes under: the turn that drafted it in this conversation, or the routine
+     * run whose report is copied here from its own conversation.
+     */
+    under?: { afterTurn: string } | { afterRun: string };
   }): Promise<void> {
     let made!: () => void;
     const created = new Promise<void>((done) => (made = done));
@@ -1845,7 +1850,7 @@ export class WhatsAppChannel {
           role: 'approval',
           author: `bot:${d.botId}`,
           text: ap.summary,
-          props: { approvalId: ap.id },
+          props: { approvalId: ap.id, ...d.under },
         });
         made();
       },

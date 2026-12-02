@@ -4,6 +4,7 @@ import {
   CHAT_PAGE,
   firstNewReply,
   cardPlace,
+  cardsUnderReplies,
   FULL_PAGE,
   streamParts,
   repliesSince,
@@ -187,8 +188,10 @@ export function Conversation({
   );
 
   // --- Rows, newest first for the upside-down list ----------------------------------------
+  // A draft card the bot made on the way goes under the reply it wrote then.
   const listed = useMemo(
-    () => withPending(messages, pending).filter((m) => !Array.isArray(m.props.quickReplies)),
+    () =>
+      cardsUnderReplies(withPending(messages, pending).filter((m) => !Array.isArray(m.props.quickReplies))),
     [messages, pending],
   );
   // Quick replies are not messages to read: the latest set shows as buttons at the end, and only

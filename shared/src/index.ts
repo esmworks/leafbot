@@ -27,6 +27,7 @@ export * from './text-diff';
 export * from './app-mentions';
 export * from './tables';
 export * from './live-stream';
+export * from './card-order';
 export * from './stream-parts';
 export * from './email-preview';
 export * from './mail-account';
