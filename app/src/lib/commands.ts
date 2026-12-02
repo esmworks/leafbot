@@ -29,6 +29,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
   'connection',
   'import',
   'usage',
+  'records',
   'about',
 ];
 
@@ -42,6 +43,7 @@ export const SERVER_TABS: ReadonlySet<SettingsTab> = new Set([
   'services',
   'import',
   'usage',
+  'records',
 ]);
 
 /** At most this many commands show above the bots and messages. */

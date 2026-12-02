@@ -104,6 +104,8 @@ import type {
   RoutineRevision,
   RoutineVersionReport,
   UnusedReport,
+  AuditPage,
+  AuditKind,
   RoutineHealth,
   RoutineHealthFindingId,
   Rehearsal,
@@ -898,6 +900,15 @@ export function endpoints(send: Transport, base = '') {
     proposeRoutineFix: (id: string) => http.post<RoutineFix>(`/api/routines/${id}/fix`),
     routineVersions: (id: string) => http.get<RoutineVersionReport>(`/api/routines/${id}/versions`),
     unused: () => http.get<UnusedReport>('/api/unused'),
+    /** Who changed what on the server, newest first; `cursor` is the `next` of the page before. */
+    audit: (q: { kind?: AuditKind; person?: string; cursor?: string } = {}) => {
+      const query = new URLSearchParams();
+      if (q.kind) query.set('kind', q.kind);
+      if (q.person) query.set('person', q.person);
+      if (q.cursor) query.set('cursor', q.cursor);
+      const qs = query.toString();
+      return http.get<AuditPage>(`/api/audit${qs ? `?${qs}` : ''}`);
+    },
     routineHealth: () => http.get<RoutineHealth[]>('/api/routines/health'),
     dismissRoutineHealth: (id: string, finding: RoutineHealthFindingId) =>
       http.post<RoutineHealth>(`/api/routines/${id}/health/dismiss`, { finding }),

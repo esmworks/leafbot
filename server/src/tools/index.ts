@@ -2277,7 +2277,7 @@ export class ToolFactory {
           if (!(await mayChange())) return t('tool.changeNotAllowed');
           const found = await pickRoutine(a.routine, a.bot);
           if (typeof found === 'string') return found;
-          await s.routines.remove(found.routine.id);
+          await s.routines.remove(found.routine.id, person);
           await journal({
             kind: 'routine',
             op: 'delete',

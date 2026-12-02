@@ -373,6 +373,9 @@ export class RoutineService {
       return made;
     });
     this.ctx.bus.refresh({ scope: 'routines' });
+    await this.services.audit.record(userId ? `user:${userId}` : null, 'routine.created', row!.id, {
+      name: row!.name,
+    });
     return toRoutine(row!);
   }
 
@@ -518,6 +521,22 @@ export class RoutineService {
       await this.startQueued(id);
     }
     this.ctx.bus.refresh({ scope: 'routines' });
+    if (by) {
+      // The names of what changed, not what they changed to: prompts and steps are the person's text.
+      const fields = Object.keys(patch).filter((k) => k !== 'enabled');
+      const flipped = patch.enabled !== undefined && patch.enabled !== current.enabled;
+      if (flipped)
+        await this.services.audit.record(
+          `user:${by}`,
+          patch.enabled ? 'routine.resumed' : 'routine.paused',
+          id,
+          {
+            name: row!.name,
+          },
+        );
+      if (fields.length)
+        await this.services.audit.record(`user:${by}`, 'routine.changed', id, { name: row!.name, fields });
+    }
     return toRoutine(row!);
   }
 
@@ -846,7 +865,13 @@ export class RoutineService {
     }
   }
 
-  async remove(id: string) {
+  async remove(id: string, by?: string) {
+    const [gone] = by
+      ? await this.ctx.db
+          .select({ name: schema.routines.name })
+          .from(schema.routines)
+          .where(eq(schema.routines.id, id))
+      : [];
     // Work the routine queued and nobody started goes with it; a run under way finishes.
     const queued = await this.ctx.db
       .select({ id: schema.turns.id })
@@ -858,6 +883,7 @@ export class RoutineService {
     await this.endHeld(id, (await this.services.settings.translator())('routine.pausedWait'));
     await this.ctx.db.delete(schema.routines).where(eq(schema.routines.id, id));
     this.ctx.bus.refresh({ scope: 'routines' });
+    if (by) await this.services.audit.record(`user:${by}`, 'routine.deleted', id, { name: gone?.name });
   }
 
   async runs(routineId: string, limit = 30): Promise<RoutineRun[]> {

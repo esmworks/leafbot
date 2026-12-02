@@ -42,6 +42,7 @@ import {
   SlidersHorizontal,
   Trash2,
   UserRound,
+  ScrollText,
   Users,
   X,
 } from 'lucide-react';
@@ -136,6 +137,7 @@ import { ApnsCard } from './PhoneSettings';
 import { TailscaleCard } from './TailscaleSettings';
 import { AccountHostCard } from './AccountHostSettings';
 import { DoctorCard } from './DoctorCard';
+import { RecordsTab } from './RecordsTab';
 import { HealthStatus, needsAttention } from './RoutineHealth';
 import { ProvidersTab, useProviderTitle } from './ProvidersTab';
 
@@ -162,6 +164,7 @@ const TABS: { id: SettingsTab; icon: React.ReactNode; group: TabGroup }[] = [
   { id: 'connection', icon: <Link2 />, group: 'server' },
   { id: 'import', icon: <FileInput />, group: 'server' },
   { id: 'usage', icon: <ChartColumn />, group: 'server' },
+  { id: 'records', icon: <ScrollText />, group: 'server' },
   { id: 'about', icon: <Info />, group: 'server' },
 ];
 
@@ -457,6 +460,7 @@ export function SettingsPage() {
               {current.id === 'groups' && <GroupsTab />}
               {current.id === 'import' && <ImportTab />}
               {current.id === 'usage' && <UsageTab />}
+              {current.id === 'records' && <RecordsTab />}
               {current.id === 'about' && <About />}
             </div>
           </div>

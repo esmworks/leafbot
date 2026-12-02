@@ -7,6 +7,10 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- An audit log for those who look after the server (Settings, Audit and retention): who created, changed, paused or
+  deleted a routine, changed who a bot is shared with, deleted a bot, conversation or connection, changed a person's
+  role or removed them, or changed the server's settings, newest first, with filters by kind and by person. A line
+  holds the names of the fields that changed, never their values, message text, files or secrets.
 - A person has reading settings of their own: the voice the server's speech service reads replies to them in, the
   speed and the language, the same on all their devices (Settings, General). A bot can change them from the chat
   ("speak slower", "use a deeper voice", "read in English") with `speech_voices` and `speech_set`; the app follows at

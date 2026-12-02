@@ -66,6 +66,8 @@ export const ROUTE_RULES: Record<string, Rule> = {
 
   // The server's own settings and the AI services it uses.
   'GET /api/settings': 'signedIn',
+  // Who changed what on the server: for those who look after it.
+  'GET /api/audit': 'admin',
   'GET /api/link-preview': 'signedIn',
   'PATCH /api/settings': 'self',
   'GET /api/claude/auth': 'signedIn',

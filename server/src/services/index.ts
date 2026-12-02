@@ -68,6 +68,7 @@ import { RoutineHealthService } from './routine-health';
 import { CheckInService } from './check-ins';
 import { PersonJobService } from './person-jobs';
 import { UnusedService } from './unused';
+import { AuditService } from './audit';
 import { readCodexWindows } from './chatgptPlan';
 import { SubscriptionService } from './subscriptions';
 import { ProviderKeyService } from './keys';
@@ -126,6 +127,8 @@ export class Services {
   readonly reads: ReadService;
   /** Bots each person has muted, the same on all their devices. */
   readonly mutes: MuteService;
+  /** Who changed routines, sharing, people and settings, and what was deleted. */
+  readonly audit: AuditService;
   readonly settings: SettingsService;
   readonly botImport: BotImportService;
   readonly keys: ProviderKeyService;
@@ -208,6 +211,7 @@ export class Services {
     this.push = new PushService(ctx, this.vault);
     this.reads = new ReadService(ctx);
     this.mutes = new MuteService(ctx);
+    this.audit = new AuditService(ctx);
     this.settings = new SettingsService(ctx);
     this.botImport = new BotImportService(ctx, this.settings);
     this.subscriptions = new SubscriptionService(ctx, this.vault, undefined, this.accounts);

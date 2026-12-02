@@ -19,6 +19,7 @@ import { MESSAGE_PAGE } from './services/threads';
 import { Readable } from 'node:stream';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import {
+  AUDIT_KINDS,
   AccessRequest,
   PersonInvite,
   PersonPicture,
@@ -486,6 +487,8 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     s.ctx.bus.refresh({ scope: 'people' });
     return changed;
   });
+  const personName = (p: { displayName: string | null; username: string | null }) =>
+    p.displayName || p.username || null;
   /** A person the one asking may change: not themselves, not the owner, an admin only by the owner. */
   const changeable = async (req: FastifyRequest, id: string) => {
     const who = me(req);
@@ -552,7 +555,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   app.patch('/api/people/:id', async (req) => {
     const { id } = IdParams.parse(req.params);
-    await changeable(req, id);
+    const person = await changeable(req, id);
     const patch = PersonUpdate.parse(req.body);
     if (patch.role === 'admin' && me(req).role !== 'owner')
       throw new HttpError(403, 'error.ownerManagesAdmins');
@@ -563,6 +566,11 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const changed = await d.auth.users.change(id, patch);
     // A disabled person signs out everywhere; a new role counts at once.
     await peopleChanged(id, patch.disabled === true);
+    if (patch.role && patch.role !== person.role)
+      await s.audit.record(actorOf(req), 'person.role', id, {
+        name: personName(person),
+        fields: [`${person.role} > ${patch.role}`],
+      });
     return changed;
   });
   /**
@@ -571,12 +579,16 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
    */
   app.delete('/api/people/:id/account', async (req) => {
     const { id } = IdParams.parse(req.params);
-    await changeable(req, id);
+    const person = await changeable(req, id);
     const account = await d.auth.users.accountOf(id);
     if (!account) return { ok: true };
     await d.accountHost.removeMember(account);
     await d.auth.users.unlinkAccount(id);
     await peopleChanged(id, true);
+    await s.audit.record(actorOf(req), 'person.removed', id, {
+      name: personName(person),
+      fields: ['account'],
+    });
     return { ok: true };
   });
   /**
@@ -586,7 +598,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
    */
   app.delete('/api/people/:id', async (req) => {
     const { id } = IdParams.parse(req.params);
-    await changeable(req, id);
+    const person = await changeable(req, id);
     // Signed out first, so nothing new of theirs starts while they are removed.
     await d.auth.users.change(id, { disabled: true });
     await peopleChanged(id, true);
@@ -614,6 +626,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if (account) await d.accountHost.removeMember(account).catch(() => undefined);
     await d.auth.users.remove(id);
     await peopleChanged(id, true);
+    await s.audit.record(actorOf(req), 'person.removed', id, { name: personName(person) });
     return { ok: true };
   });
 
@@ -693,7 +706,25 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.patch('/api/settings', async (req) => {
     const patch = patchOf(Settings).parse(req.body);
     if (Object.keys(patch).some((k) => !isPersonal(k))) requireAdmin(me(req));
-    return s.settings.update(patch, me(req).userId);
+    const result = await s.settings.update(patch, me(req).userId);
+    // Only the server's own settings: each person's profile is theirs and is not the server's record.
+    // The names of what changed, never what they were changed to (some hold secrets).
+    const fields = Object.keys(patch).filter((k) => !isPersonal(k));
+    if (fields.length) await s.audit.record(actorOf(req), 'settings.changed', 'settings', { fields });
+    return result;
+  });
+
+  // Who changed what on the server, for those who look after it; the lines hold no values or text.
+  app.get('/api/audit', async (req) => {
+    const q = z
+      .object({
+        kind: z.enum(AUDIT_KINDS).optional(),
+        person: z.string().max(100).optional(),
+        cursor: z.string().max(100).optional(),
+        limit: z.coerce.number().int().min(1).max(200).optional(),
+      })
+      .parse(req.query);
+    return s.audit.list({ kind: q.kind, actorId: q.person, cursor: q.cursor, limit: q.limit });
   });
 
   // API keys for the Pi engine; responses carry only a hint of each key.
@@ -1039,7 +1070,16 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.put('/api/bots/:id/access', async (req) => {
     const id = IdParams.parse(req.params).id;
     await requireBotOwner(req, id);
+    const before = (await s.bots.get(id)).access ?? { everyone: 'none', people: {} };
     const bot = await s.bots.setAccess(id, BotAccess.parse(req.body));
+    const after = bot.access ?? { everyone: 'none', people: {} };
+    await s.audit.record(actorOf(req), 'bot.sharing', id, {
+      name: bot.name,
+      fields: [
+        ...(before.everyone !== after.everyone ? ['everyone'] : []),
+        ...(JSON.stringify(before.people) !== JSON.stringify(after.people) ? ['people'] : []),
+      ],
+    });
     s.access.forget();
     // Someone who lost the bot can no longer give a second yes on its steps.
     await s.approvals.refuseUnanswerable();
@@ -1101,6 +1141,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.delete('/api/bots/:id', async (req) => {
     const id = IdParams.parse(req.params).id;
     await requireBotOwner(req, id);
+    const doomed = await s.bots.get(id);
     // An archived bot leaves its rooms first, so a room it started is not removed with it.
     if ((await s.bots.get(id)).archivedAt) await s.rooms.removeBot(id);
     // Work started after it was archived (a queued run, say) ends before its rows go.
@@ -1108,6 +1149,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     // Servers it left running on people's computers stop with it; nothing else would stop them.
     await s.personJobs.stopForBot(id).catch(() => {});
     await s.bots.purge(id);
+    await s.audit.record(actorOf(req), 'bot.deleted', id, { name: doomed.name });
     await s.ctx.browser.close(id).catch(() => {});
     // Its folders go with it: files, conversations, the browser profile.
     const data = d.config.dataDir;
@@ -1932,6 +1974,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const id = IdParams.parse(req.params).id;
     const { botId } = await s.threads.row(id);
     await deleteThread(id, botId);
+    await s.audit.record(actorOf(req), 'thread.deleted', id, { fields: [`bot:${botId}`] });
     return { ok: true };
   });
   // Every conversation of a bot but its main one: a clean slate without losing the bot.
@@ -1942,7 +1985,10 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const { userId } = me(req);
     const main = await s.threads.main(id, userId);
     const others = (await s.threads.list(id, { userId, botWork: false })).filter((th) => th.id !== main.id);
-    for (const th of others) await deleteThread(th.id, id);
+    for (const th of others) {
+      await deleteThread(th.id, id);
+      await s.audit.record(actorOf(req), 'thread.deleted', th.id, { fields: [`bot:${id}`] });
+    }
     return { deleted: others.length };
   });
   app.get('/api/threads/:id/messages', async (req) => {
@@ -2836,8 +2882,9 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   app.delete('/api/connections/:id', async (req) => {
     const { id } = IdParams.parse(req.params);
-    await connectionFor(req, id, true);
+    const doomed = await connectionFor(req, id, true);
     await s.connections.remove(id);
+    await s.audit.record(actorOf(req), 'connection.deleted', id, { name: doomed.name });
     return { ok: true };
   });
   app.get('/api/connections/:id/sender', async (req) => {
@@ -3625,7 +3672,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     ),
   );
   app.delete('/api/routines/:id', async (req) => {
-    await s.routines.remove(IdParams.parse(req.params).id);
+    await s.routines.remove(IdParams.parse(req.params).id, me(req).userId);
     return { ok: true };
   });
   // A script may start a routine and hand it some text: `{ "payload": "…" }`, or a text body.

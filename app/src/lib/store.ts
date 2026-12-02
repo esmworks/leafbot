@@ -27,6 +27,7 @@ export type SettingsTab =
   | 'groups'
   | 'import'
   | 'usage'
+  | 'records'
   | 'about';
 
 /**
