@@ -525,7 +525,11 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   const sweep = () => {
     void sweepUploads(config.dataDir).catch((err) => console.warn(`Upload sweep failed: ${String(err)}`));
     void services.actions.prune().catch((err) => console.warn(`Action list sweep failed: ${String(err)}`));
-    void services.changes.prune().catch((err) => console.warn(`Turn change sweep failed: ${String(err)}`));
+    // Uploads of a ticket a bot deleted stay while its turn can be taken back, then go.
+    void services.changes
+      .prune()
+      .then(() => services.tickets.pruneUploads())
+      .catch((err) => console.warn(`Turn change sweep failed: ${String(err)}`));
     void services.rehearsals.prune().catch((err) => console.warn(`Rehearsal sweep failed: ${String(err)}`));
     // Documents bots' instructions are kept in are looked at once a day.
     void services.instructionDocs

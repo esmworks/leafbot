@@ -10,9 +10,9 @@ import {
   type TicketUpdate as UpdateInput,
   type TurnState,
 } from '@leafbot/shared';
-import { rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import type { TurnOutcome } from '../engine/types';
 import { schema } from '../db';
@@ -238,6 +238,34 @@ export class TicketService {
       await rm(ticketFolder(this.ctx.config.dataDir, id), { recursive: true, force: true }).catch(() => {});
     }
     this.changed();
+  }
+
+  /**
+   * Deletes what people uploaded to tickets that are gone and can no longer be brought back: a bot's
+   * deletion leaves the uploads for as long as its turn can be taken back.
+   */
+  async pruneUploads(): Promise<number> {
+    const root = join(this.ctx.config.dataDir, 'workspaces', 'tickets');
+    const ids = await readdir(root).catch(() => [] as string[]);
+    let gone = 0;
+    for (const id of ids) {
+      if (await this.find(id)) continue;
+      const [kept] = await this.ctx.db
+        .select({ id: schema.turnChanges.id })
+        .from(schema.turnChanges)
+        .where(
+          and(
+            eq(schema.turnChanges.kind, 'ticket'),
+            eq(schema.turnChanges.op, 'delete'),
+            eq(schema.turnChanges.targetId, id),
+          ),
+        )
+        .limit(1);
+      if (kept) continue;
+      await rm(ticketFolder(this.ctx.config.dataDir, id), { recursive: true, force: true }).catch(() => {});
+      gone++;
+    }
+    return gone;
   }
 
   /** A ticket's files as kept, with where each is: what taking a deletion back puts back. */

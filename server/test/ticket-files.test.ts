@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Thread, Ticket } from '@leafbot/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -131,6 +131,24 @@ describe('görev etiketleri ve dosyaları', () => {
     );
     expect(again.body.items[0]!.outcome).toBe('later');
     expect((await get(made.id)).files).toHaveLength(1);
+  });
+
+  it('botun sildiği görevin yüklemeleri geri alınabildiği sürece kalır, sonra silinir', async () => {
+    const bot = await t.bot({ name: 'Süpürgeci', permissionMode: 'auto' });
+    const thread = (await t.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+    const k = (await t.api<Ticket>('POST', '/api/tickets', { title: 'Eski' })).body;
+    expect((await upload('owner', k.id, 'eski.txt', 'veri')).statusCode).toBe(200);
+    await t.services.tickets.update(k.id, { status: 'done' });
+    await t.send(thread.id, `[araç:ticket_delete ${JSON.stringify({ tickets: [k.number] })}]`);
+    await t.services.turns.idle();
+    const folder = join(t.dataDir, 'workspaces', 'tickets', k.id);
+    expect(existsSync(folder)).toBe(true);
+    expect(await t.services.tickets.pruneUploads()).toBe(0);
+    expect(existsSync(folder)).toBe(true);
+    // A month later the turn can no longer be taken back: what it left goes.
+    await t.services.changes.prune(new Date(Date.now() + 31 * 86_400_000));
+    expect(await t.services.tickets.pruneUploads()).toBe(1);
+    expect(existsSync(folder)).toBe(false);
   });
 
   it('yüklenen dosya görevde listelenir, açılır, kaldırılır', async () => {
