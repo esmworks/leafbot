@@ -45,6 +45,9 @@ export const nav = {
   /** Apps (connections): the catalog, a bot's access, or one connection or catalog entry. */
   apps: (opts: { botId?: string; connectionId?: string; catalogId?: string } = {}) =>
     router.push({ pathname: '/apps', params: clean(opts) }),
+  /** The pages the person saved as apps, or one of them, open on its own. */
+  pageApps: () => router.push('/page-apps'),
+  pageApp: (appId: string) => router.push({ pathname: '/page-app/[appId]', params: { appId } }),
   /** A bot's switches for every app connection. */
   botApps: (botId: string) => router.push({ pathname: '/bot-apps/[botId]', params: { botId } }),
   /** One of a bot's tables, its rows to read and search. */

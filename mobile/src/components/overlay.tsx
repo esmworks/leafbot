@@ -81,6 +81,7 @@ export function confirm(opts: {
   title: string;
   message?: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   destructive?: boolean;
 }): Promise<boolean> {
   return new Promise((resolve) => {
@@ -88,7 +89,7 @@ export function confirm(opts: {
       opts.title,
       opts.message,
       [
-        { text: t('common.cancel'), style: 'cancel', onPress: () => resolve(false) },
+        { text: opts.cancelLabel ?? t('common.cancel'), style: 'cancel', onPress: () => resolve(false) },
         {
           text: opts.confirmLabel ?? t('common.ok'),
           style: opts.destructive ? 'destructive' : 'default',

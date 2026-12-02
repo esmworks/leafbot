@@ -161,6 +161,25 @@ export const useDashboard = (id: string) => {
   const api = useApi();
   return useQuery({ queryKey: ['dashboard', useOrigin(), id], queryFn: () => api.dashboard(id) });
 };
+/** The pages the person saved as apps. */
+export const usePageApps = () => {
+  const api = useApi();
+  return useQuery({ queryKey: ['page-apps', useOrigin()], queryFn: api.pageApps });
+};
+/** One saved app, and whether its page still opens for the person. */
+export const usePageApp = (id: string) => {
+  const api = useApi();
+  return useQuery({ queryKey: ['page-app', useOrigin(), id], queryFn: () => api.pageApp(id), retry: false });
+};
+/** The app the person made of a bot's page, if they saved it. */
+export const usePageAppOf = (botId: string, path: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['page-app-of', useOrigin(), botId, path],
+    queryFn: () => api.pageAppOf(botId, path),
+    enabled: !!botId,
+  });
+};
 export const useToday = () => {
   const api = useApi();
   return useQuery({ queryKey: ['today', useOrigin()], queryFn: api.today });
