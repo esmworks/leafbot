@@ -575,7 +575,7 @@ const tr = {
   'turn.botSpendLimitDay':
     '{name} bugün kendi harcama sınırına ulaştı (${spent} / ${limit}). Botun ayarlarından sınırı yükseltebilir ya da kaldırabilirsin; yoksa yarın yeniden çalışır.',
   'turn.turnSpendLimit':
-    'Bu tur, botun tek tur için harcama sınırına (${limit}) ulaştı ve durdu. "Devam et" dersen kaldığı yerden bir o kadar daha harcayabilir; sınırı botun ayarlarından değiştirebilirsin.',
+    'Bu tur, botun tek tur için harcama sınırına (${limit}) ulaştı ve durdu. "Devam et" dersen kaldığı yerden bir o kadar daha harcayabilir, "Dur" dersen olduğu gibi kalır; sınırı botun ayarlarından değiştirebilirsin.',
   'validation.watchUrl': 'İzlenecek sayfa https:// ile başlayan bir adres olmalı',
   'validation.conditionPath': 'Dosya yolu klasörün içinde kalmalı: / ile başlamamalı, .. içermemeli',
   'validation.conditionRecheck': 'Yeniden bakma için hem kaç dakikada bir hem de hangi saate kadar verilmeli',
@@ -4917,7 +4917,7 @@ const en: Catalog<ServerKey> = {
   'turn.botSpendLimitDay':
     "{name} reached its own spending limit for today (${spent} of ${limit}). Raise or remove it in the bot's settings; otherwise it works again tomorrow.",
   'turn.turnSpendLimit':
-    'This turn reached the bot\'s spending limit for one turn (${limit}) and stopped. Say "go on" and it may spend as much again from where it stopped; the limit is in the bot\'s settings.',
+    "This turn reached the bot's spending limit for one turn (${limit}) and stopped. Press Continue and it may spend as much again from where it stopped, or Stop to leave it; the limit is in the bot's settings.",
   'validation.watchUrl': 'The page to watch must be an address starting with https://',
   'validation.conditionPath': 'A file path stays inside the folder: it may not start with / or contain ..',
   'validation.conditionRecheck': 'Looking again needs both how many minutes apart and until what time',

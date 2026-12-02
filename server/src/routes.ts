@@ -2483,6 +2483,12 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.delete('/api/messages/:id', async (req) => {
     const id = IdParams.parse(req.params).id;
     const m = await s.threads.message(id);
+  // "Stop" on a turn cut at the limit for one turn: the person does not want it to go on.
+  app.post('/api/messages/:id/dismiss-limit', async (req) => {
+    if (!(await s.turns.dismissSpendStop(IdParams.parse(req.params).id)))
+      throw new HttpError(409, 'error.cannotRetry');
+    return { ok: true };
+  });
     if (m.props.queued) {
       const queued = await queuedMessage(id);
       if (!(await s.turns.cancelQueued(queued.turnId!))) throw new HttpError(409, 'error.messageStarted');

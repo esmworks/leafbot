@@ -452,6 +452,26 @@ describe('kullanım raporu', () => {
     expect(row).toBe('2026-11-15T09:00:00.000Z,"\'=HYPERLINK(""x"")",user,done,claude,opus,0.25');
   });
 
+  it('tur sınırında duran turun kartında Dur denince devam önerisi kalkar', async () => {
+    const a = await t.bot({ name: 'Katip' });
+    await t.api('PATCH', `/api/bots/${a.id}`, { turnLimitUsd: 0.5 });
+    const ta = (await t.api<Thread>('GET', `/api/bots/${a.id}/main-thread`)).body;
+    await t.send(ta.id, 'uzun iş [maliyet:0.8]');
+    await t.services.turns.idle();
+    const card = (await t.messages(ta.id)).at(-1)!;
+    expect(card.props.spendLimit).toBe(true);
+    expect((await t.api('POST', `/api/messages/${card.id}/dismiss-limit`)).status).toBe(200);
+    expect((await t.messages(ta.id)).at(-1)!.props.dismissed).toBe(true);
+    // Said once: a second Stop has nothing left to stop.
+    expect((await t.api('POST', `/api/messages/${card.id}/dismiss-limit`)).status).toBe(409);
+
+    // Continue is a new turn in the same conversation with the limit given again in full.
+    await t.send(ta.id, 'Kaldığın yerden devam et. [maliyet:0.3]');
+    await t.services.turns.idle();
+    expect((await t.messages(ta.id)).at(-1)!.role).toBe('assistant');
+    expect(t.engine.requests.at(-1)!.maxBudgetUsd).toBe(0.5);
+  });
+
   it('yaz saati geçişinde gün atlamaz', () => {
     const days = lastDays(new Date('2026-04-01T12:00:00.000Z'), 5, 'Europe/Berlin');
     expect(days).toEqual(['2026-03-28', '2026-03-29', '2026-03-30', '2026-03-31', '2026-04-01']);

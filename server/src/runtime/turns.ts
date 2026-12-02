@@ -491,6 +491,18 @@ export class TurnManager {
 
   /**
    * Runs the person's request again, from the note its failed or stopped turn left; a routine's
+  /**
+   * The person's "Stop" on a turn cut at the bot's limit for one turn: the card keeps its words but
+   * stops offering to go on. False when the message is not such a card, or was answered already.
+   */
+  async dismissSpendStop(messageId: string): Promise<boolean> {
+    const note = await this.services.threads.message(messageId);
+    if (note.role !== 'error' || note.props.spendLimit !== true) return false;
+    if (note.props.dismissed || note.props.retried) return false;
+    await this.services.threads.updateMessage(note.id, { props: { ...note.props, dismissed: true } });
+    return true;
+  }
+
    * stopped turn goes on in its run, which opens again. Only for the conversation's latest turn,
    * with nothing running or waiting there: a request run again after later ones would answer out of
    * order. Null when that is not the case.
