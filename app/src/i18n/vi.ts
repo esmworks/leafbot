@@ -837,6 +837,8 @@ export const vi: Partial<Catalog<MessageKey>> = {
   'offer.taken': 'Bạn đã yêu cầu',
   'card.answered': 'Đã gửi: {label}',
   'card.showMore': 'Hiện thêm',
+  'card.now': 'Bây giờ',
+  'card.totalSkipped': 'Trường không phải là số không được cộng vào tổng',
   'card.choose': 'Chọn',
   'card.value.required': '«{field}» phải được điền',
   'card.value.notOption': 'Chọn một trong các tùy chọn cho «{field}»',

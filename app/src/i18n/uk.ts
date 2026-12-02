@@ -938,6 +938,8 @@ export const uk: Partial<Catalog<MessageKey>> = {
   'offer.taken': 'Ви попросили про це',
   'card.answered': 'Надіслано: {label}',
   'card.showMore': 'Показати більше',
+  'card.now': 'Зараз',
+  'card.totalSkipped': 'Поле, у якому не число, не враховано в сумі',
   'card.choose': 'Вибрати',
   'card.value.required': 'Поле «{field}» треба заповнити',
   'card.value.notOption': 'Виберіть один із варіантів для поля «{field}»',

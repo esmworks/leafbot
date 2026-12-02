@@ -844,6 +844,8 @@ export const hi: Partial<Catalog<MessageKey>> = {
   'offer.taken': 'आपने इसके लिए कहा',
   'card.answered': 'भेजा गया: {label}',
   'card.showMore': 'और दिखाएँ',
+  'card.now': 'अभी',
+  'card.totalSkipped': 'जो फ़ील्ड संख्या नहीं है, वह कुल में नहीं जोड़ा गया',
   'card.choose': 'चुनें',
   'card.value.required': '«{field}» भरना ज़रूरी है',
   'card.value.notOption': '«{field}» के लिए विकल्पों में से एक चुनें',

@@ -874,6 +874,8 @@ export const it: Partial<Catalog<MessageKey>> = {
   'offer.taken': 'L’hai chiesto',
   'card.answered': 'Inviato: {label}',
   'card.showMore': 'Mostra di più',
+  'card.now': 'Adesso',
+  'card.totalSkipped': 'Un campo che non è un numero è escluso dal totale',
   'card.choose': 'Scegli',
   'card.value.required': '«{field}» è obbligatorio',
   'card.value.notOption': 'Scegli una delle opzioni per «{field}»',
