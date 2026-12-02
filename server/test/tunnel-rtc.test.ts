@@ -68,10 +68,18 @@ describe('the server side of WebRTC', () => {
     ch.send('hello');
     expect(await fromServer).toBe('hello');
 
-    const closed = new Promise<void>((r) => server.onClose(r));
+    // The signalling client listens for the end to free the connection's place, and the gateway
+    // listens after it to end what it serves: each must hear it, or the place is never freed.
+    const closedForSignal = new Promise<void>((r) => server.onClose(r));
+    const closedForGateway = new Promise<void>((r) => server.onClose(r));
+    const channelClosedOnce = new Promise<void>((r) => ch.onClose(r));
+    const channelClosedTwice = new Promise<void>((r) => ch.onClose(r));
     browser.close();
     server.close();
-    await closed;
+    await Promise.all([closedForSignal, closedForGateway, channelClosedOnce, channelClosedTwice]);
+    // Whoever listens after the end still hears it.
+    await new Promise<void>((r) => server.onClose(r));
+    await new Promise<void>((r) => ch.onClose(r));
   }, 20_000);
 
   it('refuses an offer that changes the ICE credentials and carries on as it was', async () => {

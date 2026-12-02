@@ -75,15 +75,35 @@ class Inbox<T> {
   }
 }
 
+/**
+ * An end that every listener hears, also one that listens after it. Several listen to one
+ * connection's end: the signalling client frees its place among the connections and the gateway
+ * ends what it serves. Were the later listener to replace the earlier, the place would never be
+ * freed, and once all were taken every new connection would be refused.
+ */
+class Ending {
+  private over = false;
+  private cbs: (() => void)[] = [];
+  end() {
+    if (this.over) return;
+    this.over = true;
+    for (const cb of this.cbs.splice(0)) cb();
+  }
+  listen(cb: () => void) {
+    if (this.over) cb();
+    else this.cbs.push(cb);
+  }
+}
+
 function channel(dc: DataChannel): TunnelChannel {
   const messages = new Inbox<string | Uint8Array>();
-  const closed = new Inbox<void>();
+  const closed = new Ending();
   let drain: (() => void) | null = null;
   let over = false;
   const end = () => {
     if (over) return;
     over = true;
-    closed.push();
+    closed.end();
   };
   dc.setBufferedAmountLowThreshold(BUFFER_LOW);
   dc.onBufferedAmountLow(() => drain?.());
@@ -135,7 +155,7 @@ function connection(ndc: Ndc, iceServers: IceServer[]): RtcConnection {
     maxMessageSize: 256 * 1024,
   });
   const channels = new Inbox<TunnelChannel>();
-  const closed = new Inbox<void>();
+  const closed = new Ending();
   let candidateCb: ((c: Candidate) => void) | null = null;
   let connectedCb: (() => void) | null = null;
   let answered: ((sdp: string) => void) | null = null;
@@ -148,7 +168,7 @@ function connection(ndc: Ndc, iceServers: IceServer[]): RtcConnection {
   const end = () => {
     if (over) return;
     over = true;
-    closed.push();
+    closed.end();
   };
   pc.onLocalDescription((sdp, type) => {
     if (type !== 'answer') return;

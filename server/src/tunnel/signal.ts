@@ -64,6 +64,12 @@ export interface SignalOptions {
   onIngressUrl?(url: string | null): void;
   /** Connections being set up or open at once; more are refused until some close. */
   maxConnections?: number;
+  /**
+   * Where the server says it turned a connection away for want of a place (`console.warn` by
+   * default). The browser shows only that the server is busy, so this line is what tells the person
+   * running the server why nobody could connect.
+   */
+  warn?(line: string): void;
   /** Unix seconds. */
   now?: () => number;
   /**
@@ -95,6 +101,8 @@ const SETUP_TIMEOUT_MS = 30_000;
  */
 const LAN_SETUP_TIMEOUT_MS = 10_000;
 const MAX_CONNECTIONS = 32;
+/** The server says it turned connections away at most this often. */
+const FULL_WARNING_MS = 60_000;
 /** A fresh ticket goes to the relay once this share of its window has passed. */
 const REFRESH_AT = 0.6;
 
@@ -139,6 +147,8 @@ export class SignalClient {
   private iceServers: IceServer[] = [];
   private ingress: string | null = null;
   private peers = new Map<string, Peer>();
+  /** When the server last said it turned a connection away (ms), so a browser retrying does not fill the log. */
+  private warnedFullAt = Number.NEGATIVE_INFINITY;
 
   constructor(private opts: SignalOptions) {}
 
@@ -300,7 +310,10 @@ export class SignalClient {
           this.peers.get(cid) ??
           (restart ? this.restarting(cid, msg.sdp) : null) ??
           this.connectPeer(cid, msg.sdp);
-        if (!p) return this.send({ type: 'bye', connectionId: cid, reason: 'busy' });
+        if (!p) {
+          this.warnFull();
+          return this.send({ type: 'bye', connectionId: cid, reason: 'busy' });
+        }
         const sdp = p.lan ? localOnlySdp(msg.sdp) : msg.sdp;
         try {
           const answer = await p.rtc.answer(sdp);
@@ -402,6 +415,16 @@ export class SignalClient {
       return p;
     }
     return null;
+  }
+
+  /** Says, at most once a minute, that every place for a connection is taken. */
+  private warnFull() {
+    const now = Date.now();
+    if (now - this.warnedFullAt < FULL_WARNING_MS) return;
+    this.warnedFullAt = now;
+    (this.opts.warn ?? console.warn)(
+      `tunnel: turned a connection away, all ${this.maxConnections} connections are in use`,
+    );
   }
 
   private connectPeer(cid: string, sdp: string): Peer | null {

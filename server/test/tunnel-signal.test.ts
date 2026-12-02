@@ -218,6 +218,25 @@ describe('SignalClient', () => {
     expect(r.got).toContainEqual({ type: 'bye', connectionId: CID3, reason: 'busy' });
   });
 
+  it('says it turned a connection away once, not at every retry, and takes one again when a place frees', async () => {
+    const r = await relay();
+    cleanup.push(r.close);
+    const warned: string[] = [];
+    const { rtcs } = setup(r, () => NOW, { warn: (line) => warned.push(line) });
+    await until(() => r.got.length > 0);
+    r.welcome();
+    for (const cid of [CID1, CID2, CID3, 'conn_000000000004']) {
+      r.say({ type: 'offer', connectionId: cid, sdp: 'OFFER' });
+    }
+    await until(() => r.got.filter((m) => m.type === 'bye').length === 2);
+    expect(warned).toEqual(['tunnel: turned a connection away, all 2 connections are in use']);
+    // A connection that ends frees its place for the next browser.
+    rtcs[0]!.close();
+    r.say({ type: 'offer', connectionId: 'conn_000000000005', sdp: 'OFFER' });
+    await until(() => rtcs.length === 3);
+    await until(() => r.got.some((m) => m.type === 'answer' && m.connectionId === 'conn_000000000005'));
+  });
+
   it('sends a fresh ticket before the relay’s window ends', async () => {
     const r = await relay();
     cleanup.push(r.close);
