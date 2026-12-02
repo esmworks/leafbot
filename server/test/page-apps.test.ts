@@ -1,4 +1,5 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PageApp, Thread } from '@leafbot/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -106,6 +107,69 @@ describe('sayfayı uygulama olarak kaydetme', () => {
     // A page in a conversation that is not theirs does not become their app either.
     const theirs = await other.api('POST', `/api/bots/${bot.id}/library/app`, { path, name: 'Al' });
     expect(theirs.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it('bot gösterdiği sayfayı kişinin uygulamalarına kendisi kaydeder, kartın düğmesi de bunu bilir', async () => {
+    const { bot, thread } = await page();
+    const seen: unknown[] = [];
+    t.services.ctx.bus.on('refresh', (e) => seen.push(e));
+    const tool = async (text: string) => {
+      await t.send(thread.id, text);
+      await t.services.turns.idle();
+      return (await t.messages(thread.id)).at(-1)!.text;
+    };
+    await tool('[araç:show_page {"path":"takip.html"}]');
+    const card = (await t.messages(thread.id)).find((m) => m.props.page)!;
+    const cardPath = (card.props.page as { path: string }).path;
+
+    expect(await tool('[araç:app_save {"path":"takip.html","name":"Harcamalar"}]')).toContain(
+      '“Harcamalar” kişinin uygulamalarına kaydedildi',
+    );
+    const apps = (await t.api<PageApp[]>('GET', '/api/page-apps')).body;
+    expect(apps).toMatchObject([{ name: 'Harcamalar', botId: bot.id, path: cardPath, threadId: thread.id }]);
+    // The card in the conversation shows it saved, as if the person had pressed its button.
+    const found = await t.api<{ app: PageApp | null }>(
+      'GET',
+      `/api/bots/${bot.id}/library/app?path=${encodeURIComponent(cardPath)}`,
+    );
+    expect(found.body.app?.id).toBe(apps[0]!.id);
+    // The person's open windows hear of it and read their apps again.
+    expect(seen).toContainEqual(expect.objectContaining({ scope: 'pageApps' }));
+
+    expect(await tool('[araç:app_save {"path":"takip.html","name":"Başka"}]')).toContain(
+      '“Harcamalar” zaten kişinin uygulamaları arasında',
+    );
+    expect((await t.api<PageApp[]>('GET', '/api/page-apps')).body).toHaveLength(1);
+    expect(await tool('[araç:app_save {"path":"notlar.txt"}]')).toContain(
+      'Yalnızca .html ya da .jsx dosyası gösterilebilir',
+    );
+  });
+
+  it('proje klasöründeki sayfa tek bir kopya olarak kaydedilir, yeniden kaydetmek kopyayı günceller', async () => {
+    const project = mkdtempSync(join(tmpdir(), 'leafbot-proje-'));
+    try {
+      writeFileSync(join(project, 'pano.html'), '<h1>İlk</h1>');
+      const bot = await t.bot({ projectDir: project });
+      const thread = (await t.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+      const save = async () => {
+        await t.send(thread.id, '[araç:app_save {"path":"pano.html"}]');
+        await t.services.turns.idle();
+        return (await t.messages(thread.id)).at(-1)!.text;
+      };
+      expect(await save()).toContain('“pano” kişinin uygulamalarına kaydedildi');
+      const [app] = (await t.api<PageApp[]>('GET', '/api/page-apps')).body;
+      expect(app!.path).toMatch(
+        new RegExp(`^bots/${bot.id}/threads/${thread.id}/apps/[0-9a-f]{12}/pano\\.html$`),
+      );
+      expect((await open(`/api/page-apps/${app!.id}/page`)).body).toContain('<h1>İlk</h1>');
+
+      writeFileSync(join(project, 'pano.html'), '<h1>Sonra</h1>');
+      expect(await save()).toContain('zaten kişinin uygulamaları arasında');
+      expect((await t.api<PageApp[]>('GET', '/api/page-apps')).body).toHaveLength(1);
+      expect((await open(`/api/page-apps/${app!.id}/page`)).body).toContain('<h1>Sonra</h1>');
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
   });
 
   it('oturum olmadan uygulamalar açılmaz', async () => {
