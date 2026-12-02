@@ -1755,7 +1755,6 @@ export const uk: Partial<Catalog<MessageKey>> = {
   'routine.everyMinutes': 'Через скільки хвилин',
   'routine.dayOfMonth': 'День місяця',
   'bot.new': 'Новий бот',
-  'bot.starters': 'Почати з готового бота',
   'bot.settingsTitle': 'Налаштування {name}',
   'bot.discardConfirm': 'Відкинути незбережені зміни?',
   'bot.archived': 'Бота заархівовано',

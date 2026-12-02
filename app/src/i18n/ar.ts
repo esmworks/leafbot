@@ -1777,7 +1777,6 @@ export const ar: Partial<Catalog<MessageKey>> = {
   'routine.everyMinutes': 'كل كم دقيقة',
   'routine.dayOfMonth': 'يوم الشهر',
   'bot.new': 'بوت جديد',
-  'bot.starters': 'ابدأ من بوت جاهز',
   'bot.settingsTitle': 'إعدادات {name}',
   'bot.discardConfirm': 'أتريد تجاهل التغييرات التي لم تحفظها؟',
   'bot.archived': 'تمت أرشفة البوت',

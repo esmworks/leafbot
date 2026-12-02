@@ -1545,7 +1545,6 @@ export const zh: Partial<Catalog<MessageKey>> = {
   'routine.everyMinutes': '每隔多少分钟',
   'routine.dayOfMonth': '每月几号',
   'bot.new': '新建机器人',
-  'bot.starters': '从现成机器人开始',
   'bot.settingsTitle': '{name} 设置',
   'bot.discardConfirm': '放弃未保存的更改？',
   'bot.archived': '机器人已归档',

@@ -132,3 +132,42 @@ export function starterBrings(id: StarterId): boolean {
   const kit = STARTER_KITS[id];
   return kit.skills.length + kit.routines.length + kit.apps.length > 0;
 }
+
+/** The skill catalog's groups, in the order they are shown, each with its skills. */
+export const STARTER_SKILL_GROUPS = {
+  research: ['sourced-brief', 'fact-check'],
+  writing: ['voice-edit', 'reply-draft', 'content-brief'],
+  data: ['spreadsheet-work', 'document-summary', 'data-check'],
+  planning: ['daily-brief', 'follow-up-list', 'meeting-notes', 'trip-plan'],
+  code: ['change-review', 'bug-hunt'],
+  learning: ['study-plan', 'practice-quiz'],
+  customers: ['support-reply', 'account-brief'],
+  everyday: ['careful-web-task', 'bill-review'],
+} as const satisfies Record<string, readonly StarterSkill[]>;
+export type StarterSkillGroup = keyof typeof STARTER_SKILL_GROUPS;
+
+/** The ready-made bots' groups, in the order they are shown, each with its bots. */
+export const STARTER_GROUPS = {
+  everyday: ['general', 'planning', 'web', 'money', 'travel'],
+  work: ['research', 'writing', 'documents', 'meetings', 'checker'],
+  business: ['analyst', 'support', 'marketing', 'sales'],
+  build: ['code', 'learning'],
+} as const satisfies Record<string, readonly StarterId[]>;
+export type StarterGroup = keyof typeof STARTER_GROUPS;
+
+/** The ready-made bots shown first, large. */
+export const FEATURED_STARTERS: readonly StarterId[] = ['research', 'planning', 'documents'];
+
+/** A catalog skill as the server writes it, in its language. */
+export interface CatalogSkill {
+  name: StarterSkill;
+  title: string;
+  description: string;
+  body: string;
+}
+
+/** What the ready-made bots and their skills are made of, as the server writes them. */
+export interface StarterCatalog {
+  skills: CatalogSkill[];
+  routines: { key: StarterRoutineKey; name: string; prompt: string }[];
+}

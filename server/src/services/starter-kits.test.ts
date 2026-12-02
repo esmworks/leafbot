@@ -3,9 +3,11 @@ import {
   RoutineCreate,
   SkillCreate,
   skillWarnings,
+  STARTER_GROUPS,
   STARTER_IDS,
   STARTER_KITS,
   STARTER_ROUTINES,
+  STARTER_SKILL_GROUPS,
   STARTER_SKILLS,
 } from '@leafbot/shared';
 import { describe, expect, it } from 'vitest';
@@ -20,6 +22,7 @@ describe('starter kits', () => {
     for (const name of STARTER_SKILLS) {
       expect(isServerKey(`kit.skill.${name}.description`)).toBe(true);
       expect(isServerKey(`kit.skill.${name}.body`)).toBe(true);
+      expect(isServerKey(`kit.skill.${name}.title`)).toBe(true);
       for (const locale of ['tr', 'en'] as const) {
         const t = translator(locale);
         const skill = SkillCreate.parse({
@@ -54,6 +57,13 @@ describe('starter kits', () => {
         }
       }
     }
+  });
+
+  it('puts every catalog skill in exactly one group, and every starter in one group', () => {
+    const grouped = Object.values(STARTER_SKILL_GROUPS).flat();
+    expect([...grouped].sort()).toEqual([...STARTER_SKILLS].sort());
+    const bots = Object.values(STARTER_GROUPS).flat();
+    expect([...bots].sort()).toEqual([...STARTER_IDS].sort());
   });
 
   it('offers only apps the catalog has, each once', () => {

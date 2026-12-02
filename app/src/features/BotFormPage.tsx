@@ -56,7 +56,6 @@ import { askBeforeLeavingPage, useUi, type BotPreset, type UiState } from '@/lib
 import { cn } from '@/lib/utils';
 import { MODE_LABEL } from './RightPanel';
 import { InstructionsDocStatus } from './InstructionsDoc';
-import { availableStarters, starterBot, starterKitParts, type StarterId } from './onboarding/profile';
 import { MissingApps } from './MissingApps';
 import { AccountPicker, BackupAccounts } from './AccountPicker';
 import { EvaluationEditor, evaluationToSave, NO_EVALUATION } from './BotEvaluation';
@@ -312,9 +311,9 @@ function BotForm({
     resolver: zodResolver(Form),
     defaultValues: { ...initial(bot, newBotEngine(settings)), ...presetFields(preset) },
   });
-  // The starter a new bot is made from: kept by choice, not by the fields still matching it, so
-  // renaming the bot keeps what the starter brings.
-  const [starter, setStarter] = useState<StarterId | null>(preset?.starter ?? null);
+  // The ready-made bot a new one is made from, when it was opened from one: it brings its skills
+  // and routines whatever the person changes here.
+  const starter = bot ? null : (preset?.starter ?? null);
   const v = useWatch({ control: form.control }) as Form;
   const efforts = useModelEfforts(v);
   const effortOptions: readonly Effort[] = efforts ?? EFFORTS;
@@ -332,26 +331,6 @@ function BotForm({
   const err = form.formState.errors;
   // A bot made for a folder shows where the folder is set.
   const [advanced, setAdvanced] = useState(!!preset?.projectDir);
-  const { data: bots = [] } = useBots();
-  // Offered once, when the dialog opens: a bot made meanwhile does not reshuffle the choices.
-  const [starters] = useState(() =>
-    bot
-      ? []
-      : availableStarters(
-          t,
-          bots.map((b) => b.name),
-        ),
-  );
-  /** Fills the form from a starter; choosing the chosen one again empties it. */
-  const pickStarter = (id: StarterId) => {
-    const off = starter === id;
-    const fill = off ? initial() : starterBot(id, t);
-    for (const k of ['name', 'description', 'instructions', 'avatar', 'color'] as const) {
-      form.setValue(k, fill[k], { shouldDirty: true, shouldValidate: !!err[k] });
-    }
-    setStarter(off ? null : id);
-  };
-  const kit = !bot && starter ? starterKitParts(starter, t) : null;
 
   const save = useMutation({
     mutationFn: async (f: Form) => {
@@ -476,41 +455,6 @@ function BotForm({
       <div className="scroll-thin relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto max-w-2xl space-y-5 px-4 py-6 sm:px-6">
           {readOnly && <p className="rounded-2xl bg-secondary/60 px-4 py-3 text-sm">{t('share.readOnly')}</p>}
-          {starters.length > 0 && (
-            <section aria-labelledby="bot-starters">
-              <h3 id="bot-starters" className="mb-2 text-sm font-medium">
-                {t('bot.starters')}
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {starters.map((id) => {
-                  const s = starterBot(id, t);
-                  const on = starter === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={on}
-                      title={s.description}
-                      onClick={() => pickStarter(id)}
-                      className={cn(
-                        'inline-flex items-center gap-2 rounded-xl border py-1.5 pe-3 ps-1.5 text-sm transition-colors hover:bg-accent',
-                        on && 'border-[var(--brand)]/60 bg-[var(--brand)]/10 hover:bg-[var(--brand)]/15',
-                      )}
-                    >
-                      <BotAvatar avatar={s.avatar} color={s.color} seed={id} size={24} />
-                      {s.name}
-                    </button>
-                  );
-                })}
-              </div>
-              {kit && (kit.parts.length > 0 || kit.apps.length > 0) && (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {kit.parts.length > 0 && t('bot.starterKit', { parts: kit.parts.join(' · ') })}{' '}
-                  {kit.apps.length > 0 && t('bot.starterKitApps', { apps: kit.apps.join(', ') })}
-                </p>
-              )}
-            </section>
-          )}
           <AvatarEditor
             avatar={v.avatar}
             color={v.color}

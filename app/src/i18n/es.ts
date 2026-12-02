@@ -1698,7 +1698,6 @@ export const es: Partial<Catalog<MessageKey>> = {
   'routine.everyMinutes': 'Cada cuántos minutos',
   'routine.dayOfMonth': 'Día del mes',
   'bot.new': 'Nuevo bot',
-  'bot.starters': 'Empezar con un bot ya listo',
   'bot.settingsTitle': 'Ajustes de {name}',
   'bot.discardConfirm': '¿Descartar los cambios sin guardar?',
   'bot.archived': 'Bot archivado',

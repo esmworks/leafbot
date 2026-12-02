@@ -1,19 +1,7 @@
-import { parseSkillFile, skillWarnings, textDiff, type Skill, type SkillChange } from '@leafbot/shared';
+import { skillWarnings, textDiff, type Skill, type SkillChange } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Check,
-  FileUp,
-  Import,
-  Link2,
-  Pencil,
-  Plus,
-  Puzzle,
-  ShieldAlert,
-  Sparkles,
-  Trash2,
-  X,
-} from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { Check, ShieldAlert, Sparkles, Trash2, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { BotAvatar } from '@/components/BotAvatar';
 import { Button } from '@/components/ui/button';
@@ -23,191 +11,17 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
-import { useBots, useSkills } from '@/lib/queries';
+import { useBots } from '@/lib/queries';
 import { Card } from './SettingsPage';
-import { PluginDialog } from './PluginDialog';
 
 /** Largest SKILL.md read from disk; a skill is instructions, not a document store. */
-const MAX_FILE = 200_000;
-
-/**
- * The skill library: write or import skills, and choose which bots have each one. `intro` false
- * leaves out the line on what a skill is, for a page whose header says it.
- */
-export function SkillsTab({ intro = true }: { intro?: boolean } = {}) {
-  const t = useT();
-  const { data: skills = [], isPending } = useSkills();
-  const [editing, setEditing] = useState<Skill | 'new' | null>(null);
-  const [draft, setDraft] = useState<{ name: string; description: string; body: string } | null>(null);
-  const file = useRef<HTMLInputElement>(null);
-  const [linkOpen, setLinkOpen] = useState(false);
-  const [bringOpen, setBringOpen] = useState(false);
-  const [pluginOpen, setPluginOpen] = useState(false);
-  // What the person's other AI tools on this computer have; only on their own computer.
-  const { data: found } = useQuery({ queryKey: ['setup-import'], queryFn: api.setupImport });
-  const offered = found?.available && (found.skills.length > 0 || found.servers.length > 0);
-  const [link, setLink] = useState('');
-  const fromLink = useMutation({
-    mutationFn: api.fetchSkill,
-    onSuccess: ({ text, name }) => {
-      setDraft(parseSkillFile(text, name));
-      setEditing('new');
-      setLink('');
-      setLinkOpen(false);
-    },
-    onError: (e) => toast.error((e as Error).message),
-  });
-
-  const importFiles = async (files: FileList | null) => {
-    const [f] = files ?? [];
-    if (!f) return;
-    if (f.size > MAX_FILE) return void toast.error(t('skills.fileTooLarge'));
-    const parsed = parseSkillFile(await f.text(), f.name === 'SKILL.md' ? '' : f.name);
-    setDraft(parsed);
-    setEditing('new');
-  };
-
-  return (
-    <>
-      {intro && <p className="mb-4 text-sm text-muted-foreground">{t('skills.intro')}</p>}
-      <div className="mb-6 flex flex-wrap gap-2">
-        <Button
-          className="rounded-full"
-          onClick={() => {
-            setDraft(null);
-            setEditing('new');
-          }}
-        >
-          <Plus /> {t('skills.new')}
-        </Button>
-        <Button variant="secondary" className="rounded-full" onClick={() => file.current?.click()}>
-          <FileUp /> {t('skills.import')}
-        </Button>
-        <Button variant="secondary" className="rounded-full" onClick={() => setLinkOpen((v) => !v)}>
-          <Link2 /> {t('skills.importLink')}
-        </Button>
-        <Button variant="secondary" className="rounded-full" onClick={() => setPluginOpen(true)}>
-          <Puzzle /> {t('plugin.add')}
-        </Button>
-        {offered && (
-          <Button variant="secondary" className="rounded-full" onClick={() => setBringOpen(true)}>
-            <Import /> {t('skills.bringIn')}
-          </Button>
-        )}
-        <input
-          ref={file}
-          type="file"
-          accept=".md,.markdown,.txt,text/markdown,text/plain"
-          className="hidden"
-          onChange={(e) => {
-            void importFiles(e.target.files);
-            e.target.value = '';
-          }}
-        />
-      </div>
-      {linkOpen && (
-        <form
-          className="mb-6 flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (link.trim()) fromLink.mutate(link.trim());
-          }}
-        >
-          <Input
-            autoFocus
-            value={link}
-            onChange={(e) => setLink(e.target.value)}
-            placeholder={t('skills.linkPlaceholder')}
-            className="flex-1 rounded-full"
-          />
-          <Button className="rounded-full" disabled={!link.trim() || fromLink.isPending}>
-            {t('skills.linkFetch')}
-          </Button>
-        </form>
-      )}
-      <SkillChanges skills={skills} />
-      <Card>
-        {!isPending && skills.length === 0 && (
-          <div className="px-4 py-6 text-sm text-muted-foreground">{t('skills.empty')}</div>
-        )}
-        {skills.map((s) => (
-          <SkillRow key={s.id} skill={s} onEdit={() => setEditing(s)} />
-        ))}
-      </Card>
-      {bringOpen && found && <BringInDialog found={found} onClose={() => setBringOpen(false)} />}
-      {pluginOpen && <PluginDialog onClose={() => setPluginOpen(false)} />}
-      {editing && (
-        <SkillDialog
-          skill={editing === 'new' ? null : editing}
-          draft={editing === 'new' ? draft : null}
-          onClose={() => setEditing(null)}
-        />
-      )}
-    </>
-  );
-}
-
-function SkillRow({ skill, onEdit }: { skill: Skill; onEdit(): void }) {
-  const t = useT();
-  const qc = useQueryClient();
-  const { data: bots = [] } = useBots();
-  const remove = useMutation({
-    mutationFn: () => api.removeSkill(skill.id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['skills'] }),
-    onError: (e) => toast.error((e as Error).message),
-  });
-  const holders = bots.filter((b) => skill.botIds.includes(b.id));
-  return (
-    <div className="flex items-start gap-3 px-4 py-3">
-      <Sparkles className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1">
-        <div className="font-mono text-sm">{skill.name}</div>
-        <div className="line-clamp-2 text-xs text-muted-foreground">{skill.description}</div>
-        <div className="mt-1.5 flex items-center gap-1">
-          {skill.uses > 0 && (
-            <span className="me-1.5 text-xs text-muted-foreground">
-              {t('skills.uses', { count: skill.uses })}
-            </span>
-          )}
-          {holders.length === 0 ? (
-            <span className="text-xs text-muted-foreground">{t('skills.noBots')}</span>
-          ) : (
-            holders.map((b) => (
-              <span key={b.id} title={b.name}>
-                <BotAvatar avatar={b.avatar} material={b.material} color={b.color} seed={b.id} size={20} />
-              </span>
-            ))
-          )}
-        </div>
-      </div>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="rounded-full"
-        aria-label={t('skills.edit')}
-        onClick={onEdit}
-      >
-        <Pencil />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="rounded-full text-muted-foreground"
-        aria-label={t('common.delete')}
-        disabled={remove.isPending}
-        onClick={() => confirm(t('skills.confirmDelete', { name: skill.name })) && remove.mutate()}
-      >
-        <Trash2 />
-      </Button>
-    </div>
-  );
-}
+export const MAX_FILE = 200_000;
 
 /**
  * Better ways bots found for skills this person owns, while working for someone who may not change
  * them. Each shows what accepting would change in the skill as it is now.
  */
-function SkillChanges({ skills }: { skills: Skill[] }) {
+export function SkillChanges({ skills }: { skills: Skill[] }) {
   const t = useT();
   const qc = useQueryClient();
   const { data: changes = [] } = useQuery({ queryKey: ['skills', 'changes'], queryFn: api.skillChanges });
@@ -337,7 +151,7 @@ function Diff({ label, parts }: { label: string; parts: ReturnType<typeof textDi
 }
 
 /** Writes or edits one skill, and picks the bots that have it. */
-function SkillDialog({
+export function SkillDialog({
   skill,
   draft,
   onClose,
@@ -365,6 +179,14 @@ function SkillDialog({
       }
       return saved;
     },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['skills'] });
+      onClose();
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const remove = useMutation({
+    mutationFn: () => api.removeSkill(skill!.id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['skills'] });
       onClose();
@@ -456,6 +278,17 @@ function SkillDialog({
             )}
           </DialogBody>
           <div className="flex justify-end gap-2">
+            {skill && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="me-auto rounded-full text-muted-foreground"
+                disabled={remove.isPending}
+                onClick={() => confirm(t('skills.confirmDelete', { name: skill.name })) && remove.mutate()}
+              >
+                <Trash2 /> {t('common.delete')}
+              </Button>
+            )}
             <Button type="button" variant="ghost" className="rounded-full" onClick={onClose}>
               {t('common.cancel')}
             </Button>
@@ -473,7 +306,7 @@ function SkillDialog({
  * Picks what to bring in from the person's other AI tools. Skills whose text looks off start
  * unticked and say why; everything comes in switched off, for no bot until the person chooses.
  */
-function BringInDialog({
+export function BringInDialog({
   found,
   onClose,
 }: {

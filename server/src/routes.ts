@@ -1823,6 +1823,15 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     s.plugins.install(PluginInstall.parse(req.body), me(req).userId),
   );
   app.get('/api/skills', async () => s.skills.list());
+  // The skills the ready-made bots bring, to read and add one by one, and their routines' words.
+  app.get('/api/starter-catalog', async () => s.starterKits.catalog());
+  app.post('/api/starter-catalog/skills/:name', async (req) => {
+    const { name } = z.object({ name: z.string().max(64) }).parse(req.params);
+    const { botIds } = z.object({ botIds: z.array(z.string()).max(500).default([]) }).parse(req.body ?? {});
+    // Turning a skill on for a bot changes the bot.
+    for (const botId of botIds) await s.access.requireBot(me(req), botId, 'edit');
+    return s.starterKits.addSkill(name, botIds, me(req).userId);
+  });
   app.post('/api/skills', async (req) => {
     const body = SkillCreate.parse(req.body);
     // Turning a skill on for a bot changes the bot.

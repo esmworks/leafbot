@@ -10,7 +10,6 @@ import {
   type EngineKind,
   ACP_AGENTS,
 } from '@leafbot/shared';
-import { availableStarters, starterBot, type StarterId } from '@leafbot/app/src/features/onboarding/profile';
 import Feather from '@expo/vector-icons/Feather';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
@@ -20,7 +19,7 @@ import { AreaBox, FormField, SaveButton, TextBox } from '@/components/dialogs/co
 import { COLORS, newBotEngine } from '@/components/dialogs/model';
 import { confirm, toast, toastError } from '@/components/overlay';
 import { Empty, Loading, Note, Page, Row, Section, SwitchRow, back } from '@/components/page';
-import { ChipRow, ChoiceRow, Pad, Rows } from '@/components/settings/common/controls';
+import { ChoiceRow, Pad, Rows } from '@/components/settings/common/controls';
 import { ModelDefaults } from '@/components/settings/connect/ModelDefaults';
 import { PiModelPicker } from '@/components/settings/connect/ProviderConnect';
 import { TelegramSection } from '@/components/settings/TelegramSection';
@@ -122,7 +121,6 @@ function BotFormPage({ bot }: { bot?: Bot }) {
   const { origin } = useServer();
   const qc = useQueryClient();
   const { data: groups = [] } = useGroups();
-  const { data: bots = [] } = useBots();
   const { data: settings } = useSettings();
   const { data: info } = useInfo();
   const { data: providers = [] } = useProviders();
@@ -133,33 +131,6 @@ function BotFormPage({ bot }: { bot?: Bot }) {
   const dirty = JSON.stringify(v) !== JSON.stringify(start);
   const set = <K extends keyof Form>(k: K, val: Form[K]) => setV((f) => ({ ...f, [k]: val }));
   const pi = v.engine === 'pi';
-
-  // Offered once, when the page opens: a bot made meanwhile does not reshuffle the choices.
-  const [starters] = useState(() =>
-    bot
-      ? []
-      : availableStarters(
-          t,
-          bots.map((b) => b.name),
-        ),
-  );
-  // The starter a new bot is made from: kept by choice, not by the fields still matching it, so
-  // renaming the bot keeps what the starter brings.
-  const [starter, setStarter] = useState<StarterId | null>(null);
-  /** Fills the form from a starter; choosing the chosen one again empties it. */
-  const pickStarter = (id: StarterId) => {
-    const off = starter === id;
-    setStarter(off ? null : id);
-    const fill = off ? initial(undefined, newBotEngine(settings)) : starterBot(id, t);
-    setV((f) => ({
-      ...f,
-      name: fill.name,
-      description: fill.description,
-      instructions: fill.instructions,
-      avatar: fill.avatar,
-      color: fill.color,
-    }));
-  };
 
   const nameError: MessageKey | undefined = v.name.trim() ? undefined : 'bot.nameRequired';
   const modelError: MessageKey | undefined =
@@ -195,7 +166,7 @@ function BotFormPage({ bot }: { bot?: Bot }) {
         engine: v.engine,
         model: v.model.trim(),
       };
-      return bot ? api.updateBot(bot.id, body) : api.createBot({ ...body, ...(starter && { starter }) });
+      return bot ? api.updateBot(bot.id, body) : api.createBot(body);
     },
     onSuccess: (saved) => {
       // Put the bot in the cache first so the chat opened next does not fall back to another bot.
@@ -259,38 +230,6 @@ function BotFormPage({ bot }: { bot?: Bot }) {
         <SaveButton label={bot ? t('common.save') : t('bot.create')} onPress={submit} busy={save.isPending} />
       }
     >
-      {starters.length > 0 ? (
-        <Section title={t('bot.starters')}>
-          <Pad>
-            <ChipRow>
-              {starters.map((id) => {
-                const s = starterBot(id, t);
-                const on = starter === id;
-                return (
-                  <Pressable
-                    key={id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
-                    onPress={() => pickStarter(id)}
-                    style={({ pressed }) => [
-                      styles.starter,
-                      {
-                        borderColor: on ? c.brand : c.border,
-                        backgroundColor: on ? `${c.brand}1A` : 'transparent',
-                      },
-                      pressed && { opacity: 0.7 },
-                    ]}
-                  >
-                    <Avatar name={s.name} color={s.color} avatar={s.avatar} size={24} />
-                    <Text style={[styles.starterText, { color: c.foreground }]}>{s.name}</Text>
-                  </Pressable>
-                );
-              })}
-            </ChipRow>
-          </Pad>
-        </Section>
-      ) : null}
-
       <Section>
         <Pad gap={16}>
           <View style={styles.preview}>
@@ -539,17 +478,6 @@ function BotFormPage({ bot }: { bot?: Bot }) {
 }
 
 const styles = StyleSheet.create({
-  starter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderWidth: 1,
-    borderRadius: 18,
-    paddingLeft: 6,
-    paddingRight: 12,
-    height: 36,
-  },
-  starterText: { fontSize: 16 },
   preview: { alignItems: 'center' },
   swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center' },
   color: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },

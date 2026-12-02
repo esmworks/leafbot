@@ -1,15 +1,12 @@
-import { Bot as BotIcon, ChevronLeft, MessageSquare, Plug, Plus, Sparkles } from 'lucide-react';
+import { Bot as BotIcon, ChevronLeft, Plug, Sparkles } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { BotAvatar } from '@/components/BotAvatar';
 import { Button } from '@/components/ui/button';
 import { useT } from '@/i18n';
-import { useBots } from '@/lib/queries';
-import { type AppsTab, type BotPreset, useUi } from '@/lib/store';
+import { type AppsTab, useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { ConnectionsView } from './Connections';
-import { STARTERS, starterBot, starterKitParts, type StarterId } from './onboarding/profile';
 import { PageAppView, SavedAppsPage } from './PageApps';
-import { SkillsTab } from './SkillsTab';
+import { SkillLibraryPage, StarterBotsPage } from './StarterCatalog';
 
 /*
  * The apps page and discover. The apps page holds what the person uses every day: the pages bots
@@ -104,129 +101,10 @@ function Discover({
         </nav>
         <div key={tab} className="@container flex min-h-0 min-w-0 flex-1 flex-col">
           {tab === 'connections' && <ConnectionsView />}
-          {tab === 'bots' && <StarterBots />}
-          {tab === 'skills' && <Skills />}
+          {tab === 'bots' && <StarterBotsPage />}
+          {tab === 'skills' && <SkillLibraryPage />}
         </div>
       </div>
     </section>
-  );
-}
-
-/** A part's title and one line on what it is for, with what it adds beside them. */
-function PartHeader({ title, sub, action }: { title: string; sub: string; action?: ReactNode }) {
-  return (
-    <div className="window-drag flex items-start gap-3 px-5 pt-4 pb-4 sm:px-8 @3xl:pt-6">
-      <div className="min-w-0 flex-1">
-        <h2 className="text-xl font-semibold">{title}</h2>
-        <p className="mt-0.5 text-sm text-muted-foreground">{sub}</p>
-      </div>
-      {action}
-    </div>
-  );
-}
-
-/**
- * Bots ready to start from, each made from the form filled in with it, so the person sees and may
- * change it before it is made. One the person already has (by name) opens its chat instead.
- */
-function StarterBots() {
-  const t = useT();
-  const { data: bots = [] } = useBots();
-  const byName = new Map(bots.map((b) => [b.name.trim().toLocaleLowerCase(), b]));
-  const create = (preset?: BotPreset) => useUi.getState().openBotPage({ mode: 'create', preset });
-  return (
-    <>
-      <PartHeader
-        title={t('discover.bots')}
-        sub={t('discover.botsHint')}
-        action={
-          <Button variant="outline" className="h-10 shrink-0 rounded-full" onClick={() => create()}>
-            <Plus /> {t('sidebar.newBot')}
-          </Button>
-        }
-      />
-      <div className="scroll-thin flex-1 overflow-y-auto px-5 pb-8 sm:px-8">
-        <div className="grid grid-cols-1 gap-3 @xl:grid-cols-2 @5xl:grid-cols-3">
-          {STARTERS.map((id) => {
-            const s = starterBot(id, t);
-            const have = byName.get(s.name.trim().toLocaleLowerCase());
-            return (
-              <div key={id} className="flex flex-col gap-3 rounded-2xl border bg-card/50 p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <BotAvatar avatar={s.avatar} color={s.color} seed={id} size={40} />
-                  {have ? (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="rounded-full"
-                      onClick={() => useUi.getState().openChat(have.id)}
-                    >
-                      <MessageSquare /> {t('discover.openChat')}
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="rounded-full"
-                      onClick={() =>
-                        create({
-                          name: s.name,
-                          description: s.description,
-                          instructions: s.instructions,
-                          avatar: s.avatar,
-                          color: s.color,
-                          starter: id,
-                        })
-                      }
-                    >
-                      <Plus /> {t('discover.create')}
-                    </Button>
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium">{s.name}</div>
-                  <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{s.description}</p>
-                </div>
-                <StarterKitLine id={id} />
-                {have && (
-                  <span className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
-                    <span className="size-1.5 rounded-full bg-current" />
-                    {t('discover.botHave')}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </>
-  );
-}
-
-/** What a starter brings: its skills and routines, then the apps it works best with. */
-function StarterKitLine({ id }: { id: StarterId }) {
-  const t = useT();
-  const { parts, apps } = starterKitParts(id, t);
-  if (!parts.length && !apps.length) return null;
-  return (
-    <div className="mt-auto space-y-1 text-xs text-muted-foreground">
-      {parts.length > 0 && <p>{parts.join(' · ')}</p>}
-      {apps.length > 0 && <p className="line-clamp-1">{t('discover.kitApps', { apps: apps.join(', ') })}</p>}
-    </div>
-  );
-}
-
-/** The skill library, as settings showed it before. */
-function Skills() {
-  const t = useT();
-  return (
-    <>
-      <PartHeader title={t('discover.skills')} sub={t('skills.intro')} />
-      <div className="scroll-thin flex-1 overflow-y-auto px-5 pb-8 sm:px-8">
-        <div className="max-w-3xl">
-          <SkillsTab intro={false} />
-        </div>
-      </div>
-    </>
   );
 }

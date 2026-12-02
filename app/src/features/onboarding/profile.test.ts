@@ -2,7 +2,7 @@ import { Avatar, createTranslator, LOCALES, STARTER_IDS } from '@leafbot/shared'
 import { describe, expect, it } from 'vitest';
 import { en } from '@/i18n/en';
 import { tr } from '@/i18n/tr';
-import { availableStarters, STARTERS, starterBot, suggestedStarters } from './profile';
+import { starterBot, suggestedStarters } from './profile';
 
 describe('starter bots', () => {
   it('offers the general bot first, then the chosen kinds of work in a fixed order', () => {
@@ -25,14 +25,5 @@ describe('starter bots', () => {
         expect(bot.starter).toBe(id);
       }
     }
-  });
-
-  it('offers a new bot only the starters the person does not have yet', () => {
-    const t = createTranslator({ tr, en }, 'tr');
-    expect(availableStarters(t, [])).toEqual(STARTERS);
-    const research = starterBot('research', t).name;
-    const left = availableStarters(t, [` ${research.toLocaleLowerCase()} `, 'Kendi botum']);
-    expect(left).not.toContain('research');
-    expect(left).toHaveLength(STARTERS.length - 1);
   });
 });

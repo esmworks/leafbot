@@ -103,6 +103,7 @@ import type {
   SkillChange,
   SkillCreate,
   SkillUpdate,
+  StarterCatalog,
   RoutineFix,
   RoutineRevision,
   RoutineVersionReport,
@@ -519,6 +520,9 @@ export function endpoints(send: Transport, base = '') {
       http.put<{ ok: true }>(`/api/mutes/${botId}`, { until }),
     unmuteBot: (botId: string) => http.del<{ ok: true }>(`/api/mutes/${botId}`),
     skills: () => http.get<Skill[]>('/api/skills'),
+    starterCatalog: () => http.get<StarterCatalog>('/api/starter-catalog'),
+    addCatalogSkill: (name: string, botIds: string[]) =>
+      http.post<Skill>(`/api/starter-catalog/skills/${encodeURIComponent(name)}`, { botIds }),
     createSkill: (input: SkillCreate) => http.post<Skill>('/api/skills', input),
     updateSkill: (id: string, patch: SkillUpdate) => http.patch<Skill>(`/api/skills/${id}`, patch),
     removeSkill: (id: string) => http.del<{ ok: true }>(`/api/skills/${id}`),

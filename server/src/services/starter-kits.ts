@@ -1,4 +1,15 @@
-import { catalogEntry, RoutineCreate, STARTER_KITS, type StarterId } from '@leafbot/shared';
+import {
+  catalogEntry,
+  RoutineCreate,
+  STARTER_KITS,
+  STARTER_ROUTINES,
+  STARTER_SKILLS,
+  type Skill,
+  type StarterCatalog,
+  type StarterId,
+  type StarterSkill,
+} from '@leafbot/shared';
+import { notFound } from '../util';
 import { translator } from '../i18n';
 import type { Services } from './index';
 
@@ -28,32 +39,66 @@ export interface StarterKitResult {
 export class StarterKitService {
   constructor(private services: Services) {}
 
+  private async t() {
+    return translator(await this.services.settings.locale());
+  }
+
+  /** The catalog's skills and the starters' routines, in the server's language. */
+  async catalog(): Promise<StarterCatalog> {
+    const t = await this.t();
+    return {
+      skills: STARTER_SKILLS.map((name) => ({
+        name,
+        title: t(`kit.skill.${name}.title`),
+        description: t(`kit.skill.${name}.description`),
+        body: t(`kit.skill.${name}.body`),
+      })),
+      routines: STARTER_ROUTINES.map((key) => ({
+        key,
+        name: t(`kit.routine.${key}.name`),
+        prompt: t(`kit.routine.${key}.prompt`),
+      })),
+    };
+  }
+
+  /**
+   * A catalog skill switched on for these bots. One the person already has by that name is used as
+   * it is, so text they changed stays theirs; one they do not have is written in the server's
+   * language.
+   */
+  async addSkill(name: string, botIds: string[], userId: string | null): Promise<Skill> {
+    if (!(STARTER_SKILLS as readonly string[]).includes(name)) throw notFound('skill');
+    const skill = name as StarterSkill;
+    const s = this.services;
+    const have = (await s.skills.list()).find((k) => k.name === skill);
+    if (!have) {
+      const t = await this.t();
+      return s.skills.create(
+        {
+          name: skill,
+          description: t(`kit.skill.${skill}.description`),
+          body: t(`kit.skill.${skill}.body`),
+          botIds,
+        },
+        userId,
+      );
+    }
+    for (const botId of botIds) await s.skills.setBot(have.id, botId, true);
+    return s.skills.get(have.id);
+  }
+
   async install(botId: string, starter: StarterId, userId: string): Promise<StarterKitResult> {
     const kit = STARTER_KITS[starter];
     const s = this.services;
-    const t = translator(await s.settings.locale());
+    const t = await this.t();
     const result: StarterKitResult = { skills: [], routines: 0, apps: [] };
 
-    if (kit.skills.length) {
-      const have = new Map((await s.skills.list()).map((k) => [k.name, k.id]));
-      for (const name of kit.skills) {
-        try {
-          const id = have.get(name);
-          if (id) await s.skills.setBot(id, botId, true);
-          else
-            await s.skills.create(
-              {
-                name,
-                description: t(`kit.skill.${name}.description`),
-                body: t(`kit.skill.${name}.body`),
-                botIds: [botId],
-              },
-              userId,
-            );
-          result.skills.push(name);
-        } catch (err) {
-          console.warn(`Starter skill ${name} for bot ${botId} was not set up: ${String(err)}`);
-        }
+    for (const name of kit.skills) {
+      try {
+        await this.addSkill(name, [botId], userId);
+        result.skills.push(name);
+      } catch (err) {
+        console.warn(`Starter skill ${name} for bot ${botId} was not set up: ${String(err)}`);
       }
     }
 

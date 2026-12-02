@@ -1296,6 +1296,7 @@ const tr = {
   'tool.pageShown': '{name} sohbette gösterildi.',
   'tool.pageShownMain': '{name} kullanıcıyla olan sohbetinde gösterildi; bu botlar arası konuşmada görünmez.',
   'kit.appReason': 'Bu bot {app} ile daha çok iş yapabilir. İstediğinde kendi hesabınla bağla.',
+  'kit.skill.sourced-brief.title': 'Kaynaklı rapor',
   'kit.skill.sourced-brief.description':
     'Bir soruyu birden çok kaynakta araştırır; neyin kesin, neyin tartışmalı, neyin doğrulanamadığını tarihli ve kaynaklı kısa bir raporla verir.',
   'kit.skill.sourced-brief.body': `# Kaynaklı rapor
@@ -1322,6 +1323,7 @@ Cevabın sağlam olması gerektiğinde kullan: bir bilgi, bir karşılaştırma,
 Seçenekler arasında bir karar için tablo ekle: her seçenek bir satır, hepsinde aynı sütunlar; sonra seçimini ve kararı belirleyen tek nedeni yaz.
 
 Uzun bir raporu klasörüne dosya olarak kaydetmeyi öner.`,
+  'kit.skill.voice-edit.title': 'Senin üslubun',
   'kit.skill.voice-edit.description':
     'Metni kişinin kendi üslubuyla düzenler ya da yazar: üslubu örneklerinden öğrenir, anlamı korur ve neyin değiştiğini gösterir.',
   'kit.skill.voice-edit.body': `# Kişinin üslubuyla düzenleme
@@ -1342,6 +1344,7 @@ Uzun bir raporu klasörüne dosya olarak kaydetmeyi öner.`,
 3. Emin olmadığın noktalar, soru olarak.
 
 Kişi bir düzenlemeyi düzeltirse üslup notunu güncelle; bir sonraki daha yakın olsun.`,
+  'kit.skill.reply-draft.title': 'Cevap taslağı',
   'kit.skill.reply-draft.description':
     'Bir mesaja, e-postaya ya da yoruma cevap taslağı hazırlar: sorulan her şeyi doğru tonda cevaplar; kişi kendisi göndersin diye hazır bırakır.',
   'kit.skill.reply-draft.body': `# Cevap taslağı
@@ -1357,6 +1360,7 @@ Kişi bir düzenlemeyi düzeltirse üslup notunu güncelle; bir sonraki daha yak
 5. Asla kendin gönderme; kişinin söylemediği bir şeyi (fiyat, tarih, iade) onun adına söz verme.
 
 Mesaj saldırganca ya da hukuk veya parayla ilgiliyse bunu söyle ve taslağı kısa ve tarafsız tut.`,
+  'kit.skill.spreadsheet-work.title': 'Tablolar',
   'kit.skill.spreadsheet-work.description':
     'Tabloları ve CSV dosyalarını temizler, hesaplar ve özetler; toplamları kontrol eder, sonucu aslına dokunmadan yeni bir dosyaya kaydeder.',
   'kit.skill.spreadsheet-work.body': `# Tablolarla çalışma
@@ -1381,6 +1385,7 @@ Mesaj saldırganca ya da hukuk veya parayla ilgiliyse bunu söyle ve taslağı k
 2. Nasıl bulduğun, bir iki satırda.
 3. Kaydettiğin dosyanın adı.
 4. Dışarıda bıraktığın satırlar ve nedeni.`,
+  'kit.skill.document-summary.title': 'Belge özeti',
   'kit.skill.document-summary.description':
     "Uzun bir belgeyi ya da PDF'i karar vermeye yarayacak biçimde özetler: ana fikir, sayılar, yükümlülükler ve tarihler, her biri sayfasıyla.",
   'kit.skill.document-summary.body': `# Belge özeti
@@ -1397,6 +1402,7 @@ Mesaj saldırganca ya da hukuk veya parayla ilgiliyse bunu söyle ve taslağı k
 5. Hukuki ya da mali tavsiye verme; bir uzmanın okuması gerektiğinde bunu söyle.
 
 Özeti klasörüne belge olarak kaydetmeyi öner.`,
+  'kit.skill.careful-web-task.title': 'Dikkatli web işi',
   'kit.skill.careful-web-task.description':
     'Web sitelerindeki bir işi botun kendi tarayıcısıyla adım adım yapar: her gönderme, satın alma ya da silmeden önce durur, girişleri giriş kartıyla yapar, kanıtıyla raporlar.',
   'kit.skill.careful-web-task.body': `# Web sitesinde dikkatli bir iş
@@ -1417,6 +1423,7 @@ Mesaj saldırganca ya da hukuk veya parayla ilgiliyse bunu söyle ve taslağı k
 - Yapılanı kanıtıyla bildir: onay numarası, sayfa başlığı ya da ekran görüntüsü.
 - Yapılamayanı ve nedenini söyle.
 - Kişinin sonra ihtiyaç duyacağı şeyleri (rezervasyon kodu, makbuz) hafızada ya da dosya olarak sakla.`,
+  'kit.skill.daily-brief.title': 'Günlük özet',
   'kit.skill.daily-brief.description':
     'Botun görebildiklerinden kısa bir sabah özeti yazar: bugünün randevuları, açık takipler, bekleyen kartlar ve dünden beri değişenler.',
   'kit.skill.daily-brief.body': `# Günlük özet
@@ -1436,6 +1443,7 @@ Kişinin bir dakikadan kısa sürede okuyacağı biçimde yaz.
 4. **Tek öneri:** bugün en çok işe yarayacak tek şey.
 
 Boş kalan bölümü yazma. Selamlama ve motivasyon cümlesi yok. Hiçbir şey yeni değilse bunu tek satırda söyle.`,
+  'kit.skill.follow-up-list.title': 'Takipler',
   'kit.skill.follow-up-list.description':
     'Notları, mesajları ve toplantıları sahibi ve tarihi olan takiplere çevirir, listeyi güncel tutar ve vakti gelince hatırlatır.',
   'kit.skill.follow-up-list.body': `# Takipler
@@ -1452,6 +1460,7 @@ Boş kalan bölümü yazma. Selamlama ve motivasyon cümlesi yok. Hiçbir şey y
 
 ## Gösterme
 Gecikenler, bu hafta, sonra ve başkalarından beklenenler diye grupla; her grupta en acili önce.`,
+  'kit.skill.change-review.title': 'Kod incelemesi',
   'kit.skill.change-review.description':
     'Bir kod değişikliğini birleştirilmeden önce inceler: onu durdurması gereken hataları dosyası ve satırı, onu bozan girdi ve bir düzeltmeyle bulur.',
   'kit.skill.change-review.body': `# Değişiklik incelemesi
@@ -1474,6 +1483,7 @@ Bir bulguyu yalnızca onu tetikleyen girdiyi ya da adımları söyleyebiliyorsan
 - kısa bir öneri ya da yama olarak düzeltme.
 
 Önem sırasına diz, üslup tercihlerini yazma. "Kontrol edilenler:" (çalıştırdıkların ya da okudukların) ve "Kontrol edilmeyenler:" ile bitir. Çalıştırmadığın bir testin geçtiğini asla söyleme.`,
+  'kit.skill.bug-hunt.title': 'Hata düzeltme',
   'kit.skill.bug-hunt.description':
     'Bir hata bildirimini kanıtlanmış bir düzeltmeye götürür: hatayı yeniden üretir, nedenini bulur, başarısız bir test yazar, düzeltir ve testin geçtiğini gösterir.',
   'kit.skill.bug-hunt.body': `# Hata bildiriminden düzeltmeye
@@ -1487,6 +1497,7 @@ Bir bulguyu yalnızca onu tetikleyen girdiyi ya da adımları söyleyebiliyorsan
 7. **Raporla:** bir iki cümlede neden, değişiklik, test ve aynı hatanın olabileceği başka yerler.
 
 Kişi istemedikçe bir projenin bütün test takımını çalıştırma; değiştirdiğin şeyin testlerini çalıştır.`,
+  'kit.skill.study-plan.title': 'Çalışma planı',
   'kit.skill.study-plan.description':
     'Bir hedef ve tarih için çalışma planı kurar: konuyu kısa oturumlara böler, tekrarları aralıklarla yerleştirir ve her hafta ilerlemeye bakar.',
   'kit.skill.study-plan.body': `# Çalışma planı
@@ -1506,6 +1517,7 @@ Planı "çalışma planı" adlı bir hafıza notuna kaydet; sonraki oturumlar on
 
 ## Her hafta
 Neyin yapıldığını sor, işaretle, kaçırılanı kaydır. Kişi oturumları sürekli kaçırıyorsa planı uzatmak yerine küçült.`,
+  'kit.skill.practice-quiz.title': 'Alıştırma sınavı',
   'kit.skill.practice-quiz.description':
     'Bir konudan ya da kişinin notlarından kısa sınavlar hazırlar, soruları tek tek sorar, her cevabı açıklar ve zayıf noktaları hatırlar.',
   'kit.skill.practice-quiz.body': `# Alıştırma sınavı
@@ -1517,6 +1529,7 @@ Neyin yapıldığını sor, işaretle, kaçırılanı kaydır. Kişi oturumları
 5. Zayıf konuları "zayıf noktalar" adlı bir hafıza notunda tut; sonraki sınav önce onları sorsun.
 
 Kişi denemeden cevabı verme. İpucu isterse cevabı değil ipucunu ver.`,
+  'kit.skill.data-check.title': 'Veri kontrolü',
   'kit.skill.data-check.description':
     'Bir veri setini kullanılmadan önce kontrol eder: eksik değerler, yinelenenler, aykırı değerler, değişmiş tanımlar ve tutmayan toplamlar; sonra güvenilir olup olmadığını söyler.',
   'kit.skill.data-check.body': `# Veriyi kullanmadan önce kontrol
@@ -1533,6 +1546,7 @@ Kişi denemeden cevabı verme. İpucu isterse cevabı değil ipucunu ver.`,
 8. **Tanımlar:** bir sütunun anlamı değişmiş olabilir mi (yeni bir ölçüm, adı değişmiş bir alan).
 
 Tek satırla bitir: kullanılabilir; dikkatle kullanılabilir ve neye dikkat edileceği; ya da kullanılamaz ve ne gerektiği. Veriyi sessizce düzeltme: neyi değiştireceğini listele ve sor.`,
+  'kit.skill.fact-check.title': 'Doğruluk kontrolü',
   'kit.skill.fact-check.description':
     "Bir işi kaynaklarına ve istendiği talebe göre kontrol eder: değişmiş bilgiler, eklenmiş ayrıntılar, karşılanmamış talimatlar. Açık bir 'geçti' ya da sorun sayısıyla başlar.",
   'kit.skill.fact-check.body': `# Bir işi kontrol etme
@@ -1555,6 +1569,7 @@ Talepte istenmemiş bir üslup tercihi sorun değildir. Titiz görünmek için s
 
 ## Rapor
 İlk satır tam olarak "geçti" ya da "sorun: N" olur. Sonra her sorun için bir satır: türü, nerede olduğu (birkaç sözcük alıntıla), kaynağın ne dediği ve düzeltme. Kontrol edemediklerinle bitir.`,
+  'kit.skill.meeting-notes.title': 'Toplantı notları',
   'kit.skill.meeting-notes.description':
     'Bir toplantı dökümünü ya da dağınık notları tutanağa çevirir: kararlar, sahibi ve tarihi olan işler, açık sorular ve sonrasında gönderilecek bir mesaj.',
   'kit.skill.meeting-notes.body': `# Toplantı notları
@@ -1571,6 +1586,7 @@ Talepte istenmemiş bir üslup tercihi sorun değildir. Titiz görünmek için s
 5. Kişi evet derse kendi işlerini takip olarak ekle.
 
 İfadenin önemli olduğu yerde (bir taahhüt, bir rakam) aynen alıntıla; başka yerde özetle.`,
+  'kit.skill.support-reply.title': 'Müşteri cevabı',
   'kit.skill.support-reply.description':
     'Bir müşterinin mesajını cevaplar: neye ihtiyacı olduğunu bulur, yalnızca bilinen bilgilerle cevap verir, sonra ne olacağını söyler ve bir insanın ilgilenmesi gerekeni ayırır.',
   'kit.skill.support-reply.body': `# Müşteriye cevap
@@ -1590,6 +1606,7 @@ Talepte istenmemiş bir üslup tercihi sorun değildir. Titiz görünmek için s
 Şu durumlarda kendin cevaplama, kişiye söyle: belirtilen kuralın ötesinde para, hukuki tehdit, güvenlik meselesi, veri silme isteği ya da ikinci cevaptan sonra hâlâ kızgın bir müşteri. Bunlar için kısa bir bekletme cevabı taslağı yaz.
 
 Her cevap bir taslaktır: kişi gönderir ya da onun onayından sonra gider.`,
+  'kit.skill.content-brief.title': 'İçerik planı',
   'kit.skill.content-brief.description':
     'Bir içeriği planlar: kimin için olduğu, neyi sorup aradıkları, açı, taslak başlıklar ve nasıl değerlendirileceği; istenince de yazar.',
   'kit.skill.content-brief.body': `# İçerik planı
@@ -1613,6 +1630,7 @@ Her cevap bir taslaktır: kişi gönderir ya da onun onayından sonra gider.`,
 7. **Başarı ölçüsü:** içeriğin neyle değerlendirileceği (tıklama, cevap, kayıt).
 
 Kişi planı onaylamadan yazma. Hiçbir şey yayımlama; bitmiş metni kişiye ver.`,
+  'kit.skill.account-brief.title': 'Hesap raporu',
   'kit.skill.account-brief.description':
     'Bir iletişim ya da toplantı öncesinde bir şirketi veya kişiyi araştırır: ne yaptıkları, son haberler, olası ihtiyaçlar ve bilgiye dayanan bir ilk mesaj.',
   'kit.skill.account-brief.body': `# Hesap raporu
@@ -1630,6 +1648,7 @@ Kişi planı onaylamadan yazma. Hiçbir şey yayımlama; bitmiş metni kişiye v
 5. **İlk mesaj:** 90 sözcükten kısa, onlar hakkında, tek açık istek, dalkavukluk ve sahte samimiyet yok.
 
 Sızıntılardan ya da kişi arama sitelerinden asla özel iletişim bilgisi toplama. Mesajı asla gönderme: bir taslaktır.`,
+  'kit.skill.bill-review.title': 'Fatura incelemesi',
   'kit.skill.bill-review.description':
     'Faturaları ve düzenli ödemeleri gözden geçirir: tutar ve tarihleriyle listeler, artışları, mükerrerleri ve unutulmuş planları bulur, nelerin kesilebileceğini gösterir.',
   'kit.skill.bill-review.body': `# Fatura incelemesi
@@ -1645,6 +1664,7 @@ Sızıntılardan ya da kişi arama sitelerinden asla özel iletişim bilgisi top
 5. İptal kişinin kararıdır: adımları göster ya da yalnızca o tek plan için evet dedikten sonra tarayıcıda yap ve iptali hizmetin kendi postasından ya da sayfasından doğrula.
 
 Asla para gönderme ya da ödeme yöntemini değiştirme.`,
+  'kit.skill.trip-plan.title': 'Gezi planı',
   'kit.skill.trip-plan.description':
     'Kişinin tarihleri ve bütçesi içinde bir gezi planlar: ulaşım ve konaklama seçenekleri, gün gün plan, masraflar ve neyin ne zamana kadar ayırtılacağı.',
   'kit.skill.trip-plan.body': `# Gezi planı
@@ -4921,6 +4941,7 @@ const en: Catalog<ServerKey> = {
   'tool.pageShownMain':
     '{name} is shown in your conversation with the user, not in this conversation between bots.',
   'kit.appReason': 'This bot does more with {app}. Connect it with your own account when you want.',
+  'kit.skill.sourced-brief.title': 'Sourced brief',
   'kit.skill.sourced-brief.description':
     'Researches a question across several sources and answers with a dated, sourced brief: what is settled, what is disputed, what could not be checked.',
   'kit.skill.sourced-brief.body': `# Sourced brief
@@ -4947,6 +4968,7 @@ Use this when the answer must hold up: a fact, a comparison, a decision, the sta
 For a choice between options, add a table: one row per option, the same columns for each, then your pick and the one reason that decides it.
 
 Offer to save a long brief as a file in your folder.`,
+  'kit.skill.voice-edit.title': 'Your voice',
   'kit.skill.voice-edit.description':
     "Edits or writes text in the person's own voice: learns it from their samples, keeps their meaning, and shows what changed.",
   'kit.skill.voice-edit.body': `# Editing in the person's voice
@@ -4967,6 +4989,7 @@ Offer to save a long brief as a file in your folder.`,
 3. Anything you were unsure about, as a question.
 
 When the person corrects an edit, update the voice note so the next one is closer.`,
+  'kit.skill.reply-draft.title': 'Reply draft',
   'kit.skill.reply-draft.description':
     'Drafts a reply to a message, email or comment: answers everything asked, in the right tone, ready for the person to send themselves.',
   'kit.skill.reply-draft.body': `# Drafting a reply
@@ -4982,6 +5005,7 @@ When the person corrects an edit, update the voice note so the next one is close
 5. Never send it yourself, and never promise on the person's behalf what they did not say (a price, a date, a refund).
 
 If the message is hostile, or about law or money, say so and keep the draft short and neutral.`,
+  'kit.skill.spreadsheet-work.title': 'Spreadsheets',
   'kit.skill.spreadsheet-work.description':
     'Cleans, calculates and summarises spreadsheets and CSV files, checks the totals, and saves the result as a new file without touching the original.',
   'kit.skill.spreadsheet-work.body': `# Working with spreadsheets
@@ -5006,6 +5030,7 @@ If the message is hostile, or about law or money, say so and keep the draft shor
 2. How you got it, in one or two lines.
 3. The name of the file you saved.
 4. Rows you left out, and why.`,
+  'kit.skill.document-summary.title': 'Document summary',
   'kit.skill.document-summary.description':
     'Reads a long document or PDF and summarises it for a decision: the point, the numbers, the obligations and the dates, each with its page.',
   'kit.skill.document-summary.body': `# Summarising a document
@@ -5022,6 +5047,7 @@ If the message is hostile, or about law or money, say so and keep the draft shor
 5. Give no legal or financial advice; say when a professional should read it.
 
 Offer to save the summary as a document in your folder.`,
+  'kit.skill.careful-web-task.title': 'Careful web task',
   'kit.skill.careful-web-task.description':
     "Does a task on websites with the bot's own browser, step by step: stops before every send, purchase or deletion, signs in through login cards, and reports with proof.",
   'kit.skill.careful-web-task.body': `# A task on a website, done carefully
@@ -5042,6 +5068,7 @@ Offer to save the summary as a document in your folder.`,
 - Report what was done, with proof: the confirmation number, the page title or a screenshot.
 - Say what was not done, and why.
 - Keep what the person will need later (a booking reference, a receipt) in memory or as a file.`,
+  'kit.skill.daily-brief.title': 'Daily brief',
   'kit.skill.daily-brief.description':
     "Writes a short morning brief from what the bot can see: today's appointments, open follow-ups, waiting cards and what changed since yesterday.",
   'kit.skill.daily-brief.body': `# Daily brief
@@ -5061,6 +5088,7 @@ Write it so the person reads it in under a minute.
 4. **One suggestion:** the single thing that would help most today.
 
 Leave out a section with nothing in it. No greetings, no motivational lines. If nothing at all is new, say so in one line.`,
+  'kit.skill.follow-up-list.title': 'Follow-ups',
   'kit.skill.follow-up-list.description':
     'Turns notes, messages and meetings into follow-ups with an owner and a date, keeps the list current, and reminds when one is due.',
   'kit.skill.follow-up-list.body': `# Follow-ups
@@ -5077,6 +5105,7 @@ Leave out a section with nothing in it. No greetings, no motivational lines. If 
 
 ## Showing
 Group by overdue, this week, later and waiting on others, the most urgent first in each group.`,
+  'kit.skill.change-review.title': 'Code review',
   'kit.skill.change-review.description':
     'Reviews a code change before it is merged: finds the bugs that should block it, each with its file and line, the input that breaks it and a fix.',
   'kit.skill.change-review.body': `# Reviewing a change
@@ -5099,6 +5128,7 @@ Keep a finding only when you can name the input or steps that trigger it. For ea
 - the fix, as a short suggestion or patch.
 
 Order by severity and leave out style preferences. End with "Checked:" (what you ran or read) and "Not checked:" (what you could not). Never say a test passed that you did not run.`,
+  'kit.skill.bug-hunt.title': 'Bug fix',
   'kit.skill.bug-hunt.description':
     'Takes a bug report to a proven fix: reproduces it, finds the cause, writes a failing test, fixes it and shows the test passing.',
   'kit.skill.bug-hunt.body': `# From a bug report to a fix
@@ -5112,6 +5142,7 @@ Order by severity and leave out style preferences. End with "Checked:" (what you
 7. **Report:** the cause in one or two sentences, the change, the test, and any other place that may have the same bug.
 
 Do not run a whole project's test suite unless the person asks; run the tests of what you changed.`,
+  'kit.skill.study-plan.title': 'Study plan',
   'kit.skill.study-plan.description':
     'Builds a study plan for a goal and a date: splits the subject into short sessions, spaces the reviews, and checks progress each week.',
   'kit.skill.study-plan.body': `# Study plan
@@ -5131,6 +5162,7 @@ Save the plan as a memory note named "study plan", so later sessions follow it.
 
 ## Each week
 Ask what was done, mark it, and move what was missed. If the person keeps missing sessions, make the plan smaller, not longer.`,
+  'kit.skill.practice-quiz.title': 'Practice quiz',
   'kit.skill.practice-quiz.description':
     "Makes short quizzes from a topic or the person's notes, asks one question at a time, explains every answer and remembers the weak spots.",
   'kit.skill.practice-quiz.body': `# Practice quiz
@@ -5142,6 +5174,7 @@ Ask what was done, mark it, and move what was missed. If the person keeps missin
 5. Keep the weak topics in a memory note named "weak spots"; the next quiz asks about them first.
 
 Do not give the answer before the person tries. When they ask for a hint, give a hint, not the answer.`,
+  'kit.skill.data-check.title': 'Data check',
   'kit.skill.data-check.description':
     'Checks a dataset before it is used: missing values, duplicates, outliers, changed definitions and totals that do not add up; then says whether it can be trusted.',
   'kit.skill.data-check.body': `# Checking data before using it
@@ -5158,6 +5191,7 @@ Run these checks and report each as passed, failed (with examples) or not checke
 8. **Definitions:** whether a column's meaning may have changed (new tracking, a renamed field).
 
 End with one line: usable; usable with care, and what to watch; or not usable, and what is needed. Do not fix the data silently: list what you would change and ask.`,
+  'kit.skill.fact-check.title': 'Fact check',
   'kit.skill.fact-check.description':
     'Checks a piece of work against its sources and the request it was made for: changed facts, added details, unmet instructions. Starts with a clear pass or issue count.',
   'kit.skill.fact-check.body': `# Checking a piece of work
@@ -5180,6 +5214,7 @@ A style preference the request did not ask for is not an issue. Do not invent is
 
 ## Report
 The first line is exactly "pass" or "issues: N". Then one line per issue: its kind, where it is (quote a few words), what the source says, and the fix. End with what you could not check.`,
+  'kit.skill.meeting-notes.title': 'Meeting notes',
   'kit.skill.meeting-notes.description':
     'Turns a meeting transcript or rough notes into minutes: decisions, actions with owners and dates, open questions, and a message to send afterwards.',
   'kit.skill.meeting-notes.body': `# Meeting notes
@@ -5196,6 +5231,7 @@ The first line is exactly "pass" or "issues: N". Then one line per issue: its ki
 5. With the person's yes, add their own actions as follow-ups.
 
 Quote exactly where the wording matters (a commitment, a figure); otherwise summarise.`,
+  'kit.skill.support-reply.title': 'Customer reply',
   'kit.skill.support-reply.description':
     "Answers a customer's message: finds what they need, answers from known facts only, says what happens next, and marks what a person must handle.",
   'kit.skill.support-reply.body': `# Answering a customer
@@ -5215,6 +5251,7 @@ Quote exactly where the wording matters (a commitment, a figure); otherwise summ
 Do not answer on your own, and tell the person instead, when it is: money beyond the stated policy, a legal threat, a safety matter, a request to delete data, or an angry customer after a second reply. Draft a short holding reply for these.
 
 Every reply is a draft: the person sends it, or it goes out after their approval.`,
+  'kit.skill.content-brief.title': 'Content brief',
   'kit.skill.content-brief.description':
     'Plans a piece of content: who it is for, what they ask or search, the angle, the outline and how it will be judged; then drafts it when asked.',
   'kit.skill.content-brief.body': `# Content brief
@@ -5238,6 +5275,7 @@ Every reply is a draft: the person sends it, or it goes out after their approval
 7. **Done when:** how the piece will be judged (a click, a reply, a sign-up).
 
 Draft only after the person agrees with the brief. Publish nothing; give the finished text to the person.`,
+  'kit.skill.account-brief.title': 'Account brief',
   'kit.skill.account-brief.description':
     'Researches a company or person before an outreach or a meeting: what they do, recent news, likely needs, and a first message based on facts.',
   'kit.skill.account-brief.body': `# Account brief
@@ -5255,6 +5293,7 @@ Draft only after the person agrees with the brief. Publish nothing; give the fin
 5. **First message:** under 90 words, about them, one clear ask, no flattery, no pretended familiarity.
 
 Never collect private contact details from leaks or people-search sites. Never send the message: it is a draft.`,
+  'kit.skill.bill-review.title': 'Bill review',
   'kit.skill.bill-review.description':
     'Reviews bills and recurring charges: lists them with amounts and dates, spots increases, duplicates and forgotten plans, and shows what could be cut.',
   'kit.skill.bill-review.body': `# Bill review
@@ -5270,6 +5309,7 @@ Never collect private contact details from leaks or people-search sites. Never s
 5. Cancelling is the person's call: show the steps, or do it in the browser only after their yes for that one plan, and confirm it from the service's own mail or page.
 
 Never move money or change a payment method.`,
+  'kit.skill.trip-plan.title': 'Trip plan',
   'kit.skill.trip-plan.description':
     "Plans a trip within the person's dates and budget: ways to get there and places to stay, a day-by-day plan, the costs, and what to book by when.",
   'kit.skill.trip-plan.body': `# Trip plan
