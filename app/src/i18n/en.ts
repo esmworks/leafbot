@@ -2247,6 +2247,30 @@ export const en: Catalog<MessageKey> = {
   'routine.template.weekly.name': 'Weekly report',
   'routine.template.weekly.prompt': "Gather last week's results and write a short report.",
   'routine.template.weekly.notify': 'The weekly report is ready.',
+  'routine.template.group.mail': 'Mail',
+  'routine.template.group.meetings': 'Meetings',
+  'routine.template.group.reports': 'Reports',
+  'routine.template.brief.name': 'Morning brief',
+  'routine.template.brief.prompt':
+    "Write my morning brief. List today's meetings from my calendar with their times and guests, the emails that need an answer from me, and the open follow-ups and tasks on my board if you have them. Keep it short: a few lines for each, the most important first.",
+  'routine.template.followup.name': 'Follow up on unanswered mail',
+  'routine.template.followup.prompt':
+    'Look at the emails I sent in the last 7 days. Find the ones where the other person has not answered after 3 days. Skip newsletters, automatic mail and threads where no answer is expected. For each one, write a short, polite follow-up as a draft in my mail account. Do not send anything. List the drafts with who each one is for and why.',
+  'routine.template.followup.ask': 'Send these follow-ups?',
+  'routine.template.followup.send':
+    'Send the follow-ups drafted in this run, each as a reply in its own conversation. Then tell me how many went out.',
+  'routine.template.urgent.name': 'Urgent mail alert',
+  'routine.template.urgent.ask': 'Is any of these urgent and needs the person today?',
+  'routine.template.urgent.prompt':
+    'An email that may be urgent came in the last hour. Tell me which one and why it needs me today, in one or two lines.',
+  'routine.template.before.name': 'Prepare before meetings',
+  'routine.template.before.prompt':
+    'A meeting starts soon. Tell me who the guests are, using my notes and memory and our past emails, what we last discussed with them, and which points are still open. Keep it short. Tip: to prepare only for some meetings, narrow this routine with a filter such as guest~=@customer.com.',
+  'routine.template.after.name': 'After the meeting',
+  'routine.template.after.prompt':
+    'A meeting just ended. Write a short thank-you and next-steps email to the guests as a draft in my mail account. Do not send it. Then list the action items from the meeting with who owns each one.',
+  'routine.template.after.ask': 'Send this email to the guests?',
+  'routine.template.after.send': 'Send the approved email to the guests of that meeting.',
   'routine.step.notify': 'Notify step',
   'routine.step.fetch': 'Fetch step',
   'routine.step.extract': 'Extract step',

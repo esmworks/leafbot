@@ -64,7 +64,7 @@ import { RoutineHealthBlock } from './RoutineHealth';
 import { namesWanted, RoutineInputs, type InputRow } from './RoutineInputs';
 import { RunInputs } from './RunInputs';
 import { RoutineRehearsal } from './RoutineRehearsal';
-import { RunSteps, StepsEditor, TemplatePicker, type StepForm } from './RoutineSteps';
+import { RunSteps, StepsEditor, TemplatePicker, type RoutineTemplate, type StepForm } from './RoutineSteps';
 import { Field } from './Field';
 import { isLoopback } from '@/lib/loopback';
 import { hookOrigin } from '@/lib/transport';
@@ -314,6 +314,36 @@ const tomorrow = () => daysAhead(1);
 /** Input rows as the values a run takes, by name. */
 function inputValues(rows: readonly InputRow[] | undefined): Record<string, string> {
   return Object.fromEntries((rows ?? []).filter((r) => r.name.trim()).map((r) => [r.name.trim(), r.value]));
+}
+
+/**
+ * What a template sets in the form: its text and steps, and, when it has them, its schedule. Meetings
+ * and the condition are always set, so a template picked after another does not keep the other's.
+ */
+export function templateFields(tpl: RoutineTemplate): Partial<Form> {
+  const sch = tpl.schedule;
+  const calendar = tpl.calendarTrigger;
+  return {
+    name: tpl.name,
+    prompt: tpl.prompt,
+    steps: tpl.steps,
+    calendarWhen: calendar?.when ?? '',
+    calendarMinutes: String(calendar?.minutes ?? 15),
+    calendarFilter: calendar?.filter ?? '',
+    condition: tpl.condition ?? null,
+    ...(tpl.weekly && { type: 'weekly' as const }),
+    ...(sch && {
+      type: sch.type,
+      ...('time' in sch && { time: sch.time }),
+      ...(sch.type === 'hourly' && { minute: sch.minute }),
+      ...(sch.type === 'interval' && {
+        minutes: sch.minutes,
+        limited: !!sch.days || !!sch.from,
+        days: sch.days ?? [1, 2, 3, 4, 5],
+        ...(sch.from && sch.to && { from: sch.from, to: sch.to }),
+      }),
+    }),
+  };
 }
 
 export function fromRoutine(r?: Routine): Form {
@@ -968,10 +998,9 @@ export function RoutinePage({
             <TemplatePicker
               onPick={(tpl) => {
                 const opts = { shouldDirty: true } as const;
-                form.setValue('name', tpl.name, opts);
-                form.setValue('prompt', tpl.prompt, opts);
-                form.setValue('steps', tpl.steps, opts);
-                if (tpl.weekly) form.setValue('type', 'weekly', opts);
+                for (const [key, value] of Object.entries(templateFields(tpl))) {
+                  form.setValue(key as keyof Form, value as never, opts);
+                }
               }}
             />
           )}

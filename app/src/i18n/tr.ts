@@ -2214,6 +2214,30 @@ export const tr = {
   'routine.template.weekly.name': 'Haftalık rapor',
   'routine.template.weekly.prompt': 'Geçen haftanın sonuçlarını topla ve kısa bir rapor yaz.',
   'routine.template.weekly.notify': 'Haftalık rapor hazır.',
+  'routine.template.group.mail': 'E-posta',
+  'routine.template.group.meetings': 'Toplantılar',
+  'routine.template.group.reports': 'Raporlar',
+  'routine.template.brief.name': 'Sabah özeti',
+  'routine.template.brief.prompt':
+    'Sabah özetimi yaz. Takvimimdeki bugünkü toplantıları saatleri ve katılımcılarıyla, benden cevap bekleyen e-postaları, varsa panomdaki açık görevleri ve takipleri listele. Kısa tut: her biri için birkaç satır, en önemlisi başta.',
+  'routine.template.followup.name': 'Cevaplanmamış e-postayı takip et',
+  'routine.template.followup.prompt':
+    'Son 7 günde gönderdiğim e-postalara bak. Üzerinden 3 gün geçip karşı tarafın cevap vermediği olanları bul. Bültenleri, otomatik postaları ve cevap beklenmeyen yazışmaları atla. Her biri için e-posta hesabımda kısa, nazik bir takip mesajını taslak olarak yaz. Hiçbir şey gönderme. Taslakları kime ve neden yazdığını belirterek listele.',
+  'routine.template.followup.ask': 'Bu takip mesajları gönderilsin mi?',
+  'routine.template.followup.send':
+    'Bu çalışmada yazılan takip mesajlarını, her birini kendi yazışmasına yanıt olarak gönder. Sonra kaç tane gittiğini söyle.',
+  'routine.template.urgent.name': 'Acil e-posta uyarısı',
+  'routine.template.urgent.ask': 'Bunlardan biri acil mi ve kişinin bugün ilgilenmesi gerekiyor mu?',
+  'routine.template.urgent.prompt':
+    'Son bir saatte acil olabilecek bir e-posta geldi. Hangisi olduğunu ve neden bugün ilgilenmem gerektiğini bir iki satırda söyle.',
+  'routine.template.before.name': 'Toplantıdan önce hazırlık',
+  'routine.template.before.prompt':
+    'Yakında bir toplantı başlıyor. Katılımcıların kim olduğunu notlarım, hafızan ve eski yazışmalarımızdan çıkararak, onlarla en son ne konuştuğumuzu ve hangi konuların açık kaldığını söyle. Kısa tut. İpucu: yalnızca bazı toplantılara hazırlanmak için bu rutini guest~=@musteri.com gibi bir filtreyle daralt.',
+  'routine.template.after.name': 'Toplantıdan sonra',
+  'routine.template.after.prompt':
+    'Bir toplantı az önce bitti. Katılımcılara kısa bir teşekkür ve sonraki adımlar e-postasını e-posta hesabımda taslak olarak yaz. Gönderme. Sonra toplantıdaki yapılacakları kimin üstlendiğiyle birlikte listele.',
+  'routine.template.after.ask': 'Bu e-posta katılımcılara gönderilsin mi?',
+  'routine.template.after.send': 'Onaylanan e-postayı o toplantının katılımcılarına gönder.',
   'routine.step.notify': 'Bildirim adımı',
   'routine.step.fetch': 'Adres okuma adımı',
   'routine.step.extract': 'Değer alma adımı',
