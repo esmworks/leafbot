@@ -5,6 +5,13 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ## Unreleased
 
+### Changed
+
+- Deleting old conversations leaves those of a Slack, Teams or Discord thread alone. The thread there goes on, and with
+  its conversation deleted the bot lost what had been said and answered there again only when mentioned.
+- "Open in new window" is offered only where it opens: in a browser, and in the desktop app on this computer's own
+  server. On an account's server the desktop app cannot open a second window, so the menu no longer shows it there.
+
 ### Fixed
 
 - In the phone app a table's cells now show their bold, code and links, as other text does, instead of asterisks and

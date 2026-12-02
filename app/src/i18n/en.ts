@@ -3354,7 +3354,7 @@ export const en: Catalog<MessageKey> = {
   'settings.tab.records': 'Audit and retention',
   'retention.title': 'Keeping conversations',
   'retention.hint':
-    'Deletes conversations nobody has written in for this long, with their messages and files, once a day. Pinned conversations stay. Notes, bots, routines and the audit log are not touched.',
+    'Deletes conversations nobody has written in for this long, with their messages and files, once a day. Pinned conversations and those of a Slack, Teams or Discord thread stay. Notes, bots, routines and the audit log are not touched.',
   'retention.label': 'Delete conversations idle for',
   'retention.off': 'Keep everything',
   'retention.days': '{days} days',

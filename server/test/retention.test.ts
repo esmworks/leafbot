@@ -109,6 +109,29 @@ describe('veri saklama süresi', () => {
     expect(await exists(late)).toBe(true);
   });
 
+  it('Slack, Teams ya da Discord thread’ine bağlı sohbeti bırakır', async () => {
+    const bot = await t.bot();
+    const slack = await threadOf(bot.id, 120, { kind: 'team' });
+    const teams = await threadOf(bot.id, 120, { kind: 'team' });
+    const discord = await threadOf(bot.id, 120, { kind: 'team' });
+    const loose = await threadOf(bot.id, 120, { kind: 'team' });
+    await t.db.db.insert(schema.slackThreads).values({ threadId: slack, channel: 'C1', threadTs: '1.1' });
+    await t.db.db.insert(schema.teamsThreads).values({
+      threadId: teams,
+      botId: bot.id,
+      conversationId: '19:abc;messageid=1',
+      serviceUrl: 'https://smba.example',
+    });
+    await t.db.db
+      .insert(schema.discordThreads)
+      .values({ threadId: discord, serverId: 'g1', channel: 'c1', rootId: 'm1' });
+    await t.api('PATCH', '/api/settings', { retentionDays: 90 });
+    expect((await t.api<RetentionPreview>('GET', '/api/retention/preview?days=90')).body.threads).toBe(1);
+    expect(await t.services.retention.run()).toBe(1);
+    expect(await exists(loose)).toBe(false);
+    for (const kept of [slack, teams, discord]) expect(await exists(kept)).toBe(true);
+  });
+
   it('zaman ilerleyince yeni sohbet de süresi geçmiş olur', async () => {
     const bot = await t.bot();
     const th = await threadOf(bot.id, 10);

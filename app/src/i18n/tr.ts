@@ -3302,7 +3302,7 @@ export const tr = {
   'settings.tab.records': 'Denetim ve saklama',
   'retention.title': 'Sohbetleri saklama',
   'retention.hint':
-    'Bu kadar süredir kimsenin yazmadığı sohbetleri mesajları ve dosyalarıyla her gün bir kez siler. Sabitlenmiş sohbetler kalır. Notlara, botlara, rutinlere ve denetim kaydına dokunulmaz.',
+    'Bu kadar süredir kimsenin yazmadığı sohbetleri mesajları ve dosyalarıyla her gün bir kez siler. Sabitlenmiş sohbetler ile Slack, Teams ya da Discord thread’lerinin sohbetleri kalır. Notlara, botlara, rutinlere ve denetim kaydına dokunulmaz.',
   'retention.label': 'Şu kadar süre boşta kalan sohbetleri sil',
   'retention.off': 'Hepsini sakla',
   'retention.days': '{days} gün',

@@ -1,6 +1,8 @@
+import type { Tunnel } from '@leafbot/client/tunnel';
 import { toast } from 'sonner';
 import { useT } from '@/i18n';
 import { desktop } from './desktop';
+import { useTransport } from './transport';
 
 /** The address that opens one bot's chat on this server: `…?bot=<id>`. */
 export function botWindowAddress(
@@ -41,6 +43,26 @@ export async function openBotWindow(botId: string): Promise<boolean> {
   // With `noopener` the browser gives no window back, so there is nothing to check.
   window.open(botWindowAddress(botId), '_blank', 'noopener');
   return true;
+}
+
+/**
+ * Whether a bot's chat can open in a window of its own here: always in a browser; in the desktop
+ * app only on this computer's own server's page, since a second window for another server would
+ * need the account's bridge, which only the main window has. Where it cannot, the action is not
+ * offered at all.
+ */
+export function ownWindowPossible(
+  tunnel: Pick<Tunnel, 'local'> | null,
+  shell: { openBot?: unknown } | null = desktop,
+): boolean {
+  if (!shell) return true;
+  if (!shell.openBot) return false;
+  return !tunnel || tunnel.local;
+}
+
+/** `ownWindowPossible` for the server this page shows now. */
+export function useOwnWindowPossible(): boolean {
+  return ownWindowPossible(useTransport((s) => s.tunnel));
 }
 
 /** The action behind "Open in new window": opens it, and says so when the desktop app cannot. */

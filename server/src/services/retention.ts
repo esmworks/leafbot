@@ -28,8 +28,10 @@ export class RetentionService {
   /**
    * Which conversations a period would delete now (`only`: whether that one still would). Kept:
    * pinned ones, rehearsals, a routine's or a ticket's working conversation (the routine or ticket
-   * still points at it, and a routine's quiet runs do not count as new words), and one with work
-   * under way or a card waiting for an answer.
+   * still points at it, and a routine's quiet runs do not count as new words), one with work
+   * under way or a card waiting for an answer, and one bound to a Slack, Teams or Discord thread:
+   * the thread there goes on, and with its conversation gone the bot would lose what was said and
+   * answer there again only when mentioned.
    */
   private stale(days: number, only?: string) {
     const cutoff = new Date(this.clock().getTime() - days * DAY_MS);
@@ -41,6 +43,9 @@ export class RetentionService {
       notInArray(t.kind, ['rehearsal', 'routine', 'ticket']),
       sql`not exists (select 1 from ${schema.turns} where ${schema.turns.threadId} = ${t.id} and ${schema.turns.status} in ('queued', 'running'))`,
       sql`not exists (select 1 from ${schema.approvals} where ${schema.approvals.threadId} = ${t.id} and ${schema.approvals.status} = 'pending')`,
+      sql`not exists (select 1 from ${schema.slackThreads} where ${schema.slackThreads.threadId} = ${t.id})`,
+      sql`not exists (select 1 from ${schema.teamsThreads} where ${schema.teamsThreads.threadId} = ${t.id})`,
+      sql`not exists (select 1 from ${schema.discordThreads} where ${schema.discordThreads.threadId} = ${t.id})`,
     );
   }
 
