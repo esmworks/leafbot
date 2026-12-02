@@ -230,7 +230,7 @@ export class AgentToolService {
     const value = this.env(id).then(async (env) => {
       if (id === 'codex') {
         const read = await (this.opts.codex?.account ?? codexAccount)(file, env, {
-          version: this.opts.version ?? '0.12.0',
+          version: this.opts.version ?? '0.13.0',
         });
         if (read)
           return {
@@ -456,7 +456,7 @@ export class AgentToolService {
       }
       if (!current) {
         const login = await (this.opts.codex?.login ?? startCodexLogin)(file, await this.env(id), {
-          version: this.opts.version ?? '0.12.0',
+          version: this.opts.version ?? '0.13.0',
           mode,
           timeoutMs: SIGN_IN_TIMEOUT_MS,
         });

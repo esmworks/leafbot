@@ -360,7 +360,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   // Coding agents on the computer, only where the server runs on the owner's own computer.
   const acp = config.onUserComputer
     ? new AcpEngine({
-        version: '0.12.0',
+        version: '0.13.0',
         added: (id) => services.acpAgents.resolve(id),
         // pi's sessions for bots stay apart from the person's own pi history.
         piSessionDir: join(config.dataDir, 'pi-sessions'),
@@ -587,7 +587,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   let relayIngressUrl: string | null = null;
   const info = (): ServerInfo => ({
     name: 'leafbot',
-    version: '0.12.0',
+    version: '0.13.0',
     bootId,
     buildId,
     claude: claudeStatus,
