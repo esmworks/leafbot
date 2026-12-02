@@ -1148,6 +1148,11 @@ export const users = pgTable(
     placedAt: ts('placed_at'),
     /** The person's own picture: a small raster image as a data URL, like a bot's; null for none. */
     avatar: text('avatar'),
+    /**
+     * The most the turns that work for the person may cost in a calendar month, in US dollars;
+     * null or 0 for none. The owner is never limited.
+     */
+    monthlyLimitUsd: doublePrecision('monthly_limit_usd'),
   },
   (t) => [
     uniqueIndex('users_username_key_uq').on(t.usernameKey),

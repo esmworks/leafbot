@@ -1996,6 +1996,10 @@ export const PersonInfo = z.object({
   linked: z.boolean().optional(),
   /** Their own picture as a small raster image (a data URL); null for none. Missing on older servers. */
   avatar: z.string().nullable().optional(),
+  /** The most their turns may spend in a month, in US dollars; 0 or missing for none. Missing on older servers. */
+  monthlyLimitUsd: z.number().optional(),
+  /** What their turns spent this month; given to those who look after the server, on the people list. */
+  monthSpentUsd: z.number().optional(),
 });
 export type PersonInfo = z.infer<typeof PersonInfo>;
 /** Longest picture a person may set, as a data URL: the app shrinks it to a small square first. */
@@ -2038,6 +2042,8 @@ export const PersonUpdate = z.object({
   displayName: z.string().trim().max(100).nullable().optional(),
   role: GivenRole.optional(),
   disabled: z.boolean().optional(),
+  /** 0 takes the limit away. */
+  monthlyLimitUsd: SpendLimit.optional(),
 });
 export type PersonUpdate = z.input<typeof PersonUpdate>;
 

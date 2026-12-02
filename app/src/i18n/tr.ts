@@ -1743,6 +1743,9 @@ export const tr = {
   'people.role.member': 'Üye',
   'people.roleLabel': 'Rol',
   'people.disabled': 'devre dışı',
+  'people.monthlyLimit': 'Aylık sınır ($)',
+  'people.noLimit': 'Yok',
+  'people.monthSpent': 'Bu ay {spent} harcadı',
   'people.enable': 'Etkinleştir',
   'people.disable': 'Devre dışı bırak',
   'people.confirmDisable':

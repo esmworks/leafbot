@@ -47,9 +47,9 @@ export function dayStart(now: Date, tz: string): Date {
   return zonedTime(dayKey(now, tz), '00:00', tz);
 }
 
-/** A spending limit a turn would go past: whose (the server's or the bot's) and over what period. */
+/** A spending limit a turn would go past: whose (the server's, the bot's or the person's) and over what period. */
 export interface SpendStop {
-  scope: 'server' | 'bot';
+  scope: 'server' | 'bot' | 'person';
   period: 'day' | 'month';
   spentUsd: number;
   limitUsd: number;
@@ -351,6 +351,43 @@ export class UsageService {
       if (spentUsd >= limitUsd) return { scope, period, spentUsd, limitUsd };
     }
     return null;
+  }
+
+  /**
+   * What the turns that worked for each person cost since the month began, by person. Turns that
+   * worked for nobody, and the background calls that are not a person's, count for no one.
+   */
+  async peopleSpent(): Promise<Map<string, number>> {
+    const { timezone } = await this.settings.all();
+    const rows = await this.ctx.db
+      .select({ userId: schema.turns.userId, total: sql<number | null>`sum(${schema.turns.costUsd})` })
+      .from(schema.turns)
+      .where(
+        and(
+          isNotNull(schema.turns.userId),
+          isNotNull(schema.turns.finishedAt),
+          gte(schema.turns.finishedAt, monthStart(this.clock(), timezone)),
+        ),
+      )
+      .groupBy(schema.turns.userId);
+    return new Map(rows.map((r) => [r.userId!, Number(r.total ?? 0)]));
+  }
+
+  /**
+   * The person's monthly limit when their month is used up, null while there is room: no limit set,
+   * and the owner, never stop a turn. The turn's cost counts toward the person who started it, or
+   * whose routine or request it was.
+   */
+  async reachedByPerson(userId: string): Promise<SpendStop | null> {
+    const [who] = await this.ctx.db
+      .select({ role: schema.users.role, limit: schema.users.monthlyLimitUsd })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId))
+      .limit(1);
+    const limitUsd = who?.limit ?? 0;
+    if (!who || who.role === 'owner' || !(limitUsd > 0)) return null;
+    const spentUsd = (await this.peopleSpent()).get(userId) ?? 0;
+    return spentUsd >= limitUsd ? { scope: 'person', period: 'month', spentUsd, limitUsd } : null;
   }
 
   /**

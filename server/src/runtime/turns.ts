@@ -161,9 +161,11 @@ export function spendText(stop: SpendStop, name: string, t: T): string {
       ? stop.period === 'day'
         ? 'turn.spendLimitDay'
         : 'turn.spendLimit'
-      : stop.period === 'day'
-        ? 'turn.botSpendLimitDay'
-        : 'turn.botSpendLimit';
+      : stop.scope === 'person'
+        ? 'turn.personSpendLimit'
+        : stop.period === 'day'
+          ? 'turn.botSpendLimitDay'
+          : 'turn.botSpendLimit';
   return t(key, { name, spent: stop.spentUsd.toFixed(2), limit: stop.limitUsd.toFixed(2) });
 }
 
@@ -490,8 +492,6 @@ export class TurnManager {
   }
 
   /**
-   * Runs the person's request again, from the note its failed or stopped turn left; a routine's
-  /**
    * The person's "Stop" on a turn cut at the bot's limit for one turn: the card keeps its words but
    * stops offering to go on. False when the message is not such a card, or was answered already.
    */
@@ -503,6 +503,8 @@ export class TurnManager {
     return true;
   }
 
+  /**
+   * Runs the person's request again, from the note its failed or stopped turn left; a routine's
    * stopped turn goes on in its run, which opens again. Only for the conversation's latest turn,
    * with nothing running or waiting there: a request run again after later ones would answer out of
    * order. Null when that is not the case.
@@ -1580,6 +1582,11 @@ export class TurnManager {
       .limit(1);
     if (!who || who.disabledAt) {
       throw new Error((await this.services.settings.translator())('turn.personDisabled'));
+    }
+    // Each person's own monthly limit, set by those who look after the server; the owner has none.
+    const personStop = await this.services.usage.reachedByPerson(person);
+    if (personStop) {
+      throw new Error(spendText(personStop, bot.name, await this.services.settings.translator()));
     }
     const reached = new Set(
       await this.services.access.botIds(await this.services.access.viewerOf(person), 'chat'),

@@ -473,7 +473,10 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   // add, change and remove them. The owner stays as they are, and only the owner handles admins.
   app.get('/api/people', async (req) => {
     const all = await d.auth.users.list();
-    return managesServer(me(req).role) ? all : all.filter((p) => !p.disabled);
+    if (!managesServer(me(req).role)) return all.filter((p) => !p.disabled);
+    // Those who set the limits see what each person spent this month beside them.
+    const spent = await s.usage.peopleSpent();
+    return all.map((p) => (p.role === 'owner' ? p : { ...p, monthSpentUsd: spent.get(p.id) ?? 0 }));
   });
   // A person's own picture. Everyone signed in sees it with the rest of the people list; only the
   // person changes theirs, or those who look after the server (the owner's only by the owner).
@@ -2480,15 +2483,15 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if (!turn) throw new HttpError(409, 'error.cannotRetry');
     return { ok: true, turnId: turn.id };
   });
-  app.delete('/api/messages/:id', async (req) => {
-    const id = IdParams.parse(req.params).id;
-    const m = await s.threads.message(id);
   // "Stop" on a turn cut at the limit for one turn: the person does not want it to go on.
   app.post('/api/messages/:id/dismiss-limit', async (req) => {
     if (!(await s.turns.dismissSpendStop(IdParams.parse(req.params).id)))
       throw new HttpError(409, 'error.cannotRetry');
     return { ok: true };
   });
+  app.delete('/api/messages/:id', async (req) => {
+    const id = IdParams.parse(req.params).id;
+    const m = await s.threads.message(id);
     if (m.props.queued) {
       const queued = await queuedMessage(id);
       if (!(await s.turns.cancelQueued(queued.turnId!))) throw new HttpError(409, 'error.messageStarted');

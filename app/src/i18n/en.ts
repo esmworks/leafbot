@@ -1775,6 +1775,9 @@ export const en: Catalog<MessageKey> = {
   'people.role.member': 'Member',
   'people.roleLabel': 'Role',
   'people.disabled': 'disabled',
+  'people.monthlyLimit': 'Monthly limit ($)',
+  'people.noLimit': 'None',
+  'people.monthSpent': 'Spent {spent} this month',
   'people.enable': 'Enable',
   'people.disable': 'Disable',
   'people.confirmDisable':

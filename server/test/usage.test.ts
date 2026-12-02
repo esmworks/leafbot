@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { Message, Room, Thread, TodayReport, UsageReport } from '@leafbot/shared';
+import type { Message, PersonInfo, Room, Thread, TodayReport, UsageReport } from '@leafbot/shared';
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '../src/db';
@@ -450,6 +450,92 @@ describe('kullanım raporu', () => {
     const [head, row] = res.body.slice(1).trim().split('\n');
     expect(head).toBe('finished_at,bot,source,status,engine,model,cost_usd');
     expect(row).toBe('2026-11-15T09:00:00.000Z,"\'=HYPERLINK(""x"")",user,done,claude,opus,0.25');
+  });
+
+  describe('kişi başına aylık sınır', () => {
+    const turnOf = async (botId: string, userId: string | null, finishedAt: string, costUsd: number) => {
+      const thread = (await t.api<Thread>('GET', `/api/bots/${botId}/main-thread`)).body;
+      await t.db.db.insert(schema.turns).values({
+        id: `tur-${Math.random().toString(36).slice(2)}`,
+        threadId: thread.id,
+        botId,
+        source: 'user',
+        userId,
+        status: 'done',
+        prompt: 'x',
+        costUsd,
+        finishedAt: new Date(finishedAt),
+      });
+    };
+
+    it('turu başlatan kişiye yazılır; bu ay dolunca sınır durur, eski ya da kişisiz kayıtlar kimseye sayılmaz', async () => {
+      const bot = await t.bot({ name: 'Katip' });
+      await t.person('ayse');
+      await t.person('mert');
+      await t.api('PATCH', '/api/people/ayse', { monthlyLimitUsd: 1 });
+      await t.api('PATCH', '/api/people/mert', { monthlyLimitUsd: 1 });
+      await turnOf(bot.id, 'ayse', '2026-11-10T09:00:00.000Z', 0.6);
+      // Last month, and a turn nobody asked for, count for no one.
+      await turnOf(bot.id, 'ayse', '2026-10-30T09:00:00.000Z', 5);
+      await turnOf(bot.id, null, '2026-11-10T09:00:00.000Z', 5);
+      await turnOf(bot.id, 'mert', '2026-11-11T09:00:00.000Z', 0.2);
+
+      expect(await t.services.usage.reachedByPerson('ayse')).toBeNull();
+      await turnOf(bot.id, 'ayse', '2026-11-12T09:00:00.000Z', 0.5);
+      expect(await t.services.usage.reachedByPerson('ayse')).toMatchObject({
+        scope: 'person',
+        period: 'month',
+        limitUsd: 1,
+      });
+      expect((await t.services.usage.reachedByPerson('ayse'))!.spentUsd).toBeCloseTo(1.1, 6);
+      // Another person's spend is theirs alone.
+      expect(await t.services.usage.reachedByPerson('mert')).toBeNull();
+    });
+
+    it('sınırı olmayan kişi ve sahip hiç durmaz; sınır 0 yapılınca kalkar', async () => {
+      const bot = await t.bot({ name: 'Katip' });
+      await t.person('ayse');
+      await turnOf(bot.id, 'ayse', '2026-11-10T09:00:00.000Z', 50);
+      await turnOf(bot.id, 'owner', '2026-11-10T09:00:00.000Z', 50);
+      expect(await t.services.usage.reachedByPerson('ayse')).toBeNull();
+      // Even a limit written for the owner never stops them.
+      await t.db.db.update(schema.users).set({ monthlyLimitUsd: 1 }).where(eq(schema.users.id, 'owner'));
+      expect(await t.services.usage.reachedByPerson('owner')).toBeNull();
+      await t.api('PATCH', '/api/people/ayse', { monthlyLimitUsd: 10 });
+      expect(await t.services.usage.reachedByPerson('ayse')).not.toBeNull();
+      await t.api('PATCH', '/api/people/ayse', { monthlyLimitUsd: 0 });
+      expect(await t.services.usage.reachedByPerson('ayse')).toBeNull();
+    });
+
+    it('kişi listesi yöneticiye sınırı ve bu ayki harcamayı gösterir; üyeye göstermez', async () => {
+      const bot = await t.bot({ name: 'Katip' });
+      const ayse = await t.person('ayse');
+      await t.api('PATCH', '/api/people/ayse', { monthlyLimitUsd: 4 });
+      await turnOf(bot.id, 'ayse', '2026-11-10T09:00:00.000Z', 1.5);
+      const list = (await t.api<PersonInfo[]>('GET', '/api/people')).body;
+      expect(list.find((p) => p.id === 'ayse')).toMatchObject({ monthlyLimitUsd: 4, monthSpentUsd: 1.5 });
+      const seen = (await ayse.api<PersonInfo[]>('GET', '/api/people')).body;
+      expect(seen.find((p) => p.id === 'ayse')!.monthSpentUsd).toBeUndefined();
+    });
+
+    it('ayı dolan kişinin yeni turu başlamaz ve açık bir mesajla durur; sahibinki sürer', async () => {
+      const bot = await t.bot({ name: 'Katip' });
+      await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'chat', people: {} });
+      const ayse = await t.person('ayse');
+      await t.api('PATCH', '/api/people/ayse', { monthlyLimitUsd: 1 });
+      await turnOf(bot.id, 'ayse', '2026-11-10T09:00:00.000Z', 1);
+      const thread = (await ayse.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+      await ayse.api('POST', `/api/threads/${thread.id}/messages`, { clientId: 'c-ayse-1', text: 'merhaba' });
+      await t.services.turns.idle();
+      const last = (await ayse.api<Message[]>('GET', `/api/threads/${thread.id}/messages`)).body.at(-1)!;
+      expect(last.role).toBe('error');
+      expect(last.text).toContain('Bu ayki harcama sınırına ulaştın');
+
+      const mine = (await t.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+      await t.send(mine.id, 'merhaba');
+      await t.services.turns.idle();
+      expect((await t.messages(mine.id)).at(-1)!.role).toBe('assistant');
+    });
   });
 
   it('tur sınırında duran turun kartında Dur denince devam önerisi kalkar', async () => {

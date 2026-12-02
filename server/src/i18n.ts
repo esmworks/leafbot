@@ -574,6 +574,8 @@ const tr = {
     '{name} bu ay kendi harcama sınırına ulaştı (${spent} / ${limit}). Botun ayarlarından sınırı yükseltebilir ya da kaldırabilirsin; yoksa ay başında yeniden çalışır.',
   'turn.botSpendLimitDay':
     '{name} bugün kendi harcama sınırına ulaştı (${spent} / ${limit}). Botun ayarlarından sınırı yükseltebilir ya da kaldırabilirsin; yoksa yarın yeniden çalışır.',
+  'turn.personSpendLimit':
+    'Bu ayki harcama sınırına ulaştın (${spent} / ${limit}); bu yüzden iş başlatılmadı. Sınırı sunucuyu yöneten biri Ayarlar → Kişiler bölümünden yükseltebilir; yoksa ay başında yeniden çalışır.',
   'turn.turnSpendLimit':
     'Bu tur, botun tek tur için harcama sınırına (${limit}) ulaştı ve durdu. "Devam et" dersen kaldığı yerden bir o kadar daha harcayabilir, "Dur" dersen olduğu gibi kalır; sınırı botun ayarlarından değiştirebilirsin.',
   'validation.watchUrl': 'İzlenecek sayfa https:// ile başlayan bir adres olmalı',
@@ -4916,6 +4918,8 @@ const en: Catalog<ServerKey> = {
     "{name} reached its own spending limit for this month (${spent} of ${limit}). Raise or remove it in the bot's settings; otherwise it works again when the month turns.",
   'turn.botSpendLimitDay':
     "{name} reached its own spending limit for today (${spent} of ${limit}). Raise or remove it in the bot's settings; otherwise it works again tomorrow.",
+  'turn.personSpendLimit':
+    'You reached your spending limit for this month (${spent} of ${limit}), so the work did not start. Someone who looks after the server can raise it in Settings → People; otherwise it works again when the month turns.',
   'turn.turnSpendLimit':
     "This turn reached the bot's spending limit for one turn (${limit}) and stopped. Press Continue and it may spend as much again from where it stopped, or Stop to leave it; the limit is in the bot's settings.",
   'validation.watchUrl': 'The page to watch must be an address starting with https://',
