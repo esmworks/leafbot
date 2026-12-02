@@ -495,21 +495,28 @@ export class PushService {
 
   /** Sends a notice to every phone that wants it; failures are logged, never thrown. */
   /** Tells the devices of `users` (everyone's without it) about a reply, a card or a failure. */
-  async notice(e: NoticeEvent, users?: string[]): Promise<void> {
+  /** `viaFor`: the people who reach `e.via`; for anyone else the card does not come through it. */
+  async notice(e: NoticeEvent, users?: string[], viaFor?: ReadonlySet<string>): Promise<void> {
     try {
       // A bot the person muted on any of their devices is quiet on all their phones; one muted
       // with its cards kept still sends them. A card of a muted bot comes under its manager's name
       // (`via`), unless the person muted the manager too.
       const muted = await this.mutedBy(e.botId);
       const managerMuted = e.via ? await this.mutedBy(e.via) : null;
+      const through = (userId: string) => !!e.via && (!viaFor || viaFor.has(userId));
       const heard = (userId: string) => {
         const mute = muted.get(userId);
         if (mute === undefined) return true;
         if (mute === 'replies') return e.kind !== 'reply';
-        return e.kind === 'needsYou' && !!managerMuted && managerMuted.get(userId) !== 'all';
+        return (
+          e.kind === 'needsYou' && through(userId) && !!managerMuted && managerMuted.get(userId) !== 'all'
+        );
       };
       const devices = (await this.liveDevices()).filter(
-        (d) => pushWanted(e, d.level, d.mutes) && heard(d.userId) && (!users || users.includes(d.userId)),
+        (d) =>
+          pushWanted(through(d.userId) ? e : { ...e, via: undefined }, d.level, d.mutes) &&
+          heard(d.userId) &&
+          (!users || users.includes(d.userId)),
       );
       if (!devices.length) return;
       const [bot] = await this.ctx.db
@@ -532,7 +539,7 @@ export class PushService {
           const name = bot?.name ?? t('push.bot');
           // The card of a bot the person muted reaches them through its manager, and says so.
           const title =
-            e.kind === 'needsYou' && manager && muted.get(d.userId) === 'all'
+            e.kind === 'needsYou' && manager && muted.get(d.userId) === 'all' && through(d.userId)
               ? t('push.needsYouVia', { manager: manager.name, name })
               : e.kind === 'needsYou'
                 ? t('push.needsYou', { name })

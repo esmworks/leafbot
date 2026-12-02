@@ -398,15 +398,18 @@ export function notice(qc: QueryClient, e: NoticeEvent) {
   const view = { focused, botId: ui.roomId ? null : ui.botId };
   const prefs = useNotify.getState();
   const muted = mutedIds(prefs.mutes);
-  if (!wanted(e, prefs.level, view, muted, mutedIds(prefs.quiet))) return;
+  const bots = qc.getQueryData<Bot[]>(['bots']);
+  // A card comes through a manager only for someone who has that manager in their list.
+  const through = e.via && bots?.some((b) => b.id === e.via) ? e : { ...e, via: undefined };
+  if (!wanted(through, prefs.level, view, muted, mutedIds(prefs.quiet))) return;
   if (prefs.sound) chime(soundFor(e));
   if (!notificationsSupported() || Notification.permission !== 'granted') return;
   const t = getT();
-  const bots = qc.getQueryData<Bot[]>(['bots']);
   const bot = bots?.find((b) => b.id === e.botId);
   const name = bot?.name ?? t('common.bot');
   // The card of a muted bot comes through its manager, and says so.
-  const manager = e.via && muted.includes(e.botId) ? bots?.find((b) => b.id === e.via) : undefined;
+  const manager =
+    through.via && muted.includes(e.botId) ? bots?.find((b) => b.id === through.via) : undefined;
   const title =
     e.kind === 'needsYou' && manager
       ? t('notify.needsYouVia', { manager: manager.name, name })

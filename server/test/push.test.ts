@@ -214,6 +214,27 @@ describe('telefon bildirimleri', () => {
     expect(sent).toHaveLength(2);
   });
 
+  it('müdürüne erişemeyen kişiye susturduğu botun kartı müdür üzerinden gitmez', async () => {
+    await t.api('PUT', '/api/push/apns', APNS);
+    const manager = await t.bot({ name: 'Paşa', isManager: true });
+    const bot = await t.bot({ name: 'Depo', managerId: manager.id });
+    await device({ mutes: {} });
+    await t.api('PUT', `/api/mutes/${bot.id}`, { until: null });
+    // Those who reach the manager are named by the caller; the owner is not among them here.
+    await t.services.push.notice(
+      { kind: 'needsYou', botId: bot.id, threadId: 'th1', text: 'Mail?', via: manager.id },
+      undefined,
+      new Set(['someone-else']),
+    );
+    expect(sent).toHaveLength(0);
+    await t.services.push.notice(
+      { kind: 'needsYou', botId: bot.id, threadId: 'th1', text: 'Mail?', via: manager.id },
+      undefined,
+      new Set([OWNER_ID]),
+    );
+    expect(sent).toHaveLength(1);
+  });
+
   it('Xcode’dan kurulan uygulamanın test servisini kullandığını öğrenir', async () => {
     await t.api('PUT', '/api/push/apns', APNS);
     const bot = await t.bot();
