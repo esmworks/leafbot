@@ -142,7 +142,15 @@ export interface UiState {
    * start with some fields filled in: a name and a folder for a folder found on this computer, or a
    * name and description read from a shared bot's page.
    */
-  botPage: { mode: 'create'; preset?: BotPreset } | { mode: 'edit'; botId: string } | null;
+  botPage:
+    | {
+        mode: 'create';
+        preset?: BotPreset;
+        /** Tells one new bot's form from the next, so a form opened again starts from its own preset. */
+        seq?: number;
+      }
+    | { mode: 'edit'; botId: string }
+    | null;
   /** Text picked in a message, waiting to be quoted at the top of the draft. */
   pendingQuote: string | null;
   /**
@@ -267,6 +275,8 @@ const writingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let boardCameFrom: UiState['phonePane'] = 'list';
 /** The open page's question before its changes are dropped; it says whether to go on. */
 let pageLeaveAsk: (() => boolean) | null = null;
+/** Counts the new bots' forms opened, for `botPage.seq`. */
+let createSeq = 0;
 /** Set by a page in place of the chat while it is open, so leaving it from anywhere asks the same. */
 export function askBeforeLeavingPage(ask: (() => boolean) | null): void {
   pageLeaveAsk = ask;
@@ -427,13 +437,14 @@ export const useUi = create<UiState>((set, get) => ({
     const s = get();
     // The same page again stays as it is; another one is a page left.
     const open = s.botPage;
+    // A new bot's form opened again with a preset (a starter bot) is another page: it starts from it.
     const same =
       open?.mode === page.mode &&
-      (page.mode === 'create' || (open.mode === 'edit' && open.botId === page.botId));
+      (page.mode === 'create' ? !page.preset : open.mode === 'edit' && open.botId === page.botId);
     if (same) return set({ apps: null, boardOpen: false });
     if (!s.leavePage()) return;
     set({
-      botPage: page,
+      botPage: page.mode === 'create' ? { ...page, seq: ++createSeq } : page,
       ...(page.mode === 'edit' && {
         botId: page.botId,
         threadId: page.botId === s.botId ? s.threadId : null,

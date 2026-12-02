@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AppWindow,
   ChevronLeft,
-  Compass,
   Download,
   ExternalLink,
   Loader2,
@@ -329,19 +328,14 @@ function AppMark({ name, color, className }: { name: string; color?: string; cla
   );
 }
 
-/**
- * The apps page: the pages the person saved as apps, each opened on its own. Discover, where bots
- * get more to work with, is a button away.
- */
+/** The apps page: the pages the person saved as apps, each opened on its own. */
 export function SavedAppsPage({
   onClose,
   onOpen,
-  onDiscover,
 }: {
   /** Leaves the page for what was under it. */
   onClose(): void;
   onOpen(id: string): void;
-  onDiscover(): void;
 }) {
   const t = useT();
   const { data: apps = [], isPending } = useQuery({ queryKey: APPS_KEY, queryFn: api.pageApps });
@@ -361,9 +355,6 @@ export function SavedAppsPage({
           <ChevronLeft className="size-5 rtl:-scale-x-100" />
         </Button>
         <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">{t('apps.open')}</h1>
-        <Button variant="outline" className="h-10 shrink-0 rounded-full" onClick={onDiscover}>
-          <Compass /> {t('discover.title')}
-        </Button>
       </div>
       <p className="px-5 pb-4 text-sm text-muted-foreground sm:px-8 sm:ps-[4.25rem]">
         {t('pageApp.sectionHint')}

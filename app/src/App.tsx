@@ -370,7 +370,10 @@ function Workspace() {
           {boardMounted && <BoardPage />}
           <div className={cn('flex min-w-0 flex-1', (apps || board) && 'hidden')}>
             {botPage ? (
-              <BotFormPage key={botPage.mode === 'edit' ? botPage.botId : 'new'} page={botPage} />
+              <BotFormPage
+                key={botPage.mode === 'edit' ? botPage.botId : `new:${botPage.seq ?? 0}`}
+                page={botPage}
+              />
             ) : routine ? (
               <RoutinePage
                 key={`${routine.botId}:${routine.routine?.id ?? 'new'}`}

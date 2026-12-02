@@ -45,14 +45,13 @@ export function AppsPage() {
       <SavedAppsPage
         onClose={() => openApps(null)}
         onOpen={(id) => openApps({ botId, pageAppId: id, fromApps: true })}
-        onDiscover={() => openApps({ botId, tab: 'connections', fromApps: true })}
       />
     );
   return (
     <Discover
       tab={apps.tab ?? 'connections'}
-      onBack={() => openApps(fromApps ? { botId, tab: 'apps' } : null)}
-      onTab={(tab) => openApps({ botId, tab, fromApps })}
+      onBack={() => openApps(null)}
+      onTab={(tab) => openApps({ botId, tab })}
     />
   );
 }
