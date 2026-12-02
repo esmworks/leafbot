@@ -334,7 +334,7 @@ describe('sayfanın kendi verisi, tablolar ve bağlı uygulamalar', () => {
       headers: { host: 'localhost', ...AUTH },
     });
     expect(bad.body).toContain('left-pad');
-    expect(bad.body).toContain('could not start');
+    expect(bad.body).toContain('Bu sayfa başlatılamadı.');
   }, 60_000);
 
   it('3B sayfa three, Fiber ve drei’yi ihtiyaç sırasıyla yükler; eklentilerin farklı yazımları da tanınır', async () => {
@@ -379,7 +379,7 @@ describe('sayfanın kendi verisi, tablolar ve bağlı uygulamalar', () => {
       'yukle.jsx',
     );
     const bad = await show(p2, b2.id);
-    expect(bad.body).toContain('could not start');
+    expect(bad.body).toContain('Bu sayfa başlatılamadı.');
     expect(bad.body).not.toContain('<div id="root">');
     expect(bad.body).toContain('@react-three/fiber');
   }, 120_000);

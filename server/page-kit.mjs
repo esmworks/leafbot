@@ -60,15 +60,22 @@ const put = (entries) =>
 /** The kit's files by name; src/page-kit.ts says which module each brings and what it needs first. */
 export async function buildPageKit() {
   // drei's Html makes a new React root when Fiber hands its events to another element after the first
-  // render, and draws only into the first root, so its content never shows. Keyed on that element it
-  // starts over and draws into the new one.
+  // render, and draws only into the first root, so its content never shows. Keyed on that element, by
+  // its identity as it may change more than once, it starts over and draws into the new one.
   const others = DREI.filter((n) => n !== 'Html');
   const drei = `const k = (globalThis.__leafbotKit = globalThis.__leafbotKit || {});
 import { createElement, forwardRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import { Html as DreiHtml, ${others.join(', ')} } from '@react-three/drei';
+const ids = new WeakMap();
+let last = 0;
+const idOf = (el) => {
+  if (!el) return 0;
+  if (!ids.has(el)) ids.set(el, ++last);
+  return ids.get(el);
+};
 const Html = forwardRef((props, ref) =>
-  createElement(DreiHtml, { ...props, ref, key: useThree((s) => s.events.connected) ? 'on' : 'off' }),
+  createElement(DreiHtml, { ...props, ref, key: idOf(useThree((s) => s.events.connected)) }),
 );
 Html.displayName = 'Html';
 k['@react-three/drei'] = { Html, ${others.join(', ')} };`;

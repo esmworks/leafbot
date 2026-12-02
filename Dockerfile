@@ -1,5 +1,5 @@
 # Leaf Bot server image. Bots run inside this container; see docker/README.md for the host setup.
-FROM node:22-bookworm-slim AS build
+FROM node:24-bookworm-slim AS build
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH ELECTRON_SKIP_BINARY_DOWNLOAD=1 CI=1
 RUN corepack enable
 WORKDIR /src
@@ -12,7 +12,7 @@ RUN pnpm install --frozen-lockfile --filter "@leafbot/server..." --filter "@leaf
  && cp -r app/dist /out/app \
  && cp LICENSE NOTICE /out/
 
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
 # bubblewrap and socat: the Claude sandbox for Bash on Linux. tini: reaps orphaned processes.
 # chromium and fonts: the bots' own browsers (Turkish letters, emoji and Chinese, Japanese and Korean
 # pages must render; without a CJK font those pages show empty boxes).

@@ -4085,7 +4085,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     // A page opened by its share link carries only the data files it names: anyone with the link
     // gets the page, not every file that happens to sit in its folder.
     const page = isJsxPage(full)
-      ? { html: await jsxPage(await readFile(full, 'utf8')) }
+      ? { html: await jsxPage(await readFile(full, 'utf8'), await s.settings.translator()) }
       : await bundlePage(full, { data: o.shared ? 'named' : 'all' });
     // The theme and `window.leafbot` go first, before the page's own markup.
     const html = pageHead(o.theme ?? null) + page.html.replace(/^\s*<!doctype[^>]*>/i, '');

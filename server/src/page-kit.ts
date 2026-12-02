@@ -3,7 +3,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transform } from 'sucrase';
-import { KIT_MODULES, KIT_NEEDS, kitName } from './page-kit-modules';
+import type { T } from './i18n';
+import { DREI, KIT_MODULES, KIT_NEEDS, kitName, THREE_ADDONS } from './page-kit-modules';
 
 /*
  * What a bot's page gets to look and work like an app: a theme (colours, font, light and dark),
@@ -20,8 +21,19 @@ export const PAGE_KIT_PATH = '/page-kit';
 const fileOf = (spec: string): string | undefined => KIT_MODULES[kitName(spec)];
 
 /** The modules a page may import, for the message of a page that imports another. */
-const ALLOWED =
-  'react, react-dom, lucide-react, recharts, three, three/addons/…, @react-three/fiber, @react-three/drei, motion/react, d3 and leafbot';
+const ALLOWED = [
+  'react',
+  'react-dom',
+  'lucide-react',
+  'recharts',
+  'three',
+  ...THREE_ADDONS.map((a) => `three/addons/${a}`),
+  '@react-three/fiber',
+  '@react-three/drei',
+  'motion/react',
+  'd3',
+  'leafbot',
+].join(', ');
 
 interface Kit {
   files: Map<string, string>;
@@ -100,22 +112,25 @@ function importsOf(source: string): string[] {
   return [...found];
 }
 
+const escapeText = (text: string) => text.replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'));
+
 /** A page that cannot run, saying why, in its place. */
-const failedPage = (why: string) =>
-  `<div style="padding:24px;font-family:var(--lb-font);color:var(--lb-danger)"><b>This page could not start.</b><pre style="white-space:pre-wrap;font-family:var(--lb-mono);font-size:12px;color:var(--lb-muted)">${why.replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'))}</pre></div>`;
+const failedPage = (t: T, why: string) =>
+  `<div style="padding:24px;font-family:var(--lb-font);color:var(--lb-danger)"><b>${escapeText(t('page.couldNotStart'))}</b><pre style="white-space:pre-wrap;font-family:var(--lb-mono);font-size:12px;color:var(--lb-muted)">${escapeText(why)}</pre></div>`;
 
 /**
  * A `.jsx` page: one React component file whose default export is the page. It is turned into
  * plain script here; the kit files it needs load first, Tailwind styles its classes, and
- * `import { useStored, useRows } from 'leafbot'` gives it state and tables as React hooks.
+ * `import { useStored, useRows } from 'leafbot'` gives it state and tables as React hooks. `t` says
+ * why a page cannot start in the person's language.
  */
-export async function jsxPage(source: string): Promise<string> {
+export async function jsxPage(source: string, t: T): Promise<string> {
   const { version } = await pageKit();
   const url = (file: string) => `${PAGE_KIT_PATH}/${version}/${file}`;
   const wanted = importsOf(source);
   const unknown = wanted.filter((m) => m !== 'leafbot' && !fileOf(m));
   if (unknown.length)
-    return failedPage(`It imports ${unknown.join(', ')}; a page may import only ${ALLOWED}.`);
+    return failedPage(t, t('page.importsOther', { modules: unknown.join(', '), allowed: ALLOWED }));
   let code: string;
   try {
     code = transform(source, {
@@ -124,7 +139,7 @@ export async function jsxPage(source: string): Promise<string> {
       production: true,
     }).code;
   } catch (err) {
-    return failedPage((err as Error).message);
+    return failedPage(t, (err as Error).message);
   }
   // React first, then each file after the ones it takes its libraries from.
   const files = new Set(['react.js']);
@@ -140,10 +155,10 @@ const useStored=(key,initial)=>{const[v,setV]=R.useState(initial);const[ready,se
 const useRows=(table)=>{const[s,setS]=R.useState({rows:[],loading:true,error:null});const load=R.useCallback(()=>L.data.rows(table).then((rows)=>setS({rows,loading:false,error:null}),(e)=>setS({rows:[],loading:false,error:e.message})),[table]);R.useEffect(()=>{load()},[load]);return{...s,reload:load}};
 const kit={...L,useStored,useRows};
 const name=${String(kitName)};
-const drei=K['@react-three/drei']&&new Proxy(K['@react-three/drei'],{get(t,p){if(typeof p==='string'&&!(p in t)&&/^(?:[A-Z]|use[A-Z])/.test(p))throw new Error('@react-three/drei has no '+p+' on this page; it brings only '+Object.keys(t).join(', '));return t[p]}});
+const drei=K['@react-three/drei']&&new Proxy(K['@react-three/drei'],{get(t,p){if(typeof p==='string'&&!(p in t)&&/^(?:[A-Z]|use[A-Z])/.test(p))throw new Error(${JSON.stringify(t('page.dreiMissing', { list: DREI.join(', ') }))}.replace('{name}',p));return t[p]}});
 const require=(n)=>{if(n==='leafbot')return kit;const k=name(n);if(!(k in K))throw new Error('Cannot load '+n);return k==='@react-three/drei'?drei:K[k]};
 const module={exports:{}};const exports=module.exports;
-const show=(e)=>{document.getElementById('root').innerHTML=${JSON.stringify(failedPage('__WHY__'))}.replace('__WHY__',String(e&&e.message||e).replace(/[<&]/g,(c)=>c==='<'?'&lt;':'&amp;'))};
+const show=(e)=>{document.getElementById('root').innerHTML=${JSON.stringify(failedPage(t, '__WHY__'))}.replace('__WHY__',String(e&&e.message||e).replace(/[<&]/g,(c)=>c==='<'?'&lt;':'&amp;'))};
 try{(function(require,module,exports){${scriptText(code)}
 })(require,module,exports);const Page=module.exports.default||module.exports;if(typeof Page!=='function')throw new Error('The file has no default export: export default function App() {…}');
 class Guard extends R.Component{constructor(p){super(p);this.state={e:null}}static getDerivedStateFromError(e){return{e}}componentDidCatch(e){show(e)}render(){return this.state.e?null:this.props.children}}
