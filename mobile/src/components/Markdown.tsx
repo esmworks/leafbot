@@ -93,14 +93,42 @@ function block(tok: Token, p: Palette, key: number): ReactNode {
     case 'hr':
       return <View key={key} style={[styles.rule, { backgroundColor: p.line }]} />;
     case 'table': {
-      // A narrow screen has no room for columns: each row becomes one line.
+      // A narrow screen has no room for columns: each row becomes a short block, its first cell
+      // as the title and every other cell under its column's name, so a long cell still reads
+      // as the column it belongs to. A cell left empty or holding only a dash says nothing and
+      // is left out. A cell keeps its own bold, code and links, as any other text does.
       const t = tok as Tokens.Table;
-      const line = (cells: Tokens.TableCell[]) => cells.map((c) => c.text).join(' · ');
+      if (!t.rows.length) {
+        return (
+          <Text key={key} style={[styles.body, base, styles.bold]} selectable>
+            {t.header
+              .filter(said)
+              .flatMap((c, i) => [i ? ' · ' : '', <Text key={i}>{inline(c.tokens, p)}</Text>])}
+          </Text>
+        );
+      }
       return (
-        <Text key={key} style={[styles.body, base]} selectable>
-          <Text style={styles.bold}>{line(t.header)}</Text>
-          {t.rows.map((r) => `\n${line(r)}`).join('')}
-        </Text>
+        <View key={key} style={styles.table}>
+          {t.rows.map((r, i) => (
+            <View key={i} style={styles.row}>
+              {r[0] && said(r[0]) ? (
+                <Text style={[styles.body, base, styles.bold]} selectable>
+                  {inline(r[0].tokens, p)}
+                </Text>
+              ) : null}
+              {r.slice(1).map((c, j) => {
+                if (!said(c)) return null;
+                const name = t.header[j + 1];
+                return (
+                  <Text key={j} style={[styles.body, base]} selectable>
+                    {name && said(name) ? <Text style={styles.bold}>{inline(name.tokens, p)}: </Text> : null}
+                    {inline(c.tokens, p)}
+                  </Text>
+                );
+              })}
+            </View>
+          ))}
+        </View>
       );
     }
     default:
@@ -180,6 +208,11 @@ function inline(tokens: Token[], p: Palette): ReactNode[] {
   });
 }
 
+/** A table cell with something in it: not empty and not only a dash standing for "nothing". */
+function said(cell: Tokens.TableCell): boolean {
+  return !/^[\s\-–—]*$/.test(cell.text);
+}
+
 /** Only web, mail, phone and text-message links open; anything else a bot wrote stays text. */
 async function openLink(href: string) {
   if (!/^(https?|mailto|tel|sms):/i.test(href)) return;
@@ -201,6 +234,8 @@ const styles = StyleSheet.create({
   link: { textDecorationLine: 'underline' },
   mono: { fontFamily: MONO, fontSize: 15, lineHeight: 22 },
   list: { gap: 4 },
+  table: { gap: 14 },
+  row: { gap: 2 },
   // The marker hangs in the item's left padding, so the text is laid out at the item's own width
   // and a list inside a bubble that fits its text stays inside it.
   marker: { position: 'absolute', left: 0, textAlign: 'right' },

@@ -3,6 +3,14 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
+## Unreleased
+
+### Fixed
+
+- In the phone app a table's cells now show their bold, code and links, as other text does, instead of asterisks and
+  backticks. Each row reads as a short block, its first cell as the title and every other cell under its column's
+  name, and a cell holding only a dash is left out instead of showing as "· — ·".
+
 ## 0.13.0 — 2026-12-02
 
 ### Added
