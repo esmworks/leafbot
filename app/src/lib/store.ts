@@ -93,6 +93,8 @@ export interface BotPreset {
   /** A starter bot's look. */
   avatar?: string;
   color?: string;
+  /** Made as a manager: a ready-made bot whose job is the person's other bots. */
+  isManager?: boolean;
   /** The starter it is made from, which brings its skills, routines and app suggestions. */
   starter?: StarterId;
 }
