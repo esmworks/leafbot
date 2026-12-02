@@ -23,6 +23,8 @@ describe('görüşme dinleme', () => {
   let meet: ((r: MeetingReport) => void) | null;
   let typed: string[];
   let chatBox: 'sent' | 'no-input';
+  /** What the meeting page still had settling when it stops, handed over as it stops. */
+  let lastMeet: MeetingReport | null;
   beforeEach(async () => {
     t = await testServer();
     hear = null;
@@ -32,6 +34,7 @@ describe('görüşme dinleme', () => {
     meet = null;
     typed = [];
     chatBox = 'sent';
+    lastMeet = null;
     const browser = t.services.ctx.browser;
     Object.defineProperty(browser, 'available', { value: true });
     browser.listen = async (_botId, onAudio, _segmentMs, onMeeting) => {
@@ -45,6 +48,11 @@ describe('görüşme dinleme', () => {
     // Stopping hands over the recording under way, as the page does.
     browser.unlisten = async () => {
       hear?.(Buffer.from('Son söz.'));
+      // The page's last report comes over the binding after the stop has begun, not within the call.
+      if (lastMeet) {
+        await new Promise((r) => setTimeout(r, 0));
+        meet?.(lastMeet);
+      }
       unlistened++;
       hear = null;
     };
@@ -224,6 +232,22 @@ describe('görüşme dinleme', () => {
       expect(status.people).toEqual(['Ayşe', 'Mehmet']);
       const reply = await t.services.calls.stop(bot.id, 'bot', thread.id);
       expect(reply!.captions).toBe(true);
+    });
+
+    it('dururken sayfanın son altyazı ve sohbet satırları da yazılır', async () => {
+      const { bot, thread } = await start();
+      meet!({ captions: true, lines: [{ kind: 'caption', who: 'Ayşe', text: 'İlk cümle.' }] });
+      lastMeet = {
+        lines: [
+          { kind: 'caption', who: 'Mehmet', text: 'Son cümle.' },
+          { kind: 'chat', who: 'Ayşe', text: 'Son mesaj.' },
+        ],
+      };
+      const out = (await t.services.calls.stop(bot.id, 'bot', thread.id))!;
+      const dir = workspacePaths(t.services.ctx.config.dataDir, bot.id, thread.id, null).threadDir;
+      const file = readFileSync(join(dir, out.file), 'utf8');
+      expect(file).toMatch(/\] Mehmet: Son cümle\.\n/);
+      expect(file).toContain('Son mesaj.');
     });
 
     it('altyazı yokken ses yazılır; o sırada tek kişi konuşuyor görünüyorsa adı başa konur', async () => {

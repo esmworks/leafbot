@@ -295,8 +295,10 @@ export class CallService {
    * people in the call, so it is cleaned of line breaks here again and is outside text like the rest.
    */
   private meeting(botId: string, report: MeetingReport) {
+    // Taken while stopping too: the page hands over the lines still settling as it stops, and the
+    // call is forgotten only after that.
     const c = this.calls.get(botId);
-    if (!c || c.stopping) return;
+    if (!c) return;
     const at = this.clock();
     if (report.people) c.people = report.people;
     for (const n of report.speaking ?? []) c.spoke.add(n);
