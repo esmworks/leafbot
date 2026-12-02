@@ -7,7 +7,7 @@ import { SearchDialog } from './SearchDialog';
 import { usePreview } from './previewStore';
 
 vi.mock('@/lib/api', async (original) => ({
-  ...(await original<typeof import('@/lib/api')>()),
+  ...((await original()) as Record<string, unknown>),
   api: {
     bots: vi.fn(),
     session: vi.fn(),
