@@ -429,9 +429,11 @@ describe('saveUpload', () => {
     const saved = await saveUpload(
       dir,
       'big.bin',
-      Readable.from((function* () {
-        for (let i = 0; i < 51; i++) yield chunk;
-      })()),
+      Readable.from(
+        (function* () {
+          for (let i = 0; i < 51; i++) yield chunk;
+        })(),
+      ),
     );
     expect(saved.size).toBe(51 * 1024 * 1024);
   });

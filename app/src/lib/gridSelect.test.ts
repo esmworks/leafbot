@@ -69,7 +69,9 @@ describe('copying a selection', () => {
 
 describe('visibleRows', () => {
   it('draws the rows in view and a few around them', () => {
-    expect(visibleRows({ scrollTop: 2800, viewport: 280, rowHeight: 28, total: 50_000, overscan: 4 })).toEqual({
+    expect(
+      visibleRows({ scrollTop: 2800, viewport: 280, rowHeight: 28, total: 50_000, overscan: 4 }),
+    ).toEqual({
       from: 96,
       to: 114,
     });

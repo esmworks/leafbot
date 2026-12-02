@@ -3661,10 +3661,11 @@ export class ToolFactory {
         }),
       );
     }
-    // How replies are read aloud to the person: their own settings, so only in work their own
-    // message started, in their own conversation. A guest has no settings here.
-    if (writer && turn.source === 'user' && !team && !turn.guest && !turn.rehearsalId) {
-      tools.push(...speechTools({ def, t, s, bot, person: writer }));
+    // How replies are read aloud to the person: their own settings, in their own conversation. A
+    // guest has no settings here. Offered in every turn there, so the tools and the prompt cache
+    // stay the same; only the person's own message may change them (`byPerson`).
+    if (writer && !team && !turn.guest && !turn.rehearsalId) {
+      tools.push(...speechTools({ def, t, s, bot, person: writer, byPerson: turn.source === 'user' }));
     }
     if (bot.isManager && !team) {
       tools.push(

@@ -131,8 +131,10 @@ export function DiagramDialog({
             src={picture.src}
             alt={t('diagram.label')}
             draggable={false}
-            className="absolute left-0 top-0 max-w-none select-none"
+            className="absolute top-0 max-w-none select-none"
             style={{
+              // Pinned to the physical left in both directions: the pan's translate counts from there.
+              left: 0,
               width: content.width,
               height: picture.height ? content.height : 'auto',
               transformOrigin: '0 0',

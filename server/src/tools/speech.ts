@@ -35,8 +35,10 @@ export function speechTools(opts: {
   s: Pick<Services, 'speech' | 'speechPrefs'>;
   bot: Bot;
   person: string;
+  /** The turn is the person's own message: only then are their settings changed. */
+  byPerson: boolean;
 }): AppTool[] {
-  const { def, t, s, bot, person } = opts;
+  const { def, t, s, bot, person, byPerson } = opts;
 
   /** The voices on offer; empty when there is no service, or it does not list its voices. */
   const voices = async (language?: (typeof LOCALES)[number]) => {
@@ -80,6 +82,7 @@ export function speechTools(opts: {
         reset: z.boolean().optional(),
       },
       async (a) => {
+        if (!byPerson) return t('speech.notByPerson');
         if (
           !a.reset &&
           a.voice === undefined &&

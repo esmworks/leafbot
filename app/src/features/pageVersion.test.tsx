@@ -12,7 +12,7 @@ afterEach(() => {
   stat.mockReset();
 });
 
-const wrapper = ({ children }: { children: ReactNode }) => {
+const Wrapper = ({ children }: { children: ReactNode }) => {
   const [client] = useState(() => new QueryClient());
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 };
@@ -22,7 +22,7 @@ describe('usePageVersion', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       stat.mockResolvedValue({ modifiedAt: '2026-12-02T10:00:00Z', size: 10 });
-      const { result } = renderHook(() => usePageVersion('b2', 'p.html'), { wrapper });
+      const { result } = renderHook(() => usePageVersion('b2', 'p.html'), { wrapper: Wrapper });
       // No IntersectionObserver in this test window: the card counts as in view, and is checked often.
       await waitFor(() => expect(stat).toHaveBeenCalledTimes(1));
       stat.mockResolvedValue({ modifiedAt: '2026-12-02T10:05:00Z', size: 12 });

@@ -2524,6 +2524,8 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'speech.noVoices': 'Servis seslerini listelemiyor; ses adını kişiden öğren.',
   'speech.voiceUnknown': '"{voice}" adında bir ses yok. Seçilebilecekler: {voices}',
   'speech.nothing': 'Değiştirilecek bir şey verilmedi (voice, speed, speed_by, language ya da reset).',
+  'speech.notByPerson':
+    'Sesli okuma ayarları yalnızca kişinin kendi mesajıyla başlayan işte değiştirilir; kişiye sor, kendisi istesin.',
   'speech.changed': 'Okuma ayarı değişti: ses {voice}, hız {rate}×, dil {language}.',
   'phone.unreachable':
     'Telefona ulaşılamadı: kişinin telefonunda uygulama açık ve bağlı değil. Kişiden uygulamayı açmasını isteyebilirsin.',
@@ -5722,6 +5724,8 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'speech.noVoices': 'The service does not list its voices; ask the person for the voice name.',
   'speech.voiceUnknown': 'There is no voice called "{voice}". Available: {voices}',
   'speech.nothing': 'Nothing to change was given (voice, speed, speed_by, language or reset).',
+  'speech.notByPerson':
+    "Read-aloud settings change only in work the person's own message started; ask them to request it.",
   'speech.changed': 'Reading settings changed: voice {voice}, speed {rate}×, language {language}.',
   'phone.unreachable':
     "The phone could not be reached: the app is not open and connected on the person's phone. You can ask them to open it.",

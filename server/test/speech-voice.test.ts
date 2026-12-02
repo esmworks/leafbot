@@ -162,6 +162,22 @@ describe('voices: a person, a bot, the server', () => {
       expect(String(await tool('speech_set').handler({}))).toMatch(/Nothing to change|Değiştirilecek/);
     });
 
+    it('in work the person’s own message did not start, the settings stay as they are', async () => {
+      const bot = await t.bot({ name: 'Rutin' });
+      const thread = (await t.api<Thread>('POST', `/api/bots/${bot.id}/threads`, {})).body;
+      await t.services.turns.enqueue({
+        threadId: thread.id,
+        botId: bot.id,
+        source: 'routine',
+        prompt: 'saat',
+      });
+      await t.services.turns.idle();
+      const list = t.engine.requests.at(-1)!.tools as AppTool[];
+      const set = list.find((x) => x.name === 'speech_set')!;
+      expect(String(await set.handler({ speed_by: 0.5 }))).toMatch(/own message|kendi mesajıyla/);
+      expect((await t.api<SpeechPrefs>('GET', '/api/speech/prefs')).body.rate).toBeNull();
+    });
+
     it('lists the voices and says when the bot has a voice of its own', async () => {
       const { bot, tool } = await tools();
       const text = String(await tool('speech_voices').handler({}));
