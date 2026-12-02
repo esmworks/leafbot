@@ -4,6 +4,9 @@
  * Null when the caret is not at the end of a list item, so the key does what it always does.
  */
 export function continueList(text: string, caret: number): { text: string; caret: number } | null {
+  // In a fenced block `>`, `-` and `1.` are what the code says (a prompt, a diff, output), not Markdown.
+  const fences = text.slice(0, caret).match(/^ {0,3}(```|~~~)/gm);
+  if (fences && fences.length % 2 === 1) return null;
   const start = text.lastIndexOf('\n', caret - 1) + 1;
   const end = text.indexOf('\n', caret);
   const lineEnd = end === -1 ? text.length : end;

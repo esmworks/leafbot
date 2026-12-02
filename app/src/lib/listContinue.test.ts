@@ -22,6 +22,15 @@ describe('liste sürdürme', () => {
     expect(continueList('> bir', 3)).toBeNull();
   });
 
+  it('kod bloğunun içinde alıntı ya da madde sürdürmez', () => {
+    const quote = '```\n> npm test';
+    expect(continueList(quote, quote.length)).toBeNull();
+    const item = '```diff\n- eski satır';
+    expect(continueList(item, item.length)).toBeNull();
+    const after = '```\nkod\n```\n> alıntı';
+    expect(continueList(after, after.length)).not.toBeNull();
+  });
+
   it('araya giren numaralı maddeden sonra alttakileri yeniden numaralar', () => {
     const text = '1. bir\n2. iki\n   - alt\n3. üç\n\nson 4. değil';
     const next = continueList(text, 6)!;
