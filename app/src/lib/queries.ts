@@ -12,6 +12,12 @@ export const useManagesServer = () => {
   return role === 'owner' || role === 'admin';
 };
 export const usePeople = () => useQuery({ queryKey: ['people'], queryFn: api.people });
+/** The person this device is signed in as, among the people the server lists; undefined until both are known. */
+export function useMyPerson() {
+  const id = useSession().data?.user?.id;
+  const { data: people } = usePeople();
+  return id ? people?.find((p) => p.id === id) : undefined;
+}
 export const useGroups = () => useQuery({ queryKey: ['groups'], queryFn: api.groups });
 /** A server that does not offer rooms has none to list. */
 export const useRooms = () => {

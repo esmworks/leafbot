@@ -8,9 +8,9 @@ import {
 import { UserRound } from 'lucide-react';
 import { BotAvatar } from '@/components/BotAvatar';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useLocale, useT } from '@/i18n';
-import { initials } from '@/lib/format';
-import { useBots, useSettings } from '@/lib/queries';
+import { useT } from '@/i18n';
+import { useBots, useMyPerson, useSettings } from '@/lib/queries';
+import { PersonAvatar } from '@/components/PersonAvatar';
 import { cn } from '@/lib/utils';
 
 /** Statuses a bot does not work in; an assigned ticket moved out of them starts its bot again. */
@@ -137,17 +137,10 @@ export function PriorityIcon({ priority, className }: { priority: TicketPriority
 /** The person, shown where a bot would show its avatar. */
 export function PersonBadge({ size = 24 }: { size?: number }) {
   const { data: settings } = useSettings();
-  const intl = useLocale((s) => s.intl);
   const t = useT();
   const name = settings?.userName || t('sidebar.defaultUser');
-  return (
-    <span
-      className="flex shrink-0 items-center justify-center rounded-full bg-secondary font-semibold text-secondary-foreground"
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.4) }}
-    >
-      {initials(name, intl)}
-    </span>
-  );
+  const mine = useMyPerson();
+  return <PersonAvatar name={name} avatar={mine?.avatar} size={size} />;
 }
 
 /** Who wrote something on the board: the person or a bot (`bot:<id>`). */

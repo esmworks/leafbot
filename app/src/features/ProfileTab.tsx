@@ -8,6 +8,7 @@ import { useT } from '@/i18n';
 import { desktop } from '@/lib/desktop';
 import { useSettings } from '@/lib/queries';
 import { useServerHost } from '@/lib/serverSwitch';
+import { ProfilePhoto } from './ProfilePhoto';
 import { AccountSignOutButton, AccountSignOutRow } from './ConnectionServers';
 import { Chip } from './onboarding/Chip';
 import { Card, Row, useSaveSettings } from './SettingsPage';
@@ -32,6 +33,9 @@ export function ProfileTab() {
       )}
       <AccountCard />
       <Card title={t('profile.section.you')}>
+        <Row label={t('profile.photo')} hint={t('profile.photoHint')}>
+          <ProfilePhoto />
+        </Row>
         <Row label={t('profile.name')} hint={t('profile.nameHint')}>
           <TextSetting
             value={settings.userName}

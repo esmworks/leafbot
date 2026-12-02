@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { PersonAvatar } from '@/components/PersonAvatar';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { useManagesServer, usePeople, useSession } from '@/lib/queries';
@@ -142,9 +143,13 @@ function PersonRow({ person }: { person: PersonInfo }) {
   return (
     <div className="px-4 py-3">
       <div className="flex items-center gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border bg-background text-muted-foreground">
-          <UserRound className="size-4" />
-        </span>
+        {person.avatar ? (
+          <PersonAvatar name={name} avatar={person.avatar} size={36} />
+        ) : (
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border bg-background text-muted-foreground">
+            <UserRound className="size-4" />
+          </span>
+        )}
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">
             {name}

@@ -391,6 +391,10 @@ export function endpoints(send: Transport, base = '') {
     people: () => http.get<PersonInfo[]>('/api/people'),
     updatePerson: (id: string, p: PersonUpdate) => http.patch<PersonInfo>(`/api/people/${id}`, p),
     removePerson: (id: string) => http.del<{ ok: true }>(`/api/people/${id}`),
+    /** A person's own picture (a small raster image as a data URL), or none. Missing on older servers. */
+    setPersonAvatar: (id: string, image: string) =>
+      http.put<PersonInfo>(`/api/people/${id}/avatar`, { image }),
+    removePersonAvatar: (id: string) => http.del<PersonInfo>(`/api/people/${id}/avatar`),
     /** Invites through the Leaf Bot account: someone new, or someone here (`personId`) to their account. */
     invitePerson: (p: PersonInvite) => http.post<{ id: string; expiresAt: number }>('/api/people/invites', p),
     personInvites: () => http.get<{ invites: AccountInvite[] }>('/api/people/invites'),

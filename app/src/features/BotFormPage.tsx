@@ -62,6 +62,7 @@ import { AccountPicker, BackupAccounts } from './AccountPicker';
 import { EvaluationEditor, evaluationToSave, NO_EVALUATION } from './BotEvaluation';
 import { Field } from './Field';
 import { VoiceSelect } from './VoiceSelect';
+import { downscale } from '@/lib/picture';
 import { useServerVoice } from '@/lib/speech';
 import { connectionName, ModelSearch, providerName, type ModelOption } from './ProviderConnect';
 
@@ -1321,15 +1322,4 @@ function ColorRow({ color, onColor }: { color: string; onColor(c: string): void 
       ))}
     </div>
   );
-}
-
-async function downscale(f: Blob, size: number): Promise<string> {
-  const bitmap = await createImageBitmap(f);
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const s = Math.min(bitmap.width, bitmap.height);
-  ctx.drawImage(bitmap, (bitmap.width - s) / 2, (bitmap.height - s) / 2, s, s, 0, 0, size, size);
-  return canvas.toDataURL('image/webp', 0.9);
 }

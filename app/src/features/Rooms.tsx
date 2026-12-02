@@ -58,6 +58,7 @@ import { newClientId, useFormat } from '@/lib/format';
 import { useShownThread } from '@/lib/viewing';
 import { useLiveCards } from '@/lib/liveCards';
 import { PHONE } from '@/lib/media';
+import { PersonAvatar } from '@/components/PersonAvatar';
 import { useBots, useMessages, usePeople, useRooms, useSession } from '@/lib/queries';
 import { useLiveCatchUp } from '@/lib/liveCatchUp';
 import { useUi } from '@/lib/store';
@@ -685,7 +686,12 @@ export function RoomView({ room }: { room: Room }) {
                   )}
                   {who && who !== 'user' && !person && who !== before && <SpeakerLine bot={bot} />}
                   {person ? (
-                    <PersonMessage m={m} name={nameOf(person)} named={who !== before} />
+                    <PersonMessage
+                      m={m}
+                      name={nameOf(person)}
+                      avatar={everyone.find((x) => x.id === person)?.avatar}
+                      named={who !== before}
+                    />
                   ) : (
                     <MessageItem
                       m={m}
@@ -741,10 +747,25 @@ export function RoomView({ room }: { room: Room }) {
 }
 
 /** Someone else's line in a room more than one person is in: on the other side, under their name. */
-function PersonMessage({ m, name, named }: { m: Message; name: string; named: boolean }) {
+function PersonMessage({
+  m,
+  name,
+  avatar,
+  named,
+}: {
+  m: Message;
+  name: string;
+  avatar?: string | null;
+  named: boolean;
+}) {
   return (
     <div className="flex flex-col items-start gap-1" data-message-id={m.id}>
-      {named && <span className="ps-3 text-xs font-semibold text-muted-foreground">{name}</span>}
+      {named && (
+        <span className="flex items-center gap-2 ps-2 text-xs font-semibold text-muted-foreground">
+          <PersonAvatar name={name} avatar={avatar} size={22} />
+          {name}
+        </span>
+      )}
       <div className="wallpaper-bubble max-w-[80%] rounded-3xl border bg-background px-4 py-2.5 text-[15px] [overflow-wrap:anywhere]">
         <Markdown text={m.text} breaks className="prose-chat leading-relaxed break-words" />
       </div>

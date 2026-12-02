@@ -40,9 +40,18 @@ import { useLocale, useT, type MessageKey } from '@/i18n';
 import { botState, useBotActivity } from '@/lib/botActivity';
 import { PINNED, type SectionKey } from '@/lib/botLayout';
 import type { Connection } from '@/lib/connection';
-import { initials, useFormat } from '@/lib/format';
+import { useFormat } from '@/lib/format';
 import { isSpace, placeSections, SHARED, type PlaceSection } from '@/lib/places';
-import { useBots, useGroups, useRooms, useSession, useSettings, useSummaries } from '@/lib/queries';
+import {
+  useBots,
+  useGroups,
+  useMyPerson,
+  useRooms,
+  useSession,
+  useSettings,
+  useSummaries,
+} from '@/lib/queries';
+import { PersonAvatar } from '@/components/PersonAvatar';
 import { useLayout } from '@/lib/layout';
 import { isMuted, useNotify } from '@/lib/notify';
 import { botShortcut, botStep, sidebarOrder } from '@/lib/botOrder';
@@ -587,15 +596,15 @@ function AccountMenu({
   compact?: boolean;
 }) {
   const t = useT();
-  const intl = useLocale((s) => s.intl);
   const openSettings = useUi((s) => s.openSettings);
+  const mine = useMyPerson();
   const sw = useServerSwitch();
   const connected = connection.kind === 'live';
   const status = t(STATUS[connection.kind]);
   const where = sw.role ? `${sw.name} · ${t(ROLE[sw.role])}` : sw.name;
   const avatar = (
     <span className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-sm font-semibold">
-      {initials(userName, intl)}
+      <PersonAvatar name={userName} avatar={mine?.avatar} size={36} />
       <span
         className={cn(
           'absolute -end-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar',

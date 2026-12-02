@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
+import { PersonAvatar } from '@/components/PersonAvatar';
 import { useManagesServer, usePeople, useSession } from '@/lib/queries';
 import { personName } from './PeopleTab';
 
@@ -70,6 +71,7 @@ export function BotSharing({ bot }: { bot: Bot }) {
           const name = personName(p, t('people.owner'));
           return (
             <div key={p.id} className="flex items-center gap-3 px-4 py-3">
+              <PersonAvatar name={name} avatar={p.avatar} size={28} />
               <span className="min-w-0 flex-1 truncate text-sm">{name}</span>
               <Select
                 value={access.people[p.id] ?? SAME}
