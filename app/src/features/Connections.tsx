@@ -4,6 +4,7 @@ import {
   CONNECTION_CATALOG,
   addressKey,
   catalogEntry,
+  catalogAbout,
   catalogLogo,
   formHeaders,
   headerNameAllowed,
@@ -12,6 +13,7 @@ import {
   searchCatalog,
   sharesApp,
   type Bot,
+  type CatalogAbout,
   type CatalogCategory,
   type CatalogGroup,
   type CatalogEntry,
@@ -22,6 +24,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  ArrowRight,
   ChevronRight,
   Copy,
   ExternalLink,
@@ -29,6 +32,7 @@ import {
   LogIn,
   LogOut,
   Mail,
+  MessageSquare,
   Pencil,
   Plug,
   Plus,
@@ -49,6 +53,7 @@ import { api } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
 import { useBots, useConnections, useManagesServer } from '@/lib/queries';
 import { MailForm, MailSettingsPanel } from './MailAccount';
+import { askBot } from './RoutineHealth';
 import { TeamChoice } from './VaultTab';
 import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
@@ -480,6 +485,7 @@ function ServicePage({
 }) {
   const t = useT();
   const { lenderOf, connect, start } = useConnectEntry(onView);
+  const { about, made } = useServiceAbout(entry);
   const lender = lenderOf(entry);
   const host = new URL(entry.url).host;
   const scopes = entry.scope?.split(/\s+/).filter(Boolean).map(scopeName) ?? [];
@@ -528,6 +534,10 @@ function ServicePage({
             </Button>
           </div>
 
+          {about && <p className="text-[15px] leading-relaxed">{about}</p>}
+
+          <AskExamples entry={entry} />
+
           <section>
             <h3 className="mb-2 text-sm font-semibold">{t('apps.how')}</h3>
             <ol className="divide-y overflow-hidden rounded-2xl border bg-card/40">
@@ -568,6 +578,7 @@ function ServicePage({
                 <dt className="w-32 shrink-0 text-muted-foreground">{t('apps.info.category')}</dt>
                 <dd>{t(`apps.category.${entry.category}`)}</dd>
               </div>
+              <MadeByRows made={made} />
               <div className="flex gap-4 px-4 py-2.5">
                 <dt className="w-32 shrink-0 text-muted-foreground">{t('apps.auth')}</dt>
                 <dd>{t(`apps.auth.${entry.auth}`)}</dd>
@@ -592,6 +603,143 @@ function ServicePage({
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * What the catalog says about a service: what it does and things to ask a bot of it, in the
+ * person's language, and who makes it. Each part is there only when the catalog has it.
+ */
+function useServiceAbout(entry: CatalogEntry | undefined) {
+  const t = useT();
+  if (!entry) return { about: null, asks: [] as string[], made: undefined };
+  // A key the catalog lacks comes back as itself.
+  const said = (key: string) => {
+    const text = t(key as MessageKey);
+    return text === key ? null : text;
+  };
+  return {
+    about: said(`apps.about.${entry.id}`),
+    asks: [1, 2, 3].map((n) => said(`apps.ask.${entry.id}.${n}`)).filter((x): x is string => !!x),
+    made: catalogAbout(entry.id),
+  };
+}
+
+/** The site's address as a person reads it: no scheme, no trailing slash. */
+const siteLabel = (site: string) => site.replace(/^https?:\/\//, '').replace(/\/$/, '');
+
+/**
+ * Things to ask a bot of a service. Before it is connected they only show what it is good for;
+ * once connected, one goes into the chat box of a bot that has the connection, for the person to
+ * send.
+ */
+function AskExamples({ entry, connection }: { entry: CatalogEntry; connection?: Connection }) {
+  const t = useT();
+  const { asks } = useServiceAbout(entry);
+  const { data: bots = [] } = useBots();
+  const able = connection
+    ? bots.filter((b) => !b.archivedAt && (connection.allBots || connection.botIds.includes(b.id)))
+    : [];
+  const [picked, setPicked] = useState<string | null>(null);
+  const botId = picked && able.some((b) => b.id === picked) ? picked : (able[0]?.id ?? null);
+  if (!asks.length) return null;
+  const live = !!connection && connection.status === 'connected' && !!botId;
+  return (
+    <section>
+      <div className="mb-1 flex items-center gap-2">
+        <h3 className="min-w-0 flex-1 text-sm font-semibold">{t('apps.asks')}</h3>
+        {live && able.length > 1 && (
+          <Select value={botId!} onValueChange={setPicked}>
+            <SelectTrigger className="h-8 w-auto gap-2 rounded-full text-xs" aria-label={t('apps.asksWhich')}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {able.map((b) => (
+                <SelectItem key={b.id} value={b.id}>
+                  {b.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </div>
+      <p className="mb-2 text-xs text-muted-foreground">
+        {!connection ? t('apps.asksBefore') : live ? t('apps.asksTry') : t('apps.asksNoBot')}
+      </p>
+      <div className="divide-y overflow-hidden rounded-2xl border bg-card/40">
+        {asks.map((ask) =>
+          live ? (
+            <button
+              key={ask}
+              type="button"
+              onClick={() => void askBot(botId!, ask)}
+              className="flex w-full items-center gap-3 px-4 py-3 text-start text-sm transition-colors hover:bg-accent/40"
+            >
+              <MessageSquare className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1">{ask}</span>
+              <ArrowRight className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
+            </button>
+          ) : (
+            <div key={ask} className="flex items-center gap-3 px-4 py-3 text-sm">
+              <MessageSquare className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1">{ask}</span>
+            </div>
+          ),
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Who makes the service and its site, as rows of the details list. */
+function MadeByRows({ made }: { made: CatalogAbout | undefined }) {
+  const t = useT();
+  if (!made) return null;
+  return (
+    <>
+      {made.vendor && (
+        <div className="flex gap-4 px-4 py-2.5">
+          <dt className="w-32 shrink-0 text-muted-foreground">{t('apps.info.vendor')}</dt>
+          <dd>{made.vendor}</dd>
+        </div>
+      )}
+      {made.site && (
+        <div className="flex gap-4 px-4 py-2.5">
+          <dt className="w-32 shrink-0 text-muted-foreground">{t('apps.info.site')}</dt>
+          <dd className="min-w-0">
+            <a
+              href={made.site}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 hover:underline"
+            >
+              {siteLabel(made.site)}
+              <ExternalLink className="size-3" />
+            </a>
+          </dd>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A connected service's description and maker, under its settings. */
+function ServiceAbout({ entry }: { entry: CatalogEntry }) {
+  const t = useT();
+  const { about, made } = useServiceAbout(entry);
+  if (!about && !made) return null;
+  return (
+    <section>
+      <h3 className="mb-2 text-sm font-semibold">{t('apps.aboutTitle')}</h3>
+      <div className="overflow-hidden rounded-2xl border bg-card/40 text-sm">
+        {about && <p className="px-4 py-3 leading-relaxed">{about}</p>}
+        {made && (
+          <dl className={cn('divide-y', about && 'border-t')}>
+            <MadeByRows made={made} />
+          </dl>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -1236,6 +1384,8 @@ function Detail({
           </p>
         )}
 
+        {entry && c.status === 'connected' && <AskExamples entry={entry} connection={c} />}
+
         {mailAccount && <MailSettingsPanel connection={c} />}
         {c.auth === 'token' && !mailAccount && (
           <form
@@ -1270,6 +1420,7 @@ function Detail({
         <BotAccess connection={c} bots={live} />
         {!mailAccount && <AppViews connection={c} />}
         <Tools connection={c} />
+        {entry && <ServiceAbout entry={entry} />}
       </div>
     </>
   );
