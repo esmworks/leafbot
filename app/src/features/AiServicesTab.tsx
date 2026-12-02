@@ -69,7 +69,18 @@ export function AiServicesTab() {
             options={aiOptions(k.kind, providers)}
             extra={
               k.kind === 'embeddings' && data[k.kind].source !== 'none'
-                ? t('ai.indexed', { indexed: data.memoryIndex.indexed, total: data.memoryIndex.total })
+                ? [
+                    t('ai.indexed', { indexed: data.memoryIndex.indexed, total: data.memoryIndex.total }),
+                    ...(data.libraryIndex?.total
+                      ? [
+                          t('ai.libraryIndexed', {
+                            indexed: data.libraryIndex.indexed,
+                            total: data.libraryIndex.total,
+                            files: data.libraryIndex.files,
+                          }),
+                        ]
+                      : []),
+                  ].join(' · ')
                 : undefined
             }
           />

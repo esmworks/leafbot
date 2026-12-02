@@ -3101,6 +3101,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.get('/api/ai-endpoints', async () => ({
     ...(await s.ai.all()),
     memoryIndex: await s.embeddings.status(),
+    libraryIndex: await s.librarySearch.status(),
   }));
   app.put('/api/ai-endpoints/:kind', async (req) =>
     s.ai.set(AiKindParams.parse(req.params).kind, AiEndpointSet.parse(req.body)),

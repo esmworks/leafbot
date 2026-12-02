@@ -30,6 +30,7 @@ import { CanaryService } from './canary';
 import { EmailService } from './email';
 import { AiEndpointService } from './ai-endpoints';
 import { EmbeddingService } from './embeddings';
+import { LibrarySearchService } from './library-search';
 import { TranscribeService } from './transcribe';
 import { SpeechService } from './speech';
 import { SpeechPrefsService } from './speech-prefs';
@@ -170,6 +171,7 @@ export class Services {
   readonly email: EmailService;
   readonly ai: AiEndpointService;
   readonly embeddings: EmbeddingService;
+  readonly librarySearch: LibrarySearchService;
   readonly transcribe: TranscribeService;
   readonly speech: SpeechService;
   readonly speechPrefs: SpeechPrefsService;
@@ -299,6 +301,7 @@ export class Services {
     this.ai = new AiEndpointService(ctx, this.vault, this.keys);
     this.embeddings = new EmbeddingService(ctx, this.ai);
     this.memory.useEmbeddings(this.embeddings);
+    this.librarySearch = new LibrarySearchService(ctx, this.ai, this.embeddings);
     this.transcribe = new TranscribeService(this.keys, this.ai);
     this.speech = new SpeechService(this.ai);
     this.speechPrefs = new SpeechPrefsService(ctx);

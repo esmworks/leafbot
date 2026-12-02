@@ -1094,6 +1094,7 @@ export const en: Catalog<MessageKey> = {
   'ai.testOk.tts': 'It works: {detail} bytes of audio',
   'ai.testFailed': 'It did not work: {detail}',
   'ai.indexed': '{indexed} of {total} notes indexed',
+  'ai.libraryIndexed': '{indexed} of {total} passages of {files} files indexed',
   'email.title': 'Mail',
   'email.hint':
     'Give bots their own addresses, such as research@bots.example.com. Mail sent there waits in the bot’s inbox, where it reads sign-up codes and replies, and can start its routines. Mail never starts a bot by itself: anyone can write any sender on a mail.',

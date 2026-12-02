@@ -1063,6 +1063,7 @@ export const tr = {
   'ai.testOk.tts': 'Çalışıyor: {detail} baytlık ses',
   'ai.testFailed': 'Çalışmadı: {detail}',
   'ai.indexed': '{total} nottan {indexed} tanesi dizinlendi',
+  'ai.libraryIndexed': '{files} dosyanın {total} parçasından {indexed} tanesi dizinlendi',
   'email.title': 'E-posta',
   'email.hint':
     'Botlara kendi adreslerini ver, ör. arastirma@bots.ornek.com. Oraya gelen postalar botun gelen kutusunda bekler; bot kayıt kodlarını ve yanıtları oradan okur, postalar rutinlerini de başlatabilir. Bir posta botu kendiliğinden çalıştırmaz: postaya herkes istediği göndereni yazabilir.',

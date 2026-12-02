@@ -81,6 +81,7 @@ import { personBrowserTools } from './person-browser';
 import {
   handFiles,
   pageDataTool,
+  filesSearchTool,
   pageImageTool,
   pageVideoTool,
   saveAppTool,
@@ -641,6 +642,7 @@ export type ToolName =
   | 'show_page'
   | 'app_save'
   | 'page_data'
+  | 'files_search'
   | 'image_create'
   | 'video_create'
   | 'slides_create'
@@ -3105,6 +3107,7 @@ export class ToolFactory {
       showPageTool({ def, services: s, dataDir: this.ctx.config.dataDir, bot, thread, t }),
       saveAppTool({ def, services: s, dataDir: this.ctx.config.dataDir, bot, thread, person, t }),
       pageDataTool({ def, services: s, bot, person, t }),
+      filesSearchTool({ def, services: s, bot, t }),
       slidesTool({ def, services: s, dataDir: this.ctx.config.dataDir, bot, thread, t }),
     );
     // A page becomes a picture in a browser program on this server; without one there is none.

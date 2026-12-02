@@ -708,6 +708,33 @@ export const memories = pgTable(
   ],
 );
 
+/**
+ * Passages of the files in a bot's folders, for search by meaning over the library. A folder is
+ * `bots/<botId>` or `groups/<groupId>/files` (as the library lists them), so the bots of a group
+ * share one index of what they share.
+ */
+export const libraryChunks = pgTable(
+  'library_chunks',
+  {
+    id: text('id').primaryKey(),
+    folder: text('folder').notNull(),
+    /** The file, relative to the workspaces folder: the path the library shows. */
+    path: text('path').notNull(),
+    position: integer('position').notNull(),
+    text: sealedText('text').notNull(),
+    /** What the file was when it was cut up; a different time or size cuts it up again. */
+    fileMtime: doublePrecision('file_mtime').notNull(),
+    fileSize: integer('file_size').notNull(),
+    /** Of the whole file's text, so a file only touched is not embedded again. */
+    fileHash: text('file_hash').notNull(),
+    embedding: real('embedding').array(),
+    /** Which model and words the embedding is of, as on a note. */
+    embeddingKey: text('embedding_key'),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex('library_chunks_file_idx').on(t.folder, t.path, t.position)],
+);
+
 export const auditLog = pgTable(
   'audit_log',
   {

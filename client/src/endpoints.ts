@@ -1032,7 +1032,13 @@ export function endpoints(send: Transport, base = '') {
     previewPlugin: (url: string) => http.post<PluginPlan>('/api/plugins/preview', { url }),
     installPlugin: (input: PluginInstall) => http.post<PluginInstallResult>('/api/plugins/install', input),
     aiEndpoints: () =>
-      http.get<AiEndpoints & { memoryIndex: { indexed: number; total: number } }>('/api/ai-endpoints'),
+      http.get<
+        AiEndpoints & {
+          memoryIndex: { indexed: number; total: number };
+          /** Missing on older servers. */
+          libraryIndex?: { indexed: number; total: number; files: number };
+        }
+      >('/api/ai-endpoints'),
     setAiEndpoint: (kind: AiKind, input: AiEndpointSet) =>
       http.put<AiEndpoint>(`/api/ai-endpoints/${kind}`, input),
     clearAiEndpoint: (kind: AiKind) => http.del<AiEndpoint>(`/api/ai-endpoints/${kind}`),

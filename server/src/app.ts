@@ -640,6 +640,10 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   if (!opts.engine && !fake) services.embeddings.soon(15_000);
   const indexMemory = setInterval(() => services.embeddings.soon(0), 10 * 60_000);
   indexMemory.unref();
+  // The files in the bots' folders are indexed the same way, but a few at a time.
+  if (!opts.engine && !fake) services.librarySearch.soon(60_000);
+  const indexLibrary = setInterval(() => services.librarySearch.soon(0), 15 * 60_000);
+  indexLibrary.unref();
 
   // Conversations with people from outside that went quiet are looked over every few minutes; not
   // with a test's engine, whose conversations a test looks over when it means to.
@@ -1376,9 +1380,11 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       clearInterval(sweepTimer);
       clearInterval(retryApps);
       clearInterval(indexMemory);
+      clearInterval(indexLibrary);
       clearInterval(evaluate);
       await services.contentSeal.settled();
       services.embeddings.stop();
+      services.librarySearch.stop();
       await computer?.shutdown();
       personComputer?.close();
       stopComputerLink?.();
