@@ -59,6 +59,8 @@ services:
       # The proxy the browsers this server starts itself (no computer service) leave through; see
       # "Tarayıcının çıkış adresi" in docker/README.md.
       LEAFBOT_EGRESS_PROXY: ${LEAFBOT_EGRESS_PROXY:-}
+      # Bots on Codex (a ChatGPT plan), each run inside the Bash sandbox; off unless set to 1.
+      LEAFBOT_CODEX_ON_SERVER: ${LEAFBOT_CODEX_ON_SERVER:-}
       # How much runs at once. Unset, the server works it out from the memory below; see
       # "Kaynak sınırları" in docker/README.md.
       LEAFBOT_MAX_TURNS: ${LEAFBOT_MAX_TURNS:-}
