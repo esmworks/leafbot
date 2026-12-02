@@ -489,6 +489,8 @@ describe('kullanım raporu', () => {
     await card(ayseThread, { connectionId: 'c', draftId: 'd3', replaced: true }, inside);
     await card(ayseThread, { connectionId: 'c', draftId: 'd4' }, outside);
     await card(canThread, { connectionId: 'c', draftId: 'd5' }, inside);
+    // Written before the week, sent in it: sent this week.
+    await card(ayseThread, { connectionId: 'c', draftId: 'd6', sentAt: inside.toISOString() }, outside);
 
     const approval = (userId: string, at: Date) =>
       db.insert(schema.approvals).values({
@@ -555,7 +557,7 @@ describe('kullanım raporu', () => {
       turns: 2,
       routinesDone: 1,
       routinesFailed: 1,
-      mailsSent: 1,
+      mailsSent: 2,
       mailDrafts: 1,
       cardsAnswered: 1,
       minutesSaved: 1,

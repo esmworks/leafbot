@@ -273,6 +273,28 @@ describe('taking back what one turn changed', () => {
     expect((await t.services.routines.get(made!.id)).prompt).toBe('Say good morning.');
   });
 
+  it('puts back a routine change kept before routines could start from the calendar', async () => {
+    const { bot, thread } = await setup();
+    await say(thread.id, `[araç:routine_create ${JSON.stringify(ROUTINE)}]`);
+    const [made] = await t.services.routines.list(bot.id);
+    await say(
+      thread.id,
+      `[araç:routine_update ${JSON.stringify({ routine: 'Morning', prompt: 'Say hello.' })}]`,
+    );
+    const turn = await lastTurn(thread.id);
+    // Signed then with neither of the fields routines gained later.
+    const {
+      endsOn: _e,
+      calendarTrigger: _c,
+      ...older
+    } = routineShape(await t.services.routines.get(made!.id));
+    await t.services.ctx.db
+      .update(schema.turnChanges)
+      .set({ after: { sig: sig(older) } })
+      .where(eq(schema.turnChanges.turnId, turn));
+    expect((await undo(turn)).body.items[0]!.outcome).toBe('restored');
+  });
+
   it('puts a ticket and a skill back', async () => {
     const { bot, thread } = await setup();
     await say(thread.id, '[araç:ticket_create {"title":"Fix it"}]');

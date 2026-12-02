@@ -16,6 +16,8 @@ const { join } = require('node:path');
 const args = process.argv.slice(2);
 const command = args[args.indexOf('-c') + 1];
 appendFileSync(join(__dirname, 'seen.txt'), command + '\\n----\\n');
+const settings = args[args.indexOf('--settings') + 1];
+appendFileSync(join(__dirname, 'settings.txt'), require('node:fs').readFileSync(settings, 'utf8') + '\\n----\\n');
 const r = spawnSync('/bin/sh', ['-c', command], { stdio: 'inherit' });
 process.exit(r.status ?? 1);
 `;
@@ -137,6 +139,31 @@ describe('command steps of a routine', () => {
     const text = seen();
     expect(text).toContain('LEAFBOT_INPUT_SEHIR');
     expect(text).not.toContain('ele-gecirildi');
+  });
+
+  it('may write in no folder of the bot when the routine only looks and reports', async () => {
+    sandboxOn();
+    const bot = await t.bot();
+    const files = join(t.dataDir, 'workspaces', 'bots', bot.id, 'files');
+    const r = await make(bot.id, [{ id: 'k', kind: 'command', command: 'echo bakti' }], { reportOnly: true });
+    const run = await runOnce(r);
+    expect(run.status).toBe('done');
+    const said = JSON.parse(readFileSync(join(dir, 'settings.txt'), 'utf8').split('\n----\n')[0]!) as {
+      filesystem: { allowRead: string[]; allowWrite: string[] };
+    };
+    expect(said.filesystem.allowRead).toContain(files);
+    expect(said.filesystem.allowWrite).not.toContain(files);
+  });
+
+  it('takes an empty value as a value, not as one that is missing', async () => {
+    sandboxOn();
+    const bot = await t.bot();
+    const r = await make(bot.id, [{ id: 'k', kind: 'command', command: 'printf "[%s]" "{{filtre}}"' }], {
+      inputs: { filtre: '' },
+    });
+    const run = await runOnce(r);
+    expect(run.status).toBe('done');
+    expect(run.steps?.[1]?.output).toBe('[]');
   });
 
   it('does not run where the sandbox cannot start', async () => {

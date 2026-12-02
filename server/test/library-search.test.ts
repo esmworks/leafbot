@@ -133,8 +133,20 @@ describe('search by meaning over a bot’s files', () => {
     const rows = await t.services.ctx.db
       .select()
       .from(schema.libraryChunks)
-      .where(eq(schema.libraryChunks.folder, `bots/${other.id}`));
+      .where(eq(schema.libraryChunks.folder, `bots/${other.id}/files`));
     expect(rows).toEqual([]);
+  });
+
+  it('searches the asking conversation’s folder, never another conversation’s', async () => {
+    const threads = join(t.dataDir, 'workspaces', 'bots', bot.id, 'threads');
+    mkdirSync(join(threads, 'mine'), { recursive: true });
+    mkdirSync(join(threads, 'theirs'), { recursive: true });
+    writeFileSync(join(threads, 'mine', 'offer.md'), 'The offer expires on Friday.\n');
+    writeFileSync(join(threads, 'theirs', 'salary.md'), 'Her offer is a secret salary.\n');
+    const paths = (r: Awaited<ReturnType<typeof search>>) => r.hits.map((h) => h.path);
+    const asked = await t.services.librarySearch.search(bot, 'offer', 8, 'mine');
+    expect(paths(asked)).toEqual([join('bots', bot.id, 'threads', 'mine', 'offer.md')]);
+    expect(paths(await search('offer'))).toEqual([]);
   });
 
   it('searches the group’s shared folder too', async () => {

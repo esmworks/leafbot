@@ -1,5 +1,5 @@
 import { and, eq, isNotNull } from 'drizzle-orm';
-import { passesFilter, type RoutineCalendarTrigger } from '@leafbot/shared';
+import { parseFilter, passesFilter, type RoutineCalendarTrigger } from '@leafbot/shared';
 import type { CalendarEvent } from '../connections/gcal';
 import type { Ctx } from '../context';
 import type { T } from '../i18n';
@@ -44,24 +44,31 @@ export function meetingWindow(
 }
 
 /**
- * Whether a meeting meets a routine's filter. `guest` is any guest's address or name, so a line on
- * it holds when one of them does; a meeting with only the person has none to meet it.
+ * Whether a meeting meets a routine's filter, every line of it. `guest` is any guest's address or
+ * name: a line on it holds when one of them meets it (`guest~=@acme.example`), and a `guest!=` line
+ * when none of them is that one, so `guest!=boss@acme.example` keeps out every meeting the boss is
+ * in. A meeting with only the person has no guest to meet a line on `guest`.
  */
 export function meetingMeets(filter: string, meeting: CalendarEvent): boolean {
   if (!filter.trim()) return true;
   const others = meeting.guests.filter((g) => !g.self);
   const names = others.flatMap((g) => [g.email, ...(g.name ? [g.name] : [])]);
-  return (names.length ? names : ['']).some((guest) =>
-    passesFilter(
-      filter,
-      JSON.stringify({
-        title: meeting.title,
-        guest,
-        organizer: meeting.organizer,
-        description: meeting.description,
-      }),
-    ),
-  );
+  const body = (guest: string) =>
+    JSON.stringify({
+      title: meeting.title,
+      guest,
+      organizer: meeting.organizer,
+      description: meeting.description,
+    });
+  return filter
+    .split('\n')
+    .filter((line) => line.trim())
+    .every((line) => {
+      const [rule] = parseFilter(line);
+      if (rule?.path[0] !== 'guest') return passesFilter(line, body(''));
+      if (rule.op === 'ne') return names.every((g) => passesFilter(line, body(g)));
+      return names.some((g) => passesFilter(line, body(g)));
+    });
 }
 
 /** What names one firing: a meeting's occurrence and start, so a moved meeting is a new one. */

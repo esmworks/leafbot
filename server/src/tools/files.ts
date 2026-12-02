@@ -480,13 +480,19 @@ const PASSAGE_CHARS = 600;
  * service is off or cannot be reached, and says which it did. The files may hold text from
  * outside, so the description tells the model to read them as data.
  */
-export function filesSearchTool(opts: { def: Define; services: Services; bot: Bot; t: T }): AppTool {
-  const { def, services, bot, t } = opts;
+export function filesSearchTool(opts: {
+  def: Define;
+  services: Services;
+  bot: Bot;
+  thread: { id: string };
+  t: T;
+}): AppTool {
+  const { def, services, bot, thread, t } = opts;
   return def(
     'files_search',
     { query: z.string().min(1).max(500), limit: z.number().int().min(1).max(25).optional() },
     async ({ query, limit }) => {
-      const found = await services.librarySearch.search(bot, query, limit ?? 8);
+      const found = await services.librarySearch.search(bot, query, limit ?? 8, thread.id);
       const lines = found.hits.map(
         (h) =>
           `- ${t('tool.filesSearchPart', { path: h.path, part: h.part, parts: h.parts, score: h.score.toFixed(2) })}\n  ${truncate(h.text.replace(/\s+/g, ' ').trim(), PASSAGE_CHARS)}`,

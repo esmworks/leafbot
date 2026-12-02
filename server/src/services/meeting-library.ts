@@ -155,6 +155,28 @@ export class MeetingLibraryService {
     return out;
   }
 
+  /** Whether the person may see one saved meeting: its room is one they may see. */
+  private async sees(viewer: Viewer, meetingId: string): Promise<boolean> {
+    const [r] = await this.ctx.db
+      .select({
+        roomId: schema.meetings.roomId,
+        userId: schema.threads.userId,
+        botId: schema.threads.botId,
+        kind: schema.threads.kind,
+      })
+      .from(schema.meetings)
+      .innerJoin(schema.threads, eq(schema.threads.id, schema.meetings.roomId))
+      .where(and(eq(schema.meetings.id, meetingId), eq(schema.meetings.status, 'saved')))
+      .limit(1);
+    if (!r) return false;
+    return this.services.access.seesThread(viewer, {
+      id: r.roomId,
+      userId: r.userId,
+      botId: r.botId,
+      kind: r.kind,
+    });
+  }
+
   /** One of the person's own folders; another person's is not found. */
   private async folder(viewer: Viewer, id: string) {
     const [row] = await this.ctx.db
@@ -230,7 +252,7 @@ export class MeetingLibraryService {
 
   /** Puts a meeting in exactly these folders of the person's (none takes it out of all of them). */
   async setFolders(viewer: Viewer, meetingId: string, folderIds: string[]): Promise<string[]> {
-    if (!(await this.visible(viewer)).some((m) => m.id === meetingId)) throw notFound('meeting');
+    if (!(await this.sees(viewer, meetingId))) throw notFound('meeting');
     const wanted = [...new Set(folderIds)];
     for (const id of wanted) await this.folder(viewer, id);
     const mine = await this.ctx.db

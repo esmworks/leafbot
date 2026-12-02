@@ -94,6 +94,20 @@ describe('takvimden başlayan rutin', () => {
     expect(meetingMeets('guest~=ben@', m)).toBe(false);
   });
 
+  it('keeps out every meeting a guest named on a guest!= line is in, whoever else comes', () => {
+    const both = meeting('b', {
+      guests: [
+        { email: 'ayse@acme.example', self: false, declined: false, name: 'Ayşe' },
+        { email: 'patron@acme.example', self: false, declined: false },
+      ],
+    });
+    expect(meetingMeets('guest!=patron@acme.example', both)).toBe(false);
+    expect(meetingMeets('guest!=patron@acme.example', meeting('a'))).toBe(true);
+    // A line naming someone who comes and one keeping someone out, together.
+    expect(meetingMeets('guest~=@acme.example\nguest!=patron@acme.example', both)).toBe(false);
+    expect(meetingMeets('guest~=@acme.example\nguest!=patron@acme.example', meeting('a'))).toBe(true);
+  });
+
   it('başlamasına süre kala bir kez çalışır ve toplantıyı dışarıdan gelen metin olarak alır', async () => {
     await calendar();
     const { r } = await routine({ when: 'before', minutes: 15 });

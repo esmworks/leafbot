@@ -810,6 +810,17 @@ export class RoutineService {
     const person = team ? null : (userId ?? (await this.services.access.botOwner(botId)));
     const tool = await this.services.connections.checkTool(botId, check.connectionId, check.tool, person);
     if (!tool) throw new HttpError(400, 'error.routineCheckTool');
+    // An argument the tool does not take would make every check fail later, unseen until it runs;
+    // it is refused now, by the names the app's server gave for the tool.
+    const props = tool.tool.inputSchema?.properties;
+    if (props && typeof props === 'object' && tool.tool.inputSchema.additionalProperties !== true) {
+      const unknown = Object.keys(check.args ?? {}).filter((k) => !(k in props));
+      if (unknown.length)
+        throw new HttpError(400, 'error.routineCheckArgs', {
+          names: unknown.join(', '),
+          known: Object.keys(props).join(', ') || '-',
+        });
+    }
   }
 
   /**
@@ -3113,13 +3124,15 @@ export class RoutineService {
     // A routine for a team runs for no one in particular: a command there would have no owner to answer for it.
     if (row?.slackChannel) return { error: t('routine.commandSlack') };
     const vars: Record<string, string> = { ...row?.vars, ...row?.inputs };
-    const missing = filterVars(step.command).filter((n) => !vars[n]?.trim());
+    // An empty value is a value: the command decides what it means; only one never given is missing.
+    const missing = filterVars(step.command).filter((n) => vars[n] === undefined);
     if (missing.length) return { error: t('routine.commandMissing', { names: missing.join(', ') }) };
     const env: Record<string, string> = {};
     for (const [name, value] of Object.entries(vars)) env[inputVariable(name)] = value;
     const text = step.command.replace(VAR_IN_TEXT, (_, n: string) => `\${${inputVariable(n)}}`);
     const paths = workspacePaths(this.ctx.config.dataDir, bot.id, run.threadId, bot.groupId);
-    const readOnly = bot.permissionMode === 'readonly';
+    // A routine that only looks and reports changes nothing, its commands included.
+    const readOnly = bot.permissionMode === 'readonly' || (await this.reportOnly(run.routineId));
     const folders = [paths.botFiles, ...(paths.groupFiles ? [paths.groupFiles] : [])];
     let reached = false;
     const shell = shellRun(

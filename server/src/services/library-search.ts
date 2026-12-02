@@ -103,9 +103,17 @@ export class LibrarySearchService {
     return resolve(this.ctx.config.dataDir, 'workspaces');
   }
 
-  /** The folders a bot's search covers: as the library lists them. */
+  /**
+   * The folders every conversation of a bot shares: its files and its group's. A conversation's own
+   * folder is another person's in another conversation, so it is searched only from there.
+   */
   folders(bot: { id: string; groupId: string | null }): string[] {
-    return [`bots/${bot.id}`, ...(bot.groupId ? [`groups/${bot.groupId}/files`] : [])];
+    return [`bots/${bot.id}/files`, ...(bot.groupId ? [`groups/${bot.groupId}/files`] : [])];
+  }
+
+  /** The folder of one conversation of a bot, read by that conversation's search alone. */
+  private threadFolder(botId: string, threadId: string): string {
+    return `bots/${botId}/threads/${threadId}`;
   }
 
   /** The files of a folder as the library lists them, newest first. */
@@ -264,13 +272,18 @@ export class LibrarySearchService {
     return stale.length;
   }
 
-  /** The passages that best answer `query` in the bot's own folders and its group's. */
+  /**
+   * The passages that best answer `query` in the bot's files, its group's, and the folder of the
+   * conversation that asks (`threadId`), never another conversation's: that one may be another
+   * person's, which the asking conversation cannot open either.
+   */
   async search(
     bot: { id: string; groupId: string | null },
     query: string,
     limit = 8,
+    threadId?: string,
   ): Promise<LibrarySearchResult> {
-    const folders = this.folders(bot);
+    const folders = [...this.folders(bot), ...(threadId ? [this.threadFolder(bot.id, threadId)] : [])];
     const s = await this.ai.get('embeddings');
     let pending = 0;
     for (const f of folders)
@@ -378,7 +391,10 @@ export class LibrarySearchService {
     const kept = await this.ctx.db
       .selectDistinct({ folder: schema.libraryChunks.folder })
       .from(schema.libraryChunks);
-    const orphans = kept.map((k) => k.folder).filter((f) => !live.has(f));
+    // A conversation's folder, indexed by its own searches, stays while its bot does.
+    const botIds = new Set(bots.map((b) => b.id));
+    const threadOf = (f: string) => /^bots\/([^/]+)\/threads\/[^/]+$/.exec(f)?.[1];
+    const orphans = kept.map((k) => k.folder).filter((f) => !live.has(f) && !botIds.has(threadOf(f) ?? ''));
     if (orphans.length) {
       await this.ctx.db.delete(schema.libraryChunks).where(inArray(schema.libraryChunks.folder, orphans));
     }

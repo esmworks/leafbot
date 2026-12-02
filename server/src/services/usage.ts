@@ -187,19 +187,25 @@ export class UsageService {
       .innerJoin(schema.routines, eq(schema.routines.id, schema.routineRuns.routineId))
       .where(and(eq(schema.routines.createdByUserId, userId), gte(schema.routineRuns.startedAt, since)));
     // A mail draft's card is a message in the person's own conversation; one the bot wrote again
-    // is folded (`replaced`) and counts once, as the draft it now is.
+    // is folded (`replaced`) and counts once, as the draft it now is. A mail counts as sent in the
+    // week it went, however long its draft waited before.
     const draft = sql`${schema.messages.props}->'mailDraft'`;
+    const sentAt = sql`(${draft}->>'sentAt')::timestamptz`;
     const [mail] = await db
       .select({
-        sent: n(sql`${draft}->>'sentAt' is not null`),
-        waiting: n(sql`${draft}->>'sentAt' is null and ${draft}->>'replaced' is distinct from 'true'`),
+        sent: n(sql`${draft}->>'sentAt' is not null and ${sentAt} >= ${since.toISOString()}::timestamptz`),
+        waiting: n(
+          sql`${draft}->>'sentAt' is null and ${draft}->>'replaced' is distinct from 'true' and ${schema.messages.createdAt} >= ${since.toISOString()}::timestamptz`,
+        ),
       })
       .from(schema.messages)
       .innerJoin(schema.threads, eq(schema.threads.id, schema.messages.threadId))
       .where(
         and(
           eq(schema.threads.userId, userId),
-          gte(schema.messages.createdAt, since),
+          // Drafts from the month before the week are enough for what was sent in it, and keep
+          // the look off the whole history.
+          gte(schema.messages.createdAt, new Date(since.getTime() - 30 * 86_400_000)),
           sql`${draft} is not null`,
         ),
       );
@@ -432,14 +438,14 @@ export class UsageService {
    * What the turns that worked for each person cost since the month began, by person. Turns that
    * worked for nobody, and the background calls that are not a person's, count for no one.
    */
-  async peopleSpent(): Promise<Map<string, number>> {
+  async peopleSpent(only?: string): Promise<Map<string, number>> {
     const { timezone } = await this.settings.all();
     const rows = await this.ctx.db
       .select({ userId: schema.turns.userId, total: sql<number | null>`sum(${schema.turns.costUsd})` })
       .from(schema.turns)
       .where(
         and(
-          isNotNull(schema.turns.userId),
+          only ? eq(schema.turns.userId, only) : isNotNull(schema.turns.userId),
           isNotNull(schema.turns.finishedAt),
           gte(schema.turns.finishedAt, monthStart(this.clock(), timezone)),
         ),
@@ -461,7 +467,8 @@ export class UsageService {
       .limit(1);
     const limitUsd = who?.limit ?? 0;
     if (!who || who.role === 'owner' || !(limitUsd > 0)) return null;
-    const spentUsd = (await this.peopleSpent()).get(userId) ?? 0;
+    // One person's sum, not everyone's: this runs before each of their turns.
+    const spentUsd = (await this.peopleSpent(userId)).get(userId) ?? 0;
     return spentUsd >= limitUsd ? { scope: 'person', period: 'month', spentUsd, limitUsd } : null;
   }
 

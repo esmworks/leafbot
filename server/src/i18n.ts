@@ -455,6 +455,7 @@ const tr = {
     'Yedek, bu sunucunun açabileceğinden ya da diskte kalan yerden büyük; hiçbir şey değişmedi',
   'error.routineCheckTool':
     'Rutinin denetimi, bu bota açık bir uygulamanın açık ve yalnız okuyan bir aracı olmalı',
+  'error.routineCheckArgs': 'Denetimin aracı şu argümanları almıyor: {names} (aldıkları: {known})',
   'error.routineLimit': 'Bir botun en çok {max} rutini olabilir',
   'error.stepBot': '{n}. adımı yapacak bot bulunamadı ya da onunla konuşamıyorsun',
   'error.stepBotSlack': 'Slack’e rapor veren bir rutin ekibi için çalışır; {n}. adımı başka bir bot yapamaz',
@@ -4828,6 +4829,7 @@ const en: Catalog<ServerKey> = {
     'The backup is larger than this server can unpack, or than the disk space left; nothing was changed',
   'error.routineCheckTool':
     "A routine's check must be a tool that only reads, switched on, of an app open to this bot",
+  'error.routineCheckArgs': "The check's tool does not take these arguments: {names} (it takes: {known})",
   'error.routineLimit': 'A bot can have at most {max} routines',
   'error.stepBot': 'The bot for step {n} was not found, or you may not talk with it',
   'error.stepBotSlack': 'A routine that reports to Slack works for its team; another bot cannot do step {n}',
