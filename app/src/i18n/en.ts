@@ -1637,7 +1637,7 @@ export const en: Catalog<MessageKey> = {
   'mailDraft.send': 'Send',
   'mailDraft.openInMail': 'Open in Gmail',
   'mailDraft.needsRecipient': 'Add a recipient to send it',
-  'mailDraft.htmlNote': 'Formatted text cannot be edited here; open it in Gmail to change it.',
+  'mailDraft.htmlNote': 'Formatted text cannot be edited here; change it in your mail app.',
   'mailDraft.sentToast': 'Email sent',
   'mailDraft.addressHint': 'Separate addresses with commas',
   'mailDraft.subject': 'Subject',

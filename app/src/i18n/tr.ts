@@ -1598,7 +1598,7 @@ export const tr = {
   'mailDraft.send': 'Gönder',
   'mailDraft.openInMail': 'Gmail’de aç',
   'mailDraft.needsRecipient': 'Göndermek için önce bir alıcı ekleyin',
-  'mailDraft.htmlNote': 'Biçimli metin burada düzenlenemez; Gmail’de açıp düzenleyebilirsiniz.',
+  'mailDraft.htmlNote': 'Biçimli metin burada düzenlenemez; e-posta uygulamanızda düzenleyebilirsiniz.',
   'mailDraft.sentToast': 'E-posta gönderildi',
   'mailDraft.addressHint': 'Adresleri virgülle ayırın',
   'mailDraft.subject': 'Konu',
