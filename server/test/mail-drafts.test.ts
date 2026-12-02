@@ -1,8 +1,21 @@
 import type { AuditPage, Bot, MailDraft, MailDraftCardData, Message, Thread } from '@leafbot/shared';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as GmailModule from '../src/connections/gmail';
 import { schema } from '../src/db';
+import { translator } from '../src/i18n';
+import { OWNER_ID } from '../src/users';
 import { testServer, type TestServer } from './helpers';
+
+// Gmail's answers to the bot's own calls, without a Google account.
+const gmailAnswer = vi.hoisted(() => ({ text: '', isError: false }));
+vi.mock('../src/connections/gmail', async (importOriginal) => ({
+  ...(await importOriginal<typeof GmailModule>()),
+  runGmailTool: async () => ({
+    content: [{ type: 'text', text: gmailAnswer.text }],
+    ...(gmailAnswer.isError && { isError: true }),
+  }),
+}));
 
 const DRAFT: MailDraft = {
   to: ['ali@example.com'],
@@ -155,15 +168,60 @@ describe("a mail draft's card", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  // The seam the card hangs on: the bot's own call, through the tools a turn gives it.
+  it("follows the bot's create_draft and send_message calls, and not a failed one", async () => {
+    const shown = vi.fn(async () => undefined);
+    const tools = await t.services.connections.toolsFor(
+      bot.id,
+      OWNER_ID,
+      translator('tr'),
+      new AbortController().signal,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      shown,
+    );
+    const named = (n: string) => tools.find((x) => x.name === n)!;
+    gmailAnswer.text = JSON.stringify({ created: true, draftId: 'r7', messageId: 'dm7', threadId: 't7' });
+    await named('create_draft').handler({ body: 'Merhaba' });
+    expect(shown).toHaveBeenCalledWith({ connectionId, connection: 'Gmail', draftId: 'r7' });
+
+    gmailAnswer.text = JSON.stringify({ sent: true, id: 'm7', threadId: 't7' });
+    await named('send_message').handler({ draftId: 'r7' });
+    expect(shown).toHaveBeenLastCalledWith({ connectionId, connection: 'Gmail', draftId: 'r7', sent: true });
+
+    shown.mockClear();
+    gmailAnswer.isError = true;
+    gmailAnswer.text = 'Gmail refused sending the draft (HTTP 400)';
+    await named('send_message').handler({ draftId: 'r8' });
+    await named('create_draft').handler({ body: 'x' });
+    expect(shown).not.toHaveBeenCalled();
+    gmailAnswer.isError = false;
+  });
+
   it("is not another person's to read or send", async () => {
     const send = sendDraft();
     await show();
     const [card] = await cards();
     const mel = await t.person('mel');
-    expect((await mel.api('GET', `/api/messages/${card!.id}/mail-draft`)).status).toBeGreaterThanOrEqual(403);
-    expect(
-      (await mel.api('POST', `/api/messages/${card!.id}/mail-draft/send`, {})).status,
-    ).toBeGreaterThanOrEqual(403);
+    const melGet = await mel.api('GET', `/api/messages/${card!.id}/mail-draft`);
+    expect([403, 404]).toContain(melGet.status);
+    const melSend = await mel.api('POST', `/api/messages/${card!.id}/mail-draft/send`, {});
+    expect([403, 404]).toContain(melSend.status);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("is not for the bot's owner when the mail account is another person's", async () => {
+    const send = sendDraft();
+    await t.person('mel');
+    await t.services.ctx.db.update(schema.connections).set({ userId: 'mel' });
+    await show();
+    const [card] = await cards();
+    expect((await t.api('GET', `/api/messages/${card!.id}/mail-draft`)).status).toBe(403);
+    expect((await t.api('POST', `/api/messages/${card!.id}/mail-draft/send`, {})).status).toBe(403);
     expect(send).not.toHaveBeenCalled();
   });
 });
