@@ -6,6 +6,7 @@
  */
 
 import { CHART_COLOR_ORDER, chartColor, type ChartSeriesSpec } from './card-chart';
+import { clockMinutes, eventTime, readEvents, type TimelineEvent } from './card-timeline';
 
 export const CARD_VERSION = 1;
 
@@ -30,6 +31,8 @@ export const CARD_LIMITS = {
   chartPoints: 120,
   chartSeries: 6,
   chartRanges: 4,
+  timelineEvents: 24,
+  totalParts: 12,
 } as const;
 
 /** Icon names a card may use; each renderer maps them to its own set. Others are left out. */
@@ -158,7 +161,9 @@ export type CardIssue =
   | 'secret'
   | 'listItemOutside'
   | 'noData'
-  | 'badSeries';
+  | 'badSeries'
+  | 'notNumberField'
+  | 'endBeforeStart';
 
 /** Why a card was refused: where (`root.children[2]`), what, and the word it is about. */
 export interface CardError {
@@ -204,6 +209,9 @@ const num: Read = (v) => {
   return Number.isFinite(n) ? n : undefined;
 };
 const color: Read = (v) => chartColor(v);
+const clock: Read = (v) => clockMinutes(v);
+const currency: Read = (v) =>
+  typeof v === 'string' && /^[A-Za-z]{3}$/.test(v.trim()) ? v.trim().toUpperCase() : undefined;
 const int =
   (min: number, max: number): Read =>
   (v) =>
@@ -413,6 +421,25 @@ const SPECS: Record<string, Spec> = {
     },
     required: ['value'],
   },
+  /**
+   * A day's events on an hour track: `events` is read apart. Times are `HH:MM`; `now` marks the
+   * time it is, and a press on a block shows its time, caption and detail on the card itself.
+   */
+  Timeline: { props: { start: clock, end: clock, now: clock, flex: box.flex } },
+  /**
+   * The sum of number fields on the same card, kept up to date as the person changes them, so a
+   * budget or an order adds up while it is filled in. `of` names the fields and is read apart.
+   */
+  Total: {
+    props: {
+      label: str(CARD_LIMITS.label),
+      currency,
+      unit: str(16),
+      caption: str(CARD_LIMITS.title),
+      flex: box.flex,
+    },
+    required: ['label'],
+  },
 };
 
 /** The components a card may hold. */
@@ -544,9 +571,34 @@ function chart(raw: Record<string, unknown>, path: string, node: CardNode) {
   }
 }
 
+/** Reads a Timeline's events: each needs a label and a start; one outside the day is refused. */
+function timeline(raw: Record<string, unknown>, path: string, node: CardNode) {
+  const list = raw.events ?? raw.items;
+  if (!Array.isArray(list) || !list.length) return refuse(`${path}.events`, 'noData');
+  if (list.length > CARD_LIMITS.timelineEvents) {
+    return refuse(`${path}.events`, 'tooManyItems', String(CARD_LIMITS.timelineEvents));
+  }
+  const read = readEvents(list, {
+    label: (v) => str(CARD_LIMITS.label)(v) as string | undefined,
+    text: (v) => str(CARD_LIMITS.title)(v) as string | undefined,
+  });
+  if (!read.ok)
+    return refuse(
+      `${path}.events[${read.at}]${read.issue === 'missing' ? '' : `.${read.key}`}`,
+      read.issue,
+      read.key,
+    );
+  node.events = read.events;
+  if (typeof node.start === 'number' && typeof node.end === 'number' && node.end <= node.start) {
+    refuse(`${path}.end`, 'endBeforeStart', 'end');
+  }
+}
+
 interface Walk {
   nodes: number;
   names: Set<string>;
+  /** Totals met on the way, checked once every field is known. */
+  totals: { path: string; of: string[] }[];
 }
 
 function children(raw: unknown): unknown[] {
@@ -599,6 +651,17 @@ function walk(raw: unknown, path: string, depth: number, w: Walk, parent: string
     node[key] = action(raw[key], `${path}.${key}`);
   }
   if (type === 'Chart') chart(raw, path, node);
+  if (type === 'Timeline') timeline(raw, path, node);
+  if (type === 'Total') {
+    const of = children(raw.of)
+      .map((v) => str(64)(v) as string | undefined)
+      .filter((v): v is string => !!v);
+    if (!of.length) refuse(`${path}.of`, 'missing', 'of');
+    if (of.length > CARD_LIMITS.totalParts)
+      refuse(`${path}.of`, 'tooManyItems', String(CARD_LIMITS.totalParts));
+    node.of = [...new Set(of)];
+    w.totals.push({ path: `${path}.of`, of: node.of as string[] });
+  }
   if (type === 'Progress' && !((node.max as number | undefined)! > 0)) delete node.max;
   if (type === 'Input' && node.inputType !== 'number') {
     for (const key of ['min', 'max', 'step', 'variant']) delete node[key];
@@ -665,12 +728,81 @@ export function parseCard(input: unknown): { ok: true; card: Card } | { ok: fals
     const size = JSON.stringify(raw).length;
     if (size > CARD_LIMITS.bytes) return refuse('root', 'tooLarge', String(CARD_LIMITS.bytes));
     const rooted = ROOTS.has(String(raw.type)) ? raw : { type: 'Card', children: [raw] };
-    const [root] = walk(rooted, 'root', 0, { nodes: 0, names: new Set() }, '');
-    return { ok: true, card: { v: CARD_VERSION, root: root! } };
+    const w: Walk = { nodes: 0, names: new Set(), totals: [] };
+    const [root] = walk(rooted, 'root', 0, w, '');
+    const card: Card = { v: CARD_VERSION, root: root! };
+    checkTotals(card, w.totals);
+    return { ok: true, card };
   } catch (err) {
     if (err instanceof Refused) return { ok: false, error: err.error };
     throw err;
   }
+}
+
+/** A Total adds number fields only: each name it gives must be one on this card. */
+function checkTotals(card: Card, totals: Walk['totals']) {
+  if (!totals.length) return;
+  const numbers = new Set(
+    cardFields(card)
+      .filter((f) => f.type === 'Input' && f.node.inputType === 'number')
+      .map((f) => f.name),
+  );
+  for (const { path, of } of totals) {
+    for (const name of of) if (!numbers.has(name)) refuse(path, 'notNumberField', name);
+  }
+}
+
+/**
+ * A number as a person types it: with a point, or with a decimal comma ("12,5"), as phone keyboards
+ * in comma locales give it. Anything else is not one.
+ */
+export function cardNumber(v: unknown): number | undefined {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
+  if (typeof v !== 'string' || !v.trim()) return undefined;
+  const s = v.trim();
+  const n = Number(/^[-+]?\d*,\d+$/.test(s) ? s.replace(',', '.') : s);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/** What a Total adds up to with the values given: an empty field counts as nothing. */
+export function cardTotal(node: CardNode, values: CardValues): number {
+  let sum = 0;
+  for (const name of (node.of as string[] | undefined) ?? []) sum += cardNumber(values[name]) ?? 0;
+  return Number(sum.toPrecision(12));
+}
+
+/** The names a Total adds whose fields hold something that is not a number. */
+export function totalUnread(node: CardNode, values: CardValues): string[] {
+  return ((node.of as string[] | undefined) ?? []).filter((name) => {
+    const v = values[name];
+    return typeof v === 'string' && v.trim() !== '' && cardNumber(v) === undefined;
+  });
+}
+
+/**
+ * A Total's amount in plain text, the same in every language: no grouping marks, which read as a
+ * decimal point in some, and the currency's code or the unit after the number.
+ */
+function totalPlain(node: CardNode, sum: number): string {
+  const cur = typeof node.currency === 'string' ? node.currency : undefined;
+  const n = cur ? sum.toFixed(2) : String(Number(sum.toFixed(2)));
+  const unit = cur ?? (typeof node.unit === 'string' ? node.unit : '');
+  return unit ? `${n} ${unit}` : n;
+}
+
+/** A Total's amount for people: in its currency or with its unit, in the locale given. */
+export function totalAmount(node: CardNode, sum: number, locale: string): string {
+  const cur = typeof node.currency === 'string' ? node.currency : undefined;
+  if (cur) {
+    try {
+      return new Intl.NumberFormat(locale, { style: 'currency', currency: cur }).format(sum);
+    } catch {
+      // A code Intl does not know reads as the number and the code.
+    }
+  }
+  const text = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(sum);
+  const unit = cur ?? (typeof node.unit === 'string' ? node.unit : '');
+  return unit ? `${text} ${unit}` : text;
 }
 
 /** Reads a card kept on a message; anything else is not one. */
@@ -899,12 +1031,15 @@ export function checkCardValues(
       const { min, max } = f.node as { min?: string; max?: string };
       if ((min && v < min) || (max && v > max)) return { ok: false, field: f, issue: 'outOfRange' };
     } else if (f.type === 'Input' && f.node.inputType === 'number') {
-      const n = Number(v);
-      if (!Number.isFinite(n)) return { ok: false, field: f, issue: 'notNumber' };
+      const n = cardNumber(v);
+      if (n === undefined) return { ok: false, field: f, issue: 'notNumber' };
       const { min, max } = f.node as { min?: number; max?: number };
       if ((min !== undefined && n < min) || (max !== undefined && n > max)) {
         return { ok: false, field: f, issue: 'numberRange' };
       }
+      // A decimal comma reaches the bot with a point, as every number it reads is written.
+      out[f.name] = v.includes(',') ? String(n) : v;
+      continue;
     } else if (f.type === 'Input' && f.node.inputType === 'email') {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return { ok: false, field: f, issue: 'badEmail' };
     }
@@ -939,6 +1074,7 @@ export function cardLink(act: CardAction | undefined): string | null {
  * A checkbox reads ☑ or ☐ as it stands: its checklist tick, else how it starts.
  */
 export function cardText(card: Card, ticks: CardValues = {}): string {
+  const values = { ...cardDefaults(card), ...ticks };
   const fields = new Map(cardFields(card).map((f) => [f.node.id, f]));
   const lines: string[] = [];
   const line = (n: CardNode): string | null => {
@@ -955,6 +1091,12 @@ export function cardText(card: Card, ticks: CardValues = {}): string {
         return meterText(n);
       case 'Chart':
         return chartText(n).join('\n');
+      case 'Timeline':
+        return (n.events as TimelineEvent[])
+          .map((e) => `${eventTime(e)} ${e.label}${e.caption ? ` · ${e.caption}` : ''}`)
+          .join('\n');
+      case 'Total':
+        return `${String(n.label)}: ${totalPlain(n, cardTotal(n, values))}`;
       case 'Button':
         return n.label ? `[${String(n.label)}]` : null;
       case 'Checkbox': {
@@ -993,6 +1135,7 @@ export function cardText(card: Card, ticks: CardValues = {}): string {
       visit(n, (x) => {
         if (FIELDS.has(x.type)) lines.push(line(x)!);
         if (x.type === 'Chart') lines.push(...chartText(x));
+        if (x.type === 'Timeline' || x.type === 'Total') lines.push(line(x)!);
       });
       return;
     }

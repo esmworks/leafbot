@@ -89,6 +89,7 @@ import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { CardChart, CardProgress, CardStat } from './CardChart';
+import { CardTimeline, CardTotal } from './CardTimeline';
 
 /** ChatKit's icon names drawn with this app's icon set. */
 const ICONS: Record<string, LucideIcon> = {
@@ -617,6 +618,10 @@ function Part({ node, ctx }: { node: CardNode; ctx: Ctx }): ReactNode {
       return <CardStat node={node} icon={ICONS[str(node.icon)]} bare={ctx.bare === node.id} />;
     case 'Progress':
       return <CardProgress node={node} />;
+    case 'Timeline':
+      return <CardTimeline node={node} />;
+    case 'Total':
+      return <CardTotal node={node} values={ctx.values} />;
     default:
       return <Field node={node} ctx={ctx} />;
   }

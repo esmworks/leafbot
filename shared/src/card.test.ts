@@ -8,11 +8,14 @@ import {
   cardPress,
   cardPresses,
   cardText,
+  cardTotal,
   cardValueText,
   checkCardValues,
   keptTicks,
   parseCard,
   storedCard,
+  totalAmount,
+  totalUnread,
   type Card,
 } from './card';
 
@@ -532,5 +535,87 @@ describe('checklists', () => {
       ],
     });
     expect(keptTicks(list, next, { a: true, b: true, gone: true })).toEqual({ b: true });
+  });
+});
+
+describe('totals', () => {
+  const budget = {
+    type: 'Card',
+    children: [
+      { type: 'Input', name: 'lodging', inputType: 'number', defaultValue: '1200' },
+      { type: 'Input', name: 'food', inputType: 'number', defaultValue: '450.5' },
+      { type: 'Input', name: 'note', placeholder: 'Note' },
+      { type: 'Total', label: 'Trip', of: ['lodging', 'food', 'food'], currency: 'usd' },
+    ],
+  };
+
+  it('keeps the number fields it adds, once each, and its currency in capitals', () => {
+    const total = ok(budget).root.children![3]!;
+    expect(total).toMatchObject({ type: 'Total', label: 'Trip', of: ['lodging', 'food'], currency: 'USD' });
+  });
+
+  it('adds what is filled in, counting an empty or unreadable field as nothing', () => {
+    const total = ok(budget).root.children![3]!;
+    expect(cardTotal(total, { lodging: '1200', food: '450.5' })).toBe(1650.5);
+    expect(cardTotal(total, { lodging: '0.1', food: '0.2' })).toBe(0.3);
+    expect(cardTotal(total, { lodging: '', food: 'abc' })).toBe(0);
+  });
+
+  it('reads its amount in the currency or with the unit', () => {
+    const total = ok(budget).root.children![3]!;
+    expect(totalAmount(total, 1650.5, 'en-US')).toBe('$1,650.50');
+    expect(totalAmount({ type: 'Total', id: 'x', unit: 'h' }, 7.25, 'en-US')).toBe('7.25 h');
+    // Plain text reads the same in every language: no grouping marks, the code after the number.
+    expect(cardText(ok(budget))).toContain('Trip: 1650.50 USD');
+  });
+
+  it('reads a decimal comma as phone keyboards in comma locales type it', () => {
+    const total = ok(budget).root.children![3]!;
+    expect(cardTotal(total, { lodging: '10', food: '12,5' })).toBe(22.5);
+    expect(totalUnread(total, { lodging: '10', food: '12,5' })).toEqual([]);
+    expect(totalUnread(total, { lodging: '1.2.3', food: '' })).toEqual(['lodging']);
+  });
+
+  it('sends a number typed with a decimal comma with a point', () => {
+    const press = cardPress(
+      ok({ ...budget, children: [...budget.children, { type: 'Button', label: 'Save' }] }),
+      'n6',
+    )!;
+    expect(checkCardValues(press, { lodging: '12,5', food: '3' })).toEqual({
+      ok: true,
+      values: { lodging: '12.5', food: '3', note: '' },
+    });
+  });
+
+  it('reads in text inside a row too', () => {
+    const card = ok({
+      type: 'Card',
+      children: [
+        {
+          type: 'Row',
+          children: [
+            { type: 'Input', name: 'a', inputType: 'number', defaultValue: '5' },
+            { type: 'Total', label: 'Sum', of: ['a'] },
+          ],
+        },
+      ],
+    });
+    expect(cardText(card)).toContain('Sum: 5');
+  });
+
+  it('refuses a name that is not a number field on the card, or none at all', () => {
+    expect(
+      parseCard({
+        ...budget,
+        children: [...budget.children.slice(0, 3), { type: 'Total', label: 'T', of: ['note'] }],
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: { path: 'root.children[3].of', issue: 'notNumberField', detail: 'note' },
+    });
+    expect(parseCard({ type: 'Total', label: 'T' })).toMatchObject({
+      ok: false,
+      error: { issue: 'missing', detail: 'of' },
+    });
   });
 });
