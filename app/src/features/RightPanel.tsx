@@ -5,6 +5,7 @@ import {
   type ShownMode,
   type Bot,
   type BotUpdate,
+  type LibraryFile,
   type PermissionMode,
   type ReplayResult,
   type Routine,
@@ -19,6 +20,8 @@ import {
   FileText,
   Globe,
   Pencil,
+  Pin,
+  PinOff,
   Play,
   Plus,
   Search,
@@ -49,6 +52,7 @@ import {
   useSkills,
   useSummaries,
 } from '@/lib/queries';
+import { filterLibrary, NO_FILTER, type LibraryFilter } from '@/lib/libraryFilter';
 import { isMine, isSpace, placesFor } from '@/lib/places';
 import { moveWarning } from '@/features/botDrag';
 import { useUi } from '@/lib/store';
@@ -726,6 +730,13 @@ function Library({ bot }: { bot: Bot }) {
   const { dayLabel, fileSize } = useFormat();
   const { data: files = [], isLoading } = useLibrary(bot.id);
   const preview = usePreview((s) => s.open);
+  const qc = useQueryClient();
+  const [filter, setFilter] = useState<LibraryFilter>(NO_FILTER);
+  const pin = useMutation({
+    mutationFn: (f: LibraryFile) => api.pinLibraryFile(bot.id, f.path, !f.pinned),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['library', bot.id] }),
+    onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
+  });
   if (isLoading) return <p className="text-sm text-muted-foreground">{t('common.loading')}</p>;
   if (!files.length) {
     return (
@@ -734,9 +745,38 @@ function Library({ bot }: { bot: Bot }) {
       </p>
     );
   }
+  const shown = filterLibrary(files, filter);
+  const choices = <K extends keyof LibraryFilter>(key: K, label: MessageKey, values: LibraryFilter[K][]) => (
+    <Select value={filter[key]} onValueChange={(v) => setFilter({ ...filter, [key]: v })}>
+      <SelectTrigger
+        size="sm"
+        className="h-8 min-w-0 flex-1 rounded-full border-0 bg-secondary"
+        aria-label={t(label)}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {values.map((v) => (
+          <SelectItem key={v} value={v}>
+            {t(`library.${key}.${v}` as MessageKey)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
   return (
     <div className="space-y-1.5">
-      {files.map((f) => {
+      <div className="flex gap-1.5 pb-1">
+        {choices('kind', 'library.kind', ['all', 'documents', 'pictures', 'media', 'pages', 'code'])}
+        {choices('who', 'library.who', ['all', 'person', 'bot'])}
+        {choices('when', 'library.when', ['all', 'today', 'week', 'month'])}
+      </div>
+      {!shown.length && (
+        <p className="rounded-2xl bg-secondary/60 px-4 py-3 text-sm text-muted-foreground">
+          {t('library.noMatch')}
+        </p>
+      )}
+      {shown.map((f) => {
         const info = (
           <>
             <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary">
@@ -746,11 +786,30 @@ function Library({ bot }: { bot: Bot }) {
               <span className="block truncate text-sm font-medium">{f.name}</span>
               <span className="block text-[13px] text-muted-foreground">
                 {fileSize(f.size)} · {dayLabel(f.modifiedAt)}
+                {f.madeBy === 'person' ? ` · ${t('library.byPerson')}` : ''}
               </span>
+              {f.preview && (
+                <span className="block truncate text-[13px] text-muted-foreground/80">{f.preview}</span>
+              )}
             </span>
           </>
         );
         const download = api.fileUrl(bot.id, f.path);
+        const pinButton = (
+          <button
+            type="button"
+            onClick={() => pin.mutate(f)}
+            className={cn(
+              'flex size-9 shrink-0 items-center justify-center rounded-full hover:text-foreground',
+              f.pinned ? 'text-foreground' : 'text-muted-foreground',
+            )}
+            aria-pressed={f.pinned}
+            aria-label={t(f.pinned ? 'library.unpin' : 'library.pin', { name: f.name })}
+            title={t(f.pinned ? 'library.unpin' : 'library.pin', { name: f.name })}
+          >
+            {f.pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+          </button>
+        );
         // A file the app can show opens in place; the arrow beside it still downloads.
         return canPreview(f.name) ? (
           <div key={f.path} className="flex items-center rounded-2xl transition-colors hover:bg-accent">
@@ -771,17 +830,16 @@ function Library({ bot }: { bot: Bot }) {
             >
               <Download className="size-4" />
             </a>
+            {pinButton}
           </div>
         ) : (
-          <a
-            key={f.path}
-            href={download}
-            className="flex items-center gap-3 rounded-2xl px-3 py-2.5 transition-colors hover:bg-accent"
-            download
-          >
-            {info}
-            <Download className="size-4 text-muted-foreground" />
-          </a>
+          <div key={f.path} className="flex items-center rounded-2xl transition-colors hover:bg-accent">
+            <a href={download} className="flex min-w-0 flex-1 items-center gap-3 py-2.5 ps-3" download>
+              {info}
+              <Download className="size-4 text-muted-foreground" />
+            </a>
+            {pinButton}
+          </div>
         );
       })}
     </div>

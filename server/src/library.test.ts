@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { hiddenFromLibrary } from './library';
+import { hiddenFromLibrary, previewLineOf } from './library';
 
 const thread = join('bots', 'b1', 'threads', 't1');
 const file = (size: number) => ({ dir: false, size });
@@ -29,5 +29,19 @@ describe('hiddenFromLibrary', () => {
 
   it('keeps other empty files', () => {
     expect(hiddenFromLibrary(join(thread, 'notes.txt'), file(0))).toBe(false);
+  });
+});
+
+describe('previewLineOf', () => {
+  it("takes an HTML page's title, and skips marks and front matter in text", () => {
+    expect(previewLineOf('rapor.html', '<html><title>Q3 &amp; Q4 raporu</title>')).toBe('Q3 & Q4 raporu');
+    expect(previewLineOf('a.md', '---\nx: 1\n---\n\n## Başlık\n')).toBe('Başlık');
+    expect(previewLineOf('a.txt', '***\n\n- madde bir')).toBe('madde bir');
+  });
+
+  it('gives nothing for a picture, a binary file or an empty text', () => {
+    expect(previewLineOf('a.png', 'abc')).toBeNull();
+    expect(previewLineOf('a.txt', 'a\0b')).toBeNull();
+    expect(previewLineOf('a.txt', '\n\n')).toBeNull();
   });
 });

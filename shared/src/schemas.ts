@@ -688,6 +688,23 @@ export type SpaceRequestAnswer = z.infer<typeof SpaceRequestAnswer>;
 export const SpaceJoin = z.object({ state: z.enum(['joined', 'requested']) });
 export type SpaceJoin = z.infer<typeof SpaceJoin>;
 
+/** A file in a bot's folders, as the library lists it. */
+export interface LibraryFile {
+  /** Relative to the workspaces folder. */
+  path: string;
+  name: string;
+  size: number;
+  modifiedAt: string;
+  /** Whether a person attached it to a message, or the bot made it. */
+  madeBy: 'person' | 'bot';
+  /** Pinned to the top of the list by the person looking. */
+  pinned: boolean;
+  /** The first words of the file that say what it is, when it is text. */
+  preview: string | null;
+}
+export const LibraryPin = z.object({ path: z.string().min(1).max(1000), pinned: z.boolean() });
+export type LibraryPin = z.infer<typeof LibraryPin>;
+
 export interface PrivateBots {
   count: number;
   paused: number;

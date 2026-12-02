@@ -183,6 +183,7 @@ import type {
   SpeechPrefs,
   SpeechPrefsSet,
   SpeechVoice,
+  LibraryFile,
 } from '@leafbot/shared';
 import { FRAME_KEY_PATH } from '@leafbot/shared/frame';
 import { httpOf, type Transport } from './http';
@@ -217,12 +218,7 @@ export interface UploadOptions {
   signal?: AbortSignal;
 }
 
-export interface LibraryFile {
-  path: string;
-  name: string;
-  size: number;
-  modifiedAt: string;
-}
+export type { LibraryFile };
 export interface JobView {
   job: {
     id: string;
@@ -907,6 +903,9 @@ export function endpoints(send: Transport, base = '') {
     routineReplayable: (id: string) => http.get<ReplayableRun[]>(`/api/routines/${id}/replayable`),
 
     library: (botId: string) => http.get<LibraryFile[]>(`/api/bots/${botId}/library`),
+    /** Pins a library file to the top of the list for the person asking, or takes it off again. */
+    pinLibraryFile: (botId: string, path: string, pinned: boolean) =>
+      http.put<{ ok: true }>(`/api/bots/${botId}/library/pin`, { path, pinned }),
     /** `inline`: an image to show on the page rather than a download. */
     /** `thumb` asks for a small copy of a picture, for showing it in a conversation. */
     fileUrl: (botId: string, path: string, opts: { inline?: boolean; thumb?: boolean } = {}) =>

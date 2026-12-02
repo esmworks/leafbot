@@ -125,6 +125,48 @@ export class ThreadService {
     };
   }
 
+  /**
+   * The files people attached to messages in a bot's conversations, as their paths relative to the
+   * workspaces folder: what the library calls made by a person and not by the bot.
+   */
+  async attachedPaths(botId: string): Promise<Set<string>> {
+    const rows = await this.ctx.db
+      .select({ props: schema.messages.props })
+      .from(schema.messages)
+      .innerJoin(schema.threads, eq(schema.threads.id, schema.messages.threadId))
+      .where(and(eq(schema.threads.botId, botId), eq(schema.messages.role, 'user')));
+    const out = new Set<string>();
+    for (const r of rows) {
+      for (const f of (r.props as { files?: { path?: unknown }[] }).files ?? []) {
+        if (typeof f.path === 'string') out.add(f.path);
+      }
+    }
+    return out;
+  }
+
+  /** The library files a person pinned to the top of a bot's list: their own choice, not shared. */
+  async libraryPins(userId: string, botId: string): Promise<Set<string>> {
+    const [row] = await this.ctx.db
+      .select()
+      .from(schema.kv)
+      .where(eq(schema.kv.key, `library.pins.${userId}.${botId}`))
+      .limit(1);
+    const list = Array.isArray(row?.value) ? (row.value as unknown[]) : [];
+    return new Set(list.filter((p): p is string => typeof p === 'string'));
+  }
+
+  async setLibraryPin(userId: string, botId: string, path: string, pinned: boolean): Promise<void> {
+    const pins = await this.libraryPins(userId, botId);
+    if (pinned) pins.add(path);
+    else pins.delete(path);
+    // A list this long is a person who pins everything; the oldest pins give way.
+    const value = [...pins].slice(-200);
+    await this.ctx.db
+      .insert(schema.kv)
+      .values({ key: `library.pins.${userId}.${botId}`, value })
+      .onConflictDoUpdate({ target: schema.kv.key, set: { value } });
+  }
+
   /** What each conversation's bot is doing now; a conversation at rest is left out. */
   async states(threadIds: string[]): Promise<Map<string, TurnState>> {
     const map = new Map<string, TurnState>();

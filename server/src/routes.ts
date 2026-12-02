@@ -148,6 +148,8 @@ import {
   TableView,
   type TableRow,
   TicketCreate,
+  LibraryPin,
+  type LibraryFile,
   TicketUpdate,
   skillSlug,
 } from '@leafbot/shared';
@@ -169,7 +171,7 @@ import {
 import { BrowserError } from './browser/manager';
 import type { Config } from './config';
 import { PLAIN_PAGE_POLICY } from './csp';
-import { hiddenFromLibrary } from './library';
+import { hiddenFromLibrary, previewLine } from './library';
 import { translator } from './i18n';
 import { schema } from './db';
 import { toolPermName, type AccountStatus, type ModelTest } from './engine/types';
@@ -3638,8 +3640,11 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     return { root, roots, bot };
   };
   app.get('/api/bots/:id/library', async (req) => {
-    const { root, roots } = await libraryRoots(IdParams.parse(req.params).id);
-    const out: { path: string; name: string; size: number; modifiedAt: string }[] = [];
+    const botId = IdParams.parse(req.params).id;
+    const { root, roots } = await libraryRoots(botId);
+    const out: LibraryFile[] = [];
+    const madeByPerson = await s.threads.attachedPaths(botId);
+    const pinned = await s.threads.libraryPins(me(req).userId, botId);
     const walk = (dir: string, depth: number) => {
       if (depth > 6 || out.length > 500) return;
       let entries;
@@ -3664,12 +3669,26 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
             name: e.name,
             size: st.size,
             modifiedAt: st.mtime.toISOString(),
+            madeBy: madeByPerson.has(path) ? 'person' : 'bot',
+            pinned: pinned.has(path),
+            preview: previewLine(full, e.name, st.size),
           });
         }
       }
     };
     for (const r of roots) walk(r, 0);
-    return out.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+    // What the person pinned comes first, each group newest first.
+    return out.sort(
+      (a, b) => Number(b.pinned) - Number(a.pinned) || b.modifiedAt.localeCompare(a.modifiedAt),
+    );
+  });
+  app.put('/api/bots/:id/library/pin', async (req) => {
+    const botId = IdParams.parse(req.params).id;
+    const { path, pinned } = LibraryPin.parse(req.body);
+    // Only a file the person can open can be pinned, so the list holds no path of someone else's.
+    await libraryFile(botId, path, me(req));
+    await s.threads.setLibraryPin(me(req).userId, botId, path, pinned);
+    return { ok: true };
   });
   /** A file in the bot's folders, resolved past symlinks so a link cannot point outside them. */
   /**
