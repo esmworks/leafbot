@@ -2813,6 +2813,24 @@ export const TodayReport = z.object({
   openFlags: z.number().int().optional(),
   /** Trip-wire alarms the user has not marked seen. Missing from older servers. */
   canaryAlarms: z.array(CanaryAlarm).optional(),
+  /** What the bots did for this person over the last seven days, from stored records. Missing from older servers. */
+  week: z
+    .object({
+      /** Conversations the bots answered for the person (finished turns they asked for). */
+      turns: z.number().int(),
+      /** Runs of the person's routines that ended well, and the ones that failed. */
+      routinesDone: z.number().int(),
+      routinesFailed: z.number().int(),
+      /** Mails sent from a draft card (by the person or the bot), and drafts still waiting. */
+      mailsSent: z.number().int(),
+      mailDrafts: z.number().int(),
+      /** Cards the person answered. */
+      cardsAnswered: z.number().int(),
+      /** Meetings whose minutes the person saved. */
+      minutesSaved: z.number().int(),
+      costUsd: z.number(),
+    })
+    .optional(),
 });
 export type TodayReport = z.infer<typeof TodayReport>;
 

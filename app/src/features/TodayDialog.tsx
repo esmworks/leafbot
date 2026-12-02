@@ -299,10 +299,72 @@ export function TodayDialog() {
                 </Item>
               )}
             </Section>
+            <WeekSection
+              week={data.week}
+              onOpen={(tab) => {
+                useUi.getState().openSettings(tab);
+                setOpen(false);
+              }}
+            />
           </DialogBody>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * What the bots did for the person over the last seven days, from stored records. A count shows
+ * only when it is not zero; the block hides when there is nothing, or the server is too old to say.
+ */
+function WeekSection({
+  week,
+  onOpen,
+}: {
+  week: TodayReport['week'];
+  onOpen(tab: 'routines' | 'usage'): void;
+}) {
+  const t = useT();
+  const f = useFormat();
+  if (!week) return null;
+  const rows: { key: string; text: string; tab?: 'routines' | 'usage'; bad?: boolean }[] = [
+    { key: 'turns', n: week.turns, k: 'today.weekTurns' },
+    { key: 'done', n: week.routinesDone, k: 'today.weekRoutinesDone', tab: 'routines' as const },
+    {
+      key: 'failed',
+      n: week.routinesFailed,
+      k: 'today.weekRoutinesFailed',
+      tab: 'routines' as const,
+      bad: true,
+    },
+    { key: 'sent', n: week.mailsSent, k: 'today.weekMailsSent' },
+    { key: 'drafts', n: week.mailDrafts, k: 'today.weekMailDrafts' },
+    { key: 'cards', n: week.cardsAnswered, k: 'today.weekCards' },
+    { key: 'minutes', n: week.minutesSaved, k: 'today.weekMinutes' },
+  ]
+    .filter((r) => r.n > 0)
+    .map(({ key, n, k, tab, bad }) => ({ key, text: t(k as 'today.weekTurns', { count: n }), tab, bad }));
+  if (week.costUsd > 0) {
+    rows.push({ key: 'cost', text: t('today.weekCost', { cost: f.usd(week.costUsd) }), tab: 'usage' });
+  }
+  if (!rows.length) return null;
+  return (
+    <section>
+      <h3 className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">{t('today.week')}</h3>
+      <div className="divide-y rounded-2xl border bg-card/50">
+        {rows.map((r) =>
+          r.tab ? (
+            <Item key={r.key} onClick={() => onOpen(r.tab!)}>
+              <span className={cn('min-w-0 flex-1 truncate', r.bad && 'text-destructive')}>{r.text}</span>
+            </Item>
+          ) : (
+            <div key={r.key} className="px-3 py-2">
+              {r.text}
+            </div>
+          ),
+        )}
+      </div>
+    </section>
   );
 }
 

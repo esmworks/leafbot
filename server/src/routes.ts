@@ -1352,6 +1352,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       pendingSkills: (await s.skills.changes(skillReach(req))).length,
       openFlags: await s.memoryFlags.openCount(notes),
       canaryAlarms: await s.canary.open(me(req).userId),
+      week: await s.usage.week(me(req).userId),
     };
   });
 

@@ -440,6 +440,140 @@ describe('kullanım raporu', () => {
     expect(today.runs).toEqual([]);
   });
 
+  it('son 7 günü kişiye özel sayar: yalnız kendi kayıtları, 7 günün dışı sayılmaz', async () => {
+    const a = await t.bot({ name: 'Katip' });
+    const ayse = await t.person('ayse');
+    const can = await t.person('can', 'admin');
+    const thread = (await t.api<Thread>('GET', `/api/bots/${a.id}/main-thread`)).body;
+    // Istanbul's seventh day back began at 2026-11-09T21:00Z.
+    const inside = new Date('2026-11-12T09:00:00.000Z');
+    const outside = new Date('2026-11-05T09:00:00.000Z');
+    const db = t.db.db;
+    const turnOf = (userId: string, at: Date, cost: number) =>
+      db.insert(schema.turns).values({
+        id: `tur-${Math.random().toString(36).slice(2)}`,
+        threadId: thread.id,
+        botId: a.id,
+        source: 'user',
+        status: 'done',
+        prompt: 'x',
+        userId,
+        costUsd: cost,
+        createdAt: at,
+        finishedAt: at,
+      });
+    await turnOf('ayse', inside, 0.5);
+    await turnOf('ayse', inside, 0.25);
+    await turnOf('ayse', outside, 9);
+    await turnOf('can', inside, 1);
+
+    const ownThread = async (userId: string) => {
+      const id = `thr-${userId}`;
+      await db.insert(schema.threads).values({ id, botId: a.id, kind: 'user', userId });
+      return id;
+    };
+    const ayseThread = await ownThread('ayse');
+    const canThread = await ownThread('can');
+    const card = (threadId: string, mailDraft: Record<string, unknown>, at: Date) =>
+      db.insert(schema.messages).values({
+        id: `msg-${Math.random().toString(36).slice(2)}`,
+        threadId,
+        role: 'system',
+        author: `bot:${a.id}`,
+        text: 'x',
+        props: { mailDraft },
+        createdAt: at,
+      });
+    await card(ayseThread, { connectionId: 'c', draftId: 'd1' }, inside);
+    await card(ayseThread, { connectionId: 'c', draftId: 'd2', sentAt: inside.toISOString() }, inside);
+    await card(ayseThread, { connectionId: 'c', draftId: 'd3', replaced: true }, inside);
+    await card(ayseThread, { connectionId: 'c', draftId: 'd4' }, outside);
+    await card(canThread, { connectionId: 'c', draftId: 'd5' }, inside);
+
+    const approval = (userId: string, at: Date) =>
+      db.insert(schema.approvals).values({
+        id: `apr-${Math.random().toString(36).slice(2)}`,
+        threadId: ayseThread,
+        botId: a.id,
+        kind: 'tool',
+        toolName: 'x',
+        status: 'allowed',
+        decidedByUserId: userId,
+        decidedBy: 'person',
+        decidedAt: at,
+      });
+    await approval('ayse', inside);
+    await approval('ayse', outside);
+    await approval('can', inside);
+
+    const meeting = async (threadId: string, status: 'saved' | 'draft', at: Date) => {
+      await db.insert(schema.rooms).values({ id: threadId }).onConflictDoNothing();
+      await db.insert(schema.meetings).values({
+        id: `mee-${Math.random().toString(36).slice(2)}`,
+        roomId: threadId,
+        status,
+        fromAt: at,
+        createdAt: at,
+        updatedAt: at,
+      });
+    };
+    await meeting(ayseThread, 'saved', inside);
+    await meeting(ayseThread, 'draft', inside);
+    await meeting(canThread, 'saved', inside);
+
+    const routine = async (userId: string) => {
+      const id = `rtn-${userId}`;
+      await db.insert(schema.routines).values({
+        id,
+        botId: a.id,
+        name: 'R',
+        prompt: 'p',
+        schedule: { type: 'daily', time: '09:00' },
+        timezone: 'Europe/Istanbul',
+        createdByUserId: userId,
+      });
+      return id;
+    };
+    const run = (routineId: string, status: 'done' | 'error', at: Date, n: string) =>
+      db.insert(schema.routineRuns).values({
+        id: `run-${n}`,
+        routineId,
+        occurrence: n,
+        status,
+        promptSnapshot: 'p',
+        startedAt: at,
+      });
+    const ayseRoutine = await routine('ayse');
+    const canRoutine = await routine('can');
+    await run(ayseRoutine, 'done', inside, '1');
+    await run(ayseRoutine, 'error', inside, '2');
+    await run(ayseRoutine, 'done', outside, '3');
+    await run(canRoutine, 'done', inside, '4');
+
+    const week = async (p: typeof ayse) => (await p.api<TodayReport>('GET', '/api/today')).body.week;
+    expect(await week(ayse)).toEqual({
+      turns: 2,
+      routinesDone: 1,
+      routinesFailed: 1,
+      mailsSent: 1,
+      mailDrafts: 1,
+      cardsAnswered: 1,
+      minutesSaved: 1,
+      costUsd: 0.75,
+    });
+    // An admin sees only their own too.
+    expect(await week(can)).toEqual({
+      turns: 1,
+      routinesDone: 1,
+      routinesFailed: 0,
+      mailsSent: 0,
+      mailDrafts: 1,
+      cardsAnswered: 1,
+      minutesSaved: 1,
+      costUsd: 1,
+    });
+  });
+
   it('turları CSV olarak verir; formül gibi başlayan hücreyi zararsızlaştırır', async () => {
     const a = await t.bot({ name: '=HYPERLINK("x")' });
     await turn(a.id, '2026-11-15T09:00:00.000Z', 0.25, { engine: 'claude', model: 'opus' });

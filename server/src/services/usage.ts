@@ -10,7 +10,7 @@ import {
   type UsageReport,
 } from '@leafbot/shared';
 import { z } from 'zod';
-import { and, asc, desc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Ctx } from '../context';
 import { schema } from '../db';
@@ -152,6 +152,81 @@ export class UsageService {
         status: r.status === 'paused' ? ('waiting' as const) : r.status,
         startedAt: r.startedAt.toISOString(),
       })),
+    };
+  }
+
+  /**
+   * What the bots did for one person over the last seven calendar days (today included), counted
+   * from stored records and only those of this person, whatever their role.
+   */
+  async week(userId: string): Promise<NonNullable<TodayReport['week']>> {
+    const { timezone } = await this.settings.all();
+    const since = zonedTime(lastDays(this.clock(), 7, timezone)[0]!, '00:00', timezone);
+    const { db } = this.ctx;
+    const n = (e: SQL) => sql<number>`count(*) filter (where ${e})::int`;
+    const [turns] = await db
+      .select({
+        answered: n(sql`${schema.turns.source} = 'user' and ${schema.turns.status} = 'done'`),
+        costUsd: sql<number>`coalesce(sum(${schema.turns.costUsd}), 0)::float8`,
+      })
+      .from(schema.turns)
+      .where(
+        and(
+          eq(schema.turns.userId, userId),
+          gte(schema.turns.createdAt, since),
+          isNotNull(schema.turns.finishedAt),
+          gte(schema.turns.finishedAt, since),
+        ),
+      );
+    const [runs] = await db
+      .select({
+        done: n(sql`${schema.routineRuns.status} = 'done'`),
+        failed: n(sql`${schema.routineRuns.status} = 'error'`),
+      })
+      .from(schema.routineRuns)
+      .innerJoin(schema.routines, eq(schema.routines.id, schema.routineRuns.routineId))
+      .where(and(eq(schema.routines.createdByUserId, userId), gte(schema.routineRuns.startedAt, since)));
+    // A mail draft's card is a message in the person's own conversation; one the bot wrote again
+    // is folded (`replaced`) and counts once, as the draft it now is.
+    const draft = sql`${schema.messages.props}->'mailDraft'`;
+    const [mail] = await db
+      .select({
+        sent: n(sql`${draft}->>'sentAt' is not null`),
+        waiting: n(sql`${draft}->>'sentAt' is null and ${draft}->>'replaced' is distinct from 'true'`),
+      })
+      .from(schema.messages)
+      .innerJoin(schema.threads, eq(schema.threads.id, schema.messages.threadId))
+      .where(
+        and(
+          eq(schema.threads.userId, userId),
+          gte(schema.messages.createdAt, since),
+          sql`${draft} is not null`,
+        ),
+      );
+    const [cards] = await db
+      .select({ answered: n(sql`true`) })
+      .from(schema.approvals)
+      .where(and(eq(schema.approvals.decidedByUserId, userId), gte(schema.approvals.decidedAt, since)));
+    const [meetings] = await db
+      .select({ saved: n(sql`true`) })
+      .from(schema.meetings)
+      .innerJoin(schema.threads, eq(schema.threads.id, schema.meetings.roomId))
+      .where(
+        and(
+          eq(schema.threads.userId, userId),
+          eq(schema.meetings.status, 'saved'),
+          gte(schema.meetings.updatedAt, since),
+        ),
+      );
+    return {
+      turns: turns?.answered ?? 0,
+      routinesDone: runs?.done ?? 0,
+      routinesFailed: runs?.failed ?? 0,
+      mailsSent: mail?.sent ?? 0,
+      mailDrafts: mail?.waiting ?? 0,
+      cardsAnswered: cards?.answered ?? 0,
+      minutesSaved: meetings?.saved ?? 0,
+      costUsd: turns?.costUsd ?? 0,
     };
   }
 

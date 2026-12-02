@@ -5755,6 +5755,18 @@ Never: change, publish or delete a page without the person's yes for that change
     other: '{count} routines with a problem',
   },
   'today.routineHealthOpen': 'Look',
+  'today.week': 'The last 7 days',
+  'today.weekTurns': {
+    one: '{count} conversation the bots answered',
+    other: '{count} conversations the bots answered',
+  },
+  'today.weekRoutinesDone': { one: '{count} routine run done', other: '{count} routine runs done' },
+  'today.weekRoutinesFailed': { one: '{count} routine run failed', other: '{count} routine runs failed' },
+  'today.weekMailsSent': { one: '{count} mail sent', other: '{count} mails sent' },
+  'today.weekMailDrafts': { one: '{count} mail draft written', other: '{count} mail drafts written' },
+  'today.weekCards': { one: '{count} card answered', other: '{count} cards answered' },
+  'today.weekMinutes': { one: '{count} meeting minutes saved', other: '{count} meeting minutes saved' },
+  'today.weekCost': '{cost} spent',
   'today.pendingSkills': {
     one: '{count} suggested skill change waiting for you',
     other: '{count} suggested skill changes waiting for you',
