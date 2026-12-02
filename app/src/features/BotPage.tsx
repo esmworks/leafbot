@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Link2, Printer } from 'lucide-react';
+import { Download, Link2, Printer, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
+import { FindInView } from '@/components/FindInView';
 import { ServerFrame } from '@/components/ServerFrame';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -11,6 +12,8 @@ import { copyText } from '@/lib/clipboard';
 import { useInfo } from '@/lib/queries';
 import { publicOrigin, useTransport } from '@/lib/transport';
 import { usePageBridge, useAppTheme } from './PageBridge';
+import { usePageFind } from './pageFind';
+import { usePageVersion } from './pageVersion';
 import { SaveAsApp } from './PageApps';
 import { isLoopback } from '@/lib/loopback';
 
@@ -43,11 +46,37 @@ export function BotPage({
   const theme = useAppTheme();
   // The page's own data, the bot's tables and connected apps, through `window.leafbot`.
   const onRequest = usePageBridge({ kind: 'page', botId, path }, title || name);
+  const find = usePageFind();
+  const { track, stale, reload, reloads } = usePageVersion(botId, path);
   const link = 'flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground';
   return (
-    <div className="w-full max-w-(--bubble-width) space-y-2">
+    <div
+      ref={track}
+      data-find-scope
+      onKeyDown={find.onKeyDown}
+      className="w-full max-w-(--bubble-width) space-y-2"
+    >
       <div className="flex items-center gap-3 px-1 text-sm">
         <span className="min-w-0 flex-1 truncate font-medium">{title || name}</span>
+        {stale && (
+          <button
+            type="button"
+            onClick={reload}
+            className="flex shrink-0 items-center gap-1 rounded-full bg-primary px-2.5 py-0.5 text-xs font-medium text-primary-foreground"
+            title={t('page.newVersionHint')}
+          >
+            <RefreshCw className="size-3" /> {t('page.newVersion')}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => find.setOpen(true)}
+          className={link}
+          title={t('page.find')}
+          aria-label={t('page.find')}
+        >
+          <Search className="size-3.5" />
+        </button>
         <SaveAsApp botId={botId} path={path} name={title || name} threadId={threadId} />
         <SharePage botId={botId} path={path} name={title || name} />
         {!tunnel && (
@@ -65,18 +94,30 @@ export function BotPage({
           <Download className="size-3.5" /> {name}
         </a>
       </div>
-      <ServerFrame
-        title={title || name}
-        path={api.pageUrl(botId, path, height, theme)}
-        initialHeight={height ?? 360}
-        onRequest={onRequest}
-        className="w-full rounded-2xl border bg-card"
-        elsewhere={
-          <p className="rounded-2xl border bg-card px-4 py-3 text-sm text-muted-foreground">
-            {t('bots.pageElsewhere')}
-          </p>
-        }
-      />
+      <div className="relative">
+        <ServerFrame
+          key={reloads}
+          title={title || name}
+          path={api.pageUrl(botId, path, height, theme)}
+          initialHeight={height ?? 360}
+          onRequest={onRequest}
+          onNotify={find.onNotify}
+          postRef={find.postRef}
+          className="w-full rounded-2xl border bg-card"
+          elsewhere={
+            <p className="rounded-2xl border bg-card px-4 py-3 text-sm text-muted-foreground">
+              {t('bots.pageElsewhere')}
+            </p>
+          }
+        />
+        {find.open && (
+          <FindInView
+            finder={find.finder}
+            onClose={() => find.setOpen(false)}
+            className="absolute top-2 end-3"
+          />
+        )}
+      </div>
     </div>
   );
 }

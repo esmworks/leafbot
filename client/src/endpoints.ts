@@ -903,6 +903,11 @@ export function endpoints(send: Transport, base = '') {
     routineReplayable: (id: string) => http.get<ReplayableRun[]>(`/api/routines/${id}/replayable`),
 
     library: (botId: string) => http.get<LibraryFile[]>(`/api/bots/${botId}/library`),
+    /** When a file of the bot last changed. */
+    fileStat: (botId: string, path: string) =>
+      http.get<{ modifiedAt: string; size: number }>(
+        `/api/bots/${botId}/library/stat?path=${encodeURIComponent(path)}`,
+      ),
     /** Pins a library file to the top of the list for the person asking, or takes it off again. */
     pinLibraryFile: (botId: string, path: string, pinned: boolean) =>
       http.put<{ ok: true }>(`/api/bots/${botId}/library/pin`, { path, pinned }),

@@ -60,6 +60,20 @@ describe('the library listing', () => {
     expect((await files(bot.id)).map((f) => f.name)).toEqual(['yeni.txt', 'eski.txt']);
   });
 
+  it('tells when a file last changed, so a page on screen can offer its new version', async () => {
+    const bot = await t.bot();
+    const dir = join(t.dataDir, 'workspaces', 'bots', bot.id, 'files');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'pano.html'), '<p>bir</p>');
+    const url = `/api/bots/${bot.id}/library/stat?path=${encodeURIComponent(`bots/${bot.id}/files/pano.html`)}`;
+    const first = (await t.api<{ modifiedAt: string; size: number }>('GET', url)).body;
+    expect(first.size).toBe(10);
+    writeFileSync(join(dir, 'pano.html'), '<p>iki iki</p>');
+    const next = (await t.api<{ modifiedAt: string; size: number }>('GET', url)).body;
+    expect(next.size).toBe(14);
+    expect((await t.api('GET', `/api/bots/${bot.id}/library/stat?path=bots/x/none.html`)).status).toBe(404);
+  });
+
   it('refuses to pin a path that is not a file of the bot', async () => {
     const bot = await t.bot();
     const r = await t.api('PUT', `/api/bots/${bot.id}/library/pin`, {

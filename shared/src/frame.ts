@@ -52,6 +52,18 @@ function sizeReporter(fallback: number): string {
 }
 
 /**
+ * Finds words in the page for the app's find bar, which cannot reach into the sandboxed frame. The
+ * app sends `leafbot/find` ({ query, step }: 0 starts a new search, 1 and -1 move to the next and
+ * the previous match) and gets `leafbot/find-result` ({ count, index }) back; an empty query clears
+ * the marks. ⌘F / Ctrl+F pressed inside the page is passed up as `leafbot/find-open`, as the frame
+ * keeps the key from the app. Only the app's own window is answered.
+ */
+export const FRAME_FIND = 'leafbot/find';
+export const FRAME_FIND_RESULT = 'leafbot/find-result';
+export const FRAME_FIND_OPEN = 'leafbot/find-open';
+const FINDER = `<style>::highlight(lf-find){background:rgba(250,204,21,.55);color:inherit}::highlight(lf-cur){background:rgba(249,115,22,.7);color:inherit}</style><script>(()=>{let hits=[],at=-1,last='';const H=window.CSS&&CSS.highlights&&typeof Highlight!=='undefined'?CSS.highlights:null;const send=(m,p)=>parent.postMessage({jsonrpc:'2.0',method:m,params:p},'*');const clear=()=>{hits=[];at=-1;last='';if(H){H.delete('lf-find');H.delete('lf-cur')}const s=getSelection();if(s)s.removeAllRanges()};const collect=q=>{const out=[];const w=document.createTreeWalker(document.body||document.documentElement,NodeFilter.SHOW_TEXT,{acceptNode:n=>{const t=n.parentElement&&n.parentElement.tagName;return t==='SCRIPT'||t==='STYLE'||t==='NOSCRIPT'?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT}});const needle=q.toLowerCase();for(let n=w.nextNode();n;n=w.nextNode()){const raw=n.nodeValue||'';const low=raw.toLowerCase();if(low.length!==raw.length)continue;for(let i=low.indexOf(needle);i>=0;i=low.indexOf(needle,i+needle.length)){const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+needle.length);out.push(r)}}return out};const show=()=>{const r=hits[at];if(!r)return;if(H){H.set('lf-find',new Highlight(...hits));H.set('lf-cur',new Highlight(r))}else{const s=getSelection();s.removeAllRanges();s.addRange(r)}const el=r.startContainer.parentElement;if(el&&el.scrollIntoView)el.scrollIntoView({block:'center',inline:'nearest'})};addEventListener('message',e=>{if(e.source!==parent)return;const m=e.data;if(!m||m.method!=='${FRAME_FIND}')return;const p=m.params||{};const q=typeof p.query==='string'?p.query.trim():'';if(!q){clear();return send('${FRAME_FIND_RESULT}',{count:0,index:-1})}if(q!==last||p.step===0){hits=collect(q);last=q;at=hits.length?0:-1}else if(hits.length){at=(at+(p.step<0?-1:1)+hits.length)%hits.length}show();send('${FRAME_FIND_RESULT}',{count:hits.length,index:at})});addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='f'){e.preventDefault();send('${FRAME_FIND_OPEN}',{})}})})()</script>`;
+
+/**
  * The frame's whole policy as a response header: sandboxed, framed only by the app itself.
  * `print` lets the page open the print dialog, which a sandbox refuses without allow-modals.
  */
@@ -95,5 +107,5 @@ export function frameDocument(
     opts.title && !/<title[\s>]/i.test(body)
       ? `<title>${opts.title.replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'))}</title>`
       : '';
-  return `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="${policy}">${title}${opts.reportSize ? sizeReporter(opts.fallbackHeight ?? 520) : ''}${opts.print ? PRINTER : ''}${body}`;
+  return `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="${policy}">${title}${opts.reportSize ? sizeReporter(opts.fallbackHeight ?? 520) + FINDER : ''}${opts.print ? PRINTER : ''}${body}`;
 }

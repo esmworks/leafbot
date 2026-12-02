@@ -788,6 +788,9 @@ export const en: Catalog<MessageKey> = {
   'page.shareLocalOnly':
     'This address only works on this computer. For others to open the link, run the server where they can reach it and set LEAFBOT_PUBLIC_URL.',
   'page.pdf': 'PDF',
+  'page.find': 'Find in page',
+  'page.newVersion': 'New version',
+  'page.newVersionHint': 'The bot changed this page. Load the new version.',
   'page.printHint': 'Opens the page with the print dialog; choose Save as PDF there',
   'pageApp.save': 'Save as app',
   'pageApp.saveHint': 'Keeps this page among your apps, to open on its own without the chat',

@@ -3682,6 +3682,12 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       (a, b) => Number(b.pinned) - Number(a.pinned) || b.modifiedAt.localeCompare(a.modifiedAt),
     );
   });
+  // When a file last changed, for a page open on screen to tell that the bot has made a new version.
+  app.get('/api/bots/:id/library/stat', async (req) => {
+    const { path } = z.object({ path: z.string().min(1) }).parse(req.query);
+    const { st } = await libraryFile(IdParams.parse(req.params).id, path, me(req));
+    return { modifiedAt: st.mtime.toISOString(), size: st.size };
+  });
   app.put('/api/bots/:id/library/pin', async (req) => {
     const botId = IdParams.parse(req.params).id;
     const { path, pinned } = LibraryPin.parse(req.body);

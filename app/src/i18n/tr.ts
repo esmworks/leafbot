@@ -754,6 +754,9 @@ export const tr = {
   'page.shareLocalOnly':
     'Bu adres yalnızca bu bilgisayarda çalışır. Başkalarının açabilmesi için sunucuyu onların ulaşabileceği bir yerde çalıştır ve LEAFBOT_PUBLIC_URL ayarını gir.',
   'page.pdf': 'PDF',
+  'page.find': 'Sayfada ara',
+  'page.newVersion': 'Yeni sürüm',
+  'page.newVersionHint': 'Bot bu sayfayı değiştirdi. Yeni sürümü yükle.',
   'page.printHint': 'Sayfayı yazdırma penceresiyle açar; orada PDF olarak kaydet’i seç',
   'pageApp.save': 'Uygulama olarak kaydet',
   'pageApp.saveHint': 'Bu sayfayı uygulamalarının arasında tutar; sohbeti açmadan kendi başına açılır',

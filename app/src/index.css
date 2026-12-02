@@ -548,6 +548,16 @@
   color: inherit;
 }
 
+/* The words the find bar of a file in view found; the one it is on is stronger. */
+::highlight(page-find) {
+  background-color: color-mix(in oklab, #facc15 55%, transparent);
+  color: inherit;
+}
+::highlight(page-find-current) {
+  background-color: color-mix(in oklab, #f97316 70%, transparent);
+  color: inherit;
+}
+
 .message-found {
   border-radius: 1.5rem;
   animation: message-found 2s ease-out;

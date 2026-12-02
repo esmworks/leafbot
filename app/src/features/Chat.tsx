@@ -1131,6 +1131,8 @@ function Conversation({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+        // A page or a file in view has its own find bar.
+        if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [data-find-scope]')) return;
         e.preventDefault();
         useUi.getState().setFindOpen(true);
       }

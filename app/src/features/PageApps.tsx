@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { FindInView } from '@/components/FindInView';
 import { ServerFrame } from '@/components/ServerFrame';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -32,6 +33,7 @@ import { useBots } from '@/lib/queries';
 import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { PageCallQuestion, useAppTheme, usePageBridge } from './PageBridge';
+import { usePageFind } from './pageFind';
 
 /*
  * Pages a bot made, saved as apps: they open on their own, from the apps page or, in the desktop
@@ -455,16 +457,28 @@ export function PageAppView({
 function AppFrame({ id, name, elsewhere }: { id: string; name: string; elsewhere: ReactNode }) {
   const theme = useAppTheme();
   const onRequest = usePageBridge({ kind: 'app', id }, name);
+  const find = usePageFind();
   return (
-    <ServerFrame
-      key={`${id}:${theme}`}
-      title={name}
-      path={api.pageAppUrl(id, theme)}
-      elsewhere={elsewhere}
-      onRequest={onRequest}
-      fill
-      className="min-h-0 w-full flex-1 border-0 border-t bg-background"
-    />
+    <div data-find-scope onKeyDown={find.onKeyDown} className="relative flex min-h-0 w-full flex-1 flex-col">
+      <ServerFrame
+        key={`${id}:${theme}`}
+        title={name}
+        path={api.pageAppUrl(id, theme)}
+        elsewhere={elsewhere}
+        onRequest={onRequest}
+        onNotify={find.onNotify}
+        postRef={find.postRef}
+        fill
+        className="min-h-0 w-full flex-1 border-0 border-t bg-background"
+      />
+      {find.open && (
+        <FindInView
+          finder={find.finder}
+          onClose={() => find.setOpen(false)}
+          className="absolute top-3 end-3"
+        />
+      )}
+    </div>
   );
 }
 

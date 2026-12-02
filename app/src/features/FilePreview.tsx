@@ -14,12 +14,15 @@ import {
   WrapText,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { Markdown } from '@/components/Markdown';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { FindInView } from '@/components/FindInView';
 import { useLocale, useT } from '@/i18n';
+import { domFinder } from '@/lib/domFind';
+import { isFindKey } from './pageFind';
 import { api } from '@/lib/api';
 import { useFormat } from '@/lib/format';
 import { copyText } from '@/lib/clipboard';
@@ -94,12 +97,31 @@ export function FilePreview() {
 
 function PreviewBody({ file }: { file: PreviewFile }) {
   const t = useT();
+  // An HTML page opens drawn; its source is a click away, and what the find bar searches.
+  const [source, setSource] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const [boxEl, setBoxEl] = useState<HTMLDivElement | null>(null);
+  const finder = useMemo(() => domFinder({ current: boxEl }), [boxEl]);
   const { fileSize } = useFormat();
   const kind = previewKind(file.name);
   const download = api.fileUrl(file.botId, file.path);
   const inline = api.fileUrl(file.botId, file.path, { inline: true });
   // On the web app a PDF would open in the website's origin; there it is only downloaded.
   const tunnel = useTransport((s) => s.tunnel);
+  // ⌘F / Ctrl+F finds in the file in view, not in the conversation behind it. A drawn HTML page is in
+  // a frame that runs nothing, so its source is what is searched.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isFindKey(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (kind === 'html') setSource(true);
+      setFinding(true);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [kind]);
+  const finds = kind !== 'image' && kind !== 'audio' && kind !== 'video' && kind !== 'pdf' && kind !== null;
   return (
     <>
       <div className="flex items-center gap-3 pe-8">
@@ -146,7 +168,13 @@ function PreviewBody({ file }: { file: PreviewFile }) {
           </a>
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-hidden rounded-2xl border bg-secondary/40">
+      <div
+        ref={setBoxEl}
+        className="relative min-h-0 flex-1 overflow-hidden rounded-2xl border bg-secondary/40"
+      >
+        {finding && finds && (
+          <FindInView finder={finder} onClose={() => setFinding(false)} className="absolute top-2 start-3" />
+        )}
         {kind === 'image' ? (
           <ZoomableImage src={inline} alt={file.name} />
         ) : kind === 'audio' ? (
@@ -176,7 +204,13 @@ function PreviewBody({ file }: { file: PreviewFile }) {
         ) : kind === 'workbook' ? (
           <WorkbookPreview file={file} />
         ) : kind ? (
-          <TextPreview file={file} markdown={kind === 'markdown'} html={kind === 'html'} />
+          <TextPreview
+            file={file}
+            markdown={kind === 'markdown'}
+            html={kind === 'html'}
+            source={source}
+            setSource={setSource}
+          />
         ) : (
           <FolderOrNone file={file} />
         )}
@@ -394,10 +428,20 @@ function WorkbookPreview({ file }: { file: PreviewFile }) {
   );
 }
 
-function TextPreview({ file, markdown, html }: { file: PreviewFile; markdown: boolean; html?: boolean }) {
+function TextPreview({
+  file,
+  markdown,
+  html,
+  source,
+  setSource,
+}: {
+  file: PreviewFile;
+  markdown: boolean;
+  html?: boolean;
+  source: boolean;
+  setSource(v: boolean): void;
+}) {
   const t = useT();
-  // An HTML page opens drawn; its source is a click away.
-  const [source, setSource] = useState(false);
   const page = html && !source;
   const wrap = useWrap((s) => s.wrap);
   const setWrap = useWrap((s) => s.setWrap);
