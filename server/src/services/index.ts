@@ -227,7 +227,7 @@ export class Services {
     this.agentTools = new AgentToolService(ctx);
     this.codexAccounts = new CodexAccountService(ctx, this.accounts, {
       run: () => this.agentTools.codexRun(),
-      version: '0.13.0',
+      version: '0.14.0',
     });
     this.acpAgents = new AcpAgentService(ctx, {
       // A turn running on an agent holds its program's files, so its bots' turns say when it is busy.

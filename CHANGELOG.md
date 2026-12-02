@@ -3,10 +3,32 @@
 All notable changes to Leaf Bot (called Yumak Bot before 0.7.0) are listed here. Versions follow [Semantic Versioning](https://semver.org/). While the
 version is 0.x, a minor release may change the data format or the API; the server migrates its database on start.
 
-## Unreleased
+## 0.14.0 — 2026-12-02
+
+### Added
+
+- The desktop app shows the pages and saved apps a bot made also on a server on another computer, when that server has
+  a public HTTPS address (`LEAFBOT_PUBLIC_URL`). The app loads each from that address with a key it asks for through
+  the account's tunnel, good for that one load, for a minute and for the person who asked; nothing becomes public, and
+  the page is still served sandboxed so that only the desktop app may show it. A server with no public address, and
+  the website, keep showing the note that the page opens at the server's own address.
+- "Add a server" in the desktop app opens a dialog over what the window shows instead of moving the window. It asks
+  whether the bots run on this computer, which turns its server on, or on another machine, for which it shows a
+  one-time install command and offers to open the new server once it joins.
+- Each Codex bot can run on a ChatGPT plan chosen for it. A plan is an account of its own, signed in by a code entered
+  on OpenAI's page from any device and kept in the data folder; a bot runs on its own plan, else on the default, else
+  on the server's own login. Only those who look after the server choose plans.
+- On a server for others, Codex bots run inside the same OS sandbox as API-key bots' commands, each from a folder of
+  its own, when the server's owner sets `LEAFBOT_CODEX_ON_SERVER=1` (also passed through the Docker setup). A turn
+  refuses to start while the sandbox does not work.
 
 ### Changed
 
+- A ChatGPT plan runs only through the Codex engine; the OpenAI provider takes an API key alone, so a bot's model shows
+  which one it is billed on. Plan sign-ins kept from before are listed under Providers to be removed, and a bot that
+  chose one is stopped with a word of why instead of being billed on a saved key.
+- A bot knows that a page it shows can be saved among the person's apps with "Save as app", and no longer says the
+  Apps screen holds only connected services.
 - Deleting old conversations leaves those of a Slack, Teams or Discord thread alone. The thread there goes on, and with
   its conversation deleted the bot lost what had been said and answered there again only when mentioned.
 - "Open in new window" is offered only where it opens: in a browser, and in the desktop app on this computer's own
@@ -14,6 +36,10 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Fixed
 
+- A server that ran for some hours without a restart stopped taking new connections through the account: the phone,
+  the desktop app and the website said it was busy. A connection that ended never freed its place, so after 32 every
+  new one was turned away. It now frees its place, and the server says in its log when it turns one away because all
+  places are taken.
 - In the phone app a table's cells now show their bold, code and links, as other text does, instead of asterisks and
   backticks. Each row reads as a short block, its first cell as the title and every other cell under its column's
   name, and a cell holding only a dash is left out instead of showing as "· — ·".
