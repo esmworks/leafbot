@@ -147,6 +147,21 @@ const tr = {
   'error.teachNoBrowser': 'Bu sunucuda botların tarayıcısı yok',
   'error.notTaught': 'Bu beceri tarayıcıda gösterilerek öğretilmedi; yeniden oynatılacak adımı yok',
   'error.botPaused': '{bot} duraklatılmış; önce sürdür',
+  'error.teachSourceType':
+    'Bu dosya türü okunamıyor: bir metin belgesi (md, txt, html) ya da bir kayıt (mp4, mov, webm, m4a, mp3, wav) gönderin',
+  'error.teachSourceEmpty': 'Dosyadan okunacak bir şey çıkmadı',
+  'error.teachSourceVideo':
+    'Bu sunucu videonun sesini ayıramıyor: sesi ayrı bir dosya olarak gönderin ya da videoyu kabul eden bir ses-yazı servisi ayarlayın',
+  'error.teachSourceNoSound': 'Dosyadan ses çıkarılamadı: kayıtta ses olduğundan emin olun',
+  'error.teachDraftNoModel':
+    'Bu bot belgeden beceri taslağı yazamıyor: modeli doğrudan yanıt vermeyi desteklemiyor',
+  'error.teachDraftLimit': 'Botun harcama sınırına ulaşıldı; taslak yazılamadı',
+  'error.teachDraftFailed': 'Taslak yazılamadı: biraz sonra yeniden deneyin',
+  'error.teachDraftNothing': 'Bir belge ya da kayıt ekleyin, ya da görevin ne sağladığını yazın',
+  'teach.ability.files': 'kendi klasöründeki dosyaları okuma ve yazma',
+  'teach.ability.web': 'web araması, sayfa okuma ve kendi tarayıcısı',
+  'teach.ability.memory': 'hafıza',
+  'teach.ability.computer': 'kişinin kendi bilgisayarı (ekran, fare, klavye)',
   'error.teachNothing': 'Kaydedilen bir adım yok: kontrol sende iken tarayıcıda işi göster',
   'error.teachNothingComputer': 'Kaydedilen bir adım yok: kayıt açıkken bilgisayarında işi göster',
   'error.teachNoComputer':
@@ -4498,6 +4513,22 @@ const en: Catalog<ServerKey> = {
   'error.teachNoBrowser': 'Bots have no browser on this server',
   'error.notTaught': 'This skill was not taught by showing it in the browser; it has no steps to replay',
   'error.botPaused': '{bot} is paused; resume it first',
+  'error.teachSourceType':
+    'This kind of file cannot be read: send a text document (md, txt, html) or a recording (mp4, mov, webm, m4a, mp3, wav)',
+  'error.teachSourceEmpty': 'Nothing could be read from the file',
+  'error.teachSourceVideo':
+    'This server cannot take the sound out of a video: send the sound as an audio file, or set up speech to text that accepts video',
+  'error.teachSourceNoSound':
+    'The sound could not be taken out of the file: check that the recording has sound',
+  'error.teachDraftNoModel':
+    'This bot cannot draft a skill from a document: its model does not answer directly',
+  'error.teachDraftLimit': "The bot's spending limit is reached; the draft was not written",
+  'error.teachDraftFailed': 'The draft could not be written: try again in a moment',
+  'error.teachDraftNothing': 'Add a document or a recording, or write what the task achieves',
+  'teach.ability.files': 'reading and writing files in its own folder',
+  'teach.ability.web': 'web search, reading pages and its own browser',
+  'teach.ability.memory': 'memory',
+  'teach.ability.computer': "the person's own computer (screen, mouse, keyboard)",
   'error.teachNothing': 'No steps were recorded: show the task in the browser while you have control',
   'error.teachNothingComputer': 'No steps were recorded: show the task on your computer while recording',
   'error.teachNoComputer':

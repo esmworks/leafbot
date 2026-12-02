@@ -15,6 +15,7 @@ import { CODEX } from './services/codex-accounts';
 import { noteAddress, type MemoryReach } from './services/memory';
 import type { SkillReach } from './services/skills';
 import { MAX_AUDIO_BYTES, type TranscribeService } from './services/transcribe';
+import { TeachSources } from './services/teach-sources';
 import { MAX_EMAIL_BYTES } from './services/email';
 import { MESSAGE_PAGE } from './services/threads';
 import { Readable } from 'node:stream';
@@ -102,6 +103,7 @@ import {
   SendMessage,
   SkillBot,
   SkillCreate,
+  TeachDraftRequest,
   SkillUpdate,
   DiscordConnect,
   DiscordUpdate,
@@ -1552,6 +1554,25 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       // the bot's browser, which is what a replay drives.
       taught: onComputer ? [] : steps,
     };
+  });
+  // The other way to teach: a written procedure or a narrated recording. Each file is read on its
+  // own (a document as text, a recording as its narration), then one call drafts the skill.
+  app.post('/api/bots/:id/teach/source', async (req) => {
+    const id = IdParams.parse(req.params).id;
+    await s.access.requireBot(me(req), id, 'edit');
+    const { name } = z.object({ name: z.string().min(1).max(300) }).parse(req.query);
+    if (!(req.body instanceof Readable)) throw new HttpError(415, 'error.uploadType');
+    const locale = pickLocale(req.headers['accept-language'], await s.settings.locale());
+    return new TeachSources(d.transcribe, d.config.ffmpegPath).read(name, req.body, locale);
+  });
+  app.post('/api/bots/:id/teach/draft', async (req) => {
+    const bot = await s.bots.get(IdParams.parse(req.params).id);
+    const viewer = me(req);
+    await s.access.requireBot(viewer, bot.id, 'edit');
+    const input = TeachDraftRequest.parse(req.body ?? {});
+    if (!input.sources.length && !input.notes) throw new HttpError(400, 'error.teachDraftNothing');
+    const locale = pickLocale(req.headers['accept-language'], await s.settings.locale());
+    return s.teachDraft.draft(bot, viewer.userId, input, locale);
   });
   // Does a taught skill again in the bot's browser without the model; the answer says where it
   // stopped, if it did, so the person can hand the rest to the bot.

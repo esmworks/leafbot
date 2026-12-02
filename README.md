@@ -149,7 +149,9 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   mouse and keyboard for work in apps that only run there; it asks on a card before its first step in each piece of
   work. On macOS and Windows you can also teach a bot a task by doing it once in any app: the steps are written down
   with the app and window they happened in, never what goes into a password field, and come back as a skill to look
-  over (macOS asks for Input Monitoring for this). A bot lists a window's buttons and fields and presses or fills
+  over (macOS asks for Input Monitoring for this). A task can also be taught from a written procedure (md, txt, html)
+  or a narrated recording (audio, or video where the server has ffmpeg or speech to text that takes it): the bot drafts
+  the skill and says which steps it cannot do with what is connected. A bot lists a window's buttons and fields and presses or fills
   them by name through the system's accessibility interface, which leaves your pointer alone and never fills a
   password field; it clicks points in a picture only in canvases, games and maps. A small pointer marked with the
   bot's initial glides to where its step lands (macOS and Windows 10 2004 or later) and stays out of the bot's own

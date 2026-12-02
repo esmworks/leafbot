@@ -30,7 +30,7 @@ import {
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, List, Pencil, Terminal, Webhook as WebhookIcon, Workflow } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useWatch, type UseFormRegisterReturn, type UseFormReturn } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -435,9 +435,12 @@ export function RoutinePage({
   botId,
   routine,
   showRuns = false,
+  prefill,
 }: {
   botId: string;
   routine?: Routine;
+  /** A new routine starts with this name and instruction. */
+  prefill?: { name: string; prompt: string };
   /** Scrolls to the latest runs, for a routine opened to see why a run failed. */
   showRuns?: boolean;
 }) {
@@ -451,7 +454,8 @@ export function RoutinePage({
   const [templateHint, setTemplateHint] = useState<'routine.template.urgent.ownAddress' | null>(null);
   const claude = bots.find((b) => b.id === botId)?.engine !== 'pi';
   const { data: claudeModels = [] } = useClaudeModels(claude);
-  const form = useForm<Form>({ resolver: zodResolver(Form), values: fromRoutine(routine) });
+  const start = useMemo(() => ({ ...fromRoutine(routine), ...(!routine && prefill) }), [routine, prefill]);
+  const form = useForm<Form>({ resolver: zodResolver(Form), values: start });
   const values = useWatch({ control: form.control }) as Form;
   // The steps as a list or drawn as a flow; both edit the same steps.
   const [view, setView] = useState<'list' | 'flow'>('flow');

@@ -2739,6 +2739,7 @@ export const UsageReport = z.object({
           'nextMessage',
           'routineCondition',
           'evaluation',
+          'teachDraft',
         ]),
         calls: z.number().int(),
         costUsd: z.number(),
@@ -3020,6 +3021,41 @@ export const TeachStatus = z.object({
   lost: z.boolean().optional(),
 });
 export type TeachStatus = z.infer<typeof TeachStatus>;
+
+/**
+ * A skill drafted from a written procedure, a recording's narration and notes: the sources as text
+ * (each already read by the server), and what the task achieves in the person's words.
+ */
+export const TeachDraftRequest = z.object({
+  sources: z
+    .array(z.object({ name: z.string().trim().min(1).max(300), text: z.string().min(1).max(60_000) }))
+    .max(10)
+    .default([]),
+  notes: z.string().trim().max(4000).default(''),
+});
+export type TeachDraftRequest = z.infer<typeof TeachDraftRequest>;
+
+/** A file read for a draft: a document as text, or a recording as its narration. */
+export const TeachSource = z.object({
+  name: z.string(),
+  kind: z.enum(['document', 'recording']),
+  text: z.string(),
+  /** Only the start was kept: the file was longer than the model reads. */
+  cut: z.boolean(),
+});
+export type TeachSource = z.infer<typeof TeachSource>;
+
+/** A step of the procedure the bot cannot do with what it has, and what to connect so it can. */
+export const TeachBlocker = z.object({ step: z.string(), problem: z.string(), connect: z.string() });
+export type TeachBlocker = z.infer<typeof TeachBlocker>;
+
+export const TeachDraft = z.object({
+  name: z.string(),
+  description: z.string(),
+  body: z.string(),
+  blockers: z.array(TeachBlocker),
+});
+export type TeachDraft = z.infer<typeof TeachDraft>;
 
 /** How a replay of taught steps went: how far it got, and the step that did not fit if it stopped. */
 export const ReplayResult = z.object({

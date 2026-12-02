@@ -28,6 +28,9 @@ import type {
   DoctorReport,
   ReplayResult,
   TaughtStep,
+  TeachDraft,
+  TeachDraftRequest,
+  TeachSource,
   TeachStatus,
   TeachWhere,
   PermissionSuggestions,
@@ -985,6 +988,11 @@ export function endpoints(send: Transport, base = '') {
           goal,
         },
       ),
+    /** One file read for a draft: a document as text, a recording as its narration. */
+    readTeachSource: (botId: string, file: File) =>
+      http.post<TeachSource>(`/api/bots/${botId}/teach/source?name=${encodeURIComponent(file.name)}`, file),
+    draftSkill: (botId: string, body: TeachDraftRequest) =>
+      http.post<TeachDraft>(`/api/bots/${botId}/teach/draft`, body),
     contentEncryption: () =>
       http.get<{ on: boolean; pending: number; unreadable: number; converting: boolean }>(
         '/api/content-encryption',

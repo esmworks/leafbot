@@ -2778,6 +2778,7 @@ export const BACKGROUND_CALLS = [
   'nextMessage',
   'routineCondition',
   'evaluation',
+  'teachDraft',
 ] as const;
 
 /**

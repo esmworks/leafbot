@@ -389,6 +389,7 @@ function Workspace() {
                 botId={routine.botId}
                 routine={routine.routine}
                 showRuns={routine.showRuns}
+                prefill={routine.prefill}
               />
             ) : room ? (
               <RoomView key={room.id} room={room} />

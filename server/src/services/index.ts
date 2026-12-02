@@ -42,6 +42,7 @@ import { DashboardService } from './dashboards';
 import { ContentSealService } from './content-seal';
 import { DoctorService } from './doctor';
 import { ReviewerService } from './reviewer';
+import { TeachDraftService } from './teach-draft';
 import { TitleService } from './titles';
 import { LinkPreviews } from './link-preview';
 import { OfferService } from './offers';
@@ -187,6 +188,7 @@ export class Services {
   readonly contentSeal: ContentSealService;
   readonly doctor: DoctorService;
   readonly titles: TitleService;
+  readonly teachDraft: TeachDraftService;
   readonly reviewer: ReviewerService;
   readonly offers: OfferService;
   readonly nextMessage: NextMessageService;
@@ -321,6 +323,7 @@ export class Services {
     this.evaluations = new EvaluationService(ctx, this, engineFor, clock);
     this.memoryFlags = new MemoryFlagService(ctx, this, clock);
     this.titles = new TitleService(ctx, this, engineFor);
+    this.teachDraft = new TeachDraftService(ctx, this, engineFor);
     this.reviewer = new ReviewerService(ctx, this, engineFor);
     this.turns.onFinished((t, o) => this.titles.onTurnFinished(t, o));
     this.offers = new OfferService(ctx, this);
