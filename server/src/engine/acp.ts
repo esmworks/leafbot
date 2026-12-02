@@ -140,6 +140,11 @@ export interface AcpEngineOptions {
   added?(id: string): Promise<AddedCommand | null>;
   /** The variables the tool starts with; the server's own secrets are left out. */
   env?: NodeJS.ProcessEnv;
+  /**
+   * Variables of the bot's own for an agent: for Codex, the folder of the plan the bot runs on. No
+   * bot (listing models) gets the server's own.
+   */
+  botEnv?(agent: string, botId: string | null): Promise<Record<string, string>>;
   /** How long a stopped agent has before it is ended; `CANCEL_GRACE_MS` unless a test says. */
   cancelGraceMs?: number;
   /** How long an agent has to open its session; `START_TIMEOUT_MS` unless a test says. */
@@ -198,6 +203,12 @@ export function agentEnv(env: NodeJS.ProcessEnv, agent?: string): NodeJS.Process
   const out = Object.fromEntries(Object.entries(env).filter(([k]) => !PRIVATE_ENV.test(k)));
   if (agent && OPENCODE_ID.test(agent))
     out.OPENCODE_CONFIG_CONTENT = openCodeConfig(env.OPENCODE_CONFIG_CONTENT);
+  // Codex is the way to a ChatGPT plan: a key or another address in the environment would move it
+  // to billing by the request without anyone choosing it.
+  if (agent === 'codex') {
+    delete out.OPENAI_API_KEY;
+    delete out.OPENAI_BASE_URL;
+  }
   return out;
 }
 
@@ -574,9 +585,15 @@ export class AcpEngine implements Engine {
     return { agent, added };
   }
 
-  private async startAgent(agent: { id: string }, added: AddedCommand | null, cwd: string) {
+  private async startAgent(
+    agent: { id: string },
+    added: AddedCommand | null,
+    cwd: string,
+    botId: string | null = null,
+  ) {
     if (this.opts.start) return this.opts.start(agent.id, cwd);
     const env = this.opts.env ?? { ...process.env, PATH: await shellPath() };
+    const own = added ? {} : ((await this.opts.botEnv?.(agent.id, botId)) ?? {});
     const quiet = added ? undefined : AGENT_TOOLS[agent.id]?.quiet;
     const adapter = added || this.opts.commands?.[agent.id as AcpAgentId] ? undefined : ADAPTERS[agent.id];
     let command = this.command(agent.id, added);
@@ -589,7 +606,7 @@ export class AcpEngine implements Engine {
     return startProcess(
       command,
       cwd,
-      { ...agentEnv(env, agent.id), ...quiet, ...added?.env },
+      { ...agentEnv(env, agent.id), ...quiet, ...added?.env, ...own },
       adapter && ((io) => adapter(io, this.opts.version)),
     );
   }
@@ -697,7 +714,7 @@ export class AcpEngine implements Engine {
 
     let proc: AcpProcess;
     try {
-      proc = await this.startAgent(agent, added, req.sandbox.cwd);
+      proc = await this.startAgent(agent, added, req.sandbox.cwd, req.botId);
     } catch (err) {
       return fail(t('engine.acpMissing', { agent: agent.name, detail: (err as Error).message }));
     }

@@ -8,6 +8,7 @@ import type { Ctx } from '../context';
 import { schema } from '../db';
 import { HttpError, newId } from '../util';
 import { AiAccountService, type AccountRow } from './ai-accounts';
+import { CODEX } from './codex-accounts';
 import type { VaultService } from './vault';
 
 /**
@@ -103,13 +104,20 @@ export class SubscriptionService {
    * on the provider's key: the person chose a plan, and would be billed for the key unawares.
    */
   async retired(provider: string, accountId: string | null | undefined): Promise<boolean> {
-    if (!accountId || provider === 'claude' || this.flows[provider]) return false;
+    if (!accountId || !this.retires(provider)) return false;
     return (await this.accounts.list(provider)).some((a) => a.id === accountId);
   }
 
-  /** Whether accounts of this provider are still offered: Claude's, and the plans signed in to here. */
+  /**
+   * Whether accounts of this provider are still offered: Claude's, Codex's (ChatGPT plans, signed
+   * in by Codex itself) and the plans signed in to here.
+   */
   offers(provider: string): boolean {
-    return provider === 'claude' || !!this.flows[provider];
+    return provider === 'claude' || provider === CODEX || !!this.flows[provider];
+  }
+
+  private retires(provider: string): boolean {
+    return !this.offers(provider);
   }
 
   private async save(row: AccountRow, credential: OAuthCredential) {

@@ -9,15 +9,16 @@ import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { useAccounts } from '@/lib/queries';
 import { cn } from '@/lib/utils';
-import { PlanSignIn, PLANS } from './ProviderConnect';
+import { CODEX_PLAN, PlanSignIn, PLANS, type Plan } from './ProviderConnect';
 import { Tag } from './SettingsList';
 
 type Method = 'token' | 'apiKey';
 
 /**
- * The accounts saved for one AI (Claude, or a plan such as ChatGPT), each with its name: more than
- * one lets a bot choose which it runs on, work or personal. Shown as a list with rename, make
- * default and remove, and a way to add another. A bot that chooses none runs on the default.
+ * The accounts saved for one AI (Claude, ChatGPT plans for Codex, or a plan such as Copilot), each
+ * with its name: more than one lets a bot choose which it runs on, work or personal. Shown as a
+ * list with rename, make default and remove, and a way to add another. A bot that chooses none runs
+ * on the default, and Claude and Codex without a default on the server's own login.
  */
 export function AiAccounts({ provider }: { provider: string }) {
   const t = useT();
@@ -25,7 +26,7 @@ export function AiAccounts({ provider }: { provider: string }) {
   const { data: all } = useAccounts();
   const [adding, setAdding] = useState(false);
   const accounts = (all ?? []).filter((a) => a.provider === provider);
-  const plan = PLANS.find((p) => p.provider === provider);
+  const plan = provider === CODEX_PLAN.provider ? CODEX_PLAN : PLANS.find((p) => p.provider === provider);
   const refresh = () =>
     Promise.all(
       ['accounts', 'info', 'claude-auth', 'claude-models', 'providers'].map((k) =>
@@ -33,9 +34,11 @@ export function AiAccounts({ provider }: { provider: string }) {
       ),
     );
   if (all === undefined) return null;
-  // Nothing is saved and nothing can be added another way: the ordinary sign-in comes first.
-  if (!accounts.length && plan) return null;
+  // Nothing is saved and nothing can be added another way: the ordinary sign-in comes first. Codex
+  // has its own sign-in above the list, so the list is where a second plan is added.
+  if (!accounts.length && plan && plan !== CODEX_PLAN) return null;
   const claudeLogin = provider === 'claude' && !accounts.some((a) => a.isDefault);
+  const codexLogin = provider === CODEX_PLAN.provider && !accounts.some((a) => a.isDefault);
 
   return (
     <section className="mb-8" data-accounts={provider}>
@@ -49,6 +52,9 @@ export function AiAccounts({ provider }: { provider: string }) {
         ))}
         {claudeLogin && (
           <p className="px-4 py-3 text-xs text-muted-foreground">{t('accounts.loginFallback')}</p>
+        )}
+        {codexLogin && (
+          <p className="px-4 py-3 text-xs text-muted-foreground">{t('accounts.codexFallback')}</p>
         )}
         <div className="px-4 py-3">
           {adding ? (
@@ -108,7 +114,7 @@ function AccountRow({ account: a, onChanged }: { account: AiAccount; onChanged()
   });
   const detail =
     a.kind === 'plan'
-      ? t('accounts.kind.plan')
+      ? [t('accounts.kind.plan'), a.hint].filter(Boolean).join(' · ')
       : `${t(`accounts.kind.${a.kind}`)} ${a.hint ?? ''}${a.baseUrl ? ` · ${a.baseUrl}` : ''}`.trim();
   return (
     <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3" data-account={a.id}>
@@ -305,15 +311,7 @@ function AddClaude({ onDone, onCancel }: { onDone(): void; onCancel(): void }) {
 }
 
 /** A name, then the plan's own sign-in, which the server adds as another account. */
-function AddPlan({
-  plan,
-  onDone,
-  onCancel,
-}: {
-  plan: (typeof PLANS)[number];
-  onDone(): void;
-  onCancel(): void;
-}) {
+function AddPlan({ plan, onDone, onCancel }: { plan: Plan; onDone(): void; onCancel(): void }) {
   const t = useT();
   const [label, setLabel] = useState('');
   const [begun, setBegun] = useState(false);

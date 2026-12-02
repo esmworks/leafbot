@@ -368,6 +368,16 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
         added: (id) => services.acpAgents.resolve(id),
         // pi's sessions for bots stay apart from the person's own pi history.
         piSessionDir: join(config.dataDir, 'pi-sessions'),
+        // A Codex bot runs on the ChatGPT plan chosen for it, in that plan's own folder.
+        botEnv: async (agent, botId): Promise<Record<string, string>> => {
+          if (agent !== 'codex') return {};
+          const home = botId
+            ? await services.codexAccounts.homeFor(botId)
+            : services.codexAccounts.serverHome();
+          if (!home) return {};
+          mkdirSync(home, { recursive: true, mode: 0o700 });
+          return { CODEX_HOME: home };
+        },
         ...(opts.acpStart && { start: opts.acpStart }),
       })
     : null;
@@ -1272,6 +1282,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       await services.reactions.stop();
       services.push.stop();
       services.subscriptions.stop();
+      services.codexAccounts.stop();
       claudeSignIn.stop();
       await services.turns.shutdown();
       await services.memoryReview.shutdown();

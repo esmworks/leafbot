@@ -611,7 +611,15 @@ function BotForm({
             </Field>
           )}
           <AccountPicker
-            provider={v.engine === 'claude' ? 'claude' : v.engine === 'pi' ? v.provider : null}
+            provider={
+              v.engine === 'claude'
+                ? 'claude'
+                : v.engine === 'pi'
+                  ? v.provider
+                  : v.engine === 'acp' && v.model === 'codex'
+                    ? 'codex'
+                    : null
+            }
             value={v.account}
             hadAccount={!!bot?.account}
             onChange={(id) => form.setValue('account', id, { shouldDirty: true })}

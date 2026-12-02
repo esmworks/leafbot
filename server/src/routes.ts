@@ -11,6 +11,7 @@ import { homedir } from 'node:os';
 import { readFile, rm } from 'node:fs/promises';
 import type { BackupService } from './services/backup';
 import type { ClaudeSignInService } from './services/claude-sign-in';
+import { CODEX } from './services/codex-accounts';
 import { noteAddress, type MemoryReach } from './services/memory';
 import type { SkillReach } from './services/skills';
 import { MAX_AUDIO_BYTES, type TranscribeService } from './services/transcribe';
@@ -770,9 +771,11 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const id = IdParams.parse(req.params).id;
     const row = await s.accounts.get(id);
     if (!row) throw new HttpError(404, 'error.accountNotFound');
-    // A plan has no fallback to land on: another account is made the default first.
-    await s.accounts.remove(id, row.provider !== 'claude');
+    // A plan has no fallback to land on: another account is made the default first. Claude and
+    // Codex fall back on the server's own login.
+    await s.accounts.remove(id, row.provider !== 'claude' && row.provider !== CODEX);
     if (row.provider === 'claude' && row.isDefault) await d.claude.defaultChanged();
+    if (row.provider === CODEX) await s.codexAccounts.removed(id);
     return { ok: true };
   });
   // Signing in to Claude with the person's own account; the app follows the sign-in it starts.
@@ -867,11 +870,17 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       z.object({ model: z.string().trim().min(1).max(200) }).parse(req.body).model,
     ),
   );
-  // Signing in with the person's own plan (Copilot); the app follows the sign-in it starts.
-  app.post('/api/providers/:id/sign-in', async (req) =>
-    s.subscriptions.start(ProviderParams.parse(req.params).id, ProviderSignInStart.parse(req.body ?? {})),
-  );
-  app.get('/api/sign-ins/:id', async (req) => s.subscriptions.status(IdParams.parse(req.params).id));
+  // Signing in with the person's own plan (Copilot, and ChatGPT for Codex); the app follows the
+  // sign-in it starts.
+  app.post('/api/providers/:id/sign-in', async (req) => {
+    const id = ProviderParams.parse(req.params).id;
+    const body = ProviderSignInStart.parse(req.body ?? {});
+    return id === CODEX ? s.codexAccounts.start(body) : s.subscriptions.start(id, body);
+  });
+  app.get('/api/sign-ins/:id', async (req) => {
+    const id = IdParams.parse(req.params).id;
+    return s.codexAccounts.owns(id) ? s.codexAccounts.status(id) : s.subscriptions.status(id);
+  });
   app.post('/api/sign-ins/:id/paste', async (req) =>
     s.subscriptions.paste(
       IdParams.parse(req.params).id,
@@ -879,7 +888,9 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     ),
   );
   app.delete('/api/sign-ins/:id', async (req) => {
-    s.subscriptions.cancel(IdParams.parse(req.params).id);
+    const id = IdParams.parse(req.params).id;
+    if (s.codexAccounts.owns(id)) s.codexAccounts.cancel(id);
+    else s.subscriptions.cancel(id);
     return { ok: true };
   });
   app.delete('/api/providers/:id/sign-in', async (req) => {
@@ -981,8 +992,11 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
         ? 'claude'
         : bot.engine === 'pi' && bot.model.includes('/')
           ? bot.model.slice(0, bot.model.indexOf('/'))
-          : null;
-    if (bot.engine === 'acp' || (provider && provider !== row.provider)) {
+          : bot.engine === 'acp' && bot.model === 'codex'
+            ? CODEX
+            : null;
+    // Of the coding agents only Codex runs on an account of the server's: a ChatGPT plan.
+    if ((bot.engine === 'acp' && provider !== CODEX) || (provider && provider !== row.provider)) {
       throw new HttpError(400, 'error.accountBot');
     }
     // A plan sign-in this server no longer makes is not chosen anew.

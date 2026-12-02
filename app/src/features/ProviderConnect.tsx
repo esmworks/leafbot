@@ -74,6 +74,10 @@ const CUSTOM = '+custom';
  * not among them: it runs through the Codex engine, and the OpenAI provider takes a key alone.
  */
 export const PLANS = [{ chip: '+copilot', provider: 'github-copilot', name: 'GitHub Copilot' }] as const;
+/** A plan the server signs in to; the chip is the plan's in the provider form. */
+export type Plan = { readonly chip: string; readonly provider: string; readonly name: string };
+/** ChatGPT plans, which Codex signs in to: added on Codex's page, never among the provider chips. */
+export const CODEX_PLAN: Plan = { chip: '+codex', provider: 'codex', name: 'ChatGPT' };
 /**
  * How a usable provider is named in a list of connections: an endpoint by its own name, a provider
  * used only through a plan by the plan, any other by the provider.
@@ -315,7 +319,7 @@ export function PlanSignIn({
   add,
   onStart,
 }: {
-  plan: (typeof PLANS)[number];
+  plan: Plan;
   onDone?: () => void;
   /** Signs in as another account with this name, keeping the one signed in already. */
   add?: { label: string };
@@ -370,7 +374,9 @@ export function PlanSignIn({
   if (!now || now.status === 'cancelled' || now.status === 'error' || now.status === 'done') {
     return (
       <div className="space-y-3">
-        <p className="text-sm text-muted-foreground">{t('provider.copilotHint')}</p>
+        <p className="text-sm text-muted-foreground">
+          {t(copilot ? 'provider.copilotHint' : 'provider.codexHint')}
+        </p>
         {copilot && (
           <Input
             value={enterprise}

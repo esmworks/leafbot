@@ -2240,13 +2240,16 @@ export interface ClaudeAuthStatus {
 /** One sign-in of an AI the server uses: a Claude token or key, or a ChatGPT or Copilot plan sign-in. */
 export interface AiAccount {
   id: string;
-  /** `claude`, or the provider a plan sign-in opens (`openai`, `github-copilot`). */
+  /** `claude`, `codex` (a ChatGPT plan Codex signs in to), or the provider a plan sign-in opens (`github-copilot`). */
   provider: string;
   /** What the person named it; empty for the sign-in that was there before accounts. */
   label: string;
   /** How it signs in: a Claude token or API key, or a plan's sign-in. */
   kind: 'token' | 'apiKey' | 'plan';
-  /** The last characters of a token or key; null for a plan sign-in. The secret never leaves the server. */
+  /**
+   * The last characters of a token or key; for a ChatGPT plan, its e-mail; null for other plan
+   * sign-ins. The secret never leaves the server.
+   */
   hint: string | null;
   /** The gateway an API key is sent to, when one was given. */
   baseUrl?: string | null;

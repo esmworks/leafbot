@@ -3585,6 +3585,7 @@ export const en: Catalog<MessageKey> = {
   'accounts.removeConfirm': 'Remove the account "{name}"? Bots that use it go on to the default account.',
   'accounts.loginFallback':
     "No default account: bots that choose none use the Claude login on the server's machine.",
+  'accounts.codexFallback': 'No default account: bots that choose none use Codex’s sign-in above.',
   'accounts.loginName': 'Machine login',
   'usage.plan.account': 'Claude plan · {account}',
   'claude.usingToken': 'Claude subscription token ({hint})',
@@ -3668,6 +3669,8 @@ export const en: Catalog<MessageKey> = {
   'provider.signInWith': 'Sign in with {provider}',
   'provider.signInDone': 'Signed in with {provider}',
   'provider.signInWaiting': 'Waiting for the sign-in to finish…',
+  'provider.codexHint':
+    'Add your ChatGPT plan: you open OpenAI’s page and enter the code shown; Codex keeps the sign-in in this account’s own folder. Bots that choose this account run on this plan.',
   'provider.copilotHint':
     'Use your GitHub Copilot plan: you sign in on GitHub with a code, and the bots run on the models your plan opens.',
   'provider.enterprise': 'GitHub Enterprise domain (leave empty for github.com)',

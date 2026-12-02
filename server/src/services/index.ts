@@ -72,6 +72,7 @@ import { AuditService } from './audit';
 import { RetentionService } from './retention';
 import { readCodexWindows } from './chatgptPlan';
 import { SubscriptionService } from './subscriptions';
+import { CodexAccountService } from './codex-accounts';
 import { ProviderKeyService } from './keys';
 import { AcpAgentService } from './acp-agents';
 import { AgentToolService } from './agent-tools';
@@ -138,6 +139,7 @@ export class Services {
   readonly modelCatalog: ModelCatalogService;
   readonly acpAgents: AcpAgentService;
   readonly agentTools: AgentToolService;
+  readonly codexAccounts: CodexAccountService;
   readonly images: ImageService;
   readonly videos: VideoService;
   readonly tailscale: TailscaleService;
@@ -223,6 +225,10 @@ export class Services {
       ...this.subscriptions.providers(),
     ]);
     this.agentTools = new AgentToolService(ctx);
+    this.codexAccounts = new CodexAccountService(ctx, this.accounts, {
+      run: () => this.agentTools.codexRun(),
+      version: '0.13.0',
+    });
     this.acpAgents = new AcpAgentService(ctx, {
       // A turn running on an agent holds its program's files, so its bots' turns say when it is busy.
       busy: async (agentId) => {
