@@ -1168,6 +1168,10 @@ export const en: Catalog<MessageKey> = {
   'update.reloadNow': 'Reload now',
 
   'chat.newThread': 'New conversation',
+  'chat.newThreadBeside': 'New conversation beside',
+  'chat.openBeside': 'Open beside the chat',
+  'chat.sideToChat': 'Move into the chat',
+  'chat.sideClose': 'Close this conversation',
   'chat.threads': 'Conversations',
   'chat.routineThreads': 'Routines',
   'chat.mainThread': 'Main conversation',

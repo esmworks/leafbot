@@ -15,15 +15,26 @@ const ID = /^[\w-]{1,64}$/;
 export class Viewers {
   private views = new Map<string, { userId: string; threadId: string; until: number }>();
 
-  /** The conversation this socket's person looks at now; null or anything else ends it. */
-  set(socketId: string, userId: string, threadId: unknown, now = Date.now()) {
+  /**
+   * The conversation this socket's person looks at now; null or anything else ends it. `side`: the
+   * one shown beside the chat, said apart from it.
+   */
+  set(
+    socketId: string,
+    userId: string,
+    threadId: unknown,
+    now = Date.now(),
+    place: 'chat' | 'side' = 'chat',
+  ) {
+    const key = place === 'side' ? `${socketId}#side` : socketId;
     if (typeof threadId === 'string' && ID.test(threadId))
-      this.views.set(socketId, { userId, threadId, until: now + VIEW_TTL_MS });
-    else this.views.delete(socketId);
+      this.views.set(key, { userId, threadId, until: now + VIEW_TTL_MS });
+    else this.views.delete(key);
   }
 
   drop(socketId: string) {
     this.views.delete(socketId);
+    this.views.delete(`${socketId}#side`);
   }
 
   /** The people looking at this conversation on some page now. */

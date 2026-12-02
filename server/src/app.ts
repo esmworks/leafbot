@@ -1058,6 +1058,9 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     socket.on('view', (threadId) => {
       if (viewer) viewers.set(socket.id, viewer.userId, threadId);
     });
+    socket.on('view:side', (threadId) => {
+      if (viewer) viewers.set(socket.id, viewer.userId, threadId, Date.now(), 'side');
+    });
     socket.on('disconnect', () => {
       phones.drop(socket.id);
       chromes.drop(socket.id);

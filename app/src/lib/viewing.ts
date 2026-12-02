@@ -22,7 +22,7 @@ export function viewedThread(v: ViewState): string | null {
   return v.thread && v.shown && v.looking && v.idleMs < IDLE_MS ? v.thread : null;
 }
 
-const state = { thread: null as string | null, shown: false };
+const state = { thread: null as string | null, side: null as string | null, shown: false };
 const listeners = new Set<() => void>();
 const changed = () => {
   for (const l of listeners) l();
@@ -36,6 +36,19 @@ export function useShownThread(threadId: string | null) {
     return () => {
       if (state.thread !== threadId) return;
       state.thread = null;
+      changed();
+    };
+  }, [threadId]);
+}
+
+/** Says, while it is drawn, which conversation is shown beside the chat. */
+export function useShownSideThread(threadId: string | null) {
+  useEffect(() => {
+    state.side = threadId;
+    changed();
+    return () => {
+      if (state.side !== threadId) return;
+      state.side = null;
       changed();
     };
   }, [threadId]);
@@ -58,17 +71,28 @@ const INPUT = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart'] a
 export function reportViewing(s: AppSocket): () => void {
   let lastInput = Date.now();
   let sent: string | null = null;
-  const now = (): string | null =>
+  let sentSide: string | null = null;
+  const seen = (thread: string | null): string | null =>
     viewedThread({
-      ...state,
+      thread,
+      shown: state.shown,
       looking: document.visibilityState === 'visible' && document.hasFocus(),
       idleMs: Date.now() - lastInput,
     });
+  const now = () => seen(state.thread);
   const tell = (force = false) => {
     const next = s.connected ? now() : null;
-    if (!force && next === sent) return;
-    sent = next;
-    if (s.connected) s.emit('view', next);
+    if (force || next !== sent) {
+      sent = next;
+      if (s.connected) s.emit('view', next);
+    }
+    // The conversation beside the chat is said apart, so a server that knows only the chat's
+    // word reads it as before. Nothing is said of it while there is none.
+    const side = s.connected ? seen(state.side) : null;
+    if ((force && side !== null) || side !== sentSide) {
+      sentSide = side;
+      if (s.connected) s.emit('view:side', side);
+    }
   };
   const onInput = () => {
     const wasIdle = Date.now() - lastInput >= IDLE_MS;
@@ -78,12 +102,13 @@ export function reportViewing(s: AppSocket): () => void {
   const onChange = () => tell();
   // The server forgets a word not repeated; a view that holds is said again.
   const beat = setInterval(() => {
-    if (now() !== null) tell(true);
+    if (now() !== null || seen(state.side) !== null) tell(true);
     else tell();
   }, BEAT_MS);
   // A new connection is a new socket the server knows nothing of yet.
   const onConnect = () => {
     sent = null;
+    sentSide = null;
     tell(true);
   };
   listeners.add(onChange);

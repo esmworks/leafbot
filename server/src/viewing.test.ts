@@ -47,6 +47,23 @@ describe('Viewers', () => {
     expect([...v.looking('thread-a', 1)]).toEqual(['ann']);
   });
 
+  it('counts the conversation beside the chat apart from the chat, and lets both go on close', () => {
+    const v = new Viewers();
+    v.set('s1', 'ann', 'thread-a', 0);
+    v.set('s1', 'ann', 'thread-b', 0, 'side');
+    expect([...v.looking('thread-a', 1)]).toEqual(['ann']);
+    expect([...v.looking('thread-b', 1)]).toEqual(['ann']);
+
+    v.set('s1', 'ann', null, 2, 'side');
+    expect(v.looking('thread-b', 3).size).toBe(0);
+    expect(v.looking('thread-a', 3).size).toBe(1);
+
+    v.set('s1', 'ann', 'thread-b', 4, 'side');
+    v.drop('s1');
+    expect(v.looking('thread-a', 5).size).toBe(0);
+    expect(v.looking('thread-b', 5).size).toBe(0);
+  });
+
   it('takes nothing that is not an id', () => {
     const v = new Viewers();
     v.set('s1', 'ann', 42, 0);

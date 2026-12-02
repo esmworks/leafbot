@@ -52,6 +52,8 @@ import {
   X,
   SmilePlus,
   SquareArrowOutUpRight,
+  Columns2,
+  ArrowLeftToLine,
   Phone,
   PhoneOff,
 } from 'lucide-react';
@@ -105,7 +107,7 @@ import { followsEnd, keyIntent, type ReaderIntent } from '@/lib/readerScroll';
 import { usePaused, usePauseActions } from '@/lib/paused';
 import { PHONE } from '@/lib/media';
 import { useLiveCatchUp } from '@/lib/liveCatchUp';
-import { useUi } from '@/lib/store';
+import { SIDE_CHAT_MIN, useUi } from '@/lib/store';
 import { replyElsewhere, useSeen, useThreadSeen } from '@/lib/unread';
 import { FileLinks } from '@/lib/fileLink';
 import { HandOffOpener, HandOffsBar, type HandOffAsk } from './HandOffs';
@@ -147,7 +149,7 @@ import {
 } from './MessageItem';
 import { foldRoutineRuns } from './routineRuns';
 import { pageMark } from '@/lib/launchMarks';
-import { useShownThread } from '@/lib/viewing';
+import { useShownSideThread, useShownThread } from '@/lib/viewing';
 
 export function Chat({ bot }: { bot: Bot }) {
   const selectedThread = useUi((s) => s.threadId);
@@ -171,34 +173,181 @@ export function Chat({ bot }: { bot: Bot }) {
   // after it marks where the new ones start. Taken once, before opening marks them read.
   const [readUntil] = useState(() => useSeen.getState().seen?.[bot.id] ?? null);
   const inMain = !!threadId && threadId === main.data?.id;
+  // Another conversation of this bot beside the chat, while there is room for two.
+  const { sideFits } = useLayout();
+  const qc = useQueryClient();
+  const picking = useRef<string | null>(null);
+  const sideChosen = useUi((s) => (s.sideThread?.botId === bot.id ? s.sideThread.threadId : null));
+  const sideThread = sideChosen
+    ? (threads.find((th) => th.id === sideChosen) ?? (main.data?.id === sideChosen ? main.data : undefined))
+    : undefined;
+  // One that is gone or put away is closed beside the chat. When the chat, holding none, would show
+  // the one beside it (the bot's latest, often just written in there), the chat takes the latest
+  // other conversation instead; with no other, the chat takes it from beside.
+  useEffect(() => {
+    if (!sideChosen || !listed.data || !main.data) return;
+    const ui = useUi.getState();
+    const there =
+      listed.data.find((th) => th.id === sideChosen) ?? (main.data.id === sideChosen ? main.data : null);
+    if (!there || there.kind === 'bot' || there.archivedAt) return ui.openSideThread(null);
+    // In a window too narrow for two the chat shows it, and nothing is changed until two fit.
+    if (sideChosen !== threadId || !sideFits || picking.current === sideChosen) return;
+    if (selectedThread) return ui.openSideThread(null);
+    // The list read anew: this happens right after the chat's conversation was archived or deleted,
+    // before the list on screen knows it.
+    picking.current = sideChosen;
+    void qc
+      .fetchQuery({ queryKey: ['threads', bot.id], queryFn: () => api.threads(bot.id), staleTime: 0 })
+      .then((list) => {
+        const now = useUi.getState();
+        // Only while the chat still shows, holding none, the conversation beside it.
+        if (now.botId !== bot.id || now.threadId || now.sideThread?.threadId !== sideChosen) return;
+        const other = list
+          .filter((th) => th.kind === 'user' && !th.archivedAt && th.id !== sideChosen)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+        if (other) now.holdChat(other.id);
+        else now.openSideThread(null);
+      })
+      .catch(() => {})
+      .finally(() => {
+        picking.current = null;
+      });
+  }, [sideChosen, selectedThread, listed.data, main.data, threadId, sideFits, qc, bot.id]);
+  const sideId = sideFits && sideThread && sideChosen !== threadId ? sideChosen : null;
+  useShownSideThread(sideId);
+  useEffect(() => {
+    useUi.getState().setSideShown(!!sideId);
+    return () => useUi.getState().setSideShown(false);
+  }, [sideId]);
 
   return (
-    <div className="relative flex min-w-0 flex-1 flex-col">
-      <Header bot={bot} thread={thread} threads={threads} mainId={main.data?.id} waiting={waiting} />
-      {threadId ? (
-        <Conversation
-          key={threadId}
+    <div className="flex min-w-0 flex-1">
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        <Header
           bot={bot}
-          threadId={threadId}
           thread={thread}
-          readUntil={readUntil}
-          away={inMain ? <AwayCards botId={bot.id} mainId={threadId} threads={threads} /> : undefined}
-          elsewhere={
-            <>
-              {/* The main chat shows those cards themselves, at its end. */}
-              {!inMain && <WaitingElsewhere threadId={threadId} threads={threads} waiting={waiting} />}
-              <ReplyElsewhere
-                bot={bot}
-                open={thread ?? { id: threadId }}
-                threads={threads}
-                mainId={main.data?.id}
-              />
-            </>
-          }
+          threads={threads}
+          mainId={main.data?.id}
+          waiting={waiting}
+          shownId={threadId}
+          sideId={sideId}
         />
-      ) : (
-        <div className="flex-1" />
-      )}
+        {threadId ? (
+          <Conversation
+            key={threadId}
+            bot={bot}
+            threadId={threadId}
+            thread={thread}
+            readUntil={readUntil}
+            away={
+              inMain ? (
+                <AwayCards botId={bot.id} mainId={threadId} threads={threads} sideId={sideId} />
+              ) : undefined
+            }
+            elsewhere={
+              <>
+                {/* The main chat shows those cards themselves, at its end. */}
+                {!inMain && (
+                  <WaitingElsewhere threadId={threadId} threads={threads} waiting={waiting} sideId={sideId} />
+                )}
+                <ReplyElsewhere
+                  bot={bot}
+                  open={thread ?? { id: threadId }}
+                  threads={threads}
+                  mainId={main.data?.id}
+                  sideId={sideId}
+                />
+              </>
+            }
+          />
+        ) : (
+          <div className="flex-1" />
+        )}
+      </div>
+      {sideId && sideThread && <SideConversation key={sideId} bot={bot} thread={sideThread} />}
+    </div>
+  );
+}
+
+/**
+ * Set as a conversation is opened beside the chat from a menu: its text box takes the focus. Only
+ * the pane drawn right then takes it; one drawn later, when the window grows, does not.
+ */
+let focusSideNext = false;
+let focusSideTimer: ReturnType<typeof setTimeout> | undefined;
+function openBeside(threadId: string, shownId: string | null) {
+  focusSideNext = true;
+  clearTimeout(focusSideTimer);
+  focusSideTimer = setTimeout(() => {
+    focusSideNext = false;
+  }, 1000);
+  useUi.getState().openSideThread(threadId, shownId);
+}
+
+/** A conversation just made, put in the bot's list at once: a pane beside the chat closes on one it lacks. */
+function listCreated(qc: ReturnType<typeof useQueryClient>, botId: string, created: Thread) {
+  qc.setQueryData<Thread[]>(['threads', botId], (list) =>
+    list && !list.some((th) => th.id === created.id) ? [created, ...list] : list,
+  );
+  void qc.invalidateQueries({ queryKey: ['threads', botId] });
+}
+
+/**
+ * A second conversation of the bot beside its chat, to follow or write in while the chat goes on.
+ * It has its own bar: its name, moving it into the chat, and closing it.
+ */
+function SideConversation({ bot, thread }: { bot: Bot; thread: Thread }) {
+  const t = useT();
+  // By its own title: "main" names the bot's latest conversation, which writing here may make it
+  // while the chat shows another.
+  const name = useThreadName();
+  const [focus] = useState(() => {
+    const was = focusSideNext;
+    focusSideNext = false;
+    return was;
+  });
+  return (
+    <div
+      className="relative flex min-w-0 flex-1 flex-col border-s border-border/60"
+      style={{ minWidth: SIDE_CHAT_MIN }}
+    >
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 wallpaper-fade bg-gradient-to-b from-background via-background/80 to-transparent pb-6">
+        <div className="window-drag flex items-center gap-1 px-3 pt-3">
+          <div className="pointer-events-auto flex min-w-0 flex-1 items-center gap-2 py-1.5 ps-1.5 text-[15px]">
+            {thread.icon && <span className="shrink-0 leading-none">{thread.icon}</span>}
+            <span className="truncate font-semibold">{name(thread)}</span>
+          </div>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="pointer-events-auto rounded-full"
+                onClick={() => useUi.getState().selectThread(thread.id)}
+                aria-label={t('chat.sideToChat')}
+              >
+                <ArrowLeftToLine className="size-5 rtl:-scale-x-100" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{t('chat.sideToChat')}</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="pointer-events-auto rounded-full"
+                onClick={() => useUi.getState().openSideThread(null)}
+                aria-label={t('chat.sideClose')}
+              >
+                <X className="size-5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{t('chat.sideClose')}</TooltipContent>
+          </Tooltip>
+        </div>
+      </div>
+      <Conversation bot={bot} threadId={thread.id} thread={thread} readUntil={null} side={{ focus }} />
     </div>
   );
 }
@@ -286,17 +435,20 @@ function WaitingElsewhere({
   threadId,
   threads,
   waiting,
+  sideId,
 }: {
   threadId: string;
   threads: Thread[];
   waiting: Map<string, number>;
+  /** The conversation beside the chat shows its own cards. */
+  sideId: string | null;
 }) {
   const t = useT();
   const selectThread = useUi((s) => s.selectThread);
   const openRoom = useUi((s) => s.openRoom);
   const { data: rooms = [] } = useRooms();
   const name = useThreadName();
-  const others = [...waiting].filter(([id]) => id !== threadId);
+  const others = [...waiting].filter(([id]) => id !== threadId && id !== sideId);
   if (!others.length) return null;
   const count = others.reduce((n, [, c]) => n + c, 0);
   const [firstId] = others[0]!;
@@ -328,7 +480,18 @@ function WaitingElsewhere({
  * In the bot's main chat, the cards waiting in its other conversations (a ticket's, a routine's), at
  * its end: the person answers them here as well as there, and the work goes on where it was asked.
  */
-function AwayCards({ botId, mainId, threads }: { botId: string; mainId: string; threads: Thread[] }) {
+function AwayCards({
+  botId,
+  mainId,
+  threads,
+  sideId,
+}: {
+  botId: string;
+  mainId: string;
+  threads: Thread[];
+  /** The conversation beside the chat shows its own cards. */
+  sideId: string | null;
+}) {
   const t = useT();
   const { data: approvals } = useApprovals();
   const { data: bots = [] } = useBots();
@@ -340,7 +503,12 @@ function AwayCards({ botId, mainId, threads }: { botId: string; mainId: string; 
   const away = (approvals ?? [])
     .filter((a) => {
       const place = cardPlace(a);
-      return a.status === 'pending' && place.botId === botId && place.threadId !== mainId;
+      return (
+        a.status === 'pending' &&
+        place.botId === botId &&
+        place.threadId !== mainId &&
+        place.threadId !== sideId
+      );
     })
     // Oldest first, as they were asked.
     .reverse();
@@ -374,11 +542,14 @@ function ReplyElsewhere({
   open,
   threads,
   mainId,
+  sideId,
 }: {
   bot: Bot;
   open: { id: string; updatedAt?: string };
   threads: Thread[];
   mainId?: string;
+  /** The conversation shown beside the chat: its replies are seen there too. */
+  sideId: string | null;
 }) {
   const t = useT();
   const selectThread = useUi((s) => s.selectThread);
@@ -388,11 +559,12 @@ function ReplyElsewhere({
   const seenIn = useThreadSeen((s) => s.seenIn);
   // Having the conversation open is having seen its replies.
   useEffect(() => {
-    if (summary?.repliedAt && summary.repliedThreadId === open.id)
-      useThreadSeen.getState().mark(open.id, summary.repliedAt);
-  }, [summary?.repliedAt, summary?.repliedThreadId, open.id]);
+    const at = summary?.repliedAt;
+    const there = summary?.repliedThreadId;
+    if (at && there && (there === open.id || there === sideId)) useThreadSeen.getState().mark(there, at);
+  }, [summary?.repliedAt, summary?.repliedThreadId, open.id, sideId]);
   const where = replyElsewhere(summary, open, seenIn);
-  const target = where ? threads.find((th) => th.id === where) : undefined;
+  const target = where && where !== sideId ? threads.find((th) => th.id === where) : undefined;
   if (!target) return null;
   return (
     <div className="mx-auto w-full max-w-(--chat-width) px-3 pb-2 sm:px-6">
@@ -431,16 +603,21 @@ function Header({
   threads,
   mainId,
   waiting,
+  shownId,
+  sideId,
 }: {
   bot: Bot;
   thread?: Thread;
   threads: Thread[];
   mainId?: string;
   waiting: Map<string, number>;
+  /** The conversation shown in the chat, and the one beside it, if any. */
+  shownId: string | null;
+  sideId: string | null;
 }) {
   const t = useT();
   const selectThread = useUi((s) => s.selectThread);
-  const { panelBeside } = useLayout();
+  const { panelBeside, sideFits } = useLayout();
   const togglePanel = useUi((s) => s.togglePanel);
   const togglePanelSheet = useUi((s) => s.togglePanelSheet);
   // Beside the chat the panel stays open as chosen; over it, it opens only on request.
@@ -453,13 +630,22 @@ function Header({
   const openInOwnWindow = useOpenInOwnWindow();
   const ownWindow = useOwnWindowPossible();
   const create = useMutation({
-    mutationFn: () => api.newThread(bot.id),
-    onSuccess: (created) => {
-      void qc.invalidateQueries({ queryKey: ['threads', bot.id] });
-      selectThread(created.id);
+    mutationFn: (beside: boolean) => api.newThread(bot.id).then((created) => ({ created, beside })),
+    onSuccess: ({ created, beside }) => {
+      listCreated(qc, bot.id, created);
+      if (beside) openBeside(created.id, shownId);
+      else selectThread(created.id);
     },
     onError: (e) => toast.error((e as Error).message),
   });
+  // Any conversation but the two in sight opens beside the chat, while two fit.
+  // An archived one is not shown beside: opening it is bringing it back, in the chat.
+  const onSide = sideFits
+    ? (th: Thread) =>
+        th.id === shownId || th.id === sideId || th.archivedAt
+          ? undefined
+          : (to: string) => openBeside(to, shownId)
+    : undefined;
   // Archived and snoozed conversations are listed apart, unless a card waits in one.
   const now = useMinuteClock();
   const snoozedNow = (th: Thread) => !!th.snoozedUntil && new Date(th.snoozedUntil).getTime() > now;
@@ -570,9 +756,14 @@ function Header({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="center" className="w-72 max-w-[calc(100vw-2rem)] rounded-2xl">
-            <DropdownMenuItem onClick={() => create.mutate()}>
+            <DropdownMenuItem onClick={() => create.mutate(false)}>
               <MessageSquarePlus /> {t('chat.newThread')}
             </DropdownMenuItem>
+            {sideFits && (
+              <DropdownMenuItem onClick={() => create.mutate(true)}>
+                <Columns2 /> {t('chat.newThreadBeside')}
+              </DropdownMenuItem>
+            )}
             {ownWindow && (
               <DropdownMenuItem onClick={() => void openInOwnWindow(bot.id)}>
                 <SquareArrowOutUpRight /> {t('bot.newWindow')}
@@ -677,6 +868,7 @@ function Header({
               name={name}
               waiting={waiting}
               onPick={selectThread}
+              onSide={onSide}
             />
             <ThreadGroup
               label={t('chat.teamThreads')}
@@ -684,6 +876,7 @@ function Header({
               name={name}
               waiting={waiting}
               onPick={selectThread}
+              onSide={onSide}
               icon={<UsersRound />}
             />
             <ThreadGroup
@@ -692,6 +885,7 @@ function Header({
               name={name}
               waiting={waiting}
               onPick={selectThread}
+              onSide={onSide}
               icon={<Clock />}
             />
             <ThreadGroup
@@ -700,6 +894,7 @@ function Header({
               name={name}
               waiting={waiting}
               onPick={selectThread}
+              onSide={onSide}
               icon={<ListTodo />}
             />
             <ThreadGroup
@@ -708,6 +903,7 @@ function Header({
               name={name}
               waiting={waiting}
               onPick={selectThread}
+              onSide={onSide}
               icon={<Webhook />}
             />
             <ThreadGroup
@@ -716,6 +912,7 @@ function Header({
               name={name}
               waiting={waiting}
               onPick={selectThread}
+              onSide={onSide}
               icon={<AlarmClock />}
             />
             <ThreadGroup
@@ -724,6 +921,7 @@ function Header({
               name={name}
               waiting={waiting}
               onPick={selectThread}
+              onSide={onSide}
               icon={<Archive />}
             />
           </DropdownMenuContent>
@@ -774,6 +972,7 @@ function ThreadGroup({
   name,
   waiting,
   onPick,
+  onSide,
   icon,
 }: {
   label: string;
@@ -781,6 +980,8 @@ function ThreadGroup({
   name(th: Thread): string;
   waiting: Map<string, number>;
   onPick(id: string): void;
+  /** Whether a conversation may open beside the chat, and how; none when two do not fit. */
+  onSide?: (th: Thread) => ((id: string) => void) | undefined;
   icon?: React.ReactNode;
 }) {
   const t = useT();
@@ -795,8 +996,17 @@ function ThreadGroup({
       <DropdownMenuLabel className="text-xs text-muted-foreground">{label}</DropdownMenuLabel>
       {shown.map((th) => {
         const cards = waiting.get(th.id);
+        const beside = onSide?.(th);
         return (
-          <DropdownMenuItem key={th.id} onClick={() => onPick(th.id)} className="gap-2">
+          <DropdownMenuItem
+            key={th.id}
+            // The row opens the conversation in the chat; its small button opens it beside. The click
+            // goes on to the menu either way, which closes it.
+            onClick={(e) =>
+              beside && (e.target as Element).closest('[data-open-beside]') ? beside(th.id) : onPick(th.id)
+            }
+            className="group/thread gap-2"
+          >
             {icon}
             {th.pinnedAt && !icon && (
               <Pin className="size-3.5 shrink-0 text-muted-foreground" aria-label={t('chat.pinnedThread')} />
@@ -812,6 +1022,18 @@ function ThreadGroup({
               </span>
             ) : (
               <span className="text-xs text-muted-foreground">{shortTime(th.updatedAt)}</span>
+            )}
+            {beside && (
+              <button
+                type="button"
+                className="-my-1 -me-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover/thread:opacity-100 group-focus/thread:opacity-100 hover:bg-background hover:text-foreground focus-visible:opacity-100"
+                data-open-beside=""
+                tabIndex={-1}
+                aria-label={t('chat.openBeside')}
+                title={t('chat.openBeside')}
+              >
+                <Columns2 className="size-3.5" />
+              </button>
             )}
           </DropdownMenuItem>
         );
@@ -836,6 +1058,7 @@ function Conversation({
   readUntil,
   away,
   elsewhere,
+  side,
 }: {
   bot: Bot;
   threadId: string;
@@ -845,6 +1068,11 @@ function Conversation({
   /** Cards waiting in the bot's other conversations, shown at the end of this one. */
   away?: React.ReactNode;
   elsewhere?: React.ReactNode;
+  /**
+   * Shown beside the chat: the keys of the whole page, the find bar and the spoken replies stay
+   * with the chat. `focus`: its text box takes the focus as it opens.
+   */
+  side?: { focus: boolean };
 }) {
   const t = useT();
   const qc = useQueryClient();
@@ -1152,7 +1380,9 @@ function Conversation({
 
   const findOpen = useUi((s) => s.findOpen);
   // ⌘F / Ctrl+F finds in this conversation rather than in the page around it.
+  const inSide = !!side;
   useEffect(() => {
+    if (inSide) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
         // A page or a file in view has its own find bar.
@@ -1174,7 +1404,7 @@ function Conversation({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [bot.id, qc]);
+  }, [bot.id, qc, inSide]);
 
   // The reply is revealed letter by letter, so its height grows without any prop changing here.
   useEffect(() => {
@@ -1362,9 +1592,9 @@ function Conversation({
           </CardDock.Provider>
         </FileLinks.Provider>
       </div>
-      <ReplyAnnouncer messages={messages} bots={botMap} />
-      {findOpen && <FindBar threadId={threadId} scroller={scroller} />}
-      <QuoteSelection scroller={scroller} />
+      {!side && <ReplyAnnouncer messages={messages} bots={botMap} />}
+      {findOpen && !side && <FindBar threadId={threadId} scroller={scroller} />}
+      <QuoteSelection scroller={scroller} threadId={threadId} />
       {awayAt !== null && (
         <ToBottom
           unread={repliesSince(messages, awayAt)}
@@ -1378,7 +1608,8 @@ function Conversation({
         />
       )}
       {elsewhere}
-      <PausedBar bot={bot} />
+      {/* The bot's own state, shown once, under the chat. */}
+      {!side && <PausedBar bot={bot} />}
       <HandOffsBar messages={messages} bots={botMap} onOpen={openHandOff} />
       <Composer
         key={threadId}
@@ -1395,6 +1626,7 @@ function Conversation({
         }}
         onFailed={(clientId) => setPending((p) => p.filter((x) => x.clientId !== clientId))}
         onHeld={hold}
+        side={side}
       />
     </div>
   );
@@ -1404,7 +1636,13 @@ function Conversation({
  * A button over text selected in a message: it quotes the text at the top of the draft, so the
  * answer can be about that part only.
  */
-function QuoteSelection({ scroller }: { scroller: React.RefObject<HTMLDivElement | null> }) {
+function QuoteSelection({
+  scroller,
+  threadId,
+}: {
+  scroller: React.RefObject<HTMLDivElement | null>;
+  threadId: string;
+}) {
   const t = useT();
   const [at, setAt] = useState<{ x: number; y: number; text: string } | null>(null);
   useEffect(() => {
@@ -1445,7 +1683,7 @@ function QuoteSelection({ scroller }: { scroller: React.RefObject<HTMLDivElement
       // Pressing must not clear the selection before the click lands.
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
-        useUi.getState().quote(at.text);
+        useUi.getState().quote({ threadId, text: at.text });
         window.getSelection()?.removeAllRanges();
         setAt(null);
       }}
@@ -1520,6 +1758,7 @@ function Composer({
   onPending,
   onFailed,
   onHeld,
+  side,
 }: {
   bot: Bot;
   threadId: string;
@@ -1534,8 +1773,12 @@ function Composer({
   onFailed(clientId: string): void;
   /** The server could not be reached: the message waits for the connection instead of failing. */
   onHeld(m: Message, files: string[], replyTo: string | undefined): void;
+  /** The box of a conversation beside the chat; the chat's box keeps the keys of the whole page. */
+  side?: { focus: boolean };
 }) {
   const t = useT();
+  const inSide = !!side;
+  const focusSide = !!side?.focus;
   const [text, setText] = useState(() => readDraft(threadId));
   // The unsent text stays with its conversation: switching away and back, or a reload, keeps it.
   // It is written once typing pauses, and at once when the conversation changes or closes.
@@ -1586,6 +1829,7 @@ function Composer({
     dictationNow.current = dictation;
   });
   useEffect(() => {
+    if (inSide) return;
     const onKey = (e: KeyboardEvent) => {
       const d = dictationNow.current;
       // Taken only where there is a microphone button to press, else the browser keeps its own key
@@ -1596,7 +1840,7 @@ function Composer({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [inSide]);
 
   // Typing `$` lists the bot's skills; the picked one is named in the message for the bot to read.
   const { data: allSkills = [] } = useSkills();
@@ -1660,14 +1904,15 @@ function Composer({
     const commands = slashMatches(
       slash,
       (c) => t(`slash.${c}`),
-      (c) => c !== 'stop' || busy,
+      // The find bar is the chat's; beside it there is none to open.
+      (c) => (c !== 'stop' || busy) && !(inSide && c === 'find'),
     ).map((id) => ({ kind: 'command' as const, id }));
     const skills = allSkills
       .filter((k) => k.botIds.includes(bot.id) && k.name.includes(slash))
       .slice(0, 5)
       .map((k) => ({ kind: 'skill' as const, name: k.name, description: k.description }));
     return [...commands, ...skills];
-  }, [slash, t, busy, allSkills, bot.id]);
+  }, [slash, t, busy, allSkills, bot.id, inSide]);
   const runOption = (o: SlashOption) => {
     if (o.kind === 'command') return runCommand(o.id);
     const el = ref.current;
@@ -1683,12 +1928,15 @@ function Composer({
       void api
         .newThread(bot.id)
         .then((created) => {
-          void qc.invalidateQueries({ queryKey: ['threads', bot.id] });
-          ui.selectThread(created.id);
+          listCreated(qc, bot.id, created);
+          // From the box beside the chat the new one opens there; the chat keeps its conversation.
+          if (inSide) openBeside(created.id, null);
+          else ui.selectThread(created.id);
         })
         .catch((e: Error) => toast.error(e.message));
-    else if (c === 'find') ui.setFindOpen(true);
-    else if (c === 'stop') stop.mutate();
+    else if (c === 'find') {
+      if (!inSide) ui.setFindOpen(true);
+    } else if (c === 'stop') stop.mutate();
     else if (c === 'routine') useUi.getState().openRoutine({ botId: bot.id, routineId: null });
     else if (c === 'memory') ui.openSettings('memory');
     else if (c === 'export') void exportConversation(threadId);
@@ -1717,11 +1965,13 @@ function Composer({
   };
 
   // On a phone focusing would pop up the keyboard over the conversation before anyone asked.
+  // Beside the chat the box takes it only when the person just opened the conversation there.
   useEffect(() => {
-    if (!matchMedia(PHONE).matches) ref.current?.focus();
-  }, [threadId]);
+    if (!matchMedia(PHONE).matches && (!inSide || focusSide)) ref.current?.focus();
+  }, [threadId, inSide, focusSide]);
   // Back in the window, the person can type at once, unless they were in another field or a dialog.
   useEffect(() => {
+    if (inSide) return;
     const onFocus = () => {
       if (matchMedia(PHONE).matches) return;
       const active = document.activeElement;
@@ -1731,7 +1981,7 @@ function Composer({
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, []);
+  }, [inSide]);
   // Picking a message to answer is asking to write, so the text box takes focus on phones too.
   useEffect(() => {
     if (replyTo) ref.current?.focus();
@@ -1745,9 +1995,10 @@ function Composer({
     () =>
       useUi.subscribe((state) => {
         const picked = state.pendingQuote;
-        if (!picked) return;
+        // Text quoted from a conversation goes to that conversation's box.
+        if (!picked || picked.threadId !== threadId) return;
         state.quote(null);
-        const quoted = picked
+        const quoted = picked.text
           .split('\n')
           .map((l) => `> ${l}`)
           .join('\n');
@@ -1759,7 +2010,7 @@ function Composer({
           el.setSelectionRange(el.value.length, el.value.length);
         });
       }),
-    [],
+    [threadId],
   );
   // A message written for the person (about a routine's health) goes into its conversation's box
   // for them to read and send; it is set as the conversation opens, so it is looked for when the

@@ -6,6 +6,7 @@ import {
   IDLE_MS,
   reportViewing,
   useConversationShown,
+  useShownSideThread,
   useShownThread,
   viewedThread,
 } from './viewing';
@@ -99,6 +100,37 @@ describe('reportViewing', () => {
     handlers.get('connect')?.();
     expect(sent).toEqual(['t1']);
     stop();
+    thread.unmount();
+    shown.unmount();
+  });
+
+  it('says the conversation beside the chat apart, only while there is one', () => {
+    const shown = renderHook(() => useConversationShown(true));
+    const thread = renderHook(() => useShownThread('t1'));
+    const both: [string, string | null][] = [];
+    const s2 = {
+      ...socket,
+      emit: (e: string, id: string | null) => void both.push([e, id]),
+    } as unknown as AppSocket;
+    const stop = reportViewing(s2);
+    expect(both).toEqual([['view', 't1']]);
+
+    const side = renderHook(({ id }) => useShownSideThread(id), {
+      initialProps: { id: 't2' as string | null },
+    });
+    expect(both.at(-1)).toEqual(['view:side', 't2']);
+
+    vi.advanceTimersByTime(BEAT_MS);
+    expect(both.slice(-2)).toEqual([
+      ['view', 't1'],
+      ['view:side', 't2'],
+    ]);
+
+    side.rerender({ id: null });
+    expect(both.at(-1)).toEqual(['view:side', null]);
+
+    stop();
+    side.unmount();
     thread.unmount();
     shown.unmount();
   });
