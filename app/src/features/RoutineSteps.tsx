@@ -4,6 +4,7 @@ import {
   ROUTINE_COMMAND_MAX_SECONDS,
   ROUTINE_STEP_END,
   ROUTINE_WAIT_MAX_MINUTES,
+  type Connection,
   type RoutineCalendarTrigger,
   type RoutineCondition,
   type RoutineRun,
@@ -1085,6 +1086,58 @@ export function routineTemplates(t: ReturnType<typeof useT>): RoutineTemplate[] 
       weekly: true,
     },
   ];
+}
+
+/** Gmail's own server, which a person's Gmail connection points at. */
+const GMAIL_MCP_HOST = 'gmailmcp.googleapis.com';
+
+/**
+ * A template as it is for this bot: the urgent mail alert watches the person's Gmail inbox when the
+ * bot may use a connected Gmail connection, and otherwise only the mail sent to the bot's own
+ * address, which `hint` then says. Other templates come back as they are.
+ */
+export function templateForBot(
+  tpl: RoutineTemplate,
+  connections: readonly Connection[],
+  botId: string,
+): { template: RoutineTemplate; hint?: 'routine.template.urgent.ownAddress' } {
+  const check = tpl.condition?.checks[0];
+  if (tpl.key !== 'urgent' || check?.kind !== 'email') return { template: tpl };
+  const gmail = connections.find((c) => {
+    let host = '';
+    try {
+      host = new URL(c.url).hostname;
+    } catch {
+      // A connection whose address does not read is not Gmail's.
+    }
+    return (
+      host === GMAIL_MCP_HOST &&
+      c.status === 'connected' &&
+      (c.allBots || c.botIds.includes(botId)) &&
+      c.tools.some((x) => x.name === 'search_threads' && x.enabled)
+    );
+  });
+  if (!gmail) return { template: tpl, hint: 'routine.template.urgent.ownAddress' };
+  return {
+    template: {
+      ...tpl,
+      condition: {
+        ...tpl.condition!,
+        checks: [
+          {
+            kind: 'tool',
+            connectionId: gmail.id,
+            tool: 'search_threads',
+            args: { query: 'in:inbox is:unread newer_than:1h' },
+            filter: '',
+            contains: '',
+            ask: check.ask,
+            absent: false,
+          },
+        ],
+      },
+    },
+  };
 }
 
 /** Buttons that fill a new routine from one of the templates, under the group each belongs to. */

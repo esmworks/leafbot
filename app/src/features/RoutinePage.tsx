@@ -64,7 +64,14 @@ import { RoutineHealthBlock } from './RoutineHealth';
 import { namesWanted, RoutineInputs, type InputRow } from './RoutineInputs';
 import { RunInputs } from './RunInputs';
 import { RoutineRehearsal } from './RoutineRehearsal';
-import { RunSteps, StepsEditor, TemplatePicker, type RoutineTemplate, type StepForm } from './RoutineSteps';
+import {
+  RunSteps,
+  StepsEditor,
+  TemplatePicker,
+  templateForBot,
+  type RoutineTemplate,
+  type StepForm,
+} from './RoutineSteps';
 import { Field } from './Field';
 import { isLoopback } from '@/lib/loopback';
 import { hookOrigin } from '@/lib/transport';
@@ -440,6 +447,8 @@ export function RoutinePage({
   const qc = useQueryClient();
   const { data: settings } = useSettings();
   const { data: bots = [] } = useBots();
+  const { data: connections = [] } = useConnections();
+  const [templateHint, setTemplateHint] = useState<'routine.template.urgent.ownAddress' | null>(null);
   const claude = bots.find((b) => b.id === botId)?.engine !== 'pi';
   const { data: claudeModels = [] } = useClaudeModels(claude);
   const form = useForm<Form>({ resolver: zodResolver(Form), values: fromRoutine(routine) });
@@ -996,14 +1005,17 @@ export function RoutinePage({
           )}
           {!routine && (
             <TemplatePicker
-              onPick={(tpl) => {
+              onPick={(picked) => {
+                const { template: tpl, hint } = templateForBot(picked, connections, botId);
                 const opts = { shouldDirty: true } as const;
                 for (const [key, value] of Object.entries(templateFields(tpl))) {
                   form.setValue(key as keyof Form, value as never, opts);
                 }
+                setTemplateHint(hint ?? null);
               }}
             />
           )}
+          {!routine && templateHint && <p className="text-xs text-muted-foreground">{t(templateHint)}</p>}
           {view === 'list' ? (
             <>
               <Field label={t('routine.prompt')} error={err.prompt?.message}>

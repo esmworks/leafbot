@@ -2227,6 +2227,8 @@ export const tr = {
   'routine.template.followup.send':
     'Bu çalışmada yazılan takip mesajlarını, her birini kendi yazışmasına yanıt olarak gönder. Sonra kaç tane gittiğini söyle.',
   'routine.template.urgent.name': 'Acil e-posta uyarısı',
+  'routine.template.urgent.ownAddress':
+    'Bu yalnızca botun kendi adresine gelen postaları izler. Gelen kutunu izlemesi için Gmail’i bu bota bağla ve şablonu yeniden seç.',
   'routine.template.urgent.ask': 'Bunlardan biri acil mi ve kişinin bugün ilgilenmesi gerekiyor mu?',
   'routine.template.urgent.prompt':
     'Son bir saatte acil olabilecek bir e-posta geldi. Hangisi olduğunu ve neden bugün ilgilenmem gerektiğini bir iki satırda söyle.',

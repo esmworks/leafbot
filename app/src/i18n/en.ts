@@ -2260,6 +2260,8 @@ export const en: Catalog<MessageKey> = {
   'routine.template.followup.send':
     'Send the follow-ups drafted in this run, each as a reply in its own conversation. Then tell me how many went out.',
   'routine.template.urgent.name': 'Urgent mail alert',
+  'routine.template.urgent.ownAddress':
+    "This only watches mail sent to the bot's own address. Connect Gmail to this bot and pick the template again to watch your inbox.",
   'routine.template.urgent.ask': 'Is any of these urgent and needs the person today?',
   'routine.template.urgent.prompt':
     'An email that may be urgent came in the last hour. Tell me which one and why it needs me today, in one or two lines.',
