@@ -419,6 +419,8 @@ const PERSON_ONLY_TOOLS: Record<string, ServerKey> = {
   // A saved login, card or address changed: the person's own say-so, not a manager's.
   vault_update: 'cards.keep.vault',
   call_listen: 'cards.keep.device',
+  // Words posted in a call's chat, in front of the people in it.
+  call_chat: 'cards.keep.device',
   // A command the setup bot runs as root on the person's own server (see tools/servers.ts).
   server_change: 'cards.keep.server',
 };

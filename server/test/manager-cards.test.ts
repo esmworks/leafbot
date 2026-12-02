@@ -247,6 +247,11 @@ describe('the cards that stay with the person', () => {
     expect(may({}, { resembles: 'bank.example' })).toBe('cards.keep.lookalike');
   });
 
+  it('keeps listening to a call and posting in its chat', () => {
+    expect(may({ toolName: 'call_listen' })).toBe('cards.keep.device');
+    expect(may({ toolName: 'call_chat' })).toBe('cards.keep.device');
+  });
+
   it('keeps a command the setup bot runs as root on the person’s server', () => {
     expect(may({ toolName: 'server_change' })).toBe('cards.keep.server');
   });
