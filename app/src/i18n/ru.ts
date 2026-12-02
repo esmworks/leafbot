@@ -927,6 +927,8 @@ export const ru: Partial<Catalog<MessageKey>> = {
   'offer.taken': 'Вы об этом попросили',
   'card.answered': 'Отправлено: {label}',
   'card.showMore': 'Показать ещё',
+  'card.now': 'Сейчас',
+  'card.totalSkipped': 'Поле, в котором не число, не учтено в сумме',
   'card.choose': 'Выбрать',
   'card.value.required': 'Поле «{field}» обязательно',
   'card.value.notOption': 'Выберите один из вариантов для поля «{field}»',

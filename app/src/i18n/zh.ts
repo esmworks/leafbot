@@ -791,6 +791,8 @@ export const zh: Partial<Catalog<MessageKey>> = {
   'offer.taken': '你已请求',
   'card.answered': '已发送：{label}',
   'card.showMore': '显示更多',
+  'card.now': '现在',
+  'card.totalSkipped': '非数字的字段未计入总计',
   'card.choose': '选择',
   'card.value.required': '“{field}”必须填写',
   'card.value.notOption': '从“{field}”的选项中选一个',

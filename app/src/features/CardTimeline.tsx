@@ -34,6 +34,9 @@ export function CardTimeline({ node }: { node: CardNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5" style={flexStyle(node)}>
       <div
+        // Blocks are placed by their share of the day from the left, so the track reads left to
+        // right in every language; the words in a block keep their own direction.
+        dir="ltr"
         className="relative overflow-hidden rounded-lg border bg-background/50"
         style={{ height: layout.lanes * LANE + 8 }}
       >
@@ -65,7 +68,7 @@ export function CardTimeline({ node }: { node: CardNode }) {
           </div>
         )}
       </div>
-      <div aria-hidden className="relative h-4 text-[11px] text-muted-foreground tabular-nums">
+      <div aria-hidden dir="ltr" className="relative h-4 text-[11px] text-muted-foreground tabular-nums">
         {layout.ticks.map((tick) => (
           <span
             key={tick.at}
@@ -89,7 +92,7 @@ export function CardTimeline({ node }: { node: CardNode }) {
               aria-controls={detailId}
               onClick={() => setOpen(open === e.index ? null : e.index)}
               className={cn(
-                'flex max-w-full items-center gap-1.5 rounded-md border-l-2 border-(--viz) bg-[color-mix(in_srgb,var(--viz)_16%,transparent)] px-2 py-1 text-xs hover:bg-[color-mix(in_srgb,var(--viz)_26%,transparent)] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+                'flex max-w-full items-center gap-1.5 rounded-md border-s-2 border-(--viz) bg-[color-mix(in_srgb,var(--viz)_16%,transparent)] px-2 py-1 text-xs hover:bg-[color-mix(in_srgb,var(--viz)_26%,transparent)] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
                 open === e.index && 'bg-[color-mix(in_srgb,var(--viz)_30%,transparent)]',
                 VIZ,
               )}
@@ -145,7 +148,7 @@ function EventBlock({
       title={`${time} ${e.label}`}
       onClick={onPress}
       className={cn(
-        'absolute flex min-w-0 flex-col justify-center overflow-hidden rounded-md border-l-2 border-(--viz) bg-[color-mix(in_srgb,var(--viz)_16%,transparent)] px-1.5 text-start transition-colors hover:bg-[color-mix(in_srgb,var(--viz)_26%,transparent)] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+        'absolute flex min-w-0 flex-col justify-center overflow-hidden rounded-md border-s-2 border-(--viz) bg-[color-mix(in_srgb,var(--viz)_16%,transparent)] px-1.5 text-start transition-colors hover:bg-[color-mix(in_srgb,var(--viz)_26%,transparent)] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
         open && 'bg-[color-mix(in_srgb,var(--viz)_30%,transparent)]',
         VIZ,
       )}
@@ -157,7 +160,9 @@ function EventBlock({
         height: LANE - 4,
       }}
     >
-      <span className="truncate text-xs font-medium leading-tight">{e.label}</span>
+      <span dir="auto" className="truncate text-xs font-medium leading-tight">
+        {e.label}
+      </span>
       {e.timed && (
         <span className="truncate text-[10px] leading-tight text-muted-foreground tabular-nums">{time}</span>
       )}

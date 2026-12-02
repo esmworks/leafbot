@@ -956,6 +956,8 @@ export const ar: Partial<Catalog<MessageKey>> = {
   'offer.taken': 'طلبت ذلك',
   'card.answered': 'أُرسل: {label}',
   'card.showMore': 'عرض المزيد',
+  'card.now': 'الآن',
+  'card.totalSkipped': 'حقل ليس رقمًا لم يُحتسب في المجموع',
   'card.choose': 'اختيار',
   'card.value.required': '«{field}» مطلوب',
   'card.value.notOption': 'اختر أحد خيارات «{field}»',

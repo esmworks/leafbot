@@ -840,6 +840,8 @@ export const id: Partial<Catalog<MessageKey>> = {
   'offer.taken': 'Anda memintanya',
   'card.answered': 'Terkirim: {label}',
   'card.showMore': 'Tampilkan selengkapnya',
+  'card.now': 'Sekarang',
+  'card.totalSkipped': 'Kolom yang bukan angka tidak dihitung dalam total',
   'card.choose': 'Pilih',
   'card.value.required': '«{field}» wajib diisi',
   'card.value.notOption': 'Pilih salah satu opsi untuk «{field}»',
