@@ -2,6 +2,7 @@ import {
   findColumn,
   groupRows,
   INTL_LOCALE,
+  rowTitle,
   TABLE_VIEW_KINDS,
   tableView,
   type Bot,
@@ -12,7 +13,7 @@ import {
   type TableView,
   type TableViewKind,
 } from '@leafbot/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronRight,
   Columns3,
@@ -27,7 +28,7 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -36,7 +37,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useLocale, useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { useBots } from '@/lib/queries';
-import { cellDraft, cellLabel, filterRows, SHOWN_ROWS } from '@/lib/tableView';
+import { Textarea } from '@/components/ui/textarea';
+import { cellDraft, cellLabel, filterRows, SHOWN_ROWS, type LinkTitles } from '@/lib/tableView';
 import { cn } from '@/lib/utils';
 
 /** The bot's tables in its panel; the section stays out of the way until the bot makes one. */
@@ -73,6 +75,7 @@ export function BotTables({ bot }: { bot: Bot }) {
       {open && (
         <TableDialog
           table={open}
+          tables={tables}
           // Older servers send no level, and only let those who may change the bot see it.
           canEdit={bot.yourLevel === undefined || bot.yourLevel === 'edit'}
           onClose={() => setOpenId(null)}
@@ -102,7 +105,18 @@ const laneColumn = (columns: readonly TableColumn[]) =>
  * One table: search it, correct a cell in place, add and delete rows, download it, delete it, and
  * lay it out as a grid, a board, a gallery or a list, grouped by a column.
  */
-function TableDialog({ table, canEdit, onClose }: { table: BotTable; canEdit: boolean; onClose(): void }) {
+function TableDialog({
+  table,
+  tables,
+  canEdit,
+  onClose,
+}: {
+  table: BotTable;
+  /** The bot's tables, where its relations point. */
+  tables: readonly BotTable[];
+  canEdit: boolean;
+  onClose(): void;
+}) {
   const t = useT();
   const [sharing, setSharing] = useState(false);
   const locale = useLocale((s) => s.locale);
@@ -120,13 +134,32 @@ function TableDialog({ table, canEdit, onClose }: { table: BotTable; canEdit: bo
   const number = useMemo(() => new Intl.NumberFormat(INTL_LOCALE[locale]), [locale]);
   const yes = t('tables.yes');
   const no = t('tables.no');
-  const found = useMemo(
-    () =>
-      filterRows(rows, search, INTL_LOCALE[locale], (r) =>
-        table.columns.map((c) => cellLabel(r.values[c.name], c, number, yes, no)),
-      ),
-    [rows, search, locale, table.columns, number, yes, no],
+  // The rows each relation can point at, from its table, to show a relation by that row's name and
+  // to choose another.
+  const linkColumns = table.columns.filter((c) => c.type === 'link');
+  const targets = linkColumns.map(
+    (c) => (c.table === table.name ? table : tables.find((x) => x.name === c.table)) ?? null,
   );
+  const targetRows = useQueries({
+    queries: targets.map((x) => ({
+      queryKey: ['table-rows', x?.id ?? ''],
+      queryFn: () => api.tableRows(x!.id),
+      enabled: !!x,
+    })),
+  });
+  const choices: Record<string, { id: string; title: string }[]> = {};
+  const titles: LinkTitles = {};
+  linkColumns.forEach((c, i) => {
+    const x = targets[i];
+    const list = x
+      ? (targetRows[i]?.data ?? []).map((r) => ({ id: r.id, title: rowTitle(x.columns, r) }))
+      : [];
+    choices[c.name] = list;
+    titles[c.name] = new Map(list.map((o) => [o.id, o.title]));
+  });
+  const links = { titles, missing: t('tables.linkMissing') };
+  const label = (r: TableRow, c: TableColumn) => cellLabel(r.values[c.name], c, number, yes, no, links);
+  const found = filterRows(rows, search, INTL_LOCALE[locale], (r) => table.columns.map((c) => label(r, c)));
   // A long table shows its newest rows, where a row just added lands.
   const shown = found.slice(-SHOWN_ROWS);
   const group = view.group ? findColumn(table.columns, view.group) : undefined;
@@ -134,7 +167,7 @@ function TableDialog({ table, canEdit, onClose }: { table: BotTable; canEdit: bo
   // Only a board keeps a lane with nothing in it, to move a row into.
   const filled = groups.filter((g) => g.rows.length);
   const groupLabel = (g: RowGroup) =>
-    g.key && group ? cellLabel(g.value, group, number, yes, no) : t('tables.noValue');
+    g.key && group ? cellLabel(g.value, group, number, yes, no, links) : t('tables.noValue');
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['table-rows', table.id] });
     void qc.invalidateQueries({ queryKey: ['tables', table.botId] });
@@ -195,7 +228,8 @@ function TableDialog({ table, canEdit, onClose }: { table: BotTable; canEdit: bo
       as={as}
       row={r}
       column={c}
-      label={cellLabel(r.values[c.name], c, number, yes, no)}
+      label={label(r, c)}
+      choices={choices[c.name]}
       editing={editing?.rowId === r.id && editing.column === c.name}
       onEdit={() => setEditing({ rowId: r.id, column: c.name })}
       onDone={(value) => {
@@ -299,13 +333,7 @@ function TableDialog({ table, canEdit, onClose }: { table: BotTable; canEdit: bo
                 <span className="min-w-0 flex-1 truncate text-muted-foreground">
                   {rest
                     // A yes reads as its column's name, as a bare "Yes" says nothing in a line.
-                    .map((c) =>
-                      c.type === 'bool'
-                        ? r.values[c.name] === true
-                          ? c.name
-                          : ''
-                        : cellLabel(r.values[c.name], c, number, yes, no),
-                    )
+                    .map((c) => (c.type === 'bool' ? (r.values[c.name] === true ? c.name : '') : label(r, c)))
                     .filter(Boolean)
                     .join(' · ')}
                 </span>
@@ -564,6 +592,7 @@ function Cell({
   row,
   column,
   label,
+  choices,
   editing,
   onEdit,
   onDone,
@@ -572,6 +601,8 @@ function Cell({
   row: TableRow;
   column: TableColumn;
   label: string;
+  /** For a relation: the rows it can point at, by id and name. */
+  choices?: readonly { id: string; title: string }[];
   editing: boolean;
   onEdit(): void;
   onDone(value?: string | boolean): void;
@@ -582,6 +613,11 @@ function Cell({
   const [draft, setDraft] = useState(start);
   // Escape ends the edit; the blur that follows must not save it.
   const dropped = useRef(false);
+  // A document's box opens with the caret at its end, where a note is usually added to; once, as
+  // the box appears, not on every key.
+  const toEnd = useCallback((el: HTMLTextAreaElement | null) => {
+    el?.setSelectionRange(el.value.length, el.value.length);
+  }, []);
   const field = Wrap === 'div' && 'min-w-0 flex-1';
   if (column.type === 'bool') {
     return (
@@ -593,6 +629,62 @@ function Cell({
         >
           {label || '—'}
         </button>
+      </Wrap>
+    );
+  }
+  if (editing && column.type === 'link') {
+    // A relation is chosen from its table's rows by name; the first choice clears it.
+    return (
+      <Wrap className={cn('px-1.5 py-1', field, Wrap === 'div' && 'px-0')}>
+        <Select
+          defaultOpen
+          value={typeof value === 'string' ? value : NO_GROUP}
+          onValueChange={(v) => onDone(v === NO_GROUP ? '' : v === value ? undefined : v)}
+          onOpenChange={(open) => !open && onDone()}
+        >
+          <SelectTrigger className="h-8 min-w-40 rounded-lg" aria-label={column.name}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_GROUP}>{t('tables.noValue')}</SelectItem>
+            {choices?.map((o) => (
+              <SelectItem key={o.id} value={o.id}>
+                {o.title}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Wrap>
+    );
+  }
+  if (editing && column.type === 'longtext') {
+    // A document keeps its lines: Enter starts a new one, and ⌘/Ctrl+Enter or leaving it saves.
+    return (
+      <Wrap className={cn('px-1.5 py-1', field, Wrap === 'div' && 'px-0')}>
+        <Textarea
+          autoFocus
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          aria-label={column.name}
+          data-cell-editor
+          rows={8}
+          ref={toEnd}
+          className="min-w-80 rounded-lg font-mono text-[13px]"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              e.currentTarget.blur();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              dropped.current = true;
+              onDone();
+            }
+          }}
+          onBlur={() => {
+            if (dropped.current) return;
+            onDone(draft === start ? undefined : draft);
+          }}
+        />
       </Wrap>
     );
   }

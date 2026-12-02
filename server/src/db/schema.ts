@@ -2320,7 +2320,14 @@ export const botTables = pgTable(
     name: text('name').notNull(),
     /** The columns in order, each with its type (`TableColumn`). */
     columns: jsonb('columns')
-      .$type<{ name: string; type: 'text' | 'number' | 'date' | 'bool' | 'url' }[]>()
+      .$type<
+        {
+          name: string;
+          type: 'text' | 'number' | 'date' | 'bool' | 'url' | 'longtext' | 'link';
+          /** A `link` column's table. */
+          table?: string;
+        }[]
+      >()
       .notNull(),
     /** How the table is laid out on screen (`TableView`); null for the grid. */
     view: jsonb('view').$type<{ kind: 'grid' | 'board' | 'gallery' | 'list'; group: string | null }>(),

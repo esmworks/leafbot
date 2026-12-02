@@ -153,6 +153,131 @@ describe('sayfanın kendi verisi, tablolar ve bağlı uygulamalar', () => {
     expect((await call(bot.id, path, 'nope')).status).toBe(400);
   });
 
+  it('sayfa kendi tablolarını kurar, ilişkili satır yazar, süzüp sıralayarak okur', async () => {
+    const { bot, path } = await page();
+    const made = await call<{ name: string; columns: { name: string; type: string; table?: string }[] }>(
+      bot.id,
+      path,
+      'data.define',
+      { table: 'Müşteriler', columns: [{ name: 'Ad' }, { name: 'Şehir' }] },
+    );
+    expect(made.status).toBe(200);
+    // A relation names its table as written there; one to a table the bot lacks is refused.
+    const deals = await call<{ columns: { name: string; type: string; table?: string }[] }>(
+      bot.id,
+      path,
+      'data.define',
+      {
+        table: 'Teklifler',
+        columns: [
+          { name: 'Konu' },
+          { name: 'Tutar', type: 'number' },
+          { name: 'Müşteri', type: 'link', table: 'müşteriler' },
+          { name: 'Notlar', type: 'longtext' },
+        ],
+      },
+    );
+    expect(deals.body.result.columns).toContainEqual({ name: 'Müşteri', type: 'link', table: 'Müşteriler' });
+    const missing = await call(bot.id, path, 'data.define', {
+      table: 'Görüşmeler',
+      columns: [{ name: 'Kişi', type: 'link', table: 'Kişiler' }],
+    });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error).toContain('Kişiler');
+
+    const people = await call<{ id: string }[]>(bot.id, path, 'data.add', {
+      table: 'Müşteriler',
+      rows: [
+        { Ad: 'Ayşe', Şehir: 'İzmir' },
+        { Ad: 'Can', Şehir: 'Ankara' },
+      ],
+    });
+    const [ayse, can] = people.body.result.map((r) => r.id);
+    const notes = `# Görüşme\n\n- [ ] Fiyatı gönder\n- [x] Ara\n\n${'uzun '.repeat(1000)}`;
+    await call(bot.id, path, 'data.add', {
+      table: 'Teklifler',
+      rows: [
+        { Konu: 'Web sitesi', Tutar: 40000, Müşteri: ayse, Notlar: notes },
+        { Konu: 'Logo', Tutar: 8000, Müşteri: can },
+        { Konu: 'Bakım', Tutar: 12000, Müşteri: ayse },
+      ],
+    });
+    // A relation to a row that is not in its table stops the write.
+    const bad = await call(bot.id, path, 'data.add', {
+      table: 'Teklifler',
+      rows: [{ Konu: 'Hayalet', Müşteri: 'yok-boyle-bir-satir' }],
+    });
+    expect(bad.status).toBe(400);
+
+    type Page = {
+      rows: { id: string; Konu: string; Notlar?: string }[];
+      total: number;
+      titles: Record<string, Record<string, string>>;
+    };
+    const q = await call<Page>(bot.id, path, 'data.query', {
+      table: 'Teklifler',
+      where: { Müşteri: ayse },
+      sort: 'Tutar',
+      desc: true,
+      limit: 1,
+    });
+    expect(q.body.result.total).toBe(2);
+    expect(q.body.result.rows.map((r) => r.Konu)).toEqual(['Web sitesi']);
+    expect(q.body.result.rows[0]!.Notlar).toBe(notes.trimEnd());
+    expect(q.body.result.titles).toEqual({ Müşteri: { [ayse!]: 'Ayşe' } });
+    const searched = await call<Page>(bot.id, path, 'data.query', { table: 'Teklifler', search: 'logo' });
+    expect(searched.body.result.rows.map((r) => r.Konu)).toEqual(['Logo']);
+    const one = await call<{ Konu: string } | null>(bot.id, path, 'data.row', {
+      table: 'Teklifler',
+      id: q.body.result.rows[0]!.id,
+    });
+    expect(one.body.result?.Konu).toBe('Web sitesi');
+    expect((await call(bot.id, path, 'data.row', { table: 'Teklifler', id: 'yok' })).body.result).toBeNull();
+    const listed = await call<{ name: string; columns: { type: string; table?: string }[] }[]>(
+      bot.id,
+      path,
+      'data.tables',
+    );
+    expect(listed.body.result.find((x) => x.name === 'Teklifler')?.columns).toContainEqual({
+      name: 'Müşteri',
+      type: 'link',
+      table: 'Müşteriler',
+    });
+  });
+
+  it('botu yalnız kullanan kişi için hazır tabloyu isteyen uygulama açılır, ama tablo kuramaz', async () => {
+    const bot = await t.bot();
+    await t.services.tables.define(bot.id, 'Notlar', [
+      { name: 'Başlık', type: 'text' },
+      { name: 'İçerik', type: 'longtext' },
+    ]);
+    await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'chat', people: {} });
+    const ayse = await t.person('ayse');
+    const thread = (await ayse.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+    const dir = join(t.dataDir, 'workspaces', 'bots', bot.id, 'threads', thread.id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'notlar.html'), '<h1>Notlar</h1>');
+    const path = `bots/${bot.id}/threads/${thread.id}/notlar.html`;
+    const as = <T>(method: string, params: object) =>
+      ayse.api<{ result: T; error?: string }>('POST', `/api/bots/${bot.id}/library/page-call`, {
+        path,
+        method,
+        params,
+      });
+    const same = await as<{ write: boolean }>('data.define', {
+      table: 'notlar',
+      columns: [{ name: 'Başlık' }, { name: 'İçerik', type: 'longtext' }],
+      view: { kind: 'list', group: null },
+    });
+    expect(same.status).toBe(200);
+    expect(same.body.result.write).toBe(false);
+    expect((await t.services.tables.find(bot.id, 'Notlar')).found?.view.kind).toBe('grid');
+    expect((await as('data.define', { table: 'Notlar', columns: [{ name: 'Etiket' }] })).status).toBe(403);
+    expect((await as('data.define', { table: 'Yeni', columns: [{ name: 'Ad' }] })).status).toBe(403);
+    expect((await as<{ total: number }>('data.query', { table: 'Notlar' })).body.result.total).toBe(0);
+    expect((await as('data.add', { table: 'Notlar', rows: [{ Başlık: 'x' }] })).status).toBe(403);
+  });
+
   it('sayfa yalnızca söylediği araçları çağırır; değiştiren bir işlem kişinin onayını ister', async () => {
     const tracker = await trackerApp();
     try {

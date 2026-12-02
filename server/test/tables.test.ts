@@ -183,6 +183,66 @@ describe('botun tabloları', () => {
     ).toBe(403);
   });
 
+  it('bot ilişkili ve uzun metinli tablo kurar; listede ilişki adıyla, belge kısaltılmış gelir', async () => {
+    const a = await t.bot({ name: 'Ali' });
+    const th = await main(a.id);
+    await say(
+      th.id,
+      '[araç:table_define {"name":"Sayfalar","columns":[{"name":"Başlık"},{"name":"Üst","type":"link","table":"sayfalar"},{"name":"İçerik","type":"longtext"}]}]',
+    );
+    const listed = await say(th.id, '[araç:tables_list {}]');
+    expect(listed).toContain('Üst (ilişki → Sayfalar)');
+    expect(listed).toContain('İçerik (uzun metin)');
+    const wrong = await say(
+      th.id,
+      '[araç:table_define {"name":"Görevler","columns":[{"name":"Sayfa","type":"link","table":"Belgeler"}]}]',
+    );
+    expect(wrong).toContain('"Belgeler" tablosunu gösteriyor');
+    const long = `# Kurulum\n\n${'Adım adım anlatılan uzun bir metin. '.repeat(40)}SONU`;
+    await say(
+      th.id,
+      `[araç:table_add {"table":"Sayfalar","rows":[{"Başlık":"Kılavuz","İçerik":${JSON.stringify(long)}}]}]`,
+    );
+    const [table] = await tables(a.id);
+    const [root] = await rows(table!.id);
+    await say(
+      th.id,
+      `[araç:table_add {"table":"Sayfalar","rows":[{"Başlık":"Kurulum","Üst":"${root!.id}"},{"Başlık":"Ek"}]}]`,
+    );
+    const broken = await say(
+      th.id,
+      '[araç:table_add {"table":"Sayfalar","rows":[{"Başlık":"Yetim","Üst":"olmayan"}]}]',
+    );
+    expect(broken).toContain('"Üst" ilişkisi');
+    const read = await say(th.id, '[araç:table_rows {"table":"Sayfalar","sort":"Başlık"}]');
+    expect(read).toContain(`Üst: Kılavuz [${root!.id}]`);
+    expect(read).not.toContain('SONU');
+    expect(read.indexOf('Ek')).toBeLessThan(read.indexOf('Kılavuz'));
+    const whole = await say(th.id, `[araç:table_rows {"table":"Sayfalar","id":"${root!.id}"}]`);
+    expect(whole).toContain('SONU');
+    expect(whole).toContain('# Kurulum');
+    const children = await say(th.id, `[araç:table_rows {"table":"Sayfalar","where":{"Üst":"${root!.id}"}}]`);
+    expect(children).toContain('Başlık: Kurulum');
+    expect(children).not.toContain('Başlık: Ek');
+  });
+
+  it('gösterdiği tablo silinen ilişki, tablo yeniden istenince engel olmaz', async () => {
+    const a = await t.bot({ name: 'Ali' });
+    const s = t.services.tables;
+    const { table: people } = await s.define(a.id, 'Kişiler', [{ name: 'Ad', type: 'text' }]);
+    const columns = [
+      { name: 'Konu', type: 'text' as const },
+      { name: 'Kişi', type: 'link' as const, table: 'Kişiler' },
+    ];
+    await s.define(a.id, 'Görüşmeler', columns);
+    await s.remove(people.id);
+    const again = await s.define(a.id, 'Görüşmeler', columns);
+    expect(again.added).toEqual([]);
+    await expect(
+      s.define(a.id, 'Görüşmeler', [{ name: 'Yeni', type: 'link', table: 'Kişiler' }]),
+    ).rejects.toThrow();
+  });
+
   it('tablosu olmayan bot yalnız tablo kurup doldurmanın araçlarını alır', () => {
     const names = (hasTables: boolean) =>
       tableTools({

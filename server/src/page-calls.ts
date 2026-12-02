@@ -1,6 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { RowValues, type BotLevel, type BotTable, type TableRow } from '@leafbot/shared';
+import {
+  findColumn,
+  MAX_COLUMNS,
+  RowValues,
+  TableColumn,
+  TableName,
+  TableView,
+  type BotLevel,
+  type BotTable,
+  type TableRow,
+} from '@leafbot/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -47,6 +57,16 @@ export const PageCall = z.object({
 export type PageCall = z.infer<typeof PageCall>;
 
 const Key = z.string().min(1).max(200);
+
+/** What a page asks of a table's rows: as the bot's `table_rows` does, in pages of at most 500. */
+const RowQuery = z.object({
+  where: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+  search: z.string().max(200).optional(),
+  sort: z.string().max(60).optional(),
+  desc: z.boolean().optional(),
+  offset: z.number().int().min(0).optional(),
+  limit: z.number().int().min(1).max(500).optional(),
+});
 
 export interface PageRef {
   botId: string;
@@ -176,13 +196,47 @@ export function pageCalls(s: Services, log: (line: string) => void = () => {}) {
       case 'data.tables':
         return (await tables(page.botId)).map((x) => ({
           name: x.owner ? `${x.owner} / ${x.name}` : x.name,
-          columns: x.columns.map((c) => ({ name: c.name, type: c.type })),
+          columns: x.columns.map((c) =>
+            c.type === 'link'
+              ? { name: c.name, type: c.type, table: c.table }
+              : { name: c.name, type: c.type },
+          ),
           rows: x.rowCount,
           write: x.write && atLeast(who.level, 'edit'),
         }));
+      case 'data.define': {
+        // A page sets up the bot's own tables as the bot does, by name: a new one, or the columns
+        // one lacks. Changing them takes the right to change the bot, as writing rows does; a page
+        // that asks for what is already there each time it opens still opens for those who may
+        // only use the bot.
+        const name = TableName.parse(p.table);
+        const columns = z.array(TableColumn).min(1).max(MAX_COLUMNS).parse(p.columns);
+        const view = p.view === undefined ? undefined : TableView.parse(p.view);
+        const edit = atLeast(who.level, 'edit');
+        const { found } = await s.tables.find(page.botId, name);
+        const lacking = !found || columns.some((c) => !findColumn(found.columns, c.name));
+        if (lacking && !edit) throw new HttpError(403, 'error.pageTableWrite');
+        let x = found && !lacking ? found : (await s.tables.define(page.botId, name, columns)).table;
+        // The view is how the bot's panel draws the table: set by those who may change the bot.
+        if (view && edit) x = await s.tables.setView(x.id, view);
+        return { name: x.name, columns: x.columns, rows: x.rowCount, write: edit };
+      }
       case 'data.rows': {
         const x = await table(page.botId, p.table);
         return (await s.tables.rows(x.id)).map(rowOut);
+      }
+      case 'data.query': {
+        // A page of rows and how many matched in all, with the names of the rows its relations
+        // point at, so a list shows a customer's name rather than an id.
+        const x = await table(page.botId, p.table);
+        const q = RowQuery.parse(p);
+        const { rows, total } = await s.tables.query(x, { ...q, limit: q.limit ?? 100 });
+        return { rows: rows.map(rowOut), total, titles: await s.tables.linkTitles(x, rows) };
+      }
+      case 'data.row': {
+        const x = await table(page.botId, p.table);
+        const row = await s.tables.rowById(x.id, Key.parse(p.id));
+        return row ? rowOut(row) : null;
       }
       case 'data.add':
       case 'data.update':

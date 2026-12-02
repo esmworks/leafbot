@@ -4479,6 +4479,8 @@ export const tr = {
   'tables.type.date': 'tarih',
   'tables.type.bool': 'evet/hayır',
   'tables.type.url': 'bağlantı',
+  'tables.type.longtext': 'uzun metin',
+  'tables.type.link': 'ilişki',
   'tables.view': 'Görünüm',
   'tables.share': 'Paylaş',
   'tables.shareHint':
@@ -4497,6 +4499,7 @@ export const tr = {
   'tables.groupByColumn': 'Gruplama: {column}',
   'tables.noGroup': 'Gruplama yok',
   'tables.noValue': 'Boş',
+  'tables.linkMissing': 'Silinmiş satır',
   'tables.boardHint': 'Bir kartı başka bir şeride sürükleyerek “{column}” değerini değiştirebilirsin.',
 } satisfies Catalog;
 

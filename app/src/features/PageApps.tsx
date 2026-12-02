@@ -549,7 +549,7 @@ export function PageAppView({
             <ChevronLeft className="size-5 rtl:-scale-x-100" />
           </Button>
         )}
-        {app && <AppMark name={app.name} color={bot?.color} className="size-7 rounded-lg text-sm" />}
+        {app && <AppMark name={app.name} color={bot?.color} className="size-7 rounded-[0.5rem] text-sm" />}
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{app?.name ?? ''}</h1>
         {app && (
           <AppMenu app={app} installs={installs} standalone={standalone} onRename={() => setRenaming(true)} />

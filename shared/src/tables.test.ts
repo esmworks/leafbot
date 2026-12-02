@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { cellText, cellValue, findColumn, groupRows, tableView, type TableRow } from './tables';
+import {
+  cellText,
+  cellValue,
+  findColumn,
+  groupRows,
+  rowTitle,
+  shortText,
+  TableColumn,
+  tableView,
+  type TableRow,
+} from './tables';
 
 const ok = (type: Parameters<typeof cellValue>[0], raw: Parameters<typeof cellValue>[1]) => {
   const r = cellValue(type, raw);
@@ -8,6 +18,24 @@ const ok = (type: Parameters<typeof cellValue>[0], raw: Parameters<typeof cellVa
 };
 
 describe('cellValue', () => {
+  it('keeps a document whole and a relation as a row id', () => {
+    const doc = '# Başlık\n\n- [ ] yapılacak\n\n' + 'x'.repeat(3000);
+    expect(ok('longtext', `\n\n${doc}\n\n`)).toBe(doc);
+    expect(cellValue('longtext', 'x'.repeat(50_001))).toEqual({ ok: false, problem: 'table.tooLong' });
+    expect(ok('link', ' ab_12-cd ')).toBe('ab_12-cd');
+    expect(cellValue('link', 'iki kelime')).toEqual({ ok: false, problem: 'table.badLink' });
+    expect(ok('link', '')).toBeNull();
+  });
+
+  it('a relation column says its table', () => {
+    expect(TableColumn.safeParse({ name: 'Müşteri', type: 'link' }).success).toBe(false);
+    expect(TableColumn.parse({ name: 'Müşteri', type: 'link', table: 'Müşteriler' })).toEqual({
+      name: 'Müşteri',
+      type: 'link',
+      table: 'Müşteriler',
+    });
+  });
+
   it('reads numbers written either way', () => {
     expect(ok('number', '1.250,5')).toBe(1250.5);
     expect(ok('number', '1,250.5')).toBe(1250.5);
@@ -109,5 +137,24 @@ describe('tableView and groupRows', () => {
       [false, 0],
       [null, 3],
     ]);
+  });
+});
+
+describe('rowTitle and shortText', () => {
+  const row = (values: TableRow['values']): TableRow => ({ id: 'r1', values, createdAt: '', updatedAt: '' });
+  it('names a row by its first short column, else by its id', () => {
+    const columns = [
+      { name: 'Notlar', type: 'longtext' as const },
+      { name: 'Üst', type: 'link' as const, table: 'X' },
+      { name: 'Ad', type: 'text' as const },
+    ];
+    expect(rowTitle(columns, row({ Notlar: 'uzun', Ad: 'Ayşe' }))).toBe('Ayşe');
+    expect(rowTitle(columns, row({ Notlar: 'uzun' }))).toBe('r1');
+  });
+  it('turns a document into its words on one line, cut at the end', () => {
+    expect(shortText('# Başlık\n\n- [x] **bitti** ve [bağlantı](https://a.b)\n> alıntı')).toBe(
+      'Başlık bitti ve bağlantı alıntı',
+    );
+    expect(shortText('a '.repeat(200), 10)).toBe('a a a a a…');
   });
 });

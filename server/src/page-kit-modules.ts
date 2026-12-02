@@ -81,6 +81,9 @@ export const UI = [
   'useShortcut',
 ] as const;
 
+/** What `leafbot/editor` gives a page (page-kit/editor.jsx). */
+export const EDITOR = ['Editor', 'plainText'] as const;
+
 /** The modules a `.jsx` page may import, by the name the kit keeps each under, and the kit file that brings it. */
 export const KIT_MODULES: Record<string, string> = {
   react: 'react.js',
@@ -96,6 +99,7 @@ export const KIT_MODULES: Record<string, string> = {
   'motion/react': 'motion.js',
   d3: 'd3.js',
   'leafbot/ui': 'ui.js',
+  'leafbot/editor': 'editor.js',
 };
 
 /** The kit files a file needs on the page before it, in the order they load. */
