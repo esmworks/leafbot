@@ -297,7 +297,15 @@ const http = createHttpServer(async (req, res) => {
     if (path === '/action') {
       const p = DesktopAction.safeParse(json);
       if (!p.success) return fail(res, 400, 'badRequest', p.error.message);
-      await run('xdotool', xdotoolArgs(p.data));
+      try {
+        await run('xdotool', xdotoolArgs(p.data));
+      } catch (e) {
+        // A click or drag that failed halfway may have left its modifier keys held down, which
+        // would change every later click; they are let go before the error is told.
+        const held = 'modifiers' in p.data ? (p.data.modifiers ?? []) : [];
+        if (held.length) await run('xdotool', ['keyup', ...new Set(held)]).catch(() => {});
+        throw e;
+      }
       return send(res, 200, { ok: true });
     }
     return fail(res, 404, 'badRequest', 'not found');
