@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Ctx } from '../context';
 import { schema } from '../db';
 import { newId } from '../util';
@@ -63,7 +63,10 @@ export class MailSuppressions {
     return base ? `${base.replace(/\/+$/, '')}${UNSUBSCRIBE_PATH}/${this.token(scope, address)}` : null;
   }
 
-  /** The suppressions that apply to a sender's mail to these addresses. */
+  /**
+   * The suppressions that apply to a sender's mail to these addresses. A bounce counts only for the
+   * sender whose mail it came back to: a notice anyone could send to another inbox ends nothing here.
+   */
   async blocked(scope: string, addresses: string[]): Promise<Map<string, SuppressionReason>> {
     const list = [...new Set(addresses.map(lower))];
     const out = new Map<string, SuppressionReason>();
@@ -71,15 +74,7 @@ export class MailSuppressions {
     const rows = await this.ctx.db
       .select()
       .from(schema.mailSuppressions)
-      .where(
-        and(
-          inArray(schema.mailSuppressions.address, list),
-          or(
-            eq(schema.mailSuppressions.reason, 'bounce'),
-            and(eq(schema.mailSuppressions.reason, 'unsubscribe'), eq(schema.mailSuppressions.scope, scope)),
-          ),
-        ),
-      );
+      .where(and(inArray(schema.mailSuppressions.address, list), eq(schema.mailSuppressions.scope, scope)));
     // A bounce is the stronger reason: it says the mail would not arrive at all.
     for (const r of rows) if (r.reason === 'bounce' || !out.has(r.address)) out.set(r.address, r.reason);
     return out;
@@ -93,7 +88,8 @@ export class MailSuppressions {
     };
   }
 
-  async recordBounces(found: HardBounce[]): Promise<number> {
+  /** Bounces read from one sender's inbox: `scope` is that sender, as `blocked` is asked with. */
+  async recordBounces(found: HardBounce[], scope: string): Promise<number> {
     if (!found.length) return 0;
     const rows = await this.ctx.db
       .insert(schema.mailSuppressions)
@@ -102,7 +98,7 @@ export class MailSuppressions {
           id: newId(),
           address: lower(b.address),
           reason: 'bounce' as const,
-          scope: '',
+          scope,
           detail: `${b.status} ${b.detail}`.trim().slice(0, 400),
         })),
       )

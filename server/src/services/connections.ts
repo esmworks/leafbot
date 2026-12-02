@@ -394,6 +394,7 @@ export class ConnectionService {
           scan.seen,
           AbortSignal.timeout(this.ctx.config.mcpCallTimeoutMs),
         ),
+        row.id,
       );
     } catch (err) {
       // The card and the mailing go on with what is known; the next try reads again.

@@ -603,7 +603,12 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     ...(egress && { egress: egress.state() }),
   });
 
-  const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 5 * 1024 * 1024 });
+  const app = Fastify({
+    logger: opts.logger ?? false,
+    bodyLimit: 5 * 1024 * 1024,
+    // A mailing's unsubscribe token carries its sender and the whole address, past the default 100.
+    routerOptions: { maxParamLength: 600 },
+  });
   await app.register(fastifyCookie);
   // Who a request comes from; set by the sign-in check below, null on the routes open to anyone.
   app.decorateRequest('principal', null);

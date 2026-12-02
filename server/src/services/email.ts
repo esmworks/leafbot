@@ -307,7 +307,7 @@ export class EmailService {
     // A notice that a mail could not be delivered ends the address it names: nothing is sent to it
     // again. The notice still goes to the bot's inbox like any mail.
     await this.services.mailSuppressions
-      .recordBounces(hardBounces(raw.toString('utf8')))
+      .recordBounces(hardBounces(raw.toString('utf8')), `bot:${bot.id}`)
       .catch((err) => console.warn('recording bounces', err instanceof Error ? err.message : err));
     const id = newId();
     const text = truncate(mail.text?.trim() || htmlToText(mail.html ?? ''), MAX_TEXT);

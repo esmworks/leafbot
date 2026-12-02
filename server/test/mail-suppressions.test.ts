@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Approval, Connection, MailCardContext, Thread } from '@leafbot/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -141,6 +142,27 @@ describe('addresses mail is not sent to again', () => {
     expect((await blocked('conn-2')).size).toBe(0);
   });
 
+  it('a link for a real sender and a long address still opens', async () => {
+    const scope = randomUUID();
+    const address = 'firstname.lastname.department@subdomain.example-company.com';
+    const url = new URL(t.services.mailSuppressions.url(scope, address)!);
+    expect(url.pathname.length).toBeGreaterThan(150);
+    const page = await t.app.inject({
+      method: 'GET',
+      url: url.pathname,
+      headers: { host: 'leaf.example.com' },
+    });
+    expect(page.statusCode).toBe(200);
+    const done = await t.app.inject({
+      method: 'POST',
+      url: url.pathname,
+      headers: { host: 'leaf.example.com', 'content-type': 'application/x-www-form-urlencoded' },
+      payload: 'List-Unsubscribe=One-Click',
+    });
+    expect(done.statusCode).toBe(200);
+    expect(await row()).toMatchObject([{ address, reason: 'unsubscribe', scope }]);
+  });
+
   it('a mail program’s one-click post, a form with no origin and no cookie, opts the address out', async () => {
     const url = new URL(t.services.mailSuppressions.url('conn-1', 'veli@acme.example')!);
     const post = await t.app.inject({
@@ -188,7 +210,7 @@ describe('addresses mail is not sent to again', () => {
     }
   });
 
-  it('a bounce notice that reaches a bot’s own address ends that address for every sender', async () => {
+  it('a bounce notice that reaches a bot’s own address ends that address for that sender only', async () => {
     await t.api('PATCH', '/api/settings', { emailDomain: 'bots.example.com' });
     const secret = (await t.api<{ secret: string }>('POST', '/api/email/secret')).body.secret;
     const bot = await t.bot({ name: 'Posta' });
@@ -201,10 +223,16 @@ describe('addresses mail is not sent to again', () => {
         payload: raw,
       });
     expect((await deliver(bounce('Yok@Acme.example'))).statusCode).toBe(200);
-    expect(await row()).toMatchObject([{ address: 'yok@acme.example', reason: 'bounce', scope: '' }]);
-    expect([...(await t.services.mailSuppressions.blocked('any-connection', ['yok@acme.example']))]).toEqual([
+    expect(await row()).toMatchObject([
+      { address: 'yok@acme.example', reason: 'bounce', scope: `bot:${bot.id}` },
+    ]);
+    expect([...(await t.services.mailSuppressions.blocked(`bot:${bot.id}`, ['yok@acme.example']))]).toEqual([
       ['yok@acme.example', 'bounce'],
     ]);
+    // Anyone may mail a bot's address: a notice there ends nothing for a connected account's mailings.
+    expect([...(await t.services.mailSuppressions.blocked('any-connection', ['yok@acme.example']))]).toEqual(
+      [],
+    );
     // A full mailbox is not the end of an address.
     await deliver(bounce('dolu@acme.example', '5.2.2').replace('<dsn-1@', '<dsn-2@'));
     expect(await row()).toHaveLength(1);
