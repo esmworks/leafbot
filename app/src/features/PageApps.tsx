@@ -442,7 +442,7 @@ export function PageAppView({
       ) : !app.available ? (
         <Notice text={t('pageApp.gone')} />
       ) : (
-        <AppFrame id={app.id} name={app.name} elsewhere={<Notice text={t('bots.pageElsewhere')} />} />
+        <AppFrame id={app.id} name={app.name} elsewhere={<Notice text={t('bots.savedAppElsewhere')} />} />
       )}
       <RenameDialog
         app={renaming ? (app ?? null) : null}

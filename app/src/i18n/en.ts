@@ -1340,8 +1340,11 @@ export const en: Catalog<MessageKey> = {
   'bots.noAccess': "Your account can't use this server.",
   'bots.pdfDownload': 'Download this PDF to read it.',
   'bots.pageElsewhere':
-    'Pages a bot makes run on your server’s own address, not here. Download the file to look at it.',
-  'bots.appElsewhere': 'This app’s view opens on your server’s own address, not here.',
+    'This page opens here when your server is up to date and has a public HTTPS address. Until then, download the file to look at it.',
+  'bots.savedAppElsewhere':
+    'This app opens here when your server is up to date and has a public HTTPS address.',
+  'bots.appElsewhere':
+    'This app’s view opens here when your server is up to date and has a public HTTPS address.',
   'bots.saveFailed': 'Couldn’t download the file from your server.',
   'bots.saveProgress': 'Downloading {name}… {percent}%',
   'bots.saveProgressSize': 'Downloading {name}… {mb} MB',

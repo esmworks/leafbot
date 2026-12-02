@@ -1300,8 +1300,11 @@ export const tr = {
   'bots.noAccess': 'Hesabınız bu sunucuyu kullanamıyor.',
   'bots.pdfDownload': 'Bu PDF’i okumak için indirin.',
   'bots.pageElsewhere':
-    'Botların yaptığı sayfalar burada değil, sunucunuzun kendi adresinde çalışır. Bakmak için dosyayı indirin.',
-  'bots.appElsewhere': 'Bu uygulamanın görünümü burada değil, sunucunuzun kendi adresinde açılır.',
+    'Bu sayfa, sunucunuz güncel olduğunda ve herkese açık bir HTTPS adresi olduğunda burada açılır. O zamana kadar bakmak için dosyayı indirin.',
+  'bots.savedAppElsewhere':
+    'Bu uygulama, sunucunuz güncel olduğunda ve herkese açık bir HTTPS adresi olduğunda burada açılır.',
+  'bots.appElsewhere':
+    'Bu uygulamanın görünümü, sunucunuz güncel olduğunda ve herkese açık bir HTTPS adresi olduğunda burada açılır.',
   'bots.saveFailed': 'Dosya sunucunuzdan indirilemedi.',
   'bots.saveProgress': '{name} indiriliyor… %{percent}',
   'bots.saveProgressSize': '{name} indiriliyor… {mb} MB',

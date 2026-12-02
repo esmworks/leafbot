@@ -283,7 +283,7 @@ describe('TunnelGateway', () => {
       features: ['rooms'],
       publicFrames: true,
     });
-    expect((await connected()).ok).toMatchObject({ features: ['rooms', 'public-frames'] });
+    expect((await connected()).ok).toMatchObject({ features: ['rooms', 'public-frames', 'website-frames'] });
   });
 
   it('serves requests as the person the ticket names, whatever headers the page sends', async () => {

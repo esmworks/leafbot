@@ -682,6 +682,10 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   // The page allowed to frame the document a response serves, besides the server's own.
   app.decorateRequest('framedBy', null);
   const frameKeys = new FrameKeys();
+  // The website's page (`www.leafbot.app/bots`), which frames a bot's page from the server's public
+  // address as the desktop app's page does; over plain HTTP only when it runs on this computer.
+  const webHost = accountHostConfig(config).webHost;
+  const websiteOrigin = `${/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(webHost) ? 'http' : 'https'}://${webHost}`;
 
   /** Errors go out in the language the page asks in, else in the server's language. */
   const requestT = async (headers: { 'accept-language'?: string }): Promise<T> =>
@@ -719,22 +723,25 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     // Judged by the route matched, not the URL as written: the router undoes percent escapes, so
     // `/%61pi/bots` runs the /api/bots handler while its URL does not start with /api/.
     if (!needsSignIn(req.routeOptions.url, req.url, openRoute)) return;
-    // A frame the desktop app's page shows, loaded with a key the page asked for through a tunnel:
-    // from loopback for this computer's own server, or at the public address for another's. One GET
-    // of one frame address, as the person who asked.
+    // A frame the desktop app's page or the website's page shows, loaded with a key the page asked
+    // for through a tunnel: from loopback for this computer's own server, or at the public address
+    // for another's. One GET of one frame address, as the person who asked.
     // Any other route reads the parameter as nothing and signs in as usual.
     const frameKey = FRAME_ROUTES.has(req.routeOptions.url ?? '')
       ? new URLSearchParams(req.url.split('?')[1] ?? '').get(FRAME_KEY_PARAM)
       : null;
     if (frameKey !== null) {
-      const userId =
+      const taken =
         req.method === 'GET'
           ? frameKeys.take(frameKey, req.url, isLocalRequest(req.headers, req.ip, config))
           : null;
-      const principal = userId ? await auth.tunnelPrincipal(userId) : null;
+      const principal = taken ? await auth.tunnelPrincipal(taken.userId) : null;
       if (!principal) return sendError(req, reply, new HttpError(401, 'error.accessKeyRequired'));
       req.principal = principal;
-      req.framedBy = DESKTOP_PAGE_ORIGIN;
+      // A key asked for through the account's tunnel may come from the website's page as well as
+      // the desktop app's; this computer's own way in is the desktop app's alone.
+      req.framedBy =
+        taken!.kind === 'public' ? `${DESKTOP_PAGE_ORIGIN} ${websiteOrigin}` : DESKTOP_PAGE_ORIGIN;
       return;
     }
     const from = clientAddress(req.headers, req.ip, config);
@@ -824,10 +831,10 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     return { pass: localPasses.issue(req.principal.userId) };
   });
   app.post(FRAME_KEY_PATH, async (req) => {
-    // Only for the desktop app's page, which reaches the server through a tunnel: on this
-    // computer's own way in the frame loads from loopback; through the account's tunnel, from the
-    // server's public address, when it has one over HTTPS, as the key travels in the address. The
-    // website's page frames nothing.
+    // Only for a page that reaches the server through a tunnel: on this computer's own way in the
+    // frame loads from loopback; through the account's tunnel (the desktop app's page or the
+    // website's), from the server's public address, when it has one over HTTPS, as the key travels
+    // in the address.
     const via = tunnelIdentity(req.raw.socket);
     const kind = via?.local ? 'local' : via && publicFrameBase(config.publicUrl) ? 'public' : null;
     if (!kind || !req.principal) throw new HttpError(403, 'error.notOverTunnel');

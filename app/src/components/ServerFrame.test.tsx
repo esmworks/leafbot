@@ -74,11 +74,21 @@ describe('sunucunun çerçevesi', () => {
     expect(box.textContent).toBe('başka yerde');
   });
 
-  it('web sitesinde, sunucu sunsa da çerçeve yerine not çıkar', async () => {
+  it('web sitesinde, yalnız masaüstüne çerçeve sunan eski sunucuda not çıkar, anahtar istenmez', async () => {
     setTunnel(accountTunnel('public-frames'));
     await draw();
     expect(api.frameKey).not.toHaveBeenCalled();
     expect(box.textContent).toBe('başka yerde');
+  });
+
+  it('web sitesinde, web sitesine de çerçeve sunan sunucudan anahtarla genel adresinden yüklenir', async () => {
+    setTunnel(accountTunnel('public-frames', 'website-frames'));
+    vi.mocked(api.frameKey).mockResolvedValue({ key: 'k5', base: 'https://asistan.example.com' });
+    await draw();
+    expect(api.frameKey).toHaveBeenCalledWith(PATH);
+    const frame = box.querySelector('iframe');
+    expect(frame?.getAttribute('src')).toBe(`https://asistan.example.com${PATH}&fk=k5`);
+    expect(frame?.getAttribute('sandbox')).toBe('allow-scripts allow-forms');
   });
 
   it.each([{ key: 'k3' }, { key: 'k4', base: 'http://asistan.example.com' }])(
