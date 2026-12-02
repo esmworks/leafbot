@@ -57,6 +57,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { useLocale, useT } from '@/i18n';
 import { api } from '@/lib/api';
+import { copyText } from '@/lib/clipboard';
 import { useFormat } from '@/lib/format';
 import { newBotEngine } from '@/lib/new-bot';
 import { useBots, useConnections, useSettings, useSkills } from '@/lib/queries';
@@ -851,11 +852,7 @@ function SkillPage({ name, id, back, onBack }: { name: string; id?: string; back
     onError: (e) => toast.error((e as Error).message),
   });
   const tryWith = (botId: string) => void askBot(botId, t('skills.tryPrompt', { title, name: skillName }));
-  const copy = () =>
-    void navigator.clipboard.writeText(fileText).then(
-      () => toast.success(t('skills.copied')),
-      (e: Error) => toast.error(e.message),
-    );
+  const copy = () => void copyText(fileText).then((ok) => ok && toast.success(t('skills.copied')));
   const download = () => {
     const url = URL.createObjectURL(new Blob([fileText], { type: 'text/markdown' }));
     const a = document.createElement('a');

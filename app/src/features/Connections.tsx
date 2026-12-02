@@ -56,7 +56,8 @@ import { cn } from '@/lib/utils';
 type Filter = 'all' | 'connected' | CatalogGroup;
 type View =
   | { kind: 'browse' }
-  | { kind: 'setup'; entry: CatalogEntry | null; sibling?: Connection }
+  | { kind: 'setup'; entry: CatalogEntry | null; sibling?: Connection; from?: CatalogEntry }
+  | { kind: 'service'; entry: CatalogEntry }
   | { kind: 'mail' }
   | { kind: 'connection'; id: string; signInUrl?: string };
 
@@ -169,25 +170,44 @@ export function ConnectionsView() {
   const t = useT();
   const apps = useUi((s) => s.apps);
   const openApps = useUi((s) => s.openApps);
+  const { data: connections = [] } = useConnections();
   const [chosen, setView] = useState<View>({ kind: 'browse' });
-  // Opened on one connection (a card in the chat asked to sign in to it) until the person moves on.
+  // Opened on one connection (a card in the chat asked to sign in to it), or on one service of the
+  // catalog (a card suggested it), until the person moves on. A suggested service already connected
+  // opens its connection.
+  const asked = catalogEntry(apps?.catalogId);
+  const askedAccount = asked && connections.find((c) => addressKey(c.url) === addressKey(asked.url));
   const view: View =
-    chosen.kind === 'browse' && apps?.connectionId ? { kind: 'connection', id: apps.connectionId } : chosen;
+    chosen.kind !== 'browse'
+      ? chosen
+      : apps?.connectionId
+        ? { kind: 'connection', id: apps.connectionId }
+        : askedAccount
+          ? { kind: 'connection', id: askedAccount.id }
+          : asked
+            ? { kind: 'service', entry: asked }
+            : chosen;
   const back = () => {
-    if (apps?.connectionId) openApps({ botId: apps.botId, tab: 'connections', fromApps: apps.fromApps });
+    if (apps?.connectionId || apps?.catalogId)
+      openApps({ botId: apps.botId, tab: 'connections', fromApps: apps.fromApps });
     setView({ kind: 'browse' });
   };
   return (
     <>
-      {view.kind === 'browse' && (
-        <Browse onView={setView} initialQuery={catalogEntry(apps?.catalogId)?.name ?? ''} />
-      )}
+      {view.kind === 'browse' && <Browse onView={setView} />}
+      {view.kind === 'service' && <ServicePage entry={view.entry} onBack={back} onView={setView} />}
       {view.kind === 'setup' && (
         <Setup
           entry={view.entry}
           sibling={view.sibling}
           onBack={() =>
-            setView(view.sibling ? { kind: 'connection', id: view.sibling.id } : { kind: 'browse' })
+            setView(
+              view.sibling
+                ? { kind: 'connection', id: view.sibling.id }
+                : view.from
+                  ? { kind: 'service', entry: view.from }
+                  : { kind: 'browse' },
+            )
           }
           onDone={(id, signInUrl) => setView({ kind: 'connection', id, signInUrl })}
         />
@@ -222,14 +242,14 @@ export function ConnectionsView() {
   );
 }
 
-function Browse({ onView, initialQuery = '' }: { onView(v: View): void; initialQuery?: string }) {
-  const t = useT();
+/**
+ * Connects a catalog service: one already added opens its connection; one that needs a token, or an
+ * app registered with the service, opens the form first, which goes back to `from` when given; any
+ * other is added and its sign-in opened.
+ */
+function useConnectEntry(onView: (v: View) => void) {
   const { data: connections = [] } = useConnections();
-  const [query, setQuery] = useState(initialQuery);
-  const [filter, setFilter] = useState<Filter>('all');
   const qc = useQueryClient();
-  const label = (c: CatalogCategory) => t(`apps.category.${c}`);
-
   // A catalog service already added opens its connection instead of adding it again.
   const byAddress = useMemo(() => {
     const m = new Map<string, Connection[]>();
@@ -237,7 +257,6 @@ function Browse({ onView, initialQuery = '' }: { onView(v: View): void; initialQ
     return m;
   }, [connections]);
   const accountsOf = (e: CatalogEntry) => byAddress.get(addressKey(e.url)) ?? [];
-  const existing = (e: CatalogEntry) => accountsOf(e)[0];
 
   // A connection of the same provider whose registered app this service can sign in with.
   const lenderOf = (e: CatalogEntry) =>
@@ -268,15 +287,25 @@ function Browse({ onView, initialQuery = '' }: { onView(v: View): void; initialQ
     onError: (e) => toast.error((e as Error).message),
   });
 
-  const start = (entry: CatalogEntry) => {
-    const c = existing(entry);
+  const start = (entry: CatalogEntry, from?: CatalogEntry) => {
+    const c = accountsOf(entry)[0];
     if (c) return onView({ kind: 'connection', id: c.id });
     // A token, or an app registered with the service, is asked for first, unless another service
     // of the same provider already has the app: then only the sign-in opens.
     const lender = lenderOf(entry);
-    if (entry.auth === 'token' || (entry.client && !lender)) return onView({ kind: 'setup', entry });
+    if (entry.auth === 'token' || (entry.client && !lender)) return onView({ kind: 'setup', entry, from });
     connect.mutate({ entry, lender });
   };
+  return { accountsOf, lenderOf, connect, start };
+}
+
+function Browse({ onView }: { onView(v: View): void }) {
+  const t = useT();
+  const { data: connections = [] } = useConnections();
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const label = (c: CatalogCategory) => t(`apps.category.${c}`);
+  const { accountsOf, connect, start } = useConnectEntry(onView);
 
   const q = query.trim();
   const services = useMemo(() => servicesOf(connections), [connections]);
@@ -414,6 +443,7 @@ function Browse({ onView, initialQuery = '' }: { onView(v: View): void; initialQ
                     action={status ? t('apps.manage') : t('apps.connect')}
                     busy={connect.isPending && connect.variables?.entry.id === e.id}
                     onClick={() => start(e)}
+                    onOpen={() => (all.length ? start(e) : onView({ kind: 'service', entry: e }))}
                   />
                 );
               })}
@@ -426,6 +456,140 @@ function Browse({ onView, initialQuery = '' }: { onView(v: View): void; initialQ
             )
           ),
         )}
+      </div>
+    </>
+  );
+}
+
+/** A scope as the service names it; Google's are long addresses whose last part says what they are. */
+const scopeName = (scope: string) => scope.replace(/^https:\/\/www\.googleapis\.com\/auth\//, '');
+
+/**
+ * A catalog service before it is connected: what connecting asks of the person (a sign-in, a token
+ * made at the service, or an app registered there first), the permissions its sign-in asks for, and
+ * where it runs. Everything said here comes from the catalog, so it holds for this server.
+ */
+function ServicePage({
+  entry,
+  onBack,
+  onView,
+}: {
+  entry: CatalogEntry;
+  onBack(): void;
+  onView(v: View): void;
+}) {
+  const t = useT();
+  const { lenderOf, connect, start } = useConnectEntry(onView);
+  const lender = lenderOf(entry);
+  const host = new URL(entry.url).host;
+  const scopes = entry.scope?.split(/\s+/).filter(Boolean).map(scopeName) ?? [];
+  const busy = connect.isPending && connect.variables?.entry.id === entry.id;
+  const steps: { text: string; link?: { href: string; label: string } }[] =
+    entry.auth === 'none'
+      ? [{ text: t('apps.how.none') }]
+      : entry.auth === 'token'
+        ? [
+            {
+              text: t('apps.how.token', { name: entry.name }),
+              ...(entry.tokenHelp && {
+                link: { href: entry.tokenHelp, label: t('apps.tokenHelp', { name: entry.name }) },
+              }),
+            },
+            { text: t('apps.trustNote') },
+          ]
+        : [
+            lender
+              ? { text: t('apps.how.lender', { name: lender.name }) }
+              : entry.client
+                ? {
+                    text: t('apps.how.client', { name: entry.name }),
+                    link: { href: entry.client.help, label: t('apps.clientWhere') },
+                  }
+                : null,
+            { text: t('apps.how.oauth', { name: entry.name }) },
+            { text: t('apps.trustNote') },
+          ].filter((x): x is { text: string; link?: { href: string; label: string } } => !!x);
+  const copyAddress = async () => {
+    if (await copyText(entry.url)) toast.success(t('apps.copied'));
+  };
+  return (
+    <>
+      <Header onBack={onBack} logo={entry.id} title={entry.name} sub={t(`apps.category.${entry.category}`)} />
+      <div className="scroll-thin relative flex-1 overflow-y-auto px-5 py-6 sm:px-8">
+        <div className="mx-auto max-w-3xl space-y-6">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="me-auto flex items-center gap-2 text-sm font-medium text-muted-foreground">
+              <span className="size-2 rounded-full bg-muted-foreground/40" />
+              {t('apps.notConnected')}
+            </p>
+            <Button className="rounded-full" disabled={busy} onClick={() => start(entry, entry)}>
+              {busy ? <Loader2 className="animate-spin" /> : <Plug />}
+              {entry.auth === 'oauth' && !entry.client ? t('apps.connectSignIn') : t('apps.connect')}
+            </Button>
+          </div>
+
+          <section>
+            <h3 className="mb-2 text-sm font-semibold">{t('apps.how')}</h3>
+            <ol className="divide-y overflow-hidden rounded-2xl border bg-card/40">
+              {steps.map((step, i) => (
+                <li key={step.text} className="flex gap-3 px-4 py-3 text-sm">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-medium">
+                    {i + 1}
+                  </span>
+                  <div className="min-w-0 flex-1 pt-0.5">
+                    <p>{step.text}</p>
+                    {step.link && <HelpLink href={step.link.href}>{step.link.label}</HelpLink>}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          {scopes.length > 0 && (
+            <section>
+              <h3 className="mb-1 text-sm font-semibold">{t('apps.scopes')}</h3>
+              <p className="mb-2 text-xs text-muted-foreground">
+                {t('apps.scopesHint', { name: entry.name })}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {scopes.map((s) => (
+                  <span key={s} className="rounded-lg border bg-card/40 px-2 py-1 font-mono text-xs">
+                    {s}
+                  </span>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section>
+            <h3 className="mb-2 text-sm font-semibold">{t('apps.info')}</h3>
+            <dl className="divide-y overflow-hidden rounded-2xl border bg-card/40 text-sm">
+              <div className="flex gap-4 px-4 py-2.5">
+                <dt className="w-32 shrink-0 text-muted-foreground">{t('apps.info.category')}</dt>
+                <dd>{t(`apps.category.${entry.category}`)}</dd>
+              </div>
+              <div className="flex gap-4 px-4 py-2.5">
+                <dt className="w-32 shrink-0 text-muted-foreground">{t('apps.auth')}</dt>
+                <dd>{t(`apps.auth.${entry.auth}`)}</dd>
+              </div>
+              <div className="flex items-center gap-4 px-4 py-2.5">
+                <dt className="w-32 shrink-0 text-muted-foreground">{t('apps.url')}</dt>
+                <dd className="min-w-0 flex-1 truncate font-mono text-xs" title={entry.url}>
+                  {host}
+                </dd>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 shrink-0 rounded-full"
+                  onClick={() => void copyAddress()}
+                  aria-label={t('apps.copy')}
+                >
+                  <Copy className="size-3.5" />
+                </Button>
+              </div>
+            </dl>
+          </section>
+        </div>
       </div>
     </>
   );
@@ -448,6 +612,7 @@ function AppRow({
   action,
   busy,
   onClick,
+  onOpen,
 }: {
   logo: string | null;
   name: string;
@@ -456,9 +621,20 @@ function AppRow({
   action: string;
   busy?: boolean;
   onClick(): void;
+  /** The row itself opens the service's page; its button acts at once. */
+  onOpen?: () => void;
 }) {
   return (
-    <div className="flex items-center gap-3 rounded-2xl px-2 py-2 hover:bg-accent/50">
+    <div
+      role={onOpen ? 'button' : undefined}
+      tabIndex={onOpen ? 0 : undefined}
+      onClick={onOpen}
+      onKeyDown={onOpen && ((e) => e.key === 'Enter' && e.target === e.currentTarget && onOpen())}
+      className={cn(
+        'flex items-center gap-3 rounded-2xl px-2 py-2 hover:bg-accent/50',
+        onOpen && 'cursor-pointer',
+      )}
+    >
       <AppLogo id={logo} name={name} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">{name}</div>
@@ -473,7 +649,16 @@ function AppRow({
           {sub}
         </div>
       </div>
-      <Button size="sm" variant="secondary" className="rounded-full" disabled={busy} onClick={onClick}>
+      <Button
+        size="sm"
+        variant="secondary"
+        className="rounded-full"
+        disabled={busy}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+      >
         {busy && <Loader2 className="animate-spin" />}
         {action}
       </Button>

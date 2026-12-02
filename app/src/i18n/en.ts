@@ -4163,6 +4163,20 @@ Hand off: filling in a booking form on a website can go to the Navigator when th
   'apps.connect': 'Connect',
   'apps.connectSignIn': 'Connect and sign in',
   'apps.manage': 'Manage',
+  'apps.notConnected': 'Not connected',
+  'apps.how': 'What connecting takes',
+  'apps.how.none': 'No sign-in or key is needed; bots can use its tools as soon as it is connected.',
+  'apps.how.token':
+    'You make an API key in your {name} account and paste it here while connecting. The key is stored encrypted and never shown again.',
+  'apps.how.client':
+    '{name} signs in only apps registered with it beforehand. You register one there first, then enter its credentials while connecting.',
+  'apps.how.lender': 'The registered app is taken from your {name} connection; you do not enter it again.',
+  'apps.how.oauth':
+    'The {name} sign-in page opens in your browser; you sign in with your account and allow access.',
+  'apps.scopes': 'Permissions it asks for',
+  'apps.scopesHint': 'When you sign in, {name} asks for these permissions.',
+  'apps.info': 'Details',
+  'apps.info.category': 'Category',
   'apps.back': 'Back',
   'apps.status.connected': 'Connected',
   'apps.status.signedOut': 'Not signed in',
