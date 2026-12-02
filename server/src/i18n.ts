@@ -231,6 +231,8 @@ const tr = {
   'error.notFound.connectionTool': 'Bu bağlantıda böyle bir araç yok',
   'error.connectionUrl': 'Geçerli bir http(s) adresi girin',
   'error.connectionToken': 'Bu bağlantı için bir anahtar (token) gerekli',
+  'error.connectionCa':
+    'Sertifika otoritesi geçerli değil: PEM biçiminde bir ya da birkaç sertifika girin (özel anahtar değil)',
   'error.mailHost': 'Sunucu adı geçerli bir alan adı ya da IP adresi olmalı',
   'error.mailAddress': 'Geçerli bir e-posta adresi girin (ör. ad@alanadi.com)',
   'error.mailDisplayName': 'Görünen ad satır sonu ya da " < > \\ içeremez',
@@ -3363,6 +3365,8 @@ const en: Catalog<ServerKey> = {
   'error.notFound.connectionTool': 'This connection has no such tool',
   'error.connectionUrl': 'Enter a valid http(s) address',
   'error.connectionToken': 'This connection needs a token',
+  'error.connectionCa':
+    'The certificate authority is not valid: enter one or a few certificates in PEM form (not a private key)',
   'error.mailHost': 'The server name must be a valid domain name or IP address',
   'error.mailAddress': 'Enter a valid email address (e.g. name@example.com)',
   'error.mailDisplayName': 'The display name cannot hold a line break or " < > \\',

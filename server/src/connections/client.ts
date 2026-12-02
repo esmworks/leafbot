@@ -28,6 +28,7 @@ import {
 import type { ElicitForm } from './elicit';
 import { MAX_CONNECTION_TOOLS, type MailSettings } from '@leafbot/shared';
 import type { StoredConnectionTool } from '../db/schema';
+import { rootCertificates } from 'node:tls';
 import { Agent } from 'undici';
 import { privateHost, publicLookup } from '../services/skill-link';
 
@@ -92,6 +93,11 @@ export interface ClientTarget {
   auth: 'oauth' | 'token' | 'none';
   /** Changes whenever the address, the sign-in kind or the secrets change. */
   version: string;
+  /**
+   * A certificate authority (PEM) whose certificates this connection's server may be signed by,
+   * trusted for this connection's requests only, never for the process.
+   */
+  ca?: string;
   store: SecretStore;
   /** Scopes to ask for at sign-in, when not all the service lists. */
   scope?: string;
@@ -488,12 +494,44 @@ export function publicDispatcher(): Agent {
  * later reaches nothing.
  */
 async function reach(target: ClientTarget, input: string | URL | Request, init?: RequestInit) {
-  if (!(await target.publicOnly?.())) return fetch(input, init);
-  const url = new URL(input instanceof Request ? input.url : String(input));
-  if (await privateHost(url.hostname)) {
-    throw new ConnectionClientError('unreachable', `${url.host} is on this computer or a private network`);
+  const publicOnly = !!(await target.publicOnly?.());
+  if (publicOnly) {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (await privateHost(url.hostname)) {
+      throw new ConnectionClientError('unreachable', `${url.host} is on this computer or a private network`);
+    }
   }
-  return fetch(input, { ...init, dispatcher: publicDispatcher() } as RequestInit);
+  const dispatcher = target.ca
+    ? caDispatcher(target.ca, publicOnly)
+    : publicOnly
+      ? publicDispatcher()
+      : undefined;
+  return dispatcher ? fetch(input, { ...init, dispatcher } as RequestInit) : fetch(input, init);
+}
+
+const caAgents = new Map<string, Agent>();
+
+/**
+ * A connection with its own certificate authority connects through an agent that trusts that
+ * authority (and the usual ones) for this connection alone: the process-wide trust is not changed.
+ * Kept per authority, so connections do not open a new pool for every request.
+ */
+function caDispatcher(ca: string, publicOnly: boolean): Agent {
+  const key = `${publicOnly ? 'public' : 'any'}|${ca}`;
+  let agent = caAgents.get(key);
+  if (!agent) {
+    agent = new Agent({
+      connect: { ca: [...rootCertificates, ca], ...(publicOnly && { lookup: publicLookup() }) },
+    });
+    caAgents.set(key, agent);
+    // Authorities are few; one changed or removed leaves its agent here until the process ends.
+    if (caAgents.size > 50) {
+      const [oldest] = caAgents.keys();
+      void caAgents.get(oldest!)?.close();
+      caAgents.delete(oldest!);
+    }
+  }
+  return agent;
 }
 
 /**

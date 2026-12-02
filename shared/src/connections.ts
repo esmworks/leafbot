@@ -51,6 +51,8 @@ export const Connection = z.object({
   hasToken: z.boolean(),
   /** The names of the request headers saved for this server; their values never come back. */
   headerNames: z.array(z.string()).optional(),
+  /** A certificate authority (PEM) trusted for this connection's server alone; null for the system's. */
+  ca: z.string().nullable().optional(),
   /** The OAuth app's client ID, when one was entered (its secret never comes back). */
   clientId: z.string().nullable(),
   /** The name given to that app, when one was. */
@@ -167,6 +169,9 @@ const ConnectionHeaders = z
 /** Untrimmed, unlike a token: a password may start or end with a space. */
 const MailPassword = z.string().min(1).max(1000);
 
+/** The longest certificate authority text kept for a connection (a few certificates). */
+export const CONNECTION_CA_MAX = 30_000;
+
 export const ConnectionCreate = z
   .object({
     name: z.string().trim().min(1).max(80),
@@ -177,6 +182,8 @@ export const ConnectionCreate = z
     token: z.string().trim().max(10_000).optional(),
     /** Request headers sent with every call to the server; set by the person only, never by a bot. */
     headers: ConnectionHeaders.optional(),
+    /** A certificate authority (PEM text) trusted for this server's TLS only, for a server whose certificate it signed. */
+    ca: z.string().trim().max(CONNECTION_CA_MAX).optional(),
     clientId: z.string().trim().max(500).optional(),
     clientSecret: z.string().trim().max(2000).optional(),
     /** A name for the app `clientId` names, so further accounts can pick it. */
@@ -220,6 +227,8 @@ export const ConnectionUpdate = z.object({
   token: z.string().trim().max(10_000).optional(),
   /** The whole list: a name left out is removed, a name with an empty value keeps its saved value. */
   headers: ConnectionHeaders.optional(),
+  /** The certificate authority's PEM text; an empty string goes back to the system's. */
+  ca: z.string().trim().max(CONNECTION_CA_MAX).optional(),
   clientId: z.string().trim().max(500).optional(),
   clientSecret: z.string().trim().max(2000).optional(),
   showApps: z.boolean().optional(),

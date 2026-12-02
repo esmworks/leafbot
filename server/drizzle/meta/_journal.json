@@ -1058,6 +1058,13 @@
       "when": 1796172627980,
       "tag": "0150_person_avatar",
       "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1796173872074,
+      "tag": "0151_connection_ca",
+      "breakpoints": true
     }
   ]
 }

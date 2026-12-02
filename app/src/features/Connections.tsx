@@ -42,6 +42,7 @@ import { toast } from 'sonner';
 import { BotAvatar } from '@/components/BotAvatar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useT, type MessageKey } from '@/i18n';
@@ -671,6 +672,7 @@ function Setup({
   // A catalog service rarely needs headers of its own: they stay behind a link until asked for.
   const [showHeaders, setShowHeaders] = useState(!entry);
   const sentHeaders = formHeaders(headers, typed);
+  const [ca, setCa] = useState('');
   const manages = useManagesServer();
   const [team, setTeam] = useState(false);
   // A service that needs a registered app always asks for one; any other only when switched on.
@@ -695,6 +697,7 @@ function Setup({
         ...(reusing ? { sameAppAs: appFrom } : {}),
         ...(team ? { team } : {}),
         ...(sentHeaders.length ? { headers: sentHeaders } : {}),
+        ...(ca.trim() ? { ca: ca.trim() } : {}),
       };
       const c = await api.addConnection(input);
       if (auth !== 'oauth') return { id: c.id, url: undefined };
@@ -780,6 +783,7 @@ function Setup({
         {!entry && (
           <NewHeaders headers={headers} onChange={setHeaders} typed={typed} onType={setTyped} auth={auth} />
         )}
+        {!entry && <CaField value={ca} onChange={setCa} />}
         {auth === 'token' && (
           <Field
             label={t('apps.token')}
@@ -1110,6 +1114,7 @@ function Detail({
         )}
         {/* A mail account has no MCP server to send headers to or to show views of its own. */}
         {!mailAccount && <RequestHeaders connection={c} onSaved={done} />}
+        {!mailAccount && <CertificateAuthority key={c.ca ?? ''} connection={c} onSaved={done} />}
         <Owned connection={c} />
         <BotAccess connection={c} bots={live} />
         {!mailAccount && <AppViews connection={c} />}
@@ -1275,6 +1280,82 @@ function NewHeaders({
       </div>
       {blocked && <p className="text-xs text-destructive">{t('apps.headerNameBlocked')}</p>}
     </section>
+  );
+}
+
+/**
+ * The PEM text of a certificate authority, pasted or read from a file, for a server whose
+ * certificate a private authority signed. It is trusted for this connection alone.
+ */
+function CaField({ value, onChange }: { value: string; onChange(pem: string): void }) {
+  const t = useT();
+  return (
+    <section className="space-y-2">
+      <div className="text-sm font-medium">{t('apps.ca')}</div>
+      <p className="text-xs text-muted-foreground">{t('apps.caHint')}</p>
+      <Textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={t('apps.caPlaceholder')}
+        rows={4}
+        className="max-h-48 font-mono text-xs"
+        spellCheck={false}
+        autoComplete="off"
+      />
+      <Button type="button" variant="secondary" size="sm" className="rounded-full" asChild>
+        <label className="cursor-pointer">
+          {t('apps.caFile')}
+          <input
+            type="file"
+            accept=".pem,.crt,.cer,text/plain"
+            className="sr-only"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file && file.size <= 100_000) void file.text().then(onChange);
+            }}
+          />
+        </label>
+      </Button>
+    </section>
+  );
+}
+
+/** The certificate authority of a saved connection: set, replaced or removed. */
+function CertificateAuthority({ connection, onSaved }: { connection: Connection; onSaved: () => unknown }) {
+  const t = useT();
+  const [pem, setPem] = useState(connection.ca ?? '');
+  const save = useMutation({
+    mutationFn: (ca: string) => api.updateConnection(connection.id, { ca }),
+    onSuccess: () => void onSaved(),
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const changed = pem.trim() !== (connection.ca ?? '').trim();
+  return (
+    <div className="space-y-2">
+      <CaField value={pem} onChange={setPem} />
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          className="rounded-full"
+          disabled={!changed || save.isPending}
+          onClick={() => save.mutate(pem.trim())}
+        >
+          {t('common.save')}
+        </Button>
+        {connection.ca && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="rounded-full"
+            disabled={save.isPending}
+            onClick={() => save.mutate('')}
+          >
+            {t('common.remove')}
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
 

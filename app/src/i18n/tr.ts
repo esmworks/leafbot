@@ -3827,6 +3827,11 @@ export const tr = {
   'apps.headers': 'İstek başlıkları',
   'apps.headersHint':
     'Bu sunucuya giden her istekle gönderilir; anahtarını başka bir adla isteyen servisler için. Değerler şifreli saklanır ve bir daha gösterilmez.',
+  'apps.ca': 'Sertifika otoritesi',
+  'apps.caHint':
+    'Sertifikasını özel ya da kurumsal bir otoritenin imzaladığı sunucu için. Otoritenin sertifikasını (PEM) yapıştırın ya da dosyayı seçin; yalnız bu bağlantı için güvenilir sayılır. Özel anahtarı asla yapıştırmayın.',
+  'apps.caFile': 'Dosya seç',
+  'apps.caPlaceholder': 'PEM biçiminde sertifika, BEGIN CERTIFICATE ile başlar',
   'apps.headerName': 'Başlık adı',
   'apps.headerValue': 'Değer',
   'apps.headerAdd': 'Başlık ekle',

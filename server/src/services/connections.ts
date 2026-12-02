@@ -66,6 +66,7 @@ import {
 } from '../connections/mail';
 import { runXTool, withXTools } from '../connections/x';
 import { inlinePictures } from '../connections/mail-signature';
+import { parseCaPem } from '../connections/ca';
 import type { MailSuppressions } from './mail-suppressions';
 import type { Ctx } from '../context';
 import { schema } from '../db';
@@ -112,6 +113,7 @@ const mailOnlyFields = (patch: ConnectionUpdate) =>
   patch.token !== undefined ||
   patch.auth !== undefined ||
   patch.headers !== undefined ||
+  patch.ca !== undefined ||
   patch.clientId !== undefined ||
   patch.clientSecret !== undefined;
 
@@ -497,6 +499,7 @@ export class ConnectionService {
       hasToken: !!secrets.token,
       // The names only: what each is set to stays sealed.
       headerNames: Object.keys(secrets.headers ?? {}),
+      ca: row.ca,
       clientId: secrets.ownClient?.client_id ?? null,
       clientName: (secrets.ownClient && secrets.ownClientName) || null,
       tools: row.tools.map((t) => ({
@@ -570,13 +573,14 @@ export class ConnectionService {
     const headers = Object.keys(current.headers ?? {}).length
       ? createHash('sha256').update(JSON.stringify(current.headers)).digest('hex')
       : '';
-    const version = `${row.url}|${row.auth}|${row.auth === 'token' ? (row.secrets ?? '') : ''}|${headers}`;
+    const version = `${row.url}|${row.auth}|${row.auth === 'token' ? (row.secrets ?? '') : ''}|${headers}|${row.ca ?? ''}`;
     let publicOnly: Promise<boolean> | undefined;
     return {
       id: row.id,
       url: row.url,
       auth: row.auth,
       version,
+      ...(row.ca && { ca: row.ca }),
       scope: this.signInScope(row, current),
       scopeFixed: !!catalogEntry(row.catalogId)?.scope,
       publicOnly: () => (publicOnly ??= this.mustStayPublic(row)),
@@ -657,6 +661,15 @@ export class ConnectionService {
     void this.ctx.computer?.refreshGit();
   }
 
+  /** The certificate authority's text as it is kept; text that is no certificate is refused. */
+  private caOf(text: string): string {
+    try {
+      return parseCaPem(text);
+    } catch {
+      throw new HttpError(400, 'error.connectionCa');
+    }
+  }
+
   /** A new connection: `userId`'s own, or the team's when null. */
   async create(
     input: ConnectionCreate & { catalogId: string | null; allBots: boolean; botIds: string[] },
@@ -695,6 +708,8 @@ export class ConnectionService {
       if (ownClient) secrets.ownClient = ownClient;
       if (ownClient && ownClientName) secrets.ownClientName = ownClientName;
     }
+    const ca = input.ca ? this.caOf(input.ca) : null;
+    if (ca && mail) throw new HttpError(400, 'error.mailConnectionFields');
     const id = newId();
     await this.ctx.db.insert(schema.connections).values({
       id,
@@ -707,6 +722,7 @@ export class ConnectionService {
       catalogId: !mail && catalogEntry(input.catalogId) ? input.catalogId : null,
       url: mail ? mailUrl(mail) : input.url,
       auth: input.auth,
+      ca,
       status: 'signed-out',
       secrets: this.sealed(secrets),
       allBots: input.allBots,
@@ -776,6 +792,7 @@ export class ConnectionService {
         ...(patch.url !== undefined && { url: patch.url }),
         ...(mail && { url: mailUrl(mail) }),
         ...(patch.showApps !== undefined && { showApps: patch.showApps }),
+        ...(patch.ca !== undefined && { ca: patch.ca ? this.caOf(patch.ca) : null }),
         auth,
         secrets: this.sealed(next),
         // Another server's tool of the same name may do something else: its list starts over.
@@ -793,6 +810,7 @@ export class ConnectionService {
       patch.password !== undefined ||
       patch.clientId !== undefined ||
       patch.headers !== undefined ||
+      patch.ca !== undefined ||
       patch.mail !== undefined;
     if (changedAccess && auth !== 'oauth') await this.refresh(id);
     else if (changedAccess && auth === 'oauth') await this.setStatus(id, 'signed-out', null);

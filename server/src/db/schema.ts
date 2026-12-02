@@ -1382,6 +1382,11 @@ export const connections = pgTable(
     allBots: boolean('all_bots').notNull().default(true),
     /** A tool's own view (an MCP app) shows in the conversation when one is called. */
     showApps: boolean('show_apps').notNull().default(true),
+    /**
+     * A certificate authority (PEM, public) the connection's server certificate may be signed by,
+     * trusted for this connection's requests alone; null for the system's authorities.
+     */
+    ca: text('ca'),
     createdAt: created(),
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },

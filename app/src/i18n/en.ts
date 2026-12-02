@@ -3877,6 +3877,11 @@ export const en: Catalog<MessageKey> = {
   'apps.headers': 'Request headers',
   'apps.headersHint':
     'Sent with every request to this server, for a service that wants its key under another name. Values are kept sealed and never shown again.',
+  'apps.ca': 'Certificate authority',
+  'apps.caHint':
+    'For a server whose certificate a private or company authority signed. Paste its certificate (PEM) or choose the file; it is trusted for this connection only. Never paste a private key.',
+  'apps.caFile': 'Choose a file',
+  'apps.caPlaceholder': 'Certificate in PEM form, starting with BEGIN CERTIFICATE',
   'apps.headerName': 'Header name',
   'apps.headerValue': 'Value',
   'apps.headerAdd': 'Add header',

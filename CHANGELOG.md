@@ -7,6 +7,10 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- A remote MCP connection can carry its own certificate authority (paste the PEM text or choose the file when adding
+  it, or later in the connection's page). A server whose certificate a private or company authority signed now
+  connects; the authority is trusted for that connection's requests only, not by the rest of the server. Text that is
+  not a certificate, and a pasted private key, are refused.
 - A data retention period for admins (Settings, Audit and retention): conversations nobody has written in for 30, 90,
   180 or 365 days are deleted once a day with their messages and their own files. It is off by default; turning it on
   first shows how many conversations and messages it would delete right now. Pinned conversations and conversations
