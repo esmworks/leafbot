@@ -102,7 +102,7 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   write a few yes/no questions and the information to take out (an order's items and address). Once such a
   conversation has been quiet for half an hour, the bot's own model reads it once; a yes to a question with the bell
   on tells you, and the reviews show in the bot's panel and download as CSV.
-- **Today and usage** — a Today page of what the bots did and what waits for you; spending by bot, model and routine,
+- **Today and usage** — a Today page of what the bots did and what waits for you, with real counts of your last 7 days (answers, routine runs, mails, cards, minutes, spend); spending by bot, model and routine,
   a monthly limit and a CSV export. Once a day a check-in looks, with no AI, for a routine that keeps failing or stands
   still, a card left unanswered or a connection that signed out, and when something is new a bot tells you and
   suggests what to do, changing nothing itself.
