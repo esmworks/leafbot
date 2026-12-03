@@ -42,15 +42,17 @@ export const nav = {
     section
       ? router.push({ pathname: '/settings/[section]', params: { section } })
       : router.push('/settings'),
-  /** Apps (connections): the catalog, a bot's access, or one connection or catalog entry. */
-  apps: (opts: { botId?: string; connectionId?: string; catalogId?: string } = {}) =>
+  /**
+   * Apps (connections): the catalog, one connection, a catalog service's page (`serviceId`), or the
+   * form that adds one (`catalogId`).
+   */
+  apps: (opts: { botId?: string; connectionId?: string; catalogId?: string; serviceId?: string } = {}) =>
     router.push({ pathname: '/apps', params: clean(opts) }),
-  /** Discover: the connections, the ready-made bots and the skill catalog. */
-  discover: () => router.push('/discover'),
-  starterBots: () => router.push('/starter-bots'),
+  /** Discover: the connections, the ready-made bots and the skill catalog, open on one of them. */
+  discover: (tab?: 'connections' | 'bots' | 'skills') =>
+    router.push({ pathname: '/discover', params: clean({ tab }) }),
   starterBot: (starterId: string) =>
     router.push({ pathname: '/starter-bot/[starterId]', params: { starterId } }),
-  skillLibrary: () => router.push('/skill-library'),
   /** A skill of the catalog by its name, or the person's own by its id. */
   catalogSkill: (name: string, id?: string) =>
     router.push({ pathname: '/catalog-skill', params: clean({ name, id }) }),

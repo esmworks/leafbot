@@ -26,6 +26,7 @@ import { useBots, useConnections } from '@/lib/queries';
 import { useApi, useServer } from '@/lib/server';
 import { useColors } from '@/lib/theme';
 import { RequestHeaders } from './RequestHeaders';
+import { AskExamples, ServiceAbout } from './Service';
 import { openSignIn, openTo, STATUS_KEY, StatusLine, useConnectionBots, useToggleBot } from './shared';
 
 /** One connection: its status and sign-in, accounts, which bots may use it, and its tools. */
@@ -216,10 +217,12 @@ export function Detail({ id }: { id: string }) {
         </View>
       ) : null}
 
+      {entry && connected ? <AskExamples entry={entry} connection={conn} /> : null}
       <RequestHeaders connection={conn} />
       <BotAccess connection={conn} />
       <AppViews connection={conn} />
       <Tools connection={conn} />
+      {entry ? <ServiceAbout entry={entry} /> : null}
     </Page>
   );
 }

@@ -14,10 +14,9 @@ import { usd } from '@/components/settings/more/money';
 import { Pad, Rows } from '@/components/settings/common/controls';
 import { locale, t } from '@/i18n';
 import { formatters } from '@/lib/format';
-import { nav } from '@/lib/nav';
 import { useRoutineHealth } from '@/lib/queries';
+import { useAskBot } from '@/lib/askBot';
 import { useApi, useServer } from '@/lib/server';
-import { loadStored, writeStored } from '@/lib/stored';
 import { useColors } from '@/lib/theme';
 
 const fmt = formatters(locale, t);
@@ -68,6 +67,7 @@ function Finding({
 }) {
   const api = useApi();
   const { origin } = useServer();
+  const askBot = useAskBot();
   const c = useColors();
   const qc = useQueryClient();
   const refresh = () => {
@@ -110,13 +110,7 @@ function Finding({
   const asking = useMutation({
     // The message waits in the bot's main conversation for the person to read and send; nothing
     // is sent from here.
-    mutationFn: async () => {
-      const main = await api.mainThread(routine.botId);
-      const key = `leafbot.draft.${origin}.${main.id}`;
-      const kept = await loadStored<string>(key);
-      writeStored(key, kept?.trim() ? `${kept}\n\n${ask}` : ask!);
-      nav.chat(routine.botId, { threadId: main.id });
-    },
+    mutationFn: () => askBot(routine.botId, ask!),
     onError: toastError,
   });
   const dismiss = useMutation({

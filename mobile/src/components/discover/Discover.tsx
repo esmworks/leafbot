@@ -15,9 +15,11 @@ import {
   type StarterSkillGroup,
 } from '@leafbot/shared';
 import Feather from '@expo/vector-icons/Feather';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useState, type ComponentProps, type ReactNode } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ConnectionsList } from '@/components/apps/Browse';
 import { Avatar } from '@/components/Avatar';
 import { Markdown } from '@/components/Markdown';
 import { newBotEngine, starterBot, starterKitParts } from '@/components/onboarding/profile';
@@ -37,7 +39,7 @@ import { locale, t, type MessageKey } from '@/i18n';
 import { nav } from '@/lib/nav';
 import { useBots, useConnections, useSettings, useSkills, useStarterCatalog } from '@/lib/queries';
 import { useApi, useServer } from '@/lib/server';
-import { useColors } from '@/lib/theme';
+import { useColors, useIsDark } from '@/lib/theme';
 
 /*
  * Discover on the phone, as on the computer: the app connections, the ready-made bots and the skill
@@ -45,30 +47,73 @@ import { useColors } from '@/lib/theme';
  * read whole before it is added, for the bots the person picks.
  */
 
-/** Discover's three parts, each a tap away. */
-export function DiscoverView() {
+/** Discover's parts, as on the computer: what gives bots more to work with. */
+export type DiscoverTab = 'connections' | 'bots' | 'skills';
+
+const PARTS: { tab: DiscoverTab; icon: ComponentProps<typeof MaterialCommunityIcons>['name'] }[] = [
+  { tab: 'connections', icon: 'power-plug-outline' },
+  { tab: 'bots', icon: 'robot-outline' },
+  { tab: 'skills', icon: 'creation' },
+];
+
+export const isDiscoverTab = (x: unknown): x is DiscoverTab => PARTS.some((p) => p.tab === x);
+
+/** Discover: its parts as tabs over the one shown, as the computer shows them in a narrow window. */
+export function DiscoverView({ initial }: { initial?: DiscoverTab }) {
+  const c = useColors();
+  const [tab, setTab] = useState<DiscoverTab>(initial ?? 'connections');
   return (
-    <Page title={t('discover.title')}>
-      <Section>
-        <Row
-          icon="link"
-          label={t('discover.connections')}
-          detail={t('apps.subtitle')}
-          onPress={() => nav.apps()}
-        />
-        <Row
-          icon="users"
-          label={t('discover.bots')}
-          detail={t('discover.botsHint')}
-          onPress={nav.starterBots}
-        />
-        <Row
-          icon="book-open"
-          label={t('discover.skills')}
-          detail={t('discover.skillsHint')}
-          onPress={nav.skillLibrary}
-        />
-      </Section>
+    <Page
+      title={t('discover.title')}
+      scroll={false}
+      right={
+        tab === 'connections' ? (
+          <IconButton
+            icon="plus"
+            label={t('apps.custom')}
+            onPress={() => nav.apps({ catalogId: 'custom' })}
+          />
+        ) : undefined
+      }
+    >
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {PARTS.map((p) => {
+          const on = tab === p.tab;
+          return (
+            <Pressable
+              key={p.tab}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              onPress={() => setTab(p.tab)}
+              style={[styles.tab, on && { backgroundColor: c.accent }]}
+            >
+              <MaterialCommunityIcons name={p.icon} size={18} color={on ? c.foreground : c.mutedForeground} />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.tabText,
+                  { color: on ? c.foreground : c.mutedForeground },
+                  on && styles.tabTextOn,
+                ]}
+              >
+                {t(`discover.${p.tab}`)}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {tab === 'connections' ? (
+        <ConnectionsList />
+      ) : (
+        <ScrollView
+          key={tab}
+          contentContainerStyle={styles.scrollBody}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
+          {tab === 'bots' ? <StarterBotsList /> : <SkillLibraryList />}
+        </ScrollView>
+      )}
     </Page>
   );
 }
@@ -140,8 +185,6 @@ function StarterRow({ id }: { id: StarterId }) {
   const c = useColors();
   const s = starterBot(id, t);
   const { parts } = starterKitParts(id, t);
-  const have = useHave()(id);
-  const add = useAddStarter();
   return (
     <Pressable
       accessibilityRole="button"
@@ -161,18 +204,25 @@ function StarterRow({ id }: { id: StarterId }) {
           <Text style={[styles.kit, { color: c.mutedForeground }]}>{parts.join(' · ')}</Text>
         ) : null}
       </View>
-      {have ? (
-        <IconButton icon="message-square" label={t('discover.openChat')} onPress={() => nav.chat(have.id)} />
-      ) : (
-        <IconButton
-          icon="plus"
-          label={t('discover.add')}
-          filled
-          disabled={add.isPending}
-          onPress={() => add.mutate(id)}
-        />
-      )}
+      <StarterAction id={id} />
     </Pressable>
+  );
+}
+
+/** Adding a ready-made bot, or opening the chat of the one the person made from it. */
+function StarterAction({ id }: { id: StarterId }) {
+  const have = useHave()(id);
+  const add = useAddStarter();
+  return have ? (
+    <IconButton icon="message-square" label={t('discover.openChat')} onPress={() => nav.chat(have.id)} />
+  ) : (
+    <IconButton
+      icon="plus"
+      label={t('discover.add')}
+      filled
+      disabled={add.isPending}
+      onPress={() => add.mutate(id)}
+    />
   );
 }
 
@@ -186,8 +236,42 @@ function StarterSection({ title, ids }: { title?: string; ids: readonly StarterI
   );
 }
 
+/** A featured ready-made bot as a card: its look, its job and what it brings. */
+function FeaturedCard({ id }: { id: StarterId }) {
+  const c = useColors();
+  const s = starterBot(id, t);
+  const { parts } = starterKitParts(id, t);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={s.name}
+      onPress={() => nav.starterBot(id)}
+      style={({ pressed }) => [
+        styles.featured,
+        { backgroundColor: pressed ? c.accent : c.card, borderColor: c.border },
+      ]}
+    >
+      <View style={styles.featuredTop}>
+        <Avatar name={s.name} color={s.color} avatar={s.avatar} seed={id} size={52} />
+        <StarterAction id={id} />
+      </View>
+      <Text style={[styles.starterName, { color: c.foreground }]} numberOfLines={1}>
+        {s.name}
+      </Text>
+      <Text style={[styles.starterHint, { color: c.mutedForeground }]} numberOfLines={2}>
+        {s.description}
+      </Text>
+      {parts.length ? (
+        <Text style={[styles.kit, styles.featuredKit, { color: c.mutedForeground }]} numberOfLines={1}>
+          {parts.join(' · ')}
+        </Text>
+      ) : null}
+    </Pressable>
+  );
+}
+
 /** The ready-made bots: the featured ones first, then by kind of work, or those a search finds. */
-export function StarterBotsView() {
+function StarterBotsList() {
   const c = useColors();
   const [query, setQuery] = useState('');
   const q = lower(query);
@@ -198,7 +282,7 @@ export function StarterBotsView() {
       })
     : null;
   return (
-    <Page title={t('discover.bots')}>
+    <>
       <Text style={[styles.hint, { color: c.mutedForeground }]}>{t('discover.botsHint')}</Text>
       <SearchField value={query} onChange={setQuery} placeholder={t('discover.searchBots')} />
       {found ? (
@@ -209,13 +293,25 @@ export function StarterBotsView() {
         )
       ) : (
         <>
-          <StarterSection title={t('discover.featured')} ids={FEATURED_STARTERS} />
+          <View style={styles.group}>
+            <Text style={[styles.featuredTitle, { color: c.mutedForeground }]}>{t('discover.featured')}</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.featuredRow}
+              style={styles.bleed}
+            >
+              {FEATURED_STARTERS.map((id) => (
+                <FeaturedCard key={id} id={id} />
+              ))}
+            </ScrollView>
+          </View>
           {(Object.keys(STARTER_GROUPS) as (keyof typeof STARTER_GROUPS)[]).map((g) => (
             <StarterSection key={g} title={t(`discover.group.${g}`)} ids={STARTER_GROUPS[g]} />
           ))}
         </>
       )}
-    </Page>
+    </>
   );
 }
 
@@ -322,7 +418,7 @@ export function StarterBotView({ id }: { id: string }) {
                 key={app}
                 label={entry.name}
                 value={connected ? t('message.appConnected') : null}
-                onPress={() => nav.apps({ catalogId: app })}
+                onPress={() => nav.apps({ serviceId: app })}
               />
             );
           })}
@@ -353,13 +449,130 @@ const onLine = (skill: Skill, bots: Bot[]) =>
     ? t('skills.onIn', { on: skill.botIds.length, total: Math.max(bots.length, skill.botIds.length) })
     : t('skills.onNone');
 
+type Icon = ComponentProps<typeof MaterialCommunityIcons>['name'];
+
+/** Each catalog group's mark: an icon on a tinted tile, in the computer's colors for light and dark. */
+const GROUP_LOOK: Record<StarterSkillGroup, { icon: Icon; tile: string; light: string; dark: string }> = {
+  team: { icon: 'sitemap-outline', tile: '#D946EF', light: '#C026D3', dark: '#F0ABFC' },
+  research: { icon: 'magnify', tile: '#06B6D4', light: '#0891B2', dark: '#67E8F9' },
+  writing: { icon: 'pencil-outline', tile: '#6366F1', light: '#4F46E5', dark: '#A5B4FC' },
+  data: { icon: 'table', tile: '#14B8A6', light: '#0D9488', dark: '#5EEAD4' },
+  planning: { icon: 'calendar-blank-outline', tile: '#F97316', light: '#EA580C', dark: '#FDBA74' },
+  code: { icon: 'code-tags', tile: '#64748B', light: '#475569', dark: '#CBD5E1' },
+  learning: { icon: 'school-outline', tile: '#F59E0B', light: '#D97706', dark: '#FCD34D' },
+  customers: { icon: 'account-group-outline', tile: '#F43F5E', light: '#E11D48', dark: '#FDA4AF' },
+  company: { icon: 'briefcase-outline', tile: '#10B981', light: '#059669', dark: '#6EE7B7' },
+  everyday: { icon: 'web', tile: '#8B5CF6', light: '#7C3AED', dark: '#C4B5FD' },
+};
+const SKILL_GROUP = new Map<string, StarterSkillGroup>(
+  (Object.entries(STARTER_SKILL_GROUPS) as [StarterSkillGroup, readonly StarterSkill[]][]).flatMap(
+    ([group, names]) => names.map((n) => [n, group] as const),
+  ),
+);
+
+/** A skill's mark: its catalog group's icon and tint, or the brand's for a skill of the person's own. */
+function SkillMark({ name, size = 40 }: { name: string; size?: number }) {
+  const c = useColors();
+  const dark = useIsDark();
+  const group = SKILL_GROUP.get(name);
+  const look = group ? GROUP_LOOK[group] : null;
+  const fg = look ? (dark ? look.dark : look.light) : c.brand;
+  // About 15% of the tile's color, as the computer's tiles are.
+  const bg = `${look?.tile ?? c.brand}26`;
+  return (
+    <View style={[styles.mark, { width: size, height: size, backgroundColor: bg }]}>
+      <MaterialCommunityIcons name={look?.icon ?? 'creation'} size={Math.round(size * 0.5)} color={fg} />
+    </View>
+  );
+}
+
+type SkillFilter = 'all' | 'yours' | 'catalog';
+
+/** A titled group of cards, with a count beside the title when it has one. */
+function CardGroup({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+  const c = useColors();
+  return (
+    <View style={styles.group}>
+      <Text style={[styles.groupTitle, { color: c.foreground }]}>
+        {title}
+        {count !== undefined ? <Text style={{ color: c.mutedForeground }}>{`  ${count}`}</Text> : null}
+      </Text>
+      {children}
+    </View>
+  );
+}
+
+function SkillCard({
+  name,
+  title,
+  description,
+  footer,
+  added,
+  onPress,
+}: {
+  name: string;
+  title: string;
+  description: string;
+  /** For the person's own skill: on how many bots it is. */
+  footer?: { text: string; on: boolean };
+  /** For a catalog skill: whether the person has it. */
+  added?: boolean;
+  onPress: () => void;
+}) {
+  const c = useColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.skillCard,
+        { backgroundColor: pressed ? c.accent : c.card, borderColor: c.border },
+      ]}
+    >
+      <SkillMark name={name} />
+      <View style={styles.skillText}>
+        <Text style={[styles.skillTitle, { color: c.foreground }]} numberOfLines={1}>
+          {title}
+        </Text>
+        {description ? (
+          <Text
+            style={[styles.skillDescription, { color: c.mutedForeground }]}
+            numberOfLines={footer ? 1 : 2}
+          >
+            {description}
+          </Text>
+        ) : null}
+        {footer ? (
+          <View style={styles.onLine}>
+            <View style={[styles.onDot, { backgroundColor: footer.on ? c.success : c.mutedForeground }]} />
+            <Text style={[styles.skillDescription, { color: c.mutedForeground }]}>{footer.text}</Text>
+          </View>
+        ) : null}
+      </View>
+      {added === undefined ? null : added ? (
+        <View style={styles.added}>
+          <Feather name="check" size={15} color={c.success} />
+          <Text style={[styles.addedText, { color: c.success }]}>{t('skills.added')}</Text>
+        </View>
+      ) : (
+        <View style={[styles.addChip, { backgroundColor: c.muted }]}>
+          <Feather name="plus" size={15} color={c.foreground} />
+          <Text style={[styles.addedText, { color: c.foreground }]}>{t('discover.add')}</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
 /** The skill catalog by kind of work, with the person's own skills first. */
-export function SkillLibraryView() {
+function SkillLibraryList() {
   const c = useColors();
   const { data: catalog, error } = useStarterCatalog();
-  const { data: skills = [] } = useSkills();
+  const { data: skills = [], isPending } = useSkills();
   const { data: bots = [] } = useBots();
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<SkillFilter>('all');
   const q = lower(query);
   const mine = skills.filter((s) => matches(q, s.name, skillTitle(s.name, catalog?.skills), s.description));
   const owned = new Set(skills.map((s) => s.name));
@@ -372,46 +585,86 @@ export function SkillLibraryView() {
     }))
     .filter((g) => g.items.length > 0);
   return (
-    <Page title={t('discover.skills')}>
+    <>
       <Text style={[styles.hint, { color: c.mutedForeground }]}>{t('discover.skillsHint')}</Text>
       <SearchField value={query} onChange={setQuery} placeholder={t('discover.searchSkills')} />
-      {mine.length ? (
-        <Section title={t('skills.yours')}>
-          {mine.map((s) => (
-            <Row
-              key={s.id}
-              label={skillTitle(s.name, catalog?.skills)}
-              detail={onLine(s, bots)}
-              onPress={() => nav.catalogSkill(s.name, s.id)}
-            />
-          ))}
-        </Section>
-      ) : null}
-      {!catalog ? (
-        error ? (
-          <Empty icon="alert-triangle" text={error.message} />
-        ) : (
-          <Loading />
-        )
-      ) : groups.length ? (
-        groups.map(({ group, items }) => (
-          <Section key={group} title={t(`skills.group.${group}`)}>
-            {items.map((k) => (
-              <Row
-                key={k.name}
-                label={k.title}
-                detail={k.description}
-                detailLines={2}
-                value={owned.has(k.name) ? t('skills.added') : null}
-                onPress={() => nav.catalogSkill(k.name)}
+      <View
+        style={[styles.filters, { borderColor: c.border, backgroundColor: c.card }]}
+        accessibilityRole="tablist"
+      >
+        {(['all', 'yours', 'catalog'] as const).map((f) => {
+          const on = filter === f;
+          return (
+            <Pressable
+              key={f}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              onPress={() => setFilter(f)}
+              style={[styles.filter, on && { backgroundColor: c.accent }]}
+            >
+              <Text
+                style={[
+                  styles.filterText,
+                  { color: on ? c.foreground : c.mutedForeground },
+                  on && styles.tabTextOn,
+                ]}
+                numberOfLines={1}
+              >
+                {t(`skills.filter.${f}`)}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {filter !== 'catalog' ? (
+        <CardGroup title={t('skills.yours')} count={skills.length}>
+          {!isPending && !mine.length ? (
+            <Text style={[styles.hint, { color: c.mutedForeground }]}>
+              {skills.length ? t('discover.noMatch', { q: query.trim() }) : t('skills.empty')}
+            </Text>
+          ) : (
+            mine.map((s) => (
+              <SkillCard
+                key={s.id}
+                name={s.name}
+                title={skillTitle(s.name, catalog?.skills)}
+                description={s.description}
+                footer={{ text: onLine(s, bots), on: s.botIds.length > 0 }}
+                onPress={() => nav.catalogSkill(s.name, s.id)}
               />
-            ))}
-          </Section>
-        ))
-      ) : q && !mine.length ? (
-        <Empty text={t('discover.noMatch', { q: query.trim() })} />
+            ))
+          )}
+        </CardGroup>
       ) : null}
-    </Page>
+
+      {filter !== 'yours' ? (
+        !catalog ? (
+          error ? (
+            <Empty icon="alert-triangle" text={error.message} />
+          ) : (
+            <Loading />
+          )
+        ) : groups.length ? (
+          groups.map(({ group, items }) => (
+            <CardGroup key={group} title={t(`skills.group.${group}`)}>
+              {items.map((k) => (
+                <SkillCard
+                  key={k.name}
+                  name={k.name}
+                  title={k.title}
+                  description={k.description}
+                  added={owned.has(k.name)}
+                  onPress={() => nav.catalogSkill(k.name)}
+                />
+              ))}
+            </CardGroup>
+          ))
+        ) : q ? (
+          <Empty text={t('discover.noMatch', { q: query.trim() })} />
+        ) : null
+      ) : null}
+    </>
   );
 }
 
@@ -490,6 +743,7 @@ export function CatalogSkillView({ name, id }: { name: string; id?: string }) {
   return (
     <Page title={title}>
       <View style={styles.skillHead}>
+        <SkillMark name={name} size={48} />
         {description ? <Text style={[styles.lead, { color: c.foreground }]}>{description}</Text> : null}
         <Text style={[styles.kit, { color: c.mutedForeground }]}>
           {[
@@ -570,6 +824,68 @@ function BotSwitch({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  tabs: { flexDirection: 'row', gap: 4, paddingHorizontal: 16, paddingBottom: 8 },
+  tab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 40,
+    borderRadius: 12,
+    paddingHorizontal: 6,
+  },
+  tabText: { fontSize: 15, flexShrink: 1 },
+  tabTextOn: { fontWeight: '600' },
+  scrollBody: { padding: 16, paddingBottom: 40, gap: 20 },
+  group: { gap: 10 },
+  groupTitle: { fontSize: 15, fontWeight: '600', paddingHorizontal: 4 },
+  // As a section's title, for the sections under it.
+  featuredTitle: { fontSize: 15, fontWeight: '500', paddingHorizontal: 16 },
+  bleed: { marginHorizontal: -16 },
+  featuredRow: { gap: 12, paddingHorizontal: 16 },
+  featured: { width: 250, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 14, gap: 4 },
+  featuredTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  featuredKit: { marginTop: 6 },
+  filters: {
+    flexDirection: 'row',
+    gap: 4,
+    height: 44,
+    padding: 4,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  filter: { flex: 1, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  filterText: { fontSize: 15 },
+  mark: { borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  skillCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  skillText: { flex: 1, minWidth: 0, gap: 2 },
+  skillTitle: { fontSize: 16, fontWeight: '500' },
+  skillDescription: { fontSize: 14, lineHeight: 19 },
+  onLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  onDot: { width: 6, height: 6, borderRadius: 3 },
+  added: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 4 },
+  addChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 30,
+    borderRadius: 15,
+    paddingHorizontal: 10,
+  },
+  addedText: { fontSize: 14, fontWeight: '500' },
   hint: { fontSize: 15, lineHeight: 21, paddingHorizontal: 4 },
   search: {
     flexDirection: 'row',
