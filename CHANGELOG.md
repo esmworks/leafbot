@@ -5,7 +5,7 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ## Unreleased
 
-## 0.16.0 — 2026-12-03
+## 0.16.1 — 2026-12-03
 
 ### Added
 
@@ -33,6 +33,11 @@ version is 0.x, a minor release may change the data format or the API; the serve
   cards with All / Yours / Catalog, and a page for each service before it is connected.
 - The quick window and saved apps' windows take the main window's light, dark, tone and palette choice.
 - On macOS, Discover's back button sits under the window buttons, as in Settings.
+
+### Fixed
+
+- Archiving and restoring an app worked only for the server's owner and admins; every signed-in person can now do it
+  for their own apps. 0.16.0 was tagged with this fault and not released.
 
 ## 0.15.0 — 2026-12-03
 

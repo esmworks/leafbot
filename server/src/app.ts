@@ -385,7 +385,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   // keeps it to the bot's folders and its own plan's login, away from the rest of the data folder.
   const acp = config.onUserComputer
     ? new AcpEngine({
-        version: '0.16.0',
+        version: '0.16.1',
         added: (id) => services.acpAgents.resolve(id),
         // pi's sessions for bots stay apart from the person's own pi history.
         piSessionDir: join(config.dataDir, 'pi-sessions'),
@@ -394,7 +394,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       })
     : config.codexOnServer
       ? new AcpEngine({
-          version: '0.16.0',
+          version: '0.16.1',
           botEnv: codexEnv,
           jail: {
             agents: ['codex'],
@@ -662,7 +662,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   let relayIngressUrl: string | null = null;
   const info = (): ServerInfo => ({
     name: 'leafbot',
-    version: '0.16.0',
+    version: '0.16.1',
     bootId,
     buildId,
     claude: claudeStatus,
