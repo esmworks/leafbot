@@ -95,6 +95,7 @@ import { apiTools } from './api';
 import { vaultTools } from './vault';
 import { serverTools } from './servers';
 import { emailTools } from './email';
+import { appTools } from './apps';
 import { pickGroup, whatsappRoots, whatsappTools } from './whatsapp';
 import { dashboardTools } from './dashboards';
 import { tableTools } from './tables';
@@ -466,6 +467,11 @@ const TEAM_OFF = new Set<string>([
   'app_save',
   // What a person keeps in a page is theirs alone: a team conversation is read by others.
   'page_data',
+  // So are their apps, whichever bot made them.
+  'apps_list',
+  'app_open',
+  'app_data',
+  'app_update',
   // A card is a person's own, filled only for them; so are their contact details.
   'browser_card',
   'browser_card_declined',
@@ -516,6 +522,11 @@ const GUEST_OFF = new Set<string>([
   'app_save',
   // Nor data kept in pages: what it would read is the person's own.
   'page_data',
+  // Nor apps to open or change.
+  'apps_list',
+  'app_open',
+  'app_data',
+  'app_update',
   // A problem report carries the server's version, system and recent errors.
   'report_problem',
   // A flag asks the person to fill a gap; a stranger's question is no gap in what the bot knows.
@@ -642,6 +653,10 @@ export type ToolName =
   | 'show_page'
   | 'app_save'
   | 'page_data'
+  | 'apps_list'
+  | 'app_open'
+  | 'app_data'
+  | 'app_update'
   | 'files_search'
   | 'image_create'
   | 'video_create'
@@ -3118,6 +3133,7 @@ export class ToolFactory {
       showPageTool({ def, services: s, dataDir: this.ctx.config.dataDir, bot, thread, t }),
       saveAppTool({ def, services: s, dataDir: this.ctx.config.dataDir, bot, thread, person, t }),
       pageDataTool({ def, services: s, bot, person, t }),
+      ...appTools({ def, services: s, dataDir: this.ctx.config.dataDir, bot, thread, person, t }),
       filesSearchTool({ def, services: s, bot, thread, t }),
       slidesTool({ def, services: s, dataDir: this.ctx.config.dataDir, bot, thread, t }),
     );
