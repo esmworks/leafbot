@@ -453,6 +453,7 @@ export function Conversation({
   }, [latest, bot]);
 
   const lastId = listed[listed.length - 1]?.id;
+  // Idle with nothing on its way: a failed request may run again, and the person may rewind.
   const retryable = state === 'idle' && !hasPending;
   const extra = useMemo(() => ({ highlightId, findText }), [highlightId, findText]);
   const renderItem = useCallback(
@@ -498,6 +499,7 @@ export function Conversation({
               highlighted={item.m.id === highlightId}
               find={findText}
               canRetry={retryable && item.m.id === lastId}
+              canRewind={retryable}
             />
           );
       }
@@ -669,6 +671,7 @@ const MessageRow = memo(function MessageRow({
   highlighted,
   find,
   canRetry,
+  canRewind,
 }: {
   m: Message;
   bot: Bot;
@@ -678,6 +681,7 @@ const MessageRow = memo(function MessageRow({
   highlighted: boolean;
   find: string;
   canRetry: boolean;
+  canRewind: boolean;
 }) {
   // Sent from this phone and not yet saved: shown a little faded.
   const sending = m.id.startsWith('local-');
@@ -693,6 +697,7 @@ const MessageRow = memo(function MessageRow({
           highlighted={highlighted}
           find={find || undefined}
           canRetry={canRetry}
+          canRewind={canRewind && !sending}
         />
       </View>
     </MessageBoundary>
