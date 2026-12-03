@@ -1,0 +1,20 @@
+# Local working notes stay out of the repository.
+/PRD.md
+/TASKS.md
+/docs/notes/
+
+# Build output
+target/
+/apps/ios/build/
+/apps/ios/*.xcodeproj/
+.build/
+DerivedData/
+
+# Local data and secrets
+/data/
+.env
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+.DS_Store
