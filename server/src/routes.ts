@@ -145,6 +145,7 @@ import {
   frameHeader,
   PAGE_LIBRARIES,
   PageAppCreate,
+  appIcon,
   PageAppRename,
   PageShareCreate,
   ApiCredentialCreate,
@@ -4336,7 +4337,10 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if (body.threadId && !(await s.access.visibleThreads(me(req), [body.threadId])).has(body.threadId)) {
       throw new HttpError(404, 'error.notFound');
     }
-    return s.pageApps.save(me(req).userId, { botId, ...body });
+    // The icon the bot gave the page when it showed it; one that does not pass is left out.
+    const drawn = body.icon ? appIcon(body.icon) : null;
+    const icon = drawn && 'icon' in drawn ? drawn.icon : null;
+    return s.pageApps.save(me(req).userId, { botId, ...body, icon });
   });
   app.patch('/api/page-apps/:id', async (req) => {
     const { name } = PageAppRename.parse(req.body);

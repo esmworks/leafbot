@@ -11,6 +11,7 @@ const toApp = (r: Row): PageApp => ({
   botId: r.botId,
   path: r.path,
   name: r.name,
+  icon: r.icon,
   threadId: r.threadId,
   createdAt: r.createdAt.toISOString(),
 });
@@ -67,7 +68,7 @@ export class PageAppService {
 
   async save(
     userId: string,
-    page: { botId: string; path: string; name: string; threadId?: string | null },
+    page: { botId: string; path: string; name: string; icon?: string | null; threadId?: string | null },
   ): Promise<PageApp> {
     const existing = await this.find(userId, page.botId, page.path);
     if (existing) return existing;
@@ -79,6 +80,7 @@ export class PageAppService {
         botId: page.botId,
         path: page.path,
         name: page.name,
+        icon: page.icon ?? null,
         threadId: page.threadId ?? null,
       })
       .onConflictDoNothing()
@@ -93,6 +95,17 @@ export class PageAppService {
     const [row] = await this.ctx.db
       .update(schema.pageApps)
       .set({ name })
+      .where(and(eq(schema.pageApps.id, id), eq(schema.pageApps.userId, userId)))
+      .returning();
+    if (row) this.changed(userId);
+    return row ? toApp(row) : null;
+  }
+
+  /** Gives an app the icon its bot drew, checked already (`appIcon`). */
+  async setIcon(userId: string, id: string, icon: string): Promise<PageApp | null> {
+    const [row] = await this.ctx.db
+      .update(schema.pageApps)
+      .set({ icon })
       .where(and(eq(schema.pageApps.id, id), eq(schema.pageApps.userId, userId)))
       .returning();
     if (row) this.changed(userId);

@@ -2,7 +2,14 @@ import { createHash } from 'node:crypto';
 import { constants, existsSync, realpathSync, statSync } from 'node:fs';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { MAX_UPLOAD_BYTES, type Bot, type MessageFile, type Thread } from '@leafbot/shared';
+import {
+  APP_ICON_MAX,
+  appIcon,
+  MAX_UPLOAD_BYTES,
+  type Bot,
+  type MessageFile,
+  type Thread,
+} from '@leafbot/shared';
 import { z } from 'zod';
 import type { AppTool } from '../engine/types';
 import type { T } from '../i18n';
@@ -320,10 +327,16 @@ export function showPageTool(opts: {
       path: z.string().max(2000),
       title: z.string().max(120).optional(),
       height: z.number().int().min(200).max(1200).optional(),
+      icon: z
+        .string()
+        .max(APP_ICON_MAX * 2)
+        .optional(),
     },
-    async ({ path, title, height }) => {
+    async ({ path, title, height, icon }) => {
       const full = pageFile(dataDir, bot, threadId, path, t);
       if (!full) return t('tool.pageNotHtml');
+      // The icon goes with the card, for the person's "Save as app"; the page shows without one.
+      const drawn = icon === undefined ? null : appIcon(icon);
       const to = await personThread(services, bot, thread);
       const file = await shareableFile(dataDir, bot, to.id, full, t);
       if (file.size > MAX_PAGE) return t('tool.pageTooLarge');
@@ -334,9 +347,17 @@ export function showPageTool(opts: {
         role: 'assistant',
         author: `bot:${bot.id}`,
         text: title?.trim() ?? '',
-        props: { page: { path: file.path, name: file.name, ...(height && { height }) } },
+        props: {
+          page: {
+            path: file.path,
+            name: file.name,
+            ...(height && { height }),
+            ...(drawn && 'icon' in drawn && { icon: drawn.icon }),
+          },
+        },
       });
-      const shown = t(to.moved ? 'tool.pageShownMain' : 'tool.pageShown', { name: file.name });
+      let shown = t(to.moved ? 'tool.pageShownMain' : 'tool.pageShown', { name: file.name });
+      if (drawn && 'problem' in drawn) shown += ` ${t(`tool.appIcon.${drawn.problem}`)}`;
       if (!leftOut.length) return shown;
       const names = leftOut.slice(0, 10).map((l) => `${l.name} (${t(`tool.pageLeftOut.${l.why}`)})`);
       return `${shown} ${t('tool.pageLeftOut', { files: names.join(', ') })}`;
@@ -364,10 +385,17 @@ export function saveAppTool(opts: {
   const { def, services, dataDir, bot, thread, person, t } = opts;
   return def(
     'app_save',
-    { path: z.string().max(2000), name: z.string().trim().min(1).max(120).optional() },
-    async ({ path, name }) => {
+    {
+      path: z.string().max(2000),
+      name: z.string().trim().min(1).max(120).optional(),
+      icon: z.string().max(APP_ICON_MAX * 2),
+    },
+    async ({ path, name, icon }) => {
       const full = pageFile(dataDir, bot, thread.id, path, t);
       if (!full) return t('tool.pageNotHtml');
+      // Every app the bot saves has an icon it drew; one that would not draw is sent back to fix.
+      const drawn = appIcon(icon);
+      if ('problem' in drawn) return t(`tool.appIcon.${drawn.problem}`);
       const to = await personThread(services, bot, thread);
       const workspaces = real(resolve(dataDir, 'workspaces'))!;
       let page = full;
@@ -387,15 +415,19 @@ export function saveAppTool(opts: {
       const at = relative(workspaces, page);
       const before = await services.pageApps.find(person, bot.id, at);
       const file = basename(page);
-      const app =
-        before ??
-        (await services.pageApps.save(person, {
-          botId: bot.id,
-          path: at,
-          name: name ?? (basename(file, extname(file)) || file),
-          threadId: to.id,
-        }));
-      return t(before ? 'tool.appAlreadySaved' : 'tool.appSaved', { name: app.name });
+      // Saved already, by the person or before: the app takes the new icon.
+      if (before) {
+        if (before.icon !== drawn.icon) await services.pageApps.setIcon(person, before.id, drawn.icon);
+        return t('tool.appAlreadySaved', { name: before.name });
+      }
+      const app = await services.pageApps.save(person, {
+        botId: bot.id,
+        path: at,
+        name: name ?? (basename(file, extname(file)) || file),
+        icon: drawn.icon,
+        threadId: to.id,
+      });
+      return t('tool.appSaved', { name: app.name });
     },
     'internal',
   );

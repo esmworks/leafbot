@@ -3210,6 +3210,8 @@ export const PageApp = z.object({
   botId: Id,
   path: z.string(),
   name: z.string(),
+  /** The icon the bot drew for it, as SVG markup (see `app-icon.ts`); none from older servers. */
+  icon: z.string().nullish(),
   threadId: z.string().nullable(),
   createdAt: z.string(),
 });
@@ -3218,6 +3220,8 @@ export const PageAppCreate = z.object({
   path: z.string().min(1).max(2000),
   name: z.string().trim().min(1).max(120),
   threadId: Id.optional(),
+  /** The icon the bot gave the page when it showed it; checked again by the server. */
+  icon: z.string().max(20_000).optional(),
 });
 export const PageAppRename = z.object({ name: z.string().trim().min(1).max(120) });
 

@@ -1138,7 +1138,7 @@ export function endpoints(send: Transport, base = '') {
     /** The app the person made of a page, if they saved it. */
     pageAppOf: (botId: string, path: string) =>
       http.get<{ app: PageApp | null }>(`/api/bots/${botId}/library/app?path=${encodeURIComponent(path)}`),
-    savePageApp: (botId: string, page: { path: string; name: string; threadId?: string }) =>
+    savePageApp: (botId: string, page: { path: string; name: string; icon?: string; threadId?: string }) =>
       http.post<PageApp>(`/api/bots/${botId}/library/app`, page),
     renamePageApp: (id: string, name: string) =>
       http.patch<PageApp>(`/api/page-apps/${encodeURIComponent(id)}`, { name }),
