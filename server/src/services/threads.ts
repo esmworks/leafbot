@@ -15,6 +15,7 @@ import {
   desc,
   eq,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -1070,6 +1071,30 @@ export class ThreadService {
     if (!row) return;
     const thread = await this.row(row.threadId);
     this.ctx.bus.refresh({ scope: 'thread', threadId: row.threadId, botId: thread.botId });
+  }
+
+  /**
+   * Takes the conversation back to just before one of its messages: that message and everything
+   * after it leave, and the bot's session ends, since it holds the talk being taken back. Its next
+   * turn starts a new session that is handed the recent exchange as it now stands.
+   */
+  async rewind(messageId: string) {
+    const at = await this.message(messageId);
+    const thread = await this.row(at.threadId);
+    const since = createdAtOf(at.id);
+    await this.ctx.db
+      .delete(schema.messages)
+      .where(
+        and(
+          eq(schema.messages.threadId, thread.id),
+          or(
+            gt(schema.messages.createdAt, since),
+            and(eq(schema.messages.createdAt, since), gte(schema.messages.id, at.id)),
+          ),
+        ),
+      );
+    await this.setSession(thread.id, null);
+    this.ctx.bus.refresh({ scope: 'thread', threadId: thread.id, botId: thread.botId });
   }
 
   async removeMessage(id: string) {

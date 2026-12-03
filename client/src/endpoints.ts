@@ -677,6 +677,8 @@ export function endpoints(send: Transport, base = '') {
       ),
     editMessage: (id: string, text: string) => http.patch<Message>(`/api/messages/${id}`, { text }),
     removeMessage: (id: string) => http.del<{ ok: true }>(`/api/messages/${id}`),
+    /** Takes the conversation back to before the person's message; answers with its text, to write again. */
+    rewindMessage: (id: string) => http.post<{ ok: true; text: string }>(`/api/messages/${id}/rewind`),
     retryMessage: (id: string) => http.post<{ ok: true; turnId: string }>(`/api/messages/${id}/retry`),
     /** "Stop" on a turn cut at the bot's limit for one turn: it is not gone on with. */
     dismissSpendLimit: (id: string) => http.post<{ ok: true }>(`/api/messages/${id}/dismiss-limit`),

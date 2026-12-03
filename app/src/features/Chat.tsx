@@ -1549,6 +1549,7 @@ function Conversation({
                           botId={bot.id}
                           onReply={setReplyTo}
                           canRetry={i === rows.length - 1 && activity === 'idle' && !shown.length}
+                          canRewind={activity === 'idle'}
                           pending={waiting.has(m.clientId)}
                         />
                       </ErrorBoundary>

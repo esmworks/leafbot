@@ -372,6 +372,7 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'PUT /api/messages/:id/mail-draft': write('message'),
   'POST /api/messages/:id/mail-draft/send': write('message'),
   'DELETE /api/messages/:id': manage('message'),
+  'POST /api/messages/:id/rewind': manage('message'),
   'PUT /api/threads/:id/pin': manage(),
   'POST /api/messages/:id/fork': write('message'),
   'PUT /api/messages/:id/reaction': write('message'),

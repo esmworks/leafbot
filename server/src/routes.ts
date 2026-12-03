@@ -2561,6 +2561,19 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     await s.threads.removeMessage(m.id);
     return { ok: true };
   });
+  // Takes the conversation back to before one of the person's own messages, as if it had not
+  // been sent: it and all after it leave, and so does the bot's memory of them. Refused while the
+  // bot is at work there, so no turn under way carries the taken-back talk on. Not in a room: its
+  // bots each keep a session of their own.
+  app.post('/api/messages/:id/rewind', async (req) => {
+    const m = await s.threads.message(IdParams.parse(req.params).id);
+    if (m.role !== 'user' || m.author !== 'user' || m.props.queued)
+      throw new HttpError(409, 'error.cannotRewind');
+    if ((await s.threads.row(m.threadId)).kind === 'room') throw new HttpError(409, 'error.cannotRewind');
+    if ((await s.threads.state(m.threadId)) !== 'idle') throw new HttpError(409, 'error.threadBusy');
+    await s.threads.rewind(m.id);
+    return { ok: true, text: m.text };
+  });
 
   // The person's emoji on a bot message. Once it settles the bot hears of it and may answer or stay quiet.
   app.put('/api/threads/:id/pin', async (req) => {
