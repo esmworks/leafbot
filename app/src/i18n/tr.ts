@@ -2694,10 +2694,15 @@ export const tr = {
   'bot.managerHint':
     'Bütün botlara yazabilir, bot oluşturup düzenleyebilir. İzin gevşetmek için yine size sorar.',
   'bot.newWindow': 'Yeni pencerede aç',
-  'bot.reportsTo': 'Bağlı olduğu müdür',
+  'bot.reportsTo': 'Bağlı olduğu yönetici',
   'bot.reportsToHint':
-    'Botun seni bekleyen kartları bu müdüre de bildirilir; müdür onları sana hatırlatır, sen söylersen yanıtlar. Botu sessize alırsan kartları müdürün adıyla gelir.',
+    'Yönetici bu botun seni bekleyen kartlarını görür: sana hatırlatır, sen söylersen yanıtlar.',
   'bot.reportsToNone': 'Hiçbiri',
+  'bot.cardsWithManager': 'Kartlar yöneticinin sohbetinde beklesin',
+  'bot.cardsWithManagerOn':
+    'Kartları yöneticiyle olan sohbetinde bekler, bildirimleri yöneticinin adıyla gelir. Bu botla kendi sohbetinde sorduğu kartlar orada kalır.',
+  'bot.cardsWithManagerOff':
+    'Kartları bu botun kendi sohbetinde bekler, bildirimleri bu botun adıyla gelir; yönetici yine de onları bilir. Yöneticiye verdiğin bir iş için sorduğu kartlar o işin başladığı sohbette kalır. Botu sessize alırsan kartları yöneticinin adıyla gelir.',
   'bot.newWindowHere':
     'Bir botu kendi penceresinde yalnızca bu bilgisayarın kendi sunucusu açabilir; başka sunucuların botları bu pencerede açılır.',
   'bot.archive': 'Arşivle',

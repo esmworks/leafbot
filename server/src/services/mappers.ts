@@ -44,6 +44,7 @@ export const toBot = (r: Row<typeof schema.bots>): Bot => ({
   model: r.model,
   isManager: r.isManager,
   managerId: r.managerId ?? null,
+  cardsWithManager: r.cardsWithManager,
   pinned: r.pinned,
   position: r.position,
   groupId: r.groupId,

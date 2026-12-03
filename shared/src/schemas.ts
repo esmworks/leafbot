@@ -367,10 +367,16 @@ export const Bot = z.object({
   model: z.string(),
   isManager: z.boolean(),
   /**
-   * The manager bot this bot reports to: its cards are put to that manager, and reach the person
-   * under the manager's name while this bot is muted. Null for none; missing from older servers.
+   * The manager bot this bot reports to: it is told of this bot's cards, reminds the person of them
+   * and answers them in their words. Null for none; missing from older servers.
    */
   managerId: Id.nullable().optional(),
+  /**
+   * While it reports to a manager, whether its cards wait in the person's main conversation with
+   * that manager (true) or in its own, under its own name (false). Missing from older servers,
+   * which always put them with the manager.
+   */
+  cardsWithManager: z.boolean().optional(),
   /** Shown at the top of the sidebar; a place in the list, not a permission. */
   pinned: z.boolean(),
   /** Order within its sidebar section. */
@@ -578,6 +584,8 @@ export const BotCreate = z.object({
   isManager: z.boolean().default(false),
   /** The manager bot it reports to; null for none. A manager reports to no one. */
   managerId: Id.nullable().default(null),
+  /** While it reports to a manager, whether its cards wait with that manager or in its own conversation. */
+  cardsWithManager: z.boolean().default(true),
   groupId: Id.nullable().default(null),
   color: z
     .string()

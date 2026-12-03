@@ -7,6 +7,9 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- A bot that reports to a manager can keep its cards: with "Cards wait in the manager's chat" turned off in its
+  settings, its cards wait in its own chat and their notifications come under its own name, while the manager still
+  knows of them, reminds the person and answers them in the person's words. On by default, as until now.
 - "Rewind to here" under the person's own message on the computer and the web: that message and everything after it
   leave the conversation, the bot forgets them and its text goes back into the message box, for a message sent by
   mistake. The bot's next turn starts a new session that is handed the recent messages. Not offered in rooms or while

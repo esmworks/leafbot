@@ -4174,6 +4174,7 @@ export class ToolFactory {
               isManager: false,
               // A bot a manager makes reports to it: its cards are put to that manager.
               managerId: manager.isManager ? manager.id : null,
+              cardsWithManager: true,
               // A new bot goes to the person's Private: a folder of theirs named, or the manager's
               // when it is one of theirs.
               groupId: a.group !== undefined ? ((await groupId(a.group, true)) ?? null) : await home(),
@@ -4390,6 +4391,8 @@ export class ToolFactory {
           material: BotMaterial.optional(),
           /** The manager bot it reports to, by name; empty for none. */
           manager: z.string().max(80).optional(),
+          /** While it reports to a manager: its cards wait with the manager (true) or in its own chat. */
+          cards_with_manager: z.boolean().optional(),
         },
         async (a) => {
           const target = await reach(a.bot);
@@ -4475,6 +4478,7 @@ export class ToolFactory {
             ...(a.memory !== undefined && { memory: a.memory }),
             ...(a.avatar !== undefined && { avatar: a.avatar }),
             ...(a.material !== undefined && { material: a.material }),
+            ...(a.cards_with_manager !== undefined && { cardsWithManager: a.cards_with_manager }),
             ...modelPatch,
             ...managerPatch,
           };
