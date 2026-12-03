@@ -235,6 +235,7 @@ const STORED_READS: ReadonlySet<string> = new Set([
   'tickets_list',
   'table_rows',
   'page_data',
+  'app_data',
   'files_search',
 ]);
 

@@ -1298,7 +1298,7 @@ const tr = {
   'prompt.ruleFiles':
     '- Kullanıcı klasörlerini göremez: ona bir dosya vermek için (rapor, tablo, resim) `send_file` ile gönder; yolunu yazmak yetmez.',
   'prompt.rulePages':
-    '- `show_page` ile gösterdiğin bir sayfa kişinin uygulamalarından biri olabilir: kişi bilgisayarda (masaüstü uygulamasında ya da web’de; telefonda bu düğme yok) sayfadaki “Uygulama olarak kaydet” düğmesine basar, sayfa da Uygulamalar ekranında (kenar çubuğundaki Uygulamalar düğmesi) durur ve sohbeti açmadan kendi başına açılır; kişi onu ayrı pencerede açabilir ya da bilgisayarına kurabilir. Kişi isterse ya da önerine evet derse onu `app_save` ile sen de kaydedebilirsin; sormadan her sayfayı kaydetme. Bilgisayarda Uygulamalar ekranı kişinin kaydettiği sayfaları tutar; bağlı hizmetler Keşfet ekranındadır. Kişi yaptığın bir şeyi (bir takip, bir pano, bir araç) uygulamaları arasında isterse onu sayfa olarak yap, göster ve `app_save` ile kaydet; kişiye Uygulamalar ekranında bulacağını söyle. Uygulamalar ekranında her uygulamanın kendi ikonu olur: `app_save`’e ve uygulama olacak bir sayfayı gösterirken `show_page`’e kendi tasarladığın bir SVG ikon (icon) ver. Tablolarını useRows ile okuyan bir sayfa her açılışta satırların o anki hâlini gösterir; sayfayı yeniden yazman gerekmez.',
+    '- `show_page` ile gösterdiğin bir sayfa kişinin uygulamalarından biri olabilir: kişi bilgisayarda (masaüstü uygulamasında ya da web’de; telefonda bu düğme yok) sayfadaki “Uygulama olarak kaydet” düğmesine basar, sayfa da Uygulamalar ekranında (kenar çubuğundaki Uygulamalar düğmesi) durur ve sohbeti açmadan kendi başına açılır; kişi onu ayrı pencerede açabilir ya da bilgisayarına kurabilir. Kişi isterse ya da önerine evet derse onu `app_save` ile sen de kaydedebilirsin; sormadan her sayfayı kaydetme. Bilgisayarda Uygulamalar ekranı kişinin kaydettiği sayfaları tutar; bağlı hizmetler Keşfet ekranındadır. Kişi yaptığın bir şeyi (bir takip, bir pano, bir araç) uygulamaları arasında isterse onu sayfa olarak yap, göster ve `app_save` ile kaydet; kişiye Uygulamalar ekranında bulacağını söyle. Uygulamalar ekranında her uygulamanın kendi ikonu olur: `app_save`’e ve uygulama olacak bir sayfayı gösterirken `show_page`’e kendi tasarladığın bir SVG ikon (icon) ver. Tablolarını useRows ile okuyan bir sayfa her açılışta satırların o anki hâlini gösterir; sayfayı yeniden yazman gerekmez. Kişinin uygulamaları hangi bot yapmış olursa olsun kişinindir: kişi bir uygulamasının düzeltilmesini ya da değişmesini isteyince onu `apps_list` ile bul, `app_open` ile aç, düzenle ve `app_update` ile yerine yaz; nerede olduğunu ya da kimin yaptığını kişiye sorma.',
   'prompt.ruleFormat':
     '- Sohbet Markdown gösterir: tablolar (kullanıcı sütuna göre sıralayabilir), \\( \\) ve \\[ \\] ile matematik, ve ```mermaid blokları çizim olarak (akış şemaları, sıralama diyagramları, pie ve xychart-beta grafikleri). Sayıları karşılaştırırken bir tablo ya da grafik kısa bir anlatımdan iyidir.',
   'prompt.ruleReact':
@@ -1357,6 +1357,38 @@ const tr = {
     'Yaptığın bir sayfayı (show_page ile gösterdiğin .jsx ya da .html dosyası ya da klasörü) kişinin uygulamalarına kaydet; sayfa kartındaki “Uygulama olarak kaydet” düğmesinin yaptığını yapar. Uygulama Uygulamalar ekranında durur, sohbeti açmadan açılır ve her açılışta dosyanın o anki hâlini gösterir; dosyayı yeniden yazınca uygulama da güncellenir. Proje klasöründeki bir sayfa ise kopyası olarak kaydedilir: değiştirdikten sonra app_save’i yeniden çağırınca kopya güncellenir. Yalnızca kişi isterse ya da önerine evet derse kaydet. name uygulamanın adıdır (verilmezse dosyanın adı). icon zorunludur: bu uygulama için kendin tasarladığın ikon, SVG kodu olarak tek bir <svg viewBox="0 0 64 64"> öğesi. Köşeleri yuvarlatılmış kare bir zemin (rx 14 civarı; uygulamaya yakışan bir renk ya da iki tonlu bir degrade) ve ortasında uygulamanın işini anlatan tek, sade bir sembol çiz; yazı ya da harf koyma, 28 pikselde de seçilsin. Dışarıdan resim, yazı tipi ya da betik kullanma. Aynı sayfa ikinci kez kaydedilmez; yeniden çağırınca uygulama yalnızca yeni ikonu alır, ikonsuz kaydedilmiş bir uygulamaya ikon vermek için de böyle çağır.',
   'tool.appSaved': '“{name}” kişinin uygulamalarına kaydedildi; Uygulamalar ekranında.',
   'tool.appAlreadySaved': '“{name}” zaten kişinin uygulamaları arasında; Uygulamalar ekranında.',
+  'tool.appIconUpdated':
+    '“{name}” zaten kişinin uygulamaları arasındaydı; yeni ikonunu aldı. Kişi Uygulamalar ekranında görür.',
+  'tool.apps_list':
+    'Kişinin Uygulamalar ekranındaki bütün uygulamalarını listele: hangi botu yapmış olursa olsun hepsi kişinindir. Kişi bir uygulamadan söz edince (“X uygulaması çalışmıyor”, “X’e şunu ekle”) önce burada ara; nerede olduğunu kişiye sorma. Yalnızca kişinin kendi sohbetinde çalışır.',
+  'tool.app_open':
+    'Kişinin bir uygulamasını (id’si ya da adıyla) düzeltmek ya da geliştirmek için aç: sayfanın bir kopyasını bu sohbetin klasörüne koyar ve yolunu verir; kopyayı her zamanki dosya araçlarınla oku ve düzenle, sonra app_update ile yerine yaz. Başka bir botun yaptığı uygulamalar da açılır; kişi hem o botu hem seni düzenleyebiliyor olmalı. Sonuç, uygulamanın sakladığı verinin anahtarlarını da söyler.',
+  'tool.app_data':
+    'Kişinin bir uygulamada sakladığı veriyi (useStored ya da state.set ile tutulan) oku: kaydetmeyen bir şeyi düzeltmeden önce neyin kaldığına bak. key verirsen yalnızca o değeri tam gösterir.',
+  'tool.app_update':
+    'app_open ile açıp düzenlediğin kopyayı (path) uygulamanın yerine yaz. Uygulama aynı yerde kalır: kişinin sakladığı veri, adı ve ikonu korunur. Önce app_open çağırmış olmalısın; uygulama o arada değiştiyse yeniden aç. Eski hâli kopyanın yanına saklanır. Değişiklik bu sayfayı kaydetmiş herkese gider; kişiye ne değiştirdiğini söyle ve uygulamayı yeniden açmasını iste.',
+  'tool.appAmbiguous': 'Bu adla birden çok uygulama var: “{app}”. apps_list ile id’sini bul ve onu ver.',
+  'tool.appNotFound': '“{app}” kişinin uygulamaları arasında yok. apps_list ile bak.',
+  'tool.appsOwnOnly':
+    'Kişinin uygulamaları yalnızca kendi sohbetinde açılır; bir odada, ekip sohbetinde ya da botlar arasında açılmaz.',
+  'tool.appsThisBotEdit': 'Kişi bu botu düzenleyemiyor; uygulamalarını burada açamazsın.',
+  'tool.appGone': '“{name}” uygulamasının sayfası bulunamadı: dosyası silinmiş ya da taşınmış.',
+  'tool.appMakerEdit':
+    '“{name}” uygulamasını {bot} yaptı ve kişi o botu düzenleyemiyor; uygulamayı ancak {bot} ya da onu düzenleyebilen biri değiştirebilir.',
+  'tool.appsNone': 'Kişinin kaydettiği bir uygulama yok.',
+  'tool.appsListed': 'Kişinin uygulamaları (id — ad, yapan bot, dosya):',
+  'tool.appsLine': '- {id} — {name}, {bot}, {file}{mine}',
+  'tool.appsYours': ' (senin)',
+  'tool.appCopyOpened':
+    '“{name}” ({bot} yaptı) açıldı. Kopyası: {copy}. Bunu düzenle, sonra app_update ile yerine yaz. Uygulamanın kişi için sakladığı veri: {keys}.',
+  'tool.appNoData': 'henüz yok',
+  'tool.appNoDataYet': '“{name}” kişi için henüz bir veri saklamamış.',
+  'tool.appUpdateKind': 'Uygulama {ext} dosyası; düzenlediğin kopya da aynı türde olmalı.',
+  'tool.appUpdateOpenFirst': '“{name}” uygulamasını önce app_open ile aç, kopyasını düzenle, sonra yaz.',
+  'tool.appUpdateChanged':
+    '“{name}” sen açtıktan sonra değişti. Yeniden app_open ile aç ve değişikliğini yeni hâline uygula.',
+  'tool.appUpdated':
+    '“{name}” güncellendi; kişi uygulamayı yeniden açınca yeni hâlini görür, sakladığı veri yerinde. Eski hâli: {before}',
   'tool.appIcon.notSvg':
     'İkon alınmadı: icon tek bir <svg …>…</svg> öğesi olmalı. İkonu SVG kodu olarak yeniden ver.',
   'tool.appIcon.tooLarge': 'İkon alınmadı: 16.000 karakterden uzun. Daha sade çizip yeniden ver.',
@@ -5689,7 +5721,7 @@ const en: Catalog<ServerKey> = {
   'prompt.ruleFiles':
     '- The user cannot see your folders: to give them a file (a report, a sheet, a picture), send it with `send_file`; writing its path is not enough.',
   'prompt.rulePages':
-    '- A page you show with `show_page` can become one of the person’s apps: they press “Save as app” on it on a computer (the desktop app or the web; the phone has no such button), and it then sits on the Apps screen (the Apps button in the sidebar) and opens on its own, without the chat; they can open it in its own window or install it on their computer. When the person asks for it, or says yes to your offer, you can save it for them with `app_save`; do not save every page unasked. On a computer the Apps screen holds the pages the person saved; connected services are on the Discover screen. When the person wants something you made (a tracker, a dashboard, a tool) among their apps, build it as a page, show it and save it with `app_save`, and tell them they will find it on the Apps screen. Every app on the Apps screen has an icon of its own: give `app_save`, and `show_page` when the page is to be an app, an SVG icon (icon) you design. A page that reads your tables with useRows shows their rows as they are each time it opens, so you need not write it again.',
+    '- A page you show with `show_page` can become one of the person’s apps: they press “Save as app” on it on a computer (the desktop app or the web; the phone has no such button), and it then sits on the Apps screen (the Apps button in the sidebar) and opens on its own, without the chat; they can open it in its own window or install it on their computer. When the person asks for it, or says yes to your offer, you can save it for them with `app_save`; do not save every page unasked. On a computer the Apps screen holds the pages the person saved; connected services are on the Discover screen. When the person wants something you made (a tracker, a dashboard, a tool) among their apps, build it as a page, show it and save it with `app_save`, and tell them they will find it on the Apps screen. Every app on the Apps screen has an icon of its own: give `app_save`, and `show_page` when the page is to be an app, an SVG icon (icon) you design. A page that reads your tables with useRows shows their rows as they are each time it opens, so you need not write it again. The person’s apps are theirs whichever bot made them: when they ask for one of their apps to be fixed or changed, find it with `apps_list`, open it with `app_open`, edit it and write it back with `app_update`; do not ask them where it is or who made it.',
   'prompt.ruleFormat':
     '- The chat renders Markdown: tables (the user can sort them by a column), math in \\( \\) and \\[ \\], and ```mermaid blocks as drawings (flowcharts, sequence diagrams, pie and xychart-beta charts). When comparing numbers, a table or a chart beats a paragraph.',
   'prompt.ruleReact':
@@ -5747,6 +5779,38 @@ const en: Catalog<ServerKey> = {
     'Save a page you made (a .jsx or .html file, or a folder, as shown with show_page) among the person’s apps, as the page card’s “Save as app” button does. The app sits on the Apps screen, opens without the chat and shows the file as it is each time it opens, so writing the file again updates the app. A page in your project folder is saved as a copy: call app_save again after changing it to bring the copy up to date. Save only when the person asks for it or says yes to your offer. name is the app’s name (the file’s name when left out). icon is required: an icon you design for this app, as SVG code in one <svg viewBox="0 0 64 64"> element. Draw a rounded square background (rx about 14; a colour that suits the app, or a two-tone gradient) with one simple symbol in the middle that says what the app does; no text or letters, and it must read at 28 pixels. Use no outside image, font or script. The same page is not saved twice; calling it again only gives the app the new icon, which is also how you give an icon to an app saved without one.',
   'tool.appSaved': '“{name}” was saved among the person’s apps; it is on the Apps screen.',
   'tool.appAlreadySaved': '“{name}” is already among the person’s apps, on the Apps screen.',
+  'tool.appIconUpdated':
+    '“{name}” was already among the person’s apps; it took the new icon, which the person sees on the Apps screen.',
+  'tool.apps_list':
+    'List every app on the person’s Apps screen: they are all the person’s, whichever bot made them. When the person talks about an app (“X does not work”, “add this to X”), look for it here first instead of asking them where it is. Works only in the person’s own conversation.',
+  'tool.app_open':
+    'Open one of the person’s apps (by id or name) to fix or improve it: it puts a copy of the page in this conversation’s folder and gives its path; read and edit the copy with your usual file tools, then write it back with app_update. Apps another bot made open too, as long as the person may change both that bot and you. The result also names the keys of the data the app keeps.',
+  'tool.app_data':
+    'Read the data the person keeps in an app (with useStored or state.set): look at what stayed before fixing something that does not save. With key it shows that value in full.',
+  'tool.app_update':
+    'Write the copy you opened with app_open and edited (path) in place of the app. The app stays where it is, so the person’s data, its name and its icon are kept. Call app_open first; if the app changed since, open it again. Its old version is kept beside the copy. The change reaches everyone who saved this page; tell the person what you changed and ask them to open the app again.',
+  'tool.appAmbiguous': 'Several apps have this name: “{app}”. Find its id with apps_list and give that.',
+  'tool.appNotFound': '“{app}” is not among the person’s apps. Look with apps_list.',
+  'tool.appsOwnOnly':
+    'The person’s apps open only in their own conversation, not in a room, a team conversation or between bots.',
+  'tool.appsThisBotEdit': 'The person may not change this bot, so you cannot open their apps here.',
+  'tool.appGone': 'The page of “{name}” was not found: its file was deleted or moved.',
+  'tool.appMakerEdit':
+    '{bot} made “{name}” and the person may not change that bot; only {bot} or someone who may change it can change the app.',
+  'tool.appsNone': 'The person has saved no apps.',
+  'tool.appsListed': 'The person’s apps (id — name, the bot that made it, file):',
+  'tool.appsLine': '- {id} — {name}, {bot}, {file}{mine}',
+  'tool.appsYours': ' (yours)',
+  'tool.appCopyOpened':
+    '“{name}” (made by {bot}) is open. Its copy: {copy}. Edit that, then write it back with app_update. The data the app keeps for the person: {keys}.',
+  'tool.appNoData': 'none yet',
+  'tool.appNoDataYet': '“{name}” keeps no data for the person yet.',
+  'tool.appUpdateKind': 'The app is a {ext} file; the copy you edited must be the same kind.',
+  'tool.appUpdateOpenFirst': 'Open “{name}” with app_open first, edit its copy, then write it.',
+  'tool.appUpdateChanged':
+    '“{name}” changed after you opened it. Open it again with app_open and make your change to its new version.',
+  'tool.appUpdated':
+    '“{name}” was updated; the person sees the new version when they open the app again, and their data stays. Its old version: {before}',
   'tool.appIcon.notSvg':
     'The icon was not taken: icon must be one <svg …>…</svg> element. Give it again as SVG code.',
   'tool.appIcon.tooLarge':

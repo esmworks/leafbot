@@ -417,8 +417,9 @@ export function saveAppTool(opts: {
       const file = basename(page);
       // Saved already, by the person or before: the app takes the new icon.
       if (before) {
-        if (before.icon !== drawn.icon) await services.pageApps.setIcon(person, before.id, drawn.icon);
-        return t('tool.appAlreadySaved', { name: before.name });
+        if (before.icon === drawn.icon) return t('tool.appAlreadySaved', { name: before.name });
+        await services.pageApps.setIcon(person, before.id, drawn.icon);
+        return t('tool.appIconUpdated', { name: before.name });
       }
       const app = await services.pageApps.save(person, {
         botId: bot.id,
@@ -481,26 +482,35 @@ export function pageDataTool(opts: {
       if (hits.length !== 1) return t('tool.pageDataNoPage', { path });
       const page = hits[0]!.path;
       const values = await services.pageApps.stored(person, bot.id, page);
-      if (key !== undefined) {
-        const one = values.find((v) => v.key === key);
-        if (!one) return t('tool.pageDataNoKey', { key, keys: values.map((v) => v.key).join(', ') });
-        return truncate(JSON.stringify(one.value, null, 2), PAGE_ONE_VALUE_CHARS);
-      }
-      const out: string[] = [];
-      let used = 0;
-      for (const v of values) {
-        const line = `${v.key} (${v.updatedAt.toISOString()}): ${truncate(JSON.stringify(v.value), PAGE_VALUE_CHARS)}`;
-        if (used + line.length > PAGE_DATA_CHARS) {
-          out.push(t('tool.pageDataCut', { shown: out.length, total: values.length }));
-          break;
-        }
-        out.push(line);
-        used += line.length;
-      }
-      return `${page}\n${out.join('\n')}`;
+      return key !== undefined ? storedText(values, key, t) : `${page}\n${storedText(values, key, t)}`;
     },
     'read',
   );
+}
+
+/** What a page keeps for a person, as page_data and app_data show it: one value, or all of them cut short. */
+export function storedText(
+  values: { key: string; value: unknown; updatedAt: Date }[],
+  key: string | undefined,
+  t: T,
+): string {
+  if (key !== undefined) {
+    const one = values.find((v) => v.key === key);
+    if (!one) return t('tool.pageDataNoKey', { key, keys: values.map((v) => v.key).join(', ') });
+    return truncate(JSON.stringify(one.value, null, 2), PAGE_ONE_VALUE_CHARS);
+  }
+  const out: string[] = [];
+  let used = 0;
+  for (const v of values) {
+    const line = `${v.key} (${v.updatedAt.toISOString()}): ${truncate(JSON.stringify(v.value), PAGE_VALUE_CHARS)}`;
+    if (used + line.length > PAGE_DATA_CHARS) {
+      out.push(t('tool.pageDataCut', { shown: out.length, total: values.length }));
+      break;
+    }
+    out.push(line);
+    used += line.length;
+  }
+  return out.join('\n');
 }
 
 /** What files_search shows of one passage, at most. */
