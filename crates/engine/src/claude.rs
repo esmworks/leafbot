@@ -38,6 +38,10 @@ pub struct Claude {
     parser: Parser,
     queue: VecDeque<Event>,
     running: bool,
+    /// The running turn's text, sent again if the process has to be started over for it.
+    turn_text: String,
+    /// Whether the running turn was already sent again once.
+    resent: bool,
 }
 
 struct Process {
@@ -49,7 +53,16 @@ struct Process {
 
 impl Claude {
     pub fn new(config: ClaudeConfig, setup: ChatSetup) -> Self {
-        Claude { config, setup, process: None, parser: Parser::default(), queue: VecDeque::new(), running: false }
+        Claude {
+            config,
+            setup,
+            process: None,
+            parser: Parser::default(),
+            queue: VecDeque::new(),
+            running: false,
+            turn_text: String::new(),
+            resent: false,
+        }
     }
 
     pub fn is_open(&self) -> bool {
@@ -74,10 +87,9 @@ impl Claude {
         }
         self.parser.begin_turn();
         self.running = true;
-        self.send(json!({
-            "type": "user", "session_id": "", "parent_tool_use_id": null,
-            "message": { "role": "user", "content": [{ "type": "text", "text": text }] }
-        }));
+        self.turn_text = text.to_owned();
+        self.resent = false;
+        self.send(user_line(text));
         Ok(())
     }
 
@@ -115,6 +127,22 @@ impl Claude {
                     let mut process = self.process.take().unwrap();
                     let status = tokio::time::timeout(Duration::from_secs(5), process.child.wait()).await;
                     let tail: Vec<String> = process.stderr.lock().unwrap().iter().cloned().collect();
+                    // The session was created by an earlier process whose start was never recorded (the server
+                    // stopped right after the CLI reported it). Resume it and send the turn again, once.
+                    if !self.setup.resume && !self.resent && tail.iter().any(|l| l.contains("is already in use")) {
+                        tracing::info!("the session exists already; resuming it");
+                        self.setup.resume = true;
+                        self.resent = true;
+                        match self.spawn() {
+                            Ok(p) => {
+                                self.process = Some(p);
+                                let text = self.turn_text.clone();
+                                self.send(user_line(&text));
+                            }
+                            Err(e) => self.queue.push_back(Event::Ended(End::Failed(format!("{e:#}")))),
+                        }
+                        continue;
+                    }
                     tracing::warn!(?status, stderr = %tail.join("\n"), "claude exited during a turn");
                     let reason = match tail.last() {
                         Some(last) => format!("The agent stopped unexpectedly: {last}"),
@@ -258,6 +286,14 @@ impl Claude {
         );
         Ok(Process { child, to_cli, lines, stderr })
     }
+}
+
+/// A person's message as the CLI reads it on stdin.
+fn user_line(text: &str) -> Value {
+    json!({
+        "type": "user", "session_id": "", "parent_tool_use_id": null,
+        "message": { "role": "user", "content": [{ "type": "text", "text": text }] }
+    })
 }
 
 /// Appends the lines of a CLI conversation to a file, for fixtures.
