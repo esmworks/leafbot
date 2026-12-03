@@ -2,6 +2,7 @@ import {
   describeSchedule,
   PERMISSION_MODES,
   shownMode,
+  skillTitle,
   type ShownMode,
   type Bot,
   type BotUpdate,
@@ -28,7 +29,7 @@ import {
   Shield,
   Sparkles,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { BotAvatar } from '@/components/BotAvatar';
 import { Button } from '@/components/ui/button';
@@ -64,6 +65,7 @@ import { BotTables } from './BotTables';
 import { BotEvaluations } from './BotEvaluation';
 import { InstructionsDocNotice } from './InstructionsDoc';
 import { AppLogo, openTo, useToggleBot } from './Connections';
+import { SkillMark, useStarterCatalog } from './StarterCatalog';
 
 const PANEL_TAB_KEY = 'leafbot.panelTab';
 
@@ -435,6 +437,7 @@ function BotAppsDialog({
 function BotSkills({ bot }: { bot: Bot }) {
   const t = useT();
   const { data: skills = [] } = useSkills();
+  const { data: catalog } = useStarterCatalog();
   const [open, setOpen] = useState(false);
   const on = skills.filter((k) => k.botIds.includes(bot.id));
   return (
@@ -476,8 +479,8 @@ function BotSkills({ bot }: { bot: Bot }) {
               {t('panel.skillsOn', { on: on.length, total: skills.length })}
             </span>
             {on.length > 0 && (
-              <span className="block truncate font-mono text-[13px] text-muted-foreground">
-                {on.map((k) => k.name).join(', ')}
+              <span className="block truncate text-[13px] text-muted-foreground">
+                {on.map((k) => skillTitle(k.name, catalog?.skills)).join(', ')}
               </span>
             )}
           </span>
@@ -489,7 +492,37 @@ function BotSkills({ bot }: { bot: Bot }) {
   );
 }
 
-/** Every skill with its switch for one bot, a search over them, and all on or off at once. */
+/** One skill in the bot's window: its mark, its name as a person reads it, what it does. */
+function SkillLine({
+  name,
+  title,
+  description,
+  children,
+}: {
+  name: string;
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-3 rounded-2xl bg-secondary/60 px-3 py-2.5">
+      <SkillMark name={name} size={32} />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm font-medium">{title}</div>
+        <div className="line-clamp-2 text-[13px] text-muted-foreground" title={description}>
+          {description}
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The skills for one bot, as the skill catalog names them: those on for it first, then the
+ * person's other skills, each with its switch, then the catalog's skills not added yet, each added
+ * for this bot in one press. One search covers them all.
+ */
 function BotSkillsDialog({
   bot,
   open,
@@ -500,18 +533,34 @@ function BotSkillsDialog({
   onOpenChange(open: boolean): void;
 }) {
   const t = useT();
+  const locale = useLocale((s) => s.locale);
   const qc = useQueryClient();
   const { data: skills = [] } = useSkills();
+  const { data: catalog } = useStarterCatalog();
   const [query, setQuery] = useState('');
-  const q = query.trim().toLocaleLowerCase();
-  const shown = q
-    ? skills.filter(
-        (k) => k.name.toLocaleLowerCase().includes(q) || k.description.toLocaleLowerCase().includes(q),
-      )
-    : skills;
+  const q = query.trim().toLocaleLowerCase(locale);
+  const titleOf = (name: string) => skillTitle(name, catalog?.skills, locale);
+  const hit = (name: string, description: string) =>
+    !q || [name, titleOf(name), description].some((x) => x.toLocaleLowerCase(locale).includes(q));
+  const byTitle = (a: { name: string }, b: { name: string }) =>
+    titleOf(a.name).localeCompare(titleOf(b.name), locale);
+  const onHere = skills.filter((k) => k.botIds.includes(bot.id) && hit(k.name, k.description)).sort(byTitle);
+  const others = skills.filter((k) => !k.botIds.includes(bot.id) && hit(k.name, k.description)).sort(byTitle);
+  const owned = new Set(skills.map((k) => k.name));
+  const fromCatalog = (catalog?.skills ?? [])
+    .filter((k) => !owned.has(k.name) && hit(k.name, k.description))
+    .sort(byTitle);
   const toggle = useMutation({
     mutationFn: (v: { id: string; on: boolean }) => api.setSkillBot(v.id, bot.id, v.on),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['skills'] }),
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const add = useMutation({
+    mutationFn: (name: string) => api.addCatalogSkill(name, [bot.id]),
+    onSuccess: (_k, name) => {
+      void qc.invalidateQueries({ queryKey: ['skills'] });
+      toast.success(t('panel.skillAddedHere', { name: titleOf(name), bot: bot.name }));
+    },
     onError: (e) => toast.error((e as Error).message),
   });
   const all = useMutation({
@@ -557,7 +606,40 @@ function BotSkillsDialog({
     },
     onError: (e) => toast.error((e as Error).message),
   });
-  const busy = toggle.isPending || all.isPending;
+  const busy = toggle.isPending || all.isPending || add.isPending;
+  const switchLine = (k: Skill) => (
+    <SkillLine key={k.id} name={k.name} title={titleOf(k.name)} description={k.description}>
+      {replayable && k.steps?.length && k.botIds.includes(bot.id) ? (
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-8 shrink-0 rounded-full"
+          disabled={replay.isPending}
+          onClick={() => replay.mutate(k)}
+          title={t('replay.run')}
+          aria-label={t('replay.runNamed', { name: titleOf(k.name) })}
+        >
+          <Play />
+        </Button>
+      ) : null}
+      <Switch
+        checked={k.botIds.includes(bot.id)}
+        disabled={busy}
+        onCheckedChange={(on) => toggle.mutate({ id: k.id, on })}
+        aria-label={titleOf(k.name)}
+      />
+    </SkillLine>
+  );
+  const part = (title: string, count: number, children: ReactNode) =>
+    count > 0 && (
+      <section className="space-y-2">
+        <h4 className="px-1 pt-2 text-xs font-medium text-muted-foreground">
+          {title} <span className="font-normal">{count}</span>
+        </h4>
+        {children}
+      </section>
+    );
+  const nothing = onHere.length + others.length + fromCatalog.length === 0;
   return (
     <Dialog
       open={open}
@@ -566,7 +648,7 @@ function BotSkillsDialog({
         onOpenChange(o);
       }}
     >
-      <DialogContent className="screen-edges flex h-[min(640px,85vh)] flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:max-w-md phone:h-dvh phone:max-h-none phone:max-w-full phone:rounded-none phone:border-0">
+      <DialogContent className="screen-edges flex h-[min(720px,88vh)] flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:max-w-lg phone:h-dvh phone:max-h-none phone:max-w-full phone:rounded-none phone:border-0">
         <DialogHeader className="px-6 pt-6 pb-3">
           <DialogTitle>{t('panel.skillsTitle', { name: bot.name })}</DialogTitle>
           <DialogDescription>{t('panel.skillsHint')}</DialogDescription>
@@ -582,51 +664,51 @@ function BotSkillsDialog({
               className="rounded-xl ps-9"
             />
           </div>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => all.mutate(true)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy || skills.every((k) => k.botIds.includes(bot.id))}
+            onClick={() => all.mutate(true)}
+          >
             {t('panel.appsAllOn')}
           </Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => all.mutate(false)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy || !skills.some((k) => k.botIds.includes(bot.id))}
+            onClick={() => all.mutate(false)}
+          >
             {t('panel.appsAllOff')}
           </Button>
         </div>
-        <div className="scroll-thin min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-6 pb-4">
-          {shown.length === 0 && (
+        <div className="scroll-thin min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-6 pb-4">
+          {nothing && (
             <p className="px-1 py-6 text-center text-sm text-muted-foreground">{t('panel.skillsNoMatch')}</p>
           )}
-          {shown.map((k) => (
-            <div key={k.id} className="flex items-center gap-3 rounded-2xl bg-secondary/60 px-3 py-2.5">
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-mono text-sm">{k.name}</div>
-                <div className="truncate text-[13px] text-muted-foreground" title={k.description}>
-                  {k.description}
-                </div>
-              </div>
-              {replayable && k.steps?.length && k.botIds.includes(bot.id) ? (
+          {part(t('panel.skillsOnHere'), onHere.length, onHere.map(switchLine))}
+          {part(t('panel.skillsOthers'), others.length, others.map(switchLine))}
+          {part(
+            t('panel.skillsFromCatalog'),
+            fromCatalog.length,
+            fromCatalog.map((k) => (
+              <SkillLine key={k.name} name={k.name} title={k.title} description={k.description}>
                 <Button
-                  size="icon"
-                  variant="ghost"
-                  className="size-8 shrink-0 rounded-full"
-                  disabled={replay.isPending}
-                  onClick={() => replay.mutate(k)}
-                  title={t('replay.run')}
-                  aria-label={t('replay.runNamed', { name: k.name })}
+                  size="sm"
+                  variant="secondary"
+                  className="shrink-0 rounded-xl"
+                  disabled={busy}
+                  onClick={() => add.mutate(k.name)}
                 >
-                  <Play />
+                  <Plus /> {t('discover.add')}
                 </Button>
-              ) : null}
-              <Switch
-                checked={k.botIds.includes(bot.id)}
-                disabled={busy}
-                onCheckedChange={(on) => toggle.mutate({ id: k.id, on })}
-                aria-label={k.name}
-              />
-            </div>
-          ))}
+              </SkillLine>
+            )),
+          )}
         </div>
         <div className="border-t px-6 py-3">
           <Button
             variant="ghost"
-            className="rounded-full"
+            className="rounded-xl"
             onClick={() => {
               onOpenChange(false);
               useUi.getState().openApps({ botId: null, tab: 'skills' });

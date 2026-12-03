@@ -4,6 +4,7 @@ import {
   FEATURED_STARTERS,
   parseSkillFile,
   skillFileText,
+  skillTitle,
   skillWarnings,
   STARTER_GROUPS,
   STARTER_IDS,
@@ -79,7 +80,7 @@ import { BringInDialog, MAX_FILE, SkillChanges, SkillDialog } from './SkillsTab'
  * before it is added, and added for the bots the person picks.
  */
 
-const useStarterCatalog = () =>
+export const useStarterCatalog = () =>
   useQuery({ queryKey: ['starter-catalog'], queryFn: api.starterCatalog, staleTime: 5 * 60_000 });
 
 /** Each catalog group's mark: an icon on a tinted tile. */
@@ -101,7 +102,7 @@ const SKILL_GROUP = new Map<string, StarterSkillGroup>(
   ),
 );
 
-function SkillMark({ name, size = 40 }: { name: string; size?: number }) {
+export function SkillMark({ name, size = 40 }: { name: string; size?: number }) {
   const group = SKILL_GROUP.get(name);
   const { icon: Icon, tint } = group
     ? GROUP_LOOK[group]
@@ -114,14 +115,6 @@ function SkillMark({ name, size = 40 }: { name: string; size?: number }) {
       <Icon className="size-[45%]" />
     </span>
   );
-}
-
-/** A skill's name as a person reads it: the catalog's title, else its name with spaces. */
-function skillTitle(name: string, catalog: CatalogSkill[] | undefined): string {
-  const known = catalog?.find((k) => k.name === name)?.title;
-  if (known) return known;
-  const spaced = name.replace(/[-_]+/g, ' ').trim();
-  return spaced.charAt(0).toLocaleUpperCase() + spaced.slice(1);
 }
 
 const matches = (q: string, ...texts: string[]) => {

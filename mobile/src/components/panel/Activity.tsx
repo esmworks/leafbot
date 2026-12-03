@@ -1,21 +1,31 @@
 import {
+  INTL_LOCALE,
   PERMISSION_MODES,
   shownMode,
+  skillTitle,
   type Bot,
   type BotUpdate,
   type Routine,
   type ShownMode,
+  type Skill,
 } from '@leafbot/shared';
 import Feather from '@expo/vector-icons/Feather';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { Sheet, type IconName, type SheetItem } from '@/components/page';
 import { toast, toastError } from '@/components/overlay';
 import { locale, t, type MessageKey } from '@/i18n';
 import { formatters } from '@/lib/format';
 import { nav } from '@/lib/nav';
-import { useConnections, useGroups, useRoutines, useSkills, useSummaries } from '@/lib/queries';
+import {
+  useConnections,
+  useGroups,
+  useRoutines,
+  useSkills,
+  useStarterCatalog,
+  useSummaries,
+} from '@/lib/queries';
 import { useApi, useServer } from '@/lib/server';
 import { useColors } from '@/lib/theme';
 import { AppLogo } from './AppLogo';
@@ -195,18 +205,48 @@ function BotApps({ bot }: { bot: Bot }) {
   );
 }
 
-/** The skills in the library, each with its switch for this bot. */
+/**
+ * The skills for this bot, named as the skill catalog names them: those on for it, then, behind a
+ * row, the person's other skills, each with its switch, and a way to the catalog to add more.
+ */
 function BotSkills({ bot }: { bot: Bot }) {
   const c = useColors();
   const api = useApi();
   const qc = useQueryClient();
   const { origin } = useServer();
   const { data: skills = [] } = useSkills();
+  const { data: catalog } = useStarterCatalog();
+  const [showOthers, setShowOthers] = useState(false);
   const toggle = useMutation({
     mutationFn: (v: { id: string; on: boolean }) => api.setSkillBot(v.id, bot.id, v.on),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['skills', origin] }),
     onError: toastError,
   });
+  const lang = INTL_LOCALE[locale];
+  const titleOf = (name: string) => skillTitle(name, catalog?.skills, lang);
+  const byTitle = (a: Skill, b: Skill) => titleOf(a.name).localeCompare(titleOf(b.name), lang);
+  const onHere = skills.filter((k) => k.botIds.includes(bot.id)).sort(byTitle);
+  const others = skills.filter((k) => !k.botIds.includes(bot.id)).sort(byTitle);
+  const line = (k: Skill) => (
+    <Block key={k.id} style={styles.line}>
+      <View style={styles.grow}>
+        <Text style={[styles.name, { color: c.foreground }]} numberOfLines={1}>
+          {titleOf(k.name)}
+        </Text>
+        <Text style={[styles.sub, { color: c.mutedForeground }]} numberOfLines={2}>
+          {k.description}
+        </Text>
+      </View>
+      <Switch
+        value={k.botIds.includes(bot.id)}
+        disabled={toggle.isPending}
+        onValueChange={(on) => toggle.mutate({ id: k.id, on })}
+        trackColor={{ true: c.primary, false: c.border }}
+        thumbColor={k.botIds.includes(bot.id) ? c.primaryForeground : undefined}
+        accessibilityLabel={titleOf(k.name)}
+      />
+    </Block>
+  );
   return (
     <View>
       <SectionHead
@@ -221,26 +261,22 @@ function BotSkills({ bot }: { bot: Bot }) {
         </Block>
       ) : null}
       <View style={styles.list}>
-        {skills.map((k) => (
-          <Block key={k.id} style={styles.line}>
-            <View style={styles.grow}>
-              <Text style={[styles.name, styles.mono, { color: c.foreground }]} numberOfLines={1}>
-                {k.name}
-              </Text>
-              <Text style={[styles.sub, { color: c.mutedForeground }]} numberOfLines={2}>
-                {k.description}
-              </Text>
-            </View>
-            <Switch
-              value={k.botIds.includes(bot.id)}
-              disabled={toggle.isPending}
-              onValueChange={(on) => toggle.mutate({ id: k.id, on })}
-              trackColor={{ true: c.primary, false: c.border }}
-              thumbColor={k.botIds.includes(bot.id) ? c.primaryForeground : undefined}
-              accessibilityLabel={k.name}
-            />
+        {onHere.map(line)}
+        {others.length ? (
+          <Block style={styles.line} onPress={() => setShowOthers((v) => !v)}>
+            <Text style={[styles.grow, styles.name, { color: c.foreground }]} numberOfLines={1}>
+              {`${t('panel.skillsOthers')} (${others.length})`}
+            </Text>
+            <Feather name={showOthers ? 'chevron-up' : 'chevron-down'} size={20} color={c.mutedForeground} />
           </Block>
-        ))}
+        ) : null}
+        {showOthers ? others.map(line) : null}
+        <Block style={styles.line} onPress={() => nav.discover('skills')}>
+          <Feather name="plus" size={20} color={c.primary} />
+          <Text style={[styles.grow, styles.name, { color: c.primary }]} numberOfLines={1}>
+            {t('panel.skillsFromCatalog')}
+          </Text>
+        </Block>
       </View>
     </View>
   );
@@ -361,11 +397,6 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
   grow: { flex: 1, minWidth: 0 },
   name: { fontSize: 17, fontWeight: '500' },
-  mono: {
-    fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
-    fontWeight: '400',
-    fontSize: 16,
-  },
   sub: { fontSize: 13, lineHeight: 18, marginTop: 1 },
   muted: { fontSize: 16, lineHeight: 22 },
   play: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },

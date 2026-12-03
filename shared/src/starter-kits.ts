@@ -324,6 +324,21 @@ export interface CatalogSkill {
   body: string;
 }
 
+/**
+ * A skill's name as a person reads it: the catalog's title for a catalog skill, else its name with
+ * spaces for dashes, starting with a capital in `locale`.
+ */
+export function skillTitle(
+  name: string,
+  catalog: readonly CatalogSkill[] | undefined,
+  locale?: string,
+): string {
+  const known = catalog?.find((k) => k.name === name)?.title;
+  if (known) return known;
+  const spaced = name.replace(/[-_]+/g, ' ').trim();
+  return spaced.charAt(0).toLocaleUpperCase(locale) + spaced.slice(1);
+}
+
 /** What the ready-made bots and their skills are made of, as the server writes them. */
 export interface StarterCatalog {
   skills: CatalogSkill[];

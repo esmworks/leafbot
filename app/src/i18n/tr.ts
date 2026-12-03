@@ -2972,6 +2972,10 @@ export const tr = {
   'panel.skillsHint': 'Bot yalnızca açık olan becerileri kullanır.',
   'panel.skillsSearch': 'Beceri ara',
   'panel.skillsNoMatch': 'Bu adla bir beceri yok.',
+  'panel.skillsOnHere': 'Bu botta açık',
+  'panel.skillsOthers': 'Diğer becerilerin',
+  'panel.skillsFromCatalog': 'Katalogdan ekle',
+  'panel.skillAddedHere': '{name} eklendi ve {bot} için açıldı',
   'panel.skillsNew': 'Yeni beceri ekle',
   'settings.tab.groups': 'Alanlar ve klasörler',
 

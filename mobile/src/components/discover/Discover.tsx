@@ -7,6 +7,7 @@ import {
   STARTER_IDS,
   STARTER_KITS,
   STARTER_SKILL_GROUPS,
+  skillTitle as sharedSkillTitle,
   type Bot,
   type CatalogSkill,
   type Skill,
@@ -436,13 +437,9 @@ export function StarterBotView({ id }: { id: string }) {
 
 // ----------------------------------------------------------------------------- skills
 
-/** A skill's name as a person reads it: the catalog's title, else its name with spaces. */
-function skillTitle(name: string, catalog: CatalogSkill[] | undefined): string {
-  const known = catalog?.find((k) => k.name === name)?.title;
-  if (known) return known;
-  const spaced = name.replace(/[-_]+/g, ' ').trim();
-  return spaced.charAt(0).toLocaleUpperCase(INTL_LOCALE[locale]) + spaced.slice(1);
-}
+/** A skill's name as a person reads it, in the phone's language. */
+const skillTitle = (name: string, catalog: CatalogSkill[] | undefined) =>
+  sharedSkillTitle(name, catalog, INTL_LOCALE[locale]);
 
 const onLine = (skill: Skill, bots: Bot[]) =>
   skill.botIds.length

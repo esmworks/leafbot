@@ -3003,6 +3003,10 @@ export const en: Catalog<MessageKey> = {
   'panel.skillsHint': 'The bot uses only the skills that are on.',
   'panel.skillsSearch': 'Search skills',
   'panel.skillsNoMatch': 'No skill by that name.',
+  'panel.skillsOnHere': 'On for this bot',
+  'panel.skillsOthers': 'Your other skills',
+  'panel.skillsFromCatalog': 'Add from the catalog',
+  'panel.skillAddedHere': '{name} added and turned on for {bot}',
   'panel.skillsNew': 'Add a new skill',
   'settings.tab.groups': 'Spaces and folders',
 
