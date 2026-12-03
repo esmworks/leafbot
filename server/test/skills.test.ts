@@ -183,7 +183,12 @@ describe('beceriler', () => {
       expect(await say(ayse, '[araç:skill_save {"name":"yeni","description":"x","body":"y"}]')).toContain(
         'kaydedildi',
       );
-      const mine = (await t.api<Skill[]>('GET', '/api/skills')).body.find((k) => k.name === 'yeni')!;
+      // With several people on the server the bot saves it for her alone.
+      expect(
+        (await t.api<Skill[]>('GET', '/api/skills')).body.find((k) => k.name === 'yeni'),
+      ).toBeUndefined();
+      const mine = (await ayse.api<Skill[]>('GET', '/api/skills')).body.find((k) => k.name === 'yeni')!;
+      expect(mine.scope).toBe('personal');
       expect((await ayse.api('PATCH', `/api/skills/${mine.id}`, { body: 'z' })).status).toBe(200);
       // Her own skill she fixes at once; the owner's still waits for the owner.
       expect(await say(ayse, '[araç:skill_save {"name":"yeni","description":"x","body":"w"}]')).toContain(

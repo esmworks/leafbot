@@ -215,6 +215,7 @@ describe('taking back what one turn changed', () => {
       whatsappPeople: false,
       tableTrigger: null,
       tableFilter: '',
+      calendarTrigger: null,
       flowLayout: null,
       flowNotes: [{ id: 'why', x: 24, y: 400, w: 240, h: 160, text: 'Why it runs.', color: 'yellow' }],
       inputs: { topic: 'news' },
@@ -270,6 +271,28 @@ describe('taking back what one turn changed', () => {
       .where(eq(schema.turnChanges.turnId, turn));
     expect((await undo(turn)).body.items[0]!.outcome).toBe('restored');
     expect((await t.services.routines.get(made!.id)).prompt).toBe('Say good morning.');
+  });
+
+  it('puts back a routine change kept before routines could start from the calendar', async () => {
+    const { bot, thread } = await setup();
+    await say(thread.id, `[araç:routine_create ${JSON.stringify(ROUTINE)}]`);
+    const [made] = await t.services.routines.list(bot.id);
+    await say(
+      thread.id,
+      `[araç:routine_update ${JSON.stringify({ routine: 'Morning', prompt: 'Say hello.' })}]`,
+    );
+    const turn = await lastTurn(thread.id);
+    // Signed then with neither of the fields routines gained later.
+    const {
+      endsOn: _e,
+      calendarTrigger: _c,
+      ...older
+    } = routineShape(await t.services.routines.get(made!.id));
+    await t.services.ctx.db
+      .update(schema.turnChanges)
+      .set({ after: { sig: sig(older) } })
+      .where(eq(schema.turnChanges.turnId, turn));
+    expect((await undo(turn)).body.items[0]!.outcome).toBe('restored');
   });
 
   it('puts a ticket and a skill back', async () => {

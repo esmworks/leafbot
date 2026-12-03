@@ -471,6 +471,48 @@ export function pageDataTool(opts: {
   );
 }
 
+/** What files_search shows of one passage, at most. */
+const PASSAGE_CHARS = 600;
+
+/**
+ * `files_search`: finds passages of the files in the bot's folders by what they mean, so a question
+ * is answered from a document that does not use its words. Falls back to words when the embedding
+ * service is off or cannot be reached, and says which it did. The files may hold text from
+ * outside, so the description tells the model to read them as data.
+ */
+export function filesSearchTool(opts: {
+  def: Define;
+  services: Services;
+  bot: Bot;
+  thread: { id: string };
+  t: T;
+}): AppTool {
+  const { def, services, bot, thread, t } = opts;
+  return def(
+    'files_search',
+    { query: z.string().min(1).max(500), limit: z.number().int().min(1).max(25).optional() },
+    async ({ query, limit }) => {
+      const found = await services.librarySearch.search(bot, query, limit ?? 8, thread.id);
+      const lines = found.hits.map(
+        (h) =>
+          `- ${t('tool.filesSearchPart', { path: h.path, part: h.part, parts: h.parts, score: h.score.toFixed(2) })}\n  ${truncate(h.text.replace(/\s+/g, ' ').trim(), PASSAGE_CHARS)}`,
+      );
+      const head = t(
+        found.mode === 'meaning'
+          ? 'tool.filesSearchMeaning'
+          : found.mode === 'words'
+            ? 'tool.filesSearchWords'
+            : 'tool.filesSearchUnreachable',
+      );
+      const pending = found.pending ? [t('tool.filesSearchPending', { count: found.pending })] : [];
+      if (!lines.length)
+        return [found.mode === 'meaning' ? t('tool.filesSearchNone') : head, ...pending].join('\n');
+      return [head, ...lines, ...pending].join('\n');
+    },
+    'read',
+  );
+}
+
 /**
  * `page_to_image`: turns a page the bot made into a PNG of the size it asks for (a banner, a
  * poster, a social card) and hands it to the person as a card. Pages draw text and layout far

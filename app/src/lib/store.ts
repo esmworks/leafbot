@@ -172,7 +172,13 @@ export interface UiState {
    * The routine open in place of the bot's chat: a saved one, or a new one when `routineId` is
    * null. `showRuns` opens it at its latest runs, for a routine opened to see why a run failed.
    */
-  routine: { botId: string; routineId: string | null; showRuns?: boolean } | null;
+  routine: {
+    botId: string;
+    routineId: string | null;
+    showRuns?: boolean;
+    /** For a new routine: the name and instruction it starts with, such as one that uses a new skill. */
+    prefill?: { name: string; prompt: string };
+  } | null;
   /**
    * A bot as a page in place of the chat: a new one being made, or one's settings. A new one may
    * start with some fields filled in: a name and a folder for a folder found on this computer, or a

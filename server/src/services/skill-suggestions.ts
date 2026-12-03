@@ -240,7 +240,7 @@ export class SkillSuggestionService {
       // Nobody may be offered a skill for a bot they can no longer use.
       if ((await this.services.access.level(await this.services.access.viewerOf(userId), botId)) === 'none')
         continue;
-      const skills = await this.services.skills.forBot(botId);
+      const skills = await this.services.skills.forBot(botId, userId);
       const meaning = await this.withVectors(tasks);
       const skillText = skills.map((s) => `${s.name.replace(/-/g, ' ')}\n${s.description}`);
       const skillNames = skills.map((s) => [...wordsOf(s.name.replace(/-/g, ' '))]);
@@ -282,7 +282,7 @@ export class SkillSuggestionService {
             id: newId(),
             userId,
             botId,
-            name: await this.freeName(written.name),
+            name: await this.freeName(written.name, userId),
             description: written.description,
             body: written.body,
             requests: group.length,
@@ -305,8 +305,8 @@ export class SkillSuggestionService {
   }
 
   /** A skill name no skill has yet: the one written, or it with a number after it. */
-  private async freeName(name: string): Promise<string> {
-    const taken = new Set((await this.services.skills.list()).map((s: Skill) => s.name));
+  private async freeName(name: string, userId: string): Promise<string> {
+    const taken = new Set((await this.services.skills.list(userId)).map((s: Skill) => s.name));
     if (!taken.has(name)) return name;
     for (let i = 2; i < 100; i++) {
       const next = `${name.slice(0, 60)}-${i}`;
@@ -536,6 +536,9 @@ export class SkillSuggestionService {
   async accept(id: string, viewer: Viewer, edits: SkillSuggestionAccept): Promise<Skill> {
     const row = await this.owned(id, viewer.userId);
     await this.services.access.requireBot(viewer, row.botId, 'edit');
+    // Once the server has more than one person the skill is the person's own, so what their
+    // requests show does not reach the others' turns.
+    const scope = await this.services.skills.defaultScope();
     // Claimed in one write before the skill is made: a second tap, or the same suggestion added
     // on another device at once, finds it taken and makes no second skill.
     const [claimed] = await this.ctx.db
@@ -552,6 +555,7 @@ export class SkillSuggestionService {
           description: edits.description ?? row.description,
           body: edits.body ?? row.body,
           botIds: [row.botId],
+          scope,
         },
         viewer.userId,
       );

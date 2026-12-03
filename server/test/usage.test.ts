@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { Message, Room, Thread, TodayReport, UsageReport } from '@leafbot/shared';
+import type { Message, PersonInfo, Room, Thread, TodayReport, UsageReport } from '@leafbot/shared';
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '../src/db';
@@ -440,6 +440,142 @@ describe('kullanım raporu', () => {
     expect(today.runs).toEqual([]);
   });
 
+  it('son 7 günü kişiye özel sayar: yalnız kendi kayıtları, 7 günün dışı sayılmaz', async () => {
+    const a = await t.bot({ name: 'Katip' });
+    const ayse = await t.person('ayse');
+    const can = await t.person('can', 'admin');
+    const thread = (await t.api<Thread>('GET', `/api/bots/${a.id}/main-thread`)).body;
+    // Istanbul's seventh day back began at 2026-11-09T21:00Z.
+    const inside = new Date('2026-11-12T09:00:00.000Z');
+    const outside = new Date('2026-11-05T09:00:00.000Z');
+    const db = t.db.db;
+    const turnOf = (userId: string, at: Date, cost: number) =>
+      db.insert(schema.turns).values({
+        id: `tur-${Math.random().toString(36).slice(2)}`,
+        threadId: thread.id,
+        botId: a.id,
+        source: 'user',
+        status: 'done',
+        prompt: 'x',
+        userId,
+        costUsd: cost,
+        createdAt: at,
+        finishedAt: at,
+      });
+    await turnOf('ayse', inside, 0.5);
+    await turnOf('ayse', inside, 0.25);
+    await turnOf('ayse', outside, 9);
+    await turnOf('can', inside, 1);
+
+    const ownThread = async (userId: string) => {
+      const id = `thr-${userId}`;
+      await db.insert(schema.threads).values({ id, botId: a.id, kind: 'user', userId });
+      return id;
+    };
+    const ayseThread = await ownThread('ayse');
+    const canThread = await ownThread('can');
+    const card = (threadId: string, mailDraft: Record<string, unknown>, at: Date) =>
+      db.insert(schema.messages).values({
+        id: `msg-${Math.random().toString(36).slice(2)}`,
+        threadId,
+        role: 'system',
+        author: `bot:${a.id}`,
+        text: 'x',
+        props: { mailDraft },
+        createdAt: at,
+      });
+    await card(ayseThread, { connectionId: 'c', draftId: 'd1' }, inside);
+    await card(ayseThread, { connectionId: 'c', draftId: 'd2', sentAt: inside.toISOString() }, inside);
+    await card(ayseThread, { connectionId: 'c', draftId: 'd3', replaced: true }, inside);
+    await card(ayseThread, { connectionId: 'c', draftId: 'd4' }, outside);
+    await card(canThread, { connectionId: 'c', draftId: 'd5' }, inside);
+    // Written before the week, sent in it: sent this week.
+    await card(ayseThread, { connectionId: 'c', draftId: 'd6', sentAt: inside.toISOString() }, outside);
+
+    const approval = (userId: string, at: Date) =>
+      db.insert(schema.approvals).values({
+        id: `apr-${Math.random().toString(36).slice(2)}`,
+        threadId: ayseThread,
+        botId: a.id,
+        kind: 'tool',
+        toolName: 'x',
+        status: 'allowed',
+        decidedByUserId: userId,
+        decidedBy: 'person',
+        decidedAt: at,
+      });
+    await approval('ayse', inside);
+    await approval('ayse', outside);
+    await approval('can', inside);
+
+    const meeting = async (threadId: string, status: 'saved' | 'draft', at: Date) => {
+      await db.insert(schema.rooms).values({ id: threadId }).onConflictDoNothing();
+      await db.insert(schema.meetings).values({
+        id: `mee-${Math.random().toString(36).slice(2)}`,
+        roomId: threadId,
+        status,
+        fromAt: at,
+        createdAt: at,
+        updatedAt: at,
+      });
+    };
+    await meeting(ayseThread, 'saved', inside);
+    await meeting(ayseThread, 'draft', inside);
+    await meeting(canThread, 'saved', inside);
+
+    const routine = async (userId: string) => {
+      const id = `rtn-${userId}`;
+      await db.insert(schema.routines).values({
+        id,
+        botId: a.id,
+        name: 'R',
+        prompt: 'p',
+        schedule: { type: 'daily', time: '09:00' },
+        timezone: 'Europe/Istanbul',
+        createdByUserId: userId,
+      });
+      return id;
+    };
+    const run = (routineId: string, status: 'done' | 'error', at: Date, n: string) =>
+      db.insert(schema.routineRuns).values({
+        id: `run-${n}`,
+        routineId,
+        occurrence: n,
+        status,
+        promptSnapshot: 'p',
+        startedAt: at,
+      });
+    const ayseRoutine = await routine('ayse');
+    const canRoutine = await routine('can');
+    await run(ayseRoutine, 'done', inside, '1');
+    await run(ayseRoutine, 'error', inside, '2');
+    await run(ayseRoutine, 'done', outside, '3');
+    await run(canRoutine, 'done', inside, '4');
+
+    const week = async (p: typeof ayse) => (await p.api<TodayReport>('GET', '/api/today')).body.week;
+    expect(await week(ayse)).toEqual({
+      turns: 2,
+      routinesDone: 1,
+      routinesFailed: 1,
+      mailsSent: 2,
+      mailDrafts: 1,
+      cardsAnswered: 1,
+      minutesSaved: 1,
+      costUsd: 0.75,
+    });
+    // An admin sees only their own too.
+    expect(await week(can)).toEqual({
+      turns: 1,
+      routinesDone: 1,
+      routinesFailed: 0,
+      mailsSent: 0,
+      mailDrafts: 1,
+      cardsAnswered: 1,
+      minutesSaved: 1,
+      costUsd: 1,
+    });
+  });
+
   it('turları CSV olarak verir; formül gibi başlayan hücreyi zararsızlaştırır', async () => {
     const a = await t.bot({ name: '=HYPERLINK("x")' });
     await turn(a.id, '2026-11-15T09:00:00.000Z', 0.25, { engine: 'claude', model: 'opus' });
@@ -450,6 +586,112 @@ describe('kullanım raporu', () => {
     const [head, row] = res.body.slice(1).trim().split('\n');
     expect(head).toBe('finished_at,bot,source,status,engine,model,cost_usd');
     expect(row).toBe('2026-11-15T09:00:00.000Z,"\'=HYPERLINK(""x"")",user,done,claude,opus,0.25');
+  });
+
+  describe('kişi başına aylık sınır', () => {
+    const turnOf = async (botId: string, userId: string | null, finishedAt: string, costUsd: number) => {
+      const thread = (await t.api<Thread>('GET', `/api/bots/${botId}/main-thread`)).body;
+      await t.db.db.insert(schema.turns).values({
+        id: `tur-${Math.random().toString(36).slice(2)}`,
+        threadId: thread.id,
+        botId,
+        source: 'user',
+        userId,
+        status: 'done',
+        prompt: 'x',
+        costUsd,
+        finishedAt: new Date(finishedAt),
+      });
+    };
+
+    it('turu başlatan kişiye yazılır; bu ay dolunca sınır durur, eski ya da kişisiz kayıtlar kimseye sayılmaz', async () => {
+      const bot = await t.bot({ name: 'Katip' });
+      await t.person('ayse');
+      await t.person('mert');
+      await t.api('PATCH', '/api/people/ayse', { monthlyLimitUsd: 1 });
+      await t.api('PATCH', '/api/people/mert', { monthlyLimitUsd: 1 });
+      await turnOf(bot.id, 'ayse', '2026-11-10T09:00:00.000Z', 0.6);
+      // Last month, and a turn nobody asked for, count for no one.
+      await turnOf(bot.id, 'ayse', '2026-10-30T09:00:00.000Z', 5);
+      await turnOf(bot.id, null, '2026-11-10T09:00:00.000Z', 5);
+      await turnOf(bot.id, 'mert', '2026-11-11T09:00:00.000Z', 0.2);
+
+      expect(await t.services.usage.reachedByPerson('ayse')).toBeNull();
+      await turnOf(bot.id, 'ayse', '2026-11-12T09:00:00.000Z', 0.5);
+      expect(await t.services.usage.reachedByPerson('ayse')).toMatchObject({
+        scope: 'person',
+        period: 'month',
+        limitUsd: 1,
+      });
+      expect((await t.services.usage.reachedByPerson('ayse'))!.spentUsd).toBeCloseTo(1.1, 6);
+      // Another person's spend is theirs alone.
+      expect(await t.services.usage.reachedByPerson('mert')).toBeNull();
+    });
+
+    it('sınırı olmayan kişi ve sahip hiç durmaz; sınır 0 yapılınca kalkar', async () => {
+      const bot = await t.bot({ name: 'Katip' });
+      await t.person('ayse');
+      await turnOf(bot.id, 'ayse', '2026-11-10T09:00:00.000Z', 50);
+      await turnOf(bot.id, 'owner', '2026-11-10T09:00:00.000Z', 50);
+      expect(await t.services.usage.reachedByPerson('ayse')).toBeNull();
+      // Even a limit written for the owner never stops them.
+      await t.db.db.update(schema.users).set({ monthlyLimitUsd: 1 }).where(eq(schema.users.id, 'owner'));
+      expect(await t.services.usage.reachedByPerson('owner')).toBeNull();
+      await t.api('PATCH', '/api/people/ayse', { monthlyLimitUsd: 10 });
+      expect(await t.services.usage.reachedByPerson('ayse')).not.toBeNull();
+      await t.api('PATCH', '/api/people/ayse', { monthlyLimitUsd: 0 });
+      expect(await t.services.usage.reachedByPerson('ayse')).toBeNull();
+    });
+
+    it('kişi listesi yöneticiye sınırı ve bu ayki harcamayı gösterir; üyeye göstermez', async () => {
+      const bot = await t.bot({ name: 'Katip' });
+      const ayse = await t.person('ayse');
+      await t.api('PATCH', '/api/people/ayse', { monthlyLimitUsd: 4 });
+      await turnOf(bot.id, 'ayse', '2026-11-10T09:00:00.000Z', 1.5);
+      const list = (await t.api<PersonInfo[]>('GET', '/api/people')).body;
+      expect(list.find((p) => p.id === 'ayse')).toMatchObject({ monthlyLimitUsd: 4, monthSpentUsd: 1.5 });
+      const seen = (await ayse.api<PersonInfo[]>('GET', '/api/people')).body;
+      expect(seen.find((p) => p.id === 'ayse')!.monthSpentUsd).toBeUndefined();
+    });
+
+    it('ayı dolan kişinin yeni turu başlamaz ve açık bir mesajla durur; sahibinki sürer', async () => {
+      const bot = await t.bot({ name: 'Katip' });
+      await t.api('PUT', `/api/bots/${bot.id}/access`, { everyone: 'chat', people: {} });
+      const ayse = await t.person('ayse');
+      await t.api('PATCH', '/api/people/ayse', { monthlyLimitUsd: 1 });
+      await turnOf(bot.id, 'ayse', '2026-11-10T09:00:00.000Z', 1);
+      const thread = (await ayse.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+      await ayse.api('POST', `/api/threads/${thread.id}/messages`, { clientId: 'c-ayse-1', text: 'merhaba' });
+      await t.services.turns.idle();
+      const last = (await ayse.api<Message[]>('GET', `/api/threads/${thread.id}/messages`)).body.at(-1)!;
+      expect(last.role).toBe('error');
+      expect(last.text).toContain('Bu ayki harcama sınırına ulaştın');
+
+      const mine = (await t.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;
+      await t.send(mine.id, 'merhaba');
+      await t.services.turns.idle();
+      expect((await t.messages(mine.id)).at(-1)!.role).toBe('assistant');
+    });
+  });
+
+  it('tur sınırında duran turun kartında Dur denince devam önerisi kalkar', async () => {
+    const a = await t.bot({ name: 'Katip' });
+    await t.api('PATCH', `/api/bots/${a.id}`, { turnLimitUsd: 0.5 });
+    const ta = (await t.api<Thread>('GET', `/api/bots/${a.id}/main-thread`)).body;
+    await t.send(ta.id, 'uzun iş [maliyet:0.8]');
+    await t.services.turns.idle();
+    const card = (await t.messages(ta.id)).at(-1)!;
+    expect(card.props.spendLimit).toBe(true);
+    expect((await t.api('POST', `/api/messages/${card.id}/dismiss-limit`)).status).toBe(200);
+    expect((await t.messages(ta.id)).at(-1)!.props.dismissed).toBe(true);
+    // Said once: a second Stop has nothing left to stop.
+    expect((await t.api('POST', `/api/messages/${card.id}/dismiss-limit`)).status).toBe(409);
+
+    // Continue is a new turn in the same conversation with the limit given again in full.
+    await t.send(ta.id, 'Kaldığın yerden devam et. [maliyet:0.3]');
+    await t.services.turns.idle();
+    expect((await t.messages(ta.id)).at(-1)!.role).toBe('assistant');
+    expect(t.engine.requests.at(-1)!.maxBudgetUsd).toBe(0.5);
   });
 
   it('yaz saati geçişinde gün atlamaz', () => {

@@ -1,11 +1,16 @@
 import {
   INTL_LOCALE,
   ROUTINE_APPROVAL_MAX_DAYS,
+  ROUTINE_COMMAND_MAX_SECONDS,
   ROUTINE_STEP_END,
   ROUTINE_WAIT_MAX_MINUTES,
+  type Connection,
+  type RoutineCalendarTrigger,
+  type RoutineCondition,
   type RoutineRun,
   type RoutineStepRun,
   type RoutineStepWhen,
+  type Schedule,
 } from '@leafbot/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -24,6 +29,7 @@ import {
   Plus,
   RotateCcw,
   Send,
+  SquareTerminal,
   Trash2,
   UserCheck,
 } from 'lucide-react';
@@ -60,6 +66,7 @@ export type StepForm = (
     }
   | { id: string; kind: 'fetch'; url: string; onError?: string }
   | { id: string; kind: 'extract'; fields: string; onError?: string }
+  | { id: string; kind: 'command'; command: string; timeoutSeconds: number; onError?: string }
 ) & { when?: RoutineStepWhen | null; next?: string };
 
 const WAIT_ON = ['time', 'webhook', 'email', 'chat'] as const;
@@ -97,8 +104,12 @@ function newExtractStep(): StepForm {
   return { id: newStepId(), kind: 'extract', fields: '' };
 }
 
+function newCommandStep(): StepForm {
+  return { id: newStepId(), kind: 'command', command: '', timeoutSeconds: 60 };
+}
+
 /** The kinds of step, in the order they are offered. */
-export const STEP_KINDS = ['agent', 'approval', 'wait', 'notify', 'fetch', 'extract'] as const;
+export const STEP_KINDS = ['agent', 'approval', 'wait', 'notify', 'fetch', 'extract', 'command'] as const;
 
 /** A new, empty step of each kind. */
 export const NEW_STEP: Record<StepForm['kind'], () => StepForm> = {
@@ -108,6 +119,7 @@ export const NEW_STEP: Record<StepForm['kind'], () => StepForm> = {
   notify: newNotifyStep,
   fetch: newFetchStep,
   extract: newExtractStep,
+  command: newCommandStep,
 };
 
 const KIND_ICON = {
@@ -117,6 +129,7 @@ const KIND_ICON = {
   notify: Send,
   fetch: Globe,
   extract: ListFilter,
+  command: SquareTerminal,
 } satisfies Record<StepForm['kind'], unknown>;
 
 /** The icon of a step's kind. */
@@ -266,6 +279,15 @@ export function StepsEditor({
         >
           <ListFilter /> {t('routine.addExtractStep')}
         </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          className="rounded-full"
+          onClick={() => onChange([...steps, newCommandStep()])}
+        >
+          <SquareTerminal /> {t('routine.addCommandStep')}
+        </Button>
       </div>
     </div>
   );
@@ -357,6 +379,33 @@ export function StepFields({
           {textError && <p className="text-sm text-destructive">{t(textError as MessageKey)}</p>}
           <p className="text-xs text-muted-foreground">{t('routine.extractHint')}</p>
         </>
+      ) : s.kind === 'command' ? (
+        <>
+          <LongText
+            value={s.command}
+            onChange={(command) => onChange({ ...s, command })}
+            rows={3}
+            placeholder={t('routine.commandPlaceholder')}
+            className="scroll-thin max-h-40 overflow-y-auto rounded-xl font-mono text-sm"
+            label={t('routine.step.command')}
+          />
+          {textError && <p className="text-sm text-destructive">{t(textError as MessageKey)}</p>}
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Hourglass className="size-3.5" aria-hidden />
+            <span className="flex-1">{t('routine.commandTimeout')}</span>
+            <Input
+              type="number"
+              min={1}
+              max={ROUTINE_COMMAND_MAX_SECONDS}
+              value={s.timeoutSeconds}
+              onChange={(e) =>
+                onChange({ ...s, timeoutSeconds: clamp(e.target.value, 1, ROUTINE_COMMAND_MAX_SECONDS) })
+              }
+              className="h-8 w-20 rounded-xl text-sm"
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">{t('routine.commandHint')}</p>
+        </>
       ) : s.kind === 'notify' ? (
         <>
           <LongText
@@ -431,9 +480,11 @@ export function stepText(s: StepForm, t: ReturnType<typeof useT>): string {
           ? s.url.replace(/^https:\/\//, '')
           : s.kind === 'extract'
             ? s.fields
-            : s.on === 'time'
-              ? t('routine.stepWaitMinutes', { minutes: String(s.minutes) })
-              : t(`routine.waitOn.${s.on}`);
+            : s.kind === 'command'
+              ? s.command
+              : s.on === 'time'
+                ? t('routine.stepWaitMinutes', { minutes: String(s.minutes) })
+                : t(`routine.waitOn.${s.on}`);
 }
 
 /** A step as a way's list names it: its kind and the start of what it says. */
@@ -560,7 +611,7 @@ function WayFields({
   onChange(next: StepForm): void;
 }) {
   const t = useT();
-  const fails = s.kind === 'agent' || s.kind === 'fetch' || s.kind === 'extract';
+  const fails = s.kind === 'agent' || s.kind === 'fetch' || s.kind === 'extract' || s.kind === 'command';
   const asks = s.kind === 'approval';
   if (!later.length && !earlier.length && !s.next && !(fails && s.onError) && !(asks && s.onReject))
     return null;
@@ -908,13 +959,26 @@ export function EndWait({ run }: { run: RoutineRun }) {
   );
 }
 
-/** A routine to start from: what it is called, its instruction and its steps, ready to change. */
+/** The groups the template picker sorts templates under, in the order they are shown. */
+export const TEMPLATE_GROUPS = ['mail', 'meetings', 'reports'] as const;
+
+/**
+ * A routine to start from: what it is called, its instruction and its steps, and when it runs
+ * (its schedule, the meetings that start it, what must hold first), ready to change.
+ */
 export interface RoutineTemplate {
-  key: 'reply' | 'issue' | 'weekly';
+  key: 'reply' | 'issue' | 'weekly' | 'brief' | 'followup' | 'urgent' | 'before' | 'after';
+  group: (typeof TEMPLATE_GROUPS)[number];
   name: string;
   prompt: string;
   steps: StepForm[];
   weekly?: boolean;
+  /** When it runs; the routine's own schedule is left as it is when missing. */
+  schedule?: Schedule;
+  /** The meetings that start it. */
+  calendarTrigger?: RoutineCalendarTrigger;
+  /** What must hold, with no AI, before a scheduled run. */
+  condition?: RoutineCondition;
 }
 
 /** Workflows people often build, each a few steps a routine can do as they are. */
@@ -922,6 +986,7 @@ export function routineTemplates(t: ReturnType<typeof useT>): RoutineTemplate[] 
   return [
     {
       key: 'reply',
+      group: 'mail',
       name: t('routine.template.reply.name'),
       prompt: t('routine.template.reply.prompt'),
       steps: [
@@ -930,7 +995,42 @@ export function routineTemplates(t: ReturnType<typeof useT>): RoutineTemplate[] 
       ],
     },
     {
+      key: 'followup',
+      group: 'mail',
+      name: t('routine.template.followup.name'),
+      prompt: t('routine.template.followup.prompt'),
+      steps: [
+        { id: 'onay', kind: 'approval', question: t('routine.template.followup.ask'), timeoutDays: 3 },
+        { id: 'gonder', kind: 'agent', prompt: t('routine.template.followup.send'), model: '' },
+      ],
+      schedule: { type: 'daily', time: '09:00' },
+    },
+    {
+      key: 'urgent',
+      group: 'mail',
+      name: t('routine.template.urgent.name'),
+      prompt: t('routine.template.urgent.prompt'),
+      steps: [],
+      // Every hour of a working day; the question keeps the bot from running, and costing, on a quiet hour.
+      schedule: { type: 'interval', minutes: 60, days: [1, 2, 3, 4, 5], from: '09:00', to: '18:00' },
+      condition: {
+        checks: [
+          {
+            kind: 'email',
+            filter: '',
+            withinHours: 1,
+            ask: t('routine.template.urgent.ask'),
+            absent: false,
+          },
+        ],
+        recheckMinutes: 0,
+        recheckUntil: '',
+        otherwise: '',
+      },
+    },
+    {
       key: 'issue',
+      group: 'mail',
       name: t('routine.template.issue.name'),
       prompt: t('routine.template.issue.prompt'),
       steps: [
@@ -948,7 +1048,38 @@ export function routineTemplates(t: ReturnType<typeof useT>): RoutineTemplate[] 
       ],
     },
     {
+      key: 'before',
+      group: 'meetings',
+      name: t('routine.template.before.name'),
+      prompt: t('routine.template.before.prompt'),
+      steps: [{ id: 'bildir', kind: 'notify', text: '', withBefore: true }],
+      // Only the meetings start it, not a clock too.
+      schedule: { type: 'unscheduled' },
+      calendarTrigger: { when: 'before', minutes: 30, filter: '' },
+    },
+    {
+      key: 'after',
+      group: 'meetings',
+      name: t('routine.template.after.name'),
+      prompt: t('routine.template.after.prompt'),
+      steps: [
+        { id: 'onay', kind: 'approval', question: t('routine.template.after.ask'), timeoutDays: 3 },
+        { id: 'gonder', kind: 'agent', prompt: t('routine.template.after.send'), model: '' },
+      ],
+      schedule: { type: 'unscheduled' },
+      calendarTrigger: { when: 'after', minutes: 10, filter: '' },
+    },
+    {
+      key: 'brief',
+      group: 'reports',
+      name: t('routine.template.brief.name'),
+      prompt: t('routine.template.brief.prompt'),
+      steps: [{ id: 'bildir', kind: 'notify', text: '', withBefore: true }],
+      schedule: { type: 'weekdays', time: '08:00' },
+    },
+    {
       key: 'weekly',
+      group: 'reports',
       name: t('routine.template.weekly.name'),
       prompt: t('routine.template.weekly.prompt'),
       steps: [{ id: 'bildir', kind: 'notify', text: t('routine.template.weekly.notify'), withBefore: true }],
@@ -957,26 +1088,86 @@ export function routineTemplates(t: ReturnType<typeof useT>): RoutineTemplate[] 
   ];
 }
 
-/** Buttons that fill a new routine from one of the templates. */
+/** Gmail's own server, which a person's Gmail connection points at. */
+const GMAIL_MCP_HOST = 'gmailmcp.googleapis.com';
+
+/**
+ * A template as it is for this bot: the urgent mail alert watches the person's Gmail inbox when the
+ * bot may use a connected Gmail connection, and otherwise only the mail sent to the bot's own
+ * address, which `hint` then says. Other templates come back as they are.
+ */
+export function templateForBot(
+  tpl: RoutineTemplate,
+  connections: readonly Connection[],
+  botId: string,
+): { template: RoutineTemplate; hint?: 'routine.template.urgent.ownAddress' } {
+  const check = tpl.condition?.checks[0];
+  if (tpl.key !== 'urgent' || check?.kind !== 'email') return { template: tpl };
+  const gmail = connections.find((c) => {
+    let host = '';
+    try {
+      host = new URL(c.url).hostname;
+    } catch {
+      // A connection whose address does not read is not Gmail's.
+    }
+    return (
+      host === GMAIL_MCP_HOST &&
+      c.status === 'connected' &&
+      (c.allBots || c.botIds.includes(botId)) &&
+      c.tools.some((x) => x.name === 'search_threads' && x.enabled)
+    );
+  });
+  if (!gmail) return { template: tpl, hint: 'routine.template.urgent.ownAddress' };
+  return {
+    template: {
+      ...tpl,
+      condition: {
+        ...tpl.condition!,
+        checks: [
+          {
+            kind: 'tool',
+            connectionId: gmail.id,
+            tool: 'search_threads',
+            args: { query: 'in:inbox is:unread newer_than:1h' },
+            filter: '',
+            contains: '',
+            ask: check.ask,
+            absent: false,
+          },
+        ],
+      },
+    },
+  };
+}
+
+/** Buttons that fill a new routine from one of the templates, under the group each belongs to. */
 export function TemplatePicker({ onPick }: { onPick(template: RoutineTemplate): void }) {
   const t = useT();
+  const all = routineTemplates(t);
   return (
     <div className="space-y-1.5">
       <div className="text-sm text-muted-foreground">{t('routine.templates')}</div>
-      <div className="flex flex-wrap gap-1.5">
-        {routineTemplates(t).map((tpl) => (
-          <Button
-            key={tpl.key}
-            type="button"
-            size="sm"
-            variant="secondary"
-            className="h-7 rounded-full px-3 text-xs"
-            onClick={() => onPick(tpl)}
-          >
-            {tpl.name}
-          </Button>
-        ))}
-      </div>
+      {TEMPLATE_GROUPS.map((group) => (
+        <div key={group} className="flex flex-wrap items-center gap-1.5">
+          <span className="w-20 shrink-0 text-xs text-muted-foreground">
+            {t(`routine.template.group.${group}`)}
+          </span>
+          {all
+            .filter((tpl) => tpl.group === group)
+            .map((tpl) => (
+              <Button
+                key={tpl.key}
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="h-7 rounded-full px-3 text-xs"
+                onClick={() => onPick(tpl)}
+              >
+                {tpl.name}
+              </Button>
+            ))}
+        </div>
+      ))}
     </div>
   );
 }

@@ -17,6 +17,7 @@ import {
   LogOut,
   MoreHorizontal,
   NotebookPen,
+  Library,
   Pencil,
   Plus,
   Reply,
@@ -70,7 +71,14 @@ import { useFitHeight } from '@/lib/fitHeight';
 import { personName } from './PeopleTab';
 import { Field } from './Field';
 import { AssistantCard, CardDock, ExchangeCards, MessageItem, replyExcerpt, Working } from './MessageItem';
-import { MeetingBar, MeetingCard, MinutesDialog, showMinutes, useStartMeeting } from './Meetings';
+import {
+  MeetingBar,
+  MeetingCard,
+  MinutesDialog,
+  showMeetingLibrary,
+  showMinutes,
+  useStartMeeting,
+} from './Meetings';
 
 const heading = 'px-4 pt-3 pb-1 text-[13px] font-semibold text-muted-foreground';
 
@@ -223,6 +231,20 @@ export function RoomsSection({ query }: { query: string }) {
     <section className="mt-1" aria-label={t('rooms.title')}>
       <div className="flex items-center pe-2">
         <h3 className={cn(heading, 'flex-1')}>{t('rooms.title')}</h3>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-6 rounded-full text-muted-foreground"
+              onClick={showMeetingLibrary}
+              aria-label={t('meetingLibrary.open')}
+            >
+              <Library className="size-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{t('meetingLibrary.open')}</TooltipContent>
+        </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

@@ -200,6 +200,23 @@ export const RoutineConditionCheck = z.discriminatedUnion('kind', [
 export type RoutineConditionCheck = z.infer<typeof RoutineConditionCheck>;
 
 /**
+ * Starts a routine from the person's Google Calendar: `minutes` before a meeting starts or after
+ * it ends. The meeting is handed to the run as outside text, since guests write what it says.
+ */
+export const RoutineCalendarTrigger = z.object({
+  /** Whether a run starts before a meeting begins or after it ends. */
+  when: z.enum(['before', 'after']),
+  /** How many minutes before the start or after the end. */
+  minutes: z.number().int().min(0).max(1440).default(15),
+  /**
+   * `field=value`, `field!=value`, `field~=text` or `field` lines on `title`, `guest` (any guest's
+   * address or name), `organizer` and `description`; a meeting must meet all of them.
+   */
+  filter: z.string().max(2000).default(''),
+});
+export type RoutineCalendarTrigger = z.infer<typeof RoutineCalendarTrigger>;
+
+/**
  * What must hold, looked at with no AI, before a scheduled run starts: every check. When it does
  * not, the run does not start and nothing is spent (but a check's `ask`, put to a small model); it is looked at again every `recheckMinutes`
  * until `recheckUntil` (the same day, in the routine's time zone) when both are set, and at the
@@ -231,6 +248,9 @@ export const ROUTINE_WAIT_MAX_MINUTES = ROUTINE_APPROVAL_MAX_DAYS * 24 * 60;
 /** How many values a run keeps for its wait steps, and how long each may be. */
 export const ROUTINE_VARS_MAX = 20;
 export const ROUTINE_VAR_MAX = 500;
+/** The longest command a command step holds, and the longest it may run. */
+export const ROUTINE_COMMAND_MAX = 4000;
+export const ROUTINE_COMMAND_MAX_SECONDS = 600;
 /** A value's name, as a wait step's filter writes it between `{{` and `}}`. */
 export const ROUTINE_VAR_NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 
@@ -361,7 +381,7 @@ export function parseFields(text: string): { name: string; path: string[] }[] | 
 }
 
 /** The kinds of step that can fail on their own, and so may have a way to go when they do. */
-export const ROUTINE_FAILING_STEPS = ['agent', 'fetch', 'extract'] as const;
+export const ROUTINE_FAILING_STEPS = ['agent', 'fetch', 'extract', 'command'] as const;
 const canFail = (kind: string) => (ROUTINE_FAILING_STEPS as readonly string[]).includes(kind);
 
 export const RoutineStep = z.discriminatedUnion('kind', [
@@ -435,6 +455,17 @@ export const RoutineStep = z.discriminatedUnion('kind', [
         const f = parseFields(v);
         return !!f && f.length >= 1 && f.length <= ROUTINE_VARS_MAX;
       }, 'validation.extractFields'),
+  }),
+  z.object({
+    id: stepId,
+    kind: z.literal('command'),
+    when,
+    next,
+    /** As an agent step's: where the run goes when the command fails or runs out of time. */
+    onError: stepTarget,
+    /** Run by the shell in the bot's files folder, inside the server's sandbox; no AI. */
+    command: z.string().trim().min(1, 'validation.stepCommand').max(ROUTINE_COMMAND_MAX),
+    timeoutSeconds: z.number().int().min(1).max(ROUTINE_COMMAND_MAX_SECONDS).default(60),
   }),
 ]);
 export type RoutineStep = z.infer<typeof RoutineStep>;
@@ -607,6 +638,8 @@ export const Routine = z.object({
   tableTrigger: z.string().nullable().optional(),
   /** Conditions a new row's cells must meet to start it, one per line. Missing on older servers. */
   tableFilter: z.string().optional(),
+  /** The meetings on the person's calendar that also start it; null for none. Missing on older servers. */
+  calendarTrigger: RoutineCalendarTrigger.nullable().optional(),
   /**
    * The id of the connection a run found signed out: its scheduled runs are skipped until the
    * person signs in to it again. Null when nothing waits; missing on older servers.
@@ -769,6 +802,8 @@ export const RoutineCreate = z.object({
   tableTrigger: z.string().min(1).max(64).nullable().default(null),
   /** `column=value`, `column!=value`, `column~=text` or `column` lines; a new row must meet all of them. */
   tableFilter: z.string().max(2000).default(''),
+  /** Meetings on the routine's person's Google Calendar that start a run; null for none. */
+  calendarTrigger: RoutineCalendarTrigger.nullable().default(null),
   /** Where its flow view's boxes sit; null places them in order. */
   flowLayout: FlowLayout.nullable().default(null),
   /** The notes written on its flow view. */

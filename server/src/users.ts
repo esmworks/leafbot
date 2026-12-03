@@ -38,6 +38,7 @@ const personOf = (r: Row): PersonInfo => ({
   disabled: !!r.disabledAt,
   createdAt: r.createdAt.toISOString(),
   avatar: r.avatar,
+  ...(r.monthlyLimitUsd && r.role !== 'owner' && { monthlyLimitUsd: r.monthlyLimitUsd }),
 });
 
 /**
@@ -228,9 +229,19 @@ export class Users {
   /** Changes a person other than the owner: name, role, whether they may sign in. */
   async change(
     id: string,
-    patch: { displayName?: string | null; role?: 'admin' | 'member'; disabled?: boolean },
+    patch: {
+      displayName?: string | null;
+      role?: 'admin' | 'member';
+      disabled?: boolean;
+      monthlyLimitUsd?: number;
+    },
   ): Promise<PersonInfo> {
-    if (patch.displayName === undefined && !patch.role && patch.disabled === undefined) {
+    if (
+      patch.displayName === undefined &&
+      !patch.role &&
+      patch.disabled === undefined &&
+      patch.monthlyLimitUsd === undefined
+    ) {
       const same = await this.person(id);
       if (!same || same.role === 'owner') throw new HttpError(404, 'error.notFound.person');
       return same;
@@ -241,6 +252,7 @@ export class Users {
         ...(patch.displayName !== undefined && { displayName: patch.displayName?.trim() || null }),
         ...(patch.role && { role: patch.role }),
         ...(patch.disabled !== undefined && { disabledAt: patch.disabled ? new Date() : null }),
+        ...(patch.monthlyLimitUsd !== undefined && { monthlyLimitUsd: patch.monthlyLimitUsd || null }),
       })
       .where(and(eq(schema.users.id, id), ne(schema.users.role, 'owner')))
       .returning();

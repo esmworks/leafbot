@@ -1072,6 +1072,41 @@
       "when": 1796248576875,
       "tag": "0152_bot_manager_mute_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1796251832062,
+      "tag": "0153_routine_calendar_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1796252779992,
+      "tag": "0154_library_chunks",
+      "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1796253328659,
+      "tag": "0155_person_monthly_limit",
+      "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1796253660563,
+      "tag": "0156_meeting_folders",
+      "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1796254495498,
+      "tag": "0157_personal_skills",
+      "breakpoints": true
     }
   ]
 }

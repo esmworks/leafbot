@@ -230,7 +230,13 @@ export function takesAddress(schema: Record<string, unknown> | undefined): boole
 }
 
 /** The app's own tools that show text kept here which may have come from outside before. */
-const STORED_READS: ReadonlySet<string> = new Set(['ticket_read', 'tickets_list', 'table_rows', 'page_data']);
+const STORED_READS: ReadonlySet<string> = new Set([
+  'ticket_read',
+  'tickets_list',
+  'table_rows',
+  'page_data',
+  'files_search',
+]);
 
 /**
  * What outside text a tool's result brings into the run, if any: a mail, or a page or an API's
@@ -240,7 +246,7 @@ const STORED_READS: ReadonlySet<string> = new Set(['ticket_read', 'tickets_list'
  * level. Its answer is still marked as data for the model; only a tool that takes an address,
  * which can bring back any page, counts as reading the web. Tickets and tables keep no record of
  * who wrote each line, and a bot that read outside text may have written one; a page's kept data
- * was written by its script, which may have copied either in. With nobody watching, reading them
+ * was written by its script, which may have copied either in; so was a file in the bot's folders. With nobody watching, reading them
  * counts as reading stored outside text. Messages say where they came from, so the tools that read
  * them report it themselves.
  */

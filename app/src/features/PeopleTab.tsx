@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { useT } from '@/i18n';
+import { useFormat } from '@/lib/format';
 import { api } from '@/lib/api';
 import { useManagesServer, usePeople, useSession } from '@/lib/queries';
 
@@ -230,6 +231,7 @@ function PersonRow({ person }: { person: PersonInfo }) {
           </>
         )}
       </div>
+      {mayChange && <PersonLimit person={person} />}
       {mayChange && <PrivateBots person={person} name={name} />}
       {inviting && (
         <InviteForm
@@ -238,6 +240,61 @@ function PersonRow({ person }: { person: PersonInfo }) {
           onDone={() => setInviting(false)}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * The most the person's turns and routines may spend in a month, set by those who look after the
+ * server and kept when the field is left; empty for none. Beside it is what they spent this month.
+ */
+function PersonLimit({ person }: { person: PersonInfo }) {
+  const t = useT();
+  const f = useFormat();
+  const qc = useQueryClient();
+  const saved = person.monthlyLimitUsd ? String(person.monthlyLimitUsd) : '';
+  const [value, setValue] = useState(saved);
+  const [prev, setPrev] = useState(saved);
+  // The list reloaded with another limit (set from another device): show that.
+  if (prev !== saved) {
+    setPrev(saved);
+    setValue(saved);
+  }
+  const save = useMutation({
+    mutationFn: (usd: number) => api.updatePerson(person.id, { monthlyLimitUsd: usd }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['people'] }),
+    onError: (e) => {
+      setValue(saved);
+      toast.error((e as Error).message);
+    },
+  });
+  const commit = () => {
+    const text = value.trim();
+    const usd = text === '' ? 0 : Number(text.replace(',', '.'));
+    if (!Number.isFinite(usd) || usd < 0) {
+      toast.error(t('bot.limitInvalid'));
+      setValue(saved);
+      return;
+    }
+    if (usd !== (person.monthlyLimitUsd ?? 0)) save.mutate(usd);
+  };
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 ps-12 text-xs text-muted-foreground">
+      <label className="flex items-center gap-2">
+        {t('people.monthlyLimit')}
+        <Input
+          inputMode="decimal"
+          className="h-8 w-24 rounded-full"
+          value={value}
+          placeholder={t('people.noLimit')}
+          onChange={(e) => setValue(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+        />
+      </label>
+      <span>{t('people.monthSpent', { spent: f.usd(person.monthSpentUsd ?? 0) })}</span>
     </div>
   );
 }

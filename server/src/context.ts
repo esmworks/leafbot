@@ -23,6 +23,11 @@ export interface Ctx {
    */
   shellUnavailable?: () => boolean;
   /**
+   * Runs a routine's command steps: `ready` says whether the sandbox starts here (a command never
+   * runs without it); tests give `cli` as a stand-in for the sandbox's program.
+   */
+  commandShell?: { ready: () => boolean; cli?: string };
+  /**
    * The owner's Mac when the server runs on it, for the bots they allow to use it; null where the
    * server runs elsewhere.
    */

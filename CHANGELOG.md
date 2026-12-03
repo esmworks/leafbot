@@ -5,6 +5,8 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ## Unreleased
 
+## 0.15.0 — 2026-12-03
+
 ### Added
 
 - A bot can be muted for its replies only ("Only when it needs me" under Mute, on the desktop, the web and the phone):
@@ -15,11 +17,44 @@ version is 0.x, a minor release may change the data format or the API; the serve
   manager makes reports to it. With each message the manager hears which of its team wait on the person and since
   when, without the cards' words, which it reads with `cards_waiting`. While such a bot is muted, its cards still
   reach the person, under the manager's name, unless the manager is muted too.
+- A routine can start from the person's Google Calendar: a set number of minutes before a meeting starts or after it
+  ends, once per meeting, narrowed by a filter on title, guest, organizer and description (`guest!=` keeps out every
+  meeting that guest is in). The run gets the meeting as outside text. Bots set it with `calendar_when`.
+- A routine step can run a shell command with no AI ("Command step"), in the bot's files folder inside the OS sandbox:
+  what the step before ended with is its input, run values arrive as `LEAFBOT_INPUT_<NAME>` variables and never in the
+  command text, and what it prints goes on to the next step. It never runs where the sandbox cannot start, not on a
+  routine that reports to Slack, and read-only on a report-only routine; a bot adding one asks on a card.
+- A bot can search its files by meaning (`files_search`): the text files in its folder, its group's and the asking
+  conversation's are cut into passages and indexed in the background with the embedding service, and found by words
+  when that service is off. PDF and office files are not read yet.
+- Routine templates for mail and meetings: a morning brief, following up on sent mail that got no reply (drafts, then
+  approval before sending), an urgent-mail alert that runs only when a small model finds something urgent in the
+  Gmail inbox, preparing before meetings and a thank-you draft after them.
+- An admin can set a monthly spending limit for each invited person in People, with this month's spend beside it;
+  the turns and routine runs working for that person stop when it is used up. The owner has none.
+- A turn cut at its bot's limit for one turn offers Continue and Stop.
+- Saved meetings can be kept in folders of one's own and searched in a meeting library, and one question can be asked
+  across a folder; the answer names the meetings it came from.
+- "Teach a task" can start from a written procedure (Markdown, text, HTML) or a narrated recording: the narration is
+  turned into text, the bot drafts the skill and says which steps it cannot do with what is connected, and the skill
+  can become a routine in one click.
+- Skills can be a person's own beside the team's: a personal skill reaches only its owner's turns, takes the place of
+  a team skill of the same name for them, and can be shared with the team or copied from it. A skill a bot saves on a
+  server with several people is the person's own.
+- The Today page shows what the bots did for the person over the last seven days: answers, routine runs, mails sent
+  and drafted, cards answered, minutes saved and spend.
+- Discover gathers connections, ready-made bots (seventeen, two of them managers) and the skill catalog, on the
+  desktop, the web and the phone; each skill has a page of its own.
+- Saved apps show as a grid of app icons with search and filters, open on the phone full screen, and keep their own
+  related tables; bot pages get ready-made parts, drop-down lists, charts in their theme, 3D scenes, animation and d3.
+- Another conversation of a bot can be opened beside its chat.
+- Bot cards show a day timeline and a live total; a bot's page can write to its bot.
 
 ### Changed
 
 - `cards_waiting` and `cards_answer` show a manager its own team's cards and those of bots that report to no manager;
   the cards of another manager's team are that manager's.
+- A routine check refuses arguments its tool does not take, naming the ones it does, when the routine is saved.
 
 ## 0.14.0 — 2026-12-02
 

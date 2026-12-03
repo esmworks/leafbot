@@ -49,6 +49,8 @@ function stepsText(raw: unknown, locale: Locale): string | null {
           : `${n} ${tr ? 'bekler' : 'waits'} ${typeof x.minutes === 'number' ? x.minutes : 60} ${tr ? 'dk' : 'min'}`;
       case 'fetch':
         return `${n} ${tr ? 'adresi okur' : 'reads'}: ${cut(str(x.url) ?? '')}`;
+      case 'command':
+        return `${n} ${tr ? 'komut çalıştırır' : 'runs a command'}: ${cut(str(x.command) ?? '')}`;
       case 'extract':
         return `${n} ${tr ? 'değerleri alır' : 'takes values'}: ${cut(
           (str(x.fields) ?? '')

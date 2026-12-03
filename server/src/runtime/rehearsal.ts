@@ -27,6 +27,7 @@ export const REHEARSAL_READS: ReadonlySet<string> = new Set([
   'tables_list',
   'table_rows',
   'page_data',
+  'files_search',
   'dashboards',
   'email_inbox',
   'email_read',

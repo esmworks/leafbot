@@ -76,19 +76,23 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   ask a second person too, a bot's turn can be taken back with what it changed listed first, and trip-wires stop a
   turn when text the bot read (a page, a mail, another bot) shows signs of steering it.
 - **Meeting minutes** — a room asks whether a talk is a meeting, writes its minutes when it ends, and once you approve
-  them each bot you pick keeps the decisions and its own tasks in memory.
+  them each bot you pick keeps the decisions and its own tasks in memory. The meeting library keeps saved minutes in
+  folders of your own, searches them, and answers a question across a folder, naming the meeting each point came from.
 - **Memory and routines** — bots keep notes across chats on their own, without asking (or work without memory), and
   look through their past conversations. Once a week each set of notes that changed is tidied: notes that repeat are
   merged and, of two that disagree, the newer one or the one the person wrote stays; a note taken from a page is read
   against the page again and corrected when it changed. A kind of many-step task asked for again and again is offered
-  on Today as a skill, written from the steps that worked and what the person corrected. Routines run on a schedule
+  on Today as a skill, written from the steps that worked and what the person corrected. A skill is the team's or a
+  person's own: a personal skill is read only in its owner's turns, replaces the team skill of the same name for them,
+  and can be shared with the team or copied from a team skill. Routines run on a schedule
   (including cron and day/hour windows), when the server starts, from a filtered webhook or an app's event (GitHub,
   GitLab, Stripe, Shopify, Linear, Sentry, PagerDuty, Calendly, Typeform, each with its signature checked), when a row of a bot's table
-  is ready, or only when a watched page or a connected app's answer changes, or only when a condition holds (files
+  is ready, a set time before a meeting starts or after it ends on the person's Google Calendar, or only when a watched page or a connected app's answer changes, or only when a condition holds (files
   came, a mail arrived, a row is there), looked at with no AI (or with a yes/no question you put to a small model about what was
   found) and rechecked until a time; they can build on their last report, and
   they run in the bot's main conversation unless they read WhatsApp, wait for the person or are started by outside text. A routine's steps can be laid out as boxes on a canvas, edited in place, with each
-  box showing how the latest run went there. A new or changed routine can be rehearsed before it runs for real. A
+  box showing how the latest run went there. A command step runs a shell command in the bot's sandbox with no AI, so a
+  following step with a condition can wake the bot only when the output says so. A new or changed routine can be rehearsed before it runs for real. A
   routine whose runs fail ten times in a row switches itself off and tells the person. A routine set to "Only tell me"
   only looks and reports: a step that would change something is refused, never asked.
 - **Follow-ups** — each bot keeps its own calendar apart from the routines: whatever it learns is coming up (a visit
@@ -98,7 +102,7 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   write a few yes/no questions and the information to take out (an order's items and address). Once such a
   conversation has been quiet for half an hour, the bot's own model reads it once; a yes to a question with the bell
   on tells you, and the reviews show in the bot's panel and download as CSV.
-- **Today and usage** — a Today page of what the bots did and what waits for you; spending by bot, model and routine,
+- **Today and usage** — a Today page of what the bots did and what waits for you, with real counts of your last 7 days (answers, routine runs, mails, cards, minutes, spend); spending by bot, model and routine,
   a monthly limit and a CSV export. Once a day a check-in looks, with no AI, for a routine that keeps failing or stands
   still, a card left unanswered or a connection that signed out, and when something is new a bot tells you and
   suggests what to do, changing nothing itself.
@@ -147,7 +151,9 @@ cannot turn right to left without a restart. [docs/i18n.md](docs/i18n.md) covers
   mouse and keyboard for work in apps that only run there; it asks on a card before its first step in each piece of
   work. On macOS and Windows you can also teach a bot a task by doing it once in any app: the steps are written down
   with the app and window they happened in, never what goes into a password field, and come back as a skill to look
-  over (macOS asks for Input Monitoring for this). A bot lists a window's buttons and fields and presses or fills
+  over (macOS asks for Input Monitoring for this). A task can also be taught from a written procedure (md, txt, html)
+  or a narrated recording (audio, or video where the server has ffmpeg or speech to text that takes it): the bot drafts
+  the skill and says which steps it cannot do with what is connected. A bot lists a window's buttons and fields and presses or fills
   them by name through the system's accessibility interface, which leaves your pointer alone and never fills a
   password field; it clicks points in a picture only in canvases, games and maps. A small pointer marked with the
   bot's initial glides to where its step lands (macOS and Windows 10 2004 or later) and stays out of the bot's own

@@ -77,6 +77,22 @@ describe.skipIf(!sandboxed)('Pi kabuğu', () => {
       shell.tool.run({ command, ...(timeout_seconds ? { timeout_seconds } : {}) }, signal) as Promise<string>;
   };
 
+  it('runs a routine command with its input, its variables and its two outputs apart', async () => {
+    open();
+    const r = await shell.exec({
+      command: 'read x; echo "in=$x var=$LEAFBOT_INPUT_AD"; echo hata >&2; pwd; exit 4',
+      stdin: 'merhaba\n',
+      env: { LEAFBOT_INPUT_AD: 'Ayşe' },
+      seconds: 20,
+      signal,
+    });
+    expect(r.code).toBe(4);
+    expect(r.stdout).toContain('in=merhaba var=Ayşe');
+    expect(r.stdout).toContain(cwd);
+    expect(r.stdout).not.toContain('hata');
+    expect(r.stderr.trim()).toBe('hata');
+  });
+
   it('botun klasöründe okur, yazar ve çıkış kodunu verir', async () => {
     const run = open();
     const out = await run('cat not.txt && echo yeni > yeni.txt && exit 3');

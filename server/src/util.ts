@@ -29,6 +29,7 @@ export type NotFoundKind =
   | 'group'
   | 'thread'
   | 'room'
+  | 'meetingFolder'
   | 'message'
   | 'memory'
   | 'memoryFlag'
