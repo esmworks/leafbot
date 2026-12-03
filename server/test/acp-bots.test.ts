@@ -9,9 +9,10 @@ describe('kodlama ajanıyla çalışan botlar', () => {
 
   const main = async (botId: string) => (await t.api<Thread>('GET', `/api/bots/${botId}/main-thread`)).body;
 
-  it('sunucu sahibin bilgisayarında değilse ajan seçilemez ve listelenmez', async () => {
+  it('sunucu sahibin bilgisayarında değilse yalnızca sandbox’ta çalışan ajanlar listelenir', async () => {
     t = await testServer({ onUserComputer: false });
-    expect((await t.api<AcpAgentState[]>('GET', '/api/acp-agents')).body).toEqual([]);
+    const agents = (await t.api<AcpAgentState[]>('GET', '/api/acp-agents')).body;
+    expect(agents.map((a) => a.id)).toEqual(['antigravity', 'codex']);
     const r = await t.api('POST', '/api/bots', { name: 'Gemini', engine: 'acp', model: 'gemini' });
     expect(r.status).toBe(400);
   });

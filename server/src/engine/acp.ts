@@ -41,7 +41,7 @@ import { z } from 'zod';
 import { translator, type T } from '../i18n';
 import type { AddedCommand } from '../services/acp-agents';
 import { AGENT_TOOLS, knownDirs, ownBinDirs, which, withDirs } from './agent-tools';
-import { antigravityArgs, antigravityEnv } from './antigravity';
+import { ANTIGRAVITY_SET_ENV, antigravityArgs, antigravityEnv } from './antigravity';
 import type { AgentJail, AgentJailOptions } from './agent-jail';
 import { codexAgent, OUTDATED } from './codex-app';
 import { PI_EXTENSION_PATH, piAgent, writePiExtension } from './pi-rpc-app';
@@ -86,6 +86,14 @@ export const ACP_COMMANDS: Record<AcpAgentId, { command: string; args: string[] 
 };
 
 export { builtInOf } from '@leafbot/shared';
+
+/**
+ * The agents a server that runs for others runs, each inside the sandbox: the ways to a plan the
+ * owner pays for (ChatGPT through Codex, a Google account through Antigravity).
+ */
+export const SERVER_AGENTS: readonly AcpAgentId[] = ['codex', 'antigravity'];
+export const onServer = (id: string | undefined): boolean =>
+  !!id && (SERVER_AGENTS as readonly string[]).includes(id);
 
 /** Between these the shell prints its PATH, apart from whatever its start-up files print. */
 const PATH_MARK = '__LEAFBOT_PATH__';
@@ -676,7 +684,9 @@ export class AcpEngine implements Engine {
     onReach?: (host: string) => void,
   ): Promise<AcpProcess> {
     const adapter = ADAPTERS[id];
-    if (added || !jail.agents.includes(id) || !adapter) throw new JailRefused('engine.acpOff');
+    // Codex is turned into the protocol in this process; Antigravity speaks it itself.
+    if (added || !jail.agents.includes(id) || (!adapter && id !== 'antigravity'))
+      throw new JailRefused('engine.acpOff');
     if (!jail.ready()) throw new JailRefused('engine.agentNoSandbox');
     const { command, args } = this.command(id, null);
     const file = await which(command, await shellPath());
@@ -687,13 +697,18 @@ export class AcpEngine implements Engine {
       id,
       { command: file, args },
       box,
-      { ...AGENT_TOOLS[id]?.quiet, ...own },
+      { ...AGENT_TOOLS[id]?.quiet, ...(id === 'antigravity' && ANTIGRAVITY_SET_ENV), ...own },
       onReach,
       botId,
     );
     let proc: AcpProcess;
     try {
-      proc = startProcess(jailed.command, cwd, jailed.env, (io) => adapter(io, this.opts.version, true));
+      proc = startProcess(
+        jailed.command,
+        cwd,
+        jailed.env,
+        adapter && ((io) => adapter(io, this.opts.version, true)),
+      );
     } catch (err) {
       jailed.close();
       throw err;

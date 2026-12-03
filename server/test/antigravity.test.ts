@@ -1,18 +1,33 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, readlink, readdir, rm, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readlink,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { AcpEngine } from '../src/engine/acp';
+import type { TurnRequest } from '../src/engine/types';
 import {
+  antigravityBotHome,
   antigravityEnv,
+  antigravityHome,
   antigravityTokenPath,
   loginInput,
   loginLink,
   startAntigravityLogin,
   type AntigravityLogin,
 } from '../src/engine/antigravity';
-import { exec, ownBinDirs, type Exec } from '../src/engine/agent-tools';
+import { exec, ownBinDirs, setOwnToolsDir, type Exec } from '../src/engine/agent-tools';
 import { AgentToolService } from '../src/services/agent-tools';
 import { testServer, type TestServer } from './helpers';
 
@@ -286,5 +301,86 @@ describe('Antigravity aracı', () => {
     const away = await s.signIn('antigravity', { local: false });
     expect(away.opened).toBe(false);
     s.cancelSignIn('antigravity');
+  });
+});
+
+describe('Antigravity bir sunucuda', () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'leafbot-antigravity-server-'));
+  });
+  afterEach(async () => {
+    setOwnToolsDir(null);
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('her bota girişin kopyasını kendi klasöründe verir, oraya bırakılan bağlantının içine yazmaz', async () => {
+    const shared = antigravityTokenPath(antigravityHome(dir));
+    await mkdir(join(shared, '..'), { recursive: true });
+    await writeFile(shared, '{"token":1}');
+    const home = await antigravityBotHome(dir, 'bot1');
+    expect(home).toBe(join(dir, 'antigravity-bots', 'bot1'));
+    expect(await readFile(antigravityTokenPath(home), 'utf8')).toBe('{"token":1}');
+    // The bot's commands leave a link where its copy goes: the next start removes it, not writes through it.
+    const elsewhere = join(dir, 'elsewhere');
+    await writeFile(elsewhere, 'kept');
+    await rm(antigravityTokenPath(home));
+    await symlink(elsewhere, antigravityTokenPath(home));
+    await antigravityBotHome(dir, 'bot1');
+    expect((await lstat(antigravityTokenPath(home))).isFile()).toBe(true);
+    expect(await readFile(elsewhere, 'utf8')).toBe('kept');
+    expect(await readFile(antigravityTokenPath(await antigravityBotHome(dir, null)), 'utf8')).toBe(
+      '{"token":1}',
+    );
+    await expect(antigravityBotHome(dir, '../x')).rejects.toThrow();
+  });
+
+  it('sandbox’a çeviricisiz, girişi dosyada tutacak değişkenlerle girer', async () => {
+    setOwnToolsDir(join(dir, 'tools'));
+    const agy = join(dir, 'tools', 'antigravity', 'bin', 'agy');
+    await mkdir(join(agy, '..'), { recursive: true });
+    await writeFile(agy, '#!/bin/sh\n');
+    await chmod(agy, 0o755);
+    const opened: {
+      id: string;
+      command: { command: string; args: string[] };
+      env: Record<string, string>;
+    }[] = [];
+    const engine = new AcpEngine({
+      version: 'test',
+      jail: {
+        agents: ['codex', 'antigravity'],
+        ready: () => true,
+        open: async (id, command, _sandbox, env) => {
+          opened.push({ id, command, env });
+          throw new Error('stop here');
+        },
+      },
+    });
+    const req: TurnRequest = {
+      turnId: 't1',
+      threadId: 'th1',
+      botId: 'b1',
+      model: 'antigravity',
+      prompt: 'Selam',
+      sessionId: null,
+      systemPrompt: '',
+      locale: 'tr',
+      sandbox: { cwd: dir, additionalDirectories: [], writable: [dir], internet: false, readOnly: false },
+      shell: 'sandbox',
+      tools: [],
+      canUseTool: async () => ({ behavior: 'allow' }),
+      onText: () => {},
+      onSession: () => {},
+      signal: new AbortController().signal,
+    };
+    await engine.run(req);
+    expect(opened).toHaveLength(1);
+    expect(opened[0]!.id).toBe('antigravity');
+    expect(opened[0]!.command).toEqual({ command: agy, args: ['acp'] });
+    expect(opened[0]!.env).toMatchObject({
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+      AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+    });
   });
 });

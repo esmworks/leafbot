@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { join } from 'node:path';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 /**
  * Google's Antigravity CLI, the way to Gemini on a Google account's own plan: Google stopped taking
@@ -51,6 +52,36 @@ export function antigravityAsset(platform: NodeJS.Platform, arch: string): strin
   return os && cpu ? `agy_cli_${os}_${cpu}.tar.gz` : null;
 }
 
+/**
+ * The hosts the CLI talks to for a Google account's plan: its model service and Google's token
+ * refresh. A bot with the internet off reaches these and nothing else of Google's; whole domains
+ * such as `googleapis.com` would also open Google's storage to it. To be checked against a running
+ * turn: a host missing here shows as the CLI failing to reach its service with the internet off.
+ */
+export const ANTIGRAVITY_HOSTS = [
+  'cloudcode-pa.googleapis.com',
+  'daily-cloudcode-pa.googleapis.com',
+  'oauth2.googleapis.com',
+] as const;
+
+/**
+ * A bot's own folder for the CLI on a server for others, holding a copy of the sign-in: never the
+ * folder the sign-in is kept in, which every bot's copy comes from, so one bot's commands can
+ * neither read another's history nor change the sign-in the others use. The copy is written anew
+ * at each start, as the bot's commands may have left anything under its name.
+ */
+export async function antigravityBotHome(dataDir: string, botId: string | null): Promise<string> {
+  const id = botId ?? '_models';
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('bot id');
+  const home = join(dataDir, 'antigravity-bots', id);
+  const file = antigravityTokenPath(home);
+  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+  const given = await readFile(antigravityTokenPath(antigravityHome(dataDir))).catch(() => null);
+  await rm(file, { force: true, recursive: true });
+  if (given) await writeFile(file, given, { mode: 0o600, flag: 'wx' });
+  return home;
+}
+
 /** The program inside the release file. */
 export const ANTIGRAVITY_PROGRAM = 'antigravity';
 
@@ -71,12 +102,14 @@ const GOOGLE_KEYS = [
   'GEMINI_HOME',
 ];
 
+/** What the CLI always starts with: its sign-in kept in the file under its folder, not the Keychain. */
+export const ANTIGRAVITY_SET_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' } as const;
+
 /** The variables the CLI starts with: its sign-in in the file, and nothing that moves it off the account. */
 export function antigravityEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out = { ...env };
   for (const k of GOOGLE_KEYS) delete out[k];
-  out.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = '1';
-  return out;
+  return { ...out, ...ANTIGRAVITY_SET_ENV };
 }
 
 const MAX_LINK = 16 * 1024;

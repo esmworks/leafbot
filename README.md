@@ -626,7 +626,6 @@ The server reads these environment variables:
 | `LEAFBOT_MAX_TURNS`             | from memory                   | Bot turns running at once; 3 on a person's own computer                       |
 | `LEAFBOT_TURN_MEMORY_MB`        | `600`, less on a small server | Memory one turn is reckoned to take, for sizing and the memory gate           |
 | `LEAFBOT_MEMORY_GATE`           | on (Linux server)             | `0` stops holding new turns while the server's memory has no room             |
-| `LEAFBOT_CODEX_ON_SERVER`       | `0`                           | `1` lets bots run on Codex (a ChatGPT plan) on a Linux server, in the sandbox |
 | `LEAFBOT_UNATTENDED_HOURS`      | `12`                          | How long an approval opened by a routine or another bot waits (max 576)       |
 | `LEAFBOT_MCP_TIMEOUT_SECONDS`   | `300`                         | How long a connected app's tool call may run (10–3600)                        |
 | `LEAFBOT_TURN_STALL_MINUTES`    | `10`                          | How long a bot may stay silent before its turn is stopped (2–240)             |
