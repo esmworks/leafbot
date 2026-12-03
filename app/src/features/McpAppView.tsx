@@ -33,7 +33,7 @@ export function McpAppView({ m }: { m: Message }) {
       case 'ui/initialize':
         return {
           protocolVersion: typeof params.protocolVersion === 'string' ? params.protocolVersion : PROTOCOL,
-          hostInfo: { name: 'LeafBot', version: '0.15.0' },
+          hostInfo: { name: 'LeafBot', version: '0.16.0' },
           hostCapabilities: { openLinks: {}, serverTools: {} },
           hostContext: {
             theme,

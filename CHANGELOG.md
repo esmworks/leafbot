@@ -5,6 +5,23 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ## Unreleased
 
+## 0.16.0 — 2026-12-03
+
+### Added
+
+- Saved apps are the person's own: each is the person's copy of the page with its own stored data, so it stays when
+  the bot that made it is deleted. Tables, connected apps and messages to the bot still belong to the bot; an app
+  whose bot was deleted says so when it reaches for them. Apps saved earlier get their copy when the server starts.
+- An app can be archived and brought back from the Archive on the Apps screen (on the phone, below the other apps).
+  Deleting an app for good asks first, since its data goes with it. An older app's "Remove" now archives.
+- Any of the person's bots can find, read and fix their apps in the person's own conversation (`apps_list`,
+  `app_open`, `app_data`, `app_update`); a fix writes the person's copy in place, so its data stays.
+- Bots draw an icon for every app they save: `app_save` needs one and gives an app saved earlier a new one when called
+  again. The computer and the phone show it on the Apps screen.
+- An App Builder ready-made bot, and an app-building skill any bot can take from the catalog: a short plan, tables for
+  lasting records, the page kit's ready-made parts, trying the app, saving it with an icon and fixing one the person
+  has without losing its data.
+
 ### Changed
 
 - A card that waits for a bot reporting to a manager is asked by the manager: it is shown in the person's main
@@ -12,6 +29,10 @@ version is 0.x, a minor release may change the data format or the API; the serve
   naming the bot that asks. This covers the bot's routines, its work for other bots and its manager's questions about
   its work. A card the bot asks in the person's own chat with it, or in a room, stays there, and so does every card
   for someone who cannot open the manager.
+- Discover and the service pages are laid out on the phone as on the computer: one screen with three tabs, skills as
+  cards with All / Yours / Catalog, and a page for each service before it is connected.
+- The quick window and saved apps' windows take the main window's light, dark, tone and palette choice.
+- On macOS, Discover's back button sits under the window buttons, as in Settings.
 
 ## 0.15.0 — 2026-12-03
 
