@@ -202,7 +202,10 @@ export class Services {
   ) {
     this.access = new AccessService(ctx);
     this.bots = new BotService(ctx, clock);
-    this.threads = new ThreadService(ctx);
+    // A card goes through a manager only for someone who can open that manager.
+    this.threads = new ThreadService(ctx, async (botId, userId) =>
+      (await this.access.botPeople(botId, 'chat')).includes(userId),
+    );
     this.instructionDocs = new InstructionDocService(ctx, this.threads);
     this.rooms = new RoomService(ctx, this);
     this.vault = new VaultService(ctx);

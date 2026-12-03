@@ -1805,9 +1805,16 @@ function ApprovalCard({
   const botName = bot?.name ?? t('common.bot');
   // Answered by a manager for the person: said under the card, so nobody takes it for their own.
   const via = a.answeredVia ? <ViaNote name={bots.get(a.answeredVia)?.name ?? t('common.bot')} /> : null;
+  // Shown in another bot's conversation (a manager's, or where the work began): a question or a
+  // sign-in does not name who asks, so the line above it does. A step names its bot already.
+  const asker =
+    a.status === 'pending' && a.answerIn && a.answerIn.botId !== a.botId ? (
+      <AskerNote name={botName} />
+    ) : null;
   if (a.kind === 'question' && a.status !== 'denied' && a.status !== 'expired') {
     return (
       <>
+        {asker}
         <QuestionCard a={a} color={bot?.color ?? BRAND_COLOR} />
         {via}
       </>
@@ -1840,7 +1847,13 @@ function ApprovalCard({
       );
     }
   }
-  if (a.kind === 'login' && a.status === 'pending') return <LoginCard a={a} />;
+  if (a.kind === 'login' && a.status === 'pending')
+    return (
+      <>
+        {asker}
+        <LoginCard a={a} />
+      </>
+    );
   // A step that needs two people's yes, and has the first: it waits for the second.
   const waitingSecond = a.needsSecond && a.status === 'pending' && !!a.firstAt;
   // A step whose words hide something: warned first, the characters written out, never saved as a rule.
@@ -2222,6 +2235,16 @@ function ViaNote({ name }: { name: string }) {
   return (
     <div className="max-w-(--bubble-width) self-end px-2 text-end text-xs text-muted-foreground">
       {t('approval.answeredVia', { manager: name })}
+    </div>
+  );
+}
+
+/** Who asks a card shown in another bot's conversation. */
+function AskerNote({ name }: { name: string }) {
+  const t = useT();
+  return (
+    <div className="max-w-(--bubble-width) px-2 text-xs text-muted-foreground">
+      {t('approval.askedBy', { bot: name })}
     </div>
   );
 }

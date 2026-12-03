@@ -126,9 +126,18 @@ export function ApprovalCard({
       text={t('approval.answeredVia', { manager: bots.get(a.answeredVia)?.name ?? t('common.bot') })}
     />
   ) : null;
+  // Shown in another bot's conversation (a manager's, or where the work began): a question or a
+  // sign-in does not name who asks, so the line above it does. A step names its bot already.
+  const asker =
+    a.status === 'pending' && a.answerIn && a.answerIn.botId !== a.botId ? (
+      <Text style={[styles.small, { color: c.mutedForeground }]}>
+        {t('approval.askedBy', { bot: botName })}
+      </Text>
+    ) : null;
   if (a.kind === 'question' && a.status !== 'denied' && a.status !== 'expired') {
     return (
       <>
+        {asker}
         <QuestionCard a={a} color={bot?.color ?? c.brand} />
         {via}
       </>
@@ -158,7 +167,13 @@ export function ApprovalCard({
       );
     }
   }
-  if (a.kind === 'login' && a.status === 'pending') return <LoginCard a={a} />;
+  if (a.kind === 'login' && a.status === 'pending')
+    return (
+      <>
+        {asker}
+        <LoginCard a={a} />
+      </>
+    );
   if (a.status !== 'pending')
     return (
       <>

@@ -942,7 +942,8 @@ export class ApprovalService {
     timer?.unref();
     await opts.onCreated?.(toApproval(row!));
     this.ctx.bus.refresh({ scope: 'approvals' });
-    // A card asked between bots is shown where the work began; the notice leads there.
+    // A card asked between bots, or for a bot reporting to a manager, is shown where it is
+    // answered (where the work began, or with the manager); the notice comes from there.
     const place = (await this.threads.answerPlaces([row!]).catch(() => null))?.get(id);
     const noticeBot = place?.botId ?? opts.botId;
     const via = await this.managerOf(noticeBot).catch(() => null);

@@ -20,6 +20,11 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 - `cards_waiting` and `cards_answer` show a manager its own team's cards and those of bots that report to no manager;
   the cards of another manager's team are that manager's.
+- A card that waits for a bot reporting to a manager is asked by the manager: it is shown in the person's main
+  conversation with the manager, the manager waits in the sidebar and the notification comes from it, with a line
+  naming the bot that asks. This covers the bot's routines, its work for other bots and its manager's questions about
+  its work. A card the bot asks in the person's own chat with it, or in a room, stays there, and so does every card
+  for someone who cannot open the manager.
 
 ## 0.14.0 — 2026-12-02
 
