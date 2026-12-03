@@ -56,6 +56,18 @@ const bridge = {
     ipcRenderer.on('leafbot:quick-shown', listener);
     return () => ipcRenderer.removeListener('leafbot:quick-shown', listener);
   },
+  /**
+   * The main window's look (dark or light, tone, palette colours), which this page cannot read from
+   * its own storage; `onChange` follows each change.
+   */
+  look: {
+    get: (): Promise<unknown> => ipcRenderer.invoke('leafbot:look'),
+    onChange: (fn: (look: unknown) => void): (() => void) => {
+      const listener = (_e: unknown, look: unknown) => fn(look);
+      ipcRenderer.on('leafbot:look', listener);
+      return () => ipcRenderer.removeListener('leafbot:look', listener);
+    },
+  },
   /** Calls `fn` when the menu bar's Settings item is chosen; returns a function that stops it. */
   onOpenSettings: (fn: () => void): (() => void) => {
     const listener = () => fn();

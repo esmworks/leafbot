@@ -86,6 +86,7 @@ import {
   writeIsland,
   writeIslandOn,
 } from './island';
+import { lookBackground, parseLook, readLook, sameLook, writeLook, type Look } from './look';
 import { claimQuickKey, isThreadId, quickBounds, quickUrl, readQuickOn, writeQuickOn } from './quick';
 import { ServerProcess } from './server-process';
 import { isBotContents } from './bot-browser/electron-host';
@@ -182,6 +183,10 @@ const userData = app.getPath('userData');
 const dataDir = join(userData, 'data');
 const themesDir = join(userData, 'themes');
 let stopThemes: (() => void) | null = null;
+/** The main window's look, for the windows beside it; see `look.ts`. */
+let look: Look | null = readLook(userData);
+/** Before a window's page draws: the main window's look, or the system's until it has reported one. */
+const windowBackground = () => lookBackground(look?.dark ?? nativeTheme.shouldUseDarkColors);
 
 let win: BrowserWindow | null = null;
 /** The small window the global shortcut opens; kept hidden between uses so it opens at once. */
@@ -1066,7 +1071,7 @@ function createMainWindow() {
     minWidth: MIN_SIZE.width,
     minHeight: MIN_SIZE.height,
     title: 'Leaf Bot',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1b1b' : '#fafafa',
+    backgroundColor: windowBackground(),
     show: false,
     // On macOS the page draws to the top edge; the window buttons sit in the
     // sidebar's top row, centred on its buttons, and the page marks drag areas.
@@ -1173,7 +1178,7 @@ function openAppWindow(id: string, at: string, kind: 'app' | 'bot' = 'app') {
     minWidth: 360,
     minHeight: 280,
     title: 'Leaf Bot',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1b1b' : '#fafafa',
+    backgroundColor: windowBackground(),
     show: false,
     // A bot's window shows the whole app, which draws to the top edge on macOS (the page reads the
     // bridge's `framelessTitleBar`), so it has no title bar either, like the main window.
@@ -1385,7 +1390,7 @@ function toggleQuick() {
       skipTaskbar: true,
       show: false,
       title: 'Leaf Bot',
-      backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1b1b' : '#fafafa',
+      backgroundColor: windowBackground(),
       webPreferences: {
         preload: join(__dirname, 'preload.cjs'),
         contextIsolation: true,
@@ -1663,6 +1668,25 @@ function registerIpc() {
     pendingServer = null;
     return link;
   });
+  // The main window's look, reported by its page whenever it changes, goes to the windows beside
+  // it: theirs are pages of other addresses, which cannot read the person's choice.
+  ipcMain.handle('leafbot:look-report', (e, raw: unknown) => {
+    if (!fromBotsPage(e)) return;
+    const next = parseLook(raw);
+    if (!next || sameLook(next, look)) return;
+    look = next;
+    writeLook(userData, next);
+    for (const w of [quickWin, ...appWindows.values()]) {
+      if (!w || w.isDestroyed()) continue;
+      w.setBackgroundColor(lookBackground(next.dark));
+      w.webContents.send('leafbot:look', next);
+    }
+  });
+  ipcMain.handle('leafbot:look', (e) =>
+    [quickWin, ...appWindows.values()].some((w) => w && !w.isDestroyed() && w.webContents === e.sender)
+      ? look
+      : null,
+  );
   // The quick window: putting itself away, opening a conversation in the main window, and the
   // shortcut that opens it, for the app to show.
   ipcMain.handle('leafbot:quick-hide', (e) => {

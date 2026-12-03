@@ -2126,6 +2126,8 @@ export const pageApps = pgTable(
     /** The page's path in the bot's library, as its card in the conversation holds it. */
     path: text('path').notNull(),
     name: text('name').notNull(),
+    /** The icon the bot drew for the app, as checked SVG markup; none for one saved without. */
+    icon: text('icon'),
     /** The conversation the page was shown in, for "Go to chat"; it may be gone since. */
     threadId: text('thread_id'),
     createdAt: created(),

@@ -156,7 +156,7 @@ export const MessageItem = memo(function MessageItem({
   // A page the bot made with show_page.
   const page =
     m.props.page && typeof m.props.page === 'object'
-      ? (m.props.page as { path: string; name: string; height?: number })
+      ? (m.props.page as { path: string; name: string; height?: number; icon?: string })
       : null;
   switch (m.role) {
     case 'user':
@@ -242,6 +242,7 @@ export const MessageItem = memo(function MessageItem({
               name={page.name}
               title={m.text}
               height={page.height}
+              icon={typeof page.icon === 'string' ? page.icon : undefined}
               threadId={m.threadId}
             />
           ) : files.length ? (

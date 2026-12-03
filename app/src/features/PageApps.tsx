@@ -1,4 +1,4 @@
-import type { PageApp } from '@leafbot/shared';
+import { appIconSrc, type PageApp } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AppWindow,
@@ -278,11 +278,13 @@ export function SaveAsApp({
   botId,
   path,
   name,
+  icon,
   threadId,
 }: {
   botId: string;
   path: string;
   name: string;
+  icon?: string;
   threadId?: string;
 }) {
   const t = useT();
@@ -291,7 +293,8 @@ export function SaveAsApp({
   const { data } = useQuery({ queryKey: key, queryFn: () => api.pageAppOf(botId, path) });
   const saved = data?.app ?? null;
   const save = useMutation({
-    mutationFn: () => api.savePageApp(botId, { path, name, ...(threadId && { threadId }) }),
+    mutationFn: () =>
+      api.savePageApp(botId, { path, name, ...(icon && { icon }), ...(threadId && { threadId }) }),
     onSuccess: (app) => {
       qc.setQueryData(key, { app });
       void qc.invalidateQueries({ queryKey: APPS_KEY });
@@ -312,8 +315,30 @@ export function SaveAsApp({
   );
 }
 
-/** A square with the app's first letter, in its bot's colour. */
-function AppMark({ name, color, className }: { name: string; color?: string; className?: string }) {
+/**
+ * The app's icon: the one its bot drew, shown as an image (where its markup runs nothing), or else
+ * a square with the app's first letter in its bot's colour.
+ */
+function AppMark({
+  name,
+  icon,
+  color,
+  className,
+}: {
+  name: string;
+  icon?: string | null;
+  color?: string;
+  className?: string;
+}) {
+  if (icon)
+    return (
+      <img
+        src={appIconSrc(icon)}
+        alt=""
+        draggable={false}
+        className={cn('shrink-0 object-contain', className)}
+      />
+    );
   const letter = [...name.trim()][0]?.toLocaleUpperCase() ?? '?';
   const base = color ?? 'var(--brand)';
   return (
@@ -474,6 +499,7 @@ export function SavedAppsPage({
                     <span className="relative">
                       <AppMark
                         name={app.name}
+                        icon={app.icon}
                         color={bot?.color}
                         className="size-20 rounded-[1.4rem] text-3xl transition-transform group-hover:scale-[1.04]"
                       />
@@ -549,7 +575,14 @@ export function PageAppView({
             <ChevronLeft className="size-5 rtl:-scale-x-100" />
           </Button>
         )}
-        {app && <AppMark name={app.name} color={bot?.color} className="size-7 rounded-[0.5rem] text-sm" />}
+        {app && (
+          <AppMark
+            name={app.name}
+            icon={app.icon}
+            color={bot?.color}
+            className="size-7 rounded-[0.5rem] text-sm"
+          />
+        )}
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{app?.name ?? ''}</h1>
         {app && (
           <AppMenu app={app} installs={installs} standalone={standalone} onRename={() => setRenaming(true)} />

@@ -28,6 +28,7 @@ export function BotPage({
   name,
   title,
   height,
+  icon,
   threadId,
 }: {
   botId: string;
@@ -38,6 +39,8 @@ export function BotPage({
   threadId?: string;
   /** The height the bot asked for, for a page laid out to the window (a map, a canvas). */
   height?: number;
+  /** The icon the bot drew for the page, which it keeps when the person saves it as an app. */
+  icon?: string;
 }) {
   const t = useT();
   const url = api.fileUrl(botId, path);
@@ -77,7 +80,7 @@ export function BotPage({
         >
           <Search className="size-3.5" />
         </button>
-        <SaveAsApp botId={botId} path={path} name={title || name} threadId={threadId} />
+        <SaveAsApp botId={botId} path={path} name={title || name} icon={icon} threadId={threadId} />
         <SharePage botId={botId} path={path} name={title || name} />
         {!tunnel && (
           <a
