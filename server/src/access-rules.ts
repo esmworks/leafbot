@@ -245,6 +245,8 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'GET /api/page-apps/:id': 'self',
   'PATCH /api/page-apps/:id': 'self',
   'DELETE /api/page-apps/:id': 'self',
+  'POST /api/page-apps/:id/archive': 'self',
+  'POST /api/page-apps/:id/restore': 'self',
   'GET /api/page-apps/:id/page': 'self',
   // A page's own calls (its data, the bot's tables, connected apps), checked call by call.
   'POST /api/bots/:id/library/page-call': chat(),
