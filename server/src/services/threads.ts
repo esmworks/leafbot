@@ -16,6 +16,7 @@ import {
   eq,
   gt,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -72,11 +73,19 @@ export interface SummaryScope {
   /** Of the cards in `seen`, those the viewer may answer. */
   answerable?: SQL;
 }
-/** Where a card asked in an exchange between bots is shown and answered. */
+/** Where a card is shown and answered when that is not the conversation it was asked in. */
 export interface AnswerPlace {
   threadId: string;
   botId: string;
 }
+
+/** Conversations the person is in, where a card the bot asks stays: they are looking at it there. */
+const ASKED_WHERE_THE_PERSON_IS = new Set(['user', 'room', 'team', 'rehearsal']);
+/**
+ * Work that began where the person is watching stays there: a room, answered with everyone in it,
+ * and the rehearsal of a routine.
+ */
+const ANSWERED_WHERE_IT_BEGAN = new Set(['room', 'team', 'rehearsal']);
 
 /** Messages read back at a time while a search matches sealed text in the server. */
 const SEARCH_PAGE = 1000;
@@ -113,7 +122,14 @@ export function previewOf(markdown: string, files: readonly { name: string }[] =
 
 export class ThreadService {
   private mainLocks = new Map<string, Promise<void>>();
-  constructor(private ctx: Ctx) {}
+  /**
+   * `reach`: whether a person may talk to a bot; a card goes through a manager only for someone
+   * who can open it. Without it every person counts as reaching it.
+   */
+  constructor(
+    private ctx: Ctx,
+    private reach?: (botId: string, userId: string) => Promise<boolean>,
+  ) {}
 
   /** Told of every new message once it is saved; chat apps pass on the ones meant for them. */
   private listeners: ((m: Message) => void | Promise<void>)[] = [];
@@ -286,32 +302,103 @@ export class ThreadService {
     };
   }
 
-  /** The pinned message of a conversation, with the start of its text; null when it has none. */
   /**
-   * Where each card asked in an exchange between bots is shown. The person never opens those
-   * exchanges: a card in one is answered in the conversation the work began in, the one where the
-   * person (or their routine, ticket, room) asked the first bot. That is the sender of the chain's
-   * first request, the same however deep the card was asked. When it is gone, the person's main
-   * conversation with the bot that asked. Cards in other conversations are left out: they are
-   * answered where they are.
+   * Where each card is shown and answered, for the cards not answered where they were asked.
+   *
+   * A card asked in an exchange between bots is answered in the conversation the work began in
+   * (`exchangePlaces`): the person never opens those exchanges.
+   *
+   * A card that waits for a bot reporting to a manager is answered with the manager instead, in the
+   * person's main conversation with it: the person deals with the manager and the team works behind
+   * it, so the manager is the one who asks, in the sidebar and in the notification too. Two kinds
+   * stay where they are: a card the bot asks in a conversation the person is in (their own chat
+   * with it, a room), since they are looking at it there, and work that began in a room or a
+   * rehearsal, which is answered there. So does everything for someone who cannot reach the manager.
+   *
+   * Cards left out are answered where they are.
    */
   async answerPlaces(
     cards: { id: string; threadId: string; turnId: string | null }[],
   ): Promise<Map<string, AnswerPlace>> {
     const places = new Map<string, AnswerPlace>();
     if (!cards.length) return places;
-    const exchanges = await this.ctx.db
+    const threads = await this.ctx.db
       .select()
       .from(schema.threads)
+      .where(inArray(schema.threads.id, [...new Set(cards.map((c) => c.threadId))]));
+    const threadOf = new Map(threads.map((r) => [r.id, r]));
+    const found = await this.exchangePlaces(
+      cards,
+      new Map(threads.filter((r) => r.kind === 'bot').map((r) => [r.id, r])),
+    );
+    // Where the card waits for the person now, and who that person is.
+    const waits = new Map<string, { place: AnswerPlace; kind: string; userId: string | null }>();
+    for (const card of cards) {
+      const own = threadOf.get(card.threadId);
+      if (!own) continue;
+      const exchanged = found.get(card.id);
+      if (exchanged) {
+        places.set(card.id, exchanged.place);
+        waits.set(card.id, { place: exchanged.place, kind: exchanged.kind, userId: own.userId });
+      } else if (own.kind !== 'bot' && !ASKED_WHERE_THE_PERSON_IS.has(own.kind)) {
+        waits.set(card.id, {
+          place: { threadId: own.id, botId: own.botId },
+          kind: own.kind,
+          userId: own.userId,
+        });
+      }
+    }
+    const routed = [...waits.values()].filter((w) => w.userId && !ANSWERED_WHERE_IT_BEGAN.has(w.kind));
+    if (!routed.length) return places;
+    const managers = await this.managersOf([...new Set(routed.map((w) => w.place.botId))]);
+    for (const [cardId, w] of waits) {
+      const manager = managers.get(w.place.botId);
+      if (!manager || !w.userId || ANSWERED_WHERE_IT_BEGAN.has(w.kind)) continue;
+      if (this.reach && !(await this.reach(manager, w.userId).catch(() => false))) continue;
+      const main = await this.main(manager, w.userId).catch(() => null);
+      if (main) places.set(cardId, { threadId: main.id, botId: manager });
+    }
+    return places;
+  }
+
+  /** The active manager each of these bots reports to, by bot; bots with none are left out. */
+  private async managersOf(botIds: string[]): Promise<Map<string, string>> {
+    if (!botIds.length) return new Map();
+    const rows = await this.ctx.db
+      .select({ id: schema.bots.id, managerId: schema.bots.managerId })
+      .from(schema.bots)
+      .where(and(inArray(schema.bots.id, botIds), isNotNull(schema.bots.managerId)));
+    const managerIds = [...new Set(rows.map((r) => r.managerId!))];
+    if (!managerIds.length) return new Map();
+    const active = await this.ctx.db
+      .select({ id: schema.bots.id })
+      .from(schema.bots)
       .where(
         and(
-          inArray(schema.threads.id, [...new Set(cards.map((c) => c.threadId))]),
-          eq(schema.threads.kind, 'bot'),
+          inArray(schema.bots.id, managerIds),
+          eq(schema.bots.isManager, true),
+          isNull(schema.bots.archivedAt),
         ),
       );
-    if (!exchanges.length) return places;
-    const exchangeOf = new Map(exchanges.map((r) => [r.id, r]));
+    const live = new Set(active.map((r) => r.id));
+    return new Map(
+      rows.filter((r) => live.has(r.managerId!) && r.managerId !== r.id).map((r) => [r.id, r.managerId!]),
+    );
+  }
+
+  /**
+   * Where each card asked in an exchange between bots is shown, with the kind of that conversation:
+   * the conversation the work began in, the one where the person (or their routine, ticket, room)
+   * asked the first bot. That is the sender of the chain's first request, the same however deep the
+   * card was asked. When it is gone, the person's main conversation with the bot that asked.
+   */
+  private async exchangePlaces(
+    cards: { id: string; threadId: string; turnId: string | null }[],
+    exchangeOf: Map<string, typeof schema.threads.$inferSelect>,
+  ): Promise<Map<string, { place: AnswerPlace; kind: string }>> {
+    const places = new Map<string, { place: AnswerPlace; kind: string }>();
     const inExchange = cards.filter((c) => exchangeOf.has(c.threadId));
+    if (!inExchange.length) return places;
     // The card's turn ran for a request (or read the answer of one it made); every request of a
     // chain carries the chain's root.
     const turnIds = [...new Set(inExchange.map((c) => c.turnId).filter((id): id is string => !!id))];
@@ -358,13 +445,13 @@ export class ThreadService {
       const first = rootId ? firstOf.get(rootId) : undefined;
       const from = first ? fromOf.get(first.fromThreadId) : undefined;
       if (from && from.kind !== 'bot') {
-        places.set(card.id, { threadId: from.id, botId: from.botId });
+        places.set(card.id, { place: { threadId: from.id, botId: from.botId }, kind: from.kind });
         continue;
       }
       const asker = first?.fromBotId ?? exchange.peerBotId;
       if (!asker || !exchange.userId) continue;
       const main = await this.main(asker, exchange.userId).catch(() => null);
-      if (main) places.set(card.id, { threadId: main.id, botId: asker });
+      if (main) places.set(card.id, { place: { threadId: main.id, botId: asker }, kind: 'user' });
     }
     return places;
   }
@@ -388,6 +475,7 @@ export class ThreadService {
     return new Map(rows.map((r) => [String((r.props as { approvalId?: unknown }).approvalId), r.props]));
   }
 
+  /** The pinned message of a conversation, with the start of its text; null when it has none. */
   private async pinned(row: ThreadRow): Promise<Thread['pinned']> {
     if (!row.pinnedMessageId) return null;
     const [m] = await this.ctx.db
@@ -1095,7 +1183,7 @@ export class ThreadService {
       .innerJoin(schema.threads, eq(schema.threads.id, schema.approvals.threadId))
       .where(and(eq(schema.approvals.status, 'pending'), scope?.seen, scope?.answerable))
       .orderBy(asc(schema.approvals.createdAt));
-    // A card asked between bots waits with the bot the work began with, where it is answered.
+    // A card asked between bots, or for a bot reporting to a manager, waits where it is answered.
     const places = await this.answerPlaces(asked);
     const pending = asked.map((p) => ({ ...p, ...places.get(p.id) }));
     const pendingBy = new Map<string, number>();

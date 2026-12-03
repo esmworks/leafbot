@@ -1,8 +1,9 @@
-import type { Approval, Bot, NoticeEvent, Thread } from '@leafbot/shared';
+import type { Approval, Bot, BotSummary, NoticeEvent, Thread } from '@leafbot/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '../src/db';
 import { cardOfTeam, managerMayNotAnswer } from '../src/services/approvals';
+import { ThreadService } from '../src/services/threads';
 import { OWNER_ID } from '../src/users';
 import { testServer, waitFor, type TestServer } from './helpers';
 
@@ -388,5 +389,83 @@ describe('the cards that stay with the person', () => {
 
   it('keeps a command the setup bot runs as root on the person’s server', () => {
     expect(may({ toolName: 'server_change' })).toBe('cards.keep.server');
+  });
+});
+
+/** A card waiting for a bot that reports to a manager is asked by the manager. */
+describe('a team bot’s card shown with its manager', () => {
+  let t: TestServer;
+  beforeEach(async () => {
+    t = await testServer();
+  });
+  afterEach(() => t.dispose());
+
+  const call = (name: string, input: unknown) => `[araç:${name} ${JSON.stringify(input)}]`;
+  const ask = call('ask_user', { questions: [{ question: 'Hangi teklif?', options: ['A', 'B'] }] });
+  const main = async (botId: string) => (await t.api<Thread>('GET', `/api/bots/${botId}/main-thread`)).body;
+  const pending = () =>
+    waitFor(async () => (await t.api<Approval[]>('GET', '/api/approvals?status=pending')).body[0]);
+  const summary = async (botId: string) =>
+    (await t.api<BotSummary[]>('GET', '/api/summaries')).body.find((s) => s.botId === botId)!;
+  const team = async () => {
+    const manager = await t.bot({ name: 'Paşa', isManager: true });
+    const worker = await t.bot({ name: 'Teklif', managerId: manager.id });
+    return { manager, worker };
+  };
+  const notices = () => {
+    const seen: NoticeEvent[] = [];
+    t.services.ctx.bus.on('notice', (e: NoticeEvent) => {
+      if (e.kind === 'needsYou') seen.push(e);
+    });
+    return seen;
+  };
+
+  it('a card the manager asks for its team bot’s work waits with the manager, not the team bot', async () => {
+    const { manager, worker } = await team();
+    const home = await main(worker.id);
+    const told = notices();
+    // The team bot consults its manager, who asks the person.
+    await t.send(home.id, call('bot_send', { bot: 'Paşa', message: ask }));
+    const card = await pending();
+    const boss = await main(manager.id);
+    expect(card.botId).toBe(manager.id);
+    expect(card.answerIn).toMatchObject({ botId: manager.id, threadId: boss.id });
+    expect((await summary(manager.id)).waiting?.threadId).toBe(boss.id);
+    expect((await summary(worker.id)).waiting).toBeNull();
+    expect(told.at(-1)).toMatchObject({ botId: manager.id, threadId: boss.id });
+    await t.api('POST', `/api/approvals/${card.id}`, { decision: 'deny' });
+    await t.services.turns.idle();
+  });
+
+  it('a card from the team bot’s routine waits with the manager', async () => {
+    const { manager, worker } = await team();
+    const routine = await t.services.threads.routineThread(worker.id, 'Teklif takibi', null, OWNER_ID);
+    await t.send(routine.id, ask);
+    const card = await pending();
+    const boss = await main(manager.id);
+    expect(card.botId).toBe(worker.id);
+    expect(card.answerIn).toMatchObject({ botId: manager.id, threadId: boss.id });
+    expect((await summary(manager.id)).waiting?.threadId).toBe(boss.id);
+    expect((await summary(worker.id)).waiting).toBeNull();
+
+    // Someone who cannot open the manager answers it where it was asked.
+    const blind = new ThreadService(t.services.ctx, async () => false);
+    expect(await blind.answerPlaces([{ id: card.id, threadId: routine.id, turnId: null }])).toEqual(
+      new Map(),
+    );
+    await t.api('POST', `/api/approvals/${card.id}`, { decision: 'deny' });
+    await t.services.turns.idle();
+  });
+
+  it('a card the team bot asks in the person’s own chat with it stays there', async () => {
+    const { worker } = await team();
+    const home = await main(worker.id);
+    await t.send(home.id, ask);
+    const card = await pending();
+    expect(card.threadId).toBe(home.id);
+    expect(card.answerIn).toBeUndefined();
+    expect((await summary(worker.id)).waiting?.threadId).toBe(home.id);
+    await t.api('POST', `/api/approvals/${card.id}`, { decision: 'deny' });
+    await t.services.turns.idle();
   });
 });

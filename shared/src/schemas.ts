@@ -1141,9 +1141,11 @@ export const Approval = z.object({
    */
   answeredVia: Id.nullable().optional(),
   /**
-   * For a card asked in an exchange between bots, which the person does not open: the conversation
-   * it is shown and answered in (where the work began), and the props of the card's own line, as a
-   * card in that conversation would carry them. Missing for other cards and from older servers.
+   * For a card answered away from where it was asked: one asked in an exchange between bots, which
+   * the person does not open, or one waiting for a bot that reports to a manager. The conversation
+   * it is shown and answered in (where the work began, or the manager's), and the props of the
+   * card's own line, as a card in that conversation would carry them. Missing for other cards and
+   * from older servers.
    */
   answerIn: z
     .object({ threadId: Id, botId: Id, props: z.record(z.string(), z.unknown()) })
