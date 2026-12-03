@@ -60,6 +60,7 @@ const LOOK: Record<StarterId, { object: ObjectAvatar; color: string }> = {
   spend: { object: 'sprout', color: '#4d7c0f' },
   social: { object: 'chat', color: '#f43f5e' },
   seo: { object: 'controller', color: '#0891b2' },
+  apps: { object: 'square', color: '#7c3aed' },
 };
 
 /** The general bot first, then one bot per chosen kind of work, in the order they are offered. */

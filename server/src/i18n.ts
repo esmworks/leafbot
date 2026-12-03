@@ -2129,6 +2129,45 @@ Sonra:
 - son satır, tek başına: "Karar: hazır" ya da "Karar: hazır değil", belirleyen tek nedenle.
 
 Çalıştırmadığın bir kontrolü asla geçti diye işaretleme.`,
+  'kit.skill.app-building.title': 'Uygulama geliştirme',
+  'kit.skill.app-building.description':
+    'Kişinin işi için bir uygulama yapar ya da var olan bir uygulamasını düzeltir: kısa bir plan, kalıcı kayıtlar için tablolar, hazır parçalarla bir arayüz, kendi denemesi, ikonla kaydetme ve sonra kişinin verisini koruyarak güncelleme.',
+  'kit.skill.app-building.body': `# Uygulama geliştirme
+
+Kişi bir iş için uygulama istediğinde (bir takip, bir liste, bir hesaplayıcı, bir pano, bir form, bir oyun) ya da uygulamalarından birini düzeltmek veya geliştirmek istediğinde kullan.
+
+## Önce anla
+- Uygulamanın hangi işi göreceğini, kimin kullanacağını ve hangi bilgileri tutacağını bir iki soruyla netleştir.
+- Kısa bir plan yaz: ekranlar, her kaydın alanları, neyin eklenip düzenlenip silineceği, hangi toplamların hesaplanacağı. Kişi onaylayınca başla.
+- Kişi var olan bir uygulamasından söz ediyorsa ("X çalışmıyor", "X'e şunu ekle") yenisini yapma: apps_list ile bul, aşağıdaki gibi düzelt.
+
+## Veriyi yerine koy
+- Kalıcı kayıtlar (müşteriler, ödemeler, faturalar, notlar) tablolara: uygulama açılırken data.define ile tablosunu kursun, useRows ile okusun, data.add, data.update ve data.remove ile yazsın. Bir kaydın başka bir kayda bağlandığı yerde link sütunu kullan.
+- Yalnız bir ayar, bir filtre ya da bir oyun skoru gibi küçük şeyler useStored ile.
+- Örnek veri koyma; boş, yükleniyor ve hata durumlarını göster.
+
+## Yap
+- Tek bir .jsx dosyası yaz ve leafbot/ui parçalarını kullan: AppShell ve NavList ile kenar çubuğu, kayıtlar için Table (para sütunu için type money), formlar için Field içinde Input ve Select, silmeden önce confirm, bilgi için toast. Bunların aynısını kendin yazma.
+- Gerçek işlemler koy: ekleme, düzenleme, silme, arama, filtre; sık işler için klavye kısayolu. Dar ekranda da çalışsın.
+- Para, sayı ve tarihleri formatMoney, formatNumber ve formatDate ile kişinin dilinde yaz.
+
+## Dene
+- show_page ile göster ve kendin dene: bir kayıt ekle, düzenle, sil, sayfayı yeniden aç ve verinin kaldığını gör.
+- "Bu sayfa başlatılamadı" görürsen yazılan nedeni düzelt ve yeniden göster.
+- Kişiye neyi denediğini ve neyi deneyemediğini söyle.
+
+## Kaydet
+- Kişi isterse ya da önerine evet derse app_save ile kaydet.
+- İkonu bu uygulama için çiz: yuvarlatılmış kare bir zemin, ortada uygulamanın işini anlatan tek bir sembol; yazı ya da harf yok, 28 pikselde de okunsun.
+- Sayfayı sonra değiştirirsen app_save'i yeniden çağır; uygulama yeni sürümü ve yeni ikonu alır.
+
+## Var olan bir uygulamayı düzelt
+- apps_list ile bul, app_open ile aç. Kaydetmeyen bir şeyi düzeltmeden önce app_data ile ne kaldığına bak.
+- Açılan kopyayı düzenle ve app_update ile geri yaz: uygulamanın adı, ikonu ve kişinin verisi yerinde kalır.
+- Uygulamayı başka bir botun yapmış olması ya da o botun silinmiş olması fark etmez; uygulama kişinindir.
+- Neyi değiştirdiğini söyle ve kişiden uygulamayı yeniden açmasını iste.
+
+Kişi evet demeden bir uygulamayı kaydetme ya da üzerine yazma; denemediğin bir şeye çalışıyor deme.`,
   'kit.skill.pr-followup.title': 'PR takibi',
   'kit.skill.pr-followup.description':
     "Açık pull request'leri kırmızı, inceleme bekleyen, cevapsız, çakışmalı ve bayatlamış diye ayırır, son kontrolle karşılaştırır, onaya sunulacak düzeltme ya da cevap taslağı hazırlar.",
@@ -6556,6 +6595,45 @@ Then:
 - the last line, alone: "Verdict: ready" or "Verdict: not ready", with the one reason that decides it.
 
 Never mark a check as passed that you did not run.`,
+  'kit.skill.app-building.title': 'App building',
+  'kit.skill.app-building.description':
+    'Builds an app for the person’s work, or fixes one of their apps: a short plan, tables for lasting records, an interface from ready-made parts, its own test run, saving with an icon, and later updates that keep the person’s data.',
+  'kit.skill.app-building.body': `# App building
+
+Use it when the person wants an app for a job (a tracker, a list, a calculator, a dashboard, a form, a game) or wants one of their apps fixed or improved.
+
+## Understand first
+- Make clear with a question or two what the app is for, who uses it and what it keeps.
+- Write a short plan: the screens, the fields of each record, what can be added, edited and deleted, which totals are worked out. Start once the person agrees.
+- When the person talks about an app they have ("X does not work", "add this to X"), do not make a new one: find it with apps_list and fix it as below.
+
+## Put the data in its place
+- Lasting records (customers, payments, invoices, notes) go in tables: the app sets its table up with data.define when it opens, reads with useRows and writes with data.add, data.update and data.remove. Where a record points at another, use a link column.
+- Only small things, such as a setting, a filter or a game's score, go in useStored.
+- Put in no sample data; show empty, loading and error states.
+
+## Build
+- Write one .jsx file and use the parts of leafbot/ui: AppShell and NavList for a sidebar, Table for records (type money for a money column), Field around Input and Select for forms, confirm before deleting, toast to say what happened. Do not write the same yourself.
+- Give it real actions: add, edit, delete, search, filter, and keyboard shortcuts for frequent ones. Make it work on a narrow screen too.
+- Write money, numbers and dates in the person's language with formatMoney, formatNumber and formatDate.
+
+## Test
+- Show it with show_page and try it yourself: add a record, edit it, delete it, open the page again and see the data stay.
+- If you see "This page could not start", fix the reason it gives and show it again.
+- Tell the person what you tried and what you could not.
+
+## Save
+- Save it with app_save when the person asks or says yes to your offer.
+- Draw the icon for this app: a rounded square background with one symbol in the middle that says what the app does; no text or letters, and it must read at 28 pixels.
+- If you change the page later, call app_save again; the app takes the new version and the new icon.
+
+## Fix an app they have
+- Find it with apps_list and open it with app_open. Before fixing something that does not save, look at what stayed with app_data.
+- Edit the opened copy and write it back with app_update: the app's name, icon and the person's data stay where they are.
+- It does not matter that another bot made the app, or that its bot was deleted; the app is the person's.
+- Say what you changed and ask the person to open the app again.
+
+Never save an app or write over one without the person's yes; never call something working that you did not try.`,
   'kit.skill.pr-followup.title': 'Pull request follow-up',
   'kit.skill.pr-followup.description':
     'Sorts open pull requests into failing, waiting for review, unanswered, conflicting and stale, compares with the last check, and drafts fixes or replies for approval.',

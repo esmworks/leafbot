@@ -42,6 +42,7 @@ export const STARTER_IDS = [
   'spend',
   'social',
   'seo',
+  'apps',
 ] as const;
 export type StarterId = (typeof STARTER_IDS)[number];
 export const StarterIdSchema = z.enum(STARTER_IDS);
@@ -93,6 +94,7 @@ export const STARTER_SKILLS = [
   'site-audit',
   'life-admin',
   'getting-to-know',
+  'app-building',
 ] as const;
 export type StarterSkill = (typeof STARTER_SKILLS)[number];
 
@@ -250,6 +252,7 @@ export const STARTER_KITS: Record<StarterId, StarterKit> = {
     routines: [],
     apps: ['semrush', 'webflow', 'wordpress-com'],
   },
+  apps: { skills: ['app-building', 'spreadsheet-work'], routines: [], apps: [] },
 };
 
 /**
@@ -269,7 +272,7 @@ export const STARTER_SKILL_GROUPS = {
   team: ['work-routing', 'team-checkup', 'bot-design', 'skill-writing'],
   research: ['sourced-brief', 'fact-check', 'competitor-watch', 'site-audit'],
   writing: ['voice-edit', 'reply-draft', 'content-brief', 'post-ideas'],
-  data: ['spreadsheet-work', 'document-summary', 'data-check'],
+  data: ['spreadsheet-work', 'document-summary', 'data-check', 'app-building'],
   planning: [
     'daily-brief',
     'follow-up-list',
@@ -293,6 +296,7 @@ export const STARTER_GROUPS = {
   team: ['chief', 'designer'],
   everyday: ['general', 'planning', 'web', 'money', 'travel', 'home'],
   work: [
+    'apps',
     'research',
     'writing',
     'documents',
