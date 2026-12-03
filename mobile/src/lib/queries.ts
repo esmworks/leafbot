@@ -175,6 +175,11 @@ export const usePageApps = () => {
   const api = useApi();
   return useQuery({ queryKey: ['page-apps', useOrigin()], queryFn: api.pageApps });
 };
+/** The apps the person put in the archive, to bring back or delete for good. */
+export const useArchivedPageApps = () => {
+  const api = useApi();
+  return useQuery({ queryKey: ['page-apps', useOrigin(), 'archived'], queryFn: api.archivedPageApps });
+};
 /** One saved app, and whether its page still opens for the person. */
 export const usePageApp = (id: string) => {
   const api = useApi();
