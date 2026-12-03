@@ -1,5 +1,6 @@
 import { INTL_LOCALE, type PageApp } from '@leafbot/shared';
 import Feather from '@expo/vector-icons/Feather';
+import { Image } from 'expo-image';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
@@ -17,6 +18,7 @@ import { LiveFrame } from '@/components/message/Frames';
 import { askText, toast, toastError } from '@/components/overlay';
 import { back, Empty, IconButton, Loading, Page, Sheet, type SheetItem } from '@/components/page';
 import { locale, t } from '@/i18n';
+import { appIconUri } from '@/lib/appIcon';
 import { nav } from '@/lib/nav';
 import { usePageBridge } from '@/lib/pageBridge';
 import { useBots, usePageApp, usePageApps } from '@/lib/queries';
@@ -32,15 +34,42 @@ import { useColors, useIsDark } from '@/lib/theme';
 /** More apps than this, and the list gets a search field. */
 const SEARCH_FROM = 8;
 
-/** A square with the app's first letter, in its bot's colour. */
-function AppMark({ name, color, size }: { name: string; color?: string; size: number }) {
+/**
+ * The icon the bot drew for the app, shown only as an image so nothing in its markup runs; an app
+ * saved without one, from an older server, or with an icon the phone could not draw, gets a square
+ * with its first letter in its bot's colour.
+ */
+function AppMark({
+  name,
+  icon,
+  color,
+  size,
+}: {
+  name: string;
+  icon?: string | null;
+  color?: string;
+  size: number;
+}) {
   const c = useColors();
+  const radius = size * 0.26;
+  // The icon that would not draw, so a new one the bot draws later is tried again.
+  const [failed, setFailed] = useState<string | null>(null);
+  if (icon && icon !== failed)
+    return (
+      <Image
+        source={{ uri: appIconUri(icon) }}
+        style={{ width: size, height: size, borderRadius: radius }}
+        contentFit="contain"
+        accessible={false}
+        onError={() => setFailed(icon)}
+      />
+    );
   const letter = [...name.trim()][0]?.toLocaleUpperCase(INTL_LOCALE[locale]) ?? '?';
   return (
     <View
       style={[
         styles.mark,
-        { width: size, height: size, borderRadius: size * 0.26, backgroundColor: color ?? c.brand },
+        { width: size, height: size, borderRadius: radius, backgroundColor: color ?? c.brand },
       ]}
     >
       <Text style={[styles.markLetter, { fontSize: size * 0.42 }]}>{letter}</Text>
@@ -70,12 +99,13 @@ function useAppMenu() {
       toast(t('pageApp.removed', { name: app.name }), {
         action: {
           label: t('pageApp.undo'),
-          // Saved again from the same page.
+          // Saved again from the same page, with the icon it had.
           onPress: () =>
             void api
               .savePageApp(app.botId, {
                 path: app.path,
                 name: app.name,
+                ...(app.icon && { icon: app.icon }),
                 ...(app.threadId && { threadId: app.threadId }),
               })
               .then(refresh, toastError),
@@ -203,7 +233,7 @@ export function PageAppsView() {
                       pressed && { backgroundColor: c.accent },
                     ]}
                   >
-                    <AppMark name={app.name} color={bot?.color} size={60} />
+                    <AppMark name={app.name} icon={app.icon} color={bot?.color} size={60} />
                     <Text style={[styles.cellName, { color: c.foreground }]} numberOfLines={2}>
                       {app.name}
                     </Text>

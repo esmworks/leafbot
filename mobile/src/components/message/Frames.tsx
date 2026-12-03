@@ -234,6 +234,7 @@ export function BotPage({
   name,
   title,
   height,
+  icon,
   threadId,
 }: {
   botId: string;
@@ -242,6 +243,8 @@ export function BotPage({
   title: string;
   /** The height the bot asked for, for a page laid out to the window (a map, a canvas). */
   height?: number;
+  /** The icon the bot drew for the page, which it keeps when the person saves it as an app. */
+  icon?: string;
   /** The conversation it is shown in, where a message the page writes to its bot goes. */
   threadId?: string;
 }) {
@@ -273,7 +276,7 @@ export function BotPage({
         hosted
         onRequest={onRequest}
       />
-      <SaveAsApp botId={botId} path={path} name={title || name} threadId={threadId} />
+      <SaveAsApp botId={botId} path={path} name={title || name} icon={icon} threadId={threadId} />
     </View>
   );
 }
@@ -283,11 +286,13 @@ function SaveAsApp({
   botId,
   path,
   name,
+  icon,
   threadId,
 }: {
   botId: string;
   path: string;
   name: string;
+  icon?: string;
   threadId?: string;
 }) {
   const api = useApi();
@@ -298,7 +303,12 @@ function SaveAsApp({
   const save = useMutation({
     // The name an app takes is at most 120 characters; the page's title may be longer.
     mutationFn: () =>
-      api.savePageApp(botId, { path, name: name.slice(0, 120), ...(threadId && { threadId }) }),
+      api.savePageApp(botId, {
+        path,
+        name: name.slice(0, 120),
+        ...(icon && { icon }),
+        ...(threadId && { threadId }),
+      }),
     onSuccess: (app) => {
       void qc.invalidateQueries({ queryKey: ['page-app-of'] });
       void qc.invalidateQueries({ queryKey: ['page-apps'] });
