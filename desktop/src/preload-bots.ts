@@ -99,10 +99,12 @@ const local = {
 
 /**
  * Colour palettes other programs put in the app's `themes` folder, checked by the app; `onChange`
- * follows each change of the folder.
+ * follows each change of the folder. `report` gives the app the look this page shows.
  */
 const themes = {
   list: (): Promise<unknown> => ipcRenderer.invoke('leafbot:themes-list'),
+  /** Tells the app how this window looks, for its other windows to look the same. */
+  report: (look: unknown): Promise<void> => ipcRenderer.invoke('leafbot:look-report', look),
   onChange: (fn: (palettes: unknown) => void): (() => void) => {
     const listener = (_e: unknown, palettes: unknown) => fn(palettes);
     ipcRenderer.on('leafbot:themes-changed', listener);

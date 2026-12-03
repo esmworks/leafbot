@@ -82,12 +82,31 @@ interface DesktopBridge {
   local?: DesktopLocal;
   /** On the page of the account's servers only: colour palettes from the app's `themes` folder. Missing in older shells. */
   themes?: DesktopThemes;
+  /** In the quick window and saved apps' windows only: the main window's look. Missing in older shells. */
+  look?: DesktopLook;
 }
 
-/** The desktop app's `themes` folder: its palettes (already checked there), and each change of the folder. */
+/**
+ * The desktop app's `themes` folder: its palettes (already checked there), and each change of the
+ * folder. `report` tells the app how the main window looks; missing in older shells.
+ */
 export interface DesktopThemes {
   list(): Promise<unknown>;
   onChange(fn: (palettes: unknown) => void): () => void;
+  report?(look: DesktopLookValue): Promise<void>;
+}
+
+/** How the main window looks, as the desktop app hands it to its other windows. */
+export interface DesktopLookValue {
+  dark: boolean;
+  tone: string | null;
+  vars: Record<string, string>;
+}
+
+/** In the quick window and saved apps' windows: the main window's look, and each change of it. */
+export interface DesktopLook {
+  get(): Promise<unknown>;
+  onChange(fn: (look: unknown) => void): () => void;
 }
 
 /**
