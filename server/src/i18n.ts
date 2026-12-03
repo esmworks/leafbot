@@ -3747,7 +3747,7 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'personComputer.leafBotFront':
     "Klavye şu an Leaf Bot penceresinde ya da bir tarayıcıda açık Leaf Bot sayfasında: bu tuş ya da yazı Leaf Bot'a giderdi, o yüzden gönderilmedi ve kişiye sorulmadı. Önce yazacağın pencereye ya da uygulamanın Dock'taki simgesine tıkla, sonra yeniden dene.",
   'personComputer.ownWindow':
-    "Gönderilmedi: bu adım Leaf Bot'un kendi penceresine (sohbeti, kartları, üstteki şeridi ya da menüsü) ya da bir tarayıcıda açık Leaf Bot sayfasına giderdi. Botlar Leaf Bot'a dokunamaz; orada kartları kişi yanıtlar. Çalışacağın uygulamanın penceresine ya da Dock'taki simgesine tıkla; tarayıcıda başka bir sekmeye geç; Leaf Bot o pencerenin önündeyse kişiden onu kenara çekmesini iste.",
+    "Gönderilmedi: bu adım Leaf Bot'un kendi penceresine (sohbeti, kartları, üstteki şeridi ya da menüsü) ya da bir tarayıcıda açık Leaf Bot sayfasına giderdi. Botlar Leaf Bot'a dokunamaz; orada kartları kişi yanıtlar. Çalışacağın uygulamanın penceresine ya da Dock'taki simgesine tıkla; Leaf Bot o pencerenin önündeyse ya da tarayıcıda açıksa kişiden onu kenara çekmesini ya da sekmeyi değiştirmesini iste.",
   'personComputer.busy': 'Bilgisayarı şu an başka bir bot kullanıyor; biraz sonra yeniden dene.',
   'personComputer.blocked':
     'Windows bu adımı öndeki pencereye iletmedi: o pencere yönetici olarak çalışıyor ya da ekranda oturum açma veya kullanıcı hesabı denetimi (UAC) var. Bunu kişinin kendisinin yapmasını iste.',
@@ -8219,7 +8219,7 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'personComputer.leafBotFront':
     "The keyboard is in the Leaf Bot window, or Leaf Bot's page in a browser, right now: this key or text would have gone into Leaf Bot, so it was not sent and the person was not asked. First click the window you want to type in, or the app's icon in the Dock, then try again.",
   'personComputer.ownWindow':
-    "Not sent: this step would have reached one of Leaf Bot's own windows (its chat, its cards, the strip at the top or its menu) or Leaf Bot's page open in a browser. Bots may not touch Leaf Bot; the person answers its cards there. Click the window of the app you are working in, or its icon in the Dock; in a browser, switch to another tab; if Leaf Bot covers that window, ask the person to move it aside.",
+    "Not sent: this step would have reached one of Leaf Bot's own windows (its chat, its cards, the strip at the top or its menu) or Leaf Bot's page open in a browser. Bots may not touch Leaf Bot; the person answers its cards there. Click the window of the app you are working in, or its icon in the Dock; if Leaf Bot covers that window or is open in the browser, ask the person to move it aside or switch tabs.",
   'personComputer.busy': 'Another bot is using the computer right now; try again a little later.',
   'personComputer.blocked':
     'Windows did not pass this step to the window in front: it runs as administrator, or a sign-in or User Account Control screen is showing. Ask the person to do this themselves.',
