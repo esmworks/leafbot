@@ -1,0 +1,4 @@
+[toolchain]
+# The opencode-rune crates need Cargo 1.99 (a member sets `default-features = false` on a workspace dependency).
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]

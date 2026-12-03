@@ -1,0 +1,545 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ServerMsg": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "minApp": {
+              "type": "string"
+            },
+            "serverVersion": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "hello"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "minApp",
+            "serverVersion"
+          ],
+          "description": "The first message after `subscribe`: the server's current `rev`. The changes after `since` follow,\nthen the live stream. A client drops its live turn when it gets `hello`, since a snapshot follows."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "message": {
+              "$ref": "#/$defs/ChatMessage"
+            },
+            "type": {
+              "type": "string",
+              "const": "message"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "message"
+          ],
+          "description": "A saved message, new or changed."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "chat": {
+              "type": "string"
+            },
+            "turn": {
+              "type": "string"
+            },
+            "bot": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "turn.started"
+            }
+          },
+          "required": [
+            "type",
+            "chat",
+            "turn",
+            "bot"
+          ],
+          "description": "A turn started; carries no `rev`."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "chat": {
+              "type": "string"
+            },
+            "turn": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "delta"
+            }
+          },
+          "required": [
+            "type",
+            "chat",
+            "turn",
+            "text"
+          ],
+          "description": "Text added to the turn; carries no `rev`."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "chat": {
+              "type": "string"
+            },
+            "turn": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/$defs/ToolStatus"
+            },
+            "type": {
+              "type": "string",
+              "const": "tool"
+            }
+          },
+          "required": [
+            "type",
+            "chat",
+            "turn",
+            "id",
+            "name",
+            "status"
+          ],
+          "description": "A tool call of the turn started or ended; carries no `rev`."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "chat": {
+              "type": "string"
+            },
+            "turn": {
+              "type": "string"
+            },
+            "bot": {
+              "type": "string"
+            },
+            "parts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Part"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "turn.snapshot"
+            }
+          },
+          "required": [
+            "type",
+            "chat",
+            "turn",
+            "bot",
+            "parts"
+          ],
+          "description": "To a client that connects while a turn runs: the parts written so far, in order."
+        }
+      ],
+      "description": "From the server to a client, over the WebSocket."
+    },
+    "ChatMessage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chat": {
+          "type": "string"
+        },
+        "author": {
+          "$ref": "#/$defs/Author"
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "description": "Text and tool calls in the order they were written. A person's message has one text part."
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Unix milliseconds."
+        },
+        "turn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The turn that wrote a bot message; none for a person's message.",
+          "default": null
+        },
+        "clientNonce": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The id the sending client gave a person's message, so it can match its own pending copy.",
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/MessageStatus"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why a turn failed, in words for a person."
+        }
+      },
+      "required": [
+        "id",
+        "chat",
+        "author",
+        "parts",
+        "createdAt",
+        "status"
+      ],
+      "description": "A message of a chat, as saved."
+    },
+    "Author": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "person"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "name"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "bot"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "name"
+          ]
+        }
+      ],
+      "description": "Who wrote a message."
+    },
+    "Part": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "text"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/$defs/ToolStatus"
+            },
+            "kind": {
+              "type": "string",
+              "const": "tool"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "name",
+            "status"
+          ]
+        }
+      ],
+      "description": "A part of a message or of a running turn."
+    },
+    "ToolStatus": {
+      "type": "string",
+      "enum": [
+        "running",
+        "completed",
+        "failed"
+      ]
+    },
+    "MessageStatus": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "done",
+            "failed"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "stopped",
+          "description": "A person stopped the turn."
+        },
+        {
+          "type": "string",
+          "const": "interrupted",
+          "description": "The server stopped while the turn ran. The client offers \"Continue\"; the server never restarts the\nturn by itself, because a half-run command may have had side effects."
+        }
+      ],
+      "description": "How the turn that wrote a message ended. A person's message is always `done`."
+    },
+    "ClientMsg": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "since": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0,
+              "default": null
+            },
+            "type": {
+              "type": "string",
+              "const": "subscribe"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "The first message after connecting. `since` is the last `rev` the client saw; none on first connect."
+        }
+      ],
+      "description": "From a client to the server, over the WebSocket."
+    },
+    "ServerState": {
+      "type": "object",
+      "properties": {
+        "me": {
+          "$ref": "#/$defs/Person"
+        },
+        "bots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Bot"
+          }
+        },
+        "chats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Chat"
+          }
+        },
+        "serverVersion": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "me",
+        "bots",
+        "chats",
+        "serverVersion"
+      ],
+      "description": "`GET /api/state`: what a client needs to draw its first screen. Not called `State`, which SwiftUI uses."
+    },
+    "Person": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "Bot": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "Chat": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "runningTurn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The turn running now, if any.",
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "bot"
+      ]
+    },
+    "SendMessage": {
+      "type": "object",
+      "properties": {
+        "clientNonce": {
+          "type": "string",
+          "description": "Chosen by the client; the same nonce in the same chat is handled once, also across restarts."
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "clientNonce",
+        "text"
+      ],
+      "description": "`POST /api/chats/{chat}/messages`."
+    },
+    "Sent": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "$ref": "#/$defs/ChatMessage"
+        },
+        "rev": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "created": {
+          "type": "boolean",
+          "description": "False when the nonce was seen before and nothing new was done."
+        }
+      },
+      "required": [
+        "message",
+        "rev",
+        "created"
+      ],
+      "description": "Answer to `SendMessage`."
+    },
+    "ApiError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "description": "The body of every failed `/api` request."
+    },
+    "ErrorCode": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "bad_request",
+            "internal"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "busy",
+          "description": "The chat already runs a turn and this request needs it idle."
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,120 @@
+import Foundation
+
+/// Where the server is and the key to reach it. The key goes in `Authorization: Bearer`, never in a URL.
+public struct Endpoint: Sendable, Equatable {
+    public var base: URL
+    public var key: String
+
+    public init(base: URL, key: String) {
+        self.base = base
+        self.key = key
+    }
+}
+
+public struct ServerError: Error, LocalizedError, Sendable {
+    public var message: String
+    public var errorDescription: String? { message }
+}
+
+/// HTTP commands.
+public struct Api: Sendable {
+    public let endpoint: Endpoint
+
+    public init(endpoint: Endpoint) {
+        self.endpoint = endpoint
+    }
+
+    public func state() async throws -> ServerState {
+        try await call("GET", "/api/state", body: Optional<SendMessage>.none)
+    }
+
+    public func send(chat: String, nonce: String, text: String) async throws -> Sent {
+        try await call("POST", "/api/chats/\(chat)/messages", body: SendMessage(clientNonce: nonce, text: text))
+    }
+
+    public func stop(chat: String) async throws {
+        _ = try await raw("POST", "/api/chats/\(chat)/stop", body: nil)
+    }
+
+    public func continueTurn(chat: String) async throws {
+        _ = try await raw("POST", "/api/chats/\(chat)/continue", body: nil)
+    }
+
+    func call<B: Encodable, T: Decodable>(_ method: String, _ path: String, body: B?) async throws -> T {
+        let data = try await raw(method, path, body: try body.map { try JSONEncoder().encode($0) })
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    func raw(_ method: String, _ path: String, body: Data?) async throws -> Data {
+        var req = URLRequest(url: endpoint.base.appending(path: path))
+        req.httpMethod = method
+        req.setValue("Bearer \(endpoint.key)", forHTTPHeaderField: "Authorization")
+        if let body {
+            req.httpBody = body
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let message = (try? JSONDecoder().decode(ApiError.self, from: data))?.message ?? "The server answered \(status)."
+            throw ServerError(message: message)
+        }
+        return data
+    }
+}
+
+/// Keeps one WebSocket open, subscribing with `since` = the store's last rev, and reconnects when it drops.
+@MainActor
+public final class Connection {
+    let endpoint: Endpoint
+    let store: ChatStore
+    var task: Task<Void, Never>?
+
+    public init(endpoint: Endpoint, store: ChatStore) {
+        self.endpoint = endpoint
+        self.store = store
+    }
+
+    public func start() {
+        guard task == nil else { return }
+        task = Task { await run() }
+    }
+
+    public func stop() {
+        task?.cancel()
+        task = nil
+    }
+
+    func run() async {
+        var wait = 0.5
+        while !Task.isCancelled {
+            var components = URLComponents(url: endpoint.base.appending(path: "/api/ws"), resolvingAgainstBaseURL: false)!
+            components.scheme = endpoint.base.scheme == "https" ? "wss" : "ws"
+            var req = URLRequest(url: components.url!)
+            req.setValue("Bearer \(endpoint.key)", forHTTPHeaderField: "Authorization")
+            let ws = URLSession.shared.webSocketTask(with: req)
+            ws.resume()
+            do {
+                let sub = ClientMsg.subscribe(ClientMsgSubscribe(since: store.lastRev))
+                try await ws.send(.string(String(decoding: try JSONEncoder().encode(sub), as: UTF8.self)))
+                while true {
+                    let message = try await ws.receive()
+                    store.connected = true
+                    store.problem = nil
+                    wait = 0.5
+                    switch message {
+                    case .string(let s): store.apply(json: Data(s.utf8))
+                    case .data(let d): store.apply(json: d)
+                    @unknown default: break
+                    }
+                }
+            } catch {
+                store.connected = false
+                store.problem = error.localizedDescription
+                ws.cancel(with: .goingAway, reason: nil)
+            }
+            try? await Task.sleep(for: .seconds(wait))
+            wait = min(wait * 2, 10)
+        }
+    }
+}

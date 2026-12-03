@@ -1,0 +1,154 @@
+//! The desktop app's link to a server.
+//!
+//! [`Api`] sends commands over HTTP. [`connect`] keeps one WebSocket open, reconnecting with the last seen
+//! `rev`, and hands every event to the caller. [`ChatStore`] applies those events in the same way the iPhone
+//! app does, so both clients show the same chat.
+
+pub mod store;
+
+pub use store::ChatStore;
+
+use futures_util::{SinkExt, StreamExt};
+use protocol::{ClientMsg, ServerMsg};
+use std::time::Duration;
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest};
+
+/// Where the server is and the key to reach it.
+#[derive(Debug, Clone)]
+pub struct Endpoint {
+    /// `http://127.0.0.1:7420`, without a trailing slash.
+    pub base: String,
+    pub key: String,
+}
+
+#[derive(Clone)]
+pub struct Api {
+    endpoint: Endpoint,
+    http: reqwest::Client,
+}
+
+impl Api {
+    pub fn new(endpoint: Endpoint) -> Self {
+        Api { endpoint, http: reqwest::Client::new() }
+    }
+
+    pub async fn state(&self) -> anyhow::Result<protocol::ServerState> {
+        self.call(self.http.get(self.url("/api/state"))).await
+    }
+
+    /// Sends a person's message with a fresh nonce; a retry with the same nonce is handled once.
+    pub async fn send(&self, chat: &str, client_nonce: &str, text: &str) -> anyhow::Result<protocol::Sent> {
+        let body = protocol::SendMessage { client_nonce: client_nonce.into(), text: text.into() };
+        self.call(self.http.post(self.url(&format!("/api/chats/{chat}/messages"))).json(&body)).await
+    }
+
+    pub async fn stop(&self, chat: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.post(self.url(&format!("/api/chats/{chat}/stop")))).await
+    }
+
+    pub async fn continue_turn(&self, chat: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.post(self.url(&format!("/api/chats/{chat}/continue")))).await
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.endpoint.base)
+    }
+
+    async fn call<T: serde::de::DeserializeOwned>(&self, req: reqwest::RequestBuilder) -> anyhow::Result<T> {
+        let res = self.checked(req).await?;
+        Ok(res.json().await?)
+    }
+
+    async fn call_empty(&self, req: reqwest::RequestBuilder) -> anyhow::Result<()> {
+        self.checked(req).await.map(|_| ())
+    }
+
+    async fn checked(&self, req: reqwest::RequestBuilder) -> anyhow::Result<reqwest::Response> {
+        let res = req.bearer_auth(&self.endpoint.key).send().await?;
+        if res.status().is_success() {
+            return Ok(res);
+        }
+        let status = res.status();
+        match res.json::<protocol::ApiError>().await {
+            Ok(e) => anyhow::bail!("{} ({status})", e.message),
+            Err(_) => anyhow::bail!("the server answered {status}"),
+        }
+    }
+}
+
+/// What the live feed reports to the app.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Update {
+    Connected,
+    Event(ServerMsg),
+    /// The connection dropped; the feed tries again by itself.
+    Disconnected(String),
+}
+
+/// Keeps a WebSocket open and sends every event to the returned channel. `since` starts as the last `rev`
+/// the app has; the feed then follows the `rev`s it sees, so a reconnect brings only what was missed.
+/// Dropping the receiver ends the feed.
+pub fn connect(endpoint: Endpoint, since: Option<u64>) -> mpsc::UnboundedReceiver<Update> {
+    let (tx, rx) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let mut since = since;
+        let mut wait = Duration::from_millis(500);
+        loop {
+            let result = run_once(&endpoint, &mut since, &tx, &mut wait).await;
+            if tx.send(Update::Disconnected(format!("{result:#}"))).is_err() {
+                return;
+            }
+            if tx.is_closed() {
+                return;
+            }
+            tokio::time::sleep(wait).await;
+            wait = (wait * 2).min(Duration::from_secs(10));
+        }
+    });
+    rx
+}
+
+/// One connection, until it drops; always ends with why. A connection that opened resets `wait`, so a server
+/// restart after a long healthy spell is retried at once rather than after the longest wait.
+async fn run_once(
+    endpoint: &Endpoint,
+    since: &mut Option<u64>,
+    tx: &mpsc::UnboundedSender<Update>,
+    wait: &mut Duration,
+) -> anyhow::Error {
+    match connection(endpoint, since, tx, wait).await {
+        Ok(()) => anyhow::anyhow!("the server closed the connection"),
+        Err(e) => e,
+    }
+}
+
+async fn connection(
+    endpoint: &Endpoint,
+    since: &mut Option<u64>,
+    tx: &mpsc::UnboundedSender<Update>,
+    wait: &mut Duration,
+) -> anyhow::Result<()> {
+    let ws_url = endpoint.base.replacen("http", "ws", 1) + protocol::WS_PATH;
+    let mut req = ws_url.into_client_request()?;
+    req.headers_mut().insert("Authorization", format!("Bearer {}", endpoint.key).parse()?);
+    let (mut ws, _) = tokio_tungstenite::connect_async(req).await?;
+    let sub = serde_json::to_string(&ClientMsg::Subscribe { since: *since })?;
+    ws.send(tungstenite::Message::Text(sub.into())).await?;
+    tx.send(Update::Connected)?;
+    *wait = Duration::from_millis(500);
+    while let Some(msg) = ws.next().await {
+        let tungstenite::Message::Text(text) = msg? else { continue };
+        let event: ServerMsg = serde_json::from_str(text.as_str())?;
+        if let ServerMsg::Message { rev, .. } = &event {
+            *since = Some(since.map_or(*rev, |s| s.max(*rev)));
+        }
+        tx.send(Update::Event(event))?;
+    }
+    Ok(())
+}
+
+/// A new nonce for a message.
+pub fn nonce() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
