@@ -2112,7 +2112,7 @@ export class TurnManager {
         shell === 'host' &&
         ask.toolName === 'Bash' &&
         typeof ask.input.command === 'string' &&
-        !!hostSecretOf(ask.input.command, ownFolders, botFolders);
+        !!hostSecretOf(ask.input.command, ownFolders, botFolders, { port: this.ctx.config.port });
       // The person's own Mac: the first look or touch in a turn asks at every level, with no "always
       // allow", since a bot sees whatever is on their screen and acts with their rights. Once they
       // said yes, looking, moving and plain typing go on in this piece of work without another

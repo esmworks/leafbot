@@ -34,8 +34,8 @@ export { helperDriver };
  * password field, which stays the person's. `focusLost`: a key or text the person approved on a card
  * was not sent, since the keyboard could not be given back to where it was when they were asked
  * (Leaf Bot itself, or a search such as Spotlight that closed). `ownWindow`: the step would have
- * reached one of Leaf Bot's own windows (its chat, its cards, the strip at the top, its menu), where a
- * bot could answer a card or speak for the person, so nothing was sent. For writing down what the person does: `inputMonitoring`,
+ * reached one of Leaf Bot's own windows (its chat, its cards, the strip at the top, its menu) or its
+ * page in a browser (on macOS), where a bot could answer a card or speak for the person, so nothing was sent. For writing down what the person does: `inputMonitoring`,
  * macOS has not allowed it under Privacy & Security → Input Monitoring. `wayland`: Linux under Wayland, which the
  * driver does not drive (only X11).
  */

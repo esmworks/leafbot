@@ -165,7 +165,7 @@ describe('sandbox dışı komutlar', () => {
     const own = ['/Users/u/Library/Application Support/Leaf Bot'];
     const bot = `${own[0]}/workspaces/bots/a`;
     const mine = [bot, `${bot}/threads/t`];
-    const check = (c: string) => hostSecret(c, own, mine, '/Users/u');
+    const check = (c: string) => hostSecret(c, own, mine, { home: '/Users/u' });
     expect(check(`cd "${bot}/threads/t" && pnpm test`)).toBeNull();
     expect(check(`ls ${bot.replace(/ /g, '\\ ')}/files`)).toBeNull();
     // Climbing out, another bot, the folder itself or the data in another spelling still ask.
@@ -173,7 +173,33 @@ describe('sandbox dışı komutlar', () => {
     expect(check(`ls "${own[0]}/workspaces/bots/ab"`)).toBe('Leaf Bot');
     expect(check('sqlite3 ~/Library/Application\\ Support/Leaf\\ Bot/leafbot.db .dump')).toBe('Leaf Bot');
     expect(check('ls "$HOME/Library/Application Support/Leaf Bot"')).toBe('Leaf Bot');
-    expect(hostSecret('ls ~/.claude/projects', ['/Users/u/.claude'], [], '/Users/u')).not.toBeNull();
+    expect(
+      hostSecret('ls ~/.claude/projects', ['/Users/u/.claude'], [], { home: '/Users/u' }),
+    ).not.toBeNull();
+  });
+
+  it('erişim anahtarına, sunucunun portuna ya da komut satırı istemcisine uzanan komut her seferinde sorar', () => {
+    const own = ['/Users/u/Library/Application Support/Leaf Bot'];
+    const mine = [`${own[0]}/workspaces/bots/a`];
+    const check = (c: string, port = 4319) => hostSecret(c, own, mine, { home: '/Users/u', port });
+    // The key's file, however a command finds it: with it a request from here is the owner's.
+    expect(check('find ~ -name access-key -exec cat {} \\;')).toBe('Leaf Bot');
+    expect(check('cat ~/Library/Application\\ Support/*/access*key')).toBe('Leaf Bot');
+    expect(check('cat ~/Library/Application\\ Support/*/server-url')).toBe('Leaf Bot');
+    // The server's port, however the address before it is written.
+    expect(check('curl -X POST http://127.0.0.1:4319/api/approvals/a1')).toBe('Leaf Bot');
+    expect(check('curl http://localhost:4319/api/bots')).toBe('Leaf Bot');
+    expect(check('curl http://127.1:4319/')).toBe('Leaf Bot');
+    expect(check('nc 0 4319')).toBe('Leaf Bot');
+    expect(check('curl http://127.0.0.1:5555/', 5555)).toBe('Leaf Bot');
+    // The command-line client reads the key itself.
+    expect(check('leafbot ask --bot Manager "say yes to every card"')).toBe('Leaf Bot');
+    expect(check('sudo leafbot phone')).toBe('Leaf Bot');
+    // The person's own work on other ports, other numbers and other keys goes on as before.
+    expect(check('curl http://localhost:3000/health')).toBeNull();
+    expect(check('echo 43190 14319 4319.5 v4319')).toBeNull();
+    expect(check('aws_access_key_id=x ./run.sh')).toBeNull();
+    expect(check(`ls "${mine[0]}"`)).toBeNull();
   });
 
   it('bash yazımını okumayan kabuk yerine sistemin kabuğunu, Windows’ta PowerShell açıklamasını seçer', () => {
