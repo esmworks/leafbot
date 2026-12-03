@@ -2702,7 +2702,7 @@ export const tr = {
   'bot.cardsWithManagerOn':
     'Kartları yöneticiyle olan sohbetinde bekler, bildirimleri yöneticinin adıyla gelir. Bu botla kendi sohbetinde sorduğu kartlar orada kalır.',
   'bot.cardsWithManagerOff':
-    'Kartları bu botun kendi sohbetinde bekler, bildirimleri bu botun adıyla gelir; yönetici yine de onları bilir. Botu sessize alırsan kartları yöneticinin adıyla gelir.',
+    'Kartları bu botun kendi sohbetinde bekler, bildirimleri bu botun adıyla gelir; yönetici yine de onları bilir. Yöneticiye verdiğin bir iş için sorduğu kartlar o işin başladığı sohbette kalır. Botu sessize alırsan kartları yöneticinin adıyla gelir.',
   'bot.newWindowHere':
     'Bir botu kendi penceresinde yalnızca bu bilgisayarın kendi sunucusu açabilir; başka sunucuların botları bu pencerede açılır.',
   'bot.archive': 'Arşivle',

@@ -2732,7 +2732,7 @@ export const en: Catalog<MessageKey> = {
   'bot.cardsWithManagerOn':
     'Its cards wait in your chat with the manager and their notifications come under the manager’s name. Cards it asks in your own chat with this bot stay there.',
   'bot.cardsWithManagerOff':
-    'Its cards wait in this bot’s own chat and their notifications come under its own name; the manager still knows of them. Mute the bot and its cards come under the manager’s name.',
+    'Its cards wait in this bot’s own chat and their notifications come under its own name; the manager still knows of them. Cards it asks for work you gave the manager stay in the chat that work began in. Mute the bot and its cards come under the manager’s name.',
   'bot.newWindowHere':
     "This computer's own server can open a bot in its own window; another server's bots open in this window.",
   'bot.archive': 'Archive',
