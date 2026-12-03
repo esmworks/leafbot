@@ -1132,6 +1132,8 @@ export function endpoints(send: Transport, base = '') {
     pageShares: () => http.get<PageShare[]>('/api/page-shares'),
     /** Pages the person saved as apps, newest first. */
     pageApps: () => http.get<PageApp[]>('/api/page-apps'),
+    /** The apps the person put in their archive. */
+    archivedPageApps: () => http.get<PageApp[]>('/api/page-apps?archived=1'),
     /** A saved app, and whether its page still opens for the person. */
     pageApp: (id: string) =>
       http.get<PageApp & { available: boolean }>(`/api/page-apps/${encodeURIComponent(id)}`),
@@ -1142,7 +1144,15 @@ export function endpoints(send: Transport, base = '') {
       http.post<PageApp>(`/api/bots/${botId}/library/app`, page),
     renamePageApp: (id: string, name: string) =>
       http.patch<PageApp>(`/api/page-apps/${encodeURIComponent(id)}`, { name }),
+    /** Off the Apps screen into the archive (servers before the archive took it off for good). */
     removePageApp: (id: string) => http.del<{ ok: true }>(`/api/page-apps/${encodeURIComponent(id)}`),
+    archivePageApp: (id: string) =>
+      http.post<PageApp>(`/api/page-apps/${encodeURIComponent(id)}/archive`, {}),
+    restorePageApp: (id: string) =>
+      http.post<PageApp>(`/api/page-apps/${encodeURIComponent(id)}/restore`, {}),
+    /** The app, its copy of the page and its data, gone for good. */
+    deletePageApp: (id: string) =>
+      http.del<{ ok: true }>(`/api/page-apps/${encodeURIComponent(id)}?forever=1`),
     /** A call a bot's page makes through `window.leafbot`, as the person viewing it. */
     pageCall: (
       botId: string,

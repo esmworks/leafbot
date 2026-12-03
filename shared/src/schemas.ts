@@ -3207,12 +3207,15 @@ export const PageShareCreate = z.object({
 /** A page a person saved as an app: it opens on its own, outside the conversation it was shown in. */
 export const PageApp = z.object({
   id: Id,
-  botId: Id,
+  /** The bot that made it; none once that bot was deleted, while the app stays the person's. */
+  botId: Id.nullable(),
   path: z.string(),
   name: z.string(),
   /** The icon the bot drew for it, as SVG markup (see `app-icon.ts`); none from older servers. */
   icon: z.string().nullish(),
   threadId: z.string().nullable(),
+  /** When it was put in the archive; none for an app on the Apps screen, or from older servers. */
+  archivedAt: z.string().nullish(),
   createdAt: z.string(),
 });
 export type PageApp = z.infer<typeof PageApp>;

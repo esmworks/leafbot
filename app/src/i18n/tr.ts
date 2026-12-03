@@ -800,7 +800,8 @@ export const tr = {
   'pageApp.saveHint': 'Bu sayfayı uygulamalarının arasında tutar; sohbeti açmadan kendi başına açılır',
   'pageApp.saved': 'Uygulama · Aç',
   'pageApp.savedToast': '{name} uygulamalarına kaydedildi',
-  'pageApp.sectionHint': 'Botlarının yaptığı sayfalar; sohbeti açmadan kendi başlarına açılırlar.',
+  'pageApp.sectionHint':
+    'Botlarının senin için yaptığı uygulamalar. Sohbeti açmadan kendi başlarına açılırlar, bot silinse de kalırlar.',
   'pageApp.emptyTitle': 'Henüz kaydedilen uygulama yok',
   'pageApp.noMatch': 'Bu aramaya uyan uygulama yok.',
   'pageApp.empty':
@@ -820,6 +821,18 @@ export const tr = {
   'pageApp.remove': 'Uygulamalardan çıkar',
   'pageApp.removed': '{name} uygulamalardan çıkarıldı',
   'pageApp.undo': 'Geri al',
+  'pageApp.archive': 'Arşivle',
+  'pageApp.archivedToast': '{name} arşive kaldırıldı',
+  'pageApp.restore': 'Geri getir',
+  'pageApp.restoredToast': '{name} uygulamalarına geri geldi',
+  'pageApp.delete': 'Kalıcı olarak sil',
+  'pageApp.deleteTitle': '{name} kalıcı olarak silinsin mi?',
+  'pageApp.deleteBody':
+    'Uygulama, içinde sakladığın veriler ve bu bilgisayardaki kısayolları silinecek. Bu geri alınamaz. Sayfanın gösterildiği sohbet yerinde kalır.',
+  'pageApp.deletedToast': '{name} silindi',
+  'pageApp.archiveEmpty':
+    'Arşivde uygulama yok. Bir uygulamayı arşivlersen burada durur; buradan geri getirebilir ya da kalıcı olarak silebilirsin.',
+  'apps.filter.archive': 'Arşiv',
   'pageApp.more': 'Diğer',
   'pageApp.by': '{bot} yaptı',
   'pageApp.gone': 'Bu sayfa artık açılamıyor: bot onu taşımış ya da silmiş olabilir.',

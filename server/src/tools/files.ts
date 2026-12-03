@@ -416,18 +416,44 @@ export function saveAppTool(opts: {
       const before = await services.pageApps.find(person, bot.id, at);
       const file = basename(page);
       // Saved already, by the person or before: the app takes the new icon.
+      // Saved already, by the person or before: the app takes the page as it is now and the new
+      // icon, and comes back from the archive.
       if (before) {
-        if (before.icon === drawn.icon) return t('tool.appAlreadySaved', { name: before.name });
-        await services.pageApps.setIcon(person, before.id, drawn.icon);
-        return t('tool.appIconUpdated', { name: before.name });
+        const said: string[] = [];
+        if (before.archivedAt) {
+          await services.pageApps.restore(person, before.id);
+          said.push(t('tool.appRestored', { name: before.name }));
+        }
+        const taken = await services.pageApps.refresh(person, before.id, page);
+        said.push(
+          t(
+            taken === 'refreshed'
+              ? 'tool.appRefreshed'
+              : taken === 'edited'
+                ? 'tool.appCopyEdited'
+                : 'tool.appAlreadySaved',
+            {
+              name: before.name,
+            },
+          ),
+        );
+        if (before.icon !== drawn.icon) {
+          await services.pageApps.setIcon(person, before.id, drawn.icon);
+          said.push(t('tool.appIconUpdated', { name: before.name }));
+        }
+        return said.join(' ');
       }
-      const app = await services.pageApps.save(person, {
-        botId: bot.id,
-        path: at,
-        name: name ?? (basename(file, extname(file)) || file),
-        icon: drawn.icon,
-        threadId: to.id,
-      });
+      const app = await services.pageApps.save(
+        person,
+        {
+          botId: bot.id,
+          path: at,
+          name: name ?? (basename(file, extname(file)) || file),
+          icon: drawn.icon,
+          threadId: to.id,
+        },
+        page,
+      );
       return t('tool.appSaved', { name: app.name });
     },
     'internal',

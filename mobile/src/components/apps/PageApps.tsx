@@ -99,16 +99,8 @@ function useAppMenu() {
       toast(t('pageApp.removed', { name: app.name }), {
         action: {
           label: t('pageApp.undo'),
-          // Saved again from the same page, with the icon it had.
-          onPress: () =>
-            void api
-              .savePageApp(app.botId, {
-                path: app.path,
-                name: app.name,
-                ...(app.icon && { icon: app.icon }),
-                ...(app.threadId && { threadId: app.threadId }),
-              })
-              .then(refresh, toastError),
+          // Removing puts it in the archive, so it comes back as it was, with its data.
+          onPress: () => void api.restorePageApp(app.id).then(refresh, toastError),
         },
       });
     },
@@ -135,7 +127,7 @@ function useAppMenu() {
       icon: 'message-square',
       label: t('pageApp.goToChat'),
       onPress: () => {
-        if (!app.threadId) return nav.chat(app.botId);
+        if (!app.threadId) return app.botId ? nav.chat(app.botId) : undefined;
         api
           .thread(app.threadId)
           .then((th) => nav.chat(th.botId, { threadId: th.id }))

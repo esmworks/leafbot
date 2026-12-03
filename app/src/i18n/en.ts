@@ -833,7 +833,8 @@ export const en: Catalog<MessageKey> = {
   'pageApp.saveHint': 'Keeps this page among your apps, to open on its own without the chat',
   'pageApp.saved': 'App · Open',
   'pageApp.savedToast': '{name} saved to your apps',
-  'pageApp.sectionHint': 'Pages your bots made, opened on their own without the chat.',
+  'pageApp.sectionHint':
+    'Apps your bots made for you. They open on their own, without the chat, and stay when a bot is deleted.',
   'pageApp.emptyTitle': 'No saved apps yet',
   'pageApp.noMatch': 'No app matches this search.',
   'pageApp.empty':
@@ -853,6 +854,18 @@ export const en: Catalog<MessageKey> = {
   'pageApp.remove': 'Remove from apps',
   'pageApp.removed': '{name} removed from your apps',
   'pageApp.undo': 'Undo',
+  'pageApp.archive': 'Archive',
+  'pageApp.archivedToast': '{name} was moved to the archive',
+  'pageApp.restore': 'Bring back',
+  'pageApp.restoredToast': '{name} is back among your apps',
+  'pageApp.delete': 'Delete for good',
+  'pageApp.deleteTitle': 'Delete {name} for good?',
+  'pageApp.deleteBody':
+    'The app, the data you kept in it and its shortcuts on this computer will be deleted. This cannot be undone. The conversation the page was shown in stays.',
+  'pageApp.deletedToast': '{name} was deleted',
+  'pageApp.archiveEmpty':
+    'There are no apps in the archive. An app you archive waits here, where you can bring it back or delete it for good.',
+  'apps.filter.archive': 'Archive',
   'pageApp.more': 'More',
   'pageApp.by': 'By {bot}',
   'pageApp.gone': 'This page no longer opens: the bot may have moved or deleted it.',

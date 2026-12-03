@@ -620,6 +620,11 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       void services.retention.runDue().catch((err) => console.warn(`Retention failed: ${String(err)}`));
     // A command on someone's computer that never said how it ended, past that computer's own limit.
     void services.personJobs.sweep().catch((err) => console.warn(`Job sweep failed: ${String(err)}`));
+    // Apps saved before each had a copy of its own get one, with their data; one whose page cannot
+    // be read now is tried again on the next sweep.
+    void services.pageApps
+      .adopt((line) => console.warn(line))
+      .catch((err) => console.warn(`App copies failed: ${String(err)}`));
   };
   sweep();
   const sweepTimer = setInterval(sweep, 60 * 60_000);

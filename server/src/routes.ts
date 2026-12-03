@@ -144,6 +144,7 @@ import {
   frameDocument,
   frameHeader,
   PAGE_LIBRARIES,
+  type PageApp,
   PageAppCreate,
   appIcon,
   PageAppRename,
@@ -4197,8 +4198,25 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       embedder?: string | null;
     },
   ) => {
-    const { full, st } = await libraryFile(botId, path, o.who);
-    if (!isPageFile(full) || st.size > 2 * 1024 * 1024) throw new HttpError(404, 'error.notFound');
+    const { full } = await libraryFile(botId, path, o.who);
+    return sendPageFile(reply, full, o);
+  };
+  /** A page file served to run in the app's sandboxed frame (see `sendPage`). */
+  const sendPageFile = async (
+    reply: FastifyReply,
+    full: string,
+    o: {
+      framed?: boolean;
+      height?: number;
+      print?: boolean;
+      title?: string;
+      shared?: boolean;
+      theme?: 'light' | 'dark';
+      embedder?: string | null;
+    },
+  ) => {
+    if (!isPageFile(full) || statSync(full).size > 2 * 1024 * 1024)
+      throw new HttpError(404, 'error.notFound');
     // The kit's libraries come from this server; nothing else the page asks of it is answered.
     const csp = frameCsp({ resources: PAGE_LIBRARIES, images: ['https:'], self: true });
     // Its own scripts, styles, pictures and data go inside it: the frame loads nothing from here.
@@ -4306,20 +4324,35 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   app.get('/api/bots/:id/emails', async (req) => s.email.inbox(IdParams.parse(req.params).id, { limit: 50 }));
 
-  // Pages saved as apps. Each person keeps their own; opening one checks again that they may still
-  // see the page, as its card in the conversation would.
+  // Pages saved as apps. Each is its person's own copy of the page, with its own data: it opens
+  // from that copy, and stays when the bot that made it is deleted.
   const AppIdParams = z.object({ id: z.string().regex(/^[\w-]{1,64}$/) });
   const ownApp = async (req: FastifyRequest) => {
     const found = await s.pageApps.get(me(req).userId, AppIdParams.parse(req.params).id);
     if (!found) throw new HttpError(404, 'error.notFound');
     return found;
   };
-  app.get('/api/page-apps', async (req) => s.pageApps.list(me(req).userId));
-  // The app, and whether its page still opens for the person (moved, deleted, no longer theirs).
+  /**
+   * The page an app opens: its own copy, or, for one saved before apps had a copy and not given
+   * one yet, the page in its bot's folder as long as the person may still see it.
+   */
+  const appPage = async (req: FastifyRequest, found: PageApp): Promise<{ full: string; own: boolean }> => {
+    const own = await s.pageApps.page(me(req).userId, found.id);
+    if (own) return { full: own, own: true };
+    if (!found.botId) throw new HttpError(404, 'error.fileMissing');
+    const { full } = await libraryFile(found.botId, found.path, me(req));
+    if (!isPageFile(full)) throw new HttpError(404, 'error.notFound');
+    return { full, own: false };
+  };
+  app.get('/api/page-apps', async (req) => {
+    const { archived } = z.object({ archived: z.enum(['0', '1']).optional() }).parse(req.query);
+    return s.pageApps.list(me(req).userId, { archived: archived === '1' });
+  });
+  // The app, and whether its page still opens.
   app.get('/api/page-apps/:id', async (req) => {
     const found = await ownApp(req);
-    const available = await libraryFile(found.botId, found.path, me(req)).then(
-      ({ full }) => isPageFile(full),
+    const available = await appPage(req, found).then(
+      () => true,
       () => false,
     );
     return { ...found, available };
@@ -4331,6 +4364,9 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.post('/api/bots/:id/library/app', async (req) => {
     const botId = IdParams.parse(req.params).id;
     const body = PageAppCreate.parse(req.body);
+    // Saved before, and put in the archive since (an app removed and then undone): back it comes.
+    const before = await s.pageApps.find(me(req).userId, botId, body.path);
+    if (before) return before.archivedAt ? s.pageApps.restore(me(req).userId, before.id) : before;
     // Only a page the person may open now, and only an HTML page, becomes an app.
     const { full } = await libraryFile(botId, body.path, me(req));
     if (!isPageFile(full)) throw new HttpError(400, 'error.appNotPage');
@@ -4340,7 +4376,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     // The icon the bot gave the page when it showed it; one that does not pass is left out.
     const drawn = body.icon ? appIcon(body.icon) : null;
     const icon = drawn && 'icon' in drawn ? drawn.icon : null;
-    return s.pageApps.save(me(req).userId, { botId, ...body, icon });
+    return s.pageApps.save(me(req).userId, { botId, ...body, icon }, full);
   });
   app.patch('/api/page-apps/:id', async (req) => {
     const { name } = PageAppRename.parse(req.body);
@@ -4348,8 +4384,23 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if (!renamed) throw new HttpError(404, 'error.notFound');
     return renamed;
   });
+  app.post('/api/page-apps/:id/archive', async (req) => {
+    const done = await s.pageApps.archive(me(req).userId, AppIdParams.parse(req.params).id);
+    if (!done) throw new HttpError(404, 'error.notFound');
+    return done;
+  });
+  app.post('/api/page-apps/:id/restore', async (req) => {
+    const done = await s.pageApps.restore(me(req).userId, AppIdParams.parse(req.params).id);
+    if (!done) throw new HttpError(404, 'error.notFound');
+    return done;
+  });
+  // Deleted for good only when asked for in so many words. Apps that remove one without asking
+  // (and offer to undo it) put it in the archive, where it can still be brought back.
   app.delete('/api/page-apps/:id', async (req) => {
-    await s.pageApps.remove(me(req).userId, AppIdParams.parse(req.params).id);
+    const id = AppIdParams.parse(req.params).id;
+    const { forever } = z.object({ forever: z.enum(['1']).optional() }).parse(req.query);
+    if (forever) await s.pageApps.remove(me(req).userId, id);
+    else await s.pageApps.archive(me(req).userId, id);
     return { ok: true };
   });
   // What a bot's page asks through `window.leafbot` (its own data, the bot's tables, connected
@@ -4375,19 +4426,30 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const { path, ...body } = PageCall.parse(req.body);
     return pageCall(req, IdParams.parse(req.params).id, path, body);
   });
+  // A saved app keeps its own data; its bot's tables, connected apps and messages go through as
+  // long as the bot is there and the person may still talk with it.
   app.post('/api/page-apps/:id/call', async (req) => {
     const found = await ownApp(req);
+    const { full, own } = await appPage(req, found);
     // A saved app writes to the conversation it was saved from, whatever its page says.
     const body = { ...PageCall.omit({ path: true }).parse(req.body), threadId: found.threadId ?? undefined };
-    return pageCall(req, found.botId, found.path, body, found.name);
+    const level = found.botId ? await s.access.level(me(req), found.botId) : 'none';
+    const page = {
+      botId: found.botId,
+      path: found.path,
+      full,
+      name: found.name,
+      ...(own && { appId: found.id }),
+    };
+    return { result: (await callPage({ userId: me(req).userId, level }, page, body)) ?? null };
   });
   // The app's page, filling its view: sandboxed like the page in the conversation.
   app.get('/api/page-apps/:id/page', async (req, reply) => {
     const found = await ownApp(req);
     const { theme } = z.object({ theme: PageTheme }).parse(req.query);
-    return sendPage(reply, found.botId, found.path, {
+    const { full } = await appPage(req, found);
+    return sendPageFile(reply, full, {
       title: found.name,
-      who: me(req),
       theme,
       embedder: req.framedBy,
     });

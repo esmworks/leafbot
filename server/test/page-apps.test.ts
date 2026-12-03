@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PageApp, Thread } from '@leafbot/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { schema } from '../src/db';
+import { OWNER_ID } from '../src/users';
 import { AUTH, testServer, type TestServer } from './helpers';
 
 /** An icon as a bot draws one for an app it saves. */
@@ -30,7 +32,7 @@ describe('sayfayı uygulama olarak kaydetme', () => {
   };
   const open = (url: string) => t.app.inject({ method: 'GET', url, headers: { host: 'localhost', ...AUTH } });
 
-  it('kaydedilen sayfa sohbet dışında, yalıtılmış ve güncel haliyle açılır', async () => {
+  it('kaydedilen sayfa kişinin kendi kopyası olarak sohbet dışında, yalıtılmış açılır', async () => {
     const { bot, thread, dir, path } = await page();
     const saved = await t.api<PageApp>('POST', `/api/bots/${bot.id}/library/app`, {
       path,
@@ -59,26 +61,114 @@ describe('sayfayı uygulama olarak kaydetme', () => {
     expect(policy).not.toContain('allow-same-origin');
     expect(policy).toContain("connect-src 'none'");
 
-    // The app is the page as the bot last wrote it.
+    // The app is the person's copy: the page in the conversation changing or going leaves it be.
     writeFileSync(join(dir, 'takip.html'), '<h1>Yeni</h1>');
-    expect((await open(`/api/page-apps/${saved.body.id}/page`)).body).toContain('<h1>Yeni</h1>');
+    expect((await open(`/api/page-apps/${saved.body.id}/page`)).body).toContain('<h1>Harcama takibi</h1>');
+    rmSync(join(dir, 'takip.html'));
+    expect((await open(`/api/page-apps/${saved.body.id}/page`)).statusCode).toBe(200);
+    expect(
+      (await t.api<{ available: boolean }>('GET', `/api/page-apps/${saved.body.id}`)).body.available,
+    ).toBe(true);
 
     const renamed = await t.api<PageApp>('PATCH', `/api/page-apps/${saved.body.id}`, { name: 'Bütçe' });
     expect(renamed.body.name).toBe('Bütçe');
     expect((await t.api<PageApp[]>('GET', '/api/page-apps')).body.map((a) => a.name)).toEqual(['Bütçe']);
+  });
 
-    expect(
-      (await t.api<{ available: boolean }>('GET', `/api/page-apps/${saved.body.id}`)).body.available,
-    ).toBe(true);
-    // A page deleted since it was saved: the app says it is gone.
-    rmSync(join(dir, 'takip.html'));
-    expect((await open(`/api/page-apps/${saved.body.id}/page`)).statusCode).toBe(404);
-    expect(
-      (await t.api<{ available: boolean }>('GET', `/api/page-apps/${saved.body.id}`)).body.available,
-    ).toBe(false);
+  it('kaldırılan uygulama arşive gider, geri gelir; yalnızca açıkça istenince kalıcı silinir', async () => {
+    const { bot, thread, path } = await page();
+    const { body: app } = await t.api<PageApp>('POST', `/api/bots/${bot.id}/library/app`, {
+      path,
+      name: 'Harcamalar',
+      threadId: thread.id,
+    });
+    const call = (method: string, params: object) =>
+      t.api<{ result: unknown }>('POST', `/api/page-apps/${app.id}/call`, { method, params });
+    await call('state.set', { key: 'ay', value: 'Aralık' });
 
-    expect((await t.api('DELETE', `/api/page-apps/${saved.body.id}`)).status).toBe(200);
+    // Apps that remove one without asking, and offer to undo it, put it in the archive.
+    expect((await t.api('DELETE', `/api/page-apps/${app.id}`)).status).toBe(200);
     expect((await t.api<PageApp[]>('GET', '/api/page-apps')).body).toEqual([]);
+    const archived = (await t.api<PageApp[]>('GET', '/api/page-apps?archived=1')).body;
+    expect(archived).toMatchObject([{ id: app.id, name: 'Harcamalar' }]);
+    expect(archived[0]!.archivedAt).toBeTruthy();
+    // Their undo saves the page again, which brings the same app back, with its data.
+    const undo = await t.api<PageApp>('POST', `/api/bots/${bot.id}/library/app`, {
+      path,
+      name: 'Harcamalar',
+    });
+    expect(undo.body).toMatchObject({ id: app.id, archivedAt: null });
+    expect((await call('state.get', { key: 'ay' })).body.result).toBe('Aralık');
+
+    expect((await t.api<PageApp>('POST', `/api/page-apps/${app.id}/archive`)).body.archivedAt).toBeTruthy();
+    expect((await t.api<PageApp>('POST', `/api/page-apps/${app.id}/restore`)).body.archivedAt).toBeNull();
+    expect((await t.api<PageApp[]>('GET', '/api/page-apps')).body.map((a) => a.id)).toEqual([app.id]);
+
+    // For good: its entry, its copy and its data go; the page in the conversation stays.
+    const folder = join(t.dataDir, 'workspaces', 'apps');
+    const [owner] = readdirSync(folder);
+    expect(readdirSync(join(folder, owner!))).toEqual([app.id]);
+    expect((await t.api('DELETE', `/api/page-apps/${app.id}?forever=1`)).status).toBe(200);
+    expect((await t.api<PageApp[]>('GET', '/api/page-apps')).body).toEqual([]);
+    expect((await t.api<PageApp[]>('GET', '/api/page-apps?archived=1')).body).toEqual([]);
+    expect(readdirSync(join(folder, owner!))).toEqual([]);
+    expect(await t.services.pageApps.appStored(app.id)).toEqual([]);
+    expect((await open(`/api/bots/${bot.id}/library/page?path=${encodeURIComponent(path)}`)).statusCode).toBe(
+      200,
+    );
+  });
+
+  it('botu silinen uygulama kendi verisiyle açılmaya devam eder; botun tabloları gider', async () => {
+    const { bot, thread, path } = await page();
+    await t.services.tables.define(bot.id, 'Harcamalar', [{ name: 'Tutar', type: 'number' }]);
+    const { body: app } = await t.api<PageApp>('POST', `/api/bots/${bot.id}/library/app`, {
+      path,
+      name: 'Harcamalar',
+      threadId: thread.id,
+    });
+    const call = (method: string, params: object) =>
+      t.api<{ result: unknown }>('POST', `/api/page-apps/${app.id}/call`, { method, params });
+    await call('state.set', { key: 'skor', value: { best: 4200 } });
+    expect((await call('data.tables', {})).status).toBe(200);
+
+    await t.api('POST', `/api/bots/${bot.id}/archive`);
+    expect((await t.api('DELETE', `/api/bots/${bot.id}`)).status).toBe(200);
+
+    expect((await t.api<PageApp[]>('GET', '/api/page-apps')).body).toMatchObject([
+      { id: app.id, botId: null },
+    ]);
+    const res = await open(`/api/page-apps/${app.id}/page`);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('<h1>Harcama takibi</h1>');
+    expect((await call('state.get', { key: 'skor' })).body.result).toEqual({ best: 4200 });
+    // A table-backed app keeps its page and data, not the deleted bot's tables.
+    const tables = await call('data.tables', {});
+    expect(tables.status).toBe(404);
+    expect(JSON.stringify(tables.body)).toContain('Bu uygulamayı yapan bot silinmiş');
+  });
+
+  it('kopyası olmadan kaydedilmiş eski uygulamalar sayfaları ve verileriyle kendi kopyalarını alır', async () => {
+    const { bot, path } = await page();
+    const userId = OWNER_ID;
+    await t.services.ctx.db
+      .insert(schema.pageApps)
+      .values({ id: 'eski-uygulama-1', userId, botId: bot.id, path, name: 'Eski' });
+    await t.services.ctx.db
+      .insert(schema.pageState)
+      .values({ userId, botId: bot.id, path, key: 'skor', value: { best: 7 }, size: 12 });
+
+    expect(await t.services.pageApps.adopt()).toBe(1);
+    // Again changes nothing.
+    expect(await t.services.pageApps.adopt()).toBe(0);
+    expect(await t.services.pageApps.page(userId, 'eski-uygulama-1')).toMatch(
+      /apps\/.+\/eski-uygulama-1\/takip\.html$/,
+    );
+    const got = await t.api<{ result: unknown }>('POST', '/api/page-apps/eski-uygulama-1/call', {
+      method: 'state.get',
+      params: { key: 'skor' },
+    });
+    expect(got.body.result).toEqual({ best: 7 });
+    expect((await open('/api/page-apps/eski-uygulama-1/page')).body).toContain('<h1>Harcama takibi</h1>');
   });
 
   it('yalnızca HTML sayfası kaydedilir, bot klasörü dışından hiçbir şey kaydedilmez', async () => {
@@ -147,7 +237,7 @@ describe('sayfayı uygulama olarak kaydetme', () => {
     // Saving it again with another icon gives the app that icon, and says so.
     const other = ICON.replace('#0f766e', '#1d4ed8');
     expect(await tool(`[araç:app_save ${JSON.stringify({ path: 'takip.html', icon: other })}]`)).toContain(
-      'yeni ikonunu aldı',
+      'Uygulama yeni ikonunu da aldı',
     );
     expect((await t.api<PageApp[]>('GET', '/api/page-apps')).body).toMatchObject([{ icon: other }]);
     expect(await tool(`[araç:app_save ${JSON.stringify({ path: 'notlar.txt', icon: ICON })}]`)).toContain(
@@ -174,7 +264,7 @@ describe('sayfayı uygulama olarak kaydetme', () => {
       expect((await open(`/api/page-apps/${app!.id}/page`)).body).toContain('<h1>İlk</h1>');
 
       writeFileSync(join(project, 'pano.html'), '<h1>Sonra</h1>');
-      expect(await save()).toContain('zaten kişinin uygulamaları arasında');
+      expect(await save()).toContain('“pano” sayfanın yeni hâlini aldı');
       expect((await t.api<PageApp[]>('GET', '/api/page-apps')).body).toHaveLength(1);
       expect((await open(`/api/page-apps/${app!.id}/page`)).body).toContain('<h1>Sonra</h1>');
     } finally {
@@ -189,13 +279,11 @@ describe('sayfayı uygulama olarak kaydetme', () => {
       name: 'Kutup Filosu',
       threadId: thread.id,
     });
-    // The person's score, kept by the page.
-    const set = await t.api('POST', `/api/bots/${maker.id}/library/page-call`, {
-      path,
-      method: 'state.set',
-      params: { key: 'skor', value: { best: 4200 } },
-    });
-    expect(set.status).toBe(200);
+    // The person's score, kept by the app.
+    const call = (method: string, params: object) =>
+      t.api<{ result: unknown }>('POST', `/api/page-apps/${app.id}/call`, { method, params });
+    expect((await call('state.set', { key: 'skor', value: { best: 4200 } })).status).toBe(200);
+    const own = (await t.services.pageApps.page(OWNER_ID, app.id))!;
 
     const fixer = await t.bot({ name: 'Uygulama Geliştirici' });
     const home = (await t.api<Thread>('GET', `/api/bots/${fixer.id}/main-thread`)).body;
@@ -227,12 +315,12 @@ describe('sayfayı uygulama olarak kaydetme', () => {
     expect(await tool('[araç:app_data {"app":"Kutup Filosu","key":"skor"}]')).toContain('4200');
 
     // Written back only over the page it took: a change made since sends it to open again.
-    writeFileSync(join(dir, 'takip.html'), '<h1>Başkası değiştirdi</h1>');
+    writeFileSync(own, '<h1>Başkası değiştirdi</h1>');
     writeFileSync(copy, '<h1>Skor tablosu</h1>');
     expect(await tool(`[araç:app_update {"app":"${app.id}","path":${JSON.stringify(copy)}}]`)).toContain(
       'sen açtıktan sonra değişti',
     );
-    expect(readFileSync(join(dir, 'takip.html'), 'utf8')).toBe('<h1>Başkası değiştirdi</h1>');
+    expect(readFileSync(own, 'utf8')).toBe('<h1>Başkası değiştirdi</h1>');
 
     await tool('[araç:app_open {"app":"Kutup Filosu"}]');
     writeFileSync(copy, '<h1>Skor tablosu</h1>');
@@ -244,12 +332,9 @@ describe('sayfayı uygulama olarak kaydetme', () => {
     expect((await t.api<PageApp[]>('GET', '/api/page-apps')).body).toMatchObject([
       { id: app.id, botId: maker.id },
     ]);
-    const get = await t.api<{ result: unknown }>('POST', `/api/bots/${maker.id}/library/page-call`, {
-      path,
-      method: 'state.get',
-      params: { key: 'skor' },
-    });
-    expect(get.body.result).toEqual({ best: 4200 });
+    expect((await call('state.get', { key: 'skor' })).body.result).toEqual({ best: 4200 });
+    // Only the person's app changed, not the page in the conversation it came from.
+    expect(readFileSync(join(dir, 'takip.html'), 'utf8')).toBe('<h1>Harcama takibi</h1>');
     // The page as it was is kept beside the copy.
     const kept = readdirSync(join(copy, '..')).filter((f) => f.startsWith('before-'));
     expect(kept.map((f) => readFileSync(join(copy, '..', f), 'utf8'))).toEqual([
@@ -266,7 +351,7 @@ describe('sayfayı uygulama olarak kaydetme', () => {
     ).toContain('dışında');
   });
 
-  it('başkasının botunu düzenleyemeyen kişi, onun yaptığı uygulamayı başka botla değiştiremez', async () => {
+  it('kişi uygulamasını düzenleyebildiği her botla açar, yalnızca konuşabildiği botla açamaz', async () => {
     const maker = await t.bot();
     await t.api('PUT', `/api/bots/${maker.id}/access`, { everyone: 'chat', people: {} });
     const ayse = await t.person('ayse');
@@ -292,7 +377,8 @@ describe('sayfayı uygulama olarak kaydetme', () => {
       return (await ayse.api<{ text: string }[]>('GET', `/api/threads/${th.id}/messages`)).body.at(-1)!.text;
     };
     expect(await say(hers.id, '[araç:apps_list {}]')).toContain('Oyun');
-    expect(await say(hers.id, '[araç:app_open {"app":"Oyun"}]')).toContain('kişi o botu düzenleyemiyor');
+    // The app is her own copy: the bot that made it, which she may only talk with, is not asked.
+    expect(await say(hers.id, '[araç:app_open {"app":"Oyun"}]')).toContain('“Oyun” (');
     expect(await say(talk.id, '[araç:app_open {"app":"Oyun"}]')).toContain('Kişi bu botu düzenleyemiyor');
     expect(readFileSync(join(dir, 'oyun.html'), 'utf8')).toBe('<h1>Oyun</h1>');
   });

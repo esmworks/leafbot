@@ -2120,9 +2120,11 @@ export const pageApps = pgTable(
     userId: text('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    botId: text('bot_id')
-      .notNull()
-      .references(() => bots.id, { onDelete: 'cascade' }),
+    /**
+     * The bot that made it, whose tables, connected apps and conversation the app uses. The app is
+     * the person's own: it stays when the bot is deleted, without those.
+     */
+    botId: text('bot_id').references(() => bots.id, { onDelete: 'set null' }),
     /** The page's path in the bot's library, as its card in the conversation holds it. */
     path: text('path').notNull(),
     name: text('name').notNull(),
@@ -2130,9 +2132,37 @@ export const pageApps = pgTable(
     icon: text('icon'),
     /** The conversation the page was shown in, for "Go to chat"; it may be gone since. */
     threadId: text('thread_id'),
+    /**
+     * The app's own copy of the page, relative to the workspaces folder (`apps/<person>/<app>/…`),
+     * which it opens from; none for an app saved before apps had one, until it is given one.
+     */
+    file: text('file'),
+    /** The copy's SHA-256 as last taken from the page, to tell a copy changed since. */
+    copySha: text('copy_sha'),
+    /** Put away from the Apps screen, to bring back or delete for good. */
+    archivedAt: ts('archived_at'),
     createdAt: created(),
   },
   (t) => [uniqueIndex('page_apps_page_uq').on(t.userId, t.botId, t.path)],
+);
+
+/**
+ * What a saved app keeps for its person (`leafbot.state`), apart from the page in the conversation
+ * it came from: the app is a copy of its own, and its data goes with it, not with the bot.
+ */
+export const pageAppState = pgTable(
+  'page_app_state',
+  {
+    appId: text('app_id')
+      .notNull()
+      .references(() => pageApps.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    value: jsonb('value').notNull(),
+    /** The value's size as JSON, for the app's limit. */
+    size: integer('size').notNull(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.appId, t.key] })],
 );
 
 /**
