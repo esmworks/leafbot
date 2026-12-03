@@ -68,8 +68,10 @@ function Discover({
     <section className="@container flex min-h-0 min-w-0 flex-1">
       <div className="flex min-h-0 w-full flex-col @3xl:flex-row">
         <nav className="shrink-0 @3xl:w-56 @3xl:border-e">
-          {/* The window's own buttons sit at its top start corner, which Discover has to itself. */}
-          <div className="window-drag flex items-center gap-2 px-3 pt-3 pb-2 frameless:ps-[88px] sm:px-4 sm:frameless:ps-[88px] @3xl:pb-4">
+          {/* The window's own buttons sit at its top start corner, which Discover has to itself: the
+              title goes under them, as in Settings. A browser has none to make room for. */}
+          <div className="window-drag h-0 frameless:h-9" />
+          <div className="window-drag flex items-center gap-2 px-3 pt-3 pb-2 sm:px-4 @3xl:pb-4">
             <Button
               variant="ghost"
               size="icon"
