@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import type { Palette } from '@leafbot/shared/palette';
 import { desktop, type DesktopLookValue } from './desktop';
+import { pageAppWindowOf } from './pageAppWindow';
 import { PALETTE_VARIABLES, paletteVariables, palettesFrom } from './palette';
+import { isQuickView } from './quick';
 
 export type ThemeChoice = 'system' | 'light' | 'dark';
 /** A tint over the gray surfaces; see index.css. */
@@ -179,7 +181,8 @@ function takeRelayed(raw: unknown) {
   store(LOOK_KEY, JSON.stringify(look));
   useTheme.setState({ dark: applyRelayed(look) });
 }
-if (desktop?.look) {
+// Only windows with no theme choice of their own: a bot's window shows the whole app, Settings too.
+if (desktop?.look && (isQuickView() || pageAppWindowOf())) {
   // The look from last time draws the first frame; the app's answer follows at once.
   try {
     const kept = relayedFrom(JSON.parse(localStorage.getItem(LOOK_KEY) ?? 'null'));
