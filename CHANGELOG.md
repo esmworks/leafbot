@@ -5,6 +5,13 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ## Unreleased
 
+### Added
+
+- "Rewind to here" under the person's own message on the computer and the web: that message and everything after it
+  leave the conversation, the bot forgets them and its text goes back into the message box, for a message sent by
+  mistake. The bot's next turn starts a new session that is handed the recent messages. Not offered in rooms or while
+  the bot is working.
+
 ## 0.16.1 — 2026-12-03
 
 ### Added

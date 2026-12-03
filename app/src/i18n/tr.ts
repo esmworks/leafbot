@@ -1556,6 +1556,9 @@ export const tr = {
   'message.enterKey': 'Anahtar gir',
   'message.delete': 'Sil',
   'message.confirmDelete': 'Bu mesaj sohbetten silinsin mi? Botun daha önce okuduğu kısmı botta kalır.',
+  'message.rewind': 'Buraya geri sar',
+  'message.confirmRewind':
+    'Sohbet bu mesajın öncesine geri sarılsın mı? Bu mesaj ve sonrasındaki her şey sohbetten çıkar, bot da onları unutur. Mesajın metni yazma kutusuna geri gelir. Bot, son mesajları okuyarak yeni bir oturumla devam eder.',
   'message.openLinkTitle': 'Bu bağlantı açılsın mı?',
   'message.openLinkConfirm': 'Bu sohbetteki sayfa bir bağlantı açmak istiyor:\n\n{url}\n\nAçılsın mı?',
   'message.openLink': 'Aç',

@@ -1594,6 +1594,9 @@ export const en: Catalog<MessageKey> = {
   'message.delete': 'Delete',
   'message.confirmDelete':
     'Delete this message from the conversation? What the bot already read of it stays with the bot.',
+  'message.rewind': 'Rewind to here',
+  'message.confirmRewind':
+    'Rewind the conversation to before this message? This message and everything after it leave the conversation, and the bot forgets them. Its text goes back into the message box. The bot starts a new session that is handed the recent messages.',
   'message.openLinkTitle': 'Open this link?',
   'message.openLinkConfirm': 'The page in this conversation wants to open a link:\n\n{url}\n\nOpen it?',
   'message.openLink': 'Open',
