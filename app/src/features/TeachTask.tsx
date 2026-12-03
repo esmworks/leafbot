@@ -318,7 +318,7 @@ function SaveTaught({ bot, draft, onClose }: { bot: Bot; draft: Draft; onClose()
                 {draft.blockers.length ? t('teach.blockers') : t('teach.noBlockers')}
               </p>
               {draft.blockers.length > 0 && (
-                <ul className="list-disc space-y-1 pl-4">
+                <ul className="list-disc space-y-1 ps-4">
                   {draft.blockers.map((b, i) => (
                     <li key={i}>
                       <span className="font-medium">{b.step}</span>: {b.problem}

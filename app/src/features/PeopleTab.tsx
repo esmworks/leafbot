@@ -279,7 +279,7 @@ function PersonLimit({ person }: { person: PersonInfo }) {
     if (usd !== (person.monthlyLimitUsd ?? 0)) save.mutate(usd);
   };
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 pl-12 text-xs text-muted-foreground">
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 ps-12 text-xs text-muted-foreground">
       <label className="flex items-center gap-2">
         {t('people.monthlyLimit')}
         <Input
