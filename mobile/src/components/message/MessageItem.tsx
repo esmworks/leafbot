@@ -20,6 +20,7 @@ import { confirm, toast, toastError } from '@/components/overlay';
 import { PillButton, Sheet, type SheetItem } from '@/components/page';
 import { locale, t } from '@/i18n';
 import { mixWithBlack } from '@/lib/color';
+import { addToDraft } from '@/lib/draft';
 import { formatters } from '@/lib/format';
 import { nav } from '@/lib/nav';
 import { useConnections, useTurnChanges } from '@/lib/queries';
@@ -68,6 +69,8 @@ export interface MessageItemProps {
   room?: boolean;
   /** The conversation's last row with the bot idle: a failed or stopped request may run again. */
   canRetry?: boolean;
+  /** The bot is idle in a conversation of its own: it may be taken back to before the person's message. */
+  canRewind?: boolean;
   /** Brings a message of this conversation into view; a quote uses it to go back to its message. */
   onJump?: (messageId: string) => void;
 }
@@ -85,6 +88,7 @@ export function MessageItem({
   find,
   room,
   canRetry,
+  canRewind,
   onJump,
 }: MessageItemProps) {
   const c = useColors();
@@ -96,6 +100,7 @@ export function MessageItem({
       find={find}
       room={room}
       canRetry={canRetry}
+      canRewind={canRewind}
       onJump={onJump}
     />
   );
@@ -110,6 +115,7 @@ function MessageBody({
   find,
   room,
   canRetry,
+  canRewind,
   onJump,
 }: {
   m: Message;
@@ -118,6 +124,7 @@ function MessageBody({
   find?: string;
   room?: boolean;
   canRetry?: boolean;
+  canRewind?: boolean;
   onJump?: (messageId: string) => void;
 }) {
   const bots = useBotMap();
@@ -137,7 +144,9 @@ function MessageBody({
         if (runs) return <RoutineRunGroup runs={runs} botId={bot?.id} />;
         if (isRoutineRunLine(m)) return <RoutineRunLine m={m} botId={bot?.id} />;
       }
-      return <UserRow m={m} bot={bot} find={find} room={room} onJump={onJump} />;
+      return (
+        <UserRow m={m} bot={bot} find={find} room={room} canRewind={canRewind && !room} onJump={onJump} />
+      );
     case 'assistant':
       return <AssistantRow m={m} bot={bot} page={page} onReply={onReply} find={find} room={room} />;
     case 'marker':
@@ -249,10 +258,13 @@ function MessageSheet({
   onToggleRaw,
   details,
   row,
+  canRewind,
 }: {
   m: Message;
   open: boolean;
   onClose: () => void;
+  /** The bot is idle in a conversation of its own: the person's message may be rewound to. */
+  canRewind?: boolean;
   /** Also shows the actions as a row of small buttons under the message. */
   row?: boolean;
   room?: boolean;
@@ -285,6 +297,29 @@ function MessageSheet({
     if (!yes) return;
     try {
       await api.removeMessage(m.id);
+      await invalidate();
+    } catch (e) {
+      toastError(e);
+    }
+  };
+  // Back to before the person's message: it and all after it leave, the bot forgets them, and its
+  // text waits in the message box to be written again.
+  const rewind = async () => {
+    const yes = await confirm({
+      title: t('message.rewind'),
+      message: t('message.confirmRewind'),
+      confirmLabel: t('message.rewind'),
+      destructive: true,
+    });
+    if (!yes) return;
+    try {
+      const { text } = await api.rewindMessage(m.id);
+      // Gone from the screen at once; the read that follows brings the conversation as it now is.
+      qc.setQueryData<Message[]>(['messages', origin, m.threadId], (list) => {
+        const at = list?.findIndex((x) => x.id === m.id) ?? -1;
+        return at < 0 ? list : list!.slice(0, at);
+      });
+      if (text) await addToDraft(origin, m.threadId, text);
       await invalidate();
     } catch (e) {
       toastError(e);
@@ -327,6 +362,9 @@ function MessageSheet({
       onPress: onToggleRaw,
     });
   }
+  // Not one still waiting its turn: the bot has not read it, so taking it back is enough.
+  if (canRewind && m.role === 'user' && m.author === 'user' && !m.props.queued)
+    items.push({ icon: 'rewind', label: t('message.rewind'), onPress: () => void rewind() });
   if (m.role === 'assistant' || m.role === 'user') {
     items.push({
       icon: 'trash-2',
@@ -449,6 +487,7 @@ function Actionable({
   disabled?: boolean;
   m: Message;
   room?: boolean;
+  canRewind?: boolean;
   onReply?: (m: Message) => void;
   raw?: boolean;
   onToggleRaw?: () => void;
@@ -486,12 +525,14 @@ function UserRow({
   bot,
   find,
   room,
+  canRewind,
   onJump,
 }: {
   m: Message;
   bot: Bot | undefined;
   find?: string;
   room?: boolean;
+  canRewind?: boolean;
   onJump?: (messageId: string) => void;
 }) {
   const c = useColors();
@@ -522,7 +563,7 @@ function UserRow({
       {queued ? (
         <QueuedMessage m={m} tint={tint} hasFiles={files.length > 0} />
       ) : m.text || !files.length ? (
-        <Actionable m={m} room={room} disabled={sending || m.author !== 'user'}>
+        <Actionable m={m} room={room} canRewind={canRewind} disabled={sending || m.author !== 'user'}>
           <View
             style={[
               styles.user,

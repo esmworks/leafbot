@@ -24,6 +24,7 @@ import { toast, toastError } from '@/components/overlay';
 import { t } from '@/i18n';
 import { nav } from '@/lib/nav';
 import { useSkills } from '@/lib/queries';
+import { draftStoreKey } from '@/lib/draft';
 import { useApi, useServer } from '@/lib/server';
 import { writeStored, useStored } from '@/lib/stored';
 import { COMPOSER_PASTE_ID, usePastedImages } from '@/lib/composerPaste';
@@ -90,7 +91,7 @@ export function Composer({
   const [attachOpen, setAttachOpen] = useState(false);
 
   // The unsent text stays with its conversation: leaving and coming back, or closing the app, keeps it.
-  const storeKey = `leafbot.draft.${origin}.${draftKey}`;
+  const storeKey = draftStoreKey(origin, draftKey);
   const [stored, , loaded] = useStored<string>(storeKey, '');
   const [text, setText] = useState('');
   // The box is not handed its text back on every keystroke: iOS's predictive text, autocorrect and

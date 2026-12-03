@@ -3,10 +3,10 @@ import { useEffect, useRef } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { toast, toastError } from '@/components/overlay';
 import { t } from '@/i18n';
+import { addToDraft } from '@/lib/draft';
 import { useBots } from '@/lib/queries';
 import { sendLinkBot, sendLinkText } from '@/lib/sendLink';
 import { useApi, useServer } from '@/lib/server';
-import { loadStored, writeStored } from '@/lib/stored';
 import { useColors } from '@/lib/theme';
 
 /**
@@ -36,10 +36,7 @@ export default function SendLink() {
     void (async () => {
       const main = await api.mainThread(bot.id);
       if (text) {
-        // Under what the person already started there, not over it.
-        const key = `leafbot.draft.${origin}.${main.id}`;
-        const kept = await loadStored<string>(key);
-        writeStored(key, kept?.trim() ? `${kept}\n\n${text}` : text);
+        await addToDraft(origin, main.id, text);
         toast(t('sendLink.waiting', { bot: bot.name }));
       }
       router.replace({ pathname: '/chat/[botId]', params: { botId: bot.id, threadId: main.id } });
