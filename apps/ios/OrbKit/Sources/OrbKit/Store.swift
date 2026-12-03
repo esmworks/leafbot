@@ -1,0 +1,107 @@
+import Foundation
+import Observation
+
+/// The turn being written now.
+public struct LiveTurn: Equatable, Sendable {
+    public var turn: String
+    public var bot: String
+    public var parts: [Part]
+}
+
+/// One chat as the server describes it. The rules match the desktop's store (`crates/client`): `hello`
+/// drops the live turn (a snapshot follows); a saved message is kept once by id, replaces the pending copy
+/// with its nonce and ends the turn that wrote it; `delta` and `tool` change only the turn they name.
+@MainActor @Observable
+public final class ChatStore {
+    public private(set) var chat: String?
+    public private(set) var messages: [ChatMessage] = []
+    /// Messages sent from here that the server has not confirmed yet.
+    public private(set) var pending: [ChatMessage] = []
+    public private(set) var live: LiveTurn?
+    /// The highest rev applied; sent as `since` on the next connection.
+    public private(set) var lastRev: UInt64?
+    public private(set) var decodeErrors: [String] = []
+    public var connected = false
+    public var problem: String?
+
+    public init() {}
+
+    public func select(chat: String) {
+        guard chat != self.chat else { return }
+        self.chat = chat
+        messages = []
+        pending = []
+        live = nil
+        // The rev belongs to the chat's server; another chat may be on another server with its own revs.
+        lastRev = nil
+    }
+
+    public func addPending(_ message: ChatMessage) {
+        pending.append(message)
+    }
+
+    public func dropPending(nonce: String) {
+        pending.removeAll { $0.clientNonce == nonce }
+    }
+
+    /// The turn of the last message, when it ended interrupted and nothing runs now: "Continue" applies to it.
+    public var resumableTurn: String? {
+        guard live == nil, let last = messages.last, last.status == .interrupted else { return nil }
+        return last.turn ?? last.id
+    }
+
+    public func apply(json: Data) {
+        do {
+            apply(try JSONDecoder().decode(ServerMsg.self, from: json))
+        } catch {
+            decodeErrors.append("\(error)")
+        }
+    }
+
+    public func apply(_ event: ServerMsg) {
+        switch event {
+        case .hello:
+            live = nil
+        case .message(let m):
+            lastRev = max(lastRev ?? 0, m.rev)
+            let msg = m.message
+            guard msg.chat == chat else { return }
+            if let nonce = msg.clientNonce {
+                pending.removeAll { $0.clientNonce == nonce }
+            }
+            if let turn = msg.turn, live?.turn == turn { live = nil }
+            if let i = messages.firstIndex(where: { $0.id == msg.id }) {
+                messages[i] = msg
+            } else {
+                messages.append(msg)
+                messages.sort { $0.createdAt < $1.createdAt }
+            }
+        case .turnStarted(let t):
+            guard t.chat == chat else { return }
+            live = LiveTurn(turn: t.turn, bot: t.bot, parts: [])
+        case .delta(let d):
+            guard d.chat == chat, var l = live, l.turn == d.turn else { return }
+            if case .text(let p)? = l.parts.last {
+                l.parts[l.parts.count - 1] = .text(PartText(text: p.text + d.text))
+            } else {
+                l.parts.append(.text(PartText(text: d.text)))
+            }
+            live = l
+        case .tool(let t):
+            guard t.chat == chat, var l = live, l.turn == t.turn else { return }
+            if let i = l.parts.firstIndex(where: { if case .tool(let p) = $0 { p.id == t.id } else { false } }) {
+                if case .tool(let p) = l.parts[i] {
+                    l.parts[i] = .tool(PartTool(id: p.id, name: p.name, status: t.status))
+                }
+            } else {
+                l.parts.append(.tool(PartTool(id: t.id, name: t.name, status: t.status)))
+            }
+            live = l
+        case .turnSnapshot(let s):
+            guard s.chat == chat else { return }
+            live = LiveTurn(turn: s.turn, bot: s.bot, parts: s.parts)
+        case .unknown:
+            break
+        }
+    }
+}

@@ -1,0 +1,295 @@
+//! The contract between the server and its clients.
+//!
+//! Commands go over HTTP JSON (`/api/...`); changes reach the clients over one WebSocket per client. Every
+//! lasting change carries a global, increasing `rev`, so a client that reconnects asks only for what it
+//! missed (`subscribe { since }`). Text that is being written (`delta`) carries no `rev`; the saved message
+//! that ends the turn replaces it.
+//!
+//! Every tagged enum has an `Unknown` variant (`#[serde(other)]`), so an older client keeps reading a newer
+//! server. It is left out of the JSON schema, because the Swift generator adds its own.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Version of this contract. Clients compare it with their own `MIN_SERVER`.
+pub const PROTOCOL_VERSION: &str = "0.1.0";
+/// The oldest client version this server still talks to, sent in `hello`.
+pub const MIN_APP: &str = "0.1.0";
+
+/// The WebSocket path.
+pub const WS_PATH: &str = "/api/ws";
+
+/// From the server to a client, over the WebSocket.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(tag = "type", rename_all_fields = "camelCase")]
+pub enum ServerMsg {
+    /// The first message after `subscribe`: the server's current `rev`. The changes after `since` follow,
+    /// then the live stream. A client drops its live turn when it gets `hello`, since a snapshot follows.
+    #[serde(rename = "hello")]
+    Hello { rev: u64, min_app: String, server_version: String },
+    /// A saved message, new or changed.
+    #[serde(rename = "message")]
+    Message { rev: u64, message: ChatMessage },
+    /// A turn started; carries no `rev`.
+    #[serde(rename = "turn.started")]
+    TurnStarted { chat: String, turn: String, bot: String },
+    /// Text added to the turn; carries no `rev`.
+    #[serde(rename = "delta")]
+    Delta { chat: String, turn: String, text: String },
+    /// A tool call of the turn started or ended; carries no `rev`.
+    #[serde(rename = "tool")]
+    Tool { chat: String, turn: String, id: String, name: String, status: ToolStatus },
+    /// To a client that connects while a turn runs: the parts written so far, in order.
+    #[serde(rename = "turn.snapshot")]
+    TurnSnapshot { chat: String, turn: String, bot: String, parts: Vec<Part> },
+    /// A type this version does not know.
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// From a client to the server, over the WebSocket.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(tag = "type")]
+pub enum ClientMsg {
+    /// The first message after connecting. `since` is the last `rev` the client saw; none on first connect.
+    #[serde(rename = "subscribe")]
+    Subscribe {
+        #[serde(default)]
+        since: Option<u64>,
+    },
+}
+
+/// A message of a chat, as saved.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatMessage {
+    pub id: String,
+    pub chat: String,
+    pub author: Author,
+    /// Text and tool calls in the order they were written. A person's message has one text part.
+    pub parts: Vec<Part>,
+    /// Unix milliseconds.
+    pub created_at: i64,
+    /// The turn that wrote a bot message; none for a person's message.
+    #[serde(default)]
+    pub turn: Option<String>,
+    /// The id the sending client gave a person's message, so it can match its own pending copy.
+    #[serde(default)]
+    pub client_nonce: Option<String>,
+    pub status: MessageStatus,
+    /// Why a turn failed, in words for a person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Who wrote a message.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(tag = "kind")]
+pub enum Author {
+    #[serde(rename = "person")]
+    Person { id: String, name: String },
+    #[serde(rename = "bot")]
+    Bot { id: String, name: String },
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// A part of a message or of a running turn.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(tag = "kind")]
+pub enum Part {
+    #[serde(rename = "text")]
+    Text { text: String },
+    #[serde(rename = "tool")]
+    Tool { id: String, name: String, status: ToolStatus },
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolStatus {
+    Running,
+    Completed,
+    Failed,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// How the turn that wrote a message ended. A person's message is always `done`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageStatus {
+    Done,
+    /// A person stopped the turn.
+    Stopped,
+    /// The server stopped while the turn ran. The client offers "Continue"; the server never restarts the
+    /// turn by itself, because a half-run command may have had side effects.
+    Interrupted,
+    Failed,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// `GET /api/state`: what a client needs to draw its first screen. Not called `State`, which SwiftUI uses.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerState {
+    pub me: Person,
+    pub bots: Vec<Bot>,
+    pub chats: Vec<Chat>,
+    pub server_version: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+pub struct Person {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+pub struct Bot {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Chat {
+    pub id: String,
+    pub title: String,
+    pub bot: String,
+    /// The turn running now, if any.
+    #[serde(default)]
+    pub running_turn: Option<String>,
+}
+
+/// `POST /api/chats/{chat}/messages`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SendMessage {
+    /// Chosen by the client; the same nonce in the same chat is handled once, also across restarts.
+    pub client_nonce: String,
+    pub text: String,
+}
+
+/// Answer to `SendMessage`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Sent {
+    pub message: ChatMessage,
+    pub rev: u64,
+    /// False when the nonce was seen before and nothing new was done.
+    pub created: bool,
+}
+
+/// The body of every failed `/api` request.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+pub struct ApiError {
+    pub code: ErrorCode,
+    pub message: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    Unauthorized,
+    Forbidden,
+    NotFound,
+    BadRequest,
+    /// The chat already runs a turn and this request needs it idle.
+    Busy,
+    Internal,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// The JSON schema of every wire type (draft 2020-12), each type under `$defs`.
+pub fn schema() -> serde_json::Value {
+    let mut generator = schemars::generate::SchemaSettings::draft2020_12().into_generator();
+    generator.subschema_for::<ServerMsg>();
+    generator.subschema_for::<ClientMsg>();
+    generator.subschema_for::<ServerState>();
+    generator.subschema_for::<SendMessage>();
+    generator.subschema_for::<Sent>();
+    generator.subschema_for::<ApiError>();
+    let defs = generator.take_definitions(true);
+    serde_json::json!({ "$schema": "https://json-schema.org/draft/2020-12/schema", "$defs": defs })
+}
+
+pub mod swift;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_types_are_read_not_rejected() {
+        let msg: ServerMsg = serde_json::from_str(r#"{"type":"reaction.added","rev":9}"#).unwrap();
+        assert_eq!(msg, ServerMsg::Unknown);
+        let part: Part = serde_json::from_str(r#"{"kind":"image","hash":"x"}"#).unwrap();
+        assert_eq!(part, Part::Unknown);
+        let status: MessageStatus = serde_json::from_str(r#""queued""#).unwrap();
+        assert_eq!(status, MessageStatus::Unknown);
+    }
+
+    #[test]
+    fn message_round_trips_with_camel_case_fields() {
+        let msg = ServerMsg::Message {
+            rev: 3,
+            message: ChatMessage {
+                id: "m1".into(),
+                chat: "c1".into(),
+                author: Author::Person { id: "p1".into(), name: "Ada".into() },
+                parts: vec![Part::Text { text: "İyi günler, ışık".into() }],
+                created_at: 1,
+                turn: None,
+                client_nonce: Some("n1".into()),
+                status: MessageStatus::Done,
+                error: None,
+            },
+        };
+        let json = serde_json::to_string(&msg).unwrap();
+        assert!(json.contains(r#""clientNonce":"n1""#), "{json}");
+        assert!(json.contains(r#""createdAt":1"#), "{json}");
+        assert!(!json.contains("error"), "{json}");
+        assert_eq!(serde_json::from_str::<ServerMsg>(&json).unwrap(), msg);
+    }
+
+    #[test]
+    fn schema_leaves_out_the_unknown_variants() {
+        let text = schema().to_string();
+        assert!(!text.contains("\"Unknown\""), "Unknown leaked into the schema");
+        assert!(text.contains("turn.snapshot"));
+    }
+
+    /// The iPhone app's tests read the same sample feed.
+    #[test]
+    fn the_shared_sample_feed_reads_back_unchanged() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let feed = std::fs::read_to_string(root.join("apps/ios/OrbKit/Tests/OrbKitTests/events.jsonl")).unwrap();
+        for line in feed.lines() {
+            let msg: ServerMsg = serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}"));
+            assert_ne!(msg, ServerMsg::Unknown, "{line}");
+            let again: serde_json::Value = serde_json::to_value(&msg).unwrap();
+            let original: serde_json::Value = serde_json::from_str(line).unwrap();
+            assert_eq!(again, original, "the server would write this line differently");
+        }
+    }
+
+    #[test]
+    fn generated_files_are_up_to_date() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let schema = schema();
+        let on_disk = |p: &str| std::fs::read_to_string(root.join(p)).unwrap_or_default();
+        let hint = "run `cargo run -p protocol --bin gen`";
+        assert_eq!(on_disk("crates/protocol/schema.json"), serde_json::to_string_pretty(&schema).unwrap() + "\n", "{hint}");
+        assert_eq!(on_disk("apps/ios/OrbKit/Sources/OrbKit/Protocol.swift"), swift::swift(&schema), "{hint}");
+    }
+}

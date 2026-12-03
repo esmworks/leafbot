@@ -1,0 +1,108 @@
+//! The openrustbot server: HTTP API, live events over WebSocket, SQLite storage and one turn runner per chat.
+
+pub mod api;
+pub mod db;
+pub mod hub;
+pub mod runner;
+pub mod search;
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// Which agent answers in the chats.
+#[derive(Debug, Clone)]
+pub enum EngineChoice {
+    /// Writes the person's text back; for tests and client work without spending real turns.
+    Script,
+    Claude(engine::claude::ClaudeConfig),
+}
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub data_dir: PathBuf,
+    pub listen: SocketAddr,
+    pub engine: EngineChoice,
+    /// Host names a client may use besides the loopback names, e.g. the Mac's address on the local network.
+    pub extra_hosts: Vec<String>,
+    /// An agent process with no turn for this long is closed; the next message starts it again.
+    pub idle_close: std::time::Duration,
+    /// The access key; read from or written to `<data_dir>/access-key` when not given.
+    pub access_key: Option<String>,
+}
+
+pub struct App {
+    pub config: Config,
+    pub hub: hub::Hub,
+    pub runners: runner::Runners,
+    pub access_key: String,
+    pub owner: protocol::Person,
+    /// Set when the server stops; open WebSockets close on it, so the graceful shutdown does not wait on them.
+    pub stopping: tokio::sync::watch::Sender<bool>,
+}
+
+/// Opens the data folder and the database, closes turns a previous run left open, and returns the app.
+pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
+    std::fs::create_dir_all(&config.data_dir)?;
+    let access_key = match &config.access_key {
+        Some(k) => k.clone(),
+        None => db::access_key(&config.data_dir)?,
+    };
+    let (writer, read) = db::open(&config.data_dir).await?;
+    let hub = hub::Hub::new(writer, read);
+    let owner = hub.ensure_owner(matches!(config.engine, EngineChoice::Script)).await?;
+    let closed = hub.interrupt_leftover_turns().await?;
+    if closed > 0 {
+        tracing::info!(closed, "marked turns of the previous run as interrupted");
+    }
+    Ok(Arc::new_cyclic(|weak| App {
+        runners: runner::Runners::new(weak.clone()),
+        config,
+        hub,
+        access_key,
+        owner,
+        stopping: tokio::sync::watch::Sender::new(false),
+    }))
+}
+
+/// Serves until the process is told to stop, then closes every agent process.
+pub async fn serve(app: Arc<App>) -> anyhow::Result<()> {
+    let listener = tokio::net::TcpListener::bind(app.config.listen).await?;
+    tracing::info!(addr = %listener.local_addr()?, "listening");
+    serve_on(app, listener, shutdown_signal()).await
+}
+
+/// Serves on `listener` until `stop` completes, then closes every agent process.
+pub async fn serve_on(
+    app: Arc<App>,
+    listener: tokio::net::TcpListener,
+    stop: impl std::future::Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<()> {
+    let router = api::router(app.clone());
+    let flag = app.clone();
+    let stop = async move {
+        stop.await;
+        flag.stopping.send_replace(true);
+    };
+    axum::serve(listener, router).with_graceful_shutdown(stop).await?;
+    app.runners.close_all().await;
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = tokio::signal::ctrl_c();
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signal handler");
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = term.recv() => {}
+    }
+    tracing::info!("stopping");
+}
+
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+}
+
+pub fn new_id() -> String {
+    uuid::Uuid::now_v7().to_string()
+}

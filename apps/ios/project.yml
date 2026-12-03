@@ -1,0 +1,24 @@
+# Generate the Xcode project with `xcodegen` in this folder; the project itself is not kept in git.
+name: OrbPhone
+options:
+  bundleIdPrefix: com.openrustbot
+  deploymentTarget:
+    iOS: "18.0"
+packages:
+  OrbKit:
+    path: OrbKit
+targets:
+  OrbPhone:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: OrbKit
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_CFBundleDisplayName: openrustbot
+        PRODUCT_BUNDLE_IDENTIFIER: com.openrustbot.phone
+        CODE_SIGNING_ALLOWED: NO

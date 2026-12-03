@@ -1,0 +1,12 @@
+{"type":"hello","rev":0,"minApp":"0.1.0","serverVersion":"0.1.0"}
+{"type":"message","rev":1,"message":{"id":"m1","chat":"c1","author":{"kind":"person","id":"p1","name":"Ada"},"parts":[{"kind":"text","text":"Merhaba"}],"createdAt":1000,"turn":null,"clientNonce":"n1","status":"done"}}
+{"type":"turn.started","chat":"c1","turn":"t1","bot":"b1"}
+{"type":"delta","chat":"c1","turn":"t1","text":"Merhaba "}
+{"type":"tool","chat":"c1","turn":"t1","id":"x1","name":"Bash","status":"running"}
+{"type":"tool","chat":"c1","turn":"t1","id":"x1","name":"Bash","status":"completed"}
+{"type":"delta","chat":"c1","turn":"t1","text":"dünya"}
+{"type":"message","rev":2,"message":{"id":"m2","chat":"c1","author":{"kind":"bot","id":"b1","name":"Claude"},"parts":[{"kind":"text","text":"Merhaba "},{"kind":"tool","id":"x1","name":"Bash","status":"completed"},{"kind":"text","text":"dünya"}],"createdAt":2000,"turn":"t1","clientNonce":null,"status":"done"}}
+{"type":"turn.started","chat":"c1","turn":"t2","bot":"b1"}
+{"type":"delta","chat":"c1","turn":"t2","text":"Yarım kal"}
+{"type":"hello","rev":2,"minApp":"0.1.0","serverVersion":"0.1.0"}
+{"type":"message","rev":3,"message":{"id":"m3","chat":"c1","author":{"kind":"bot","id":"b1","name":"Claude"},"parts":[{"kind":"text","text":"Yarım kal"}],"createdAt":3000,"turn":"t2","clientNonce":null,"status":"interrupted"}}

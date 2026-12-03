@@ -1,0 +1,174 @@
+//! A client's copy of the chats, kept by applying server events in order.
+//!
+//! The rules match the iPhone app's store: `hello` drops the live turns (a snapshot follows); a saved message
+//! is applied once (by id), replaces the pending copy with its nonce and ends the turn that wrote it;
+//! `delta` and `tool` change only the live turn they name.
+
+use protocol::{ChatMessage, Part, ServerMsg};
+use std::collections::HashMap;
+
+/// A turn being written now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveTurn {
+    pub turn: String,
+    pub bot: String,
+    pub parts: Vec<Part>,
+}
+
+#[derive(Debug, Default)]
+pub struct ChatStore {
+    /// The highest `rev` applied; the next connection asks for what came after it.
+    pub last_rev: Option<u64>,
+    messages: HashMap<String, Vec<ChatMessage>>,
+    live: HashMap<String, LiveTurn>,
+    /// Messages sent from here that the server has not confirmed yet, by nonce.
+    pending: Vec<ChatMessage>,
+}
+
+impl ChatStore {
+    pub fn messages(&self, chat: &str) -> &[ChatMessage] {
+        self.messages.get(chat).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    pub fn live(&self, chat: &str) -> Option<&LiveTurn> {
+        self.live.get(chat)
+    }
+
+    pub fn pending(&self, chat: &str) -> impl Iterator<Item = &ChatMessage> {
+        self.pending.iter().filter(move |m| m.chat == chat)
+    }
+
+    /// Shows a message right away, before the server confirms it.
+    pub fn add_pending(&mut self, message: ChatMessage) {
+        self.pending.push(message);
+    }
+
+    /// Forgets a pending message whose send failed.
+    pub fn drop_pending(&mut self, nonce: &str) {
+        self.pending.retain(|m| m.client_nonce.as_deref() != Some(nonce));
+    }
+
+    pub fn apply(&mut self, event: ServerMsg) {
+        match event {
+            ServerMsg::Hello { .. } => self.live.clear(),
+            ServerMsg::Message { rev, message } => {
+                self.last_rev = Some(self.last_rev.map_or(rev, |r| r.max(rev)));
+                if let Some(nonce) = &message.client_nonce {
+                    self.pending.retain(|m| m.client_nonce.as_ref() != Some(nonce));
+                }
+                if let Some(turn) = &message.turn
+                    && self.live.get(&message.chat).is_some_and(|l| &l.turn == turn)
+                {
+                    self.live.remove(&message.chat);
+                }
+                let list = self.messages.entry(message.chat.clone()).or_default();
+                match list.iter_mut().find(|m| m.id == message.id) {
+                    Some(existing) => *existing = message,
+                    None => {
+                        list.push(message);
+                        list.sort_by_key(|m| m.created_at);
+                    }
+                }
+            }
+            ServerMsg::TurnStarted { chat, turn, bot } => {
+                self.live.insert(chat, LiveTurn { turn, bot, parts: vec![] });
+            }
+            ServerMsg::TurnSnapshot { chat, turn, bot, parts } => {
+                self.live.insert(chat, LiveTurn { turn, bot, parts });
+            }
+            ServerMsg::Delta { chat, turn, text } => {
+                if let Some(live) = self.live.get_mut(&chat).filter(|l| l.turn == turn) {
+                    match live.parts.last_mut() {
+                        Some(Part::Text { text: t }) => t.push_str(&text),
+                        _ => live.parts.push(Part::Text { text }),
+                    }
+                }
+            }
+            ServerMsg::Tool { chat, turn, id, name, status } => {
+                if let Some(live) = self.live.get_mut(&chat).filter(|l| l.turn == turn) {
+                    let existing = live.parts.iter_mut().find_map(|p| match p {
+                        Part::Tool { id: i, status: s, .. } if *i == id => Some(s),
+                        _ => None,
+                    });
+                    match existing {
+                        Some(s) => *s = status,
+                        None => live.parts.push(Part::Tool { id, name, status }),
+                    }
+                }
+            }
+            ServerMsg::Unknown => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::{Author, MessageStatus, ToolStatus};
+
+    fn bot_msg(id: &str, turn: &str, text: &str, at: i64) -> ChatMessage {
+        ChatMessage {
+            id: id.into(),
+            chat: "c".into(),
+            author: Author::Bot { id: "b".into(), name: "Claude".into() },
+            parts: vec![Part::Text { text: text.into() }],
+            created_at: at,
+            turn: Some(turn.into()),
+            client_nonce: None,
+            status: MessageStatus::Done,
+            error: None,
+        }
+    }
+
+    #[test]
+    fn live_turn_streams_then_gives_way_to_the_saved_message() {
+        let mut s = ChatStore::default();
+        s.apply(ServerMsg::TurnStarted { chat: "c".into(), turn: "t".into(), bot: "b".into() });
+        s.apply(ServerMsg::Delta { chat: "c".into(), turn: "t".into(), text: "Mer".into() });
+        s.apply(ServerMsg::Tool { chat: "c".into(), turn: "t".into(), id: "x".into(), name: "Bash".into(), status: ToolStatus::Running });
+        s.apply(ServerMsg::Tool { chat: "c".into(), turn: "t".into(), id: "x".into(), name: "Bash".into(), status: ToolStatus::Completed });
+        s.apply(ServerMsg::Delta { chat: "c".into(), turn: "t".into(), text: "haba".into() });
+        assert_eq!(s.live("c").unwrap().parts.len(), 3);
+        s.apply(ServerMsg::Message { rev: 5, message: bot_msg("m", "t", "Merhaba", 1) });
+        assert!(s.live("c").is_none());
+        assert_eq!(s.messages("c").len(), 1);
+        assert_eq!(s.last_rev, Some(5));
+    }
+
+    #[test]
+    fn a_message_seen_twice_is_kept_once_and_confirms_the_pending_copy() {
+        let mut s = ChatStore::default();
+        let mut mine = bot_msg("local", "t", "hi", 1);
+        mine.author = Author::Person { id: "p".into(), name: "Ada".into() };
+        mine.turn = None;
+        mine.client_nonce = Some("n".into());
+        s.add_pending(mine.clone());
+        assert_eq!(s.pending("c").count(), 1);
+        let mut saved = mine.clone();
+        saved.id = "m1".into();
+        s.apply(ServerMsg::Message { rev: 1, message: saved.clone() });
+        s.apply(ServerMsg::Message { rev: 1, message: saved });
+        assert_eq!(s.pending("c").count(), 0);
+        assert_eq!(s.messages("c").len(), 1);
+    }
+
+    #[test]
+    fn hello_drops_the_live_turn_and_a_snapshot_restores_it() {
+        let mut s = ChatStore::default();
+        s.apply(ServerMsg::TurnStarted { chat: "c".into(), turn: "t".into(), bot: "b".into() });
+        s.apply(ServerMsg::Delta { chat: "c".into(), turn: "t".into(), text: "abc".into() });
+        s.apply(ServerMsg::Hello { rev: 3, min_app: "0.1.0".into(), server_version: "0.1.0".into() });
+        assert!(s.live("c").is_none());
+        s.apply(ServerMsg::TurnSnapshot { chat: "c".into(), turn: "t".into(), bot: "b".into(), parts: vec![Part::Text { text: "abcdef".into() }] });
+        s.apply(ServerMsg::Delta { chat: "c".into(), turn: "t".into(), text: "g".into() });
+        assert_eq!(s.live("c").unwrap().parts, vec![Part::Text { text: "abcdefg".into() }]);
+    }
+
+    #[test]
+    fn a_delta_of_another_turn_is_ignored() {
+        let mut s = ChatStore::default();
+        s.apply(ServerMsg::TurnStarted { chat: "c".into(), turn: "t2".into(), bot: "b".into() });
+        s.apply(ServerMsg::Delta { chat: "c".into(), turn: "t1".into(), text: "old".into() });
+        assert!(s.live("c").unwrap().parts.is_empty());
+    }
+}

@@ -1,0 +1,69 @@
+import Foundation
+import Testing
+@testable import OrbKit
+
+/// `events.jsonl` is the feed of one scripted turn as the server writes it; the Rust side reads the same file
+/// in `crates/protocol`, so both decoders are held to one sample.
+@MainActor
+struct StoreTests {
+    func lines() throws -> [Data] {
+        let url = try #require(Bundle.module.url(forResource: "events", withExtension: "jsonl"))
+        return try String(contentsOf: url, encoding: .utf8).split(separator: "\n").map { Data($0.utf8) }
+    }
+
+    @Test func theRecordedFeedDecodesWithoutHelp() throws {
+        let store = ChatStore()
+        store.select(chat: "c1")
+        for line in try lines() { store.apply(json: line) }
+        #expect(store.decodeErrors.isEmpty)
+        #expect(store.live == nil)
+        #expect(store.lastRev == 3)
+        #expect(store.messages.count == 3)
+        #expect(store.messages[1].status == .done)
+        #expect(store.messages[2].status == .interrupted)
+        #expect(store.resumableTurn == "t2")
+    }
+
+    @Test func liveTurnStreamsAndGivesWayToTheSavedMessage() throws {
+        let store = ChatStore()
+        store.select(chat: "c1")
+        let all = try lines()
+        // Through the tool and the second delta, before the saved answer.
+        for line in all.prefix(7) { store.apply(json: line) }
+        let live = try #require(store.live)
+        #expect(live.parts.count == 3)
+        if case .tool(let t) = live.parts[1] { #expect(t.status == .completed) } else { Issue.record("tool part") }
+        if case .text(let t) = live.parts[2] { #expect(t.text == "dünya") } else { Issue.record("text part") }
+    }
+
+    @Test func pendingCopyGoesWhenTheServerSavesIt() throws {
+        let store = ChatStore()
+        store.select(chat: "c1")
+        store.addPending(ChatMessage(id: "local", chat: "c1", author: .person(AuthorPerson(id: "p1", name: "Ada")),
+                                     parts: [.text(PartText(text: "Merhaba"))], createdAt: 0, turn: nil,
+                                     clientNonce: "n1", status: .done))
+        #expect(store.pending.count == 1)
+        store.apply(json: try lines()[1])
+        #expect(store.pending.isEmpty)
+        #expect(store.messages.count == 1)
+    }
+
+    @Test func anotherChatStartsFromTheBeginning() throws {
+        let store = ChatStore()
+        store.select(chat: "c1")
+        for line in try lines() { store.apply(json: line) }
+        #expect(store.lastRev == 3)
+        store.select(chat: "c2")
+        #expect(store.lastRev == nil)
+        #expect(store.messages.isEmpty)
+    }
+
+    @Test func unknownEventsAndValuesDoNotStopTheFeed() {
+        let store = ChatStore()
+        store.select(chat: "c1")
+        store.apply(json: Data(#"{"type":"reaction.added","rev":9}"#.utf8))
+        store.apply(json: Data(#"{"type":"turn.snapshot","chat":"c1","turn":"t","bot":"b","parts":[{"kind":"image","hash":"x"},{"kind":"tool","id":"a","name":"Bash","status":"queued"}]}"#.utf8))
+        #expect(store.decodeErrors.isEmpty)
+        #expect(store.live?.parts.count == 2)
+    }
+}

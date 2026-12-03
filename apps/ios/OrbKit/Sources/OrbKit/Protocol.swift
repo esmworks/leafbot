@@ -1,0 +1,470 @@
+// Generated from crates/protocol by `cargo run -p protocol --bin gen`. Do not edit.
+
+import Foundation
+
+public struct ServerMsgHello: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var minApp: String
+    public var serverVersion: String
+
+    public init(rev: UInt64, minApp: String, serverVersion: String) {
+        self.rev = rev
+        self.minApp = minApp
+        self.serverVersion = serverVersion
+    }
+}
+
+public struct ServerMsgMessage: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var message: ChatMessage
+
+    public init(rev: UInt64, message: ChatMessage) {
+        self.rev = rev
+        self.message = message
+    }
+}
+
+public struct ServerMsgTurnStarted: Codable, Sendable, Equatable {
+    public var chat: String
+    public var turn: String
+    public var bot: String
+
+    public init(chat: String, turn: String, bot: String) {
+        self.chat = chat
+        self.turn = turn
+        self.bot = bot
+    }
+}
+
+public struct ServerMsgDelta: Codable, Sendable, Equatable {
+    public var chat: String
+    public var turn: String
+    public var text: String
+
+    public init(chat: String, turn: String, text: String) {
+        self.chat = chat
+        self.turn = turn
+        self.text = text
+    }
+}
+
+public struct ServerMsgTool: Codable, Sendable, Equatable {
+    public var chat: String
+    public var turn: String
+    public var id: String
+    public var name: String
+    public var status: ToolStatus
+
+    public init(chat: String, turn: String, id: String, name: String, status: ToolStatus) {
+        self.chat = chat
+        self.turn = turn
+        self.id = id
+        self.name = name
+        self.status = status
+    }
+}
+
+public struct ServerMsgTurnSnapshot: Codable, Sendable, Equatable {
+    public var chat: String
+    public var turn: String
+    public var bot: String
+    public var parts: [Part]
+
+    public init(chat: String, turn: String, bot: String, parts: [Part]) {
+        self.chat = chat
+        self.turn = turn
+        self.bot = bot
+        self.parts = parts
+    }
+}
+
+/// From the server to a client, over the WebSocket.
+public enum ServerMsg: Codable, Sendable, Equatable {
+    /// The first message after `subscribe`: the server's current `rev`. The changes after `since` follow,
+    /// then the live stream. A client drops its live turn when it gets `hello`, since a snapshot follows.
+    case hello(ServerMsgHello)
+    /// A saved message, new or changed.
+    case message(ServerMsgMessage)
+    /// A turn started; carries no `rev`.
+    case turnStarted(ServerMsgTurnStarted)
+    /// Text added to the turn; carries no `rev`.
+    case delta(ServerMsgDelta)
+    /// A tool call of the turn started or ended; carries no `rev`.
+    case tool(ServerMsgTool)
+    /// To a client that connects while a turn runs: the parts written so far, in order.
+    case turnSnapshot(ServerMsgTurnSnapshot)
+    /// A `type` this app does not know yet.
+    case unknown(String)
+
+    private enum TagKey: String, CodingKey { case tag = "type" }
+
+    public init(from decoder: any Decoder) throws {
+        let tag = try decoder.container(keyedBy: TagKey.self).decode(String.self, forKey: .tag)
+        switch tag {
+        case "hello": self = .hello(try ServerMsgHello(from: decoder))
+        case "message": self = .message(try ServerMsgMessage(from: decoder))
+        case "turn.started": self = .turnStarted(try ServerMsgTurnStarted(from: decoder))
+        case "delta": self = .delta(try ServerMsgDelta(from: decoder))
+        case "tool": self = .tool(try ServerMsgTool(from: decoder))
+        case "turn.snapshot": self = .turnSnapshot(try ServerMsgTurnSnapshot(from: decoder))
+        default: self = .unknown(tag)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: TagKey.self)
+        switch self {
+        case .hello(let v): try c.encode("hello", forKey: .tag); try v.encode(to: encoder)
+        case .message(let v): try c.encode("message", forKey: .tag); try v.encode(to: encoder)
+        case .turnStarted(let v): try c.encode("turn.started", forKey: .tag); try v.encode(to: encoder)
+        case .delta(let v): try c.encode("delta", forKey: .tag); try v.encode(to: encoder)
+        case .tool(let v): try c.encode("tool", forKey: .tag); try v.encode(to: encoder)
+        case .turnSnapshot(let v): try c.encode("turn.snapshot", forKey: .tag); try v.encode(to: encoder)
+        case .unknown(let t): try c.encode(t, forKey: .tag)
+        }
+    }
+}
+
+/// A message of a chat, as saved.
+public struct ChatMessage: Codable, Sendable, Equatable {
+    public var id: String
+    public var chat: String
+    public var author: Author
+    /// Text and tool calls in the order they were written. A person's message has one text part.
+    public var parts: [Part]
+    /// Unix milliseconds.
+    public var createdAt: Int64
+    /// The turn that wrote a bot message; none for a person's message.
+    public var turn: String?
+    /// The id the sending client gave a person's message, so it can match its own pending copy.
+    public var clientNonce: String?
+    public var status: MessageStatus
+    /// Why a turn failed, in words for a person.
+    public var error: String?
+
+    public init(id: String, chat: String, author: Author, parts: [Part], createdAt: Int64, turn: String? = nil, clientNonce: String? = nil, status: MessageStatus, error: String? = nil) {
+        self.id = id
+        self.chat = chat
+        self.author = author
+        self.parts = parts
+        self.createdAt = createdAt
+        self.turn = turn
+        self.clientNonce = clientNonce
+        self.status = status
+        self.error = error
+    }
+}
+
+public struct AuthorPerson: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+public struct AuthorBot: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+/// Who wrote a message.
+public enum Author: Codable, Sendable, Equatable {
+    case person(AuthorPerson)
+    case bot(AuthorBot)
+    /// A `kind` this app does not know yet.
+    case unknown(String)
+
+    private enum TagKey: String, CodingKey { case tag = "kind" }
+
+    public init(from decoder: any Decoder) throws {
+        let tag = try decoder.container(keyedBy: TagKey.self).decode(String.self, forKey: .tag)
+        switch tag {
+        case "person": self = .person(try AuthorPerson(from: decoder))
+        case "bot": self = .bot(try AuthorBot(from: decoder))
+        default: self = .unknown(tag)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: TagKey.self)
+        switch self {
+        case .person(let v): try c.encode("person", forKey: .tag); try v.encode(to: encoder)
+        case .bot(let v): try c.encode("bot", forKey: .tag); try v.encode(to: encoder)
+        case .unknown(let t): try c.encode(t, forKey: .tag)
+        }
+    }
+}
+
+public struct PartText: Codable, Sendable, Equatable {
+    public var text: String
+
+    public init(text: String) {
+        self.text = text
+    }
+}
+
+public struct PartTool: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    public var status: ToolStatus
+
+    public init(id: String, name: String, status: ToolStatus) {
+        self.id = id
+        self.name = name
+        self.status = status
+    }
+}
+
+/// A part of a message or of a running turn.
+public enum Part: Codable, Sendable, Equatable {
+    case text(PartText)
+    case tool(PartTool)
+    /// A `kind` this app does not know yet.
+    case unknown(String)
+
+    private enum TagKey: String, CodingKey { case tag = "kind" }
+
+    public init(from decoder: any Decoder) throws {
+        let tag = try decoder.container(keyedBy: TagKey.self).decode(String.self, forKey: .tag)
+        switch tag {
+        case "text": self = .text(try PartText(from: decoder))
+        case "tool": self = .tool(try PartTool(from: decoder))
+        default: self = .unknown(tag)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: TagKey.self)
+        switch self {
+        case .text(let v): try c.encode("text", forKey: .tag); try v.encode(to: encoder)
+        case .tool(let v): try c.encode("tool", forKey: .tag); try v.encode(to: encoder)
+        case .unknown(let t): try c.encode(t, forKey: .tag)
+        }
+    }
+}
+
+public enum ToolStatus: Codable, Sendable, Equatable {
+    case running
+    case completed
+    case failed
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "running": self = .running
+        case "completed": self = .completed
+        case "failed": self = .failed
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .running: try c.encode("running")
+        case .completed: try c.encode("completed")
+        case .failed: try c.encode("failed")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// How the turn that wrote a message ended. A person's message is always `done`.
+public enum MessageStatus: Codable, Sendable, Equatable {
+    case done
+    case failed
+    case stopped
+    case interrupted
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "done": self = .done
+        case "failed": self = .failed
+        case "stopped": self = .stopped
+        case "interrupted": self = .interrupted
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .done: try c.encode("done")
+        case .failed: try c.encode("failed")
+        case .stopped: try c.encode("stopped")
+        case .interrupted: try c.encode("interrupted")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+public struct ClientMsgSubscribe: Codable, Sendable, Equatable {
+    public var since: UInt64?
+
+    public init(since: UInt64? = nil) {
+        self.since = since
+    }
+}
+
+/// From a client to the server, over the WebSocket.
+public enum ClientMsg: Codable, Sendable, Equatable {
+    /// The first message after connecting. `since` is the last `rev` the client saw; none on first connect.
+    case subscribe(ClientMsgSubscribe)
+    /// A `type` this app does not know yet.
+    case unknown(String)
+
+    private enum TagKey: String, CodingKey { case tag = "type" }
+
+    public init(from decoder: any Decoder) throws {
+        let tag = try decoder.container(keyedBy: TagKey.self).decode(String.self, forKey: .tag)
+        switch tag {
+        case "subscribe": self = .subscribe(try ClientMsgSubscribe(from: decoder))
+        default: self = .unknown(tag)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: TagKey.self)
+        switch self {
+        case .subscribe(let v): try c.encode("subscribe", forKey: .tag); try v.encode(to: encoder)
+        case .unknown(let t): try c.encode(t, forKey: .tag)
+        }
+    }
+}
+
+/// `GET /api/state`: what a client needs to draw its first screen. Not called `State`, which SwiftUI uses.
+public struct ServerState: Codable, Sendable, Equatable {
+    public var me: Person
+    public var bots: [Bot]
+    public var chats: [Chat]
+    public var serverVersion: String
+
+    public init(me: Person, bots: [Bot], chats: [Chat], serverVersion: String) {
+        self.me = me
+        self.bots = bots
+        self.chats = chats
+        self.serverVersion = serverVersion
+    }
+}
+
+public struct Person: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+public struct Bot: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+public struct Chat: Codable, Sendable, Equatable {
+    public var id: String
+    public var title: String
+    public var bot: String
+    /// The turn running now, if any.
+    public var runningTurn: String?
+
+    public init(id: String, title: String, bot: String, runningTurn: String? = nil) {
+        self.id = id
+        self.title = title
+        self.bot = bot
+        self.runningTurn = runningTurn
+    }
+}
+
+/// `POST /api/chats/{chat}/messages`.
+public struct SendMessage: Codable, Sendable, Equatable {
+    /// Chosen by the client; the same nonce in the same chat is handled once, also across restarts.
+    public var clientNonce: String
+    public var text: String
+
+    public init(clientNonce: String, text: String) {
+        self.clientNonce = clientNonce
+        self.text = text
+    }
+}
+
+/// Answer to `SendMessage`.
+public struct Sent: Codable, Sendable, Equatable {
+    public var message: ChatMessage
+    public var rev: UInt64
+    /// False when the nonce was seen before and nothing new was done.
+    public var created: Bool
+
+    public init(message: ChatMessage, rev: UInt64, created: Bool) {
+        self.message = message
+        self.rev = rev
+        self.created = created
+    }
+}
+
+/// The body of every failed `/api` request.
+public struct ApiError: Codable, Sendable, Equatable {
+    public var code: ErrorCode
+    public var message: String
+
+    public init(code: ErrorCode, message: String) {
+        self.code = code
+        self.message = message
+    }
+}
+
+public enum ErrorCode: Codable, Sendable, Equatable {
+    case unauthorized
+    case forbidden
+    case notFound
+    case badRequest
+    case `internal`
+    case busy
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "unauthorized": self = .unauthorized
+        case "forbidden": self = .forbidden
+        case "not_found": self = .notFound
+        case "bad_request": self = .badRequest
+        case "internal": self = .`internal`
+        case "busy": self = .busy
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .unauthorized: try c.encode("unauthorized")
+        case .forbidden: try c.encode("forbidden")
+        case .notFound: try c.encode("not_found")
+        case .badRequest: try c.encode("bad_request")
+        case .`internal`: try c.encode("internal")
+        case .busy: try c.encode("busy")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}

@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/protocol", "crates/engine", "crates/server", "crates/client", "apps/server"]
+# The desktop app builds on its own: it needs a newer toolchain and a crates.io patch block that the server
+# must not inherit.
+exclude = ["apps/desktop"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+protocol = { path = "crates/protocol" }
+engine = { path = "crates/engine" }
+server = { path = "crates/server" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+schemars = "1.2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "process", "io-util", "fs"] }
+axum = { version = "0.8", features = ["ws"] }
+futures-util = "0.3"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+uuid = { version = "1", features = ["v4", "v7"] }
+rand = "0.9"
+anyhow = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+clap = { version = "4", features = ["derive", "env"] }
+tempfile = "3"

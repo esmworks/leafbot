@@ -1,0 +1,532 @@
+//! The `claude` CLI in stream-json mode, one process per chat.
+//!
+//! Full access without prompts: the CLI runs in `default` permission mode with `--permission-prompt-tool
+//! stdio` and asks over stdout (`control_request` `can_use_tool`); the driver allows every request. A
+//! person's stop is a `control_request` `interrupt`; the CLI ends the turn and stays ready for the next.
+
+use crate::{ChatSetup, End, Event};
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, Command};
+use tokio::sync::mpsc;
+
+/// How the server starts `claude`. Shared by every chat.
+#[derive(Debug, Clone)]
+pub struct ClaudeConfig {
+    pub bin: PathBuf,
+    pub model: Option<String>,
+    /// The CLI's own settings and login folder. `None` uses the CLI's default (the person's `~/.claude`).
+    pub config_dir: Option<PathBuf>,
+    /// When set, every line written to and read from the CLI is appended here as JSON
+    /// (`{"dir":"in"|"out","line":…}`), for recording fixtures.
+    pub transcript: Option<PathBuf>,
+}
+
+/// The only variables the CLI gets from the server's environment. Everything else, the server's access
+/// key and secrets included, stays out.
+const PASSED_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM"];
+
+pub struct Claude {
+    config: ClaudeConfig,
+    setup: ChatSetup,
+    process: Option<Process>,
+    parser: Parser,
+    queue: VecDeque<Event>,
+    running: bool,
+}
+
+struct Process {
+    child: Child,
+    to_cli: mpsc::UnboundedSender<String>,
+    lines: mpsc::Receiver<String>,
+    stderr: Arc<Mutex<VecDeque<String>>>,
+}
+
+impl Claude {
+    pub fn new(config: ClaudeConfig, setup: ChatSetup) -> Self {
+        Claude { config, setup, process: None, parser: Parser::default(), queue: VecDeque::new(), running: false }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.process.is_some()
+    }
+
+    /// Whether the session exists: given as resumed, or reported by the CLI. A process that died before
+    /// reporting it leaves none, and the next process creates it rather than resuming one that never existed.
+    pub fn session_started(&self) -> bool {
+        self.setup.resume
+    }
+
+    /// The process id, while the process runs.
+    pub fn pid(&self) -> Option<u32> {
+        self.process.as_ref().and_then(|p| p.child.id())
+    }
+
+    pub async fn start_turn(&mut self, text: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.running, "a turn is already running");
+        if self.process.is_none() {
+            self.process = Some(self.spawn()?);
+        }
+        self.parser.begin_turn();
+        self.running = true;
+        self.send(json!({
+            "type": "user", "session_id": "", "parent_tool_use_id": null,
+            "message": { "role": "user", "content": [{ "type": "text", "text": text }] }
+        }));
+        Ok(())
+    }
+
+    pub async fn next_event(&mut self) -> Option<Event> {
+        loop {
+            if let Some(event) = self.queue.pop_front() {
+                if matches!(event, Event::Ended(_)) {
+                    self.running = false;
+                }
+                return Some(event);
+            }
+            if !self.running {
+                return std::future::pending().await;
+            }
+            let Some(process) = self.process.as_mut() else {
+                self.queue.push_back(Event::Ended(End::Failed("The agent is not running.".into())));
+                continue;
+            };
+            match process.lines.recv().await {
+                Some(line) => {
+                    let outputs = self.parser.feed(&line);
+                    if self.parser.session_reported {
+                        // From now on a new process must resume this session, not create it again.
+                        self.setup.resume = true;
+                    }
+                    for out in outputs {
+                        match out {
+                            Output::Event(e) => self.queue.push_back(e),
+                            Output::Reply(v) => self.send(v),
+                        }
+                    }
+                }
+                None => {
+                    // stdout closed: the process is gone. Wait for it so its status and stderr are known.
+                    let mut process = self.process.take().unwrap();
+                    let status = tokio::time::timeout(Duration::from_secs(5), process.child.wait()).await;
+                    let tail: Vec<String> = process.stderr.lock().unwrap().iter().cloned().collect();
+                    tracing::warn!(?status, stderr = %tail.join("\n"), "claude exited during a turn");
+                    let reason = match tail.last() {
+                        Some(last) => format!("The agent stopped unexpectedly: {last}"),
+                        None => "The agent stopped unexpectedly.".into(),
+                    };
+                    self.queue.push_back(Event::Ended(End::Failed(reason)));
+                }
+            }
+        }
+    }
+
+    pub async fn stop(&mut self) -> anyhow::Result<()> {
+        if self.running && self.process.is_some() {
+            self.parser.stop_requested = true;
+            self.send(json!({
+                "type": "control_request", "request_id": format!("stop-{}", self.parser.turns),
+                "request": { "subtype": "interrupt" }
+            }));
+        }
+        Ok(())
+    }
+
+    pub async fn close(&mut self) {
+        let Some(mut process) = self.process.take() else { return };
+        drop(process.to_cli);
+        if tokio::time::timeout(Duration::from_secs(3), process.child.wait()).await.is_err() {
+            if let Some(pid) = process.child.id() {
+                // The CLI leads its own process group; this ends it and the helpers it shares the group with.
+                // Shell commands it starts lead groups of their own and are not reached (an open item).
+                unsafe { libc::killpg(pid as i32, libc::SIGTERM) };
+            }
+            if tokio::time::timeout(Duration::from_secs(2), process.child.wait()).await.is_err() {
+                let _ = process.child.kill().await;
+            }
+        }
+        if self.running {
+            self.running = false;
+            self.queue.clear();
+        }
+    }
+
+    fn send(&mut self, value: Value) {
+        if let Some(p) = &self.process {
+            let _ = p.to_cli.send(value.to_string() + "\n");
+        }
+    }
+
+    fn spawn(&self) -> anyhow::Result<Process> {
+        let settings = self.setup.private_dir.join("claude-settings.json");
+        write_private(&settings, &json!({ "disableClaudeAiConnectors": true }).to_string())?;
+        let mut args: Vec<String> = [
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--include-partial-messages",
+            "--permission-mode",
+            "default",
+            "--permission-prompt-tool",
+            "stdio",
+            "--strict-mcp-config",
+            "--setting-sources",
+            "project",
+            "--settings",
+        ]
+        .map(String::from)
+        .to_vec();
+        args.push(settings.display().to_string());
+        if let Some(model) = &self.config.model {
+            args.extend(["--model".into(), model.clone()]);
+        }
+        let flag = if self.setup.resume { "--resume" } else { "--session-id" };
+        args.extend([flag.into(), self.setup.session_id.clone()]);
+
+        std::fs::create_dir_all(&self.setup.workdir)?;
+        let mut cmd = Command::new(&self.config.bin);
+        cmd.env_clear();
+        for key in PASSED_ENV {
+            if let Some(v) = std::env::var_os(key) {
+                cmd.env(key, v);
+            }
+        }
+        // The CLI removes login secrets from the environment of the commands it starts.
+        cmd.env("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "1");
+        if let Some(dir) = &self.config.config_dir {
+            cmd.env("CLAUDE_CONFIG_DIR", dir);
+        }
+        cmd.args(&args)
+            .current_dir(&self.setup.workdir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .kill_on_drop(true);
+        let mut child = cmd.spawn().map_err(|e| anyhow::anyhow!("cannot start {}: {e}", self.config.bin.display()))?;
+        tracing::info!(pid = child.id(), resume = self.setup.resume, "claude started");
+
+        let record = Recorder::open(self.config.transcript.as_deref());
+        let mut stdin = child.stdin.take().unwrap();
+        let (to_cli, mut from_driver) = mpsc::unbounded_channel::<String>();
+        let rec = record.clone();
+        tokio::spawn(async move {
+            // One writer, so a cancelled caller never leaves half a line on stdin.
+            while let Some(line) = from_driver.recv().await {
+                rec.write("in", line.trim_end());
+                if stdin.write_all(line.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+                    break;
+                }
+            }
+        });
+        let (line_tx, lines) = mpsc::channel(1024);
+        let stdout = child.stdout.take().unwrap();
+        tokio::spawn(async move {
+            let mut reader = BufReader::new(stdout).lines();
+            while let Ok(Some(line)) = reader.next_line().await {
+                record.write("out", &line);
+                if line_tx.send(line).await.is_err() {
+                    break;
+                }
+            }
+        });
+        let stderr = Arc::new(Mutex::new(VecDeque::new()));
+        let tail = stderr.clone();
+        let err = child.stderr.take().unwrap();
+        tokio::spawn(async move {
+            let mut reader = BufReader::new(err).lines();
+            while let Ok(Some(line)) = reader.next_line().await {
+                let mut t = tail.lock().unwrap();
+                if t.len() == 20 {
+                    t.pop_front();
+                }
+                t.push_back(line);
+            }
+        });
+        let _ = to_cli.send(
+            json!({ "type": "control_request", "request_id": "init-1", "request": { "subtype": "initialize" } })
+                .to_string()
+                + "\n",
+        );
+        Ok(Process { child, to_cli, lines, stderr })
+    }
+}
+
+/// Appends the lines of a CLI conversation to a file, for fixtures.
+#[derive(Clone)]
+struct Recorder(Option<Arc<Mutex<std::fs::File>>>);
+
+impl Recorder {
+    fn open(path: Option<&std::path::Path>) -> Self {
+        let file = path.and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok());
+        Recorder(file.map(|f| Arc::new(Mutex::new(f))))
+    }
+
+    fn write(&self, dir: &str, line: &str) {
+        if let Some(f) = &self.0 {
+            let entry = json!({ "dir": dir, "line": serde_json::from_str::<Value>(line).unwrap_or_else(|_| Value::String(line.into())) });
+            let _ = std::io::Write::write_all(&mut *f.lock().unwrap(), format!("{entry}\n").as_bytes());
+        }
+    }
+}
+
+fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(path)?;
+    std::io::Write::write_all(&mut f, text.as_bytes())
+}
+
+/// What one line of CLI output asks of the driver.
+#[derive(Debug, PartialEq)]
+pub enum Output {
+    Event(Event),
+    /// A line to write back to the CLI.
+    Reply(Value),
+}
+
+/// Turns CLI output lines into events. Kept apart from the process so the recorded output can drive it.
+#[derive(Default)]
+pub struct Parser {
+    pub stop_requested: bool,
+    /// The CLI said which session it runs (its `system` `init` line), so the session exists.
+    pub session_reported: bool,
+    turns: u64,
+    text_blocks: u32,
+    separate_next: bool,
+}
+
+impl Parser {
+    pub fn begin_turn(&mut self) {
+        self.turns += 1;
+        self.stop_requested = false;
+        self.text_blocks = 0;
+        self.separate_next = false;
+    }
+
+    pub fn feed(&mut self, line: &str) -> Vec<Output> {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            tracing::debug!(line, "claude printed a line that is not JSON");
+            return vec![];
+        };
+        // Events of sub-agents carry their parent tool call; only the main conversation is shown for now.
+        let top_level = v["parent_tool_use_id"].is_null();
+        match v["type"].as_str().unwrap_or("") {
+            "stream_event" if top_level => self.stream_event(&v["event"]),
+            "user" if top_level => tool_results(&v),
+            "control_request" => allow(&v).into_iter().collect(),
+            "system" if v["subtype"] == "init" => {
+                self.session_reported = true;
+                vec![]
+            }
+            "result" => vec![Output::Event(Event::Ended(self.end(&v)))],
+            _ => vec![],
+        }
+    }
+
+    fn stream_event(&mut self, e: &Value) -> Vec<Output> {
+        match e["type"].as_str().unwrap_or("") {
+            "content_block_start" => {
+                let block = &e["content_block"];
+                match block["type"].as_str() {
+                    Some("tool_use") => vec![Output::Event(Event::ToolStarted {
+                        id: block["id"].as_str().unwrap_or_default().into(),
+                        name: block["name"].as_str().unwrap_or_default().into(),
+                    })],
+                    Some("text") => {
+                        // Two text blocks in a row would otherwise run together.
+                        self.separate_next = self.text_blocks > 0;
+                        self.text_blocks += 1;
+                        vec![]
+                    }
+                    _ => vec![],
+                }
+            }
+            "content_block_delta" if e["delta"]["type"] == "text_delta" => {
+                let text = e["delta"]["text"].as_str().unwrap_or_default();
+                if text.is_empty() {
+                    return vec![];
+                }
+                let text = if std::mem::take(&mut self.separate_next) { format!("\n\n{text}") } else { text.into() };
+                vec![Output::Event(Event::Text(text))]
+            }
+            _ => vec![],
+        }
+    }
+
+    fn end(&mut self, v: &Value) -> End {
+        let failed = v["is_error"].as_bool().unwrap_or(false) || v["subtype"] != "success";
+        if self.stop_requested {
+            End::Stopped
+        } else if !failed {
+            End::Done
+        } else {
+            let reason = v["result"]
+                .as_str()
+                .map(str::to_owned)
+                .or_else(|| v["errors"].as_array().map(|e| e.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; ")))
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| format!("The agent ended the turn with {}.", v["subtype"]));
+            End::Failed(reason)
+        }
+    }
+}
+
+fn tool_results(v: &Value) -> Vec<Output> {
+    let Some(content) = v["message"]["content"].as_array() else { return vec![] };
+    content
+        .iter()
+        .filter(|c| c["type"] == "tool_result")
+        .map(|c| {
+            Output::Event(Event::ToolEnded {
+                id: c["tool_use_id"].as_str().unwrap_or_default().into(),
+                failed: c["is_error"].as_bool().unwrap_or(false),
+            })
+        })
+        .collect()
+}
+
+/// Full access: every tool request of the CLI is allowed as asked.
+fn allow(v: &Value) -> Option<Output> {
+    if v["request"]["subtype"] != "can_use_tool" {
+        return None;
+    }
+    Some(Output::Reply(json!({
+        "type": "control_response",
+        "response": {
+            "subtype": "success",
+            "request_id": v["request_id"],
+            "response": { "behavior": "allow", "updatedInput": v["request"]["input"] }
+        }
+    })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RECORDED: &str = include_str!("../../../fixtures/claude-2.1.326/events.jsonl");
+
+    fn replay() -> Vec<Output> {
+        let mut p = Parser::default();
+        p.begin_turn();
+        RECORDED.lines().flat_map(|l| p.feed(l)).collect()
+    }
+
+    #[test]
+    fn recorded_runs_end_once_per_result() {
+        let ends = replay().into_iter().filter(|o| matches!(o, Output::Event(Event::Ended(_)))).count();
+        assert_eq!(ends, RECORDED.lines().filter(|l| l.contains(r#""type":"result""#)).count());
+    }
+
+    #[test]
+    fn recorded_text_streams_in_deltas() {
+        let text: String = replay()
+            .into_iter()
+            .filter_map(|o| match o {
+                Output::Event(Event::Text(t)) => Some(t),
+                _ => None,
+            })
+            .collect();
+        assert!(text.contains("hello from openrustbot"), "{text}");
+    }
+
+    #[test]
+    fn recorded_tool_calls_end_except_where_the_process_was_killed() {
+        let out = replay();
+        let open: Vec<_> = out
+            .iter()
+            .filter_map(|o| match o {
+                Output::Event(Event::ToolStarted { id, .. }) => Some(id.clone()),
+                _ => None,
+            })
+            .filter(|id| !out.iter().any(|o| matches!(o, Output::Event(Event::ToolEnded { id: e, .. }) if e == id)))
+            .collect();
+        // The recording kills the CLI twice while a shell command runs; those two calls never get a result.
+        // The server closes such calls itself when the turn ends.
+        assert_eq!(open.len(), 2, "{open:?}");
+    }
+
+    #[test]
+    fn tool_requests_are_allowed_with_their_input() {
+        let replies: Vec<_> = replay()
+            .into_iter()
+            .filter_map(|o| match o {
+                Output::Reply(v) => Some(v),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(replies.len(), 1);
+        let r = &replies[0]["response"];
+        assert_eq!(r["response"]["behavior"], "allow");
+        assert_eq!(r["response"]["updatedInput"]["content"], "outside-ok");
+        assert!(r["request_id"].is_string());
+    }
+
+    #[test]
+    fn interrupted_turn_ends_stopped_when_asked_and_failed_otherwise() {
+        let line = RECORDED.lines().find(|l| l.contains("error_during_execution")).unwrap();
+        let mut p = Parser::default();
+        p.begin_turn();
+        assert!(matches!(p.feed(line)[..], [Output::Event(Event::Ended(End::Failed(_)))]));
+        p.stop_requested = true;
+        assert_eq!(p.feed(line), vec![Output::Event(Event::Ended(End::Stopped))]);
+    }
+
+    /// Both sides of a recorded chat: the driver's stdin decides where turns begin and stops are asked.
+    #[test]
+    fn recorded_exchange_with_stdin_replays_to_the_same_ends() {
+        let recorded = include_str!("../../../fixtures/claude-2.1.336/stdio.jsonl");
+        let mut p = Parser::default();
+        let (mut ends, mut tools, mut allows) = (vec![], vec![], 0);
+        for entry in recorded.lines() {
+            let entry: Value = serde_json::from_str(entry).unwrap();
+            let line = &entry["line"];
+            if entry["dir"] == "in" {
+                match (line["type"].as_str(), line["request"]["subtype"].as_str()) {
+                    (Some("user"), _) => p.begin_turn(),
+                    (Some("control_request"), Some("interrupt")) => p.stop_requested = true,
+                    _ => {}
+                }
+                continue;
+            }
+            for out in p.feed(&line.to_string()) {
+                match out {
+                    Output::Event(Event::Ended(end)) => ends.push(end),
+                    Output::Event(Event::ToolStarted { name, .. }) => tools.push(name),
+                    Output::Reply(_) => allows += 1,
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(ends, [End::Done, End::Stopped, End::Done]);
+        // The CLI names its session, so a later process resumes it.
+        assert!(p.session_reported);
+        assert_eq!(tools, ["Bash"]);
+        // The CLI let `echo` run without asking; no permission request was needed.
+        assert_eq!(allows, 0);
+    }
+
+    #[test]
+    fn second_text_block_is_set_apart() {
+        let mut p = Parser::default();
+        p.begin_turn();
+        let start = r#"{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_start","content_block":{"type":"text","text":""}}}"#;
+        let delta = r#"{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"x"}}}"#;
+        p.feed(start);
+        assert_eq!(p.feed(delta), vec![Output::Event(Event::Text("x".into()))]);
+        p.feed(start);
+        assert_eq!(p.feed(delta), vec![Output::Event(Event::Text("\n\nx".into()))]);
+    }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "openrustbot-server"
+description = "The openrustbot server binary."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "openrustbot-server"
+path = "src/main.rs"
+
+[dependencies]
+server.workspace = true
+engine.workspace = true
+tokio.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+clap.workspace = true
