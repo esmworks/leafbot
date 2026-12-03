@@ -15,7 +15,14 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import type { BotAccess, BotEvaluation, EvaluationAnswer, Schedule, TaughtStep } from '@leafbot/shared';
+import type {
+  BotAccess,
+  BotEvaluation,
+  EvaluationAnswer,
+  RoutineCalendarTrigger,
+  Schedule,
+  TaughtStep,
+} from '@leafbot/shared';
 import { sealedJson, sealedProps, sealedText } from './sealed';
 
 /** The outside text a run can read, as `OUTSIDE_TRIGGERS` in the shared package names it. */
@@ -342,6 +349,40 @@ export const meetings = pgTable(
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },
   (t) => [index('meetings_room_idx').on(t.roomId, t.createdAt)],
+);
+
+/**
+ * A folder one person keeps their meetings in. It belongs to them alone: the meetings in it stay
+ * the rooms' own, so deleting a folder only forgets the grouping.
+ */
+export const meetingFolders = pgTable(
+  'meeting_folders',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    createdAt: created(),
+  },
+  (t) => [index('meeting_folders_user_idx').on(t.userId)],
+);
+
+/** Which meetings sit in which folder; a meeting may sit in several. */
+export const meetingFolderItems = pgTable(
+  'meeting_folder_items',
+  {
+    folderId: text('folder_id')
+      .notNull()
+      .references(() => meetingFolders.id, { onDelete: 'cascade' }),
+    meetingId: text('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.folderId, t.meetingId] }),
+    index('meeting_folder_items_meeting_idx').on(t.meetingId),
+  ],
 );
 
 export const roomMembers = pgTable(
@@ -701,6 +742,33 @@ export const memories = pgTable(
   ],
 );
 
+/**
+ * Passages of the files in a bot's folders, for search by meaning over the library. A folder is
+ * `bots/<botId>` or `groups/<groupId>/files` (as the library lists them), so the bots of a group
+ * share one index of what they share.
+ */
+export const libraryChunks = pgTable(
+  'library_chunks',
+  {
+    id: text('id').primaryKey(),
+    folder: text('folder').notNull(),
+    /** The file, relative to the workspaces folder: the path the library shows. */
+    path: text('path').notNull(),
+    position: integer('position').notNull(),
+    text: sealedText('text').notNull(),
+    /** What the file was when it was cut up; a different time or size cuts it up again. */
+    fileMtime: doublePrecision('file_mtime').notNull(),
+    fileSize: integer('file_size').notNull(),
+    /** Of the whole file's text, so a file only touched is not embedded again. */
+    fileHash: text('file_hash').notNull(),
+    embedding: real('embedding').array(),
+    /** Which model and words the embedding is of, as on a note. */
+    embeddingKey: text('embedding_key'),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex('library_chunks_file_idx').on(t.folder, t.path, t.position)],
+);
+
 export const auditLog = pgTable(
   'audit_log',
   {
@@ -830,6 +898,8 @@ export const routines = pgTable('routines', {
   tableTrigger: text('table_trigger').references(() => botTables.id, { onDelete: 'set null' }),
   /** Conditions a new row's cells must meet to start it (as the webhook filter, on column names). */
   tableFilter: text('table_filter').notNull().default(''),
+  /** The meetings on the routine's person's calendar that start a run (see `RoutineCalendarTrigger`); null for none. */
+  calendarTrigger: jsonb('calendar_trigger').$type<RoutineCalendarTrigger>(),
   /**
    * The connection a run found signed out. Its scheduled runs are skipped while it stays signed
    * out, since each would only stop at the same sign-in card; the first run after the person signs
@@ -1112,6 +1182,11 @@ export const users = pgTable(
     placedAt: ts('placed_at'),
     /** The person's own picture: a small raster image as a data URL, like a bot's; null for none. */
     avatar: text('avatar'),
+    /**
+     * The most the turns that work for the person may cost in a calendar month, in US dollars;
+     * null or 0 for none. The owner is never limited.
+     */
+    monthlyLimitUsd: doublePrecision('monthly_limit_usd'),
   },
   (t) => [
     uniqueIndex('users_username_key_uq').on(t.usernameKey),
@@ -1496,6 +1571,13 @@ export const skills = pgTable(
     steps: jsonb('steps').$type<TaughtStep[]>(),
     /** The person who added it; they may change it as well as the admins. Null when a bot or an import did. */
     createdByUserId: text('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    /**
+     * `team`: every person's turns with a bot that has it on read it. `personal`: only the turns of
+     * `userId` do, and it takes the place of a team skill of the same name for them.
+     */
+    scope: text('scope').notNull().default('team'),
+    /** The person a personal skill belongs to; it goes away with them. Null for a team skill. */
+    userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
     /** How many times a bot read it for a task, so the library shows which methods carry the work. */
     uses: integer('uses').notNull().default(0),
     /**
@@ -1512,7 +1594,15 @@ export const skills = pgTable(
     createdAt: created(),
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('skills_name_uq').on(t.name)],
+  (t) => [
+    // A name is one team skill's alone; each person may also keep a skill of their own under it.
+    uniqueIndex('skills_name_uq')
+      .on(t.name)
+      .where(sql`${t.scope} = 'team'`),
+    uniqueIndex('skills_personal_name_uq')
+      .on(t.userId, t.name)
+      .where(sql`${t.scope} = 'personal'`),
+  ],
 );
 
 /**
@@ -2030,17 +2120,49 @@ export const pageApps = pgTable(
     userId: text('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    botId: text('bot_id')
-      .notNull()
-      .references(() => bots.id, { onDelete: 'cascade' }),
+    /**
+     * The bot that made it, whose tables, connected apps and conversation the app uses. The app is
+     * the person's own: it stays when the bot is deleted, without those.
+     */
+    botId: text('bot_id').references(() => bots.id, { onDelete: 'set null' }),
     /** The page's path in the bot's library, as its card in the conversation holds it. */
     path: text('path').notNull(),
     name: text('name').notNull(),
+    /** The icon the bot drew for the app, as checked SVG markup; none for one saved without. */
+    icon: text('icon'),
     /** The conversation the page was shown in, for "Go to chat"; it may be gone since. */
     threadId: text('thread_id'),
+    /**
+     * The app's own copy of the page, relative to the workspaces folder (`apps/<person>/<app>/…`),
+     * which it opens from; none for an app saved before apps had one, until it is given one.
+     */
+    file: text('file'),
+    /** The copy's SHA-256 as last taken from the page, to tell a copy changed since. */
+    copySha: text('copy_sha'),
+    /** Put away from the Apps screen, to bring back or delete for good. */
+    archivedAt: ts('archived_at'),
     createdAt: created(),
   },
   (t) => [uniqueIndex('page_apps_page_uq').on(t.userId, t.botId, t.path)],
+);
+
+/**
+ * What a saved app keeps for its person (`leafbot.state`), apart from the page in the conversation
+ * it came from: the app is a copy of its own, and its data goes with it, not with the bot.
+ */
+export const pageAppState = pgTable(
+  'page_app_state',
+  {
+    appId: text('app_id')
+      .notNull()
+      .references(() => pageApps.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    value: jsonb('value').notNull(),
+    /** The value's size as JSON, for the app's limit. */
+    size: integer('size').notNull(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.appId, t.key] })],
 );
 
 /**
@@ -2703,6 +2825,7 @@ export const BACKGROUND_CALLS = [
   'nextMessage',
   'routineCondition',
   'evaluation',
+  'teachDraft',
 ] as const;
 
 /**

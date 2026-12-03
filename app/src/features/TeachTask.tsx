@@ -1,6 +1,6 @@
-import type { Bot, TaughtStep, TeachWhere } from '@leafbot/shared';
+import type { Bot, TaughtStep, TeachBlocker, TeachWhere } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Circle, GraduationCap } from 'lucide-react';
+import { Circle, FileText, GraduationCap } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import { api } from '@/lib/api';
 import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { usePersonComputer } from './PersonComputer';
+import { TeachFromFiles } from './TeachFromFiles';
 
 /**
  * Teaching a task by showing it: the person names the result, does the task in the bot's browser
@@ -56,6 +57,7 @@ export function TeachTask({
   });
   const steps = data?.steps ?? null;
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [fromFiles, setFromFiles] = useState(false);
   // A recording that vanished without Finish: its computer was lost, and nothing of it is kept.
   const recording = useRef(false);
   useEffect(() => {
@@ -185,6 +187,18 @@ export function TeachTask({
         className={cn('h-9 rounded-full text-sm', strip && 'h-8 min-w-48 flex-1')}
       />
       {strip && buttons}
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className={cn('w-fit rounded-full', strip && 'order-last')}
+        onClick={() => {
+          setAsking(false);
+          setFromFiles(true);
+        }}
+      >
+        <FileText /> {t('teach.fromFiles')}
+      </Button>
       <p
         className={cn('px-1 text-xs leading-relaxed text-muted-foreground', strip && 'order-last basis-full')}
       >
@@ -223,17 +237,29 @@ export function TeachTask({
           <GraduationCap /> {t('teach.open')}
         </Button>
       )}
+      {fromFiles && (
+        <TeachFromFiles
+          bot={bot}
+          onClose={() => setFromFiles(false)}
+          onDraft={(d) => {
+            setFromFiles(false);
+            setDraft(d);
+          }}
+        />
+      )}
       {draft && <SaveTaught bot={bot} draft={draft} onClose={() => setDraft(null)} />}
     </>
   );
 }
 
 /** What a lesson turned into, to look over before it is saved as a skill. */
-interface Draft {
+export interface Draft {
   name: string;
   description: string;
   body: string;
   taught: TaughtStep[];
+  /** Steps of a draft from documents that the bot cannot do with what is connected. */
+  blockers?: TeachBlocker[];
 }
 
 function SaveTaught({ bot, draft, onClose }: { bot: Bot; draft: Draft; onClose(): void }) {
@@ -254,7 +280,23 @@ function SaveTaught({ bot, draft, onClose }: { bot: Bot; draft: Draft; onClose()
       }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['skills'] });
-      toast.success(t('teach.saved', { bot: bot.name }));
+      // A skill drafted from documents is often a task that comes round: offer a routine for it.
+      toast.success(
+        t('teach.saved', { bot: bot.name }),
+        draft.blockers
+          ? {
+              action: {
+                label: t('teach.makeRoutine'),
+                onClick: () =>
+                  useUi.getState().openRoutine({
+                    botId: bot.id,
+                    routineId: null,
+                    prefill: { name, prompt: t('teach.routinePrompt', { skill: name }) },
+                  }),
+              },
+            }
+          : undefined,
+      );
       onClose();
     },
     onError: (e) => toast.error((e as Error).message),
@@ -265,6 +307,28 @@ function SaveTaught({ bot, draft, onClose }: { bot: Bot; draft: Draft; onClose()
         <DialogTitle>{t('teach.reviewTitle')}</DialogTitle>
         <DialogDescription>{t('teach.reviewHint', { bot: bot.name })}</DialogDescription>
         <DialogBody className="space-y-4">
+          {draft.blockers && (
+            <div
+              className={cn(
+                'space-y-1 rounded-xl px-3 py-2 text-xs',
+                draft.blockers.length ? 'bg-amber-500/10' : 'bg-muted',
+              )}
+            >
+              <p className="font-medium">
+                {draft.blockers.length ? t('teach.blockers') : t('teach.noBlockers')}
+              </p>
+              {draft.blockers.length > 0 && (
+                <ul className="list-disc space-y-1 ps-4">
+                  {draft.blockers.map((b, i) => (
+                    <li key={i}>
+                      <span className="font-medium">{b.step}</span>: {b.problem}
+                      {b.connect && ` ${t('teach.connectHint', { what: b.connect })}`}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <Input value={name} onChange={(e) => setName(e.target.value)} aria-label={t('teach.skillName')} />
           <Input
             value={description}

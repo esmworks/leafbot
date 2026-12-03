@@ -1,26 +1,21 @@
 import {
   CATALOG_CATEGORIES,
   CONNECTION_CATALOG,
-  addressKey,
   searchCatalog,
-  sharesApp,
   type CatalogCategory,
   type CatalogEntry,
-  type Connection,
 } from '@leafbot/shared';
 import Feather from '@expo/vector-icons/Feather';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
-import { toastError } from '@/components/overlay';
 import { AppLogo } from '@/components/panel/AppLogo';
 import { Empty, IconButton, Loading, Page, PillButton } from '@/components/page';
 import { t, type MessageKey } from '@/i18n';
 import { nav } from '@/lib/nav';
 import { useConnections } from '@/lib/queries';
-import { useApi, useServer } from '@/lib/server';
 import { useColors } from '@/lib/theme';
-import { openSignIn, serviceStatus, servicesOf, StatusLine } from './shared';
+import { useConnectEntry } from './connect';
+import { serviceStatus, servicesOf, StatusLine } from './shared';
 
 type Filter = 'all' | 'connected' | CatalogCategory;
 
@@ -34,65 +29,37 @@ interface RowItem {
   tone?: 'ok' | 'warn';
   action: string;
   busy?: boolean;
+  /** The button's action. */
   onPress: () => void;
+  /** The row's: a service not connected yet opens its page. */
+  onOpen: () => void;
 }
 
-/** The apps list: services to connect, the ones already connected, with search and filters. */
+/** The apps screen on its own, for a bot's "connect another app": the list under its own title. */
 export function Browse() {
+  return (
+    <Page
+      title={t('apps.title')}
+      right={
+        <IconButton icon="plus" label={t('apps.custom')} onPress={() => nav.apps({ catalogId: 'custom' })} />
+      }
+      scroll={false}
+    >
+      <ConnectionsList />
+    </Page>
+  );
+}
+
+/**
+ * The services to connect and the ones already connected, with search and filters. Tapping a
+ * service not connected yet reads about it first; its button connects it at once.
+ */
+export function ConnectionsList() {
   const c = useColors();
-  const api = useApi();
-  const qc = useQueryClient();
-  const { origin } = useServer();
   const { data: connections = [], isLoading, isError } = useConnections();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
-
-  // A catalog service already added opens its connection instead of adding it again.
-  const byAddress = useMemo(() => {
-    const m = new Map<string, Connection[]>();
-    for (const x of connections) m.set(addressKey(x.url), [...(m.get(addressKey(x.url)) ?? []), x]);
-    return m;
-  }, [connections]);
-  const accountsOf = (e: CatalogEntry) => byAddress.get(addressKey(e.url)) ?? [];
-
-  // A connection of the same provider whose registered app this service can sign in with.
-  const lenderOf = (e: CatalogEntry) =>
-    e.auth === 'oauth' && e.client?.family
-      ? connections.find(
-          (x) => x.auth === 'oauth' && !!x.clientId && sharesApp(x, { url: e.url, catalogId: e.id }),
-        )
-      : undefined;
-
-  const connect = useMutation({
-    mutationFn: async ({ entry, lender }: { entry: CatalogEntry; lender?: Connection }) => {
-      const made = await api.addConnection({
-        name: entry.name,
-        url: entry.url,
-        auth: entry.auth,
-        catalogId: entry.id,
-        ...(lender ? { sameAppAs: lender.id } : {}),
-      });
-      if (entry.auth !== 'oauth') return { id: made.id, url: undefined };
-      const started = await api.signInConnection(made.id);
-      return { id: made.id, url: started.url ?? undefined };
-    },
-    onSuccess: ({ id, url }) => {
-      void qc.invalidateQueries({ queryKey: ['connections', origin] });
-      nav.apps({ connectionId: id });
-      if (url) void openSignIn(url, qc, origin);
-    },
-    onError: toastError,
-  });
-
-  const start = (entry: CatalogEntry) => {
-    const existing = accountsOf(entry)[0];
-    if (existing) return nav.apps({ connectionId: existing.id });
-    // A token, or an app registered with the service, is asked for first, unless another service
-    // of the same provider already has the app: then only the sign-in opens.
-    const lender = lenderOf(entry);
-    if (entry.auth === 'token' || (entry.client && !lender)) return nav.apps({ catalogId: entry.id });
-    connect.mutate({ entry, lender });
-  };
+  const { accountsOf, start, busy } = useConnectEntry();
 
   const q = query.trim();
   const services = useMemo(() => servicesOf(connections), [connections]);
@@ -100,7 +67,11 @@ export function Browse() {
     ? [{ title: t('apps.results'), entries: searchCatalog(q, categoryLabel) }]
     : filter === 'all'
       ? [
-          { title: t('apps.featured'), entries: CONNECTION_CATALOG.filter((e) => e.featured) },
+          // Suggestions are what is not connected yet; what is shows under the connections above.
+          {
+            title: t('apps.featured'),
+            entries: CONNECTION_CATALOG.filter((e) => e.featured && !accountsOf(e).length),
+          },
           ...CATALOG_CATEGORIES.map((cat) => ({
             title: categoryLabel(cat),
             entries: CONNECTION_CATALOG.filter((e) => e.category === cat),
@@ -139,6 +110,7 @@ export function Browse() {
           tone,
           action: t('apps.manage'),
           onPress: () => nav.apps({ connectionId: s.accounts[0]!.id }),
+          onOpen: () => nav.apps({ connectionId: s.accounts[0]!.id }),
         };
       }),
     });
@@ -156,8 +128,9 @@ export function Browse() {
           sub: status?.sub ?? categoryLabel(e.category),
           tone: status?.tone,
           action: status ? t('apps.manage') : t('apps.connect'),
-          busy: connect.isPending && connect.variables?.entry.id === e.id,
+          busy: busy(e),
           onPress: () => start(e),
+          onOpen: () => (all.length ? start(e) : nav.apps({ serviceId: e.id })),
         };
       }),
     });
@@ -223,29 +196,21 @@ export function Browse() {
   ) : null;
 
   return (
-    <Page
-      title={t('apps.title')}
-      right={
-        <IconButton icon="plus" label={t('apps.custom')} onPress={() => nav.apps({ catalogId: 'custom' })} />
-      }
-      scroll={false}
-    >
-      <SectionList
-        sections={sections}
-        keyExtractor={(item) => item.key}
-        ListHeaderComponent={header}
-        ListEmptyComponent={<>{empty}</>}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        stickySectionHeadersEnabled={false}
-        initialNumToRender={14}
-        contentContainerStyle={styles.list}
-        renderSectionHeader={({ section }) => (
-          <Text style={[styles.sectionTitle, { color: c.mutedForeground }]}>{section.title}</Text>
-        )}
-        renderItem={({ item }) => <AppRow item={item} />}
-      />
-    </Page>
+    <SectionList
+      sections={sections}
+      keyExtractor={(item) => item.key}
+      ListHeaderComponent={header}
+      ListEmptyComponent={<>{empty}</>}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      stickySectionHeadersEnabled={false}
+      initialNumToRender={14}
+      contentContainerStyle={styles.list}
+      renderSectionHeader={({ section }) => (
+        <Text style={[styles.sectionTitle, { color: c.mutedForeground }]}>{section.title}</Text>
+      )}
+      renderItem={({ item }) => <AppRow item={item} />}
+    />
   );
 }
 
@@ -254,7 +219,7 @@ function AppRow({ item }: { item: RowItem }) {
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={item.onPress}
+      onPress={item.onOpen}
       disabled={item.busy}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: c.accent }]}
     >

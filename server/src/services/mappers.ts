@@ -216,6 +216,7 @@ export const toRoutine = (r: Row<typeof schema.routines>): Routine => ({
   whatsappPeople: r.whatsappPeople,
   tableTrigger: r.tableTrigger,
   tableFilter: r.tableFilter,
+  calendarTrigger: r.calendarTrigger ?? null,
   signInWait: r.signInWait,
   pausedReason: r.pausedReason,
   flowLayout: (r.flowLayout as FlowLayout | null) ?? null,

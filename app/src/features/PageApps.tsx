@@ -1,7 +1,9 @@
-import type { PageApp } from '@leafbot/shared';
+import { appIconSrc, type PageApp } from '@leafbot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AppWindow,
+  Archive,
+  ArchiveRestore,
   ChevronLeft,
   Download,
   ExternalLink,
@@ -18,7 +20,14 @@ import { toast } from 'sonner';
 import { FindInView } from '@/components/FindInView';
 import { ServerFrame } from '@/components/ServerFrame';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,11 +47,13 @@ import { usePageFind } from './pageFind';
 
 /*
  * Pages a bot made, saved as apps: they open on their own, from the apps page or, in the desktop
- * app, in a window of their own and from a launcher installed on the computer. The page is read
- * from the bot's folder each time, so an app is always the page as the bot last wrote it.
+ * app, in a window of their own and from a launcher installed on the computer. Each is the
+ * person's own copy of the page, with its own data, and stays when the bot that made it goes. An
+ * app put in the archive leaves the grid until it is brought back or deleted for good.
  */
 
 const APPS_KEY = ['page-apps'];
+const ARCHIVE_KEY = ['page-apps', 'archived'];
 const INSTALLS_KEY = ['app-installs'];
 
 /** The saved apps installed on this computer, by id; null where launchers cannot be made. */
@@ -95,39 +106,53 @@ function useAppActions() {
     onSuccess: () => void Promise.all([refreshApps(), refreshInstalls()]),
     onError: fail,
   });
-  const remove = useMutation({
+  /** Leaves the app's own view when it was open there, for the grid. */
+  const leave = (app: PageApp) => {
+    const open = useUi.getState().apps;
+    if (open?.pageAppId === app.id) useUi.getState().openApps({ botId: open.botId, tab: 'apps' });
+  };
+  const restore = useMutation({
+    mutationFn: (app: PageApp) => api.restorePageApp(app.id),
+    onSuccess: (_r, app) => {
+      void refreshApps();
+      toast.success(t('pageApp.restoredToast', { name: app.name }));
+    },
+    onError: fail,
+  });
+  // The launchers go with it, as they would with the app; bringing it back does not make them again.
+  const archive = useMutation({
     mutationFn: async ({ app, installed }: { app: PageApp; installed: boolean }) => {
       if (installed) await desktop?.uninstallApp?.(app.id);
-      await api.removePageApp(app.id);
+      await api.archivePageApp(app.id);
     },
     onSuccess: (_r, { app }) => {
-      const open = useUi.getState().apps;
-      if (open?.pageAppId === app.id) useUi.getState().openApps({ botId: open.botId, tab: 'apps' });
+      leave(app);
       void Promise.all([refreshApps(), refreshInstalls()]);
-      toast(t('pageApp.removed', { name: app.name }), {
-        action: {
-          label: t('pageApp.undo'),
-          // Saved again from the same page; the launchers removed with it are not put back.
-          onClick: () =>
-            void api
-              .savePageApp(app.botId, {
-                path: app.path,
-                name: app.name,
-                ...(app.threadId && { threadId: app.threadId }),
-              })
-              .then(refreshApps, fail),
-        },
+      toast(t('pageApp.archivedToast', { name: app.name }), {
+        action: { label: t('pageApp.undo'), onClick: () => restore.mutate(app) },
       });
     },
     onError: fail,
   });
-  return { install, uninstall, onDesktop, rename, remove };
+  const destroy = useMutation({
+    mutationFn: async ({ app, installed }: { app: PageApp; installed: boolean }) => {
+      if (installed) await desktop?.uninstallApp?.(app.id);
+      await api.deletePageApp(app.id);
+    },
+    onSuccess: (_r, { app }) => {
+      leave(app);
+      void Promise.all([refreshApps(), refreshInstalls()]);
+      toast.success(t('pageApp.deletedToast', { name: app.name }));
+    },
+    onError: fail,
+  });
+  return { install, uninstall, onDesktop, rename, archive, restore, destroy };
 }
 
 /** Opens the conversation the page was shown in, or says it is gone. */
 function goToChat(app: PageApp, t: ReturnType<typeof useT>) {
   if (!app.threadId) {
-    useUi.getState().openChat(app.botId);
+    if (app.botId) useUi.getState().openChat(app.botId);
     return;
   }
   api
@@ -139,12 +164,16 @@ function goToChat(app: PageApp, t: ReturnType<typeof useT>) {
     .catch(() => toast.error(t('pageApp.chatGone')));
 }
 
-/** The app's menu: open it elsewhere, put it on this computer, rename, find its chat, remove. */
+/**
+ * The app's menu: open it elsewhere, put it on this computer, rename, find its chat, archive or
+ * delete it; in the archive, bring it back or delete it.
+ */
 function AppMenu({
   app,
   installs,
   standalone,
   onRename,
+  onDelete,
   className,
 }: {
   app: PageApp;
@@ -152,11 +181,38 @@ function AppMenu({
   /** In the app's own window, which has no chat to go to and is the window already. */
   standalone?: boolean;
   onRename(): void;
+  /** Asks before the app is deleted for good. */
+  onDelete(): void;
   className?: string;
 }) {
   const t = useT();
-  const { install, uninstall, onDesktop, remove } = useAppActions();
+  const { install, uninstall, onDesktop, archive, restore } = useAppActions();
   const installed = installs?.get(app.id);
+  if (app.archivedAt)
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className={cn('shrink-0 rounded-full', className)}
+            aria-label={t('pageApp.more')}
+            title={t('pageApp.more')}
+          >
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-56">
+          <DropdownMenuItem onSelect={() => restore.mutate(app)}>
+            <ArchiveRestore /> {t('pageApp.restore')}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={onDelete}>
+            <Trash2 /> {t('pageApp.delete')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -200,20 +256,63 @@ function AppMenu({
         <DropdownMenuItem onSelect={onRename}>
           <Pencil /> {t('pageApp.rename')}
         </DropdownMenuItem>
-        {!standalone && (
+        {!standalone && (app.threadId || app.botId) && (
           <DropdownMenuItem onSelect={() => goToChat(app, t)}>
             <MessageSquare /> {t('pageApp.goToChat')}
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          className="text-destructive focus:text-destructive"
-          onSelect={() => remove.mutate({ app, installed: !!installed })}
-        >
-          <Trash2 /> {t('pageApp.remove')}
+        <DropdownMenuItem onSelect={() => archive.mutate({ app, installed: !!installed })}>
+          <Archive /> {t('pageApp.archive')}
+        </DropdownMenuItem>
+        <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={onDelete}>
+          <Trash2 /> {t('pageApp.delete')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** Asks before an app is deleted for good, saying what goes with it. */
+function DeleteDialog({
+  app,
+  installed,
+  onClose,
+}: {
+  app: PageApp | null;
+  installed: boolean;
+  onClose(): void;
+}) {
+  const t = useT();
+  const { destroy } = useAppActions();
+  // The app asked about, kept while the dialog closes so its title does not empty as it fades.
+  const [last, setLast] = useState(app);
+  if (app && app !== last) setLast(app);
+  return (
+    <Dialog open={!!app} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="rounded-2xl sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{last ? t('pageApp.deleteTitle', { name: last.name }) : ''}</DialogTitle>
+          <DialogDescription>{t('pageApp.deleteBody')}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="mt-2">
+          <Button type="button" variant="ghost" className="rounded-xl" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            className="rounded-xl"
+            disabled={destroy.isPending}
+            onClick={() => {
+              if (app) destroy.mutate({ app, installed }, { onSettled: onClose });
+            }}
+          >
+            {t('pageApp.delete')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -278,11 +377,13 @@ export function SaveAsApp({
   botId,
   path,
   name,
+  icon,
   threadId,
 }: {
   botId: string;
   path: string;
   name: string;
+  icon?: string;
   threadId?: string;
 }) {
   const t = useT();
@@ -291,7 +392,8 @@ export function SaveAsApp({
   const { data } = useQuery({ queryKey: key, queryFn: () => api.pageAppOf(botId, path) });
   const saved = data?.app ?? null;
   const save = useMutation({
-    mutationFn: () => api.savePageApp(botId, { path, name, ...(threadId && { threadId }) }),
+    mutationFn: () =>
+      api.savePageApp(botId, { path, name, ...(icon && { icon }), ...(threadId && { threadId }) }),
     onSuccess: (app) => {
       qc.setQueryData(key, { app });
       void qc.invalidateQueries({ queryKey: APPS_KEY });
@@ -312,8 +414,30 @@ export function SaveAsApp({
   );
 }
 
-/** A square with the app's first letter, in its bot's colour. */
-function AppMark({ name, color, className }: { name: string; color?: string; className?: string }) {
+/**
+ * The app's icon: the one its bot drew, shown as an image (where its markup runs nothing), or else
+ * a square with the app's first letter in its bot's colour.
+ */
+function AppMark({
+  name,
+  icon,
+  color,
+  className,
+}: {
+  name: string;
+  icon?: string | null;
+  color?: string;
+  className?: string;
+}) {
+  if (icon)
+    return (
+      <img
+        src={appIconSrc(icon)}
+        alt=""
+        draggable={false}
+        className={cn('shrink-0 object-contain', className)}
+      />
+    );
   const letter = [...name.trim()][0]?.toLocaleUpperCase() ?? '?';
   const base = color ?? 'var(--brand)';
   return (
@@ -331,7 +455,8 @@ function AppMark({ name, color, className }: { name: string; color?: string; cla
   );
 }
 
-type AppsFilter = { kind: 'all' } | { kind: 'installed' } | { kind: 'bot'; botId: string };
+type AppsFilter =
+  { kind: 'all' } | { kind: 'installed' } | { kind: 'archive' } | { kind: 'bot'; botId: string };
 
 /** The apps page: the pages the person saved as apps, as a grid of icons to open, by bot or all. */
 export function SavedAppsPage({
@@ -343,15 +468,19 @@ export function SavedAppsPage({
   onOpen(id: string): void;
 }) {
   const t = useT();
-  const { data: apps = [], isPending } = useQuery({ queryKey: APPS_KEY, queryFn: api.pageApps });
+  const { data: active = [], isPending } = useQuery({ queryKey: APPS_KEY, queryFn: api.pageApps });
+  const { data: archived = [] } = useQuery({ queryKey: ARCHIVE_KEY, queryFn: api.archivedPageApps });
   const { data: bots = [] } = useBots();
   const installs = useInstalls();
   const [renaming, setRenaming] = useState<PageApp | null>(null);
+  const [deleting, setDeleting] = useState<PageApp | null>(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<AppsFilter>({ kind: 'all' });
+  const inArchive = filter.kind === 'archive';
+  const apps = inArchive ? archived : active;
   // Only the bots that made one of the apps, in the order the person keeps their bots.
-  const makers = bots.filter((b) => apps.some((a) => a.botId === b.id));
-  const anyInstalled = !!installs && apps.some((a) => installs.has(a.id));
+  const makers = bots.filter((b) => active.some((a) => a.botId === b.id));
+  const anyInstalled = !!installs && active.some((a) => installs.has(a.id));
   const shown = apps
     .filter((a) =>
       filter.kind === 'bot'
@@ -388,6 +517,17 @@ export function SavedAppsPage({
           pick: () => setFilter({ kind: 'bot', botId: b.id }),
         }))
       : []),
+    // The archive, once there is something in it.
+    ...(archived.length || inArchive
+      ? [
+          {
+            key: 'archive',
+            label: `${t('apps.filter.archive')} (${archived.length})`,
+            on: inArchive,
+            pick: () => setFilter({ kind: 'archive' }),
+          },
+        ]
+      : []),
   ];
   return (
     <section className="@container flex min-h-0 min-w-0 flex-1 flex-col">
@@ -402,7 +542,7 @@ export function SavedAppsPage({
           <ChevronLeft className="size-5 rtl:-scale-x-100" />
         </Button>
         <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">{t('apps.open')}</h1>
-        {apps.length > 0 && (
+        {active.length + archived.length > 0 && (
           <div className="relative w-full @lg:w-64">
             <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -444,6 +584,10 @@ export function SavedAppsPage({
           <div className="flex justify-center py-16">
             <Loader2 className="size-5 animate-spin text-muted-foreground" />
           </div>
+        ) : inArchive && apps.length === 0 ? (
+          <p className="mx-auto max-w-md py-16 text-center text-sm text-muted-foreground">
+            {t('pageApp.archiveEmpty')}
+          </p>
         ) : apps.length === 0 ? (
           <div className="mx-auto mt-10 flex max-w-md flex-col items-center gap-3 rounded-2xl border border-dashed p-8 text-center">
             <AppWindow className="size-8 text-muted-foreground" />
@@ -474,6 +618,7 @@ export function SavedAppsPage({
                     <span className="relative">
                       <AppMark
                         name={app.name}
+                        icon={app.icon}
                         color={bot?.color}
                         className="size-20 rounded-[1.4rem] text-3xl transition-transform group-hover:scale-[1.04]"
                       />
@@ -488,6 +633,7 @@ export function SavedAppsPage({
                     app={app}
                     installs={installs}
                     onRename={() => setRenaming(app)}
+                    onDelete={() => setDeleting(app)}
                     className="absolute end-1 top-1 size-7 bg-background/80 opacity-0 shadow-sm backdrop-blur group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 [@media(pointer:coarse)]:opacity-100"
                   />
                 </li>
@@ -500,6 +646,11 @@ export function SavedAppsPage({
         app={renaming}
         installed={!!(renaming && installs?.has(renaming.id))}
         onClose={() => setRenaming(null)}
+      />
+      <DeleteDialog
+        app={deleting}
+        installed={!!(deleting && installs?.has(deleting.id))}
+        onClose={() => setDeleting(null)}
       />
     </section>
   );
@@ -522,6 +673,7 @@ export function PageAppView({
   const installs = useInstalls();
   const { data: bots = [] } = useBots();
   const [renaming, setRenaming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const {
     data: app,
     isPending,
@@ -549,10 +701,23 @@ export function PageAppView({
             <ChevronLeft className="size-5 rtl:-scale-x-100" />
           </Button>
         )}
-        {app && <AppMark name={app.name} color={bot?.color} className="size-7 rounded-[0.5rem] text-sm" />}
+        {app && (
+          <AppMark
+            name={app.name}
+            icon={app.icon}
+            color={bot?.color}
+            className="size-7 rounded-[0.5rem] text-sm"
+          />
+        )}
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{app?.name ?? ''}</h1>
         {app && (
-          <AppMenu app={app} installs={installs} standalone={standalone} onRename={() => setRenaming(true)} />
+          <AppMenu
+            app={app}
+            installs={installs}
+            standalone={standalone}
+            onRename={() => setRenaming(true)}
+            onDelete={() => setDeleting(true)}
+          />
         )}
       </div>
       {isPending ? (
@@ -570,6 +735,11 @@ export function PageAppView({
         app={renaming ? (app ?? null) : null}
         installed={!!(app && installs?.has(app.id))}
         onClose={() => setRenaming(false)}
+      />
+      <DeleteDialog
+        app={deleting ? (app ?? null) : null}
+        installed={!!(app && installs?.has(app.id))}
+        onClose={() => setDeleting(false)}
       />
     </section>
   );

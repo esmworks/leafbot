@@ -34,7 +34,8 @@ function unreachable(baseUrl: string, err: unknown): string {
   return `${host}: ${reason}`;
 }
 
-const keyOf = (model: string, text: string) => createHash('sha256').update(`${model}\n${text}`).digest('hex');
+export const keyOf = (model: string, text: string) =>
+  createHash('sha256').update(`${model}\n${text}`).digest('hex');
 
 function normalize(v: number[]): number[] {
   const len = Math.sqrt(v.reduce((a, x) => a + x * x, 0)) || 1;

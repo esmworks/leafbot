@@ -31,7 +31,7 @@ export function hiddenFromLibrary(path: string, entry: { dir: boolean; size: num
 }
 
 /** Files whose first line says something about them; anything else (a picture, a PDF) has none. */
-const READABLE =
+export const READABLE =
   /\.(txt|text|md|markdown|csv|tsv|json|jsonl|ya?ml|toml|ini|log|xml|html?|css|js|mjs|cjs|jsx|ts|tsx|py|rb|go|rs|java|kt|swift|c|cc|cpp|h|hpp|cs|php|sh|sql|r|lua|pl|srt|tex)$/i;
 /** How much of a file is read for its preview line. */
 export const PREVIEW_READ_BYTES = 4096;

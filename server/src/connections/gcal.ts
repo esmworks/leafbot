@@ -25,6 +25,8 @@ export interface CalendarGuest {
   /** The calendar's own person. */
   self: boolean;
   declined: boolean;
+  /** The name the calendar shows for the guest, when it has one. */
+  name?: string;
 }
 
 export interface CalendarEvent {
@@ -34,7 +36,15 @@ export interface CalendarEvent {
   series: string | null;
   title: string;
   start: Date;
+  /** When it ends; null when the calendar gives no end. */
+  end: Date | null;
   guests: CalendarGuest[];
+  /** The organiser's name or address; empty when unknown. */
+  organizer: string;
+  /** What the invitation says about the meeting; empty when nothing. */
+  description: string;
+  /** The video call's address; empty when there is none. */
+  link: string;
 }
 
 interface RawEvent {
@@ -44,19 +54,30 @@ interface RawEvent {
   summary?: string;
   eventType?: string;
   start?: { dateTime?: string; date?: string };
-  attendees?: { email?: string; self?: boolean; responseStatus?: string; resource?: boolean }[];
+  end?: { dateTime?: string };
+  description?: string;
+  hangoutLink?: string;
+  organizer?: { email?: string; displayName?: string };
+  attendees?: {
+    email?: string;
+    displayName?: string;
+    self?: boolean;
+    responseStatus?: string;
+    resource?: boolean;
+  }[];
 }
 
 /**
- * The meetings that start between `from` and `to`: ones at a time of day, not called off, held
- * with someone else and not declined by the person. Out-of-office, focus time and the like are
- * left out, and so are rooms booked as guests.
+ * The meetings that start between `from` and `to` (or, with `by` set to `end`, that end between
+ * them): ones at a time of day, not called off, held with someone else and not declined by the
+ * person. Out-of-office, focus time and the like are left out, and so are rooms booked as guests.
  */
 export async function calendarMeetings(
   target: ClientTarget,
   from: Date,
   to: Date,
   signal?: AbortSignal,
+  by: 'start' | 'end' = 'start',
 ): Promise<CalendarEvent[]> {
   const query = new URLSearchParams({
     timeMin: from.toISOString(),
@@ -75,13 +96,17 @@ export async function calendarMeetings(
     if (!e.id || e.status === 'cancelled' || !e.start?.dateTime) continue;
     if (e.eventType && e.eventType !== 'default') continue;
     const start = new Date(e.start.dateTime);
-    if (Number.isNaN(start.getTime()) || start < from || start > to) continue;
+    const end = e.end?.dateTime ? new Date(e.end.dateTime) : null;
+    const edge = by === 'end' ? end : start;
+    if (Number.isNaN(start.getTime()) || !edge || Number.isNaN(edge.getTime()) || edge < from || edge > to)
+      continue;
     const guests = (e.attendees ?? [])
       .filter((a) => a.email && !a.resource)
       .map((a) => ({
         email: a.email!.trim().toLowerCase(),
         self: !!a.self,
         declined: a.responseStatus === 'declined',
+        ...(a.displayName?.trim() && { name: a.displayName.trim() }),
       }));
     if (guests.some((g) => g.self && g.declined)) continue;
     if (!guests.some((g) => !g.self)) continue;
@@ -90,7 +115,11 @@ export async function calendarMeetings(
       series: e.recurringEventId ?? null,
       title: (e.summary ?? '').trim(),
       start,
+      end,
       guests,
+      organizer: (e.organizer?.displayName ?? e.organizer?.email ?? '').trim(),
+      description: (e.description ?? '').trim(),
+      link: (e.hangoutLink ?? '').trim(),
     });
   }
   return out;

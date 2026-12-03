@@ -42,9 +42,23 @@ export const nav = {
     section
       ? router.push({ pathname: '/settings/[section]', params: { section } })
       : router.push('/settings'),
-  /** Apps (connections): the catalog, a bot's access, or one connection or catalog entry. */
-  apps: (opts: { botId?: string; connectionId?: string; catalogId?: string } = {}) =>
+  /**
+   * Apps (connections): the catalog, one connection, a catalog service's page (`serviceId`), or the
+   * form that adds one (`catalogId`).
+   */
+  apps: (opts: { botId?: string; connectionId?: string; catalogId?: string; serviceId?: string } = {}) =>
     router.push({ pathname: '/apps', params: clean(opts) }),
+  /** Discover: the connections, the ready-made bots and the skill catalog, open on one of them. */
+  discover: (tab?: 'connections' | 'bots' | 'skills') =>
+    router.push({ pathname: '/discover', params: clean({ tab }) }),
+  starterBot: (starterId: string) =>
+    router.push({ pathname: '/starter-bot/[starterId]', params: { starterId } }),
+  /** A skill of the catalog by its name, or the person's own by its id. */
+  catalogSkill: (name: string, id?: string) =>
+    router.push({ pathname: '/catalog-skill', params: clean({ name, id }) }),
+  /** The pages the person saved as apps, or one of them, open on its own. */
+  pageApps: () => router.push('/page-apps'),
+  pageApp: (appId: string) => router.push({ pathname: '/page-app/[appId]', params: { appId } }),
   /** A bot's switches for every app connection. */
   botApps: (botId: string) => router.push({ pathname: '/bot-apps/[botId]', params: { botId } }),
   /** One of a bot's tables, its rows to read and search. */

@@ -37,10 +37,12 @@ import {
   Plus,
   Puzzle,
   Search,
+  Share2,
   ShieldAlert,
   Sparkles,
   Table2,
   Trash2,
+  User,
   Users,
   Workflow,
   type LucideIcon,
@@ -62,7 +64,7 @@ import { api } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
 import { useFormat } from '@/lib/format';
 import { newBotEngine } from '@/lib/new-bot';
-import { useBots, useConnections, useSettings, useSkills } from '@/lib/queries';
+import { useBots, useConnections, usePeople, useSettings, useSkills } from '@/lib/queries';
 import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { AppLogo } from './Connections';
@@ -528,6 +530,19 @@ function DetailBlock({
 // ----------------------------------------------------------------------------- skills
 
 type SkillFilter = 'all' | 'yours' | 'catalog';
+type ScopeFilter = 'all' | 'team' | 'mine';
+
+/** The mark of who a skill reaches: the team's, or the person's own. */
+function ScopeBadge({ skill }: { skill: Skill }) {
+  const t = useT();
+  const personal = skill.scope === 'personal';
+  const Icon = personal ? User : Users;
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+      <Icon className="size-3" /> {t(personal ? 'skills.scope.personal' : 'skills.scope.team')}
+    </span>
+  );
+}
 
 /** The skill library: the person's skills, then the catalog by kind of work. */
 export function SkillLibraryPage() {
@@ -537,6 +552,10 @@ export function SkillLibraryPage() {
   const { data: catalog } = useStarterCatalog();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<SkillFilter>('all');
+  const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('all');
+  const { data: people = [] } = usePeople();
+  // Who a skill reaches only matters once someone else is on the server, or a skill is personal.
+  const showScope = people.length > 1 || skills.some((s) => s.scope === 'personal');
   // A new skill is written in the editor; one that exists, or one from the catalog, opens as a page.
   const [writing, setWriting] = useState(false);
   const [draft, setDraft] = useState<{ name: string; description: string; body: string } | null>(null);
@@ -568,8 +587,10 @@ export function SkillLibraryPage() {
 
   const owned = new Set(skills.map((s) => s.name));
   const query = isLink ? '' : q;
-  const mine = skills.filter((s) =>
-    matches(query, s.name, skillTitle(s.name, catalog?.skills), s.description),
+  const mine = skills.filter(
+    (s) =>
+      (scopeFilter === 'all' || (scopeFilter === 'mine') === (s.scope === 'personal')) &&
+      matches(query, s.name, skillTitle(s.name, catalog?.skills), s.description),
   );
   const groups = useMemo(
     () =>
@@ -685,6 +706,28 @@ export function SkillLibraryPage() {
 
           {filter !== 'catalog' && (
             <Section title={t('skills.yours')} count={skills.length}>
+              {showScope && (
+                <div
+                  role="tablist"
+                  className="mb-1 flex h-8 w-fit items-center gap-0.5 rounded-lg border bg-card/40 p-0.5"
+                >
+                  {(['all', 'team', 'mine'] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      role="tab"
+                      aria-selected={scopeFilter === f}
+                      onClick={() => setScopeFilter(f)}
+                      className={cn(
+                        'h-full rounded-md px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground',
+                        scopeFilter === f && 'bg-accent font-medium text-foreground',
+                      )}
+                    >
+                      {t(`skills.scopeFilter.${f}`)}
+                    </button>
+                  ))}
+                </div>
+              )}
               {!isPending && mine.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   {skills.length ? t('discover.noMatch', { q: query.trim() }) : t('skills.empty')}
@@ -697,6 +740,7 @@ export function SkillLibraryPage() {
                       skill={s}
                       title={skillTitle(s.name, catalog?.skills)}
                       total={bots.length}
+                      showScope={showScope}
                       onOpen={() => setOpen({ name: s.name, id: s.id })}
                     />
                   ))}
@@ -733,11 +777,13 @@ function OwnSkillCard({
   skill,
   title,
   total,
+  showScope,
   onOpen,
 }: {
   skill: Skill;
   title: string;
   total: number;
+  showScope: boolean;
   onOpen(): void;
 }) {
   const t = useT();
@@ -754,6 +800,7 @@ function OwnSkillCard({
         <div className="flex items-center gap-1.5">
           <span className="truncate text-sm font-medium">{title}</span>
           {warned && <ShieldAlert className="size-3.5 shrink-0 text-amber-500" />}
+          {showScope && <ScopeBadge skill={skill} />}
         </div>
         <p className="line-clamp-1 text-xs text-muted-foreground">{skill.description}</p>
         <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -807,6 +854,7 @@ function SkillPage({ name, id, back, onBack }: { name: string; id?: string; back
   const { dayLabel } = useFormat();
   const { data: skills = [], isPending } = useSkills();
   const { data: bots = [] } = useBots();
+  const { data: people = [] } = usePeople();
   const { data: catalog, isPending: catalogPending } = useStarterCatalog();
   const [view, setView] = useState<SkillView>('read');
   const [picked, setPicked] = useState<string[]>([]);
@@ -830,6 +878,23 @@ function SkillPage({ name, id, back, onBack }: { name: string; id?: string; back
     if (gone) onBack();
   }, [gone, onBack]);
 
+  const share = useMutation({
+    mutationFn: () => api.shareSkill(have!.id),
+    onSuccess: (k) => {
+      void qc.invalidateQueries({ queryKey: ['skills'] });
+      toast.success(t('skills.shared', { name: k.name }));
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const personalCopy = useMutation({
+    mutationFn: () => api.copySkillForMe(have!.id),
+    onSuccess: (k) => {
+      void qc.invalidateQueries({ queryKey: ['skills'] });
+      toast.success(t('skills.personalCopied', { name: k.name }));
+      onBack();
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
   const toggle = useMutation({
     mutationFn: async ({ botIds, on }: { botIds: string[]; on: boolean }) => {
       for (const botId of botIds) await api.setSkillBot(have!.id, botId, on);
@@ -922,6 +987,7 @@ function SkillPage({ name, id, back, onBack }: { name: string; id?: string; back
                     {have.lastUsedAt && ` · ${t('skills.lastUsed', { when: dayLabel(have.lastUsedAt) })}`}
                   </span>
                 )}
+                {have && (people.length > 1 || have.scope === 'personal') && <ScopeBadge skill={have} />}
                 {have?.steps && <span>{t('skills.taught')}</span>}
                 {group && <span>{t(`skills.group.${group}`)}</span>}
                 {bringers.length > 0 && <span>{t('skills.comesWith', { bots: bringers.join(', ') })}</span>}
@@ -952,6 +1018,23 @@ function SkillPage({ name, id, back, onBack }: { name: string; id?: string; back
                       <DropdownMenuItem onSelect={download}>
                         <Download /> {t('skills.downloadFile')}
                       </DropdownMenuItem>
+                      {have.scope === 'personal' ? (
+                        <DropdownMenuItem
+                          disabled={share.isPending}
+                          onSelect={() =>
+                            confirm(t('skills.confirmShare', { name: have.name })) && share.mutate()
+                          }
+                        >
+                          <Share2 /> {t('skills.share')}
+                        </DropdownMenuItem>
+                      ) : (
+                        <DropdownMenuItem
+                          disabled={personalCopy.isPending}
+                          onSelect={() => personalCopy.mutate()}
+                        >
+                          <User /> {t('skills.personalCopy')}
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem
                         className="text-destructive focus:text-destructive"
                         disabled={remove.isPending}

@@ -30,6 +30,7 @@ import { CanaryService } from './canary';
 import { EmailService } from './email';
 import { AiEndpointService } from './ai-endpoints';
 import { EmbeddingService } from './embeddings';
+import { LibrarySearchService } from './library-search';
 import { TranscribeService } from './transcribe';
 import { SpeechService } from './speech';
 import { SpeechPrefsService } from './speech-prefs';
@@ -41,6 +42,7 @@ import { DashboardService } from './dashboards';
 import { ContentSealService } from './content-seal';
 import { DoctorService } from './doctor';
 import { ReviewerService } from './reviewer';
+import { TeachDraftService } from './teach-draft';
 import { TitleService } from './titles';
 import { LinkPreviews } from './link-preview';
 import { OfferService } from './offers';
@@ -50,6 +52,7 @@ import { MailDraftService } from './mail-drafts';
 import { JobService } from './jobs';
 import { MemoryService } from './memory';
 import { MemoryFlagService } from './memory-flags';
+import { MeetingLibraryService } from './meeting-library';
 import { MeetingService } from './meetings';
 import { MemoryReviewService } from './memory-review';
 import { MemoryTidyService } from './memory-tidy';
@@ -59,6 +62,7 @@ import { RoutineSuggestionService } from './routine-suggestions';
 import { SkillSuggestionService } from './skill-suggestions';
 import { FollowUpService } from './follow-ups';
 import { MeetingBriefService } from './meeting-briefs';
+import { RoutineCalendarService } from './routine-calendar';
 import { CallService } from './calls';
 import { PushService } from './push';
 import { ReadService } from './reads';
@@ -124,8 +128,10 @@ export class Services {
   readonly skillSuggestions: SkillSuggestionService;
   readonly followUps: FollowUpService;
   readonly meetingBriefs: MeetingBriefService;
+  readonly routineCalendar: RoutineCalendarService;
   readonly calls: CallService;
   readonly meetings: MeetingService;
+  readonly meetingLibrary: MeetingLibraryService;
   readonly push: PushService;
   /** How far each person has read each bot, the same on all their devices. */
   readonly reads: ReadService;
@@ -168,6 +174,7 @@ export class Services {
   readonly email: EmailService;
   readonly ai: AiEndpointService;
   readonly embeddings: EmbeddingService;
+  readonly librarySearch: LibrarySearchService;
   readonly transcribe: TranscribeService;
   readonly speech: SpeechService;
   readonly speechPrefs: SpeechPrefsService;
@@ -181,6 +188,7 @@ export class Services {
   readonly contentSeal: ContentSealService;
   readonly doctor: DoctorService;
   readonly titles: TitleService;
+  readonly teachDraft: TeachDraftService;
   readonly reviewer: ReviewerService;
   readonly offers: OfferService;
   readonly nextMessage: NextMessageService;
@@ -236,7 +244,7 @@ export class Services {
     this.agentTools = new AgentToolService(ctx);
     this.codexAccounts = new CodexAccountService(ctx, this.accounts, {
       run: () => this.agentTools.codexRun(),
-      version: '0.14.0',
+      version: '0.15.0',
     });
     this.acpAgents = new AcpAgentService(ctx, {
       // A turn running on an agent holds its program's files, so its bots' turns say when it is busy.
@@ -300,6 +308,7 @@ export class Services {
     this.ai = new AiEndpointService(ctx, this.vault, this.keys);
     this.embeddings = new EmbeddingService(ctx, this.ai);
     this.memory.useEmbeddings(this.embeddings);
+    this.librarySearch = new LibrarySearchService(ctx, this.ai, this.embeddings);
     this.transcribe = new TranscribeService(this.keys, this.ai);
     this.speech = new SpeechService(this.ai);
     this.speechPrefs = new SpeechPrefsService(ctx);
@@ -317,6 +326,7 @@ export class Services {
     this.evaluations = new EvaluationService(ctx, this, engineFor, clock);
     this.memoryFlags = new MemoryFlagService(ctx, this, clock);
     this.titles = new TitleService(ctx, this, engineFor);
+    this.teachDraft = new TeachDraftService(ctx, this, engineFor);
     this.reviewer = new ReviewerService(ctx, this, engineFor);
     this.turns.onFinished((t, o) => this.titles.onTurnFinished(t, o));
     this.offers = new OfferService(ctx, this);
@@ -332,6 +342,7 @@ export class Services {
     this.skillSuggestions = new SkillSuggestionService(ctx, this, engineFor, clock);
     this.followUps = new FollowUpService(ctx, this, engineFor, clock);
     this.meetingBriefs = new MeetingBriefService(ctx, this, clock);
+    this.routineCalendar = new RoutineCalendarService(ctx, this, clock);
     this.checkIns = new CheckInService(ctx, this, clock);
     this.personJobs = new PersonJobService(ctx, this, clock);
     this.turns.onFinished((t, o) => this.checkIns.onTurnFinished(t, o));
@@ -339,6 +350,7 @@ export class Services {
     this.turns.onFinished((t, o) => this.followUps.onTurnFinished(t, o));
     this.meetings = new MeetingService(ctx, this, engineFor, clock);
     this.turns.onFinished((t) => this.meetings.onTurnFinished(t));
+    this.meetingLibrary = new MeetingLibraryService(ctx, this, engineFor);
     this.telegram = new TelegramChannels(ctx, this, this.vault);
     this.whatsapp = new WhatsAppChannel(ctx, this, this.vault);
     this.turns.onFinished((t, o) => this.whatsapp.onTurnFinished(t, o));

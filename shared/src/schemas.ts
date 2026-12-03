@@ -1025,6 +1025,56 @@ export const MeetingSave = z.object({
 });
 export type MeetingSave = z.infer<typeof MeetingSave>;
 
+/** The most meetings one question across the library reads. */
+export const MAX_ASK_MEETINGS = 20;
+
+/** A folder of one person's meetings, with how many it holds. */
+export const MeetingFolder = z.object({ id: Id, name: z.string(), count: z.number().int() });
+export type MeetingFolder = z.infer<typeof MeetingFolder>;
+
+export const MeetingFolderInput = z.object({ name: z.string().trim().min(1).max(80) });
+export type MeetingFolderInput = z.infer<typeof MeetingFolderInput>;
+
+/** A saved meeting as the library lists it: enough to find it, not the whole minutes. */
+export const LibraryMeeting = z.object({
+  id: Id,
+  roomId: Id,
+  roomTitle: z.string(),
+  title: z.string(),
+  summary: z.string(),
+  startedAt: z.string(),
+  /** The folders of the person asking that it sits in. */
+  folderIds: z.array(Id),
+});
+export type LibraryMeeting = z.infer<typeof LibraryMeeting>;
+
+export const MeetingLibrary = z.object({
+  folders: z.array(MeetingFolder),
+  meetings: z.array(LibraryMeeting),
+});
+export type MeetingLibrary = z.infer<typeof MeetingLibrary>;
+
+/** The folders one meeting sits in, as the person chooses them. */
+export const MeetingFoldersSet = z.object({ folderIds: z.array(Id).max(100) });
+export type MeetingFoldersSet = z.infer<typeof MeetingFoldersSet>;
+
+/** A question across meetings: those of a folder, or those named (at most `MAX_ASK_MEETINGS`). */
+export const MeetingAsk = z.object({
+  question: z.string().trim().min(1).max(2000),
+  folderId: Id.optional(),
+  meetingIds: z.array(Id).max(MAX_ASK_MEETINGS).optional(),
+});
+export type MeetingAsk = z.infer<typeof MeetingAsk>;
+
+export const MeetingAskAnswer = z.object({
+  answer: z.string(),
+  /** The meetings the answer was read from, newest first. */
+  used: z.array(z.object({ id: Id, title: z.string(), roomTitle: z.string(), startedAt: z.string() })),
+  /** How many more matched but were left out for the limits on how much is read. */
+  left: z.number().int(),
+});
+export type MeetingAskAnswer = z.infer<typeof MeetingAskAnswer>;
+
 /** A conversation of the person with several bots. Its id is also its thread's id. */
 /** A member bot of a room as everyone in it sees it: its name and look, nothing more. */
 export const RoomFace = z.object({
@@ -1998,6 +2048,10 @@ export const PersonInfo = z.object({
   linked: z.boolean().optional(),
   /** Their own picture as a small raster image (a data URL); null for none. Missing on older servers. */
   avatar: z.string().nullable().optional(),
+  /** The most their turns may spend in a month, in US dollars; 0 or missing for none. Missing on older servers. */
+  monthlyLimitUsd: z.number().optional(),
+  /** What their turns spent this month; given to those who look after the server, on the people list. */
+  monthSpentUsd: z.number().optional(),
 });
 export type PersonInfo = z.infer<typeof PersonInfo>;
 /** Longest picture a person may set, as a data URL: the app shrinks it to a small square first. */
@@ -2040,6 +2094,8 @@ export const PersonUpdate = z.object({
   displayName: z.string().trim().max(100).nullable().optional(),
   role: GivenRole.optional(),
   disabled: z.boolean().optional(),
+  /** 0 takes the limit away. */
+  monthlyLimitUsd: SpendLimit.optional(),
 });
 export type PersonUpdate = z.input<typeof PersonUpdate>;
 
@@ -2685,6 +2741,7 @@ export const UsageReport = z.object({
           'nextMessage',
           'routineCondition',
           'evaluation',
+          'teachDraft',
         ]),
         calls: z.number().int(),
         costUsd: z.number(),
@@ -2758,6 +2815,24 @@ export const TodayReport = z.object({
   openFlags: z.number().int().optional(),
   /** Trip-wire alarms the user has not marked seen. Missing from older servers. */
   canaryAlarms: z.array(CanaryAlarm).optional(),
+  /** What the bots did for this person over the last seven days, from stored records. Missing from older servers. */
+  week: z
+    .object({
+      /** Conversations the bots answered for the person (finished turns they asked for). */
+      turns: z.number().int(),
+      /** Runs of the person's routines that ended well, and the ones that failed. */
+      routinesDone: z.number().int(),
+      routinesFailed: z.number().int(),
+      /** Mails sent from a draft card (by the person or the bot), and drafts still waiting. */
+      mailsSent: z.number().int(),
+      mailDrafts: z.number().int(),
+      /** Cards the person answered. */
+      cardsAnswered: z.number().int(),
+      /** Meetings whose minutes the person saved. */
+      minutesSaved: z.number().int(),
+      costUsd: z.number(),
+    })
+    .optional(),
 });
 export type TodayReport = z.infer<typeof TodayReport>;
 
@@ -2967,6 +3042,41 @@ export const TeachStatus = z.object({
 });
 export type TeachStatus = z.infer<typeof TeachStatus>;
 
+/**
+ * A skill drafted from a written procedure, a recording's narration and notes: the sources as text
+ * (each already read by the server), and what the task achieves in the person's words.
+ */
+export const TeachDraftRequest = z.object({
+  sources: z
+    .array(z.object({ name: z.string().trim().min(1).max(300), text: z.string().min(1).max(60_000) }))
+    .max(10)
+    .default([]),
+  notes: z.string().trim().max(4000).default(''),
+});
+export type TeachDraftRequest = z.infer<typeof TeachDraftRequest>;
+
+/** A file read for a draft: a document as text, or a recording as its narration. */
+export const TeachSource = z.object({
+  name: z.string(),
+  kind: z.enum(['document', 'recording']),
+  text: z.string(),
+  /** Only the start was kept: the file was longer than the model reads. */
+  cut: z.boolean(),
+});
+export type TeachSource = z.infer<typeof TeachSource>;
+
+/** A step of the procedure the bot cannot do with what it has, and what to connect so it can. */
+export const TeachBlocker = z.object({ step: z.string(), problem: z.string(), connect: z.string() });
+export type TeachBlocker = z.infer<typeof TeachBlocker>;
+
+export const TeachDraft = z.object({
+  name: z.string(),
+  description: z.string(),
+  body: z.string(),
+  blockers: z.array(TeachBlocker),
+});
+export type TeachDraft = z.infer<typeof TeachDraft>;
+
 /** How a replay of taught steps went: how far it got, and the step that did not fit if it stopped. */
 export const ReplayResult = z.object({
   ok: z.boolean(),
@@ -2976,6 +3086,10 @@ export const ReplayResult = z.object({
   failedAt: z.object({ step: z.number().int(), reason: z.string() }).optional(),
 });
 export type ReplayResult = z.infer<typeof ReplayResult>;
+
+/** Who a skill reaches: `team` every person's turns with a bot that has it, `personal` its owner's alone. */
+export const SkillScope = z.enum(['team', 'personal']);
+export type SkillScope = z.infer<typeof SkillScope>;
 
 export const Skill = z.object({
   id: Id,
@@ -2987,6 +3101,10 @@ export const Skill = z.object({
   steps: TaughtSteps.nullable().optional(),
   /** Bots that have it on. */
   botIds: z.array(Id),
+  /** Missing on older servers, where every skill is the team's. */
+  scope: SkillScope.optional(),
+  /** The person a personal skill belongs to (always the one reading the list). */
+  userId: Id.nullable().optional(),
   /** How many times a bot read it for a task, and when it last did. */
   uses: z.number().int(),
   lastUsedAt: z.string().nullable(),
@@ -3025,9 +3143,11 @@ export const SkillCreate = z.object({
   steps: TaughtSteps.nullable().optional(),
   /** Bots to turn it on for at once. */
   botIds: z.array(Id).max(500).optional(),
+  /** `team` when left out, as before; `personal` keeps it for the person who makes it. */
+  scope: SkillScope.optional(),
 });
 export type SkillCreate = z.input<typeof SkillCreate>;
-export const SkillUpdate = SkillCreate.omit({ botIds: true }).partial();
+export const SkillUpdate = SkillCreate.omit({ botIds: true, scope: true }).partial();
 export type SkillUpdate = z.infer<typeof SkillUpdate>;
 
 /** A skill offered from a kind of task the person asked a bot for again and again. */
@@ -3089,10 +3209,15 @@ export const PageShareCreate = z.object({
 /** A page a person saved as an app: it opens on its own, outside the conversation it was shown in. */
 export const PageApp = z.object({
   id: Id,
-  botId: Id,
+  /** The bot that made it; none once that bot was deleted, while the app stays the person's. */
+  botId: Id.nullable(),
   path: z.string(),
   name: z.string(),
+  /** The icon the bot drew for it, as SVG markup (see `app-icon.ts`); none from older servers. */
+  icon: z.string().nullish(),
   threadId: z.string().nullable(),
+  /** When it was put in the archive; none for an app on the Apps screen, or from older servers. */
+  archivedAt: z.string().nullish(),
   createdAt: z.string(),
 });
 export type PageApp = z.infer<typeof PageApp>;
@@ -3100,6 +3225,8 @@ export const PageAppCreate = z.object({
   path: z.string().min(1).max(2000),
   name: z.string().trim().min(1).max(120),
   threadId: Id.optional(),
+  /** The icon the bot gave the page when it showed it; checked again by the server. */
+  icon: z.string().max(20_000).optional(),
 });
 export const PageAppRename = z.object({ name: z.string().trim().min(1).max(120) });
 

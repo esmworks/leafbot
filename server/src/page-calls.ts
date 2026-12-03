@@ -11,7 +11,7 @@ import {
   type BotTable,
   type TableRow,
 } from '@leafbot/shared';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { schema } from './db';
@@ -69,7 +69,10 @@ const RowQuery = z.object({
 });
 
 export interface PageRef {
-  botId: string;
+  /** The bot whose page it is; none for a saved app whose bot was deleted. */
+  botId: string | null;
+  /** A saved app's id: its data is its own, not the page's in the conversation. */
+  appId?: string;
   path: string;
   /** The page file on disk, for what it declares. */
   full: string;
@@ -96,14 +99,82 @@ function rateLimit(userId: string, seen = recent, most = CONNECTOR_CALLS_PER_MIN
   seen.set(userId, kept);
 }
 
+/**
+ * The bot a page's tables, connected apps and messages belong to. A saved app outlives its bot,
+ * and the person may have lost the bot since; then only its own data is left to it.
+ */
+function needBot(page: PageRef, level?: BotLevel): string {
+  if (!page.botId || (level !== undefined && !atLeast(level, 'chat')))
+    throw new HttpError(404, 'error.appNoBot');
+  return page.botId;
+}
+
 export function pageCalls(s: Services, log: (line: string) => void = () => {}) {
   const db = s.ctx.db;
-  const own = (userId: string, page: PageRef) =>
+  const own = (userId: string, page: { botId: string; path: string }) =>
     and(
       eq(schema.pageState.userId, userId),
       eq(schema.pageState.botId, page.botId),
       eq(schema.pageState.path, page.path),
     );
+
+  /**
+   * Where a page keeps the person's data: a saved app in its own (it is the person's copy, kept
+   * when its bot goes), any other page in the bot's, shared by its card in the conversation.
+   */
+  function store(userId: string, page: PageRef) {
+    const appId = page.appId;
+    if (appId) {
+      const t = schema.pageAppState;
+      const mine = eq(t.appId, appId);
+      return {
+        get: async (key: string) =>
+          (
+            await db
+              .select({ value: t.value })
+              .from(t)
+              .where(and(mine, eq(t.key, key)))
+              .limit(1)
+          )[0]?.value,
+        sizes: () => db.select({ key: t.key, size: t.size }).from(t).where(mine),
+        remove: async (key: string) => {
+          await db.delete(t).where(and(mine, eq(t.key, key)));
+        },
+        set: async (key: string, value: unknown, size: number) => {
+          await db
+            .insert(t)
+            .values({ appId, key, value, size })
+            .onConflictDoUpdate({ target: [t.appId, t.key], set: { value, size, updatedAt: new Date() } });
+        },
+      };
+    }
+    const t = schema.pageState;
+    const botId = needBot(page);
+    const mine = own(userId, { ...page, botId });
+    return {
+      get: async (key: string) =>
+        (
+          await db
+            .select({ value: t.value })
+            .from(t)
+            .where(and(mine, eq(t.key, key)))
+            .limit(1)
+        )[0]?.value,
+      sizes: () => db.select({ key: t.key, size: t.size }).from(t).where(mine),
+      remove: async (key: string) => {
+        await db.delete(t).where(and(mine, eq(t.key, key)));
+      },
+      set: async (key: string, value: unknown, size: number) => {
+        await db
+          .insert(t)
+          .values({ userId, botId, path: page.path, key, value, size })
+          .onConflictDoUpdate({
+            target: [t.userId, t.botId, t.path, t.key],
+            set: { value, size, updatedAt: new Date() },
+          });
+      },
+    };
+  }
 
   /** The tables the page's bot reaches: its own, then those it was let into. */
   async function tables(botId: string): Promise<(BotTable & { owner: string | null; write: boolean })[]> {
@@ -139,62 +210,35 @@ export function pageCalls(s: Services, log: (line: string) => void = () => {}) {
     body: Omit<PageCall, 'path'>,
   ): Promise<unknown> {
     const p = body.params;
+    // Everything but the page's own data is its bot's, which a saved app may have outlived.
+    const bot = () => needBot(page, who.level);
     switch (body.method) {
       case 'state.get': {
         const key = Key.parse(p.key);
-        const [row] = await db
-          .select({ value: schema.pageState.value })
-          .from(schema.pageState)
-          .where(and(own(who.userId, page), eq(schema.pageState.key, key)))
-          .limit(1);
-        return row ? row.value : null;
+        return (await store(who.userId, page).get(key)) ?? null;
       }
-      case 'state.keys': {
-        const rows = await db
-          .select({ key: schema.pageState.key })
-          .from(schema.pageState)
-          .where(own(who.userId, page));
-        return rows.map((r) => r.key).sort();
-      }
+      case 'state.keys':
+        return (await store(who.userId, page).sizes()).map((r) => r.key).sort();
       case 'state.set': {
         const key = Key.parse(p.key);
+        const kept = store(who.userId, page);
         if (p.value === undefined || p.value === null) {
-          await db.delete(schema.pageState).where(and(own(who.userId, page), eq(schema.pageState.key, key)));
+          await kept.remove(key);
           return null;
         }
-        const text = JSON.stringify(p.value);
-        const size = Buffer.byteLength(text);
+        const size = Buffer.byteLength(JSON.stringify(p.value));
         if (size > MAX_VALUE_BYTES) throw new HttpError(413, 'error.pageStateFull');
-        const [used] = await db
-          .select({
-            keys: sql<number>`count(*)::int`,
-            bytes: sql<number>`coalesce(sum(${schema.pageState.size}), 0)::int`,
-            mine: sql<number>`coalesce(sum(case when ${schema.pageState.key} = ${key} then ${schema.pageState.size} else 0 end), 0)::int`,
-            has: sql<number>`count(*) filter (where ${schema.pageState.key} = ${key})::int`,
-          })
-          .from(schema.pageState)
-          .where(own(who.userId, page));
-        const keys = (used?.keys ?? 0) + (used?.has ? 0 : 1);
-        const bytes = (used?.bytes ?? 0) - (used?.mine ?? 0) + size;
-        if (keys > MAX_KEYS || bytes > MAX_STATE_BYTES) throw new HttpError(413, 'error.pageStateFull');
-        const values = { userId: who.userId, botId: page.botId, path: page.path, key, value: p.value, size };
-        await db
-          .insert(schema.pageState)
-          .values(values)
-          .onConflictDoUpdate({
-            target: [
-              schema.pageState.userId,
-              schema.pageState.botId,
-              schema.pageState.path,
-              schema.pageState.key,
-            ],
-            set: { value: p.value, size, updatedAt: new Date() },
-          });
+        const sizes = await kept.sizes();
+        const others = sizes.filter((r) => r.key !== key);
+        const bytes = others.reduce((n, r) => n + r.size, 0) + size;
+        if (others.length + 1 > MAX_KEYS || bytes > MAX_STATE_BYTES)
+          throw new HttpError(413, 'error.pageStateFull');
+        await kept.set(key, p.value, size);
         return null;
       }
 
       case 'data.tables':
-        return (await tables(page.botId)).map((x) => ({
+        return (await tables(bot())).map((x) => ({
           name: x.owner ? `${x.owner} / ${x.name}` : x.name,
           columns: x.columns.map((c) =>
             c.type === 'link'
@@ -213,35 +257,35 @@ export function pageCalls(s: Services, log: (line: string) => void = () => {}) {
         const columns = z.array(TableColumn).min(1).max(MAX_COLUMNS).parse(p.columns);
         const view = p.view === undefined ? undefined : TableView.parse(p.view);
         const edit = atLeast(who.level, 'edit');
-        const { found } = await s.tables.find(page.botId, name);
+        const { found } = await s.tables.find(bot(), name);
         const lacking = !found || columns.some((c) => !findColumn(found.columns, c.name));
         if (lacking && !edit) throw new HttpError(403, 'error.pageTableWrite');
-        let x = found && !lacking ? found : (await s.tables.define(page.botId, name, columns)).table;
+        let x = found && !lacking ? found : (await s.tables.define(bot(), name, columns)).table;
         // The view is how the bot's panel draws the table: set by those who may change the bot.
         if (view && edit) x = await s.tables.setView(x.id, view);
         return { name: x.name, columns: x.columns, rows: x.rowCount, write: edit };
       }
       case 'data.rows': {
-        const x = await table(page.botId, p.table);
+        const x = await table(bot(), p.table);
         return (await s.tables.rows(x.id)).map(rowOut);
       }
       case 'data.query': {
         // A page of rows and how many matched in all, with the names of the rows its relations
         // point at, so a list shows a customer's name rather than an id.
-        const x = await table(page.botId, p.table);
+        const x = await table(bot(), p.table);
         const q = RowQuery.parse(p);
         const { rows, total } = await s.tables.query(x, { ...q, limit: q.limit ?? 100 });
         return { rows: rows.map(rowOut), total, titles: await s.tables.linkTitles(x, rows) };
       }
       case 'data.row': {
-        const x = await table(page.botId, p.table);
+        const x = await table(bot(), p.table);
         const row = await s.tables.rowById(x.id, Key.parse(p.id));
         return row ? rowOut(row) : null;
       }
       case 'data.add':
       case 'data.update':
       case 'data.remove': {
-        const x = await table(page.botId, p.table);
+        const x = await table(bot(), p.table);
         // As in the bot's panel: changing a table's rows takes the right to change the bot.
         if (!x.write || !atLeast(who.level, 'edit')) throw new HttpError(403, 'error.pageTableWrite');
         if (body.method === 'data.add') {
@@ -258,7 +302,7 @@ export function pageCalls(s: Services, log: (line: string) => void = () => {}) {
 
       case 'connectors.list': {
         const names = declaredConnectors(await readFile(page.full, 'utf8'));
-        return Promise.all(names.map((n) => s.connections.describePageTool(page.botId, n, who.userId)));
+        return Promise.all(names.map((n) => s.connections.describePageTool(bot(), n, who.userId)));
       }
       case 'connectors.call': {
         const tool = Key.parse(p.tool);
@@ -273,18 +317,18 @@ export function pageCalls(s: Services, log: (line: string) => void = () => {}) {
         const started = Date.now();
         try {
           const result = await s.connections.callForPage({
-            botId: page.botId,
+            botId: bot(),
             exposed: tool,
             userId: who.userId,
             args,
             confirmed: body.confirmed === true,
           });
           log(
-            `page connector call: bot ${page.botId} tool ${tool} ${result.isError ? 'failed' : 'ok'} in ${Date.now() - started} ms`,
+            `page connector call: bot ${bot()} tool ${tool} ${result.isError ? 'failed' : 'ok'} in ${Date.now() - started} ms`,
           );
           return answer(result);
         } catch (err) {
-          log(`page connector call: bot ${page.botId} tool ${tool} refused (${(err as Error).message})`);
+          log(`page connector call: bot ${bot()} tool ${tool} refused (${(err as Error).message})`);
           throw err;
         }
       }
@@ -294,7 +338,7 @@ export function pageCalls(s: Services, log: (line: string) => void = () => {}) {
         if (body.confirmed !== true) throw new HttpError(403, 'error.pageCallConfirm');
         const text = z.string().trim().min(1).max(MAX_TELL_CHARS).parse(p.text);
         rateLimit(who.userId, recentTells, TELLS_PER_MINUTE);
-        const threadId = await tellThread(who.userId, page.botId, body.threadId);
+        const threadId = await tellThread(who.userId, bot(), body.threadId);
         const name = page.name || basename(page.path);
         const t = await s.settings.translator();
         const { message } = await s.inbox.send(threadId, {
@@ -305,7 +349,7 @@ export function pageCalls(s: Services, log: (line: string) => void = () => {}) {
           props: { fromPage: { name, path: page.path } },
           forBot: t('inbox.fromPage', { name }),
         });
-        log(`page told its bot: bot ${page.botId} thread ${threadId}`);
+        log(`page told its bot: bot ${bot()} thread ${threadId}`);
         return { threadId, messageId: message.id };
       }
       default:

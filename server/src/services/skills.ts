@@ -1,4 +1,11 @@
-import { SkillName, type Skill, type SkillChange, type SkillCreate, type SkillUpdate } from '@leafbot/shared';
+import {
+  SkillName,
+  type Skill,
+  type SkillScope,
+  type SkillChange,
+  type SkillCreate,
+  type SkillUpdate,
+} from '@leafbot/shared';
 import { createHash } from 'node:crypto';
 import { asc, and, eq, isNull, sql } from 'drizzle-orm';
 import { canAdminister } from '../auth';
@@ -17,6 +24,8 @@ const toSkill = (r: Row, botIds: string[]): Skill => ({
   body: r.body,
   steps: r.steps ?? null,
   botIds,
+  scope: r.scope === 'personal' ? 'personal' : 'team',
+  userId: r.userId,
   uses: r.uses,
   lastUsedAt: r.lastUsedAt?.toISOString() ?? null,
   createdAt: r.createdAt.toISOString(),
@@ -29,8 +38,14 @@ export interface SkillReach {
   admin: boolean;
 }
 
-/** A skill is changed by whoever made it, and by the admins (alone, for one nobody owns now). */
-const decides = (reach: SkillReach, createdBy: string | null) => reach.admin || createdBy === reach.userId;
+/**
+ * A team skill is changed by whoever made it, and by the admins (alone, for one nobody owns now).
+ * A personal skill is its owner's alone: not even those who look after the server change it.
+ */
+const decides = (
+  reach: SkillReach,
+  row: { createdBy: string | null; scope: string; owner: string | null },
+) => (row.scope === 'personal' ? row.owner === reach.userId : reach.admin || row.createdBy === reach.userId);
 
 /**
  * Skills: written instructions for a kind of task, kept once and turned on per bot. A bot sees
@@ -39,7 +54,16 @@ const decides = (reach: SkillReach, createdBy: string | null) => reach.admin || 
 export class SkillService {
   constructor(private ctx: Ctx) {}
 
-  async list(): Promise<Skill[]> {
+  /**
+   * The skills a person sees: the team's and their own. Without a person, the team's alone: what
+   * a person keeps for themselves is not in anyone else's list, an admin's included.
+   */
+  async list(person: string | null = null): Promise<Skill[]> {
+    return (await this.all()).filter((s) => s.scope !== 'personal' || (!!person && s.userId === person));
+  }
+
+  /** Every skill, personal ones too; for the service's own use. */
+  private async all(): Promise<Skill[]> {
     const rows = await this.ctx.db.select().from(schema.skills).orderBy(asc(schema.skills.name));
     const links = await this.ctx.db.select().from(schema.botSkills);
     return rows.map((r) =>
@@ -50,19 +74,46 @@ export class SkillService {
     );
   }
 
-  async get(id: string): Promise<Skill> {
-    const skill = (await this.list()).find((s) => s.id === id);
+  /**
+   * A skill by id. With `person` (a person, or null for the team), one that person does not see
+   * is not found, as if it did not exist.
+   */
+  async get(id: string, person?: string | null): Promise<Skill> {
+    const skill = (await this.all()).find((s) => s.id === id);
     if (!skill) throw notFound('skill');
+    if (person !== undefined && skill.scope === 'personal' && skill.userId !== person)
+      throw notFound('skill');
     return skill;
   }
 
-  /** The skills a bot has on, by name. */
-  async forBot(botId: string): Promise<Skill[]> {
-    return (await this.list()).filter((s) => s.botIds.includes(botId));
+  /**
+   * The skills a bot has on, by name. For a turn that works for one person (`person`), their own
+   * skills come in too, and one of theirs takes the place of the team's under the same name; a
+   * turn with no single person (a team channel) gets the team's alone.
+   */
+  async forBot(botId: string, person: string | null = null): Promise<Skill[]> {
+    const on = (await this.list(person)).filter((s) => s.botIds.includes(botId));
+    const mine = new Set(on.filter((s) => s.scope === 'personal').map((s) => s.name));
+    return on.filter((s) => s.scope === 'personal' || !mine.has(s.name));
+  }
+
+  /**
+   * What a skill a bot saves for a person is: their own once the server has more than one
+   * person, so one person's way of doing a task does not land on the others' turns; the team's
+   * while they are the only one.
+   */
+  async defaultScope(): Promise<SkillScope> {
+    const [row] = await this.ctx.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.users)
+      .where(isNull(schema.users.disabledAt));
+    return (row?.n ?? 0) > 1 ? 'personal' : 'team';
   }
 
   async create(input: SkillCreate, userId: string | null = null): Promise<Skill> {
     const id = newId();
+    const personal = input.scope === 'personal';
+    if (personal && !userId) throw new HttpError(400, 'error.skillPersonalNeedsPerson');
     try {
       await this.ctx.db.insert(schema.skills).values({
         id,
@@ -71,6 +122,8 @@ export class SkillService {
         body: input.body ?? '',
         steps: input.steps ?? null,
         createdByUserId: userId,
+        scope: personal ? 'personal' : 'team',
+        userId: personal ? userId : null,
       });
     } catch (err) {
       if (isUniqueViolation(err)) throw new HttpError(409, 'error.skillExists', { name: input.name });
@@ -94,6 +147,44 @@ export class SkillService {
     }
     this.changed();
     return this.get(id);
+  }
+
+  /**
+   * Copies a person's own skill as a team skill, on `botIds` (the bots it is on, when left out);
+   * theirs stays as it is.
+   */
+  async share(id: string, userId: string, botIds?: string[]): Promise<Skill> {
+    const skill = await this.get(id, userId);
+    if (skill.scope !== 'personal' || skill.userId !== userId)
+      throw new HttpError(409, 'error.skillNotPersonal');
+    return this.create(
+      {
+        name: skill.name,
+        description: skill.description,
+        body: skill.body,
+        steps: skill.steps,
+        botIds: botIds ?? skill.botIds,
+        scope: 'team',
+      },
+      userId,
+    );
+  }
+
+  /** Copies a team skill as one of the person's own, on the same bots, to change it for themselves. */
+  async personalCopy(id: string, userId: string): Promise<Skill> {
+    const skill = await this.get(id, userId);
+    if (skill.scope === 'personal') throw new HttpError(409, 'error.skillNotTeam');
+    return this.create(
+      {
+        name: skill.name,
+        description: skill.description,
+        body: skill.body,
+        steps: skill.steps,
+        botIds: skill.botIds,
+        scope: 'personal',
+      },
+      userId,
+    );
   }
 
   async remove(id: string) {
@@ -214,12 +305,12 @@ export class SkillService {
   /** Whether the person may change the skill straight away. */
   async mayChange(id: string, reach: SkillReach): Promise<boolean> {
     const [row] = await this.ctx.db
-      .select({ by: schema.skills.createdByUserId })
+      .select({ by: schema.skills.createdByUserId, scope: schema.skills.scope, owner: schema.skills.userId })
       .from(schema.skills)
       .where(eq(schema.skills.id, id))
       .limit(1);
     if (!row) throw notFound('skill');
-    return decides(reach, row.by);
+    return decides(reach, { createdBy: row.by, scope: row.scope, owner: row.owner });
   }
 
   /** Counts a bot reading the skill for a task. */
@@ -266,6 +357,8 @@ export class SkillService {
         change: schema.skillChanges,
         skillName: schema.skills.name,
         createdBy: schema.skills.createdByUserId,
+        scope: schema.skills.scope,
+        owner: schema.skills.userId,
         userName: schema.users.displayName,
         username: schema.users.username,
       })
@@ -274,7 +367,7 @@ export class SkillService {
       .leftJoin(schema.users, eq(schema.users.id, schema.skillChanges.userId))
       .orderBy(asc(schema.skillChanges.createdAt));
     return rows
-      .filter((r) => !reach || decides(reach, r.createdBy))
+      .filter((r) => !reach || decides(reach, { createdBy: r.createdBy, scope: r.scope, owner: r.owner }))
       .map(({ change: c, skillName, userName, username }) => ({
         id: c.id,
         skillId: c.skillId,

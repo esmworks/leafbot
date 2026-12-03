@@ -21,7 +21,9 @@ const stepTexts = (s: StepForm): string[] =>
           ? [s.filter]
           : s.kind === 'fetch'
             ? [s.url]
-            : [];
+            : s.kind === 'command'
+              ? [s.command]
+              : [];
 
 /**
  * The names the instruction and the steps write as `{{name}}` that nothing gives yet: neither an

@@ -209,6 +209,8 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'POST /api/bots/:id/teach': edit(),
   'GET /api/bots/:id/teach': edit(),
   'POST /api/bots/:id/teach/stop': edit(),
+  'POST /api/bots/:id/teach/source': edit(),
+  'POST /api/bots/:id/teach/draft': edit(),
   'POST /api/bots/:id/skills/:skillId/replay': edit(),
   'GET /api/bots/:id/conversations': edit(),
   'GET /api/bots/:id/actions': edit(),
@@ -313,12 +315,19 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'GET /api/skills': 'signedIn',
   'POST /api/skills': 'signedIn',
   'POST /api/skills/fetch': 'signedIn',
+  'POST /api/skills/:id/share': 'signedIn',
+  'POST /api/skills/:id/personal-copy': 'signedIn',
   'PATCH /api/skills/:id': 'self',
   'DELETE /api/skills/:id': 'self',
   'GET /api/skill-changes': 'self',
   'POST /api/skill-changes/:id/accept': 'self',
   'POST /api/skill-changes/:id/reject': 'self',
-  'PUT /api/skills/:id/bots/:botId': edit('botParam'),
+  // A person's own skill is switched per bot by anyone who may chat with it; a team skill's route checks edit.
+  'PUT /api/skills/:id/bots/:botId': { bot: 'chat', via: 'botParam' },
+  // The ready-made bots' skills, read by anyone who may add a bot; adding one checks each bot it
+  // is turned on for, as writing a skill does.
+  'GET /api/starter-catalog': 'signedIn',
+  'POST /api/starter-catalog/skills/:name': 'signedIn',
   'GET /api/groups': 'signedIn',
   // Each person keeps folders in their own Private; team spaces are for those who look after the
   // server. The handlers tell the two apart.
@@ -353,6 +362,7 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'PATCH /api/messages/:id': manage('message'),
   'POST /api/messages/:id/steer': write('message'),
   'POST /api/messages/:id/retry': write('message'),
+  'POST /api/messages/:id/dismiss-limit': write('message'),
   'POST /api/messages/:id/offer': write('message'),
   'POST /api/messages/:id/card': write('message'),
   'POST /api/messages/:id/card/tick': write('message'),
@@ -395,6 +405,13 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'POST /api/rooms/:id/meetings/:meetingId/retry': write(),
   'POST /api/rooms/:id/meetings/:meetingId/save': write(),
   'DELETE /api/rooms/:id/meetings/:meetingId': write(),
+  // The meeting library is the person's own: the service shows only the meetings of rooms they may see.
+  'GET /api/meeting-library': 'self',
+  'POST /api/meeting-library/folders': 'self',
+  'PATCH /api/meeting-library/folders/:id': 'self',
+  'DELETE /api/meeting-library/folders/:id': 'self',
+  'PUT /api/meeting-library/meetings/:id/folders': 'self',
+  'POST /api/meeting-library/ask': 'self',
   'GET /api/jobs/:id': read('job'),
   // Stopping one request is for whoever may stop the conversation it came from, not its target's.
   'POST /api/jobs/:id/stop': read('jobFrom'),

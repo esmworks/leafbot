@@ -649,7 +649,7 @@ export function AppSuggestion({
         <PillButton
           label={t('message.appConnect')}
           variant="primary"
-          onPress={() => nav.apps({ botId, catalogId })}
+          onPress={() => nav.apps({ botId, serviceId: catalogId })}
         />
       )}
     </ServiceCard>

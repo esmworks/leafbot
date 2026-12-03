@@ -382,6 +382,12 @@ function refresh(origin: string, e: RefreshScope, inv: (...key: unknown[]) => vo
       // Muted, or turned on again, on one of the person's devices.
       inv('summaries', origin);
       break;
+    case 'pageApps':
+      // An app saved, renamed or removed, here or on another device.
+      inv('page-apps', origin);
+      inv('page-app', origin);
+      inv('page-app-of', origin);
+      break;
     case 'routines':
       inv('routines', origin);
       inv('routine-health', origin);

@@ -695,7 +695,9 @@ export class TurnChangeService {
       return 'restored';
     }
     if (before.what === 'skill') {
-      const on = (await s.skills.forBot(row.targetId)).some((k) => k.id === before.skillId);
+      const on = !!(await s.skills.get(String(before.skillId)).catch(() => null))?.botIds.includes(
+        row.targetId,
+      );
       if (on !== (after?.on as boolean)) return 'later';
       await s.skills.setBot(String(before.skillId), row.targetId, before.was as boolean);
       return 'restored';
@@ -782,21 +784,31 @@ export const ROUTINE_KEYS = [
   'whatsappPeople',
   'tableTrigger',
   'tableFilter',
+  'calendarTrigger',
   'flowLayout',
   'flowNotes',
   'inputs',
 ];
 export const routineShape = (r: object) => pick(r as Json, ROUTINE_KEYS);
+/** Fields routines gained after changes were first kept, newest last: older changes were signed without them. */
+const LATER_ROUTINE_KEYS = ['endsOn', 'calendarTrigger'] as const;
 /**
- * Whether a routine is still as the turn left it. Changes kept before routines had a last day were
- * signed without `endsOn`, so a routine with none also matches that older fingerprint.
+ * Whether a routine is still as the turn left it. A change kept before routines had one of the
+ * later fields was signed without it, so a routine that does not use it (null) also matches a
+ * fingerprint without it.
  */
 const routineAsLeft = (r: object, want: unknown) => {
   const shape = routineShape(r);
-  if (sig(shape) === want) return true;
-  if (shape.endsOn !== null) return false;
-  const { endsOn: _none, ...older } = shape;
-  return sig(older) === want;
+  const unused = LATER_ROUTINE_KEYS.filter((k) => shape[k] === null || shape[k] === undefined);
+  // Every way of leaving out some of the unused later fields, the full shape first.
+  for (let mask = 0; mask < 1 << unused.length; mask++) {
+    const older: Json = { ...shape };
+    unused.forEach((k, i) => {
+      if (mask & (1 << i)) delete older[k];
+    });
+    if (sig(older) === want) return true;
+  }
+  return false;
 };
 export const skillShape = (k: { description: string; body: string }) => ({
   description: k.description,

@@ -1,14 +1,20 @@
 import { INTL_LOCALE } from '@leafbot/shared/i18n';
 import type { Message } from '@leafbot/shared';
 import Feather from '@expo/vector-icons/Feather';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import Constants from 'expo-constants';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { toast, toastError } from '@/components/overlay';
 import { shareFile } from '@/components/panel/files';
 import { locale, t } from '@/i18n';
 import { serverFetch } from '@/lib/connection';
+import { nav } from '@/lib/nav';
+import { usePageBridge } from '@/lib/pageBridge';
+import { asHosted, inlineKit } from '@/lib/pageKit';
+import { usePageAppOf } from '@/lib/queries';
 import { useApi } from '@/lib/server';
 import { useColors, useIsDark } from '@/lib/theme';
 
@@ -58,6 +64,22 @@ function openAfterAsking(url: string) {
 const BRIDGE = `(function(){window.postMessage=function(m){window.ReactNativeWebView.postMessage(JSON.stringify(m))};})();true;`;
 
 /**
+ * The same for a bot's page, whose `window.leafbot` only calls out when it has a parent window and
+ * only takes answers from it: here the app stands as that parent.
+ */
+const HOSTED_BRIDGE = `(function(){var h={postMessage:function(m){window.ReactNativeWebView.postMessage(JSON.stringify(m))}};try{Object.defineProperty(window,'parent',{value:h,configurable:true})}catch(e){window.parent=h}window.postMessage=h.postMessage;})();true;`;
+
+/** Reads a file of the server as text, through the tunnel. */
+async function readText(path: string, signal?: AbortSignal): Promise<string> {
+  const res = await serverFetch(path, { signal });
+  if (!res.ok) {
+    res.cancel();
+    throw new Error(String(res.status));
+  }
+  return res.text();
+}
+
+/**
  * A page that runs its own scripts inside the conversation (see shared/frame). Requests from the
  * page (messages with an id) go to `onRequest`, whose answer or error goes back; other messages to
  * `onNotify`. The page is read through the tunnel and shown as a document of its own: it cannot load
@@ -70,11 +92,17 @@ export function LiveFrame({
   onRequest,
   onNotify,
   postRef,
+  hosted,
+  fill,
 }: {
   /** The frame document's path on the server; it is read through the tunnel and shown from the page's own text. */
   src: string;
   initialHeight?: number;
   maxHeight?: number;
+  /** A bot's page, which talks to its host through `window.leafbot`. */
+  hosted?: boolean;
+  /** Filling the screen and scrolling itself, as a saved app does, rather than a card in the conversation. */
+  fill?: boolean;
   onRequest?(method: string, params: Record<string, unknown>): Promise<unknown>;
   onNotify?(method: string, params: Record<string, unknown>): void;
   /** Filled with a function that sends a message to the page. */
@@ -86,28 +114,31 @@ export function LiveFrame({
   // What came for one `src`; an answer for an earlier `src` counts as none.
   const [answer, setAnswer] = useState<{ src: string; html: string | null } | null>(null);
   const html = answer?.src === src ? answer.html : null;
+  // The `src` whose page the web view has finished loading; until then a full-screen page shows a spinner.
+  const [loaded, setLoaded] = useState<string | null>(null);
   const failed = answer?.src === src && answer.html === null;
   useEffect(() => {
     const ctrl = new AbortController();
-    serverFetch(src, { signal: ctrl.signal })
-      .then(async (res) => {
-        if (!res.ok) {
-          res.cancel();
-          throw new Error(String(res.status));
-        }
-        const text = await res.text();
+    readText(src, ctrl.signal)
+      // A kit file is read once for every page and kept, so it is read without this page's signal.
+      .then((text) => inlineKit(text, (path) => readText(path)))
+      // In the page itself rather than injected by the web view, which may run it too late on
+      // Android: the page's helper looks for its parent once, as it starts.
+      .then((text) => (hosted ? asHosted(text, HOSTED_BRIDGE) : text))
+      .then((text) => {
         if (!ctrl.signal.aborted) setAnswer({ src, html: text });
       })
       .catch(() => !ctrl.signal.aborted && setAnswer({ src, html: null }));
     return () => ctrl.abort();
-  }, [src]);
+  }, [src, hosted]);
   const handlers = useRef({ onRequest, onNotify });
   useEffect(() => {
     handlers.current = { onRequest, onNotify };
   });
+  // From the page's parent: the window itself, or the app standing as its parent (HOSTED_BRIDGE).
   const send = useRef((m: FrameMessage) => {
     view.current?.injectJavaScript(
-      `window.dispatchEvent(new MessageEvent('message',{data:${JSON.stringify(m)},source:window}));true;`,
+      `(function(){var e=new MessageEvent('message',{data:${JSON.stringify(m)}});Object.defineProperty(e,'source',{value:window.parent});window.dispatchEvent(e);})();true;`,
     );
   });
   useEffect(() => {
@@ -128,6 +159,7 @@ export function LiveFrame({
     if (!m || m.jsonrpc !== '2.0' || typeof m.method !== 'string') return;
     const params = (m.params && typeof m.params === 'object' ? m.params : {}) as Record<string, unknown>;
     if (m.method === 'ui/notifications/size-changed') {
+      if (fill) return;
       const h = Number(params.height);
       if (Number.isFinite(h) && h > 0) setHeight(Math.min(Math.max(Math.ceil(h), 60), maxHeight));
       return;
@@ -150,18 +182,33 @@ export function LiveFrame({
   };
 
   return (
-    <View style={[styles.frame, { height, borderColor: c.border }]}>
+    <View
+      style={
+        fill
+          ? [styles.fill, { backgroundColor: c.background }]
+          : [styles.frame, { height, borderColor: c.border }]
+      }
+    >
       {failed ? (
-        <Text style={[styles.caption, { color: c.mutedForeground }]}>{t('preview.failed')}</Text>
+        <Text style={[styles.caption, fill && styles.fillNote, { color: c.mutedForeground }]}>
+          {t('preview.failed')}
+        </Text>
+      ) : null}
+      {fill && !failed && loaded !== src ? (
+        <ActivityIndicator
+          style={[styles.fillNote, html !== null && styles.over]}
+          color={c.mutedForeground}
+        />
       ) : null}
       {html === null ? null : (
         <WebView<object>
           ref={view}
           source={{ html }}
           originWhitelist={['about:*']}
-          injectedJavaScriptBeforeContentLoaded={BRIDGE}
+          injectedJavaScriptBeforeContentLoaded={hosted ? undefined : BRIDGE}
           onMessage={onMessage}
-          scrollEnabled={false}
+          onLoadEnd={() => setLoaded(src)}
+          scrollEnabled={!!fill}
           nestedScrollEnabled
           // Links the page offers open in the browser, after asking, so the conversation never
           // navigates away.
@@ -187,6 +234,8 @@ export function BotPage({
   name,
   title,
   height,
+  icon,
+  threadId,
 }: {
   botId: string;
   path: string;
@@ -194,9 +243,14 @@ export function BotPage({
   title: string;
   /** The height the bot asked for, for a page laid out to the window (a map, a canvas). */
   height?: number;
+  /** The icon the bot drew for the page, which it keeps when the person saves it as an app. */
+  icon?: string;
+  /** The conversation it is shown in, where a message the page writes to its bot goes. */
+  threadId?: string;
 }) {
   const api = useApi();
   const c = useColors();
+  const onRequest = usePageBridge({ kind: 'page', botId, path, threadId }, title || name);
   return (
     <View style={styles.card}>
       <View style={styles.head}>
@@ -216,8 +270,69 @@ export function BotPage({
           </Text>
         </Pressable>
       </View>
-      <LiveFrame src={api.pageUrl(botId, path, height)} initialHeight={height ?? 360} />
+      <LiveFrame
+        src={api.pageUrl(botId, path, height)}
+        initialHeight={height ?? 360}
+        hosted
+        onRequest={onRequest}
+      />
+      <SaveAsApp botId={botId} path={path} name={title || name} icon={icon} threadId={threadId} />
     </View>
+  );
+}
+
+/** Under a bot's page: saves it as an app, to open on its own, or opens the app it was saved as. */
+function SaveAsApp({
+  botId,
+  path,
+  name,
+  icon,
+  threadId,
+}: {
+  botId: string;
+  path: string;
+  name: string;
+  icon?: string;
+  threadId?: string;
+}) {
+  const api = useApi();
+  const c = useColors();
+  const qc = useQueryClient();
+  const { data } = usePageAppOf(botId, path);
+  const saved = data?.app ?? null;
+  const save = useMutation({
+    // The name an app takes is at most 120 characters; the page's title may be longer.
+    mutationFn: () =>
+      api.savePageApp(botId, {
+        path,
+        name: name.slice(0, 120),
+        ...(icon && { icon }),
+        ...(threadId && { threadId }),
+      }),
+    onSuccess: (app) => {
+      void qc.invalidateQueries({ queryKey: ['page-app-of'] });
+      void qc.invalidateQueries({ queryKey: ['page-apps'] });
+      toast(t('pageApp.savedToast', { name: app.name }), {
+        action: { label: t('pageApp.open'), onPress: () => nav.pageApp(app.id) },
+      });
+    },
+    onError: toastError,
+  });
+  if (!botId || !data) return null;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityHint={saved ? undefined : t('pageApp.saveHint')}
+      disabled={save.isPending}
+      hitSlop={8}
+      onPress={() => (saved ? nav.pageApp(saved.id) : save.mutate())}
+      style={({ pressed }) => [styles.link, styles.saveApp, (pressed || save.isPending) && { opacity: 0.6 }]}
+    >
+      <Feather name="grid" size={15} color={c.mutedForeground} />
+      <Text style={[styles.linkText, { color: c.mutedForeground }]}>
+        {t(saved ? 'pageApp.saved' : 'pageApp.save')}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -302,8 +417,12 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
   title: { flex: 1, fontSize: 16, fontWeight: '500' },
   link: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '45%' },
+  saveApp: { alignSelf: 'flex-start', maxWidth: '100%', paddingHorizontal: 4 },
   linkText: { fontSize: 13, flexShrink: 1 },
   caption: { fontSize: 16, paddingHorizontal: 4 },
   frame: { borderRadius: 16, borderWidth: 1, overflow: 'hidden', backgroundColor: '#FFFFFF' },
   web: { flex: 1, backgroundColor: 'transparent' },
+  fill: { flex: 1 },
+  fillNote: { marginTop: 32, alignSelf: 'center', textAlign: 'center' },
+  over: { position: 'absolute', top: 0, zIndex: 1 },
 });

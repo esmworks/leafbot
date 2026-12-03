@@ -74,7 +74,7 @@ describe('sayfanın kendi verisi, tablolar ve bağlı uygulamalar', () => {
       ...(confirmed !== undefined && { confirmed }),
     });
 
-  it('sayfa kendi verisini kişi başına saklar; aynı veri kaydedilen uygulamada da görünür', async () => {
+  it('sayfa kendi verisini kişi başına saklar; kaydedilen uygulama o veriyle başlar, sonra kendi verisini tutar', async () => {
     const { bot, path } = await page();
     expect((await call(bot.id, path, 'state.get', { key: 'harcamalar' })).body.result).toBeNull();
     await call(bot.id, path, 'state.set', { key: 'harcamalar', value: [{ ad: 'Market', tutar: 120 }] });
@@ -84,7 +84,7 @@ describe('sayfanın kendi verisi, tablolar ve bağlı uygulamalar', () => {
     ]);
     expect((await call(bot.id, path, 'state.keys')).body.result).toEqual(['ay', 'harcamalar']);
 
-    // The same page saved as an app reads the same data.
+    // The same page saved as an app starts with what the page kept so far.
     const { body: app } = await t.api<PageApp>('POST', `/api/bots/${bot.id}/library/app`, {
       path,
       name: 'H',
@@ -98,6 +98,11 @@ describe('sayfanın kendi verisi, tablolar ve bağlı uygulamalar', () => {
     // Removing a key.
     await call(bot.id, path, 'state.set', { key: 'ay' });
     expect((await call(bot.id, path, 'state.keys')).body.result).toEqual(['harcamalar']);
+    // From then on the app keeps its own: the page's change leaves it as it was.
+    const appKeys = await t.api<{ result: unknown }>('POST', `/api/page-apps/${app.id}/call`, {
+      method: 'state.keys',
+    });
+    expect(appKeys.body.result).toEqual(['ay', 'harcamalar']);
 
     // Too large a value is refused.
     const big = await call(bot.id, path, 'state.set', { key: 'büyük', value: 'x'.repeat(300 * 1024) });

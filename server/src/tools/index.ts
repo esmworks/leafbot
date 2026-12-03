@@ -81,6 +81,7 @@ import { personBrowserTools } from './person-browser';
 import {
   handFiles,
   pageDataTool,
+  filesSearchTool,
   pageImageTool,
   pageVideoTool,
   saveAppTool,
@@ -94,6 +95,7 @@ import { apiTools } from './api';
 import { vaultTools } from './vault';
 import { serverTools } from './servers';
 import { emailTools } from './email';
+import { appTools } from './apps';
 import { pickGroup, whatsappRoots, whatsappTools } from './whatsapp';
 import { dashboardTools } from './dashboards';
 import { tableTools } from './tables';
@@ -145,7 +147,7 @@ const choiceLabel = (c: z.infer<typeof Choice>) => (typeof c === 'string' ? c : 
  */
 const StepInput = z.object({
   id: z.string().max(40).optional(),
-  kind: z.enum(['agent', 'approval', 'notify', 'wait', 'fetch', 'extract']),
+  kind: z.enum(['agent', 'approval', 'notify', 'wait', 'fetch', 'extract', 'command']),
   prompt: z.string().max(20_000).optional(),
   model: z.string().trim().max(200).optional(),
   question: z.string().max(2000).optional(),
@@ -159,6 +161,10 @@ const StepInput = z.object({
   url: z.string().max(2000).optional(),
   /** An extract step's `name=path` lines. */
   fields: z.string().max(2000).optional(),
+  /** A command step's shell command: run with no AI, in the bot's files folder, inside the sandbox. */
+  command: z.string().max(4000).optional(),
+  /** A command step's longest run, in seconds. */
+  timeout_seconds: z.number().int().optional(),
   /** Read with no AI in what reaches the step; the step runs only when it holds. */
   when: z
     .object({
@@ -265,14 +271,22 @@ export function stepsFrom(input: z.infer<typeof StepsInput>, t: T): RoutineStep[
               ? { id, kind: s.kind, url: s.url ?? '', ...(onError && { onError }) }
               : s.kind === 'extract'
                 ? { id, kind: s.kind, fields: s.fields ?? '', ...(onError && { onError }) }
-                : {
-                    id,
-                    kind: s.kind,
-                    on: s.on ?? 'time',
-                    minutes: s.minutes,
-                    filter: s.filter ?? '',
-                    timeoutDays: s.timeout_days,
-                  }),
+                : s.kind === 'command'
+                  ? {
+                      id,
+                      kind: s.kind,
+                      command: s.command ?? '',
+                      timeoutSeconds: s.timeout_seconds,
+                      ...(onError && { onError }),
+                    }
+                  : {
+                      id,
+                      kind: s.kind,
+                      on: s.on ?? 'time',
+                      minutes: s.minutes,
+                      filter: s.filter ?? '',
+                      timeoutDays: s.timeout_days,
+                    }),
       ...(when && { when }),
       ...(next && { next }),
     };
@@ -355,13 +369,15 @@ function stepOut(s: RoutineStep): Record<string, unknown> {
           ? { id: s.id, kind: s.kind, url: s.url }
           : s.kind === 'extract'
             ? { id: s.id, kind: s.kind, fields: s.fields }
-            : {
-                id: s.id,
-                kind: s.kind,
-                on: s.on,
-                ...(s.on === 'time' ? { minutes: s.minutes } : { filter: s.filter }),
-                timeout_days: s.timeoutDays,
-              };
+            : s.kind === 'command'
+              ? { id: s.id, kind: s.kind, command: s.command, timeout_seconds: s.timeoutSeconds }
+              : {
+                  id: s.id,
+                  kind: s.kind,
+                  on: s.on,
+                  ...(s.on === 'time' ? { minutes: s.minutes } : { filter: s.filter }),
+                  timeout_days: s.timeoutDays,
+                };
 }
 
 /** Query parameters that carry a sign-in or a signature rather than say which page it is. */
@@ -451,6 +467,11 @@ const TEAM_OFF = new Set<string>([
   'app_save',
   // What a person keeps in a page is theirs alone: a team conversation is read by others.
   'page_data',
+  // So are their apps, whichever bot made them.
+  'apps_list',
+  'app_open',
+  'app_data',
+  'app_update',
   // A card is a person's own, filled only for them; so are their contact details.
   'browser_card',
   'browser_card_declined',
@@ -501,6 +522,11 @@ const GUEST_OFF = new Set<string>([
   'app_save',
   // Nor data kept in pages: what it would read is the person's own.
   'page_data',
+  // Nor apps to open or change.
+  'apps_list',
+  'app_open',
+  'app_data',
+  'app_update',
   // A problem report carries the server's version, system and recent errors.
   'report_problem',
   // A flag asks the person to fill a gap; a stranger's question is no gap in what the bot knows.
@@ -603,7 +629,7 @@ export type Define = ReturnType<typeof definer>;
 const MAX_OPENED = 5;
 
 /** The version a problem report names. */
-export const LEAFBOT_VERSION = '0.14.0';
+export const LEAFBOT_VERSION = '0.15.0';
 /** Errors of the conversation a problem report carries: the latest few of the last hour. */
 const REPORT_ERRORS = 5;
 const REPORT_ERRORS_MS = 60 * 60_000;
@@ -627,6 +653,11 @@ export type ToolName =
   | 'show_page'
   | 'app_save'
   | 'page_data'
+  | 'apps_list'
+  | 'app_open'
+  | 'app_data'
+  | 'app_update'
+  | 'files_search'
   | 'image_create'
   | 'video_create'
   | 'slides_create'
@@ -1154,6 +1185,33 @@ export class ToolFactory {
     };
     const refusedOnCard = (message: string, r: { words: string }) =>
       r.words ? `${message}\n\n${t('tool.changeAnswered', { answer: r.words })}` : message;
+    /**
+     * Command steps run on this server with no AI and no card at each run, so the person sees each
+     * new or changed command once, here, whatever the bot may do alone. A Teams conversation never
+     * adds one: its words may come from someone other than the person who owns the routine.
+     * Null when nothing needs asking or the person approved; else what the bot is told.
+     */
+    const commandsAsked = async (
+      name: string,
+      steps: readonly RoutineStep[],
+      kept: readonly RoutineStep[],
+      toolName: string,
+    ): Promise<string | null> => {
+      const fresh = steps.flatMap((x) =>
+        x.kind === 'command' &&
+        !kept.some((k) => k.kind === 'command' && k.id === x.id && k.command === x.command)
+          ? [x.command]
+          : [],
+      );
+      if (!fresh.length) return null;
+      if (opts.teamsThread) return t('tool.routineTeamsCommand');
+      const ok = await askOnCard(
+        t('tool.routineCommandAsk', { name, commands: fresh.map((c) => `$ ${c}`).join('\n') }),
+        { routine: name, commands: fresh },
+        toolName,
+      );
+      return ok === true ? null : refusedOnCard(t('tool.routineCommandNo', { name }), ok);
+    };
     /**
      * Why the routine's or a step's models will not run on the routine's bot, or null when they
      * will. A misspelt model is caught here: at run time it would only fail, with nobody there.
@@ -1733,6 +1791,10 @@ export class ToolFactory {
           /** The name of one of its tables: a row the person adds there in the app starts it. */
           on_table: z.string().min(1).max(200).optional(),
           table_filter: z.string().max(2000).optional(),
+          /** Also run before a meeting starts or after it ends on the person's Google Calendar. */
+          calendar_when: z.enum(['before', 'after']).optional(),
+          calendar_minutes: z.number().int().min(0).max(1440).optional(),
+          calendar_filter: z.string().max(2000).optional(),
           /** The model its runs use, on the bot's own engine; left out for the bot's own model. */
           model: z.string().trim().max(200).optional(),
         },
@@ -1759,6 +1821,8 @@ export class ToolFactory {
           if (typeof written === 'string') return written;
           const steps = await stepBotsFrom(written, owner.id);
           if (typeof steps === 'string') return steps;
+          const notAsked = await commandsAsked(a.name.trim(), steps, [], 'routine_create');
+          if (notAsked) return notAsked;
           const wrongModel = await routineModelProblem(owner.id, [a.model ?? '', ...stepModels(steps)]);
           if (wrongModel) return wrongModel;
           const reaction = slackReaction(a.slack_reaction ?? '');
@@ -1804,6 +1868,13 @@ export class ToolFactory {
               whatsappPeople: false,
               tableTrigger: watched?.id ?? null,
               tableFilter: a.table_filter ?? '',
+              calendarTrigger: a.calendar_when
+                ? {
+                    when: a.calendar_when,
+                    minutes: a.calendar_minutes ?? 15,
+                    filter: a.calendar_filter ?? '',
+                  }
+                : null,
               flowLayout: null,
               flowNotes: [],
               inputs: {},
@@ -1874,6 +1945,11 @@ export class ToolFactory {
             ...(r.emailFilter && { email_filter: r.emailFilter }),
             ...(r.tableTrigger && { on_table: table ?? r.tableTrigger }),
             ...(r.tableFilter && { table_filter: r.tableFilter }),
+            ...(r.calendarTrigger && {
+              calendar_when: r.calendarTrigger.when,
+              calendar_minutes: r.calendarTrigger.minutes,
+              ...(r.calendarTrigger.filter && { calendar_filter: r.calendarTrigger.filter }),
+            }),
             ...(r.whatsappGroup && { whatsapp_group: r.whatsappGroup }),
             ...(r.whatsappPeople && { whatsapp_people: true }),
             ...(r.slackChannel && { slack_channel: r.slackChannel }),
@@ -1978,6 +2054,10 @@ export class ToolFactory {
           /** An empty string stops starting on the table's new rows. */
           on_table: z.string().max(200).optional(),
           table_filter: z.string().max(2000).optional(),
+          /** "off" stops starting on meetings; "before" or "after" starts on them (see routine_create). */
+          calendar_when: z.enum(['before', 'after', 'off']).optional(),
+          calendar_minutes: z.number().int().min(0).max(1440).optional(),
+          calendar_filter: z.string().max(2000).optional(),
           /** true gives it a webhook address when it has none; false takes the address away. */
           webhook: z.boolean().optional(),
           webhook_filter: z.string().max(2000).optional(),
@@ -2022,10 +2102,28 @@ export class ToolFactory {
           // The table is the routine's own bot's, which may be another one for a manager.
           const watched = a.on_table ? await tableNamed(r.botId, a.on_table) : null;
           if (typeof watched === 'string') return watched;
+          // Meetings: "off" stops them; a change of minutes or filter keeps what it does not name.
+          const hadMeetings = r.calendarTrigger;
+          const calendarWhen = a.calendar_when === 'off' ? null : (a.calendar_when ?? hadMeetings?.when);
+          const calendarTrigger =
+            a.calendar_when === 'off'
+              ? null
+              : calendarWhen &&
+                  (a.calendar_when !== undefined ||
+                    a.calendar_minutes !== undefined ||
+                    a.calendar_filter !== undefined)
+                ? {
+                    when: calendarWhen,
+                    minutes: a.calendar_minutes ?? hadMeetings?.minutes ?? 15,
+                    filter: a.calendar_filter ?? hadMeetings?.filter ?? '',
+                  }
+                : undefined;
           const written = a.steps ? stepsFrom(a.steps, t) : undefined;
           if (typeof written === 'string') return written;
           const steps = written && (await stepBotsFrom(written, r.botId, r.steps ?? []));
           if (typeof steps === 'string') return steps;
+          const notAsked = steps && (await commandsAsked(r.name, steps, r.steps ?? [], 'routine_update'));
+          if (notAsked) return notAsked;
           // Only a model the routine does not have yet is looked at: one it runs on already stays
           // usable, so a step kept as it was never blocks a change to another one.
           const had = new Set([r.model, ...stepModels(r.steps ?? [])]);
@@ -2097,6 +2195,7 @@ export class ToolFactory {
             ...(a.email_filter !== undefined && { emailFilter: a.email_filter }),
             ...(a.on_table !== undefined && { tableTrigger: watched?.id ?? null }),
             ...(a.table_filter !== undefined && { tableFilter: a.table_filter }),
+            ...(calendarTrigger !== undefined && { calendarTrigger }),
             ...(a.webhook_filter !== undefined && { webhookFilter: a.webhook_filter }),
             ...(a.webhook_post !== undefined && { webhookPost: a.webhook_post }),
             ...(steps !== undefined && { steps }),
@@ -2368,11 +2467,17 @@ export class ToolFactory {
           description: z.string().min(1).max(1024),
           body: z.string().max(50_000),
           reason: z.string().max(1000).optional(),
+          // Left out, a new skill is the person's own once the server has more than one person (so
+          // their way of doing a task does not reach the others), the team's while it has one.
+          // "personal" for a name a team skill has makes the person's own version of it.
+          scope: z.enum(['team', 'personal']).optional(),
         },
         async (a) => {
           const name = skillSlug(a.name);
           if (!name) return t('tool.skillBadName');
-          const mine = skills.find((k) => k.name === name);
+          const found = skills.find((k) => k.name === name);
+          const mine =
+            found && a.scope === 'personal' && found.scope !== 'personal' && !team ? undefined : found;
           if (mine) {
             // A skill reaches every bot that has it: a better way found for someone who may not
             // change the skill waits for its owner, and changes nothing until they accept it.
@@ -2400,12 +2505,17 @@ export class ToolFactory {
             });
             return t('tool.skillUpdated', { name });
           }
-          // A new skill changes the bot: only for someone who may change it.
+          // No one's own skill is read in a team conversation, so a skill saved there is the team's.
+          const scope = team ? 'team' : (a.scope ?? (await s.skills.defaultScope()));
+          // A new skill is offered only to someone who may change the bot, as the tool's description
+          // tells the bot; the person's own skill is theirs, but it is still turned on for the bot.
           if (!(await mayChange())) return t('tool.changeNotAllowed');
-          const taken = (await s.skills.list()).find((k) => k.name === name);
+          const taken = (await s.skills.list(person)).find(
+            (k) => k.name === name && (k.scope === 'personal') === (scope === 'personal'),
+          );
           if (taken) return t('tool.skillTaken', { name });
           const created = await s.skills.create(
-            { name, description: a.description, body: a.body, botIds: [bot.id] },
+            { name, description: a.description, body: a.body, botIds: [bot.id], scope },
             person,
           );
           await journal({
@@ -2416,7 +2526,7 @@ export class ToolFactory {
             scopeBotId: bot.id,
             after: { sig: sig(skillShape(created)) },
           });
-          return t('tool.skillCreated', { name });
+          return t(scope === 'personal' ? 'tool.skillCreatedPersonal' : 'tool.skillCreated', { name });
         },
         // The person sees the skill on a card before it is saved.
       ),
@@ -3023,6 +3133,8 @@ export class ToolFactory {
       showPageTool({ def, services: s, dataDir: this.ctx.config.dataDir, bot, thread, t }),
       saveAppTool({ def, services: s, dataDir: this.ctx.config.dataDir, bot, thread, person, t }),
       pageDataTool({ def, services: s, bot, person, t }),
+      ...appTools({ def, services: s, dataDir: this.ctx.config.dataDir, bot, thread, person, t }),
+      filesSearchTool({ def, services: s, bot, thread, t }),
       slidesTool({ def, services: s, dataDir: this.ctx.config.dataDir, bot, thread, t }),
     );
     // A page becomes a picture in a browser program on this server; without one there is none.
@@ -4398,7 +4510,7 @@ export class ToolFactory {
         async ({ bot: ref }) => {
           const target = await reach(ref);
           const groups = await s.bots.listGroups();
-          const skills = (await s.skills.forBot(target.id)).map((k) => k.name);
+          const skills = (await s.skills.forBot(target.id, person)).map((k) => k.name);
           const routines = await s.routines.list(target.id);
           const apps = (await s.connections.list(person))
             .filter((c) => c.allBots || c.botIds.includes(target.id))
@@ -4434,7 +4546,7 @@ export class ToolFactory {
         async (a) => {
           const target = await reach(a.bot);
           if (target.isManager && target.id !== manager.id) return t('tool.otherManager');
-          const all = await s.skills.list();
+          const all = await s.skills.list(person);
           const skill = all.find((k) => k.name === a.skill.trim().toLowerCase() || k.id === a.skill);
           if (!skill)
             return t('tool.noSuchSkill', { name: a.skill, names: all.map((k) => k.name).join(', ') || '-' });

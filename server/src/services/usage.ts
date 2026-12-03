@@ -10,7 +10,7 @@ import {
   type UsageReport,
 } from '@leafbot/shared';
 import { z } from 'zod';
-import { and, asc, desc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Ctx } from '../context';
 import { schema } from '../db';
@@ -47,9 +47,9 @@ export function dayStart(now: Date, tz: string): Date {
   return zonedTime(dayKey(now, tz), '00:00', tz);
 }
 
-/** A spending limit a turn would go past: whose (the server's or the bot's) and over what period. */
+/** A spending limit a turn would go past: whose (the server's, the bot's or the person's) and over what period. */
 export interface SpendStop {
-  scope: 'server' | 'bot';
+  scope: 'server' | 'bot' | 'person';
   period: 'day' | 'month';
   spentUsd: number;
   limitUsd: number;
@@ -152,6 +152,87 @@ export class UsageService {
         status: r.status === 'paused' ? ('waiting' as const) : r.status,
         startedAt: r.startedAt.toISOString(),
       })),
+    };
+  }
+
+  /**
+   * What the bots did for one person over the last seven calendar days (today included), counted
+   * from stored records and only those of this person, whatever their role.
+   */
+  async week(userId: string): Promise<NonNullable<TodayReport['week']>> {
+    const { timezone } = await this.settings.all();
+    const since = zonedTime(lastDays(this.clock(), 7, timezone)[0]!, '00:00', timezone);
+    const { db } = this.ctx;
+    const n = (e: SQL) => sql<number>`count(*) filter (where ${e})::int`;
+    const [turns] = await db
+      .select({
+        answered: n(sql`${schema.turns.source} = 'user' and ${schema.turns.status} = 'done'`),
+        costUsd: sql<number>`coalesce(sum(${schema.turns.costUsd}), 0)::float8`,
+      })
+      .from(schema.turns)
+      .where(
+        and(
+          eq(schema.turns.userId, userId),
+          gte(schema.turns.createdAt, since),
+          isNotNull(schema.turns.finishedAt),
+          gte(schema.turns.finishedAt, since),
+        ),
+      );
+    const [runs] = await db
+      .select({
+        done: n(sql`${schema.routineRuns.status} = 'done'`),
+        failed: n(sql`${schema.routineRuns.status} = 'error'`),
+      })
+      .from(schema.routineRuns)
+      .innerJoin(schema.routines, eq(schema.routines.id, schema.routineRuns.routineId))
+      .where(and(eq(schema.routines.createdByUserId, userId), gte(schema.routineRuns.startedAt, since)));
+    // A mail draft's card is a message in the person's own conversation; one the bot wrote again
+    // is folded (`replaced`) and counts once, as the draft it now is. A mail counts as sent in the
+    // week it went, however long its draft waited before.
+    const draft = sql`${schema.messages.props}->'mailDraft'`;
+    const sentAt = sql`(${draft}->>'sentAt')::timestamptz`;
+    const [mail] = await db
+      .select({
+        sent: n(sql`${draft}->>'sentAt' is not null and ${sentAt} >= ${since.toISOString()}::timestamptz`),
+        waiting: n(
+          sql`${draft}->>'sentAt' is null and ${draft}->>'replaced' is distinct from 'true' and ${schema.messages.createdAt} >= ${since.toISOString()}::timestamptz`,
+        ),
+      })
+      .from(schema.messages)
+      .innerJoin(schema.threads, eq(schema.threads.id, schema.messages.threadId))
+      .where(
+        and(
+          eq(schema.threads.userId, userId),
+          // Drafts from the month before the week are enough for what was sent in it, and keep
+          // the look off the whole history.
+          gte(schema.messages.createdAt, new Date(since.getTime() - 30 * 86_400_000)),
+          sql`${draft} is not null`,
+        ),
+      );
+    const [cards] = await db
+      .select({ answered: n(sql`true`) })
+      .from(schema.approvals)
+      .where(and(eq(schema.approvals.decidedByUserId, userId), gte(schema.approvals.decidedAt, since)));
+    const [meetings] = await db
+      .select({ saved: n(sql`true`) })
+      .from(schema.meetings)
+      .innerJoin(schema.threads, eq(schema.threads.id, schema.meetings.roomId))
+      .where(
+        and(
+          eq(schema.threads.userId, userId),
+          eq(schema.meetings.status, 'saved'),
+          gte(schema.meetings.updatedAt, since),
+        ),
+      );
+    return {
+      turns: turns?.answered ?? 0,
+      routinesDone: runs?.done ?? 0,
+      routinesFailed: runs?.failed ?? 0,
+      mailsSent: mail?.sent ?? 0,
+      mailDrafts: mail?.waiting ?? 0,
+      cardsAnswered: cards?.answered ?? 0,
+      minutesSaved: meetings?.saved ?? 0,
+      costUsd: turns?.costUsd ?? 0,
     };
   }
 
@@ -351,6 +432,44 @@ export class UsageService {
       if (spentUsd >= limitUsd) return { scope, period, spentUsd, limitUsd };
     }
     return null;
+  }
+
+  /**
+   * What the turns that worked for each person cost since the month began, by person. Turns that
+   * worked for nobody, and the background calls that are not a person's, count for no one.
+   */
+  async peopleSpent(only?: string): Promise<Map<string, number>> {
+    const { timezone } = await this.settings.all();
+    const rows = await this.ctx.db
+      .select({ userId: schema.turns.userId, total: sql<number | null>`sum(${schema.turns.costUsd})` })
+      .from(schema.turns)
+      .where(
+        and(
+          only ? eq(schema.turns.userId, only) : isNotNull(schema.turns.userId),
+          isNotNull(schema.turns.finishedAt),
+          gte(schema.turns.finishedAt, monthStart(this.clock(), timezone)),
+        ),
+      )
+      .groupBy(schema.turns.userId);
+    return new Map(rows.map((r) => [r.userId!, Number(r.total ?? 0)]));
+  }
+
+  /**
+   * The person's monthly limit when their month is used up, null while there is room: no limit set,
+   * and the owner, never stop a turn. The turn's cost counts toward the person who started it, or
+   * whose routine or request it was.
+   */
+  async reachedByPerson(userId: string): Promise<SpendStop | null> {
+    const [who] = await this.ctx.db
+      .select({ role: schema.users.role, limit: schema.users.monthlyLimitUsd })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId))
+      .limit(1);
+    const limitUsd = who?.limit ?? 0;
+    if (!who || who.role === 'owner' || !(limitUsd > 0)) return null;
+    // One person's sum, not everyone's: this runs before each of their turns.
+    const spentUsd = (await this.peopleSpent(userId)).get(userId) ?? 0;
+    return spentUsd >= limitUsd ? { scope: 'person', period: 'month', spentUsd, limitUsd } : null;
   }
 
   /**

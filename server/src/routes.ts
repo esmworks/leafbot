@@ -15,6 +15,7 @@ import { CODEX } from './services/codex-accounts';
 import { noteAddress, type MemoryReach } from './services/memory';
 import type { SkillReach } from './services/skills';
 import { MAX_AUDIO_BYTES, type TranscribeService } from './services/transcribe';
+import { TeachSources } from './services/teach-sources';
 import { MAX_EMAIL_BYTES } from './services/email';
 import { MESSAGE_PAGE } from './services/threads';
 import { Readable } from 'node:stream';
@@ -94,11 +95,15 @@ import {
   RoomPeopleChange,
   RoomSend,
   MeetingAnswer,
+  MeetingAsk,
+  MeetingFolderInput,
+  MeetingFoldersSet,
   MeetingSave,
   RoomUpdate,
   SendMessage,
   SkillBot,
   SkillCreate,
+  TeachDraftRequest,
   SkillUpdate,
   DiscordConnect,
   DiscordUpdate,
@@ -139,7 +144,9 @@ import {
   frameDocument,
   frameHeader,
   PAGE_LIBRARIES,
+  type PageApp,
   PageAppCreate,
+  appIcon,
   PageAppRename,
   PageShareCreate,
   ApiCredentialCreate,
@@ -473,7 +480,10 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   // add, change and remove them. The owner stays as they are, and only the owner handles admins.
   app.get('/api/people', async (req) => {
     const all = await d.auth.users.list();
-    return managesServer(me(req).role) ? all : all.filter((p) => !p.disabled);
+    if (!managesServer(me(req).role)) return all.filter((p) => !p.disabled);
+    // Those who set the limits see what each person spent this month beside them.
+    const spent = await s.usage.peopleSpent();
+    return all.map((p) => (p.role === 'owner' ? p : { ...p, monthSpentUsd: spent.get(p.id) ?? 0 }));
   });
   // A person's own picture. Everyone signed in sees it with the rest of the people list; only the
   // person changes theirs, or those who look after the server (the owner's only by the owner).
@@ -1344,6 +1354,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       pendingSkills: (await s.skills.changes(skillReach(req))).length,
       openFlags: await s.memoryFlags.openCount(notes),
       canaryAlarms: await s.canary.open(me(req).userId),
+      week: await s.usage.week(me(req).userId),
     };
   });
 
@@ -1547,12 +1558,31 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       taught: onComputer ? [] : steps,
     };
   });
+  // The other way to teach: a written procedure or a narrated recording. Each file is read on its
+  // own (a document as text, a recording as its narration), then one call drafts the skill.
+  app.post('/api/bots/:id/teach/source', async (req) => {
+    const id = IdParams.parse(req.params).id;
+    await s.access.requireBot(me(req), id, 'edit');
+    const { name } = z.object({ name: z.string().min(1).max(300) }).parse(req.query);
+    if (!(req.body instanceof Readable)) throw new HttpError(415, 'error.uploadType');
+    const locale = pickLocale(req.headers['accept-language'], await s.settings.locale());
+    return new TeachSources(d.transcribe, d.config.ffmpegPath).read(name, req.body, locale);
+  });
+  app.post('/api/bots/:id/teach/draft', async (req) => {
+    const bot = await s.bots.get(IdParams.parse(req.params).id);
+    const viewer = me(req);
+    await s.access.requireBot(viewer, bot.id, 'edit');
+    const input = TeachDraftRequest.parse(req.body ?? {});
+    if (!input.sources.length && !input.notes) throw new HttpError(400, 'error.teachDraftNothing');
+    const locale = pickLocale(req.headers['accept-language'], await s.settings.locale());
+    return s.teachDraft.draft(bot, viewer.userId, input, locale);
+  });
   // Does a taught skill again in the bot's browser without the model; the answer says where it
   // stopped, if it did, so the person can hand the rest to the bot.
   app.post('/api/bots/:id/skills/:skillId/replay', async (req) => {
     const p = z.object({ id: z.string().min(1), skillId: z.string().min(1) }).parse(req.params);
     const bot = await s.bots.get(p.id);
-    const skill = await s.skills.get(p.skillId);
+    const skill = await s.skills.get(p.skillId, me(req).userId);
     if (!skill.botIds.includes(bot.id)) throw notFound('skill');
     if (!skill.steps?.length) throw new HttpError(409, 'error.notTaught');
     if (!d.services.ctx.browser.available) throw new HttpError(409, 'error.teachNoBrowser');
@@ -1822,7 +1852,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.post('/api/plugins/install', async (req) =>
     s.plugins.install(PluginInstall.parse(req.body), me(req).userId),
   );
-  app.get('/api/skills', async () => s.skills.list());
+  app.get('/api/skills', async (req) => s.skills.list(me(req).userId));
   // The skills the ready-made bots bring, to read and add one by one, and their routines' words.
   app.get('/api/starter-catalog', async () => s.starterKits.catalog());
   app.post('/api/starter-catalog/skills/:name', async (req) => {
@@ -1834,8 +1864,9 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   app.post('/api/skills', async (req) => {
     const body = SkillCreate.parse(req.body);
-    // Turning a skill on for a bot changes the bot.
-    for (const botId of body.botIds ?? []) await s.access.requireBot(me(req), botId, 'edit');
+    // Turning a team skill on for a bot changes the bot; a personal one changes only the owner's turns.
+    for (const botId of body.botIds ?? [])
+      await s.access.requireBot(me(req), botId, body.scope === 'personal' ? 'chat' : 'edit');
     return s.skills.create(body, me(req).userId);
   });
   // A skill file from a link (a GitHub page of a SKILL.md, or any https address); read here, so
@@ -1843,17 +1874,44 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.post('/api/skills/fetch', async (req) =>
     fetchSkillFile(z.object({ url: z.string().min(1).max(2000) }).parse(req.body).url),
   );
-  /** A skill is changed by whoever made it and by those who look after the server. */
+  /**
+   * A team skill is changed by whoever made it and by those who look after the server. A personal
+   * one is its owner's alone, and does not exist for anyone else.
+   */
   const ownSkill = async (req: FastifyRequest, id: string) => {
     const p = me(req);
     const [row] = await s.ctx.db
-      .select({ by: schema.skills.createdByUserId })
+      .select({ by: schema.skills.createdByUserId, scope: schema.skills.scope, owner: schema.skills.userId })
       .from(schema.skills)
       .where(eq(schema.skills.id, id))
       .limit(1);
     if (!row) throw notFound('skill');
+    if (row.scope === 'personal') {
+      if (row.owner !== p.userId) throw notFound('skill');
+      return;
+    }
     if (!canAdminister(p.role) && row.by !== p.userId) throw new HttpError(403, 'error.adminOnly');
   };
+  // Copies between a person's own skills and the team's; each is the person's own doing.
+  app.post('/api/skills/:id/share', async (req) => {
+    const id = IdParams.parse(req.params).id;
+    // The team copy is turned on only for the bots the person may change.
+    const mine = await s.skills.get(id, me(req).userId);
+    const botIds: string[] = [];
+    for (const botId of mine.botIds) {
+      if (
+        await s.access.requireBot(me(req), botId, 'edit').then(
+          () => true,
+          () => false,
+        )
+      )
+        botIds.push(botId);
+    }
+    return s.skills.share(id, me(req).userId, botIds);
+  });
+  app.post('/api/skills/:id/personal-copy', async (req) =>
+    s.skills.personalCopy(IdParams.parse(req.params).id, me(req).userId),
+  );
   app.patch('/api/skills/:id', async (req) => {
     const id = IdParams.parse(req.params).id;
     await ownSkill(req, id);
@@ -1876,7 +1934,10 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   app.put('/api/skills/:id/bots/:botId', async (req) => {
     const p = z.object({ id: z.string().min(1), botId: z.string().min(1) }).parse(req.params);
-    await s.skills.get(p.id);
+    // Another person's own skill is not found; a team skill is as it was.
+    const skill = await s.skills.get(p.id, me(req).userId);
+    // Turning a team skill on or off for a bot changes the bot; a personal one only the owner's turns.
+    if (skill.scope !== 'personal') await s.access.requireBot(me(req), p.botId, 'edit');
     await s.skills.setBot(p.id, p.botId, SkillBot.parse(req.body).on);
     return s.skills.get(p.id);
   });
@@ -2480,6 +2541,12 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if (!turn) throw new HttpError(409, 'error.cannotRetry');
     return { ok: true, turnId: turn.id };
   });
+  // "Stop" on a turn cut at the limit for one turn: the person does not want it to go on.
+  app.post('/api/messages/:id/dismiss-limit', async (req) => {
+    if (!(await s.turns.dismissSpendStop(IdParams.parse(req.params).id)))
+      throw new HttpError(409, 'error.cannotRetry');
+    return { ok: true };
+  });
   app.delete('/api/messages/:id', async (req) => {
     const id = IdParams.parse(req.params).id;
     const m = await s.threads.message(id);
@@ -2737,6 +2804,40 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     await s.meetings.remove(id, meetingId);
     return { ok: true };
   });
+
+  // The person's library of saved meetings: their own folders, a search, and one question across a
+  // folder. The service keeps each person to the meetings of the rooms they may see.
+  const FolderParams = z.object({ id: z.string().min(1).max(64) });
+  app.get('/api/meeting-library', async (req) => {
+    const { q, folder } = z
+      .object({ q: z.string().max(200).optional(), folder: z.string().min(1).max(64).optional() })
+      .parse(req.query);
+    return s.meetingLibrary.library(me(req), q, folder);
+  });
+  app.post('/api/meeting-library/folders', async (req) =>
+    s.meetingLibrary.create(me(req), MeetingFolderInput.parse(req.body).name),
+  );
+  app.patch('/api/meeting-library/folders/:id', async (req) =>
+    s.meetingLibrary.rename(
+      me(req),
+      FolderParams.parse(req.params).id,
+      MeetingFolderInput.parse(req.body).name,
+    ),
+  );
+  app.delete('/api/meeting-library/folders/:id', async (req) => {
+    await s.meetingLibrary.remove(me(req), FolderParams.parse(req.params).id);
+    return { ok: true };
+  });
+  app.put('/api/meeting-library/meetings/:id/folders', async (req) => ({
+    folderIds: await s.meetingLibrary.setFolders(
+      me(req),
+      FolderParams.parse(req.params).id,
+      MeetingFoldersSet.parse(req.body).folderIds,
+    ),
+  }));
+  app.post('/api/meeting-library/ask', async (req) =>
+    s.meetingLibrary.ask(me(req), MeetingAsk.parse(req.body)),
+  );
 
   // Bot-to-bot exchange behind a marker line: that one request, not the pair's whole history.
   app.get('/api/jobs/:id', async (req) => {
@@ -3101,6 +3202,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.get('/api/ai-endpoints', async () => ({
     ...(await s.ai.all()),
     memoryIndex: await s.embeddings.status(),
+    libraryIndex: await s.librarySearch.status(),
   }));
   app.put('/api/ai-endpoints/:kind', async (req) =>
     s.ai.set(AiKindParams.parse(req.params).kind, AiEndpointSet.parse(req.body)),
@@ -4096,8 +4198,25 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       embedder?: string | null;
     },
   ) => {
-    const { full, st } = await libraryFile(botId, path, o.who);
-    if (!isPageFile(full) || st.size > 2 * 1024 * 1024) throw new HttpError(404, 'error.notFound');
+    const { full } = await libraryFile(botId, path, o.who);
+    return sendPageFile(reply, full, o);
+  };
+  /** A page file served to run in the app's sandboxed frame (see `sendPage`). */
+  const sendPageFile = async (
+    reply: FastifyReply,
+    full: string,
+    o: {
+      framed?: boolean;
+      height?: number;
+      print?: boolean;
+      title?: string;
+      shared?: boolean;
+      theme?: 'light' | 'dark';
+      embedder?: string | null;
+    },
+  ) => {
+    if (!isPageFile(full) || statSync(full).size > 2 * 1024 * 1024)
+      throw new HttpError(404, 'error.notFound');
     // The kit's libraries come from this server; nothing else the page asks of it is answered.
     const csp = frameCsp({ resources: PAGE_LIBRARIES, images: ['https:'], self: true });
     // Its own scripts, styles, pictures and data go inside it: the frame loads nothing from here.
@@ -4205,20 +4324,35 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   app.get('/api/bots/:id/emails', async (req) => s.email.inbox(IdParams.parse(req.params).id, { limit: 50 }));
 
-  // Pages saved as apps. Each person keeps their own; opening one checks again that they may still
-  // see the page, as its card in the conversation would.
+  // Pages saved as apps. Each is its person's own copy of the page, with its own data: it opens
+  // from that copy, and stays when the bot that made it is deleted.
   const AppIdParams = z.object({ id: z.string().regex(/^[\w-]{1,64}$/) });
   const ownApp = async (req: FastifyRequest) => {
     const found = await s.pageApps.get(me(req).userId, AppIdParams.parse(req.params).id);
     if (!found) throw new HttpError(404, 'error.notFound');
     return found;
   };
-  app.get('/api/page-apps', async (req) => s.pageApps.list(me(req).userId));
-  // The app, and whether its page still opens for the person (moved, deleted, no longer theirs).
+  /**
+   * The page an app opens: its own copy, or, for one saved before apps had a copy and not given
+   * one yet, the page in its bot's folder as long as the person may still see it.
+   */
+  const appPage = async (req: FastifyRequest, found: PageApp): Promise<{ full: string; own: boolean }> => {
+    const own = await s.pageApps.page(me(req).userId, found.id);
+    if (own) return { full: own, own: true };
+    if (!found.botId) throw new HttpError(404, 'error.fileMissing');
+    const { full } = await libraryFile(found.botId, found.path, me(req));
+    if (!isPageFile(full)) throw new HttpError(404, 'error.notFound');
+    return { full, own: false };
+  };
+  app.get('/api/page-apps', async (req) => {
+    const { archived } = z.object({ archived: z.enum(['0', '1']).optional() }).parse(req.query);
+    return s.pageApps.list(me(req).userId, { archived: archived === '1' });
+  });
+  // The app, and whether its page still opens.
   app.get('/api/page-apps/:id', async (req) => {
     const found = await ownApp(req);
-    const available = await libraryFile(found.botId, found.path, me(req)).then(
-      ({ full }) => isPageFile(full),
+    const available = await appPage(req, found).then(
+      () => true,
       () => false,
     );
     return { ...found, available };
@@ -4230,13 +4364,19 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   app.post('/api/bots/:id/library/app', async (req) => {
     const botId = IdParams.parse(req.params).id;
     const body = PageAppCreate.parse(req.body);
+    // Saved before, and put in the archive since (an app removed and then undone): back it comes.
+    const before = await s.pageApps.find(me(req).userId, botId, body.path);
+    if (before) return before.archivedAt ? s.pageApps.restore(me(req).userId, before.id) : before;
     // Only a page the person may open now, and only an HTML page, becomes an app.
     const { full } = await libraryFile(botId, body.path, me(req));
     if (!isPageFile(full)) throw new HttpError(400, 'error.appNotPage');
     if (body.threadId && !(await s.access.visibleThreads(me(req), [body.threadId])).has(body.threadId)) {
       throw new HttpError(404, 'error.notFound');
     }
-    return s.pageApps.save(me(req).userId, { botId, ...body });
+    // The icon the bot gave the page when it showed it; one that does not pass is left out.
+    const drawn = body.icon ? appIcon(body.icon) : null;
+    const icon = drawn && 'icon' in drawn ? drawn.icon : null;
+    return s.pageApps.save(me(req).userId, { botId, ...body, icon }, full);
   });
   app.patch('/api/page-apps/:id', async (req) => {
     const { name } = PageAppRename.parse(req.body);
@@ -4244,8 +4384,23 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if (!renamed) throw new HttpError(404, 'error.notFound');
     return renamed;
   });
+  app.post('/api/page-apps/:id/archive', async (req) => {
+    const done = await s.pageApps.archive(me(req).userId, AppIdParams.parse(req.params).id);
+    if (!done) throw new HttpError(404, 'error.notFound');
+    return done;
+  });
+  app.post('/api/page-apps/:id/restore', async (req) => {
+    const done = await s.pageApps.restore(me(req).userId, AppIdParams.parse(req.params).id);
+    if (!done) throw new HttpError(404, 'error.notFound');
+    return done;
+  });
+  // Deleted for good only when asked for in so many words. Apps that remove one without asking
+  // (and offer to undo it) put it in the archive, where it can still be brought back.
   app.delete('/api/page-apps/:id', async (req) => {
-    await s.pageApps.remove(me(req).userId, AppIdParams.parse(req.params).id);
+    const id = AppIdParams.parse(req.params).id;
+    const { forever } = z.object({ forever: z.enum(['1']).optional() }).parse(req.query);
+    if (forever) await s.pageApps.remove(me(req).userId, id);
+    else await s.pageApps.archive(me(req).userId, id);
     return { ok: true };
   });
   // What a bot's page asks through `window.leafbot` (its own data, the bot's tables, connected
@@ -4271,19 +4426,30 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const { path, ...body } = PageCall.parse(req.body);
     return pageCall(req, IdParams.parse(req.params).id, path, body);
   });
+  // A saved app keeps its own data; its bot's tables, connected apps and messages go through as
+  // long as the bot is there and the person may still talk with it.
   app.post('/api/page-apps/:id/call', async (req) => {
     const found = await ownApp(req);
+    const { full, own } = await appPage(req, found);
     // A saved app writes to the conversation it was saved from, whatever its page says.
     const body = { ...PageCall.omit({ path: true }).parse(req.body), threadId: found.threadId ?? undefined };
-    return pageCall(req, found.botId, found.path, body, found.name);
+    const level = found.botId ? await s.access.level(me(req), found.botId) : 'none';
+    const page = {
+      botId: found.botId,
+      path: found.path,
+      full,
+      name: found.name,
+      ...(own && { appId: found.id }),
+    };
+    return { result: (await callPage({ userId: me(req).userId, level }, page, body)) ?? null };
   });
   // The app's page, filling its view: sandboxed like the page in the conversation.
   app.get('/api/page-apps/:id/page', async (req, reply) => {
     const found = await ownApp(req);
     const { theme } = z.object({ theme: PageTheme }).parse(req.query);
-    return sendPage(reply, found.botId, found.path, {
+    const { full } = await appPage(req, found);
+    return sendPageFile(reply, full, {
       title: found.name,
-      who: me(req),
       theme,
       embedder: req.framedBy,
     });

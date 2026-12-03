@@ -149,14 +149,14 @@ export const MessageItem = memo(function MessageItem({
   const resending = useOutbox(
     (s) => !!m.clientId && s.items.some((x) => x.clientId === m.clientId && x.phase === 'sending'),
   );
-  const retry = canRetry && !m.props.retried && m.props.kind !== 'auth' && !!m.turnId;
+  const retry = canRetry && !m.props.retried && !m.props.dismissed && m.props.kind !== 'auth' && !!m.turnId;
   const authorBot = m.author.startsWith('bot:') ? bots.get(m.author.slice(4)) : undefined;
   const files = messageFiles(m);
   const quote = replyQuoteOf(m);
   // A page the bot made with show_page.
   const page =
     m.props.page && typeof m.props.page === 'object'
-      ? (m.props.page as { path: string; name: string; height?: number })
+      ? (m.props.page as { path: string; name: string; height?: number; icon?: string })
       : null;
   switch (m.role) {
     case 'user':
@@ -242,6 +242,7 @@ export const MessageItem = memo(function MessageItem({
               name={page.name}
               title={m.text}
               height={page.height}
+              icon={typeof page.icon === 'string' ? page.icon : undefined}
               threadId={m.threadId}
             />
           ) : files.length ? (
@@ -286,6 +287,7 @@ export const MessageItem = memo(function MessageItem({
                 {(m.props.stepLimit === true || m.props.spendLimit === true) && (
                   <GoOnButton threadId={m.threadId} />
                 )}
+                {m.props.spendLimit === true && <StopLimitButton messageId={m.id} />}
                 <RetryButton messageId={m.id} />
               </div>
             )}
@@ -387,6 +389,28 @@ function GoOnButton({ threadId }: { threadId: string }) {
       onClick={() => go.mutate()}
     >
       <Play className="size-3.5" /> {t('message.goOn')}
+    </Button>
+  );
+}
+
+/** Leaves a turn cut at its spending limit as it is: the card stops offering to go on. */
+function StopLimitButton({ messageId }: { messageId: string }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const stop = useMutation({
+    mutationFn: () => api.dismissSpendLimit(messageId),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['messages'] }),
+    onError: (e) => toast.error((e as Error).message),
+  });
+  return (
+    <Button
+      size="sm"
+      variant="secondary"
+      className="h-7 rounded-full px-3 text-xs"
+      disabled={stop.isPending || stop.isSuccess}
+      onClick={() => stop.mutate()}
+    >
+      <Square className="size-3.5" /> {t('message.stopHere')}
     </Button>
   );
 }

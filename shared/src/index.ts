@@ -27,6 +27,7 @@ export * from './channels';
 export * from './ai-endpoints';
 export * from './text-diff';
 export * from './app-mentions';
+export * from './app-icon';
 export * from './tables';
 export * from './live-stream';
 export * from './card-order';

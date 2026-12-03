@@ -322,6 +322,8 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
     chromes,
     // Read once a turn runs, after the startup check below has answered.
     shellUnavailable: () => shellSandbox.status === 'unavailable',
+    // Commands of a routine's steps wait for the startup check to say the sandbox works.
+    commandShell: { ready: () => shellSandbox.status === 'ok' },
   };
   const accessKey = loadAccessKey(config);
   setToolCallTimeout(config.mcpCallTimeoutMs);
@@ -383,7 +385,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   // keeps it to the bot's folders and its own plan's login, away from the rest of the data folder.
   const acp = config.onUserComputer
     ? new AcpEngine({
-        version: '0.14.0',
+        version: '0.15.0',
         added: (id) => services.acpAgents.resolve(id),
         // pi's sessions for bots stay apart from the person's own pi history.
         piSessionDir: join(config.dataDir, 'pi-sessions'),
@@ -392,7 +394,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       })
     : config.codexOnServer
       ? new AcpEngine({
-          version: '0.14.0',
+          version: '0.15.0',
           botEnv: codexEnv,
           jail: {
             agents: ['codex'],
@@ -618,6 +620,11 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       void services.retention.runDue().catch((err) => console.warn(`Retention failed: ${String(err)}`));
     // A command on someone's computer that never said how it ended, past that computer's own limit.
     void services.personJobs.sweep().catch((err) => console.warn(`Job sweep failed: ${String(err)}`));
+    // Apps saved before each had a copy of its own get one, with their data; one whose page cannot
+    // be read now is tried again on the next sweep.
+    void services.pageApps
+      .adopt((line) => console.warn(line))
+      .catch((err) => console.warn(`App copies failed: ${String(err)}`));
   };
   sweep();
   const sweepTimer = setInterval(sweep, 60 * 60_000);
@@ -638,6 +645,10 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   if (!opts.engine && !fake) services.embeddings.soon(15_000);
   const indexMemory = setInterval(() => services.embeddings.soon(0), 10 * 60_000);
   indexMemory.unref();
+  // The files in the bots' folders are indexed the same way, but a few at a time.
+  if (!opts.engine && !fake) services.librarySearch.soon(60_000);
+  const indexLibrary = setInterval(() => services.librarySearch.soon(0), 15 * 60_000);
+  indexLibrary.unref();
 
   // Conversations with people from outside that went quiet are looked over every few minutes; not
   // with a test's engine, whose conversations a test looks over when it means to.
@@ -651,7 +662,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   let relayIngressUrl: string | null = null;
   const info = (): ServerInfo => ({
     name: 'leafbot',
-    version: '0.14.0',
+    version: '0.15.0',
     bootId,
     buildId,
     claude: claudeStatus,
@@ -1310,6 +1321,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   services.acpAgents.watch();
   services.followUps.start();
   services.meetingBriefs.start();
+  services.routineCalendar.start();
   services.turns.startUpkeep();
   await begin('meetings', () => services.meetings.start());
   // In the background: model lists work from the engine's own until the catalog is in.
@@ -1345,6 +1357,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       await services.routines.stop();
       await services.followUps.stop();
       await services.meetingBriefs.stop();
+      await services.routineCalendar.stop();
       await services.telegram.stop();
       await services.whatsapp.stop();
       await services.slack.stop();
@@ -1372,9 +1385,11 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
       clearInterval(sweepTimer);
       clearInterval(retryApps);
       clearInterval(indexMemory);
+      clearInterval(indexLibrary);
       clearInterval(evaluate);
       await services.contentSeal.settled();
       services.embeddings.stop();
+      services.librarySearch.stop();
       await computer?.shutdown();
       personComputer?.close();
       stopComputerLink?.();

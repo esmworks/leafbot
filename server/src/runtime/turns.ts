@@ -161,9 +161,11 @@ export function spendText(stop: SpendStop, name: string, t: T): string {
       ? stop.period === 'day'
         ? 'turn.spendLimitDay'
         : 'turn.spendLimit'
-      : stop.period === 'day'
-        ? 'turn.botSpendLimitDay'
-        : 'turn.botSpendLimit';
+      : stop.scope === 'person'
+        ? 'turn.personSpendLimit'
+        : stop.period === 'day'
+          ? 'turn.botSpendLimitDay'
+          : 'turn.botSpendLimit';
   return t(key, { name, spent: stop.spentUsd.toFixed(2), limit: stop.limitUsd.toFixed(2) });
 }
 
@@ -487,6 +489,18 @@ export class TurnManager {
       userId: turn.userId,
     });
     this.retried.add(again.id);
+  }
+
+  /**
+   * The person's "Stop" on a turn cut at the bot's limit for one turn: the card keeps its words but
+   * stops offering to go on. False when the message is not such a card, or was answered already.
+   */
+  async dismissSpendStop(messageId: string): Promise<boolean> {
+    const note = await this.services.threads.message(messageId);
+    if (note.role !== 'error' || note.props.spendLimit !== true) return false;
+    if (note.props.dismissed || note.props.retried) return false;
+    await this.services.threads.updateMessage(note.id, { props: { ...note.props, dismissed: true } });
+    return true;
   }
 
   /**
@@ -1569,6 +1583,11 @@ export class TurnManager {
     if (!who || who.disabledAt) {
       throw new Error((await this.services.settings.translator())('turn.personDisabled'));
     }
+    // Each person's own monthly limit, set by those who look after the server; the owner has none.
+    const personStop = await this.services.usage.reachedByPerson(person);
+    if (personStop) {
+      throw new Error(spendText(personStop, bot.name, await this.services.settings.translator()));
+    }
     const reached = new Set(
       await this.services.access.botIds(await this.services.access.viewerOf(person), 'chat'),
     );
@@ -1580,7 +1599,7 @@ export class TurnManager {
     // The person's own language; the server's until they choose one.
     const locale = settings.language ?? (await this.services.settings.locale());
     const t = translator(locale);
-    const skills = door ? [] : await this.services.skills.forBot(bot.id);
+    const skills = door ? [] : await this.services.skills.forBot(bot.id, own);
     const email = door ? null : await this.services.email.addressOf(bot.id);
     const apiSources = door ? [] : await this.services.apiSources.forBot(bot.id);
     // A team conversation that is a Slack thread: known from the conversation itself, so the prompt

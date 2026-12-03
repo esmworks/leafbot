@@ -1,14 +1,18 @@
 import {
   MAX_MINUTES_ITEMS,
+  MAX_ASK_MEETINGS,
   type Bot,
+  type LibraryMeeting,
   type Meeting,
   type MeetingAnswer,
+  type MeetingAskAnswer,
+  type MeetingFolder,
   type MeetingMinutes,
   type MeetingTask,
   type Message,
   type Room,
 } from '@leafbot/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   Bell,
@@ -17,13 +21,18 @@ import {
   ClipboardList,
   Copy,
   Download,
+  Folder,
+  FolderPlus,
   Loader2,
   NotebookPen,
+  Pencil,
   Plus,
+  Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { create } from 'zustand';
 import { BotAvatar } from '@/components/BotAvatar';
@@ -37,6 +46,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useT } from '@/i18n';
@@ -45,7 +62,7 @@ import { copyText } from '@/lib/clipboard';
 import { exportFileName } from '@/lib/exportChat';
 import { fits, LINE_MAX, lines, localDay, oneLine } from '@/lib/minutes';
 import { useFormat } from '@/lib/format';
-import { useBots, useMeetings, useSession, useSettings } from '@/lib/queries';
+import { useBots, useMeetings, useRooms, useSession, useSettings } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { Field } from './Field';
 
@@ -486,6 +503,7 @@ function MinutesView({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['meetings', room.id] });
       void qc.invalidateQueries({ queryKey: ['rooms'] });
+      void qc.invalidateQueries({ queryKey: ['meeting-library'] });
       onBack();
     },
     onError: (e) => toast.error((e as Error).message),
@@ -957,5 +975,390 @@ function Recipient({
         {on && <CheckCircle2 className="size-3.5" />}
       </span>
     </button>
+  );
+}
+
+/** The meeting library window: opened from the rooms in the sidebar. */
+const useLibraryDialog = create<{
+  open: boolean;
+  show(open: boolean): void;
+}>((set) => ({ open: false, show: (open) => set({ open }) }));
+
+export const showMeetingLibrary = () => useLibraryDialog.getState().show(true);
+
+export function MeetingLibraryDialog() {
+  const open = useLibraryDialog((s) => s.open);
+  const show = useLibraryDialog((s) => s.show);
+  return (
+    <Dialog open={open} onOpenChange={show}>
+      <DialogContent className="screen-edges flex max-h-[90vh] flex-col overflow-hidden rounded-3xl sm:max-w-2xl phone:h-dvh phone:max-h-none phone:max-w-full phone:rounded-none phone:border-0">
+        {open && (
+          <DialogBody>
+            <LibraryBody onClose={() => show(false)} />
+          </DialogBody>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function LibraryBody({ onClose }: { onClose(): void }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const { dayLabel } = useFormat();
+  const { data: rooms = [] } = useRooms();
+  const [text, setText] = useState('');
+  const [q, setQ] = useState('');
+  const [folderId, setFolderId] = useState<string | null>(null);
+  const [opened, setOpened] = useState<{ roomId: string; meetingId: string } | null>(null);
+  const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null);
+  const [question, setQuestion] = useState('');
+  const [answer, setAnswer] = useState<MeetingAskAnswer | null>(null);
+  useEffect(() => {
+    const id = setTimeout(() => setQ(text.trim()), 250);
+    return () => clearTimeout(id);
+  }, [text]);
+  const { data, isLoading } = useQuery({
+    queryKey: ['meeting-library', q, folderId],
+    queryFn: () => api.meetingLibrary(q, folderId ?? undefined),
+    placeholderData: keepPreviousData,
+  });
+  const refresh = () => void qc.invalidateQueries({ queryKey: ['meeting-library'] });
+  const onError = (e: unknown) => toast.error((e as Error).message);
+  const folders = data?.folders ?? [];
+  const meetings = data?.meetings ?? [];
+  const current = folders.find((f) => f.id === folderId);
+
+  const saveName = useMutation({
+    mutationFn: (v: { id: string | null; name: string }) =>
+      v.id ? api.renameMeetingFolder(v.id, v.name) : api.createMeetingFolder(v.name),
+    onSuccess: (f) => {
+      setNaming(null);
+      if (naming?.id === null) setFolderId(f.id);
+      refresh();
+    },
+    onError,
+  });
+  const removeFolder = useMutation({
+    mutationFn: (id: string) => api.deleteMeetingFolder(id),
+    onSuccess: () => {
+      setFolderId(null);
+      refresh();
+    },
+    onError,
+  });
+  const place = useMutation({
+    mutationFn: (v: { id: string; folderIds: string[] }) => api.setMeetingFolders(v.id, v.folderIds),
+    onSuccess: refresh,
+    onError,
+  });
+  const ask = useMutation({
+    mutationFn: () =>
+      api.askMeetings({
+        question: question.trim(),
+        ...(folderId ? { folderId } : { meetingIds: meetings.slice(0, MAX_ASK_MEETINGS).map((m) => m.id) }),
+      }),
+    onSuccess: setAnswer,
+    onError,
+  });
+
+  const room = opened ? rooms.find((r) => r.id === opened.roomId) : undefined;
+  if (opened && room) {
+    return (
+      <MinutesBody
+        key={opened.meetingId}
+        room={room}
+        meetingId={opened.meetingId}
+        onOpen={(id) => setOpened(id ? { roomId: room.id, meetingId: id } : null)}
+        onClose={() => setOpened(null)}
+      />
+    );
+  }
+
+  const scope = current
+    ? t('meetingLibrary.askScopeFolder', { name: current.name, count: current.count })
+    : t('meetingLibrary.askScopeList', { count: Math.min(meetings.length, MAX_ASK_MEETINGS) });
+  return (
+    <div className="min-w-0 space-y-4">
+      <DialogHeader>
+        <DialogTitle>{t('meetingLibrary.title')}</DialogTitle>
+        <DialogDescription>{t('meetingLibrary.hint')}</DialogDescription>
+      </DialogHeader>
+
+      <div className="relative">
+        <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={t('meetingLibrary.search')}
+          aria-label={t('meetingLibrary.search')}
+          className="ps-9"
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        <FolderChip active={folderId === null} onClick={() => setFolderId(null)}>
+          {t('meetingLibrary.all')}
+        </FolderChip>
+        {folders.map((f) => (
+          <FolderChip key={f.id} active={folderId === f.id} onClick={() => setFolderId(f.id)}>
+            <Folder className="size-3.5" /> {f.name}
+            <span className="text-xs text-muted-foreground">{f.count}</span>
+          </FolderChip>
+        ))}
+        {naming ? (
+          <form
+            className="flex items-center gap-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (naming.name.trim()) saveName.mutate({ id: naming.id, name: naming.name.trim() });
+            }}
+          >
+            <Input
+              autoFocus
+              value={naming.name}
+              maxLength={80}
+              onChange={(e) => setNaming({ ...naming, name: e.target.value })}
+              onKeyDown={(e) => e.key === 'Escape' && setNaming(null)}
+              placeholder={t('meetingLibrary.folderName')}
+              aria-label={t('meetingLibrary.folderName')}
+              className="h-8 w-44 rounded-full"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              className="rounded-full"
+              disabled={saveName.isPending || !naming.name.trim()}
+            >
+              {t('common.save')}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="rounded-full"
+              onClick={() => setNaming(null)}
+            >
+              {t('common.cancel')}
+            </Button>
+          </form>
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-8 rounded-full text-muted-foreground"
+            onClick={() => setNaming({ id: null, name: '' })}
+          >
+            <Plus /> {t('meetingLibrary.newFolder')}
+          </Button>
+        )}
+      </div>
+      {current && !naming && (
+        <div className="flex items-center gap-1 text-sm text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate">
+            {t('meetingLibrary.folderHint', { name: current.name })}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="rounded-full"
+            onClick={() => setNaming({ id: current.id, name: current.name })}
+          >
+            <Pencil /> {t('meetingLibrary.rename')}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="rounded-full text-destructive"
+            disabled={removeFolder.isPending}
+            onClick={() =>
+              confirm(t('meetingLibrary.deleteConfirm', { name: current.name })) &&
+              removeFolder.mutate(current.id)
+            }
+          >
+            <Trash2 /> {t('meetingLibrary.deleteFolder')}
+          </Button>
+        </div>
+      )}
+
+      {isLoading ? null : meetings.length ? (
+        <div className="space-y-1">
+          {meetings.map((m) => (
+            <LibraryRow
+              key={m.id}
+              m={m}
+              folders={folders}
+              day={dayLabel(m.startedAt)}
+              busy={place.isPending}
+              onOpen={() => setOpened({ roomId: m.roomId, meetingId: m.id })}
+              onPlace={(folderIds) => place.mutate({ id: m.id, folderIds })}
+              onNewFolder={() => setNaming({ id: null, name: '' })}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          {q || folderId ? t('meetingLibrary.noMatch') : t('meetingLibrary.empty')}
+        </p>
+      )}
+
+      <form
+        className="space-y-2 rounded-2xl border p-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (question.trim() && meetings.length && !ask.isPending) {
+            setAnswer(null);
+            ask.mutate();
+          }
+        }}
+      >
+        <label className="flex items-center gap-2 text-sm font-medium" htmlFor="library-question">
+          <Sparkles className="size-4 text-primary" /> {t('meetingLibrary.ask')}
+        </label>
+        <p className="text-xs text-muted-foreground">{scope}</p>
+        <Textarea
+          id="library-question"
+          value={question}
+          maxLength={2000}
+          rows={2}
+          onChange={(e) => setQuestion(e.target.value)}
+          placeholder={t('meetingLibrary.askPlaceholder')}
+        />
+        <div className="flex justify-end">
+          <Button
+            type="submit"
+            className="rounded-full"
+            disabled={ask.isPending || !question.trim() || !meetings.length}
+          >
+            {ask.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />}{' '}
+            {t('meetingLibrary.askButton')}
+          </Button>
+        </div>
+        {answer && (
+          <div className="space-y-2 border-t pt-3">
+            <p className="whitespace-pre-wrap text-sm">{answer.answer}</p>
+            <div className="text-xs text-muted-foreground">
+              <p className="font-medium">{t('meetingLibrary.sources')}</p>
+              <ul className="list-disc ps-4">
+                {answer.used.map((u) => (
+                  <li key={u.id}>
+                    {u.title} · {u.roomTitle} · {dayLabel(u.startedAt)}
+                  </li>
+                ))}
+              </ul>
+              {answer.left > 0 && <p className="mt-1">{t('meetingLibrary.left', { count: answer.left })}</p>}
+            </div>
+          </div>
+        )}
+      </form>
+
+      <DialogFooter>
+        <Button type="button" className="rounded-full" onClick={onClose}>
+          {t('common.close')}
+        </Button>
+      </DialogFooter>
+    </div>
+  );
+}
+
+function FolderChip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick(): void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        'flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm',
+        active ? 'border-primary bg-primary/10 text-foreground' : 'text-muted-foreground hover:bg-accent/60',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function LibraryRow({
+  m,
+  folders,
+  day,
+  busy,
+  onOpen,
+  onPlace,
+  onNewFolder,
+}: {
+  m: LibraryMeeting;
+  folders: MeetingFolder[];
+  day: string;
+  busy: boolean;
+  onOpen(): void;
+  onPlace(folderIds: string[]): void;
+  onNewFolder(): void;
+}) {
+  const t = useT();
+  return (
+    <div className="flex items-start gap-1 rounded-2xl px-3 py-2 hover:bg-accent/60">
+      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-start gap-3 text-start">
+        <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">{m.title}</span>
+          <span className="block truncate text-xs text-muted-foreground">
+            {m.roomTitle} · {day}
+            {m.folderIds.length > 0 &&
+              ` · ${folders
+                .filter((f) => m.folderIds.includes(f.id))
+                .map((f) => f.name)
+                .join(', ')}`}
+          </span>
+          {m.summary && (
+            <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{m.summary}</span>
+          )}
+        </span>
+      </button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-8 shrink-0 rounded-full"
+            aria-label={t('meetingLibrary.addToFolder')}
+            title={t('meetingLibrary.addToFolder')}
+          >
+            <FolderPlus />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="rounded-2xl">
+          <DropdownMenuLabel>{t('meetingLibrary.addToFolder')}</DropdownMenuLabel>
+          {folders.map((f) => (
+            <DropdownMenuCheckboxItem
+              key={f.id}
+              checked={m.folderIds.includes(f.id)}
+              disabled={busy}
+              onSelect={(e) => e.preventDefault()}
+              onCheckedChange={(on) =>
+                onPlace(on ? [...m.folderIds, f.id] : m.folderIds.filter((id) => id !== f.id))
+              }
+            >
+              {f.name}
+            </DropdownMenuCheckboxItem>
+          ))}
+          {folders.length > 0 && <DropdownMenuSeparator />}
+          <DropdownMenuCheckboxItem checked={false} onSelect={onNewFolder}>
+            {t('meetingLibrary.newFolder')}
+          </DropdownMenuCheckboxItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }

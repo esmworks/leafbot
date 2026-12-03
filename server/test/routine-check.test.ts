@@ -108,6 +108,20 @@ describe('rutin denetimi', () => {
     expect(r.status).toBe(400);
   });
 
+  it('refuses an argument the check’s tool does not take, naming the ones it does', async () => {
+    const bot = await t.bot();
+    const r = await t.api('POST', '/api/routines', {
+      botId: bot.id,
+      name: 'Okunmamış',
+      prompt: 'x',
+      schedule: { type: 'interval', minutes: 30 },
+      check: { connectionId: conn.id, tool: 'unread', args: { query: 'is:unread' } },
+    });
+    expect(r.status).toBe(400);
+    expect(JSON.stringify(r.body)).toContain('query');
+    expect(JSON.stringify(r.body)).toContain('folder');
+  });
+
   it('bot denetimi kendi gördüğü araç adıyla kurar; yazan aracı kuramaz', async () => {
     const bot = await t.bot({ name: 'Ali', permissionMode: 'auto' });
     const thread = (await t.api<Thread>('GET', `/api/bots/${bot.id}/main-thread`)).body;

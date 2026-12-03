@@ -23,6 +23,7 @@ export const startedBySomething = (
     | 'slackTrigger'
     | 'teamsTrigger'
     | 'tableTrigger'
+    | 'calendarTrigger'
   >,
 ) =>
   !!r.watchUrl ||
@@ -34,7 +35,8 @@ export const startedBySomething = (
   !!r.slackReaction ||
   !!r.slackTrigger ||
   !!r.teamsTrigger ||
-  !!r.tableTrigger;
+  !!r.tableTrigger ||
+  !!r.calendarTrigger;
 
 /** Whole seconds a rehearsal took; null while it is still going. */
 export const rehearsalSeconds = (r: Pick<Rehearsal, 'startedAt' | 'finishedAt'>) =>

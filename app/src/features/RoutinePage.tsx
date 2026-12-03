@@ -11,6 +11,8 @@ import {
   parseCron,
   parseFields,
   ROUTINE_APPROVAL_MAX_DAYS,
+  ROUTINE_COMMAND_MAX,
+  ROUTINE_COMMAND_MAX_SECONDS,
   ROUTINE_FETCH_URL,
   ROUTINE_STEP_END,
   ROUTINE_VAR_MAX,
@@ -28,7 +30,7 @@ import {
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, List, Pencil, Terminal, Webhook as WebhookIcon, Workflow } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useWatch, type UseFormRegisterReturn, type UseFormReturn } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -62,7 +64,14 @@ import { RoutineHealthBlock } from './RoutineHealth';
 import { namesWanted, RoutineInputs, type InputRow } from './RoutineInputs';
 import { RunInputs } from './RunInputs';
 import { RoutineRehearsal } from './RoutineRehearsal';
-import { RunSteps, StepsEditor, TemplatePicker, type StepForm } from './RoutineSteps';
+import {
+  RunSteps,
+  StepsEditor,
+  TemplatePicker,
+  templateForBot,
+  type RoutineTemplate,
+  type StepForm,
+} from './RoutineSteps';
 import { Field } from './Field';
 import { isLoopback } from '@/lib/loopback';
 import { hookOrigin } from '@/lib/transport';
@@ -148,6 +157,15 @@ export const Form = z.object({
           next: stepNext,
           onError: z.string().optional(),
         }),
+        z.object({
+          id: z.string(),
+          kind: z.literal('command'),
+          command: z.string().trim().min(1, 'routine.commandInvalid').max(ROUTINE_COMMAND_MAX),
+          timeoutSeconds: z.number().int().min(1).max(ROUTINE_COMMAND_MAX_SECONDS),
+          when: stepWhen,
+          next: stepNext,
+          onError: z.string().optional(),
+        }),
       ]),
     )
     // A way to a step the routine no longer has (taken out) is shown on that step.
@@ -201,6 +219,11 @@ export const Form = z.object({
   /** The id of the bot's table whose rows start it; empty for none. */
   tableTrigger: z.string(),
   tableFilter: z.string().max(2000),
+  /** Whether meetings on the calendar start it, and when: empty for no. */
+  calendarWhen: z.enum(['', 'before', 'after']),
+  /** Minutes before a meeting starts or after it ends, as typed. */
+  calendarMinutes: z.string(),
+  calendarFilter: z.string().max(2000),
   /** What must hold before a scheduled run, as the routine has it; null for nothing. */
   condition: z.custom<RoutineCondition | null>(),
   model: z.string().max(200),
@@ -300,6 +323,36 @@ function inputValues(rows: readonly InputRow[] | undefined): Record<string, stri
   return Object.fromEntries((rows ?? []).filter((r) => r.name.trim()).map((r) => [r.name.trim(), r.value]));
 }
 
+/**
+ * What a template sets in the form: its text and steps, and, when it has them, its schedule. Meetings
+ * and the condition are always set, so a template picked after another does not keep the other's.
+ */
+export function templateFields(tpl: RoutineTemplate): Partial<Form> {
+  const sch = tpl.schedule;
+  const calendar = tpl.calendarTrigger;
+  return {
+    name: tpl.name,
+    prompt: tpl.prompt,
+    steps: tpl.steps,
+    calendarWhen: calendar?.when ?? '',
+    calendarMinutes: String(calendar?.minutes ?? 15),
+    calendarFilter: calendar?.filter ?? '',
+    condition: tpl.condition ?? null,
+    ...(tpl.weekly && { type: 'weekly' as const }),
+    ...(sch && {
+      type: sch.type,
+      ...('time' in sch && { time: sch.time }),
+      ...(sch.type === 'hourly' && { minute: sch.minute }),
+      ...(sch.type === 'interval' && {
+        minutes: sch.minutes,
+        limited: !!sch.days || !!sch.from,
+        days: sch.days ?? [1, 2, 3, 4, 5],
+        ...(sch.from && sch.to && { from: sch.from, to: sch.to }),
+      }),
+    }),
+  };
+}
+
 export function fromRoutine(r?: Routine): Form {
   const s = r?.schedule;
   return {
@@ -365,6 +418,9 @@ export function fromRoutine(r?: Routine): Form {
     whatsappPeople: r?.whatsappPeople ?? false,
     tableTrigger: r?.tableTrigger ?? '',
     tableFilter: r?.tableFilter ?? '',
+    calendarWhen: r?.calendarTrigger?.when ?? '',
+    calendarMinutes: String(r?.calendarTrigger?.minutes ?? 15),
+    calendarFilter: r?.calendarTrigger?.filter ?? '',
     condition: r?.condition ?? null,
     model: r?.model ?? '',
     inputs: Object.entries(r?.inputs ?? {}).map(([name, value]) => ({ name, value })),
@@ -379,9 +435,12 @@ export function RoutinePage({
   botId,
   routine,
   showRuns = false,
+  prefill,
 }: {
   botId: string;
   routine?: Routine;
+  /** A new routine starts with this name and instruction. */
+  prefill?: { name: string; prompt: string };
   /** Scrolls to the latest runs, for a routine opened to see why a run failed. */
   showRuns?: boolean;
 }) {
@@ -391,9 +450,12 @@ export function RoutinePage({
   const qc = useQueryClient();
   const { data: settings } = useSettings();
   const { data: bots = [] } = useBots();
+  const { data: connections = [] } = useConnections();
+  const [templateHint, setTemplateHint] = useState<'routine.template.urgent.ownAddress' | null>(null);
   const claude = bots.find((b) => b.id === botId)?.engine !== 'pi';
   const { data: claudeModels = [] } = useClaudeModels(claude);
-  const form = useForm<Form>({ resolver: zodResolver(Form), values: fromRoutine(routine) });
+  const start = useMemo(() => ({ ...fromRoutine(routine), ...(!routine && prefill) }), [routine, prefill]);
+  const form = useForm<Form>({ resolver: zodResolver(Form), values: start });
   const values = useWatch({ control: form.control }) as Form;
   // The steps as a list or drawn as a flow; both edit the same steps.
   const [view, setView] = useState<'list' | 'flow'>('flow');
@@ -469,7 +531,9 @@ export function RoutinePage({
                   ? { ...x, url: x.url.trim() }
                   : x.kind === 'extract'
                     ? x
-                    : { ...x, filter: x.filter.trim() },
+                    : x.kind === 'command'
+                      ? { ...x, command: x.command.trim() }
+                      : { ...x, filter: x.filter.trim() },
         ),
         schedule: toSchedule(f),
         // A one-time routine ends with its one run.
@@ -494,6 +558,13 @@ export function RoutinePage({
         whatsappPeople: f.whatsappPeople,
         tableTrigger: f.tableTrigger || null,
         tableFilter: f.tableFilter.trim(),
+        calendarTrigger: f.calendarWhen
+          ? {
+              when: f.calendarWhen,
+              minutes: Math.min(1440, Math.max(0, Math.round(Number(f.calendarMinutes) || 0))),
+              filter: f.calendarFilter.trim(),
+            }
+          : null,
         condition: f.condition?.checks.length ? f.condition : null,
         model: f.model.trim(),
         flowLayout: layout && keepLayout(layout, ['start', 'prompt', ...f.steps.map((x) => x.id)]),
@@ -794,6 +865,12 @@ export function RoutinePage({
         onTable={(v) => form.setValue('tableTrigger', v, { shouldDirty: true })}
         filter={form.register('tableFilter')}
       />
+      <CalendarFields
+        when={values.calendarWhen}
+        onWhen={(v) => form.setValue('calendarWhen', v, { shouldDirty: true })}
+        minutes={form.register('calendarMinutes')}
+        filter={form.register('calendarFilter')}
+      />
       <WhatsAppFields
         group={values.whatsappGroup}
         people={values.whatsappPeople}
@@ -932,15 +1009,17 @@ export function RoutinePage({
           )}
           {!routine && (
             <TemplatePicker
-              onPick={(tpl) => {
+              onPick={(picked) => {
+                const { template: tpl, hint } = templateForBot(picked, connections, botId);
                 const opts = { shouldDirty: true } as const;
-                form.setValue('name', tpl.name, opts);
-                form.setValue('prompt', tpl.prompt, opts);
-                form.setValue('steps', tpl.steps, opts);
-                if (tpl.weekly) form.setValue('type', 'weekly', opts);
+                for (const [key, value] of Object.entries(templateFields(tpl))) {
+                  form.setValue(key as keyof Form, value as never, opts);
+                }
+                setTemplateHint(hint ?? null);
               }}
             />
           )}
+          {!routine && templateHint && <p className="text-xs text-muted-foreground">{t(templateHint)}</p>}
           {view === 'list' ? (
             <>
               <Field label={t('routine.prompt')} error={err.prompt?.message}>
@@ -1479,6 +1558,69 @@ function TableFields({
     </>
   );
 }
+
+/**
+ * Meetings on the person's Google Calendar that start the routine, before one starts or after it
+ * ends. Offered once a Google Calendar is connected; a routine already using it keeps showing it.
+ */
+function CalendarFields({
+  when,
+  onWhen,
+  minutes,
+  filter,
+}: {
+  when: '' | 'before' | 'after';
+  onWhen(v: '' | 'before' | 'after'): void;
+  minutes: UseFormRegisterReturn<'calendarMinutes'>;
+  filter: UseFormRegisterReturn<'calendarFilter'>;
+}) {
+  const t = useT();
+  const { data: connections = [] } = useConnections();
+  const has = connections.some(
+    (c) => c.status === 'connected' && c.url.startsWith('https://calendarmcp.googleapis.com/'),
+  );
+  if (!has && !when) return null;
+  return (
+    <>
+      <Field label={t('routine.calendarTrigger')}>
+        <Select
+          value={when || NO_CALENDAR}
+          onValueChange={(v) => onWhen(v === NO_CALENDAR ? '' : (v as 'before' | 'after'))}
+        >
+          <SelectTrigger className="w-full rounded-xl">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_CALENDAR}>{t('routine.calendarNone')}</SelectItem>
+            <SelectItem value="before">{t('routine.calendarBefore')}</SelectItem>
+            <SelectItem value="after">{t('routine.calendarAfter')}</SelectItem>
+          </SelectContent>
+        </Select>
+        <p className="mt-1 text-xs text-muted-foreground">{t('routine.calendarHint')}</p>
+      </Field>
+      {when && (
+        <Field label={t('routine.calendarMinutes')}>
+          <Input {...minutes} type="number" min={0} max={1440} step={1} className="w-32 rounded-xl" />
+        </Field>
+      )}
+      {when && (
+        <Field label={t('routine.calendarFilter')}>
+          <Textarea
+            {...filter}
+            rows={2}
+            placeholder={t('routine.calendarFilterPlaceholder')}
+            className="rounded-xl font-mono text-xs"
+            spellCheck={false}
+          />
+          <p className="mt-1 text-xs text-muted-foreground">{t('routine.calendarFilterHint')}</p>
+        </Field>
+      )}
+    </>
+  );
+}
+
+/** The select's value for "no meetings": a select item cannot have an empty value. */
+const NO_CALENDAR = 'none';
 
 /** The select's value for "no table": a select item cannot have an empty value. */
 const NO_TABLE = 'none';

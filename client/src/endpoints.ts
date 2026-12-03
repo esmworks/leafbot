@@ -28,6 +28,9 @@ import type {
   DoctorReport,
   ReplayResult,
   TaughtStep,
+  TeachDraft,
+  TeachDraftRequest,
+  TeachSource,
   TeachStatus,
   TeachWhere,
   PermissionSuggestions,
@@ -60,6 +63,10 @@ import type {
   Room,
   Meeting,
   MeetingAnswer,
+  MeetingAsk,
+  MeetingAskAnswer,
+  MeetingFolder,
+  MeetingLibrary,
   MeetingSave,
   RoomCreate,
   RoomUpdate,
@@ -529,6 +536,10 @@ export function endpoints(send: Transport, base = '') {
     createSkill: (input: SkillCreate) => http.post<Skill>('/api/skills', input),
     updateSkill: (id: string, patch: SkillUpdate) => http.patch<Skill>(`/api/skills/${id}`, patch),
     removeSkill: (id: string) => http.del<{ ok: true }>(`/api/skills/${id}`),
+    /** Copies the person's own skill as a team skill; theirs stays. */
+    shareSkill: (id: string) => http.post<Skill>(`/api/skills/${id}/share`),
+    /** Copies a team skill as one of the person's own, to change it for themselves. */
+    copySkillForMe: (id: string) => http.post<Skill>(`/api/skills/${id}/personal-copy`),
     /** Does a taught skill again in the bot's browser without the model. */
     replaySkill: (botId: string, skillId: string) =>
       http.post<ReplayResult>(`/api/bots/${botId}/skills/${skillId}/replay`),
@@ -607,6 +618,21 @@ export function endpoints(send: Transport, base = '') {
       http.post<Meeting>(`/api/rooms/${roomId}/meetings/${id}/save`, body),
     deleteMeeting: (roomId: string, id: string) =>
       http.del<{ ok: true }>(`/api/rooms/${roomId}/meetings/${id}`),
+    meetingLibrary: (q = '', folder?: string) =>
+      http.get<MeetingLibrary>(
+        `/api/meeting-library?${new URLSearchParams({ ...(q && { q }), ...(folder && { folder }) })}`,
+      ),
+    createMeetingFolder: (name: string) => http.post<MeetingFolder>('/api/meeting-library/folders', { name }),
+    renameMeetingFolder: (id: string, name: string) =>
+      http.patch<MeetingFolder>(`/api/meeting-library/folders/${encodeURIComponent(id)}`, { name }),
+    deleteMeetingFolder: (id: string) =>
+      http.del<{ ok: true }>(`/api/meeting-library/folders/${encodeURIComponent(id)}`),
+    setMeetingFolders: (meetingId: string, folderIds: string[]) =>
+      http.put<{ folderIds: string[] }>(
+        `/api/meeting-library/meetings/${encodeURIComponent(meetingId)}/folders`,
+        { folderIds },
+      ),
+    askMeetings: (body: MeetingAsk) => http.post<MeetingAskAnswer>('/api/meeting-library/ask', body),
     thread: (id: string) => http.get<Thread>(`/api/threads/${id}`),
     deleteThread: (id: string) => http.del<{ ok: true }>(`/api/threads/${id}`),
     resetThread: (id: string) => http.post<{ ok: true }>(`/api/threads/${id}/reset`),
@@ -652,6 +678,8 @@ export function endpoints(send: Transport, base = '') {
     editMessage: (id: string, text: string) => http.patch<Message>(`/api/messages/${id}`, { text }),
     removeMessage: (id: string) => http.del<{ ok: true }>(`/api/messages/${id}`),
     retryMessage: (id: string) => http.post<{ ok: true; turnId: string }>(`/api/messages/${id}/retry`),
+    /** "Stop" on a turn cut at the bot's limit for one turn: it is not gone on with. */
+    dismissSpendLimit: (id: string) => http.post<{ ok: true }>(`/api/messages/${id}/dismiss-limit`),
     acpAgents: () => http.get<AcpAgentState[]>('/api/acp-agents'),
     /** The models an agent offers; reading them starts its tool once. `refresh` reads them again. */
     acpAgentModels: (id: string, refresh = false) =>
@@ -964,6 +992,11 @@ export function endpoints(send: Transport, base = '') {
           goal,
         },
       ),
+    /** One file read for a draft: a document as text, a recording as its narration. */
+    readTeachSource: (botId: string, file: File) =>
+      http.post<TeachSource>(`/api/bots/${botId}/teach/source?name=${encodeURIComponent(file.name)}`, file),
+    draftSkill: (botId: string, body: TeachDraftRequest) =>
+      http.post<TeachDraft>(`/api/bots/${botId}/teach/draft`, body),
     contentEncryption: () =>
       http.get<{ on: boolean; pending: number; unreadable: number; converting: boolean }>(
         '/api/content-encryption',
@@ -1032,7 +1065,13 @@ export function endpoints(send: Transport, base = '') {
     previewPlugin: (url: string) => http.post<PluginPlan>('/api/plugins/preview', { url }),
     installPlugin: (input: PluginInstall) => http.post<PluginInstallResult>('/api/plugins/install', input),
     aiEndpoints: () =>
-      http.get<AiEndpoints & { memoryIndex: { indexed: number; total: number } }>('/api/ai-endpoints'),
+      http.get<
+        AiEndpoints & {
+          memoryIndex: { indexed: number; total: number };
+          /** Missing on older servers. */
+          libraryIndex?: { indexed: number; total: number; files: number };
+        }
+      >('/api/ai-endpoints'),
     setAiEndpoint: (kind: AiKind, input: AiEndpointSet) =>
       http.put<AiEndpoint>(`/api/ai-endpoints/${kind}`, input),
     clearAiEndpoint: (kind: AiKind) => http.del<AiEndpoint>(`/api/ai-endpoints/${kind}`),
@@ -1093,17 +1132,27 @@ export function endpoints(send: Transport, base = '') {
     pageShares: () => http.get<PageShare[]>('/api/page-shares'),
     /** Pages the person saved as apps, newest first. */
     pageApps: () => http.get<PageApp[]>('/api/page-apps'),
+    /** The apps the person put in their archive. */
+    archivedPageApps: () => http.get<PageApp[]>('/api/page-apps?archived=1'),
     /** A saved app, and whether its page still opens for the person. */
     pageApp: (id: string) =>
       http.get<PageApp & { available: boolean }>(`/api/page-apps/${encodeURIComponent(id)}`),
     /** The app the person made of a page, if they saved it. */
     pageAppOf: (botId: string, path: string) =>
       http.get<{ app: PageApp | null }>(`/api/bots/${botId}/library/app?path=${encodeURIComponent(path)}`),
-    savePageApp: (botId: string, page: { path: string; name: string; threadId?: string }) =>
+    savePageApp: (botId: string, page: { path: string; name: string; icon?: string; threadId?: string }) =>
       http.post<PageApp>(`/api/bots/${botId}/library/app`, page),
     renamePageApp: (id: string, name: string) =>
       http.patch<PageApp>(`/api/page-apps/${encodeURIComponent(id)}`, { name }),
+    /** Off the Apps screen into the archive (servers before the archive took it off for good). */
     removePageApp: (id: string) => http.del<{ ok: true }>(`/api/page-apps/${encodeURIComponent(id)}`),
+    archivePageApp: (id: string) =>
+      http.post<PageApp>(`/api/page-apps/${encodeURIComponent(id)}/archive`, {}),
+    restorePageApp: (id: string) =>
+      http.post<PageApp>(`/api/page-apps/${encodeURIComponent(id)}/restore`, {}),
+    /** The app, its copy of the page and its data, gone for good. */
+    deletePageApp: (id: string) =>
+      http.del<{ ok: true }>(`/api/page-apps/${encodeURIComponent(id)}?forever=1`),
     /** A call a bot's page makes through `window.leafbot`, as the person viewing it. */
     pageCall: (
       botId: string,

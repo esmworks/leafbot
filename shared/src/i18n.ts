@@ -147,12 +147,23 @@ export function interpolate(text: string, params?: Params): string {
   return text.replace(/\{(\w+)\}/g, (m, name: string) => (name in params ? String(params[name]) : m));
 }
 
-const pluralRules = new Map<Locale, Intl.PluralRules>();
+type PluralPick = Pick<Intl.PluralRules, 'select'>;
+
+const pluralRules = new Map<Locale, PluralPick>();
+
+/**
+ * One for exactly one, other for the rest: what the languages kept here need most, for an engine
+ * with no `Intl.PluralRules`, as the phone app's JavaScript engine on iOS.
+ */
+const ONE_OR_OTHER: PluralPick = { select: (n: number) => (n === 1 ? 'one' : 'other') };
 
 function render(locale: Locale, msg: CatalogMessage, params?: Params): string {
   if (typeof msg === 'string') return interpolate(msg, params);
   let rules = pluralRules.get(locale);
-  if (!rules) pluralRules.set(locale, (rules = new Intl.PluralRules(INTL_LOCALE[locale])));
+  if (!rules) {
+    rules = typeof Intl.PluralRules === 'function' ? new Intl.PluralRules(INTL_LOCALE[locale]) : ONE_OR_OTHER;
+    pluralRules.set(locale, rules);
+  }
   const count = Number(params?.count ?? 0);
   const category = rules.select(count) as PluralCategory;
   return interpolate(msg[category] ?? msg.other, params);

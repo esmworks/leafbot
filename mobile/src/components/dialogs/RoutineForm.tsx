@@ -182,6 +182,8 @@ function stepTexts(s: NonNullable<Routine['steps']>[number]): string[] {
       return [s.filter ?? ''];
     case 'fetch':
       return [s.url];
+    case 'command':
+      return [s.command];
     default:
       return [];
   }

@@ -1640,6 +1640,14 @@ export class ConnectionService {
       .orderBy(asc(schema.connections.createdAt));
   }
 
+  /** The connected connections a bot reaches for `userId`, with the names of their enabled tools: what it can do beyond its own tools. */
+  async abilitiesOf(botId: string, userId: string | null): Promise<{ name: string; tools: string[] }[]> {
+    return (await this.openTo(botId, userId)).map((r) => ({
+      name: r.name,
+      tools: r.tools.filter((x) => x.enabled && !x.appOnly).map((x) => x.name),
+    }));
+  }
+
   /**
    * The people's own Google Calendar connections that are signed in: whose each is and which bots
    * it is open to (null: all of them). A team's calendar is nobody's own and is left out.
@@ -1666,11 +1674,16 @@ export class ConnectionService {
   }
 
   /**
-   * The meetings starting between `from` and `to` on one of `calendars`, read with its sign-in.
+   * The meetings starting (or, with `by` set to `end`, ending) between `from` and `to` on one of `calendars`, read with its sign-in.
    * A look nobody asked for: when it fails, nothing is coming up, and the connection is left as it
    * was.
    */
-  async meetingsOn(id: string, from: Date, to: Date): Promise<CalendarEvent[]> {
+  async meetingsOn(
+    id: string,
+    from: Date,
+    to: Date,
+    by: 'start' | 'end' = 'start',
+  ): Promise<CalendarEvent[]> {
     const [row] = await this.ctx.db.select().from(schema.connections).where(eq(schema.connections.id, id));
     if (!row || row.status !== 'connected' || !isCalendarMcp(row.url)) return [];
     try {
@@ -1679,6 +1692,7 @@ export class ConnectionService {
         from,
         to,
         AbortSignal.timeout(this.ctx.config.mcpCallTimeoutMs),
+        by,
       );
     } catch (err) {
       console.warn('calendar look', err instanceof Error ? err.message : err);

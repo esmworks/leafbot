@@ -2,7 +2,14 @@ import { createHash } from 'node:crypto';
 import { constants, existsSync, realpathSync, statSync } from 'node:fs';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { MAX_UPLOAD_BYTES, type Bot, type MessageFile, type Thread } from '@leafbot/shared';
+import {
+  APP_ICON_MAX,
+  appIcon,
+  MAX_UPLOAD_BYTES,
+  type Bot,
+  type MessageFile,
+  type Thread,
+} from '@leafbot/shared';
 import { z } from 'zod';
 import type { AppTool } from '../engine/types';
 import type { T } from '../i18n';
@@ -320,10 +327,16 @@ export function showPageTool(opts: {
       path: z.string().max(2000),
       title: z.string().max(120).optional(),
       height: z.number().int().min(200).max(1200).optional(),
+      icon: z
+        .string()
+        .max(APP_ICON_MAX * 2)
+        .optional(),
     },
-    async ({ path, title, height }) => {
+    async ({ path, title, height, icon }) => {
       const full = pageFile(dataDir, bot, threadId, path, t);
       if (!full) return t('tool.pageNotHtml');
+      // The icon goes with the card, for the person's "Save as app"; the page shows without one.
+      const drawn = icon === undefined ? null : appIcon(icon);
       const to = await personThread(services, bot, thread);
       const file = await shareableFile(dataDir, bot, to.id, full, t);
       if (file.size > MAX_PAGE) return t('tool.pageTooLarge');
@@ -334,9 +347,17 @@ export function showPageTool(opts: {
         role: 'assistant',
         author: `bot:${bot.id}`,
         text: title?.trim() ?? '',
-        props: { page: { path: file.path, name: file.name, ...(height && { height }) } },
+        props: {
+          page: {
+            path: file.path,
+            name: file.name,
+            ...(height && { height }),
+            ...(drawn && 'icon' in drawn && { icon: drawn.icon }),
+          },
+        },
       });
-      const shown = t(to.moved ? 'tool.pageShownMain' : 'tool.pageShown', { name: file.name });
+      let shown = t(to.moved ? 'tool.pageShownMain' : 'tool.pageShown', { name: file.name });
+      if (drawn && 'problem' in drawn) shown += ` ${t(`tool.appIcon.${drawn.problem}`)}`;
       if (!leftOut.length) return shown;
       const names = leftOut.slice(0, 10).map((l) => `${l.name} (${t(`tool.pageLeftOut.${l.why}`)})`);
       return `${shown} ${t('tool.pageLeftOut', { files: names.join(', ') })}`;
@@ -364,10 +385,17 @@ export function saveAppTool(opts: {
   const { def, services, dataDir, bot, thread, person, t } = opts;
   return def(
     'app_save',
-    { path: z.string().max(2000), name: z.string().trim().min(1).max(120).optional() },
-    async ({ path, name }) => {
+    {
+      path: z.string().max(2000),
+      name: z.string().trim().min(1).max(120).optional(),
+      icon: z.string().max(APP_ICON_MAX * 2),
+    },
+    async ({ path, name, icon }) => {
       const full = pageFile(dataDir, bot, thread.id, path, t);
       if (!full) return t('tool.pageNotHtml');
+      // Every app the bot saves has an icon it drew; one that would not draw is sent back to fix.
+      const drawn = appIcon(icon);
+      if ('problem' in drawn) return t(`tool.appIcon.${drawn.problem}`);
       const to = await personThread(services, bot, thread);
       const workspaces = real(resolve(dataDir, 'workspaces'))!;
       let page = full;
@@ -387,15 +415,46 @@ export function saveAppTool(opts: {
       const at = relative(workspaces, page);
       const before = await services.pageApps.find(person, bot.id, at);
       const file = basename(page);
-      const app =
-        before ??
-        (await services.pageApps.save(person, {
+      // Saved already, by the person or before: the app takes the new icon.
+      // Saved already, by the person or before: the app takes the page as it is now and the new
+      // icon, and comes back from the archive.
+      if (before) {
+        const said: string[] = [];
+        if (before.archivedAt) {
+          await services.pageApps.restore(person, before.id);
+          said.push(t('tool.appRestored', { name: before.name }));
+        }
+        const taken = await services.pageApps.refresh(person, before.id, page);
+        said.push(
+          t(
+            taken === 'refreshed'
+              ? 'tool.appRefreshed'
+              : taken === 'edited'
+                ? 'tool.appCopyEdited'
+                : 'tool.appAlreadySaved',
+            {
+              name: before.name,
+            },
+          ),
+        );
+        if (before.icon !== drawn.icon) {
+          await services.pageApps.setIcon(person, before.id, drawn.icon);
+          said.push(t('tool.appIconUpdated', { name: before.name }));
+        }
+        return said.join(' ');
+      }
+      const app = await services.pageApps.save(
+        person,
+        {
           botId: bot.id,
           path: at,
           name: name ?? (basename(file, extname(file)) || file),
+          icon: drawn.icon,
           threadId: to.id,
-        }));
-      return t(before ? 'tool.appAlreadySaved' : 'tool.appSaved', { name: app.name });
+        },
+        page,
+      );
+      return t('tool.appSaved', { name: app.name });
     },
     'internal',
   );
@@ -449,23 +508,74 @@ export function pageDataTool(opts: {
       if (hits.length !== 1) return t('tool.pageDataNoPage', { path });
       const page = hits[0]!.path;
       const values = await services.pageApps.stored(person, bot.id, page);
-      if (key !== undefined) {
-        const one = values.find((v) => v.key === key);
-        if (!one) return t('tool.pageDataNoKey', { key, keys: values.map((v) => v.key).join(', ') });
-        return truncate(JSON.stringify(one.value, null, 2), PAGE_ONE_VALUE_CHARS);
-      }
-      const out: string[] = [];
-      let used = 0;
-      for (const v of values) {
-        const line = `${v.key} (${v.updatedAt.toISOString()}): ${truncate(JSON.stringify(v.value), PAGE_VALUE_CHARS)}`;
-        if (used + line.length > PAGE_DATA_CHARS) {
-          out.push(t('tool.pageDataCut', { shown: out.length, total: values.length }));
-          break;
-        }
-        out.push(line);
-        used += line.length;
-      }
-      return `${page}\n${out.join('\n')}`;
+      return key !== undefined ? storedText(values, key, t) : `${page}\n${storedText(values, key, t)}`;
+    },
+    'read',
+  );
+}
+
+/** What a page keeps for a person, as page_data and app_data show it: one value, or all of them cut short. */
+export function storedText(
+  values: { key: string; value: unknown; updatedAt: Date }[],
+  key: string | undefined,
+  t: T,
+): string {
+  if (key !== undefined) {
+    const one = values.find((v) => v.key === key);
+    if (!one) return t('tool.pageDataNoKey', { key, keys: values.map((v) => v.key).join(', ') });
+    return truncate(JSON.stringify(one.value, null, 2), PAGE_ONE_VALUE_CHARS);
+  }
+  const out: string[] = [];
+  let used = 0;
+  for (const v of values) {
+    const line = `${v.key} (${v.updatedAt.toISOString()}): ${truncate(JSON.stringify(v.value), PAGE_VALUE_CHARS)}`;
+    if (used + line.length > PAGE_DATA_CHARS) {
+      out.push(t('tool.pageDataCut', { shown: out.length, total: values.length }));
+      break;
+    }
+    out.push(line);
+    used += line.length;
+  }
+  return out.join('\n');
+}
+
+/** What files_search shows of one passage, at most. */
+const PASSAGE_CHARS = 600;
+
+/**
+ * `files_search`: finds passages of the files in the bot's folders by what they mean, so a question
+ * is answered from a document that does not use its words. Falls back to words when the embedding
+ * service is off or cannot be reached, and says which it did. The files may hold text from
+ * outside, so the description tells the model to read them as data.
+ */
+export function filesSearchTool(opts: {
+  def: Define;
+  services: Services;
+  bot: Bot;
+  thread: { id: string };
+  t: T;
+}): AppTool {
+  const { def, services, bot, thread, t } = opts;
+  return def(
+    'files_search',
+    { query: z.string().min(1).max(500), limit: z.number().int().min(1).max(25).optional() },
+    async ({ query, limit }) => {
+      const found = await services.librarySearch.search(bot, query, limit ?? 8, thread.id);
+      const lines = found.hits.map(
+        (h) =>
+          `- ${t('tool.filesSearchPart', { path: h.path, part: h.part, parts: h.parts, score: h.score.toFixed(2) })}\n  ${truncate(h.text.replace(/\s+/g, ' ').trim(), PASSAGE_CHARS)}`,
+      );
+      const head = t(
+        found.mode === 'meaning'
+          ? 'tool.filesSearchMeaning'
+          : found.mode === 'words'
+            ? 'tool.filesSearchWords'
+            : 'tool.filesSearchUnreachable',
+      );
+      const pending = found.pending ? [t('tool.filesSearchPending', { count: found.pending })] : [];
+      if (!lines.length)
+        return [found.mode === 'meaning' ? t('tool.filesSearchNone') : head, ...pending].join('\n');
+      return [head, ...lines, ...pending].join('\n');
     },
     'read',
   );

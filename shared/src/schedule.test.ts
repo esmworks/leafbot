@@ -9,6 +9,7 @@ import {
   nextWeekAnchor,
   occurrenceKey,
   routineEnded,
+  RoutineStep,
   RoutineUpdate,
   Schedule,
   zonedTime,
@@ -247,5 +248,40 @@ describe('last day', () => {
     expect(RoutineUpdate.parse({ endsOn: '2026-12-15' })).toEqual({ endsOn: '2026-12-15' });
     expect(RoutineUpdate.parse({ endsOn: null })).toEqual({ endsOn: null });
     expect(RoutineUpdate.safeParse({ endsOn: '15.12.2026' }).success).toBe(false);
+  });
+});
+
+describe('calendar trigger', () => {
+  it('defaults to 15 minutes and no filter, and is refused out of range', () => {
+    expect(RoutineUpdate.parse({ calendarTrigger: { when: 'before' } })).toEqual({
+      calendarTrigger: { when: 'before', minutes: 15, filter: '' },
+    });
+    expect(RoutineUpdate.parse({ calendarTrigger: null })).toEqual({ calendarTrigger: null });
+    expect(RoutineUpdate.safeParse({ calendarTrigger: { when: 'during' } }).success).toBe(false);
+    expect(RoutineUpdate.safeParse({ calendarTrigger: { when: 'after', minutes: 1441 } }).success).toBe(
+      false,
+    );
+    expect(RoutineUpdate.safeParse({ calendarTrigger: { when: 'after', minutes: 1.5 } }).success).toBe(false);
+  });
+});
+
+describe('command step', () => {
+  const base = { id: 'k', kind: 'command', command: '  jq .a  ' };
+
+  it('trims the command and gives it a minute to run by default', () => {
+    expect(RoutineStep.parse(base)).toMatchObject({ command: 'jq .a', timeoutSeconds: 60 });
+  });
+
+  it('refuses an empty or over-long command and a time outside 1 to 600 seconds', () => {
+    expect(RoutineStep.safeParse({ ...base, command: '   ' }).success).toBe(false);
+    expect(RoutineStep.safeParse({ ...base, command: 'x'.repeat(4001) }).success).toBe(false);
+    expect(RoutineStep.safeParse({ ...base, timeoutSeconds: 0 }).success).toBe(false);
+    expect(RoutineStep.safeParse({ ...base, timeoutSeconds: 601 }).success).toBe(false);
+    expect(RoutineStep.safeParse({ ...base, timeoutSeconds: 600 }).success).toBe(true);
+  });
+
+  it('may go somewhere else when it fails and be run only on a condition', () => {
+    const step = RoutineStep.parse({ ...base, onError: 'b', when: { contains: 'x' } });
+    expect(step).toMatchObject({ onError: 'b', when: { contains: 'x' } });
   });
 });
