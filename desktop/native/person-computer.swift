@@ -293,6 +293,8 @@ func listElements(_ appName: String?) throws -> [String: Any] {
   let window = (attr(root, kAXFocusedWindowAttribute) ?? attr(root, kAXMainWindowAttribute) ?? (attr(root, kAXWindowsAttribute) as? [AnyObject])?.first)
     .flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
   guard let window else { throw Failure(code: "noWindow") }
+  // A browser showing Leaf Bot's page: its elements are as much Leaf Bot's as its own windows'.
+  if isLeafBotTitle(stringAttr(window, kAXTitleAttribute)) { throw Failure(code: "ownWindow") }
 
   var found: [Found] = []
   var texts: [(CGFloat, CGFloat, String)] = []
@@ -318,6 +320,11 @@ func listElements(_ appName: String?) throws -> [String: Any] {
     next += 1
     visited += 1
     let role = stringAttr(el, kAXRoleAttribute)
+    if role == "AXWebArea",
+      isLeafBotAddress(attr(el, kAXURLAttribute)) || isLeafBotTitle(stringAttr(el, kAXTitleAttribute))
+    {
+      throw Failure(code: "ownWindow")
+    }
     let rect = frame(el)
     if role == "AXStaticText" {
       let t = clip(stringAttr(el, kAXValueAttribute).isEmpty ? stringAttr(el, kAXTitleAttribute) : stringAttr(el, kAXValueAttribute))
@@ -381,7 +388,7 @@ func resolve(_ req: [String: Any]) throws -> AXUIElement {
   guard let el = snapshot[id], id.hasPrefix("\(generation).") else { throw Failure(code: "stale") }
   var role: CFTypeRef?
   if AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &role) == .invalidUIElement { throw Failure(code: "stale") }
-  if isOwn(elementPid(el)) { throw Failure(code: "ownWindow") }
+  if isOwn(elementPid(el)) || showsLeafBot(el) { throw Failure(code: "ownWindow") }
   return el
 }
 
@@ -558,34 +565,112 @@ func isOverlay(_ w: (pid: pid_t, hidden: Bool)) -> Bool { w.hidden && isOwn(w.pi
 /// through. When it names something else, that stands. When it names Leaf Bot, that stands too,
 /// unless the topmost window there is the pointer overlay, which the tree may have named instead of
 /// what is under it: then the first window under the overlay decides. When the tree cannot say, the
-/// topmost window other than the overlay decides.
+/// topmost window other than the overlay decides. Another app's window that shows Leaf Bot's page
+/// (`showsLeafBot`) counts as Leaf Bot.
 func leafBotAt(_ p: CGPoint) -> Bool {
   if ownPids.isEmpty { ownPids = ancestorPids() }
-  let hit = bounded(hitSeconds) { () -> pid_t? in
+  let hit = bounded(hitSeconds) { () -> (el: AXUIElement, pid: pid_t)? in
     var found: AXUIElement?
     guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &found) == .success, let found
     else { return nil }
     let pid = elementPid(found)
-    return pid > 0 ? pid : nil
+    return pid > 0 ? (found, pid) : nil
   }
-  if let hit, !isOwn(hit) { return false }
+  if let hit, !isOwn(hit.pid) { return showsLeafBot(hit.el) || leafBotTitleAt(p) }
   let windows = windowsAt(p)
   if hit != nil, let top = windows.first, !isOverlay(top) { return true }
   guard let under = windows.first(where: { !isOverlay($0) }) else { return false }
-  return isOwn(under.pid)
+  return isOwn(under.pid) || leafBotTitleAt(p)
 }
 
 func keepOffLeafBot(_ p: CGPoint) throws {
   if leafBotAt(p) { throw Failure(code: "ownWindow") }
 }
 
-/// Refused while Leaf Bot has the keyboard. When macOS does not say who has it, Leaf Bot in front
-/// counts as having it: a refusal there costs a click, a key sent into it could answer a card.
+/// Refused while Leaf Bot has the keyboard, in its own windows or in a browser showing its page.
+/// When macOS does not say who has it, Leaf Bot in front counts as having it: a refusal there costs
+/// a click, a key sent into it could answer a card.
 func keyboardOffLeafBot() throws {
+  if keyboardOnLeafBot() { throw Failure(code: "ownWindow") }
+}
+
+func keyboardOnLeafBot() -> Bool {
   if ownPids.isEmpty { ownPids = ancestorPids() }
   var pid = keyboardOwner()
   if pid == 0 { pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0 }
-  if pid > 0 && isOwn(pid) { throw Failure(code: "ownWindow") }
+  if pid > 0 && isOwn(pid) { return true }
+  let system = AXUIElementCreateSystemWide()
+  if let el = attr(system, kAXFocusedUIElementAttribute), CFGetTypeID(el) == AXUIElementGetTypeID(),
+    showsLeafBot(el as! AXUIElement)
+  {
+    return true
+  }
+  return pid > 0 && isLeafBotTitle(windowTitleOf(AXUIElementCreateApplication(pid), pid: pid))
+}
+
+// MARK: Leaf Bot's page in a browser
+//
+// A browser can show Leaf Bot's page too, at this computer's own address or on the account's site,
+// and its cards say yes to bots there just as in Leaf Bot's own windows. A browser is not one of
+// Leaf Bot's processes, so the page is told by what the browser says of it: the title the page sets
+// (`Leaf Bot`, with the count of unread conversations before it, and in a window's title perhaps the
+// browser's name after it) or its address on the account's site. A page of anyone else's that takes
+// the same title only keeps bots off itself.
+
+let leafBotTitle = try! NSRegularExpression(pattern: "^(?:\\(\\d+\\) )?Leaf Bot(?: [-\u{2013}\u{2014}|] .*)?$")
+let leafBotSites: Set<String> = ["www.leafbot.app", "leafbot.app"]
+
+func isLeafBotTitle(_ s: String) -> Bool {
+  let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+  return leafBotTitle.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil
+}
+
+/// The account's page of the person's servers, which shows their bots and cards.
+func isLeafBotAddress(_ v: AnyObject?) -> Bool {
+  let url = (v as? URL) ?? (v as? String).flatMap { URL(string: $0) }
+  guard let url, let host = url.host?.lowercased(), leafBotSites.contains(host) else { return false }
+  return url.path.lowercased().hasPrefix("/bots")
+}
+
+/// Whether `el` lies in a page or a window that shows Leaf Bot: the elements above it, up to its
+/// window, are asked for a page's address and title. When the browser does not answer in time, its
+/// window's title decides.
+func showsLeafBot(_ el: AXUIElement) -> Bool {
+  let walked = bounded(hitSeconds) { () -> Bool? in
+    var at: AXUIElement? = el
+    for _ in 0..<100 {
+      guard let cur = at else { break }
+      let role = stringAttr(cur, kAXRoleAttribute)
+      if role == "AXWebArea",
+        isLeafBotAddress(attr(cur, kAXURLAttribute)) || isLeafBotTitle(stringAttr(cur, kAXTitleAttribute))
+      {
+        return true
+      }
+      if role == "AXWindow" { return isLeafBotTitle(stringAttr(cur, kAXTitleAttribute)) }
+      at = attr(cur, kAXParentAttribute).flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
+    }
+    return nil
+  }
+  if let walked { return walked }
+  return isLeafBotTitle(windowTitleOf(el, pid: elementPid(el)))
+}
+
+/// Whether the topmost window at `p` other than the pointer overlay is titled as Leaf Bot's page,
+/// from the window server's list: an answer that needs nothing of a browser that may be busy.
+func leafBotTitleAt(_ p: CGPoint) -> Bool {
+  guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+  else { return false }
+  for w in list {
+    guard let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+      let b = w[kCGWindowBounds as String], CFGetTypeID(b as CFTypeRef) == CFDictionaryGetTypeID(),
+      let rect = CGRect(dictionaryRepresentation: b as! CFDictionary), rect.contains(p)
+    else { continue }
+    if let alpha = (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, alpha <= 0 { continue }
+    let hidden = (w[kCGWindowSharingState as String] as? NSNumber)?.uint32Value == CGWindowSharingType.none.rawValue
+    if isOverlay((pid: pid, hidden: hidden)) { continue }
+    return isLeafBotTitle(w[kCGWindowName as String] as? String ?? "")
+  }
+  return false
 }
 
 func appName(_ pid: pid_t) -> String {
@@ -1047,7 +1132,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     try requireAccess()
     if ownPids.isEmpty { ownPids = ancestorPids() }
     let pid = keyboardOwner()
-    return ["pid": Int(pid), "own": pid > 0 && isOwn(pid)]
+    return ["pid": Int(pid), "own": (pid > 0 && isOwn(pid)) || keyboardOnLeafBot()]
   case "type":
     try requireAccess()
     guard let text = req["text"] as? String else { throw Failure(code: "badRequest") }
