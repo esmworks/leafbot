@@ -75,6 +75,45 @@ describe('sohbet', () => {
     expect(last.prompt).toBe('adım neydi');
   });
 
+  it('rewinding to a message takes it and all after it away, and the bot forgets them', async () => {
+    const bot = await t.bot();
+    const thread = await main(bot.id);
+    await t.send(thread.id, 'adım Ayşe');
+    await t.services.turns.idle();
+    const wrong = await t.send(thread.id, 'yanlışlıkla gitti');
+    await t.services.turns.idle();
+    await t.send(thread.id, 'bu da sonradan');
+    await t.services.turns.idle();
+    const reply = (await t.messages(thread.id)).at(-1)!;
+    // Only the person's own message is a point to go back to.
+    expect((await t.api('POST', `/api/messages/${reply.id}/rewind`)).status).toBe(409);
+
+    const rewound = await t.api<{ text: string }>('POST', `/api/messages/${wrong.id}/rewind`);
+    expect(rewound.status).toBe(200);
+    expect(rewound.body.text).toBe('yanlışlıkla gitti');
+    const left = await t.messages(thread.id);
+    expect(left.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(left[0]!.text).toBe('adım Ayşe');
+
+    await t.send(thread.id, 'adım neydi');
+    await t.services.turns.idle();
+    const last = t.engine.requests.at(-1)!;
+    expect(last.sessionId).toBeNull();
+    expect(last.prompt).toContain('adım Ayşe');
+    expect(last.prompt).not.toContain('yanlışlıkla gitti');
+    expect(last.prompt).not.toContain('bu da sonradan');
+  });
+
+  it('a conversation is not rewound while the bot works in it', async () => {
+    const bot = await t.bot();
+    const thread = await main(bot.id);
+    const asked = await t.send(thread.id, '[bekle:1500]');
+    await waitFor(async () => t.services.turns.isRunning(thread.id));
+    expect((await t.api('POST', `/api/messages/${asked.id}/rewind`)).status).toBe(409);
+    await t.services.turns.idle();
+    expect((await t.messages(thread.id)).some((m) => m.id === asked.id)).toBe(true);
+  });
+
   it('a session holding tools from before an update hands the conversation to a new one, and says so', async () => {
     const bot = await t.bot({ name: 'Paşa' });
     const thread = await main(bot.id);

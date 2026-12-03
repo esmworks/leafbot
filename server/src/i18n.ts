@@ -424,6 +424,8 @@ const tr = {
   'error.cannotRetry':
     'Bu istek yeniden çalıştırılamaz: sohbette ondan sonra başka bir şey oldu ya da bot şu an çalışıyor',
   'error.messageKept': 'Kartlar ve botlar arası iş satırları silinemez',
+  'error.cannotRewind':
+    'Sohbet yalnızca senin gönderdiğin bir mesaja geri sarılabilir; odalarda geri sarılamaz',
   'error.skillExists': '{name} adında bir beceri zaten var',
   'error.skillPersonalNeedsPerson': 'Kişisel beceri bir kişiye ait olmalı',
   'error.skillNotPersonal': 'Yalnızca kendi kişisel becerini ekiple paylaşabilirsin',
@@ -4882,6 +4884,7 @@ const en: Catalog<ServerKey> = {
   'error.cannotRetry':
     'This request cannot be run again: something else happened in the conversation after it, or the bot is working now',
   'error.messageKept': 'Cards and bot-to-bot lines cannot be deleted',
+  'error.cannotRewind': 'A conversation can be rewound only to a message you sent, and not in a room',
   'error.skillExists': 'A skill named {name} already exists',
   'error.skillPersonalNeedsPerson': 'A personal skill must belong to a person',
   'error.skillNotPersonal': 'Only your own personal skill can be shared with the team',

@@ -54,6 +54,7 @@ import {
   Square,
   Trash2,
   Undo2,
+  History,
   Volume2,
   X,
   RotateCcw,
@@ -131,6 +132,7 @@ export const MessageItem = memo(function MessageItem({
   botId,
   onReply,
   canRetry,
+  canRewind,
 }: {
   m: Message;
   bots: Map<string, Bot>;
@@ -143,6 +145,8 @@ export const MessageItem = memo(function MessageItem({
   onReply?(m: Message): void;
   /** The conversation's last row with the bot idle: a failed or stopped request may run again. */
   canRetry?: boolean;
+  /** The bot is idle in a conversation of its own: it may be taken back to before the person's message. */
+  canRewind?: boolean;
 }) {
   const t = useT();
   // A held message being sent again no longer waits for the connection.
@@ -216,7 +220,7 @@ export const MessageItem = memo(function MessageItem({
             <>
               {m.props.sentOffline === true && <OfflineLine text={t('message.sentOffline')} />}
               {fromPage(m) && <FromPageLine text={t('message.fromPage', { page: fromPage(m)! })} />}
-              {m.author === 'user' && !m.props.queued && <OwnMessageActions m={m} />}
+              {m.author === 'user' && !m.props.queued && <OwnMessageActions m={m} canRewind={canRewind} />}
             </>
           )}
         </div>
@@ -1069,10 +1073,33 @@ function useDeleteMessage(m: Message) {
   };
 }
 
-/** Copy and delete beside the person's own message, shown while the pointer is over it. */
-function OwnMessageActions({ m }: { m: Message }) {
+/**
+ * Takes the conversation back to before the person's message, after they confirm: it and all after
+ * it leave, the bot forgets them, and its text waits in the message box to be written again.
+ */
+function useRewind(m: Message) {
+  const t = useT();
+  const qc = useQueryClient();
+  const rewind = useMutation({
+    mutationFn: () => api.rewindMessage(m.id),
+    onSuccess: async ({ text }) => {
+      await qc.invalidateQueries({ queryKey: ['messages', m.threadId] });
+      if (text) useUi.getState().draft({ threadId: m.threadId, text });
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  return {
+    mutate: () => {
+      if (!rewind.isPending && confirm(t('message.confirmRewind'))) rewind.mutate();
+    },
+  };
+}
+
+/** Copy, rewind and delete beside the person's own message, shown while the pointer is over it. */
+function OwnMessageActions({ m, canRewind }: { m: Message; canRewind?: boolean }) {
   const t = useT();
   const remove = useDeleteMessage(m);
+  const rewind = useRewind(m);
   const [copied, setCopied] = useState(false);
   return (
     // A backing of its own, as under the bot's messages: grey icons on a picture are lost.
@@ -1088,6 +1115,11 @@ function OwnMessageActions({ m }: { m: Message }) {
           }}
         >
           {copied ? <Check /> : <Copy />}
+        </ActionButton>
+      )}
+      {canRewind && (
+        <ActionButton label={t('message.rewind')} onClick={() => rewind.mutate()}>
+          <History />
         </ActionButton>
       )}
       <ActionButton label={t('message.delete')} onClick={() => remove.mutate()}>
