@@ -103,9 +103,16 @@ export const bots = pgTable('bots', {
   groupId: text('group_id').references(() => groups.id, { onDelete: 'set null' }),
   /**
    * The manager bot this bot reports to: the cards it waits on the person for are put to that
-   * manager, and reach the person under the manager's name while this bot is muted. Null for none.
+   * manager, which reminds the person of them and answers them in their words. Null for none.
    */
   managerId: text('manager_id').references((): AnyPgColumn => bots.id, { onDelete: 'set null' }),
+  /**
+   * Whether this bot's cards wait in the person's main conversation with its manager, which then
+   * asks for them in the sidebar and the notification. Off, they wait in this bot's own
+   * conversation and come under its own name, and the manager still knows of them. Only counts
+   * while the bot reports to a manager.
+   */
+  cardsWithManager: boolean('cards_with_manager').notNull().default(true),
   color: text('color').notNull().default('#4f6bed'),
   avatar: text('avatar').notNull().default('object:circle'),
   /** How an object avatar's body is finished: a plain fill, a coat of fur or tinted glass. */

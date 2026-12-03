@@ -377,8 +377,8 @@ const tr = {
   'account.main': 'Ana hesap',
   'error.accountNotFound': 'Böyle bir hesap yok',
   'error.backupAccount': 'Yedek hesaplardan biri yok ya da bir Claude hesabı değil',
-  'error.managerSelf': 'Bir bot kendi müdürü olamaz',
-  'error.managerNotManager': 'Seçilen bot bir müdür değil ya da arşivde',
+  'error.managerSelf': 'Bir bot kendi yöneticisi olamaz',
+  'error.managerNotManager': 'Seçilen bot bir yönetici değil ya da arşivde',
   'error.accountDefaultFirst': 'Önce başka bir hesabı varsayılan yap; sonra bunu kaldırabilirsin.',
   'error.accountBot': 'Bu bot bu hesapla çalışamaz: hesap botun sağlayıcısına ait olmalı.',
   'export.folder': 'Proje klasörü',
@@ -3320,7 +3320,7 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'tool.bot_stop': 'Gönderdiğin bir işi durdur.',
   'tool.bot_conversations_read': 'Bir botun son yazışmalarını oku (yönetici).',
   'tool.cards_waiting':
-    'Kullanıcının yanıtını bekleyen kartları (diğer botların soruları ve onayları) listele (yönetici): sana bağlı botlarınkini ve hiçbir müdüre bağlı olmayan botlarınkini. Başka bir müdüre bağlı botların kartları o müdüründür. Kullanıcı sana bunları nasıl yanıtlayacağını söylediğinde önce buna bak.',
+    'Kullanıcının yanıtını bekleyen kartları (diğer botların soruları ve onayları) listele (yönetici): sana bağlı botlarınkini ve hiçbir yöneticiye bağlı olmayan botlarınkini. Başka bir yöneticiye bağlı botların kartları o yöneticinindir. Kullanıcı sana bunları nasıl yanıtlayacağını söylediğinde önce buna bak.',
   'tool.cards_answer':
     "Kullanıcının yanıtını bekleyen kartları onun adına, onun sözleriyle yanıtla (yönetici). Yalnızca kullanıcının açıkça söylediğini ya da kesin karar verdiğini yanıtla; emin değilsen önce ona sor. Her kart için cards_waiting'deki kimliği ve botun adını ver; soru kartlarında yanıtı (birden çok soru varsa answers) yaz. Bir adım kartında yes adımı olduğu gibi onaylar; kullanıcı bir değişiklik istiyorsa no ver ve answer'a neyin değişmesi gerektiğini yaz, bot buna göre yeniden dener. Para, şifre, kod, kullanıcının kendi bilgisayarı ya da telefonu ve iki kişilik onaylar kullanıcıda kalır; bunları ona söyle.",
   'cards.none': 'Kullanıcıyı bekleyen kart yok.',
@@ -3438,7 +3438,7 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
     '{model} kullanılabilir bir model değil; models_list ile bak (pi için sağlayıcı/model).',
   'tool.noModelKey': '{provider} için API anahtarı kayıtlı değil.',
   'tool.bot_update':
-    'Bir botun adını, açıklamasını, talimatını, grubunu, rengini, motorunu ve modelini, izin kipini, internet erişimini, düşünme düzeyini (effort), hafızasını (memory: kapalıyken not görmez ve tutmaz), avatarını (object:<ad>), yüzeyini (material: flat, fluffy, glass) ya da bağlı olduğu müdürü (manager: bir müdür botun adı, boş bırakırsan hiçbiri) değiştir (yönetici). Bir botun kartları bağlı olduğu müdüre gelir. Harcama sınırları, kişinin kendi bilgisayarı (Mac ya da Windows), araç seçimi ve bilgisayardaki kodlama ajanı kullanıcının kendisinin; onları uygulamadan değiştirmesini söyle. İzni gevşetmek (readonly→ask→auto) ve interneti açmak kullanıcı onayı ister.',
+    'Bir botun adını, açıklamasını, talimatını, grubunu, rengini, motorunu ve modelini, izin kipini, internet erişimini, düşünme düzeyini (effort), hafızasını (memory: kapalıyken not görmez ve tutmaz), avatarını (object:<ad>), yüzeyini (material: flat, fluffy, glass) bağlı olduğu yöneticiyi (manager: bir yönetici botun adı, boş bırakırsan hiçbiri) ya da kartlarının nerede beklediğini (cards_with_manager: true ise yöneticinin sohbetinde, false ise botun kendi sohbetinde ve kendi adıyla) değiştir (yönetici). Bir botun kartlarını bağlı olduğu yönetici her zaman görür; kartlar varsayılan olarak onun sohbetinde bekler. Harcama sınırları, kişinin kendi bilgisayarı (Mac ya da Windows), araç seçimi ve bilgisayardaki kodlama ajanı kullanıcının kendisinin; onları uygulamadan değiştirmesini söyle. İzni gevşetmek (readonly→ask→auto) ve interneti açmak kullanıcı onayı ister.',
   'tool.bot_archive': 'Bir botu arşivle (yönetici). Geri alınabilir.',
   'tool.computer_screenshot':
     'Kendi bilgisayarının (Linux masaüstü: panel, Chromium, terminal, dosya yöneticisi, LibreOffice) ekran görüntüsünü al. Ekran 1280x800; koordinatlar soldan ve üstten piksel. Ekranda yolunu kesen bir kutu ya da pencere varsa (çerez bildirimi, açılır pencere, bildirim) önce onu kapat.',
@@ -4040,8 +4040,8 @@ Masaüstü uygulamasındaki "Sunucu kurulumu" botu bunu SSH ile kendisi yapabili
   'tool.changeSummary': '{manager}, {target} botunun şunlarını değiştirmek istiyor: {what}',
   'tool.changeInstructions': 'talimatları',
   'tool.changeGroup': 'bölümü (paylaştığı dosyalar)',
-  'tool.managerReports': 'Bir müdür başka bir müdüre bağlanmaz.',
-  'tool.managerUnknown': '"{name}" adında bir müdür bot yok.',
+  'tool.managerReports': 'Bir yönetici başka bir yöneticiye bağlanmaz.',
+  'tool.managerUnknown': '"{name}" adında bir yönetici bot yok.',
   'tool.changeEngine': 'motoru ve modeli',
   'tool.changePermissions': 'izinleri',
   'tool.changeDenied': 'Kullanıcı bu değişikliği onaylamadı; değişiklik yapılmadı.',
@@ -7908,7 +7908,7 @@ The "Server setup" bot of the desktop app can do this over SSH by itself; tell t
   'tool.unknownModel': '{model} is not an available model; check models_list (provider/model for pi).',
   'tool.noModelKey': 'No API key is saved for {provider}.',
   'tool.bot_update':
-    "Change a bot's name, description, instructions, group, color, engine and model, permission mode, internet access, effort, memory (off, it sees and keeps no notes), avatar (object:<name>), material (flat, fluffy, glass) or the manager it reports to (manager: a manager bot's name, empty for none) (manager). A bot's cards come to the manager it reports to. Spending limits, the person's own computer (Mac or Windows), the tool selection and a coding agent on the computer are the user's own; tell them to change those in the app. Loosening permissions (readonly→ask→auto) and turning the internet on needs the user's approval.",
+    "Change a bot's name, description, instructions, group, color, engine and model, permission mode, internet access, effort, memory (off, it sees and keeps no notes), avatar (object:<name>), material (flat, fluffy, glass), the manager it reports to (manager: a manager bot's name, empty for none) or where its cards wait (cards_with_manager: true in the manager's chat, false in the bot's own chat and under its own name) (manager). The manager a bot reports to always sees its cards; by default they wait in the manager's chat. Spending limits, the person's own computer (Mac or Windows), the tool selection and a coding agent on the computer are the user's own; tell them to change those in the app. Loosening permissions (readonly→ask→auto) and turning the internet on needs the user's approval.",
   'tool.bot_archive': 'Archive a bot (manager). This can be undone.',
   'tool.computer_screenshot':
     'Take a screenshot of your own computer (a Linux desktop: panel, Chromium, terminal, file manager, LibreOffice). The screen is 1280x800; coordinates are pixels from the left and top. When a box or window is in the way on the screen (a cookie notice, a pop-up, a notification), close it first.',

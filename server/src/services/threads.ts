@@ -314,7 +314,9 @@ export class ThreadService {
    * it, so the manager is the one who asks, in the sidebar and in the notification too. Two kinds
    * stay where they are: a card the bot asks in a conversation the person is in (their own chat
    * with it, a room), since they are looking at it there, and work that began in a room or a
-   * rehearsal, which is answered there. So does everything for someone who cannot reach the manager.
+   * rehearsal, which is answered there. So does everything for someone who cannot reach the manager,
+   * and every card of a bot whose cards are kept in its own conversation (`cardsWithManager` off):
+   * its manager still knows of them, but the person hears of them from the bot itself.
    *
    * Cards left out are answered where they are.
    */
@@ -362,13 +364,22 @@ export class ThreadService {
     return places;
   }
 
-  /** The active manager each of these bots reports to, by bot; bots with none are left out. */
+  /**
+   * The active manager each of these bots reports to, by bot, for the bots whose cards wait with
+   * their manager; bots with none, or that keep their cards, are left out.
+   */
   private async managersOf(botIds: string[]): Promise<Map<string, string>> {
     if (!botIds.length) return new Map();
     const rows = await this.ctx.db
       .select({ id: schema.bots.id, managerId: schema.bots.managerId })
       .from(schema.bots)
-      .where(and(inArray(schema.bots.id, botIds), isNotNull(schema.bots.managerId)));
+      .where(
+        and(
+          inArray(schema.bots.id, botIds),
+          isNotNull(schema.bots.managerId),
+          eq(schema.bots.cardsWithManager, true),
+        ),
+      );
     const managerIds = [...new Set(rows.map((r) => r.managerId!))];
     if (!managerIds.length) return new Map();
     const active = await this.ctx.db

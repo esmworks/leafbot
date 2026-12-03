@@ -1121,6 +1121,13 @@
       "when": 1796284277095,
       "tag": "0159_apps_of_their_own",
       "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1796318879981,
+      "tag": "0160_bot_cards_with_manager",
+      "breakpoints": true
     }
   ]
 }

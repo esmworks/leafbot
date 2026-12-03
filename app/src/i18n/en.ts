@@ -2726,8 +2726,13 @@ export const en: Catalog<MessageKey> = {
   'bot.newWindow': 'Open in new window',
   'bot.reportsTo': 'Reports to',
   'bot.reportsToHint':
-    'The cards this bot waits on you for are told to this manager too: it reminds you of them and answers them when you say so. Mute the bot and its cards come under the manager’s name.',
+    'The manager sees the cards this bot waits on you for: it reminds you of them and answers them when you say so.',
   'bot.reportsToNone': 'None',
+  'bot.cardsWithManager': 'Cards wait in the manager’s chat',
+  'bot.cardsWithManagerOn':
+    'Its cards wait in your chat with the manager and their notifications come under the manager’s name. Cards it asks in your own chat with this bot stay there.',
+  'bot.cardsWithManagerOff':
+    'Its cards wait in this bot’s own chat and their notifications come under its own name; the manager still knows of them. Mute the bot and its cards come under the manager’s name.',
   'bot.newWindowHere':
     "This computer's own server can open a bot in its own window; another server's bots open in this window.",
   'bot.archive': 'Archive',

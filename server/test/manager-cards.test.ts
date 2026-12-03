@@ -327,8 +327,14 @@ describe('a manager and the bots that report to it', () => {
     await waitFor(async () =>
       (await t.api<Bot[]>('GET', '/api/bots')).body.find((b) => b.name === 'Yeni' && b.managerId !== m.id),
     );
+    await t.send(home.id, `[araç:bot_update ${JSON.stringify({ bot: 'Yeni', cards_with_manager: false })}]`);
+    await waitFor(async () =>
+      (await t.api<Bot[]>('GET', '/api/bots')).body.find(
+        (b) => b.name === 'Yeni' && b.cardsWithManager === false,
+      ),
+    );
     await t.send(home.id, `[araç:bot_update ${JSON.stringify({ bot: 'Yeni', manager: 'Kimse' })}]`);
-    expect(await said(home.id, 'Kimse')).toContain('müdür bot yok');
+    expect(await said(home.id, 'Kimse')).toContain('yönetici bot yok');
   });
 });
 
@@ -453,6 +459,29 @@ describe('a team bot’s card shown with its manager', () => {
     expect(await blind.answerPlaces([{ id: card.id, threadId: routine.id, turnId: null }])).toEqual(
       new Map(),
     );
+    await t.api('POST', `/api/approvals/${card.id}`, { decision: 'deny' });
+    await t.services.turns.idle();
+  });
+
+  it('a team bot that keeps its cards has its routine’s card wait with it, its manager still named', async () => {
+    const manager = await t.bot({ name: 'Paşa', isManager: true });
+    const worker = await t.bot({ name: 'Teklif', managerId: manager.id, cardsWithManager: false });
+    expect(worker.cardsWithManager).toBe(false);
+    const told = notices();
+    const routine = await t.services.threads.routineThread(worker.id, 'Teklif takibi', null, OWNER_ID);
+    await t.send(routine.id, ask);
+    const card = await pending();
+    expect(card.answerIn).toBeUndefined();
+    expect((await summary(worker.id)).waiting?.threadId).toBe(routine.id);
+    expect((await summary(manager.id)).waiting).toBeNull();
+    // Under its own name; the manager is still named for a person who muted the bot.
+    expect(told.at(-1)).toMatchObject({ botId: worker.id, threadId: routine.id, via: manager.id });
+
+    // Turned back on, the same card waits with the manager.
+    await t.api('PATCH', `/api/bots/${worker.id}`, { cardsWithManager: true });
+    const boss = await main(manager.id);
+    expect((await summary(manager.id)).waiting?.threadId).toBe(boss.id);
+    expect((await summary(worker.id)).waiting).toBeNull();
     await t.api('POST', `/api/approvals/${card.id}`, { decision: 'deny' });
     await t.services.turns.idle();
   });

@@ -120,6 +120,8 @@ const Form = z
     isManager: z.boolean(),
     /** The manager bot it reports to, or NO_MANAGER. */
     managerId: z.string(),
+    /** While it reports to a manager: its cards wait with the manager, or in its own chat. */
+    cardsWithManager: z.boolean(),
     memory: z.boolean(),
     /** The voice its replies are read in; '' for the person's own or the server's. */
     voice: z.string(),
@@ -180,6 +182,7 @@ function initial(bot?: Bot, start: BotEngine = { engine: 'claude', model: '' }):
     permissionMode: bot ? shownMode(bot.permissionMode) : 'auto',
     isManager: bot?.isManager ?? false,
     managerId: bot?.managerId ?? NO_MANAGER,
+    cardsWithManager: bot?.cardsWithManager ?? true,
     memory: bot?.memory ?? true,
     voice: bot?.voice ?? '',
     effort: bot?.effort ?? '',
@@ -305,6 +308,8 @@ function BotForm({
     allBots?.some((b) => b.managerId !== undefined) === true
       ? allBots.filter((b) => b.isManager && b.id !== bot?.id)
       : [];
+  // Where its cards wait: a server that keeps no such choice always puts them with the manager.
+  const cardsPlaceKnown = allBots?.some((b) => b.cardsWithManager !== undefined) === true;
   const session = useSession().data;
   const me = session?.user?.id;
   // Commands outside the sandbox: only where the server runs on this computer, for its owner.
@@ -366,6 +371,10 @@ function BotForm({
           (f.managerId === NO_MANAGER ? null : f.managerId) !== (bot?.managerId ?? null) && {
             managerId: f.managerId === NO_MANAGER ? null : f.managerId,
           }),
+        // Only a change goes, for the same reason.
+        ...(f.cardsWithManager !== (bot?.cardsWithManager ?? true) && {
+          cardsWithManager: f.cardsWithManager,
+        }),
         memory: f.memory,
         // An older server does not know the field; it goes only when there is something to say.
         ...((f.voice || bot?.voice) && { voice: f.voice }),
@@ -716,6 +725,21 @@ function BotForm({
                       ))}
                     </SelectContent>
                   </Select>
+                  {cardsPlaceKnown && v.managerId !== NO_MANAGER && (
+                    <label className="flex items-center justify-between gap-4 pt-1">
+                      <span>
+                        <span className="block text-sm font-medium">{t('bot.cardsWithManager')}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {t(v.cardsWithManager ? 'bot.cardsWithManagerOn' : 'bot.cardsWithManagerOff')}
+                        </span>
+                      </span>
+                      <Switch
+                        checked={v.cardsWithManager}
+                        onCheckedChange={(c) => form.setValue('cardsWithManager', c, { shouldDirty: true })}
+                        disabled={readOnly}
+                      />
+                    </label>
+                  )}
                 </div>
               )}
               <label className="flex items-center justify-between gap-4 rounded-2xl bg-secondary/60 px-4 py-3">
