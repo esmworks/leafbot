@@ -24,6 +24,8 @@ export type EngineKind = z.infer<typeof EngineKind>;
 /** The coding agents a bot may run on, by their command-line tools' protocol mode. */
 export const ACP_AGENTS = [
   { id: 'gemini', name: 'Gemini CLI' },
+  // Gemini on a Google account's plan, through Google's Antigravity CLI.
+  { id: 'antigravity', name: 'Antigravity' },
   { id: 'codex', name: 'Codex' },
   { id: 'opencode', name: 'OpenCode' },
   { id: 'kimi', name: 'Kimi Code' },
@@ -78,8 +80,13 @@ export const AcpAgentTool = z.object({
   own: z.boolean().optional(),
   /** The app can sign out of it with the tool's own command. */
   signOut: z.boolean().optional(),
-  /** A sign-in in the browser under way: its page, and the code to enter there when it takes one. */
-  signingIn: z.object({ url: z.string(), code: z.string().optional() }).optional(),
+  /**
+   * A sign-in in the browser under way: its page, and the code to enter there when it takes one;
+   * `paste` when the page ends with a code the person pastes back here.
+   */
+  signingIn: z
+    .object({ url: z.string(), code: z.string().optional(), paste: z.boolean().optional() })
+    .optional(),
   /** Why the last sign-in in the browser did not go through. */
   signInError: z.string().optional(),
   /** Its models the person keeps out of the model menu. */
@@ -111,8 +118,14 @@ export const AcpAgentSignIn = z.object({
   command: z.string(),
   url: z.string().optional(),
   code: z.string().optional(),
+  /** The page ends with a code the person pastes back (`AcpAgentSignInCode`). */
+  paste: z.boolean().optional(),
 });
 export type AcpAgentSignIn = z.infer<typeof AcpAgentSignIn>;
+
+/** What the person pasted from the page a sign-in ended on: its code, or the page's address. */
+export const AcpAgentSignInCode = z.object({ code: z.string().min(1).max(16_384) });
+export type AcpAgentSignInCode = z.infer<typeof AcpAgentSignInCode>;
 
 /** One model a coding agent offers, as it names it; `group` is the heading it lists it under. */
 export const AcpAgentModel = z.object({

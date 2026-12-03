@@ -241,7 +241,7 @@ export class Services {
       ...this.keys.builtIn(),
       ...this.subscriptions.providers(),
     ]);
-    this.agentTools = new AgentToolService(ctx);
+    this.agentTools = new AgentToolService(ctx, { translate: () => this.settings.translator() });
     this.codexAccounts = new CodexAccountService(ctx, this.accounts, {
       run: () => this.agentTools.codexRun(),
       version: '0.16.1',

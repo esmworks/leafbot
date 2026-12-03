@@ -41,6 +41,7 @@ import { z } from 'zod';
 import { translator, type T } from '../i18n';
 import type { AddedCommand } from '../services/acp-agents';
 import { AGENT_TOOLS, knownDirs, ownBinDirs, which, withDirs } from './agent-tools';
+import { antigravityArgs, antigravityEnv } from './antigravity';
 import type { AgentJail, AgentJailOptions } from './agent-jail';
 import { codexAgent, OUTDATED } from './codex-app';
 import { PI_EXTENSION_PATH, piAgent, writePiExtension } from './pi-rpc-app';
@@ -74,6 +75,8 @@ import {
 /** How each agent's tool is started in its protocol mode. */
 export const ACP_COMMANDS: Record<AcpAgentId, { command: string; args: string[] }> = {
   gemini: { command: 'gemini', args: ['--acp'] },
+  // Started with the folder it keeps its sign-in in (`antigravityArgs`), added at the start.
+  antigravity: { command: 'agy', args: ['acp'] },
   // Codex's own app server, spoken to through `codexAgent`: no bridge program is needed.
   codex: { command: 'codex', args: ['app-server'] },
   opencode: { command: 'opencode', args: ['acp'] },
@@ -186,6 +189,8 @@ export interface AcpEngineOptions {
   modelsTimeoutMs?: number;
   /** Where pi keeps the sessions of the turns it runs; a folder of the system's temporary ones otherwise. */
   piSessionDir?: string;
+  /** Where Antigravity keeps its sign-in and history (`antigravityHome`). */
+  antigravityHome?: string;
   version: string;
 }
 
@@ -240,6 +245,8 @@ export function agentEnv(env: NodeJS.ProcessEnv, agent?: string): NodeJS.Process
     delete out.OPENAI_API_KEY;
     delete out.OPENAI_BASE_URL;
   }
+  // Antigravity is the way to a Google account's plan, in the same way.
+  if (agent === 'antigravity') return antigravityEnv(out);
   return out;
 }
 
@@ -641,6 +648,11 @@ export class AcpEngine implements Engine {
       const dir = this.opts.piSessionDir ?? join(tmpdir(), 'leafbot-pi', 'sessions');
       await mkdir(dir, { recursive: true });
       command = { ...command, args: [...command.args, '--session-dir', dir] };
+    }
+    if (!added && agent.id === 'antigravity') {
+      const home = this.opts.antigravityHome ?? join(tmpdir(), 'leafbot-antigravity');
+      await mkdir(home, { recursive: true, mode: 0o700 });
+      command = { ...command, args: [...command.args, ...antigravityArgs(home)] };
     }
     return startProcess(
       command,

@@ -62,6 +62,7 @@ import { atLeast, managesServer } from './services/access';
 import { enforceRule, ruleFor } from './access-rules';
 import { setContentKey } from './db/sealed';
 import { AcpEngine, refusingEngine, type AcpEngineOptions } from './engine/acp';
+import { antigravityHome } from './engine/antigravity';
 import { agentJail, CODEX_HOSTS } from './engine/agent-jail';
 import { ClaudeEngine, engineEnv, FALLBACK_MODELS } from './engine/claude';
 import { FakeEngine } from './engine/fake';
@@ -389,6 +390,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
         added: (id) => services.acpAgents.resolve(id),
         // pi's sessions for bots stay apart from the person's own pi history.
         piSessionDir: join(config.dataDir, 'pi-sessions'),
+        antigravityHome: antigravityHome(config.dataDir),
         botEnv: codexEnv,
         ...(opts.acpStart && { start: opts.acpStart }),
       })

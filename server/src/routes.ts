@@ -131,6 +131,7 @@ import {
   type AcpAgentModels,
   type AcpAgentState,
   type AcpAgentSignIn,
+  AcpAgentSignInCode,
   type AcpAgentTool,
   type AcpAgentToolEntry,
   type AcpCatalog,
@@ -2325,6 +2326,14 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
     const local = !tunnelIdentity(req.raw.socket) && isLocalRequest(req.headers, req.ip, d.config);
     return s.agentTools.signIn(id, { local });
+  });
+  // Hands a sign-in that ends with a code on Google's page (Antigravity) what the person pasted.
+  app.post('/api/acp-agents/:id/sign-in/code', async (req) => {
+    const { id } = AgentParams.parse(req.params);
+    toolOn(id);
+    if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
+    s.agentTools.submitSignInCode(id, AcpAgentSignInCode.parse(req.body).code);
+    return { ok: true };
   });
   app.delete('/api/acp-agents/:id/sign-in', async (req) => {
     const { id } = AgentParams.parse(req.params);

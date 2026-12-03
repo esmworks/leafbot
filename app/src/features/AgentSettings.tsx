@@ -4,6 +4,7 @@ import { ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
@@ -197,6 +198,17 @@ function Connection({ entry: e, onTerminal }: { entry: AcpAgentToolEntry; onTerm
     onSuccess: () => refresh(e.id, true),
     onError: (err) => toast.error((err as Error).message),
   });
+  // A sign-in whose page ends with a code: the person pastes it here.
+  const [code, setCode] = useState('');
+  const submit = useMutation({
+    mutationFn: () => api.submitSignInCodeAcpAgentTool(e.id, code),
+    onSuccess: () => {
+      setCode('');
+      toast(t('agentSettings.codeSent'));
+      refresh(e.id);
+    },
+    onError: (err) => toast.error((err as Error).message),
+  });
 
   const waiting = tool.signingIn;
   const label = waiting
@@ -212,7 +224,13 @@ function Connection({ entry: e, onTerminal }: { entry: AcpAgentToolEntry; onTerm
     <Card title={t('providers.signInSection')}>
       <Row
         label={label}
-        hint={waiting?.code ? t('agentSettings.enterCode', { code: waiting.code }) : undefined}
+        hint={
+          waiting?.code
+            ? t('agentSettings.enterCode', { code: waiting.code })
+            : waiting?.paste
+              ? t('agentSettings.pasteHint')
+              : undefined
+        }
       >
         {waiting ? (
           <div className="flex gap-2">
@@ -253,6 +271,29 @@ function Connection({ entry: e, onTerminal }: { entry: AcpAgentToolEntry; onTerm
           )
         )}
       </Row>
+      {waiting?.paste && (
+        <form
+          className="flex gap-2 px-4 py-3"
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            if (code.trim()) submit.mutate();
+          }}
+        >
+          <Input
+            value={code}
+            onChange={(ev) => setCode(ev.target.value)}
+            placeholder={t('agentSettings.pasteCode')}
+            aria-label={t('agentSettings.pasteCode')}
+            autoComplete="off"
+            spellCheck={false}
+            className="h-8 rounded-xl text-xs"
+          />
+          <Button type="submit" size="sm" className="rounded-xl" disabled={!code.trim() || submit.isPending}>
+            {submit.isPending && <Loader2 className="animate-spin" />}
+            {t('agentSettings.sendCode')}
+          </Button>
+        </form>
+      )}
       {tool.signInError && <p className="px-4 py-3 text-xs text-destructive">{tool.signInError}</p>}
     </Card>
   );

@@ -703,6 +703,9 @@ export function endpoints(send: Transport, base = '') {
     /** Ends a sign-in that is still waiting for the person. */
     cancelSignInAcpAgentTool: (id: string) =>
       http.del<{ ok: true }>(`/api/acp-agents/${encodeURIComponent(id)}/sign-in`),
+    /** Hands a sign-in that ends with a code on its page what the person pasted from there. */
+    submitSignInCodeAcpAgentTool: (id: string, code: string) =>
+      http.post<{ ok: true }>(`/api/acp-agents/${encodeURIComponent(id)}/sign-in/code`, { code }),
     /** Every coding agent the app knows, installed or not, with its program on this computer. */
     agentTools: () => http.get<AcpAgentToolEntry[]>('/api/agent-tools'),
     /** Installs the agent's program into the app's own folder; it runs in the background. */
