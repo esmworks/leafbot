@@ -67,6 +67,12 @@ impl Api {
         self.call(self.http.post(self.url(&format!("/api/chats/{chat}/messages"))).json(&body)).await
     }
 
+    /// Opens a new chat with `bot`; without a title the server names it.
+    pub async fn new_chat(&self, bot: &str, title: Option<&str>) -> anyhow::Result<protocol::Chat> {
+        let body = protocol::EditChat { title: title.map(str::to_owned) };
+        self.call(self.http.post(self.url(&format!("/api/bots/{bot}/chats"))).json(&body)).await
+    }
+
     pub async fn skills(&self, bot: &str) -> anyhow::Result<Vec<protocol::Skill>> {
         self.call(self.http.get(self.url(&format!("/api/bots/{bot}/skills")))).await
     }
