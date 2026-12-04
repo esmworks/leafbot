@@ -77,12 +77,13 @@ impl Host {
             notes.push("Erişim anahtarı bulunamadı: OPENRUSTBOT_ACCESS_KEY ya da OPENRUSTBOT_DATA_DIR verin.".into());
         }
         let endpoint = Endpoint { base: base.trim_end_matches('/').to_owned(), key: key.unwrap_or_default() };
-        opencode_i18n::set_locale(arg("--locale").as_deref().unwrap_or("tr"));
+        let locale = arg("--locale").unwrap_or_else(|| "tr".into());
+        opencode_i18n::set_locale(&locale);
         Host {
             knobs: Knobs::default(),
             clock: 0.0,
             now_ms: now_ms(),
-            api: Api::new(endpoint.clone()),
+            api: Api::new(endpoint.clone()).with_language(&locale),
             endpoint,
             runtime: None,
             inbox: Arc::default(),

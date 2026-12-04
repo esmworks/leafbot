@@ -1,0 +1,46 @@
+//! Error texts come in the language the request asks for.
+
+mod common;
+
+use common::*;
+
+fn message(body: &str) -> (String, String) {
+    let e: protocol::ApiError = serde_json::from_str(body).unwrap_or_else(|_| panic!("{body}"));
+    (serde_json::to_value(e.code).unwrap().as_str().unwrap().to_owned(), e.message)
+}
+
+#[tokio::test]
+async fn errors_come_in_the_language_asked_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let tr = ("Accept-Language", "tr-TR,tr;q=0.9,en;q=0.8");
+
+    let (status, body) = s.http("PATCH", "/api/chats/nope", Some(r#"{"title":"x"}"#), &[tr]).await;
+    assert_eq!((status, message(&body)), (404, ("not_found".into(), "Böyle bir sohbet yok.".into())));
+    let (_, body) = s.http("PATCH", "/api/chats/nope", Some(r#"{"title":"x"}"#), &[]).await;
+    assert_eq!(message(&body).1, "No such chat.", "English when none is asked for");
+
+    // Refused before the handler: no key, a host this server does not answer to.
+    let (status, body) = s.http("GET", "/api/state", None, &[tr, ("Authorization", "")]).await;
+    assert_eq!((status, message(&body).1), (401, "Geçerli bir erişim anahtarı gerekli.".into()));
+    let (status, body) = s.http("GET", "/api/health", None, &[tr, ("Host", "evil.example.com")]).await;
+    assert_eq!((status, message(&body).1), (403, "Bilinmeyen sunucu adı.".into()));
+
+    // A text with a value, and one with no catalog entry, which is sent as it is.
+    let (status, body) = s.http("POST", "/api/bots", Some(r#"{"name":""}"#), &[tr]).await;
+    assert_eq!((status, message(&body).1), (400, "Bot adı 1 ile 80 karakter arasında olmalı.".into()));
+    let (status, body) = s.http("POST", "/api/bots", Some("{"), &[("Accept-Language", "tr")]).await;
+    assert_eq!(status, 400);
+    assert!(!message(&body).1.is_empty());
+
+    // Refusals from the notes and routines, which agents also get (in English).
+    let long = format!(r#"{{"text":"{}"}}"#, "x".repeat(2001));
+    let (status, body) = s.http("POST", "/api/notes", Some(&long), &[tr]).await;
+    assert_eq!((status, message(&body).1), (400, "Bir not en çok 2000 karakter olabilir.".into()));
+    let (_, state) = s.http("GET", "/api/state", None, &[]).await;
+    let state: protocol::ServerState = serde_json::from_str(&state).unwrap();
+    let routine = r#"{"name":"Sabah","prompt":"Özet","schedule":{"type":"daily","time":"9:00"},"timezone":"Europe/Istanbul"}"#;
+    let (status, body) = s.http("POST", &format!("/api/bots/{}/routines", state.bots[0].id), Some(routine), &[tr]).await;
+    assert_eq!((status, message(&body).1), (400, "9:00 bir saat değil; SS:DD biçiminde yazın.".into()));
+    s.shutdown().await;
+}

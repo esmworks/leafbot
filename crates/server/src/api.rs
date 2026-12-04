@@ -14,6 +14,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use i18n::{Key, Locale, Text};
 use protocol::{ApiError, ClientMsg, CreateBot, EditChat, EditGroup, ErrorCode, Person, SendMessage, ServerMsg, UpdateBot};
 use crate::access::Caller;
 use crate::hub::Use;
@@ -59,21 +60,46 @@ pub fn router(app: AppState) -> Router {
         .route(crate::mcp::PATH, post(crate::mcp::handle))
         .merge(api)
         .layer(middleware::from_fn_with_state(app.clone(), check_host))
+        .layer(middleware::from_fn(localize))
         .with_state(app)
 }
 
-pub struct Failure(pub(crate) StatusCode, pub(crate) ErrorCode, pub(crate) String);
+pub struct Failure(pub(crate) StatusCode, pub(crate) ErrorCode, pub(crate) Text);
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
-        (self.0, Json(ApiError { code: self.1, message: self.2 })).into_response()
+        let mut response = (self.0, Json(ApiError { code: self.1, message: self.2.render(Locale::En) })).into_response();
+        // `localize` puts it in the language the request asked for.
+        response.extensions_mut().insert(Localizable(self.1, self.2));
+        response
     }
+}
+
+#[derive(Clone)]
+struct Localizable(ErrorCode, Text);
+
+/// Sends an error's text in the language the request asks for (`Accept-Language`); English otherwise.
+async fn localize(req: Request, next: Next) -> Response {
+    let locale = req.headers().get(header::ACCEPT_LANGUAGE).and_then(|h| h.to_str().ok()).map(Locale::from_accept_language).unwrap_or_default();
+    let mut response = next.run(req).await;
+    if locale == Locale::En {
+        return response;
+    }
+    let Some(Localizable(code, text)) = response.extensions_mut().remove::<Localizable>() else { return response };
+    let status = response.status();
+    let mut localized = (status, Json(ApiError { code, message: text.render(locale) })).into_response();
+    for (name, value) in response.headers() {
+        if name != header::CONTENT_LENGTH {
+            localized.headers_mut().entry(name).or_insert(value.clone());
+        }
+    }
+    localized
 }
 
 impl From<anyhow::Error> for Failure {
     fn from(e: anyhow::Error) -> Self {
         tracing::error!("request failed: {e:#}");
-        Failure(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::Internal, "Something went wrong on the server.".into())
+        Failure(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::Internal, Key::Internal.into())
     }
 }
 
@@ -87,24 +113,25 @@ impl From<crate::notes::Error> for Failure {
 }
 
 fn not_found() -> Failure {
-    Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such chat.".into())
+    Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchChat.into())
 }
 
-fn bad(message: impl Into<String>) -> Failure {
+fn bad(message: impl Into<Text>) -> Failure {
     Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, message.into())
 }
 
 type Body<T> = Result<Json<T>, axum::extract::rejection::JsonRejection>;
 
 fn body<T>(b: Body<T>) -> Result<T, Failure> {
-    b.map(|Json(v)| v).map_err(|e| bad(e.body_text()))
+    // The JSON reader's own words, which have no catalog entry.
+    b.map(|Json(v)| v).map_err(|e| bad(Text::Raw(e.body_text())))
 }
 
 /// Trims a name and checks its length; names show in the sidebar.
-fn name(value: &str, what: &str, max: usize) -> Result<String, Failure> {
+fn name(value: &str, what: Key, max: usize) -> Result<String, Failure> {
     let v = value.trim();
     if v.is_empty() || v.chars().count() > max {
-        return Err(bad(format!("{what} needs 1 to {max} characters.")));
+        return Err(bad(Text::with(what, [("max", max.to_string())])));
     }
     Ok(v.to_owned())
 }
@@ -113,13 +140,13 @@ fn name(value: &str, what: &str, max: usize) -> Result<String, Failure> {
 fn check_bot_fields(avatar: &Option<String>, instructions: &Option<String>, model: &Option<String>) -> Result<(), Failure> {
     let long = |v: &Option<String>, max: usize| v.as_ref().is_some_and(|s| s.chars().count() > max);
     if long(avatar, 16) {
-        return Err(bad("The avatar is at most 16 characters."));
+        return Err(bad(Key::AvatarLength));
     }
     if long(instructions, 20_000) {
-        return Err(bad("Instructions are at most 20000 characters."));
+        return Err(bad(Key::InstructionsLength));
     }
     if long(model, 100) || model.as_ref().is_some_and(|m| m.chars().any(char::is_whitespace)) {
-        return Err(bad("The model is one name of at most 100 characters."));
+        return Err(bad(Key::ModelName));
     }
     Ok(())
 }
@@ -127,7 +154,15 @@ fn check_bot_fields(avatar: &Option<String>, instructions: &Option<String>, mode
 /// A Pi bot's model names its provider: `openrouter/moonshotai/kimi-k2`.
 fn check_pi_model(engine: &str, model: &Option<String>) -> Result<(), Failure> {
     match model.as_deref().map(str::trim) {
-        Some(m) if engine == "pi" && !m.is_empty() => engine::pi::model_problem(m).map_or(Ok(()), |why| Err(bad(why))),
+        Some(m) if engine == "pi" && !m.is_empty() && engine::pi::split_model(m).is_none() => {
+            let providers = ("providers", engine::pi::PROVIDERS.iter().map(|(p, _)| *p).collect::<Vec<_>>().join(", "));
+            Err(bad(match m.split_once('/') {
+                Some((provider, id)) if !provider.is_empty() && !id.is_empty() => {
+                    Text::with(Key::PiNoProvider, [("provider", provider.to_owned()), providers])
+                }
+                _ => Text::with(Key::PiModelShape, [providers]),
+            }))
+        }
         _ => Ok(()),
     }
 }
@@ -137,8 +172,8 @@ async fn usable_bot(app: &App, me: &Person, bot: &str, need: Use) -> Result<prot
     let found = app.hub.bot(bot).await?;
     match (found, app.hub.use_of(&me.id, bot)) {
         (Some((_, b)), Some(u)) if u >= need => Ok(b),
-        (Some(_), Some(_)) => Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "The bot is shared with you to talk with, not to change.".into())),
-        _ => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such bot.".into())),
+        (Some(_), Some(_)) => Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::SharedToTalk.into())),
+        _ => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchBot.into())),
     }
 }
 
@@ -146,7 +181,7 @@ async fn usable_bot(app: &App, me: &Person, bot: &str, need: Use) -> Result<prot
 async fn writable_chat(app: &App, me: &Person, chat: &str) -> Result<crate::hub::ChatRow, Failure> {
     let chat = visible_chat(app, me, chat).await?;
     if app.hub.use_of(&me.id, &chat.bot.id).is_none() {
-        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "This bot is no longer shared with you.".into()));
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::NoLongerShared.into()));
     }
     Ok(chat)
 }
@@ -154,7 +189,7 @@ async fn writable_chat(app: &App, me: &Person, chat: &str) -> Result<crate::hub:
 async fn own_bot(app: &App, me: &Person, bot: &str) -> Result<protocol::Bot, Failure> {
     match app.hub.bot(bot).await? {
         Some((owner, b)) if owner == me.id => Ok(b),
-        _ => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such bot.".into())),
+        _ => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchBot.into())),
     }
 }
 
@@ -163,13 +198,13 @@ fn own_group(app: &App, me: &Person, group: &Option<String>) -> Result<(), Failu
     match group.as_deref() {
         None | Some("") => Ok(()),
         Some(id) if app.hub.group_owner(id).as_deref() == Some(me.id.as_str()) => Ok(()),
-        Some(_) => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such group.".into())),
+        Some(_) => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchGroup.into())),
     }
 }
 
 async fn create_bot(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<CreateBot>) -> Result<Json<protocol::Created>, Failure> {
     let mut new = body(b)?;
-    new.name = name(&new.name, "A bot's name", 80)?;
+    new.name = name(&new.name, Key::BotNameLength, 80)?;
     check_bot_fields(&new.avatar, &new.instructions, &new.model)?;
     own_group(&app, &me, &new.group)?;
     let none_if_empty = |v: &mut Option<String>| {
@@ -187,7 +222,7 @@ async fn create_bot(State(app): State<AppState>, axum::Extension(me): axum::Exte
     let engine = match new.engine.as_deref() {
         None | Some("") => default_engine,
         Some(e @ ("claude" | "pi" | "script")) => e,
-        Some(other) => return Err(bad(format!("Unknown engine {other}."))),
+        Some(other) => return Err(bad(Text::with(Key::UnknownEngine, [("engine", other.to_owned())]))),
     };
     check_pi_model(engine, &new.model)?;
     Ok(Json(app.hub.create_bot(&me.id, &new, engine).await?))
@@ -203,11 +238,11 @@ async fn update_bot(
     let current = usable_bot(&app, &me, &bot, Use::Edit).await?;
     // The group is the owner's sidebar; archiving and the manager's reach change the bot for everyone.
     if current.owner.as_deref() != Some(me.id.as_str()) && (change.group.is_some() || change.archived.is_some() || change.manager.is_some()) {
-        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "Only the bot's owner groups, archives or makes it a manager.".into()));
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
     }
     check_pi_model(current.engine.as_deref().unwrap_or(""), &change.model)?;
     if let Some(n) = &change.name {
-        change.name = Some(name(n, "A bot's name", 80)?);
+        change.name = Some(name(n, Key::BotNameLength, 80)?);
     }
     check_bot_fields(&change.avatar, &change.instructions, &change.model)?;
     own_group(&app, &me, &change.group)?;
@@ -232,10 +267,10 @@ async fn create_chat(
     let edit = body(b)?;
     let bot = usable_bot(&app, &me, &bot, Use::Talk).await?;
     if bot.archived == Some(true) {
-        return Err(bad("The bot is archived."));
+        return Err(bad(Key::BotArchived));
     }
     let title = match &edit.title {
-        Some(t) => name(t, "A chat's title", 120)?,
+        Some(t) => name(t, Key::ChatTitleLength, 120)?,
         None => bot.name.clone(),
     };
     Ok(Json(app.hub.create_chat(&me.id, &bot.id, &title).await?))
@@ -249,13 +284,13 @@ async fn rename_chat(
 ) -> Result<Json<protocol::Chat>, Failure> {
     let edit = body(b)?;
     let chat = visible_chat(&app, &me, &chat).await?;
-    let title = name(edit.title.as_deref().unwrap_or(""), "A chat's title", 120)?;
+    let title = name(edit.title.as_deref().unwrap_or(""), Key::ChatTitleLength, 120)?;
     Ok(Json(app.hub.rename_chat(&chat.id, &title).await?))
 }
 
 async fn create_group(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<EditGroup>) -> Result<Json<protocol::Group>, Failure> {
     let edit = body(b)?;
-    let n = name(edit.name.as_deref().unwrap_or(""), "A group's name", 60)?;
+    let n = name(edit.name.as_deref().unwrap_or(""), Key::GroupNameLength, 60)?;
     Ok(Json(app.hub.create_group(&me.id, &n, edit.position).await?))
 }
 
@@ -268,7 +303,7 @@ async fn update_group(
     let mut edit = body(b)?;
     own_group(&app, &me, &Some(group.clone()))?;
     if let Some(n) = &edit.name {
-        edit.name = Some(name(n, "A group's name", 60)?);
+        edit.name = Some(name(n, Key::GroupNameLength, 60)?);
     }
     Ok(Json(app.hub.update_group(&group, &edit).await?))
 }
@@ -288,13 +323,13 @@ async fn check_host(State(app): State<AppState>, req: Request, next: Next) -> Re
     let headers = req.headers();
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
     if !allowed(host) {
-        return Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "Unknown host.".into()).into_response();
+        return Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::UnknownHost.into()).into_response();
     }
     if let Some(origin) = headers.get(header::ORIGIN) {
         let origin = origin.to_str().unwrap_or("null");
         let host_part = origin.strip_prefix("http://").or_else(|| origin.strip_prefix("https://"));
         if !host_part.is_some_and(allowed) {
-            return Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "Requests from web pages are not accepted.".into())
+            return Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::FromWebPage.into())
                 .into_response();
         }
     }
@@ -318,7 +353,7 @@ fn host_name(host: &str) -> &str {
 /// Finds who the bearer key belongs to, the owner's access key or a device's session, and passes the person on to
 /// the handler. The person is read each time, so a changed name or role shows at once.
 async fn authenticate(State(app): State<AppState>, mut req: Request, next: Next) -> Response {
-    let refused = || Failure(StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized, "A valid access key is needed.".into()).into_response();
+    let refused = || Failure(StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized, Key::KeyNeeded.into()).into_response();
     let Some(given) = bearer(req.headers()) else { return refused() };
     let caller = if same(given.as_bytes(), app.access_key.as_bytes()) {
         crate::access::owner(&app).await
@@ -376,14 +411,14 @@ async fn send_message(
     Path(chat): Path<String>,
     body: Result<Json<SendMessage>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<protocol::Sent>, Failure> {
-    let Json(body) = body.map_err(|e| Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, e.body_text()))?;
+    let Json(body) = body.map_err(|e| Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, Text::Raw(e.body_text())))?;
     let text = body.text.trim();
     if text.is_empty() || body.client_nonce.is_empty() || body.client_nonce.len() > 100 {
-        return Err(Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, "Text and clientNonce are needed.".into()));
+        return Err(Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, Key::TextNeeded.into()));
     }
     let chat = writable_chat(&app, &me, &chat).await?;
     if chat.archived {
-        return Err(bad("The bot is archived."));
+        return Err(bad(Key::BotArchived));
     }
     let sent = app.hub.add_person_message(&chat.id, &me, &body.client_nonce, text).await?;
     if sent.created {
@@ -405,7 +440,7 @@ async fn continue_turn(
 ) -> Result<StatusCode, Failure> {
     let chat = writable_chat(&app, &me, &chat).await?;
     if app.hub.chats(&me.id).await?.iter().any(|c| c.id == chat.id && c.running_turn.is_some()) {
-        return Err(Failure(StatusCode::CONFLICT, ErrorCode::Busy, "A turn is already running.".into()));
+        return Err(Failure(StatusCode::CONFLICT, ErrorCode::Busy, Key::TurnRunning.into()));
     }
     app.runners.send(&chat, Command::Continue).await;
     Ok(StatusCode::NO_CONTENT)
@@ -511,7 +546,7 @@ fn known_provider(id: &str) -> Result<&'static str, Failure> {
         .iter()
         .find(|(p, _)| *p == id)
         .map(|(_, name)| *name)
-        .ok_or_else(|| Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such provider.".into()))
+        .ok_or_else(|| Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchProvider.into()))
 }
 
 async fn set_provider(
@@ -524,22 +559,22 @@ async fn set_provider(
     let given = body(b)?;
     let key = given.key.as_deref().map(str::trim).unwrap_or("");
     if key.chars().count() > 1000 || key.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(bad("The key is one word of at most 1000 characters."));
+        return Err(bad(Key::ProviderKeyShape));
     }
     let custom = provider == "custom";
     if key.is_empty() && !custom {
-        return Err(bad("The key is needed."));
+        return Err(bad(Key::ProviderKeyNeeded));
     }
     let base_url = given.base_url.as_deref().map(str::trim).filter(|u| !u.is_empty());
     match (custom, base_url) {
-        (true, None) => return Err(bad("Your own endpoint needs its address.")),
+        (true, None) => return Err(bad(Key::EndpointNeedsAddress)),
         (true, Some(u)) => {
             let fine = (u.starts_with("http://") || u.starts_with("https://")) && u.len() <= 500 && !u.chars().any(|c| c.is_whitespace() || c.is_control());
             if !fine {
-                return Err(bad("The address is an http or https URL of at most 500 characters."));
+                return Err(bad(Key::EndpointAddress));
             }
         }
-        (false, Some(_)) => return Err(bad(format!("{name} uses its own address; only your own endpoint takes one."))),
+        (false, Some(_)) => return Err(bad(Text::with(Key::ProviderHasAddress, [("provider", name.to_string())]))),
         (false, None) => {}
     }
     let sealed = app.secrets.seal(key, &crate::secrets::provider_bound(&me.id, &provider));
@@ -620,7 +655,7 @@ async fn add_note(app: &App, me: &Person, scope: crate::notes::Scope<'_>, new: p
 async fn own_note(app: &App, me: &Person, id: &str) -> Result<protocol::Note, Failure> {
     match crate::notes::get(&app.hub.read, id).await? {
         Some((owner, note)) if owner == me.id => Ok(note),
-        _ => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such note.".into())),
+        _ => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchNote.into())),
     }
 }
 
@@ -652,7 +687,7 @@ async fn forget_note(State(app): State<AppState>, axum::Extension(me): axum::Ext
 async fn own_routine(app: &App, me: &Person, id: &str) -> Result<protocol::Routine, Failure> {
     match crate::routines::get(app, id).await? {
         Some((owner, r)) if owner == me.id => Ok(r),
-        _ => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such routine.".into())),
+        _ => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchRoutine.into())),
     }
 }
 
@@ -724,13 +759,13 @@ async fn set_bot_shares(
     let mut shares: Vec<(String, protocol::ShareLevel)> = vec![];
     for share in given.shares {
         if share.level == protocol::ShareLevel::Unknown {
-            return Err(bad("A bot is shared to talk with or to edit."));
+            return Err(bad(Key::ShareKind));
         }
         let person = match share.person {
             None => "*".to_owned(),
-            Some(p) if p == me.id => return Err(bad("The bot is yours already.")),
+            Some(p) if p == me.id => return Err(bad(Key::BotYours)),
             Some(p) if people.iter().any(|x| x.id == p) => p,
-            Some(_) => return Err(bad("There is no such person on this server.")),
+            Some(_) => return Err(bad(Key::NoSuchPersonHere)),
         };
         match shares.iter_mut().find(|(p, _)| *p == person) {
             Some(s) => s.1 = s.1.max_level(share.level),
@@ -767,7 +802,7 @@ async fn end_session(State(app): State<AppState>, axum::Extension(caller): axum:
 
 async fn link_status(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>) -> Result<Json<protocol::LinkStatus>, Failure> {
     if caller.role != protocol::account::Role::Owner {
-        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "Only the owner sees the server's link.".into()));
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyLinkView.into()));
     }
     Ok(Json(crate::access::status(&app).await))
 }

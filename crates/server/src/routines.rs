@@ -6,6 +6,7 @@
 //! recorded as skipped and the schedule goes on from now.
 
 use crate::App;
+use i18n::{Key, Text};
 use crate::hub::write_event;
 use crate::notes::Error;
 use crate::schedule;
@@ -61,7 +62,7 @@ pub async fn get(app: &App, id: &str) -> anyhow::Result<Option<(String, Routine)
 fn checked_name(name: &str) -> Result<String, Error> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > NAME_MAX {
-        return Err(Error::Refused(format!("A routine's name is 1 to {NAME_MAX} characters.")));
+        return Err(Error::Refused(Text::with(Key::RoutineNameLength, [("max", NAME_MAX.to_string())])));
     }
     Ok(name.into())
 }
@@ -69,7 +70,7 @@ fn checked_name(name: &str) -> Result<String, Error> {
 fn checked_prompt(prompt: &str) -> Result<String, Error> {
     let prompt = prompt.trim();
     if prompt.is_empty() || prompt.chars().count() > PROMPT_MAX {
-        return Err(Error::Refused(format!("A routine's prompt is 1 to {PROMPT_MAX} characters.")));
+        return Err(Error::Refused(Text::with(Key::RoutinePromptLength, [("max", PROMPT_MAX.to_string())])));
     }
     Ok(prompt.into())
 }
@@ -85,7 +86,7 @@ fn plan(s: &Schedule, timezone: &str, last: Option<i64>) -> Result<Option<i64>, 
 pub async fn create(app: &App, owner: &str, bot: &protocol::Bot, new: &NewRoutine) -> Result<Routine, Error> {
     // A routine runs unattended in its owner's name, so only on the person's own bot.
     if bot.owner.as_deref() != Some(owner) {
-        return Err(Error::Refused("Only the bot's owner sets up its routines.".into()));
+        return Err(Error::Refused(Key::RoutineOwnerOnly.into()));
     }
     let name = checked_name(&new.name)?;
     let prompt = checked_prompt(&new.prompt)?;
@@ -244,8 +245,8 @@ fn status_name(s: RunStatus) -> &'static str {
 pub async fn run_now(app: &App, owner: &str, routine: &Routine) -> Result<RoutineRun, Error> {
     match start(app, owner, routine, None).await? {
         Started::Run(run) => Ok(run),
-        Started::Busy => Err(Error::Refused("The previous run is still going.".into())),
-        Started::Taken => Err(Error::Refused("That run started already.".into())),
+        Started::Busy => Err(Error::Refused(Key::RunStillGoing.into())),
+        Started::Taken => Err(Error::Refused(Key::RunStarted.into())),
     }
 }
 

@@ -71,9 +71,13 @@ public struct Api: Sendable {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
+    /// The language of the app's screens; the server's refusals come in it too, whatever the phone is set to.
+    public static let language = "tr"
+
     func raw(_ method: String, _ path: String, body: Data?) async throws -> Data {
         var req = URLRequest(url: endpoint.base.appending(path: path))
         req.httpMethod = method
+        req.setValue(Api.language, forHTTPHeaderField: "Accept-Language")
         if !endpoint.key.isEmpty {
             req.setValue("Bearer \(endpoint.key)", forHTTPHeaderField: "Authorization")
         }

@@ -4,6 +4,7 @@
 use jiff::Timestamp;
 use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
+use i18n::{Key, Text};
 use protocol::Schedule;
 
 /// The shortest time between two runs of a routine.
@@ -12,46 +13,42 @@ const MAX_INTERVAL_MINUTES: u32 = 7 * 24 * 60;
 const MINUTE: i64 = 60_000;
 
 /// The time zone by its IANA name, or why it cannot be used.
-pub fn time_zone(name: &str) -> Result<TimeZone, String> {
+pub fn time_zone(name: &str) -> Result<TimeZone, Text> {
     TimeZone::get(name)
-        .map_err(|_| format!("{name} is not a time zone; use a name like Europe/Istanbul."))
+        .map_err(|_| Text::with(Key::NotTimeZone, [("name", name.to_owned())]))
 }
 
 /// Why a schedule cannot be saved, if it cannot.
-pub fn check(s: &Schedule) -> Result<(), String> {
+pub fn check(s: &Schedule) -> Result<(), Text> {
     let day = |d: &u8| *d <= 6;
     match s {
-        Schedule::Hourly { minute } if *minute > 59 => Err("The minute is 0 to 59.".into()),
+        Schedule::Hourly { minute } if *minute > 59 => Err(Key::MinuteRange.into()),
         Schedule::Hourly { .. } => Ok(()),
         Schedule::Daily { time } | Schedule::Weekdays { time } => parse_time(time).map(|_| ()),
         Schedule::Weekly { days, time } => {
             if days.is_empty() || !days.iter().all(day) {
-                return Err("Give one or more days, 0 (Sunday) to 6.".into());
+                return Err(Key::DaysNeeded.into());
             }
             parse_time(time).map(|_| ())
         }
         Schedule::Monthly { day, time } => {
             if !(1..=31).contains(day) {
-                return Err("The day of the month is 1 to 31.".into());
+                return Err(Key::MonthDayRange.into());
             }
             parse_time(time).map(|_| ())
         }
         Schedule::Interval { minutes }
             if !(MIN_GAP_MINUTES..=MAX_INTERVAL_MINUTES).contains(minutes) =>
         {
-            Err(format!(
-                "An interval is {MIN_GAP_MINUTES} minutes to a week."
-            ))
+            Err(Text::with(Key::IntervalRange, [("min", MIN_GAP_MINUTES.to_string())]))
         }
         Schedule::Interval { .. } => Ok(()),
-        Schedule::Unknown => Err("This kind of schedule cannot run on this server.".into()),
+        Schedule::Unknown => Err(Key::ScheduleUnknown.into()),
         Schedule::Cron { expr } => {
             let cron = Cron::parse(expr)
-                .ok_or_else(|| format!("{expr} is not a five-field cron expression."))?;
+                .ok_or_else(|| Text::with(Key::NotCron, [("expr", expr.clone())]))?;
             if cron.too_often() {
-                return Err(format!(
-                    "A routine runs at most every {MIN_GAP_MINUTES} minutes."
-                ));
+                return Err(Text::with(Key::CronTooOften, [("min", MIN_GAP_MINUTES.to_string())]));
             }
             Ok(())
         }
@@ -160,8 +157,8 @@ fn first_of_next_month(d: Date) -> Date {
         .unwrap_or(d)
 }
 
-fn parse_time(t: &str) -> Result<(u8, u8), String> {
-    let bad = || format!("{t} is not a time; write it as HH:MM.");
+fn parse_time(t: &str) -> Result<(u8, u8), Text> {
+    let bad = || Text::with(Key::NotTime, [("time", t.to_owned())]);
     let (h, m) = t.split_once(':').ok_or_else(bad)?;
     if h.len() != 2 || m.len() != 2 {
         return Err(bad());
@@ -467,6 +464,7 @@ mod tests {
         assert!(
             check(&cron("* * * * *"))
                 .unwrap_err()
+                .render(i18n::Locale::En)
                 .contains("at most every 5")
         );
         assert!(check(&cron("*/2 9 * * *")).is_err());

@@ -8,6 +8,7 @@
 
 use crate::hub::Hub;
 use crate::search::fold;
+use i18n::{Key, Locale, Text};
 use protocol::Note;
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqlitePool};
@@ -48,14 +49,15 @@ impl Scope<'_> {
 #[derive(Debug)]
 pub enum Error {
     /// Not done, for a reason the person or the agent can act on.
-    Refused(String),
+    Refused(Text),
     Other(anyhow::Error),
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::Refused(why) => f.write_str(why),
+            // An agent reads it; agents get English.
+            Error::Refused(why) => f.write_str(&why.render(Locale::En)),
             Error::Other(e) => write!(f, "{e:#}"),
         }
     }
@@ -93,20 +95,17 @@ fn note_from(r: &SqliteRow) -> Note {
 fn clean(text: &str) -> Result<String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err(Error::Refused("A note needs text.".into()));
+        return Err(Error::Refused(Key::NoteNeedsText.into()));
     }
     if text.chars().count() > TEXT_MAX {
-        return Err(Error::Refused(format!("A note is at most {TEXT_MAX} characters.")));
+        return Err(Error::Refused(Text::with(Key::NoteTooLong, [("max", TEXT_MAX.to_string())])));
     }
     Ok(text.to_owned())
 }
 
 fn over_budget(scope: Scope) -> Error {
-    let whose = if matches!(scope, Scope::Bot(_)) { "a bot" } else { "a person" };
-    Error::Refused(format!(
-        "Notes always given are at most {} bytes for {whose}; make another one searchable first.",
-        scope.budget()
-    ))
+    let key = if matches!(scope, Scope::Bot(_)) { Key::NotesBudgetBot } else { Key::NotesBudgetPerson };
+    Error::Refused(Text::with(key, [("bytes", scope.budget().to_string())]))
 }
 
 /// A scope's notes, those always given first, newest first.
@@ -162,7 +161,7 @@ pub async fn create(hub: &Hub, owner: &str, scope: Scope<'_>, text: &str, essent
         .fetch_one(&mut *tx)
         .await?;
     if count >= PER_SCOPE {
-        return Err(Error::Refused(format!("There are {PER_SCOPE} notes here already; forget some first.")));
+        return Err(Error::Refused(Text::with(Key::NotesFull, [("max", PER_SCOPE.to_string())])));
     }
     if essential && essential_bytes(&mut tx, owner, scope, None).await? + text.len() as u64 > scope.budget() {
         return Err(over_budget(scope));
@@ -191,7 +190,7 @@ pub async fn update(hub: &Hub, id: &str, text: Option<&str>, essential: Option<b
     let mut conn = hub.writer().await;
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
     let Some(row) = sqlx::query(&format!("SELECT owner, {COLUMNS} FROM notes WHERE id = ?")).bind(id).fetch_optional(&mut *tx).await? else {
-        return Err(Error::Refused("No such note.".into()));
+        return Err(Error::Refused(Key::NoSuchNote.into()));
     };
     let owner: String = row.get("owner");
     let mut note = note_from(&row);
