@@ -396,7 +396,10 @@ pub async fn wait(app: &App, caller: &Caller, id: &str) -> anyhow::Result<String
         bail!("No card {id} in this chat.");
     };
     let Some(mut rx) = app.hub.cards.subscribe(id, &caller.chat) else {
-        // Read already, or closed while no call waited.
+        // Read already, or closed while no call waited. One still pending has nobody waiting on it.
+        if card.state == CardState::Pending {
+            app.hub.settle_card(id, CardState::Expired, None).await?;
+        }
         return Ok(result(&card, card_outcome(&card)));
     };
     let waits = app.config.card_waits;

@@ -1124,8 +1124,9 @@ impl Hub {
         };
         let state = if matches!(spec, CardSpec::Status { .. }) { CardState::Shown } else { CardState::Pending };
         if state == CardState::Pending {
-            let waiting: Option<String> = sqlx::query_scalar("SELECT id FROM cards WHERE chat = ? AND state = 'pending'")
+            let waiting: Option<String> = sqlx::query_scalar("SELECT id FROM cards WHERE chat = ? AND turn = ? AND state = 'pending'")
                 .bind(chat)
+                .bind(&l.turn)
                 .fetch_optional(&mut *conn)
                 .await?;
             if let Some(id) = waiting {
@@ -1221,9 +1222,12 @@ impl Hub {
         load_card(&mut conn, id).await
     }
 
-    /// The card that waits for an answer in the chat, if one does.
+    /// The card that waits for an answer in the chat's running turn, if one does. A card left pending by a turn
+    /// that is over (its closing failed) waits for nobody.
     pub async fn waiting_card(&self, chat: &str) -> anyhow::Result<Option<protocol::Card>> {
-        let id: Option<String> = sqlx::query_scalar("SELECT id FROM cards WHERE chat = ? AND state = 'pending'")
+        let id: Option<String> = sqlx::query_scalar(
+            "SELECT c.id FROM cards c JOIN turns t ON t.id = c.turn AND t.status = 'running' WHERE c.chat = ? AND c.state = 'pending'",
+        )
             .bind(chat)
             .fetch_optional(&self.read)
             .await?;
