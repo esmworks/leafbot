@@ -37,7 +37,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         name: "Sağlayıcılar",
         group: "Yapay zekâ",
         icon: &shell::CPU,
-        words: "pi model anahtar api openai anthropic openrouter",
+        words: "codezal model anahtar api openai anthropic openrouter",
     },
     Section {
         tab: Tab::Memory,
@@ -517,7 +517,7 @@ fn choose<O: AsRef<str>>(
     trigger
 }
 
-/// Pi's model providers: those with a key, then those that can be given one.
+/// The model providers codezal bots use: those with a key, then those that can be given one.
 fn providers(s: &Host, p: &Pal) -> Vec<El> {
     let Some(list) = &s.settings.providers else { return vec![panels::faint(p, "Okunuyor…")] };
     let (on, off): (Vec<&protocol::Provider>, Vec<&protocol::Provider>) = list.iter().partition(|x| x.set);
@@ -530,7 +530,7 @@ fn providers(s: &Host, p: &Pal) -> Vec<El> {
         "providers-on",
         Some("Bağlı"),
         Some(
-            "Pi ile çalışan botlar modeli buradan bağlanan sağlayıcının anahtarıyla kullanır. Anahtar sunucuda \
+            "Codezal ile çalışan botlar modeli buradan bağlanan sağlayıcının anahtarıyla kullanır. Anahtar sunucuda \
              mühürlü saklanır."
                 .into(),
         ),

@@ -530,7 +530,7 @@ public struct Bot: Codable, Sendable, Equatable {
     public var instructions: String?
     /// The model; the engine's default when none.
     public var model: String?
-    /// `claude`, `pi` or `script`.
+    /// `claude`, `codezal` or `script`.
     public var engine: String?
     public var archived: Bool?
     /// A manager reads the chats of its person's other bots.

@@ -1,11 +1,11 @@
-//! Turns against the real `pi` CLI, with a model and an MCP server faked in this test (no provider, no cost).
-//! Ignored by default because they need the binary:
+//! Turns against the real `codezal` binary, with a model and an MCP server faked in this test (no provider, no
+//! cost). Ignored by default because they need the binary:
 //!
 //! ```sh
-//! ORB_PI_BIN=/path/to/pi ORB_RECORD=/tmp/pi.jsonl cargo test -p engine --test real_pi -- --ignored --nocapture
+//! ORB_CODEZAL_BIN=/path/to/codezal ORB_RECORD=/tmp/codezal.jsonl cargo test -p engine --test real_codezal -- --ignored --nocapture
 //! ```
 
-use engine::pi::{Pi, PiConfig, Provider};
+use engine::codezal::{Codezal, CodezalConfig, Provider};
 use engine::{ChatSetup, Driver, End, Event, McpEndpoint};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -18,6 +18,10 @@ use tokio::net::{TcpListener, TcpStream};
 struct Seen {
     model_auth: Vec<String>,
     mcp: Vec<String>,
+    /// Every model request's messages, as text.
+    history: Vec<String>,
+    /// Every model request's path and headers (names in lower case).
+    requests: Vec<(String, std::collections::HashMap<String, String>)>,
 }
 
 const MCP_KEY: &str = "mcp-key-for-this-process";
@@ -39,6 +43,7 @@ async fn answer(conn: TcpStream, seen: Arc<Mutex<Seen>>) {
     let mut conn = BufReader::new(conn);
     let mut head = String::new();
     let (mut path, mut auth, mut len) = (String::new(), String::new(), 0usize);
+    let mut headers = std::collections::HashMap::new();
     loop {
         head.clear();
         if conn.read_line(&mut head).await.unwrap_or(0) == 0 {
@@ -51,6 +56,7 @@ async fn answer(conn: TcpStream, seen: Arc<Mutex<Seen>>) {
         if path.is_empty() {
             path = line.split(' ').nth(1).unwrap_or("").to_owned();
         } else if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
             match k.trim().to_ascii_lowercase().as_str() {
                 "authorization" => auth = v.trim().to_owned(),
                 "content-length" => len = v.trim().parse().unwrap_or(0),
@@ -68,6 +74,16 @@ async fn answer(conn: TcpStream, seen: Arc<Mutex<Seen>>) {
         return mcp(&mut conn, &auth, &body, &seen).await;
     }
     seen.lock().unwrap().model_auth.push(auth);
+    seen.lock().unwrap().history.push(body["messages"].to_string());
+    seen.lock().unwrap().requests.push((path.clone(), headers));
+    // Only Chat Completions is answered; another API is refused, after what reached it was seen.
+    if !path.ends_with("/chat/completions") {
+        let body = r#"{"error":{"message":"not served here","type":"authentication_error"}}"#;
+        let _ = conn
+            .write_all(format!("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes())
+            .await;
+        return;
+    }
     let messages = body["messages"].as_array().cloned().unwrap_or_default();
     let last = messages.last().cloned().unwrap_or(Value::Null);
     let text = match &last["content"] {
@@ -155,9 +171,9 @@ async fn mcp(conn: &mut TcpStream, auth: &str, msg: &Value, seen: &Mutex<Seen>) 
     let _ = conn.write_all(reply("200 OK", body.to_string()).as_bytes()).await;
 }
 
-fn config() -> PiConfig {
-    PiConfig {
-        bin: std::env::var_os("ORB_PI_BIN").map(Into::into).unwrap_or_else(|| "pi".into()),
+fn config() -> CodezalConfig {
+    CodezalConfig {
+        bin: std::env::var_os("ORB_CODEZAL_BIN").map(Into::into).unwrap_or_else(|| "codezal".into()),
         transcript: std::env::var_os("ORB_RECORD").map(Into::into),
     }
 }
@@ -196,14 +212,14 @@ async fn turn(driver: &mut Driver, text: &str, stop_after: Option<usize>) -> (St
 }
 
 #[tokio::test]
-#[ignore = "needs the pi binary (ORB_PI_BIN)"]
+#[ignore = "needs the codezal binary (ORB_CODEZAL_BIN)"]
 async fn own_endpoint_answers_uses_tools_fails_on_a_bad_key_and_stops() {
     let dir = tempfile::tempdir().unwrap();
     let (port, seen) = serve().await;
-    // A key with the characters Pi would otherwise read as a variable and a command.
+    // A key with characters a shell would read as a variable and a command.
     let key = "!mock-$HOME-key";
     let provider = Provider { id: "custom".into(), api_key: key.into(), base_url: Some(format!("http://127.0.0.1:{port}/v1")) };
-    let mut driver = Driver::Pi(Box::new(Pi::new(config(), setup(dir.path(), "custom/mock", port), provider)));
+    let mut driver = Driver::Codezal(Box::new(Codezal::new(config(), setup(dir.path(), "custom/mock", port), provider)));
 
     let (said, _, end) = turn(&mut driver, "hello one", None).await;
     assert_eq!(end, End::Done);
@@ -228,22 +244,65 @@ async fn own_endpoint_answers_uses_tools_fails_on_a_bad_key_and_stops() {
     assert_eq!((said.as_str(), end), ("ok: after the stop", End::Done));
     driver.close().await;
 
-    // The process is gone, and the session is kept: a new process picks it up.
-    let sessions = std::fs::read_dir(dir.path().join("private/pi-sessions")).map(|d| d.count()).unwrap_or(0);
-    assert!(sessions > 0, "the session was saved");
+    // The process is gone and the session is kept: a new process resumes it, with the earlier turns.
+    let kept = std::fs::read_to_string(dir.path().join("private/codezal-session")).unwrap();
+    let (said, _, end) = turn(&mut driver, "again", None).await;
+    assert_eq!((said.as_str(), end), ("ok: again", End::Done));
+    assert_eq!(std::fs::read_to_string(dir.path().join("private/codezal-session")).unwrap(), kept, "the same session");
+    assert!(seen.lock().unwrap().history.last().unwrap().contains("hello one"), "the resumed session had the earlier turns");
+    driver.close().await;
+
+    // A session whose files are gone is started again.
+    std::fs::remove_dir_all(dir.path().join("private/codezal-home/sessions")).ok();
+    let (said, _, end) = turn(&mut driver, "fresh", None).await;
+    assert_eq!((said.as_str(), end), ("ok: fresh", End::Done));
+    driver.close().await;
 }
 
-/// A provider Pi knows itself, given the key in memory and pointed at the fake model.
+/// A known provider, given its key in memory and pointed at the fake model.
 #[tokio::test]
-#[ignore = "needs the pi binary (ORB_PI_BIN)"]
+#[ignore = "needs the codezal binary (ORB_CODEZAL_BIN)"]
 async fn a_known_provider_takes_the_key_from_memory() {
     let dir = tempfile::tempdir().unwrap();
     let (port, seen) = serve().await;
     let provider = Provider { id: "deepseek".into(), api_key: "ds-test-key".into(), base_url: Some(format!("http://127.0.0.1:{port}/v1")) };
-    let mut driver = Driver::Pi(Box::new(Pi::new(config(), setup(dir.path(), "deepseek/deepseek-flash", port), provider)));
+    let mut driver = Driver::Codezal(Box::new(Codezal::new(config(), setup(dir.path(), "deepseek/deepseek-flash", port), provider)));
     let (said, _, end) = turn(&mut driver, "hello", None).await;
     println!("deepseek -> {end:?} {said:?}");
     assert_eq!(end, End::Done);
     assert_eq!(seen.lock().unwrap().model_auth, ["Bearer ds-test-key"]);
     driver.close().await;
+}
+
+/// The providers that speak another API than Chat Completions: codezal takes their setup, and their requests go to
+/// the provider's path with the key in the provider's header.
+#[tokio::test]
+#[ignore = "needs the codezal binary (ORB_CODEZAL_BIN)"]
+async fn other_apis_get_the_key_in_their_own_header() {
+    for (provider, model, base, path) in [
+        ("anthropic", "anthropic/claude-haiku-4-5", "", "/v1/messages"),
+        ("openai", "openai/gpt-5-mini", "/v1", "/v1/responses"),
+        ("xai", "xai/grok-4", "/v1", "/v1/responses"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (port, seen) = serve().await;
+        let key = format!("{provider}-test-key");
+        let provider_ = Provider { id: provider.into(), api_key: key.clone(), base_url: Some(format!("http://127.0.0.1:{port}{base}")) };
+        let mut driver = Driver::Codezal(Box::new(Codezal::new(config(), setup(dir.path(), model, port), provider_)));
+        let (_, _, end) = turn(&mut driver, "hello", None).await;
+        println!("{provider} -> {end:?}");
+        assert!(matches!(&end, End::Failed(why) if why.contains("401")), "{provider}: {end:?}");
+        let requests = seen.lock().unwrap().requests.clone();
+        let (got, headers) = requests.first().unwrap_or_else(|| panic!("{provider}: no request"));
+        println!("{provider} -> {got} {:?}", headers.keys().collect::<Vec<_>>());
+        assert_eq!(got, path, "{provider}");
+        if provider == "anthropic" {
+            assert_eq!(headers.get("x-api-key"), Some(&key));
+            assert!(headers.contains_key("anthropic-version"), "{headers:?}");
+            assert!(!headers.contains_key("authorization"), "{headers:?}");
+        } else {
+            assert_eq!(headers.get("authorization"), Some(&format!("Bearer {key}")));
+        }
+        driver.close().await;
+    }
 }

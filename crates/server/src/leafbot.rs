@@ -442,7 +442,12 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
                 .filter(|d| !d.is_empty()),
             instructions: str_of(b, "instructions").filter(|i| !i.trim().is_empty()),
             model: str_of(b, "model").filter(|m| !m.trim().is_empty()),
-            engine: str_of(b, "engine").unwrap_or_else(|| "claude".into()),
+            // Bots that ran on pi run on codezal here, with the same model names.
+            engine: match str_of(b, "engine").as_deref() {
+                None => "claude".into(),
+                Some("pi") => "codezal".into(),
+                Some(e) => e.into(),
+            },
             archived_at: millis(b.get("archivedAt")),
             created_at: millis(b.get("createdAt")).unwrap_or_else(crate::now_ms),
         });

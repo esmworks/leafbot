@@ -47,33 +47,49 @@
         }
       }
     },
-    "pi": {
-      "version": "1.8.0",
+    "codezal": {
+      "version": "0.2.0",
       "blocked": [],
       "artifacts": {
         "darwin-arm64": {
-          "url": "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-darwin-arm64.tar.gz",
-          "sha256": "d5e34f47eea56ec0aad6ef1a3bebb7256dc33392cae5b642f51a35a8443604c4",
-          "root": "pi",
-          "executable": "pi/pi"
+          "url": "https://registry.npmjs.org/@esmworks/codezal-darwin-arm64/-/codezal-darwin-arm64-0.2.0.tgz",
+          "sha512": "Pbid+eUpStbYlmpNAwLEZvzmz2miUYQR6WPmB/fqhE4xQe9cRd2+bszP+tGy7Cb43X5vLWYNqkHNzcwEyzw8Ug==",
+          "root": "package",
+          "executable": "package/bin/codezal",
+          "package": {
+            "name": "@esmworks/codezal-darwin-arm64",
+            "version": "0.2.0"
+          }
         },
         "darwin-x64": {
-          "url": "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-darwin-x64.tar.gz",
-          "sha256": "54f3bfabcac202c0787aa80e5948798e4d35afeed8e492dab8e11e1cad21eccb",
-          "root": "pi",
-          "executable": "pi/pi"
+          "url": "https://registry.npmjs.org/@esmworks/codezal-darwin-x64/-/codezal-darwin-x64-0.2.0.tgz",
+          "sha512": "cf/gZuup2+TXx4gh6aVlIuZ4Yngo+JIvi/t5hr4Ydt8YttjaUTFkro3JzYMxew5ZFl0Cj/pINdvCX7UBIzdpTg==",
+          "root": "package",
+          "executable": "package/bin/codezal",
+          "package": {
+            "name": "@esmworks/codezal-darwin-x64",
+            "version": "0.2.0"
+          }
         },
         "linux-x64": {
-          "url": "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-linux-x64.tar.gz",
-          "sha256": "acb943e33e71fe6f4db786f869724d3f43fa20dccac5d6b6b7e0d7461831a2f0",
-          "root": "pi",
-          "executable": "pi/pi"
+          "url": "https://registry.npmjs.org/@esmworks/codezal-linux-x64/-/codezal-linux-x64-0.2.0.tgz",
+          "sha512": "xTYSGVFTIsT7/tRrxyuOS0BkoIkOGA084/YevTyXK59rYXQhk64j1M4oMUJG95rCaF7CD/i0cq7+e8B7qFEB5Q==",
+          "root": "package",
+          "executable": "package/bin/codezal",
+          "package": {
+            "name": "@esmworks/codezal-linux-x64",
+            "version": "0.2.0"
+          }
         },
         "linux-arm64": {
-          "url": "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-linux-arm64.tar.gz",
-          "sha256": "028f26cc2d025091b994193660d5dc08ad50a71b4ec14928661ae3c9ab6e2f9e",
-          "root": "pi",
-          "executable": "pi/pi"
+          "url": "https://registry.npmjs.org/@esmworks/codezal-linux-arm64/-/codezal-linux-arm64-0.2.0.tgz",
+          "sha512": "HgZD/Ip8POxMQb52q5Q8dLw/ELGcEiNFiPbdQDdR4gp4EK4XuljYfGcwS/gVBq/g61N0DHKBaoOd98XTKqeLpw==",
+          "root": "package",
+          "executable": "package/bin/codezal",
+          "package": {
+            "name": "@esmworks/codezal-linux-arm64",
+            "version": "0.2.0"
+          }
         }
       }
     }

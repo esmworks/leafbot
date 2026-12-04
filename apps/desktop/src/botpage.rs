@@ -21,12 +21,12 @@ const GROUP_MAX: usize = 60;
 const DESCRIPTION_MAX: usize = 500;
 
 /// The engines a new bot can be made on; none is the server's default.
-const ENGINES: [(&str, Option<&str>); 3] = [("Varsayılan", None), ("Claude", Some("claude")), ("Pi", Some("pi"))];
+const ENGINES: [(&str, Option<&str>); 3] = [("Varsayılan", None), ("Claude", Some("claude")), ("Codezal", Some("codezal"))];
 
 fn engine_name(engine: Option<&str>) -> &str {
     match engine {
         Some("claude") | None => "Claude",
-        Some("pi") => "Pi",
+        Some("codezal") => "Codezal",
         Some("script") => "Betik",
         Some(other) => other,
     }
@@ -638,7 +638,7 @@ fn engine_and_model(p: &Pal, f: &BotPanel, creating: bool) -> El {
                 .child(text(engine_name(f.engine.as_deref())).color(p.muted)),
         )
     };
-    let hint = if f.engine.as_deref() == Some("pi") {
+    let hint = if f.engine.as_deref() == Some("codezal") {
         "Sağlayıcısıyla birlikte: openrouter/moonshotai/kimi-k2"
     } else {
         "Boşsa bağlantının varsayılanı"
@@ -929,12 +929,12 @@ mod tests {
         let mut f = page_of(&b);
         f.emoji = TextEdit::new("🦊");
         assert_eq!(update_for(&f, &b, true), UpdateBot { avatar: Some("🦊".into()), ..Default::default() });
-        let mut f = BotPanel { face: Some("leaf".into()), engine: Some("pi".into()), ..Default::default() };
+        let mut f = BotPanel { face: Some("leaf".into()), engine: Some("codezal".into()), ..Default::default() };
         f.name = TextEdit::new(" Bahçe ");
         let new = create_for(&f);
         assert_eq!(
             (new.name.as_str(), new.avatar.as_deref(), new.engine.as_deref()),
-            ("Bahçe", Some("object:leaf"), Some("pi"))
+            ("Bahçe", Some("object:leaf"), Some("codezal"))
         );
         assert_eq!((new.group, new.instructions, new.model), (None, None, None));
     }

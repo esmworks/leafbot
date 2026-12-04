@@ -1,5 +1,5 @@
 //! Skills are Agent Skills folders: a `SKILL.md` with a short header, in the bot's folder under `.claude/skills/`
-//! (where Claude Code reads them) and `.agents/skills/` (where Pi does). The server writes both and the CLIs do the
+//! (where Claude Code reads them) and `.agents/skills/` (where codezal does). The server writes both and the CLIs do the
 //! rest.
 
 use std::path::{Path, PathBuf};

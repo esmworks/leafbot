@@ -1,4 +1,4 @@
-//! Provider keys: sealed at rest, never sent back, checked when given, and what a Pi bot says when its key or
+//! Provider keys: sealed at rest, never sent back, checked when given, and what a codezal bot says when its key or
 //! model is missing.
 
 mod common;
@@ -18,8 +18,8 @@ async fn put(s: &Server, provider: &str, body: serde_json::Value) -> (u16, Strin
     s.http("PUT", &format!("/api/providers/{provider}"), Some(&body.to_string()), &[]).await
 }
 
-async fn pi_bot(s: &Server, model: &str) -> (u16, String) {
-    let body = json!({ "name": "Hesap", "engine": "pi", "model": model }).to_string();
+async fn codezal_bot(s: &Server, model: &str) -> (u16, String) {
+    let body = json!({ "name": "Hesap", "engine": "codezal", "model": model }).to_string();
     s.http("POST", "/api/bots", Some(&body), &[]).await
 }
 
@@ -93,12 +93,12 @@ async fn put_raw_key(dir: &std::path::Path) {
 }
 
 #[tokio::test]
-async fn a_pi_bot_says_what_it_needs() {
+async fn a_codezal_bot_says_what_it_needs() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;
-    let (status, body) = pi_bot(&s, "haiku").await;
-    assert_eq!(status, 400, "a Pi model names its provider: {body}");
-    let (status, body) = pi_bot(&s, "deepseek/deepseek-flash").await;
+    let (status, body) = codezal_bot(&s, "haiku").await;
+    assert_eq!(status, 400, "a codezal model names its provider: {body}");
+    let (status, body) = codezal_bot(&s, "deepseek/deepseek-flash").await;
     assert_eq!(status, 200, "{body}");
     let created: protocol::Created = serde_json::from_str(&body).unwrap();
     let (status, _) = s
@@ -110,11 +110,11 @@ async fn a_pi_bot_says_what_it_needs() {
     let why = failed_answer(&s, &mut feed, &created.chat.id, "n1").await;
     assert!(why.contains("Add an API key for DeepSeek"), "{why}");
 
-    // With a key the bot starts Pi; this server has none installed, and says so.
+    // With a key the bot starts codezal; this server has none installed, and says so.
     let (status, _) = put(&s, "deepseek", json!({ "key": "ds-key" })).await;
     assert_eq!(status, 200);
     let why = failed_answer(&s, &mut feed, &created.chat.id, "n2").await;
-    assert!(why.contains("/nonexistent/pi is not there"), "{why}");
+    assert!(why.contains("/nonexistent/codezal is not there"), "{why}");
     assert!(!why.contains("ds-key"));
     s.shutdown().await;
 }
@@ -124,7 +124,7 @@ async fn a_subscription_provider_asks_for_its_own_key() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;
     assert!(providers(&s).await.iter().any(|p| p.id == "opencode-go" && !p.set));
-    let (status, body) = pi_bot(&s, "opencode-go/kimi-k3.1-pro").await;
+    let (status, body) = codezal_bot(&s, "opencode-go/kimi-k3.1-pro").await;
     assert_eq!(status, 200, "{body}");
     let created: protocol::Created = serde_json::from_str(&body).unwrap();
     let mut feed = s.connect(None).await;

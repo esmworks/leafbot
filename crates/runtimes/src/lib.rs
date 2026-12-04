@@ -360,7 +360,7 @@ mod tests {
     #[test]
     fn the_lock_pins_https_archives_with_one_digest_each() {
         assert_eq!(LOCK.schema, 1);
-        assert_eq!(LOCK.runtimes.keys().map(String::as_str).collect::<Vec<_>>(), ["claude", "pi"]);
+        assert_eq!(LOCK.runtimes.keys().map(String::as_str).collect::<Vec<_>>(), ["claude", "codezal"]);
         for (name, runtime) in &LOCK.runtimes {
             assert!(parse_version(&runtime.version).as_deref() == Some(runtime.version.as_str()), "{name}");
             assert!(!blocked(name, &runtime.version), "{name} is pinned at a blocked version");
@@ -381,7 +381,7 @@ mod tests {
     #[test]
     fn versions_read_from_cli_output() {
         assert_eq!(parse_version("2.1.336 (Claude Code)").as_deref(), Some("2.1.336"));
-        assert_eq!(parse_version("pi v1.8.0\n").as_deref(), Some("1.8.0"));
+        assert_eq!(parse_version("codezal 0.2.0\n").as_deref(), Some("0.2.0"));
         assert_eq!(parse_version("nothing here 2.1").as_deref(), None);
     }
 }

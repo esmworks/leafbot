@@ -338,7 +338,7 @@ pub struct Bot {
     /// The model; the engine's default when none.
     #[serde(default)]
     pub model: Option<String>,
-    /// `claude`, `pi` or `script`.
+    /// `claude`, `codezal` or `script`.
     #[serde(default)]
     pub engine: Option<String>,
     #[serde(default)]

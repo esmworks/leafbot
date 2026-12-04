@@ -33,7 +33,7 @@ impl Server {
             extra_hosts: vec![],
             idle_close: Duration::from_secs(60),
             access_key: Some(KEY.into()),
-            pi: engine::pi::PiConfig { bin: "/nonexistent/pi".into(), transcript: None },
+            codezal: engine::codezal::CodezalConfig { bin: "/nonexistent/codezal".into(), transcript: None },
             secret_key: None,
             public_url: None,
             access_poll: Duration::from_secs(60),

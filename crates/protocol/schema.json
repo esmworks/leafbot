@@ -758,7 +758,7 @@
             "string",
             "null"
           ],
-          "description": "`claude`, `pi` or `script`.",
+          "description": "`claude`, `codezal` or `script`.",
           "default": null
         },
         "archived": {

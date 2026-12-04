@@ -10,7 +10,7 @@ use std::sync::{Arc, Weak};
 use tokio::sync::{Mutex, mpsc, oneshot};
 
 /// The engines a turn can run on.
-pub const RUNNABLE_ENGINES: &[&str] = &["claude", "pi", "script"];
+pub const RUNNABLE_ENGINES: &[&str] = &["claude", "codezal", "script"];
 
 /// What a turn started by "Continue" tells the agent.
 const CONTINUE_PROMPT: &str = "The previous turn was cut off before it finished. Continue from where it stopped.";
@@ -335,8 +335,8 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
 }
 
 async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey<'a>>) {
-    let pi = if chat.engine == "pi" {
-        match pi_provider(app, chat).await {
+    let codezal = if chat.engine == "codezal" {
+        match codezal_provider(app, chat).await {
             Ok(p) => Some(p),
             Err(why) => return (Driver::Unavailable(why), None),
         }
@@ -347,7 +347,7 @@ async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey
         (EngineChoice::Claude(config), "claude") => Some(config.clone()),
         _ => None,
     };
-    if pi.is_none() && claude.is_none() {
+    if codezal.is_none() && claude.is_none() {
         return (Driver::Script(engine::script::Script::new()), None);
     }
     let data = &app.config.data_dir;
@@ -364,8 +364,8 @@ async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey
         instructions: instructions(app, chat).await,
         mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone() }),
     };
-    let driver = match (pi, claude) {
-        (Some(provider), _) => Driver::Pi(Box::new(engine::pi::Pi::new(app.config.pi.clone(), setup, provider))),
+    let driver = match (codezal, claude) {
+        (Some(provider), _) => Driver::Codezal(Box::new(engine::codezal::Codezal::new(app.config.codezal.clone(), setup, provider))),
         (None, Some(config)) => Driver::Claude(Box::new(engine::claude::Claude::new(config, setup))),
         (None, None) => unreachable!(),
     };
@@ -388,20 +388,20 @@ async fn instructions(app: &App, chat: &ChatRow) -> Option<String> {
     }
 }
 
-/// The provider and key a Pi bot's model needs, or why the bot cannot run, in words for the person.
-async fn pi_provider(app: &App, chat: &ChatRow) -> Result<engine::pi::Provider, String> {
+/// The provider and key a codezal bot's model needs, or why the bot cannot run, in words for the person.
+async fn codezal_provider(app: &App, chat: &ChatRow) -> Result<engine::codezal::Provider, String> {
     let model = chat.bot.model.clone().unwrap_or_default();
-    if let Some(why) = engine::pi::model_problem(&model) {
+    if let Some(why) = engine::codezal::model_problem(&model) {
         return Err(why);
     }
-    let (provider, _) = engine::pi::split_model(&model).expect("checked");
-    let name = engine::pi::PROVIDERS.iter().find(|(p, _)| *p == provider).map_or(provider, |(_, n)| n);
+    let (provider, _) = engine::codezal::split_model(&model).expect("checked");
+    let name = engine::codezal::PROVIDERS.iter().find(|(p, _)| *p == provider).map_or(provider, |(_, n)| n);
     // The bot runs on its owner's key, also in the chats of people it is shared with.
     let owner = chat.bot.owner.as_deref().unwrap_or(&chat.owner);
     let own = owner == chat.owner;
     match app.hub.provider_key(owner, provider).await {
         Ok(Some((sealed, base_url))) => match app.secrets.open(&sealed, &crate::secrets::provider_bound(owner, provider)) {
-            Some(api_key) => Ok(engine::pi::Provider { id: provider.into(), api_key, base_url }),
+            Some(api_key) => Ok(engine::codezal::Provider { id: provider.into(), api_key, base_url }),
             None if own => Err(format!("The key for {name} cannot be read with this server's secret key. Set it again in Settings.")),
             None => Err(format!("The bot's key for {name} cannot be read; its owner needs to set it again.")),
         },

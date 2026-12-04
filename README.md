@@ -49,7 +49,7 @@ settings. Changes wait for Save. The plus at the top of the list opens the same 
 opens in its chat. The person at the foot of the list shows whether the server is reached and opens a menu with the
 profile and settings. The gear at the top of the list (or ⌘,) opens the settings
 over the whole window, with
-their sections on the left and a search over them: your profile, the look, Pi's model providers and their keys, your
+their sections on the left and a search over them: your profile, the look, the model providers of codezal bots and their keys, your
 own notes, every routine, the groups and which bot is in which, the people on the server, a QR code that pairs a
 phone (only when the server runs with `--public-url`) with the signed-in devices, and the app's version. ⌘K finds a chat by its title or its bot's name. Files go with a message through the composer's
 attach button, a paste or a drop on the chat, up to 25 MB each. While a bot waits on a secret answer, the composer
@@ -57,9 +57,9 @@ masks what is typed.
 
 ## The agent CLIs
 
-The server reads what Claude Code and Pi print, so it runs the versions it was tested with, pinned with their
-digests in `crates/runtimes/runtimes.lock.json`. Unless it is given a CLI with `--claude-bin` and `--pi-bin` (or
-`OPENRUSTBOT_CLAUDE_BIN` and `OPENRUSTBOT_PI_BIN`), it downloads each into `<data>/runtimes/` in the background when it
+The server reads what Claude Code and codezal print, so it runs the versions it was tested with, pinned with their
+digests in `crates/runtimes/runtimes.lock.json`. Unless it is given a CLI with `--claude-bin` and `--codezal-bin`
+(or `OPENRUSTBOT_CLAUDE_BIN` and `OPENRUSTBOT_CODEZAL_BIN`), it downloads each into `<data>/runtimes/` in the background when it
 starts, checks the digest before unpacking anything, and keeps Claude Code from updating itself. A turn that comes
 before the download is done says so. Pinned builds exist for macOS and for Linux with the GNU C library, on arm64 and
 x64; elsewhere, give the CLIs. Backups leave `runtimes/` out; it is downloaded again on the next start. A CLI given by
@@ -70,9 +70,10 @@ path whose version is known to break with this server is warned about in the log
 The server's error texts come in English or Turkish, as the request's `Accept-Language` asks; English when it asks
 for neither. Agents get English.
 
-## Bots on models with an API key (Pi)
+## Bots on models with an API key (codezal)
 
-A bot on the `pi` engine runs the `pi` CLI (the pinned one, or `--pi-bin`). Its
+A bot on the `codezal` engine runs `codezal acp` (the pinned one, or `--codezal-bin`), one process per chat, with a
+home of its own in the chat's private folder so the person's own codezal settings and instructions stay out. Its
 model names the provider: `openrouter/moonshotai/kimi-k2`, `anthropic/claude-haiku-4-5`, or `custom/llama3.2` for an
 OpenAI-compatible endpoint of your own (Ollama, a gateway). Give the key once per provider:
 
@@ -82,7 +83,7 @@ curl -X PUT -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' 
 ```
 
 Keys are stored sealed with the server's secret key (`<data>/secret-key`, or `OPENRUSTBOT_SECRET_KEY` with 32 random
-bytes in base64) and are never sent back. They reach Pi over its standard input, not its command line or
+bytes in base64) and are never sent back. They reach codezal over its standard input, not its command line or
 environment. A bot with full access runs as the same user as the server and can read them anyway; give a shared bot
 a key you can revoke.
 
@@ -126,7 +127,7 @@ routine started cannot ask.
 ## Skills
 
 A skill is an Agent Skills folder: a `SKILL.md` saying when to use it and what to do. The server writes it into the
-bot's folder, under `.claude/skills/` for Claude Code and `.agents/skills/` for Pi, and the CLI reads it on its next
+bot's folder, under `.claude/skills/` for Claude Code and `.agents/skills/` for codezal, and the CLI reads it on its next
 start. Other files in a skill's folder (a script, say) are left as they are.
 
 ```sh

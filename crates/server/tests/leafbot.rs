@@ -184,7 +184,7 @@ async fn each_persons_bots_groups_chats_and_messages_come_over_once() {
     assert_eq!(writer.avatar.as_deref(), Some("object:circle"));
     assert_eq!((writer.color.as_deref(), writer.description.as_deref()), (Some("#e91e7a"), Some("Yazı işleri")));
     let counter = state.bots.iter().find(|b| b.id == "b-pi").unwrap();
-    assert_eq!(counter.engine.as_deref(), Some("pi"));
+    assert_eq!(counter.engine.as_deref(), Some("codezal"), "a pi bot comes in on codezal");
     assert_eq!(counter.archived, Some(true));
     assert_eq!(counter.avatar.as_deref(), Some("🧮"));
     // A colour Leaf Bot would not have kept, and a blank description, come in as none.

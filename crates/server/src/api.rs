@@ -184,16 +184,16 @@ pub(crate) fn is_hex_color(c: &str) -> bool {
     c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// A Pi bot's model names its provider: `openrouter/moonshotai/kimi-k2`.
-fn check_pi_model(engine: &str, model: &Option<String>) -> Result<(), Failure> {
+/// A codezal bot's model names its provider: `openrouter/moonshotai/kimi-k2`.
+fn check_codezal_model(engine: &str, model: &Option<String>) -> Result<(), Failure> {
     match model.as_deref().map(str::trim) {
-        Some(m) if engine == "pi" && !m.is_empty() && engine::pi::split_model(m).is_none() => {
-            let providers = ("providers", engine::pi::PROVIDERS.iter().map(|(p, _)| *p).collect::<Vec<_>>().join(", "));
+        Some(m) if engine == "codezal" && !m.is_empty() && engine::codezal::split_model(m).is_none() => {
+            let providers = ("providers", engine::codezal::PROVIDERS.iter().map(|(p, _)| *p).collect::<Vec<_>>().join(", "));
             Err(bad(match m.split_once('/') {
                 Some((provider, id)) if !provider.is_empty() && !id.is_empty() => {
-                    Text::with(Key::PiNoProvider, [("provider", provider.to_owned()), providers])
+                    Text::with(Key::CodezalNoProvider, [("provider", provider.to_owned()), providers])
                 }
-                _ => Text::with(Key::PiModelShape, [providers]),
+                _ => Text::with(Key::CodezalModelShape, [providers]),
             }))
         }
         _ => Ok(()),
@@ -258,10 +258,12 @@ async fn make_bot(app: &AppState, me: &Person, mut new: CreateBot) -> Result<pro
     };
     let engine = match new.engine.as_deref() {
         None | Some("") => default_engine,
-        Some(e @ ("claude" | "pi" | "script")) => e,
+        Some(e @ ("claude" | "codezal" | "script")) => e,
+        // The engine API-key bots ran on before codezal; an app that still sends it gets the engine that replaced it.
+        Some("pi") => "codezal",
         Some(other) => return Err(bad(Text::with(Key::UnknownEngine, [("engine", other.to_owned())]))),
     };
-    check_pi_model(engine, &new.model)?;
+    check_codezal_model(engine, &new.model)?;
     Ok(app.hub.create_bot(&me.id, &new, engine).await?)
 }
 
@@ -326,7 +328,7 @@ async fn update_bot(
     if current.owner.as_deref() != Some(me.id.as_str()) && (change.group.is_some() || for_everyone) {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
     }
-    check_pi_model(current.engine.as_deref().unwrap_or(""), &change.model)?;
+    check_codezal_model(current.engine.as_deref().unwrap_or(""), &change.model)?;
     if let Some(n) = &change.name {
         change.name = Some(name(n, Key::BotNameLength, 80)?);
     }
@@ -868,7 +870,7 @@ async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow:
 /// The model providers, and which of them the person gave a key for. Keys are never sent back.
 async fn list_providers(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<Vec<protocol::Provider>>, Failure> {
     let keys = app.hub.provider_keys(&me.id).await?;
-    let list = engine::pi::PROVIDERS
+    let list = engine::codezal::PROVIDERS
         .iter()
         .map(|(id, name)| {
             let given = keys.get(*id);
@@ -881,7 +883,7 @@ async fn list_providers(State(app): State<AppState>, axum::Extension(me): axum::
 }
 
 fn known_provider(id: &str) -> Result<&'static str, Failure> {
-    engine::pi::PROVIDERS
+    engine::codezal::PROVIDERS
         .iter()
         .find(|(p, _)| *p == id)
         .map(|(_, name)| *name)
@@ -918,7 +920,7 @@ async fn set_provider(
     }
     let sealed = app.secrets.seal(key, &crate::secrets::provider_bound(&me.id, &provider));
     app.hub.put_provider_key(&me.id, &provider, &sealed, base_url).await?;
-    reload_pi_chats(&app, &me).await?;
+    reload_codezal_chats(&app, &me).await?;
     Ok(Json(protocol::Provider { id: provider, name: name.into(), set: true, base_url: base_url.map(Into::into) }))
 }
 
@@ -929,14 +931,14 @@ async fn delete_provider(
 ) -> Result<Json<protocol::Provider>, Failure> {
     let name = known_provider(&provider)?;
     if app.hub.delete_provider_key(&me.id, &provider).await? {
-        reload_pi_chats(&app, &me).await?;
+        reload_codezal_chats(&app, &me).await?;
     }
     Ok(Json(protocol::Provider { id: provider, name: name.into(), set: false, base_url: None }))
 }
 
-/// Running Pi agents keep the key they started with; they are started again with the new one.
-async fn reload_pi_chats(app: &App, me: &Person) -> Result<(), Failure> {
-    for chat in app.hub.engine_chats(&me.id, "pi").await? {
+/// Running codezal agents keep the key they started with; they are started again with the new one.
+async fn reload_codezal_chats(app: &App, me: &Person) -> Result<(), Failure> {
+    for chat in app.hub.engine_chats(&me.id, "codezal").await? {
         if let Some(row) = app.hub.chat(&chat).await? {
             app.runners.reload(&row).await;
         }

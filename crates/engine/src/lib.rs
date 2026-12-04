@@ -3,7 +3,7 @@
 //! and their methods are async.
 
 pub mod claude;
-pub mod pi;
+pub mod codezal;
 pub mod script;
 
 use std::path::PathBuf;
@@ -55,7 +55,7 @@ pub struct McpEndpoint {
 /// The MCP server's name as the agents see it; tool names become `mcp__openrustbot__<tool>`.
 pub const MCP_SERVER_NAME: &str = "openrustbot";
 
-/// How long an agent waits for one of the server's tools. Both CLIs stop at a minute by default, and a bot asking
+/// How long an agent waits for one of the server's tools. Claude stops at a minute by default, and a bot asking
 /// another bot waits for its answer up to ten minutes.
 pub const MCP_TOOL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(11 * 60);
 
@@ -76,7 +76,7 @@ pub(crate) fn write_private(path: &std::path::Path, text: &str) -> std::io::Resu
 
 pub enum Driver {
     Claude(Box<claude::Claude>),
-    Pi(Box<pi::Pi>),
+    Codezal(Box<codezal::Codezal>),
     Script(script::Script),
     /// The chat's agent cannot run, for the reason given (no key for its model provider, say). Every turn
     /// fails with it.
@@ -88,7 +88,7 @@ impl Driver {
     pub async fn start_turn(&mut self, text: &str) -> anyhow::Result<()> {
         match self {
             Driver::Claude(d) => d.start_turn(text).await,
-            Driver::Pi(d) => d.start_turn(text).await,
+            Driver::Codezal(d) => d.start_turn(text).await,
             Driver::Script(d) => d.start_turn(text).await,
             Driver::Unavailable(why) => Err(anyhow::anyhow!("{why}")),
         }
@@ -98,7 +98,7 @@ impl Driver {
     pub async fn next_event(&mut self) -> Option<Event> {
         match self {
             Driver::Claude(d) => d.next_event().await,
-            Driver::Pi(d) => d.next_event().await,
+            Driver::Codezal(d) => d.next_event().await,
             Driver::Script(d) => d.next_event().await,
             Driver::Unavailable(_) => std::future::pending().await,
         }
@@ -108,7 +108,7 @@ impl Driver {
     pub async fn stop(&mut self) -> anyhow::Result<()> {
         match self {
             Driver::Claude(d) => d.stop().await,
-            Driver::Pi(d) => d.stop().await,
+            Driver::Codezal(d) => d.stop().await,
             Driver::Script(d) => d.stop().await,
             Driver::Unavailable(_) => Ok(()),
         }
@@ -118,7 +118,7 @@ impl Driver {
     pub async fn close(&mut self) {
         match self {
             Driver::Claude(d) => d.close().await,
-            Driver::Pi(d) => d.close().await,
+            Driver::Codezal(d) => d.close().await,
             Driver::Script(d) => d.close().await,
             Driver::Unavailable(_) => {}
         }
@@ -128,15 +128,15 @@ impl Driver {
     pub fn session_started(&self) -> bool {
         match self {
             Driver::Claude(d) => d.session_started(),
-            // Pi opens the session by its id and creates it when missing, so there is nothing to track.
-            Driver::Pi(_) | Driver::Script(_) | Driver::Unavailable(_) => true,
+            // Codezal keeps its session's id itself and starts a new session when it is gone.
+            Driver::Codezal(_) | Driver::Script(_) | Driver::Unavailable(_) => true,
         }
     }
 
     pub fn is_open(&self) -> bool {
         match self {
             Driver::Claude(d) => d.is_open(),
-            Driver::Pi(d) => d.is_open(),
+            Driver::Codezal(d) => d.is_open(),
             Driver::Script(_) | Driver::Unavailable(_) => false,
         }
     }

@@ -1,5 +1,5 @@
 //! The screens beside the chat: a bot's panel (its settings, who it is shared with, its notes and routines) and the
-//! parts of the app's settings that read from the server (Pi's model providers, the person's own notes, pairing a
+//! parts of the app's settings that read from the server (the model providers codezal bots use, the person's own notes, pairing a
 //! phone, people and signed-in devices; `settings` lays them out).
 //! Each change goes to the server at once; lists come back through the live feed (bots, routines) or are read
 //! again after the change (notes, providers, devices).

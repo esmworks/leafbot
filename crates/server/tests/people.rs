@@ -422,6 +422,7 @@ async fn a_shared_bot_runs_on_its_owners_key() {
     let (status, text) = as_(&s, KEY, "POST", "/api/bots", Some(json!({ "name": "Kimi", "engine": "pi", "model": "openrouter/moonshotai/kimi-k2" }))).await;
     assert_eq!(status, 200, "{text}");
     let pi: protocol::Created = serde_json::from_str(&text).unwrap();
+    assert_eq!(pi.bot.engine.as_deref(), Some("codezal"), "an app that still asks for pi gets codezal");
     assert_eq!(as_(&s, KEY, "PUT", &format!("/api/bots/{}/shares", pi.bot.id), Some(json!({ "shares": [{ "person": bob.me.id, "level": "talk" }] }))).await.0, 200);
     // Bob's own key is not used for Ada's bot.
     assert_eq!(as_(&s, b, "PUT", "/api/providers/openrouter", Some(json!({ "key": "sk-bob" }))).await.0, 200);

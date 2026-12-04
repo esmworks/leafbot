@@ -125,10 +125,10 @@ struct Args {
     /// Seconds an agent process may sit without a turn before it is closed.
     #[arg(long, default_value_t = 600)]
     idle_secs: u64,
-    /// A `pi` executable installed here, for bots that use a model with an API key. Without it the server installs
-    /// the version it was tested with into the data folder.
-    #[arg(long, env = "OPENRUSTBOT_PI_BIN")]
-    pi_bin: Option<PathBuf>,
+    /// A `codezal` executable installed here, for bots that use a model with an API key. Without it the server
+    /// installs the version it was tested with into the data folder.
+    #[arg(long, env = "OPENRUSTBOT_CODEZAL_BIN")]
+    codezal_bin: Option<PathBuf>,
     /// The key provider keys are sealed with (32 bytes, base64). Without it, `<data-dir>/secret-key`, made on first
     /// start.
     #[arg(long, env = "OPENRUSTBOT_SECRET_KEY", hide_env_values = true)]
@@ -192,7 +192,7 @@ async fn main() -> anyhow::Result<()> {
                 extra_hosts: vec![],
                 idle_close: std::time::Duration::from_secs(1),
                 access_key: None,
-                pi: Default::default(),
+                codezal: Default::default(),
                 secret_key: std::env::var("OPENRUSTBOT_SECRET_KEY").ok(),
                 public_url: None,
                 access_poll: std::time::Duration::from_secs(60),
@@ -287,7 +287,7 @@ async fn serve(args: Args) -> anyhow::Result<()> {
     // The script engine is for trying the server out: it installs nothing.
     let real = matches!(args.engine, EngineArg::Claude);
     let claude_bin = cli("claude", args.claude_bin, real);
-    let pi_bin = cli("pi", args.pi_bin, real);
+    let codezal_bin = cli("codezal", args.codezal_bin, real);
     let engine = match args.engine {
         EngineArg::Script => server::EngineChoice::Script,
         EngineArg::Claude => server::EngineChoice::Claude(engine::claude::ClaudeConfig {
@@ -310,7 +310,7 @@ async fn serve(args: Args) -> anyhow::Result<()> {
         extra_hosts: args.allow_hosts,
         idle_close: std::time::Duration::from_secs(args.idle_secs),
         access_key: None,
-        pi: engine::pi::PiConfig { bin: pi_bin, transcript: None },
+        codezal: engine::codezal::CodezalConfig { bin: codezal_bin, transcript: None },
         secret_key: args.secret_key,
         public_url: args.public_url,
         access_poll: std::time::Duration::from_secs(60),
