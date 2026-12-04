@@ -9,12 +9,14 @@ import UIKit
 struct OrbApp: App {
     @State private var credentials: Credentials? = CredentialStore.load() ?? OrbApp.fromLaunchArguments()
     @State private var pairing: String?
+    /// A pair link opened while already paired waits here until the person agrees to switch.
+    @State private var switching: PairCode?
 
     var body: some Scene {
         WindowGroup {
             Group {
                 if let credentials {
-                    MainView(credentials: credentials) { signOut() }
+                    MainView(credentials: credentials, signOut: signOut, forget: forget)
                         .id(credentials)
                 } else {
                     PairView(problem: pairing) { await pair($0) } manual: { keep($0) }
@@ -22,7 +24,25 @@ struct OrbApp: App {
             }
             .onOpenURL { url in
                 guard let code = PairCode(link: url.absoluteString) else { return }
-                Task { await pair(code) }
+                // A link can come from anywhere; it must not move a paired phone to another server unasked.
+                if credentials == nil {
+                    Task { await pair(code) }
+                } else {
+                    switching = code
+                }
+            }
+            .confirmationDialog(
+                "Bu telefon \(switching.flatMap { URL(string: $0.url)?.host() } ?? "başka bir sunucu") ile eşleşsin mi?",
+                isPresented: Binding(get: { switching != nil }, set: { if !$0 { switching = nil } }),
+                titleVisibility: .visible
+            ) {
+                Button("Eşleştir") {
+                    if let code = switching { Task { await pair(code) } }
+                    switching = nil
+                }
+                Button("Vazgeç", role: .cancel) { switching = nil }
+            } message: {
+                Text("Şu anki sunucudaki oturum bu telefonda unutulur.")
             }
             // A link opened while this phone is already paired fails out of sight of the pairing screen.
             .alert(
@@ -68,6 +88,13 @@ struct OrbApp: App {
         }
         CredentialStore.delete()
         credentials = nil
+    }
+
+    /// The server ended this device's session, or removed its person: the key is worthless now.
+    func forget() {
+        CredentialStore.delete()
+        credentials = nil
+        pairing = "Bu cihazın sunucudaki oturumu kapatıldı. Yeniden bağlanmak için yeni bir QR kodu tarayın."
     }
 }
 
@@ -179,6 +206,7 @@ struct ManualView: View {
 struct MainView: View {
     let credentials: Credentials
     let signOut: () -> Void
+    let forget: () -> Void
     @State private var store = ChatStore()
     @State private var connection: Connection?
     @State private var api: Api?
@@ -244,6 +272,10 @@ struct MainView: View {
                 restart()
                 return
             } catch {
+                if (error as? ServerError)?.unauthorized == true {
+                    forget()
+                    return
+                }
                 store.problem = error.localizedDescription
                 try? await Task.sleep(for: .seconds(2))
             }
@@ -260,7 +292,7 @@ struct MainView: View {
     func restart() {
         guard let endpoint = credentials.endpoint else { return }
         connection?.stop()
-        let c = Connection(endpoint: endpoint, store: store)
+        let c = Connection(endpoint: endpoint, store: store) { forget() }
         connection = c
         c.start()
     }

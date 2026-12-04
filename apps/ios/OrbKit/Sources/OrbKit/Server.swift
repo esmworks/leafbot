@@ -13,7 +13,12 @@ public struct Endpoint: Sendable, Equatable {
 
 public struct ServerError: Error, LocalizedError, Sendable {
     public var message: String
+    /// The HTTP status, or 0 when the request never got an answer.
+    public var status: Int = 0
     public var errorDescription: String? { message }
+
+    /// The server no longer knows this device's key: its session was ended or the person removed.
+    public var unauthorized: Bool { status == 401 }
 }
 
 /// HTTP commands.
@@ -80,7 +85,7 @@ public struct Api: Sendable {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let message = (try? JSONDecoder().decode(ApiError.self, from: data))?.message ?? "The server answered \(status)."
-            throw ServerError(message: message)
+            throw ServerError(message: message, status: status)
         }
         return data
     }
@@ -91,11 +96,14 @@ public struct Api: Sendable {
 public final class Connection {
     let endpoint: Endpoint
     let store: ChatStore
+    let unauthorized: @MainActor () -> Void
     var task: Task<Void, Never>?
 
-    public init(endpoint: Endpoint, store: ChatStore) {
+    /// `unauthorized` runs once, and the connection stops, when the server no longer takes the key.
+    public init(endpoint: Endpoint, store: ChatStore, unauthorized: @escaping @MainActor () -> Void = {}) {
         self.endpoint = endpoint
         self.store = store
+        self.unauthorized = unauthorized
     }
 
     public func start() {
@@ -135,9 +143,27 @@ public final class Connection {
                 store.connected = false
                 store.problem = error.localizedDescription
                 ws.cancel(with: .goingAway, reason: nil)
+                // A refused upgrade looks like any dropped socket; ask over HTTP whether the key still works.
+                if await keyRefused(ws) {
+                    task = nil
+                    unauthorized()
+                    return
+                }
             }
             try? await Task.sleep(for: .seconds(wait))
             wait = min(wait * 2, 10)
+        }
+    }
+
+    func keyRefused(_ ws: URLSessionWebSocketTask) async -> Bool {
+        if (ws.response as? HTTPURLResponse)?.statusCode == 401 { return true }
+        do {
+            _ = try await Api(endpoint: endpoint).raw("GET", "/api/sessions", body: nil)
+            return false
+        } catch let error as ServerError {
+            return error.unauthorized
+        } catch {
+            return false
         }
     }
 }

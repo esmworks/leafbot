@@ -26,6 +26,6 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: openrustbot
         PRODUCT_BUNDLE_IDENTIFIER: com.openrustbot.phone
-        # Signed to run locally: an unsigned app has no Keychain, where the pairing key is kept (-34018).
-        CODE_SIGN_IDENTITY: "-"
-        CODE_SIGN_STYLE: Manual
+        # The simulator build is signed to run locally: an unsigned app has no Keychain, where the pairing key is
+        # kept (-34018). A device build keeps the team's own signing.
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
