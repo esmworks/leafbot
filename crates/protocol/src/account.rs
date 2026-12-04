@@ -1,0 +1,373 @@
+//! What the account service, the apps and a server agree on. People sign in to their account with a code sent to
+//! their email; the account service keeps which servers each person may use, in which role, and signs short tickets
+//! a server checks against its public keys (`/.well-known/jwks.json`) without asking it.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Where the account service publishes the keys tickets are checked against.
+pub const JWKS_PATH: &str = "/.well-known/jwks.json";
+/// Tickets are signed with ES256 (P-256); the header names the key in `kid`.
+pub const TICKET_ALG: &str = "ES256";
+/// A ticket lives a minute: enough to reach the server, little use when copied.
+pub const TICKET_TTL_S: i64 = 60;
+/// Clock difference tolerated when checking `iat` and `exp`.
+pub const TICKET_SKEW_S: i64 = 30;
+/// A pairing code shown as a QR code lives two minutes.
+pub const PAIR_TTL_S: i64 = 120;
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// Made the server; nobody changes or removes the owner.
+    Owner,
+    /// Invites people and changes who may use the server.
+    Admin,
+    Member,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+impl Role {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Owner => "owner",
+            Role::Admin => "admin",
+            Role::Member => "member",
+            Role::Unknown => "unknown",
+        }
+    }
+
+    pub fn parse(s: &str) -> Role {
+        match s {
+            "owner" => Role::Owner,
+            "admin" => Role::Admin,
+            "member" => Role::Member,
+            _ => Role::Unknown,
+        }
+    }
+}
+
+/// `POST /v1/signin/start`: a code goes to the address. The answer is the same whether or not it has an account.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StartSignIn {
+    pub email: String,
+}
+
+/// `POST /v1/signin/finish`: the code from the email; the first sign-in makes the account.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FinishSignIn {
+    pub email: String,
+    pub code: String,
+    /// What the person calls this device (`Ada's iPhone`); shown in their list of sessions.
+    pub device: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    pub id: String,
+    pub email: String,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// The answer to a finished sign-in. `token` is sent as `Authorization: Bearer` from then on.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SignedIn {
+    pub token: String,
+    pub session: String,
+    pub account: Account,
+}
+
+/// `PATCH /v1/me`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditAccount {
+    pub name: String,
+}
+
+/// A device signed in to the account (`GET /v1/sessions`).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceSession {
+    pub id: String,
+    pub device: String,
+    pub created_at: i64,
+    pub last_seen_at: i64,
+    /// The session the request came from.
+    pub current: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceSessions {
+    pub sessions: Vec<DeviceSession>,
+}
+
+/// `POST /v1/servers`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NewServer {
+    pub name: String,
+}
+
+/// A server as one person sees it in their account.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountServer {
+    pub id: String,
+    pub name: String,
+    /// The address the server reported; none until it is linked and reports one.
+    #[serde(default)]
+    pub url: Option<String>,
+    pub role: Role,
+    /// Whether the server has been linked to the account service.
+    pub linked: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountServers {
+    pub servers: Vec<AccountServer>,
+}
+
+/// A one-time token the server uses to link itself (`openrustbot-server link <token>`).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkToken {
+    pub server: String,
+    pub token: String,
+    pub expires_at: i64,
+}
+
+/// `POST /v1/host/link`, from the server.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkServer {
+    pub token: String,
+    /// The address apps reach the server at, if it has one.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// The server's own id for its owner, so the account's owner becomes that person there.
+    pub owner_person: String,
+}
+
+/// What a linked server keeps: `secret` is sent as `Authorization: Bearer` on `/v1/host` requests.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Linked {
+    pub server: String,
+    pub secret: String,
+    /// The `iss` of the tickets for this server.
+    pub issuer: String,
+}
+
+/// `PUT /v1/host`: the server reports where apps reach it.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HostReport {
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+/// `GET /v1/host/access`: who may use the server now. `epoch` goes up whenever that changes.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HostAccess {
+    pub epoch: u64,
+    pub members: Vec<Member>,
+}
+
+/// Someone who may use a server.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Member {
+    /// The membership.
+    pub id: String,
+    pub account: String,
+    pub email: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    pub role: Role,
+    /// The server's own id for this person, when known.
+    #[serde(default)]
+    pub person: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Members {
+    pub members: Vec<Member>,
+}
+
+/// `PATCH /v1/servers/{server}/members/{member}`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditMember {
+    pub role: Role,
+}
+
+/// `POST /v1/servers/{server}/invites`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NewInvite {
+    pub email: String,
+    pub role: Role,
+    /// The server's id for the person, when the invite is for someone it knows already.
+    #[serde(default)]
+    pub person: Option<String>,
+}
+
+/// An invite to a server, for one address. The person accepts it signed in with that address.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Invite {
+    pub id: String,
+    pub server: String,
+    pub server_name: String,
+    pub email: String,
+    pub role: Role,
+    pub expires_at: i64,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Invites {
+    pub invites: Vec<Invite>,
+}
+
+/// `POST /v1/servers/{server}/tickets`: a ticket to show the server.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Ticket {
+    pub token: String,
+    pub expires_at: i64,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TicketKind {
+    /// A person's device.
+    Client,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// The claims of a ticket, after its signature has been checked. Times are Unix seconds.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+pub struct TicketClaims {
+    /// The account service that signed it.
+    pub iss: String,
+    /// The server the ticket is for; every other server refuses it.
+    pub aud: String,
+    /// The account.
+    pub sub: String,
+    pub kind: TicketKind,
+    /// The account session it came from.
+    pub sid: String,
+    /// Single use: the server remembers it until `exp` and refuses it a second time.
+    pub jti: String,
+    pub iat: i64,
+    pub exp: i64,
+    pub role: Role,
+    /// The membership the role comes from.
+    pub mid: String,
+    /// The server's access counter when the ticket was signed.
+    pub epoch: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The server's own id for the person, when the membership names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
+}
+
+/// What a pairing QR code holds: where the server is and a one-time code it redeems for a device session, so a
+/// phone pairs even when it cannot reach the account service.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PairCode {
+    /// The server's address.
+    pub url: String,
+    /// The server's id at the account service, when it is linked.
+    #[serde(default)]
+    pub server: Option<String>,
+    pub code: String,
+}
+
+impl PairCode {
+    /// The text of the QR code: `openrustbot://pair?url=…&code=…[&server=…]`.
+    pub fn to_link(&self) -> String {
+        let mut link = format!("openrustbot://pair?url={}&code={}", encode(&self.url), encode(&self.code));
+        if let Some(s) = &self.server {
+            link.push_str(&format!("&server={}", encode(s)));
+        }
+        link
+    }
+
+    pub fn from_link(link: &str) -> Option<PairCode> {
+        let query = link.strip_prefix("openrustbot://pair?")?;
+        let (mut url, mut code, mut server) = (None, None, None);
+        for pair in query.split('&') {
+            let (k, v) = pair.split_once('=')?;
+            let v = decode(v)?;
+            match k {
+                "url" => url = Some(v),
+                "code" => code = Some(v),
+                "server" => server = Some(v),
+                _ => {}
+            }
+        }
+        Some(PairCode { url: url?, code: code?, server })
+    }
+}
+
+fn encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn decode(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pair_code_survives_its_link() {
+        let code = PairCode { url: "https://home.example.com:7420/x y".into(), server: Some("srv-1".into()), code: "AB12&=".into() };
+        let link = code.to_link();
+        assert!(!link.contains(' ') && link.matches('&').count() == 2, "{link}");
+        assert_eq!(PairCode::from_link(&link), Some(code));
+        assert_eq!(PairCode::from_link("https://example.com"), None);
+        assert_eq!(Role::parse("admin"), Role::Admin);
+        assert_eq!(serde_json::from_str::<Role>(r#""guest""#).unwrap(), Role::Unknown);
+    }
+}

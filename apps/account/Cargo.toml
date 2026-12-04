@@ -1,0 +1,32 @@
+[package]
+name = "openrustbot-account"
+description = "The openrustbot account service: sign-in by email code, servers, members, invites and tickets."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "openrustbot-account"
+path = "src/main.rs"
+
+[dependencies]
+protocol.workspace = true
+ticket.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+axum.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+rand.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+clap.workspace = true
+sha2 = "0.10"
+base64 = "0.22"
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "rustls-platform-verifier", "aws-lc-rs", "hostname"] }
+
+[dev-dependencies]
+tempfile.workspace = true

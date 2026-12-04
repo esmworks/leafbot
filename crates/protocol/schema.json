@@ -1294,6 +1294,583 @@
         }
       },
       "description": "`PATCH /api/notes/{note}`."
+    },
+    "NewRoutine": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "schedule": {
+          "$ref": "#/$defs/Schedule"
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name",
+        "prompt",
+        "schedule",
+        "timezone"
+      ],
+      "description": "`POST /api/bots/{bot}/routines`."
+    },
+    "EditRoutine": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "prompt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "schedule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Schedule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "timezone": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "description": "`PATCH /api/routines/{routine}`: the fields given change."
+    },
+    "RoutineRuns": {
+      "type": "object",
+      "properties": {
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RoutineRun"
+          }
+        }
+      },
+      "required": [
+        "runs"
+      ]
+    },
+    "RoutineRun": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "routine": {
+          "type": "string"
+        },
+        "slot": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "The time it was due, Unix milliseconds; none for a run started by hand.",
+          "default": null
+        },
+        "startedAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "endedAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/RunStatus"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it failed or was skipped.",
+          "default": null
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The bot's message the run wrote.",
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "routine",
+        "startedAt",
+        "status"
+      ],
+      "description": "One run of a routine, `GET /api/routines/{routine}/runs`."
+    },
+    "RunStatus": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "running",
+            "done",
+            "failed",
+            "stopped"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "skipped",
+          "description": "It did not run at its time (the previous run was still going, the server was off)."
+        }
+      ]
+    },
+    "StartSignIn": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "email"
+      ],
+      "description": "`POST /v1/signin/start`: a code goes to the address. The answer is the same whether or not it has an account."
+    },
+    "FinishSignIn": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "device": {
+          "type": "string",
+          "description": "What the person calls this device (`Ada's iPhone`); shown in their list of sessions."
+        }
+      },
+      "required": [
+        "email",
+        "code",
+        "device"
+      ],
+      "description": "`POST /v1/signin/finish`: the code from the email; the first sign-in makes the account."
+    },
+    "SignedIn": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "account": {
+          "$ref": "#/$defs/Account"
+        }
+      },
+      "required": [
+        "token",
+        "session",
+        "account"
+      ],
+      "description": "The answer to a finished sign-in. `token` is sent as `Authorization: Bearer` from then on."
+    },
+    "Account": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "email"
+      ]
+    },
+    "EditAccount": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "description": "`PATCH /v1/me`."
+    },
+    "DeviceSessions": {
+      "type": "object",
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeviceSession"
+          }
+        }
+      },
+      "required": [
+        "sessions"
+      ]
+    },
+    "DeviceSession": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "device": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "lastSeenAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "current": {
+          "type": "boolean",
+          "description": "The session the request came from."
+        }
+      },
+      "required": [
+        "id",
+        "device",
+        "createdAt",
+        "lastSeenAt",
+        "current"
+      ],
+      "description": "A device signed in to the account (`GET /v1/sessions`)."
+    },
+    "NewServer": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "description": "`POST /v1/servers`."
+    },
+    "AccountServers": {
+      "type": "object",
+      "properties": {
+        "servers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AccountServer"
+          }
+        }
+      },
+      "required": [
+        "servers"
+      ]
+    },
+    "AccountServer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The address the server reported; none until it is linked and reports one.",
+          "default": null
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "Whether the server has been linked to the account service."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "role",
+        "linked"
+      ],
+      "description": "A server as one person sees it in their account."
+    },
+    "Role": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "member"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "owner",
+          "description": "Made the server; nobody changes or removes the owner."
+        },
+        {
+          "type": "string",
+          "const": "admin",
+          "description": "Invites people and changes who may use the server."
+        }
+      ]
+    },
+    "LinkToken": {
+      "type": "object",
+      "properties": {
+        "server": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "server",
+        "token",
+        "expiresAt"
+      ],
+      "description": "A one-time token the server uses to link itself (`openrustbot-server link <token>`)."
+    },
+    "Members": {
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Member"
+          }
+        }
+      },
+      "required": [
+        "members"
+      ]
+    },
+    "Member": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The membership."
+        },
+        "account": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "person": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The server's own id for this person, when known.",
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "account",
+        "email",
+        "role"
+      ],
+      "description": "Someone who may use a server."
+    },
+    "EditMember": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "$ref": "#/$defs/Role"
+        }
+      },
+      "required": [
+        "role"
+      ],
+      "description": "`PATCH /v1/servers/{server}/members/{member}`."
+    },
+    "NewInvite": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "person": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The server's id for the person, when the invite is for someone it knows already.",
+          "default": null
+        }
+      },
+      "required": [
+        "email",
+        "role"
+      ],
+      "description": "`POST /v1/servers/{server}/invites`."
+    },
+    "Invites": {
+      "type": "object",
+      "properties": {
+        "invites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Invite"
+          }
+        }
+      },
+      "required": [
+        "invites"
+      ]
+    },
+    "Invite": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "server": {
+          "type": "string"
+        },
+        "serverName": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "expiresAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "server",
+        "serverName",
+        "email",
+        "role",
+        "expiresAt"
+      ],
+      "description": "An invite to a server, for one address. The person accepts it signed in with that address."
+    },
+    "Ticket": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "token",
+        "expiresAt"
+      ],
+      "description": "`POST /v1/servers/{server}/tickets`: a ticket to show the server."
+    },
+    "PairCode": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "The server's address."
+        },
+        "server": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The server's id at the account service, when it is linked.",
+          "default": null
+        },
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "code"
+      ],
+      "description": "What a pairing QR code holds: where the server is and a one-time code it redeems for a device session, so a\nphone pairs even when it cannot reach the account service."
     }
   }
 }

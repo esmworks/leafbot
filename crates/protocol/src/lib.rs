@@ -438,10 +438,28 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<Notes>();
     generator.subschema_for::<NewNote>();
     generator.subschema_for::<EditNote>();
+    generator.subschema_for::<NewRoutine>();
+    generator.subschema_for::<EditRoutine>();
+    generator.subschema_for::<RoutineRuns>();
+    generator.subschema_for::<account::StartSignIn>();
+    generator.subschema_for::<account::FinishSignIn>();
+    generator.subschema_for::<account::SignedIn>();
+    generator.subschema_for::<account::EditAccount>();
+    generator.subschema_for::<account::DeviceSessions>();
+    generator.subschema_for::<account::NewServer>();
+    generator.subschema_for::<account::AccountServers>();
+    generator.subschema_for::<account::LinkToken>();
+    generator.subschema_for::<account::Members>();
+    generator.subschema_for::<account::EditMember>();
+    generator.subschema_for::<account::NewInvite>();
+    generator.subschema_for::<account::Invites>();
+    generator.subschema_for::<account::Ticket>();
+    generator.subschema_for::<account::PairCode>();
     let defs = generator.take_definitions(true);
     serde_json::json!({ "$schema": "https://json-schema.org/draft/2020-12/schema", "$defs": defs })
 }
 
+pub mod account;
 pub mod swift;
 
 #[cfg(test)]

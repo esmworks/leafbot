@@ -894,3 +894,371 @@ public struct EditNote: Codable, Sendable, Equatable {
         self.essential = essential
     }
 }
+
+/// `POST /api/bots/{bot}/routines`.
+public struct NewRoutine: Codable, Sendable, Equatable {
+    public var name: String
+    public var prompt: String
+    public var schedule: Schedule
+    public var timezone: String
+    public var enabled: Bool?
+
+    public init(name: String, prompt: String, schedule: Schedule, timezone: String, enabled: Bool? = nil) {
+        self.name = name
+        self.prompt = prompt
+        self.schedule = schedule
+        self.timezone = timezone
+        self.enabled = enabled
+    }
+}
+
+/// `PATCH /api/routines/{routine}`: the fields given change.
+public struct EditRoutine: Codable, Sendable, Equatable {
+    public var name: String?
+    public var prompt: String?
+    public var schedule: Schedule?
+    public var timezone: String?
+    public var enabled: Bool?
+
+    public init(name: String? = nil, prompt: String? = nil, schedule: Schedule? = nil, timezone: String? = nil, enabled: Bool? = nil) {
+        self.name = name
+        self.prompt = prompt
+        self.schedule = schedule
+        self.timezone = timezone
+        self.enabled = enabled
+    }
+}
+
+public struct RoutineRuns: Codable, Sendable, Equatable {
+    public var runs: [RoutineRun]
+
+    public init(runs: [RoutineRun]) {
+        self.runs = runs
+    }
+}
+
+/// One run of a routine, `GET /api/routines/{routine}/runs`.
+public struct RoutineRun: Codable, Sendable, Equatable {
+    public var id: String
+    public var routine: String
+    /// The time it was due, Unix milliseconds; none for a run started by hand.
+    public var slot: Int64?
+    public var startedAt: Int64
+    public var endedAt: Int64?
+    public var status: RunStatus
+    /// Why it failed or was skipped.
+    public var reason: String?
+    /// The bot's message the run wrote.
+    public var message: String?
+
+    public init(id: String, routine: String, slot: Int64? = nil, startedAt: Int64, endedAt: Int64? = nil, status: RunStatus, reason: String? = nil, message: String? = nil) {
+        self.id = id
+        self.routine = routine
+        self.slot = slot
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.status = status
+        self.reason = reason
+        self.message = message
+    }
+}
+
+public enum RunStatus: Codable, Sendable, Equatable {
+    case running
+    case done
+    case failed
+    case stopped
+    case skipped
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "running": self = .running
+        case "done": self = .done
+        case "failed": self = .failed
+        case "stopped": self = .stopped
+        case "skipped": self = .skipped
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .running: try c.encode("running")
+        case .done: try c.encode("done")
+        case .failed: try c.encode("failed")
+        case .stopped: try c.encode("stopped")
+        case .skipped: try c.encode("skipped")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// `POST /v1/signin/start`: a code goes to the address. The answer is the same whether or not it has an account.
+public struct StartSignIn: Codable, Sendable, Equatable {
+    public var email: String
+
+    public init(email: String) {
+        self.email = email
+    }
+}
+
+/// `POST /v1/signin/finish`: the code from the email; the first sign-in makes the account.
+public struct FinishSignIn: Codable, Sendable, Equatable {
+    public var email: String
+    public var code: String
+    /// What the person calls this device (`Ada's iPhone`); shown in their list of sessions.
+    public var device: String
+
+    public init(email: String, code: String, device: String) {
+        self.email = email
+        self.code = code
+        self.device = device
+    }
+}
+
+/// The answer to a finished sign-in. `token` is sent as `Authorization: Bearer` from then on.
+public struct SignedIn: Codable, Sendable, Equatable {
+    public var token: String
+    public var session: String
+    public var account: Account
+
+    public init(token: String, session: String, account: Account) {
+        self.token = token
+        self.session = session
+        self.account = account
+    }
+}
+
+public struct Account: Codable, Sendable, Equatable {
+    public var id: String
+    public var email: String
+    public var name: String?
+
+    public init(id: String, email: String, name: String? = nil) {
+        self.id = id
+        self.email = email
+        self.name = name
+    }
+}
+
+/// `PATCH /v1/me`.
+public struct EditAccount: Codable, Sendable, Equatable {
+    public var name: String
+
+    public init(name: String) {
+        self.name = name
+    }
+}
+
+public struct DeviceSessions: Codable, Sendable, Equatable {
+    public var sessions: [DeviceSession]
+
+    public init(sessions: [DeviceSession]) {
+        self.sessions = sessions
+    }
+}
+
+/// A device signed in to the account (`GET /v1/sessions`).
+public struct DeviceSession: Codable, Sendable, Equatable {
+    public var id: String
+    public var device: String
+    public var createdAt: Int64
+    public var lastSeenAt: Int64
+    /// The session the request came from.
+    public var current: Bool
+
+    public init(id: String, device: String, createdAt: Int64, lastSeenAt: Int64, current: Bool) {
+        self.id = id
+        self.device = device
+        self.createdAt = createdAt
+        self.lastSeenAt = lastSeenAt
+        self.current = current
+    }
+}
+
+/// `POST /v1/servers`.
+public struct NewServer: Codable, Sendable, Equatable {
+    public var name: String
+
+    public init(name: String) {
+        self.name = name
+    }
+}
+
+public struct AccountServers: Codable, Sendable, Equatable {
+    public var servers: [AccountServer]
+
+    public init(servers: [AccountServer]) {
+        self.servers = servers
+    }
+}
+
+/// A server as one person sees it in their account.
+public struct AccountServer: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    /// The address the server reported; none until it is linked and reports one.
+    public var url: String?
+    public var role: Role
+    /// Whether the server has been linked to the account service.
+    public var linked: Bool
+
+    public init(id: String, name: String, url: String? = nil, role: Role, linked: Bool) {
+        self.id = id
+        self.name = name
+        self.url = url
+        self.role = role
+        self.linked = linked
+    }
+}
+
+public enum Role: Codable, Sendable, Equatable {
+    case member
+    case owner
+    case admin
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "member": self = .member
+        case "owner": self = .owner
+        case "admin": self = .admin
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .member: try c.encode("member")
+        case .owner: try c.encode("owner")
+        case .admin: try c.encode("admin")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// A one-time token the server uses to link itself (`openrustbot-server link <token>`).
+public struct LinkToken: Codable, Sendable, Equatable {
+    public var server: String
+    public var token: String
+    public var expiresAt: Int64
+
+    public init(server: String, token: String, expiresAt: Int64) {
+        self.server = server
+        self.token = token
+        self.expiresAt = expiresAt
+    }
+}
+
+public struct Members: Codable, Sendable, Equatable {
+    public var members: [Member]
+
+    public init(members: [Member]) {
+        self.members = members
+    }
+}
+
+/// Someone who may use a server.
+public struct Member: Codable, Sendable, Equatable {
+    /// The membership.
+    public var id: String
+    public var account: String
+    public var email: String
+    public var name: String?
+    public var role: Role
+    /// The server's own id for this person, when known.
+    public var person: String?
+
+    public init(id: String, account: String, email: String, name: String? = nil, role: Role, person: String? = nil) {
+        self.id = id
+        self.account = account
+        self.email = email
+        self.name = name
+        self.role = role
+        self.person = person
+    }
+}
+
+/// `PATCH /v1/servers/{server}/members/{member}`.
+public struct EditMember: Codable, Sendable, Equatable {
+    public var role: Role
+
+    public init(role: Role) {
+        self.role = role
+    }
+}
+
+/// `POST /v1/servers/{server}/invites`.
+public struct NewInvite: Codable, Sendable, Equatable {
+    public var email: String
+    public var role: Role
+    /// The server's id for the person, when the invite is for someone it knows already.
+    public var person: String?
+
+    public init(email: String, role: Role, person: String? = nil) {
+        self.email = email
+        self.role = role
+        self.person = person
+    }
+}
+
+public struct Invites: Codable, Sendable, Equatable {
+    public var invites: [Invite]
+
+    public init(invites: [Invite]) {
+        self.invites = invites
+    }
+}
+
+/// An invite to a server, for one address. The person accepts it signed in with that address.
+public struct Invite: Codable, Sendable, Equatable {
+    public var id: String
+    public var server: String
+    public var serverName: String
+    public var email: String
+    public var role: Role
+    public var expiresAt: Int64
+
+    public init(id: String, server: String, serverName: String, email: String, role: Role, expiresAt: Int64) {
+        self.id = id
+        self.server = server
+        self.serverName = serverName
+        self.email = email
+        self.role = role
+        self.expiresAt = expiresAt
+    }
+}
+
+/// `POST /v1/servers/{server}/tickets`: a ticket to show the server.
+public struct Ticket: Codable, Sendable, Equatable {
+    public var token: String
+    public var expiresAt: Int64
+
+    public init(token: String, expiresAt: Int64) {
+        self.token = token
+        self.expiresAt = expiresAt
+    }
+}
+
+/// What a pairing QR code holds: where the server is and a one-time code it redeems for a device session, so a
+/// phone pairs even when it cannot reach the account service.
+public struct PairCode: Codable, Sendable, Equatable {
+    /// The server's address.
+    public var url: String
+    /// The server's id at the account service, when it is linked.
+    public var server: String?
+    public var code: String
+
+    public init(url: String, server: String? = nil, code: String) {
+        self.url = url
+        self.server = server
+        self.code = code
+    }
+}
