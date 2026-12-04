@@ -50,6 +50,21 @@ A bot can list its person's other bots and write to them: `bot_ask` waits for th
 person's message, and one turn writes to other bots at most ten times. A bot marked `manager` (`PATCH /api/bots/<id>`
 with `{"manager": true}`) may also read the person's chats with the other bots.
 
+## Files
+
+A file goes up on its own and then with a message (up to ten, 25 MB each):
+
+```sh
+curl -X POST -H "Authorization: Bearer $KEY" -H 'Content-Type: application/pdf' --data-binary @plan.pdf \
+  'http://127.0.0.1:7420/api/files?name=plan.pdf'
+curl -X POST -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  http://127.0.0.1:7420/api/chats/<chat>/messages -d '{"clientNonce":"1","text":"Read this","files":["<id>"]}'
+```
+
+The bytes are kept once under `<data>/files/`, named by their SHA-256. The agent gets a copy in its bot's folder,
+under `attachments/<person>/`, and the path in its prompt. Only the sender downloads a file (`GET /api/files/<id>`).
+Everyone who uses a shared bot shares its folder, so a bot shared with others can read what each of them sent it.
+
 ## Routines
 
 A routine is a prompt a bot runs on a schedule, in a chat of its own: hourly, daily, Monday to Friday, weekly,

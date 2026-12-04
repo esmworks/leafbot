@@ -47,6 +47,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/providers", get(list_providers))
         .route("/api/providers/{provider}", axum::routing::put(set_provider).delete(delete_provider))
         .route("/api/people", get(list_people))
+        .route("/api/files", post(upload_file))
+        .route("/api/files/{file}", get(download_file))
         .route("/api/pair", post(new_pair_code))
         .route("/api/sessions", get(list_sessions))
         .route("/api/sessions/{session}", axum::routing::delete(end_session))
@@ -413,18 +415,83 @@ async fn send_message(
 ) -> Result<Json<protocol::Sent>, Failure> {
     let Json(body) = body.map_err(|e| Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, Text::Raw(e.body_text())))?;
     let text = body.text.trim();
-    if text.is_empty() || body.client_nonce.is_empty() || body.client_nonce.len() > 100 {
+    if (text.is_empty() && body.files.is_empty()) || body.client_nonce.is_empty() || body.client_nonce.len() > 100 {
         return Err(Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, Key::TextNeeded.into()));
+    }
+    if body.files.len() > crate::files::MAX_PER_MESSAGE {
+        return Err(bad(Text::with(Key::TooManyFiles, [("max", crate::files::MAX_PER_MESSAGE.to_string())])));
     }
     let chat = writable_chat(&app, &me, &chat).await?;
     if chat.archived {
         return Err(bad(Key::BotArchived));
     }
-    let sent = app.hub.add_person_message(&chat.id, &me, &body.client_nonce, text).await?;
+    // Only the sender's own files go with a message.
+    let mut files = vec![];
+    for id in &body.files {
+        let found = crate::files::get(&app, &me.id, id).await?;
+        files.push(found.ok_or_else(|| Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchFile.into()))?);
+    }
+    let infos: Vec<protocol::FileInfo> = files.iter().map(|f| f.0.clone()).collect();
+    let sent = app.hub.add_person_message_with(&chat.id, &me, &body.client_nonce, text, &infos).await?;
     if sent.created {
-        app.runners.send(&chat, Command::Message(text.to_owned())).await;
+        let prompt = format!("{text}{}", crate::files::hand_to_agent(&app, &chat.bot.id, &me.id, &files).await?);
+        app.runners.send(&chat, Command::Message(prompt.trim_start().to_owned())).await;
     }
     Ok(Json(sent))
+}
+
+/// `POST /api/files?name=<name>`: the body is the file, its type in `Content-Type`.
+async fn upload_file(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    axum::extract::Query(query): axum::extract::Query<FileQuery>,
+    headers: HeaderMap,
+    body: axum::body::Body,
+) -> Result<Json<protocol::FileInfo>, Failure> {
+    let mime = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok());
+    match crate::files::save(&app, &me.id, &query.name, mime, body).await {
+        Ok(info) => Ok(Json(info)),
+        Err(crate::files::Refused::TooLarge) => Err(Failure(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            ErrorCode::BadRequest,
+            Text::with(Key::FileTooLarge, [("mb", (crate::files::MAX_BYTES >> 20).to_string())]),
+        )),
+        Err(crate::files::Refused::BadName) => Err(bad(Key::FileName)),
+        Err(crate::files::Refused::Other(e)) => Err(e.into()),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct FileQuery {
+    #[serde(default)]
+    name: String,
+}
+
+/// `GET /api/files/{file}`: the file, for its sender only. It is always a download, never shown as a page.
+async fn download_file(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+) -> Result<Response, Failure> {
+    let Some((info, path)) = crate::files::get(&app, &me.id, &id).await? else {
+        return Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchFile.into()));
+    };
+    // A file is at most `files::MAX_BYTES`, so it is read whole.
+    let bytes = tokio::fs::read(&path).await.map_err(anyhow::Error::from)?;
+    let encoded: String = info
+        .name
+        .bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b"-._".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect();
+    Ok((
+        [
+            (header::CONTENT_TYPE, info.mime.clone()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename*=UTF-8''{encoded}")),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 async fn stop(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(chat): Path<String>) -> Result<StatusCode, Failure> {

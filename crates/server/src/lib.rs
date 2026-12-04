@@ -4,6 +4,7 @@ pub mod access;
 pub mod api;
 pub mod backup;
 pub mod db;
+pub mod files;
 pub mod hub;
 pub mod leafbot;
 pub mod mcp;

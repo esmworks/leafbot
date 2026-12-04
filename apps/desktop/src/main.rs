@@ -296,6 +296,8 @@ fn parts(parts: &[protocol::Part]) -> Vec<Part> {
                 files: Vec::new(),
                 metadata: json!({}),
             }),
+            // Until the timeline draws files, a line naming each.
+            protocol::Part::File { name, size, .. } => Some(Part::Text { text: format!("📎 {name} ({} KB)", size.div_ceil(1024)) }),
             protocol::Part::Unknown => None,
         })
         .collect()
