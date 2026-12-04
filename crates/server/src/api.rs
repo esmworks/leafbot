@@ -53,6 +53,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/catalog/starters/{starter}", post(add_starter))
         .route("/api/providers", get(list_providers))
         .route("/api/providers/{provider}", axum::routing::put(set_provider).delete(delete_provider))
+        .route("/api/providers/{provider}/models", get(provider_models))
+        .route("/api/models/claude", get(claude_models))
         .route("/api/people", get(list_people))
         .route("/api/bots/{bot}/skills", get(list_skills))
         .route("/api/bots/{bot}/skills/{name}", get(get_skill).put(put_skill).delete(delete_skill))
@@ -328,7 +330,23 @@ async fn update_bot(
     if current.owner.as_deref() != Some(me.id.as_str()) && (change.group.is_some() || for_everyone) {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
     }
-    check_codezal_model(current.engine.as_deref().unwrap_or(""), &change.model)?;
+    // A bot moves to the other engine with a model that engine runs; `pi` is what the engine was called before.
+    change.engine = match change.engine.as_deref() {
+        None => None,
+        Some("pi") => Some("codezal".into()),
+        Some(e @ ("claude" | "codezal" | "script")) => Some(e.into()),
+        Some(other) => return Err(bad(Text::with(Key::UnknownEngine, [("engine", other.to_owned())]))),
+    };
+    let engine = change.engine.clone().or_else(|| current.engine.clone()).unwrap_or_default();
+    if engine == "codezal" && change.engine.is_some() && change.model.as_deref().is_none_or(|m| m.trim().is_empty()) {
+        let providers = ("providers", engine::codezal::PROVIDERS.iter().map(|(p, _)| *p).collect::<Vec<_>>().join(", "));
+        return Err(bad(Text::with(Key::CodezalModelShape, [providers])));
+    }
+    check_codezal_model(&engine, &change.model)?;
+    if let Some(effort) = change.effort.as_deref().filter(|e| !e.is_empty() && !protocol::EFFORTS.contains(e)) {
+        let efforts = ("efforts", protocol::EFFORTS.join(", "));
+        return Err(bad(Text::with(Key::UnknownEffort, [("effort", effort.to_owned()), efforts])));
+    }
     if let Some(n) = &change.name {
         change.name = Some(name(n, Key::BotNameLength, 80)?);
     }
@@ -339,7 +357,8 @@ async fn update_bot(
     // A running agent keeps the instructions and model it started with until it is started again. Paused, the
     // running turns stop and what is written waits; resumed, it starts.
     let paused = change.paused.filter(|p| Some(*p) != current.paused.or(Some(false)));
-    if change.instructions.is_some() || change.model.is_some() || change.name.is_some() || paused.is_some() {
+    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some();
+    if restarts || change.name.is_some() || paused.is_some() {
         for chat in app.hub.bot_chats(&bot).await? {
             if let Some(row) = app.hub.chat(&chat).await? {
                 if paused == Some(true) {
@@ -882,6 +901,22 @@ async fn list_providers(State(app): State<AppState>, axum::Extension(me): axum::
     Ok(Json(list))
 }
 
+/// `GET /api/models/claude`: the models a Claude bot can be given.
+async fn claude_models(State(app): State<AppState>, headers: HeaderMap) -> Json<protocol::ModelList> {
+    Json(crate::models::claude(&app, locale_of(&headers)).await)
+}
+
+/// `GET /api/providers/{provider}/models`: the models the person's key for the provider can use.
+async fn provider_models(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(provider): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<protocol::ModelList>, Failure> {
+    let name = known_provider(&provider)?;
+    Ok(Json(crate::models::provider(&app, &me.id, &provider, name, locale_of(&headers)).await))
+}
+
 fn known_provider(id: &str) -> Result<&'static str, Failure> {
     engine::codezal::PROVIDERS
         .iter()
@@ -920,6 +955,7 @@ async fn set_provider(
     }
     let sealed = app.secrets.seal(key, &crate::secrets::provider_bound(&me.id, &provider));
     app.hub.put_provider_key(&me.id, &provider, &sealed, base_url).await?;
+    app.models.forget(&me.id).await;
     reload_codezal_chats(&app, &me).await?;
     Ok(Json(protocol::Provider { id: provider, name: name.into(), set: true, base_url: base_url.map(Into::into) }))
 }
@@ -931,6 +967,7 @@ async fn delete_provider(
 ) -> Result<Json<protocol::Provider>, Failure> {
     let name = known_provider(&provider)?;
     if app.hub.delete_provider_key(&me.id, &provider).await? {
+        app.models.forget(&me.id).await;
         reload_codezal_chats(&app, &me).await?;
     }
     Ok(Json(protocol::Provider { id: provider, name: name.into(), set: false, base_url: None }))

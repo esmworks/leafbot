@@ -172,6 +172,7 @@ impl Host {
         self.mark_seen();
         self.said = None;
         self.chats_menu = false;
+        self.model_menu = None;
         let back = self.screen.clone();
         let back = if matches!(back, Screen::Routine) { Screen::Chat } else { back };
         let found = routine.and_then(|id| self.store.routines().iter().find(|r| r.id == id));

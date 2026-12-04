@@ -132,3 +132,109 @@ async fn a_subscription_provider_asks_for_its_own_key() {
     assert!(why.contains("Add an API key for OpenCode Go"), "{why}");
     s.shutdown().await;
 }
+
+/// A provider's `/models` faked on the loopback: the key it was asked with, and the list it answers.
+async fn models_endpoint() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/v1", listener.local_addr().unwrap());
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+    let seen = asked.clone();
+    tokio::spawn(async move {
+        while let Ok((mut conn, _)) = listener.accept().await {
+            let mut buf = vec![0; 8192];
+            let n = conn.read(&mut buf).await.unwrap_or(0);
+            let head = String::from_utf8_lossy(&buf[..n]).to_string();
+            let line = head.lines().next().unwrap_or("").to_owned();
+            let auth = head.lines().find_map(|l| l.strip_prefix("authorization: ").or(l.strip_prefix("Authorization: "))).unwrap_or("").to_owned();
+            seen.lock().unwrap().push(format!("{line} | {auth}"));
+            let body = r#"{"data":[{"id":"qwen3"},{"id":"llama3.2","name":"Llama 3.2"}]}"#;
+            let reply = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            let _ = conn.write_all(reply.as_bytes()).await;
+        }
+    });
+    (base, asked)
+}
+
+#[tokio::test]
+async fn a_providers_models_are_listed_with_the_persons_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (status, body) = s.http("GET", "/api/providers/openrouter/models", None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let list: protocol::ModelList = serde_json::from_str(&body).unwrap();
+    assert!(list.models.is_empty() && list.error.as_deref().is_some_and(|e| e.contains("OpenRouter")), "{body}");
+    assert_eq!(s.http("GET", "/api/providers/nope/models", None, &[]).await.0, 404);
+
+    let (base, asked) = models_endpoint().await;
+    assert_eq!(put(&s, "custom", json!({ "key": "own-key", "baseUrl": base })).await.0, 200);
+    let (_, body) = s.http("GET", "/api/providers/custom/models", None, &[]).await;
+    let list: protocol::ModelList = serde_json::from_str(&body).unwrap();
+    assert_eq!(list.error, None, "{body}");
+    assert_eq!(list.models.iter().map(|m| (m.id.as_str(), m.name.as_str())).collect::<Vec<_>>(), [("llama3.2", "Llama 3.2"), ("qwen3", "qwen3")]);
+    // Kept: asked once; a new key asks again.
+    s.http("GET", "/api/providers/custom/models", None, &[]).await;
+    assert_eq!(asked.lock().unwrap().clone(), ["GET /v1/models HTTP/1.1 | Bearer own-key"]);
+    assert_eq!(put(&s, "custom", json!({ "key": "new-key", "baseUrl": base })).await.0, 200);
+    s.http("GET", "/api/providers/custom/models", None, &[]).await;
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    // A server that runs no Claude lists no Claude models.
+    let (status, body) = s.http("GET", "/api/models/claude", None, &[]).await;
+    assert_eq!((status, body.as_str()), (200, r#"{"models":[],"error":null}"#));
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_bot_moves_to_the_other_engine_with_a_model_and_starts_new_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (status, body) = s.http("POST", "/api/bots", Some(&json!({ "name": "Yazar", "engine": "claude" }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let created: protocol::Created = serde_json::from_str(&body).unwrap();
+    let bot = format!("/api/bots/{}", created.bot.id);
+    let session = |s: &Server| {
+        let app = s.app.clone();
+        let chat = created.chat.id.clone();
+        async move { app.hub.chat(&chat).await.unwrap().unwrap().session_id }
+    };
+    let before = session(&s).await;
+    s.app.hub.mark_session_started(&created.chat.id, &before).await.unwrap();
+    assert!(s.app.hub.chat(&created.chat.id).await.unwrap().unwrap().session_started);
+
+    for (change, want) in [
+        (json!({ "engine": "codezal" }), 400),
+        (json!({ "engine": "codezal", "model": "haiku" }), 400),
+        (json!({ "engine": "nope", "model": "x" }), 400),
+    ] {
+        assert_eq!(s.http("PATCH", &bot, Some(&change.to_string()), &[]).await.0, want, "{change}");
+    }
+    assert_eq!(session(&s).await, before, "a refused change leaves the session");
+
+    let (status, body) = s.http("PATCH", &bot, Some(&json!({ "engine": "codezal", "model": "deepseek/deepseek-flash" }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let moved: protocol::Bot = serde_json::from_str(&body).unwrap();
+    assert_eq!((moved.engine.as_deref(), moved.model.as_deref()), (Some("codezal"), Some("deepseek/deepseek-flash")));
+    let after = session(&s).await;
+    assert_ne!(after, before, "a new session for the new engine");
+    assert!(!s.app.hub.chat(&created.chat.id).await.unwrap().unwrap().session_started);
+
+    // Another model on the same engine keeps the session.
+    let (status, _) = s.http("PATCH", &bot, Some(&json!({ "engine": "codezal", "model": "deepseek/deepseek-pro" }).to_string()), &[]).await;
+    assert_eq!(status, 200);
+    assert_eq!(session(&s).await, after);
+    // Back on Claude with its default model: the provider's id must not stay behind, as Claude cannot run it.
+    let (status, body) = s.http("PATCH", &bot, Some(&json!({ "engine": "claude", "model": "" }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let back: protocol::Bot = serde_json::from_str(&body).unwrap();
+    assert_eq!((back.engine.as_deref(), back.model.as_deref()), (Some("claude"), None));
+    assert_ne!(session(&s).await, after);
+
+    // The effort is one of the known levels, kept with the bot, and cleared by an empty one.
+    assert_eq!(s.http("PATCH", &bot, Some(&json!({ "effort": "huge" }).to_string()), &[]).await.0, 400);
+    for (effort, want) in [("high", Some("high")), ("", None)] {
+        let (status, body) = s.http("PATCH", &bot, Some(&json!({ "effort": effort }).to_string()), &[]).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(serde_json::from_str::<protocol::Bot>(&body).unwrap().effort.as_deref(), want);
+    }
+    s.shutdown().await;
+}

@@ -338,6 +338,9 @@ pub struct Bot {
     /// The model; the engine's default when none.
     #[serde(default)]
     pub model: Option<String>,
+    /// How hard the model thinks, one of [`EFFORTS`]; the model's own default when none.
+    #[serde(default)]
+    pub effort: Option<String>,
     /// `claude`, `codezal` or `script`.
     #[serde(default)]
     pub engine: Option<String>,
@@ -484,6 +487,13 @@ pub struct UpdateBot {
     pub instructions: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
+    /// `claude` or `codezal`; given with `model` when the bot moves to a model the other engine runs. The bot's
+    /// chats then start new sessions, since one engine cannot resume the other's.
+    #[serde(default)]
+    pub engine: Option<String>,
+    /// One of [`EFFORTS`], or empty to leave it to the model.
+    #[serde(default)]
+    pub effort: Option<String>,
     #[serde(default)]
     pub archived: Option<bool>,
     #[serde(default)]
@@ -564,6 +574,33 @@ pub struct Provider {
     /// The endpoint of the person's own provider.
     #[serde(default)]
     pub base_url: Option<String>,
+}
+
+/// A model a bot can be given, in `GET /api/models/claude` and `GET /api/providers/{provider}/models`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelChoice {
+    /// What the bot's model is set to: `opus` for Claude, the provider's own id (`moonshotai/kimi-k2`) for a
+    /// provider, whose bots name it as `provider/id`.
+    pub id: String,
+    pub name: String,
+    /// The efforts the model takes, from [`EFFORTS`]; empty when it takes none. Not given when unknown, and then
+    /// every effort is offered.
+    #[serde(default)]
+    pub efforts: Option<Vec<String>>,
+}
+
+/// How hard a bot's model can be told to think, lowest first.
+pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// The models of Claude or of one provider. `error` says why the list is short or empty: no key, a key the
+/// provider refused, a provider that lists none; a model it does not list can still be written by hand.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelList {
+    pub models: Vec<ModelChoice>,
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 /// `PUT /api/providers/{provider}`.
@@ -886,6 +923,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<EditChat>();
     generator.subschema_for::<Provider>();
     generator.subschema_for::<SetProvider>();
+    generator.subschema_for::<ModelList>();
     generator.subschema_for::<Note>();
     generator.subschema_for::<Notes>();
     generator.subschema_for::<NewNote>();

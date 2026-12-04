@@ -753,6 +753,14 @@
           "description": "The model; the engine's default when none.",
           "default": null
         },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "How hard the model thinks, one of [`EFFORTS`]; the model's own default when none.",
+          "default": null
+        },
         "engine": {
           "type": [
             "string",
@@ -2084,6 +2092,22 @@
           ],
           "default": null
         },
+        "engine": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`claude` or `codezal`; given with `model` when the bot moves to a model the other engine runs. The bot's\nchats then start new sessions, since one engine cannot resume the other's.",
+          "default": null
+        },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "One of [`EFFORTS`], or empty to leave it to the model.",
+          "default": null
+        },
         "archived": {
           "type": [
             "boolean",
@@ -2209,6 +2233,56 @@
         }
       },
       "description": "`PUT /api/providers/{provider}`."
+    },
+    "ModelList": {
+      "type": "object",
+      "properties": {
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModelChoice"
+          }
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "models"
+      ],
+      "description": "The models of Claude or of one provider. `error` says why the list is short or empty: no key, a key the\nprovider refused, a provider that lists none; a model it does not list can still be written by hand."
+    },
+    "ModelChoice": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "What the bot's model is set to: `opus` for Claude, the provider's own id (`moonshotai/kimi-k2`) for a\nprovider, whose bots name it as `provider/id`."
+        },
+        "name": {
+          "type": "string"
+        },
+        "efforts": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "The efforts the model takes, from [`EFFORTS`]; empty when it takes none. Not given when unknown, and then\nevery effort is offered.",
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "description": "A model a bot can be given, in `GET /api/models/claude` and `GET /api/providers/{provider}/models`."
     },
     "Note": {
       "type": "object",

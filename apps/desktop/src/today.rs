@@ -57,6 +57,7 @@ impl Host {
         self.mark_seen();
         self.said = None;
         self.chats_menu = false;
+        self.model_menu = None;
         self.account_menu = false;
         self.screen = Screen::Tool(tool);
         match tool {

@@ -77,3 +77,36 @@ async fn a_chat_runs_stops_and_resumes_in_a_new_process() {
     assert!(said.to_lowercase().contains("lantern"), "{said}");
     driver.close().await;
 }
+
+/// The models come from the CLI's answer to `initialize`; nothing is sent to a model.
+#[tokio::test]
+#[ignore = "needs the claude binary (ORB_CLAUDE_BIN)"]
+async fn lists_its_models() {
+    let dir = tempfile::tempdir().unwrap();
+    let models = Claude::models(config(), dir.path()).await.unwrap();
+    println!("{models:?}");
+    assert!(models.iter().any(|m| m.value == "opus"), "{models:?}");
+    assert!(models.iter().all(|m| !m.value.is_empty() && !m.name.is_empty()));
+    let opus = models.iter().find(|m| m.value == "opus").unwrap();
+    assert!(opus.efforts.iter().any(|l| l == "high"), "{opus:?}");
+}
+
+/// A bot's effort is given to the CLI, which answers with it.
+#[tokio::test]
+#[ignore = "spends a real turn on the person's Claude login"]
+async fn a_chat_runs_with_the_bots_effort() {
+    let dir = tempfile::tempdir().unwrap();
+    let setup = ChatSetup {
+        workdir: dir.path().join("work"),
+        private_dir: dir.path().join("private"),
+        session_id: uuid::Uuid::new_v4().to_string(),
+        effort: Some("low".into()),
+        ..Default::default()
+    };
+    let mut driver = Driver::Claude(Box::new(Claude::new(config(), setup)));
+    let (said, _, end) = turn(&mut driver, "Reply with only the word: pebble", None).await;
+    println!("{said:?} {end:?}");
+    assert_eq!(end, End::Done);
+    assert!(said.to_lowercase().contains("pebble"), "{said}");
+    driver.close().await;
+}

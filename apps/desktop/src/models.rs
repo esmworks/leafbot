@@ -1,0 +1,497 @@
+//! The model menu under the chat header's model button: the bot's connection on the left (Claude, or a provider
+//! the person gave a key for) and that connection's models on the right, with a search over them. A pick is saved
+//! at once, for every chat of the bot; moving to the other engine starts the chats' sessions anew on the server.
+
+use crate::panels::Loaded;
+use crate::shell::{CHECK, SEARCH, SETTINGS_2};
+use crate::Host;
+use protocol::{Bot, ModelChoice, ModelList, UpdateBot};
+use rune::tok::type_;
+use rune::{Color, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
+use rune_kit::{Select, SelectAppearance};
+use session_view::palette::Pal;
+
+/// The connection rows' id for Claude; a provider's row is its id.
+pub const CLAUDE: &str = "claude";
+
+/// The menu while it is open: whose model, and which connection's models show.
+pub struct ModelMenu {
+    pub bot: String,
+    pub viewed: String,
+    /// Whether the effort's choices are open.
+    pub effort_open: bool,
+}
+
+/// The effort choices, in [`protocol::EFFORTS`]' order, by name.
+const EFFORT_NAMES: [(&str, &str); 5] =
+    [("low", "Düşük"), ("medium", "Orta"), ("high", "Yüksek"), ("xhigh", "Çok yüksek"), ("max", "En yüksek")];
+
+/// The choice that leaves the effort to the model.
+const MODEL_EFFORT: &str = "Modelin kendi varsayılanı";
+
+fn style(size: f32, weight: f32) -> TextStyle {
+    TextStyle::new(size, weight)
+}
+
+/// The connection a bot runs on: Claude, or its model's provider.
+pub fn connection_of(bot: &Bot) -> String {
+    match bot.engine.as_deref() {
+        Some("codezal") => bot.model.as_deref().and_then(|m| m.split_once('/')).map_or_else(String::new, |(p, _)| p.to_owned()),
+        _ => CLAUDE.to_owned(),
+    }
+}
+
+/// The model's name for the header's button: the listed name when the list is known, else the id without its
+/// provider.
+pub fn label(s: &Host, bot: &Bot) -> String {
+    let model = bot.model.as_deref().filter(|m| !m.is_empty());
+    let Some(model) = model else { return "Varsayılan model".into() };
+    let (source, id) = match (bot.engine.as_deref(), model.split_once('/')) {
+        (Some("codezal"), Some((provider, id))) => (provider, id),
+        _ => (CLAUDE, model),
+    };
+    s.model_lists
+        .get(source)
+        .and_then(|l| l.as_ref())
+        .and_then(|l| l.models.iter().find(|m| m.id == id))
+        .map_or_else(|| id.rsplit('/').next().unwrap_or(id).to_owned(), |m| m.name.clone())
+}
+
+impl Host {
+    /// Opens the menu on the bot's own connection, with the search empty and the lists read again.
+    pub(crate) fn open_model_menu(&mut self, bot: &Bot) {
+        self.chats_menu = false;
+        self.model_query = TextEdit::new("");
+        self.model_lists.clear();
+        let viewed = connection_of(bot);
+        self.model_menu = Some(ModelMenu { bot: bot.id.clone(), viewed: viewed.clone(), effort_open: false });
+        if self.settings.providers.is_none() {
+            let api = self.api.clone();
+            self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });
+        }
+        self.read_models(&viewed);
+    }
+
+    pub(crate) fn view_connection(&mut self, id: String) {
+        self.model_query = TextEdit::new("");
+        self.read_models(&id);
+        if let Some(menu) = &mut self.model_menu {
+            menu.viewed = id;
+        }
+    }
+
+    fn read_models(&mut self, source: &str) {
+        if source.is_empty() || self.model_lists.contains_key(source) {
+            return;
+        }
+        self.model_lists.insert(source.to_owned(), None);
+        let api = self.api.clone();
+        let source = source.to_owned();
+        self.spawn(async move {
+            let list = if source == CLAUDE { api.claude_models().await } else { api.provider_models(&source).await };
+            let list = list.unwrap_or_else(|e| ModelList { models: vec![], error: Some(format!("Liste okunamadı: {e:#}")) });
+            Some(crate::Incoming::Panel(Loaded::Models(source, list)))
+        });
+    }
+
+    /// Saves how hard the bot's model thinks; empty leaves it to the model. The menu stays open.
+    fn set_effort(&mut self, effort: &str) {
+        let Some(menu) = &mut self.model_menu else { return };
+        menu.effort_open = false;
+        let Some(bot) = self.store.bots().iter().find(|b| b.id == menu.bot).cloned() else { return };
+        if bot.effort.as_deref().unwrap_or("") == effort {
+            return;
+        }
+        let change = UpdateBot { effort: Some(effort.to_owned()), ..Default::default() };
+        let api = self.api.clone();
+        self.act(async move { Ok(Loaded::Bot(api.update_bot(&bot.id, &change).await?)) });
+    }
+
+    /// Saves the bot's model: `model` is Claude's value (empty for Claude's default) or a provider's model id.
+    fn pick_model(&mut self, source: &str, model: &str) {
+        let Some(menu) = self.model_menu.take() else { return };
+        let Some(bot) = self.store.bots().iter().find(|b| b.id == menu.bot).cloned() else { return };
+        let takes = self.model_lists.get(source).cloned().flatten().and_then(|l| l.models.into_iter().find(|m| m.id == model)).and_then(|m| m.efforts);
+        let Some(change) = change_for(&bot, source, model, takes.as_deref()) else { return };
+        let moved = change.engine.is_some();
+        let api = self.api.clone();
+        self.act(async move {
+            let saved = api.update_bot(&bot.id, &change).await?;
+            Ok(if moved { Loaded::EngineMoved(saved) } else { Loaded::Bot(saved) })
+        });
+    }
+}
+
+/// The rows the list shows for a search (`wanted`, in lower case): for Claude its default first, then the listed
+/// models it finds. Enter takes the first of them.
+fn shown(source: &str, list: Option<&ModelList>, wanted: &str) -> Vec<(String, String)> {
+    let finds = |m: &ModelChoice| wanted.is_empty() || m.id.to_lowercase().contains(wanted) || m.name.to_lowercase().contains(wanted);
+    let mut rows: Vec<(String, String)> = vec![];
+    if source == CLAUDE && (wanted.is_empty() || "varsayılan".contains(wanted)) {
+        rows.push((String::new(), "Varsayılan".into()));
+    }
+    // Claude's default is listed with an empty id, for its efforts; the row above stands for it.
+    rows.extend(list.into_iter().flat_map(|l| &l.models).filter(|m| !m.id.is_empty() && finds(m)).map(|m| (m.id.clone(), m.name.clone())));
+    rows
+}
+
+/// The bot's change for a model picked from a source: a provider's model is stored as `provider/model` and runs
+/// on codezal, Claude's as it is (empty for its default). The engine is named only when it changes; nothing is
+/// sent when the bot already has that model. An effort the new model does not take (`takes`, when known) is left
+/// to the model.
+fn change_for(bot: &Bot, source: &str, model: &str, takes: Option<&[String]>) -> Option<UpdateBot> {
+    let (engine, model) = if source == CLAUDE { ("claude", model.to_owned()) } else { ("codezal", format!("{source}/{model}")) };
+    let same_engine = bot.engine.as_deref().unwrap_or("claude") == engine;
+    if same_engine && bot.model.as_deref().unwrap_or("") == model {
+        return None;
+    }
+    let dropped = bot.effort.as_ref().is_some_and(|e| takes.is_some_and(|t| !t.contains(e)));
+    Some(UpdateBot {
+        model: Some(model),
+        engine: (!same_engine).then(|| engine.to_owned()),
+        effort: dropped.then(String::new),
+        ..Default::default()
+    })
+}
+
+/// Whether the bot runs on this model of this source, for the list's check mark.
+fn chosen(bot: &Bot, source: &str, id: &str) -> bool {
+    change_for(bot, source, id, None).is_none()
+}
+
+/// The efforts the bot's model takes, from its list once read; every effort while that is not known.
+fn efforts_of(s: &Host, bot: &Bot) -> Vec<String> {
+    let source = connection_of(bot);
+    let model = bot.model.as_deref().unwrap_or("");
+    let id = if source == CLAUDE { model } else { model.split_once('/').map_or("", |(_, id)| id) };
+    s.model_lists
+        .get(&source)
+        .and_then(|l| l.as_ref())
+        .and_then(|l| l.models.iter().find(|m| m.id == id))
+        .and_then(|m| m.efforts.clone())
+        .unwrap_or_else(|| protocol::EFFORTS.iter().map(|e| (*e).to_owned()).collect())
+}
+
+/// The effort's row: what the bot's model is told, or nothing when the model takes no effort.
+fn effort_row(s: &Host, p: &Pal, bot: &Bot, open: bool) -> Option<El> {
+    let takes = efforts_of(s, bot);
+    if takes.is_empty() {
+        return None;
+    }
+    let mut options = vec![MODEL_EFFORT];
+    options.extend(EFFORT_NAMES.iter().filter(|(e, _)| takes.iter().any(|t| t == e)).map(|(_, name)| *name));
+    let current = bot
+        .effort
+        .as_deref()
+        .filter(|e| takes.iter().any(|t| t == e))
+        .and_then(|e| EFFORT_NAMES.iter().find(|(v, _)| *v == e))
+        .map_or(MODEL_EFFORT, |(_, name)| *name);
+    let select = Select::new("model-effort", &options)
+        .label("Efor")
+        .current(Some(current))
+        .appearance(SelectAppearance::Field)
+        .width(220.0)
+        .menu_width(220.0)
+        .open(open)
+        .on_toggle(|s: &mut Host| {
+            if let Some(menu) = &mut s.model_menu {
+                menu.effort_open = !menu.effort_open;
+            }
+        })
+        .on_close(|s: &mut Host| {
+            if let Some(menu) = &mut s.model_menu {
+                menu.effort_open = false;
+            }
+        })
+        .on_choose(|s: &mut Host, chosen: &str, _: &mut Tx| {
+            let effort = EFFORT_NAMES.iter().find(|(_, name)| *name == chosen).map_or("", |(e, _)| *e);
+            s.set_effort(effort);
+        });
+    let mut trigger = el();
+    crate::ui::mount(p, |k, layer| trigger = select.build(k, layer));
+    Some(
+        row()
+            .key("model-effort-row")
+            .w_full()
+            .px(16.0)
+            .py(8.0)
+            .gap(12.0)
+            .center_y()
+            .border_sides([1.0, 0.0, 0.0, 0.0], p.border)
+            .child(text("Efor").font(style(14.0, 400.0)).color(p.muted))
+            .child(spacer())
+            .child(trigger),
+    )
+}
+
+/// The menu, anchored under the model button.
+pub fn menu(s: &Host, p: &Pal) -> Option<El> {
+    let menu = s.model_menu.as_ref()?;
+    let bot = s.store.bots().iter().find(|b| b.id == menu.bot)?;
+    let current = connection_of(bot);
+    // Claude, the providers with a key, and the bot's own provider even without one, so its model shows.
+    let mut rail: Vec<(String, String)> = vec![(CLAUDE.into(), "Claude".into())];
+    for provider in s.settings.providers.iter().flatten() {
+        if provider.set || provider.id == current {
+            rail.push((provider.id.clone(), rail_name(provider)));
+        }
+    }
+    let mut connections = col().key("model-rail").w_full().padding(6.0).gap(2.0);
+    for (id, name) in rail {
+        let on = id == menu.viewed;
+        let pick = id.clone();
+        connections = connections.child(
+            row()
+                .key(format!("model-rail-{id}"))
+                .role("button")
+                .label(name.clone())
+                .h(34.0)
+                .px(10.0)
+                .gap(8.0)
+                .radius(10.0)
+                .center_y()
+                .fill(if on { p.layer3 } else { Color::TRANSPARENT })
+                .hover(p.layer3)
+                .child(text(name).font(style(14.0, if on { 600.0 } else { 400.0 })).color(p.text).truncate().shrink().min_w(0.0).grow(1.0))
+                .children((id == current).then(|| el().w(6.0).h(6.0).radius(3.0).fill(p.text)))
+                .on_press_tx(move |s: &mut Host, tx: &mut Tx| {
+                    s.view_connection(pick.clone());
+                    tx.focus("model-search", false);
+                }),
+        );
+    }
+
+    let viewed = menu.viewed.clone();
+    let query = s.model_query.text.trim().to_owned();
+    let wanted = query.to_lowercase();
+    let matches = |m: &ModelChoice| wanted.is_empty() || m.id.to_lowercase().contains(&wanted) || m.name.to_lowercase().contains(&wanted);
+    let on_model = |id: &str| chosen(bot, &viewed, id);
+    let list = s.model_lists.get(&viewed).cloned().flatten();
+    let rows = shown(&viewed, list.as_ref(), &wanted);
+    // A model the list lacks (a new release, an endpoint that lists none) is written by hand.
+    let typed = (viewed != CLAUDE && !query.is_empty() && !list.as_ref().is_some_and(|l| l.models.iter().any(|m| m.id == query)))
+        .then(|| query.clone());
+
+    let mut models = col().key("model-list").w_full().padding(6.0).gap(2.0);
+    match &list {
+        None if s.model_lists.contains_key(&viewed) => {
+            models = models.child(faint(p, "model-reading", "Modeller okunuyor…"));
+        }
+        Some(ModelList { error: Some(why), .. }) => models = models.child(faint(p, "model-error", why)),
+        _ => {}
+    }
+    let first_match = rows.first().filter(|_| !wanted.is_empty()).map(|(id, _)| id.clone());
+    for (id, name) in rows {
+        let on = on_model(&id);
+        let (source, value) = (viewed.clone(), id.clone());
+        models = models.child(
+            row()
+                .key(format!("model-{}", if id.is_empty() { "default" } else { id.as_str() }))
+                .role("button")
+                .label(name.clone())
+                .h(34.0)
+                .px(10.0)
+                .gap(8.0)
+                .radius(10.0)
+                .center_y()
+                .hover(p.layer3)
+                .child(text(name).font(style(14.0, 400.0)).color(p.text).truncate().shrink().min_w(0.0).grow(1.0))
+                .children(on.then(|| icon(&CHECK, 16.0).color(p.muted)))
+                .on_press(move |s: &mut Host| s.pick_model(&source, &value)),
+        );
+    }
+    if let Some(model) = &typed {
+        let (source, value) = (viewed.clone(), model.clone());
+        models = models.child(
+            row()
+                .key("model-typed")
+                .role("button")
+                .label(format!("“{model}” kullan"))
+                .h(34.0)
+                .px(10.0)
+                .radius(10.0)
+                .center_y()
+                .hover(p.layer3)
+                .child(text(format!("“{model}” kullan")).font(style(14.0, 400.0)).color(p.text).truncate().shrink().min_w(0.0))
+                .on_press(move |s: &mut Host| s.pick_model(&source, &value)),
+        );
+    }
+    if list.as_ref().is_some_and(|l| l.error.is_none() && !l.models.iter().any(&matches)) && typed.is_none() && viewed != CLAUDE {
+        models = models.child(faint(p, "model-none", "Listelenen model yok"));
+    }
+
+    let submit_source = viewed.clone();
+    let search = row()
+        .key("model-search-row")
+        .w_full()
+        .h(44.0)
+        .px(12.0)
+        .gap(8.0)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+        .child(icon(&SEARCH, 16.0).color(p.muted))
+        .child(
+            text_input(&s.model_query, type_::BODY)
+                .key("model-search")
+                .label("Modellerde ara")
+                .single_line()
+                .color(p.text)
+                .placeholder("Modellerde ara", p.faint)
+                .on_edit(|s: &mut Host| &mut s.model_query)
+                // Enter takes the first model the search found, or the typed id when nothing is listed for it.
+                .on_submit(move |s: &mut Host, _| {
+                    let typed = s.model_query.text.trim().to_owned();
+                    match &first_match {
+                        Some(id) => s.pick_model(&submit_source.clone(), &id.clone()),
+                        None if submit_source != CLAUDE && !typed.is_empty() => s.pick_model(&submit_source.clone(), &typed),
+                        None => {}
+                    }
+                })
+                .grow(1.0),
+        );
+    let bot_id = bot.id.clone();
+    let effort = effort_row(s, p, bot, menu.effort_open);
+    let body = col()
+        .key("model-menu")
+        .w(480.0)
+        .radius(16.0)
+        .fill(p.layer1)
+        .border(1.0, p.border)
+        .child(
+            el().key("model-note").w_full().px(16.0).py(10.0).border_sides([0.0, 0.0, 1.0, 0.0], p.border).child(
+                text("Botun modeli; bu botun tüm konuşmalarında kullanılır.").font(style(12.0, 400.0)).color(p.muted),
+            ),
+        )
+        .child(
+            row()
+                .key("model-columns")
+                .w_full()
+                .h(280.0)
+                .child(
+                    el().key("model-rail-scroll")
+                        .w(170.0)
+                        .h_full()
+                        .border_sides([0.0, 1.0, 0.0, 0.0], p.border)
+                        .scroll(ScrollSpec { stick_bottom: false })
+                        .child(connections),
+                )
+                .child(
+                    col()
+                        .key("model-right")
+                        .grow(1.0)
+                        .w(0.0)
+                        .h_full()
+                        .child(search)
+                        .child(el().key("model-list-scroll").w_full().grow(1.0).h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(models)),
+                ),
+        )
+        .children(effort)
+        .child(
+            row().key("model-foot").w_full().px(8.0).py(6.0).border_sides([1.0, 0.0, 0.0, 0.0], p.border).child(
+                row()
+                    .key("model-settings")
+                    .role("button")
+                    .label("Tüm ayarlar")
+                    .h(32.0)
+                    .px(10.0)
+                    .gap(6.0)
+                    .radius(10.0)
+                    .center_y()
+                    .hover(p.layer3)
+                    .child(icon(&SETTINGS_2, 16.0).color(p.muted))
+                    .child(text("Tüm ayarlar").font(style(13.0, 500.0)).color(p.muted))
+                    .on_press(move |s: &mut Host| {
+                        s.model_menu = None;
+                        s.open_bot(&bot_id);
+                    }),
+            )
+            .child(spacer()),
+        )
+        .on_press(|_: &mut Host| {});
+    let scrim = el().key("model-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).on_press(|s: &mut Host| s.model_menu = None);
+    Some(scrim.child(body.anchored("model", rune::Side::Bottom, rune::Align::End, 8.0)))
+}
+
+/// A provider's row: its name, or for the person's own endpoint its address (`ollama:11434`), which says more.
+fn rail_name(provider: &protocol::Provider) -> String {
+    let address = provider.base_url.as_deref().filter(|_| provider.id == "custom").and_then(|u| u.split("://").nth(1)).and_then(|rest| rest.split('/').next());
+    address.filter(|a| !a.is_empty()).map_or_else(|| provider.name.clone(), str::to_owned)
+}
+
+fn faint(p: &Pal, key: &str, words: &str) -> El {
+    el().key(key.to_owned()).w_full().px(10.0).py(8.0).child(text(words.to_owned()).font(style(12.0, 400.0)).color(p.muted))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bot(engine: &str, model: &str) -> Bot {
+        Bot {
+            id: "b".into(),
+            name: "B".into(),
+            group: None,
+            avatar: None,
+            color: None,
+            description: None,
+            instructions: None,
+            model: (!model.is_empty()).then(|| model.into()),
+            effort: None,
+            engine: Some(engine.into()),
+            archived: None,
+            manager: None,
+            paused: None,
+            owner: None,
+            shares: vec![],
+        }
+    }
+
+    #[test]
+    fn a_bot_runs_on_claude_or_its_models_provider() {
+        assert_eq!(connection_of(&bot("claude", "opus")), CLAUDE);
+        assert_eq!(connection_of(&bot("codezal", "openrouter/moonshotai/kimi-k2")), "openrouter");
+        let own = protocol::Provider { id: "custom".into(), name: "Own".into(), set: true, base_url: Some("http://ollama:11434/v1".into()) };
+        assert_eq!(rail_name(&own), "ollama:11434");
+        let named = protocol::Provider { id: "deepseek".into(), name: "DeepSeek".into(), set: true, base_url: None };
+        assert_eq!(rail_name(&named), "DeepSeek");
+    }
+
+    #[test]
+    fn a_picked_model_moves_the_bot_only_when_its_engine_changes() {
+        let on_claude = bot("claude", "opus");
+        let to_custom = change_for(&on_claude, "custom", "gemma3:12b", None).unwrap();
+        assert_eq!((to_custom.model.as_deref(), to_custom.engine.as_deref()), (Some("custom/gemma3:12b"), Some("codezal")));
+        let other_claude = change_for(&on_claude, CLAUDE, "sonnet", None).unwrap();
+        assert_eq!((other_claude.model.as_deref(), other_claude.engine), (Some("sonnet"), None));
+        assert!(change_for(&on_claude, CLAUDE, "opus", None).is_none());
+        assert!(chosen(&on_claude, CLAUDE, "opus") && !chosen(&on_claude, CLAUDE, ""));
+
+        let on_router = bot("codezal", "openrouter/moonshotai/kimi-k2");
+        let back = change_for(&on_router, CLAUDE, "", None).unwrap();
+        assert_eq!((back.model.as_deref(), back.engine.as_deref()), (Some(""), Some("claude")));
+        let typed = change_for(&on_router, "openrouter", "z-ai/glm-5", None).unwrap();
+        assert_eq!((typed.model.as_deref(), typed.engine), (Some("openrouter/z-ai/glm-5"), None));
+        assert!(chosen(&on_router, "openrouter", "moonshotai/kimi-k2"));
+        assert!(!chosen(&on_router, "custom", "moonshotai/kimi-k2") && !chosen(&on_router, CLAUDE, "moonshotai/kimi-k2"));
+    }
+
+    #[test]
+    fn the_search_shows_claudes_default_once_and_enter_takes_the_first_row() {
+        let m = |id: &str, name: &str| ModelChoice { id: id.into(), name: name.into(), efforts: None };
+        let list = ModelList { models: vec![m("", "Default (recommended)"), m("opus", "Opus 5.5"), m("fable", "Fable 5.2")], error: None };
+        let ids = |wanted: &str| shown(CLAUDE, Some(&list), wanted).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        assert_eq!(ids(""), ["", "opus", "fable"]);
+        assert_eq!(ids("fa"), ["fable"], "the hidden default is not found by its name");
+        assert_eq!(ids("var"), [""]);
+    }
+
+    #[test]
+    fn an_effort_the_new_model_does_not_take_is_left_to_it() {
+        let thinking = Bot { effort: Some("xhigh".into()), ..bot("claude", "opus") };
+        let all: Vec<String> = protocol::EFFORTS.iter().map(|e| (*e).to_owned()).collect();
+        assert_eq!(change_for(&thinking, CLAUDE, "sonnet", Some(&all)).unwrap().effort, None);
+        assert_eq!(change_for(&thinking, CLAUDE, "sonnet", None).unwrap().effort, None, "unknown: kept");
+        assert_eq!(change_for(&thinking, CLAUDE, "claude-haiku-4-5", Some(&[])).unwrap().effort.as_deref(), Some(""));
+        assert_eq!(change_for(&bot("claude", "opus"), CLAUDE, "claude-haiku-4-5", Some(&[])).unwrap().effort, None);
+    }
+}
