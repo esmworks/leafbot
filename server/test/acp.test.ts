@@ -88,6 +88,24 @@ describe('ACP motoru', () => {
     expect(other.seen.prompts[0]).toContain('<instructions>');
   });
 
+  it('Codezal oturumunu her açılışta soran moda alır; alamazsa mesajı göndermeden durur', async () => {
+    // Codezal says it is one by what it takes in `_meta.codezal`; its default mode asks about nothing.
+    const fresh = fakeAgent({ instructions: true });
+    expect(await engineWith(fresh.app).run(request().req)).toMatchObject({ ok: true });
+    expect(fresh.seen.modes).toEqual(['ask']);
+    // A loaded session starts in its default mode again.
+    const loaded = fakeAgent({ instructions: true, loadSession: true });
+    await engineWith(loaded.app).run(request({ sessionId: 's1' }).req);
+    expect(loaded.seen.modes).toEqual(['ask']);
+    // Other agents keep the modes they have.
+    const other = fakeAgent({});
+    await engineWith(other.app).run(request().req);
+    expect(other.seen.modes).toEqual([]);
+    const refused = fakeAgent({ instructions: true, refuseMode: true });
+    expect(await engineWith(refused.app).run(request().req)).toMatchObject({ ok: false });
+    expect(refused.seen.prompts).toEqual([]);
+  });
+
   it('ajanın sorduğu adımı kartla sorar; evet bir kerelik, hayır reddetme olarak gider', async () => {
     const { app, seen } = fakeAgent({
       onPrompt: async (say, { ask }) => {

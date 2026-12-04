@@ -102,6 +102,9 @@ describe.skipIf(!enabled)('gerçek ACP ajanları: uygulamanın dayandığı davr
           'Call the conformance_echo tool with the word lime, then say what it returned.',
           {
             tools: [tool],
+            // The app's MCP server asks before running its tool too; refused there, as the agent's own
+            // steps are in these checks, it would never run.
+            canUseTool: async () => ({ behavior: 'allow' }),
           },
         );
         expect(r.out).toMatchObject({ ok: true });

@@ -208,7 +208,7 @@ describe('Leaf Bot’un kendi kurduğu araçlar', () => {
     t = await testServer({ onUserComputer: true });
     const list = await t.api<AcpAgentToolEntry[]>('GET', '/api/agent-tools');
     expect(list.status).toBe(200);
-    expect(list.body.map((e) => e.id)).toEqual(['gemini', 'antigravity', 'codex', 'opencode', 'kimi', 'pi']);
+    expect(list.body.map((e) => e.id)).toEqual(['gemini', 'antigravity', 'codex', 'opencode', 'kimi', 'pi', 'codezal']);
     const guest = await t.person('ayse', 'admin');
     for (const [method, path, body] of [
       ['GET', '/api/agent-tools', undefined],

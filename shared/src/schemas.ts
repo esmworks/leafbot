@@ -30,6 +30,7 @@ export const ACP_AGENTS = [
   { id: 'opencode', name: 'OpenCode' },
   { id: 'kimi', name: 'Kimi Code' },
   { id: 'pi', name: 'Pi' },
+  { id: 'codezal', name: 'Codezal' },
 ] as const;
 export type AcpAgentId = (typeof ACP_AGENTS)[number]['id'];
 

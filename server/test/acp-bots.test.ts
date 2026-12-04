@@ -20,7 +20,7 @@ describe('kodlama ajanıyla çalışan botlar', () => {
   it('yalnızca sahip, yalnızca bilinen bir ajana geçirir', async () => {
     t = await testServer({ onUserComputer: true });
     const agents = (await t.api<AcpAgentState[]>('GET', '/api/acp-agents')).body;
-    expect(agents.map((a) => a.id)).toEqual(['gemini', 'antigravity', 'codex', 'opencode', 'kimi', 'pi']);
+    expect(agents.map((a) => a.id)).toEqual(['gemini', 'antigravity', 'codex', 'opencode', 'kimi', 'pi', 'codezal']);
     expect((await t.api('POST', '/api/bots', { name: 'X', engine: 'acp', model: 'nope' })).status).toBe(400);
     const bot = await t.bot({ engine: 'acp', model: 'gemini' });
     expect(bot.engine).toBe('acp');

@@ -13,6 +13,8 @@ export interface Seen {
   news: number;
   /** The `_meta` each session/new and session/load came with, in order. */
   metas: unknown[];
+  /** Modes the client put the session in, in order. */
+  modes: string[];
 }
 
 /**
@@ -27,6 +29,8 @@ export function fakeAgent(opts: {
   signedOut?: boolean;
   /** The agent says it takes instructions for its system prompt in `_meta.codezal.instructions`. */
   instructions?: boolean;
+  /** Changing the session's mode fails. */
+  refuseMode?: boolean;
   onPrompt?: (
     say: (u: SessionUpdate) => Promise<void>,
     ctx: {
@@ -46,6 +50,7 @@ export function fakeAgent(opts: {
     configs: [],
     news: 0,
     metas: [],
+    modes: [],
   };
   let mcpUrl: string | null = null;
   let onCancel = () => {};
@@ -78,6 +83,11 @@ export function fakeAgent(opts: {
           o.id === params.configId ? { ...o, currentValue: params.value } : o,
         ) as never,
       };
+    })
+    .onRequest('session/set_mode', ({ params }) => {
+      if (opts.refuseMode) throw RequestError.internalError();
+      seen.modes.push(params.modeId);
+      return {};
     })
     .onRequest('session/load', async ({ params, client }) => {
       seen.loads.push(params.sessionId);

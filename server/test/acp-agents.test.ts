@@ -483,7 +483,7 @@ describe('ajan kataloğu yolları', () => {
   it('eklenen ajan seçilebilir olur; bilinmeyen kimlik yine reddedilir', async () => {
     const svc = await serve();
     const before = (await t.api<AcpAgentState[]>('GET', '/api/acp-agents')).body;
-    expect(before.map((a) => a.id)).toEqual(['gemini', 'antigravity', 'codex', 'opencode', 'kimi', 'pi']);
+    expect(before.map((a) => a.id)).toEqual(['gemini', 'antigravity', 'codex', 'opencode', 'kimi', 'pi', 'codezal']);
     expect((await t.api('POST', '/api/bots', { name: 'D', engine: 'acp', model: 'demo' })).status).toBe(400);
 
     await t.api('POST', '/api/acp-registry/demo/install');
