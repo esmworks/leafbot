@@ -108,6 +108,16 @@ impl Host {
         bot.owner.as_deref().is_none_or(|o| Some(o) == me)
     }
 
+    /// Runs a change asked for from a menu or box; a failure becomes the note at the bottom.
+    pub(crate) fn act(&self, work: impl std::future::Future<Output = anyhow::Result<Loaded>> + Send + 'static) {
+        self.spawn(async move {
+            Some(crate::Incoming::Panel(match work.await {
+                Ok(loaded) => loaded,
+                Err(e) => Loaded::Failed(format!("Olmadı: {e:#}")),
+            }))
+        });
+    }
+
     pub(crate) fn say(&mut self, words: impl Into<String>, undo: Option<Undo>) {
         self.toast = Some(Note { words: words.into(), undo, until: self.now_ms + TOAST_MS });
     }
@@ -121,7 +131,7 @@ impl Host {
     /// Writes a bot's change and takes the server's answer into the list.
     fn change_bot(&self, id: String, change: protocol::UpdateBot) {
         let api = self.api.clone();
-        self.job(async move { Ok(Loaded::Bot(api.update_bot(&id, &change).await?)) });
+        self.act(async move { Ok(Loaded::Bot(api.update_bot(&id, &change).await?)) });
     }
 
     fn move_to(&mut self, id: String, group: Option<String>) {
@@ -135,7 +145,7 @@ impl Host {
         self.menu = None;
         let api = self.api.clone();
         let change = protocol::UpdateBot { archived: Some(true), ..Default::default() };
-        self.job(async move { Ok(Loaded::ArchivedFromList(api.update_bot(&id, &change).await?)) });
+        self.act(async move { Ok(Loaded::ArchivedFromList(api.update_bot(&id, &change).await?)) });
     }
 
     /// An archived bot leaves the list with a note that brings it back.
@@ -211,7 +221,7 @@ impl Host {
         // Equal positions would keep their order; the moved one takes the other's place and gives its own.
         let (pa, pb) =
             if a.position == b.position { (b.position + by as i64, a.position) } else { (b.position, a.position) };
-        self.job(async move {
+        self.act(async move {
             let one = protocol::EditGroup { name: None, position: Some(pa) };
             let two = protocol::EditGroup { name: None, position: Some(pb) };
             Ok(Loaded::Groups(vec![api.edit_group(&a.id, &one).await?, api.edit_group(&b.id, &two).await?]))
@@ -230,11 +240,11 @@ impl Host {
             NameFor::RenameBot(id) => {
                 self.change_bot(id, protocol::UpdateBot { name: Some(name), ..Default::default() });
             }
-            NameFor::RenameGroup(id) => self.job(async move {
+            NameFor::RenameGroup(id) => self.act(async move {
                 let group = api.edit_group(&id, &protocol::EditGroup { name: Some(name), position: None }).await?;
                 Ok(Loaded::Groups(vec![group]))
             }),
-            NameFor::NewFolder(bot) => self.job(async move {
+            NameFor::NewFolder(bot) => self.act(async move {
                 let group = api.new_group(&name).await?;
                 let moved = match bot {
                     Some(bot) => {
@@ -252,7 +262,7 @@ impl Host {
         let Some(Ask::Yes { then, .. }) = self.asking.take() else { return };
         let api = self.api.clone();
         match then {
-            YesFor::DeleteGroup(id) => self.job(async move {
+            YesFor::DeleteGroup(id) => self.act(async move {
                 api.delete_group(&id).await?;
                 Ok(Loaded::GroupGone(id))
             }),

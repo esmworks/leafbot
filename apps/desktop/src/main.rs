@@ -1159,9 +1159,17 @@ fn finder(s: &Host, p: &Pal) -> Option<El> {
 fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     s.clock = now;
     s.now_ms = now_ms();
-    let changed = s.drain();
+    let mut changed = s.drain();
     if changed {
         tx.instant();
+    }
+    if let Some(until) = s.toast.as_ref().map(|n| n.until) {
+        if s.now_ms >= until {
+            s.toast = None;
+            changed = true;
+        } else {
+            tx.wake_at(now + (until - s.now_ms) as f64 / 1000.0);
+        }
     }
     if s.press_finder && s.me.is_some() {
         s.press_finder = false;

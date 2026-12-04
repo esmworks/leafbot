@@ -113,6 +113,8 @@ pub enum Loaded {
     /// A new folder, and the bot moved into it.
     Folder(protocol::Group, Option<protocol::Bot>),
     GroupGone(String),
+    /// Why a change made from the list did not happen: the note at the bottom says it, as the list has no line.
+    Failed(String),
 }
 
 fn edit(text: &str) -> TextEdit {
@@ -184,6 +186,7 @@ impl Host {
                 }
             }
             Loaded::GroupGone(id) => self.store.apply(protocol::ServerMsg::GroupDeleted { rev: 0, id }),
+            Loaded::Failed(why) => self.say(why, None),
         }
     }
 
