@@ -122,6 +122,19 @@ impl Host {
     }
 }
 
+/// The rows the list shows for a search (`wanted`, in lower case): for Claude its default first, then the listed
+/// models it finds. Enter takes the first of them.
+fn shown(source: &str, list: Option<&ModelList>, wanted: &str) -> Vec<(String, String)> {
+    let finds = |m: &ModelChoice| wanted.is_empty() || m.id.to_lowercase().contains(wanted) || m.name.to_lowercase().contains(wanted);
+    let mut rows: Vec<(String, String)> = vec![];
+    if source == CLAUDE && (wanted.is_empty() || "varsayılan".contains(wanted)) {
+        rows.push((String::new(), "Varsayılan".into()));
+    }
+    // Claude's default is listed with an empty id, for its efforts; the row above stands for it.
+    rows.extend(list.into_iter().flat_map(|l| &l.models).filter(|m| !m.id.is_empty() && finds(m)).map(|m| (m.id.clone(), m.name.clone())));
+    rows
+}
+
 /// The bot's change for a model picked from a source: a provider's model is stored as `provider/model` and runs
 /// on codezal, Claude's as it is (empty for its default). The engine is named only when it changes; nothing is
 /// sent when the bot already has that model. An effort the new model does not take (`takes`, when known) is left
@@ -254,13 +267,7 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
     let matches = |m: &ModelChoice| wanted.is_empty() || m.id.to_lowercase().contains(&wanted) || m.name.to_lowercase().contains(&wanted);
     let on_model = |id: &str| chosen(bot, &viewed, id);
     let list = s.model_lists.get(&viewed).cloned().flatten();
-    let mut rows: Vec<(String, String)> = vec![];
-    if viewed == CLAUDE && (wanted.is_empty() || "varsayılan".contains(&wanted)) {
-        rows.push((String::new(), "Varsayılan".into()));
-    }
-    if let Some(list) = &list {
-        rows.extend(list.models.iter().filter(|m| !m.id.is_empty() && matches(m)).map(|m| (m.id.clone(), m.name.clone())));
-    }
+    let rows = shown(&viewed, list.as_ref(), &wanted);
     // A model the list lacks (a new release, an endpoint that lists none) is written by hand.
     let typed = (viewed != CLAUDE && !query.is_empty() && !list.as_ref().is_some_and(|l| l.models.iter().any(|m| m.id == query)))
         .then(|| query.clone());
@@ -273,6 +280,7 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
         Some(ModelList { error: Some(why), .. }) => models = models.child(faint(p, "model-error", why)),
         _ => {}
     }
+    let first_match = rows.first().filter(|_| !wanted.is_empty()).map(|(id, _)| id.clone());
     for (id, name) in rows {
         let on = on_model(&id);
         let (source, value) = (viewed.clone(), id.clone());
@@ -313,7 +321,6 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
     }
 
     let submit_source = viewed.clone();
-    let first_match = list.as_ref().and_then(|l| l.models.iter().find(|m| !wanted.is_empty() && matches(m))).map(|m| m.id.clone());
     let search = row()
         .key("model-search-row")
         .w_full()
@@ -466,6 +473,16 @@ mod tests {
         assert_eq!((typed.model.as_deref(), typed.engine), (Some("openrouter/z-ai/glm-5"), None));
         assert!(chosen(&on_router, "openrouter", "moonshotai/kimi-k2"));
         assert!(!chosen(&on_router, "custom", "moonshotai/kimi-k2") && !chosen(&on_router, CLAUDE, "moonshotai/kimi-k2"));
+    }
+
+    #[test]
+    fn the_search_shows_claudes_default_once_and_enter_takes_the_first_row() {
+        let m = |id: &str, name: &str| ModelChoice { id: id.into(), name: name.into(), efforts: None };
+        let list = ModelList { models: vec![m("", "Default (recommended)"), m("opus", "Opus 5.5"), m("fable", "Fable 5.2")], error: None };
+        let ids = |wanted: &str| shown(CLAUDE, Some(&list), wanted).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        assert_eq!(ids(""), ["", "opus", "fable"]);
+        assert_eq!(ids("fa"), ["fable"], "the hidden default is not found by its name");
+        assert_eq!(ids("var"), [""]);
     }
 
     #[test]

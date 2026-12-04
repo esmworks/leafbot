@@ -18,7 +18,8 @@
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
 //! is saved; `--chat <title>` shows that chat first, `--attach <file>` sends that file with the message, `--finder`
 //! presses ⌘K, `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen, `--open chats`
-//! the menu of the open bot's chats, `--open models` (or `models:<provider>`) the model menu.
+//! the menu of the open bot's chats, `--open models` (or `models:<provider>`) the model menu, `models:effort` with
+//! its effort's choices open.
 
 mod board;
 mod botpage;
@@ -534,8 +535,14 @@ impl Host {
                             let bot = self.open_bot_id().and_then(|id| self.store.bots().iter().find(|b| b.id == id)).cloned();
                             if let Some(bot) = bot {
                                 self.open_model_menu(&bot);
-                                if let Some(source) = m.strip_prefix("models:") {
-                                    self.view_connection(source.to_owned());
+                                match m.strip_prefix("models:") {
+                                    Some("effort") => {
+                                        if let Some(menu) = &mut self.model_menu {
+                                            menu.effort_open = true;
+                                        }
+                                    }
+                                    Some(source) => self.view_connection(source.to_owned()),
+                                    None => {}
                                 }
                             }
                         }
