@@ -43,6 +43,9 @@ pub const PROVIDERS: &[(&str, &str)] = &[
     ("openrouter", "OpenRouter"),
     ("xai", "xAI"),
     ("deepseek", "DeepSeek"),
+    // A subscription, not pay-per-use. Pi's own provider sends the per-conversation session header OpenCode Go
+    // requires and picks each model's protocol; the OpenAI-compatible `custom` provider does neither.
+    ("opencode-go", "OpenCode Go"),
     ("custom", "Own endpoint (OpenAI-compatible)"),
 ];
 
