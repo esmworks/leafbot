@@ -26,6 +26,11 @@ aes-gcm = { version = "0.10", features = ["stream"] }
 scrypt = { version = "0.11", default-features = false }
 sha2 = "0.10"
 unicode-normalization = "0.1"
+aes = "0.8"
+ctr = "0.9"
+ghash = "0.5"
+hkdf = "0.12"
+base64 = "0.22"
 
 [dev-dependencies]
 tokio-tungstenite = "0.28"

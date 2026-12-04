@@ -253,8 +253,13 @@ async fn authenticate(State(app): State<AppState>, mut req: Request, next: Next)
         return Failure(StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized, "A valid access key is needed.".into())
             .into_response();
     }
-    // The access key belongs to the owner; per-device sessions for other people come later.
-    req.extensions_mut().insert(app.owner.clone());
+    // The access key belongs to the owner; per-device sessions for other people come later. The person is read
+    // each time, so a changed name shows at once.
+    let me = match app.hub.person(&app.owner.id).await {
+        Ok(Some(p)) => p,
+        _ => app.owner.clone(),
+    };
+    req.extensions_mut().insert(me);
     next.run(req).await
 }
 

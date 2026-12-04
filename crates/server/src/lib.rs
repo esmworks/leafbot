@@ -4,6 +4,7 @@ pub mod api;
 pub mod backup;
 pub mod db;
 pub mod hub;
+pub mod leafbot;
 pub mod mcp;
 pub mod runner;
 pub mod search;

@@ -58,6 +58,52 @@ pub struct ChatRow {
     pub archived: bool,
 }
 
+/// The owner's name until they choose one.
+pub const DEFAULT_OWNER_NAME: &str = "Owner";
+
+/// Records brought from another system (a Leaf Bot backup), keeping their ids so a second import adds only
+/// what is new.
+#[derive(Debug, Default)]
+pub struct Imported {
+    pub owner_name: Option<String>,
+    /// Id, name, position.
+    pub groups: Vec<(String, String, i64)>,
+    pub bots: Vec<ImportBot>,
+    pub chats: Vec<ImportChat>,
+    /// Sorted by time.
+    pub messages: Vec<ChatMessage>,
+}
+
+#[derive(Debug)]
+pub struct ImportBot {
+    pub id: String,
+    pub name: String,
+    pub group: Option<String>,
+    pub avatar: Option<String>,
+    pub instructions: Option<String>,
+    pub model: Option<String>,
+    pub engine: String,
+    pub archived_at: Option<i64>,
+    pub created_at: i64,
+}
+
+#[derive(Debug)]
+pub struct ImportChat {
+    pub id: String,
+    pub bot: String,
+    pub title: String,
+    pub created_at: i64,
+}
+
+/// How many records an import added.
+#[derive(Debug, Default)]
+pub struct Written {
+    pub groups: usize,
+    pub bots: usize,
+    pub chats: usize,
+    pub messages: usize,
+}
+
 const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at";
 
 /// A bot from the eight columns of [`BOT_COLUMNS`], starting at `at`.
@@ -119,7 +165,7 @@ impl Hub {
             return Ok(Person { id: row.get(0), name: row.get(1) });
         }
         let now = now_ms();
-        let person = Person { id: new_id(), name: "Owner".into() };
+        let person = Person { id: new_id(), name: DEFAULT_OWNER_NAME.into() };
         let (bot, chat) = (new_id(), new_id());
         let engine = if script { "script" } else { "claude" };
         let mut tx = sqlx::Connection::begin(&mut *conn).await?;
@@ -370,6 +416,105 @@ impl Hub {
             let _ = self.tx.send(Arc::new(e));
         }
         Ok(())
+    }
+
+    /// Writes imported records in one transaction; records whose id exists already are left as they are.
+    pub async fn import(&self, owner: &str, data: &Imported) -> anyhow::Result<Written> {
+        let mut inner = self.inner.lock().await;
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        let mut written = Written::default();
+        let mut events = vec![];
+        if let Some(name) = &data.owner_name {
+            sqlx::query("UPDATE people SET name = ? WHERE id = ? AND name = ?")
+                .bind(name)
+                .bind(owner)
+                .bind(DEFAULT_OWNER_NAME)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for (id, name, position) in &data.groups {
+            let done = sqlx::query("INSERT OR IGNORE INTO groups (id, owner, name, position, created_at) VALUES (?, ?, ?, ?, ?)")
+                .bind(id)
+                .bind(owner)
+                .bind(name)
+                .bind(position)
+                .bind(now_ms())
+                .execute(&mut *tx)
+                .await?;
+            if done.rows_affected() == 1 {
+                written.groups += 1;
+                let group = protocol::Group { id: id.clone(), name: name.clone(), position: *position };
+                events.push(write_event(&mut tx, None, Some(owner), |rev| ServerMsg::Group { rev, group }).await?);
+            }
+        }
+        for b in &data.bots {
+            let done = sqlx::query(
+                "INSERT OR IGNORE INTO bots (id, owner, name, engine, group_id, avatar, instructions, model, archived_at, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&b.id)
+            .bind(owner)
+            .bind(&b.name)
+            .bind(&b.engine)
+            .bind(&b.group)
+            .bind(&b.avatar)
+            .bind(&b.instructions)
+            .bind(&b.model)
+            .bind(b.archived_at)
+            .bind(b.created_at)
+            .execute(&mut *tx)
+            .await?;
+            if done.rows_affected() == 1 {
+                written.bots += 1;
+                let bot = protocol::Bot {
+                    id: b.id.clone(),
+                    name: b.name.clone(),
+                    group: b.group.clone(),
+                    avatar: b.avatar.clone(),
+                    instructions: b.instructions.clone(),
+                    model: b.model.clone(),
+                    engine: Some(b.engine.clone()),
+                    archived: b.archived_at.map(|_| true),
+                };
+                events.push(write_event(&mut tx, None, Some(owner), |rev| ServerMsg::Bot { rev, bot }).await?);
+            }
+        }
+        for c in &data.chats {
+            let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM chats WHERE id = ?").bind(&c.id).fetch_optional(&mut *tx).await?;
+            if exists.is_some() {
+                continue;
+            }
+            let chat = protocol::Chat { id: c.id.clone(), title: c.title.clone(), bot: c.bot.clone(), running_turn: None };
+            insert_chat(&mut tx, owner, &chat, c.created_at).await?;
+            written.chats += 1;
+            events.push(write_event(&mut tx, Some(&chat.id), Some(owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?);
+        }
+        for m in &data.messages {
+            let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM messages WHERE id = ?").bind(&m.id).fetch_optional(&mut *tx).await?;
+            if exists.is_some() {
+                continue;
+            }
+            let (_, event) = write_message(&mut tx, m).await?;
+            written.messages += 1;
+            events.push(event);
+        }
+        tx.commit().await?;
+        {
+            let mut owners = self.owners.write().unwrap();
+            for (id, ..) in &data.groups {
+                owners.groups.insert(id.clone(), owner.into());
+            }
+            for b in &data.bots {
+                owners.bots.insert(b.id.clone(), owner.into());
+            }
+            for c in &data.chats {
+                owners.chats.insert(c.id.clone(), owner.into());
+            }
+        }
+        for e in events {
+            let _ = self.tx.send(Arc::new(e));
+        }
+        Ok(written)
     }
 
     /// Opens another chat with a bot; it gets a new agent session.
