@@ -29,6 +29,8 @@ pub struct Caller {
     pub role: Role,
     /// The device session; none for the access key.
     pub session: Option<String>,
+    /// When the session's lease ends, for a session made from a ticket.
+    pub expires_at: Option<i64>,
 }
 
 /// The link while the server has one.
@@ -81,7 +83,7 @@ fn role_of(text: &str) -> Role {
 /// The owner, for the access key. Read each time, so a changed name shows at once.
 pub async fn owner(app: &App) -> anyhow::Result<Caller> {
     let person = app.hub.person(&app.owner.id).await?.unwrap_or_else(|| app.owner.clone());
-    Ok(Caller { person, role: Role::Owner, session: None })
+    Ok(Caller { person, role: Role::Owner, session: None, expires_at: None })
 }
 
 /// The person a device token `<session>.<secret>` belongs to, while the session is open and the person is still on
@@ -90,7 +92,7 @@ pub async fn by_token(app: &App, token: &str) -> anyhow::Result<Option<Caller>> 
     let Some((id, secret)) = token.split_once('.') else { return Ok(None) };
     let now = now_ms();
     let row = sqlx::query(
-        "SELECT d.secret_hash, d.last_seen_at, p.id, p.name, p.role FROM device_sessions d JOIN people p ON p.id = d.person
+        "SELECT d.secret_hash, d.last_seen_at, p.id, p.name, p.role, d.expires_at FROM device_sessions d JOIN people p ON p.id = d.person
          WHERE d.id = ? AND d.ended_at IS NULL AND (d.expires_at IS NULL OR d.expires_at > ?) AND p.removed_at IS NULL",
     )
     .bind(id)
@@ -109,6 +111,7 @@ pub async fn by_token(app: &App, token: &str) -> anyhow::Result<Option<Caller>> 
         person: Person { id: row.get(2), name: row.get(3) },
         role: role_of(row.get(4)),
         session: Some(id.to_owned()),
+        expires_at: row.get(5),
     }))
 }
 
@@ -454,12 +457,18 @@ pub async fn poll(app: &App) -> anyhow::Result<()> {
             return Err(e.into());
         }
     };
-    let status = response.status();
-    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::NOT_FOUND {
-        tracing::warn!("the account service no longer knows this server; unlinking");
-        forget_link(app).await?;
-        app.link.lock().await.error = Some("The account service no longer knows this server; link it again.".into());
-        return Ok(());
+    // Only the service's own refusal unlinks: a proxy in front of it may answer 401 or 404 while it is down, and
+    // unlinking then would sign everyone out until the owner links the server again.
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        let refusal = response.json::<protocol::ApiError>().await;
+        if refusal.is_ok_and(|e| e.code == ErrorCode::Unauthorized) {
+            tracing::warn!("the account service no longer knows this server; unlinking");
+            forget_link(app).await?;
+            app.link.lock().await.error = Some("The account service no longer knows this server; link it again.".into());
+            return Ok(());
+        }
+        app.link.lock().await.error = Some("The account service answered 401 in a way it does not; is something in front of it?".into());
+        anyhow::bail!("unexpected 401 from the account service");
     }
     let access: HostAccess = match response.error_for_status() {
         Ok(r) => r.json().await?,
@@ -609,8 +618,13 @@ pub fn spawn_poller(app: Arc<App>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut stopping = app.stopping.subscribe();
         loop {
-            if let Err(e) = poll(&app).await {
-                tracing::debug!("reading the member list failed: {e:#}");
+            tokio::select! {
+                done = poll(&app) => {
+                    if let Err(e) = done {
+                        tracing::debug!("reading the member list failed: {e:#}");
+                    }
+                }
+                _ = stopping.wait_for(|s| *s) => return,
             }
             tokio::select! {
                 _ = tokio::time::sleep(app.config.access_poll) => {}

@@ -66,6 +66,12 @@ The owner then invites people by email there. Each person signs in with their ac
 notes and routines, and sees nobody else's. Removing someone there, or signing out one of their devices, signs them
 out of the server within a minute.
 
+A bot's owner can share it with some people or with everyone (`PUT /api/bots/<bot>/shares`), to talk with or also
+to edit. Each person talks with a shared bot in chats of their own, and what the bot remembers about them stays
+theirs. A shared bot runs on its owner's API key and, for Claude, the server's Claude login, so whoever shares a bot
+shares that subscription too; an API key is the safer choice for a shared bot. A full-access bot can read the
+server's files whoever talks to it, so share one only with people you trust with the server.
+
 ## The account service
 
 `apps/account` is the service behind openrustbot.com accounts: people sign in with a code sent to their email,

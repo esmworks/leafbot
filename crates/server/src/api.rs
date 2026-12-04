@@ -16,6 +16,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use protocol::{ApiError, ClientMsg, CreateBot, EditChat, EditGroup, ErrorCode, Person, SendMessage, ServerMsg, UpdateBot};
 use crate::access::Caller;
+use crate::hub::Use;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,6 +32,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/bots", post(create_bot))
         .route("/api/bots/{bot}", axum::routing::patch(update_bot))
         .route("/api/bots/{bot}/chats", post(create_chat))
+        .route("/api/bots/{bot}/shares", get(bot_shares).put(set_bot_shares))
         .route("/api/groups", post(create_group))
         .route("/api/groups/{group}", axum::routing::patch(update_group).delete(delete_group))
         .route("/api/notes", get(person_notes).post(new_person_note))
@@ -130,6 +132,25 @@ fn check_pi_model(engine: &str, model: &Option<String>) -> Result<(), Failure> {
     }
 }
 
+/// A bot the person may use at least as `need` asks: their own, or one shared with them.
+async fn usable_bot(app: &App, me: &Person, bot: &str, need: Use) -> Result<protocol::Bot, Failure> {
+    let found = app.hub.bot(bot).await?;
+    match (found, app.hub.use_of(&me.id, bot)) {
+        (Some((_, b)), Some(u)) if u >= need => Ok(b),
+        (Some(_), Some(_)) => Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "The bot is shared with you to talk with, not to change.".into())),
+        _ => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such bot.".into())),
+    }
+}
+
+/// A chat the person may still write in: theirs, with a bot they may still use.
+async fn writable_chat(app: &App, me: &Person, chat: &str) -> Result<crate::hub::ChatRow, Failure> {
+    let chat = visible_chat(app, me, chat).await?;
+    if app.hub.use_of(&me.id, &chat.bot.id).is_none() {
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "This bot is no longer shared with you.".into()));
+    }
+    Ok(chat)
+}
+
 async fn own_bot(app: &App, me: &Person, bot: &str) -> Result<protocol::Bot, Failure> {
     match app.hub.bot(bot).await? {
         Some((owner, b)) if owner == me.id => Ok(b),
@@ -179,7 +200,11 @@ async fn update_bot(
     b: Body<UpdateBot>,
 ) -> Result<Json<protocol::Bot>, Failure> {
     let mut change = body(b)?;
-    let current = own_bot(&app, &me, &bot).await?;
+    let current = usable_bot(&app, &me, &bot, Use::Edit).await?;
+    // The group is the owner's sidebar; archiving and the manager's reach change the bot for everyone.
+    if current.owner.as_deref() != Some(me.id.as_str()) && (change.group.is_some() || change.archived.is_some() || change.manager.is_some()) {
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "Only the bot's owner groups, archives or makes it a manager.".into()));
+    }
     check_pi_model(current.engine.as_deref().unwrap_or(""), &change.model)?;
     if let Some(n) = &change.name {
         change.name = Some(name(n, "A bot's name", 80)?);
@@ -205,7 +230,7 @@ async fn create_chat(
     b: Body<EditChat>,
 ) -> Result<Json<protocol::Chat>, Failure> {
     let edit = body(b)?;
-    let bot = own_bot(&app, &me, &bot).await?;
+    let bot = usable_bot(&app, &me, &bot, Use::Talk).await?;
     if bot.archived == Some(true) {
         return Err(bad("The bot is archived."));
     }
@@ -356,7 +381,7 @@ async fn send_message(
     if text.is_empty() || body.client_nonce.is_empty() || body.client_nonce.len() > 100 {
         return Err(Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, "Text and clientNonce are needed.".into()));
     }
-    let chat = visible_chat(&app, &me, &chat).await?;
+    let chat = writable_chat(&app, &me, &chat).await?;
     if chat.archived {
         return Err(bad("The bot is archived."));
     }
@@ -378,7 +403,7 @@ async fn continue_turn(
     axum::Extension(me): axum::Extension<Person>,
     Path(chat): Path<String>,
 ) -> Result<StatusCode, Failure> {
-    let chat = visible_chat(&app, &me, &chat).await?;
+    let chat = writable_chat(&app, &me, &chat).await?;
     if app.hub.chats(&me.id).await?.iter().any(|c| c.id == chat.id && c.running_turn.is_some()) {
         return Err(Failure(StatusCode::CONFLICT, ErrorCode::Busy, "A turn is already running.".into()));
     }
@@ -409,16 +434,33 @@ async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow:
         }
     };
     let shows = |msg: &ServerMsg| app.hub.shows(&me.id, msg);
+    let text = |msg: &ServerMsg| -> anyhow::Result<String> {
+        Ok(match msg {
+            // Someone else's bot is in none of the person's groups, as in `/api/state`.
+            ServerMsg::Bot { rev, bot } if bot.owner.as_deref().is_some_and(|o| o != me.id) && bot.group.is_some() => {
+                serde_json::to_string(&ServerMsg::Bot { rev: *rev, bot: protocol::Bot { group: None, ..bot.clone() } })?
+            }
+            _ => serde_json::to_string(msg)?,
+        })
+    };
     let (first, mut feed) = app.hub.subscribe(since).await?;
     for msg in first.iter().filter(|m| shows(m)) {
-        socket.send(WsMessage::Text(serde_json::to_string(msg)?.into())).await?;
+        socket.send(WsMessage::Text(text(msg)?.into())).await?;
     }
+    // A session made from a ticket ends with its lease; the socket goes with it.
+    let lease = caller.expires_at.map(|at| Duration::from_millis((at - crate::now_ms()).max(0) as u64));
+    let lease_end = tokio::time::sleep(lease.unwrap_or(Duration::from_secs(86_400 * 365)));
+    tokio::pin!(lease_end);
     let mut ping = tokio::time::interval(Duration::from_secs(25));
     ping.tick().await;
     let mut stopping = app.stopping.subscribe();
     loop {
         tokio::select! {
             _ = async { stopping.wait_for(|s| *s).await.map(|_| ()) } => {
+                let _ = socket.send(WsMessage::Close(None)).await;
+                return Ok(());
+            }
+            () = &mut lease_end, if lease.is_some() => {
                 let _ = socket.send(WsMessage::Close(None)).await;
                 return Ok(());
             }
@@ -432,7 +474,7 @@ async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow:
             msg = feed.recv() => match msg {
                 Ok(msg) => {
                     if shows(&msg) {
-                        socket.send(WsMessage::Text(serde_json::to_string(&*msg)?.into())).await?;
+                        socket.send(WsMessage::Text(text(&msg)?.into())).await?;
                     }
                 }
                 // Too slow to keep up: close, and the client catches up with `since` on reconnect.
@@ -538,7 +580,7 @@ async fn bot_notes(
     axum::Extension(me): axum::Extension<Person>,
     Path(bot): Path<String>,
 ) -> Result<Json<protocol::Notes>, Failure> {
-    own_bot(&app, &me, &bot).await?;
+    usable_bot(&app, &me, &bot, Use::Talk).await?;
     Ok(Json(crate::notes::list(&app.hub.read, &me.id, crate::notes::Scope::Bot(&bot)).await?))
 }
 
@@ -558,7 +600,7 @@ async fn new_bot_note(
     b: Body<protocol::NewNote>,
 ) -> Result<Json<protocol::Note>, Failure> {
     let new = body(b)?;
-    own_bot(&app, &me, &bot).await?;
+    usable_bot(&app, &me, &bot, Use::Talk).await?;
     add_note(&app, &me, crate::notes::Scope::Bot(&bot), new).await
 }
 
@@ -662,6 +704,40 @@ async fn routine_runs(
 ) -> Result<Json<protocol::RoutineRuns>, Failure> {
     own_routine(&app, &me, &id).await?;
     Ok(Json(protocol::RoutineRuns { runs: crate::routines::runs(&app, &id, 50).await? }))
+}
+
+async fn bot_shares(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(bot): Path<String>) -> Result<Json<protocol::BotShares>, Failure> {
+    let bot = own_bot(&app, &me, &bot).await?;
+    Ok(Json(protocol::BotShares { shares: bot.shares }))
+}
+
+/// Shares the bot with people of the server, or with everyone; the list replaces the one before.
+async fn set_bot_shares(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(bot): Path<String>,
+    b: Body<protocol::BotShares>,
+) -> Result<Json<protocol::Bot>, Failure> {
+    let given = body(b)?;
+    own_bot(&app, &me, &bot).await?;
+    let people = crate::access::people(&app).await?;
+    let mut shares: Vec<(String, protocol::ShareLevel)> = vec![];
+    for share in given.shares {
+        if share.level == protocol::ShareLevel::Unknown {
+            return Err(bad("A bot is shared to talk with or to edit."));
+        }
+        let person = match share.person {
+            None => "*".to_owned(),
+            Some(p) if p == me.id => return Err(bad("The bot is yours already.")),
+            Some(p) if people.iter().any(|x| x.id == p) => p,
+            Some(_) => return Err(bad("There is no such person on this server.")),
+        };
+        match shares.iter_mut().find(|(p, _)| *p == person) {
+            Some(s) => s.1 = s.1.max_level(share.level),
+            None => shares.push((person, share.level)),
+        }
+    }
+    Ok(Json(app.hub.set_shares(&bot, &shares).await?))
 }
 
 async fn list_people(State(app): State<AppState>) -> Result<Json<Vec<protocol::PersonInfo>>, Failure> {

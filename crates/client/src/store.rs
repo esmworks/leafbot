@@ -95,6 +95,8 @@ impl ChatStore {
             ServerMsg::Chat { chat, .. } => upsert(&mut self.chats, chat, |c| c.id.clone()),
             ServerMsg::Routine { routine, .. } => upsert(&mut self.routines, *routine, |r| r.id.clone()),
             ServerMsg::RoutineDeleted { id, .. } => self.routines.retain(|r| r.id != id),
+            // The person's chats with it stay, to read.
+            ServerMsg::BotUnshared { id, .. } => self.bots.retain(|b| b.id != id),
             ServerMsg::Hello { .. } => self.live.clear(),
             ServerMsg::Message { message, .. } => {
                 if let Some(nonce) = &message.client_nonce {

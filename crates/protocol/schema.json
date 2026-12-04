@@ -304,6 +304,29 @@
             "rev",
             "id"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "bot.unshared"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "id"
+          ],
+          "description": "A bot is no longer shared with the person; their chats with it stay, to read."
         }
       ],
       "description": "From the server to a client, over the WebSocket."
@@ -552,12 +575,66 @@
           ],
           "description": "A manager reads the chats of its person's other bots.",
           "default": null
+        },
+        "owner": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The person whose bot it is; someone else's for a bot shared with the person.",
+          "default": null
+        },
+        "shares": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BotShare"
+          },
+          "description": "Who else may use it, besides the owner.",
+          "default": []
         }
       },
       "required": [
         "id",
         "name"
       ]
+    },
+    "BotShare": {
+      "type": "object",
+      "properties": {
+        "person": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "level": {
+          "$ref": "#/$defs/ShareLevel"
+        }
+      },
+      "required": [
+        "level"
+      ],
+      "description": "One person a bot is shared with, or everyone on the server when `person` is none."
+    },
+    "ShareLevel": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": []
+        },
+        {
+          "type": "string",
+          "const": "talk",
+          "description": "Talk with it in chats of their own."
+        },
+        {
+          "type": "string",
+          "const": "edit",
+          "description": "Also change its name, avatar, instructions and model."
+        }
+      ],
+      "description": "What a person a bot is shared with may do with it."
     },
     "Group": {
       "type": "object",
@@ -2081,6 +2158,21 @@
         "linked"
       ],
       "description": "`GET /api/link`: whether the server is linked, and how its member list stands."
+    },
+    "BotShares": {
+      "type": "object",
+      "properties": {
+        "shares": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BotShare"
+          }
+        }
+      },
+      "required": [
+        "shares"
+      ],
+      "description": "`PUT /api/bots/{bot}/shares`: everyone the bot is shared with, replacing the list."
     }
   }
 }

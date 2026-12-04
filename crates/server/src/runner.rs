@@ -361,11 +361,16 @@ async fn pi_provider(app: &App, chat: &ChatRow) -> Result<engine::pi::Provider, 
     }
     let (provider, _) = engine::pi::split_model(&model).expect("checked");
     let name = engine::pi::PROVIDERS.iter().find(|(p, _)| *p == provider).map_or(provider, |(_, n)| n);
-    match app.hub.provider_key(&chat.owner, provider).await {
-        Ok(Some((sealed, base_url))) => match app.secrets.open(&sealed, &crate::secrets::provider_bound(&chat.owner, provider)) {
+    // The bot runs on its owner's key, also in the chats of people it is shared with.
+    let owner = chat.bot.owner.as_deref().unwrap_or(&chat.owner);
+    let own = owner == chat.owner;
+    match app.hub.provider_key(owner, provider).await {
+        Ok(Some((sealed, base_url))) => match app.secrets.open(&sealed, &crate::secrets::provider_bound(owner, provider)) {
             Some(api_key) => Ok(engine::pi::Provider { id: provider.into(), api_key, base_url }),
-            None => Err(format!("The key for {name} cannot be read with this server's secret key. Set it again in Settings.")),
+            None if own => Err(format!("The key for {name} cannot be read with this server's secret key. Set it again in Settings.")),
+            None => Err(format!("The bot's key for {name} cannot be read; its owner needs to set it again.")),
         },
+        Ok(None) if !own => Err(format!("The bot has no key for {name}; its owner needs to add one in Settings.")),
         Ok(None) if provider == "custom" => Err("Set the address of your own endpoint in Settings to use this bot.".into()),
         Ok(None) => Err(format!("Add an API key for {name} in Settings to use this bot.")),
         Err(e) => {
