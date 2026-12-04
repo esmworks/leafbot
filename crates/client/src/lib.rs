@@ -73,6 +73,12 @@ impl Api {
         self.call(self.http.post(self.url(&format!("/api/bots/{bot}/chats"))).json(&body)).await
     }
 
+    /// Gives a chat the person can see a new title.
+    pub async fn rename_chat(&self, chat: &str, title: &str) -> anyhow::Result<protocol::Chat> {
+        let body = protocol::EditChat { title: Some(title.to_owned()) };
+        self.call(self.http.patch(self.url(&format!("/api/chats/{chat}"))).json(&body)).await
+    }
+
     /// Changes the fields given of a bot the person owns or may edit.
     pub async fn update_bot(&self, bot: &str, change: &protocol::UpdateBot) -> anyhow::Result<protocol::Bot> {
         self.call(self.http.patch(self.url(&format!("/api/bots/{bot}"))).json(change)).await

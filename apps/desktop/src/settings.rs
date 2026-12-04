@@ -434,7 +434,7 @@ fn groups(s: &Host, p: &Pal) -> Vec<El> {
             let (none_id, current) = (b.id.clone(), b.group.clone());
             // The choices wrap onto more lines instead of running past the card once there are many groups.
             let mut pills = row().key("pills").grow(1.0).shrink().flex_wrap().gaps(6.0, 6.0).child(
-                panels::choice(p, "group-none", "Grupsuz", current.is_none())
+                panels::choice(p, "group-none", "Özel", current.is_none())
                     .on_press(move |s: &mut Host| s.move_bot(none_id.clone(), None)),
             );
             for g in s.store.groups() {
@@ -449,6 +449,30 @@ fn groups(s: &Host, p: &Pal) -> Vec<El> {
             rows.push(r);
         }
         out.push(card(p, "bot-groups-card", rows));
+    }
+    // An archived bot is out of the list but keeps everything; here it comes back.
+    let archived: Vec<&protocol::Bot> = s
+        .store
+        .bots()
+        .iter()
+        .filter(|b| b.archived == Some(true) && b.owner.as_deref().is_none_or(|o| Some(o) == me))
+        .collect();
+    if !archived.is_empty() {
+        out.push(panels::title(p, "t-archived", "Arşivlenen botlar"));
+        let mut rows = Vec::new();
+        for b in archived {
+            let id = b.id.clone();
+            rows.push(
+                panels::line(format!("archived-{}", b.id))
+                    .child(el().key("face").w(24.0).h(24.0).child(shell::avatar(b, 24.0)))
+                    .child(text(b.name.clone()).color(p.text).grow(1.0).truncate())
+                    .child(
+                        button(p, &format!("restore-{}", b.id), "Geri getir", Variant::Neutral, None, true)
+                            .on_press(move |s: &mut Host| s.restore_bot(id.clone())),
+                    ),
+            );
+        }
+        out.push(card(p, "archived-card", rows));
     }
     out
 }
