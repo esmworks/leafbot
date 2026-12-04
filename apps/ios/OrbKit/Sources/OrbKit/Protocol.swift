@@ -1596,6 +1596,99 @@ public struct BotDay: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET /api/catalog`: the ready-made bots and the skills any bot can take, in the language the app asks in.
+public struct Catalog: Codable, Sendable, Equatable {
+    /// The ready-made bots shown first.
+    public var featured: [String]?
+    public var starterGroups: [CatalogGroup]?
+    public var starters: [Starter]?
+    public var skillGroups: [CatalogGroup]?
+    public var skills: [CatalogSkill]?
+
+    public init(featured: [String]? = nil, starterGroups: [CatalogGroup]? = nil, starters: [Starter]? = nil, skillGroups: [CatalogGroup]? = nil, skills: [CatalogSkill]? = nil) {
+        self.featured = featured
+        self.starterGroups = starterGroups
+        self.starters = starters
+        self.skillGroups = skillGroups
+        self.skills = skills
+    }
+}
+
+/// A heading of the catalog and what is under it, by id (a starter's) or name (a skill's).
+public struct CatalogGroup: Codable, Sendable, Equatable {
+    public var key: String
+    public var name: String
+    public var items: [String]
+
+    public init(key: String, name: String, items: [String]) {
+        self.key = key
+        self.name = name
+        self.items = items
+    }
+}
+
+/// A ready-made bot: its words, the catalog skills it takes and the routines it brings, which are made switched
+/// off so nothing runs before the person has looked.
+public struct Starter: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    public var description: String
+    public var instructions: String
+    /// It reads the chats of its person's other bots, to lead them.
+    public var manager: Bool?
+    public var skills: [String]?
+    public var routines: [StarterRoutine]?
+
+    public init(id: String, name: String, description: String, instructions: String, manager: Bool? = nil, skills: [String]? = nil, routines: [StarterRoutine]? = nil) {
+        self.id = id
+        self.name = name
+        self.description = description
+        self.instructions = instructions
+        self.manager = manager
+        self.skills = skills
+        self.routines = routines
+    }
+}
+
+public struct StarterRoutine: Codable, Sendable, Equatable {
+    public var name: String
+    public var prompt: String
+    public var schedule: Schedule
+
+    public init(name: String, prompt: String, schedule: Schedule) {
+        self.name = name
+        self.prompt = prompt
+        self.schedule = schedule
+    }
+}
+
+/// A skill of the catalog; `name` is the folder it is written to and the name the bot knows it by.
+public struct CatalogSkill: Codable, Sendable, Equatable {
+    public var name: String
+    public var title: String
+    public var description: String
+    public var body: String
+
+    public init(name: String, title: String, description: String, body: String) {
+        self.name = name
+        self.title = title
+        self.description = description
+        self.body = body
+    }
+}
+
+/// `POST /api/catalog/starters/{starter}`: makes the person a bot from a ready-made one.
+public struct AddStarter: Codable, Sendable, Equatable {
+    public var group: String?
+    /// The IANA time zone its routines run in; the server's own when none.
+    public var timezone: String?
+
+    public init(group: String? = nil, timezone: String? = nil) {
+        self.group = group
+        self.timezone = timezone
+    }
+}
+
 /// `POST /v1/signin/start`: a code goes to the address. The answer is the same whether or not it has an account.
 public struct StartSignIn: Codable, Sendable, Equatable {
     public var email: String

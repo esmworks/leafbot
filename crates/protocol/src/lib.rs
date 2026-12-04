@@ -884,6 +884,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<EditRoutine>();
     generator.subschema_for::<RoutineRuns>();
     generator.subschema_for::<Today>();
+    generator.subschema_for::<Catalog>();
+    generator.subschema_for::<AddStarter>();
     generator.subschema_for::<account::StartSignIn>();
     generator.subschema_for::<account::FinishSignIn>();
     generator.subschema_for::<account::SignedIn>();
@@ -1110,6 +1112,79 @@ pub struct Today {
     /// The person's routines whose last run failed, whenever it was.
     #[serde(default)]
     pub failing: Vec<String>,
+}
+
+/// `GET /api/catalog`: the ready-made bots and the skills any bot can take, in the language the app asks in.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Catalog {
+    /// The ready-made bots shown first.
+    #[serde(default)]
+    pub featured: Vec<String>,
+    #[serde(default)]
+    pub starter_groups: Vec<CatalogGroup>,
+    #[serde(default)]
+    pub starters: Vec<Starter>,
+    #[serde(default)]
+    pub skill_groups: Vec<CatalogGroup>,
+    #[serde(default)]
+    pub skills: Vec<CatalogSkill>,
+}
+
+/// A heading of the catalog and what is under it, by id (a starter's) or name (a skill's).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogGroup {
+    pub key: String,
+    pub name: String,
+    pub items: Vec<String>,
+}
+
+/// A ready-made bot: its words, the catalog skills it takes and the routines it brings, which are made switched
+/// off so nothing runs before the person has looked.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Starter {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub instructions: String,
+    /// It reads the chats of its person's other bots, to lead them.
+    #[serde(default)]
+    pub manager: bool,
+    #[serde(default)]
+    pub skills: Vec<String>,
+    #[serde(default)]
+    pub routines: Vec<StarterRoutine>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StarterRoutine {
+    pub name: String,
+    pub prompt: String,
+    pub schedule: Schedule,
+}
+
+/// A skill of the catalog; `name` is the folder it is written to and the name the bot knows it by.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogSkill {
+    pub name: String,
+    pub title: String,
+    pub description: String,
+    pub body: String,
+}
+
+/// `POST /api/catalog/starters/{starter}`: makes the person a bot from a ready-made one.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AddStarter {
+    #[serde(default)]
+    pub group: Option<String>,
+    /// The IANA time zone its routines run in; the server's own when none.
+    #[serde(default)]
+    pub timezone: Option<String>,
 }
 
 /// What one bot did in the person's chats since the time asked for: the turns that ended, and how many of them failed.

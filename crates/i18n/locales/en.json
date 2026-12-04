@@ -51,6 +51,7 @@
   "no_such_routine": "No such routine.",
   "no_such_session": "No such session.",
   "no_such_skill": "No such skill.",
+  "no_such_starter": "No such ready-made bot.",
   "not_cron": "{expr} is not a five-field cron expression.",
   "not_invited": "You may not use this server; ask its owner for an invite.",
   "not_linked": "This server is not linked to an account.",

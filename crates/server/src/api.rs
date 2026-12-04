@@ -46,6 +46,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/routines/{routine}/run", post(run_routine))
         .route("/api/routines/{routine}/runs", get(routine_runs))
         .route("/api/today", get(today))
+        .route("/api/catalog", get(catalog))
+        .route("/api/catalog/starters/{starter}", post(add_starter))
         .route("/api/providers", get(list_providers))
         .route("/api/providers/{provider}", axum::routing::put(set_provider).delete(delete_provider))
         .route("/api/people", get(list_people))
@@ -231,7 +233,11 @@ fn own_group(app: &App, me: &Person, group: &Option<String>) -> Result<(), Failu
 }
 
 async fn create_bot(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<CreateBot>) -> Result<Json<protocol::Created>, Failure> {
-    let mut new = body(b)?;
+    Ok(Json(make_bot(&app, &me, body(b)?).await?))
+}
+
+/// Checks a new bot's fields and makes it, with its first chat.
+async fn make_bot(app: &AppState, me: &Person, mut new: CreateBot) -> Result<protocol::Created, Failure> {
     new.name = name(&new.name, Key::BotNameLength, 80)?;
     check_bot_fields(&new.avatar, &new.color, &new.description, &new.instructions, &new.model)?;
     own_group(&app, &me, &new.group)?;
@@ -253,7 +259,54 @@ async fn create_bot(State(app): State<AppState>, axum::Extension(me): axum::Exte
         Some(other) => return Err(bad(Text::with(Key::UnknownEngine, [("engine", other.to_owned())]))),
     };
     check_pi_model(engine, &new.model)?;
-    Ok(Json(app.hub.create_bot(&me.id, &new, engine).await?))
+    Ok(app.hub.create_bot(&me.id, &new, engine).await?)
+}
+
+fn locale_of(headers: &HeaderMap) -> Locale {
+    headers.get(header::ACCEPT_LANGUAGE).and_then(|h| h.to_str().ok()).map(Locale::from_accept_language).unwrap_or_default()
+}
+
+/// `GET /api/catalog`: the ready-made bots and the catalog's skills, in the language the app asks in.
+async fn catalog(headers: HeaderMap) -> Json<protocol::Catalog> {
+    Json(crate::catalog::catalog(locale_of(&headers)))
+}
+
+/// Makes the person a bot from a ready-made one: its words, its skills in its folder, and its routines switched
+/// off, so nothing runs before the person has looked at it.
+async fn add_starter(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    b: Body<protocol::AddStarter>,
+) -> Result<Json<protocol::Created>, Failure> {
+    let given = body(b)?;
+    let locale = locale_of(&headers);
+    let starter = crate::catalog::starter(&id, locale).ok_or_else(|| Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchStarter.into()))?;
+    let new = CreateBot {
+        name: starter.name.clone(),
+        group: given.group,
+        description: Some(starter.description.clone()),
+        instructions: Some(starter.instructions.clone()),
+        ..Default::default()
+    };
+    let mut made = make_bot(&app, &me, new).await?;
+    if starter.manager {
+        made.bot = app.hub.update_bot(&made.bot.id, &UpdateBot { manager: Some(true), ..Default::default() }).await?;
+    }
+    for name in &starter.skills {
+        let Some(skill) = crate::catalog::skill(name, locale) else { continue };
+        let (data, bot) = (app.config.data_dir.clone(), made.bot.id.clone());
+        tokio::task::spawn_blocking(move || crate::skills::put(&data, &bot, &skill.name, &skill.description, &skill.body))
+            .await
+            .map_err(anyhow::Error::from)??;
+    }
+    let timezone = given.timezone.filter(|t| crate::schedule::time_zone(t).is_ok()).unwrap_or_else(|| "UTC".into());
+    for r in starter.routines {
+        let new = protocol::NewRoutine { name: r.name, prompt: r.prompt, schedule: r.schedule, timezone: timezone.clone(), enabled: Some(false) };
+        crate::routines::create(&app, &me.id, &made.bot, &new).await?;
+    }
+    Ok(Json(made))
 }
 
 async fn update_bot(

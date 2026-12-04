@@ -166,6 +166,17 @@ impl Api {
         self.call(self.http.get(self.url(&format!("/api/today?since={since}")))).await
     }
 
+    /// The ready-made bots and the catalog's skills, in the app's language.
+    pub async fn catalog(&self) -> anyhow::Result<protocol::Catalog> {
+        self.call(self.http.get(self.url("/api/catalog"))).await
+    }
+
+    /// Makes a bot from a ready-made one; its routines come switched off and run in `timezone`.
+    pub async fn add_starter(&self, starter: &str, group: Option<String>, timezone: &str) -> anyhow::Result<protocol::Created> {
+        let body = protocol::AddStarter { group, timezone: Some(timezone.to_owned()) };
+        self.call(self.http.post(self.url(&format!("/api/catalog/starters/{starter}"))).json(&body)).await
+    }
+
     /// Runs a routine now, outside its schedule.
     pub async fn run_routine(&self, routine: &str) -> anyhow::Result<()> {
         self.call_empty(self.http.post(self.url(&format!("/api/routines/{routine}/run")))).await

@@ -51,6 +51,7 @@
   "no_such_routine": "Böyle bir rutin yok.",
   "no_such_session": "Böyle bir oturum yok.",
   "no_such_skill": "Böyle bir beceri yok.",
+  "no_such_starter": "Böyle bir hazır bot yok.",
   "not_cron": "{expr} beş alanlı bir cron ifadesi değil.",
   "not_invited": "Bu sunucuyu kullanamazsınız; sahibinden davet isteyin.",
   "not_linked": "Bu sunucu bir hesaba bağlı değil.",

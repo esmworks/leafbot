@@ -2343,6 +2343,178 @@
       ],
       "description": "What one bot did in the person's chats since the time asked for: the turns that ended, and how many of them failed."
     },
+    "Catalog": {
+      "type": "object",
+      "properties": {
+        "featured": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The ready-made bots shown first.",
+          "default": []
+        },
+        "starterGroups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogGroup"
+          },
+          "default": []
+        },
+        "starters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Starter"
+          },
+          "default": []
+        },
+        "skillGroups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogGroup"
+          },
+          "default": []
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogSkill"
+          },
+          "default": []
+        }
+      },
+      "description": "`GET /api/catalog`: the ready-made bots and the skills any bot can take, in the language the app asks in."
+    },
+    "CatalogGroup": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "items"
+      ],
+      "description": "A heading of the catalog and what is under it, by id (a starter's) or name (a skill's)."
+    },
+    "Starter": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "instructions": {
+          "type": "string"
+        },
+        "manager": {
+          "type": "boolean",
+          "description": "It reads the chats of its person's other bots, to lead them.",
+          "default": false
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "routines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StarterRoutine"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "instructions"
+      ],
+      "description": "A ready-made bot: its words, the catalog skills it takes and the routines it brings, which are made switched\noff so nothing runs before the person has looked."
+    },
+    "StarterRoutine": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "schedule": {
+          "$ref": "#/$defs/Schedule"
+        }
+      },
+      "required": [
+        "name",
+        "prompt",
+        "schedule"
+      ]
+    },
+    "CatalogSkill": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "description",
+        "body"
+      ],
+      "description": "A skill of the catalog; `name` is the folder it is written to and the name the bot knows it by."
+    },
+    "AddStarter": {
+      "type": "object",
+      "properties": {
+        "group": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "timezone": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The IANA time zone its routines run in; the server's own when none.",
+          "default": null
+        }
+      },
+      "description": "`POST /api/catalog/starters/{starter}`: makes the person a bot from a ready-made one."
+    },
     "StartSignIn": {
       "type": "object",
       "properties": {
