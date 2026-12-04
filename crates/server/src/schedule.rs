@@ -1,0 +1,503 @@
+//! When a routine runs: its next time after a moment, worked out in the routine's time zone, and whether a
+//! schedule may be saved. The server keeps times in UTC milliseconds; only these functions read wall clocks.
+
+use jiff::Timestamp;
+use jiff::civil::{Date, DateTime};
+use jiff::tz::TimeZone;
+use protocol::Schedule;
+
+/// The shortest time between two runs of a routine.
+pub const MIN_GAP_MINUTES: u32 = 5;
+const MAX_INTERVAL_MINUTES: u32 = 7 * 24 * 60;
+const MINUTE: i64 = 60_000;
+
+/// The time zone by its IANA name, or why it cannot be used.
+pub fn time_zone(name: &str) -> Result<TimeZone, String> {
+    TimeZone::get(name)
+        .map_err(|_| format!("{name} is not a time zone; use a name like Europe/Istanbul."))
+}
+
+/// Why a schedule cannot be saved, if it cannot.
+pub fn check(s: &Schedule) -> Result<(), String> {
+    let day = |d: &u8| *d <= 6;
+    match s {
+        Schedule::Hourly { minute } if *minute > 59 => Err("The minute is 0 to 59.".into()),
+        Schedule::Hourly { .. } => Ok(()),
+        Schedule::Daily { time } | Schedule::Weekdays { time } => parse_time(time).map(|_| ()),
+        Schedule::Weekly { days, time } => {
+            if days.is_empty() || !days.iter().all(day) {
+                return Err("Give one or more days, 0 (Sunday) to 6.".into());
+            }
+            parse_time(time).map(|_| ())
+        }
+        Schedule::Monthly { day, time } => {
+            if !(1..=31).contains(day) {
+                return Err("The day of the month is 1 to 31.".into());
+            }
+            parse_time(time).map(|_| ())
+        }
+        Schedule::Interval { minutes }
+            if !(MIN_GAP_MINUTES..=MAX_INTERVAL_MINUTES).contains(minutes) =>
+        {
+            Err(format!(
+                "An interval is {MIN_GAP_MINUTES} minutes to a week."
+            ))
+        }
+        Schedule::Interval { .. } => Ok(()),
+        Schedule::Cron { expr } => {
+            let cron = Cron::parse(expr)
+                .ok_or_else(|| format!("{expr} is not a five-field cron expression."))?;
+            if cron.too_often() {
+                return Err(format!(
+                    "A routine runs at most every {MIN_GAP_MINUTES} minutes."
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The schedule in a few words, for the agent and for lists.
+pub fn describe(s: &Schedule) -> String {
+    const DAYS: [&str; 7] = [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+    ];
+    match s {
+        Schedule::Hourly { minute } => format!("every hour at minute {minute}"),
+        Schedule::Daily { time } => format!("every day at {time}"),
+        Schedule::Weekdays { time } => format!("Monday to Friday at {time}"),
+        Schedule::Weekly { days, time } => {
+            let names: Vec<&str> = days
+                .iter()
+                .filter_map(|d| DAYS.get(*d as usize).copied())
+                .collect();
+            format!("every {} at {time}", names.join(", "))
+        }
+        Schedule::Monthly { day, time } => format!("on day {day} of each month at {time}"),
+        Schedule::Interval { minutes } => format!("every {minutes} minutes"),
+        Schedule::Cron { expr } => format!("on the cron schedule {expr}"),
+    }
+}
+
+/// The first run strictly after `after` (Unix ms). `last` is the slot of the previous run: an interval counts from
+/// it, and a wall time that happens twice when clocks go back runs once. `None` when nothing is due within a year.
+pub fn next_run(s: &Schedule, tz: &TimeZone, after: i64, last: Option<i64>) -> Option<i64> {
+    let start = (after.div_euclid(MINUTE) + 1) * MINUTE;
+    if let Schedule::Interval { minutes } = s {
+        let step = i64::from(*minutes) * MINUTE;
+        let Some(last) = last else {
+            return Some(after.div_euclid(MINUTE) * MINUTE + step);
+        };
+        let mut next = last.div_euclid(MINUTE) * MINUTE + step;
+        if next <= after {
+            next += ((after - next) / step + 1) * step;
+        }
+        return Some(next);
+    }
+    let cron = match s {
+        Schedule::Cron { expr } => Cron::parse(expr)?,
+        other => Cron::of(other)?,
+    };
+    cron.next(tz, start, last.and_then(|l| wall(l, tz)))
+}
+
+impl Cron {
+    /// The first matching minute from `start` on, skipping the wall time of `last`.
+    fn next(&self, tz: &TimeZone, start: i64, last: Option<DateTime>) -> Option<i64> {
+        let cron = self;
+        let limit = start + 370 * 24 * 60 * MINUTE;
+        let mut t = start;
+        while t < limit {
+            let w = wall(t, tz)?;
+            if !cron.months[w.month() as usize] {
+                t = t.max(start_of(first_of_next_month(w.date()), tz)?);
+                continue;
+            }
+            if !cron.day_matches(w.day() as u8, w.weekday().to_sunday_zero_offset() as u8) {
+                t = t.max(start_of(w.date().tomorrow().ok()?, tz)?);
+                continue;
+            }
+            if !cron.hours[w.hour() as usize] {
+                t += i64::from(60 - w.minute()) * MINUTE;
+                continue;
+            }
+            if cron.minutes[w.minute() as usize] && last != Some(w) {
+                return Some(t);
+            }
+            t += MINUTE;
+        }
+        None
+    }
+}
+
+fn wall(ms: i64, tz: &TimeZone) -> Option<DateTime> {
+    Some(
+        Timestamp::from_millisecond(ms)
+            .ok()?
+            .to_zoned_datetime(tz.clone())
+            .datetime(),
+    )
+}
+
+/// The first moment of a local day, in ms (after the gap when a day starts inside one).
+fn start_of(day: Date, tz: &TimeZone) -> Option<i64> {
+    Some(
+        tz.to_ambiguous_timestamp(day.to_datetime(jiff::civil::Time::midnight())).compatible().ok()?.as_millisecond(),
+    )
+}
+
+fn first_of_next_month(d: Date) -> Date {
+    d.first_of_month()
+        .checked_add(jiff::Span::new().months(1))
+        .unwrap_or(d)
+}
+
+fn parse_time(t: &str) -> Result<(u8, u8), String> {
+    let bad = || format!("{t} is not a time; write it as HH:MM.");
+    let (h, m) = t.split_once(':').ok_or_else(bad)?;
+    if h.len() != 2 || m.len() != 2 {
+        return Err(bad());
+    }
+    let (h, m): (u8, u8) = (h.parse().map_err(|_| bad())?, m.parse().map_err(|_| bad())?);
+    if h > 23 || m > 59 {
+        return Err(bad());
+    }
+    Ok((h, m))
+}
+
+/// A five-field cron expression: minute, hour, day of month, month, day of week (0 or 7 is Sunday). When both day
+/// fields are restricted, either one matching is enough, as in cron. The other schedules are written as one too.
+#[derive(Debug, Clone, PartialEq)]
+struct Cron {
+    minutes: [bool; 60],
+    hours: [bool; 24],
+    days: [bool; 32],
+    months: [bool; 13],
+    weekdays: [bool; 7],
+    any_day: bool,
+    any_weekday: bool,
+}
+
+impl Cron {
+    fn parse(expr: &str) -> Option<Cron> {
+        let fields: Vec<&str> = expr.split_whitespace().collect();
+        let [minute, hour, day, month, weekday] = fields.as_slice() else {
+            return None;
+        };
+        const MONTHS: [&str; 12] = [
+            "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+        ];
+        const DAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+        let mut c = Cron {
+            minutes: [false; 60],
+            hours: [false; 24],
+            days: [false; 32],
+            months: [false; 13],
+            weekdays: [false; 7],
+            any_day: *day == "*",
+            any_weekday: *weekday == "*",
+        };
+        field(minute, 0, 59, &[], &mut c.minutes)?;
+        field(hour, 0, 23, &[], &mut c.hours)?;
+        field(day, 1, 31, &[], &mut c.days)?;
+        field(month, 1, 12, &MONTHS, &mut c.months)?;
+        let mut weekdays = [false; 8];
+        field(weekday, 0, 7, &DAYS, &mut weekdays)?;
+        for (i, on) in weekdays.iter().enumerate() {
+            c.weekdays[i % 7] |= on;
+        }
+        Some(c)
+    }
+
+    /// The other schedules as cron: they name a minute, an hour and days.
+    fn of(s: &Schedule) -> Option<Cron> {
+        let at = |t: &str| parse_time(t).ok();
+        let expr = match s {
+            Schedule::Hourly { minute } => format!("{minute} * * * *"),
+            Schedule::Daily { time } => {
+                let (h, m) = at(time)?;
+                format!("{m} {h} * * *")
+            }
+            Schedule::Weekdays { time } => {
+                let (h, m) = at(time)?;
+                format!("{m} {h} * * 1-5")
+            }
+            Schedule::Weekly { days, time } => {
+                let (h, m) = at(time)?;
+                let days: Vec<String> = days.iter().map(u8::to_string).collect();
+                format!("{m} {h} * * {}", days.join(","))
+            }
+            Schedule::Monthly { day, time } => {
+                let (h, m) = at(time)?;
+                format!("{m} {h} {day} * *")
+            }
+            Schedule::Interval { .. } | Schedule::Cron { .. } => return None,
+        };
+        Cron::parse(&expr)
+    }
+
+    fn day_matches(&self, day: u8, weekday: u8) -> bool {
+        let (d, w) = (self.days[day as usize], self.weekdays[weekday as usize]);
+        if !self.any_day && !self.any_weekday {
+            d || w
+        } else {
+            (self.any_day || d) && (self.any_weekday || w)
+        }
+    }
+
+    /// Whether two runs may come closer together than routines may: its next runs from a fixed day in UTC, enough
+    /// of them to see a whole busy hour.
+    fn too_often(&self) -> bool {
+        let mut at = 1_767_571_200_000; // 2026-01-05, a Monday, in UTC
+        let mut last: Option<i64> = None;
+        for _ in 0..70 {
+            let Some(next) = self.next(&TimeZone::UTC, at + MINUTE, None) else {
+                return false;
+            };
+            if let Some(l) = last
+                && next - l < i64::from(MIN_GAP_MINUTES) * MINUTE
+            {
+                return true;
+            }
+            last = Some(next);
+            at = next;
+        }
+        false
+    }
+}
+
+/// Marks the values one cron field names: `*`, `5`, `1-5`, `*/15`, `10-40/10`, lists of those, and names.
+fn field(text: &str, min: u8, max: u8, names: &[&str], out: &mut [bool]) -> Option<()> {
+    let value = |v: &str| -> Option<u8> {
+        let lower = v.to_ascii_lowercase();
+        if let Some(i) = names.iter().position(|n| *n == lower) {
+            // Month names start at 1, day names at 0.
+            return Some(i as u8 + min);
+        }
+        let n: u8 = v.parse().ok()?;
+        (min..=max).contains(&n).then_some(n)
+    };
+    for part in text.split(',') {
+        let (range, step) = match part.split_once('/') {
+            Some((r, s)) => (r, s.parse::<u8>().ok().filter(|s| *s > 0)?),
+            None => (part, 1),
+        };
+        let (from, to) = if range == "*" {
+            (min, max)
+        } else if let Some((a, b)) = range.split_once('-') {
+            (value(a)?, value(b)?)
+        } else {
+            let v = value(range)?;
+            // `5/15` runs from 5 to the end, as in cron.
+            (v, if part.contains('/') { max } else { v })
+        };
+        if from > to {
+            return None;
+        }
+        let mut v = from;
+        while v <= to {
+            out[v as usize] = true;
+            v = v.checked_add(step)?;
+        }
+    }
+    Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(tz: &str, local: &str) -> i64 {
+        let dt: DateTime = local.parse().unwrap();
+        time_zone(tz)
+            .unwrap()
+            .to_ambiguous_timestamp(dt).compatible().unwrap().as_millisecond()
+    }
+
+    fn local(tz: &str, ms: i64) -> String {
+        wall(ms, &time_zone(tz).unwrap())
+            .unwrap()
+            .strftime("%Y-%m-%d %H:%M %a")
+            .to_string()
+    }
+
+    fn next(s: &Schedule, tz: &str, after: &str) -> String {
+        local(
+            tz,
+            next_run(s, &time_zone(tz).unwrap(), at(tz, after), None).unwrap(),
+        )
+    }
+
+    fn daily(t: &str) -> Schedule {
+        Schedule::Daily { time: t.into() }
+    }
+
+    #[test]
+    fn typed_schedules_land_on_their_wall_time() {
+        let tz = "Europe/Istanbul";
+        assert_eq!(
+            next(&daily("09:00"), tz, "2026-12-04T08:59"),
+            "2026-12-04 09:00 Fri"
+        );
+        assert_eq!(
+            next(&daily("09:00"), tz, "2026-12-04T09:00"),
+            "2026-12-05 09:00 Sat",
+            "strictly after"
+        );
+        assert_eq!(
+            next(
+                &Schedule::Weekdays {
+                    time: "09:00".into()
+                },
+                tz,
+                "2026-12-04T10:00"
+            ),
+            "2026-12-07 09:00 Mon"
+        );
+        assert_eq!(
+            next(&Schedule::Hourly { minute: 15 }, tz, "2026-12-04T10:20"),
+            "2026-12-04 11:15 Fri"
+        );
+        let weekly = Schedule::Weekly {
+            days: vec![0, 3],
+            time: "18:30".into(),
+        };
+        assert_eq!(
+            next(&weekly, tz, "2026-12-04T10:00"),
+            "2026-12-06 18:30 Sun"
+        );
+        // A month without the day is skipped.
+        let monthly = Schedule::Monthly {
+            day: 31,
+            time: "08:00".into(),
+        };
+        assert_eq!(
+            next(&monthly, tz, "2027-01-31T09:00"),
+            "2027-03-31 08:00 Wed"
+        );
+    }
+
+    #[test]
+    fn clocks_changing_neither_lose_nor_double_a_run() {
+        let tz = "Europe/Berlin";
+        // 02:30 does not happen on 2027-03-28; the next 02:30 is the day after.
+        assert_eq!(
+            next(&daily("02:30"), tz, "2027-03-28T00:00"),
+            "2027-03-29 02:30 Mon"
+        );
+        // 02:30 happens twice on 2027-10-31; it runs once.
+        let berlin = time_zone(tz).unwrap();
+        let first = next_run(&daily("02:30"), &berlin, at(tz, "2027-10-31T00:00"), None).unwrap();
+        let second = next_run(&daily("02:30"), &berlin, first, Some(first)).unwrap();
+        assert_eq!(local(tz, second), "2027-11-01 02:30 Mon");
+        // A day keeps its wall time across the change: 09:00 before and after.
+        assert_eq!(
+            next(&daily("09:00"), tz, "2027-10-31T08:00"),
+            "2027-10-31 09:00 Sun"
+        );
+    }
+
+    #[test]
+    fn intervals_count_from_the_last_run_and_skip_what_was_missed() {
+        let utc = TimeZone::UTC;
+        let s = Schedule::Interval { minutes: 30 };
+        assert_eq!(
+            next_run(&s, &utc, 1_000 * MINUTE + 5, None),
+            Some(1_030 * MINUTE)
+        );
+        assert_eq!(
+            next_run(&s, &utc, 1_031 * MINUTE, Some(1_000 * MINUTE)),
+            Some(1_060 * MINUTE)
+        );
+        // Down for hours: the next slot after now, on the same beat.
+        assert_eq!(
+            next_run(&s, &utc, 1_200 * MINUTE + 7, Some(1_000 * MINUTE)),
+            Some(1_210 * MINUTE)
+        );
+    }
+
+    #[test]
+    fn cron_reads_like_cron() {
+        let tz = "Europe/Istanbul";
+        let cron = |e: &str| Schedule::Cron { expr: e.into() };
+        assert_eq!(
+            next(&cron("0 9 * * 1-5"), tz, "2026-12-05T10:00"),
+            "2026-12-07 09:00 Mon"
+        );
+        // Sunday is 0 and 7.
+        assert_eq!(
+            next(&cron("0 9 * * 7"), tz, "2026-12-04T10:00"),
+            "2026-12-06 09:00 Sun"
+        );
+        assert_eq!(
+            next(&cron("0 9 * * sun"), tz, "2026-12-04T10:00"),
+            "2026-12-06 09:00 Sun"
+        );
+        // Both day fields restricted: either matches.
+        assert_eq!(
+            next(&cron("0 9 13 * 5"), tz, "2026-12-05T10:00"),
+            "2026-12-11 09:00 Fri"
+        );
+        assert_eq!(
+            next(&cron("*/20 10 * jan *"), tz, "2026-12-04T10:00"),
+            "2027-01-01 10:00 Fri"
+        );
+        assert_eq!(
+            next(&cron("5/20 * * * *"), tz, "2026-12-04T10:06"),
+            "2026-12-04 10:25 Fri"
+        );
+        for bad in [
+            "* * * *",
+            "60 * * * *",
+            "0 9 * * 8",
+            "1-0 * * * *",
+            "*/0 * * * *",
+            "0 9 x * *",
+        ] {
+            assert!(check(&cron(bad)).is_err(), "{bad}");
+        }
+        assert!(
+            check(&cron("* * * * *"))
+                .unwrap_err()
+                .contains("at most every 5")
+        );
+        assert!(check(&cron("*/2 9 * * *")).is_err());
+        assert!(check(&cron("*/5 9 * * *")).is_ok());
+    }
+
+    #[test]
+    fn bad_schedules_are_told() {
+        assert!(check(&daily("9:00")).is_err());
+        assert!(check(&daily("24:00")).is_err());
+        assert!(check(&Schedule::Interval { minutes: 4 }).is_err());
+        assert!(
+            check(&Schedule::Weekly {
+                days: vec![],
+                time: "09:00".into()
+            })
+            .is_err()
+        );
+        assert!(
+            check(&Schedule::Weekly {
+                days: vec![7],
+                time: "09:00".into()
+            })
+            .is_err()
+        );
+        assert!(
+            check(&Schedule::Monthly {
+                day: 0,
+                time: "09:00".into()
+            })
+            .is_err()
+        );
+        assert!(time_zone("Mars/Base").is_err());
+        assert!(time_zone("Europe/Istanbul").is_ok());
+    }
+}

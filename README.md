@@ -34,6 +34,21 @@ A bot can list its person's other bots and write to them: `bot_ask` waits for th
 person's message, and one turn writes to other bots at most ten times. A bot marked `manager` (`PATCH /api/bots/<id>`
 with `{"manager": true}`) may also read the person's chats with the other bots.
 
+## Routines
+
+A routine is a prompt a bot runs on a schedule, in a chat of its own: hourly, daily, Monday to Friday, weekly,
+monthly, every few minutes (five at least) or a five-field cron expression, read in the routine's time zone.
+
+```sh
+curl -X POST -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  http://127.0.0.1:7420/api/bots/<bot>/routines \
+  -d '{"name":"Morning","prompt":"Summarise the day ahead.","schedule":{"type":"weekdays","time":"08:30"},"timezone":"Europe/Istanbul"}'
+```
+
+`POST /api/routines/<id>/run` runs it now, `GET /api/routines/<id>/runs` shows its history. A run that is due while
+the previous one still goes is skipped, and so is one the server missed by more than 15 minutes. A bot can also set
+up its own routines from a chat (`routine_create`).
+
 ## Backups
 
 The server binary writes the whole data folder (the access key and CLI logins included) to one archive sealed with a

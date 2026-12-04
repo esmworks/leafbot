@@ -35,6 +35,11 @@ pub fn router(app: AppState) -> Router {
         .route("/api/notes", get(person_notes).post(new_person_note))
         .route("/api/bots/{bot}/notes", get(bot_notes).post(new_bot_note))
         .route("/api/notes/{note}", axum::routing::patch(edit_note).delete(forget_note))
+        .route("/api/routines", get(list_routines))
+        .route("/api/bots/{bot}/routines", post(new_routine))
+        .route("/api/routines/{routine}", axum::routing::patch(edit_routine).delete(delete_routine))
+        .route("/api/routines/{routine}/run", post(run_routine))
+        .route("/api/routines/{routine}/runs", get(routine_runs))
         .route("/api/providers", get(list_providers))
         .route("/api/providers/{provider}", axum::routing::put(set_provider).delete(delete_provider))
         .route(protocol::WS_PATH, get(ws))
@@ -305,6 +310,7 @@ async fn state(State(app): State<AppState>, axum::Extension(me): axum::Extension
         bots: app.hub.bots(&me.id).await?,
         groups: app.hub.groups(&me.id).await?,
         chats: app.hub.chats(&me.id).await?,
+        routines: crate::routines::list(&app, &me.id).await?,
         me,
         server_version: env!("CARGO_PKG_VERSION").into(),
     }))
@@ -568,6 +574,63 @@ async fn forget_note(State(app): State<AppState>, axum::Extension(me): axum::Ext
         crate::notes::restart_agents(&app, &me.id, note.bot.as_deref()).await?;
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn own_routine(app: &App, me: &Person, id: &str) -> Result<protocol::Routine, Failure> {
+    match crate::routines::get(app, id).await? {
+        Some((owner, r)) if owner == me.id => Ok(r),
+        _ => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such routine.".into())),
+    }
+}
+
+async fn list_routines(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<Vec<protocol::Routine>>, Failure> {
+    Ok(Json(crate::routines::list(&app, &me.id).await?))
+}
+
+async fn new_routine(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(bot): Path<String>,
+    b: Body<protocol::NewRoutine>,
+) -> Result<Json<protocol::Routine>, Failure> {
+    let new = body(b)?;
+    let bot = own_bot(&app, &me, &bot).await?;
+    Ok(Json(crate::routines::create(&app, &me.id, &bot, &new).await?))
+}
+
+async fn edit_routine(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+    b: Body<protocol::EditRoutine>,
+) -> Result<Json<protocol::Routine>, Failure> {
+    let change = body(b)?;
+    let routine = own_routine(&app, &me, &id).await?;
+    Ok(Json(crate::routines::edit(&app, &me.id, routine, &change).await?))
+}
+
+async fn delete_routine(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    own_routine(&app, &me, &id).await?;
+    crate::routines::delete(&app, &me.id, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn run_routine(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+) -> Result<Json<protocol::RoutineRun>, Failure> {
+    let routine = own_routine(&app, &me, &id).await?;
+    Ok(Json(crate::routines::run_now(&app, &me.id, &routine).await?))
+}
+
+async fn routine_runs(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+) -> Result<Json<protocol::RoutineRuns>, Failure> {
+    own_routine(&app, &me, &id).await?;
+    Ok(Json(protocol::RoutineRuns { runs: crate::routines::runs(&app, &id, 50).await? }))
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@
 //! is applied once (by id), replaces the pending copy with its nonce and ends the turn that wrote it;
 //! `delta` and `tool` change only the live turn they name.
 
-use protocol::{Bot, Chat, ChatMessage, Group, Part, ServerMsg};
+use protocol::{Bot, Chat, ChatMessage, Group, Part, Routine, ServerMsg};
 use std::collections::HashMap;
 
 /// A turn being written now.
@@ -26,6 +26,7 @@ pub struct ChatStore {
     bots: Vec<Bot>,
     groups: Vec<Group>,
     chats: Vec<Chat>,
+    routines: Vec<Routine>,
 }
 
 impl ChatStore {
@@ -47,6 +48,15 @@ impl ChatStore {
 
     pub fn chats(&self) -> &[Chat] {
         &self.chats
+    }
+
+    /// Takes the routines of `GET /api/state`; later events keep them current.
+    pub fn set_routines(&mut self, routines: Vec<Routine>) {
+        self.routines = routines;
+    }
+
+    pub fn routines(&self) -> &[Routine] {
+        &self.routines
     }
 
     pub fn messages(&self, chat: &str) -> &[ChatMessage] {
@@ -83,6 +93,8 @@ impl ChatStore {
             }
             ServerMsg::GroupDeleted { id, .. } => self.groups.retain(|g| g.id != id),
             ServerMsg::Chat { chat, .. } => upsert(&mut self.chats, chat, |c| c.id.clone()),
+            ServerMsg::Routine { routine, .. } => upsert(&mut self.routines, *routine, |r| r.id.clone()),
+            ServerMsg::RoutineDeleted { id, .. } => self.routines.retain(|r| r.id != id),
             ServerMsg::Hello { .. } => self.live.clear(),
             ServerMsg::Message { message, .. } => {
                 if let Some(nonce) = &message.client_nonce {

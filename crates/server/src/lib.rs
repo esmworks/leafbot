@@ -7,7 +7,9 @@ pub mod hub;
 pub mod leafbot;
 pub mod mcp;
 pub mod notes;
+pub mod routines;
 pub mod runner;
+pub mod schedule;
 pub mod search;
 pub mod secrets;
 pub mod tools;
@@ -56,6 +58,8 @@ pub struct App {
     pub mcp_url: std::sync::OnceLock<String>,
     /// Seals and opens the provider keys.
     pub secrets: secrets::Sealer,
+    /// Wakes the routine scheduler when a routine changes.
+    pub routines_changed: tokio::sync::Notify,
 }
 
 /// Opens the data folder and the database, closes turns a previous run left open, and returns the app.
@@ -74,6 +78,10 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
     if closed > 0 {
         tracing::info!(closed, "marked turns of the previous run as interrupted");
     }
+    let runs = routines::close_leftover_runs(&hub).await?;
+    if runs > 0 {
+        tracing::info!(runs, "closed routine runs of the previous run");
+    }
     Ok(Arc::new_cyclic(|weak| App {
         runners: runner::Runners::new(weak.clone()),
         config,
@@ -84,6 +92,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         mcp_keys: Default::default(),
         mcp_url: Default::default(),
         secrets,
+        routines_changed: Default::default(),
     }))
 }
 
@@ -103,12 +112,14 @@ pub async fn serve_on(
     let port = listener.local_addr()?.port();
     let _ = app.mcp_url.set(format!("http://127.0.0.1:{port}{}", mcp::PATH));
     let router = api::router(app.clone());
+    let scheduler = routines::spawn_scheduler(app.clone());
     let flag = app.clone();
     let stop = async move {
         stop.await;
         flag.stopping.send_replace(true);
     };
     axum::serve(listener, router).with_graceful_shutdown(stop).await?;
+    let _ = scheduler.await;
     app.runners.close_all().await;
     Ok(())
 }

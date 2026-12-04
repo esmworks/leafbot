@@ -25,6 +25,7 @@ public final class ChatStore {
     public private(set) var bots: [Bot] = []
     public private(set) var groups: [Group] = []
     public private(set) var chats: [Chat] = []
+    public private(set) var routines: [Routine] = []
     public var connected = false
     public var problem: String?
 
@@ -40,10 +41,11 @@ public final class ChatStore {
         lastRev = nil
     }
 
-    public func setCatalog(bots: [Bot], groups: [Group], chats: [Chat]) {
+    public func setCatalog(bots: [Bot], groups: [Group], chats: [Chat], routines: [Routine] = []) {
         self.bots = bots
         self.groups = groups.sorted { $0.position < $1.position }
         self.chats = chats
+        self.routines = routines
     }
 
     public func addPending(_ message: ChatMessage) {
@@ -123,6 +125,12 @@ public final class ChatStore {
         case .chat(let c):
             lastRev = max(lastRev ?? 0, c.rev)
             upsert(&chats, c.chat) { $0.id }
+        case .routine(let r):
+            lastRev = max(lastRev ?? 0, r.rev)
+            upsert(&routines, r.routine) { $0.id }
+        case .routineDeleted(let r):
+            lastRev = max(lastRev ?? 0, r.rev)
+            routines.removeAll { $0.id == r.id }
         case .unknown:
             break
         }
