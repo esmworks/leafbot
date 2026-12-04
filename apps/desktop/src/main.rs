@@ -1189,6 +1189,11 @@ fn setup(s: &mut Host, waker: Waker) {
     let inbox = s.inbox.clone();
     if let Some(rt) = &s.runtime {
         let notes = (inbox.clone(), waker.clone());
+        if let Some(data) = local_data.clone()
+            && !headless
+        {
+            rt.spawn(watch_local_server(data, notes.clone()));
+        }
         rt.spawn(async move {
             let mut feed = match local_data {
                 // A server started again takes another port; its new one is in the data folder.
@@ -1212,6 +1217,49 @@ fn setup(s: &mut Host, waker: Waker) {
 static FAILED_RESTARTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 const RESTART_TRIES: u32 = 3;
 
+/// Held while the app looks for, starts or replaces the local server, so the feed and the watch never start two.
+static RESTARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// How often the watch asks the local server, how long it waits for the answer, and how many unanswered asks in
+/// a row (about a minute) make a hang rather than a busy moment.
+const WATCH_EVERY: Duration = Duration::from_secs(20);
+const ANSWER_WITHIN: Duration = Duration::from_secs(10);
+const SILENT_ASKS: u32 = 3;
+
+/// Watches the local server: one whose process runs but that has stopped answering is ended and started again.
+/// A hung server keeps its connections open, so the feed alone would wait on it for ever.
+async fn watch_local_server(data: std::path::PathBuf, (inbox, waker): (Inbox, Waker)) {
+    let note = |text: String| {
+        inbox.lock().unwrap().push_back(Incoming::Failed(text));
+        waker();
+    };
+    let mut silent = 0;
+    loop {
+        tokio::time::sleep(WATCH_EVERY).await;
+        let client::local::Health::Silent(pid) = client::local::health(&data, ANSWER_WITHIN).await else {
+            silent = 0;
+            continue;
+        };
+        silent += 1;
+        if silent < SILENT_ASKS {
+            continue;
+        }
+        silent = 0;
+        let _one_at_a_time = RESTARTING.lock().await;
+        // It may have answered again, or been replaced, while the lock was waited for.
+        if client::local::health(&data, ANSWER_WITHIN).await != client::local::Health::Silent(pid) {
+            continue;
+        }
+        match client::local::replace(&data, pid, &client::local::server_bin(), &[]).await {
+            Ok(local) => {
+                *STARTED.lock().unwrap() = local.stop_on_quit;
+                note("Sunucu yanıt vermiyordu; durdurulup yeniden başlatıldı.".into());
+            }
+            Err(e) => note(format!("Sunucu yanıt vermiyor ve yeniden başlatılamadı: {e:#}")),
+        }
+    }
+}
+
 /// Where the local server is after the connection dropped. One that crashed is started again, as opening the
 /// app would; one stopped on request stays stopped. A headless check never starts one.
 async fn find_local_server(data: &std::path::Path, headless: bool, (inbox, waker): (Inbox, Waker)) -> Option<Endpoint> {
@@ -1221,6 +1269,7 @@ async fn find_local_server(data: &std::path::Path, headless: bool, (inbox, waker
         inbox.lock().unwrap().push_back(Incoming::Failed(text));
         waker();
     };
+    let _one_at_a_time = RESTARTING.lock().await;
     let found = if headless || FAILED_RESTARTS.load(Ordering::Relaxed) >= RESTART_TRIES {
         client::local::joined(data).await.map(Found::Running).unwrap_or(Found::Stopped)
     } else {

@@ -65,6 +65,68 @@ pub fn crashed(data_dir: &Path) -> bool {
         .is_some_and(|mark| !alive(mark.pid))
 }
 
+/// How the server on a data folder is doing, for an app that watches it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Health {
+    /// It answered, an error included: it serves.
+    Answers,
+    /// Its process runs but did not answer in time, or does not take connections: it hangs, or is too busy.
+    Silent(u32),
+    /// No server process runs there.
+    Gone,
+}
+
+/// Asks the server on `data_dir` for its state and waits `within` for an answer.
+pub async fn health(data_dir: &Path, within: Duration) -> Health {
+    let Some(mark) = mark(data_dir) else { return Health::Gone };
+    // A pid named in an old file may belong to another program by now; that one is never taken for the server.
+    if !is_server(mark.pid) {
+        return Health::Gone;
+    }
+    // Without the key it cannot be asked; that is no sign of a hang, so it is not ended for it.
+    let Ok(key) = std::fs::read_to_string(data_dir.join("access-key")) else { return Health::Answers };
+    let api = Api::new(Endpoint { base: format!("http://127.0.0.1:{}", mark.port), key: key.trim().to_owned() });
+    match tokio::time::timeout(within, api.state()).await {
+        Ok(Ok(_)) => Health::Answers,
+        // An answer with an error status still comes from a server that serves.
+        Ok(Err(e)) if e.downcast_ref::<reqwest::Error>().is_none() => Health::Answers,
+        _ => Health::Silent(mark.pid),
+    }
+}
+
+/// Whether `pid` runs the server program.
+fn is_server(pid: u32) -> bool {
+    let Ok(out) = Command::new("ps").args(["-o", "comm=", "-p", &pid.to_string()]).output() else { return false };
+    let name = String::from_utf8_lossy(&out.stdout);
+    Path::new(name.trim()).file_name().is_some_and(|n| n == "openrustbot-server")
+}
+
+/// Ends the server `pid` that stopped answering and starts `server_bin` in its place. It is asked to stop first,
+/// so a server that only answers slowly still saves its running turns; one that does not stop is killed.
+pub async fn replace(data_dir: &Path, pid: u32, server_bin: &Path, extra: &[&str]) -> anyhow::Result<Local> {
+    if is_server(pid) {
+        stop(pid);
+        if !ended_within(pid, Duration::from_secs(10)).await {
+            let _ = Command::new("kill").arg("-KILL").arg(pid.to_string()).status();
+            if !ended_within(pid, Duration::from_secs(5)).await {
+                bail!("the server ({pid}) does not stop");
+            }
+        }
+    }
+    join_or_start(data_dir, server_bin, extra).await
+}
+
+async fn ended_within(pid: u32, wait: Duration) -> bool {
+    let deadline = Instant::now() + wait;
+    while alive(pid) {
+        if Instant::now() > deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    true
+}
+
 /// Where the server on `data_dir` is, for an app whose connection dropped.
 #[derive(Debug)]
 pub enum Found {

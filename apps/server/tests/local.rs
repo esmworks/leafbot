@@ -171,3 +171,34 @@ async fn a_crashed_server_is_started_again_and_a_stopped_one_is_not() {
     client::local::stop(again);
     assert!(stopped(again).await);
 }
+
+#[tokio::test]
+async fn a_server_that_stopped_answering_is_replaced() {
+    use client::local::Health;
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let first = client::local::join_or_start(&data, BIN.as_ref(), SCRIPT).await.unwrap();
+    let pid = first.stop_on_quit.unwrap();
+    assert_eq!(client::local::health(&data, Duration::from_secs(5)).await, Health::Answers);
+
+    // Frozen: the process is there, its port takes no answer out of it.
+    let signal = |name: &str, pid: u32| std::process::Command::new("kill").args([name, &pid.to_string()]).status().unwrap();
+    assert!(signal("-STOP", pid).success());
+    assert_eq!(client::local::health(&data, Duration::from_secs(1)).await, Health::Silent(pid));
+
+    let second = client::local::replace(&data, pid, BIN.as_ref(), SCRIPT).await.unwrap();
+    assert!(!client::local::alive(pid), "the frozen server is ended");
+    let again = second.stop_on_quit.expect("started by the app");
+    assert_ne!(again, pid);
+    assert_eq!(client::local::health(&data, Duration::from_secs(5)).await, Health::Answers);
+    client::local::stop(again);
+    assert!(stopped(again).await);
+
+    // A file naming a pid that another program has by now: that program is not taken for the server.
+    let other = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+    std::fs::write(data.join(protocol::LOCAL_SERVER_FILE), format!(r#"{{"pid":{},"port":1,"desktop":true}}"#, other.id())).unwrap();
+    assert_eq!(client::local::health(&data, Duration::from_secs(1)).await, Health::Gone);
+    let mut other = other;
+    other.kill().unwrap();
+    other.wait().unwrap();
+}
