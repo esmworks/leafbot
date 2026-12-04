@@ -168,7 +168,7 @@ async fn each_persons_bots_groups_chats_and_messages_come_over_once() {
     assert_eq!((report.groups, report.bots, report.chats, report.messages, report.files), (3, 3, 3, 5, 2), "{report:?}");
     let skipped: Vec<(&str, usize)> = report.skipped_chats.iter().map(|(k, n)| (k.as_str(), *n)).collect();
     assert_eq!(skipped, [("routine", 1), ("with another person's bot", 1)], "she could not use the owner's bot here");
-    assert_eq!((report.people, report.ids.clone()), (1, vec![("Ada".to_string(), MEMBER.to_string())]));
+    assert_eq!((report.people, report.ids.clone()), (1, vec![("Ada".to_string(), MEMBER.to_string(), false)]));
 
     let (status, body) = s.http("GET", "/api/state", None, &[]).await;
     assert_eq!(status, 200);
@@ -206,19 +206,16 @@ async fn each_persons_bots_groups_chats_and_messages_come_over_once() {
     assert_eq!(std::fs::read_to_string(data.join("workspaces/b-claude/notes/plan.md")).unwrap(), "# Plan\n");
     assert_eq!(std::fs::read_to_string(data.join("workspaces/b-ada/secret.txt")).unwrap(), "not mine");
 
-    // Connected clients see the import as events, and only their own.
+    // Connected clients see the import as events.
     let mut saw_message = false;
     for _ in 0..40 {
-        match feed.next().await {
-            ServerMsg::Message { message, .. } if message.id == "m2" => {
-                assert_eq!(text(&message.parts), "Selam!");
-                assert!(matches!(&message.author, protocol::Author::Bot { name, .. } if name == "Yazar"));
-                saw_message = true;
-                break;
-            }
-            ServerMsg::Message { message, .. } => assert_ne!(message.chat, "t-ada"),
-            ServerMsg::Bot { bot, .. } => assert_ne!(bot.id, "b-ada"),
-            _ => {}
+        if let ServerMsg::Message { message, .. } = feed.next().await
+            && message.id == "m2"
+        {
+            assert_eq!(text(&message.parts), "Selam!");
+            assert!(matches!(&message.author, protocol::Author::Bot { name, .. } if name == "Yazar"));
+            saw_message = true;
+            break;
         }
     }
     assert!(saw_message);
@@ -357,6 +354,22 @@ async fn sign_in(data: &Path, person: &str) -> String {
     format!("d-ada.{secret}")
 }
 
+/// Reads a feed up to the event `last` picks out; returns everything read, as the client got it, and the bots it was
+/// told about.
+async fn read_until(feed: &mut Feed, last: impl Fn(&ServerMsg) -> bool) -> (String, Vec<String>) {
+    let (mut seen, mut bots) = (String::new(), vec![]);
+    loop {
+        let msg = feed.next().await;
+        seen.push_str(&serde_json::to_string(&msg).unwrap());
+        if let ServerMsg::Bot { bot, .. } = &msg {
+            bots.push(bot.id.clone());
+        }
+        if last(&msg) {
+            return (seen, bots);
+        }
+    }
+}
+
 #[tokio::test]
 async fn another_persons_records_become_theirs_and_only_theirs() {
     let dir = tempfile::tempdir().unwrap();
@@ -398,7 +411,45 @@ async fn another_persons_records_become_theirs_and_only_theirs() {
     assert!(!body.contains("Ada'nın"), "{body}");
     assert_eq!(s.http("GET", "/api/bots/b-ada/notes", None, &[]).await.0, 404);
 
+    // Search finds each person's own text only.
+    let owner = s.app.owner.id.clone();
+    assert!(server::search::in_bot_chats(&s.app.hub.read, "sırrı", "b-ada", &owner, 5).await.unwrap().is_empty());
+    assert_eq!(server::search::in_bot_chats(&s.app.hub.read, "sırrı", "b-ada", MEMBER, 5).await.unwrap().len(), 1);
+    assert!(server::search::in_bot_chats(&s.app.hub.read, "izmir", "b-claude", MEMBER, 5).await.unwrap().is_empty());
+    assert!(server::notes::search(&s.app.hub.read, &owner, "b-claude", "notu", 5).await.unwrap().is_empty());
+    assert!(server::notes::search(&s.app.hub.read, MEMBER, "b-ada", "kahveyi", 5).await.unwrap().is_empty());
+    assert_eq!(server::notes::search(&s.app.hub.read, MEMBER, "b-ada", "notu", 5).await.unwrap().len(), 2);
+
+    // A feed replayed from the start holds each person's own events only.
+    let mut owners = s.connect(Some(0)).await;
+    let mut adas = s.connect_as(&ada["Bearer ".len()..], Some(0)).await;
+    let chat = s.chat().await;
+    let (seen, bots) = read_until(&mut owners, |m| matches!(m, ServerMsg::Chat { chat: c, .. } if c.id == chat)).await;
+    assert!(seen.contains("t-main"), "{seen}");
+    // Her bot's words in the owner's room are the owner's history; her bot itself is not.
+    assert!(!bots.iter().any(|b| b == "b-ada"), "{bots:?}");
+    for hers in ["\"t-ada\"", "g-other", "r-ada-bot", "Ada'nın notu", "Ada'nın sırrı", "\"m7\""] {
+        assert!(!seen.contains(hers), "the owner's feed shows {hers}: {seen}");
+    }
+    let (status, body) = s.http("PATCH", "/api/routines/r-ada-bot", Some(r#"{"enabled":true}"#), &as_ada).await;
+    assert_eq!(status, 200, "{body}");
+    let (seen, bots) = read_until(&mut adas, |m| matches!(m, ServerMsg::Routine { routine, .. } if routine.enabled)).await;
+    assert_eq!(bots, ["b-ada"]);
+    assert!(seen.contains("\"m7\""), "{seen}");
+    for owners in ["b-claude", "t-main", "t-room", "g-own", "r-daily", "Merhaba", "Odadan"] {
+        assert!(!seen.contains(owners), "Ada's feed shows {owners}");
+    }
+
     let again = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
     assert_eq!((again.people, again.bots, again.chats, again.messages, again.notes), (0, 0, 0, 0, 0), "a second import adds nothing");
+
+    // The import runs with the server stopped; on the next start the access key is still the owner's, though the
+    // people brought over are older.
+    s.shutdown().await;
+    let s = Server::start(&data).await;
+    assert_eq!(s.app.owner.id, owner);
+    let (_, body) = s.http("GET", "/api/state", None, &[]).await;
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    assert_eq!(state.me.name, "Erhan");
     s.shutdown().await;
 }

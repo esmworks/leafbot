@@ -206,10 +206,13 @@ async fn main() -> anyhow::Result<()> {
             for (name, lost) in r.routines_changed {
                 println!("routine {name:?} comes without {}", lost.join(", "));
             }
+            if r.people > 0 {
+                println!("added {} people", r.people);
+            }
             if !r.ids.is_empty() {
-                println!("{} people added; invite each with their id to give them their records:", r.people);
-                for (name, id) in r.ids {
-                    println!("  {name}: {id}");
+                println!("people from the backup; an invite that names someone's id gives them their records:");
+                for (name, id, off) in r.ids {
+                    println!("  {name}: {id}{}", if off { " (turned off in Leaf Bot; an invite lets them in again)" } else { "" });
                 }
             }
             Ok(())

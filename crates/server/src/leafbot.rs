@@ -73,8 +73,9 @@ pub struct Report {
     pub routines_changed: Vec<(String, Vec<&'static str>)>,
     /// People added (everyone but the owner).
     pub people: usize,
-    /// Everyone but the owner, by name, with the id an invite names to give them their records.
-    pub ids: Vec<(String, String)>,
+    /// Everyone but the owner, by name, with the id an invite names to give them their records, and whether Leaf Bot
+    /// had turned them off (an invite lets them in again).
+    pub ids: Vec<(String, String, bool)>,
 }
 
 /// A skill as a folder in a bot's workspace.
@@ -870,7 +871,7 @@ pub async fn import(app: &crate::App, path: &Path, password: &str) -> anyhow::Re
             report.people += 1;
         }
         if !person.owner {
-            report.ids.push((person.name.clone(), person.id.clone()));
+            report.ids.push((person.name.clone(), person.id.clone(), person.removed_at.is_some()));
         }
         let written = app.hub.import(&person.id, data).await?;
         report.groups += written.groups;
