@@ -900,7 +900,17 @@ fn about(_s: &Host, p: &Pal) -> Vec<El> {
             Some("Lisans"),
             None,
             vec![
-                item(p, "license-own", None, "openrustbot", Some("MIT lisansıyla dağıtılır.".into()), vec![]),
+                item(
+                    p,
+                    "license-own",
+                    None,
+                    "openrustbot",
+                    Some(
+                        "PolyForm Noncommercial 1.0.0 lisansıyla dağıtılır; ticari olmayan her kullanım serbesttir."
+                            .into(),
+                    ),
+                    vec![],
+                ),
                 item(
                     p,
                     "license-others",

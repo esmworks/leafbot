@@ -230,3 +230,10 @@ so. Running it again adds only what is new.
 
 Rust and the Rust logo are trademarks of the Rust Foundation. This project is not affiliated with or endorsed by the
 Rust Foundation.
+
+## License
+
+openrustbot is licensed under the PolyForm Noncommercial License 1.0.0: any noncommercial use is permitted, and
+other use needs a separate commercial license. The full text is in [LICENSE](LICENSE) and the required notice in
+[NOTICE](NOTICE). Code copied from other projects keeps its own license; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
