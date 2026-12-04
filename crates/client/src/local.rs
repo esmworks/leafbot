@@ -56,6 +56,37 @@ pub async fn joined(data_dir: &Path) -> Option<Local> {
     }
 }
 
+/// Whether the last server on `data_dir` crashed: its `server.json` is still there but names a process that is
+/// gone. A server stopped on request takes the file away, so it is not taken for a crash.
+pub fn crashed(data_dir: &Path) -> bool {
+    std::fs::read(data_dir.join(protocol::LOCAL_SERVER_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<protocol::LocalServer>(&b).ok())
+        .is_some_and(|mark| !alive(mark.pid))
+}
+
+/// Where the server on `data_dir` is, for an app whose connection dropped.
+#[derive(Debug)]
+pub enum Found {
+    Running(Local),
+    /// The last one crashed and this one was started in its place.
+    Restarted(Local),
+    /// None runs, and the last one was stopped on request (or never ran): starting one now would undo the stop.
+    Stopped,
+}
+
+/// The server running on `data_dir`; when the last one crashed, `server_bin` is started in its place (with
+/// `extra` arguments), as the app does when it opens.
+pub async fn find_or_restart(data_dir: &Path, server_bin: &Path, extra: &[&str]) -> anyhow::Result<Found> {
+    if let Some(local) = joined(data_dir).await {
+        return Ok(Found::Running(local));
+    }
+    if !crashed(data_dir) {
+        return Ok(Found::Stopped);
+    }
+    join_or_start(data_dir, server_bin, extra).await.map(Found::Restarted)
+}
+
 /// Joins the server running on `data_dir`, or starts `server_bin` on it (with `extra` arguments) and waits until
 /// it answers. The server runs in a process group of its own, writing to `<data>/server.log`, so it outlives
 /// this app.

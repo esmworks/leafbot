@@ -1188,16 +1188,13 @@ fn setup(s: &mut Host, waker: Waker) {
     let local_data = s.local_data.clone();
     let inbox = s.inbox.clone();
     if let Some(rt) = &s.runtime {
+        let notes = (inbox.clone(), waker.clone());
         rt.spawn(async move {
             let mut feed = match local_data {
                 // A server started again takes another port; its new one is in the data folder.
                 Some(data) => client::connect_following(endpoint, None, move || {
-                    let data = data.clone();
-                    async move {
-                        let local = client::local::joined(&data).await?;
-                        *STARTED.lock().unwrap() = local.stop_on_quit;
-                        Some(local.endpoint)
-                    }
+                    let (data, notes) = (data.clone(), notes.clone());
+                    async move { find_local_server(&data, headless, notes).await }
                 }),
                 None => client::connect(endpoint, None),
             };
@@ -1208,6 +1205,47 @@ fn setup(s: &mut Host, waker: Waker) {
         });
     }
     s.rebuild();
+}
+
+/// Starts of a crashed server in a row that came to nothing; after `RESTART_TRIES` the app stops trying, so a
+/// server that cannot start is not started again and again.
+static FAILED_RESTARTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const RESTART_TRIES: u32 = 3;
+
+/// Where the local server is after the connection dropped. One that crashed is started again, as opening the
+/// app would; one stopped on request stays stopped. A headless check never starts one.
+async fn find_local_server(data: &std::path::Path, headless: bool, (inbox, waker): (Inbox, Waker)) -> Option<Endpoint> {
+    use client::local::Found;
+    use std::sync::atomic::Ordering;
+    let note = |text: String| {
+        inbox.lock().unwrap().push_back(Incoming::Failed(text));
+        waker();
+    };
+    let found = if headless || FAILED_RESTARTS.load(Ordering::Relaxed) >= RESTART_TRIES {
+        client::local::joined(data).await.map(Found::Running).unwrap_or(Found::Stopped)
+    } else {
+        match client::local::find_or_restart(data, &client::local::server_bin(), &[]).await {
+            Ok(found) => found,
+            Err(e) => {
+                let tries = FAILED_RESTARTS.fetch_add(1, Ordering::Relaxed) + 1;
+                if tries >= RESTART_TRIES {
+                    note(format!("Sunucu çöktü ve {tries} denemede yeniden başlatılamadı: {e:#}"));
+                }
+                return None;
+            }
+        }
+    };
+    let local = match found {
+        Found::Running(local) => local,
+        Found::Restarted(local) => {
+            FAILED_RESTARTS.store(0, Ordering::Relaxed);
+            note("Sunucu beklenmedik biçimde durmuştu; yeniden başlatıldı.".into());
+            local
+        }
+        Found::Stopped => return None,
+    };
+    *STARTED.lock().unwrap() = local.stop_on_quit;
+    Some(local.endpoint)
 }
 
 /// The pid of the server the desktop app started in local mode (now or before it was reopened); quitting stops it.

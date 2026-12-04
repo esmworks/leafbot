@@ -152,7 +152,11 @@ pub async fn serve_on(
     };
     let mark = LocalMark::write(&app.config.data_dir, port);
     axum::serve(listener, router).with_graceful_shutdown(stop).await?;
-    drop(mark);
+    // Only a stop that was asked for takes the file away. A server that fails or is killed leaves it naming a
+    // process that is gone, which is how the desktop app tells a crash, to be started again, from a stop.
+    if let Some(mark) = mark {
+        mark.remove();
+    }
     let _ = scheduler.await;
     let _ = poller.await;
     app.runners.close_all().await;
@@ -177,7 +181,8 @@ pub fn lock_data_dir(data_dir: &std::path::Path) -> anyhow::Result<std::fs::File
 /// Set by the desktop app on a server it starts, so quitting the app stops it, also after the app reopened.
 pub const STARTED_BY_DESKTOP: &str = "OPENRUSTBOT_STARTED_BY_DESKTOP";
 
-/// `server.json` while this server serves, so the desktop app joins it instead of starting another.
+/// `server.json` while this server serves, so the desktop app joins it instead of starting another. It is not
+/// removed on drop: an error or a panic that ends the server leaves it, as a crash.
 struct LocalMark(PathBuf);
 
 impl LocalMark {
@@ -200,8 +205,8 @@ impl LocalMark {
     }
 }
 
-impl Drop for LocalMark {
-    fn drop(&mut self) {
+impl LocalMark {
+    fn remove(self) {
         // Only while it still names this server: another may have started on the folder since.
         let ours = std::fs::read(&self.0)
             .ok()

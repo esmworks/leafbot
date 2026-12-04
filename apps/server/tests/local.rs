@@ -138,3 +138,36 @@ async fn the_feed_follows_a_server_started_again_on_another_port() {
     client::local::stop(pid);
     assert!(stopped(pid).await);
 }
+
+#[tokio::test]
+async fn a_crashed_server_is_started_again_and_a_stopped_one_is_not() {
+    use client::local::Found;
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+
+    // Stopped on request: it takes its file away, and nothing starts in its place.
+    let first = client::local::join_or_start(&data, BIN.as_ref(), SCRIPT).await.unwrap();
+    let pid = first.stop_on_quit.unwrap();
+    client::local::stop(pid);
+    assert!(stopped(pid).await);
+    assert!(!client::local::crashed(&data));
+    let found = client::local::find_or_restart(&data, BIN.as_ref(), SCRIPT).await.unwrap();
+    assert!(matches!(found, Found::Stopped), "{found:?}");
+
+    // Killed: its file stays, naming a process that is gone, and a new server takes its place.
+    let second = client::local::join_or_start(&data, BIN.as_ref(), SCRIPT).await.unwrap();
+    let pid = second.stop_on_quit.unwrap();
+    assert!(matches!(client::local::find_or_restart(&data, BIN.as_ref(), SCRIPT).await.unwrap(), Found::Running(_)));
+    assert!(std::process::Command::new("kill").args(["-KILL", &pid.to_string()]).status().unwrap().success());
+    assert!(stopped(pid).await);
+    assert!(client::local::crashed(&data));
+    let Found::Restarted(third) = client::local::find_or_restart(&data, BIN.as_ref(), SCRIPT).await.unwrap() else {
+        panic!("a crashed server is started again");
+    };
+    let again = third.stop_on_quit.expect("started by the app");
+    assert_ne!(again, pid);
+    assert!(client::Api::new(third.endpoint).state().await.is_ok());
+    assert!(!client::local::crashed(&data));
+    client::local::stop(again);
+    assert!(stopped(again).await);
+}
