@@ -7,8 +7,8 @@
 //! Server: with `OPENRUSTBOT_URL`, that server, its key from `OPENRUSTBOT_ACCESS_KEY` or the `access-key` file in
 //! `OPENRUSTBOT_DATA_DIR`. Without it, local mode: the server running on the data folder (`OPENRUSTBOT_DATA_DIR`,
 //! else the platform's app data folder) is joined, or `openrustbot-server` next to this program
-//! (`OPENRUSTBOT_SERVER_BIN`) is started there as a process of its own; quitting the app stops only a server it
-//! started.
+//! (`OPENRUSTBOT_SERVER_BIN`) is started there as a process of its own; quitting the app stops a server the
+//! desktop app started (also before it was reopened), never one started by hand.
 //!
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
 //! is saved.
@@ -542,7 +542,7 @@ fn setup(s: &mut Host, waker: Waker) {
     s.rebuild();
 }
 
-/// The pid of the server this app started in local mode; quitting stops it.
+/// The pid of the server the desktop app started in local mode (now or before it was reopened); quitting stops it.
 static STARTED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 
 /// Local mode: joins the server on the data folder or starts one. A headless check only joins.
@@ -552,15 +552,14 @@ fn local_server(notes: &mut Vec<String>) -> Endpoint {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
     let found = rt.block_on(async {
         if headless {
-            let joined = client::local::running(&data).await.map(|endpoint| client::local::Local { endpoint, started: None });
-            joined.ok_or_else(|| "no server runs there".to_owned())
+            client::local::joined(&data).await.ok_or_else(|| "no server runs there".to_owned())
         } else {
             client::local::join_or_start(&data, &client::local::server_bin(), &[]).await.map_err(|e| format!("{e:#}"))
         }
     });
     match found {
         Ok(local) => {
-            if let Some(pid) = local.started {
+            if let Some(pid) = local.stop_on_quit {
                 let _ = STARTED.set(pid);
             }
             local.endpoint
@@ -572,7 +571,7 @@ fn local_server(notes: &mut Vec<String>) -> Endpoint {
     }
 }
 
-/// Stops the server this app started, if it did; one it joined goes on.
+/// Stops the server the desktop app started; one started by hand goes on.
 fn stop_started_server() {
     if let Some(pid) = STARTED.get() {
         client::local::stop(*pid);

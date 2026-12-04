@@ -755,6 +755,9 @@ pub struct AnswerCard {
 pub struct LocalServer {
     pub pid: u32,
     pub port: u16,
+    /// The desktop app started it; quitting the app stops it.
+    #[serde(default)]
+    pub desktop: bool,
 }
 
 pub const LOCAL_SERVER_FILE: &str = "server.json";

@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// What the server is told so it marks itself as the desktop's (`server::STARTED_BY_DESKTOP`).
+const STARTED_BY_DESKTOP: &str = "OPENRUSTBOT_STARTED_BY_DESKTOP";
+
 /// How long a starting server has to answer.
 pub const START_WAIT: Duration = Duration::from_secs(30);
 
@@ -17,19 +20,38 @@ pub const START_WAIT: Duration = Duration::from_secs(30);
 #[derive(Debug)]
 pub struct Local {
     pub endpoint: Endpoint,
-    /// The server's pid when this app started it; only then does quitting the app stop it.
-    pub started: Option<u32>,
+    /// The server's pid when the desktop app started it, now or before it was last closed; quitting the app
+    /// stops it. A server started by hand goes on.
+    pub stop_on_quit: Option<u32>,
+}
+
+/// What `server.json` says, if it names a process that runs.
+fn mark(data_dir: &Path) -> Option<protocol::LocalServer> {
+    let mark: protocol::LocalServer = serde_json::from_slice(&std::fs::read(data_dir.join(protocol::LOCAL_SERVER_FILE)).ok()?).ok()?;
+    alive(mark.pid).then_some(mark)
+}
+
+/// Whether `pid` runs (a zombie, ended but not yet read by its parent, does not).
+pub fn alive(pid: u32) -> bool {
+    let Ok(out) = Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output() else { return false };
+    let stat = String::from_utf8_lossy(&out.stdout);
+    !stat.trim().is_empty() && !stat.trim_start().starts_with('Z')
 }
 
 /// The server running on `data_dir`, if one answers there with the folder's key.
 pub async fn running(data_dir: &Path) -> Option<Endpoint> {
-    let mark: protocol::LocalServer = serde_json::from_slice(&std::fs::read(data_dir.join(protocol::LOCAL_SERVER_FILE)).ok()?).ok()?;
+    joined(data_dir).await.map(|l| l.endpoint)
+}
+
+/// The server running on `data_dir`, and whether quitting the app stops it.
+pub async fn joined(data_dir: &Path) -> Option<Local> {
+    let mark = mark(data_dir)?;
     let key = std::fs::read_to_string(data_dir.join("access-key")).ok()?.trim().to_owned();
     let endpoint = Endpoint { base: format!("http://127.0.0.1:{}", mark.port), key };
     let api = Api::new(endpoint.clone());
     // Another program may have the port by now; it does not know the key.
     match tokio::time::timeout(Duration::from_secs(3), api.state()).await {
-        Ok(Ok(_)) => Some(endpoint),
+        Ok(Ok(_)) => Some(Local { endpoint, stop_on_quit: mark.desktop.then_some(mark.pid) }),
         _ => None,
     }
 }
@@ -38,8 +60,8 @@ pub async fn running(data_dir: &Path) -> Option<Endpoint> {
 /// it answers. The server runs in a process group of its own, writing to `<data>/server.log`, so it outlives
 /// this app.
 pub async fn join_or_start(data_dir: &Path, server_bin: &Path, extra: &[&str]) -> anyhow::Result<Local> {
-    if let Some(endpoint) = running(data_dir).await {
-        return Ok(Local { endpoint, started: None });
+    if let Some(local) = joined(data_dir).await {
+        return Ok(local);
     }
     std::fs::create_dir_all(data_dir).with_context(|| format!("cannot make {}", data_dir.display()))?;
     let log_path = data_dir.join("server.log");
@@ -50,6 +72,7 @@ pub async fn join_or_start(data_dir: &Path, server_bin: &Path, extra: &[&str]) -
         .arg(data_dir)
         .args(["--listen", "127.0.0.1:0"])
         .args(extra)
+        .env(STARTED_BY_DESKTOP, "1")
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
@@ -60,16 +83,20 @@ pub async fn join_or_start(data_dir: &Path, server_bin: &Path, extra: &[&str]) -
     let deadline = Instant::now() + START_WAIT;
     loop {
         if let Some(status) = child.try_wait()? {
+            // Another app may have started one on the folder at the same moment; that one is joined.
+            if let Some(local) = joined(data_dir).await {
+                return Ok(local);
+            }
             bail!("the server stopped as it started ({status}); see {}", log_path.display());
         }
         let mine = std::fs::read(data_dir.join(protocol::LOCAL_SERVER_FILE))
             .ok()
             .and_then(|b| serde_json::from_slice::<protocol::LocalServer>(&b).ok())
             .is_some_and(|m| m.pid == pid);
-        if mine && let Some(endpoint) = running(data_dir).await {
+        if mine && let Some(local) = joined(data_dir).await {
             // The child is not waited on from here: it runs on after this app.
             drop(child);
-            return Ok(Local { endpoint, started: Some(pid) });
+            return Ok(local);
         }
         if Instant::now() > deadline {
             stop(pid);

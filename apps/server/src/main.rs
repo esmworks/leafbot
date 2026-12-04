@@ -172,6 +172,7 @@ async fn main() -> anyhow::Result<()> {
                 None => std::env::var("OPENRUSTBOT_IMPORT_PASSWORD")
                     .map_err(|_| anyhow::anyhow!("give the backup's password with --password-file or OPENRUSTBOT_IMPORT_PASSWORD"))?,
             };
+            let _lock = server::lock_data_dir(&a.data_dir)?;
             let app = server::open(server::Config {
                 data_dir: a.data_dir.clone(),
                 listen: SocketAddr::from(([127, 0, 0, 1], 0)),
@@ -250,6 +251,8 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn serve(args: Args) -> anyhow::Result<()> {
+    // Before anything is written or installed in the folder.
+    let _lock = server::lock_data_dir(&args.data_dir)?;
     // The CLIs given are used as they are; the others are installed in the background, one after the other, so the
     // server answers meanwhile and a turn that needs one says it is not there yet.
     let mut install = vec![];
