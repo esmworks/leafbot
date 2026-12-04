@@ -1,0 +1,85 @@
+//! Local mode with the real server program: the app starts it once, joins it after that, and stops it; a
+//! second server never starts on the same folder.
+
+use std::time::{Duration, Instant};
+
+const BIN: &str = env!("CARGO_BIN_EXE_openrustbot-server");
+// The script engine installs no agent CLIs.
+const SCRIPT: &[&str] = &["--engine", "script"];
+
+async fn stopped(pid: u32) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while client::local::alive(pid) && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    !client::local::alive(pid)
+}
+
+#[tokio::test]
+async fn the_app_starts_one_server_joins_it_and_stops_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let first = client::local::join_or_start(&data, BIN.as_ref(), SCRIPT).await.unwrap();
+    let pid = first.stop_on_quit.expect("the app started it");
+    assert!(client::local::alive(pid));
+    let state = client::Api::new(first.endpoint.clone()).state().await.unwrap();
+    assert_eq!(state.chats.len(), 1);
+
+    // Reopened, the app finds it, starts nothing, and still stops it on quit.
+    let second = client::local::join_or_start(&data, BIN.as_ref(), SCRIPT).await.unwrap();
+    assert_eq!((second.stop_on_quit, second.endpoint.base.as_str()), (Some(pid), first.endpoint.base.as_str()));
+
+    // A second server on the same folder refuses to start, and the first goes on.
+    let out = std::process::Command::new(BIN).arg("--data-dir").arg(&data).args(["--listen", "127.0.0.1:0"]).args(SCRIPT).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("another server already works on"), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(client::local::running(&data).await.is_some());
+
+    client::local::stop(pid);
+    assert!(stopped(pid).await, "the server stops on TERM");
+    assert!(!data.join(protocol::LOCAL_SERVER_FILE).exists(), "a stopped server takes its file away");
+    assert!(client::local::running(&data).await.is_none());
+
+    // A file left by a server that died without cleaning up is not taken for a running one.
+    std::fs::write(data.join(protocol::LOCAL_SERVER_FILE), format!(r#"{{"pid":{pid},"port":1,"desktop":true}}"#)).unwrap();
+    let third = client::local::join_or_start(&data, BIN.as_ref(), SCRIPT).await.unwrap();
+    let again = third.stop_on_quit.expect("a new server");
+    assert_ne!(again, pid);
+    client::local::stop(again);
+    assert!(stopped(again).await);
+}
+
+#[tokio::test]
+async fn a_server_started_by_hand_goes_on_when_the_app_quits() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let mut by_hand = std::process::Command::new(BIN)
+        .arg("--data-dir")
+        .arg(&data)
+        .args(["--listen", "127.0.0.1:0"])
+        .args(SCRIPT)
+        .env_remove("OPENRUSTBOT_STARTED_BY_DESKTOP")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let joined = loop {
+        if let Some(local) = client::local::joined(&data).await {
+            break local;
+        }
+        assert!(Instant::now() < deadline, "the server answers");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert_eq!(joined.stop_on_quit, None);
+    client::local::stop(by_hand.id());
+    by_hand.wait().unwrap();
+}
+
+#[tokio::test]
+async fn a_server_that_cannot_start_says_where_to_look() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let err = client::local::join_or_start(&data, BIN.as_ref(), &["--engine", "nope"]).await.unwrap_err();
+    assert!(format!("{err:#}").contains("server.log"), "{err:#}");
+}

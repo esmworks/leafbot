@@ -150,11 +150,67 @@ pub async fn serve_on(
         stop.await;
         flag.stopping.send_replace(true);
     };
+    let mark = LocalMark::write(&app.config.data_dir, port);
     axum::serve(listener, router).with_graceful_shutdown(stop).await?;
+    drop(mark);
     let _ = scheduler.await;
     let _ = poller.await;
     app.runners.close_all().await;
     Ok(())
+}
+
+/// Holds `<data>/server.lock` for as long as the returned file lives, so only one server (or import) works on a
+/// data folder at a time: a second would mark the first's turns interrupted and run the same routines.
+pub fn lock_data_dir(data_dir: &std::path::Path) -> anyhow::Result<std::fs::File> {
+    std::fs::create_dir_all(data_dir)?;
+    let path = data_dir.join("server.lock");
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            anyhow::bail!("another server already works on {}; stop it first", data_dir.display())
+        }
+        Err(std::fs::TryLockError::Error(e)) => Err(anyhow::Error::from(e).context(format!("cannot lock {}", path.display()))),
+    }
+}
+
+/// Set by the desktop app on a server it starts, so quitting the app stops it, also after the app reopened.
+pub const STARTED_BY_DESKTOP: &str = "OPENRUSTBOT_STARTED_BY_DESKTOP";
+
+/// `server.json` while this server serves, so the desktop app joins it instead of starting another.
+struct LocalMark(PathBuf);
+
+impl LocalMark {
+    fn write(data_dir: &std::path::Path, port: u16) -> Option<LocalMark> {
+        let path = data_dir.join(protocol::LOCAL_SERVER_FILE);
+        let desktop = std::env::var_os(STARTED_BY_DESKTOP).is_some();
+        let mark = protocol::LocalServer { pid: std::process::id(), port, desktop };
+        let temp = data_dir.join(format!(".{}.{}", protocol::LOCAL_SERVER_FILE, mark.pid));
+        let written = serde_json::to_vec(&mark).map_err(std::io::Error::other).and_then(|bytes| {
+            std::fs::write(&temp, bytes)?;
+            std::fs::rename(&temp, &path)
+        });
+        match written {
+            Ok(()) => Some(LocalMark(path)),
+            Err(e) => {
+                tracing::warn!("cannot write {}: {e}", path.display());
+                None
+            }
+        }
+    }
+}
+
+impl Drop for LocalMark {
+    fn drop(&mut self) {
+        // Only while it still names this server: another may have started on the folder since.
+        let ours = std::fs::read(&self.0)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<protocol::LocalServer>(&b).ok())
+            .is_some_and(|m| m.pid == std::process::id());
+        if ours {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
 }
 
 async fn shutdown_signal() {

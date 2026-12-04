@@ -1748,11 +1748,13 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "client",
  "engine",
  "protocol",
  "reqwest",
  "runtimes",
  "server",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
