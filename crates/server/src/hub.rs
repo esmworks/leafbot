@@ -233,6 +233,7 @@ impl Hub {
             | ServerMsg::TurnSnapshot { chat, .. } => is(&owners.chats, chat),
             ServerMsg::Chat { chat, .. } => is(&owners.chats, &chat.id),
             ServerMsg::Card { card, .. } => is(&owners.chats, &card.chat),
+            ServerMsg::Places { person: whose, .. } => whose == person,
             ServerMsg::Bot { bot, .. } => owners.use_of(person, &bot.id).is_some(),
             // Only an id, and only for those who may no longer use the bot.
             ServerMsg::BotUnshared { id, .. } => owners.use_of(person, id).is_none(),
@@ -591,6 +592,38 @@ impl Hub {
         tx.commit().await?;
         let _ = self.tx.send(Arc::new(event));
         Ok(group)
+    }
+
+    /// Where `person` keeps bots in their sidebar.
+    pub async fn places(&self, person: &str) -> anyhow::Result<Vec<protocol::BotPlace>> {
+        let rows = sqlx::query("SELECT bot, pinned, position FROM bot_places WHERE person = ? ORDER BY position")
+            .bind(person)
+            .fetch_all(&self.read)
+            .await?;
+        Ok(rows.iter().map(|r| protocol::BotPlace { bot: r.get(0), pinned: r.get::<i64, _>(1) != 0, position: r.get(2) }).collect())
+    }
+
+    /// Keeps `places` for `person`, in one change; bots not named keep theirs.
+    pub async fn set_places(&self, person: &str, places: &[protocol::BotPlace]) -> anyhow::Result<Vec<protocol::BotPlace>> {
+        let mut inner = self.inner.lock().await;
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        for place in places {
+            sqlx::query(
+                "INSERT INTO bot_places (person, bot, pinned, position) VALUES (?, ?, ?, ?)
+                 ON CONFLICT (person, bot) DO UPDATE SET pinned = excluded.pinned, position = excluded.position",
+            )
+            .bind(person)
+            .bind(&place.bot)
+            .bind(place.pinned as i64)
+            .bind(place.position)
+            .execute(&mut *tx)
+            .await?;
+        }
+        let event =
+            write_event(&mut tx, None, Some(person), |rev| ServerMsg::Places { rev, person: person.into(), places: places.to_vec() }).await?;
+        tx.commit().await?;
+        let _ = self.tx.send(Arc::new(event));
+        Ok(places.to_vec())
     }
 
     /// Removes a group; its bots become ungrouped, each with a `bot` event.

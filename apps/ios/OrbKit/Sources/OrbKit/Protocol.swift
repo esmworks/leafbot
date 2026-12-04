@@ -158,6 +158,18 @@ public struct ServerMsgCard: Codable, Sendable, Equatable {
     }
 }
 
+public struct ServerMsgPlaces: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var person: String
+    public var places: [BotPlace]
+
+    public init(rev: UInt64, person: String, places: [BotPlace]) {
+        self.rev = rev
+        self.person = person
+        self.places = places
+    }
+}
+
 /// From the server to a client, over the WebSocket.
 public enum ServerMsg: Codable, Sendable, Equatable {
     /// The first message after `subscribe`: the server's current `rev`. The changes after `since` follow,
@@ -188,6 +200,8 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     case botUnshared(ServerMsgBotUnshared)
     /// A card, new or changed: shown, answered, closed. Its turn has a `card` part where it shows.
     case card(ServerMsgCard)
+    /// Where `person` keeps these bots in their sidebar, changed; only that person is sent it.
+    case places(ServerMsgPlaces)
     /// A `type` this app does not know yet.
     case unknown(String)
 
@@ -210,6 +224,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case "routine.deleted": self = .routineDeleted(try ServerMsgRoutineDeleted(from: decoder))
         case "bot.unshared": self = .botUnshared(try ServerMsgBotUnshared(from: decoder))
         case "card": self = .card(try ServerMsgCard(from: decoder))
+        case "places": self = .places(try ServerMsgPlaces(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -231,6 +246,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case .routineDeleted(let v): try c.encode("routine.deleted", forKey: .tag); try v.encode(to: encoder)
         case .botUnshared(let v): try c.encode("bot.unshared", forKey: .tag); try v.encode(to: encoder)
         case .card(let v): try c.encode("card", forKey: .tag); try v.encode(to: encoder)
+        case .places(let v): try c.encode("places", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -969,6 +985,21 @@ public struct CardValue: Codable, Sendable, Equatable {
     }
 }
 
+/// Where one person keeps a bot in their sidebar: pinned among the large faces at the top or not, and its order
+/// there or in its section. It is that person's alone; the bot's group is its owner's and is on the bot.
+public struct BotPlace: Codable, Sendable, Equatable {
+    public var bot: String
+    public var pinned: Bool?
+    /// Bots are listed by this, smallest first.
+    public var position: Int64?
+
+    public init(bot: String, pinned: Bool? = nil, position: Int64? = nil) {
+        self.bot = bot
+        self.pinned = pinned
+        self.position = position
+    }
+}
+
 public struct ClientMsgSubscribe: Codable, Sendable, Equatable {
     public var since: UInt64?
 
@@ -1012,15 +1043,18 @@ public struct ServerState: Codable, Sendable, Equatable {
     public var routines: [Routine]?
     /// Everyone on the server, the person included, for sharing and showing names.
     public var people: [PersonInfo]?
+    /// Where the person keeps bots in their sidebar; a bot not named here is unpinned, after the placed ones.
+    public var places: [BotPlace]?
     public var serverVersion: String
 
-    public init(me: Person, bots: [Bot], groups: [Group]? = nil, chats: [Chat], routines: [Routine]? = nil, people: [PersonInfo]? = nil, serverVersion: String) {
+    public init(me: Person, bots: [Bot], groups: [Group]? = nil, chats: [Chat], routines: [Routine]? = nil, people: [PersonInfo]? = nil, places: [BotPlace]? = nil, serverVersion: String) {
         self.me = me
         self.bots = bots
         self.groups = groups
         self.chats = chats
         self.routines = routines
         self.people = people
+        self.places = places
         self.serverVersion = serverVersion
     }
 }
@@ -1285,6 +1319,15 @@ public struct EditGroup: Codable, Sendable, Equatable {
     public init(name: String? = nil, position: Int64? = nil) {
         self.name = name
         self.position = position
+    }
+}
+
+/// `PUT /api/places`: the places to keep for the person; bots not named keep theirs.
+public struct SetPlaces: Codable, Sendable, Equatable {
+    public var places: [BotPlace]
+
+    public init(places: [BotPlace]) {
+        self.places = places
     }
 }
 

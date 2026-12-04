@@ -65,6 +65,9 @@ pub enum ServerMsg {
     /// A card, new or changed: shown, answered, closed. Its turn has a `card` part where it shows.
     #[serde(rename = "card")]
     Card { rev: u64, card: Box<Card> },
+    /// Where `person` keeps these bots in their sidebar, changed; only that person is sent it.
+    #[serde(rename = "places")]
+    Places { rev: u64, person: String, places: Vec<BotPlace> },
     /// A type this version does not know.
     #[serde(other)]
     #[schemars(skip)]
@@ -84,6 +87,7 @@ impl ServerMsg {
             | ServerMsg::RoutineDeleted { rev, .. }
             | ServerMsg::BotUnshared { rev, .. }
             | ServerMsg::Card { rev, .. }
+            | ServerMsg::Places { rev, .. }
             | ServerMsg::Chat { rev, .. } => Some(*rev),
             ServerMsg::TurnStarted { .. }
             | ServerMsg::Delta { .. }
@@ -202,6 +206,9 @@ pub struct ServerState {
     /// Everyone on the server, the person included, for sharing and showing names.
     #[serde(default)]
     pub people: Vec<PersonInfo>,
+    /// Where the person keeps bots in their sidebar; a bot not named here is unpinned, after the placed ones.
+    #[serde(default)]
+    pub places: Vec<BotPlace>,
     pub server_version: String,
 }
 
@@ -386,6 +393,25 @@ pub struct BotShare {
 #[serde(rename_all = "camelCase")]
 pub struct BotShares {
     pub shares: Vec<BotShare>,
+}
+
+/// Where one person keeps a bot in their sidebar: pinned among the large faces at the top or not, and its order
+/// there or in its section. It is that person's alone; the bot's group is its owner's and is on the bot.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BotPlace {
+    pub bot: String,
+    #[serde(default)]
+    pub pinned: bool,
+    /// Bots are listed by this, smallest first.
+    #[serde(default)]
+    pub position: i64,
+}
+
+/// `PUT /api/places`: the places to keep for the person; bots not named keep theirs.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+pub struct SetPlaces {
+    pub places: Vec<BotPlace>,
 }
 
 /// A group of bots in the sidebar.
@@ -828,6 +854,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<Created>();
     generator.subschema_for::<UpdateBot>();
     generator.subschema_for::<EditGroup>();
+    generator.subschema_for::<SetPlaces>();
     generator.subschema_for::<EditChat>();
     generator.subschema_for::<Provider>();
     generator.subschema_for::<SetProvider>();

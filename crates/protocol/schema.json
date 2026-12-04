@@ -350,6 +350,36 @@
             "card"
           ],
           "description": "A card, new or changed: shown, answered, closed. Its turn has a `card` part where it shows."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "person": {
+              "type": "string"
+            },
+            "places": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BotPlace"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "places"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "person",
+            "places"
+          ],
+          "description": "Where `person` keeps these bots in their sidebar, changed; only that person is sent it."
         }
       ],
       "description": "From the server to a client, over the WebSocket."
@@ -1328,6 +1358,28 @@
       ],
       "description": "The answer to one question or field: the ids of the chosen options, or the one text written."
     },
+    "BotPlace": {
+      "type": "object",
+      "properties": {
+        "bot": {
+          "type": "string"
+        },
+        "pinned": {
+          "type": "boolean",
+          "default": false
+        },
+        "position": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Bots are listed by this, smallest first.",
+          "default": 0
+        }
+      },
+      "required": [
+        "bot"
+      ],
+      "description": "Where one person keeps a bot in their sidebar: pinned among the large faces at the top or not, and its order\nthere or in its section. It is that person's alone; the bot's group is its owner's and is on the bot."
+    },
     "ClientMsg": {
       "oneOf": [
         {
@@ -1393,6 +1445,14 @@
             "$ref": "#/$defs/PersonInfo"
           },
           "description": "Everyone on the server, the person included, for sharing and showing names.",
+          "default": []
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BotPlace"
+          },
+          "description": "Where the person keeps bots in their sidebar; a bot not named here is unpinned, after the placed ones.",
           "default": []
         },
         "serverVersion": {
@@ -1810,6 +1870,21 @@
         }
       },
       "description": "`POST /api/groups` and `PATCH /api/groups/{group}`."
+    },
+    "SetPlaces": {
+      "type": "object",
+      "properties": {
+        "places": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BotPlace"
+          }
+        }
+      },
+      "required": [
+        "places"
+      ],
+      "description": "`PUT /api/places`: the places to keep for the person; bots not named keep theirs."
     },
     "EditChat": {
       "type": "object",

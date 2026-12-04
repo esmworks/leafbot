@@ -158,6 +158,9 @@ public final class ChatStore {
                 l.parts.append(.card(PartCard(id: card.id)))
                 live = l
             }
+        case .places(let p):
+            // The phone does not pin or order bots yet; it only keeps up with the `rev`.
+            lastRev = max(lastRev ?? 0, p.rev)
         case .unknown:
             break
         }

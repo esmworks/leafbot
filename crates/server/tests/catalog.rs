@@ -147,3 +147,42 @@ async fn bad_input_and_other_peoples_ids_are_refused() {
     assert_eq!(status, 404);
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_person_pins_and_orders_bots_in_their_sidebar() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let first = state(&s).await;
+    assert!(first.places.is_empty(), "no bot is placed at first");
+    let own = first.bots[0].id.clone();
+    let made: Created = json(&s, "POST", "/api/bots", serde_json::json!({ "name": "Ada" })).await;
+    let ada = made.bot.id.clone();
+    let mut feed = s.connect(None).await;
+    assert!(matches!(feed.next().await, ServerMsg::Hello { .. }));
+
+    let set = serde_json::json!({ "places": [
+        { "bot": ada, "pinned": true, "position": 0 },
+        { "bot": own, "pinned": false, "position": 1 },
+    ] });
+    let kept: Vec<protocol::BotPlace> = json(&s, "PUT", "/api/places", set).await;
+    assert_eq!(kept.len(), 2);
+    let event = loop {
+        if let ServerMsg::Places { places, .. } = feed.next().await {
+            break places;
+        }
+    };
+    assert_eq!(event, kept);
+
+    // Placing one bot again leaves the other where it was.
+    let _: Vec<protocol::BotPlace> =
+        json(&s, "PUT", "/api/places", serde_json::json!({ "places": [{ "bot": ada, "pinned": false, "position": 2 }] })).await;
+    let places = state(&s).await.places;
+    let of = |id: &str| places.iter().find(|p| p.bot == id).cloned().unwrap();
+    assert_eq!((of(&ada).pinned, of(&ada).position), (false, 2));
+    assert_eq!((of(&own).pinned, of(&own).position), (false, 1));
+
+    // A bot the person may not use cannot be placed.
+    let (status, _) = s.http("PUT", "/api/places", Some(r#"{"places":[{"bot":"nope","pinned":true}]}"#), &[]).await;
+    assert_eq!(status, 404);
+    s.shutdown().await;
+}

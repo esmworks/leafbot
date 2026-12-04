@@ -35,6 +35,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/bots/{bot}/chats", post(create_chat))
         .route("/api/bots/{bot}/shares", get(bot_shares).put(set_bot_shares))
         .route("/api/groups", post(create_group))
+        .route("/api/places", axum::routing::put(set_places))
         .route("/api/groups/{group}", axum::routing::patch(update_group).delete(delete_group))
         .route("/api/notes", get(person_notes).post(new_person_note))
         .route("/api/bots/{bot}/notes", get(bot_notes).post(new_bot_note))
@@ -314,6 +315,24 @@ async fn rename_chat(
     Ok(Json(app.hub.rename_chat(&chat.id, &title).await?))
 }
 
+/// Pins, unpins and orders bots in the person's own sidebar; any bot they may use, theirs or shared with them.
+async fn set_places(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    b: Body<protocol::SetPlaces>,
+) -> Result<Json<Vec<protocol::BotPlace>>, Failure> {
+    let set = body(b)?;
+    if set.places.len() > 1000 {
+        return Err(Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, Key::TooManyPlaces.into()));
+    }
+    for place in &set.places {
+        if app.hub.use_of(&me.id, &place.bot).is_none() {
+            return Err(not_found());
+        }
+    }
+    Ok(Json(app.hub.set_places(&me.id, &set.places).await?))
+}
+
 async fn create_group(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<EditGroup>) -> Result<Json<protocol::Group>, Failure> {
     let edit = body(b)?;
     let n = name(edit.name.as_deref().unwrap_or(""), Key::GroupNameLength, 60)?;
@@ -419,6 +438,7 @@ async fn state(State(app): State<AppState>, axum::Extension(me): axum::Extension
         chats: app.hub.chats(&me.id).await?,
         routines: crate::routines::list(&app, &me.id).await?,
         people: crate::access::people(&app).await?,
+        places: app.hub.places(&me.id).await?,
         me,
         server_version: env!("CARGO_PKG_VERSION").into(),
     }))

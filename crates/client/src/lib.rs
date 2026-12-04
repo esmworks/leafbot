@@ -227,6 +227,11 @@ impl Api {
         self.call_empty(self.http.post(self.url(&format!("/api/chats/{chat}/stop")))).await
     }
 
+    /// Pins, unpins and orders bots in the person's sidebar; bots not named keep their places.
+    pub async fn set_places(&self, places: Vec<protocol::BotPlace>) -> anyhow::Result<Vec<protocol::BotPlace>> {
+        self.call(self.http.put(self.url("/api/places")).json(&protocol::SetPlaces { places })).await
+    }
+
     pub async fn continue_turn(&self, chat: &str) -> anyhow::Result<()> {
         self.call_empty(self.http.post(self.url(&format!("/api/chats/{chat}/continue")))).await
     }

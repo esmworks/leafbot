@@ -85,5 +85,6 @@
   "too_many_files": "Bir mesaj en çok {max} dosya taşır.",
   "turn_running": "Zaten bir tur sürüyor.",
   "unknown_engine": "Bilinmeyen motor: {engine}.",
-  "unknown_host": "Bilinmeyen sunucu adı."
+  "unknown_host": "Bilinmeyen sunucu adı.",
+  "too_many_places": "Bir seferde en çok 1000 botun yeri değişir."
 }

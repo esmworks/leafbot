@@ -5,7 +5,7 @@
 //! `delta` and `tool` change only the live turn they name; a `card` is kept by id and shows in the live turn
 //! it belongs to.
 
-use protocol::{Bot, Card, CardState, Chat, ChatMessage, Group, Part, Routine, ServerMsg};
+use protocol::{Bot, BotPlace, Card, CardState, Chat, ChatMessage, Group, Part, Routine, ServerMsg};
 use std::collections::HashMap;
 
 /// A turn being written now.
@@ -29,6 +29,8 @@ pub struct ChatStore {
     chats: Vec<Chat>,
     routines: Vec<Routine>,
     cards: HashMap<String, Card>,
+    /// Where the person keeps bots in their sidebar, by bot.
+    places: HashMap<String, BotPlace>,
 }
 
 impl ChatStore {
@@ -53,6 +55,16 @@ impl ChatStore {
     }
 
     /// Takes the routines of `GET /api/state`; later events keep them current.
+    /// Takes `places` of `GET /api/state`.
+    pub fn set_places(&mut self, places: Vec<BotPlace>) {
+        self.places = places.into_iter().map(|p| (p.bot.clone(), p)).collect();
+    }
+
+    /// Where the person keeps `bot`; none for a bot never placed, which is unpinned and listed after the placed ones.
+    pub fn place(&self, bot: &str) -> Option<&BotPlace> {
+        self.places.get(bot)
+    }
+
     pub fn set_routines(&mut self, routines: Vec<Routine>) {
         self.routines = routines;
     }
@@ -162,6 +174,11 @@ impl ChatStore {
                     }
                 }
                 self.cards.insert(card.id.clone(), *card);
+            }
+            ServerMsg::Places { places, .. } => {
+                for place in places {
+                    self.places.insert(place.bot.clone(), place);
+                }
             }
             ServerMsg::Unknown => {}
         }

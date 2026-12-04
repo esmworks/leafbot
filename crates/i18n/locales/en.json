@@ -85,5 +85,6 @@
   "too_many_files": "A message carries at most {max} files.",
   "turn_running": "A turn is already running.",
   "unknown_engine": "Unknown engine {engine}.",
-  "unknown_host": "Unknown host."
+  "unknown_host": "Unknown host.",
+  "too_many_places": "At most 1000 bots can be placed at once."
 }
