@@ -176,6 +176,47 @@ impl Claude {
         Ok(())
     }
 
+    /// The models the CLI's login can use, as `(value, name)`, from its answer to the `initialize` request. The
+    /// process is started for this alone, in `scratch` (no message is sent, so no session is written), and closed.
+    pub async fn models(config: ClaudeConfig, scratch: &std::path::Path) -> anyhow::Result<Vec<(String, String)>> {
+        let setup = ChatSetup {
+            workdir: scratch.join("work"),
+            private_dir: scratch.join("private"),
+            session_id: uuid::Uuid::new_v4().to_string(),
+            ..Default::default()
+        };
+        let mut claude = Claude::new(ClaudeConfig { model: None, transcript: None, ..config }, setup);
+        claude.process = Some(claude.spawn()?);
+        let read = async {
+            let process = claude.process.as_mut().expect("started");
+            while let Some(line) = process.lines.recv().await {
+                let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+                if v["type"] == "control_response" && v["response"]["request_id"] == "init-1" {
+                    return Some(v["response"]["response"]["models"].clone());
+                }
+            }
+            None
+        };
+        let answer = tokio::time::timeout(Duration::from_secs(30), read).await;
+        let tail: Vec<String> = claude.process.as_ref().map(|p| p.stderr.lock().unwrap().iter().cloned().collect()).unwrap_or_default();
+        claude.close().await;
+        let models = match answer {
+            Ok(Some(models)) => models,
+            Ok(None) => anyhow::bail!("Claude stopped before listing its models: {}", tail.last().map_or("", String::as_str)),
+            Err(_) => anyhow::bail!("Claude did not list its models in time"),
+        };
+        Ok(models
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| {
+                let value = m["value"].as_str()?.to_owned();
+                let name = m["displayName"].as_str().filter(|n| !n.is_empty()).unwrap_or(&value).to_owned();
+                Some((value, name))
+            })
+            .collect())
+    }
+
     pub async fn close(&mut self) {
         let Some(mut process) = self.process.take() else { return };
         drop(process.to_cli);

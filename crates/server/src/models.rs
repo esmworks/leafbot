@@ -1,0 +1,168 @@
+//! The models a bot can be given, for the model picker: Claude's, from the CLI's own answer, and each provider's,
+//! from its `/models` list with the person's key. Each list is kept for a while: asking starts a CLI or makes a
+//! request to the provider.
+
+use crate::App;
+use i18n::{Key, Locale, Text};
+use protocol::{ModelChoice, ModelList};
+use std::time::{Duration, Instant};
+
+/// How long a list is kept. A provider key set or removed drops its person's lists at once.
+const KEEP: Duration = Duration::from_secs(30 * 60);
+
+/// A list as it was read: when, its models, and its error untranslated.
+type Entry = (Instant, Vec<ModelChoice>, Option<Text>);
+
+/// Kept lists, by `claude` or `<person>/<provider>`.
+#[derive(Default)]
+pub struct Kept(tokio::sync::Mutex<std::collections::HashMap<String, Entry>>);
+
+impl Kept {
+    async fn get(&self, key: &str) -> Option<(Vec<ModelChoice>, Option<Text>)> {
+        let kept = self.0.lock().await;
+        kept.get(key).filter(|(at, ..)| at.elapsed() < KEEP).map(|(_, m, e)| (m.clone(), e.clone()))
+    }
+
+    async fn put(&self, key: String, models: Vec<ModelChoice>, error: Option<Text>) {
+        self.0.lock().await.insert(key, (Instant::now(), models, error));
+    }
+
+    /// Forgets a person's provider lists, after their keys changed.
+    pub async fn forget(&self, person: &str) {
+        let prefix = format!("{person}/");
+        self.0.lock().await.retain(|k, _| !k.starts_with(&prefix));
+    }
+}
+
+/// Claude's own short names, offered when the CLI cannot be asked.
+const CLAUDE_FALLBACK: &[(&str, &str)] = &[("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")];
+
+/// Claude's models. A server that runs no Claude lists none.
+pub async fn claude(app: &App, locale: Locale) -> ModelList {
+    let crate::EngineChoice::Claude(config) = &app.config.engine else { return ModelList::default() };
+    let (models, error) = match app.models.get("claude").await {
+        Some(kept) => kept,
+        None => {
+            let scratch = app.config.data_dir.join("private").join(format!("models-{}", uuid::Uuid::new_v4()));
+            let read = engine::claude::Claude::models(config.clone(), &scratch).await;
+            let _ = tokio::fs::remove_dir_all(&scratch).await;
+            match read {
+                Ok(list) if !list.is_empty() => {
+                    // `default` is the bot without a model of its own, which the picker shows as its first row.
+                    let models: Vec<ModelChoice> =
+                        list.into_iter().filter(|(v, _)| v != "default").map(|(id, name)| ModelChoice { id, name }).collect();
+                    app.models.put("claude".into(), models.clone(), None).await;
+                    (models, None)
+                }
+                // Not kept: the next opening asks again, as a sign-in may have been fixed meanwhile.
+                other => {
+                    if let Err(e) = other {
+                        tracing::warn!("cannot read Claude's models: {e:#}");
+                    }
+                    let models = CLAUDE_FALLBACK.iter().map(|(id, name)| ModelChoice { id: (*id).into(), name: (*name).into() }).collect();
+                    (models, Some(Key::ClaudeModelsFailed.into()))
+                }
+            }
+        }
+    };
+    ModelList { models, error: error.map(|e| e.render(locale)) }
+}
+
+/// A provider's models, with the person's key for it.
+pub async fn provider(app: &App, person: &str, provider: &str, name: &str, locale: Locale) -> ModelList {
+    let key = format!("{person}/{provider}");
+    let (models, error) = match app.models.get(&key).await {
+        Some(kept) => kept,
+        None => {
+            let (models, error) = read(app, person, provider, name).await;
+            // A provider that could not be reached is asked again next time.
+            if !matches!(&error, Some(Text::Key(Key::ModelsUnreachable, _))) {
+                app.models.put(key, models.clone(), error.clone()).await;
+            }
+            (models, error)
+        }
+    };
+    ModelList { models, error: error.map(|e| e.render(locale)) }
+}
+
+async fn read(app: &App, person: &str, provider: &str, name: &str) -> (Vec<ModelChoice>, Option<Text>) {
+    let named = |key: Key| Some(Text::with(key, [("provider", name.to_owned())]));
+    let given = match app.hub.provider_key(person, provider).await {
+        Ok(Some((sealed, base_url))) => app
+            .secrets
+            .open(&sealed, &crate::secrets::provider_bound(person, provider))
+            .map(|api_key| engine::codezal::Provider { id: provider.into(), api_key, base_url }),
+        Ok(None) => None,
+        Err(e) => {
+            tracing::error!("cannot read the provider key: {e:#}");
+            None
+        }
+    };
+    let Some(given) = given else { return (vec![], named(Key::ModelsNeedKey)) };
+    let (api, base, headers) = engine::codezal::endpoint(&given);
+    let url = match api {
+        "anthropic" if base.ends_with("/v1") => format!("{base}/models?limit=1000"),
+        "anthropic" => format!("{base}/v1/models?limit=1000"),
+        // OpenRouter lists every model without a key; this list is the key's own.
+        _ if base.contains("openrouter.ai") => format!("{base}/models/user"),
+        _ => format!("{base}/models"),
+    };
+    let mut request = app.http.get(&url).timeout(Duration::from_secs(20)).header("accept", "application/json");
+    for (k, v) in &headers {
+        request = request.header(k, v);
+    }
+    if api == "anthropic" {
+        request = request.header("anthropic-version", "2023-06-01");
+    }
+    let response = match request.send().await {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::info!(provider, "cannot reach the provider for its models: {e}");
+            return (vec![], named(Key::ModelsUnreachable));
+        }
+    };
+    match response.status().as_u16() {
+        401 | 403 => return (vec![], named(Key::ModelsKeyRefused)),
+        s if !(200..300).contains(&s) => return (vec![], named(Key::ModelsNotListed)),
+        _ => {}
+    }
+    match response.json::<serde_json::Value>().await.ok().and_then(|b| parse(&b, api == "anthropic")) {
+        Some(models) => (models, None),
+        None => (vec![], named(Key::ModelsNotListed)),
+    }
+}
+
+/// The models of a `{"data": [{"id": …}]}` answer, or of a bare list of them. Anthropic lists the newest first,
+/// which is kept; the others are put in order by id.
+fn parse(body: &serde_json::Value, newest_first: bool) -> Option<Vec<ModelChoice>> {
+    let items = body.get("data").unwrap_or(body).as_array()?;
+    let mut out: Vec<ModelChoice> = items
+        .iter()
+        .filter_map(|m| {
+            let id = m.get("id")?.as_str()?.to_owned();
+            let name = m.get("display_name").or_else(|| m.get("name")).and_then(|n| n.as_str()).filter(|n| !n.is_empty()).unwrap_or(&id).to_owned();
+            Some(ModelChoice { id, name })
+        })
+        .collect();
+    if !newest_first {
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+    }
+    out.dedup_by(|a, b| a.id == b.id);
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_list_reads_its_ids_and_names() {
+        let body = json!({ "data": [{ "id": "b/m", "name": "B: M" }, { "id": "a/m" }, { "id": "a/m" }] });
+        let got = parse(&body, false).unwrap();
+        assert_eq!(got.iter().map(|m| (m.id.as_str(), m.name.as_str())).collect::<Vec<_>>(), [("a/m", "a/m"), ("b/m", "B: M")]);
+        let body = json!([{ "id": "claude-z", "display_name": "Z" }, { "id": "claude-a" }]);
+        assert_eq!(parse(&body, true).unwrap()[0].name, "Z");
+        assert!(parse(&json!({ "error": "x" }), false).is_none());
+    }
+}

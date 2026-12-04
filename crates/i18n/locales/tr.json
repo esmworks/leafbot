@@ -92,5 +92,10 @@
   "turn_running": "Zaten bir tur sürüyor.",
   "unknown_engine": "Bilinmeyen motor: {engine}.",
   "unknown_host": "Bilinmeyen sunucu adı.",
-  "too_many_places": "Bir seferde en çok 1000 botun yeri değişir."
+  "too_many_places": "Bir seferde en çok 1000 botun yeri değişir.",
+  "models_need_key": "{provider} modellerini görmek için Ayarlar'da bir API anahtarı ekleyin.",
+  "models_key_refused": "{provider} anahtarı kabul etmedi; Ayarlar'da yeniden girin.",
+  "models_not_listed": "{provider} model listesi vermiyor; modelin kimliğini yazın.",
+  "models_unreachable": "{provider} sağlayıcısına ulaşılamadı; modelin kimliğini yazın ya da yeniden deneyin.",
+  "claude_models_failed": "Claude'un modelleri okunamadı; bilinen modeller listeleniyor."
 }

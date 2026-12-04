@@ -92,5 +92,10 @@
   "turn_running": "A turn is already running.",
   "unknown_engine": "Unknown engine {engine}.",
   "unknown_host": "Unknown host.",
-  "too_many_places": "At most 1000 bots can be placed at once."
+  "too_many_places": "At most 1000 bots can be placed at once.",
+  "models_need_key": "Add an API key for {provider} in Settings to see its models.",
+  "models_key_refused": "{provider} refused the key; set it again in Settings.",
+  "models_not_listed": "{provider} gives no list of models; write the model's id.",
+  "models_unreachable": "{provider} could not be reached; write the model's id or try again.",
+  "claude_models_failed": "Claude's models could not be read, so the usual ones are listed."
 }

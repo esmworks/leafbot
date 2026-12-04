@@ -64,6 +64,21 @@ fn wire(provider: &str) -> (&'static str, &'static str) {
     }
 }
 
+/// How a provider is reached: the API codezal speaks to it, its address, and the header that carries its key.
+pub fn endpoint(p: &Provider) -> (&'static str, String, Vec<(String, String)>) {
+    let (api, address) = wire(&p.id);
+    let base = p.base_url.clone().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| address.to_owned());
+    let mut headers = vec![];
+    if !p.api_key.is_empty() {
+        if api == "anthropic" {
+            headers.push(("x-api-key".to_owned(), p.api_key.clone()));
+        } else {
+            headers.push(("Authorization".to_owned(), format!("Bearer {}", p.api_key)));
+        }
+    }
+    (api, base.trim().trim_end_matches('/').to_owned(), headers)
+}
+
 /// Codezal names a model with its provider as `provider::model`, so a model id with slashes in it
 /// (`moonshotai/kimi-k2` on OpenRouter) is never read as another provider's.
 const MODEL_SEPARATOR: &str = "::";
@@ -424,20 +439,12 @@ impl Codezal {
         let model = self.setup.model.clone().unwrap_or_default();
         let (_, model_id) = split_model(&model).unwrap_or(("", ""));
         let p = &self.provider;
-        let (api, address) = wire(&p.id);
-        let base = p.base_url.clone().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| address.to_owned());
-        let mut headers = serde_json::Map::new();
-        if !p.api_key.is_empty() {
-            if api == "anthropic" {
-                headers.insert("x-api-key".into(), json!(p.api_key));
-            } else {
-                headers.insert("Authorization".into(), json!(format!("Bearer {}", p.api_key)));
-            }
-        }
+        let (api, base, headers) = endpoint(p);
+        let headers: serde_json::Map<String, Value> = headers.into_iter().map(|(k, v)| (k, json!(v))).collect();
         json!({
             "providerId": p.id,
             "apiType": api,
-            "baseUrl": base.trim_end_matches('/'),
+            "baseUrl": base,
             "headers": headers,
             "_meta": { "model": format!("{}{MODEL_SEPARATOR}{model_id}", p.id) },
         })

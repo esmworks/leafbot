@@ -262,8 +262,13 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
     loop {
         if !running && let Some(mut changed) = reload.take() {
             driver.close().await;
-            // The session flag may have been set by this runner since the row was read.
-            changed.session_started |= session_saved;
+            // The session flag may have been set by this runner since the row was read; a new session (the bot
+            // moved to another engine) starts unsaved.
+            if changed.session_id == chat.session_id {
+                changed.session_started |= session_saved;
+            } else {
+                session_saved = changed.session_started;
+            }
             chat = *changed;
             (driver, _key) = make_driver(&app, &chat).await;
         }
@@ -320,7 +325,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     ended(&app, &chat, std::mem::take(&mut answering), message).await;
                 }
                 if !session_saved && driver.session_started() {
-                    match app.hub.mark_session_started(&chat.id).await {
+                    match app.hub.mark_session_started(&chat.id, &chat.session_id).await {
                         Ok(()) => session_saved = true,
                         Err(e) => tracing::error!(chat = chat.id, "cannot save that the session started: {e:#}"),
                     }

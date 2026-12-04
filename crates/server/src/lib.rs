@@ -10,6 +10,7 @@ pub mod files;
 pub mod hub;
 pub mod leafbot;
 pub mod mcp;
+pub mod models;
 pub mod notes;
 pub mod routines;
 pub mod runner;
@@ -84,6 +85,8 @@ pub struct App {
     pub http: reqwest::Client,
     /// The port the server listens on, once it does.
     pub port: std::sync::OnceLock<u16>,
+    /// The model lists the picker was given lately.
+    pub models: models::Kept,
 }
 
 /// Opens the data folder and the database, closes turns a previous run left open, and returns the app.
@@ -124,6 +127,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         access_wake: Default::default(),
         http,
         port: Default::default(),
+        models: Default::default(),
     });
     access::load(&app).await?;
     Ok(app)

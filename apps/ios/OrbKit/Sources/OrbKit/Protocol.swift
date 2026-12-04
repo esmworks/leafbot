@@ -1483,12 +1483,15 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     public var description: String?
     public var instructions: String?
     public var model: String?
+    /// `claude` or `codezal`; given with `model` when the bot moves to a model the other engine runs. The bot's
+    /// chats then start new sessions, since one engine cannot resume the other's.
+    public var engine: String?
     public var archived: Bool?
     public var manager: Bool?
     /// Pauses (true) or resumes (false) the bot.
     public var paused: Bool?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -1496,6 +1499,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
         self.description = description
         self.instructions = instructions
         self.model = model
+        self.engine = engine
         self.archived = archived
         self.manager = manager
         self.paused = paused
@@ -1559,6 +1563,31 @@ public struct SetProvider: Codable, Sendable, Equatable {
     public init(key: String? = nil, baseUrl: String? = nil) {
         self.key = key
         self.baseUrl = baseUrl
+    }
+}
+
+/// The models of Claude or of one provider. `error` says why the list is short or empty: no key, a key the
+/// provider refused, a provider that lists none; a model it does not list can still be written by hand.
+public struct ModelList: Codable, Sendable, Equatable {
+    public var models: [ModelChoice]
+    public var error: String?
+
+    public init(models: [ModelChoice], error: String? = nil) {
+        self.models = models
+        self.error = error
+    }
+}
+
+/// A model a bot can be given, in `GET /api/models/claude` and `GET /api/providers/{provider}/models`.
+public struct ModelChoice: Codable, Sendable, Equatable {
+    /// What the bot's model is set to: `opus` for Claude, the provider's own id (`moonshotai/kimi-k2`) for a
+    /// provider, whose bots name it as `provider/id`.
+    public var id: String
+    public var name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
     }
 }
 

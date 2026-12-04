@@ -587,6 +587,7 @@ impl Host {
         let pick =
             chats.iter().find(|c| c.routine.is_none() && c.task.is_none() && c.from_bot.is_none()).or(chats.first()).map(|c| c.id.clone());
         self.chats_menu = false;
+        self.model_menu = None;
         match pick {
             Some(id) => self.select(&id),
             None => self.open_chat(bot.to_owned()),
@@ -596,6 +597,7 @@ impl Host {
     /// The chat a question waits in, rather than the bot's main chat.
     pub(crate) fn open_waiting(&mut self, chat: &str) {
         self.chats_menu = false;
+        self.model_menu = None;
         self.select(chat);
     }
 }
@@ -1482,14 +1484,11 @@ pub fn header(s: &Host, p: &Pal) -> El {
     let finding = s.find.is_open();
     right = right.children(opencode_feature_find::bar(s, p).map(|b| b.key("find-bar").w(300.0).shrink().min_w(0.0)));
     if let Some(bot) = bot.filter(|_| !finding) {
-        // There is no list of models to pick from, so the pill opens the bot's settings, where the model is written.
-        // The model's own name, without its provider, so it fits beside the centred chip.
-        let model = bot
-            .model
-            .as_deref()
-            .filter(|m| !m.is_empty())
-            .map_or_else(|| "Varsayılan model".to_owned(), |m| m.rsplit('/').next().unwrap_or(m).to_owned());
-        let id = bot.id.clone();
+        // The model's own name, without its provider, so it fits beside the centred chip; pressed, it opens the
+        // model menu.
+        let model = crate::models::label(s, bot);
+        let picked = bot.clone();
+        let open = s.model_menu.is_some();
         right = right.child(
             row()
                 .key("model")
@@ -1503,12 +1502,17 @@ pub fn header(s: &Host, p: &Pal) -> El {
                 .gap(4.0)
                 .radius(18.0)
                 .center_y()
-                .fill(p.layer1)
+                .fill(if open { p.layer3 } else { p.layer1 })
                 .border(1.0, p.border)
                 .hover(p.layer2)
                 .child(text(model).font(style(14.0, 500.0)).color(p.text).truncate().shrink().min_w(0.0))
                 .child(icon(&CHEVRON_DOWN, 16.0).color(p.muted))
-                .on_press(move |s: &mut Host| s.open_bot(&id)),
+                .on_press_tx(move |s: &mut Host, tx: &mut Tx| {
+                    if s.model_menu.take().is_none() {
+                        s.open_model_menu(&picked);
+                        tx.focus("model-search", false);
+                    }
+                }),
         );
     }
     if !finding {

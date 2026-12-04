@@ -104,6 +104,7 @@ impl Host {
         self.screen = Screen::NewBot;
         self.account_menu = false;
         self.chats_menu = false;
+        self.model_menu = None;
         self.said = None;
     }
 

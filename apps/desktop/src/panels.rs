@@ -115,6 +115,10 @@ pub enum Loaded {
     Archived(protocol::Bot),
     /// A bot as a menu of the list changed it.
     Bot(protocol::Bot),
+    /// A bot moved to the other engine from the model menu: its chats start new sessions.
+    EngineMoved(protocol::Bot),
+    /// The models of Claude or of a provider, for the model menu.
+    Models(String, protocol::ModelList),
     /// A bot's other chats deleted from the list.
     ChatsDeleted(String, Vec<String>),
     /// A bot paused or resumed from the list.
@@ -203,6 +207,14 @@ impl Host {
             Loaded::Saved(bot) => self.saved(bot),
             Loaded::Archived(bot) => self.archived(bot),
             Loaded::Bot(bot) => self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot }),
+            Loaded::EngineMoved(bot) => {
+                let name = crate::models::label(self, &bot);
+                self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
+                self.say(format!("Bot artık {name} ile çalışıyor; sonraki mesaj yeni bir oturum açar."), None);
+            }
+            Loaded::Models(source, list) => {
+                self.model_lists.insert(source, Some(list));
+            }
             Loaded::Paused(bot) => self.paused_from_list(bot),
             Loaded::ChatsDeleted(bot, chats) => self.chats_deleted(bot, chats),
             Loaded::Places(places) => self.store.put_places(places),
@@ -259,6 +271,7 @@ impl Host {
         self.screen = Screen::Bot(id.to_owned());
         self.account_menu = false;
         self.chats_menu = false;
+        self.model_menu = None;
         self.said = None;
         self.load_notes(Some(id.to_owned()));
     }

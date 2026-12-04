@@ -18,13 +18,14 @@
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
 //! is saved; `--chat <title>` shows that chat first, `--attach <file>` sends that file with the message, `--finder`
 //! presses ⌘K, `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen, `--open chats`
-//! the menu of the open bot's chats.
+//! the menu of the open bot's chats, `--open models` (or `models:<provider>`) the model menu.
 
 mod board;
 mod botpage;
 mod cards;
 mod discover;
 mod find;
+mod models;
 mod panels;
 mod places;
 mod settings;
@@ -147,6 +148,11 @@ struct Host {
     panel_open: bool,
     /// The menu of the open bot's chats under the header.
     chats_menu: bool,
+    /// The model menu under the header's model button, what is searched in it, and the lists it read (`None`
+    /// while one is read), by `claude` or provider.
+    model_menu: Option<models::ModelMenu>,
+    model_query: TextEdit,
+    model_lists: std::collections::HashMap<String, Option<protocol::ModelList>>,
     /// The menu over the person at the foot of the list: profile and settings.
     account_menu: bool,
     /// The new title of the chat on screen, while the chats menu renames it.
@@ -260,6 +266,9 @@ impl Host {
             sent_nonce: None,
             panel_open: true,
             chats_menu: false,
+            model_menu: None,
+            model_query: TextEdit::new(""),
+            model_lists: Default::default(),
             account_menu: false,
             renaming: None,
             seen: Default::default(),
@@ -365,6 +374,7 @@ impl Host {
         self.mark_seen();
         self.screen = panels::Screen::Chat;
         self.chats_menu = false;
+        self.model_menu = None;
         self.account_menu = false;
         // A form's list belongs to the chat left behind.
         self.form_open = None;
@@ -428,6 +438,7 @@ impl Host {
         };
         let Some(chat) = self.chat.clone() else { return };
         self.chats_menu = false;
+        self.model_menu = None;
         let api = self.api.clone();
         self.spawn(async move {
             match api.rename_chat(&chat, &title).await {
@@ -519,6 +530,15 @@ impl Host {
                             self.settings.tab = settings::tab_named(&tab["settings:".len()..]).unwrap_or_default();
                         }
                         Some("chats") => self.chats_menu = true,
+                        Some(m) if m == "models" || m.starts_with("models:") => {
+                            let bot = self.open_bot_id().and_then(|id| self.store.bots().iter().find(|b| b.id == id)).cloned();
+                            if let Some(bot) = bot {
+                                self.open_model_menu(&bot);
+                                if let Some(source) = m.strip_prefix("models:") {
+                                    self.view_connection(source.to_owned());
+                                }
+                            }
+                        }
                         Some("account") => self.account_menu = true,
                         Some("new-bot") => self.open_new_bot(),
                         Some("rename") => {
@@ -741,6 +761,12 @@ impl Host {
     fn ready(&self) -> bool {
         let Some(chat) = self.chat.as_deref() else { return false };
         if !self.connected {
+            return false;
+        }
+        // The model menu waits for its providers and the list it shows.
+        if let Some(m) = &self.model_menu
+            && !(self.settings.providers.is_some() && self.model_lists.get(&m.viewed).is_some_and(|l| l.is_some()))
+        {
             return false;
         }
         let pairing = arg("--open").as_deref() == Some("pair");
@@ -1390,8 +1416,10 @@ impl Host {
             || self.bot_panel.share_open.is_some()
             || self.settings.select_open.is_some()
             || self.form_open.is_some()
-            || self.routine_page.kind_open;
+            || self.routine_page.kind_open
+            || self.model_menu.is_some();
         self.asking = None;
+        self.model_menu = None;
         self.menu = None;
         self.shortcuts_open = false;
         self.skills_open = false;
@@ -1571,6 +1599,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         .child(window)
         .children(slash::menu(s, p))
         .children(shell::chats_menu(s, p))
+        .children(models::menu(s, p))
         .children(shell::account_menu(s, p))
         .children(palette::view(s, p, cx.window_size().1))
         .children(session_view::overlays(s, p, cx))

@@ -77,3 +77,14 @@ async fn a_chat_runs_stops_and_resumes_in_a_new_process() {
     assert!(said.to_lowercase().contains("lantern"), "{said}");
     driver.close().await;
 }
+
+/// The models come from the CLI's answer to `initialize`; nothing is sent to a model.
+#[tokio::test]
+#[ignore = "needs the claude binary (ORB_CLAUDE_BIN)"]
+async fn lists_its_models() {
+    let dir = tempfile::tempdir().unwrap();
+    let models = Claude::models(config(), dir.path()).await.unwrap();
+    println!("{models:?}");
+    assert!(models.iter().any(|(v, _)| v == "opus"), "{models:?}");
+    assert!(models.iter().all(|(v, n)| !v.is_empty() && !n.is_empty()));
+}

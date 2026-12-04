@@ -643,6 +643,22 @@ impl Hub {
                 sqlx::query(&format!("UPDATE bots SET {column} = ? WHERE id = ?")).bind(value).bind(id).execute(&mut *tx).await?;
             }
         }
+        // Another engine cannot resume the sessions of the one before: each chat gets a new session id, and its
+        // next turn starts that session. The messages stay.
+        if let Some(engine) = &change.engine {
+            let before: String = sqlx::query_scalar("SELECT engine FROM bots WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
+            if &before != engine {
+                sqlx::query("UPDATE bots SET engine = ? WHERE id = ?").bind(engine).bind(id).execute(&mut *tx).await?;
+                let chats: Vec<String> = sqlx::query_scalar("SELECT id FROM chats WHERE bot = ?").bind(id).fetch_all(&mut *tx).await?;
+                for chat in chats {
+                    sqlx::query("UPDATE chats SET session_id = ?, session_started = 0 WHERE id = ?")
+                        .bind(uuid::Uuid::new_v4().to_string())
+                        .bind(&chat)
+                        .execute(&mut *tx)
+                        .await?;
+                }
+            }
+        }
         if let Some(manager) = change.manager {
             sqlx::query("UPDATE bots SET manager = ? WHERE id = ?").bind(manager).bind(id).execute(&mut *tx).await?;
         }
@@ -1191,9 +1207,14 @@ impl Hub {
     /// Notes that the agent created its session, so a later process resumes it instead of creating it again.
     /// Saved only once the agent says so: a turn that failed before that must not leave a session to resume
     /// that never existed.
-    pub async fn mark_session_started(&self, chat: &str) -> anyhow::Result<()> {
+    /// Only for the session the agent ran: a chat whose bot moved to another engine meanwhile has a new one.
+    pub async fn mark_session_started(&self, chat: &str, session: &str) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
-        sqlx::query("UPDATE chats SET session_started = 1 WHERE id = ?").bind(chat).execute(&mut inner.conn).await?;
+        sqlx::query("UPDATE chats SET session_started = 1 WHERE id = ? AND session_id = ?")
+            .bind(chat)
+            .bind(session)
+            .execute(&mut inner.conn)
+            .await?;
         Ok(())
     }
 

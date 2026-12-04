@@ -213,6 +213,16 @@ impl Api {
         self.call(self.http.put(self.url(&format!("/api/providers/{provider}"))).json(set)).await
     }
 
+    /// The models a Claude bot can be given.
+    pub async fn claude_models(&self) -> anyhow::Result<protocol::ModelList> {
+        self.call(self.http.get(self.url("/api/models/claude"))).await
+    }
+
+    /// The models the person's key for `provider` can use.
+    pub async fn provider_models(&self, provider: &str) -> anyhow::Result<protocol::ModelList> {
+        self.call(self.http.get(self.url(&format!("/api/providers/{provider}/models")))).await
+    }
+
     pub async fn delete_provider(&self, provider: &str) -> anyhow::Result<()> {
         self.call_empty(self.http.delete(self.url(&format!("/api/providers/{provider}")))).await
     }
