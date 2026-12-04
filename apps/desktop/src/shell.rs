@@ -193,6 +193,31 @@ lucide!(
     r#"<path d="M12 17v5"/><path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89"/><path d="m2 2 20 20"/><path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/>"#
 );
 lucide!(
+    SUN,
+    "lb-sun",
+    r#"<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>"#
+);
+lucide!(
+    LIST_TODO,
+    "lb-list-todo",
+    r#"<path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><rect x="3" y="4" width="6" height="6" rx="1"/>"#
+);
+lucide!(
+    CHART_COLUMN_BIG,
+    "lb-chart-column-big",
+    r#"<path d="M3 3v16a2 2 0 0 0 2 2h16"/><rect x="15" y="5" width="4" height="12" rx="1"/><rect x="7" y="8" width="4" height="9" rx="1"/>"#
+);
+lucide!(
+    LAYOUT_GRID,
+    "lb-layout-grid",
+    r#"<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>"#
+);
+lucide!(
+    COMPASS,
+    "lb-compass",
+    r#"<circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"/>"#
+);
+lucide!(
     ARCHIVE,
     "lb-archive",
     r#"<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>"#
@@ -765,8 +790,42 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
                 .on_payload_hover(|s: &mut Host, _: &rune::PayloadHover, _: &mut Tx| s.drop_at = None)
                 .on_payload_drop(|s: &mut Host, _: &DragPayload, _: PointerEvent, _: &mut Tx| s.drop_at = None),
         )
+        .child(toolbar(s, p))
         .child(person(s, p))
         .child(sidebar_edge())
+}
+
+/// The bar under the list: the day, tasks, boards, apps and discovery, each a page of the main area. A tile shows
+/// only its icon; its name is in the tooltip and read out.
+fn toolbar(s: &Host, p: &Pal) -> El {
+    use crate::today::Tool;
+    let mut bar = row().key("toolbar").w_full().px(8.0).pt(6.0).pb(4.0).gap(2.0).border_sides([1.0, 0.0, 0.0, 0.0], p.border_muted);
+    for tool in Tool::ALL {
+        let what: &'static Icon = match tool {
+            Tool::Today => &SUN,
+            Tool::Tasks => &LIST_TODO,
+            Tool::Boards => &CHART_COLUMN_BIG,
+            Tool::Apps => &LAYOUT_GRID,
+            Tool::Discover => &COMPASS,
+        };
+        let on = s.screen == panels::Screen::Tool(tool);
+        bar = bar.child(
+            el().key(format!("tool-{}", tool.key()))
+                .role("button")
+                .label(tool.name())
+                .help(tool.name())
+                .grow(1.0)
+                .min_w(0.0)
+                .h(40.0)
+                .radius(12.0)
+                .center()
+                .fill(if on { soft(p) } else { Color::TRANSPARENT })
+                .hover(soft(p))
+                .child(icon(what, 20.0).color(if on { p.text } else { p.muted }))
+                .on_press(move |s: &mut Host| s.open_tool(tool)),
+        );
+    }
+    bar
 }
 
 /// The height of the top rows (the list's, the chat's, a page's), and of the window's titlebar band the traffic
@@ -801,7 +860,7 @@ fn empty_line(p: &Pal, words: &str) -> El {
     el().key("list-empty").px(16.0).pt(16.0).child(text(words.to_owned()).font(style(14.0, 400.0)).color(p.muted))
 }
 
-/// The list's top: the app's name, a field that narrows the list to names, the switch to only unread bots, and a
+/// The list's top, beside the window's buttons: a field that narrows the list to names, the switch to only unread bots, and a
 /// new bot. Settings are in the person's menu and on ⌘,.
 fn strip(s: &Host, p: &Pal, leading: f32) -> El {
     let mut top = row().key("sidebar-top").h(TOP_ROW).w_full().pl(leading.max(12.0) + 4.0).pr(10.0).gap(2.0).center_y();
@@ -867,7 +926,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot, spot: Option<Spot>, next: Option<String
     let selected = match &s.screen {
         panels::Screen::Chat => s.open_bot_id() == Some(bot.id.as_str()),
         panels::Screen::Bot(id) => *id == bot.id,
-        panels::Screen::Settings | panels::Screen::NewBot | panels::Screen::Routine => false,
+        panels::Screen::Settings | panels::Screen::NewBot | panels::Screen::Routine | panels::Screen::Tool(_) => false,
     };
     let chats = s.chats_of(&bot.id);
     let unread = chats.iter().any(|c| s.unread(&c.id));
@@ -1304,7 +1363,7 @@ fn person(s: &Host, p: &Pal) -> El {
                 .fill(if s.connected { hex("#10b981") } else { hex("#f59e0b") })
                 .border(2.0, p.bg_deep),
         );
-    el().key("person-box").w_full().px(8.0).py(8.0).border_sides([1.0, 0.0, 0.0, 0.0], p.border_muted).child(
+    el().key("person-box").w_full().px(8.0).pb(8.0).pt(2.0).child(
         row()
             .key("person")
             .role("button")

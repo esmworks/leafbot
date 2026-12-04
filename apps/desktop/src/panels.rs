@@ -22,6 +22,8 @@ pub enum Screen {
     Settings,
     /// A routine's page, or a new routine's (`Host::routine_page`).
     Routine,
+    /// A page of the list's bottom bar.
+    Tool(crate::today::Tool),
 }
 
 /// A bot's page: the fields as they are being written, and its notes as last read. A new bot has no id yet.
@@ -134,6 +136,7 @@ pub enum Loaded {
     RoutineSaved(protocol::Routine),
     RoutineGone(String),
     Skills(String, Vec<protocol::Skill>),
+    Today(protocol::Today),
 }
 
 fn edit(text: &str) -> TextEdit {
@@ -214,6 +217,7 @@ impl Host {
             Loaded::RoutineSaved(r) => self.routine_saved(r),
             Loaded::RoutineGone(id) => self.routine_gone(id),
             Loaded::Skills(bot, list) => self.skills_loaded(bot, list),
+            Loaded::Today(day) => self.today = Some(day),
         }
     }
 
