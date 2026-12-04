@@ -2,9 +2,10 @@
 //!
 //! The rules match the iPhone app's store: `hello` drops the live turns (a snapshot follows); a saved message
 //! is applied once (by id), replaces the pending copy with its nonce and ends the turn that wrote it;
-//! `delta` and `tool` change only the live turn they name.
+//! `delta` and `tool` change only the live turn they name; a `card` is kept by id and shows in the live turn
+//! it belongs to.
 
-use protocol::{Bot, Chat, ChatMessage, Group, Part, Routine, ServerMsg};
+use protocol::{Bot, Card, CardState, Chat, ChatMessage, Group, Part, Routine, ServerMsg};
 use std::collections::HashMap;
 
 /// A turn being written now.
@@ -27,6 +28,7 @@ pub struct ChatStore {
     groups: Vec<Group>,
     chats: Vec<Chat>,
     routines: Vec<Routine>,
+    cards: HashMap<String, Card>,
 }
 
 impl ChatStore {
@@ -65,6 +67,16 @@ impl ChatStore {
 
     pub fn live(&self, chat: &str) -> Option<&LiveTurn> {
         self.live.get(chat)
+    }
+
+    /// A card, as its last event left it; a `card` part names it.
+    pub fn card(&self, id: &str) -> Option<&Card> {
+        self.cards.get(id)
+    }
+
+    /// The card that waits for an answer in the chat; what is written there answers it.
+    pub fn waiting_card(&self, chat: &str) -> Option<&Card> {
+        self.cards.values().find(|c| c.chat == chat && c.state == CardState::Pending)
     }
 
     pub fn pending(&self, chat: &str) -> impl Iterator<Item = &ChatMessage> {
@@ -142,6 +154,15 @@ impl ChatStore {
                     }
                 }
             }
+            ServerMsg::Card { card, .. } => {
+                if let Some(live) = self.live.get_mut(&card.chat).filter(|l| l.turn == card.turn) {
+                    let part = Part::Card { id: card.id.clone() };
+                    if !live.parts.contains(&part) {
+                        live.parts.push(part);
+                    }
+                }
+                self.cards.insert(card.id.clone(), *card);
+            }
             ServerMsg::Unknown => {}
         }
     }
@@ -187,6 +208,31 @@ mod tests {
         assert!(s.live("c").is_none());
         assert_eq!(s.messages("c").len(), 1);
         assert_eq!(s.last_rev, Some(5));
+    }
+
+    #[test]
+    fn a_card_shows_in_its_turn_and_waits_until_answered() {
+        let mut s = ChatStore::default();
+        s.apply(ServerMsg::TurnStarted { chat: "c".into(), turn: "t".into(), bot: "b".into() });
+        let mut card = Card {
+            id: "k".into(),
+            chat: "c".into(),
+            turn: "t".into(),
+            bot: "b".into(),
+            spec: protocol::CardSpec::Question { questions: vec![] },
+            state: CardState::Pending,
+            answer: None,
+            created_at: 1,
+            answered_at: None,
+        };
+        s.apply(ServerMsg::Card { rev: 2, card: Box::new(card.clone()) });
+        assert_eq!(s.live("c").unwrap().parts, [Part::Card { id: "k".into() }]);
+        assert_eq!(s.waiting_card("c").map(|c| c.id.as_str()), Some("k"));
+        card.state = CardState::Answered;
+        s.apply(ServerMsg::Card { rev: 3, card: Box::new(card) });
+        assert_eq!(s.live("c").unwrap().parts.len(), 1, "shown once");
+        assert!(s.waiting_card("c").is_none());
+        assert_eq!(s.last_rev, Some(3));
     }
 
     #[test]

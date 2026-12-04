@@ -45,6 +45,16 @@ public struct Api: Sendable {
         _ = try await raw("POST", "/api/chats/\(chat)/continue", body: nil)
     }
 
+    /// Answers a card: for each question or field, the chosen option ids or the one text written.
+    public func answerCard(_ card: String, values: [CardValue]) async throws -> Card {
+        try await call("POST", "/api/cards/\(card)/answer", body: AnswerCard(values: values))
+    }
+
+    /// Closes a card without answering it.
+    public func skipCard(_ card: String) async throws -> Card {
+        try await call("POST", "/api/cards/\(card)/skip", body: Optional<EditChat>.none)
+    }
+
     public func newChat(bot: String) async throws -> Chat {
         try await call("POST", "/api/bots/\(bot)/chats", body: EditChat())
     }

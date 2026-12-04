@@ -80,6 +80,17 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/bots/{bot}/skills/{name}")))).await
     }
 
+    /// Answers a card: for each question or field, the chosen option ids or the one text written.
+    pub async fn answer_card(&self, card: &str, values: Vec<protocol::CardValue>) -> anyhow::Result<protocol::Card> {
+        let body = protocol::AnswerCard { values };
+        self.call(self.http.post(self.url(&format!("/api/cards/{card}/answer"))).json(&body)).await
+    }
+
+    /// Closes a card without answering it.
+    pub async fn skip_card(&self, card: &str) -> anyhow::Result<protocol::Card> {
+        self.call(self.http.post(self.url(&format!("/api/cards/{card}/skip")))).await
+    }
+
     pub async fn stop(&self, chat: &str) -> anyhow::Result<()> {
         self.call_empty(self.http.post(self.url(&format!("/api/chats/{chat}/stop")))).await
     }

@@ -1,0 +1,553 @@
+//! Cards: questions and forms a bot shows in its chat and waits on, and statuses it keeps up to date.
+//!
+//! The bot's tool call is the wait: it shows the card and returns the person's answer. A call returns after
+//! [`Waits::each`] with "still waiting" so no single request stays open long; `wait_for_card` goes on waiting on
+//! the same card. The card closes when its turn ends, after [`Waits::in_all`], or when the person answers or
+//! skips it. What may be answered is decided here from the saved card, never from what the app sends along.
+
+use crate::App;
+use crate::mcp::Caller;
+use anyhow::bail;
+use i18n::{Key, Text};
+use protocol::{CardAnswer, CardOption, CardQuestion, CardSpec, CardState, CardValue, FieldKind, FormField, StatusProgress};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::time::Duration;
+use tokio::sync::watch;
+
+/// How long a bot waits on a card.
+#[derive(Debug, Clone, Copy)]
+pub struct Waits {
+    /// One tool call, before it returns "still waiting".
+    pub each: Duration,
+    /// The card, before it closes as expired.
+    pub in_all: Duration,
+}
+
+impl Default for Waits {
+    fn default() -> Self {
+        Waits { each: Duration::from_secs(120), in_all: Duration::from_secs(60 * 60) }
+    }
+}
+/// The longest answer to a question or a field.
+pub const ANSWER_MAX: usize = 8000;
+
+const QUESTIONS_MAX: usize = 3;
+const OPTIONS_MAX: usize = 10;
+const FIELDS_MAX: usize = 20;
+const SELECT_MAX: usize = 50;
+const TITLE_MAX: usize = 200;
+const QUESTION_MAX: usize = 500;
+const DETAIL_MAX: usize = 1000;
+const LABEL_MAX: usize = 120;
+const DESCRIPTION_MAX: usize = 300;
+const STATUS_TEXT_MAX: usize = 2000;
+const ID_MAX: usize = 64;
+
+/// How a card that waited ended, as its bot learns it. An answer here still has its secret values.
+#[derive(Debug, Clone)]
+pub enum Outcome {
+    Answered(CardAnswer),
+    Skipped,
+    Expired,
+}
+
+/// A waiting card's chat, and where its outcome goes.
+type Waiter = (String, watch::Sender<Option<Outcome>>);
+
+/// The waiting cards, by id. In memory only; a restart ends every turn.
+#[derive(Default)]
+pub struct Waiters(std::sync::Mutex<HashMap<String, Waiter>>);
+
+impl Waiters {
+    pub(crate) fn open(&self, card: &str, chat: &str) {
+        self.0.lock().unwrap().insert(card.into(), (chat.into(), watch::channel(None).0));
+    }
+
+    fn subscribe(&self, card: &str, chat: &str) -> Option<watch::Receiver<Option<Outcome>>> {
+        self.0.lock().unwrap().get(card).filter(|(c, _)| c == chat).map(|(_, tx)| tx.subscribe())
+    }
+
+    /// Gives the outcome to the bot; kept until it reads it or its turn ends.
+    fn resolve(&self, card: &str, outcome: Outcome) {
+        if let Some((_, tx)) = self.0.lock().unwrap().get(card) {
+            tx.send_replace(Some(outcome));
+        }
+    }
+
+    fn forget(&self, card: &str) {
+        self.0.lock().unwrap().remove(card);
+    }
+
+    /// The chat's turn ended: whoever still waits learns the card expired, and answers not read are dropped.
+    pub(crate) fn expire_chat(&self, chat: &str) {
+        self.0.lock().unwrap().retain(|_, (c, tx)| {
+            if c != chat {
+                return true;
+            }
+            tx.send_if_modified(|v| v.is_none().then(|| *v = Some(Outcome::Expired)).is_some());
+            false
+        });
+    }
+}
+
+// ---- What a bot asks ------------------------------------------------------------------------------------------
+
+fn text_arg(args: &Value, key: &str, what: &str, max: usize, needed: bool) -> anyhow::Result<Option<String>> {
+    let value = match &args[key] {
+        Value::Null => None,
+        Value::String(s) => Some(s.trim().to_owned()).filter(|s| !s.is_empty()),
+        _ => bail!("{what} must be text."),
+    };
+    match value {
+        None if needed => bail!("{what} is needed."),
+        Some(v) if v.chars().count() > max => bail!("{what} is at most {max} characters."),
+        v => Ok(v),
+    }
+}
+
+fn check_id(id: &str, seen: &mut Vec<String>) -> anyhow::Result<()> {
+    let fits = !id.is_empty()
+        && id.len() <= ID_MAX
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
+    if !fits {
+        bail!("The id {id:?} must be 1 to {ID_MAX} letters, digits, _, - or .");
+    }
+    if seen.iter().any(|s| s == id) {
+        bail!("The id {id:?} is used twice.");
+    }
+    seen.push(id.into());
+    Ok(())
+}
+
+/// The questions of `ask_user`, checked.
+pub fn question_spec(args: &Value) -> anyhow::Result<CardSpec> {
+    let Some(list) = args["questions"].as_array().filter(|l| (1..=QUESTIONS_MAX).contains(&l.len())) else {
+        bail!("Give 1 to {QUESTIONS_MAX} questions.");
+    };
+    let mut ids = vec![];
+    let mut questions = vec![];
+    for (n, q) in list.iter().enumerate() {
+        let id = match text_arg(q, "id", "A question's id", ID_MAX, false)? {
+            Some(id) => id,
+            None => format!("q{}", n + 1),
+        };
+        check_id(&id, &mut ids)?;
+        let question = text_arg(q, "question", "The question", QUESTION_MAX, true)?.unwrap_or_default();
+        let detail = text_arg(q, "detail", "A question's detail", DETAIL_MAX, false)?;
+        let raw = match &q["options"] {
+            Value::Null => vec![],
+            Value::Array(o) if o.len() <= OPTIONS_MAX => o.clone(),
+            _ => bail!("A question has at most {OPTIONS_MAX} options."),
+        };
+        let mut options = vec![];
+        for (i, o) in raw.iter().enumerate() {
+            let label = text_arg(o, "label", "An option's label", LABEL_MAX, true)?.unwrap_or_default();
+            if options.iter().any(|x: &CardOption| x.label == label) {
+                bail!("The option {label:?} is given twice.");
+            }
+            let description = text_arg(o, "description", "An option's description", DESCRIPTION_MAX, false)?;
+            options.push(CardOption { id: (i + 1).to_string(), label, description });
+        }
+        let multiple = q["multiple"].as_bool().unwrap_or(false);
+        let secret = q["secret"].as_bool().unwrap_or(false);
+        if secret && !options.is_empty() {
+            bail!("A secret question is answered in words; it has no options.");
+        }
+        if secret && list.len() > 1 {
+            bail!("A secret question is asked alone, in a card of its own.");
+        }
+        if multiple && options.is_empty() {
+            bail!("Only a question with options can take more than one.");
+        }
+        questions.push(CardQuestion { id, question, detail, options, multiple, secret });
+    }
+    Ok(CardSpec::Question { questions })
+}
+
+/// The form of `ask_form`, checked.
+pub fn form_spec(args: &Value) -> anyhow::Result<CardSpec> {
+    let title = text_arg(args, "title", "The form's title", TITLE_MAX, true)?.unwrap_or_default();
+    let submit = text_arg(args, "submit", "The send button's label", LABEL_MAX, false)?;
+    let Some(list) = args["fields"].as_array().filter(|l| (1..=FIELDS_MAX).contains(&l.len())) else {
+        bail!("Give 1 to {FIELDS_MAX} fields.");
+    };
+    let mut ids = vec![];
+    let mut fields = vec![];
+    for f in list {
+        let id = text_arg(f, "id", "A field's id", ID_MAX, true)?.unwrap_or_default();
+        check_id(&id, &mut ids)?;
+        let kind = match f["kind"].as_str().unwrap_or("text") {
+            "text" => FieldKind::Text,
+            "textarea" => FieldKind::Textarea,
+            "select" => FieldKind::Select,
+            "date" => FieldKind::Date,
+            other => bail!("A field is text, textarea, select or date, not {other:?}."),
+        };
+        let label = text_arg(f, "label", "A field's label", LABEL_MAX, true)?.unwrap_or_default();
+        let placeholder = text_arg(f, "placeholder", "A field's placeholder", TITLE_MAX, false)?;
+        let mut options: Vec<String> = vec![];
+        if kind == FieldKind::Select {
+            let Some(raw) = f["options"].as_array().filter(|o| (1..=SELECT_MAX).contains(&o.len())) else {
+                bail!("A select field has 1 to {SELECT_MAX} options.");
+            };
+            for o in raw {
+                let o = o.as_str().map(str::trim).filter(|o| !o.is_empty() && o.chars().count() <= LABEL_MAX);
+                let Some(o) = o else { bail!("An option is text of 1 to {LABEL_MAX} characters.") };
+                if options.iter().any(|x| x == o) {
+                    bail!("The option {o:?} is given twice.");
+                }
+                options.push(o.into());
+            }
+        }
+        let field = FormField {
+            id,
+            kind,
+            label,
+            required: f["required"].as_bool().unwrap_or(false),
+            placeholder,
+            options,
+            value: text_arg(f, "value", "A field's value", ANSWER_MAX, false)?,
+        };
+        if let Some(v) = &field.value
+            && let Err(why) = check_field(&field, v)
+        {
+            bail!("The value of {:?} does not fit it: {}", field.id, why.render(i18n::Locale::En));
+        }
+        fields.push(field);
+    }
+    Ok(CardSpec::Form { title, fields, submit })
+}
+
+/// The status of `show_status`, checked.
+pub fn status_spec(args: &Value) -> anyhow::Result<CardSpec> {
+    let title = text_arg(args, "title", "The status's title", TITLE_MAX, true)?.unwrap_or_default();
+    let text = text_arg(args, "text", "The status's text", STATUS_TEXT_MAX, false)?;
+    let progress = match args["progress"].as_str().unwrap_or("working") {
+        "working" => StatusProgress::Working,
+        "done" => StatusProgress::Done,
+        "failed" => StatusProgress::Failed,
+        other => bail!("progress is working, done or failed, not {other:?}."),
+    };
+    Ok(CardSpec::Status { title, text, progress })
+}
+
+// ---- What a person answers ------------------------------------------------------------------------------------
+
+fn label(key: Key, label: &str) -> Text {
+    Text::with(key, [("label", label.to_owned())])
+}
+
+fn check_field(field: &FormField, value: &str) -> Result<(), Text> {
+    match field.kind {
+        FieldKind::Select if !field.options.iter().any(|o| o == value) => Err(label(Key::CardNoSuchOption, &field.label)),
+        FieldKind::Date if value.len() != 10 || value.parse::<jiff::civil::Date>().is_err() => {
+            Err(label(Key::CardDate, &field.label))
+        }
+        _ if value.chars().count() > ANSWER_MAX => Err(Text::with(
+            Key::CardTooLong,
+            [("label", field.label.clone()), ("max", ANSWER_MAX.to_string())],
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Checks an answer against the saved card; gives it cleaned (trimmed, each id once).
+pub fn check(spec: &CardSpec, given: &[CardValue]) -> Result<CardAnswer, Text> {
+    let known: Vec<&str> = match spec {
+        CardSpec::Question { questions } => questions.iter().map(|q| q.id.as_str()).collect(),
+        CardSpec::Form { fields, .. } => fields.iter().map(|f| f.id.as_str()).collect(),
+        _ => return Err(Key::CardClosed.into()),
+    };
+    let mut by_id: HashMap<&str, Vec<String>> = HashMap::new();
+    for v in given {
+        if !known.contains(&v.id.as_str()) || by_id.contains_key(v.id.as_str()) {
+            return Err(Text::with(Key::CardNoSuchField, [("id", v.id.chars().take(ID_MAX).collect())]));
+        }
+        let mut values: Vec<String> = vec![];
+        for x in &v.values {
+            let x = x.trim();
+            if !x.is_empty() && !values.iter().any(|y| y == x) {
+                values.push(x.to_owned());
+            }
+        }
+        by_id.insert(v.id.as_str(), values);
+    }
+    let mut out = vec![];
+    match spec {
+        CardSpec::Question { questions } => {
+            for q in questions {
+                let values = by_id.remove(q.id.as_str()).unwrap_or_default();
+                if values.is_empty() {
+                    return Err(label(Key::CardRequired, &q.question));
+                }
+                if q.options.is_empty() {
+                    if values.len() > 1 {
+                        return Err(label(Key::CardOneOption, &q.question));
+                    }
+                    if values[0].chars().count() > ANSWER_MAX {
+                        return Err(Text::with(Key::CardTooLong, [("label", q.question.clone()), ("max", ANSWER_MAX.to_string())]));
+                    }
+                } else {
+                    if !q.multiple && values.len() > 1 {
+                        return Err(label(Key::CardOneOption, &q.question));
+                    }
+                    if values.iter().any(|v| !q.options.iter().any(|o| &o.id == v)) {
+                        return Err(label(Key::CardNoSuchOption, &q.question));
+                    }
+                }
+                out.push(CardValue { id: q.id.clone(), values });
+            }
+        }
+        CardSpec::Form { fields, .. } => {
+            for f in fields {
+                let values = by_id.remove(f.id.as_str()).unwrap_or_default();
+                match values.as_slice() {
+                    [] if f.required => return Err(label(Key::CardRequired, &f.label)),
+                    [] => {}
+                    [one] => {
+                        check_field(f, one)?;
+                        out.push(CardValue { id: f.id.clone(), values });
+                    }
+                    _ => return Err(label(Key::CardOneOption, &f.label)),
+                }
+            }
+        }
+        _ => unreachable!("refused above"),
+    }
+    Ok(CardAnswer { values: out, text: None })
+}
+
+/// A card asking a secret: one question, answered on the card only.
+pub fn is_secret(card: &protocol::Card) -> bool {
+    matches!(&card.spec, CardSpec::Question { questions } if questions.iter().any(|q| q.secret))
+}
+
+/// What of an answer is kept and shown: all but the secret values.
+pub fn kept(spec: &CardSpec, answer: &CardAnswer) -> CardAnswer {
+    let secret = |id: &str| matches!(spec, CardSpec::Question { questions } if questions.iter().any(|q| q.id == id && q.secret));
+    let has_secret = matches!(spec, CardSpec::Question { questions } if questions.iter().any(|q| q.secret));
+    CardAnswer {
+        values: answer.values.iter().filter(|v| !secret(&v.id)).cloned().collect(),
+        // Words written in the chat for a card with a secret might be the secret.
+        text: answer.text.clone().filter(|_| !has_secret),
+    }
+}
+
+pub enum Refused {
+    NotFound,
+    Closed,
+    Invalid(Text),
+}
+
+/// A person answers or skips a card of one of their chats. `None` skips it.
+pub async fn settle(app: &App, person: &str, id: &str, values: Option<&[CardValue]>) -> anyhow::Result<Result<protocol::Card, Refused>> {
+    let Some(card) = app.hub.card(id).await? else { return Ok(Err(Refused::NotFound)) };
+    if !app.hub.can_see(person, &card.chat).await {
+        return Ok(Err(Refused::NotFound));
+    }
+    if card.state != CardState::Pending {
+        return Ok(Err(Refused::Closed));
+    }
+    let (state, outcome) = match values {
+        None => (CardState::Skipped, Outcome::Skipped),
+        Some(values) => match check(&card.spec, values) {
+            Ok(answer) => (CardState::Answered, Outcome::Answered(answer)),
+            Err(why) => return Ok(Err(Refused::Invalid(why))),
+        },
+    };
+    finish(app, &card, state, outcome).await
+}
+
+/// Words the person wrote in the chat while `card` waited answer it.
+pub async fn answer_with_text(app: &App, card: &protocol::Card, text: &str) -> anyhow::Result<bool> {
+    let answer = CardAnswer { values: vec![], text: Some(text.chars().take(ANSWER_MAX).collect()) };
+    Ok(finish(app, card, CardState::Answered, Outcome::Answered(answer)).await?.is_ok())
+}
+
+async fn finish(app: &App, card: &protocol::Card, state: CardState, outcome: Outcome) -> anyhow::Result<Result<protocol::Card, Refused>> {
+    let keep = match &outcome {
+        Outcome::Answered(a) => Some(kept(&card.spec, a)),
+        _ => None,
+    };
+    match app.hub.settle_card(&card.id, state, keep.as_ref()).await? {
+        Some(saved) => {
+            app.hub.cards.resolve(&card.id, outcome);
+            Ok(Ok(saved))
+        }
+        None => Ok(Err(Refused::Closed)),
+    }
+}
+
+// ---- What the bot learns --------------------------------------------------------------------------------------
+
+/// Shows a card that waits and waits for it.
+pub async fn ask(app: &App, caller: &Caller, spec: CardSpec) -> anyhow::Result<String> {
+    if !app.runners.asked_by_person(&caller.chat) {
+        bail!("No person reads this chat during this turn (another bot or a routine started it). Put the question in your reply instead.");
+    }
+    let card = app.hub.add_card(&caller.chat, spec).await?;
+    wait(app, caller, &card.id).await
+}
+
+/// Waits for a card's outcome, at most [`Waits::each`].
+pub async fn wait(app: &App, caller: &Caller, id: &str) -> anyhow::Result<String> {
+    let Some(card) = app.hub.card(id).await?.filter(|c| c.chat == caller.chat) else {
+        bail!("No card {id} in this chat.");
+    };
+    let Some(mut rx) = app.hub.cards.subscribe(id, &caller.chat) else {
+        // Read already, or closed while no call waited. One still pending has nobody waiting on it.
+        if card.state == CardState::Pending {
+            app.hub.settle_card(id, CardState::Expired, None).await?;
+        }
+        return Ok(result(&card, card_outcome(&card)));
+    };
+    let waits = app.config.card_waits;
+    let got = tokio::time::timeout(waits.each, rx.wait_for(Option::is_some)).await.map(|r| r.map(|v| v.clone()));
+    let outcome = match got {
+        Ok(Ok(Some(outcome))) => outcome,
+        Ok(_) => Outcome::Expired,
+        Err(_) if crate::now_ms() - card.created_at < waits.in_all.as_millis() as i64 => {
+            return Ok(json!({
+                "status": "waiting",
+                "card": id,
+                "next": "The card still waits for the person. Call wait_for_card with this card now to keep waiting; it \
+                         shows no new card. Do not end your turn: the card closes when the turn ends.",
+            })
+            .to_string());
+        }
+        Err(_) => match app.hub.settle_card(id, CardState::Expired, None).await? {
+            Some(_) => Outcome::Expired,
+            // The answer came just now.
+            None => rx.borrow().clone().unwrap_or(Outcome::Expired),
+        },
+    };
+    app.hub.cards.forget(id);
+    Ok(result(&card, outcome))
+}
+
+/// The outcome of a card no call waits on, from what was saved.
+fn card_outcome(card: &protocol::Card) -> Outcome {
+    match card.state {
+        CardState::Answered => Outcome::Answered(card.answer.clone().unwrap_or_default()),
+        CardState::Skipped => Outcome::Skipped,
+        _ => Outcome::Expired,
+    }
+}
+
+fn result(card: &protocol::Card, outcome: Outcome) -> String {
+    let id = &card.id;
+    let out = match outcome {
+        Outcome::Skipped => json!({
+            "status": "skipped",
+            "card": id,
+            "note": "The person closed the card without answering. Go on without it, or ask in your reply.",
+        }),
+        Outcome::Expired => json!({
+            "status": "expired",
+            "card": id,
+            "note": "The card closed without an answer. Ask in your reply if you still need it.",
+        }),
+        Outcome::Answered(a) if a.text.is_some() => json!({
+            "status": "answered",
+            "card": id,
+            "text": a.text,
+            "note": "The person wrote this in the chat instead of using the card.",
+        }),
+        Outcome::Answered(a) => {
+            let of = |id: &str| a.values.iter().find(|v| v.id == id).map(|v| v.values.clone()).unwrap_or_default();
+            match &card.spec {
+                CardSpec::Question { questions } => {
+                    let answers: Vec<Value> = questions
+                        .iter()
+                        .map(|q| {
+                            let given = of(&q.id);
+                            let answer: Vec<String> = if q.options.is_empty() {
+                                given
+                            } else {
+                                given.iter().filter_map(|v| q.options.iter().find(|o| &o.id == v)).map(|o| o.label.clone()).collect()
+                            };
+                            // A secret read back after the call that waited ended is not kept.
+                            if q.secret && answer.is_empty() {
+                                json!({ "id": q.id, "question": q.question, "answer": null, "note": "The secret answer was given to an earlier call." })
+                            } else {
+                                json!({ "id": q.id, "question": q.question, "answer": answer })
+                            }
+                        })
+                        .collect();
+                    json!({ "status": "answered", "card": id, "answers": answers })
+                }
+                CardSpec::Form { fields, .. } => {
+                    let values: serde_json::Map<String, Value> = fields
+                        .iter()
+                        .filter_map(|f| of(&f.id).into_iter().next().map(|v| (f.id.clone(), Value::String(v))))
+                        .collect();
+                    json!({ "status": "answered", "card": id, "values": values })
+                }
+                _ => json!({ "status": "answered", "card": id }),
+            }
+        }
+    };
+    out.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn value(id: &str, v: &[&str]) -> CardValue {
+        CardValue { id: id.into(), values: v.iter().map(|s| s.to_string()).collect() }
+    }
+
+    #[test]
+    fn an_answer_fits_the_card_or_says_why_not() {
+        let spec = question_spec(&json!({ "questions": [
+            { "question": "Which day?", "options": [{ "label": "Monday" }, { "label": "Friday" }] },
+            { "id": "note", "question": "A note?" },
+        ]}))
+        .unwrap();
+        let ok = check(&spec, &[value("q1", &["2"]), value("note", &[" none "])]).unwrap();
+        assert_eq!(ok.values, [value("q1", &["2"]), value("note", &["none"])]);
+        let why = |v: &[CardValue]| check(&spec, v).unwrap_err().render(i18n::Locale::En);
+        assert!(why(&[value("q1", &["3"]), value("note", &["1"])]).contains("no such option"));
+        assert!(why(&[value("q1", &["1", "2"]), value("note", &["1"])]).contains("one option"));
+        assert!(why(&[value("q1", &["1"])]).contains("needs an answer"));
+        assert!(why(&[value("q1", &["1"]), value("note", &["1"]), value("x", &["1"])]).contains("“x”"));
+
+        let secret = question_spec(&json!({ "questions": [{ "id": "code", "question": "The code?", "secret": true }] })).unwrap();
+        let given = check(&secret, &[value("code", &["1234"])]).unwrap();
+        assert_eq!(kept(&secret, &given).values, [], "the secret is not kept");
+        let typed = CardAnswer { values: vec![], text: Some("1234".into()) };
+        assert_eq!(kept(&secret, &typed).text, None);
+
+        let form = form_spec(&json!({ "title": "Trip", "fields": [
+            { "id": "city", "kind": "select", "label": "City", "options": ["İzmir", "Ankara"], "required": true },
+            { "id": "on", "kind": "date", "label": "Day" },
+        ]}))
+        .unwrap();
+        assert!(check(&form, &[value("city", &["İzmir"])]).is_ok());
+        let why = |v: &[CardValue]| check(&form, v).unwrap_err().render(i18n::Locale::En);
+        assert!(why(&[value("city", &["Paris"])]).contains("no such option"));
+        assert!(why(&[value("city", &["Ankara"]), value("on", &["31.12.2026"])]).contains("2026-12-31"));
+        assert!(why(&[value("on", &["2026-12-31"])]).contains("needs an answer"));
+    }
+
+    #[test]
+    fn a_bot_cannot_ask_what_no_card_can_show() {
+        let bad = [
+            json!({ "questions": [] }),
+            json!({ "questions": [{ "question": "a" }, { "question": "b" }, { "question": "c" }, { "question": "d" }] }),
+            json!({ "questions": [{ "question": "a", "secret": true, "options": [{ "label": "x" }] }] }),
+            json!({ "questions": [{ "question": "a", "options": [{ "label": "x" }, { "label": "x" }] }] }),
+            json!({ "questions": [{ "id": "../x", "question": "a" }] }),
+            json!({ "questions": [{ "id": "a", "question": "a" }, { "id": "a", "question": "b" }] }),
+            json!({ "questions": [{ "question": "a" }, { "question": "b", "secret": true }] }),
+        ];
+        for args in bad {
+            assert!(question_spec(&args).is_err(), "{args}");
+        }
+        assert!(form_spec(&json!({ "title": "t", "fields": [{ "id": "a", "kind": "select", "label": "A" }] })).is_err());
+        assert!(form_spec(&json!({ "title": "t", "fields": [{ "id": "a", "kind": "date", "label": "A", "value": "soon" }] })).is_err());
+        assert!(status_spec(&json!({ "title": "t", "progress": "maybe" })).is_err());
+    }
+}

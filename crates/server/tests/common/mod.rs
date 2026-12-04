@@ -37,6 +37,7 @@ impl Server {
             secret_key: None,
             public_url: None,
             access_poll: Duration::from_secs(60),
+            card_waits: Default::default(),
         };
         change(&mut config);
         let app = server::open(config).await.unwrap();

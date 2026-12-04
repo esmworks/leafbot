@@ -3,6 +3,7 @@
 pub mod access;
 pub mod api;
 pub mod backup;
+pub mod cards;
 pub mod db;
 pub mod files;
 pub mod hub;
@@ -50,6 +51,8 @@ pub struct Config {
     pub public_url: Option<String>,
     /// How often the member list is read from the account service while the server is linked.
     pub access_poll: std::time::Duration,
+    /// How long a bot's call waits on a card, each time and in all.
+    pub card_waits: cards::Waits,
 }
 
 pub struct App {

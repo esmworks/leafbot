@@ -50,6 +50,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/bots/{bot}/skills", get(list_skills))
         .route("/api/bots/{bot}/skills/{name}", get(get_skill).put(put_skill).delete(delete_skill))
         .route("/api/files", post(upload_file))
+        .route("/api/cards/{card}/answer", post(answer_card))
+        .route("/api/cards/{card}/skip", post(skip_card))
         .route("/api/files/{file}", get(download_file))
         .route("/api/pair", post(new_pair_code))
         .route("/api/sessions", get(list_sessions))
@@ -436,11 +438,54 @@ async fn send_message(
     let infos: Vec<protocol::FileInfo> = files.iter().map(|f| f.0.clone()).collect();
     // The copies are made before the message is saved: once it is, a retry with the same nonce starts no turn.
     let handed = crate::files::hand_to_agent(&app, &chat.bot.id, &me.id, &files).await?;
+    // While a card waits, the turn waits on it: words written without files answer the card, not a new turn.
+    let waiting = app.hub.waiting_card(&chat.id).await?;
+    // A secret written here would be saved as a message; it goes to its card.
+    if waiting.as_ref().is_some_and(crate::cards::is_secret) {
+        return Err(bad(Key::CardSecret));
+    }
+    let waiting = waiting.filter(|_| infos.is_empty());
     let sent = app.hub.add_person_message_with(&chat.id, &me, &body.client_nonce, text, &infos).await?;
     if sent.created {
-        app.runners.send(&chat, Command::Message(format!("{text}{handed}").trim_start().to_owned())).await;
+        let answered = match &waiting {
+            Some(card) => crate::cards::answer_with_text(&app, card, text).await.unwrap_or_else(|e| {
+                // The words are saved; they go to the bot as a message instead.
+                tracing::error!(card = card.id, "cannot answer a card with the words written: {e:#}");
+                false
+            }),
+            None => false,
+        };
+        if !answered {
+            app.runners.send(&chat, Command::Message(format!("{text}{handed}").trim_start().to_owned())).await;
+        }
     }
     Ok(Json(sent))
+}
+
+/// Answers a card of one of the person's chats; only what the saved card offers is taken.
+async fn answer_card(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(card): Path<String>,
+    answer: Body<protocol::AnswerCard>,
+) -> Result<Json<protocol::Card>, Failure> {
+    let answer = body(answer)?;
+    card_settled(crate::cards::settle(&app, &me.id, &card, Some(&answer.values)).await?)
+}
+
+/// Closes a card without answering it; the bot learns it was skipped.
+async fn skip_card(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(card): Path<String>) -> Result<Json<protocol::Card>, Failure> {
+    card_settled(crate::cards::settle(&app, &me.id, &card, None).await?)
+}
+
+fn card_settled(r: Result<protocol::Card, crate::cards::Refused>) -> Result<Json<protocol::Card>, Failure> {
+    use crate::cards::Refused;
+    match r {
+        Ok(card) => Ok(Json(card)),
+        Err(Refused::NotFound) => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchCard.into())),
+        Err(Refused::Closed) => Err(Failure(StatusCode::CONFLICT, ErrorCode::Conflict, Key::CardClosed.into())),
+        Err(Refused::Invalid(why)) => Err(bad(why)),
+    }
 }
 
 /// A bot's skills; anyone who may talk with the bot sees which it has.

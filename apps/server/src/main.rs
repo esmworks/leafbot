@@ -188,6 +188,7 @@ async fn main() -> anyhow::Result<()> {
                 secret_key: std::env::var("OPENRUSTBOT_SECRET_KEY").ok(),
                 public_url: None,
                 access_poll: std::time::Duration::from_secs(60),
+                card_waits: Default::default(),
             })
             .await?;
             let r = server::leafbot::import(&app, &a.backup, &password).await?;
@@ -302,6 +303,7 @@ async fn serve(args: Args) -> anyhow::Result<()> {
         secret_key: args.secret_key,
         public_url: args.public_url,
         access_poll: std::time::Duration::from_secs(60),
+        card_waits: Default::default(),
     })
     .await?;
     // After the server has made its data folder, and only once it starts.
