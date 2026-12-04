@@ -9,6 +9,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Weak};
 use tokio::sync::{Mutex, mpsc};
 
+/// The engines a turn can run on.
+pub const RUNNABLE_ENGINES: &[&str] = &["claude", "script"];
+
 /// What a turn started by "Continue" tells the agent.
 const CONTINUE_PROMPT: &str = "The previous turn was cut off before it finished. Continue from where it stopped.";
 
@@ -177,6 +180,12 @@ fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey<'a>>)
 async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: &str) -> bool {
     if let Err(e) = app.hub.start_turn(chat).await {
         tracing::error!(chat = chat.id, "cannot open a turn: {e:#}");
+        return false;
+    }
+    // A bot brought over from elsewhere may use an engine this server does not run (yet).
+    if !RUNNABLE_ENGINES.contains(&chat.engine.as_str()) {
+        let why = format!("This bot uses the {} engine, which this server cannot run yet.", chat.engine);
+        let _ = app.hub.end_turn(&chat.id, &End::Failed(why)).await;
         return false;
     }
     match driver.start_turn(text).await {

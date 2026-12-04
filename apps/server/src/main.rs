@@ -37,6 +37,9 @@ enum Command {
         #[command(flatten)]
         password: PasswordArgs,
     },
+    /// Bring the owner's bots, groups, conversations and messages over from a Leaf Bot backup. Stop the server
+    /// first. Running it again adds only what is new.
+    ImportLeafbot(ImportArgs),
     /// Restore an archive into an empty or missing data folder. Stop the server first.
     Restore {
         archive: PathBuf,
@@ -45,6 +48,17 @@ enum Command {
         #[command(flatten)]
         password: PasswordArgs,
     },
+}
+
+#[derive(clap::Args)]
+struct ImportArgs {
+    /// The Leaf Bot backup (`.ybk`), from Leaf Bot's settings.
+    backup: PathBuf,
+    #[arg(long, env = "OPENRUSTBOT_DATA_DIR", default_value = "data")]
+    data_dir: PathBuf,
+    /// A file whose first line is the backup's password. Without it: `OPENRUSTBOT_IMPORT_PASSWORD`.
+    #[arg(long)]
+    password_file: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -122,6 +136,36 @@ async fn main() -> anyhow::Result<()> {
         Some(Command::Verify { archive, password }) => {
             let m = server::backup::verify(&archive, password.get()?).await?;
             println!("ok: {} files, database version {}, server {}", m.files.len(), m.migrations, m.server_version);
+            Ok(())
+        }
+        Some(Command::ImportLeafbot(a)) => {
+            let password = match &a.password_file {
+                Some(f) => std::fs::read_to_string(f)?.lines().next().unwrap_or_default().to_owned(),
+                None => std::env::var("OPENRUSTBOT_IMPORT_PASSWORD")
+                    .map_err(|_| anyhow::anyhow!("give the backup's password with --password-file or OPENRUSTBOT_IMPORT_PASSWORD"))?,
+            };
+            let app = server::open(server::Config {
+                data_dir: a.data_dir.clone(),
+                listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+                engine: server::EngineChoice::Claude(engine::claude::ClaudeConfig {
+                    bin: "claude".into(),
+                    model: None,
+                    config_dir: None,
+                    transcript: None,
+                }),
+                extra_hosts: vec![],
+                idle_close: std::time::Duration::from_secs(1),
+                access_key: None,
+            })
+            .await?;
+            let r = server::leafbot::import(&app, &a.backup, &password).await?;
+            println!(
+                "imported {} groups, {} bots, {} chats, {} messages and {} files of the bots' folders",
+                r.groups, r.bots, r.chats, r.messages, r.files
+            );
+            for (kind, n) in r.skipped_chats {
+                println!("left for later: {n} conversations of kind {kind}");
+            }
             Ok(())
         }
         Some(Command::Restore { archive, data_dir, password }) => {

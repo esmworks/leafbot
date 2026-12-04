@@ -25,6 +25,18 @@ The archive must be written outside the data folder; keep it somewhere else too.
 empty data folder and refuses a backup from a newer server. In Docker, write the backup to `/tmp` in the container,
 copy it out with `docker cp`, and restore it into a new volume with a one-off container.
 
+## Bringing bots over from Leaf Bot
+
+Make a backup in Leaf Bot's settings, stop the openrustbot server, then:
+
+```sh
+OPENRUSTBOT_IMPORT_PASSWORD=… openrustbot-server import-leafbot ~/Downloads/leafbot.ybk --data-dir data
+```
+
+This brings the owner's bots, groups, conversations with them and their messages, and the bots' folders. Memory,
+skills, routines and other people come later. The importer reads backups of one Leaf Bot version; for another
+version it says so. Running it again adds only what is new.
+
 ## Trademarks
 
 Rust and the Rust logo are trademarks of the Rust Foundation. This project is not affiliated with or endorsed by the
