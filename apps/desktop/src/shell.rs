@@ -829,7 +829,7 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
         .border_sides([0.0, 1.0, 0.0, 0.0], p.border_muted)
         .child(top)
         .child(
-            el().key("sidebar-scroll")
+            col().key("sidebar-scroll")
                 .w_full()
                 .grow(1.0)
                 .scroll(ScrollSpec { stick_bottom: false })
@@ -1749,7 +1749,7 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
         .radius(16.0)
         .fill(p.layer1)
         .border(1.0, p.border)
-        .child(el().key("chats-scroll").w_full().max_h(460.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
+        .child(col().key("chats-scroll").w_full().max_h(460.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
         .on_press(|_: &mut Host| {});
     let scrim = el().key("chats-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).on_press(|s: &mut Host| {
         s.chats_menu = false;
@@ -2061,7 +2061,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
             .border_sides([0.0, 0.0, 0.0, 1.0], p.border_muted)
             .child(el().key("panel-drag").w_full().h(12.0).window_drag())
             .child(
-                el().key("panel-scroll")
+                col().key("panel-scroll")
                     .w_full()
                     .grow(1.0)
                     .scroll(ScrollSpec { stick_bottom: false })
