@@ -277,16 +277,6 @@ async fn serve(args: Args) -> anyhow::Result<()> {
     let real = matches!(args.engine, EngineArg::Claude);
     let claude_bin = cli("claude", args.claude_bin, real);
     let pi_bin = cli("pi", args.pi_bin, real);
-    if !install.is_empty() {
-        tokio::spawn(async move {
-            let client = reqwest::Client::new();
-            for pinned in install {
-                if let Err(e) = runtimes::ensure(&client, &pinned, runtimes::Limits::default()).await {
-                    tracing::error!("{e:#}; the server tries again when it next starts");
-                }
-            }
-        });
-    }
     let engine = match args.engine {
         EngineArg::Script => server::EngineChoice::Script,
         EngineArg::Claude => server::EngineChoice::Claude(engine::claude::ClaudeConfig {
@@ -314,6 +304,20 @@ async fn serve(args: Args) -> anyhow::Result<()> {
         access_poll: std::time::Duration::from_secs(60),
     })
     .await?;
+    // After the server has made its data folder, and only once it starts.
+    if !install.is_empty() {
+        tokio::spawn(async move {
+            let client = match runtimes::client() {
+                Ok(c) => c,
+                Err(e) => return tracing::error!("{e:#}"),
+            };
+            for pinned in install {
+                if let Err(e) = runtimes::ensure(&client, &pinned, runtimes::Limits::default()).await {
+                    tracing::error!("{e:#}; the server tries again when it next starts");
+                }
+            }
+        });
+    }
     tracing::info!(file = %args.data_dir.join("access-key").display(), "access key");
     server::serve(app).await
 }

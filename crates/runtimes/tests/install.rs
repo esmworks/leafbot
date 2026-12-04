@@ -68,11 +68,28 @@ fn left_in(dir: &Path) -> Vec<String> {
 #[tokio::test]
 async fn a_checked_archive_installs_once_and_again_when_changed() {
     let data = tempfile::tempdir().unwrap();
-    let body = archive(&[("cli/bin/cli", CLI, 0o644), ("cli/docs/README.md", b"docs", 0o644)]);
+    // GNU tar starts with a pax global header, which names no file.
+    let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
+    let pax = b"51 comment=a global header that is not a file here\n";
+    let mut h = tar::Header::new_ustar();
+    h.set_entry_type(tar::EntryType::XGlobalHeader);
+    h.set_path("pax_global_header").unwrap();
+    h.set_size(pax.len() as u64);
+    h.set_cksum();
+    tar.append(&h, &pax[..]).unwrap();
+    for (path, body) in [("cli/bin/cli", CLI), ("cli/docs/README.md", b"docs".as_slice())] {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(body.len() as u64);
+        h.set_mode(0o644);
+        h.set_cksum();
+        tar.append_data(&mut h, path, body).unwrap();
+    }
+    let body = tar.into_inner().unwrap().finish().unwrap();
     let s = serve(body.clone()).await;
     let p = pinned(data.path(), &s.url, &body);
-    // What a stopped install left behind.
+    // What a stopped install left behind, and a folder without the marker a whole install has.
     std::fs::create_dir_all(data.path().join("runtimes/cli/.staging-0123")).unwrap();
+    std::fs::create_dir_all(data.path().join("runtimes/cli/1.0.0-test/cli")).unwrap();
 
     let client = reqwest::Client::new();
     let exe = runtimes::ensure(&client, &p, Limits::default()).await.unwrap();

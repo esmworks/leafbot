@@ -121,8 +121,10 @@ impl Pinned {
     }
 }
 
-/// The pinned `name` for this machine.
+/// The pinned `name` for this machine. The path is absolute: a CLI is started in a bot's folder, where a relative
+/// one would not be found.
 pub fn pinned(data_dir: &Path, name: &str) -> anyhow::Result<Pinned> {
+    let data_dir = std::path::absolute(data_dir)?;
     let runtime = LOCK.runtimes.get(name).with_context(|| format!("no CLI named {name} is pinned"))?;
     let Some(platform) = platform() else {
         bail!("no {name} build is pinned for this machine; give the path of one installed here");
@@ -162,7 +164,13 @@ pub async fn ensure(client: &reqwest::Client, pinned: &Pinned, limits: Limits) -
 fn intact(p: &Pinned) -> anyhow::Result<bool> {
     let marker = match std::fs::read(p.dir.join(MARKER)) {
         Ok(m) => m,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // An install is moved into place whole, with its marker; a folder without one is not ours to keep.
+            if p.dir.exists() {
+                std::fs::remove_dir_all(&p.dir)?;
+            }
+            return Ok(false);
+        }
         Err(e) => return Err(e.into()),
     };
     let marker: serde_json::Value = serde_json::from_slice(&marker).unwrap_or_default();
@@ -239,6 +247,13 @@ fn unpack(archive: &Path, tree: &Path, artifact: &Artifact, limit: u64) -> anyho
     let mut total = 0u64;
     for entry in tar.entries()? {
         let mut entry = entry?;
+        // Pax and GNU headers describe what follows, not a file; GNU tar writes a global one first.
+        if matches!(
+            entry.header().entry_type(),
+            tar::EntryType::XGlobalHeader | tar::EntryType::XHeader | tar::EntryType::GNULongName | tar::EntryType::GNULongLink
+        ) {
+            continue;
+        }
         let path = entry.path()?.into_owned();
         let parts: Vec<_> = path.components().collect();
         ensure!(
@@ -271,8 +286,6 @@ fn unpack(archive: &Path, tree: &Path, artifact: &Artifact, limit: u64) -> anyho
                 total = limit - left;
                 set_mode(&out, mode)?;
             }
-            // Pax and GNU headers describe the next entry; the tar reader applies them.
-            tar::EntryType::XGlobalHeader | tar::EntryType::XHeader | tar::EntryType::GNULongName => {}
             other => bail!("the archive holds {} as {other:?}, not a plain file", rel.display()),
         }
     }
@@ -323,9 +336,26 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// An HTTP client for downloads: one that stalls gives up rather than holding up the next CLI until a restart.
+pub fn client() -> anyhow::Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .read_timeout(std::time::Duration::from_secs(120))
+        .build()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_install_path_is_absolute() {
+        if platform().is_some() {
+            let p = pinned(Path::new("data"), "claude").unwrap();
+            assert!(p.executable().is_absolute(), "{}", p.executable().display());
+            assert!(p.executable().ends_with("data/runtimes/claude/2.1.336-".to_owned() + platform().unwrap() + "/package/claude"));
+        }
+    }
 
     #[test]
     fn the_lock_pins_https_archives_with_one_digest_each() {
