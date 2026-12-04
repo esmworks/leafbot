@@ -615,6 +615,14 @@ pub fn poll_math<S: TimelineHost>(s: &S) -> bool {
 /// Starts a text part that [`TimelineHost::host_part`] draws.
 pub const HOST_PART: char = '\u{2063}';
 
+/// A part's or prompt's text without the lines [`TimelineHost::host_part`] reads, as a copy of it should be.
+pub fn without_host_lines(text: &str) -> String {
+    if !text.contains(HOST_PART) {
+        return text.to_owned();
+    }
+    text.lines().filter(|l| !l.starts_with(HOST_PART)).collect::<Vec<_>>().join("\n")
+}
+
 pub const KNOB_GROUPS: &[rune_knobs::Group] = &[
     knobs::TIMELINE_GROUP,
     disclosure::GROUP,
