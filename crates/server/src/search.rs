@@ -19,19 +19,48 @@ pub fn fold(text: &str) -> String {
     out
 }
 
-/// Message ids whose text holds every word of `query`, best match first.
-pub async fn messages(read: &SqlitePool, query: &str, limit: i64) -> anyhow::Result<Vec<String>> {
+/// A message found by [`in_bot_chats`].
+pub struct Hit {
+    pub chat_title: String,
+    pub author_kind: String,
+    pub text: String,
+    pub created_at: i64,
+}
+
+/// The FTS5 query for every word of `query`, each quoted; none when it holds no word.
+fn match_terms(query: &str) -> Option<String> {
     let terms: Vec<String> = fold(query)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .map(|w| format!("\"{w}\""))
         .collect();
-    if terms.is_empty() {
-        return Ok(vec![]);
-    }
+    (!terms.is_empty()).then(|| terms.join(" "))
+}
+
+/// Messages of `person`'s chats with `bot` that hold every word of `query`, best match first.
+pub async fn in_bot_chats(read: &SqlitePool, query: &str, bot: &str, person: &str, limit: i64) -> anyhow::Result<Vec<Hit>> {
+    let Some(terms) = match_terms(query) else { return Ok(vec![]) };
+    let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
+        "SELECT c.title, m.author_kind, m.text, m.created_at
+         FROM messages_fts f JOIN messages m ON m.id = f.message JOIN chats c ON c.id = m.chat
+         WHERE messages_fts MATCH ? AND c.bot = ? AND c.owner = ?
+         ORDER BY f.rank LIMIT ?",
+    )
+    .bind(terms)
+    .bind(bot)
+    .bind(person)
+    .bind(limit)
+    .fetch_all(read)
+    .await?;
+    Ok(rows.into_iter().map(|(chat_title, author_kind, text, created_at)| Hit { chat_title, author_kind, text, created_at }).collect())
+}
+
+/// Message ids whose text holds every word of `query`, best match first.
+pub async fn messages(read: &SqlitePool, query: &str, limit: i64) -> anyhow::Result<Vec<String>> {
+    let Some(terms) = match_terms(query) else { return Ok(vec![]) };
     let rows: Vec<(String,)> =
         sqlx::query_as("SELECT message FROM messages_fts WHERE messages_fts MATCH ? ORDER BY rank LIMIT ?")
-            .bind(terms.join(" "))
+            .bind(terms)
             .bind(limit)
             .fetch_all(read)
             .await?;

@@ -4,8 +4,10 @@ pub mod api;
 pub mod backup;
 pub mod db;
 pub mod hub;
+pub mod mcp;
 pub mod runner;
 pub mod search;
+pub mod tools;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -40,6 +42,10 @@ pub struct App {
     pub owner: protocol::Person,
     /// Set when the server stops; open WebSockets close on it, so the graceful shutdown does not wait on them.
     pub stopping: tokio::sync::watch::Sender<bool>,
+    /// The keys of the agent processes for `/mcp`.
+    pub mcp_keys: mcp::Keys,
+    /// Where the agents reach `/mcp`: the bound port on the loopback address. Set once the server listens.
+    pub mcp_url: std::sync::OnceLock<String>,
 }
 
 /// Opens the data folder and the database, closes turns a previous run left open, and returns the app.
@@ -64,6 +70,8 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         access_key,
         owner,
         stopping: tokio::sync::watch::Sender::new(false),
+        mcp_keys: Default::default(),
+        mcp_url: Default::default(),
     }))
 }
 
@@ -80,6 +88,8 @@ pub async fn serve_on(
     listener: tokio::net::TcpListener,
     stop: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<()> {
+    let port = listener.local_addr()?.port();
+    let _ = app.mcp_url.set(format!("http://127.0.0.1:{port}{}", mcp::PATH));
     let router = api::router(app.clone());
     let flag = app.clone();
     let stop = async move {

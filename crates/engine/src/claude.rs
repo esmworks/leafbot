@@ -213,6 +213,18 @@ impl Claude {
         .map(String::from)
         .to_vec();
         args.push(settings.display().to_string());
+        // Our tools: the key sits in a 0600 file, so it never shows on the command line.
+        let servers = match &self.setup.mcp {
+            Some(m) => json!({ crate::MCP_SERVER_NAME: {
+                "type": "http",
+                "url": m.url,
+                "headers": { "Authorization": format!("Bearer {}", m.key) }
+            }}),
+            None => json!({}),
+        };
+        let mcp_config = self.setup.private_dir.join("mcp.json");
+        write_private(&mcp_config, &json!({ "mcpServers": servers }).to_string())?;
+        args.extend(["--mcp-config".into(), mcp_config.display().to_string()]);
         if let Some(model) = self.setup.model.as_ref().or(self.config.model.as_ref()) {
             args.extend(["--model".into(), model.clone()]);
         }
