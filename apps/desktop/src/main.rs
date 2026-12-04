@@ -95,6 +95,8 @@ struct Host {
     dark: bool,
     /// The look follows the computer's light or dark setting, over `dark`.
     follow_system: bool,
+    /// Files from another app are being dragged over the chat.
+    drop_over: bool,
     /// Files to go with the next message.
     files: Vec<Attachment>,
     /// The ⌘K chat finder: open or not, what is typed in it and the highlighted row.
@@ -193,6 +195,7 @@ impl Host {
                 Some(theme) => theme != "light",
                 None => settings::saved_theme() != Some("light".into()),
             },
+            drop_over: false,
             follow_system: arg("--theme").is_none() && settings::saved_theme().as_deref() == Some("system"),
             files: Vec::new(),
             finder_open: false,
@@ -1200,9 +1203,11 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         panels::Screen::Routine => routine::view(s, p),
         panels::Screen::Chat => {
             let chat = s.chat.clone().unwrap_or_default();
-            let body = s
-                .with_transcript(&chat, |t| session_view::timeline_area(s, p, &chat, Some(t), Vec::new(), None))
-                .unwrap_or_else(|| session_view::timeline_area(s, p, &chat, None, Vec::new(), None));
+            // A chat with nothing said yet shows whom it is with instead of an empty timeline.
+            let body = shell::empty_chat(s, p, &chat).unwrap_or_else(|| {
+                s.with_transcript(&chat, |t| session_view::timeline_area(s, p, &chat, Some(t), Vec::new(), None))
+                    .unwrap_or_else(|| session_view::timeline_area(s, p, &chat, None, Vec::new(), None))
+            });
             let column = col().key("chat").w_full().max_w(shell::CHAT_W).h_full().child(body).child(composer_dock(s, p));
             col()
                 .key("stage")
@@ -1212,10 +1217,13 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 .fill(p.bg_base)
                 .child(shell::header(s, p))
                 .child(col().key("chat-place").w_full().grow(1.0).min_h(0.0).items_center().child(column))
+                .children(s.drop_over.then(|| shell::drop_overlay(p)))
                 .on_drop_files(|s: &mut Host, paths: &[PathBuf], tx: &mut Tx| {
+                    s.drop_over = false;
                     s.attach(paths);
                     tx.instant();
                 })
+                .on_drop_hover(|s: &mut Host, over: bool, _: &mut Tx| s.drop_over = over)
         }
     };
     let window = row()

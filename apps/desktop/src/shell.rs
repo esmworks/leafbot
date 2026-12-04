@@ -1181,6 +1181,53 @@ fn rename_item(s: &Host, p: &Pal, chat: &Chat) -> El {
 // ---------------------------------------------------------------------------------------------------------------
 // The right column: the bot's panel
 
+/// A chat with nothing said in it yet: the bot's face, its name, and what it does or how to begin. `None` once the
+/// chat has a message, or while its transcript is still loading, so a full chat never flashes empty.
+pub fn empty_chat(s: &Host, p: &Pal, chat: &str) -> Option<El> {
+    let empty = session_view::TimelineHost::with_transcript(s, chat, |t| t.messages.is_empty())?;
+    if !empty {
+        return None;
+    }
+    let bot = s.store.bots().iter().find(|b| Some(b.id.as_str()) == s.open_bot_id())?;
+    let hint = bot
+        .description
+        .clone()
+        .filter(|d| !d.trim().is_empty())
+        .unwrap_or_else(|| "Bir mesaj yazarak başlayın.".into());
+    Some(
+        col()
+            .key("empty-chat")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .items_center()
+            .gap(12.0)
+            .pt(96.0)
+            .px(24.0)
+            .child(avatar(bot, 72.0))
+            .child(
+                col()
+                    .key("empty-words")
+                    .max_w(448.0)
+                    .items_center()
+                    .gap(4.0)
+                    .child(text(bot.name.clone()).font(style(20.0, 600.0)).color(p.text))
+                    .child(text(hint).font(style(14.0, 400.0)).color(p.muted).wrap().align(rune::Align::Center)),
+            ),
+    )
+}
+
+/// Laid over the chat while files from another app are dragged over it, to say they may be let go there.
+pub fn drop_overlay(p: &Pal) -> El {
+    el().key("drop-over")
+        .pin(Some(12.0), Some(12.0), Some(12.0), Some(12.0))
+        .radius(24.0)
+        .border(2.0, p.accent.alpha(0.5))
+        .fill(p.bg_base.alpha(0.85))
+        .center()
+        .child(text("Dosyaları buraya bırakın").font(style(16.0, 500.0)).color(p.text))
+}
+
 pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
     if !s.panel_open || s.screen != panels::Screen::Chat {
         return None;
