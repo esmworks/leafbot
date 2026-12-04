@@ -4,7 +4,7 @@
 //! stdio` and asks over stdout (`control_request` `can_use_tool`); the driver allows every request. A
 //! person's stop is a `control_request` `interrupt`; the CLI ends the turn and stays ready for the next.
 
-use crate::{ChatSetup, End, Event};
+use crate::{ChatSetup, End, Event, PASSED_ENV, write_private};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -26,10 +26,6 @@ pub struct ClaudeConfig {
     /// (`{"dir":"in"|"out","line":…}`), for recording fixtures.
     pub transcript: Option<PathBuf>,
 }
-
-/// The only variables the CLI gets from the server's environment. Everything else, the server's access
-/// key and secrets included, stays out.
-const PASSED_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM"];
 
 pub struct Claude {
     config: ClaudeConfig,
@@ -327,16 +323,6 @@ impl Recorder {
             let _ = std::io::Write::write_all(&mut *f.lock().unwrap(), format!("{entry}\n").as_bytes());
         }
     }
-}
-
-fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-    }
-    let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(path)?;
-    std::io::Write::write_all(&mut f, text.as_bytes())
 }
 
 /// What one line of CLI output asks of the driver.

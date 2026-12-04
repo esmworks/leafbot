@@ -164,8 +164,9 @@ async fn a_turn_cut_by_a_restart_comes_back_interrupted_and_can_continue() {
     // A double tap: the second request may arrive before the first turn opens; it must not ask twice.
     let path = format!("/api/chats/{chat}/continue");
     let (first, second) = tokio::join!(s.http("POST", &path, None, &[]), s.http("POST", &path, None, &[]));
-    assert_eq!(first.0, 204);
-    assert!([204, 409].contains(&second.0), "{second:?}");
+    // Either request may be handled first; one of them continues and the other finds the chat busy or idle.
+    assert!([first.0, second.0].contains(&204), "{first:?} {second:?}");
+    assert!([204, 409].contains(&first.0) && [204, 409].contains(&second.0), "{first:?} {second:?}");
     let (_, answer) = feed.until_bot_message().await;
     assert_eq!(answer.status, MessageStatus::Done);
     assert!(text_of(&answer).contains("Continue from where it stopped"));

@@ -28,6 +28,8 @@ impl Server {
             extra_hosts: vec![],
             idle_close: Duration::from_secs(60),
             access_key: Some(KEY.into()),
+            pi: engine::pi::PiConfig { bin: "/nonexistent/pi".into(), transcript: None },
+            secret_key: None,
         })
         .await
         .unwrap();

@@ -277,6 +277,32 @@ pub struct EditChat {
     pub title: Option<String>,
 }
 
+/// A model provider the person can give a key for, in `GET /api/providers`. The key itself is never sent back.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Provider {
+    /// What a bot's model starts with: `openrouter` in `openrouter/moonshotai/kimi-k2`.
+    pub id: String,
+    pub name: String,
+    /// Whether a key is set (for `custom`: whether the endpoint is set).
+    pub set: bool,
+    /// The endpoint of the person's own provider.
+    #[serde(default)]
+    pub base_url: Option<String>,
+}
+
+/// `PUT /api/providers/{provider}`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SetProvider {
+    /// The API key; required except for `custom`, where an endpoint may need none.
+    #[serde(default)]
+    pub key: Option<String>,
+    /// Required for `custom`, an `http` or `https` address of an OpenAI-compatible API (`…/v1`).
+    #[serde(default)]
+    pub base_url: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Chat {
@@ -343,6 +369,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<UpdateBot>();
     generator.subschema_for::<EditGroup>();
     generator.subschema_for::<EditChat>();
+    generator.subschema_for::<Provider>();
+    generator.subschema_for::<SetProvider>();
     let defs = generator.take_definitions(true);
     serde_json::json!({ "$schema": "https://json-schema.org/draft/2020-12/schema", "$defs": defs })
 }

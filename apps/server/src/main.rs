@@ -103,6 +103,13 @@ struct Args {
     /// Seconds an agent process may sit without a turn before it is closed.
     #[arg(long, default_value_t = 600)]
     idle_secs: u64,
+    /// The `pi` executable, for bots that use a model with an API key.
+    #[arg(long, env = "OPENRUSTBOT_PI_BIN", default_value = "pi")]
+    pi_bin: PathBuf,
+    /// The key provider keys are sealed with (32 bytes, base64). Without it, `<data-dir>/secret-key`, made on first
+    /// start.
+    #[arg(long, env = "OPENRUSTBOT_SECRET_KEY", hide_env_values = true)]
+    secret_key: Option<String>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -156,6 +163,8 @@ async fn main() -> anyhow::Result<()> {
                 extra_hosts: vec![],
                 idle_close: std::time::Duration::from_secs(1),
                 access_key: None,
+                pi: Default::default(),
+                secret_key: std::env::var("OPENRUSTBOT_SECRET_KEY").ok(),
             })
             .await?;
             let r = server::leafbot::import(&app, &a.backup, &password).await?;
@@ -199,6 +208,8 @@ async fn serve(args: Args) -> anyhow::Result<()> {
         extra_hosts: args.allow_hosts,
         idle_close: std::time::Duration::from_secs(args.idle_secs),
         access_key: None,
+        pi: engine::pi::PiConfig { bin: args.pi_bin, transcript: None },
+        secret_key: args.secret_key,
     })
     .await?;
     tracing::info!(file = %args.data_dir.join("access-key").display(), "access key");

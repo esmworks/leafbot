@@ -246,6 +246,60 @@ impl Hub {
         self.owners.read().unwrap().groups.get(id).cloned()
     }
 
+    /// The sealed key and the endpoint a person gave for a model provider.
+    pub async fn provider_key(&self, owner: &str, provider: &str) -> anyhow::Result<Option<(Vec<u8>, Option<String>)>> {
+        let row = sqlx::query("SELECT sealed, base_url FROM provider_keys WHERE owner = ? AND provider = ?")
+            .bind(owner)
+            .bind(provider)
+            .fetch_optional(&self.read)
+            .await?;
+        Ok(row.map(|r| (r.get(0), r.get(1))))
+    }
+
+    /// Every provider key a person gave: the sealed key and the endpoint, by provider.
+    pub async fn provider_keys(&self, owner: &str) -> anyhow::Result<HashMap<String, (Vec<u8>, Option<String>)>> {
+        let rows = sqlx::query("SELECT provider, sealed, base_url FROM provider_keys WHERE owner = ?").bind(owner).fetch_all(&self.read).await?;
+        Ok(rows.into_iter().map(|r| (r.get(0), (r.get(1), r.get(2)))).collect())
+    }
+
+    /// Sets or replaces a person's key for a provider; `sealed` is already sealed for this owner and provider.
+    pub async fn put_provider_key(&self, owner: &str, provider: &str, sealed: &[u8], base_url: Option<&str>) -> anyhow::Result<()> {
+        let mut inner = self.inner.lock().await;
+        sqlx::query(
+            "INSERT INTO provider_keys (owner, provider, sealed, base_url, updated_at) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (owner, provider) DO UPDATE SET sealed = excluded.sealed, base_url = excluded.base_url,
+             updated_at = excluded.updated_at",
+        )
+        .bind(owner)
+        .bind(provider)
+        .bind(sealed)
+        .bind(base_url)
+        .bind(now_ms())
+        .execute(&mut inner.conn)
+        .await?;
+        Ok(())
+    }
+
+    /// Forgets a person's key for a provider; false when there was none.
+    pub async fn delete_provider_key(&self, owner: &str, provider: &str) -> anyhow::Result<bool> {
+        let mut inner = self.inner.lock().await;
+        let done = sqlx::query("DELETE FROM provider_keys WHERE owner = ? AND provider = ?")
+            .bind(owner)
+            .bind(provider)
+            .execute(&mut inner.conn)
+            .await?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    /// The chats of a person's bots that run on `engine`.
+    pub async fn engine_chats(&self, owner: &str, engine: &str) -> anyhow::Result<Vec<String>> {
+        Ok(sqlx::query_scalar("SELECT c.id FROM chats c JOIN bots b ON b.id = c.bot WHERE b.owner = ? AND b.engine = ?")
+            .bind(owner)
+            .bind(engine)
+            .fetch_all(&self.read)
+            .await?)
+    }
+
     pub async fn chat(&self, id: &str) -> anyhow::Result<Option<ChatRow>> {
         let row = sqlx::query(&format!(
             "SELECT c.id, c.owner, c.session_id, c.session_started, {BOT_COLUMNS}
