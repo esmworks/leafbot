@@ -701,7 +701,7 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
                 row()
                     .key("toolbar")
                     .transition(s.composer_face_transition())
-                    // `editor.tsx:424-462`: 44 tall, 8 in, the pickers 2 apart.
+                    // `editor.tsx:424-462`, made 48 tall and 10 in so the round 32 send button keeps clear of the round corner.
                     .h(48.0)
                     .px(10.0)
                     .pb(4.0)
