@@ -5,7 +5,7 @@ Pieces of other people's work that are copied into this repository, with the not
 ## Lucide icons
 
 The outlines of the desktop app's icons in `apps/desktop/src/shell.rs` (search, settings, plus, panel-right, play,
-chevron-down, chevron-left, pencil, clock, square-pen, user-round, sliders-horizontal, cpu, brain, folder, users,
+chevron-down, chevrons-up-down, chevron-left, pencil, clock, square-pen, user-round, sliders-horizontal, cpu, brain, folder, users,
 link-2, info) are Lucide's; search, plus, chevron-down, chevron-left, clock and info are among those Lucide derives
 from Feather. Lucide's license, as it ships with lucide-react 1.72.0:
 

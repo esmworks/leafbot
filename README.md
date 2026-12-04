@@ -28,8 +28,10 @@ The window has three columns. On the left are the bots by group, each with its f
 written and a dot for unread words; pressing one opens its main chat. In the middle is the chat, under a header whose
 bot button lists the bot's other chats (its own, its routines' and those other bots opened) and starts a new one. On
 the right, hidden when the window is narrow, is the bot's panel: what it is for, its routines (run now, on or off),
-its notes and who it is shared with. "Düzenle" there opens the full panel: name, picture, model, instructions,
-sharing, notes and routines. The gear at the top of the list (or ⌘,) opens the settings over the whole window, with
+its notes and who it is shared with. Pressing its face, or the model in the header, opens the full panel: name,
+picture, model, instructions, sharing, notes and routines. The person at the foot of the list shows whether the server
+is reached and opens a menu with the profile and settings. The gear at the top of the list (or ⌘,) opens the settings
+over the whole window, with
 their sections on the left and a search over them: your profile, the look, Pi's model providers and their keys, your
 own notes, every routine, the groups and which bot is in which, the people on the server, a QR code that pairs a
 phone (only when the server runs with `--public-url`) with the signed-in devices, and the app's version. ⌘K finds a chat by its title or its bot's name. Files go with a message through the composer's
