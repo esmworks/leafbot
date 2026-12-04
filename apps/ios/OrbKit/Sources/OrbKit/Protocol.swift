@@ -658,3 +658,61 @@ public struct SetProvider: Codable, Sendable, Equatable {
         self.baseUrl = baseUrl
     }
 }
+
+/// A note a bot keeps. With `bot` it is about that bot's work; without, about the person, for all their bots.
+public struct Note: Codable, Sendable, Equatable {
+    public var id: String
+    public var bot: String?
+    public var text: String
+    /// Always given to the agent, within a byte budget; otherwise the agent finds it by searching.
+    public var essential: Bool
+    /// Who wrote it last: `person` or `bot`.
+    public var origin: String
+    /// Unix milliseconds.
+    public var updatedAt: Int64
+
+    public init(id: String, bot: String? = nil, text: String, essential: Bool, origin: String, updatedAt: Int64) {
+        self.id = id
+        self.bot = bot
+        self.text = text
+        self.essential = essential
+        self.origin = origin
+        self.updatedAt = updatedAt
+    }
+}
+
+/// `GET /api/notes` (the person's own) and `GET /api/bots/{bot}/notes`.
+public struct Notes: Codable, Sendable, Equatable {
+    public var notes: [Note]
+    /// Bytes the notes that are always given take, and how many they may take.
+    public var essentialBytes: UInt64
+    public var essentialBudget: UInt64
+
+    public init(notes: [Note], essentialBytes: UInt64, essentialBudget: UInt64) {
+        self.notes = notes
+        self.essentialBytes = essentialBytes
+        self.essentialBudget = essentialBudget
+    }
+}
+
+/// `POST /api/notes` (about the person) and `POST /api/bots/{bot}/notes`.
+public struct NewNote: Codable, Sendable, Equatable {
+    public var text: String
+    public var essential: Bool?
+
+    public init(text: String, essential: Bool? = nil) {
+        self.text = text
+        self.essential = essential
+    }
+}
+
+/// `PATCH /api/notes/{note}`.
+public struct EditNote: Codable, Sendable, Equatable {
+    public var text: String?
+    public var essential: Bool?
+
+    public init(text: String? = nil, essential: Bool? = nil) {
+        self.text = text
+        self.essential = essential
+    }
+}

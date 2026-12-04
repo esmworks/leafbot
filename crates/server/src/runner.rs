@@ -175,7 +175,7 @@ async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey
         session_id: chat.session_id.clone(),
         resume: chat.session_started,
         model: chat.bot.model.clone(),
-        instructions: chat.bot.instructions.clone(),
+        instructions: instructions(app, chat).await,
         mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone() }),
     };
     let driver = match (pi, claude) {
@@ -184,6 +184,22 @@ async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey
         (None, None) => unreachable!(),
     };
     (driver, key.map(|(_, k)| k))
+}
+
+/// The bot's own instructions, then the notes always given to it for this chat's person.
+async fn instructions(app: &App, chat: &ChatRow) -> Option<String> {
+    let own = chat.bot.instructions.clone().filter(|t| !t.trim().is_empty());
+    let notes = match crate::notes::context(&app.hub.read, &chat.owner, &chat.bot.id).await {
+        Ok(n) => n,
+        Err(e) => {
+            tracing::error!(chat = chat.id, "cannot read the notes: {e:#}");
+            None
+        }
+    };
+    match (own, notes) {
+        (Some(own), Some(notes)) => Some(format!("{own}\n\n{notes}")),
+        (own, notes) => own.or(notes),
+    }
 }
 
 /// The provider and key a Pi bot's model needs, or why the bot cannot run, in words for the person.

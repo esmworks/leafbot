@@ -32,6 +32,9 @@ pub fn router(app: AppState) -> Router {
         .route("/api/bots/{bot}/chats", post(create_chat))
         .route("/api/groups", post(create_group))
         .route("/api/groups/{group}", axum::routing::patch(update_group).delete(delete_group))
+        .route("/api/notes", get(person_notes).post(new_person_note))
+        .route("/api/bots/{bot}/notes", get(bot_notes).post(new_bot_note))
+        .route("/api/notes/{note}", axum::routing::patch(edit_note).delete(forget_note))
         .route("/api/providers", get(list_providers))
         .route("/api/providers/{provider}", axum::routing::put(set_provider).delete(delete_provider))
         .route(protocol::WS_PATH, get(ws))
@@ -56,6 +59,15 @@ impl From<anyhow::Error> for Failure {
     fn from(e: anyhow::Error) -> Self {
         tracing::error!("request failed: {e:#}");
         Failure(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::Internal, "Something went wrong on the server.".into())
+    }
+}
+
+impl From<crate::notes::Error> for Failure {
+    fn from(e: crate::notes::Error) -> Self {
+        match e {
+            crate::notes::Error::Refused(why) => bad(why),
+            crate::notes::Error::Other(e) => e.into(),
+        }
     }
 }
 
@@ -477,6 +489,85 @@ async fn reload_pi_chats(app: &App, me: &Person) -> Result<(), Failure> {
         }
     }
     Ok(())
+}
+
+/// The person's own notes, seen by all their bots.
+async fn person_notes(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::Notes>, Failure> {
+    Ok(Json(crate::notes::list(&app.hub.read, &me.id, crate::notes::Scope::Person).await?))
+}
+
+async fn bot_notes(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(bot): Path<String>,
+) -> Result<Json<protocol::Notes>, Failure> {
+    own_bot(&app, &me, &bot).await?;
+    Ok(Json(crate::notes::list(&app.hub.read, &me.id, crate::notes::Scope::Bot(&bot)).await?))
+}
+
+async fn new_person_note(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    b: Body<protocol::NewNote>,
+) -> Result<Json<protocol::Note>, Failure> {
+    let new = body(b)?;
+    add_note(&app, &me, crate::notes::Scope::Person, new).await
+}
+
+async fn new_bot_note(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(bot): Path<String>,
+    b: Body<protocol::NewNote>,
+) -> Result<Json<protocol::Note>, Failure> {
+    let new = body(b)?;
+    own_bot(&app, &me, &bot).await?;
+    add_note(&app, &me, crate::notes::Scope::Bot(&bot), new).await
+}
+
+async fn add_note(app: &App, me: &Person, scope: crate::notes::Scope<'_>, new: protocol::NewNote) -> Result<Json<protocol::Note>, Failure> {
+    let (mut note, created) = crate::notes::create(&app.hub, &me.id, scope, &new.text, new.essential, "person").await?;
+    // The same text was saved already, searchable: the person now wants it always given.
+    if !created && new.essential && !note.essential {
+        note = crate::notes::update(&app.hub, &note.id, None, Some(true), "person").await?;
+    }
+    if note.essential {
+        crate::notes::restart_agents(app, &me.id, note.bot.as_deref()).await?;
+    }
+    Ok(Json(note))
+}
+
+/// A note of the person's, or not found.
+async fn own_note(app: &App, me: &Person, id: &str) -> Result<protocol::Note, Failure> {
+    match crate::notes::get(&app.hub.read, id).await? {
+        Some((owner, note)) if owner == me.id => Ok(note),
+        _ => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such note.".into())),
+    }
+}
+
+async fn edit_note(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+    b: Body<protocol::EditNote>,
+) -> Result<Json<protocol::Note>, Failure> {
+    let edit = body(b)?;
+    let before = own_note(&app, &me, &id).await?;
+    let note = crate::notes::update(&app.hub, &id, edit.text.as_deref(), edit.essential, "person").await?;
+    if before.essential || note.essential {
+        crate::notes::restart_agents(&app, &me.id, note.bot.as_deref()).await?;
+    }
+    Ok(Json(note))
+}
+
+async fn forget_note(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    own_note(&app, &me, &id).await?;
+    if let Some(note) = crate::notes::delete(&app.hub, &id).await?
+        && note.essential
+    {
+        crate::notes::restart_agents(&app, &me.id, note.bot.as_deref()).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

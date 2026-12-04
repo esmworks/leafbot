@@ -6,6 +6,7 @@ pub mod db;
 pub mod hub;
 pub mod leafbot;
 pub mod mcp;
+pub mod notes;
 pub mod runner;
 pub mod search;
 pub mod secrets;

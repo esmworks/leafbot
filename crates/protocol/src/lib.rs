@@ -277,6 +277,49 @@ pub struct EditChat {
     pub title: Option<String>,
 }
 
+/// A note a bot keeps. With `bot` it is about that bot's work; without, about the person, for all their bots.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Note {
+    pub id: String,
+    #[serde(default)]
+    pub bot: Option<String>,
+    pub text: String,
+    /// Always given to the agent, within a byte budget; otherwise the agent finds it by searching.
+    pub essential: bool,
+    /// Who wrote it last: `person` or `bot`.
+    pub origin: String,
+    /// Unix milliseconds.
+    pub updated_at: i64,
+}
+
+/// `GET /api/notes` (the person's own) and `GET /api/bots/{bot}/notes`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Notes {
+    pub notes: Vec<Note>,
+    /// Bytes the notes that are always given take, and how many they may take.
+    pub essential_bytes: u64,
+    pub essential_budget: u64,
+}
+
+/// `POST /api/notes` (about the person) and `POST /api/bots/{bot}/notes`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+pub struct NewNote {
+    pub text: String,
+    #[serde(default)]
+    pub essential: bool,
+}
+
+/// `PATCH /api/notes/{note}`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+pub struct EditNote {
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub essential: Option<bool>,
+}
+
 /// A model provider the person can give a key for, in `GET /api/providers`. The key itself is never sent back.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -371,6 +414,10 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<EditChat>();
     generator.subschema_for::<Provider>();
     generator.subschema_for::<SetProvider>();
+    generator.subschema_for::<Note>();
+    generator.subschema_for::<Notes>();
+    generator.subschema_for::<NewNote>();
+    generator.subschema_for::<EditNote>();
     let defs = generator.take_definitions(true);
     serde_json::json!({ "$schema": "https://json-schema.org/draft/2020-12/schema", "$defs": defs })
 }
