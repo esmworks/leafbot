@@ -29,8 +29,13 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "4f4f904c15652a0467d18
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "4f4f904c15652a0467d18596cfed140c7d3291d3", features = ["markdown", "mermaid", "math"] }
 rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "4f4f904c15652a0467d18596cfed140c7d3291d3" }
 rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "4f4f904c15652a0467d18596cfed140c7d3291d3" }
+emojis = "0.9.1"
 
 # Our copy of session-view, so the reply card, the bubble and the composer can take this app's shapes.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString", "CFCGTypes"] }
+
 [patch."https://github.com/anomalyco/opencode-rune"]
 session-view = { path = "vendor/session-view" }
 

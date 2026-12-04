@@ -1,6 +1,8 @@
-//! The menu a message of nothing but `/` and letters opens over the message box: what the box does itself without
-//! asking the bot, then the bot's skills, which picking names in the message. A message that starts with a path
-//! (`/etc/hosts …`) is never taken for a command, since a space or a slash ends the menu.
+//! The menus over the message box. A message of nothing but `/` and letters lists what the box does itself without
+//! asking the bot, then the bot's skills, which picking names in the message; a message that starts with a path
+//! (`/etc/hosts …`) is never taken for a command, since a space or a slash ends the menu. `$` and a few letters at
+//! the caret lists the bot's skills, and `:` and two letters the emoji of that name; picking one puts it in place
+//! of what was typed.
 
 use crate::Host;
 use crate::shell::SPARKLES;
@@ -38,7 +40,124 @@ const COMMANDS: [(Command, &str, &str); 9] = [
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Choice {
     Command(Command),
-    Skill { name: String, description: String },
+    Skill {
+        name: String,
+        description: String,
+    },
+    /// A skill for the `$name` typed at the caret, which starts at `at`.
+    Tag {
+        at: usize,
+        name: String,
+        description: String,
+    },
+    /// An emoji for the `:name` typed at the caret, which starts at `at`.
+    Emoji {
+        at: usize,
+        emoji: &'static str,
+        name: &'static str,
+    },
+}
+
+/// The `$name` being typed just before the caret: where its `$` is and the letters after it.
+pub(crate) fn skill_query(text: &str, caret: usize) -> Option<(usize, String)> {
+    let before = text.get(..caret)?;
+    let at = before.rfind('$')?;
+    let word = &before[at + 1..];
+    let opens = before[..at].chars().next_back().is_none_or(|c| c.is_whitespace() || c == '(');
+    (opens && word.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')).then(|| (at, word.to_owned()))
+}
+
+/// Inside a `code` span: an odd number of backticks before `at`.
+fn in_code(text: &str, at: usize) -> bool {
+    text[..at].matches('`').count() % 2 == 1
+}
+
+/// The `:name` being typed just before the caret, two letters or more: where its colon is and the words of the name.
+pub(crate) fn emoji_query(text: &str, caret: usize) -> Option<(usize, String)> {
+    let before = text.get(..caret)?;
+    let at = before.rfind(':')?;
+    let word = &before[at + 1..];
+    let opens = before[..at].chars().next_back().is_none_or(|c| c.is_whitespace() || c == '(');
+    let named = word.chars().count() >= 2 && word.chars().all(|c| c.is_alphanumeric() || "_+-".contains(c));
+    (opens && named && !in_code(text, at)).then(|| (at, word.replace('_', " ")))
+}
+
+/// The newest emoji version the system's emoji font draws, so the menu offers no empty boxes: the newest version whose
+/// first emoji of one character has a glyph there. None where that cannot be told, and then nothing is left out.
+fn newest_drawn() -> Option<(u32, u32)> {
+    static NEWEST: std::sync::OnceLock<Option<(u32, u32)>> = std::sync::OnceLock::new();
+    *NEWEST.get_or_init(|| {
+        let mut firsts: Vec<((u32, u32), char)> = Vec::new();
+        for e in emojis::iter() {
+            let v = e.emoji_version();
+            let mut chars = e.as_str().chars().filter(|c| *c != '\u{fe0f}');
+            if let (Some(c), None) = (chars.next(), chars.next())
+                && !firsts.iter().any(|(at, _)| *at == (v.major(), v.minor()))
+            {
+                firsts.push(((v.major(), v.minor()), c));
+            }
+        }
+        firsts.sort();
+        let mut newest = None;
+        for (version, c) in firsts.into_iter().rev() {
+            match draws(c) {
+                None => return None,
+                Some(true) => {
+                    newest = Some(version);
+                    break;
+                }
+                Some(false) => {}
+            }
+        }
+        newest
+    })
+}
+
+/// Whether the system's emoji font has a glyph for `c`.
+#[cfg(target_os = "macos")]
+fn draws(c: char) -> Option<bool> {
+    use objc2_core_foundation::CFString;
+    use objc2_core_text::CTFont;
+    let mut units = [0u16; 2];
+    let units = c.encode_utf16(&mut units);
+    let mut glyphs = [0u16; 2];
+    let name = CFString::from_static_str("AppleColorEmoji");
+    // SAFETY: both buffers hold `units.len()` items, as the call reads and writes.
+    unsafe {
+        let font = CTFont::with_name(&name, 12.0, std::ptr::null());
+        Some(font.glyphs_for_characters(
+            std::ptr::NonNull::new_unchecked(units.as_mut_ptr()),
+            std::ptr::NonNull::new_unchecked(glyphs.as_mut_ptr()),
+            units.len() as isize,
+        ))
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn draws(_: char) -> Option<bool> {
+    None
+}
+
+/// The emoji whose name, or one of whose short codes, has each word of `q` starting one of its words; by name first.
+/// Those newer than the system draws are left out.
+pub(crate) fn emoji_matches(q: &str) -> Vec<&'static emojis::Emoji> {
+    let words: Vec<String> = q.to_lowercase().split_whitespace().map(str::to_owned).collect();
+    let fits = |text: &str| {
+        let parts: Vec<&str> = text.split(|c: char| c.is_whitespace() || ":,_".contains(c)).collect();
+        words.iter().all(|w| parts.iter().any(|p| p.starts_with(w.as_str())))
+    };
+    let (mut named, mut coded) = (Vec::new(), Vec::new());
+    let newest = newest_drawn();
+    let drawn = |e: &emojis::Emoji| newest.is_none_or(|n| (e.emoji_version().major(), e.emoji_version().minor()) <= n);
+    for e in emojis::iter().filter(|e| drawn(e)) {
+        if fits(&e.name().to_lowercase()) {
+            named.push(e);
+        } else if e.shortcodes().any(fits) {
+            coded.push(e);
+        }
+    }
+    named.extend(coded);
+    named
 }
 
 /// Lower case as Turkish writes it, so `I` meets `ı` and `İ` meets `i`.
@@ -80,7 +199,7 @@ impl Host {
         if self.slash_closed || self.screen != crate::panels::Screen::Chat {
             return Vec::new();
         }
-        let Some(q) = query(&self.edit.text) else { return Vec::new() };
+        let Some(q) = query(&self.edit.text) else { return self.tag_choices() };
         let bot = self.open_bot_id().map(str::to_owned);
         let busy = self.composer_busy();
         let has_messages = self.chat.as_deref().is_some_and(|c| !self.store.messages(c).is_empty());
@@ -105,8 +224,53 @@ impl Host {
         out
     }
 
+    /// The skills for a `$name` at the caret, or else the emoji for a `:name` there; none with text selected.
+    fn tag_choices(&self) -> Vec<Choice> {
+        let (text, caret) = (&self.edit.text, self.edit.focus);
+        if self.edit.anchor != caret {
+            return Vec::new();
+        }
+        if let Some((at, q)) = skill_query(text, caret) {
+            let q = lower(&q);
+            let skills = self.open_bot_id().and_then(|b| self.panel_skills_of(b)).unwrap_or(&[]);
+            let mut found: Vec<&protocol::Skill> =
+                skills.iter().filter(|k| lower(&k.name).contains(&q) || lower(&k.description).contains(&q)).collect();
+            found.sort_by(|a, b| (!a.name.starts_with(&q), &a.name).cmp(&(!b.name.starts_with(&q), &b.name)));
+            return found
+                .into_iter()
+                .take(8)
+                .map(|k| Choice::Tag { at, name: k.name.clone(), description: k.description.clone() })
+                .collect();
+        }
+        let Some((at, q)) = emoji_query(text, caret) else { return Vec::new() };
+        emoji_matches(&q).into_iter().take(8).map(|e| Choice::Emoji { at, emoji: e.as_str(), name: e.name() }).collect()
+    }
+
+    /// Puts `with` in place of what was typed from `at` to the caret, as typing would, so undo takes it back.
+    fn put_at_caret(&mut self, at: usize, with: &str, tx: &mut Tx) {
+        let caret = self.edit.focus;
+        self.edit.set_selection(at, caret);
+        self.edit.insert(with);
+        self.edit.focused = true;
+        tx.focus("prompt", false);
+        tx.instant();
+    }
+
     fn run_choice(&mut self, choice: Choice, tx: &mut Tx) {
         self.slash_pick = 0;
+        match choice {
+            Choice::Tag { at, name, .. } => {
+                // A space after the name, unless one follows already, and the caret past it.
+                let spaced = self.edit.text[self.edit.focus..].starts_with(' ');
+                self.put_at_caret(at, &format!("${name}{}", if spaced { "" } else { " " }), tx);
+                if spaced {
+                    self.edit.set_caret(self.edit.focus + 1);
+                }
+                return;
+            }
+            Choice::Emoji { at, emoji, .. } => return self.put_at_caret(at, emoji, tx),
+            _ => {}
+        }
         if let Choice::Skill { name, .. } = choice {
             // Named in the message as `$` does, for the bot to use on what follows.
             self.edit = TextEdit::new(format!("${name} "));
@@ -295,13 +459,30 @@ pub(crate) fn menu(s: &Host, p: &Pal) -> Option<El> {
                     text(line).font(TextStyle::new(14.0, 400.0)).color(p.text).truncate().shrink().min_w(0.0),
                 )
             }
+            Choice::Tag { name, description, .. } => (
+                format!("tag-{name}"),
+                icon(&SPARKLES, 16.0).color(p.muted),
+                col()
+                    .shrink()
+                    .min_w(0.0)
+                    .child(text(format!("${name}")).font(TextStyle::new(14.0, 500.0)).color(p.text).truncate())
+                    .children((!description.is_empty()).then(|| {
+                        text(description.clone()).font(TextStyle::new(12.0, 400.0)).color(p.muted).truncate()
+                    })),
+            ),
+            Choice::Emoji { emoji, name, .. } => (
+                format!("emoji-{i}"),
+                text(*emoji).font(TextStyle::new(18.0, 400.0)).w(24.0),
+                text(*name).font(TextStyle::new(14.0, 400.0)).color(p.text).truncate().shrink().min_w(0.0),
+            ),
         };
         list = list.child(
             row()
                 .key(key)
                 .role("option")
                 .w_full()
-                .h(32.0)
+                .min_h(32.0)
+                .py(6.0)
                 .px(10.0)
                 .gap(8.0)
                 .radius(12.0)
@@ -370,5 +551,26 @@ mod tests {
     fn file_names_drop_what_file_systems_refuse() {
         assert_eq!(file_name("a/b: c?", "2026-12-04"), "a b c 2026-12-04.md");
         assert_eq!(file_name("  ", "2026-12-04"), "Sohbet 2026-12-04.md");
+    }
+
+    #[test]
+    fn a_dollar_or_a_colon_at_the_caret_names_what_to_put_there() {
+        assert_eq!(skill_query("bak $rap", 8), Some((4, "rap".into())));
+        assert_eq!(skill_query("$", 1), Some((0, String::new())));
+        assert_eq!(skill_query("fiyat 5$", 8), None, "a dollar after a word is money");
+        assert_eq!(skill_query("$a b", 4), None);
+        assert_eq!(emoji_query("tamam :thu", 10), Some((6, "thu".into())));
+        assert_eq!(emoji_query("saat 10:30", 10), None, "a colon after a word is a time");
+        assert_eq!(emoji_query(":t", 2), None, "one letter is too few");
+        assert_eq!(emoji_query("`a :ok", 6), None, "inside code");
+        assert_eq!(emoji_query("(:red_hea", 9), Some((1, "red hea".into())));
+    }
+
+    #[test]
+    fn emoji_are_found_by_name_before_short_code() {
+        let found = emoji_matches("thumbs up");
+        assert_eq!(found.first().map(|e| e.as_str()), Some("👍"));
+        assert!(emoji_matches("heart").iter().any(|e| e.as_str() == "❤️"));
+        assert!(emoji_matches("zzqx").is_empty());
     }
 }
