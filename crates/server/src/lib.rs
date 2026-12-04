@@ -1,6 +1,7 @@
 //! The openrustbot server: HTTP API, live events over WebSocket, SQLite storage and one turn runner per chat.
 
 pub mod api;
+pub mod backup;
 pub mod db;
 pub mod hub;
 pub mod runner;
