@@ -203,6 +203,8 @@ async fn memory_forget(app: &App, caller: &Caller, args: &Value) -> anyhow::Resu
 pub const MAX_DEPTH: u32 = 3;
 /// Messages to other bots one turn may send.
 pub const SENDS_PER_TURN: u32 = 10;
+/// Messages to other bots that everything following from one person's message may send, answers' turns included.
+pub const SENDS_IN_ALL: u32 = 25;
 /// How long `bot_ask` waits for the answer.
 pub const ASK_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
 /// The longest message to another bot, in characters.
@@ -256,9 +258,13 @@ async fn hand_over<'a>(
     if depth > MAX_DEPTH {
         bail!("Bots have written to bots {MAX_DEPTH} times in a row for this; answer with what you have instead.");
     }
-    if !app.runners.count_sent(&caller.chat, SENDS_PER_TURN) {
-        bail!("This turn has written to other bots {SENDS_PER_TURN} times already.");
-    }
+    let budget = match app.runners.count_sent(&caller.chat, SENDS_PER_TURN) {
+        Ok(budget) => budget,
+        Err(crate::runner::Refused::Turn) => bail!("This turn has written to other bots {SENDS_PER_TURN} times already."),
+        Err(crate::runner::Refused::Total) => {
+            bail!("Bots have written to bots {SENDS_IN_ALL} times for this already; answer with what you have.")
+        }
+    };
     let (_, me) = app.hub.bot(&caller.bot).await?.context("this bot is gone")?;
     let chat = app.hub.exchange_chat(&caller.person, &to, &me).await?;
     let waiting = match reply {
@@ -275,7 +281,7 @@ async fn hand_over<'a>(
         me.name,
         if expects { "; your answer goes back to it." } else { ", and it expects no answer." }
     );
-    let from = crate::runner::FromBot { bot: me, chat: caller.chat.clone(), depth, reply };
+    let from = crate::runner::FromBot { bot: me, chat: caller.chat.clone(), depth, budget, reply };
     app.runners.send(&chat, crate::runner::Command::FromBot { prompt, from: Box::new(from) }).await;
     Ok((to, waiting))
 }

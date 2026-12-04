@@ -55,6 +55,10 @@ pub struct McpEndpoint {
 /// The MCP server's name as the agents see it; tool names become `mcp__openrustbot__<tool>`.
 pub const MCP_SERVER_NAME: &str = "openrustbot";
 
+/// How long an agent waits for one of the server's tools. Both CLIs stop at a minute by default, and a bot asking
+/// another bot waits for its answer up to ten minutes.
+pub const MCP_TOOL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(11 * 60);
+
 /// The only variables an agent CLI gets from the server's environment. Everything else, the server's access
 /// key and secrets included, stays out.
 pub(crate) const PASSED_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM"];

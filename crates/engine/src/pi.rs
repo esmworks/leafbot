@@ -105,6 +105,8 @@ export default function (pi) {
           url: cfg.mcp.url,
           headers: { Authorization: `Bearer ${cfg.mcp.key}` },
           exposure: "direct",
+          // Seconds; a bot asking another bot waits for the answer.
+          timeout: cfg.mcp.timeout,
         });
       }
       const p = cfg.provider;
@@ -366,7 +368,7 @@ impl Pi {
         let custom = self.provider.id == "custom";
         let api_key = if custom && self.provider.api_key.is_empty() { "none".to_owned() } else { self.provider.api_key.clone() };
         let config = json!({
-            "mcp": self.setup.mcp.as_ref().map(|m| json!({ "name": crate::MCP_SERVER_NAME, "url": m.url, "key": m.key })),
+            "mcp": self.setup.mcp.as_ref().map(|m| json!({ "name": crate::MCP_SERVER_NAME, "url": m.url, "key": m.key, "timeout": crate::MCP_TOOL_TIMEOUT.as_secs() })),
             "provider": {
                 "id": if custom { CUSTOM_ID } else { self.provider.id.as_str() },
                 "custom": custom,

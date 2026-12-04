@@ -1,7 +1,8 @@
 //! A driver that answers without any agent: it writes back the person's text a few characters at a time.
 //! The server and both clients are tested with it, so no real turn is spent on them.
 //!
-//! Text with the word `tool` adds one tool call; `fail` ends the turn failed; `slow` writes slowly.
+//! Text with the word `tool` adds one tool call; `fail` ends the turn failed; `slow` writes slowly, `slowest` takes
+//! minutes.
 
 use crate::{End, Event};
 use std::collections::VecDeque;
@@ -22,7 +23,13 @@ impl Script {
     pub async fn start_turn(&mut self, text: &str) -> anyhow::Result<()> {
         anyhow::ensure!(!self.running, "a turn is already running");
         self.running = true;
-        self.step = if text.contains("slow") { Duration::from_millis(250) } else { Duration::from_millis(30) };
+        self.step = if text.contains("slowest") {
+            Duration::from_secs(3)
+        } else if text.contains("slow") {
+            Duration::from_millis(250)
+        } else {
+            Duration::from_millis(30)
+        };
         let answer = format!("You wrote: {text}");
         let chars: Vec<char> = answer.chars().collect();
         let (first, rest) = chars.split_at(chars.len() / 2);
