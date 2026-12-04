@@ -198,6 +198,17 @@ lucide!(
     r#"<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>"#
 );
 
+lucide!(
+    SPARKLES,
+    "lb-sparkles",
+    r#"<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/>"#
+);
+lucide!(
+    MAP_PIN,
+    "lb-map-pin",
+    r#"<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>"#
+);
+
 /// An object face: its outline in a 0 0 100 100 box, and its eyes' middle, spacing and size.
 struct Face {
     id: &'static str,
@@ -1133,18 +1144,12 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
         return None;
     }
     let bot = s.store.bots().iter().find(|b| Some(b.id.as_str()) == s.open_bot_id())?;
-    // What the bot says it does; without that, the start of its instructions.
-    let about = bot
-        .description
-        .clone()
-        .filter(|d| !d.trim().is_empty())
-        .or_else(|| bot.instructions.clone())
-        .filter(|i| !i.trim().is_empty())
-        .map(|i| {
-            let words: Vec<&str> = i.split_whitespace().collect();
-            let short = words.iter().take(40).copied().collect::<Vec<_>>().join(" ");
-            if words.len() > 40 { format!("{short}…") } else { short }
-        });
+    // What the bot says it does, if it says.
+    let about = bot.description.clone().filter(|d| !d.trim().is_empty()).map(|i| {
+        let words: Vec<&str> = i.split_whitespace().collect();
+        let short = words.iter().take(40).copied().collect::<Vec<_>>().join(" ");
+        if words.len() > 40 { format!("{short}…") } else { short }
+    });
     let edit_id = bot.id.clone();
     // The face itself opens the bot's settings; a pencil on it says so while the pointer is over it.
     let face = el()
@@ -1189,7 +1194,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
             .key("routines-head")
             .w_full()
             .center_y()
-            .child(text("Yaklaşanlar").font(style(15.0, 600.0)).color(p.text))
+            .child(text("Yaklaşanlar").font(style(14.0, 600.0)).color(p.text))
             .child(spacer())
             .child(
                 row()
@@ -1208,7 +1213,14 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
             ),
     );
     if routines.is_empty() {
-        sections = sections.child(text("Rutini yok.").font(style(14.0, 400.0)).color(p.muted));
+        sections = sections.child(
+            col().key("routines-none").w_full().px(16.0).py(12.0).radius(16.0).fill(soft(p)).child(
+                text("Zamanlanmış iş yok. Rutin ekleyince bot o saatte kendi başına çalışır.")
+                    .font(style(14.0, 400.0))
+                    .color(p.muted)
+                    .wrap(),
+            ),
+        );
     }
     for r in routines {
         let (run, toggle, open, bot_id) = (r.id.clone(), r.id.clone(), r.id.clone(), r.bot.clone());
@@ -1252,9 +1264,10 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
                 ),
         );
     }
+    sections = sections.children(crate::skills::section(s, p, bot)).children(crate::skills::facts(s, p, bot));
     // Notes the bot keeps about its work here.
     sections =
-        sections.child(el().key("notes-gap").h(8.0)).child(text("Hafıza").font(style(15.0, 600.0)).color(p.text));
+        sections.child(el().key("notes-gap").h(8.0)).child(text("Hafıza").font(style(14.0, 600.0)).color(p.text));
     match s.panel_notes.as_ref().filter(|(b, _)| *b == bot.id).map(|(_, n)| n) {
         None => sections = sections.child(text("Okunuyor…").font(style(14.0, 400.0)).color(p.muted)),
         Some(n) if n.notes.is_empty() => {
@@ -1290,7 +1303,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
     if !bot.shares.is_empty() {
         sections = sections
             .child(el().key("shares-gap").h(8.0))
-            .child(text("Paylaşım").font(style(15.0, 600.0)).color(p.text));
+            .child(text("Paylaşım").font(style(14.0, 600.0)).color(p.text));
         for share in &bot.shares {
             let who = share.person.as_deref().map_or("Herkes".to_owned(), |id| {
                 s.people.iter().find(|x| x.id == id).map_or("Biri".into(), |x| x.name.clone())

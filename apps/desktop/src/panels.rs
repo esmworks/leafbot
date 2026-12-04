@@ -119,6 +119,7 @@ pub enum Loaded {
     Runs(String, Vec<protocol::RoutineRun>),
     RoutineSaved(protocol::Routine),
     RoutineGone(String),
+    Skills(String, Vec<protocol::Skill>),
 }
 
 fn edit(text: &str) -> TextEdit {
@@ -195,6 +196,7 @@ impl Host {
             Loaded::Runs(routine, runs) => self.runs_loaded(routine, runs),
             Loaded::RoutineSaved(r) => self.routine_saved(r),
             Loaded::RoutineGone(id) => self.routine_gone(id),
+            Loaded::Skills(bot, list) => self.skills_loaded(bot, list),
         }
     }
 

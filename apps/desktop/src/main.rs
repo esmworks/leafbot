@@ -26,6 +26,7 @@ mod settings;
 mod palette;
 mod routine;
 mod shell;
+mod skills;
 mod ui;
 
 use std::cell::RefCell;
@@ -139,6 +140,12 @@ struct Host {
     routine_page: routine::RoutinePage,
     /// ⌘/: the list of keys.
     shortcuts_open: bool,
+    /// The open bot's skills, for its panel.
+    panel_skills: Option<(String, Vec<protocol::Skill>)>,
+    skills_open: bool,
+    skill_form: Option<skills::SkillForm>,
+    /// The panel's "Yer" list, while open.
+    place_open: bool,
 }
 
 impl Host {
@@ -212,6 +219,10 @@ impl Host {
             only_unread: false,
             routine_page: Default::default(),
             shortcuts_open: false,
+            panel_skills: None,
+            skills_open: false,
+            skill_form: None,
+            place_open: false,
         }
     }
 
@@ -509,8 +520,15 @@ impl Host {
         let open = self.open_bot_id().map(str::to_owned);
         if open != self.notes_asked {
             self.panel_notes = None;
+            self.panel_skills = None;
+            // The box belongs to the bot that was open; the first bot shown after start keeps one opened for it.
+            if self.notes_asked.is_some() {
+                self.skills_open = false;
+                self.skill_form = None;
+            }
             if let Some(bot) = &open {
                 self.load_notes(Some(bot.clone()));
+                self.load_skills(bot.clone());
             }
             self.notes_asked = open;
         }
