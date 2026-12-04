@@ -18,7 +18,14 @@ targets:
       base:
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
+        # The `openrustbot://pair` links; the generated keys below are added to it.
+        INFOPLIST_FILE: Info.plist
+        INFOPLIST_KEY_NSCameraUsageDescription: "The camera reads the QR code that connects this phone to your server."
+        # A server on the local network is often plain http.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Your openrustbot server may be on this network."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: openrustbot
         PRODUCT_BUNDLE_IDENTIFIER: com.openrustbot.phone
-        CODE_SIGNING_ALLOWED: NO
+        # The simulator build is signed to run locally: an unsigned app has no Keychain, where the pairing key is
+        # kept (-34018). A device build keeps the team's own signing.
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
