@@ -190,7 +190,7 @@ fn nav(s: &Host, p: &Pal, leading: f32) -> El {
         .border_sides([0.0, 1.0, 0.0, 0.0], p.border_muted)
         .child(top)
         .child(
-            el().key("settings-nav-scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(list),
+            col().key("settings-nav-scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(list),
         )
 }
 
@@ -241,7 +241,7 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
         .h_full()
         .child(el().key("settings-main-drag").w_full().h(drag_h(leading)).window_drag())
         .child(
-            el().key("settings-scroll")
+            col().key("settings-scroll")
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)

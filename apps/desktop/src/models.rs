@@ -368,7 +368,7 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
                 .w_full()
                 .h(280.0)
                 .child(
-                    el().key("model-rail-scroll")
+                    col().key("model-rail-scroll")
                         .w(170.0)
                         .h_full()
                         .border_sides([0.0, 1.0, 0.0, 0.0], p.border)
@@ -382,7 +382,7 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
                         .w(0.0)
                         .h_full()
                         .child(search)
-                        .child(el().key("model-list-scroll").w_full().grow(1.0).h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(models)),
+                        .child(col().key("model-list-scroll").w_full().grow(1.0).h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(models)),
                 ),
         )
         .children(effort)

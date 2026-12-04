@@ -266,7 +266,7 @@ fn column(s: &Host, p: &Pal, status: TaskStatus, name: &str) -> El {
         .radius(14.0)
         .fill(if target { p.row_active } else { shell::soft(p) })
         .child(head)
-        .child(el().key("column-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(list));
+        .child(col().key("column-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(list));
     boxed
         .accepts_payload(|_: &Host, d: &DragPayload| d.downcast_ref::<DraggedTask>().is_some())
         .on_payload_hover(move |s: &mut Host, h: &rune::PayloadHover, _: &mut Tx| {
@@ -507,7 +507,7 @@ fn side(s: &Host, p: &Pal) -> El {
                 );
         }
     }
-    el().key("task-side")
+    col().key("task-side")
         .w(360.0)
         .h_full()
         .border_sides([1.0, 0.0, 0.0, 0.0], p.border_muted)
