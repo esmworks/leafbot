@@ -206,7 +206,14 @@ pub fn error<S: TimelineHost>(s: &S, p: &Pal, a: &Assistant) -> El {
     }
     let message = unwrap_error(a.failure.as_ref().map_or(a.error.as_deref().unwrap_or(""), |f| f.message.as_str()));
     // A card of its own, tinted with the danger colour and as round as a reply, so a failed turn is not missed.
-    let words = titled(p, &message).font(crate::timeline::parts::CHAT_FONT);
+    let actions = s.error_actions(p, a);
+    let words = col()
+        .key("error-body")
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(12.0)
+        .child(titled(p, &message).font(crate::timeline::parts::CHAT_FONT))
+        .children((!actions.is_empty()).then(|| row().key("error-actions").gap(8.0).children(actions)));
     row()
         .key("error")
         .w_full()
@@ -299,6 +306,13 @@ pub fn notice_with<S: TimelineHost>(
             .child(crate::activity::event_row::mark(p, m, words)).children(kids)
     };
     use crate::activity::event_row::Mark;
+    // A line the host draws itself (a day between messages, the first new one) stands in the notice's place.
+    if let NoticeKind::Text(t) = &n.kind
+        && t.starts_with(crate::HOST_PART)
+        && let Some(own) = s.host_part(p, t)
+    {
+        return own;
+    }
     if matches!(n.kind, NoticeKind::Agent { .. } | NoticeKind::Model { .. }) {
         return switched_divider(s, p, n, alongside, from, run);
     }

@@ -43,7 +43,7 @@ impl Host {
         }
     }
 
-    fn panel_skills_of(&self, bot: &str) -> Option<&[Skill]> {
+    pub(crate) fn panel_skills_of(&self, bot: &str) -> Option<&[Skill]> {
         self.panel_skills.as_ref().filter(|(b, _)| b == bot).map(|(_, l)| l.as_slice())
     }
 

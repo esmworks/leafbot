@@ -22,15 +22,16 @@
 
 mod botpage;
 mod cards;
+mod find;
 mod panels;
 mod settings;
 mod palette;
 mod routine;
 mod shell;
 mod skills;
+mod slash;
 mod ui;
 
-use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::path::PathBuf;
@@ -87,7 +88,14 @@ struct Host {
     connected: bool,
     /// Problems to show under the chat (a failed command, a lost connection).
     notes: Vec<String>,
-    talk: RefCell<Transcript>,
+    talk: Transcript,
+    /// The chat as Find reads it: without the lines drawn as cards, whose ids and sizes no one sees.
+    findable: Transcript,
+    /// The first bot message that came after the person last read the chat open on screen, as it was when they
+    /// opened it: the line over it stays while they read on, and replies written meanwhile come under it.
+    first_new: Option<(String, String)>,
+    /// Find in the open chat (⌘F).
+    find: opencode_feature_find::Find,
     /// Bumped whenever the transcript is rebuilt, so footers redraw.
     version: u64,
     edit: TextEdit,
@@ -98,6 +106,8 @@ struct Host {
     follow_system: bool,
     /// Files from another app are being dragged over the chat.
     drop_over: bool,
+    /// Options picked on a waiting card that takes more than one press, by card, until it is sent.
+    card_picks: std::collections::HashMap<String, Vec<protocol::CardValue>>,
     /// Files to go with the next message.
     files: Vec<Attachment>,
     /// The ⌘K chat finder: open or not, what is typed in it and the highlighted row.
@@ -145,6 +155,9 @@ struct Host {
     routine_page: routine::RoutinePage,
     /// ⌘/: the list of keys.
     shortcuts_open: bool,
+    /// The `/` menu's highlighted line, and whether Escape closed it until the text changes.
+    slash_pick: usize,
+    slash_closed: bool,
     /// The open bot's skills, for its panel.
     panel_skills: Option<(String, Vec<protocol::Skill>)>,
     skills_open: bool,
@@ -187,7 +200,10 @@ impl Host {
             me: None,
             connected: false,
             notes,
-            talk: RefCell::new(Transcript { session: String::new(), messages: Vec::new() }),
+            talk: Transcript { session: String::new(), messages: Vec::new() },
+            findable: Transcript { session: String::new(), messages: Vec::new() },
+            first_new: None,
+            find: Default::default(),
             version: 0,
             edit: TextEdit::new(""),
             dock: Dock::default(),
@@ -197,6 +213,7 @@ impl Host {
                 None => settings::saved_theme() != Some("light".into()),
             },
             drop_over: false,
+            card_picks: Default::default(),
             follow_system: arg("--theme").is_none() && settings::saved_theme().as_deref() == Some("system"),
             files: Vec::new(),
             finder_open: false,
@@ -226,6 +243,8 @@ impl Host {
             only_unread: false,
             routine_page: Default::default(),
             shortcuts_open: false,
+            slash_pick: 0,
+            slash_closed: false,
             panel_skills: None,
             skills_open: false,
             skill_form: None,
@@ -318,10 +337,19 @@ impl Host {
             self.edit = TextEdit::new("");
             self.edit.focused = focused;
             self.files.clear();
+            self.first_new = self.first_unread(chat).map(|m| (chat.to_owned(), m));
         }
         self.mark_seen();
         self.ask_panel_notes();
         self.rebuild();
+    }
+
+    /// The first bot message after what the person read in `chat`, by the rule the list's unread dot follows; none
+    /// when the chat starts with it, as then the whole chat is new.
+    fn first_unread(&self, chat: &str) -> Option<String> {
+        let since = self.seen.get(chat).copied().unwrap_or(self.started_ms).max(self.started_ms);
+        let messages = self.store.messages(chat);
+        messages.iter().skip(1).find(|m| matches!(m.author, Author::Bot { .. }) && m.created_at > since).map(|m| m.id.clone())
     }
 
     /// Opens a new chat with `bot` and shows it once the server made it.
@@ -558,27 +586,53 @@ impl Host {
         self.chat.as_deref().is_some_and(|c| self.store.live(c).is_some())
     }
 
-    /// The id the timeline gives the footer of the chat's last reply: that of the first bot message since the
-    /// last person's, or the running turn's when it has written none yet.
-    fn last_reply(&self) -> Option<String> {
+    /// What carrying on the chat's last turn is called, when `turn` is that turn, it ended without finishing and
+    /// nothing runs now: Continue after an interruption or a stop, Retry after a failure.
+    fn carry_on(&self, turn: &str) -> Option<&'static str> {
         let chat = self.chat.as_deref()?;
-        let messages = self.store.messages(chat);
-        let from = messages.iter().rposition(|m| !matches!(m.author, Author::Bot { .. })).map_or(0, |i| i + 1);
-        match messages.get(from) {
-            Some(first) => Some(first.turn.clone().unwrap_or_else(|| first.id.clone())),
-            None => self.store.live(chat).map(|l| l.turn.clone()),
+        if self.store.live(chat).is_some() {
+            return None;
         }
-    }
-
-    /// Whether the chat's last word is a bot message that ended interrupted, with nothing running now.
-    fn resumable(&self) -> bool {
-        let Some(chat) = self.chat.as_deref() else { return false };
-        self.store.live(chat).is_none() && self.store.messages(chat).last().is_some_and(|m| m.status == MessageStatus::Interrupted)
+        let last = self.store.messages(chat).last().filter(|m| matches!(m.author, Author::Bot { .. }))?;
+        if last.turn.as_deref().unwrap_or(&last.id) != turn {
+            return None;
+        }
+        match last.status {
+            MessageStatus::Interrupted | MessageStatus::Stopped => Some("Devam ettir"),
+            MessageStatus::Failed => Some("Yeniden dene"),
+            _ => None,
+        }
     }
 
     fn answer_card(&self, card: String, values: Vec<protocol::CardValue>) {
         let api = self.api.clone();
         self.spawn(async move { api.answer_card(&card, values).await.err().map(|e| Incoming::Failed(format!("{e:#}"))) });
+    }
+
+    /// Fetches a file sent in the chat and opens it with the app the computer opens such files with, or saves it
+    /// to Downloads and shows it in the Finder.
+    fn fetch_file(&self, id: String, name: String, save: bool) {
+        let api = self.api.clone();
+        self.spawn(async move {
+            let run = async {
+                let at = cards::file_place(&id, &name, save).ok_or_else(|| anyhow::anyhow!("{name} için bir yer bulunamadı"))?;
+                // Opened once already: the copy fetched then is the same file.
+                if save || !at.exists() {
+                    let bytes = api.download(&id).await?;
+                    if let Some(dir) = at.parent() {
+                        tokio::fs::create_dir_all(dir).await?;
+                    }
+                    tokio::fs::write(&at, bytes).await?;
+                }
+                let mut open = std::process::Command::new("open");
+                if save {
+                    open.arg("-R");
+                }
+                open.arg(&at).spawn()?;
+                anyhow::Ok(())
+            };
+            run.await.err().map(|e| Incoming::Failed(format!("Dosya açılamadı: {e:#}")))
+        });
     }
 
     fn skip_card(&self, card: String) {
@@ -588,7 +642,10 @@ impl Host {
 
     fn rebuild(&mut self) {
         let chat = self.chat.clone().unwrap_or_default();
-        *self.talk.borrow_mut() = transcript(&self.store, &chat, &self.notes, self.me.as_ref().map(|m| m.id.as_str()));
+        let first_new = self.first_new.as_ref().filter(|(c, _)| *c == chat).map(|(_, m)| m.clone());
+        let marks = Marks { now: self.now_ms, first_new };
+        self.talk = transcript(&self.store, &chat, &self.notes, self.me.as_ref().map(|m| m.id.as_str()), Some(&marks));
+        self.findable = find::findable(&self.talk);
         self.version += 1;
         self.sync_secret();
     }
@@ -634,7 +691,19 @@ impl Host {
 /// starts a bot message that follows another's (a routine's run, a continued turn, another bot), and every bot
 /// message in a chat with more than one bot, where it names the bot. Someone else's message starts with
 /// their name.
-fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>) -> Transcript {
+/// What the chat shows between its messages besides them: the day and time over the first message and after an hour's
+/// silence, and the line over the first new message.
+struct Marks {
+    now: i64,
+    first_new: Option<String>,
+}
+
+/// Over a message an hour or more after the one before it, or the first.
+fn needs_day(before: Option<i64>, at: i64) -> bool {
+    before.is_none_or(|b| at - b > 3_600_000)
+}
+
+fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>, marks: Option<&Marks>) -> Transcript {
     let saved: Vec<&protocol::ChatMessage> = store.messages(chat).iter().chain(store.pending(chat)).collect();
     let live = store.live(chat);
     let mut bots: Vec<&str> = saved.iter().filter_map(|m| match &m.author {
@@ -658,7 +727,19 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>)
     let mut messages = Vec::new();
     // The status of the bot message just before, when the last message was a bot's.
     let mut after = None;
+    let mut before = None;
     for m in &saved {
+        if let Some(marks) = marks {
+            if needs_day(before, m.created_at) {
+                let words = format!("{}day:{}", session_view::HOST_PART, shell::day_label(m.created_at, marks.now));
+                messages.push(Message::Notice(Notice { id: format!("day-{}", m.id), kind: NoticeKind::Text(words) }));
+            }
+            if marks.first_new.as_deref() == Some(m.id.as_str()) {
+                let words = format!("{}new", session_view::HOST_PART);
+                messages.push(Message::Notice(Notice { id: "first-new".into(), kind: NoticeKind::Text(words) }));
+            }
+        }
+        before = Some(m.created_at);
         match &m.author {
             Author::Bot { name, .. } => {
                 let (error, completed) = match m.status {
@@ -728,7 +809,7 @@ fn parts(parts: &[protocol::Part], store: &ChatStore) -> Vec<Part> {
             }),
             // Until the timeline draws files, a line naming each.
             // Drawn as cards of their own (`cards::part`); their lines are what a copy of the reply takes.
-            protocol::Part::File { name, size, .. } => Some(Part::Text { text: cards::file_body(name, *size) }),
+            protocol::Part::File { id, name, size, .. } => Some(Part::Text { text: cards::file_body(id, name, *size) }),
             protocol::Part::Card { id } => store.card(id).map(|c| Part::Text { text: cards::card_body(c, card_lines(c)) }),
             protocol::Part::Unknown => None,
         })
@@ -824,7 +905,7 @@ fn bubble_text(parts: &[protocol::Part]) -> String {
         .iter()
         .filter_map(|p| match p {
             protocol::Part::Text { text } => Some(text.clone()),
-            protocol::Part::File { name, size, .. } => Some(cards::file_line(name, *size)),
+            protocol::Part::File { id, name, size, .. } => Some(cards::file_line(id, name, *size)),
             _ => None,
         })
         .collect::<Vec<_>>()
@@ -856,9 +937,26 @@ impl TimelineHost for Host {
     fn active_session_id(&self) -> Option<&str> {
         self.chat.as_deref()
     }
+    fn transcript(&self, session: &str) -> Option<&Transcript> {
+        (self.talk.session == session).then_some(&self.talk)
+    }
     fn with_transcript<R>(&self, session: &str, f: impl FnOnce(&Transcript) -> R) -> Option<R> {
-        let t = self.talk.borrow();
-        (t.session == session).then(|| f(&t))
+        (self.talk.session == session).then(|| f(&self.talk))
+    }
+    fn transcript_version(&self, _session: &str) -> Option<u64> {
+        Some(self.version)
+    }
+    fn find_row_version(&self, row_key: &str) -> u64 {
+        self.find.row_version(row_key)
+    }
+    fn find_text_highlights(&self, p: &Pal, row_key: &str) -> Vec<rune::TextHighlight> {
+        self.find.text_highlights(p, row_key)
+    }
+    fn find_markdown_highlights(&self, p: &Pal, row_key: &str) -> Vec<(&[std::ops::Range<usize>], rune_kit::Highlight)> {
+        self.find.markdown_highlights(p, row_key)
+    }
+    fn find_row_hits(&self, row_key: &str) -> Option<(&[Vec<std::ops::Range<usize>>], Option<usize>)> {
+        self.find.row_hits(row_key)
     }
     fn reduced_motion(&self) -> bool {
         std::env::args().any(|a| a == "--reduced-motion")
@@ -866,29 +964,26 @@ impl TimelineHost for Host {
     fn is_session_live(&self, session: &str) -> bool {
         self.chat.as_deref() == Some(session) && self.live()
     }
-    /// Under the chat's last reply: Continue for an interrupted one. A waiting card's choices are on the card.
-    fn message_footer(&self, p: &Pal, info: &session_view::timeline::MessageFooterInfo<'_>) -> Vec<El> {
+    /// On the chat's last turn when it ended without finishing: carry it on (the server's Continue), and copy
+    /// what went wrong. A waiting card's choices are on the card.
+    fn error_actions(&self, p: &Pal, turn: &Assistant) -> Vec<El> {
         use session_view::dock::{Variant, button};
-        let mut out = Vec::new();
-        if self.last_reply().as_deref() != Some(info.message_id) {
-            return out;
-        }
-        if self.resumable() {
-            out.push(button(p, "resume", "Devam ettir", Variant::Neutral, None, true).on_press_tx(|s: &mut Host, tx: &mut Tx| {
+        let Some(label) = self.carry_on(&turn.id) else { return Vec::new() };
+        let details = turn.error.clone().unwrap_or_default();
+        vec![
+            button(p, "resume", label, Variant::Neutral, None, true).on_press_tx(|s: &mut Host, tx: &mut Tx| {
                 s.command("continue");
                 tx.instant();
-            }));
-        }
-        out
+            }),
+            button(p, "copy-error", "Ayrıntıları kopyala", Variant::GhostMuted, None, true)
+                .on_press_tx(move |_: &mut Host, tx: &mut Tx| tx.copy(details.clone())),
+        ]
     }
     fn host_part(&self, p: &Pal, body: &str) -> Option<El> {
-        cards::part(self, p, body)
+        shell::divider(p, body).or_else(|| cards::part(self, p, body))
     }
     /// A card's state, the bot's colour and the store move with the version.
     fn host_part_version(&self) -> u64 {
-        self.version
-    }
-    fn message_footer_version(&self) -> u64 {
         self.version
     }
     /// The chat column's width, so the messages and the box under them line up with the header.
@@ -968,7 +1063,11 @@ impl ComposerHost for Host {
         }
     }
     fn composer_on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        on_key(self, ev, tx)
+        self.slash_key(ev, tx) || on_key(self, ev, tx)
+    }
+    fn composer_on_change(&mut self, _tx: &mut Tx) {
+        self.slash_pick = 0;
+        self.slash_closed = false;
     }
     fn composer_stop(&mut self, tx: &mut Tx) {
         self.command("stop");
@@ -1014,6 +1113,7 @@ fn setup(s: &mut Host, waker: Waker) {
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("runtime");
     s.runtime = Some(runtime);
     s.waker = Some(waker.clone());
+    opencode_feature_find::setup(s, waker.clone());
     let api = s.api.clone();
     s.spawn(async move {
         loop {
@@ -1117,6 +1217,12 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Command('[' | '{') if ev.mods.cmd && ev.mods.shift => Some(-1),
         _ => None,
     };
+    // ⌘F, ⌘G and ⇧⌘G find in the open chat; Escape closes Find first.
+    if s.screen == panels::Screen::Chat
+        && (opencode_feature_find::shortcut(s, ev, tx) || opencode_feature_find::dismiss_key(s, ev, tx))
+    {
+        return true;
+    }
     // Escape closes the box or list in front before it leaves the page behind it.
     if ev.key == Key::Escape && s.close_front() {
         tx.instant();
@@ -1175,7 +1281,8 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
         s.press_finder = false;
         tx.send_key(KeyEvent { key: Key::Command('k'), mods: Mods { cmd: true, ..Mods::default() } });
     }
-    changed | session_view::poll(s, now, tx)
+    let found = s.screen == panels::Screen::Chat && opencode_feature_find::poll(s, tx);
+    changed | found | session_view::poll(s, now, tx)
 }
 
 fn view(s: &Host, cx: &mut Cx<Host>) -> El {
@@ -1238,6 +1345,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         .h_full()
         .fill(p.bg_base)
         .child(window)
+        .children(slash::menu(s, p))
         .children(shell::chats_menu(s, p))
         .children(shell::account_menu(s, p))
         .children(palette::view(s, p, cx.window_size().1))
@@ -1387,7 +1495,7 @@ mod tests {
         ] {
             store.add_pending(m);
         }
-        let t = transcript(&store, "c", &[], Some("me"));
+        let t = transcript(&store, "c", &[], Some("me"), None);
         assert_eq!(lines(&t), ["user ask", "bot cut !", "line Devamı", "bot rest", "line Yeni cevap", "bot run"]);
     }
 
@@ -1402,7 +1510,26 @@ mod tests {
         ] {
             store.add_pending(m);
         }
-        let t = transcript(&store, "c", &[], Some("me"));
+        let t = transcript(&store, "c", &[], Some("me"), None);
         assert_eq!(lines(&t), ["user Ada:\nhi", "line Claude", "bot one", "line Muhasebe", "bot two", "user mine"]);
+    }
+
+    #[test]
+    fn the_chat_dates_its_first_message_and_any_after_an_hour_and_marks_the_first_new_one() {
+        let mut store = ChatStore::default();
+        let at = |m: ChatMessage, created_at: i64| ChatMessage { created_at, ..m };
+        for m in [
+            at(said("ask", person("me", "Ben"), MessageStatus::Done), 0),
+            at(said("soon", bot("b", "Claude"), MessageStatus::Done), 60_000),
+            at(said("later", bot("b", "Claude"), MessageStatus::Done), 2 * 3_600_000),
+        ] {
+            store.add_pending(m);
+        }
+        let marks = Marks { now: 2 * 3_600_000, first_new: Some("later".into()) };
+        let t = transcript(&store, "c", &[], Some("me"), Some(&marks));
+        let shown: Vec<String> = lines(&t).into_iter().map(|l| l.replace(session_view::HOST_PART, "")).collect();
+        let day = |ms| format!("line day:{}", shell::day_label(ms, 2 * 3_600_000));
+        assert_eq!(shown, [day(0), "user ask".into(), "bot soon".into(), day(2 * 3_600_000), "line new".into(), "line Yeni cevap".into(), "bot later".into()]);
+        assert!(needs_day(None, 5) && !needs_day(Some(0), 3_600_000) && needs_day(Some(0), 3_600_001));
     }
 }
