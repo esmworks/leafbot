@@ -57,7 +57,7 @@ use std::ops::Range;
 
 use opencode_kit::client::Request;
 use opencode_kit::model::{Inbox, InboxItem, ModelRef, ToolStatus, Transcript};
-use rune::{Cx, El, ScrollPos, SelectionChange, TextHighlight, Tx, Waker};
+use rune::{Color, Cx, El, ScrollPos, SelectionChange, TextHighlight, Tx, Waker};
 use rune_knobs::Knobs;
 
 pub use traits::{TimelineActions, TimelineClock, TimelineStateAccess, TranscriptSource};
@@ -538,6 +538,11 @@ pub trait TimelineHost: Sized + 'static {
     /// Settings › Preferences › Timeline width: the column the timeline draws at.
     fn content_width(&self) -> f32 {
         style::CONTENT_W
+    }
+    /// The fill of the person's prompt bubble, such as the colour of whom they write to; its words then draw white.
+    /// None: the neutral raised fill.
+    fn bubble_fill(&self, _p: &palette::Pal) -> Option<Color> {
+        None
     }
 }
 

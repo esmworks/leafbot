@@ -22,7 +22,8 @@ use crate::user_parts::mention_pill_style;
 
 /// The editor's height cap, its padding included (Desktop's `max-h-[180px]`).
 pub const COMPOSER_MAX_H: f32 = 180.0;
-pub const PROMPT: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0);
+/// The prompt's words: the size a chat reads at, matching the bubble they become.
+pub const PROMPT: TextStyle = TextStyle::new(15.0, 440.0).lh(24.0);
 /// Shell mode's editor (`editor.tsx:322`): the prompt's 13/20 at 440 in the mono face, -0.04 tracking.
 pub const SHELL_PROMPT: TextStyle = TextStyle::new(13.0, 440.0).mono().lh(20.0).tracking(-0.04);
 
@@ -61,7 +62,8 @@ pub fn land_in_place<S: TimelineHost>(s: &mut S, session: &str, local: &str, fro
 
 /// The composer box's corner radius: Desktop's form is `rounded-xl`, 10 px (`editor.tsx:254`).
 /// The new-session Easter egg's paddle grows out of the composer from this radius.
-pub use opencode_ui::style::COMPOSER_RADIUS as RADIUS;
+/// The box's corner: round, as the bubbles and reply cards over it.
+pub const RADIUS: f32 = 24.0;
 
 /// Renders the shared composer in its bottom dock (`12pt` side and bottom inset, matching
 /// `jump-lane` so the timeline runs right down to its top edge).
@@ -142,9 +144,9 @@ pub fn attach_button<S: ComposerHost>(p: &Pal) -> El {
         .role("button")
         .label_static(opencode_i18n::t!("ui.promptInput.add"))
         .help(format!("{} {}", opencode_i18n::t!("ui.promptInput.add"), crate::keymap::Bind::Attach.label()))
-        .size(28.0, 28.0)
+        .size(32.0, 32.0)
         .mr(2.0)
-        .radius(6.0)
+        .radius(16.0)
         .center()
         .hover(p.hover)
         .press(p.pressed)
@@ -523,7 +525,15 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
     let submit = (!docked).then(|| {
         let live = ready || stop || s.composer_dictating();
         let label = if stop { opencode_i18n::t!("ui.promptInput.stop") } else { opencode_i18n::t!("ui.promptInput.send") };
-        let b = submit_button(p, live).label(label).child(glyph.color(p.q.submit_text).transition(stop_glyph_swap()));
+        // Send is round and takes the colour of whom the prompt goes to, when the host gives one.
+        let tint = s.bubble_fill(p);
+        let ink = if tint.is_some() { Color::WHITE } else { p.q.submit_text };
+        let b = submit_button(p, live).size(32.0, 32.0).radius(16.0);
+        let b = match tint {
+            Some(fill) => b.fill(fill),
+            None => b,
+        };
+        let b = b.label(label).child(glyph.color(ink).transition(stop_glyph_swap()));
         // Official `<Tooltip placement="top" inactive={!stopping && disabled}>` and
         // `tabIndex={mode === "normal" ? undefined : -1}` (`editor.tsx:1546-1569`).
         if live {
@@ -574,7 +584,7 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
         box_el
     } else {
         let underlay = if s.composer_border_underlay() { box_el.box_shadow(Pal::ring_out(p.bg_base)) } else { box_el };
-        underlay.fill(composer_fill(p)).elevate(p.raised).clip_soft(0.0)
+        underlay.fill(composer_fill(p)).border(1.0, p.border).elevate(p.raised).clip_soft(0.0)
     };
     let held = s.composer_held_height();
     let box_el = match held {
@@ -692,14 +702,15 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
                     .key("toolbar")
                     .transition(s.composer_face_transition())
                     // `editor.tsx:424-462`: 44 tall, 8 in, the pickers 2 apart.
-                    .h(44.0)
-                    .px(8.0)
+                    .h(48.0)
+                    .px(10.0)
+                    .pb(4.0)
                     .gap(2.0)
                     .center_y()
                     .children(s.composer_toolbar_items(p, scope, busy && ready))
                     // The slot rides the composer's edge as a panel's spring moves it, as
                     // Desktop's follows the chat's width; the button's own swaps land at once.
-                    .children(submit.map(|b| el().key("submit-slot").size(28.0, 28.0).child(b)))
+                    .children(submit.map(|b| el().key("submit-slot").size(32.0, 32.0).child(b)))
             ))
             .children(s.composer_below_toolbar(p)),
     }

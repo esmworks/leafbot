@@ -111,9 +111,19 @@ impl RowSpec {
         // Prose always trims its bottom half-leading: the footer under it moves down by it
         // (`parts::footer_top`), so a row's height is the same whether its turn runs or ended.
         let trim_bottom = rhythm::prose_bottom_trim(body);
-        let md_el = markdown_view_find(s, p, &self.key, body, fade, live, Some(message), prompt);
+        // The reply sits in a round card of its own, at most `REPLY_MAX` wide.
+        let width = crate::genui::width(s).min(parts::REPLY_MAX) - 2.0 * parts::REPLY_PX;
+        let md_el = markdown_view_find(s, p, &self.key, body, fade, live, Some(message), prompt, width);
         let md_el = if trim_bottom > 0.0 { md_el.mb(-trim_bottom) } else { md_el };
-        let words = col().w_full().pt(pt).child(md_el);
+        let card = col()
+            .key("reply-card")
+            .max_w(parts::REPLY_MAX)
+            .px(parts::REPLY_PX)
+            .py(parts::REPLY_PY)
+            .radius(parts::BUBBLE_R)
+            .fill(p.layer1)
+            .child(md_el);
+        let words = col().w_full().pt(pt).child(card);
         let row = self.wrap(s, words);
         match reply_hover(t, mi, part, live, footer) {
             Some(group) => row.hover_group_shared(group).hover_motion(crate::style::INSTANT, crate::style::INSTANT),

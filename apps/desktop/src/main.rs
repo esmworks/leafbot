@@ -892,6 +892,11 @@ impl TimelineHost for Host {
     fn content_width(&self) -> f32 {
         shell::CHAT_W
     }
+    /// The person's bubble takes the colour of the bot they write to, a little darker so white words read on it.
+    fn bubble_fill(&self, _p: &Pal) -> Option<rune::Color> {
+        let bot = self.open_bot_id().and_then(|id| self.store.bots().iter().find(|b| b.id == id))?;
+        Some(shell::bot_color(bot).mix(rune::Color::BLACK, 0.18))
+    }
 
     fn timeline_detail(&self) -> session_view::detail::Detail {
         use session_view::detail::{Activity, Category, PRESETS, Placement};

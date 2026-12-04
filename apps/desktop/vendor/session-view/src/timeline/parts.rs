@@ -94,6 +94,15 @@ pub fn prompt_meta<S: TimelineHost>(s: &S, t: &Transcript, message: Option<usize
     items
 }
 
+/// The size of the words in a prompt bubble and a reply card: larger than the timeline's notes, as a chat reads.
+pub const CHAT_FONT: TextStyle = TextStyle::new(15.0, 440.0).lh(24.0);
+/// A prompt bubble's and a reply card's corner.
+pub const BUBBLE_R: f32 = 24.0;
+/// The widest a reply card grows, and its padding.
+pub const REPLY_MAX: f32 = 730.0;
+pub const REPLY_PX: f32 = 20.0;
+pub const REPLY_PY: f32 = 16.0;
+
 /// A prompt's bubble, as Desktop's `user-message` (`message-part.css:10-567`): 14/21 text on
 /// `layer-02`, 8 by 12 inside, 10 pt corners, at most `min(82%, 64ch)` wide. A run of prompts
 /// sits 4 apart with the trailing corners tightened where they meet (`above`, `below`).
@@ -115,15 +124,16 @@ pub fn user_bubble<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, bod
     let pending = steer.is_some();
     let menu = s.user_menu(p, session, id, body, pending);
     let open = s.user_menu_open_on(id);
-    let (top, end) = (if above { 4.0 } else { 10.0 }, if below { 4.0 } else { 10.0 });
-    let fill = if pending { p.layer1 } else { p.layer2 };
+    // A round bubble of its own; the corner a stacked prompt shares with the one above or below tightens.
+    let (top, end) = (if above { 8.0 } else { BUBBLE_R }, if below { 8.0 } else { BUBBLE_R });
+    let tint = if pending { None } else { s.bubble_fill(p) };
+    let fill = tint.unwrap_or(if pending { p.layer1 } else { p.layer2 });
     let mut bubble = col()
         .key("bubble")
-        .max_w(crate::style::bubble_max())
         .shrink()
-        .px(12.0)
-        .py(8.0)
-        .corners([10.0, top, end, 10.0])
+        .px(16.0)
+        .py(10.0)
+        .corners([BUBBLE_R, top, end, BUBBLE_R])
         .fill(fill)
         .hover_group_focus()
         // The bubble stays in the timeline's direction, so its tightened corners always face the
@@ -133,13 +143,19 @@ pub fn user_bubble<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, bod
         // A quiet surface lift under the text, with no glow rim.
         let lift = p.lift;
         bubble = bubble.child(
-            el().key("glow").absolute(0.0, 0.0).w_full().h_full().corners([10.0, top, end, 10.0])
+            el().key("glow").absolute(0.0, 0.0).w_full().h_full().corners([BUBBLE_R, top, end, BUBBLE_R])
                 .fill(lift.alpha(0.1))
                 .opacity(glow)
                 .opacity_motion(INSTANT),
         );
     }
-    let ink = if pending { p.muted } else { p.text };
+    let ink = if pending {
+        p.muted
+    } else if tint.is_some() {
+        Color::WHITE
+    } else {
+        p.text
+    };
     // Mentions read as badges (copying as their text); plain http(s) URLs become clickable links
     // (`packages/session-ui/src/message/message-content.tsx` `CurrentHighlightedText`,
     // `packages/session-ui/src/components/message-part.css:195-213`).
@@ -157,7 +173,7 @@ pub fn user_bubble<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, bod
     } else {
         Vec::new()
     };
-    let mut words = text(shown.clone()).key(format!("text-{id}")).font(crate::style::bubble_font(p.dark)).color(ink).wrap_anywhere().pills(badges).text_highlights(highlights);
+    let mut words = text(shown.clone()).key(format!("text-{id}")).font(CHAT_FONT).color(ink).wrap_anywhere().pills(badges).text_highlights(highlights);
     if !spans.is_empty() {
         words = words.spans(spans);
     }
@@ -237,7 +253,7 @@ pub fn user_bubble<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, bod
     let c = col()
         .w_full()
         .pt(over)
-        .child(row().w_full().justify_end().child(row().w_frac(0.82).justify_end().child(face)));
+        .child(row().w_full().justify_end().child(row().w_frac(0.80).justify_end().child(face)));
     let _ = (below, steer);
     match status {
         Some(status) => c.child(row().key("actions").w_full().h(20.0).mt(8.0).justify_end().child(status)),
@@ -509,7 +525,7 @@ pub fn markdown_view<S: TimelineHost>(p: &Pal, src: &str, fade: f32, streaming: 
 /// words arrive.
 // Public markdown row helper kept stable for callers across apps and features.
 #[allow(clippy::too_many_arguments)]
-pub fn markdown_view_find<S: TimelineHost>(s: &S, p: &Pal, row_key: &str, src: &str, fade: f32, streaming: bool, message: Option<&str>, prompt: Option<rune::Direction>) -> El {
+pub fn markdown_view_find<S: TimelineHost>(s: &S, p: &Pal, row_key: &str, src: &str, fade: f32, streaming: bool, message: Option<&str>, prompt: Option<rune::Direction>, width: f32) -> El {
     // Session ids read as chips, except while Find marks the text as written.
     let hits = s.find_row_hits(row_key);
     let chips = if hits.is_none() { crate::session_chips::chips(s, src) } else { None };
@@ -525,7 +541,7 @@ pub fn markdown_view_find<S: TimelineHost>(s: &S, p: &Pal, row_key: &str, src: &
                 body,
                 fade,
                 streaming,
-                markdown_style(p, p.text, crate::genui::width(s)),
+                markdown_style(p, p.text, width).body_font(CHAT_FONT),
                 highlights,
                 crate::copied::current(s),
                 Some(media.clone()),
