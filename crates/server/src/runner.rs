@@ -72,8 +72,17 @@ impl Runners {
     }
 }
 
+/// A process key for `/mcp`, given back when the runner drops it.
+struct McpKey<'a>(&'a App, String);
+
+impl Drop for McpKey<'_> {
+    fn drop(&mut self) {
+        self.0.mcp_keys.revoke(&self.1);
+    }
+}
+
 async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<Command>) {
-    let mut driver = make_driver(&app, &chat);
+    let (mut driver, mut _key) = make_driver(&app, &chat);
     let mut queue: VecDeque<String> = VecDeque::new();
     let mut running = false;
     let mut session_saved = chat.session_started;
@@ -85,7 +94,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             // The session flag may have been set by this runner since the row was read.
             changed.session_started |= session_saved;
             chat = *changed;
-            driver = make_driver(&app, &chat);
+            (driver, _key) = make_driver(&app, &chat);
         }
         if !running && let Some(text) = queue.pop_front() {
             running = start(&app, &chat, &mut driver, &text).await;
@@ -136,11 +145,16 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
     }
 }
 
-fn make_driver(app: &App, chat: &ChatRow) -> Driver {
+fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey<'a>>) {
     match (&app.config.engine, chat.engine.as_str()) {
         (EngineChoice::Claude(config), "claude") => {
             let data = &app.config.data_dir;
-            Driver::Claude(Box::new(engine::claude::Claude::new(
+            let key = app.mcp_url.get().map(|url| {
+                let caller = crate::mcp::Caller { chat: chat.id.clone(), bot: chat.bot.id.clone(), person: chat.owner.clone() };
+                (url.clone(), McpKey(app, app.mcp_keys.issue(caller)))
+            });
+            let mcp = key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone() });
+            let driver = Driver::Claude(Box::new(engine::claude::Claude::new(
                 config.clone(),
                 ChatSetup {
                     workdir: data.join("workspaces").join(&chat.bot.id),
@@ -149,10 +163,12 @@ fn make_driver(app: &App, chat: &ChatRow) -> Driver {
                     resume: chat.session_started,
                     model: chat.bot.model.clone(),
                     instructions: chat.bot.instructions.clone(),
+                    mcp,
                 },
-            )))
+            )));
+            (driver, key.map(|(_, k)| k))
         }
-        _ => Driver::Script(engine::script::Script::new()),
+        _ => (Driver::Script(engine::script::Script::new()), None),
     }
 }
 

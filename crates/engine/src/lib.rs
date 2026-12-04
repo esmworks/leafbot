@@ -40,7 +40,19 @@ pub struct ChatSetup {
     pub model: Option<String>,
     /// The bot's own instructions, added to the agent's system prompt.
     pub instructions: Option<String>,
+    /// The server's tools for this process.
+    pub mcp: Option<McpEndpoint>,
 }
+
+/// Where the agent reaches the server's MCP tools, and the key that names its chat.
+#[derive(Debug, Clone)]
+pub struct McpEndpoint {
+    pub url: String,
+    pub key: String,
+}
+
+/// The MCP server's name as the agents see it; tool names become `mcp__openrustbot__<tool>`.
+pub const MCP_SERVER_NAME: &str = "openrustbot";
 
 pub enum Driver {
     Claude(Box<claude::Claude>),

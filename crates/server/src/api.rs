@@ -36,6 +36,7 @@ pub fn router(app: AppState) -> Router {
         .route_layer(middleware::from_fn_with_state(app.clone(), authenticate));
     Router::new()
         .route("/api/health", get(health))
+        .route(crate::mcp::PATH, post(crate::mcp::handle))
         .merge(api)
         .layer(middleware::from_fn_with_state(app.clone(), check_host))
         .with_state(app)
@@ -262,7 +263,7 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
 }
 
 /// Compares without stopping at the first difference, so the time taken says nothing about the key.
-fn same(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
