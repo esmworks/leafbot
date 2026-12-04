@@ -118,3 +118,17 @@ async fn a_pi_bot_says_what_it_needs() {
     assert!(!why.contains("ds-key"));
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_subscription_provider_asks_for_its_own_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    assert!(providers(&s).await.iter().any(|p| p.id == "opencode-go" && !p.set));
+    let (status, body) = pi_bot(&s, "opencode-go/kimi-k3.1-pro").await;
+    assert_eq!(status, 200, "{body}");
+    let created: protocol::Created = serde_json::from_str(&body).unwrap();
+    let mut feed = s.connect(None).await;
+    let why = failed_answer(&s, &mut feed, &created.chat.id, "n1").await;
+    assert!(why.contains("Add an API key for OpenCode Go"), "{why}");
+    s.shutdown().await;
+}
