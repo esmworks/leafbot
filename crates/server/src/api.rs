@@ -1,7 +1,7 @@
 //! HTTP routes and the WebSocket.
 //!
-//! Every `/api` route but `/api/health` needs `Authorization: Bearer <access key>`; the key is never read
-//! from the URL. `Host` must be a name the server answers to, so a web page cannot reach it through DNS
+//! Every `/api` route but `/api/health` and the two that make a device session needs `Authorization: Bearer` with
+//! the owner's access key or a device's session token; neither is read from the URL. `Host` must be a name the server answers to, so a web page cannot reach it through DNS
 //! rebinding; a request with an `Origin` header must come from such a name too (`Origin: null` is refused).
 //! Native clients send no `Origin`.
 
@@ -15,6 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use protocol::{ApiError, ClientMsg, CreateBot, EditChat, EditGroup, ErrorCode, Person, SendMessage, ServerMsg, UpdateBot};
+use crate::access::Caller;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -42,17 +43,24 @@ pub fn router(app: AppState) -> Router {
         .route("/api/routines/{routine}/runs", get(routine_runs))
         .route("/api/providers", get(list_providers))
         .route("/api/providers/{provider}", axum::routing::put(set_provider).delete(delete_provider))
+        .route("/api/people", get(list_people))
+        .route("/api/pair", post(new_pair_code))
+        .route("/api/sessions", get(list_sessions))
+        .route("/api/sessions/{session}", axum::routing::delete(end_session))
+        .route("/api/link", get(link_status).post(link).delete(unlink))
         .route(protocol::WS_PATH, get(ws))
         .route_layer(middleware::from_fn_with_state(app.clone(), authenticate));
     Router::new()
         .route("/api/health", get(health))
+        .route("/api/sessions/pair", post(pair))
+        .route("/api/sessions/ticket", post(ticket))
         .route(crate::mcp::PATH, post(crate::mcp::handle))
         .merge(api)
         .layer(middleware::from_fn_with_state(app.clone(), check_host))
         .with_state(app)
 }
 
-pub struct Failure(StatusCode, ErrorCode, String);
+pub struct Failure(pub(crate) StatusCode, pub(crate) ErrorCode, pub(crate) String);
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
@@ -247,9 +255,10 @@ async fn delete_group(State(app): State<AppState>, axum::Extension(me): axum::Ex
 }
 
 async fn check_host(State(app): State<AppState>, req: Request, next: Next) -> Response {
+    let public = app.config.public_url.as_deref().map(public_host);
     let allowed = |host: &str| {
         let name = host_name(host);
-        matches!(name, "127.0.0.1" | "localhost" | "[::1]") || app.config.extra_hosts.iter().any(|h| h == name)
+        matches!(name, "127.0.0.1" | "localhost" | "[::1]") || app.config.extra_hosts.iter().any(|h| h == name) || public == Some(name)
     };
     let headers = req.headers();
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
@@ -267,6 +276,12 @@ async fn check_host(State(app): State<AppState>, req: Request, next: Next) -> Re
     next.run(req).await
 }
 
+/// `https://bots.example.com:8443/x` → `bots.example.com`.
+fn public_host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    host_name(rest.split('/').next().unwrap_or(rest))
+}
+
 /// `example.com:8080` → `example.com`; `[::1]:8080` → `[::1]`.
 fn host_name(host: &str) -> &str {
     if host.starts_with('[') {
@@ -275,20 +290,26 @@ fn host_name(host: &str) -> &str {
     host.rsplit_once(':').map(|(h, _)| h).unwrap_or(host)
 }
 
-/// Checks the bearer key and passes the person it belongs to on to the handler.
+/// Finds who the bearer key belongs to, the owner's access key or a device's session, and passes the person on to
+/// the handler. The person is read each time, so a changed name or role shows at once.
 async fn authenticate(State(app): State<AppState>, mut req: Request, next: Next) -> Response {
-    let given = bearer(req.headers());
-    if !given.is_some_and(|k| same(k.as_bytes(), app.access_key.as_bytes())) {
-        return Failure(StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized, "A valid access key is needed.".into())
-            .into_response();
-    }
-    // The access key belongs to the owner; per-device sessions for other people come later. The person is read
-    // each time, so a changed name shows at once.
-    let me = match app.hub.person(&app.owner.id).await {
-        Ok(Some(p)) => p,
-        _ => app.owner.clone(),
+    let refused = || Failure(StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized, "A valid access key is needed.".into()).into_response();
+    let Some(given) = bearer(req.headers()) else { return refused() };
+    let caller = if same(given.as_bytes(), app.access_key.as_bytes()) {
+        crate::access::owner(&app).await
+    } else {
+        match crate::access::by_token(&app, given).await {
+            Ok(Some(c)) => Ok(c),
+            Ok(None) => return refused(),
+            Err(e) => Err(e),
+        }
     };
-    req.extensions_mut().insert(me);
+    let caller = match caller {
+        Ok(c) => c,
+        Err(e) => return Failure::from(e).into_response(),
+    };
+    req.extensions_mut().insert(caller.person.clone());
+    req.extensions_mut().insert(caller);
     next.run(req).await
 }
 
@@ -311,6 +332,7 @@ async fn state(State(app): State<AppState>, axum::Extension(me): axum::Extension
         groups: app.hub.groups(&me.id).await?,
         chats: app.hub.chats(&me.id).await?,
         routines: crate::routines::list(&app, &me.id).await?,
+        people: crate::access::people(&app).await?,
         me,
         server_version: env!("CARGO_PKG_VERSION").into(),
     }))
@@ -364,16 +386,18 @@ async fn continue_turn(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn ws(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, upgrade: WebSocketUpgrade) -> Response {
+async fn ws(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, upgrade: WebSocketUpgrade) -> Response {
     upgrade.on_upgrade(move |socket| async move {
-        if let Err(e) = stream(app, me, socket).await {
+        if let Err(e) = stream(app, caller, socket).await {
             tracing::debug!("socket closed: {e:#}");
         }
     })
 }
 
 /// Waits for `subscribe`, sends `hello` with the backlog and running turns, then the live feed.
-async fn stream(app: AppState, me: Person, mut socket: WebSocket) -> anyhow::Result<()> {
+async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow::Result<()> {
+    let me = caller.person.clone();
+    let mut access = app.access_changed.subscribe();
     let since = loop {
         let first = tokio::time::timeout(Duration::from_secs(10), socket.recv()).await?;
         match first {
@@ -397,6 +421,13 @@ async fn stream(app: AppState, me: Person, mut socket: WebSocket) -> anyhow::Res
             _ = async { stopping.wait_for(|s| *s).await.map(|_| ()) } => {
                 let _ = socket.send(WsMessage::Close(None)).await;
                 return Ok(());
+            }
+            // A session ended or a person was removed: a socket that may no longer stay closes.
+            Ok(()) = access.changed() => {
+                if !crate::access::still_valid(&app, &caller).await? {
+                    let _ = socket.send(WsMessage::Close(None)).await;
+                    return Ok(());
+                }
             }
             msg = feed.recv() => match msg {
                 Ok(msg) => {
@@ -631,6 +662,47 @@ async fn routine_runs(
 ) -> Result<Json<protocol::RoutineRuns>, Failure> {
     own_routine(&app, &me, &id).await?;
     Ok(Json(protocol::RoutineRuns { runs: crate::routines::runs(&app, &id, 50).await? }))
+}
+
+async fn list_people(State(app): State<AppState>) -> Result<Json<Vec<protocol::PersonInfo>>, Failure> {
+    Ok(Json(crate::access::people(&app).await?))
+}
+
+async fn new_pair_code(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>) -> Result<Json<protocol::account::PairCode>, Failure> {
+    Ok(Json(crate::access::pair_code(&app, &caller).await?))
+}
+
+async fn pair(State(app): State<AppState>, b: Body<protocol::PairDevice>) -> Result<Json<protocol::DeviceToken>, Failure> {
+    Ok(Json(crate::access::pair(&app, &body(b)?).await?))
+}
+
+async fn ticket(State(app): State<AppState>, b: Body<protocol::TicketDevice>) -> Result<Json<protocol::DeviceToken>, Failure> {
+    Ok(Json(crate::access::exchange(&app, &body(b)?).await?))
+}
+
+async fn list_sessions(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>) -> Result<Json<protocol::ServerSessions>, Failure> {
+    Ok(Json(protocol::ServerSessions { sessions: crate::access::sessions(&app, &caller).await? }))
+}
+
+async fn end_session(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, Path(session): Path<String>) -> Result<StatusCode, Failure> {
+    crate::access::end_session(&app, &caller, &session).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn link_status(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>) -> Result<Json<protocol::LinkStatus>, Failure> {
+    if caller.role != protocol::account::Role::Owner {
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "Only the owner sees the server's link.".into()));
+    }
+    Ok(Json(crate::access::status(&app).await))
+}
+
+async fn link(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, b: Body<protocol::LinkAccount>) -> Result<Json<protocol::LinkStatus>, Failure> {
+    Ok(Json(crate::access::link(&app, &caller, &body(b)?).await?))
+}
+
+async fn unlink(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>) -> Result<StatusCode, Failure> {
+    crate::access::unlink(&app, &caller).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

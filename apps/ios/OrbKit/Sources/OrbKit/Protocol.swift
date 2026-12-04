@@ -638,14 +638,17 @@ public struct ServerState: Codable, Sendable, Equatable {
     public var groups: [Group]?
     public var chats: [Chat]
     public var routines: [Routine]?
+    /// Everyone on the server, the person included, for sharing and showing names.
+    public var people: [PersonInfo]?
     public var serverVersion: String
 
-    public init(me: Person, bots: [Bot], groups: [Group]? = nil, chats: [Chat], routines: [Routine]? = nil, serverVersion: String) {
+    public init(me: Person, bots: [Bot], groups: [Group]? = nil, chats: [Chat], routines: [Routine]? = nil, people: [PersonInfo]? = nil, serverVersion: String) {
         self.me = me
         self.bots = bots
         self.groups = groups
         self.chats = chats
         self.routines = routines
+        self.people = people
         self.serverVersion = serverVersion
     }
 }
@@ -657,6 +660,47 @@ public struct Person: Codable, Sendable, Equatable {
     public init(id: String, name: String) {
         self.id = id
         self.name = name
+    }
+}
+
+/// Someone who uses this server, as the others see them (`GET /api/people`).
+public struct PersonInfo: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    public var role: Role
+
+    public init(id: String, name: String, role: Role) {
+        self.id = id
+        self.name = name
+        self.role = role
+    }
+}
+
+public enum Role: Codable, Sendable, Equatable {
+    case member
+    case owner
+    case admin
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "member": self = .member
+        case "owner": self = .owner
+        case "admin": self = .admin
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .member: try c.encode("member")
+        case .owner: try c.encode("owner")
+        case .admin: try c.encode("admin")
+        case .unknown(let s): try c.encode(s)
+        }
     }
 }
 
@@ -1116,34 +1160,6 @@ public struct AccountServer: Codable, Sendable, Equatable {
     }
 }
 
-public enum Role: Codable, Sendable, Equatable {
-    case member
-    case owner
-    case admin
-    /// A value this app does not know yet.
-    case unknown(String)
-
-    public init(from decoder: any Decoder) throws {
-        let s = try decoder.singleValueContainer().decode(String.self)
-        switch s {
-        case "member": self = .member
-        case "owner": self = .owner
-        case "admin": self = .admin
-        default: self = .unknown(s)
-        }
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var c = encoder.singleValueContainer()
-        switch self {
-        case .member: try c.encode("member")
-        case .owner: try c.encode("owner")
-        case .admin: try c.encode("admin")
-        case .unknown(let s): try c.encode(s)
-        }
-    }
-}
-
 /// A one-time token the server uses to link itself (`openrustbot-server link <token>`).
 public struct LinkToken: Codable, Sendable, Equatable {
     public var server: String
@@ -1260,5 +1276,105 @@ public struct PairCode: Codable, Sendable, Equatable {
         self.url = url
         self.server = server
         self.code = code
+    }
+}
+
+/// `POST /api/sessions/pair`: a device trades the code from the QR code for a session of its own.
+public struct PairDevice: Codable, Sendable, Equatable {
+    public var code: String
+    public var device: String
+
+    public init(code: String, device: String) {
+        self.code = code
+        self.device = device
+    }
+}
+
+/// `POST /api/sessions/ticket`: a device trades a ticket from the account service for a session of its own.
+public struct TicketDevice: Codable, Sendable, Equatable {
+    public var ticket: String
+    public var device: String
+
+    public init(ticket: String, device: String) {
+        self.ticket = ticket
+        self.device = device
+    }
+}
+
+/// The key a device uses from then on, as `Authorization: Bearer <token>`.
+public struct DeviceToken: Codable, Sendable, Equatable {
+    public var token: String
+    public var session: String
+    public var me: Person
+    /// Unix ms after which the device needs a new ticket; none for a device paired with a code.
+    public var expiresAt: Int64?
+
+    public init(token: String, session: String, me: Person, expiresAt: Int64? = nil) {
+        self.token = token
+        self.session = session
+        self.me = me
+        self.expiresAt = expiresAt
+    }
+}
+
+public struct ServerSessions: Codable, Sendable, Equatable {
+    public var sessions: [ServerSession]
+
+    public init(sessions: [ServerSession]) {
+        self.sessions = sessions
+    }
+}
+
+/// A device with a session on this server (`GET /api/sessions`).
+public struct ServerSession: Codable, Sendable, Equatable {
+    public var id: String
+    public var device: String
+    public var createdAt: Int64
+    public var lastSeenAt: Int64
+    public var expiresAt: Int64?
+    /// The session this request came with.
+    public var current: Bool
+
+    public init(id: String, device: String, createdAt: Int64, lastSeenAt: Int64, expiresAt: Int64? = nil, current: Bool) {
+        self.id = id
+        self.device = device
+        self.createdAt = createdAt
+        self.lastSeenAt = lastSeenAt
+        self.expiresAt = expiresAt
+        self.current = current
+    }
+}
+
+/// `POST /api/link`: the owner links the server to an account service with the token it gave.
+public struct LinkAccount: Codable, Sendable, Equatable {
+    /// The account service, like `https://account.openrustbot.com`.
+    public var service: String
+    public var token: String
+
+    public init(service: String, token: String) {
+        self.service = service
+        self.token = token
+    }
+}
+
+/// `GET /api/link`: whether the server is linked, and how its member list stands.
+public struct LinkStatus: Codable, Sendable, Equatable {
+    public var linked: Bool
+    public var service: String?
+    public var server: String?
+    /// The address phones are given; the server tells the account service.
+    public var url: String?
+    /// Unix ms of the last member list read from the account service.
+    public var checkedAt: Int64?
+    /// Why the last read failed, when it did.
+    public var error: String?
+
+    public init(linked: Bool, service: String? = nil, server: String? = nil, url: String? = nil, checkedAt: Int64? = nil, error: String? = nil) {
+        self.linked = linked
+        self.service = service
+        self.server = server
+        self.url = url
+        self.checkedAt = checkedAt
+        self.error = error
     }
 }

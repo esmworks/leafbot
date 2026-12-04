@@ -23,6 +23,8 @@ const PROMPT_MAX: usize = 20_000;
 const RUNS_KEPT: i64 = 200;
 
 const COLUMNS: &str = "id, bot, chat, name, prompt, schedule, timezone, enabled, next_run_at, last_run_at, owner";
+/// Routines of people removed from the server wait; their runs come again if the person does.
+const RUNNABLE: &str = "owner NOT IN (SELECT id FROM people WHERE removed_at IS NOT NULL)";
 
 fn from_row(r: &sqlx::sqlite::SqliteRow) -> anyhow::Result<(String, Routine)> {
     let routine = Routine {
@@ -377,7 +379,7 @@ async fn record_skip(app: &App, routine: &str, slot: i64, reason: &str) -> anyho
 
 /// Starts what is due at `now` and plans each routine's next run. Gives the earliest next run.
 pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
-    let due = sqlx::query(&format!("SELECT {COLUMNS} FROM routines WHERE enabled = 1 AND next_run_at <= ? ORDER BY next_run_at"))
+    let due = sqlx::query(&format!("SELECT {COLUMNS} FROM routines WHERE enabled = 1 AND next_run_at <= ? AND {RUNNABLE} ORDER BY next_run_at"))
         .bind(now)
         .fetch_all(&app.hub.read)
         .await?;
@@ -435,7 +437,7 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
         drop(conn);
         app.hub.publish(event);
     }
-    let next: Option<i64> = sqlx::query_scalar("SELECT MIN(next_run_at) FROM routines WHERE enabled = 1").fetch_one(&app.hub.read).await?;
+    let next: Option<i64> = sqlx::query_scalar(&format!("SELECT MIN(next_run_at) FROM routines WHERE enabled = 1 AND {RUNNABLE}")).fetch_one(&app.hub.read).await?;
     Ok(next)
 }
 

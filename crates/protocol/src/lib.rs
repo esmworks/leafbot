@@ -185,6 +185,9 @@ pub struct ServerState {
     pub chats: Vec<Chat>,
     #[serde(default)]
     pub routines: Vec<Routine>,
+    /// Everyone on the server, the person included, for sharing and showing names.
+    #[serde(default)]
+    pub people: Vec<PersonInfo>,
     pub server_version: String,
 }
 
@@ -192,6 +195,92 @@ pub struct ServerState {
 pub struct Person {
     pub id: String,
     pub name: String,
+}
+
+/// Someone who uses this server, as the others see them (`GET /api/people`).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonInfo {
+    pub id: String,
+    pub name: String,
+    pub role: account::Role,
+}
+
+/// `POST /api/sessions/pair`: a device trades the code from the QR code for a session of its own.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PairDevice {
+    pub code: String,
+    pub device: String,
+}
+
+/// `POST /api/sessions/ticket`: a device trades a ticket from the account service for a session of its own.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TicketDevice {
+    pub ticket: String,
+    pub device: String,
+}
+
+/// The key a device uses from then on, as `Authorization: Bearer <token>`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceToken {
+    pub token: String,
+    pub session: String,
+    pub me: Person,
+    /// Unix ms after which the device needs a new ticket; none for a device paired with a code.
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+}
+
+/// A device with a session on this server (`GET /api/sessions`).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerSession {
+    pub id: String,
+    pub device: String,
+    pub created_at: i64,
+    pub last_seen_at: i64,
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+    /// The session this request came with.
+    pub current: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerSessions {
+    pub sessions: Vec<ServerSession>,
+}
+
+/// `POST /api/link`: the owner links the server to an account service with the token it gave.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkAccount {
+    /// The account service, like `https://account.openrustbot.com`.
+    pub service: String,
+    pub token: String,
+}
+
+/// `GET /api/link`: whether the server is linked, and how its member list stands.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkStatus {
+    pub linked: bool,
+    #[serde(default)]
+    pub service: Option<String>,
+    #[serde(default)]
+    pub server: Option<String>,
+    /// The address phones are given; the server tells the account service.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// Unix ms of the last member list read from the account service.
+    #[serde(default)]
+    pub checked_at: Option<i64>,
+    /// Why the last read failed, when it did.
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
@@ -455,6 +544,12 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<account::Invites>();
     generator.subschema_for::<account::Ticket>();
     generator.subschema_for::<account::PairCode>();
+    generator.subschema_for::<PairDevice>();
+    generator.subschema_for::<TicketDevice>();
+    generator.subschema_for::<DeviceToken>();
+    generator.subschema_for::<ServerSessions>();
+    generator.subschema_for::<LinkAccount>();
+    generator.subschema_for::<LinkStatus>();
     let defs = generator.take_definitions(true);
     serde_json::json!({ "$schema": "https://json-schema.org/draft/2020-12/schema", "$defs": defs })
 }

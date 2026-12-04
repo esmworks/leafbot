@@ -1,5 +1,6 @@
 //! The openrustbot server: HTTP API, live events over WebSocket, SQLite storage and one turn runner per chat.
 
+pub mod access;
 pub mod api;
 pub mod backup;
 pub mod db;
@@ -42,6 +43,11 @@ pub struct Config {
     /// The key provider keys are sealed with (32 bytes, base64); read from or written to `<data_dir>/secret-key`
     /// when not given.
     pub secret_key: Option<String>,
+    /// The address phones are given in the QR code and the account service hands out, like
+    /// `https://bots.example.com`. Its host name is accepted like `extra_hosts`.
+    pub public_url: Option<String>,
+    /// How often the member list is read from the account service while the server is linked.
+    pub access_poll: std::time::Duration,
 }
 
 pub struct App {
@@ -60,6 +66,16 @@ pub struct App {
     pub secrets: secrets::Sealer,
     /// Wakes the routine scheduler when a routine changes.
     pub routines_changed: tokio::sync::Notify,
+    /// The link to the account service.
+    pub link: tokio::sync::Mutex<access::LinkState>,
+    /// Goes up when a session ends or a person is removed; open WebSockets then check they may stay.
+    pub access_changed: tokio::sync::watch::Sender<u64>,
+    /// Wakes the member list reader.
+    pub access_wake: tokio::sync::Notify,
+    /// For the account service.
+    pub http: reqwest::Client,
+    /// The port the server listens on, once it does.
+    pub port: std::sync::OnceLock<u16>,
 }
 
 /// Opens the data folder and the database, closes turns a previous run left open, and returns the app.
@@ -82,7 +98,8 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
     if runs > 0 {
         tracing::info!(runs, "closed routine runs of the previous run");
     }
-    Ok(Arc::new_cyclic(|weak| App {
+    let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build()?;
+    let app = Arc::new_cyclic(|weak| App {
         runners: runner::Runners::new(weak.clone()),
         config,
         hub,
@@ -93,7 +110,14 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         mcp_url: Default::default(),
         secrets,
         routines_changed: Default::default(),
-    }))
+        link: Default::default(),
+        access_changed: tokio::sync::watch::Sender::new(0),
+        access_wake: Default::default(),
+        http,
+        port: Default::default(),
+    });
+    access::load(&app).await?;
+    Ok(app)
 }
 
 /// Serves until the process is told to stop, then closes every agent process.
@@ -110,9 +134,11 @@ pub async fn serve_on(
     stop: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<()> {
     let port = listener.local_addr()?.port();
+    let _ = app.port.set(port);
     let _ = app.mcp_url.set(format!("http://127.0.0.1:{port}{}", mcp::PATH));
     let router = api::router(app.clone());
     let scheduler = routines::spawn_scheduler(app.clone());
+    let poller = access::spawn_poller(app.clone());
     let flag = app.clone();
     let stop = async move {
         stop.await;
@@ -120,6 +146,7 @@ pub async fn serve_on(
     };
     axum::serve(listener, router).with_graceful_shutdown(stop).await?;
     let _ = scheduler.await;
+    let _ = poller.await;
     app.runners.close_all().await;
     Ok(())
 }

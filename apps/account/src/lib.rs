@@ -594,7 +594,12 @@ async fn invite(State(app): State<Arc<App>>, Extension(me): Extension<Me>, Path(
     let new = body(b)?;
     let address = email(&new.email)?;
     let role = grantable(new.role)?;
-    manager(&app, &me, &server).await?;
+    let my_role = manager(&app, &me, &server).await?;
+    // Naming the server's person the invite is for hands that person's data over, so only the owner may.
+    let person = new.person.as_deref().map(str::trim).filter(|p| !p.is_empty());
+    if person.is_some() && my_role != Role::Owner {
+        return Err(forbidden("Only the owner says which of the server's people an invite is for."));
+    }
     let member: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM members m JOIN accounts a ON a.id = m.account WHERE m.server = ? AND a.email = ?)")
         .bind(&server)
         .bind(&address)
@@ -609,7 +614,7 @@ async fn invite(State(app): State<Arc<App>>, Extension(me): Extension<Me>, Path(
         .bind(&server)
         .bind(&address)
         .bind(role)
-        .bind(new.person.as_deref().map(str::trim).filter(|p| !p.is_empty()))
+        .bind(person)
         .bind(&me.account.id)
         .bind(now)
         .bind(now + INVITE_TTL_MS)

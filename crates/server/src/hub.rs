@@ -169,7 +169,7 @@ impl Hub {
     pub async fn ensure_owner(&self, script: bool) -> anyhow::Result<Person> {
         let mut inner = self.inner.lock().await;
         let conn = &mut inner.conn;
-        if let Some(row) = sqlx::query("SELECT id, name FROM people ORDER BY created_at LIMIT 1").fetch_optional(&mut *conn).await? {
+        if let Some(row) = sqlx::query("SELECT id, name FROM people WHERE role = 'owner' ORDER BY created_at LIMIT 1").fetch_optional(&mut *conn).await? {
             return Ok(Person { id: row.get(0), name: row.get(1) });
         }
         let now = now_ms();
@@ -177,7 +177,7 @@ impl Hub {
         let (bot, chat) = (new_id(), new_id());
         let engine = if script { "script" } else { "claude" };
         let mut tx = sqlx::Connection::begin(&mut *conn).await?;
-        sqlx::query("INSERT INTO people (id, name, created_at) VALUES (?, ?, ?)")
+        sqlx::query("INSERT INTO people (id, name, created_at, role) VALUES (?, ?, ?, 'owner')")
             .bind(&person.id)
             .bind(&person.name)
             .bind(now)

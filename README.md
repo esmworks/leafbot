@@ -49,6 +49,23 @@ curl -X POST -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json'
 the previous one still goes is skipped, and so is one the server missed by more than 15 minutes. A bot can also set
 up its own routines from a chat (`routine_create`).
 
+## People and phones
+
+On its own the server has one person, its owner, who uses the access key. A phone pairs with a QR code the desktop
+shows (`POST /api/pair`): the code holds the server's address and a one-time code that lives two minutes, and the
+phone trades it for a session of its own. Start the server with `--public-url` (or `--allow-host`) so the code
+carries an address the phone can reach.
+
+To let other people in, link the server to an openrustbot.com account with the token from the account's server list:
+
+```sh
+openrustbot-server link --account https://account.example.com --token "$LINK_TOKEN"
+```
+
+The owner then invites people by email there. Each person signs in with their account, has their own bots, chats,
+notes and routines, and sees nobody else's. Removing someone there, or signing out one of their devices, signs them
+out of the server within a minute.
+
 ## The account service
 
 `apps/account` is the service behind openrustbot.com accounts: people sign in with a code sent to their email,
