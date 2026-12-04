@@ -397,19 +397,37 @@ impl Host {
         self.chat.as_deref().is_some_and(|c| self.store.live(c).is_some())
     }
 
-    /// The turn whose message ended interrupted, if it is the chat's last word and nothing runs now.
-    fn resumable(&self) -> Option<String> {
+    /// The id the timeline gives the footer of the chat's last reply: that of the first bot message since the
+    /// last person's, or the running turn's when it has written none yet.
+    fn last_reply(&self) -> Option<String> {
         let chat = self.chat.as_deref()?;
-        if self.store.live(chat).is_some() {
-            return None;
+        let messages = self.store.messages(chat);
+        let from = messages.iter().rposition(|m| !matches!(m.author, Author::Bot { .. })).map_or(0, |i| i + 1);
+        match messages.get(from) {
+            Some(first) => Some(first.turn.clone().unwrap_or_else(|| first.id.clone())),
+            None => self.store.live(chat).map(|l| l.turn.clone()),
         }
-        let last = self.store.messages(chat).last()?;
-        (last.status == MessageStatus::Interrupted).then(|| last.turn.clone().unwrap_or_else(|| last.id.clone()))
+    }
+
+    /// Whether the chat's last word is a bot message that ended interrupted, with nothing running now.
+    fn resumable(&self) -> bool {
+        let Some(chat) = self.chat.as_deref() else { return false };
+        self.store.live(chat).is_none() && self.store.messages(chat).last().is_some_and(|m| m.status == MessageStatus::Interrupted)
+    }
+
+    fn answer_card(&self, card: String, values: Vec<protocol::CardValue>) {
+        let api = self.api.clone();
+        self.spawn(async move { api.answer_card(&card, values).await.err().map(|e| Incoming::Failed(format!("{e:#}"))) });
+    }
+
+    fn skip_card(&self, card: String) {
+        let api = self.api.clone();
+        self.spawn(async move { api.skip_card(&card).await.err().map(|e| Incoming::Failed(format!("{e:#}"))) });
     }
 
     fn rebuild(&mut self) {
         let chat = self.chat.clone().unwrap_or_default();
-        *self.talk.borrow_mut() = transcript(&self.store, &chat, &self.notes);
+        *self.talk.borrow_mut() = transcript(&self.store, &chat, &self.notes, self.me.as_ref().map(|m| m.id.as_str()));
         self.version += 1;
         self.sync_secret();
     }
@@ -447,9 +465,37 @@ impl Host {
 /// The store as a `session-view` transcript. A person's message becomes a user message; a bot message and
 /// the live turn become an assistant message keyed by the turn, so the streamed turn and its saved message
 /// are one row.
-fn transcript(store: &ChatStore, chat: &str, notes: &[String]) -> Transcript {
+///
+/// The timeline takes everything between two prompts as one turn, names no bot and reports only the turn's
+/// last error. A line between two bot messages ends the first one's steps, so its error shows; such a line
+/// starts a bot message that follows another's (a routine's run, a continued turn, another bot), and every bot
+/// message in a chat with more than one bot, where it names the bot. Someone else's message starts with
+/// their name.
+fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>) -> Transcript {
+    let saved: Vec<&protocol::ChatMessage> = store.messages(chat).iter().chain(store.pending(chat)).collect();
+    let live = store.live(chat);
+    let mut bots: Vec<&str> = saved.iter().filter_map(|m| match &m.author {
+        Author::Bot { id, .. } => Some(id.as_str()),
+        _ => None,
+    }).collect();
+    bots.extend(live.map(|l| l.bot.as_str()));
+    bots.sort_unstable();
+    bots.dedup();
+    let many = bots.len() > 1;
+    let label = |messages: &mut Vec<Message>, id: &str, name: &str, after: Option<MessageStatus>| {
+        if many || after.is_some() {
+            let words = match after {
+                _ if many => name.to_owned(),
+                Some(MessageStatus::Interrupted) => "Devamı".to_owned(),
+                _ => "Yeni cevap".to_owned(),
+            };
+            messages.push(Message::Notice(Notice { id: format!("from-{id}"), kind: NoticeKind::Text(words) }));
+        }
+    };
     let mut messages = Vec::new();
-    for m in store.messages(chat).iter().chain(store.pending(chat)) {
+    // The status of the bot message just before, when the last message was a bot's.
+    let mut after = None;
+    for m in &saved {
         match &m.author {
             Author::Bot { name, .. } => {
                 let (error, completed) = match m.status {
@@ -458,8 +504,10 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String]) -> Transcript {
                     MessageStatus::Stopped => (Some("Durduruldu.".to_owned()), Some(m.created_at)),
                     _ => (None, Some(m.created_at)),
                 };
+                let id = m.turn.clone().unwrap_or_else(|| m.id.clone());
+                label(&mut messages, &id, name, after);
                 messages.push(Message::Assistant(Assistant {
-                    id: m.turn.clone().unwrap_or_else(|| m.id.clone()),
+                    id: id.clone(),
                     created: m.created_at,
                     completed,
                     error,
@@ -467,14 +515,22 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String]) -> Transcript {
                     parts: parts(&m.parts, store),
                     ..Default::default()
                 }));
+                after = Some(m.status);
             }
-            _ => {
+            author => {
                 set_user_created(&m.id, m.created_at);
-                messages.push(Message::User { id: m.id.clone(), text: plain(&m.parts) });
+                let text = match author {
+                    Author::Person { id, name } if me.is_some_and(|me| me != id) => format!("{name}:\n{}", plain(&m.parts)),
+                    _ => plain(&m.parts),
+                };
+                messages.push(Message::User { id: m.id.clone(), text });
+                after = None;
             }
         }
     }
     if let Some(live) = store.live(chat) {
+        let name = store.bots().iter().find(|b| b.id == live.bot).map_or(live.bot.as_str(), |b| b.name.as_str());
+        label(&mut messages, &live.turn, name, after);
         messages.push(Message::Assistant(Assistant {
             id: live.turn.clone(),
             created: now_ms(),
@@ -532,6 +588,8 @@ fn card_lines(card: &protocol::Card) -> String {
                     let more = o.description.as_deref().map(|d| format!(" — {d}")).unwrap_or_default();
                     out.push(format!("   {}. {}{more}", i + 1, o.label));
                 }
+                // A blank line ends the options' list, so what follows is not read as part of the last one.
+                out.push(String::new());
                 let chosen: Vec<String> = given(&q.id)
                     .iter()
                     .map(|v| q.options.iter().find(|o| &o.id == v).map_or(v.clone(), |o| o.label.clone()))
@@ -562,17 +620,25 @@ fn card_lines(card: &protocol::Card) -> String {
         }
         CardSpec::Unknown => out.push("(Bu uygulamanın gösteremediği bir kart.)".into()),
     }
+    // A blank line, so the timeline's markdown does not run what follows into the last option.
+    out.push(String::new());
     if let Some(t) = &answer.text {
         out.push(format!("→ “{t}”"));
     }
     match card.state {
         CardState::Pending if is_secret(card) => out.push("Gizli soru: yazdığınız mesaj olarak kaydedilmez, yalnızca bota gider.".into()),
+        CardState::Pending if pressable(card) => out.push("Bir seçeneğe basın ya da yanıtınızı yazın.".into()),
         CardState::Pending => out.push("Yanıtınızı yazın; seçenek numarası da olur.".into()),
         CardState::Skipped => out.push("(Atlandı.)".into()),
         CardState::Expired => out.push("(Yanıt gelmeden kapandı.)".into()),
         _ => {}
     }
-    out.join("\n")
+    out.join("\n").trim_end().to_owned()
+}
+
+/// A card that asks one question with options, of which one is chosen: answered with a press under the reply.
+fn pressable(card: &protocol::Card) -> bool {
+    matches!(&card.spec, protocol::CardSpec::Question { questions } if questions.len() == 1 && !questions[0].secret && !questions[0].multiple && !questions[0].options.is_empty())
 }
 
 /// A card that asks one secret question: what is written goes to the card only.
@@ -629,17 +695,36 @@ impl TimelineHost for Host {
     fn is_session_live(&self, session: &str) -> bool {
         self.chat.as_deref() == Some(session) && self.live()
     }
+    /// Under the chat's last reply: Continue for an interrupted one, and a waiting card's choices.
     fn message_footer(&self, p: &Pal, info: &session_view::timeline::MessageFooterInfo<'_>) -> Vec<El> {
-        if self.resumable().as_deref() != Some(info.message_id) {
-            return Vec::new();
+        use session_view::dock::{Variant, button};
+        let mut out = Vec::new();
+        if self.last_reply().as_deref() != Some(info.message_id) {
+            return out;
         }
-        vec![
-            session_view::dock::button(p, "resume", "Devam ettir", session_view::dock::Variant::Neutral, None, true)
-                .on_press_tx(|s: &mut Host, tx: &mut Tx| {
-                    s.command("continue");
-                    tx.instant();
-                }),
-        ]
+        if self.resumable() {
+            out.push(button(p, "resume", "Devam ettir", Variant::Neutral, None, true).on_press_tx(|s: &mut Host, tx: &mut Tx| {
+                s.command("continue");
+                tx.instant();
+            }));
+        }
+        let Some(card) = self.chat.as_deref().and_then(|c| self.store.waiting_card(c)) else { return out };
+        // One question with one choice is answered with a press; the rest by writing, as before.
+        if let protocol::CardSpec::Question { questions } = &card.spec
+            && let [q] = questions.as_slice()
+            && pressable(card)
+        {
+            for (i, o) in q.options.iter().enumerate() {
+                let (card, value) = (card.id.clone(), protocol::CardValue { id: q.id.clone(), values: vec![o.id.clone()] });
+                let label = format!("{}. {}", i + 1, o.label);
+                out.push(button(p, &format!("card-{}-{i}", card), &label, Variant::Neutral, None, true).on_press(move |s: &mut Host| s.answer_card(card.clone(), vec![value.clone()])));
+            }
+        }
+        if !matches!(card.spec, protocol::CardSpec::Status { .. }) {
+            let id = card.id.clone();
+            out.push(button(p, "card-skip", "Atla", Variant::GhostMuted, None, true).on_press(move |s: &mut Host| s.skip_card(id.clone())));
+        }
+        out
     }
     fn message_footer_version(&self) -> u64 {
         self.version
@@ -1116,4 +1201,73 @@ fn main() {
     }
     app.run();
     stop_started_server();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(id: &str, author: Author, status: MessageStatus) -> protocol::ChatMessage {
+        protocol::ChatMessage {
+            id: id.into(),
+            chat: "c".into(),
+            author,
+            parts: vec![protocol::Part::Text { text: id.into() }],
+            created_at: 1,
+            turn: None,
+            client_nonce: None,
+            status,
+            error: None,
+        }
+    }
+
+    fn lines(t: &Transcript) -> Vec<String> {
+        t.messages
+            .iter()
+            .map(|m| match m {
+                Message::User { text, .. } => format!("user {text}"),
+                Message::Assistant(a) => format!("bot {}{}", a.id, if a.error.is_some() { " !" } else { "" }),
+                Message::Notice(Notice { kind: NoticeKind::Text(t), .. }) => format!("line {t}"),
+                _ => "other".into(),
+            })
+            .collect()
+    }
+
+    fn person(id: &str, name: &str) -> Author {
+        Author::Person { id: id.into(), name: name.into() }
+    }
+
+    fn bot(id: &str, name: &str) -> Author {
+        Author::Bot { id: id.into(), name: name.into() }
+    }
+
+    #[test]
+    fn a_bot_message_after_another_starts_a_line_so_the_first_ones_error_shows() {
+        let mut store = ChatStore::default();
+        for m in [
+            said("ask", person("me", "Ben"), MessageStatus::Done),
+            said("cut", bot("b", "Claude"), MessageStatus::Interrupted),
+            said("rest", bot("b", "Claude"), MessageStatus::Done),
+            said("run", bot("b", "Claude"), MessageStatus::Done),
+        ] {
+            store.add_pending(m);
+        }
+        let t = transcript(&store, "c", &[], Some("me"));
+        assert_eq!(lines(&t), ["user ask", "bot cut !", "line Devamı", "bot rest", "line Yeni cevap", "bot run"]);
+    }
+
+    #[test]
+    fn a_chat_with_two_bots_names_each_and_someone_elses_message_names_them() {
+        let mut store = ChatStore::default();
+        for m in [
+            said("hi", person("ada", "Ada"), MessageStatus::Done),
+            said("one", bot("a", "Claude"), MessageStatus::Done),
+            said("two", bot("b", "Muhasebe"), MessageStatus::Done),
+            said("mine", person("me", "Ben"), MessageStatus::Done),
+        ] {
+            store.add_pending(m);
+        }
+        let t = transcript(&store, "c", &[], Some("me"));
+        assert_eq!(lines(&t), ["user Ada:\nhi", "line Claude", "bot one", "line Muhasebe", "bot two", "user mine"]);
+    }
 }
