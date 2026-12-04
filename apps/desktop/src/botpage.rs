@@ -397,7 +397,7 @@ fn header(p: &Pal, heading: String, archive: Option<El>, save: Option<El>) -> El
     row()
         .key("bot-page-header")
         .w_full()
-        .h(56.0)
+        .h(shell::TOP_ROW)
         .px(12.0)
         .gap(8.0)
         .center_y()

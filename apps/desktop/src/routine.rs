@@ -284,7 +284,7 @@ pub fn view(s: &Host, p: &Pal) -> El {
     let header = row()
         .key("routine-page-header")
         .w_full()
-        .h(56.0)
+        .h(shell::TOP_ROW)
         .px(12.0)
         .gap(8.0)
         .center_y()

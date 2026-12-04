@@ -1487,6 +1487,7 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
 
 fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     cx.zoom(s.prefs.zoom);
+    cx.titlebar_height(shell::TOP_ROW * s.prefs.zoom);
     session_view::scroller::set_device_scale(cx.env().scale);
     shell::register_theme();
     session_view::themes::set_active("openrustbot");
@@ -1609,7 +1610,9 @@ fn main() {
         on_key: Some(on_key),
         ..AppSpec::new("openrustbot", (1440.0, 900.0), Host::from_args, view)
     };
-    let mut app = App::new(spec).gpu_backend(rune::GpuBackend::Metal).settle_ready(Duration::from_secs(60), Host::ready);
+    // The window's controls sit in a band as tall as the list's top row, so the traffic lights line up with its
+    // buttons.
+    let mut app = App::new(spec).titlebar(rune::Titlebar::new(shell::TOP_ROW)).gpu_backend(rune::GpuBackend::Metal).settle_ready(Duration::from_secs(60), Host::ready);
     // Closing the window keeps the app (and its connection) running; the menu bar icon brings it back.
     let mut _tray = None;
     if !headless {

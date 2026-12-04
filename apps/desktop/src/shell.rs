@@ -769,6 +769,10 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
         .child(sidebar_edge())
 }
 
+/// The height of the top rows (the list's, the chat's, a page's), and of the window's titlebar band the traffic
+/// lights are centred in, so they line up with the rows' buttons.
+pub const TOP_ROW: f32 = 56.0;
+
 /// The list's right edge, dragged to widen or narrow the list; a double click gives it its first width back.
 fn sidebar_edge() -> El {
     use crate::prefs::{SIDEBAR, SIDEBAR_MAX, SIDEBAR_MIN};
@@ -800,7 +804,7 @@ fn empty_line(p: &Pal, words: &str) -> El {
 /// The list's top: the app's name, a field that narrows the list to names, the switch to only unread bots, and a
 /// new bot. Settings are in the person's menu and on ⌘,.
 fn strip(s: &Host, p: &Pal, leading: f32) -> El {
-    let mut top = row().key("sidebar-top").h(52.0).w_full().pl(leading.max(12.0) + 4.0).pr(10.0).gap(2.0).center_y();
+    let mut top = row().key("sidebar-top").h(TOP_ROW).w_full().pl(leading.max(12.0) + 4.0).pr(10.0).gap(2.0).center_y();
     if let Some(edit) = &s.bot_search {
         let field = text_input(edit, type_::BODY)
             .key("bot-search-input")
@@ -838,7 +842,6 @@ fn strip(s: &Host, p: &Pal, leading: f32) -> El {
     }
     top = top
         .window_drag()
-        .child(text("openrustbot").font(style(15.0, 600.0)).color(p.text).truncate().min_w(0.0))
         .child(spacer());
     let (unread_on, unread_label) =
         if s.only_unread { (true, "Bütün botları göster") } else { (false, "Yalnızca okunmamışları göster") };
@@ -1462,7 +1465,7 @@ pub fn header(s: &Host, p: &Pal) -> El {
     row()
         .key("chat-header")
         .w_full()
-        .h(56.0)
+        .h(TOP_ROW)
         .px(16.0)
         .gap(8.0)
         .center_y()
