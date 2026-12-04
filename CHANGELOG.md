@@ -7,6 +7,13 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Added
 
+- Gemini on a Google account's plan: Antigravity, Google's own coding agent, is a built-in agent. Leaf Bot installs it
+  from Google's release, checked against its published SHA-256, and signs it in on Google's page, whose code the person
+  pastes in the agent's settings, from this computer or any other device. Its sign-in is kept in the data folder, apart
+  from the person's own copy; a key or cloud project in the environment is not passed to it, so turns go to the plan.
+- On a server that runs for others, bots can run on Codex and Antigravity with no setting to turn on, each turn inside
+  the same OS sandbox as before and each bot from a folder of its own with a copy of the sign-in.
+
 - A bot that reports to a manager can keep its cards: with "Cards wait in the manager's chat" turned off in its
   settings, its cards wait in its own chat and their notifications come under its own name, while the manager still
   knows of them, reminds the person and answers them in the person's words. On by default, as until now.
@@ -14,6 +21,10 @@ version is 0.x, a minor release may change the data format or the API; the serve
   leave the conversation, the bot forgets them and its text goes back into the message box, for a message sent by
   mistake. The bot's next turn starts a new session that is handed the recent messages. Not offered in rooms or while
   the bot is working.
+
+### Removed
+
+- `LEAFBOT_CODEX_ON_SERVER` is gone: a server for others offers Codex and Antigravity always.
 
 ## 0.16.1 — 2026-12-03
 

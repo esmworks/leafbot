@@ -3,6 +3,7 @@ import { access, constants, readFile, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, sep } from 'node:path';
 import type { AcpAgentId } from '@leafbot/shared';
+import { ANTIGRAVITY_PROGRAM, ANTIGRAVITY_RELEASES, antigravityAsset } from './antigravity';
 
 /**
  * The command-line tools behind the built-in coding agents: where they are, which version, whether
@@ -17,7 +18,9 @@ export type LatestSource =
   /** The npm registry's latest version of this package. */
   | { npm: string }
   /** A file the tool keeps under the person's home with what its own update check found. */
-  | { file: string[]; field: string };
+  | { file: string[]; field: string }
+  /** The latest release of a GitHub repository (`owner/name`), by its tag. */
+  | { github: string };
 
 /** How a tool tells whether the person is signed in. */
 export type SignInCheck =
@@ -52,6 +55,15 @@ export interface AgentTool {
    * as it installs with scripts off.
    */
   native?: (platform: NodeJS.Platform, arch: string) => string[];
+  /**
+   * For a tool shipped as a `.tar.gz` on GitHub releases rather than on npm: the repository, the
+   * file for this computer (null where there is none) and the program inside it.
+   */
+  archive?: {
+    releases: string;
+    asset: (platform: NodeJS.Platform, arch: string) => string | null;
+    program: string;
+  };
 }
 
 export const AGENT_TOOLS: Partial<Record<string, AgentTool>> & Record<AcpAgentId, AgentTool> = {
@@ -62,6 +74,17 @@ export const AGENT_TOOLS: Partial<Record<string, AgentTool>> & Record<AcpAgentId
     brew: 'gemini-cli',
     signedIn: { files: [['.gemini', 'oauth_creds.json']], env: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] },
     signIn: [],
+  },
+  antigravity: {
+    cli: 'agy',
+    quiet: { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' },
+    latest: { github: ANTIGRAVITY_RELEASES },
+    update: ['update'],
+    archive: { releases: ANTIGRAVITY_RELEASES, asset: antigravityAsset, program: ANTIGRAVITY_PROGRAM },
+    // Signed in on Google's page, with the code it ends with pasted in the app; its sign-in is kept
+    // in the app's data folder (`antigravityTokenPath`), and signing out removes it there.
+    signIn: [],
+    signOut: [],
   },
   codex: {
     cli: 'codex',
@@ -282,6 +305,21 @@ export async function latestVersion(
   source: LatestSource,
   o: { fetcher?: typeof fetch; home?: string; timeoutMs?: number } = {},
 ): Promise<string | null> {
+  if ('github' in source) {
+    const url = `https://api.github.com/repos/${source.github}/releases/latest`;
+    try {
+      const r = await (o.fetcher ?? fetch)(url, {
+        headers: { accept: 'application/vnd.github+json' },
+        signal: AbortSignal.timeout(o.timeoutMs ?? 5000),
+      });
+      if (!r.ok) return null;
+      const tag = ((await r.json()) as { tag_name?: unknown }).tag_name;
+      const v = typeof tag === 'string' ? tag.replace(/^v/, '') : null;
+      return v && parseVersion(v) === v ? v : null;
+    } catch {
+      return null;
+    }
+  }
   if ('npm' in source) {
     const url = `https://registry.npmjs.org/${source.npm.replace('/', '%2F')}/latest`;
     try {

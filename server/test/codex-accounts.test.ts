@@ -209,34 +209,24 @@ describe('ChatGPT plans for Codex, each in a folder of its own', () => {
   });
 });
 
-describe('Codex on a server that runs for others', () => {
-  it('stays off unless the owner turns it on, and then opens Codex alone', async () => {
-    const off = await testServer({ onUserComputer: false });
-    try {
-      expect((await off.api('GET', '/api/acp-agents')).body).toEqual([]);
-      expect((await off.api('POST', '/api/bots', { name: 'C', engine: 'acp', model: 'codex' })).status).toBe(
-        400,
-      );
-      expect((await off.api('POST', '/api/acp-agents/codex/install')).status).toBe(400);
-    } finally {
-      await off.dispose();
-    }
-    const on = await testServer({ onUserComputer: false, codexOnServer: true });
+describe('Coding agents on a server that runs for others', () => {
+  it('opens Codex and Antigravity there with no switch, and no other agent', async () => {
+    const on = await testServer({ onUserComputer: false });
     try {
       const agents = (await on.api<{ id: string }[]>('GET', '/api/acp-agents')).body;
-      expect(agents.map((a) => a.id)).toEqual(['codex']);
+      expect(agents.map((a) => a.id)).toEqual(['antigravity', 'codex']);
       const tools = (await on.api<{ id: string }[]>('GET', '/api/agent-tools')).body;
-      expect(tools.map((a) => a.id)).toEqual(['codex']);
-      expect((await on.api('POST', '/api/bots', { name: 'C', engine: 'acp', model: 'codex' })).status).toBe(
-        200,
-      );
+      expect(tools.map((a) => a.id)).toEqual(['antigravity', 'codex']);
+      for (const model of ['codex', 'antigravity'])
+        expect((await on.api('POST', '/api/bots', { name: model, engine: 'acp', model })).status).toBe(200);
       // Another agent, its tool, or one from the registry stays off.
       expect((await on.api('POST', '/api/bots', { name: 'G', engine: 'acp', model: 'gemini' })).status).toBe(
         400,
       );
       expect((await on.api('POST', '/api/acp-agents/gemini/install')).status).toBe(400);
-      // Codex's own page keeps its switches there.
+      // The agents' own pages keep their switches there.
       expect((await on.api('PUT', '/api/acp-agents/codex/hidden', { hidden: false })).status).toBe(200);
+      expect((await on.api('PUT', '/api/acp-agents/antigravity/hidden', { hidden: false })).status).toBe(200);
       expect((await on.api('PUT', '/api/acp-agents/gemini/hidden', { hidden: false })).status).toBe(400);
       expect((await on.api('GET', '/api/acp-registry')).status).toBe(400);
     } finally {

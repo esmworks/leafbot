@@ -61,7 +61,13 @@ import { adoptLegacyAccount } from './users';
 import { atLeast, managesServer } from './services/access';
 import { enforceRule, ruleFor } from './access-rules';
 import { setContentKey } from './db/sealed';
-import { AcpEngine, refusingEngine, type AcpEngineOptions } from './engine/acp';
+import { AcpEngine, refusingEngine, SERVER_AGENTS, type AcpEngineOptions } from './engine/acp';
+import {
+  ANTIGRAVITY_HOSTS,
+  antigravityArgs,
+  antigravityBotHome,
+  antigravityHome,
+} from './engine/antigravity';
 import { agentJail, CODEX_HOSTS } from './engine/agent-jail';
 import { ClaudeEngine, engineEnv, FALLBACK_MODELS } from './engine/claude';
 import { FakeEngine } from './engine/fake';
@@ -379,7 +385,7 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
   };
   // Where Codex bots on a server for others keep their sandbox's settings, home and temporary files.
   const agentJailDir = join(config.dataDir, 'agent-jail');
-  if (config.codexOnServer) rmSync(agentJailDir, { recursive: true, force: true });
+  if (config.agentsOnServer) rmSync(agentJailDir, { recursive: true, force: true });
   // Coding agents on the computer where the server runs on the owner's own computer; on a server
   // for others, Codex alone when its owner turned it on, and only inside the Bash sandbox, which
   // keeps it to the bot's folders and its own plan's login, away from the rest of the data folder.
@@ -389,28 +395,47 @@ export async function createServer(config: Config, opts: ServerOptions = {}): Pr
         added: (id) => services.acpAgents.resolve(id),
         // pi's sessions for bots stay apart from the person's own pi history.
         piSessionDir: join(config.dataDir, 'pi-sessions'),
+        antigravityHome: antigravityHome(config.dataDir),
         botEnv: codexEnv,
         ...(opts.acpStart && { start: opts.acpStart }),
       })
-    : config.codexOnServer
+    : config.agentsOnServer
       ? new AcpEngine({
           version: '0.16.1',
           botEnv: codexEnv,
           jail: {
-            agents: ['codex'],
+            agents: SERVER_AGENTS,
             ready: () => process.platform === 'linux' && shellSandbox.status === 'ok',
-            open: async (_agent, command, sandbox, env, onReach, botId) => {
+            open: async (agent, command, sandbox, env, onReach, botId) => {
+              const hidden = [homedir(), config.dataDir, process.env.CLAUDE_CONFIG_DIR].filter(
+                (d): d is string => !!d,
+              );
+              // Programs the app installs, where Antigravity and Codex are; one installed elsewhere is not hidden.
+              const read = [join(config.dataDir, 'agent-tools')];
+              if (agent === 'antigravity') {
+                const home = await antigravityBotHome(config.dataDir, botId);
+                return agentJail(
+                  { command: command.command, args: [...command.args, ...antigravityArgs(home)] },
+                  {
+                    dir: agentJailDir,
+                    hidden,
+                    sandbox,
+                    read,
+                    write: [home],
+                    env,
+                    service: ANTIGRAVITY_HOSTS,
+                    onReach,
+                  },
+                );
+              }
               // A folder of the bot's own, holding a copy of its plan's login: never the plan's
               // folder itself, which other bots run from (see `botHome`).
               const own = env.CODEX_HOME ? await services.codexAccounts.botHome(botId, env.CODEX_HOME) : null;
               const jail = await agentJail(command, {
                 dir: agentJailDir,
-                hidden: [homedir(), config.dataDir, process.env.CLAUDE_CONFIG_DIR].filter(
-                  (d): d is string => !!d,
-                ),
+                hidden,
                 sandbox,
-                // Codex's program, where the app installs it; one installed elsewhere is not hidden.
-                read: [join(config.dataDir, 'agent-tools')],
+                read,
                 write: own ? [own.home] : [],
                 env: own ? { ...env, CODEX_HOME: own.home } : env,
                 service: CODEX_HOSTS,

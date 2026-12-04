@@ -1,7 +1,12 @@
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { access, chmod, mkdir, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { eq } from 'drizzle-orm';
 import { ACP_AGENTS, type AcpAgentSignIn, type AcpAgentTool, type AcpAgentToolEntry } from '@leafbot/shared';
 import type { Ctx } from '../context';
@@ -14,6 +19,7 @@ import {
   latestVersion,
   newer,
   ownToolsDir,
+  parseVersion,
   readVersion,
   setOwnToolsDir,
   signedIn,
@@ -23,7 +29,16 @@ import {
   type Exec,
   type InstalledBy,
 } from '../engine/agent-tools';
+import {
+  antigravityHome,
+  antigravitySignInFiles,
+  antigravityTokenPath,
+  startAntigravityLogin,
+  type AntigravityLogin,
+} from '../engine/antigravity';
 import { codexAccount, startCodexLogin, type CodexLogin } from '../engine/codex-account';
+import { DEFAULT_LOCALE } from '@leafbot/shared';
+import { translator, type T } from '../i18n';
 import { serverCodexHome } from './codex-accounts';
 import { HttpError } from '../util';
 
@@ -62,7 +77,14 @@ export interface AgentToolOptions {
     login: typeof startCodexLogin;
   };
   version?: string;
+  /** Antigravity's sign-in; tests give their own. */
+  antigravityLogin?: typeof startAntigravityLogin;
+  /** The owner's language, for what a sign-in that ended by itself tells. */
+  translate?: () => Promise<T>;
 }
+
+/** Most a release file may weigh before its download is given up on. */
+const MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024;
 
 /** Quotes a word for a POSIX shell. */
 export function shellWord(w: string): string {
@@ -94,7 +116,14 @@ function openOnHost(url: string, platform: NodeJS.Platform): Promise<boolean> {
 }
 
 type Job = { kind: 'install' | 'update'; running: boolean; error: string | null; done: Promise<void> };
-type Login = { url: string; code: string | null; login: CodexLogin };
+type Login = {
+  url: string;
+  code: string | null;
+  /** The page ends with a code the person pastes back (`submitSignInCode`). */
+  paste?: boolean;
+  login: Pick<CodexLogin, 'done' | 'cancel'>;
+  submit?: AntigravityLogin['submit'];
+};
 
 /**
  * The built-in agents' command-line tools on this computer: their versions, newer ones, sign-in,
@@ -243,6 +272,14 @@ export class AgentToolService {
     const keep = id === 'codex' ? ACCOUNT_KEEP_MS : SIGNED_IN_KEEP_MS;
     if (kept && this.now() - kept.at < keep) return kept.value;
     const value = this.env(id).then(async (env) => {
+      // Its sign-in is a file in the app's data folder; whether Google still honours it shows at a turn.
+      if (id === 'antigravity')
+        return {
+          signedIn: await access(antigravityTokenPath(this.antigravityHome())).then(
+            () => true,
+            () => false,
+          ),
+        };
       if (id === 'codex') {
         const read = await (this.opts.codex?.account ?? codexAccount)(file, env, {
           version: this.opts.version ?? '0.16.1',
@@ -266,7 +303,17 @@ export class AgentToolService {
 
   /** Whether the app can install this tool itself here. */
   private installable(tool: AgentTool): boolean {
-    return !!tool.npm && !!ownToolsDir() && this.platform() !== 'win32';
+    const shipped = !!tool.npm || !!tool.archive?.asset(this.platform(), this.arch());
+    return shipped && !!ownToolsDir() && this.platform() !== 'win32';
+  }
+
+  private arch() {
+    return this.opts.arch ?? process.arch;
+  }
+
+  /** Where Antigravity keeps its sign-in and history. */
+  antigravityHome(): string {
+    return antigravityHome(this.ctx.config.dataDir);
   }
 
   /** What is known of a built-in agent's tool; null for an id that is none or a tool not installed. */
@@ -299,7 +346,13 @@ export class AgentToolService {
       ...(job?.error && { updateError: job.error }),
       ...(tool.signIn && { signIn: [tool.cli, ...tool.signIn].join(' ') }),
       ...(tool.signOut && { signOut: true }),
-      ...(login && { signingIn: { url: login.url, ...(login.code && { code: login.code }) } }),
+      ...(login && {
+        signingIn: {
+          url: login.url,
+          ...(login.code && { code: login.code }),
+          ...(login.paste && { paste: true }),
+        },
+      }),
       ...(loginError && { signInError: loginError }),
       hiddenModels,
     };
@@ -385,25 +438,40 @@ export class AgentToolService {
   }
 
   /**
-   * Installs a tool's newest version into the app's own folder with npm, with install scripts off,
-   * and points the tool's link at it once it has printed its version: until then the version in use
-   * stays. Older versions are removed after.
+   * Installs a tool's newest version into the app's own folder, with npm (install scripts off) or
+   * from its release file, and points the tool's link at it once it has printed its version: until
+   * then the version in use stays. Older versions are removed after.
    */
   async install(id: string): Promise<void> {
     const tool = AGENT_TOOLS[id];
     const base = ownToolsDir();
-    if (!tool?.npm || !base || !this.installable(tool)) throw new HttpError(400, 'agentTools.cannotInstall');
+    if (!tool || !base || !this.installable(tool)) throw new HttpError(400, 'agentTools.cannotInstall');
     if (this.jobs.get(id)?.running) return;
+    const env = await this.env(id);
+    const run = this.opts.run ?? exec;
+    const home = join(base, id);
+    if (tool.archive) {
+      const archive = tool.archive;
+      this.startJob(id, 'install', async () => {
+        const release = await this.release(archive.releases, archive.asset(this.platform(), this.arch())!);
+        const dir = join(home, `${release.version}-${this.now().toString(36)}`);
+        await mkdir(dir, { recursive: true });
+        await this.unpack(dir, release, run, env).catch(async (err: unknown) => {
+          await rm(dir, { recursive: true, force: true });
+          throw err;
+        });
+        await this.useVersion(tool, home, dir, join(dir, archive.program), env, run);
+      });
+      return;
+    }
+    if (!tool.npm) throw new HttpError(400, 'agentTools.cannotInstall');
     const path = await (this.opts.path ?? shellPath)();
     const npm = await which('npm', path);
     if (!npm) throw new HttpError(400, 'agentTools.noNpm');
-    const env = await this.env(id);
-    const run = this.opts.run ?? exec;
     const pkg = tool.npm;
     this.startJob(id, 'install', async () => {
       this.latests.delete(id);
       const version = (await this.latest(id)) ?? 'latest';
-      const home = join(base, id);
       const dir = join(home, `${version}-${this.now().toString(36)}`);
       await mkdir(dir, { recursive: true });
       try {
@@ -423,26 +491,109 @@ export class AgentToolService {
           { env, timeout: JOB_TIMEOUT_MS },
         );
         if (r.code !== 0) throw new Error(r.stderr.trim() || r.stdout.trim() || `exit ${r.code}`);
-        const native = tool.native?.(this.platform(), this.opts.arch ?? process.arch);
-        const program = native
-          ? join(dir, 'node_modules', ...native)
-          : join(dir, 'node_modules', '.bin', tool.cli);
-        if (!(await readVersion(program, env, run))) throw new Error(`${tool.cli} --version`);
-        const bin = join(home, 'bin');
-        await mkdir(bin, { recursive: true });
-        const link = join(bin, tool.cli);
-        await rm(`${link}.new`, { force: true });
-        await symlink(program, `${link}.new`);
-        await rename(`${link}.new`, link);
       } catch (err) {
         await rm(dir, { recursive: true, force: true });
         throw err;
       }
-      for (const name of await readdir(home)) {
-        if (name !== 'bin' && join(home, name) !== dir)
-          await rm(join(home, name), { recursive: true, force: true });
-      }
+      const native = tool.native?.(this.platform(), this.arch());
+      const program = native
+        ? join(dir, 'node_modules', ...native)
+        : join(dir, 'node_modules', '.bin', tool.cli);
+      await this.useVersion(tool, home, dir, program, env, run);
     });
+  }
+
+  /**
+   * Points a tool's link at the program of a version just installed, once it has printed its version,
+   * and removes the versions before it; a version that does not answer is removed instead.
+   */
+  private async useVersion(
+    tool: AgentTool,
+    home: string,
+    dir: string,
+    program: string,
+    env: NodeJS.ProcessEnv,
+    run: Exec,
+  ) {
+    try {
+      if (!(await readVersion(program, env, run))) throw new Error(`${tool.cli} --version`);
+      const bin = join(home, 'bin');
+      await mkdir(bin, { recursive: true });
+      const link = join(bin, tool.cli);
+      await rm(`${link}.new`, { force: true });
+      await symlink(program, `${link}.new`);
+      await rename(`${link}.new`, link);
+    } catch (err) {
+      await rm(dir, { recursive: true, force: true });
+      throw err;
+    }
+    for (const name of await readdir(home)) {
+      if (name !== 'bin' && join(home, name) !== dir)
+        await rm(join(home, name), { recursive: true, force: true });
+    }
+  }
+
+  /**
+   * A GitHub repository's latest release file for this computer: its address, which must be the
+   * repository's own download, and the SHA-256 GitHub gives for it, which the download must match.
+   */
+  private async release(
+    repo: string,
+    asset: string,
+  ): Promise<{ version: string; url: string; sha256: string; size: number }> {
+    const fetcher = this.opts.fetcher ?? fetch;
+    const r = await fetcher(`https://api.github.com/repos/${repo}/releases/latest`, {
+      headers: { accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!r.ok) throw new Error(`GitHub ${r.status}`);
+    const rel = (await r.json()) as {
+      tag_name?: unknown;
+      assets?: { name?: unknown; browser_download_url?: unknown; digest?: unknown; size?: unknown }[];
+    };
+    const version = typeof rel.tag_name === 'string' ? rel.tag_name.replace(/^v/, '') : '';
+    const file = rel.assets?.find((a) => a.name === asset);
+    const url = typeof file?.browser_download_url === 'string' ? file.browser_download_url : '';
+    const sha256 =
+      typeof file?.digest === 'string' ? /^sha256:([0-9a-f]{64})$/.exec(file.digest)?.[1] : undefined;
+    const size = typeof file?.size === 'number' ? file.size : 0;
+    if (
+      parseVersion(version) !== version ||
+      !url.startsWith(`https://github.com/${repo}/releases/download/`) ||
+      !sha256 ||
+      size <= 0 ||
+      size > MAX_ARCHIVE_BYTES
+    )
+      throw new Error(`${repo}: ${asset}`);
+    return { version, url, sha256, size };
+  }
+
+  /** Downloads a release file into a folder, checks it against its SHA-256 and unpacks it there. */
+  private async unpack(
+    dir: string,
+    release: { url: string; sha256: string; size: number },
+    run: Exec,
+    env: NodeJS.ProcessEnv,
+  ) {
+    const fetcher = this.opts.fetcher ?? fetch;
+    const r = await fetcher(release.url, { redirect: 'follow', signal: AbortSignal.timeout(JOB_TIMEOUT_MS) });
+    if (!r.ok || !r.body) throw new Error(`${release.url}: ${r.status}`);
+    const file = join(dir, 'release.tar.gz');
+    const hash = createHash('sha256');
+    let bytes = 0;
+    const count = new Transform({
+      transform(chunk: Buffer, _enc, next) {
+        bytes += chunk.length;
+        if (bytes > release.size) return next(new Error(`${release.url}: too large`));
+        hash.update(chunk);
+        next(null, chunk);
+      },
+    });
+    await pipeline(Readable.fromWeb(r.body as WebReadableStream), count, createWriteStream(file));
+    if (hash.digest('hex') !== release.sha256) throw new Error(`${release.url}: SHA-256`);
+    const t = await run('tar', ['-xzf', file, '-C', dir], { env, timeout: JOB_TIMEOUT_MS });
+    if (t.code !== 0) throw new Error(t.stderr.trim() || `tar ${t.code}`);
+    await rm(file, { force: true });
   }
 
   /** The job under way, for tests. */
@@ -453,8 +604,9 @@ export class AgentToolService {
   /**
    * Starts signing in to a tool. Codex signs in through its own app server: on this computer its
    * page opens in the browser; from another device the person gets a page and a code to enter.
-   * The other tools open a terminal with their sign-in command; elsewhere the command is told.
-   * The tool stores its own login.
+   * Antigravity gives Google's page, which ends with a code the person pastes back here; on this
+   * computer the page opens in the browser. The other tools open a terminal with their sign-in
+   * command; elsewhere the command is told. The tool stores its own login.
    */
   async signIn(id: string, o: { local: boolean } = { local: true }): Promise<AcpAgentSignIn> {
     const tool = AGENT_TOOLS[id];
@@ -462,6 +614,34 @@ export class AgentToolService {
     if (!tool?.signIn || !file) throw new HttpError(404, 'error.notFound');
     const command = [tool.cli, ...tool.signIn].join(' ');
     this.loginErrors.delete(id);
+    if (id === 'antigravity') {
+      let current = this.logins.get(id);
+      if (!current) {
+        const home = this.antigravityHome();
+        await mkdir(home, { recursive: true, mode: 0o700 });
+        const login = await (this.opts.antigravityLogin ?? startAntigravityLogin)(file, await this.env(id), {
+          home,
+          timeoutMs: SIGN_IN_TIMEOUT_MS,
+        }).catch(async (err: unknown) => {
+          const key = String((err as Error).message);
+          throw new HttpError(502, key === 'agentTools.googleNoLink' ? key : 'agentTools.googleFailed');
+        });
+        current = { url: login.url, code: null, paste: true, login, submit: login.submit };
+        this.logins.set(id, current);
+        void login.done.then(async (r) => {
+          if (this.logins.get(id)?.login === login) this.logins.delete(id);
+          if (!r.ok && r.error) {
+            const t = (await this.opts.translate?.().catch(() => null)) ?? translator(DEFAULT_LOCALE);
+            this.loginErrors.set(id, t(r.error));
+          }
+          this.forget(id);
+        });
+      }
+      const opened = o.local
+        ? await (this.opts.openPage ?? ((u) => openOnHost(u, this.platform())))(current.url)
+        : false;
+      return { opened, command, url: current.url, paste: true };
+    }
     if (id === 'codex') {
       const mode = o.local ? 'browser' : 'code';
       let current = this.logins.get(id);
@@ -503,11 +683,31 @@ export class AgentToolService {
     this.logins.get(id)?.login.cancel();
   }
 
-  /** Signs out of a tool with its own command. */
+  /**
+   * Hands a sign-in that waits for it what the person pasted from the page it ended on; the
+   * outcome shows in the tool's state once the tool has checked it with Google.
+   */
+  submitSignInCode(id: string, code: string) {
+    const login = this.logins.get(id);
+    if (!login?.submit) throw new HttpError(409, 'agentTools.googleNotWaiting');
+    if (!login.submit(code)) throw new HttpError(400, 'agentTools.googleBadCode');
+  }
+
+  /**
+   * Signs out of a tool with its own command. Antigravity's sign-in is removed from the app's data
+   * folder: Google still honours it until it expires or the person removes the app's access in
+   * their Google account.
+   */
   async signOut(id: string): Promise<void> {
     const tool = AGENT_TOOLS[id];
     const file = await this.where(id);
     if (!tool?.signOut || !file) throw new HttpError(404, 'error.notFound');
+    if (id === 'antigravity') {
+      this.cancelSignIn(id);
+      for (const f of antigravitySignInFiles(this.antigravityHome())) await rm(f, { force: true });
+      this.forget(id);
+      return;
+    }
     const r = await (this.opts.run ?? exec)(file, tool.signOut, { env: await this.env(id), timeout: 30_000 });
     this.forget(id);
     if (r.code !== 0)

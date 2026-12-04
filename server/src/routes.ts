@@ -131,6 +131,7 @@ import {
   type AcpAgentModels,
   type AcpAgentState,
   type AcpAgentSignIn,
+  AcpAgentSignInCode,
   type AcpAgentTool,
   type AcpAgentToolEntry,
   type AcpCatalog,
@@ -174,7 +175,7 @@ import {
   StarterIdSchema,
 } from '@leafbot/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteShorthandOptions } from 'fastify';
-import { ACP_COMMANDS, builtInOf, onPath, shellPath } from './engine/acp';
+import { ACP_COMMANDS, builtInOf, onPath, onServer, shellPath } from './engine/acp';
 import { eventHeader } from './services/webhook-signatures';
 import { z } from 'zod';
 import {
@@ -983,8 +984,8 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     if (engine !== 'acp') return;
     if (me(req).role !== 'owner') throw new HttpError(403, 'error.ownerOnly');
     if (!s.ctx.config.onUserComputer) {
-      // A server for others runs Codex alone, when its owner turned it on (see `codexOnServer`).
-      if (model === CODEX && s.ctx.config.codexOnServer) return;
+      // A server for others runs the agents that lead to a plan, in its sandbox (`SERVER_AGENTS`).
+      if (onServer(model) && s.ctx.config.agentsOnServer) return;
       throw new HttpError(400, 'engine.acpOff');
     }
     if (!ACP_AGENTS.some((a) => a.id === model) && !(model && (await s.acpAgents.has(model))))
@@ -2188,9 +2189,14 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   // The coding agents a bot may run on, and which are installed; none where the server is elsewhere.
   const acpAgentStates = async (): Promise<AcpAgentState[]> => {
     if (!s.ctx.config.onUserComputer) {
-      if (!s.ctx.config.codexOnServer) return [];
-      const codex = ACP_AGENTS.find((a) => a.id === CODEX)!;
-      return [{ id: codex.id, name: codex.name, installed: !!(await s.agentTools.where(CODEX)) }];
+      if (!s.ctx.config.agentsOnServer) return [];
+      return Promise.all(
+        ACP_AGENTS.filter((a) => onServer(a.id)).map(async (a) => ({
+          id: a.id,
+          name: a.name,
+          installed: !!(await s.agentTools.where(a.id)),
+        })),
+      );
     }
     const path = await shellPath();
     const added = new Map((await s.acpAgents.added()).map((a) => [a.id, a]));
@@ -2224,10 +2230,10 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   const registryOn = () => {
     if (!s.ctx.config.onUserComputer) throw new HttpError(400, 'engine.acpOff');
   };
-  /** A built-in agent's own tool: every one on the owner's computer, Codex alone on a server that runs it. */
+  /** A built-in agent's own tool: every one on the owner's computer, `SERVER_AGENTS` on a server for others. */
   const toolOn = (id: string) => {
     if (s.ctx.config.onUserComputer) return;
-    if (id === CODEX && s.ctx.config.codexOnServer) return;
+    if (onServer(id) && s.ctx.config.agentsOnServer) return;
     throw new HttpError(400, 'engine.acpOff');
   };
   const builtInAgent = (id: string) => ACP_AGENTS.some((a) => a.id === id);
@@ -2326,6 +2332,14 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     const local = !tunnelIdentity(req.raw.socket) && isLocalRequest(req.headers, req.ip, d.config);
     return s.agentTools.signIn(id, { local });
   });
+  // Hands a sign-in that ends with a code on Google's page (Antigravity) what the person pasted.
+  app.post('/api/acp-agents/:id/sign-in/code', async (req) => {
+    const { id } = AgentParams.parse(req.params);
+    toolOn(id);
+    if (!builtInAgent(id)) throw new HttpError(404, 'error.notFound');
+    s.agentTools.submitSignInCode(id, AcpAgentSignInCode.parse(req.body).code);
+    return { ok: true };
+  });
   app.delete('/api/acp-agents/:id/sign-in', async (req) => {
     const { id } = AgentParams.parse(req.params);
     toolOn(id);
@@ -2342,8 +2356,8 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
   });
   // Every built-in agent, installed or not, for the settings.
   app.get('/api/agent-tools', async (): Promise<AcpAgentToolEntry[]> => {
-    if (!s.ctx.config.onUserComputer && s.ctx.config.codexOnServer)
-      return (await s.agentTools.entries()).filter((e) => e.id === CODEX);
+    if (!s.ctx.config.onUserComputer && s.ctx.config.agentsOnServer)
+      return (await s.agentTools.entries()).filter((e) => onServer(e.id));
     registryOn();
     return s.agentTools.entries();
   });

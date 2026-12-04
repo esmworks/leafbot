@@ -837,6 +837,13 @@ const tr = {
   'agentTools.noNpm':
     'Kurmak için bu bilgisayarda Node.js (npm) gerekiyor. nodejs.org adresinden kurup yeniden deneyin.',
   'agentTools.signOutFailed': 'Çıkış yapılamadı: {detail}',
+  'agentTools.googleNoLink': 'Antigravity Google giriş sayfasını vermedi. Girişi yeniden başlatın.',
+  'agentTools.googleFailed':
+    'Google girişi tamamlanmadı. Girişi yeniden başlatıp sayfanın verdiği kodu yapıştırın.',
+  'agentTools.googleExpired': 'Google girişinin süresi doldu. Girişi yeniden başlatın.',
+  'agentTools.googleNotWaiting': 'Kod bekleyen bir Google girişi yok. Girişi yeniden başlatın.',
+  'agentTools.googleBadCode':
+    'Bu, Google’ın verdiği kod ya da girişin bittiği sayfanın adresi gibi görünmüyor. Kodu ya da sayfanın tam adresini yapıştırın.',
   'acpAgent.notListed': '"{agent}" kayıt defterinde yok ya da bu bilgisayarda çalışmıyor.',
   'acpAgent.needsTool': 'Bu ajanı kurmak için bu bilgisayarda {tool} gerekiyor.',
   'acpAgent.current': '{agent} zaten kayıt defterindeki güncel sürümde.',
@@ -5301,6 +5308,13 @@ const en: Catalog<ServerKey> = {
   'agentTools.noNpm':
     'Installing it needs Node.js (npm) on this computer. Install it from nodejs.org, then try again.',
   'agentTools.signOutFailed': 'Could not sign out: {detail}',
+  'agentTools.googleNoLink': 'Antigravity did not give the Google sign-in page. Start the sign-in again.',
+  'agentTools.googleFailed':
+    'The Google sign-in did not go through. Start it again and paste the code the page gives.',
+  'agentTools.googleExpired': 'The Google sign-in timed out. Start it again.',
+  'agentTools.googleNotWaiting': 'No Google sign-in is waiting for a code. Start the sign-in again.',
+  'agentTools.googleBadCode':
+    'That does not look like the code Google gave, or the address of the page the sign-in ended on. Paste the code or the page’s full address.',
   'acpAgent.notListed': '"{agent}" is not in the registry or does not run on this computer.',
   'acpAgent.needsTool': 'Installing this agent needs {tool} on this computer.',
   'acpAgent.current': "{agent} is already at the registry's current version.",

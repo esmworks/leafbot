@@ -208,7 +208,7 @@ describe('Leaf Bot’un kendi kurduğu araçlar', () => {
     t = await testServer({ onUserComputer: true });
     const list = await t.api<AcpAgentToolEntry[]>('GET', '/api/agent-tools');
     expect(list.status).toBe(200);
-    expect(list.body.map((e) => e.id)).toEqual(['gemini', 'codex', 'opencode', 'kimi', 'pi']);
+    expect(list.body.map((e) => e.id)).toEqual(['gemini', 'antigravity', 'codex', 'opencode', 'kimi', 'pi']);
     const guest = await t.person('ayse', 'admin');
     for (const [method, path, body] of [
       ['GET', '/api/agent-tools', undefined],
@@ -216,6 +216,7 @@ describe('Leaf Bot’un kendi kurduğu araçlar', () => {
       ['POST', '/api/acp-agents/codex/check', {}],
       ['POST', '/api/acp-agents/codex/sign-out', {}],
       ['DELETE', '/api/acp-agents/codex/sign-in', undefined],
+      ['POST', '/api/acp-agents/antigravity/sign-in/code', { code: 'x' }],
       ['PUT', '/api/acp-agents/codex/hidden-models', { model: 'x', hidden: true }],
     ] as const)
       expect((await guest.api(method, path, body)).status).toBe(403);

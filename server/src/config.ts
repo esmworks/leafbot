@@ -70,10 +70,11 @@ export interface Config {
    */
   onUserComputer: boolean;
   /**
-   * Codex bots on a server that runs for others (`LEAFBOT_CODEX_ON_SERVER=1`), each run inside the
-   * Bash sandbox. Off unless set, so a server takes it on only when its owner chooses to.
+   * Coding agents on a server that runs for others (`SERVER_AGENTS`: Codex for a ChatGPT plan,
+   * Antigravity for a Google one), each turn run inside the Bash sandbox: the way to a plan the
+   * owner already pays for, rather than a key billed by the request.
    */
-  codexOnServer: boolean;
+  agentsOnServer: boolean;
   /**
    * The macOS helper that moves the mouse and types on this computer for a bot the person allowed
    * to use it; the desktop app passes its path. Null where there is none (another system, or a
@@ -243,7 +244,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     routineTickMs: 30_000,
     routinesEnabled: true,
     onUserComputer: env.LEAFBOT_ON_USER_COMPUTER === '1',
-    codexOnServer: env.LEAFBOT_ON_USER_COMPUTER !== '1' && env.LEAFBOT_CODEX_ON_SERVER === '1',
+    agentsOnServer: env.LEAFBOT_ON_USER_COMPUTER !== '1',
     personComputer:
       env.LEAFBOT_ON_USER_COMPUTER === '1' &&
       (process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux') &&

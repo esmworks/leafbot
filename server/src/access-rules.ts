@@ -141,6 +141,7 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'GET /api/acp-agents/:id/tool': 'owner',
   'POST /api/acp-agents/:id/update': 'owner',
   'POST /api/acp-agents/:id/sign-in': 'owner',
+  'POST /api/acp-agents/:id/sign-in/code': 'owner',
   'PUT /api/acp-agents/:id/hidden': 'owner',
   'DELETE /api/acp-agents/:id/sign-in': 'owner',
   'POST /api/acp-agents/:id/sign-out': 'owner',
