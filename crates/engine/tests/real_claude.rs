@@ -50,6 +50,7 @@ async fn a_chat_runs_stops_and_resumes_in_a_new_process() {
         private_dir: dir.path().join("private"),
         session_id: uuid::Uuid::new_v4().to_string(),
         resume: false,
+        ..Default::default()
     };
     let mut driver = Driver::Claude(Box::new(Claude::new(config(), setup.clone())));
 

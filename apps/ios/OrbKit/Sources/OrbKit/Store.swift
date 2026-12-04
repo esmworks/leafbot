@@ -21,6 +21,10 @@ public final class ChatStore {
     /// The highest rev applied; sent as `since` on the next connection.
     public private(set) var lastRev: UInt64?
     public private(set) var decodeErrors: [String] = []
+    /// The server's bots, groups (in sidebar order) and chats; `GET /api/state` fills them, events keep them current.
+    public private(set) var bots: [Bot] = []
+    public private(set) var groups: [Group] = []
+    public private(set) var chats: [Chat] = []
     public var connected = false
     public var problem: String?
 
@@ -34,6 +38,12 @@ public final class ChatStore {
         live = nil
         // The rev belongs to the chat's server; another chat may be on another server with its own revs.
         lastRev = nil
+    }
+
+    public func setCatalog(bots: [Bot], groups: [Group], chats: [Chat]) {
+        self.bots = bots
+        self.groups = groups.sorted { $0.position < $1.position }
+        self.chats = chats
     }
 
     public func addPending(_ message: ChatMessage) {
@@ -100,8 +110,29 @@ public final class ChatStore {
         case .turnSnapshot(let s):
             guard s.chat == chat else { return }
             live = LiveTurn(turn: s.turn, bot: s.bot, parts: s.parts)
+        case .bot(let b):
+            lastRev = max(lastRev ?? 0, b.rev)
+            upsert(&bots, b.bot) { $0.id }
+        case .group(let g):
+            lastRev = max(lastRev ?? 0, g.rev)
+            upsert(&groups, g.group) { $0.id }
+            groups.sort { $0.position < $1.position }
+        case .groupDeleted(let g):
+            lastRev = max(lastRev ?? 0, g.rev)
+            groups.removeAll { $0.id == g.id }
+        case .chat(let c):
+            lastRev = max(lastRev ?? 0, c.rev)
+            upsert(&chats, c.chat) { $0.id }
         case .unknown:
             break
         }
+    }
+}
+
+private func upsert<T>(_ list: inout [T], _ item: T, id: (T) -> String) {
+    if let i = list.firstIndex(where: { id($0) == id(item) }) {
+        list[i] = item
+    } else {
+        list.append(item)
     }
 }

@@ -70,6 +70,7 @@ struct RootView: View {
                     store.problem = "Sunucuda sohbet yok."
                     return
                 }
+                store.setCatalog(bots: state.bots, groups: state.groups ?? [], chats: state.chats)
                 store.select(chat: chat.id)
                 title = chat.title
                 me = state.me

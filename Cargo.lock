@@ -1726,6 +1726,7 @@ dependencies = [
  "aes-gcm",
  "anyhow",
  "axum",
+ "client",
  "engine",
  "flate2",
  "futures-util",
