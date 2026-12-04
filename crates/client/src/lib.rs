@@ -144,6 +144,11 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/routines/{routine}")))).await
     }
 
+    /// The routine's latest runs, the newest first.
+    pub async fn routine_runs(&self, routine: &str) -> anyhow::Result<protocol::RoutineRuns> {
+        self.call(self.http.get(self.url(&format!("/api/routines/{routine}/runs")))).await
+    }
+
     /// Runs a routine now, outside its schedule.
     pub async fn run_routine(&self, routine: &str) -> anyhow::Result<()> {
         self.call_empty(self.http.post(self.url(&format!("/api/routines/{routine}/run")))).await

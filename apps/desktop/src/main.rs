@@ -23,7 +23,9 @@
 mod botpage;
 mod panels;
 mod settings;
+mod routine;
 mod shell;
+mod ui;
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -124,6 +126,17 @@ struct Host {
     panel_notes: Option<(String, protocol::Notes)>,
     /// The bot whose notes were last asked for.
     notes_asked: Option<String>,
+    /// The menu a right press on the list opened.
+    menu: Option<ui::OpenMenu>,
+    /// The box asking for a name or a yes.
+    asking: Option<ui::Ask>,
+    /// The note at the bottom of the window, with its undo.
+    toast: Option<ui::Note>,
+    marked_unread: ui::Marked,
+    /// The field over the list that narrows it to names, while open.
+    bot_search: Option<TextEdit>,
+    only_unread: bool,
+    routine_page: routine::RoutinePage,
 }
 
 impl Host {
@@ -189,6 +202,13 @@ impl Host {
             started_ms: now_ms(),
             panel_notes: None,
             notes_asked: None,
+            menu: None,
+            asking: None,
+            toast: None,
+            marked_unread: Default::default(),
+            bot_search: None,
+            only_unread: false,
+            routine_page: Default::default(),
         }
     }
 
@@ -264,7 +284,7 @@ impl Host {
     }
 
     /// Shows `chat`; a draft and its files belong to the chat they were written in, so they go.
-    fn select(&mut self, chat: &str) {
+    pub(crate) fn select(&mut self, chat: &str) {
         self.chat_chosen = true;
         self.mark_seen();
         self.screen = panels::Screen::Chat;
@@ -434,7 +454,13 @@ impl Host {
                                 self.open_bot(&id);
                             }
                         }
-                        _ => {}
+                        Some(what) => {
+                            let (kind, name) = what.split_once(':').unwrap_or((what, ""));
+                            if !routine::open_for_snapshot(self, kind, name) {
+                                ui::open_for_snapshot(self, what);
+                            }
+                        }
+                        None => {}
                     }
                     if let Some(path) = arg("--attach") {
                         self.attach(&[PathBuf::from(path)]);
@@ -518,6 +544,7 @@ impl Host {
             return;
         }
         let Some(chat) = self.chat.clone() else { return };
+        self.marked_unread.remove(&chat);
         let last = self.store.messages(&chat).last().map_or(0, |m| m.created_at);
         let at = self.now_ms.max(last);
         let seen = self.seen.entry(chat).or_insert(0);
@@ -574,6 +601,7 @@ impl Host {
             panels::Screen::Chat => true,
             panels::Screen::Bot(_) => self.bot_panel.notes.is_some(),
             panels::Screen::NewBot => true,
+            panels::Screen::Routine => routine::read(self),
             panels::Screen::Settings => {
                 let f = &self.settings;
                 f.providers.is_some() && f.notes.is_some() && f.sessions.is_some() && (!pairing || f.pair.is_some())
@@ -861,6 +889,11 @@ impl TimelineHost for Host {
     fn message_footer_version(&self) -> u64 {
         self.version
     }
+    /// The chat column's width, so the messages and the box under them line up with the header.
+    fn content_width(&self) -> f32 {
+        shell::CHAT_W
+    }
+
     fn timeline_detail(&self) -> session_view::detail::Detail {
         use session_view::detail::{Activity, Category, PRESETS, Placement};
         let mut d = PRESETS.iter().find(|p| p.0 == "compact").map(|p| p.2).unwrap_or_default();
@@ -1052,6 +1085,8 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
     } else if s.finder_open && ev.key == Key::Escape {
         s.finder_open = false;
+    } else if s.screen == panels::Screen::Routine && ev.key == Key::Escape {
+        s.leave_routine();
     } else if s.screen != panels::Screen::Chat && ev.key == Key::Escape {
         s.screen = panels::Screen::Chat;
     } else {
@@ -1135,9 +1170,17 @@ fn finder(s: &Host, p: &Pal) -> Option<El> {
 fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     s.clock = now;
     s.now_ms = now_ms();
-    let changed = s.drain();
+    let mut changed = s.drain();
     if changed {
         tx.instant();
+    }
+    if let Some(until) = s.toast.as_ref().map(|n| n.until) {
+        if s.now_ms >= until {
+            s.toast = None;
+            changed = true;
+        } else {
+            tx.wake_at(now + (until - s.now_ms) as f64 / 1000.0);
+        }
     }
     if s.press_finder && s.me.is_some() {
         s.press_finder = false;
@@ -1162,11 +1205,13 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
             .h_full()
             .child(settings::window(s, p, leading))
             .children(finder(s, p))
-            .children(session_view::overlays(s, p, cx));
+            .children(session_view::overlays(s, p, cx))
+            .children(ui::top(s, p));
     }
     let stage = match &s.screen {
         panels::Screen::Bot(_) | panels::Screen::NewBot => botpage::view(s, p),
         panels::Screen::Settings => el(),
+        panels::Screen::Routine => routine::view(s, p),
         panels::Screen::Chat => {
             let chat = s.chat.clone().unwrap_or_default();
             let body = s
@@ -1203,6 +1248,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         .children(shell::account_menu(s, p))
         .children(finder(s, p))
         .children(session_view::overlays(s, p, cx))
+        .children(ui::top(s, p))
 }
 
 fn arg(flag: &str) -> Option<String> {

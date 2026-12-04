@@ -20,6 +20,8 @@ pub enum Screen {
     /// The page that makes a bot: the bot's page with nothing written yet.
     NewBot,
     Settings,
+    /// A routine's page, or a new routine's (`Host::routine_page`).
+    Routine,
 }
 
 /// A bot's page: the fields as they are being written, and its notes as last read. A new bot has no id yet.
@@ -50,9 +52,6 @@ pub struct BotPanel {
     pub shares: Vec<BotShare>,
     pub notes: Option<protocol::Notes>,
     pub note: TextEdit,
-    pub routine_name: TextEdit,
-    pub routine_prompt: TextEdit,
-    pub routine_time: TextEdit,
 }
 
 /// A section of the settings.
@@ -104,6 +103,22 @@ pub enum Loaded {
     Refused(String, Option<String>),
     /// A bot as it was archived.
     Archived(protocol::Bot),
+    /// A bot as a menu of the list changed it.
+    Bot(protocol::Bot),
+    /// A bot archived from the list's menu, which a note can bring back.
+    ArchivedFromList(protocol::Bot),
+    /// Folders as they were renamed or moved.
+    Groups(Vec<protocol::Group>),
+    /// A new folder, and the bot moved into it.
+    Folder(protocol::Group, Option<protocol::Bot>),
+    GroupGone(String),
+    /// Why a change made from the list did not happen: the note at the bottom says it, as the list has no line.
+    Failed(String),
+    /// What a routine button did, for the note at the bottom.
+    Told(String),
+    Runs(String, Vec<protocol::RoutineRun>),
+    RoutineSaved(protocol::Routine),
+    RoutineGone(String),
 }
 
 fn edit(text: &str) -> TextEdit {
@@ -161,6 +176,25 @@ impl Host {
             Loaded::Refused(why, folder) => self.refused(why, folder),
             Loaded::Saved(bot) => self.saved(bot),
             Loaded::Archived(bot) => self.archived(bot),
+            Loaded::Bot(bot) => self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot }),
+            Loaded::ArchivedFromList(bot) => self.archived_from_list(bot),
+            Loaded::Groups(groups) => {
+                for group in groups {
+                    self.store.apply(protocol::ServerMsg::Group { rev: 0, group });
+                }
+            }
+            Loaded::Folder(group, bot) => {
+                self.store.apply(protocol::ServerMsg::Group { rev: 0, group });
+                if let Some(bot) = bot {
+                    self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
+                }
+            }
+            Loaded::GroupGone(id) => self.store.apply(protocol::ServerMsg::GroupDeleted { rev: 0, id }),
+            Loaded::Failed(why) => self.say(why, None),
+            Loaded::Told(words) => self.say(words, None),
+            Loaded::Runs(routine, runs) => self.runs_loaded(routine, runs),
+            Loaded::RoutineSaved(r) => self.routine_saved(r),
+            Loaded::RoutineGone(id) => self.routine_gone(id),
         }
     }
 
@@ -182,7 +216,6 @@ impl Host {
             model: edit(bot.model.as_deref().unwrap_or("")),
             instructions: edit(bot.instructions.as_deref().unwrap_or("")),
             shares: bot.shares.clone(),
-            routine_time: edit("09:00"),
             ..Default::default()
         };
         self.screen = Screen::Bot(id.to_owned());
@@ -264,36 +297,18 @@ impl Host {
         });
     }
 
-    pub(crate) fn add_routine(&mut self) {
-        let f = &mut self.bot_panel;
-        let (name, prompt, time) = (f.routine_name.text.trim().to_owned(), f.routine_prompt.text.trim().to_owned(), f.routine_time.text.trim().to_owned());
-        if name.is_empty() || prompt.is_empty() {
-            self.said = Some("Rutinin adı ve ne yapacağı gerekli.".into());
-            return;
-        }
-        let routine = protocol::NewRoutine { name, prompt, schedule: protocol::Schedule::Daily { time }, timezone: local_zone(), enabled: Some(true) };
-        f.routine_name = TextEdit::new("");
-        f.routine_prompt = TextEdit::new("");
-        let (api, bot) = (self.api.clone(), f.bot.clone());
-        self.job(async move {
-            api.new_routine(&bot, &routine).await?;
-            Ok(Loaded::Said("Rutin eklendi.".into()))
-        });
-    }
-
     pub(crate) fn routine(&self, id: String, what: &'static str) {
         let api = self.api.clone();
         let enabled = self.store.routines().iter().find(|r| r.id == id).is_some_and(|r| r.enabled);
-        self.job(async move {
+        self.act(async move {
             let said = match what {
-                "run" => api.run_routine(&id).await.map(|_| "Rutin başladı; sohbetinde görünür."),
-                "delete" => api.delete_routine(&id).await.map(|_| "Rutin silindi."),
+                "run" => api.run_routine(&id).await.map(|_| "Rutin başlatıldı"),
                 _ => {
                     let change = protocol::EditRoutine { enabled: Some(!enabled), ..Default::default() };
-                    api.edit_routine(&id, &change).await.map(|_| if enabled { "Rutin kapatıldı." } else { "Rutin açıldı." })
+                    api.edit_routine(&id, &change).await.map(|_| if enabled { "Rutin kapatıldı" } else { "Rutin açıldı" })
                 }
             }?;
-            Ok(Loaded::Said(said.into()))
+            Ok(Loaded::Told(said.into()))
         });
     }
 

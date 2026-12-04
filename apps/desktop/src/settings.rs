@@ -324,7 +324,8 @@ fn routines(s: &Host, p: &Pal) -> Vec<El> {
     for r in list {
         let bot = s.store.bots().iter().find(|b| b.id == r.bot);
         let who = bot.map_or("?", |b| b.name.as_str());
-        let (run, toggle, open) = (r.id.clone(), r.id.clone(), r.bot.clone());
+        let (run, toggle, open, page, bot_id) =
+            (r.id.clone(), r.id.clone(), r.bot.clone(), r.id.clone(), r.bot.clone());
         let mut face = el().key("routine-face").w(32.0).h(32.0);
         if let Some(b) = bot {
             face = face.child(shell::avatar(b, 32.0));
@@ -344,8 +345,11 @@ fn routines(s: &Host, p: &Pal) -> Vec<El> {
                 .child(
                     col()
                         .key("routine-words")
+                        .role("button")
+                        .label(format!("{} rutinini aç", r.name))
                         .grow(1.0)
                         .min_w(0.0)
+                        .on_press(move |s: &mut Host| s.open_routine(Some(&page), &bot_id))
                         .child(text(r.name.clone()).font(TextStyle::new(15.0, 500.0)).color(p.text).truncate())
                         .child(
                             text(format!("{who} · {}", panels::schedule_words(&r.schedule)))
