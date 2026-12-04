@@ -179,6 +179,20 @@ async fn the_panels_change_a_bot_its_notes_routines_and_providers() {
     api.delete_provider("openrouter").await.unwrap();
     assert!(api.providers().await.unwrap().iter().all(|p| !p.set));
 
+    let group = api.new_group("İş").await.unwrap();
+    let renamed = api.edit_group(&group.id, &protocol::EditGroup { name: Some("Muhasebe".into()), position: None }).await.unwrap();
+    assert_eq!(renamed.name, "Muhasebe");
+    let moved = api.update_bot(&bot, &protocol::UpdateBot { group: Some(group.id.clone()), ..Default::default() }).await.unwrap();
+    assert_eq!(moved.group.as_deref(), Some(group.id.as_str()));
+    // An empty group takes the bot out of its group.
+    let out = api.update_bot(&bot, &protocol::UpdateBot { group: Some(String::new()), ..Default::default() }).await.unwrap();
+    assert_eq!(out.group, None);
+    api.update_bot(&bot, &protocol::UpdateBot { group: Some(group.id.clone()), ..Default::default() }).await.unwrap();
+    // Removing a group keeps its bots, now in no group.
+    api.delete_group(&group.id).await.unwrap();
+    let state = api.state().await.unwrap();
+    assert!(state.groups.is_empty() && state.bots.iter().all(|b| b.group.is_none()));
+
     // The owner's access key is no device session, so there is none to end.
     assert!(api.sessions().await.unwrap().sessions.iter().all(|s| !s.current));
     let _ = stop.send(());

@@ -117,6 +117,40 @@ lucide!(
     r#"<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>"#
 );
 
+lucide!(USER_ROUND, "lb-user-round", r#"<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>"#);
+lucide!(
+    SLIDERS,
+    "lb-sliders-horizontal",
+    r#"<path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/>"#
+);
+lucide!(
+    CPU,
+    "lb-cpu",
+    r#"<path d="M12 20v2"/><path d="M12 2v2"/><path d="M17 20v2"/><path d="M17 2v2"/><path d="M2 12h2"/><path d="M2 17h2"/><path d="M2 7h2"/><path d="M20 12h2"/><path d="M20 17h2"/><path d="M20 7h2"/><path d="M7 20v2"/><path d="M7 2v2"/><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/>"#
+);
+lucide!(
+    BRAIN,
+    "lb-brain",
+    r#"<path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 01-3-4 4.17 4.17 0 01-3 4"/><path d="M17.707 6.294A3 3 0 1012 5a3 3 0 10-5.707 1.294"/><path d="M17.996 5.125a4 4 0 012.526 5.77"/><path d="M18 18a4 4 0 002-7.465"/><path d="M19.967 17.482a4 4 0 11-7.967.517 4 4 0 11-7.967-.517"/><path d="M6 18a4 4 0 01-2-7.465"/><path d="M6.004 5.125a4 4 0 00-2.526 5.77"/>"#
+);
+lucide!(
+    FOLDER,
+    "lb-folder",
+    r#"<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>"#
+);
+lucide!(
+    USERS,
+    "lb-users",
+    r#"<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>"#
+);
+lucide!(
+    LINK,
+    "lb-link-2",
+    r#"<path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/>"#
+);
+lucide!(INFO, "lb-info", r#"<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>"#);
+lucide!(CHEVRON_LEFT, "lb-chevron-left", r#"<path d="m15 18-6-6 6-6"/>"#);
+
 /// An object face: its outline in a 0 0 100 100 box, and its eyes' middle, spacing and size.
 struct Face {
     id: &'static str,
@@ -534,6 +568,13 @@ fn person(s: &Host, p: &Pal) -> El {
                 .child(text(me.name.clone()).font(style(15.0, 600.0)).color(p.text).truncate())
                 .children(role.map(|r| text(r).font(style(13.0, 400.0)).color(p.muted))),
         )
+        .role("button")
+        .label("Profil")
+        .hover(p.layer2)
+        .on_press(|s: &mut Host| {
+            s.open_settings();
+            s.open_tab(panels::Tab::Profile);
+        })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -889,7 +930,7 @@ fn pill(p: &Pal, key: &str, what: &'static Icon, label: &str) -> El {
 }
 
 /// An on/off switch: the knob's side says the state at a glance.
-fn switch(p: &Pal, key: &str, on: bool) -> El {
+pub(crate) fn switch(p: &Pal, key: &str, on: bool) -> El {
     let knob = el().key("knob").w(20.0).h(20.0).radius(10.0).fill(Color::WHITE);
     let track = row()
         .key(key.to_owned())

@@ -17,10 +17,11 @@
 //!
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
 //! is saved; `--chat <title>` shows that chat first, `--attach <file>` sends that file with the message, `--finder`
-//! presses ⌘K, `--open settings` or `--open bot:<name>` shows that screen, `--open chats`
+//! presses ⌘K, `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen, `--open chats`
 //! the menu of the open bot's chats.
 
 mod panels;
+mod settings;
 mod shell;
 
 use std::cell::RefCell;
@@ -151,7 +152,10 @@ impl Host {
             edit: TextEdit::new(""),
             dock: Dock::default(),
             view: ViewState::default(),
-            dark: arg("--theme").as_deref() != Some("light"),
+            dark: match arg("--theme") {
+                Some(theme) => theme != "light",
+                None => settings::saved_theme() != Some("light".into()),
+            },
             files: Vec::new(),
             finder_open: false,
             finder: TextEdit::new(""),
@@ -370,9 +374,14 @@ impl Host {
                     self.me = Some(state.me);
                     match arg("--open").as_deref() {
                         Some("settings") => self.open_settings(),
+                        Some(tab) if tab.starts_with("settings:") => {
+                            self.open_settings();
+                            self.settings.tab = settings::tab_named(&tab["settings:".len()..]).unwrap_or_default();
+                        }
                         Some("chats") => self.chats_menu = true,
                         Some("pair") => {
                             self.open_settings();
+                            self.settings.tab = panels::Tab::Connection;
                             self.pair();
                         }
                         Some(bot) if bot.starts_with("bot:") => {
@@ -964,6 +973,12 @@ fn tracing_note(msg: &str) {
 fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.is_command('k') {
         s.toggle_finder();
+    } else if ev.is_command(',') {
+        if s.screen == panels::Screen::Settings {
+            s.screen = panels::Screen::Chat;
+        } else {
+            s.open_settings();
+        }
     } else if s.finder_open && ev.key == Key::Escape {
         s.finder_open = false;
     } else if s.screen != panels::Screen::Chat && ev.key == Key::Escape {
@@ -1068,9 +1083,19 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     let leading = cx.chrome_insets().leading;
     // The panel needs room beside the list and a readable chat; a narrower window shows it again once widened.
     let wide = cx.window_size().0 >= shell::SIDEBAR_W + shell::PANEL_W + 520.0;
+    if s.screen == panels::Screen::Settings {
+        // The settings take the whole window, as a place of their own that Escape or the arrow leaves.
+        return el()
+            .key("root")
+            .w_full()
+            .h_full()
+            .child(settings::window(s, p, leading))
+            .children(finder(s, p))
+            .children(session_view::overlays(s, p, cx));
+    }
     let stage = match &s.screen {
         panels::Screen::Bot(_) => panels::bot_view(s, p),
-        panels::Screen::Settings => panels::settings_view(s, p),
+        panels::Screen::Settings => el(),
         panels::Screen::Chat => {
             let chat = s.chat.clone().unwrap_or_default();
             let body = s
