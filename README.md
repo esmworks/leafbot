@@ -68,7 +68,7 @@ Everyone who uses a shared bot shares its folder, so a bot shared with others ca
 ## Cards
 
 A bot asks the person through a card instead of a question in its reply: `ask_user` (one to three questions,
-answered by choosing an option or in words, a secret one masked and never saved), `ask_form` (text, longer text,
+answered by choosing an option or in words; a secret one is asked alone, masked and never saved), `ask_form` (text, longer text,
 a choice of options, a date) and `show_status` (what it is doing, changed in place). The bot's tool call waits for
 the answer and gets it as its result; after two minutes it returns "still waiting" and `wait_for_card` goes on.
 The card closes when the person answers or skips it, when the turn ends, or after an hour.
@@ -76,7 +76,7 @@ The card closes when the person answers or skips it, when the turn ends, or afte
 The apps answer with `POST /api/cards/<id>/answer` (`{"values":[{"id":"q1","values":["2"]}]}`, option ids or the
 text written) or `POST /api/cards/<id>/skip`. The server checks the answer against the card it saved, so only what
 the card offered is taken. Words written in the chat while a card waits answer it and start no turn of their own;
-a message with files goes as a message. Only someone reading the chat can answer, so a bot that another bot or a
+a message with files goes as a message, and while a secret waits a message is refused. Only someone reading the chat can answer, so a bot that another bot or a
 routine started cannot ask.
 
 ## Skills

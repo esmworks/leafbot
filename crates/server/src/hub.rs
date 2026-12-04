@@ -1077,11 +1077,16 @@ impl Hub {
         };
         let message = bot_message(chat, &live.turn, &live.bot, live.parts, status, error);
         self.close_turn(&mut inner, &live.turn, &message).await?;
-        // Nobody waits for an answer once the turn is over.
-        let expired = expire_cards(&mut inner.conn, Some(chat)).await?;
+        // Nobody waits for an answer once the turn is over. The turn is saved by now, so a failure here is only
+        // logged: a card left pending is closed at the next start.
         self.cards.expire_chat(chat);
-        for event in expired {
-            let _ = self.tx.send(Arc::new(event));
+        match expire_cards(&mut inner.conn, Some(chat)).await {
+            Ok(events) => {
+                for event in events {
+                    let _ = self.tx.send(Arc::new(event));
+                }
+            }
+            Err(e) => tracing::error!(chat, "cannot close the turn's cards: {e:#}"),
         }
         Ok(Some(message))
     }
@@ -1150,9 +1155,13 @@ impl Hub {
             .execute(&mut *tx)
             .await?;
         let event = write_event(&mut tx, Some(chat), None, |rev| ServerMsg::Card { rev, card: Box::new(card.clone()) }).await?;
+        // With the card, so a card is never saved without its place in the turn.
+        let mut parts = l.parts.clone();
+        parts.push(Part::Card { id: card.id.clone() });
+        sqlx::query("UPDATE turns SET parts = ? WHERE id = ?").bind(serde_json::to_string(&parts)?).bind(&l.turn).execute(&mut *tx).await?;
         tx.commit().await?;
-        l.parts.push(Part::Card { id: card.id.clone() });
-        save_parts(conn, l).await?;
+        l.parts = parts;
+        l.saved_at = Instant::now();
         // Before anyone can see it, so an answer always finds the one waiting.
         if state == CardState::Pending {
             self.cards.open(&card.id, chat);

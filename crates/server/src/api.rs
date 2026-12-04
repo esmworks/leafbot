@@ -439,11 +439,20 @@ async fn send_message(
     // The copies are made before the message is saved: once it is, a retry with the same nonce starts no turn.
     let handed = crate::files::hand_to_agent(&app, &chat.bot.id, &me.id, &files).await?;
     // While a card waits, the turn waits on it: words written without files answer the card, not a new turn.
-    let waiting = if infos.is_empty() { app.hub.waiting_card(&chat.id).await? } else { None };
+    let waiting = app.hub.waiting_card(&chat.id).await?;
+    // A secret written here would be saved as a message; it goes to its card.
+    if waiting.as_ref().is_some_and(crate::cards::is_secret) {
+        return Err(bad(Key::CardSecret));
+    }
+    let waiting = waiting.filter(|_| infos.is_empty());
     let sent = app.hub.add_person_message_with(&chat.id, &me, &body.client_nonce, text, &infos).await?;
     if sent.created {
         let answered = match &waiting {
-            Some(card) => crate::cards::answer_with_text(&app, card, text).await?,
+            Some(card) => crate::cards::answer_with_text(&app, card, text).await.unwrap_or_else(|e| {
+                // The words are saved; they go to the bot as a message instead.
+                tracing::error!(card = card.id, "cannot answer a card with the words written: {e:#}");
+                false
+            }),
             None => false,
         };
         if !answered {

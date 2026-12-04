@@ -1,9 +1,9 @@
 //! Cards: questions and forms a bot shows in its chat and waits on, and statuses it keeps up to date.
 //!
 //! The bot's tool call is the wait: it shows the card and returns the person's answer. A call returns after
-//! [`WAIT_EACH`] with "still waiting" so no single request stays open long; `wait_for_card` goes on waiting on
-//! the same card. The card closes when its turn ends, after [`WAIT_IN_ALL`], or when the person answers or skips
-//! it. What may be answered is decided here from the saved card, never from what the app sends along.
+//! [`Waits::each`] with "still waiting" so no single request stays open long; `wait_for_card` goes on waiting on
+//! the same card. The card closes when its turn ends, after [`Waits::in_all`], or when the person answers or
+//! skips it. What may be answered is decided here from the saved card, never from what the app sends along.
 
 use crate::App;
 use crate::mcp::Caller;
@@ -15,10 +15,20 @@ use std::collections::HashMap;
 use std::time::Duration;
 use tokio::sync::watch;
 
-/// How long one tool call waits before it returns "still waiting".
-pub const WAIT_EACH: Duration = Duration::from_secs(120);
-/// How long a card waits in all before it closes as expired.
-pub const WAIT_IN_ALL: Duration = Duration::from_secs(60 * 60);
+/// How long a bot waits on a card.
+#[derive(Debug, Clone, Copy)]
+pub struct Waits {
+    /// One tool call, before it returns "still waiting".
+    pub each: Duration,
+    /// The card, before it closes as expired.
+    pub in_all: Duration,
+}
+
+impl Default for Waits {
+    fn default() -> Self {
+        Waits { each: Duration::from_secs(120), in_all: Duration::from_secs(60 * 60) }
+    }
+}
 /// The longest answer to a question or a field.
 pub const ANSWER_MAX: usize = 8000;
 
@@ -143,6 +153,9 @@ pub fn question_spec(args: &Value) -> anyhow::Result<CardSpec> {
         let secret = q["secret"].as_bool().unwrap_or(false);
         if secret && !options.is_empty() {
             bail!("A secret question is answered in words; it has no options.");
+        }
+        if secret && list.len() > 1 {
+            bail!("A secret question is asked alone, in a card of its own.");
         }
         if multiple && options.is_empty() {
             bail!("Only a question with options can take more than one.");
@@ -305,6 +318,11 @@ pub fn check(spec: &CardSpec, given: &[CardValue]) -> Result<CardAnswer, Text> {
     Ok(CardAnswer { values: out, text: None })
 }
 
+/// A card asking a secret: one question, answered on the card only.
+pub fn is_secret(card: &protocol::Card) -> bool {
+    matches!(&card.spec, CardSpec::Question { questions } if questions.iter().any(|q| q.secret))
+}
+
 /// What of an answer is kept and shown: all but the secret values.
 pub fn kept(spec: &CardSpec, answer: &CardAnswer) -> CardAnswer {
     let secret = |id: &str| matches!(spec, CardSpec::Question { questions } if questions.iter().any(|q| q.id == id && q.secret));
@@ -372,7 +390,7 @@ pub async fn ask(app: &App, caller: &Caller, spec: CardSpec) -> anyhow::Result<S
     wait(app, caller, &card.id).await
 }
 
-/// Waits for a card's outcome, at most [`WAIT_EACH`].
+/// Waits for a card's outcome, at most [`Waits::each`].
 pub async fn wait(app: &App, caller: &Caller, id: &str) -> anyhow::Result<String> {
     let Some(card) = app.hub.card(id).await?.filter(|c| c.chat == caller.chat) else {
         bail!("No card {id} in this chat.");
@@ -381,15 +399,17 @@ pub async fn wait(app: &App, caller: &Caller, id: &str) -> anyhow::Result<String
         // Read already, or closed while no call waited.
         return Ok(result(&card, card_outcome(&card)));
     };
-    let got = tokio::time::timeout(WAIT_EACH, rx.wait_for(Option::is_some)).await.map(|r| r.map(|v| v.clone()));
+    let waits = app.config.card_waits;
+    let got = tokio::time::timeout(waits.each, rx.wait_for(Option::is_some)).await.map(|r| r.map(|v| v.clone()));
     let outcome = match got {
         Ok(Ok(Some(outcome))) => outcome,
         Ok(_) => Outcome::Expired,
-        Err(_) if crate::now_ms() - card.created_at < WAIT_IN_ALL.as_millis() as i64 => {
+        Err(_) if crate::now_ms() - card.created_at < waits.in_all.as_millis() as i64 => {
             return Ok(json!({
                 "status": "waiting",
                 "card": id,
-                "next": "The card still waits for the person. Call wait_for_card with this card to keep waiting; it shows no new card.",
+                "next": "The card still waits for the person. Call wait_for_card with this card now to keep waiting; it \
+                         shows no new card. Do not end your turn: the card closes when the turn ends.",
             })
             .to_string());
         }
@@ -420,7 +440,11 @@ fn result(card: &protocol::Card, outcome: Outcome) -> String {
             "card": id,
             "note": "The person closed the card without answering. Go on without it, or ask in your reply.",
         }),
-        Outcome::Expired => json!({ "status": "expired", "card": id }),
+        Outcome::Expired => json!({
+            "status": "expired",
+            "card": id,
+            "note": "The card closed without an answer. Ask in your reply if you still need it.",
+        }),
         Outcome::Answered(a) if a.text.is_some() => json!({
             "status": "answered",
             "card": id,
@@ -476,17 +500,22 @@ mod tests {
     fn an_answer_fits_the_card_or_says_why_not() {
         let spec = question_spec(&json!({ "questions": [
             { "question": "Which day?", "options": [{ "label": "Monday" }, { "label": "Friday" }] },
-            { "id": "code", "question": "The code?", "secret": true },
+            { "id": "note", "question": "A note?" },
         ]}))
         .unwrap();
-        let ok = check(&spec, &[value("q1", &["2"]), value("code", &[" 1234 "])]).unwrap();
-        assert_eq!(ok.values, [value("q1", &["2"]), value("code", &["1234"])]);
-        assert_eq!(kept(&spec, &ok).values, [value("q1", &["2"])], "the secret is not kept");
+        let ok = check(&spec, &[value("q1", &["2"]), value("note", &[" none "])]).unwrap();
+        assert_eq!(ok.values, [value("q1", &["2"]), value("note", &["none"])]);
         let why = |v: &[CardValue]| check(&spec, v).unwrap_err().render(i18n::Locale::En);
-        assert!(why(&[value("q1", &["3"]), value("code", &["1"])]).contains("no such option"));
-        assert!(why(&[value("q1", &["1", "2"]), value("code", &["1"])]).contains("one option"));
+        assert!(why(&[value("q1", &["3"]), value("note", &["1"])]).contains("no such option"));
+        assert!(why(&[value("q1", &["1", "2"]), value("note", &["1"])]).contains("one option"));
         assert!(why(&[value("q1", &["1"])]).contains("needs an answer"));
-        assert!(why(&[value("q1", &["1"]), value("code", &["1"]), value("x", &["1"])]).contains("“x”"));
+        assert!(why(&[value("q1", &["1"]), value("note", &["1"]), value("x", &["1"])]).contains("“x”"));
+
+        let secret = question_spec(&json!({ "questions": [{ "id": "code", "question": "The code?", "secret": true }] })).unwrap();
+        let given = check(&secret, &[value("code", &["1234"])]).unwrap();
+        assert_eq!(kept(&secret, &given).values, [], "the secret is not kept");
+        let typed = CardAnswer { values: vec![], text: Some("1234".into()) };
+        assert_eq!(kept(&secret, &typed).text, None);
 
         let form = form_spec(&json!({ "title": "Trip", "fields": [
             { "id": "city", "kind": "select", "label": "City", "options": ["İzmir", "Ankara"], "required": true },
@@ -509,6 +538,7 @@ mod tests {
             json!({ "questions": [{ "question": "a", "options": [{ "label": "x" }, { "label": "x" }] }] }),
             json!({ "questions": [{ "id": "../x", "question": "a" }] }),
             json!({ "questions": [{ "id": "a", "question": "a" }, { "id": "a", "question": "b" }] }),
+            json!({ "questions": [{ "question": "a" }, { "question": "b", "secret": true }] }),
         ];
         for args in bad {
             assert!(question_spec(&args).is_err(), "{args}");

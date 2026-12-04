@@ -14,6 +14,7 @@
   "card_no_such_option": "“{label}” için böyle bir seçenek yok.",
   "card_one_option": "“{label}” için tek bir seçenek seçin.",
   "card_required": "“{label}” yanıt bekliyor.",
+  "card_secret": "Gizli bir soru bekliyor: mesaj olarak kaydedilmemesi için kartından yanıtlayın.",
   "card_too_long": "“{label}” yanıtı en çok {max} karakter olabilir.",
   "chat_title_length": "Sohbet başlığı 1 ile {max} karakter arasında olmalı.",
   "cron_too_often": "Bir rutin en sık {min} dakikada bir çalışır.",

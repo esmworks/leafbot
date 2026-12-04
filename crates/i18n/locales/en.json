@@ -14,6 +14,7 @@
   "card_no_such_option": "“{label}” has no such option.",
   "card_one_option": "Choose one option for “{label}”.",
   "card_required": "“{label}” needs an answer.",
+  "card_secret": "A secret question waits: answer it on its card, where it is not saved as a message.",
   "card_too_long": "The answer to “{label}” is at most {max} characters.",
   "chat_title_length": "A chat's title needs 1 to {max} characters.",
   "cron_too_often": "A routine runs at most every {min} minutes.",

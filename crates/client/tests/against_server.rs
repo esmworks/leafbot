@@ -18,6 +18,7 @@ async fn start(dir: &std::path::Path) -> (Endpoint, tokio::sync::oneshot::Sender
         secret_key: None,
             public_url: None,
             access_poll: Duration::from_secs(60),
+            card_waits: Default::default(),
     })
     .await
     .unwrap();
@@ -108,6 +109,7 @@ async fn the_feed_reconnects_after_a_restart_and_brings_only_new_events() {
         secret_key: None,
             public_url: None,
             access_poll: Duration::from_secs(60),
+            card_waits: Default::default(),
     })
     .await
     .unwrap();
