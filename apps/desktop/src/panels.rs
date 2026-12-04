@@ -47,6 +47,12 @@ pub struct BotPanel {
     pub manager: bool,
     /// The advanced settings are unfolded.
     pub advanced: bool,
+    /// Which way of giving the bot a face is shown: 0 the drawn faces, 1 a picture, 2 a description.
+    pub avatar_tab: usize,
+    /// The place list is open.
+    pub place_open: bool,
+    /// The share list open, by the row's key (`all` or a person's id).
+    pub share_open: Option<String>,
     /// A save or a making is on its way, so a second press does not send it again.
     pub busy: bool,
     pub shares: Vec<BotShare>,

@@ -3,16 +3,20 @@
 //! A change waits for Save (or Create), so a half-written instruction never reaches the bot.
 
 use crate::panels::{self, BotPanel, Loaded, Screen};
+use crate::ui::{self, Ask, YesFor};
 use crate::{Host, Incoming, shell};
 use protocol::{Bot, ShareLevel};
 use rune::tok::type_;
-use rune::{Color, El, Icon, ScrollSpec, TextEdit, TextStyle, col, el, icon, row, spacer, text, text_input};
+use rune::{Color, El, Icon, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
+use rune_kit::{SegmentedControl, Select, SelectAppearance};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
 const PAGE_W: f32 = 672.0;
-/// The server keeps an avatar, a group name and a description of at most these many characters.
+/// The server keeps an avatar, a group name and a description of at most these many characters; a drawn face's
+/// name (`object:watering-can`) may run longer than an emoji.
 const AVATAR_MAX: usize = 16;
+const FACE_MAX: usize = 32;
 const GROUP_MAX: usize = 60;
 const DESCRIPTION_MAX: usize = 500;
 
@@ -46,8 +50,10 @@ fn check(f: &BotPanel) -> Result<(), String> {
     if filled(&f.name.text).is_none() {
         return Err("Botun bir adı olmalı.".into());
     }
-    if avatar_value(f).chars().count() > AVATAR_MAX {
-        return Err(format!("Simge en çok {AVATAR_MAX} karakter olabilir."));
+    let avatar = avatar_value(f);
+    let max = if avatar.starts_with("object:") { FACE_MAX } else { AVATAR_MAX };
+    if avatar.chars().count() > max {
+        return Err(format!("Simge en çok {max} karakter olabilir."));
     }
     if f.description.text.trim().chars().count() > DESCRIPTION_MAX {
         return Err(format!("Kısa açıklama en çok {DESCRIPTION_MAX} karakter olabilir."));
@@ -93,15 +99,47 @@ impl Host {
     /// Opens the page empty, to make a bot.
     pub(crate) fn open_new_bot(&mut self) {
         self.mark_seen();
-        self.bot_panel = BotPanel { face: Some("circle".into()), ..Default::default() };
+        self.bot_panel =
+            BotPanel { face: Some("circle".into()), color: Some(shell::COLORS[0].into()), ..Default::default() };
         self.screen = Screen::NewBot;
         self.account_menu = false;
         self.chats_menu = false;
         self.said = None;
     }
 
+    /// Something written on the page has not been saved yet.
+    fn page_dirty(&self) -> bool {
+        let f = &self.bot_panel;
+        if !f.new_group.text.trim().is_empty() {
+            return true;
+        }
+        if self.screen == Screen::NewBot {
+            return [&f.name, &f.description, &f.instructions, &f.model, &f.emoji]
+                .iter()
+                .any(|t| !t.text.trim().is_empty());
+        }
+        let Some(bot) = self.store.bots().iter().find(|b| b.id == f.bot) else { return false };
+        let me = self.me.as_ref().map(|m| m.id.as_str());
+        let mine = bot.owner.as_deref().is_none_or(|o| Some(o) == me);
+        update_for(f, bot, mine) != protocol::UpdateBot::default()
+    }
+
+    /// Back to the chat that was open; unsaved changes are asked about first.
+    pub(crate) fn leave_page(&mut self) {
+        if self.page_dirty() {
+            self.asking = Some(Ask::Yes {
+                title: "Değişiklikler kaydedilmedi".into(),
+                words: "Kaydedilmemiş değişiklikler silinsin mi?".into(),
+                yes: "Sil",
+                then: YesFor::LeaveBot,
+            });
+            return;
+        }
+        self.left_page();
+    }
+
     /// Back to the chat that was open; one of a bot that is gone or archived gives way to another bot's.
-    fn leave_page(&mut self) {
+    pub(crate) fn left_page(&mut self) {
         self.said = None;
         let shown = self.open_bot_id().and_then(|id| self.store.bots().iter().find(|b| b.id == id));
         if shown.is_some_and(|b| b.archived != Some(true)) {
@@ -226,7 +264,7 @@ impl Host {
         let (id, name) = (bot.id.clone(), bot.name.clone());
         self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
         if self.screen == Screen::Bot(id) {
-            self.leave_page();
+            self.left_page();
         }
         self.notes.push(format!("{name} arşivlendi. Ayarlar → Gruplar'dan geri getirilir."));
     }
@@ -295,7 +333,12 @@ pub fn view(s: &Host, p: &Pal) -> El {
 
     let mut sections = Vec::new();
     if !editable {
-        sections.push(note(p, "note-readonly", "Bu bot sizinle paylaşıldı; ayarlarını yalnızca sahibi değiştirir."));
+        sections.push(note(
+            p,
+            "note-readonly",
+            "Bu botla konuşabilirsiniz ama ayarlarını değiştiremezsiniz. Değişiklik için botun sahibine ya da \
+             sunucuyu yönetenlere başvurun.",
+        ));
     }
     sections.push(face_card(p, f));
     let place = mine.then(|| place(s, p, f));
@@ -453,53 +496,33 @@ pub(crate) fn input(
     boxed
 }
 
-/// The face as it will look, beside the faces to pick from, its colours and an emoji to write instead.
+/// The face as it will look, beside three ways to give it one: a drawn face and a colour, a picture, or a
+/// description to draw one from.
 fn face_card(p: &Pal, f: &BotPanel) -> El {
     let preview =
         Bot { id: f.bot.clone(), avatar: filled(&avatar_value(f)), color: f.color.clone(), ..Default::default() };
     let color = shell::bot_color(&preview);
-    let emoji_on = !f.emoji.text.trim().is_empty();
-    let mut grid = row().key("faces").w_full().flex_wrap().gaps(6.0, 6.0);
-    for id in shell::face_ids() {
-        let on = !emoji_on && f.face.as_deref() == Some(id);
-        grid = grid.child(
-            el().key(format!("face-{id}"))
-                .role("button")
-                .label(format!("Şekil: {id}"))
-                .w(48.0)
-                .h(48.0)
-                .radius(12.0)
-                .center()
-                .fill(if on { shell::soft(p) } else { Color::TRANSPARENT })
-                .border(if on { 2.0 } else { 0.0 }, p.border)
-                .hover(shell::soft(p))
-                .child(icon(shell::face_icon(id), 36.0).color(color))
-                .on_press(move |s: &mut Host| {
-                    s.bot_panel.face = Some(id.to_owned());
-                    s.bot_panel.emoji = TextEdit::new("");
-                }),
-        );
-    }
-    let mut colors = row().key("colors").w_full().flex_wrap().gaps(6.0, 6.0);
-    for c in shell::COLORS {
-        let on = f.color.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(c));
-        colors = colors.child(
-            el().key(format!("color-{c}"))
-                .role("button")
-                .label(format!("Renk {c}"))
-                .w(32.0)
-                .h(32.0)
-                .radius(16.0)
-                .center()
-                .border(2.0, if on { p.text } else { Color::TRANSPARENT })
-                .child(el().key("dot").w(24.0).h(24.0).radius(12.0).fill(rune::color::hex(c).unwrap_or(Color::WHITE)))
-                .on_press(move |s: &mut Host| s.bot_panel.color = Some(c.to_owned())),
-        );
-    }
-    let emoji = el()
-        .key("emoji")
-        .w(180.0)
-        .child(input(p, "bot-emoji", "Emoji", "ya da emoji", &f.emoji, false, |s| &mut s.bot_panel.emoji));
+    let tabs = SegmentedControl::new(&["Avatar", "Karşıya yükle", "Anlat"], Some(f.avatar_tab))
+        .label("Avatar")
+        .as_tabs()
+        .fit()
+        .on_pick(|s: &mut Host, i, _: &mut Tx| s.bot_panel.avatar_tab = i)
+        .build(ui::kit(p));
+    let body = match f.avatar_tab {
+        0 => faces(p, f, color),
+        // Pictures and drawn-from-words faces need the server to keep an image, which it does not yet.
+        1 => col()
+            .key("upload")
+            .w_full()
+            .gap(8.0)
+            .child(text("Görsel 256×256 boyutuna küçültülür.").font(type_::LABEL).color(p.muted).wrap())
+            .child(panels::faint(p, "Bu sunucu henüz bot görseli saklamıyor; şimdilik bir şekil seçin.")),
+        _ => col()
+            .key("describe")
+            .w_full()
+            .gap(8.0)
+            .child(panels::faint(p, "Bu sunucu henüz bot görseli saklamıyor; şimdilik bir şekil seçin.")),
+    };
     row()
         .key("face-card")
         .w_full()
@@ -507,23 +530,82 @@ fn face_card(p: &Pal, f: &BotPanel) -> El {
         .gap(16.0)
         .radius(24.0)
         .fill(shell::soft(p))
-        .child(el().key("face-preview").w(136.0).h(136.0).center().child(shell::avatar(&preview, 96.0)))
-        .child(col().key("face-pick").grow(1.0).min_w(0.0).gap(12.0).child(grid).child(colors).child(emoji))
+        .child(el().key("face-preview").w(144.0).min_h(128.0).center().child(shell::avatar(&preview, 96.0)))
+        .child(col().key("face-pick").grow(1.0).min_w(0.0).gap(12.0).child(tabs).child(body))
 }
 
-/// Where the bot sits in the list: a group, none, or a new one written here.
-fn place(s: &Host, p: &Pal, f: &BotPanel) -> El {
-    let mut pills = row().key("places").w_full().flex_wrap().gaps(6.0, 6.0).child(
-        panels::choice(p, "place-none", "Özel", f.group.is_none()).on_press(|s: &mut Host| s.bot_panel.group = None),
-    );
-    for g in s.store.groups() {
-        let id = g.id.clone();
-        pills = pills.child(
-            panels::choice(p, &format!("place-{}", g.id), &g.name, f.group.as_deref() == Some(g.id.as_str()))
-                .on_press(move |s: &mut Host| s.bot_panel.group = Some(id.clone())),
+/// The drawn faces, seven to a row, then the colours.
+fn faces(p: &Pal, f: &BotPanel, color: Color) -> El {
+    const PER_ROW: usize = 7;
+    const TILE: f32 = 54.0;
+    let ids: Vec<&'static str> = shell::face_ids().collect();
+    let mut grid = col().key("faces").w_full().gap(6.0);
+    for (r, chunk) in ids.chunks(PER_ROW).enumerate() {
+        let mut line = row().key(format!("faces-{r}")).gap(6.0);
+        for &id in chunk {
+            let on = f.emoji.text.trim().is_empty() && f.face.as_deref() == Some(id);
+            line = line.child(
+                el().key(format!("face-{id}"))
+                    .role("button")
+                    .label(format!("Şekil: {id}"))
+                    .w(TILE)
+                    .h(TILE)
+                    .radius(12.0)
+                    .center()
+                    .fill(if on { shell::soft(p) } else { Color::TRANSPARENT })
+                    .border(if on { 2.0 } else { 0.0 }, p.border)
+                    .hover(shell::soft(p))
+                    .child(icon(shell::face_icon(id), TILE - 12.0).color(color))
+                    .on_press(move |s: &mut Host| {
+                        s.bot_panel.face = Some(id.to_owned());
+                        s.bot_panel.emoji = TextEdit::new("");
+                    }),
+            );
+        }
+        grid = grid.child(line);
+    }
+    let mut colors = row().key("colors").w_full().flex_wrap().gaps(8.0, 8.0);
+    for c in shell::COLORS {
+        let on = f.color.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(c));
+        colors = colors.child(
+            el().key(format!("color-{c}"))
+                .role("button")
+                .label(c.to_owned())
+                .w(32.0)
+                .h(32.0)
+                .radius(16.0)
+                .center()
+                .border(2.0, if on { p.text } else { Color::TRANSPARENT })
+                .child(el().key("dot").w(28.0).h(28.0).radius(14.0).fill(rune::color::hex(c).unwrap_or(Color::WHITE)))
+                .on_press(move |s: &mut Host| s.bot_panel.color = Some(c.to_owned())),
         );
     }
-    labelled(p, "place", "Yer", None).w(0.0).grow(1.0).min_w(0.0).child(pills).child(input(
+    col().key("faces-tab").w_full().gap(12.0).child(grid).child(colors)
+}
+
+/// Where the bot sits in the list: a group or none, picked from a list, or a new one written under it.
+fn place(s: &Host, p: &Pal, f: &BotPanel) -> El {
+    let groups = s.store.groups();
+    let mut options = vec!["Özel".to_owned()];
+    options.extend(groups.iter().map(|g| g.name.clone()));
+    let current =
+        f.group.as_deref().and_then(|g| groups.iter().find(|x| x.id == g)).map_or("Özel", |g| g.name.as_str());
+    let select = Select::new("bot-place", &options)
+        .label("Yer")
+        .current(Some(current))
+        .appearance(SelectAppearance::Field)
+        .width(304.0)
+        .menu_width(304.0)
+        .open(f.place_open)
+        .on_toggle(|s: &mut Host| s.bot_panel.place_open = !s.bot_panel.place_open)
+        .on_close(|s: &mut Host| s.bot_panel.place_open = false)
+        .on_choose(|s: &mut Host, chosen: &str, _: &mut Tx| {
+            s.bot_panel.place_open = false;
+            s.bot_panel.group = s.store.groups().iter().find(|g| g.name == chosen).map(|g| g.id.clone());
+        });
+    let mut trigger = el();
+    ui::mount(p, |k, layer| trigger = select.build(k, layer));
+    labelled(p, "place", "Yer", None).w(0.0).grow(1.0).min_w(0.0).child(trigger).child(input(
         p,
         "bot-folder",
         "Yeni klasör",
@@ -573,29 +655,102 @@ fn engine_and_model(p: &Pal, f: &BotPanel, creating: bool) -> El {
         .child(model.w(0.0).grow(1.0).min_w(0.0))
 }
 
-/// Who else may use the bot: everyone, or each person on the server.
+/// Who else may use the bot: everyone first, then each person, who either follows everyone or has a level of
+/// their own.
 fn shares(s: &Host, p: &Pal) -> El {
     let me = s.me.as_ref().map(|m| m.id.as_str());
-    let mut people: Vec<(Option<String>, String)> = vec![(None, "Herkes".into())];
-    people.extend(s.people.iter().filter(|x| Some(x.id.as_str()) != me).map(|x| (Some(x.id.clone()), x.name.clone())));
-    let alone = people.len() == 1;
-    let mut card = col().key("shares").w_full().px(16.0).py(8.0).radius(16.0).fill(shell::soft(p));
-    for (person, name) in people {
-        let level = s.share_level(person.as_deref());
-        let key = person.clone().unwrap_or_else(|| "all".into());
-        let mut r = panels::line(format!("share-{key}")).child(text(name).color(p.text).grow(1.0));
-        for (label, want) in [("Yok", None), ("Konuşma", Some(ShareLevel::Talk)), ("Düzenleme", Some(ShareLevel::Edit))]
-        {
-            let who = person.clone();
-            r = r.child(
-                panels::choice(p, &format!("share-{key}-{label}"), label, level == want)
-                    .on_press(move |s: &mut Host| s.set_share(who.clone(), want)),
-            );
-        }
-        card = card.child(r);
+    let owner_id = s.store.bots().iter().find(|b| b.id == s.bot_panel.bot).and_then(|b| b.owner.as_deref()).or(me);
+    let owner = s
+        .people
+        .iter()
+        .find(|x| Some(x.id.as_str()) == owner_id)
+        .map(|x| x.name.clone())
+        .or_else(|| s.me.as_ref().map(|m| m.name.clone()))
+        .unwrap_or_default();
+    let others: Vec<&protocol::PersonInfo> = s.people.iter().filter(|x| Some(x.id.as_str()) != me).collect();
+    let mut list = col().key("shares").w_full().radius(16.0).border(1.0, p.border);
+    list = list.child(share_row(s, p, None, "Herkes", None));
+    for x in &others {
+        list = list.child(el().key(format!("share-rule-{}", x.id)).w_full().h(1.0).fill(p.border));
+        list = list.child(share_row(s, p, Some(x.id.clone()), &x.name, Some(person_face(p, &x.name))));
     }
-    let hint = alone.then_some("Sunucuda sizden başka kimse yok; herkesle paylaşmak sonra gelenleri de kapsar.");
-    labelled(p, "sharing", "Paylaşım", hint).child(card)
+    let mut out = col()
+        .key("sharing")
+        .w_full()
+        .gap(8.0)
+        .child(text("Paylaşım").font(TextStyle::new(16.0, 600.0)).color(p.text))
+        .child(
+            text(format!(
+                "Botun sahibi: {owner}. Konuşabilen herkesin sohbetleri kendine aittir; değiştirebilenler \
+                 ayarlarına, notlarına ve işlerine de erişir."
+            ))
+            .font(type_::LABEL)
+            .color(p.muted)
+            .wrap(),
+        )
+        .child(list);
+    if others.is_empty() {
+        out =
+            out.child(panels::faint(p, "Paylaşılacak başka kişi yok; Ayarlar > Kişiler bölümünden kişi eklenebilir."));
+    }
+    out
+}
+
+/// One row of the share list: who, and a list of what they may do.
+fn share_row(s: &Host, p: &Pal, person: Option<String>, name: &str, face: Option<El>) -> El {
+    let key = person.clone().unwrap_or_else(|| "all".into());
+    let levels: [(&str, Option<ShareLevel>); 3] = if person.is_none() {
+        [("Göremez", None), ("Konuşabilir", Some(ShareLevel::Talk)), ("Değiştirebilir", Some(ShareLevel::Edit))]
+    } else {
+        [("Herkesle aynı", None), ("Konuşabilir", Some(ShareLevel::Talk)), ("Değiştirebilir", Some(ShareLevel::Edit))]
+    };
+    let level = s.share_level(person.as_deref());
+    let current = levels.iter().find(|(_, l)| *l == level).map_or(levels[0].0, |(w, _)| *w);
+    let options: Vec<String> = levels.iter().map(|(w, _)| (*w).to_owned()).collect();
+    let open = s.bot_panel.share_open.as_deref() == Some(key.as_str());
+    let (toggle_key, who) = (key.clone(), person.clone());
+    let select = Select::new(format!("share-{key}"), &options)
+        .label(format!("{name}: paylaşım"))
+        .current(Some(current))
+        .width(176.0)
+        .menu_width(176.0)
+        .open(open)
+        .on_toggle(move |s: &mut Host| {
+            let now = s.bot_panel.share_open.as_deref() == Some(toggle_key.as_str());
+            s.bot_panel.share_open = (!now).then(|| toggle_key.clone());
+        })
+        .on_close(|s: &mut Host| s.bot_panel.share_open = None)
+        .on_choose(move |s: &mut Host, chosen: &str, _: &mut Tx| {
+            s.bot_panel.share_open = None;
+            let want = levels.iter().find(|(w, _)| *w == chosen).and_then(|(_, l)| *l);
+            s.set_share(who.clone(), want);
+        });
+    let mut trigger = el();
+    ui::mount(p, |k, layer| trigger = select.build(k, layer));
+    row()
+        .key(format!("share-row-{key}"))
+        .w_full()
+        .min_h(52.0)
+        .px(16.0)
+        .py(8.0)
+        .gap(12.0)
+        .center_y()
+        .children(face)
+        .child(text(name.to_owned()).color(p.text).truncate().grow(1.0).min_w(0.0))
+        .child(trigger)
+}
+
+/// A person's initials in a small circle.
+fn person_face(p: &Pal, name: &str) -> El {
+    let initials: String =
+        name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase();
+    el().key("person-face")
+        .w(28.0)
+        .h(28.0)
+        .radius(14.0)
+        .fill(p.layer3)
+        .center()
+        .child(text(initials).font(TextStyle::new(11.0, 600.0)).color(p.text))
 }
 
 /// Settings most bots leave alone, folded away until asked for.

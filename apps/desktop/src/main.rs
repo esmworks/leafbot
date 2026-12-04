@@ -1102,6 +1102,8 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
         s.finder_open = false;
     } else if s.screen == panels::Screen::Routine && ev.key == Key::Escape {
         s.leave_routine();
+    } else if matches!(s.screen, panels::Screen::Bot(_) | panels::Screen::NewBot) && ev.key == Key::Escape {
+        s.leave_page();
     } else if s.screen != panels::Screen::Chat && ev.key == Key::Escape {
         s.screen = panels::Screen::Chat;
     } else {
