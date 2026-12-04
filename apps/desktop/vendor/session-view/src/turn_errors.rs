@@ -206,7 +206,14 @@ pub fn error<S: TimelineHost>(s: &S, p: &Pal, a: &Assistant) -> El {
     }
     let message = unwrap_error(a.failure.as_ref().map_or(a.error.as_deref().unwrap_or(""), |f| f.message.as_str()));
     // A card of its own, tinted with the danger colour and as round as a reply, so a failed turn is not missed.
-    let words = titled(p, &message).font(crate::timeline::parts::CHAT_FONT);
+    let actions = s.error_actions(p, a);
+    let words = col()
+        .key("error-body")
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(12.0)
+        .child(titled(p, &message).font(crate::timeline::parts::CHAT_FONT))
+        .children((!actions.is_empty()).then(|| row().key("error-actions").gap(8.0).children(actions)));
     row()
         .key("error")
         .w_full()

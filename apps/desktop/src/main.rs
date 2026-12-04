@@ -561,22 +561,22 @@ impl Host {
         self.chat.as_deref().is_some_and(|c| self.store.live(c).is_some())
     }
 
-    /// The id the timeline gives the footer of the chat's last reply: that of the first bot message since the
-    /// last person's, or the running turn's when it has written none yet.
-    fn last_reply(&self) -> Option<String> {
+    /// What carrying on the chat's last turn is called, when `turn` is that turn, it ended without finishing and
+    /// nothing runs now: Continue after an interruption or a stop, Retry after a failure.
+    fn carry_on(&self, turn: &str) -> Option<&'static str> {
         let chat = self.chat.as_deref()?;
-        let messages = self.store.messages(chat);
-        let from = messages.iter().rposition(|m| !matches!(m.author, Author::Bot { .. })).map_or(0, |i| i + 1);
-        match messages.get(from) {
-            Some(first) => Some(first.turn.clone().unwrap_or_else(|| first.id.clone())),
-            None => self.store.live(chat).map(|l| l.turn.clone()),
+        if self.store.live(chat).is_some() {
+            return None;
         }
-    }
-
-    /// Whether the chat's last word is a bot message that ended interrupted, with nothing running now.
-    fn resumable(&self) -> bool {
-        let Some(chat) = self.chat.as_deref() else { return false };
-        self.store.live(chat).is_none() && self.store.messages(chat).last().is_some_and(|m| m.status == MessageStatus::Interrupted)
+        let last = self.store.messages(chat).last().filter(|m| matches!(m.author, Author::Bot { .. }))?;
+        if last.turn.as_deref().unwrap_or(&last.id) != turn {
+            return None;
+        }
+        match last.status {
+            MessageStatus::Interrupted | MessageStatus::Stopped => Some("Devam ettir"),
+            MessageStatus::Failed => Some("Yeniden dene"),
+            _ => None,
+        }
     }
 
     fn answer_card(&self, card: String, values: Vec<protocol::CardValue>) {
@@ -895,29 +895,26 @@ impl TimelineHost for Host {
     fn is_session_live(&self, session: &str) -> bool {
         self.chat.as_deref() == Some(session) && self.live()
     }
-    /// Under the chat's last reply: Continue for an interrupted one. A waiting card's choices are on the card.
-    fn message_footer(&self, p: &Pal, info: &session_view::timeline::MessageFooterInfo<'_>) -> Vec<El> {
+    /// On the chat's last turn when it ended without finishing: carry it on (the server's Continue), and copy
+    /// what went wrong. A waiting card's choices are on the card.
+    fn error_actions(&self, p: &Pal, turn: &Assistant) -> Vec<El> {
         use session_view::dock::{Variant, button};
-        let mut out = Vec::new();
-        if self.last_reply().as_deref() != Some(info.message_id) {
-            return out;
-        }
-        if self.resumable() {
-            out.push(button(p, "resume", "Devam ettir", Variant::Neutral, None, true).on_press_tx(|s: &mut Host, tx: &mut Tx| {
+        let Some(label) = self.carry_on(&turn.id) else { return Vec::new() };
+        let details = turn.error.clone().unwrap_or_default();
+        vec![
+            button(p, "resume", label, Variant::Neutral, None, true).on_press_tx(|s: &mut Host, tx: &mut Tx| {
                 s.command("continue");
                 tx.instant();
-            }));
-        }
-        out
+            }),
+            button(p, "copy-error", "Ayrıntıları kopyala", Variant::GhostMuted, None, true)
+                .on_press_tx(move |_: &mut Host, tx: &mut Tx| tx.copy(details.clone())),
+        ]
     }
     fn host_part(&self, p: &Pal, body: &str) -> Option<El> {
         cards::part(self, p, body)
     }
     /// A card's state, the bot's colour and the store move with the version.
     fn host_part_version(&self) -> u64 {
-        self.version
-    }
-    fn message_footer_version(&self) -> u64 {
         self.version
     }
     /// The chat column's width, so the messages and the box under them line up with the header.

@@ -552,6 +552,10 @@ pub trait TimelineHost: Sized + 'static {
     fn host_part_version(&self) -> u64 {
         0
     }
+    /// Buttons under a failed turn's error, inside its card (Retry, Copy details).
+    fn error_actions(&self, _p: &palette::Pal, _turn: &opencode_kit::model::Assistant) -> Vec<El> {
+        Vec::new()
+    }
 }
 
 /// Full timeline region: virtualized message stack, linear bottom fade, live overlay scroll bar,
