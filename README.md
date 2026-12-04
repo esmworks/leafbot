@@ -56,6 +56,10 @@ shows (`POST /api/pair`): the code holds the server's address and a one-time cod
 phone trades it for a session of its own. Start the server with `--public-url` (or `--allow-host`) so the code
 carries an address the phone can reach.
 
+The iPhone app is in `apps/ios`: run `xcodegen` there and open `OrbPhone.xcodeproj`. It scans the QR code, or takes
+the same `openrustbot://pair?...` link opened or pasted, and keeps its session in the Keychain. Typing the address
+and the access key is the fallback.
+
 To let other people in, link the server to an openrustbot.com account with the token from the account's server list:
 
 ```sh

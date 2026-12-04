@@ -41,6 +41,11 @@ public final class ChatStore {
         lastRev = nil
     }
 
+    /// A bot's chats, newest first as the server keeps them in order of making.
+    public func chats(of bot: String) -> [Chat] {
+        chats.filter { $0.bot == bot }.reversed()
+    }
+
     public func setCatalog(bots: [Bot], groups: [Group], chats: [Chat], routines: [Routine] = []) {
         self.bots = bots
         self.groups = groups.sorted { $0.position < $1.position }

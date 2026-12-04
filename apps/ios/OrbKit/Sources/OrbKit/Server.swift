@@ -40,6 +40,27 @@ public struct Api: Sendable {
         _ = try await raw("POST", "/api/chats/\(chat)/continue", body: nil)
     }
 
+    public func newChat(bot: String) async throws -> Chat {
+        try await call("POST", "/api/bots/\(bot)/chats", body: EditChat())
+    }
+
+    public func notes(bot: String) async throws -> Notes {
+        try await call("GET", "/api/bots/\(bot)/notes", body: Optional<EditChat>.none)
+    }
+
+    /// Ends this device's own session on the server.
+    public func signOut(session: String) async throws {
+        _ = try await raw("DELETE", "/api/sessions/\(session)", body: nil)
+    }
+
+    /// Trades the code from a QR code for a session of this device's own; needs no key.
+    public static func pair(_ code: PairCode, device: String) async throws -> Credentials {
+        guard let base = URL(string: code.url) else { throw ServerError(message: "The code's address cannot be read.") }
+        let api = Api(endpoint: Endpoint(base: base, key: ""))
+        let token: DeviceToken = try await api.call("POST", "/api/sessions/pair", body: PairDevice(code: code.code, device: device))
+        return Credentials(url: code.url, token: token.token, session: token.session)
+    }
+
     func call<B: Encodable, T: Decodable>(_ method: String, _ path: String, body: B?) async throws -> T {
         let data = try await raw(method, path, body: try body.map { try JSONEncoder().encode($0) })
         return try JSONDecoder().decode(T.self, from: data)
@@ -48,7 +69,9 @@ public struct Api: Sendable {
     func raw(_ method: String, _ path: String, body: Data?) async throws -> Data {
         var req = URLRequest(url: endpoint.base.appending(path: path))
         req.httpMethod = method
-        req.setValue("Bearer \(endpoint.key)", forHTTPHeaderField: "Authorization")
+        if !endpoint.key.isEmpty {
+            req.setValue("Bearer \(endpoint.key)", forHTTPHeaderField: "Authorization")
+        }
         if let body {
             req.httpBody = body
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
