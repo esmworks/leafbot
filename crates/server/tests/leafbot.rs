@@ -71,6 +71,46 @@ fn tables() -> Vec<(&'static str, Value)> {
             { "id": "m6", "threadId": "t-routine", "role": "assistant", "author": "bot:b-claude", "text": "Rapor", "createdAt": "2026-11-04T10:04:00.000Z" },
             { "id": "m7", "threadId": "t-ada", "role": "user", "author": "user", "userId": MEMBER, "text": "Ada'nın sırrı", "createdAt": "2026-11-04T10:05:00.000Z" }
         ])),
+        ("memories", json!([
+            { "id": "n-bot", "scope": "bot", "botId": "b-claude", "content": sealed("Erhan kısa cevap sever"), "pinned": true, "unverified": false, "source": "user", "createdAt": t("4"), "updatedAt": t("5") },
+            { "id": "n-me", "scope": "user", "userId": OWNER, "content": "Doğum günü 3 Mart", "pinned": false, "unverified": false, "source": "bot", "createdAt": t("4") },
+            { "id": "n-old", "scope": "user", "userId": null, "content": "Kahveyi sade içer", "pinned": false, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-common", "scope": "common", "content": "Şirketin adı Örnek", "pinned": false, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-site", "scope": "bot", "botId": "b-claude", "site": "example.com", "content": "Giriş sağ üstte", "pinned": false, "unverified": false, "source": "bot", "createdAt": t("4") },
+            { "id": "n-p1", "scope": "user", "userId": OWNER, "content": "a".repeat(1500), "pinned": true, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-p2", "scope": "user", "userId": OWNER, "content": "b".repeat(1500), "pinned": true, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-p3", "scope": "user", "userId": OWNER, "content": "c".repeat(1500), "pinned": true, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-room", "scope": "room", "place": "room:x", "content": "Odada", "pinned": false, "unverified": false, "source": "bot", "createdAt": t("4") },
+            { "id": "n-unverified", "scope": "bot", "botId": "b-claude", "content": "Sayfa öyle dedi", "pinned": false, "unverified": true, "source": "bot", "createdAt": t("4") },
+            { "id": "n-expired", "scope": "user", "userId": OWNER, "content": "Bu hafta izinli", "validUntil": "2020-01-01T00:00:00.000Z", "pinned": false, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-long", "scope": "user", "userId": OWNER, "content": "d".repeat(2001), "pinned": false, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-ada", "scope": "user", "userId": MEMBER, "content": "Ada'nın notu", "pinned": false, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-ada-bot", "scope": "bot", "botId": "b-ada", "content": "Ada'nın botunun notu", "pinned": false, "unverified": false, "source": "user", "createdAt": t("4") }
+        ])),
+        ("skills", json!([
+            { "id": "s-team", "name": "Haftalık Rapor yaz!", "description": "Her cuma\nrapor: \"kısa\"", "body": "1. Topla\n2. Yaz\n", "scope": "team", "userId": null, "builtIn": null },
+            { "id": "s-built", "name": "server-setup", "description": "Ships with Leaf Bot", "body": "x", "scope": "team", "userId": null, "builtIn": "server-setup" },
+            { "id": "s-ada", "name": "Ada'nın yolu", "description": "Onun", "body": "y", "scope": "personal", "userId": MEMBER, "builtIn": null },
+            { "id": "s-unused", "name": "Kullanılmayan", "description": "Hiçbir botta", "body": "z", "scope": "team", "userId": null, "builtIn": null }
+        ])),
+        ("bot_skills", json!([
+            { "botId": "b-claude", "skillId": "s-team" },
+            { "botId": "b-claude", "skillId": "s-built" },
+            { "botId": "b-claude", "skillId": "s-ada" },
+            { "botId": "b-ada", "skillId": "s-team" }
+        ])),
+        ("routines", json!([
+            { "id": "r-daily", "botId": "b-claude", "name": "Sabah özeti", "prompt": "{{konu}} için özet", "inputs": { "konu": "İzmir" },
+              "schedule": { "type": "daily", "time": "09:00" }, "timezone": "Europe/Istanbul", "enabled": true, "steps": [],
+              "createdByUserId": OWNER, "reportOnly": false, "model": "", "slackReaction": "", "lastRunAt": t("6"), "createdAt": t("2") },
+            { "id": "r-fortnight", "botId": "b-claude", "name": "İki haftada bir", "prompt": "Faturalara bak", "inputs": {},
+              "schedule": { "type": "weekly", "days": [5], "time": "10:00", "weeks": 2, "anchor": "2026-11-06" }, "timezone": "Mars/Olympus",
+              "enabled": true, "steps": [{ "kind": "notify" }], "createdByUserId": null, "reportOnly": true, "model": "", "createdAt": t("2") },
+            { "id": "r-ada", "botId": "b-claude", "name": "Ada'nın rutini", "prompt": "x", "schedule": { "type": "daily", "time": "08:00" },
+              "timezone": "UTC", "createdByUserId": MEMBER, "createdAt": t("2") },
+            { "id": "r-ada-bot", "botId": "b-ada", "name": "Ada'nın botunda", "prompt": "x", "schedule": { "type": "daily", "time": "08:00" },
+              "timezone": "UTC", "createdByUserId": MEMBER, "createdAt": t("2") }
+        ])),
     ]
 }
 
@@ -199,6 +239,73 @@ async fn the_owners_bots_groups_chats_and_messages_come_over_once() {
     // An imported Pi bot with no model says what it needs instead of failing obscurely.
     let why = answer.error.unwrap();
     assert!(why.contains("provider/model"), "{why}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let backup = dir.path().join("leaf.ybk");
+    write_backup(&backup, server::leafbot::LEAFBOT_SCHEMA, PASSWORD);
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    let owner = s.app.owner.id.clone();
+
+    let report = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
+    assert_eq!((report.notes, report.notes_unpinned, report.skills, report.routines), (8, 1, 1, 2), "{report:?}");
+    let skipped: Vec<(&str, usize)> = report.skipped_notes.iter().map(|(w, n)| (w.as_str(), *n)).collect();
+    assert_eq!(skipped, [("expired", 1), ("room", 1), ("too long", 1), ("unverified", 1)]);
+
+    let notes: Vec<(String, String, Option<String>, String, bool, String)> =
+        sqlx::query_as("SELECT id, owner, bot, text, essential, origin FROM notes ORDER BY id").fetch_all(&s.app.hub.read).await.unwrap();
+    let ids: Vec<&str> = notes.iter().map(|n| n.0.as_str()).collect();
+    assert_eq!(ids, ["n-bot", "n-common", "n-me", "n-old", "n-p1", "n-p2", "n-p3", "n-site"], "another person's notes stay out");
+    assert!(notes.iter().all(|n| n.1 == owner));
+    let note = |id: &str| notes.iter().find(|n| n.0 == id).unwrap();
+    assert_eq!((note("n-bot").2.as_deref(), note("n-bot").3.as_str(), note("n-bot").4), (Some("b-claude"), "Erhan kısa cevap sever", true));
+    assert_eq!((note("n-me").2.as_deref(), note("n-me").5.as_str()), (None, "bot"));
+    assert_eq!(note("n-site").3, "example.com: Giriş sağ üstte");
+    let pinned: Vec<bool> = ["n-p1", "n-p2", "n-p3"].iter().map(|id| note(id).4).collect();
+    assert_eq!(pinned, [true, true, false], "always-given notes keep within the person's budget");
+    let found: Vec<String> = sqlx::query_scalar("SELECT note FROM notes_fts WHERE notes_fts MATCH 'kahveyi'").fetch_all(&s.app.hub.read).await.unwrap();
+    assert_eq!(found, ["n-old"], "imported notes are searchable");
+
+    for place in [".claude", ".agents"] {
+        let skill = std::fs::read_to_string(data.join(format!("workspaces/b-claude/{place}/skills/haftalik-rapor-yaz/SKILL.md"))).unwrap();
+        assert_eq!(skill, "---\nname: \"haftalik-rapor-yaz\"\ndescription: \"Her cuma rapor: \\\"kısa\\\"\"\n---\n\n1. Topla\n2. Yaz\n");
+    }
+    let skills = std::fs::read_dir(data.join("workspaces/b-claude/.claude/skills")).unwrap().count();
+    assert_eq!(skills, 1, "skills Leaf Bot shipped and another person's own stay out");
+    assert!(!data.join("workspaces/b-ada").exists());
+
+    let (_, body) = s.http("GET", "/api/state", None, &[]).await;
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    let routines = state.routines;
+    let mut names: Vec<&str> = routines.iter().map(|r| r.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["Sabah özeti", "İki haftada bir"]);
+    let daily = routines.iter().find(|r| r.id == "r-daily").unwrap();
+    assert_eq!(daily.prompt, "İzmir için özet");
+    assert_eq!(daily.schedule, protocol::Schedule::Daily { time: "09:00".into() });
+    assert_eq!((daily.enabled, daily.next_run_at, daily.timezone.as_str()), (false, None, "Europe/Istanbul"));
+    assert!(daily.last_run_at.is_some());
+    let chat = state.chats.iter().find(|c| c.id == daily.chat).unwrap();
+    assert_eq!(chat.routine.as_deref(), Some("r-daily"));
+    let fortnight = routines.iter().find(|r| r.id == "r-fortnight").unwrap();
+    assert_eq!((&fortnight.schedule, fortnight.timezone.as_str()), (&protocol::Schedule::Unknown, "UTC"));
+    let lost = &report.routines_changed.iter().find(|(n, _)| n == "İki haftada bir").unwrap().1;
+    assert_eq!(lost, &["its schedule", "its time zone", "its steps", "report only (it may now change things)"]);
+
+    // A routine runs only once the person turns it on, and one with a schedule this server cannot run stays off.
+    let (status, body) = s.http("PATCH", "/api/routines/r-fortnight", Some(r#"{"enabled":true}"#), &[]).await;
+    assert!((400..500).contains(&status), "{status} {body}");
+    let (status, body) = s.http("PATCH", "/api/routines/r-daily", Some(r#"{"enabled":true}"#), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let on: protocol::Routine = serde_json::from_str(&body).unwrap();
+    assert!(on.enabled && on.next_run_at.is_some());
+
+    let again = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
+    assert_eq!((again.notes, again.skills, again.routines), (0, 0, 0), "a second import adds nothing");
     s.shutdown().await;
 }
 

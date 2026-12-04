@@ -1,5 +1,5 @@
-//! Import from a Leaf Bot backup (`.ybk`): the owner's bots, groups, conversations and messages, and the bots'
-//! folders. Memory, skills, routines and other people come in a later step.
+//! Import from a Leaf Bot backup (`.ybk`): the owner's bots, groups, conversations, messages, notes, skills and
+//! routines, and the bots' folders. Routines come in off; skills become `SKILL.md` folders in the bot's folder.
 //!
 //! The file: `LEAFBK2`, scrypt's cost (log2 N, r, p), a 16-byte salt, a 12-byte IV, then gzip of a run of records
 //! sealed whole with AES-256-GCM (the head bound as associated data, the 16-byte tag last). `LEAFBK1` files have
@@ -10,12 +10,12 @@
 //! stops the import before it writes anything. Rows carry Drizzle's field names (`botId`, `createdAt` as ISO
 //! text). Text sealed at rest (`yb1:iv:tag:data`) is opened with a key derived from the backup's `vault.key`.
 
-use crate::hub::{ImportBot, ImportChat, Imported};
+use crate::hub::{ImportBot, ImportChat, ImportNote, ImportRoutine, Imported};
 use aes::cipher::{BlockEncrypt, KeyInit, KeyIvInit, StreamCipher};
 use anyhow::{Context, bail, ensure};
 use base64::Engine;
 use ghash::universal_hash::UniversalHash;
-use protocol::{Author, ChatMessage, MessageStatus, Part};
+use protocol::{Author, ChatMessage, MessageStatus, Part, Schedule};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
@@ -61,6 +61,26 @@ pub struct Report {
     pub files: usize,
     /// Conversations not brought over in this step (with other bots, routines, tickets, teams), by kind.
     pub skipped_chats: Vec<(String, usize)>,
+    pub notes: usize,
+    /// Notes left out, by why: `room`, `unverified`, `expired`, `unreadable`, `too long`, `full`.
+    pub skipped_notes: Vec<(String, usize)>,
+    /// Notes always given in Leaf Bot that are only found by search here, for want of room.
+    pub notes_unpinned: usize,
+    /// Skill folders written (each in two places).
+    pub skills: usize,
+    pub routines: usize,
+    /// What a routine had that does not come over, by routine name.
+    pub routines_changed: Vec<(String, Vec<&'static str>)>,
+}
+
+/// A skill as a folder in a bot's workspace.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ImportSkill {
+    pub bot: String,
+    /// The skill's name as a folder name.
+    pub folder: String,
+    /// `SKILL.md`.
+    pub text: String,
 }
 
 /// Checks the password and the whole file, then unpacks it into `work` (which must exist and be empty).
@@ -452,12 +472,292 @@ pub fn read_owner_data(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow:
     }
     messages.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
 
-    report.skipped_chats = {
-        let mut v: Vec<_> = skipped.into_iter().collect();
-        v.sort();
-        v
+    let notes = read_notes(unpacked, &open, &leaf_owner_id, &own_bots, &mut report)?;
+    let routines = read_routines(unpacked, &leaf_owner_id, &own_bots, &mut report)?;
+
+    report.skipped_chats = sorted(skipped);
+    Ok((Imported { owner_name, groups, bots, chats, messages, notes, routines }, report))
+}
+
+fn sorted(counts: HashMap<String, usize>) -> Vec<(String, usize)> {
+    let mut v: Vec<_> = counts.into_iter().collect();
+    v.sort();
+    v
+}
+
+/// The owner's notes: about their bots, about them, and those every bot read (`common`). A note about a place
+/// (`room`) has nowhere to go; one a bot wrote from outside text (`unverified`) would come in as if checked, and
+/// one whose time is over would be given again, so those stay behind.
+fn read_notes(
+    unpacked: &Unpacked,
+    open: &Opener,
+    owner: &str,
+    own_bots: &HashSet<String>,
+    report: &mut Report,
+) -> anyhow::Result<Vec<ImportNote>> {
+    let now = crate::now_ms();
+    let mut skipped: HashMap<String, usize> = HashMap::new();
+    let mut skip = |why: &str| *skipped.entry(why.into()).or_default() += 1;
+    let mut notes = vec![];
+    for m in unpacked.rows("memories")? {
+        let bot = match str_of(&m, "scope").as_deref() {
+            Some("bot") => match str_of(&m, "botId") {
+                Some(b) if own_bots.contains(&b) => Some(b),
+                _ => continue,
+            },
+            // A backup from before people came in has no person on these; they were the owner's.
+            Some("user") => match str_of(&m, "userId") {
+                None => None,
+                Some(u) if u == owner => None,
+                Some(_) => continue,
+            },
+            Some("common") => None,
+            Some("room") => {
+                skip("room");
+                continue;
+            }
+            _ => continue,
+        };
+        if m.get("unverified").and_then(Value::as_bool) == Some(true) {
+            skip("unverified");
+            continue;
+        }
+        if millis(m.get("validUntil")).is_some_and(|t| t <= now) {
+            skip("expired");
+            continue;
+        }
+        let Some(text) = open.text(m.get("content")).map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()) else {
+            skip("unreadable");
+            continue;
+        };
+        // A note on how a site works was given only when that site was open; here it says which site.
+        let text = match str_of(&m, "site").filter(|s| !s.trim().is_empty()) {
+            Some(site) => format!("{site}: {text}"),
+            None => text,
+        };
+        if text.chars().count() > crate::notes::TEXT_MAX {
+            skip("too long");
+            continue;
+        }
+        let created_at = millis(m.get("createdAt")).unwrap_or(now);
+        notes.push(ImportNote {
+            id: str_of(&m, "id").context("a note without an id")?,
+            bot,
+            text,
+            essential: m.get("pinned").and_then(Value::as_bool) == Some(true),
+            origin: if str_of(&m, "source").as_deref() == Some("user") { "person" } else { "bot" },
+            created_at,
+            updated_at: millis(m.get("updatedAt")).unwrap_or(created_at),
+        });
+    }
+    report.skipped_notes = sorted(skipped);
+    Ok(notes)
+}
+
+/// Leaf Bot's schedule, when this server can run it as it ran there; otherwise `Unknown`, which never runs until
+/// the person gives it a schedule.
+fn schedule(v: Option<&Value>) -> Schedule {
+    let Some(o) = v.and_then(Value::as_object) else { return Schedule::Unknown };
+    let text = |k: &str| o.get(k).and_then(Value::as_str).map(str::to_owned);
+    let number = |k: &str| o.get(k).and_then(Value::as_u64);
+    let has = |k: &str| o.get(k).is_some_and(|v| !v.is_null());
+    let mapped = match o.get("type").and_then(Value::as_str) {
+        Some("hourly") => number("minute").and_then(|m| u8::try_from(m).ok()).map(|minute| Schedule::Hourly { minute }),
+        Some("daily") => text("time").map(|time| Schedule::Daily { time }),
+        Some("weekdays") => text("time").map(|time| Schedule::Weekdays { time }),
+        // Every few weeks cannot be said here; every week would run it more often than the person chose.
+        Some("weekly") if number("weeks").unwrap_or(1) <= 1 => {
+            let days = o.get("days").and_then(Value::as_array).map(|d| d.iter().filter_map(|x| x.as_u64()?.try_into().ok()).collect());
+            days.zip(text("time")).map(|(days, time)| Schedule::Weekly { days, time })
+        }
+        Some("monthly") => number("day").and_then(|d| u8::try_from(d).ok()).zip(text("time")).map(|(day, time)| Schedule::Monthly { day, time }),
+        // Nor can an interval held to some days or hours.
+        Some("interval") if !has("days") && !has("from") && !has("to") => {
+            number("minutes").and_then(|m| u32::try_from(m).ok()).map(|minutes| Schedule::Interval { minutes })
+        }
+        Some("cron") => text("expr").map(|expr| Schedule::Cron { expr }),
+        _ => None,
     };
-    Ok((Imported { owner_name, groups, bots, chats, messages }, report))
+    match mapped {
+        Some(s) if crate::schedule::check(&s).is_ok() => s,
+        _ => Schedule::Unknown,
+    }
+}
+
+/// `{{name}}` in a routine's instruction, with the default its inputs gave it.
+fn fill_inputs(text: &str, inputs: Option<&Value>) -> String {
+    let Some(inputs) = inputs.and_then(Value::as_object) else { return text.into() };
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        match inputs.get(after[..end].trim()).and_then(Value::as_str) {
+            Some(value) => out.push_str(value),
+            None => out.push_str(&rest[start..start + 2 + end + 2]),
+        }
+        rest = &after[end + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The routines of the owner's bots that the owner set up (or that predate people). Each comes in off, with a chat
+/// of its own; what it did beyond its instruction and schedule is reported, not brought over.
+fn read_routines(unpacked: &Unpacked, owner: &str, own_bots: &HashSet<String>, report: &mut Report) -> anyhow::Result<Vec<ImportRoutine>> {
+    let mut routines = vec![];
+    for r in unpacked.rows("routines")? {
+        let Some(bot) = str_of(&r, "botId").filter(|b| own_bots.contains(b)) else { continue };
+        if str_of(&r, "createdByUserId").is_some_and(|u| u != owner) {
+            continue;
+        }
+        let id = str_of(&r, "id").context("a routine without an id")?;
+        let name: String = str_of(&r, "name").unwrap_or_default().trim().chars().take(100).collect();
+        let name = if name.is_empty() { "Routine".to_owned() } else { name };
+        let prompt = fill_inputs(str_of(&r, "prompt").unwrap_or_default().trim(), r.get("inputs"));
+        let mut lost = vec![];
+        if prompt.is_empty() || prompt.chars().count() > 20_000 {
+            lost.push("its instruction");
+            report.routines_changed.push((name, lost));
+            continue;
+        }
+        let schedule = schedule(r.get("schedule"));
+        if schedule == Schedule::Unknown {
+            lost.push("its schedule");
+        }
+        let timezone = str_of(&r, "timezone").filter(|tz| crate::schedule::time_zone(tz).is_ok()).unwrap_or_else(|| {
+            lost.push("its time zone");
+            "UTC".into()
+        });
+        let set = |k: &str| r.get(k).is_some_and(|v| !v.is_null() && v != &Value::Bool(false) && v.as_str() != Some("") && v.as_array().is_none_or(|a| !a.is_empty()));
+        if set("steps") {
+            lost.push("its steps");
+        }
+        if set("condition") || set("watchUrl") || set("check") {
+            lost.push("its check before running");
+        }
+        if ["webhookToken", "emailTrigger", "slackTrigger", "slackReaction", "teamsTrigger", "whatsappGroup", "whatsappPeople", "tableTrigger", "calendarTrigger", "onStartup"]
+            .iter()
+            .any(|k| set(k))
+        {
+            lost.push("what else started it");
+        }
+        if set("reportOnly") {
+            lost.push("report only (it may now change things)");
+        }
+        if set("slackChannel") {
+            lost.push("its Slack channel");
+        }
+        if set("carryReport") {
+            lost.push("the last report it carried");
+        }
+        if set("model") {
+            lost.push("its own model");
+        }
+        if set("endsOn") {
+            lost.push("its last day");
+        }
+        if !lost.is_empty() {
+            report.routines_changed.push((name.clone(), lost));
+        }
+        let created_at = millis(r.get("createdAt")).unwrap_or_else(crate::now_ms);
+        routines.push(ImportRoutine {
+            chat: format!("routine-{id}"),
+            id,
+            bot,
+            name,
+            prompt,
+            schedule,
+            timezone,
+            last_run_at: millis(r.get("lastRunAt")),
+            created_at,
+        });
+    }
+    Ok(routines)
+}
+
+/// A skill's name as a folder name: lower case letters, digits and hyphens, as Agent Skills names are.
+fn skill_folder(name: &str) -> Option<String> {
+    let mut out = String::new();
+    // Turkish dotless ı has no decomposition; read as i, as a person would type it.
+    let name = name.replace('ı', "i");
+    for c in name.nfkd().filter(|c| c.is_ascii() || c.is_alphanumeric()).flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    let out: String = out.trim_end_matches('-').chars().take(64).collect();
+    let out = out.trim_end_matches('-').to_owned();
+    (!out.is_empty()).then_some(out)
+}
+
+/// The skills turned on for the owner's bots: shared ones and the owner's own, not the ones Leaf Bot shipped
+/// (this server does not keep them up to date).
+pub fn read_skills(unpacked: &Unpacked) -> anyhow::Result<Vec<ImportSkill>> {
+    let users = unpacked.rows("users")?;
+    let Some(leaf_owner) = users.iter().find(|u| u.get("role").and_then(Value::as_str) == Some("owner")).and_then(|u| str_of(u, "id")) else {
+        return Ok(vec![]);
+    };
+    let own_bots: HashSet<String> = unpacked
+        .rows("bots")?
+        .iter()
+        .filter(|b| str_of(b, "ownerUserId").as_deref() == Some(leaf_owner.as_str()))
+        .filter_map(|b| str_of(b, "id"))
+        .collect();
+    let skills: HashMap<String, serde_json::Map<String, Value>> =
+        unpacked.rows("skills")?.into_iter().filter_map(|s| Some((str_of(&s, "id")?, s))).collect();
+    let mut out = vec![];
+    for link in unpacked.rows("bot_skills")? {
+        let (Some(bot), Some(skill)) = (str_of(&link, "botId"), str_of(&link, "skillId")) else { continue };
+        let Some(s) = skills.get(&skill).filter(|_| own_bots.contains(&bot)) else { continue };
+        if str_of(s, "builtIn").is_some() {
+            continue;
+        }
+        if str_of(s, "scope").as_deref() == Some("personal") && str_of(s, "userId").as_deref() != Some(leaf_owner.as_str()) {
+            continue;
+        }
+        let name = str_of(s, "name").unwrap_or_default();
+        let Some(folder) = skill_folder(&name) else { continue };
+        let description: String = str_of(s, "description").unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+        let description: String = if description.is_empty() { name.trim().to_owned() } else { description }.chars().take(1024).collect();
+        let body = str_of(s, "body").unwrap_or_default();
+        // JSON strings are YAML double-quoted strings, so nothing in a name or description breaks the header.
+        let text = format!(
+            "---\nname: {}\ndescription: {}\n---\n\n{}\n",
+            serde_json::to_string(&folder)?,
+            serde_json::to_string(&description)?,
+            body.trim_end()
+        );
+        out.push(ImportSkill { bot, folder, text });
+    }
+    out.sort_by(|a, b| (&a.bot, &a.folder).cmp(&(&b.bot, &b.folder)));
+    out.dedup_by(|a, b| a.bot == b.bot && a.folder == b.folder);
+    Ok(out)
+}
+
+/// Writes each skill where the agent CLIs look for them; a file already there is kept. Returns the skills written.
+pub fn write_skills(skills: &[ImportSkill], data_dir: &Path) -> anyhow::Result<usize> {
+    let mut written = 0;
+    for s in skills {
+        let mut any = false;
+        for place in [".claude", ".agents"] {
+            let path = data_dir.join("workspaces").join(&s.bot).join(place).join("skills").join(&s.folder).join("SKILL.md");
+            if path.exists() {
+                continue;
+            }
+            std::fs::create_dir_all(path.parent().unwrap())?;
+            std::fs::write(&path, &s.text)?;
+            any = true;
+        }
+        written += usize::from(any);
+    }
+    Ok(written)
 }
 
 /// Copies the imported bots' folders into this server's workspaces; a file already there is kept.
@@ -498,14 +798,26 @@ pub async fn import(app: &crate::App, path: &Path, password: &str) -> anyhow::Re
     let (path, password, work_path) = (path.to_owned(), password.to_owned(), work.path().to_owned());
     let unpacked = tokio::task::spawn_blocking(move || unpack(&path, &password, &work_path)).await??;
     let (data, mut report) = read_owner_data(&unpacked, &app.owner)?;
+    let skills = read_skills(&unpacked)?;
     let written = app.hub.import(&app.owner.id, &data).await?;
     report.groups = written.groups;
     report.bots = written.bots;
     report.chats = written.chats;
     report.messages = written.messages;
+    report.notes = written.notes;
+    report.notes_unpinned = written.notes_unpinned;
+    if written.notes_full > 0 {
+        report.skipped_notes.push(("full".into(), written.notes_full));
+    }
+    report.routines = written.routines;
     let bots: Vec<String> = data.bots.iter().map(|b| b.id.clone()).collect();
     let data_dir = app.config.data_dir.clone();
-    report.files = tokio::task::spawn_blocking(move || copy_workspaces(&unpacked, &bots, &data_dir)).await??;
+    let (files, skills) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+        Ok((copy_workspaces(&unpacked, &bots, &data_dir)?, write_skills(&skills, &data_dir)?))
+    })
+    .await??;
+    report.files = files;
+    report.skills = skills;
     Ok(report)
 }
 
@@ -519,6 +831,38 @@ mod tests {
         assert_eq!(millis(Some(&Value::from("2026-12-04T05:57:19.345Z"))), Some(1_796_363_839_345));
         assert_eq!(millis(Some(&Value::from("2000-02-29T00:00:00Z"))), Some(951_782_400_000));
         assert_eq!(millis(Some(&Value::from("yesterday"))), None);
+    }
+
+    #[test]
+    fn skill_names_become_folder_names() {
+        assert_eq!(skill_folder("Haftalık Rapor yaz!").as_deref(), Some("haftalik-rapor-yaz"));
+        assert_eq!(skill_folder("  Çözüm / İzmir  ").as_deref(), Some("cozum-izmir"));
+        assert_eq!(skill_folder("../../etc").as_deref(), Some("etc"));
+        assert_eq!(skill_folder("!!!"), None);
+        assert_eq!(skill_folder(&"a".repeat(80)).map(|f| f.len()), Some(64));
+    }
+
+    #[test]
+    fn only_schedules_that_run_as_they_did_come_over() {
+        let s = |v: Value| schedule(Some(&v));
+        assert_eq!(s(serde_json::json!({ "type": "daily", "time": "09:00" })), Schedule::Daily { time: "09:00".into() });
+        assert_eq!(
+            s(serde_json::json!({ "type": "weekly", "days": [1, 3], "time": "08:30" })),
+            Schedule::Weekly { days: vec![1, 3], time: "08:30".into() }
+        );
+        assert_eq!(s(serde_json::json!({ "type": "weekly", "days": [5], "time": "10:00", "weeks": 2, "anchor": "2026-11-06" })), Schedule::Unknown);
+        assert_eq!(s(serde_json::json!({ "type": "interval", "minutes": 30 })), Schedule::Interval { minutes: 30 });
+        assert_eq!(s(serde_json::json!({ "type": "interval", "minutes": 30, "from": "09:00", "to": "17:00" })), Schedule::Unknown);
+        assert_eq!(s(serde_json::json!({ "type": "once", "date": "2026-12-24", "time": "09:00" })), Schedule::Unknown);
+        assert_eq!(s(serde_json::json!({ "type": "unscheduled" })), Schedule::Unknown);
+        assert_eq!(s(serde_json::json!({ "type": "daily", "time": "25:00" })), Schedule::Unknown);
+    }
+
+    #[test]
+    fn a_routines_inputs_fill_its_instruction() {
+        let inputs = serde_json::json!({ "konu": "İzmir", "x": "1" });
+        assert_eq!(fill_inputs("{{konu}} ve {{ x }}, {{yok}} {{", Some(&inputs)), "İzmir ve 1, {{yok}} {{");
+        assert_eq!(fill_inputs("sade", None), "sade");
     }
 
     #[test]
