@@ -1425,6 +1425,16 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// The ⌘K finder over the window: typing narrows the chats, the arrows move, Return opens.
 fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
+    // After AppKit has finished launching: an icon set before that is replaced by the default one.
+    #[cfg(target_os = "macos")]
+    {
+        static DOCK_ICON: std::sync::Once = std::sync::Once::new();
+        DOCK_ICON.call_once(|| {
+            if !std::env::args().any(|a| a == "--snap") {
+                set_dock_icon();
+            }
+        });
+    }
     s.clock = now;
     s.now_ms = now_ms();
     let mut changed = s.drain();
@@ -1561,7 +1571,7 @@ fn tray_icon() -> rune::TrayIcon {
 }
 
 /// The Dock's icon. An app bundle names its icon in its Info.plist; run as a bare program, as from a build, the
-/// app would get the system's blank one instead.
+/// app would get the system's blank one instead. Set once AppKit has finished launching, which sets its own.
 #[cfg(target_os = "macos")]
 fn set_dock_icon() {
     use objc2::AllocAnyThread;
@@ -1586,8 +1596,6 @@ fn main() {
     // Closing the window keeps the app (and its connection) running; the menu bar icon brings it back.
     let mut _tray = None;
     if !headless {
-        #[cfg(target_os = "macos")]
-        set_dock_icon();
         app = app.keep_running();
         let handle = app.handle();
         let spec = rune::TraySpec::new("openrustbot", "openrustbot", tray_icon())
