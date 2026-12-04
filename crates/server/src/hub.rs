@@ -462,13 +462,14 @@ impl Hub {
         Ok(sqlx::query_scalar("SELECT id FROM chats WHERE bot = ?").bind(bot).fetch_all(&self.read).await?)
     }
 
-    /// The chats "delete the other chats" removes from `person`'s chats with `bot`: all but the one they wrote in
-    /// last, and never one a routine runs in. None when the person has no chat of their own with it to keep.
+    /// The chats "delete the other chats" removes from `person`'s chats with `bot`: all but its main chat, the first
+    /// of their own that the apps open for the bot, and never one a routine runs in. None when the person has no
+    /// chat of their own with it to keep.
     pub async fn other_chats(&self, person: &str, bot: &str) -> anyhow::Result<Vec<String>> {
         let kept: Option<String> = sqlx::query_scalar(
             "SELECT c.id FROM chats c WHERE c.owner = ? AND c.bot = ? AND c.routine IS NULL AND c.from_bot IS NULL
                AND c.id NOT IN (SELECT chat FROM routines)
-             ORDER BY COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.chat = c.id), c.created_at) DESC, c.created_at DESC
+             ORDER BY c.created_at, c.rowid
              LIMIT 1",
         )
         .bind(person)
@@ -541,6 +542,27 @@ impl Hub {
         }
         let _ = self.tx.send(Arc::new(event));
         Ok(hashes)
+    }
+
+    /// When `bot` was paused; none while it works.
+    pub async fn paused_at(&self, bot: &str) -> anyhow::Result<Option<i64>> {
+        Ok(sqlx::query_scalar("SELECT paused_at FROM bots WHERE id = ?").bind(bot).fetch_optional(&self.read).await?.flatten())
+    }
+
+    /// What people wrote in `chat` since `since` that nothing has answered yet, oldest first: who wrote it, and its
+    /// parts.
+    pub async fn unanswered_since(&self, chat: &str, since: i64) -> anyhow::Result<Vec<(String, Vec<Part>)>> {
+        let rows = sqlx::query(
+            "SELECT author_id, parts FROM messages WHERE chat = ? AND author_kind = 'person' AND created_at >= ?
+               AND created_at > COALESCE((SELECT MAX(created_at) FROM messages WHERE chat = ? AND author_kind != 'person'), 0)
+             ORDER BY created_at, rowid",
+        )
+        .bind(chat)
+        .bind(since)
+        .bind(chat)
+        .fetch_all(&self.read)
+        .await?;
+        Ok(rows.iter().map(|r| (r.get(0), serde_json::from_str(r.get::<&str, _>(1)).unwrap_or_default())).collect())
     }
 
     /// Whether a file still has these bytes.

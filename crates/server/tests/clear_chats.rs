@@ -1,5 +1,5 @@
-//! Deleting a bot's other chats: the person's chats with it go with all they hold, but the one they wrote in last
-//! and the ones its routines run in stay.
+//! Deleting a bot's other chats: the person's chats with it go with all they hold, but its main chat, the first
+//! of their own, and the ones its routines run in stay.
 
 mod common;
 
@@ -39,6 +39,10 @@ async fn the_other_chats_go_with_their_messages_files_and_folders() {
     };
     let (file, kept_file) = (upload().await, upload().await);
     let mut feed = s.connect(None).await;
+    // The main chat is written in first; the others later, and one stays empty and newest.
+    let send = json!({ "clientNonce": "k1", "text": "Bak", "files": [kept_file.id] }).to_string();
+    s.http("POST", &format!("/api/chats/{first}/messages"), Some(&send), &[]).await;
+    feed.until_bot_message().await;
     let send = json!({ "clientNonce": "f1", "text": "zebra fatura", "files": [file.id] }).to_string();
     let (status, body) = s.http("POST", &format!("/api/chats/{with_file}/messages"), Some(&send), &[]).await;
     assert_eq!(status, 200, "{body}");
@@ -50,16 +54,13 @@ async fn the_other_chats_go_with_their_messages_files_and_folders() {
     let body = json!({ "name": "Nöbet", "prompt": "check", "schedule": { "type": "interval", "minutes": 30 }, "timezone": "UTC" });
     let (_, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
     let routine: protocol::Routine = serde_json::from_str(&body).unwrap();
-    // The first chat is written in last: it is the one kept.
-    tokio::time::sleep(Duration::from_millis(5)).await;
-    let send = json!({ "clientNonce": "k1", "text": "Bak", "files": [kept_file.id] }).to_string();
-    s.http("POST", &format!("/api/chats/{first}/messages"), Some(&send), &[]).await;
+    let empty = new_chat().await;
     std::fs::create_dir_all(dir.path().join("private").join(&with_file)).unwrap();
 
     let (status, body) = s.http("DELETE", &format!("/api/bots/{bot}/chats"), None, &[]).await;
     assert_eq!(status, 200, "{body}");
     let deleted: protocol::DeletedChats = serde_json::from_str(&body).unwrap();
-    assert_eq!(deleted.chats, vec![with_file.clone(), busy.clone()]);
+    assert_eq!(deleted.chats, vec![with_file.clone(), busy.clone(), empty.clone()]);
 
     // The feed says so.
     loop {

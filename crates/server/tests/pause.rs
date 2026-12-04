@@ -1,5 +1,5 @@
 //! A paused bot does no work: its running turn stops, what is written to it waits, its routines are skipped and
-//! cannot be run by hand. Resumed, what waited is answered.
+//! cannot be run by hand. Resumed, what waited is answered, also after the server was restarted meanwhile.
 
 mod common;
 
@@ -62,10 +62,18 @@ async fn a_paused_bot_stops_holds_what_is_written_and_skips_its_routines() {
     let r: Value = serde_json::from_str(&text).unwrap();
     assert!(r["result"]["isError"] == true && r["result"]["content"][0]["text"].as_str().unwrap().contains("is paused"), "{text}");
 
-    // Resumed, what was written is answered.
+    // The server stops and starts again while the bot is paused; resumed, what was written is answered.
+    drop(feed);
+    s.shutdown().await;
+    let s = Server::start(dir.path()).await;
+    let mut feed = s.connect(None).await;
     assert_eq!(pause(&s, &bot, false).await.paused, None);
-    let (_, answer) = feed.until_bot_message().await;
-    assert_eq!(answer.chat, chat);
+    let answer = loop {
+        let (_, m) = feed.until_bot_message().await;
+        if m.status == MessageStatus::Done && m.chat == chat {
+            break m;
+        }
+    };
     assert_eq!(answer.status, MessageStatus::Done);
     assert!(text_of(&answer).contains("merhaba"), "{}", text_of(&answer));
     s.shutdown().await;

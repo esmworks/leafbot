@@ -275,6 +275,7 @@ async fn update_bot(
     }
     check_bot_fields(&change.avatar, &change.color, &change.description, &change.instructions, &change.model)?;
     own_group(&app, &me, &change.group)?;
+    let paused_at = app.hub.paused_at(&bot).await?;
     let updated = app.hub.update_bot(&bot, &change).await?;
     // A running agent keeps the instructions and model it started with until it is started again. Paused, the
     // running turns stop and what is written waits; resumed, it starts.
@@ -286,10 +287,33 @@ async fn update_bot(
                     app.runners.stop(&row.id).await;
                 }
                 app.runners.reload(&row).await;
+                if paused == Some(false)
+                    && let Some(since) = paused_at
+                {
+                    hand_held_words(&app, &row, since).await?;
+                }
             }
         }
     }
     Ok(Json(updated))
+}
+
+/// Gives a resumed bot what was written to it in a chat while it was paused, each message as a turn of its own.
+async fn hand_held_words(app: &App, chat: &crate::hub::ChatRow, since: i64) -> anyhow::Result<()> {
+    for (author, parts) in app.hub.unanswered_since(&chat.id, since).await? {
+        let mut words = vec![];
+        let mut files = vec![];
+        for part in parts {
+            match part {
+                protocol::Part::Text { text } => words.push(text),
+                protocol::Part::File { id, .. } => files.extend(crate::files::get(app, &author, &id).await?),
+                _ => {}
+            }
+        }
+        let handed = crate::files::hand_to_agent(app, &chat.bot.id, &author, &files).await?;
+        app.runners.send(chat, Command::Message(format!("{}{handed}", words.join("\n")).trim_start().to_owned())).await;
+    }
+    Ok(())
 }
 
 /// Deletes the person's chats with a bot but the one they wrote in last and those its routines run in.
@@ -531,7 +555,8 @@ async fn send_message(
             }),
             None => false,
         };
-        if !answered {
+        // A paused bot's words wait in the chat; resuming hands them over, also after a restart.
+        if !answered && chat.bot.paused != Some(true) {
             app.runners.send(&chat, Command::Message(format!("{text}{handed}").trim_start().to_owned())).await;
         }
     }
