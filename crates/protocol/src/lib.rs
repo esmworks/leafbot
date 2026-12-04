@@ -529,6 +529,10 @@ pub enum Schedule {
     Interval { minutes: u32 },
     /// A five-field cron expression (`0 9 * * 1-5`).
     Cron { expr: String },
+    /// A kind this version does not know (one brought over from elsewhere, or from a newer server). It never runs.
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
 }
 
 /// A prompt a bot runs on a schedule, in a chat of its own.
@@ -589,6 +593,9 @@ pub enum RunStatus {
     Stopped,
     /// It did not run at its time (the previous run was still going, the server was off).
     Skipped,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
 }
 
 /// One run of a routine, `GET /api/routines/{routine}/runs`.

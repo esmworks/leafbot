@@ -50,7 +50,7 @@ async fn routines_are_checked_switched_and_run_by_hand() {
         (json!({ "type": "interval", "minutes": 1 }), "Europe/Istanbul", "5 minutes"),
         (json!({ "type": "cron", "expr": "* * * * *" }), "Europe/Istanbul", "at most every 5"),
         (json!({ "type": "daily", "time": "09:00" }), "Mars/Base", "not a time zone"),
-        (json!({ "type": "yearly" }), "UTC", "unknown variant"),
+        (json!({ "type": "yearly" }), "UTC", "cannot run on this server"),
     ] {
         let (status, body) = s.http("POST", &path, Some(&make(schedule, tz)), &[]).await;
         assert_eq!(status, 400, "{body}");
@@ -145,6 +145,25 @@ async fn the_scheduler_runs_each_slot_once_and_skips_rather_than_piles_up() {
     assert!(list[0].status == RunStatus::Skipped && list[0].reason.as_deref().unwrap().contains("server was off"), "{list:?}");
     let next = routine(&s, &r.id).await.next_run_at.unwrap();
     assert!(next > now && next <= now + 30 * 60_000);
+
+    // A schedule this version does not know (brought over from elsewhere) is listed and never runs.
+    {
+        use sqlx::Connection;
+        let mut conn = sqlx::SqliteConnection::connect(&format!("sqlite://{}", dir.path().join("openrustbot.sqlite").display())).await.unwrap();
+        sqlx::query(r#"UPDATE routines SET schedule = '{"type":"once","date":"2027-01-01","time":"09:00"}' WHERE id = ?"#)
+            .bind(&r.id)
+            .execute(&mut conn)
+            .await
+            .unwrap();
+    }
+    let (status, body) = s.http("GET", "/api/state", None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    assert_eq!(state.routines[0].schedule, protocol::Schedule::Unknown);
+    let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(r#"{"enabled":false}"#), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(r#"{"enabled":true}"#), &[]).await;
+    assert!(status == 400 && body.contains("cannot run on this server"), "{body}");
 
     // A run the server left running when it stopped is closed at the next start.
     let (_, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), None, &[]).await;

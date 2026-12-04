@@ -31,7 +31,8 @@ fn from_row(r: &sqlx::sqlite::SqliteRow) -> anyhow::Result<(String, Routine)> {
         chat: r.get(2),
         name: r.get(3),
         prompt: r.get(4),
-        schedule: serde_json::from_str(r.get::<&str, _>(5))?,
+        // A schedule this version cannot read stays listed, and never runs.
+        schedule: serde_json::from_str(r.get::<&str, _>(5)).unwrap_or(Schedule::Unknown),
         timezone: r.get(6),
         enabled: r.get::<i64, _>(7) != 0,
         next_run_at: r.get(8),
@@ -229,6 +230,7 @@ fn status_name(s: RunStatus) -> &'static str {
         RunStatus::Failed => "failed",
         RunStatus::Stopped => "stopped",
         RunStatus::Skipped => "skipped",
+        RunStatus::Unknown => "failed",
     }
 }
 
@@ -284,8 +286,24 @@ async fn start(app: &App, owner: &str, routine: &Routine, slot: Option<i64>) -> 
         return Ok(if busy { Started::Busy } else { Started::Taken });
     }
     drop(conn);
+    if let Err(e) = hand_over(app, routine, &run, &chat, &person).await {
+        // Otherwise the routine would count as busy until the server restarts.
+        finished(app, &run.id, None).await;
+        return Err(e);
+    }
+    Ok(Started::Run(run))
+}
+
+/// Saves the run's prompt in the routine's chat and queues the turn.
+async fn hand_over(
+    app: &App,
+    routine: &Routine,
+    run: &RoutineRun,
+    chat: &crate::hub::ChatRow,
+    person: &protocol::Person,
+) -> anyhow::Result<()> {
     // The prompt shows in the chat as the person's, as if they had sent it then.
-    app.hub.add_person_message(&chat.id, &person, &run.id, &routine.prompt).await?;
+    app.hub.add_person_message(&chat.id, person, &run.id, &routine.prompt).await?;
     let tz = schedule::time_zone(&routine.timezone).ok();
     let when = tz.map(|tz| local_time(now_ms(), &tz)).unwrap_or_default();
     let prompt = format!(
@@ -296,8 +314,8 @@ async fn start(app: &App, owner: &str, routine: &Routine, slot: Option<i64>) -> 
         routine.timezone,
         routine.prompt
     );
-    app.runners.send(&chat, crate::runner::Command::Routine { prompt, run: run.id.clone() }).await;
-    Ok(Started::Run(run))
+    app.runners.send(chat, crate::runner::Command::Routine { prompt, run: run.id.clone() }).await;
+    Ok(())
 }
 
 fn local_time(ms: i64, tz: &jiff::tz::TimeZone) -> String {
