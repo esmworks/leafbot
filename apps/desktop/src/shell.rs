@@ -1004,7 +1004,10 @@ pub fn header(s: &Host, p: &Pal) -> El {
         );
     }
     let mut right = row().key("head-right").grow(1.0).w(0.0).min_w(0.0).gap(8.0).center_y().child(spacer());
-    if let Some(bot) = bot {
+    // Find in the chat takes the model's place while it is open.
+    let finding = s.find.is_open();
+    right = right.children(opencode_feature_find::bar(s, p).map(|b| b.key("find-bar").w(300.0).shrink().min_w(0.0)));
+    if let Some(bot) = bot.filter(|_| !finding) {
         // There is no list of models to pick from, so the pill opens the bot's settings, where the model is written.
         // The model's own name, without its provider, so it fits beside the centred chip.
         let model = bot
@@ -1033,6 +1036,11 @@ pub fn header(s: &Host, p: &Pal) -> El {
                 .child(icon(&CHEVRON_DOWN, 16.0).color(p.muted))
                 .on_press(move |s: &mut Host| s.open_bot(&id)),
         );
+    }
+    if !finding {
+        right = right.child(icon_button(p, "find-toggle", &SEARCH, "Sohbette bul", false).on_press_tx(
+            |s: &mut Host, tx: &mut Tx| opencode_feature_find::open(s, tx),
+        ));
     }
     right = right.child(
         icon_button(p, "panel-toggle", &PANEL_RIGHT, "Bot paneli", s.panel_open)

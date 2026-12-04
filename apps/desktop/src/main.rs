@@ -22,6 +22,7 @@
 
 mod botpage;
 mod cards;
+mod find;
 mod panels;
 mod settings;
 mod palette;
@@ -30,7 +31,6 @@ mod shell;
 mod skills;
 mod ui;
 
-use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::path::PathBuf;
@@ -87,7 +87,9 @@ struct Host {
     connected: bool,
     /// Problems to show under the chat (a failed command, a lost connection).
     notes: Vec<String>,
-    talk: RefCell<Transcript>,
+    talk: Transcript,
+    /// Find in the open chat (⌘F).
+    find: opencode_feature_find::Find,
     /// Bumped whenever the transcript is rebuilt, so footers redraw.
     version: u64,
     edit: TextEdit,
@@ -189,7 +191,8 @@ impl Host {
             me: None,
             connected: false,
             notes,
-            talk: RefCell::new(Transcript { session: String::new(), messages: Vec::new() }),
+            talk: Transcript { session: String::new(), messages: Vec::new() },
+            find: Default::default(),
             version: 0,
             edit: TextEdit::new(""),
             dock: Dock::default(),
@@ -617,7 +620,7 @@ impl Host {
 
     fn rebuild(&mut self) {
         let chat = self.chat.clone().unwrap_or_default();
-        *self.talk.borrow_mut() = transcript(&self.store, &chat, &self.notes, self.me.as_ref().map(|m| m.id.as_str()));
+        self.talk = transcript(&self.store, &chat, &self.notes, self.me.as_ref().map(|m| m.id.as_str()));
         self.version += 1;
         self.sync_secret();
     }
@@ -885,9 +888,26 @@ impl TimelineHost for Host {
     fn active_session_id(&self) -> Option<&str> {
         self.chat.as_deref()
     }
+    fn transcript(&self, session: &str) -> Option<&Transcript> {
+        (self.talk.session == session).then_some(&self.talk)
+    }
     fn with_transcript<R>(&self, session: &str, f: impl FnOnce(&Transcript) -> R) -> Option<R> {
-        let t = self.talk.borrow();
-        (t.session == session).then(|| f(&t))
+        (self.talk.session == session).then(|| f(&self.talk))
+    }
+    fn transcript_version(&self, _session: &str) -> Option<u64> {
+        Some(self.version)
+    }
+    fn find_row_version(&self, row_key: &str) -> u64 {
+        self.find.row_version(row_key)
+    }
+    fn find_text_highlights(&self, p: &Pal, row_key: &str) -> Vec<rune::TextHighlight> {
+        self.find.text_highlights(p, row_key)
+    }
+    fn find_markdown_highlights(&self, p: &Pal, row_key: &str) -> Vec<(&[std::ops::Range<usize>], rune_kit::Highlight)> {
+        self.find.markdown_highlights(p, row_key)
+    }
+    fn find_row_hits(&self, row_key: &str) -> Option<(&[Vec<std::ops::Range<usize>>], Option<usize>)> {
+        self.find.row_hits(row_key)
     }
     fn reduced_motion(&self) -> bool {
         std::env::args().any(|a| a == "--reduced-motion")
@@ -1040,6 +1060,7 @@ fn setup(s: &mut Host, waker: Waker) {
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("runtime");
     s.runtime = Some(runtime);
     s.waker = Some(waker.clone());
+    opencode_feature_find::setup(s, waker.clone());
     let api = s.api.clone();
     s.spawn(async move {
         loop {
@@ -1143,6 +1164,12 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Command('[' | '{') if ev.mods.cmd && ev.mods.shift => Some(-1),
         _ => None,
     };
+    // ⌘F, ⌘G and ⇧⌘G find in the open chat; Escape closes Find first.
+    if s.screen == panels::Screen::Chat
+        && (opencode_feature_find::shortcut(s, ev, tx) || opencode_feature_find::dismiss_key(s, ev, tx))
+    {
+        return true;
+    }
     // Escape closes the box or list in front before it leaves the page behind it.
     if ev.key == Key::Escape && s.close_front() {
         tx.instant();
@@ -1201,7 +1228,8 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
         s.press_finder = false;
         tx.send_key(KeyEvent { key: Key::Command('k'), mods: Mods { cmd: true, ..Mods::default() } });
     }
-    changed | session_view::poll(s, now, tx)
+    let found = s.screen == panels::Screen::Chat && opencode_feature_find::poll(s, tx);
+    changed | found | session_view::poll(s, now, tx)
 }
 
 fn view(s: &Host, cx: &mut Cx<Host>) -> El {
