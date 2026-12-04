@@ -20,6 +20,9 @@ use session_view::palette::Pal;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
+mod lively;
+pub use lively::{Doing, lively};
+
 pub const PANEL_W: f32 = 360.0;
 
 fn style(size: f32, weight: f32) -> TextStyle {
@@ -378,36 +381,76 @@ const FACES: &[Face] = &[
     },
 ];
 
+/// Whether one of the bot's chats has a turn running.
+fn bot_working(s: &Host, bot: &str) -> bool {
+    s.chats_of(bot).iter().any(|c| s.store.live(&c.id).is_some() || c.running_turn.is_some())
+}
+
+/// A bot's face where it stands for the bot itself: it moves while the window is in front.
+fn moving_face(s: &Host, bot: &Bot, size: f32, doing: Doing) -> El {
+    lively(bot, size, s.window_focused.then_some(doing))
+}
+
+fn doing(working: bool) -> Doing {
+    if working { Doing::Working } else { Doing::Idle }
+}
+
 /// The object faces a bot can take, in the order the picker shows them.
 pub(crate) fn face_ids() -> impl Iterator<Item = &'static str> {
     FACES.iter().map(|f| f.id)
 }
 
-/// A face's drawing, made once and kept for the run of the app.
-pub(crate) fn face_icon(id: &str) -> &'static Icon {
-    static MADE: OnceLock<Mutex<HashMap<&'static str, &'static Icon>>> = OnceLock::new();
-    let face = FACES.iter().find(|f| f.id == id).unwrap_or(&FACES[0]);
+/// The colour of a face's eyes.
+pub(crate) const EYES: &str = "#151515";
+
+/// A face's eyes in its 100 by 100 box: the middle between them, the gap between their centres, and each pill's
+/// width and height.
+#[derive(Clone, Copy)]
+pub(crate) struct Eyes {
+    pub x: f32,
+    pub y: f32,
+    pub spacing: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+fn eyes_of(face: &Face) -> Eyes {
+    let (x, y, spacing, scale) = face.eyes;
+    Eyes { x, y, spacing, w: 4.0 * scale, h: 11.0 * scale }
+}
+
+/// A drawing made once and kept for the run of the app.
+fn made_icon(name: String, body: String) -> &'static Icon {
+    static MADE: OnceLock<Mutex<HashMap<String, &'static Icon>>> = OnceLock::new();
     let mut made = MADE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    made.entry(face.id).or_insert_with(|| {
-        let (x, y, spacing, scale) = face.eyes;
-        let (w, h) = (4.0 * scale, 11.0 * scale);
-        let eye = |cx: f32| {
-            format!(
-                r##"<rect x="{}" y="{}" width="{w}" height="{h}" rx="{}" fill="#151515"/>"##,
-                cx - w / 2.0,
-                y - h / 2.0,
-                w / 2.0
-            )
-        };
-        let body = format!(
-            r#"<path d="{}" fill="currentColor"/>{}{}"#,
-            face.path,
-            eye(x - spacing / 2.0),
-            eye(x + spacing / 2.0)
-        );
-        let name: &'static str = Box::leak(format!("lb-face-{}", face.id).into_boxed_str());
+    made.entry(name.clone()).or_insert_with(|| {
+        let name: &'static str = Box::leak(name.into_boxed_str());
         Box::leak(Box::new(Icon { name, view: 100.0, body: Box::leak(body.into_boxed_str()) }))
     })
+}
+
+/// A face's drawing, eyes and all.
+pub(crate) fn face_icon(id: &str) -> &'static Icon {
+    let face = FACES.iter().find(|f| f.id == id).unwrap_or(&FACES[0]);
+    let Eyes { x, y, spacing, w, h } = eyes_of(face);
+    let eye = |cx: f32| {
+        format!(
+            r##"<rect x="{}" y="{}" width="{w}" height="{h}" rx="{}" fill="{EYES}"/>"##,
+            cx - w / 2.0,
+            y - h / 2.0,
+            w / 2.0
+        )
+    };
+    let body =
+        format!(r#"<path d="{}" fill="currentColor"/>{}{}"#, face.path, eye(x - spacing / 2.0), eye(x + spacing / 2.0));
+    made_icon(format!("lb-face-{}", face.id), body)
+}
+
+/// A face's outline without its eyes, and where the eyes go: for a face whose eyes move on their own.
+pub(crate) fn face_body(id: &str) -> (&'static Icon, Eyes) {
+    let face = FACES.iter().find(|f| f.id == id).unwrap_or(&FACES[0]);
+    let body = format!(r#"<path d="{}" fill="currentColor"/>"#, face.path);
+    (made_icon(format!("lb-body-{}", face.id), body), eyes_of(face))
 }
 
 /// Colours for a bot that has none of its own, picked by its id so it keeps the same one everywhere.
@@ -425,7 +468,8 @@ pub fn bot_color(bot: &Bot) -> Color {
     hex(COLORS[sum as usize % COLORS.len()])
 }
 
-/// A bot's face: an object of its own (`object:<id>`), else a short emoji on its colour, else a circle.
+/// A bot's face: an object of its own (`object:<id>`), else a short emoji on its colour, else a circle. A still
+/// picture; [`lively`] draws one that moves.
 pub fn avatar(bot: &Bot, size: f32) -> El {
     let color = bot_color(bot);
     match bot.avatar.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
@@ -944,7 +988,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot, spot: Option<Spot>, next: Option<String
     // Tight rows leave out the last message, so more bots fit on a small screen.
     let compact = s.prefs.density == crate::prefs::Density::Compact;
     let side = if compact { 26.0 } else { 38.0 };
-    let mut face = el().key("face").w(side).h(side).child(avatar(bot, side));
+    let mut face = el().key("face").w(side).h(side).child(moving_face(s, bot, side, doing(working)));
     if bot.manager == Some(true) {
         face = face.child(
             el().key("manager")
@@ -1255,7 +1299,7 @@ fn pinned_tile(s: &Host, p: &Pal, bot: &Bot, next: Option<String>) -> El {
     let chats = s.chats_of(&bot.id);
     let unread = chats.iter().any(|c| s.unread(&c.id));
     let working = chats.iter().any(|c| s.store.live(&c.id).is_some() || c.running_turn.is_some());
-    let mut face = el().key("face").w(68.0).h(68.0).child(avatar(bot, 68.0));
+    let mut face = el().key("face").w(68.0).h(68.0).child(moving_face(s, bot, 68.0, doing(working)));
     if unread {
         face = face.child(
             el().key("unread")
@@ -1536,7 +1580,7 @@ pub fn header(s: &Host, p: &Pal) -> El {
                 .fill(if s.chats_menu { p.layer3 } else { p.layer1 })
                 .border(1.0, p.border)
                 .hover(p.layer2)
-                .child(avatar(bot, 28.0))
+                .child(moving_face(s, bot, 28.0, doing(bot_working(s, &bot.id))))
                 .child(text(bot.name.clone()).font(style(15.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0))
                 .children(title.map(|t| text(t).font(style(15.0, 400.0)).color(p.muted).truncate().shrink().min_w(0.0)))
                 .child(icon(&CHEVRON_DOWN, 16.0).color(p.muted))
@@ -1804,7 +1848,7 @@ pub fn empty_chat(s: &Host, p: &Pal, chat: &str) -> Option<El> {
             .gap(12.0)
             .pt(96.0)
             .px(24.0)
-            .child(avatar(bot, 72.0))
+            .child(moving_face(s, bot, 72.0, Doing::Idle))
             .child(
                 col()
                     .key("empty-words")
@@ -1848,7 +1892,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
         .hover_group()
         .w(96.0)
         .h(96.0)
-        .child(avatar(bot, 96.0))
+        .child(moving_face(s, bot, 96.0, doing(bot_working(s, &bot.id))))
         .child(
             el().key("edit-mark")
                 .pin(None, None, Some(-2.0), Some(-2.0))

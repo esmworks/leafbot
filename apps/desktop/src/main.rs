@@ -89,6 +89,9 @@ struct Host {
     switching: bool,
     knobs: Knobs,
     clock: f64,
+    /// Whether this window is the one in front. Bots' faces move only then: behind another app they rest, and the
+    /// window draws nothing while nothing else changes.
+    window_focused: bool,
     now_ms: i64,
     endpoint: Endpoint,
     /// The data folder in local mode, where a server started again names the port it took.
@@ -250,6 +253,7 @@ impl Host {
             switching: false,
             knobs: Knobs::default(),
             clock: 0.0,
+            window_focused: true,
             now_ms: now_ms(),
             api: Api::new(endpoint.clone()).with_language(&locale),
             endpoint,
@@ -1717,7 +1721,8 @@ fn main() {
     };
     // The window's controls sit in a band as tall as the list's top row, so the traffic lights line up with its
     // buttons.
-    let mut app = App::new(spec).titlebar(rune::Titlebar::new(shell::TOP_ROW)).gpu_backend(rune::GpuBackend::Metal).settle_ready(Duration::from_secs(60), Host::ready);
+    let mut app = App::new(spec).titlebar(rune::Titlebar::new(shell::TOP_ROW)).gpu_backend(rune::GpuBackend::Metal).settle_ready(Duration::from_secs(60), Host::ready)
+        .on_focus(|s: &mut Host, focused, _| s.window_focused = focused);
     // Closing the window keeps the app (and its connection) running; the menu bar icon brings it back.
     let mut _tray = None;
     if !headless {
