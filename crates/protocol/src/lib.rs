@@ -146,6 +146,9 @@ pub enum Part {
     Text { text: String },
     #[serde(rename = "tool")]
     Tool { id: String, name: String, status: ToolStatus },
+    /// A file sent with the message; `GET /api/files/{id}` gives it.
+    #[serde(rename = "file")]
+    File { id: String, name: String, mime: String, size: u64 },
     #[serde(other)]
     #[schemars(skip)]
     Unknown,
@@ -534,7 +537,21 @@ pub struct Chat {
 pub struct SendMessage {
     /// Chosen by the client; the same nonce in the same chat is handled once, also across restarts.
     pub client_nonce: String,
+    /// May be empty when files are sent.
     pub text: String,
+    /// Ids from `POST /api/files`, in the order they show.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+/// Answer to `POST /api/files?name=<name>` (the body is the file, its type in `Content-Type`).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileInfo {
+    pub id: String,
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
 }
 
 /// Answer to `SendMessage`.
@@ -577,6 +594,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<ServerState>();
     generator.subschema_for::<SendMessage>();
     generator.subschema_for::<Sent>();
+    generator.subschema_for::<FileInfo>();
     generator.subschema_for::<ApiError>();
     generator.subschema_for::<CreateBot>();
     generator.subschema_for::<Created>();

@@ -320,10 +320,26 @@ public struct PartTool: Codable, Sendable, Equatable {
     }
 }
 
+public struct PartFile: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    public var mime: String
+    public var size: UInt64
+
+    public init(id: String, name: String, mime: String, size: UInt64) {
+        self.id = id
+        self.name = name
+        self.mime = mime
+        self.size = size
+    }
+}
+
 /// A part of a message or of a running turn.
 public enum Part: Codable, Sendable, Equatable {
     case text(PartText)
     case tool(PartTool)
+    /// A file sent with the message; `GET /api/files/{id}` gives it.
+    case file(PartFile)
     /// A `kind` this app does not know yet.
     case unknown(String)
 
@@ -334,6 +350,7 @@ public enum Part: Codable, Sendable, Equatable {
         switch tag {
         case "text": self = .text(try PartText(from: decoder))
         case "tool": self = .tool(try PartTool(from: decoder))
+        case "file": self = .file(try PartFile(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -343,6 +360,7 @@ public enum Part: Codable, Sendable, Equatable {
         switch self {
         case .text(let v): try c.encode("text", forKey: .tag); try v.encode(to: encoder)
         case .tool(let v): try c.encode("tool", forKey: .tag); try v.encode(to: encoder)
+        case .file(let v): try c.encode("file", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -765,11 +783,15 @@ public enum Role: Codable, Sendable, Equatable {
 public struct SendMessage: Codable, Sendable, Equatable {
     /// Chosen by the client; the same nonce in the same chat is handled once, also across restarts.
     public var clientNonce: String
+    /// May be empty when files are sent.
     public var text: String
+    /// Ids from `POST /api/files`, in the order they show.
+    public var files: [String]?
 
-    public init(clientNonce: String, text: String) {
+    public init(clientNonce: String, text: String, files: [String]? = nil) {
         self.clientNonce = clientNonce
         self.text = text
+        self.files = files
     }
 }
 
@@ -784,6 +806,21 @@ public struct Sent: Codable, Sendable, Equatable {
         self.message = message
         self.rev = rev
         self.created = created
+    }
+}
+
+/// Answer to `POST /api/files?name=<name>` (the body is the file, its type in `Content-Type`).
+public struct FileInfo: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    public var mime: String
+    public var size: UInt64
+
+    public init(id: String, name: String, mime: String, size: UInt64) {
+        self.id = id
+        self.name = name
+        self.mime = mime
+        self.size = size
     }
 }
 

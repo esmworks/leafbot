@@ -877,6 +877,18 @@ impl Hub {
     /// Saves a person's message. With a nonce seen before in this chat it returns the saved one and
     /// `created: false`, so a retried send never starts a second turn.
     pub async fn add_person_message(&self, chat: &str, person: &Person, nonce: &str, text: &str) -> anyhow::Result<protocol::Sent> {
+        self.add_person_message_with(chat, person, nonce, text, &[]).await
+    }
+
+    /// A person's message with the files sent with it, after its text.
+    pub async fn add_person_message_with(
+        &self,
+        chat: &str,
+        person: &Person,
+        nonce: &str,
+        text: &str,
+        files: &[protocol::FileInfo],
+    ) -> anyhow::Result<protocol::Sent> {
         let mut inner = self.inner.lock().await;
         let existing = sqlx::query("SELECT id, rev FROM messages WHERE chat = ? AND client_nonce = ?")
             .bind(chat)
@@ -893,7 +905,11 @@ impl Hub {
             id: new_id(),
             chat: chat.into(),
             author: Author::Person { id: person.id.clone(), name: person.name.clone() },
-            parts: vec![Part::Text { text: text.into() }],
+            parts: (!text.is_empty())
+                .then(|| Part::Text { text: text.into() })
+                .into_iter()
+                .chain(files.iter().map(|f| Part::File { id: f.id.clone(), name: f.name.clone(), mime: f.mime.clone(), size: f.size }))
+                .collect(),
             created_at: now_ms(),
             turn: None,
             client_nonce: Some(nonce.into()),

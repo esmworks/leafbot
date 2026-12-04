@@ -655,6 +655,9 @@ struct PartsView: View {
                     Label(t.name, systemImage: icon(t.status))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                case .file(let f):
+                    Label("\(f.name) (\(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file)))", systemImage: "paperclip")
+                        .font(.footnote)
                 case .unknown:
                     EmptyView()
                 }

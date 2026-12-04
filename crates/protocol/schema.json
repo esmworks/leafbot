@@ -478,6 +478,37 @@
             "name",
             "status"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "mime": {
+              "type": "string"
+            },
+            "size": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "file"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "name",
+            "mime",
+            "size"
+          ],
+          "description": "A file sent with the message; `GET /api/files/{id}` gives it."
         }
       ],
       "description": "A part of a message or of a running turn."
@@ -1046,7 +1077,15 @@
           "description": "Chosen by the client; the same nonce in the same chat is handled once, also across restarts."
         },
         "text": {
-          "type": "string"
+          "type": "string",
+          "description": "May be empty when files are sent."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Ids from `POST /api/files`, in the order they show."
         }
       },
       "required": [
@@ -1077,6 +1116,32 @@
         "created"
       ],
       "description": "Answer to `SendMessage`."
+    },
+    "FileInfo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "mime": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "mime",
+        "size"
+      ],
+      "description": "Answer to `POST /api/files?name=<name>` (the body is the file, its type in `Content-Type`)."
     },
     "ApiError": {
       "type": "object",

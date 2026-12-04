@@ -4,6 +4,7 @@ pub mod access;
 pub mod api;
 pub mod backup;
 pub mod db;
+pub mod files;
 pub mod hub;
 pub mod leafbot;
 pub mod mcp;
@@ -81,6 +82,7 @@ pub struct App {
 /// Opens the data folder and the database, closes turns a previous run left open, and returns the app.
 pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
     std::fs::create_dir_all(&config.data_dir)?;
+    files::clear_leftovers(&config.data_dir)?;
     let access_key = match &config.access_key {
         Some(k) => k.clone(),
         None => db::access_key(&config.data_dir)?,
