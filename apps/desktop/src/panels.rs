@@ -148,14 +148,24 @@ impl Host {
 
     fn save_bot(&mut self) {
         let f = &self.bot_panel;
-        let blank = |e: &TextEdit| Some(e.text.trim().to_owned());
+        let Some(bot) = self.store.bots().iter().find(|b| b.id == f.bot) else { return };
+        if f.name.text.trim().is_empty() {
+            self.said = Some("Botun bir adı olmalı.".into());
+            return;
+        }
+        // Only what was changed is sent, so a field another device changed meanwhile is not written back.
+        let changed = |e: &TextEdit, now: Option<&str>| Some(e.text.trim().to_owned()).filter(|v| v != now.unwrap_or(""));
         let change = protocol::UpdateBot {
-            name: blank(&f.name),
-            avatar: blank(&f.avatar),
-            model: blank(&f.model),
-            instructions: blank(&f.instructions),
+            name: changed(&f.name, Some(&bot.name)),
+            avatar: changed(&f.avatar, bot.avatar.as_deref()),
+            model: changed(&f.model, bot.model.as_deref()),
+            instructions: changed(&f.instructions, bot.instructions.as_deref()),
             ..Default::default()
         };
+        if change == protocol::UpdateBot::default() {
+            self.said = Some("Değişen bir şey yok.".into());
+            return;
+        }
         let (api, bot) = (self.api.clone(), f.bot.clone());
         self.job(async move {
             api.update_bot(&bot, &change).await?;
@@ -266,7 +276,15 @@ impl Host {
 
     pub(crate) fn pair(&self) {
         let api = self.api.clone();
-        self.job(async move { Ok(Loaded::Pair(api.pair_code().await?)) });
+        self.job(async move {
+            match api.pair_code().await {
+                Ok(code) => Ok(Loaded::Pair(code)),
+                // A server only on this computer has no address a phone can reach.
+                Err(e) => Ok(Loaded::Said(format!(
+                    "Telefon bu sunucuya ulaşamıyor: sunucu bir genel adresle (--public-url) çalışmalı. Sunucunun cevabı: {e:#}"
+                ))),
+            }
+        });
     }
 
     fn end_session(&self, id: String) {
