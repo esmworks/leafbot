@@ -588,6 +588,8 @@ fn card_lines(card: &protocol::Card) -> String {
                     let more = o.description.as_deref().map(|d| format!(" — {d}")).unwrap_or_default();
                     out.push(format!("   {}. {}{more}", i + 1, o.label));
                 }
+                // A blank line ends the options' list, so what follows is not read as part of the last one.
+                out.push(String::new());
                 let chosen: Vec<String> = given(&q.id)
                     .iter()
                     .map(|v| q.options.iter().find(|o| &o.id == v).map_or(v.clone(), |o| o.label.clone()))
