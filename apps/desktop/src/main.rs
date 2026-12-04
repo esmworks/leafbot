@@ -75,6 +75,10 @@ struct Host {
     waker: Option<Waker>,
     store: ChatStore,
     chat: Option<String>,
+    /// Until the person opens a chat, the window shows the one talked in last. Messages come after the lists,
+    /// so that choice is made again once the first catch-up has reached this `rev` (from `hello`).
+    first_catch_up: Option<u64>,
+    chat_chosen: bool,
     me: Option<protocol::Person>,
     connected: bool,
     /// Problems to show under the chat (a failed command, a lost connection).
@@ -151,6 +155,8 @@ impl Host {
             waker: None,
             store: ChatStore::default(),
             chat: None,
+            first_catch_up: None,
+            chat_chosen: false,
             me: None,
             connected: false,
             notes,
@@ -259,6 +265,7 @@ impl Host {
 
     /// Shows `chat`; a draft and its files belong to the chat they were written in, so they go.
     fn select(&mut self, chat: &str) {
+        self.chat_chosen = true;
         self.mark_seen();
         self.screen = panels::Screen::Chat;
         self.chats_menu = false;
@@ -392,18 +399,14 @@ impl Host {
                     self.store.set_routines(state.routines);
                     self.people = state.people;
                     let known = |id: &String| self.store.chats().iter().any(|c| &c.id == id);
-                    if !self.chat.as_ref().is_some_and(known) {
-                        // A person's own chat first; a routine's chat only when there is no other.
-                        // An archived bot's chats wait until it is brought back.
-                        let bots = self.store.bots();
-                        let live = |c: &&protocol::Chat| bots.iter().any(|b| b.id == c.bot && b.archived != Some(true));
-                        let chats: Vec<&protocol::Chat> = self.store.chats().iter().filter(live).collect();
-                        self.chat = chats.iter().find(|c| c.routine.is_none()).or(chats.first()).map(|c| c.id.clone());
+                    if !self.chat_chosen || !self.chat.as_ref().is_some_and(known) {
+                        self.chat = latest_chat(&self.store);
                     }
                     if let Some(title) = arg("--chat")
                         && let Some(c) = self.store.chats().iter().find(|c| c.title == title)
                     {
                         self.chat = Some(c.id.clone());
+                        self.chat_chosen = true;
                     }
                     self.me = Some(state.me);
                     match arg("--open").as_deref() {
@@ -468,7 +471,22 @@ impl Host {
                     }
                     self.connected = false;
                 }
-                Incoming::Update(Update::Event(event)) => self.store.apply(event),
+                Incoming::Update(Update::Event(event)) => {
+                    if let ServerMsg::Hello { rev, .. } = &event
+                        && !self.chat_chosen
+                    {
+                        self.first_catch_up = Some(*rev);
+                    }
+                    self.store.apply(event);
+                    if self.first_catch_up.is_some_and(|rev| self.store.last_rev.unwrap_or(0) >= rev) {
+                        self.first_catch_up = None;
+                        if !self.chat_chosen {
+                            self.chat = latest_chat(&self.store).or(self.chat.take());
+                            // Chosen once; a later message elsewhere does not move the window.
+                            self.chat_chosen = true;
+                        }
+                    }
+                }
                 Incoming::Failed(e) => self.notes.push(e),
                 Incoming::SendFailed { nonce, error } => {
                     self.store.drop_pending(&nonce);
@@ -1243,6 +1261,19 @@ fn main() {
     stop_started_server();
 }
 
+/// The chat to show when the person has not chosen one: of the chats with bots still in use, the person's own
+/// chat talked in last; a routine's chat only when there is no other, and the first one when none has words yet.
+fn latest_chat(store: &ChatStore) -> Option<String> {
+    let bots = store.bots();
+    let live = |c: &&protocol::Chat| bots.iter().any(|b| b.id == c.bot && b.archived != Some(true));
+    let chats: Vec<&protocol::Chat> = store.chats().iter().filter(live).collect();
+    let own: Vec<&protocol::Chat> = chats.iter().copied().filter(|c| c.routine.is_none()).collect();
+    let pool = if own.is_empty() { chats } else { own };
+    let last = |c: &&protocol::Chat| store.messages(&c.id).last().map_or(0, |m| m.created_at);
+    // The first of equals, so a fresh server opens its first chat.
+    pool.iter().copied().min_by_key(|c| std::cmp::Reverse(last(c))).map(|c| c.id.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1259,6 +1290,30 @@ mod tests {
             status,
             error: None,
         }
+    }
+
+    #[test]
+    fn the_window_opens_the_chat_talked_in_last_not_the_first_one() {
+        let mut store = ChatStore::default();
+        let chat = |id: &str, routine: Option<&str>| protocol::Chat {
+            id: id.into(),
+            title: id.into(),
+            bot: "b".into(),
+            routine: routine.map(Into::into),
+            ..Default::default()
+        };
+        let bot = protocol::Bot { id: "b".into(), name: "Claude".into(), ..Default::default() };
+        let chats = vec![chat("empty", None), chat("talked", None), chat("routine", Some("r"))];
+        store.set_catalog(vec![bot], vec![], chats);
+        assert_eq!(latest_chat(&store).as_deref(), Some("empty"), "with no words yet, the first chat");
+        let at = |id: &str, chat: &str, created_at: i64| protocol::ChatMessage {
+            chat: chat.into(),
+            created_at,
+            ..said(id, Author::Person { id: "p".into(), name: "Ada".into() }, MessageStatus::Done)
+        };
+        store.apply(ServerMsg::Message { rev: 1, message: at("m1", "talked", 10) });
+        store.apply(ServerMsg::Message { rev: 2, message: at("m2", "routine", 20) });
+        assert_eq!(latest_chat(&store).as_deref(), Some("talked"), "a routine's chat only when there is no other");
     }
 
     fn lines(t: &Transcript) -> Vec<String> {
