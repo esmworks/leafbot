@@ -1072,6 +1072,32 @@ fn tracing_note(msg: &str) {
     eprintln!("openrustbot-desktop: {msg}");
 }
 
+impl Host {
+    /// Closes whatever box, menu or list is open over the page; false when none was.
+    fn close_front(&mut self) -> bool {
+        let open = self.asking.is_some()
+            || self.menu.is_some()
+            || self.shortcuts_open
+            || self.skills_open
+            || self.place_open
+            || self.bot_panel.place_open
+            || self.bot_panel.share_open.is_some()
+            || self.settings.theme_open
+            || self.routine_page.kind_open;
+        self.asking = None;
+        self.menu = None;
+        self.shortcuts_open = false;
+        self.skills_open = false;
+        self.skill_form = None;
+        self.place_open = false;
+        self.bot_panel.place_open = false;
+        self.bot_panel.share_open = None;
+        self.settings.theme_open = false;
+        self.routine_page.kind_open = false;
+        open
+    }
+}
+
 /// ⌘K opens and closes the chat finder; Escape closes it.
 fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let digit = match ev.key {
@@ -1083,6 +1109,11 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Command('[' | '{') if ev.mods.cmd && ev.mods.shift => Some(-1),
         _ => None,
     };
+    // Escape closes the box or list in front before it leaves the page behind it.
+    if ev.key == Key::Escape && s.close_front() {
+        tx.instant();
+        return true;
+    }
     if ev.is_command('k') {
         s.toggle_finder();
     } else if ev.is_command('/') {

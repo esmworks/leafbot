@@ -275,14 +275,6 @@ const FACES: &[Face] = &[
         eyes: (50.0, 55.0, 12.0, 0.9),
     },
     Face {
-        id: "chat",
-        path: "M28 14H72C82 14 90 22 90 32V54C90 64 82 72 72 72H42L25 86C23.5 87.3 21.5 86 22.3 84L27 71.5C17 70 10 63 10 54V32C10 22 18 14 28 14Z",
-        eyes: (50.0, 42.0, 18.0, 1.25),
-    },
-    // The six faces below are from open-bot-avatar's examples. Copyright (c) 2026 Dominik Scholz, MIT License:
-    // permission is granted, free of charge, to deal in the Software without restriction, provided this notice
-    // is kept; the Software is provided "as is", without warranty of any kind.
-    Face {
         id: "controller",
         path: "M28 22C38 20 44 23 50 23C56 23 62 20 72 22C84 24 90 34 91 48C92 62 91 76 82 80C75 83 69 78 66 72C63 67 58 66 50 66C42 66 37 67 34 72C31 78 25 83 18 80C9 76 8 62 9 48C10 34 16 24 28 22Z",
         eyes: (50.0, 42.0, 16.0, 1.05),
@@ -302,6 +294,14 @@ const FACES: &[Face] = &[
         path: "M36 72V66C36 60 18 55 18 40A32 32 0 0 1 82 40C82 55 64 60 64 66V72ZM36 68H64V77A4 4 0 0 1 60 81H40A4 4 0 0 1 36 77ZM43 78H57V84A4 4 0 0 1 53 88H47A4 4 0 0 1 43 84Z",
         eyes: (50.0, 40.0, 17.0, 1.2),
     },
+    Face {
+        id: "chat",
+        path: "M28 14H72C82 14 90 22 90 32V54C90 64 82 72 72 72H42L25 86C23.5 87.3 21.5 86 22.3 84L27 71.5C17 70 10 63 10 54V32C10 22 18 14 28 14Z",
+        eyes: (50.0, 42.0, 18.0, 1.25),
+    },
+    // controller, barbell, mug, lightbulb, sprout and watering-can are from open-bot-avatar's examples. Copyright (c) 2026 Dominik Scholz, MIT License:
+    // permission is granted, free of charge, to deal in the Software without restriction, provided this notice
+    // is kept; the Software is provided "as is", without warranty of any kind.
     Face {
         id: "sprout",
         path: "M49.5 19H50.5A3 3 0 0 1 53.5 22V46H46.5V22A3 3 0 0 1 49.5 19ZM49 38C36 41 22.5 36 17.6 23.4A1.4 1.4 0 0 1 18.4 21.6C29 17.5 41.5 21.5 49 34ZM51 30C57 14.5 72 8.5 82.6 11.8A1.4 1.4 0 0 1 83.5 13.4C80.5 27.5 66 35.5 51 34ZM24 44H76A4 4 0 0 1 80 48V54A4 4 0 0 1 76 58H24A4 4 0 0 1 20 54V48A4 4 0 0 1 24 44ZM24 56H76L71 84C70.4 87.5 68 90 64.5 90H35.5C32 90 29.6 87.5 29 84Z",

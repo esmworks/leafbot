@@ -57,7 +57,7 @@ SOFTWARE.
 
 ## open-bot-avatar
 
-The "chat" face outline and its eye placement in `apps/desktop/src/shell.rs` come from open-bot-avatar 0.5.0.
+The "chat", "controller", "barbell", "mug", "lightbulb", "sprout" and "watering-can" face outlines and their eye placements in `apps/desktop/src/shell.rs` come from open-bot-avatar 0.5.0.
 
 ```text
 MIT License
