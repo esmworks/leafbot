@@ -34,8 +34,10 @@ pub(crate) fn mount(p: &Pal, f: impl FnOnce(&Kit, &mut Vec<El>)) {
 /// The open menu, box and note, after whatever the screens put on the top layer: the window's last children.
 pub(crate) fn top(s: &Host, p: &Pal) -> Vec<El> {
     menu(s, p);
-    asking(s, p);
     crate::palette::shortcuts(s, p);
+    crate::skills::dialog(s, p);
+    // Last, so a box that asks over another box is the one in front.
+    asking(s, p);
     let mut out = LAYER.with(|l| std::mem::take(&mut *l.borrow_mut()));
     out.extend(toast(s, p));
     out
@@ -84,6 +86,7 @@ pub(crate) enum YesFor {
     DeleteRoutine(String),
     /// Leave the routine page without saving.
     LeaveRoutine,
+    DeleteSkill(String, String),
 }
 
 pub(crate) enum Ask {
@@ -138,7 +141,7 @@ impl Host {
         self.act(async move { Ok(Loaded::Bot(api.update_bot(&id, &change).await?)) });
     }
 
-    fn move_to(&mut self, id: String, group: Option<String>) {
+    pub(crate) fn move_to(&mut self, id: String, group: Option<String>) {
         self.menu = None;
         // An empty id takes the bot out of its folder.
         let change = protocol::UpdateBot { group: Some(group.unwrap_or_default()), ..Default::default() };
@@ -275,6 +278,7 @@ impl Host {
                 Ok(Loaded::RoutineGone(id))
             }),
             YesFor::LeaveRoutine => self.left_routine(),
+            YesFor::DeleteSkill(bot, name) => self.delete_skill(bot, name),
         }
     }
 }
@@ -539,6 +543,11 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
         "search" => s.bot_search = Some(TextEdit::new(arg)),
         "unread" => s.only_unread = true,
         "shortcuts" => s.shortcuts_open = true,
+        "skills" => s.skills_open = true,
+        "skill-new" => {
+            s.skills_open = true;
+            s.skill_form = Some(Default::default());
+        }
         "palette" => {
             s.toggle_finder();
             s.finder = TextEdit::new(arg);
