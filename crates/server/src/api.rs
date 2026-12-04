@@ -151,7 +151,9 @@ fn check_bot_fields(
     model: &Option<String>,
 ) -> Result<(), Failure> {
     let long = |v: &Option<String>, max: usize| v.as_ref().is_some_and(|s| s.chars().count() > max);
-    if long(avatar, 16) {
+    // An emoji stays short; a drawn face is named (`object:watering-can`), which can run a little longer.
+    let face = avatar.as_deref().is_some_and(|a| a.starts_with("object:"));
+    if long(avatar, if face { 32 } else { 16 }) {
         return Err(bad(Key::AvatarLength));
     }
     // Empty clears it; otherwise `#rrggbb`, which every client can draw.

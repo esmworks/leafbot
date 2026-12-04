@@ -346,9 +346,12 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 }
 
 /// Leaf Bot's avatars are drawn objects or pictures; only a short emoji-like one carries over.
-/// An emoji, or an object face (`object:star`); a picture or a face whose name is too long to keep is left out.
+/// An emoji, or an object face (`object:star`); a picture is left out.
 fn avatar(v: Option<String>) -> Option<String> {
-    v.filter(|a| (!a.contains(':') || a.starts_with("object:")) && a.chars().count() <= 16 && !a.trim().is_empty())
+    v.filter(|a| {
+        let max = if a.starts_with("object:") { 32 } else { 16 };
+        (!a.contains(':') || a.starts_with("object:")) && a.chars().count() <= max && !a.trim().is_empty()
+    })
 }
 
 /// Someone from the backup and who they are on this server.
@@ -919,7 +922,7 @@ mod tests {
     fn emojis_and_object_faces_carry_over_but_pictures_do_not() {
         assert_eq!(avatar(Some("🦉".into())), Some("🦉".into()));
         assert_eq!(avatar(Some("object:circle".into())), Some("object:circle".into()));
-        assert_eq!(avatar(Some("object:watering-can".into())), None);
+        assert_eq!(avatar(Some("object:watering-can".into())), Some("object:watering-can".into()));
         assert_eq!(avatar(Some("data:image/png;base64,AAAA".into())), None);
     }
 }

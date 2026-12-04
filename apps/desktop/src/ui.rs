@@ -86,6 +86,8 @@ pub(crate) enum YesFor {
     DeleteRoutine(String),
     /// Leave the routine page without saving.
     LeaveRoutine,
+    /// Leave the bot page without saving.
+    LeaveBot,
     DeleteSkill(String, String),
 }
 
@@ -278,6 +280,7 @@ impl Host {
                 Ok(Loaded::RoutineGone(id))
             }),
             YesFor::LeaveRoutine => self.left_routine(),
+            YesFor::LeaveBot => self.left_page(),
             YesFor::DeleteSkill(bot, name) => self.delete_skill(bot, name),
         }
     }
