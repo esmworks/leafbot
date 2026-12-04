@@ -22,6 +22,7 @@
 
 mod botpage;
 mod cards;
+mod discover;
 mod find;
 mod panels;
 mod places;
@@ -164,6 +165,7 @@ struct Host {
     dragging: Option<String>,
     /// The day as the Bugün page last read it.
     today: Option<protocol::Today>,
+    discover: discover::Discover,
     /// The box asking for a name or a yes.
     asking: Option<ui::Ask>,
     /// The note at the bottom of the window, with its undo.
@@ -266,6 +268,7 @@ impl Host {
             drop_at: None,
             dragging: None,
             today: None,
+            discover: Default::default(),
             asking: None,
             toast: None,
             marked_unread: Default::default(),

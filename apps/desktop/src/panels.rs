@@ -137,6 +137,11 @@ pub enum Loaded {
     RoutineGone(String),
     Skills(String, Vec<protocol::Skill>),
     Today(protocol::Today),
+    Catalog(protocol::Catalog),
+    StarterAdded(protocol::Created),
+    /// What giving a skill to a bot did, for the note at the bottom.
+    SkillGiven(String),
+    DiscoverFailed(String),
 }
 
 fn edit(text: &str) -> TextEdit {
@@ -218,6 +223,10 @@ impl Host {
             Loaded::RoutineGone(id) => self.routine_gone(id),
             Loaded::Skills(bot, list) => self.skills_loaded(bot, list),
             Loaded::Today(day) => self.today = Some(day),
+            Loaded::Catalog(c) => self.discover.catalog = Some(c),
+            Loaded::StarterAdded(made) => self.starter_added(made),
+            Loaded::SkillGiven(words) => self.skill_given(words),
+            Loaded::DiscoverFailed(why) => self.discover_failed(why),
         }
     }
 

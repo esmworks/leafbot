@@ -59,8 +59,10 @@ impl Host {
         self.chats_menu = false;
         self.account_menu = false;
         self.screen = Screen::Tool(tool);
-        if tool == Tool::Today {
-            self.ask_today();
+        match tool {
+            Tool::Today => self.ask_today(),
+            Tool::Discover => self.ask_catalog(),
+            _ => {}
         }
         self.rebuild();
     }
@@ -80,7 +82,11 @@ impl Host {
 
 /// Whether the page has what it shows.
 pub(crate) fn read(s: &Host) -> bool {
-    !matches!(s.screen, Screen::Tool(Tool::Today)) || s.today.is_some()
+    match s.screen {
+        Screen::Tool(Tool::Today) => s.today.is_some(),
+        Screen::Tool(Tool::Discover) => s.discover.catalog.is_some(),
+        _ => true,
+    }
 }
 
 pub fn view(s: &Host, p: &Pal, tool: Tool) -> El {
@@ -100,7 +106,7 @@ pub fn view(s: &Host, p: &Pal, tool: Tool) -> El {
         Tool::Tasks => missing(p, "Görevler bu sunucuda henüz yok.", "Bir işi bota görev olarak verip sonucunu buradan izleyebileceksin. Şimdilik işi botla sohbette ya da bir rutinle yürütebilirsin."),
         Tool::Boards => missing(p, "Panolar bu sunucuda henüz yok.", "Botların tuttuğu sayıları kutucuklarla gösteren panolar burada olacak. Şimdilik bir bottan özeti sohbette isteyebilirsin."),
         Tool::Apps => missing(p, "Uygulamalar bu sunucuda henüz yok.", "Botların yaptığı küçük uygulamaları kaydedip buradan açmak için önce sunucunun onları saklayıp gösterebilmesi gerekiyor."),
-        Tool::Discover => missing(p, "Keşfet bu sunucuda henüz yok.", "Hazır botlar ve beceriler burada listelenecek. Şimdilik bir bota beceriyi Bot ayarları > Beceriler'den ekleyebilirsin."),
+        Tool::Discover => crate::discover::view(s, p),
     };
     page(s, p, header, sections)
 }
