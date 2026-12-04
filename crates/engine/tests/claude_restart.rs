@@ -1,0 +1,66 @@
+//! A `claude` process that ends while no turn runs is started again by the next turn, instead of the turn
+//! failing on a process that is gone. A small shell script stands in for the CLI: it answers each message with a
+//! line of text and a result.
+
+use engine::claude::{Claude, ClaudeConfig};
+use engine::{ChatSetup, End, Event};
+use std::os::unix::fs::PermissionsExt;
+use std::time::Duration;
+
+const FAKE: &str = r#"#!/bin/sh
+while IFS= read -r line; do
+  case "$line" in
+    *'"type":"user"'*)
+      echo '{"type":"system","subtype":"init","session_id":"fake"}'
+      echo '{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_start","content_block":{"type":"text","text":""}}}'
+      echo '{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"tamam"}}}'
+      echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'
+      ;;
+  esac
+done
+"#;
+
+async fn turn(claude: &mut Claude, text: &str) -> (String, End) {
+    claude.start_turn(text).await.unwrap();
+    let mut said = String::new();
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(20), claude.next_event()).await.expect("turn ends").unwrap();
+        match event {
+            Event::Text(t) => said.push_str(&t),
+            Event::Ended(end) => return (said, end),
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_process_that_ended_between_turns_is_started_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("claude");
+    std::fs::write(&bin, FAKE).unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let config = ClaudeConfig { bin, model: None, config_dir: None, scrub_env: false, transcript: None };
+    let setup = ChatSetup {
+        workdir: dir.path().join("work"),
+        private_dir: dir.path().join("private"),
+        session_id: uuid::Uuid::new_v4().to_string(),
+        ..Default::default()
+    };
+    std::fs::create_dir_all(&setup.workdir).unwrap();
+    std::fs::create_dir_all(&setup.private_dir).unwrap();
+    let mut claude = Claude::new(config, setup);
+
+    let (said, end) = turn(&mut claude, "bir").await;
+    assert_eq!((said.as_str(), end), ("tamam", End::Done));
+
+    // The process ends while the chat is idle, as when it crashes or is killed.
+    let first = claude.pid().expect("the process runs");
+    let killed = std::process::Command::new("kill").args(["-9", &first.to_string()]).status().unwrap();
+    assert!(killed.success());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let (said, end) = turn(&mut claude, "iki").await;
+    assert_eq!((said.as_str(), end), ("tamam", End::Done), "the second turn runs in a new process");
+    assert_ne!(claude.pid(), Some(first));
+    claude.close().await;
+}

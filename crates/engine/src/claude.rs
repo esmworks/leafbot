@@ -81,6 +81,7 @@ impl Claude {
 
     pub async fn start_turn(&mut self, text: &str) -> anyhow::Result<()> {
         anyhow::ensure!(!self.running, "a turn is already running");
+        self.forget_exited();
         if self.process.is_none() {
             self.process = Some(self.spawn()?);
         }
@@ -151,6 +152,17 @@ impl Claude {
                 }
             }
         }
+    }
+
+    /// Lets go of a process that ended between turns, so the turn starts a new one (resuming the session) instead
+    /// of writing to one that is gone. Nothing reads the process's output while no turn runs, so its end is seen
+    /// only here.
+    fn forget_exited(&mut self) {
+        let Some(process) = self.process.as_mut() else { return };
+        let Ok(Some(status)) = process.child.try_wait() else { return };
+        let tail: Vec<String> = process.stderr.lock().unwrap().iter().cloned().collect();
+        tracing::warn!(?status, stderr = %tail.join("\n"), "claude exited between turns; starting it again");
+        self.process = None;
     }
 
     pub async fn stop(&mut self) -> anyhow::Result<()> {
