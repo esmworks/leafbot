@@ -313,7 +313,9 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
 
 /// Every routine of the person's bots, each with its bot, its schedule, a run button and its switch.
 fn routines(s: &Host, p: &Pal) -> Vec<El> {
-    let mut list: Vec<&protocol::Routine> = s.store.routines().iter().collect();
+    // An archived bot's routines do not run (the server skips them) and come back with it.
+    let archived = |r: &&protocol::Routine| s.store.bots().iter().any(|b| b.id == r.bot && b.archived == Some(true));
+    let mut list: Vec<&protocol::Routine> = s.store.routines().iter().filter(|r| !archived(r)).collect();
     list.sort_by_key(|r| (!r.enabled, r.next_run_at.unwrap_or(i64::MAX)));
     if list.is_empty() {
         return vec![panels::faint(p, "Rutin yok. Bir botun panelinden ekleyebilirsiniz.")];

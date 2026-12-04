@@ -335,7 +335,11 @@ impl Host {
             .chats()
             .iter()
             .filter_map(|c| {
-                let bot = self.store.bots().iter().find(|b| b.id == c.bot).map_or("", |b| b.name.as_str());
+                let bot = self.store.bots().iter().find(|b| b.id == c.bot);
+                if bot.is_some_and(|b| b.archived == Some(true)) {
+                    return None;
+                }
+                let bot = bot.map_or("", |b| b.name.as_str());
                 let line = if c.title == bot || bot.is_empty() { c.title.clone() } else { format!("{} · {bot}", c.title) };
                 (query.is_empty() || line.to_lowercase().contains(&query)).then(|| (c.id.clone(), line))
             })
@@ -390,7 +394,10 @@ impl Host {
                     let known = |id: &String| self.store.chats().iter().any(|c| &c.id == id);
                     if !self.chat.as_ref().is_some_and(known) {
                         // A person's own chat first; a routine's chat only when there is no other.
-                        let chats = self.store.chats();
+                        // An archived bot's chats wait until it is brought back.
+                        let bots = self.store.bots();
+                        let live = |c: &&protocol::Chat| bots.iter().any(|b| b.id == c.bot && b.archived != Some(true));
+                        let chats: Vec<&protocol::Chat> = self.store.chats().iter().filter(live).collect();
                         self.chat = chats.iter().find(|c| c.routine.is_none()).or(chats.first()).map(|c| c.id.clone());
                     }
                     if let Some(title) = arg("--chat")

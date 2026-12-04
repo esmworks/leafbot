@@ -97,6 +97,8 @@ pub enum Loaded {
     Said(String),
     /// A bot as its page saved it.
     Saved(protocol::Bot),
+    /// Why a bot's page was not saved, and a folder the save made before it failed.
+    Refused(String, Option<String>),
     /// A bot as it was archived.
     Archived(protocol::Bot),
 }
@@ -152,11 +154,8 @@ impl Host {
                     Err(e) => self.said = Some(format!("QR kodu çizilemedi: {e}")),
                 }
             }
-            Loaded::Said(line) => {
-                // A refusal ends the save or the making it answers, so the button works again.
-                self.bot_panel.busy = false;
-                self.said = Some(line);
-            }
+            Loaded::Said(line) => self.said = Some(line),
+            Loaded::Refused(why, folder) => self.refused(why, folder),
             Loaded::Saved(bot) => self.saved(bot),
             Loaded::Archived(bot) => self.archived(bot),
         }

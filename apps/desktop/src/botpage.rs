@@ -40,6 +40,47 @@ fn filled(text: &str) -> Option<String> {
     Some(text.trim().to_owned()).filter(|t| !t.is_empty())
 }
 
+/// Why the page cannot be sent as it is, in the words shown to the person.
+fn check(f: &BotPanel) -> Result<(), String> {
+    if filled(&f.name.text).is_none() {
+        return Err("Botun bir adı olmalı.".into());
+    }
+    if avatar_value(f).chars().count() > AVATAR_MAX {
+        return Err(format!("Simge en çok {AVATAR_MAX} karakter olabilir."));
+    }
+    if f.new_group.text.trim().chars().count() > GROUP_MAX {
+        return Err(format!("Klasör adı en çok {GROUP_MAX} karakter olabilir."));
+    }
+    Ok(())
+}
+
+/// A new bot as the page has it; a folder still to be made is put in once it is.
+fn create_for(f: &BotPanel) -> protocol::CreateBot {
+    protocol::CreateBot {
+        name: f.name.text.trim().to_owned(),
+        group: f.group.clone(),
+        avatar: filled(&avatar_value(f)),
+        instructions: filled(&f.instructions.text),
+        model: filled(&f.model.text),
+        engine: f.engine.clone(),
+    }
+}
+
+/// What the page changed of `bot`. Only that is sent, so a field another device changed meanwhile is not written
+/// back. The place and the manager mark are the owner's alone: the server refuses them from anyone else.
+fn update_for(f: &BotPanel, bot: &Bot, mine: bool) -> protocol::UpdateBot {
+    let changed = |now: &str, before: Option<&str>| Some(now.trim().to_owned()).filter(|v| v != before.unwrap_or(""));
+    protocol::UpdateBot {
+        name: changed(&f.name.text, Some(&bot.name)),
+        avatar: changed(&avatar_value(f), bot.avatar.as_deref()),
+        model: changed(&f.model.text, bot.model.as_deref()),
+        instructions: changed(&f.instructions.text, bot.instructions.as_deref()),
+        group: changed(f.group.as_deref().unwrap_or(""), bot.group.as_deref()).filter(|_| mine),
+        manager: (f.manager != (bot.manager == Some(true)) && mine).then_some(f.manager),
+        ..Default::default()
+    }
+}
+
 impl Host {
     /// Opens the page empty, to make a bot.
     pub(crate) fn open_new_bot(&mut self) {
@@ -75,45 +116,32 @@ impl Host {
         if f.busy {
             return;
         }
-        let Some(name) = filled(&f.name.text) else {
-            self.said = Some("Botun bir adı olmalı.".into());
-            return;
-        };
-        let avatar = avatar_value(f);
-        if avatar.chars().count() > AVATAR_MAX {
-            self.said = Some(format!("Simge en çok {AVATAR_MAX} karakter olabilir."));
+        if let Err(why) = check(f) {
+            self.said = Some(why);
             return;
         }
-        let new_group = filled(&f.new_group.text);
-        if new_group.as_ref().is_some_and(|g| g.chars().count() > GROUP_MAX) {
-            self.said = Some(format!("Klasör adı en çok {GROUP_MAX} karakter olabilir."));
-            return;
-        }
-        let (model, instructions) = (f.model.text.trim().to_owned(), f.instructions.text.trim().to_owned());
-        let (group, manager, api) = (f.group.clone(), f.manager, self.api.clone());
+        let (new_group, api) = (filled(&f.new_group.text), self.api.clone());
 
         if self.screen == Screen::NewBot {
-            let new = protocol::CreateBot {
-                name,
-                group,
-                avatar: filled(&avatar),
-                instructions: filled(&instructions),
-                model: filled(&model),
-                engine: f.engine.clone(),
-            };
+            let (mut new, manager) = (create_for(f), f.manager);
             self.bot_panel.busy = true;
             self.said = None;
             self.spawn(async move {
-                let mut new = new;
-                if let Some(folder) = new_group {
-                    match api.new_group(&folder).await {
-                        Ok(g) => new.group = Some(g.id),
-                        Err(e) => return Some(Incoming::Panel(Loaded::Said(format!("Klasör açılamadı: {e:#}")))),
+                let mut folder = None;
+                if let Some(name) = new_group {
+                    match api.new_group(&name).await {
+                        Ok(g) => folder = Some(g.id),
+                        Err(e) => {
+                            return Some(Incoming::Panel(Loaded::Refused(format!("Klasör açılamadı: {e:#}"), None)));
+                        }
                     }
+                    new.group = folder.clone();
                 }
                 let mut made = match api.create_bot(&new).await {
                     Ok(made) => made,
-                    Err(e) => return Some(Incoming::Panel(Loaded::Said(format!("Bot oluşturulamadı: {e:#}")))),
+                    Err(e) => {
+                        return Some(Incoming::Panel(Loaded::Refused(format!("Bot oluşturulamadı: {e:#}"), folder)));
+                    }
                 };
                 // A bot is made without the manager mark; it is given right after.
                 let mut warning = None;
@@ -130,29 +158,41 @@ impl Host {
         }
 
         let Some(bot) = self.store.bots().iter().find(|b| b.id == f.bot) else { return };
-        // Only what was changed is sent, so a field another device changed meanwhile is not written back.
-        let changed = |now: &str, before: Option<&str>| Some(now.to_owned()).filter(|v| v != before.unwrap_or(""));
-        let mut change = protocol::UpdateBot {
-            name: changed(&name, Some(&bot.name)),
-            avatar: changed(&avatar, bot.avatar.as_deref()),
-            model: changed(&model, bot.model.as_deref()),
-            instructions: changed(&instructions, bot.instructions.as_deref()),
-            group: changed(group.as_deref().unwrap_or(""), bot.group.as_deref()),
-            manager: (manager != (bot.manager == Some(true))).then_some(manager),
-            ..Default::default()
-        };
+        let me = self.me.as_ref().map(|m| m.id.as_str());
+        let mine = bot.owner.as_deref().is_none_or(|o| Some(o) == me);
+        let mut change = update_for(f, bot, mine);
+        let new_group = new_group.filter(|_| mine);
         if change == protocol::UpdateBot::default() && new_group.is_none() {
             self.said = Some("Değişen bir şey yok.".into());
             return;
         }
         let id = bot.id.clone();
         self.bot_panel.busy = true;
-        self.job(async move {
-            if let Some(folder) = new_group {
-                change.group = Some(api.new_group(&folder).await?.id);
+        self.spawn(async move {
+            let mut folder = None;
+            if let Some(name) = new_group {
+                match api.new_group(&name).await {
+                    Ok(g) => folder = Some(g.id),
+                    Err(e) => return Some(Incoming::Panel(Loaded::Refused(format!("Klasör açılamadı: {e:#}"), None))),
+                }
+                change.group = folder.clone();
             }
-            Ok(Loaded::Saved(api.update_bot(&id, &change).await?))
+            Some(Incoming::Panel(match api.update_bot(&id, &change).await {
+                Ok(bot) => Loaded::Saved(bot),
+                Err(e) => Loaded::Refused(format!("Kaydedilmedi: {e:#}"), folder),
+            }))
         });
+    }
+
+    /// A save or a making the server refused: the button works again, and a folder it already made is the one
+    /// picked, so trying again does not make a second.
+    pub(crate) fn refused(&mut self, why: String, folder: Option<String>) {
+        self.bot_panel.busy = false;
+        if let Some(id) = folder {
+            self.bot_panel.group = Some(id);
+            self.bot_panel.new_group = TextEdit::new("");
+        }
+        self.said = Some(why);
     }
 
     /// Takes a saved bot back into the page, so its next save starts from what the server keeps.
@@ -217,11 +257,13 @@ pub fn view(s: &Host, p: &Pal) -> El {
         Some(b) if !creating => format!("{} ayarları", b.name),
         _ => filled(&f.name.text).unwrap_or_else(|| "Yeni bot".into()),
     };
+    let is_archived = bot.is_some_and(|b| b.archived == Some(true));
+    let archive_label = if is_archived { "Geri getir" } else { "Arşivle" };
     let archive = (!creating && mine).then(|| {
         row()
             .key("bot-archive")
             .role("button")
-            .label("Arşivle")
+            .label(archive_label)
             .h(36.0)
             .px(12.0)
             .gap(6.0)
@@ -229,8 +271,14 @@ pub fn view(s: &Host, p: &Pal) -> El {
             .center_y()
             .hover(shell::soft(p))
             .child(icon(&shell::ARCHIVE, 16.0).color(p.muted))
-            .child(text("Arşivle").font(TextStyle::new(14.0, 500.0)).color(p.muted))
-            .on_press(|s: &mut Host| s.archive_bot())
+            .child(text(archive_label).font(TextStyle::new(14.0, 500.0)).color(p.muted))
+            .on_press(move |s: &mut Host| {
+                if is_archived {
+                    s.restore_bot(s.bot_panel.bot.clone());
+                } else {
+                    s.archive_bot();
+                }
+            })
     });
     let save = editable.then(|| {
         button(p, "bot-save", if creating { "Oluştur" } else { "Kaydet" }, Variant::Submit, None, !f.busy)
@@ -657,8 +705,82 @@ fn routines(s: &Host, p: &Pal) -> Vec<El> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BotPanel, avatar_value};
+    use super::{BotPanel, avatar_value, check, create_for, update_for};
+    use protocol::{Bot, UpdateBot};
     use rune::TextEdit;
+
+    fn bot() -> Bot {
+        Bot {
+            id: "b1".into(),
+            name: "Kâtip".into(),
+            group: Some("g1".into()),
+            avatar: Some("object:star".into()),
+            instructions: Some("Kısa yaz.".into()),
+            ..Default::default()
+        }
+    }
+
+    fn page_of(bot: &Bot) -> BotPanel {
+        BotPanel {
+            bot: bot.id.clone(),
+            name: TextEdit::new(&bot.name),
+            face: Some("star".into()),
+            group: bot.group.clone(),
+            instructions: TextEdit::new(bot.instructions.as_deref().unwrap_or("")),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_page_left_as_it_was_sends_nothing() {
+        let b = bot();
+        assert_eq!(update_for(&page_of(&b), &b, true), UpdateBot::default());
+    }
+
+    #[test]
+    fn taking_a_bot_out_of_its_group_sends_an_empty_group_and_a_manager_flip_sends_only_that() {
+        let b = bot();
+        let mut f = page_of(&b);
+        f.group = None;
+        assert_eq!(update_for(&f, &b, true), UpdateBot { group: Some(String::new()), ..Default::default() });
+        let mut f = page_of(&b);
+        f.manager = true;
+        assert_eq!(update_for(&f, &b, true), UpdateBot { manager: Some(true), ..Default::default() });
+    }
+
+    #[test]
+    fn someone_editing_a_shared_bot_sends_neither_its_place_nor_the_manager_mark() {
+        let b = bot();
+        let mut f = page_of(&b);
+        (f.group, f.manager) = (None, true);
+        f.name = TextEdit::new("Yazman");
+        assert_eq!(update_for(&f, &b, false), UpdateBot { name: Some("Yazman".into()), ..Default::default() });
+    }
+
+    #[test]
+    fn an_emoji_written_over_the_face_is_sent_and_a_new_bot_carries_what_was_written() {
+        let b = bot();
+        let mut f = page_of(&b);
+        f.emoji = TextEdit::new("🦊");
+        assert_eq!(update_for(&f, &b, true), UpdateBot { avatar: Some("🦊".into()), ..Default::default() });
+        let mut f = BotPanel { face: Some("leaf".into()), engine: Some("pi".into()), ..Default::default() };
+        f.name = TextEdit::new(" Bahçe ");
+        let new = create_for(&f);
+        assert_eq!(
+            (new.name.as_str(), new.avatar.as_deref(), new.engine.as_deref()),
+            ("Bahçe", Some("object:leaf"), Some("pi"))
+        );
+        assert_eq!((new.group, new.instructions, new.model), (None, None, None));
+    }
+
+    #[test]
+    fn a_page_without_a_name_or_with_a_long_emoji_is_not_sent() {
+        assert!(check(&BotPanel::default()).is_err());
+        let mut f = BotPanel { name: TextEdit::new("Ada"), ..Default::default() };
+        assert!(check(&f).is_ok());
+        f.emoji = TextEdit::new(&"x".repeat(17));
+        assert!(check(&f).is_err());
+    }
 
     #[test]
     fn an_emoji_written_wins_over_the_face_picked_and_neither_leaves_no_avatar() {
