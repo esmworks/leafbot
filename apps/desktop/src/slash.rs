@@ -196,7 +196,8 @@ impl Host {
     /// What the menu offers for the text in the box; empty when it is not a command or the person closed the menu.
     /// It stays while the box loses focus, since pressing one of its lines takes the focus first.
     pub(crate) fn slash_choices(&self) -> Vec<Choice> {
-        if self.slash_closed || self.screen != crate::panels::Screen::Chat {
+        // A secret being written opens no menu: a list matching it would show part of it.
+        if self.slash_closed || self.screen != crate::panels::Screen::Chat || self.edit.is_secure() {
             return Vec::new();
         }
         let Some(q) = query(&self.edit.text) else { return self.tag_choices() };

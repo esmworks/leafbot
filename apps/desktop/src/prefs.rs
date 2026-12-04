@@ -53,12 +53,12 @@ impl Default for Prefs {
 }
 
 impl Prefs {
-    /// The widest the chat column may be. The whole-window choice is bounded by the window itself.
-    pub fn column(&self) -> f32 {
+    /// The widest the chat column may be; `None` for the whole window, which only the window bounds.
+    pub fn column(&self) -> Option<f32> {
         match self.width {
-            ChatWidth::Normal => 860.0,
-            ChatWidth::Wide => 1180.0,
-            ChatWidth::Full => 100_000.0,
+            ChatWidth::Normal => Some(860.0),
+            ChatWidth::Wide => Some(1180.0),
+            ChatWidth::Full => None,
         }
     }
 

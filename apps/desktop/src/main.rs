@@ -346,6 +346,8 @@ impl Host {
         self.screen = panels::Screen::Chat;
         self.chats_menu = false;
         self.account_menu = false;
+        // A form's list belongs to the chat left behind.
+        self.form_open = None;
         self.renaming = None;
         if self.chat.as_deref() != Some(chat) {
             self.chat = Some(chat.to_owned());
@@ -1034,7 +1036,9 @@ impl TimelineHost for Host {
     }
     /// The chat column's width, so the messages and the box under them line up with the header.
     fn content_width(&self) -> f32 {
-        self.prefs.column()
+        // The whole-window choice is as wide as the chat column was laid out, so text, tables and code are
+        // measured at the width they show at; the first frame takes the wide width until then.
+        self.prefs.column().unwrap_or_else(|| rune::memo::layout_with("chat", |r| r[2]).filter(|w| *w > 0.0).unwrap_or(1180.0))
     }
     /// The person's bubble takes the colour of the bot they write to, a little darker so white words read on it.
     fn bubble_fill(&self, _p: &Pal) -> Option<rune::Color> {
@@ -1375,7 +1379,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 s.with_transcript(&chat, |t| session_view::timeline_area(s, p, &chat, Some(t), Vec::new(), None))
                     .unwrap_or_else(|| session_view::timeline_area(s, p, &chat, None, Vec::new(), None))
             });
-            let column = col().key("chat").w_full().max_w(s.prefs.column()).h_full().child(body).child(composer_dock(s, p));
+            let column = col().key("chat").w_full().max_w(s.prefs.column().unwrap_or(f32::INFINITY)).h_full().child(body).child(composer_dock(s, p));
             col()
                 .key("stage")
                 .grow(1.0)

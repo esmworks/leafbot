@@ -10,11 +10,15 @@ use rune_kit::{Select, SelectAppearance};
 use session_view::HOST_PART;
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
+use session_view::timeline::parts::REPLY_MAX;
 
 const CARD: &str = "card:";
 const FILE_PART: &str = "file:";
-/// As wide as a reply's card.
-const WIDTH: f32 = 730.0;
+
+/// As wide as a reply's card, which follows the chat width chosen in the settings.
+fn width(s: &Host) -> f32 {
+    session_view::timeline::parts::reply_max(session_view::genui::width(s))
+}
 
 fn style(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight)
@@ -64,7 +68,7 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
     let mut body = col()
         .key(format!("card-{}", card.id))
         .w_full()
-        .max_w(WIDTH)
+        .max_w(width(s))
         .px(20.0)
         .py(16.0)
         .gap(12.0)
@@ -302,8 +306,7 @@ fn send_picks(s: &mut Host, card: &str) {
             .map(|f| CardValue { id: f.id.clone(), values: vec![form_value(s, card, f)] })
             .filter(|v| !v.values[0].is_empty())
             .collect();
-        s.card_picks.remove(card);
-        s.form_edits.retain(|k, _| !k.starts_with(&format!("{card}/")));
+        // What was written stays until the card is answered: a form the server refuses can be put right and sent again.
         s.answer_card(card.to_owned(), values);
         return;
     }
@@ -480,7 +483,7 @@ fn file(p: &Pal, id: &str, name: &str, size: u64) -> El {
     row()
         .key(format!("file-{id}"))
         .w(288.0)
-        .max_w(WIDTH)
+        .max_w(REPLY_MAX)
         .radius(16.0)
         .center_y()
         .border(1.0, p.border)
