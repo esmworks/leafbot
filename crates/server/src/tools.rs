@@ -284,7 +284,14 @@ async fn bot_ask(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<Str
     let (tx, rx) = tokio::sync::oneshot::channel();
     let (to, _waiting) = hand_over(app, caller, args, crate::runner::Reply::Wait(tx)).await?;
     match tokio::time::timeout(ASK_WAIT, rx).await {
-        Ok(Ok(answer)) => Ok(crate::runner::answer_text(&answer)),
+        Ok(Ok(answer)) => {
+            let text = crate::runner::answer_text(&answer);
+            // The person sees the answer in this chat too, as the other bot's message; no turn follows it.
+            if let Err(e) = app.hub.add_bot_message(&caller.chat, &to, &text).await {
+                tracing::warn!(chat = caller.chat, "cannot show a bot's answer: {e:#}");
+            }
+            Ok(text)
+        }
         Ok(Err(_)) => bail!("{} stopped before it answered.", to.name),
         Err(_) => bail!("{} did not answer within {} minutes.", to.name, ASK_WAIT.as_secs() / 60),
     }
