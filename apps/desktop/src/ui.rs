@@ -34,6 +34,7 @@ pub(crate) fn mount(p: &Pal, f: impl FnOnce(&Kit, &mut Vec<El>)) {
 /// The open menu, box and note, after whatever the screens put on the top layer: the window's last children.
 pub(crate) fn top(s: &Host, p: &Pal) -> Vec<El> {
     menu(s, p);
+    crate::cards::form_menu(s, p);
     crate::palette::shortcuts(s, p);
     crate::skills::dialog(s, p);
     // Last, so a box that asks over another box is the one in front.

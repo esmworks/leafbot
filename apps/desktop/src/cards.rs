@@ -4,8 +4,9 @@
 
 use crate::Host;
 use crate::shell::{CHECK, DOWNLOAD, FILE, KEY_ROUND, PEN_LINE, bot_color, hex};
-use protocol::{Card, CardQuestion, CardSpec, CardState, CardValue, StatusProgress};
-use rune::{Color, El, TextStyle, Tx, col, el, icon, row, spacer, text};
+use protocol::{Card, CardQuestion, CardSpec, CardState, CardValue, FieldKind, FormField, StatusProgress};
+use rune::{Color, El, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
+use rune_kit::{Select, SelectAppearance};
 use session_view::HOST_PART;
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
@@ -80,22 +81,25 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
             let given = given(card);
             body = body.child(text(title.clone()).font(style(15.0, 500.0)).color(p.text).wrap());
             for f in fields {
-                let value = given
-                    .iter()
-                    .find(|v| v.id == f.id)
-                    .and_then(|v| v.values.first().cloned())
-                    .or_else(|| f.value.clone());
                 let star = if f.required { " *" } else { "" };
-                body = body.child(
-                    col()
-                        .key(format!("field-{}", f.id))
-                        .gap(2.0)
-                        .child(text(format!("{}{star}", f.label)).font(style(13.0, 500.0)).color(p.muted))
-                        .child(text(value.unwrap_or_else(|| "—".into())).font(style(15.0, 400.0)).color(p.text).wrap()),
-                );
-            }
-            if waiting {
-                body = body.child(hint(p, "Alanları yanıtınızda yazın."));
+                let mut field = col()
+                    .key(format!("field-{}", f.id))
+                    .w_full()
+                    .gap(6.0)
+                    .child(text(format!("{}{star}", f.label)).font(style(13.0, 500.0)).color(p.muted));
+                if waiting {
+                    field = field.child(form_input(s, p, card, f));
+                } else {
+                    let value = given
+                        .iter()
+                        .find(|v| v.id == f.id)
+                        .and_then(|v| v.values.first().cloned())
+                        .or_else(|| f.value.clone())
+                        .map(|v| if f.kind == FieldKind::Date { shown_date(&v) } else { v });
+                    field = field
+                        .child(text(value.unwrap_or_else(|| "—".into())).font(style(15.0, 400.0)).color(p.text).wrap());
+                }
+                body = body.child(field);
             }
         }
         CardSpec::Status { title, text: words, progress } => {
@@ -130,7 +134,11 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
             );
             if let Some(ready) = sendable(s, card) {
                 let id = card.id.clone();
-                let send = button(p, &format!("card-send-{}", card.id), "Gönder", Variant::Submit, None, ready);
+                let label = match &card.spec {
+                    CardSpec::Form { submit: Some(words), .. } if !words.trim().is_empty() => words.as_str(),
+                    _ => "Gönder",
+                };
+                let send = button(p, &format!("card-send-{}", card.id), label, Variant::Submit, None, ready);
                 foot = foot.child(if ready { send.on_press(move |s: &mut Host| send_picks(s, &id)) } else { send });
             }
             body = body.child(foot);
@@ -277,6 +285,9 @@ fn toggle(values: &mut Vec<CardValue>, question: &str, option: &str, many: bool)
 /// Whether the card is answered with Send (`Some`), and if so whether every question has a pick. A card with a
 /// question to write or a secret is answered in the message field instead.
 fn sendable(s: &Host, card: &Card) -> Option<bool> {
+    if let CardSpec::Form { fields, .. } = &card.spec {
+        return Some(fields.iter().filter(|f| f.required).all(|f| !form_value(s, &card.id, f).is_empty()));
+    }
     let CardSpec::Question { questions } = &card.spec else { return None };
     if pressable(card) || questions.iter().any(|q| q.secret || q.options.is_empty()) {
         return None;
@@ -285,8 +296,130 @@ fn sendable(s: &Host, card: &Card) -> Option<bool> {
 }
 
 fn send_picks(s: &mut Host, card: &str) {
+    if let Some(CardSpec::Form { fields, .. }) = s.store.card(card).map(|c| c.spec.clone()) {
+        let values: Vec<CardValue> = fields
+            .iter()
+            .map(|f| CardValue { id: f.id.clone(), values: vec![form_value(s, card, f)] })
+            .filter(|v| !v.values[0].is_empty())
+            .collect();
+        s.card_picks.remove(card);
+        s.form_edits.retain(|k, _| !k.starts_with(&format!("{card}/")));
+        s.answer_card(card.to_owned(), values);
+        return;
+    }
     if let Some(values) = s.card_picks.remove(card) {
         s.answer_card(card.to_owned(), values);
+    }
+}
+
+/// A field of a waiting form: a list for a choice among options, else a box to write in.
+fn form_input(s: &Host, p: &Pal, card: &Card, f: &FormField) -> El {
+    let at = format!("{}/{}", card.id, f.id);
+    if f.kind == FieldKind::Select {
+        // The list itself opens on the window's top layer (`form_menu`): this row is drawn apart from the frame.
+        let mut away = Vec::new();
+        return form_select(s, &card.id, f).build(crate::ui::kit(p), &mut away);
+    }
+    let lines = f.kind == FieldKind::Textarea;
+    let placeholder = f
+        .placeholder
+        .clone()
+        .unwrap_or_else(|| if f.kind == FieldKind::Date { "GG.AA.YYYY".into() } else { String::new() });
+    let fresh;
+    let value = match s.form_edits.get(&at) {
+        Some(edit) => edit,
+        None => {
+            fresh = TextEdit::new(f.value.as_deref().map(shown_date).unwrap_or_default());
+            &fresh
+        }
+    };
+    let seed = f.value.as_deref().map(shown_date).unwrap_or_default();
+    let mut input = text_input(value, rune::tok::type_::BODY)
+        .key(format!("form-{}-{}-input", card.id, f.id))
+        .label(f.label.clone())
+        .color(p.text)
+        .placeholder(placeholder, p.faint)
+        // The card's row is drawn again only when the version moves, so the words and the Send button follow each key.
+        .on_edit(move |s: &mut Host| {
+            s.version += 1;
+            s.form_edits.entry(at.clone()).or_insert_with(|| TextEdit::new(&seed))
+        });
+    if !lines {
+        input = input.single_line();
+    }
+    let boxed = el().w_full().px(12.0).py(9.0).radius(12.0).fill(p.layer1).border(1.0, p.border).child(input.grow(1.0));
+    if lines { boxed.min_h(88.0) } else { boxed }
+}
+
+/// A form's list of choices, the same in the card, where its field shows, and on the top layer, where it opens.
+fn form_select(s: &Host, card: &str, f: &FormField) -> Select {
+    let at = format!("{card}/{}", f.id);
+    let current = form_value(s, card, f);
+    let (toggle_at, card_id, field) = (at.clone(), card.to_owned(), f.id.clone());
+    Select::new(format!("form-{card}-{}", f.id), &f.options)
+        .label(f.label.clone())
+        .placeholder(f.placeholder.clone().unwrap_or_else(|| "Seçin".into()))
+        .current((!current.is_empty()).then_some(current.as_str()))
+        .appearance(SelectAppearance::Field)
+        .width(320.0)
+        .menu_width(320.0)
+        .open(s.form_open.as_deref() == Some(at.as_str()))
+        .on_toggle(move |s: &mut Host| {
+            s.form_open =
+                if s.form_open.as_deref() == Some(toggle_at.as_str()) { None } else { Some(toggle_at.clone()) };
+            // The card's row is drawn again only when the version moves.
+            s.version += 1;
+        })
+        .on_close(|s: &mut Host| {
+            s.form_open = None;
+            s.version += 1;
+        })
+        .on_choose(move |s: &mut Host, chosen: &str, _: &mut Tx| {
+            s.form_open = None;
+            pick(s, &card_id, &field, chosen, false);
+        })
+}
+
+/// The open list of a waiting form, put on the window's top layer.
+pub(crate) fn form_menu(s: &Host, p: &Pal) {
+    let Some((card, field)) = s.form_open.as_deref().and_then(|at| at.split_once('/')) else { return };
+    let Some(CardSpec::Form { fields, .. }) = s.store.card(card).map(|c| &c.spec) else { return };
+    let Some(f) = fields.iter().find(|f| f.id == field) else { return };
+    let select = form_select(s, card, f);
+    crate::ui::mount(p, |k, layer| _ = select.build(k, layer));
+}
+
+/// What a form field holds now: what was written or chosen, else what it came filled with. A date goes as the
+/// server takes it.
+fn form_value(s: &Host, card: &str, f: &FormField) -> String {
+    if f.kind == FieldKind::Select {
+        let picks = picked(s, card, &f.id);
+        return picks.into_iter().next().or_else(|| f.value.clone()).unwrap_or_default();
+    }
+    let written = match s.form_edits.get(&format!("{card}/{}", f.id)) {
+        Some(edit) => edit.text.trim().to_owned(),
+        None => f.value.as_deref().map(shown_date).unwrap_or_default(),
+    };
+    if f.kind == FieldKind::Date { sent_date(&written) } else { written }
+}
+
+/// `2026-12-31` as people here write it: `31.12.2026`.
+fn shown_date(value: &str) -> String {
+    match value.split('-').collect::<Vec<_>>().as_slice() {
+        [y, m, d] if y.len() == 4 => format!("{d}.{m}.{y}"),
+        _ => value.to_owned(),
+    }
+}
+
+/// A date written `31.12.2026` (or `31/12/2026`, `1.2.2026`) as `2026-12-31`; anything else goes as written,
+/// for the server to refuse with its own words.
+fn sent_date(written: &str) -> String {
+    let parts: Vec<&str> = written.split(['.', '/']).collect();
+    match parts.as_slice() {
+        [d, m, y] if y.len() == 4 && !d.is_empty() && d.len() <= 2 && !m.is_empty() && m.len() <= 2 => {
+            format!("{y}-{m:0>2}-{d:0>2}")
+        }
+        _ => written.to_owned(),
     }
 }
 
@@ -453,6 +586,15 @@ mod tests {
         toggle(&mut values, "b", "2", false);
         assert_eq!(values[0].values, vec!["2".to_owned()]);
         assert_eq!(values[1].values, vec!["2".to_owned()]);
+    }
+
+    #[test]
+    fn a_date_is_written_as_people_here_do_and_sent_as_the_server_takes_it() {
+        assert_eq!(super::shown_date("2026-12-31"), "31.12.2026");
+        assert_eq!(super::sent_date("31.12.2026"), "2026-12-31");
+        assert_eq!(super::sent_date("1/2/2026"), "2026-02-01");
+        assert_eq!(super::sent_date("2026-12-31"), "2026-12-31");
+        assert_eq!(super::sent_date("yarın"), "yarın");
     }
 
     #[test]

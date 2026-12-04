@@ -115,6 +115,10 @@ struct Host {
     drop_over: bool,
     /// Options picked on a waiting card that takes more than one press, by card, until it is sent.
     card_picks: std::collections::HashMap<String, Vec<protocol::CardValue>>,
+    /// What is written in a waiting form's fields, by `card/field`, until it is sent.
+    form_edits: std::collections::HashMap<String, TextEdit>,
+    /// The form list open, by `card/field`.
+    form_open: Option<String>,
     /// Files to go with the next message.
     files: Vec<Attachment>,
     /// The ⌘K chat finder: open or not, what is typed in it and the highlighted row.
@@ -224,6 +228,8 @@ impl Host {
             },
             drop_over: false,
             card_picks: Default::default(),
+            form_edits: Default::default(),
+            form_open: None,
             follow_system: arg("--theme").is_none() && settings::saved_theme().as_deref() == Some("system"),
             files: Vec::new(),
             finder_open: false,
@@ -1231,6 +1237,7 @@ impl Host {
             || self.bot_panel.place_open
             || self.bot_panel.share_open.is_some()
             || self.settings.select_open.is_some()
+            || self.form_open.is_some()
             || self.routine_page.kind_open;
         self.asking = None;
         self.menu = None;
@@ -1241,6 +1248,7 @@ impl Host {
         self.bot_panel.place_open = false;
         self.bot_panel.share_open = None;
         self.settings.select_open = None;
+        self.form_open = None;
         self.routine_page.kind_open = false;
         open
     }
