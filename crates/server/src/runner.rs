@@ -21,11 +21,34 @@ pub enum Command {
     Message(String),
     /// Another bot's message, already saved; `prompt` is what the agent reads.
     FromBot { prompt: String, from: Box<FromBot> },
+    /// A run of a routine, its prompt already saved; the run learns how the turn ended.
+    Routine { prompt: String, run: String },
     Stop,
     Continue,
     /// The bot changed (instructions, model): the agent is started again with them once no turn runs.
     Reload(Box<ChatRow>),
     Close,
+}
+
+/// Who learns how a turn ended, beyond the chat itself.
+#[derive(Debug, Default)]
+enum Origin {
+    /// A person's message, or nothing to tell.
+    #[default]
+    Person,
+    Bot(Box<FromBot>),
+    /// The id of the routine run.
+    Routine(String),
+}
+
+impl Origin {
+    fn depth(&self) -> u32 {
+        if let Origin::Bot(f) = self { f.depth } else { 0 }
+    }
+
+    fn budget(&self) -> Option<Budget> {
+        if let Origin::Bot(f) = self { Some(f.budget.clone()) } else { None }
+    }
 }
 
 /// Where a message from another bot came from, and where the answer goes.
@@ -198,9 +221,9 @@ fn boxed_run(app: Arc<App>, chat: ChatRow, rx: mpsc::UnboundedReceiver<Command>)
 
 async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<Command>) {
     let (mut driver, mut _key) = make_driver(&app, &chat).await;
-    let mut queue: VecDeque<(String, Option<Box<FromBot>>)> = VecDeque::new();
-    // The bot message the running turn answers, if a bot asked for it.
-    let mut answering: Option<Box<FromBot>> = None;
+    let mut queue: VecDeque<(String, Origin)> = VecDeque::new();
+    // Who learns how the running turn ends.
+    let mut answering = Origin::Person;
     let mut running = false;
     let mut session_saved = chat.session_started;
     let mut reload: Option<Box<ChatRow>> = None;
@@ -214,29 +237,26 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             (driver, _key) = make_driver(&app, &chat).await;
         }
         if !running && let Some((text, from)) = queue.pop_front() {
-            let info = TurnInfo::new(from.as_ref().map_or(0, |f| f.depth), from.as_ref().map(|f| f.budget.clone()));
-            app.runners.turns.lock().unwrap().insert(chat.id.clone(), info);
+            app.runners.turns.lock().unwrap().insert(chat.id.clone(), TurnInfo::new(from.depth(), from.budget()));
             answering = from;
             match start(&app, &chat, &mut driver, &text).await {
                 Ok(()) => running = true,
                 Err(failed) => {
                     app.runners.turns.lock().unwrap().remove(&chat.id);
-                    // Without a saved message the asking bot still learns the turn did not run.
-                    let asked = answering.take();
-                    if let Some(message) = failed {
-                        deliver(&app, &chat, asked, message).await;
-                    }
+                    // Without a saved message the asking bot or the run still learns the turn did not run.
+                    ended(&app, &chat, std::mem::take(&mut answering), failed).await;
                 }
             }
         }
         tokio::select! {
             cmd = rx.recv() => match cmd {
-                Some(Command::Message(text)) => queue.push_back((text, None)),
-                Some(Command::FromBot { prompt, from }) => queue.push_back((prompt, Some(from))),
+                Some(Command::Message(text)) => queue.push_back((text, Origin::Person)),
+                Some(Command::FromBot { prompt, from }) => queue.push_back((prompt, Origin::Bot(from))),
+                Some(Command::Routine { prompt, run }) => queue.push_back((prompt, Origin::Routine(run))),
                 // A second tap while the first continue waits or runs would ask the agent twice.
                 Some(Command::Continue) => {
                     if !running && queue.is_empty() {
-                        queue.push_back((CONTINUE_PROMPT.into(), None));
+                        queue.push_back((CONTINUE_PROMPT.into(), Origin::Person));
                     }
                 }
                 Some(Command::Reload(changed)) => reload = Some(changed),
@@ -257,15 +277,12 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             },
             event = driver.next_event(), if running => {
                 if let Some(event) = event
-                    && let Some(ended) = apply(&app, &chat.id, event).await
+                    && let Some(message) = apply(&app, &chat.id, event).await
                 {
                     running = false;
                     app.runners.turns.lock().unwrap().remove(&chat.id);
-                    // Taken even when the message could not be saved, so a waiting bot_ask learns the turn ended.
-                    let asked = answering.take();
-                    if let Some(message) = ended {
-                        deliver(&app, &chat, asked, message).await;
-                    }
+                    // Even when the message could not be saved, so a waiting bot_ask or a run learns the turn ended.
+                    ended(&app, &chat, std::mem::take(&mut answering), message).await;
                 }
                 if !session_saved && driver.session_started() {
                     match app.hub.mark_session_started(&chat.id).await {
@@ -379,9 +396,22 @@ async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: &str) -> Re
     }
 }
 
+/// Tells whoever waits on a turn how it ended, with its message when it could be saved.
+async fn ended(app: &App, chat: &ChatRow, origin: Origin, message: Option<protocol::ChatMessage>) {
+    match origin {
+        Origin::Person => {}
+        // Without a message the asking bot's wait ends as the sender drops.
+        Origin::Bot(from) => {
+            if let Some(message) = message {
+                deliver(app, chat, from, message).await;
+            }
+        }
+        Origin::Routine(run) => crate::routines::finished(app, &run, message.as_ref()).await,
+    }
+}
+
 /// Gives a bot the answer to its message: back to the tool that waits, or into its chat as a new message.
-async fn deliver(app: &App, chat: &ChatRow, from: Option<Box<FromBot>>, answer: protocol::ChatMessage) {
-    let Some(from) = from else { return };
+async fn deliver(app: &App, chat: &ChatRow, from: Box<FromBot>, answer: protocol::ChatMessage) {
     match from.reply {
         Reply::None => {}
         Reply::Wait(tx) => {

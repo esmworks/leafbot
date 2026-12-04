@@ -157,8 +157,10 @@ impl Hub {
             ServerMsg::Chat { chat, .. } => is(&owners.chats, &chat.id),
             ServerMsg::Bot { bot, .. } => is(&owners.bots, &bot.id),
             ServerMsg::Group { group, .. } => is(&owners.groups, &group.id),
+            // A routine is its bot's owner's.
+            ServerMsg::Routine { routine, .. } => is(&owners.bots, &routine.bot),
             // The group is gone from the map by now; only its owner had it, and an unknown id harms nobody.
-            ServerMsg::GroupDeleted { .. } | ServerMsg::Hello { .. } => true,
+            ServerMsg::GroupDeleted { .. } | ServerMsg::RoutineDeleted { .. } | ServerMsg::Hello { .. } => true,
             ServerMsg::Unknown => false,
         }
     }
@@ -207,7 +209,7 @@ impl Hub {
 
     /// The chats a person may see. Every record has an owner; for now only the owner sees a chat.
     pub async fn chats(&self, person: &str) -> anyhow::Result<Vec<protocol::Chat>> {
-        let rows = sqlx::query("SELECT id, title, bot, from_bot FROM chats WHERE owner = ? ORDER BY created_at")
+        let rows = sqlx::query("SELECT id, title, bot, from_bot, routine FROM chats WHERE owner = ? ORDER BY created_at")
             .bind(person)
             .fetch_all(&self.read)
             .await?;
@@ -217,7 +219,7 @@ impl Hub {
             .map(|r| {
                 let id: String = r.get(0);
                 let running_turn = inner.live.get(&id).map(|l| l.turn.clone());
-                protocol::Chat { id, title: r.get(1), bot: r.get(2), running_turn, from_bot: r.get(3) }
+                protocol::Chat { id, title: r.get(1), bot: r.get(2), running_turn, from_bot: r.get(3), routine: r.get(4) }
             })
             .collect())
     }
@@ -588,8 +590,12 @@ impl Hub {
 
     /// Opens another chat with a bot; it gets a new agent session.
     pub async fn create_chat(&self, owner: &str, bot: &str, title: &str) -> anyhow::Result<protocol::Chat> {
+        self.add_chat(owner, protocol::Chat { id: new_id(), title: title.into(), bot: bot.into(), ..Default::default() }).await
+    }
+
+    /// Saves a new chat and announces it.
+    pub async fn add_chat(&self, owner: &str, chat: protocol::Chat) -> anyhow::Result<protocol::Chat> {
         let mut inner = self.inner.lock().await;
-        let chat = protocol::Chat { id: new_id(), title: title.into(), bot: bot.into(), ..Default::default() };
         let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
         insert_chat(&mut tx, owner, &chat, now_ms()).await?;
         let event = write_event(&mut tx, Some(&chat.id), Some(owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?;
@@ -604,13 +610,18 @@ impl Hub {
         let running_turn = inner.live.get(id).map(|l| l.turn.clone());
         let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
         sqlx::query("UPDATE chats SET title = ? WHERE id = ?").bind(title).bind(id).execute(&mut *tx).await?;
-        let r = sqlx::query("SELECT id, title, bot, owner, from_bot FROM chats WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
-        let chat = protocol::Chat { id: r.get(0), title: r.get(1), bot: r.get(2), running_turn, from_bot: r.get(4) };
+        let r = sqlx::query("SELECT id, title, bot, owner, from_bot, routine FROM chats WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
+        let chat = protocol::Chat { id: r.get(0), title: r.get(1), bot: r.get(2), running_turn, from_bot: r.get(4), routine: r.get(5) };
         let owner: String = r.get(3);
         let event = write_event(&mut tx, Some(id), Some(&owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?;
         tx.commit().await?;
         let _ = self.tx.send(Arc::new(event));
         Ok(chat)
+    }
+
+    /// Sends a change written with [`write_event`] to the connected clients, once it is committed.
+    pub(crate) fn publish(&self, event: ServerMsg) {
+        let _ = self.tx.send(Arc::new(event));
     }
 
     /// Whether `person` may see what happens in `chat`. The one place the access rule lives.
@@ -919,7 +930,7 @@ async fn write_message(tx: &mut SqliteConnection, message: &ChatMessage) -> anyh
 }
 
 /// Writes a change-log entry whose payload needs its own `rev`. The caller commits and broadcasts.
-async fn write_event(
+pub(crate) async fn write_event(
     tx: &mut SqliteConnection,
     chat: Option<&str>,
     person: Option<&str>,
@@ -937,7 +948,7 @@ async fn write_event(
 }
 
 async fn insert_chat(tx: &mut SqliteConnection, owner: &str, chat: &protocol::Chat, now: i64) -> anyhow::Result<()> {
-    sqlx::query("INSERT INTO chats (id, owner, bot, title, session_id, created_at, from_bot) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    sqlx::query("INSERT INTO chats (id, owner, bot, title, session_id, created_at, from_bot, routine) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(&chat.id)
         .bind(owner)
         .bind(&chat.bot)
@@ -945,6 +956,7 @@ async fn insert_chat(tx: &mut SqliteConnection, owner: &str, chat: &protocol::Ch
         .bind(uuid::Uuid::new_v4().to_string())
         .bind(now)
         .bind(&chat.from_bot)
+        .bind(&chat.routine)
         .execute(&mut *tx)
         .await?;
     Ok(())

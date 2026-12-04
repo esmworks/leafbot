@@ -31,6 +31,7 @@ ctr = "0.9"
 ghash = "0.5"
 hkdf = "0.12"
 base64 = "0.22"
+jiff = { version = "1", features = ["tzdb-bundle-always"] }
 
 [dev-dependencies]
 tokio-tungstenite = "0.28"

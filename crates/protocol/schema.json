@@ -259,6 +259,51 @@
             "chat"
           ],
           "description": "A chat, new or changed."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "routine": {
+              "$ref": "#/$defs/Routine"
+            },
+            "type": {
+              "type": "string",
+              "const": "routine"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "routine"
+          ],
+          "description": "A routine, new or changed (also after each run: its last and next run)."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "routine.deleted"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "id"
+          ]
         }
       ],
       "description": "From the server to a client, over the WebSocket."
@@ -563,6 +608,14 @@
           ],
           "description": "Set when another bot writes to `bot` in this chat: that bot. Its messages appear as the writing bot's.",
           "default": null
+        },
+        "routine": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Set for the chat a routine runs in: the routine.",
+          "default": null
         }
       },
       "required": [
@@ -570,6 +623,209 @@
         "title",
         "bot"
       ]
+    },
+    "Routine": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "chat": {
+          "type": "string",
+          "description": "The chat its runs write to."
+        },
+        "name": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "schedule": {
+          "$ref": "#/$defs/Schedule"
+        },
+        "timezone": {
+          "type": "string",
+          "description": "An IANA time zone (`Europe/Istanbul`)."
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "nextRunAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Unix milliseconds; none when it is off.",
+          "default": null
+        },
+        "lastRunAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "bot",
+        "chat",
+        "name",
+        "prompt",
+        "schedule",
+        "timezone",
+        "enabled"
+      ],
+      "description": "A prompt a bot runs on a schedule, in a chat of its own."
+    },
+    "Schedule": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "minute": {
+              "type": "integer",
+              "format": "uint8",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "type": {
+              "type": "string",
+              "const": "hourly"
+            }
+          },
+          "required": [
+            "type",
+            "minute"
+          ],
+          "description": "Every hour at this minute."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "time": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "daily"
+            }
+          },
+          "required": [
+            "type",
+            "time"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "time": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "weekdays"
+            }
+          },
+          "required": [
+            "type",
+            "time"
+          ],
+          "description": "Monday to Friday."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "days": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint8",
+                "minimum": 0,
+                "maximum": 255
+              }
+            },
+            "time": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "weekly"
+            }
+          },
+          "required": [
+            "type",
+            "days",
+            "time"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "day": {
+              "type": "integer",
+              "format": "uint8",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "time": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "monthly"
+            }
+          },
+          "required": [
+            "type",
+            "day",
+            "time"
+          ],
+          "description": "On this day of the month; a month without it is skipped."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "minutes": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "interval"
+            }
+          },
+          "required": [
+            "type",
+            "minutes"
+          ],
+          "description": "Every this many minutes (5 at least) from the last run."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "expr": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "cron"
+            }
+          },
+          "required": [
+            "type",
+            "expr"
+          ],
+          "description": "A five-field cron expression (`0 9 * * 1-5`)."
+        }
+      ],
+      "description": "When a routine runs, read in the routine's time zone. Times are `HH:MM`; days are 0 (Sunday) to 6."
     },
     "ClientMsg": {
       "oneOf": [
@@ -622,6 +878,13 @@
           "items": {
             "$ref": "#/$defs/Chat"
           }
+        },
+        "routines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Routine"
+          },
+          "default": []
         },
         "serverVersion": {
           "type": "string"

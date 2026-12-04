@@ -118,6 +118,26 @@ public struct ServerMsgChat: Codable, Sendable, Equatable {
     }
 }
 
+public struct ServerMsgRoutine: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var routine: Routine
+
+    public init(rev: UInt64, routine: Routine) {
+        self.rev = rev
+        self.routine = routine
+    }
+}
+
+public struct ServerMsgRoutineDeleted: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var id: String
+
+    public init(rev: UInt64, id: String) {
+        self.rev = rev
+        self.id = id
+    }
+}
+
 /// From the server to a client, over the WebSocket.
 public enum ServerMsg: Codable, Sendable, Equatable {
     /// The first message after `subscribe`: the server's current `rev`. The changes after `since` follow,
@@ -141,6 +161,9 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     case groupDeleted(ServerMsgGroupDeleted)
     /// A chat, new or changed.
     case chat(ServerMsgChat)
+    /// A routine, new or changed (also after each run: its last and next run).
+    case routine(ServerMsgRoutine)
+    case routineDeleted(ServerMsgRoutineDeleted)
     /// A `type` this app does not know yet.
     case unknown(String)
 
@@ -159,6 +182,8 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case "group": self = .group(try ServerMsgGroup(from: decoder))
         case "group.deleted": self = .groupDeleted(try ServerMsgGroupDeleted(from: decoder))
         case "chat": self = .chat(try ServerMsgChat(from: decoder))
+        case "routine": self = .routine(try ServerMsgRoutine(from: decoder))
+        case "routine.deleted": self = .routineDeleted(try ServerMsgRoutineDeleted(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -176,6 +201,8 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case .group(let v): try c.encode("group", forKey: .tag); try v.encode(to: encoder)
         case .groupDeleted(let v): try c.encode("group.deleted", forKey: .tag); try v.encode(to: encoder)
         case .chat(let v): try c.encode("chat", forKey: .tag); try v.encode(to: encoder)
+        case .routine(let v): try c.encode("routine", forKey: .tag); try v.encode(to: encoder)
+        case .routineDeleted(let v): try c.encode("routine.deleted", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -419,13 +446,154 @@ public struct Chat: Codable, Sendable, Equatable {
     public var runningTurn: String?
     /// Set when another bot writes to `bot` in this chat: that bot. Its messages appear as the writing bot's.
     public var fromBot: String?
+    /// Set for the chat a routine runs in: the routine.
+    public var routine: String?
 
-    public init(id: String, title: String, bot: String, runningTurn: String? = nil, fromBot: String? = nil) {
+    public init(id: String, title: String, bot: String, runningTurn: String? = nil, fromBot: String? = nil, routine: String? = nil) {
         self.id = id
         self.title = title
         self.bot = bot
         self.runningTurn = runningTurn
         self.fromBot = fromBot
+        self.routine = routine
+    }
+}
+
+/// A prompt a bot runs on a schedule, in a chat of its own.
+public struct Routine: Codable, Sendable, Equatable {
+    public var id: String
+    public var bot: String
+    /// The chat its runs write to.
+    public var chat: String
+    public var name: String
+    public var prompt: String
+    public var schedule: Schedule
+    /// An IANA time zone (`Europe/Istanbul`).
+    public var timezone: String
+    public var enabled: Bool
+    /// Unix milliseconds; none when it is off.
+    public var nextRunAt: Int64?
+    public var lastRunAt: Int64?
+
+    public init(id: String, bot: String, chat: String, name: String, prompt: String, schedule: Schedule, timezone: String, enabled: Bool, nextRunAt: Int64? = nil, lastRunAt: Int64? = nil) {
+        self.id = id
+        self.bot = bot
+        self.chat = chat
+        self.name = name
+        self.prompt = prompt
+        self.schedule = schedule
+        self.timezone = timezone
+        self.enabled = enabled
+        self.nextRunAt = nextRunAt
+        self.lastRunAt = lastRunAt
+    }
+}
+
+public struct ScheduleHourly: Codable, Sendable, Equatable {
+    public var minute: Int64
+
+    public init(minute: Int64) {
+        self.minute = minute
+    }
+}
+
+public struct ScheduleDaily: Codable, Sendable, Equatable {
+    public var time: String
+
+    public init(time: String) {
+        self.time = time
+    }
+}
+
+public struct ScheduleWeekdays: Codable, Sendable, Equatable {
+    public var time: String
+
+    public init(time: String) {
+        self.time = time
+    }
+}
+
+public struct ScheduleWeekly: Codable, Sendable, Equatable {
+    public var days: [Int64]
+    public var time: String
+
+    public init(days: [Int64], time: String) {
+        self.days = days
+        self.time = time
+    }
+}
+
+public struct ScheduleMonthly: Codable, Sendable, Equatable {
+    public var day: Int64
+    public var time: String
+
+    public init(day: Int64, time: String) {
+        self.day = day
+        self.time = time
+    }
+}
+
+public struct ScheduleInterval: Codable, Sendable, Equatable {
+    public var minutes: UInt32
+
+    public init(minutes: UInt32) {
+        self.minutes = minutes
+    }
+}
+
+public struct ScheduleCron: Codable, Sendable, Equatable {
+    public var expr: String
+
+    public init(expr: String) {
+        self.expr = expr
+    }
+}
+
+/// When a routine runs, read in the routine's time zone. Times are `HH:MM`; days are 0 (Sunday) to 6.
+public enum Schedule: Codable, Sendable, Equatable {
+    /// Every hour at this minute.
+    case hourly(ScheduleHourly)
+    case daily(ScheduleDaily)
+    /// Monday to Friday.
+    case weekdays(ScheduleWeekdays)
+    case weekly(ScheduleWeekly)
+    /// On this day of the month; a month without it is skipped.
+    case monthly(ScheduleMonthly)
+    /// Every this many minutes (5 at least) from the last run.
+    case interval(ScheduleInterval)
+    /// A five-field cron expression (`0 9 * * 1-5`).
+    case cron(ScheduleCron)
+    /// A `type` this app does not know yet.
+    case unknown(String)
+
+    private enum TagKey: String, CodingKey { case tag = "type" }
+
+    public init(from decoder: any Decoder) throws {
+        let tag = try decoder.container(keyedBy: TagKey.self).decode(String.self, forKey: .tag)
+        switch tag {
+        case "hourly": self = .hourly(try ScheduleHourly(from: decoder))
+        case "daily": self = .daily(try ScheduleDaily(from: decoder))
+        case "weekdays": self = .weekdays(try ScheduleWeekdays(from: decoder))
+        case "weekly": self = .weekly(try ScheduleWeekly(from: decoder))
+        case "monthly": self = .monthly(try ScheduleMonthly(from: decoder))
+        case "interval": self = .interval(try ScheduleInterval(from: decoder))
+        case "cron": self = .cron(try ScheduleCron(from: decoder))
+        default: self = .unknown(tag)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: TagKey.self)
+        switch self {
+        case .hourly(let v): try c.encode("hourly", forKey: .tag); try v.encode(to: encoder)
+        case .daily(let v): try c.encode("daily", forKey: .tag); try v.encode(to: encoder)
+        case .weekdays(let v): try c.encode("weekdays", forKey: .tag); try v.encode(to: encoder)
+        case .weekly(let v): try c.encode("weekly", forKey: .tag); try v.encode(to: encoder)
+        case .monthly(let v): try c.encode("monthly", forKey: .tag); try v.encode(to: encoder)
+        case .interval(let v): try c.encode("interval", forKey: .tag); try v.encode(to: encoder)
+        case .cron(let v): try c.encode("cron", forKey: .tag); try v.encode(to: encoder)
+        case .unknown(let t): try c.encode(t, forKey: .tag)
+        }
     }
 }
 
@@ -469,13 +637,15 @@ public struct ServerState: Codable, Sendable, Equatable {
     public var bots: [Bot]
     public var groups: [Group]?
     public var chats: [Chat]
+    public var routines: [Routine]?
     public var serverVersion: String
 
-    public init(me: Person, bots: [Bot], groups: [Group]? = nil, chats: [Chat], serverVersion: String) {
+    public init(me: Person, bots: [Bot], groups: [Group]? = nil, chats: [Chat], routines: [Routine]? = nil, serverVersion: String) {
         self.me = me
         self.bots = bots
         self.groups = groups
         self.chats = chats
+        self.routines = routines
         self.serverVersion = serverVersion
     }
 }

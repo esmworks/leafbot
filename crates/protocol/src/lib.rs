@@ -54,6 +54,11 @@ pub enum ServerMsg {
     /// A chat, new or changed.
     #[serde(rename = "chat")]
     Chat { rev: u64, chat: Chat },
+    /// A routine, new or changed (also after each run: its last and next run).
+    #[serde(rename = "routine")]
+    Routine { rev: u64, routine: Box<Routine> },
+    #[serde(rename = "routine.deleted")]
+    RoutineDeleted { rev: u64, id: String },
     /// A type this version does not know.
     #[serde(other)]
     #[schemars(skip)]
@@ -69,6 +74,8 @@ impl ServerMsg {
             | ServerMsg::Bot { rev, .. }
             | ServerMsg::Group { rev, .. }
             | ServerMsg::GroupDeleted { rev, .. }
+            | ServerMsg::Routine { rev, .. }
+            | ServerMsg::RoutineDeleted { rev, .. }
             | ServerMsg::Chat { rev, .. } => Some(*rev),
             ServerMsg::TurnStarted { .. }
             | ServerMsg::Delta { .. }
@@ -176,6 +183,8 @@ pub struct ServerState {
     #[serde(default)]
     pub groups: Vec<Group>,
     pub chats: Vec<Chat>,
+    #[serde(default)]
+    pub routines: Vec<Routine>,
     pub server_version: String,
 }
 
@@ -363,6 +372,9 @@ pub struct Chat {
     /// Set when another bot writes to `bot` in this chat: that bot. Its messages appear as the writing bot's.
     #[serde(default)]
     pub from_bot: Option<String>,
+    /// Set for the chat a routine runs in: the routine.
+    #[serde(default)]
+    pub routine: Option<String>,
 }
 
 /// `POST /api/chats/{chat}/messages`.
@@ -499,4 +511,109 @@ mod tests {
         assert_eq!(on_disk("crates/protocol/schema.json"), serde_json::to_string_pretty(&schema).unwrap() + "\n", "{hint}");
         assert_eq!(on_disk("apps/ios/OrbKit/Sources/OrbKit/Protocol.swift"), swift::swift(&schema), "{hint}");
     }
+}
+
+/// When a routine runs, read in the routine's time zone. Times are `HH:MM`; days are 0 (Sunday) to 6.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Schedule {
+    /// Every hour at this minute.
+    Hourly { minute: u8 },
+    Daily { time: String },
+    /// Monday to Friday.
+    Weekdays { time: String },
+    Weekly { days: Vec<u8>, time: String },
+    /// On this day of the month; a month without it is skipped.
+    Monthly { day: u8, time: String },
+    /// Every this many minutes (5 at least) from the last run.
+    Interval { minutes: u32 },
+    /// A five-field cron expression (`0 9 * * 1-5`).
+    Cron { expr: String },
+}
+
+/// A prompt a bot runs on a schedule, in a chat of its own.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Routine {
+    pub id: String,
+    pub bot: String,
+    /// The chat its runs write to.
+    pub chat: String,
+    pub name: String,
+    pub prompt: String,
+    pub schedule: Schedule,
+    /// An IANA time zone (`Europe/Istanbul`).
+    pub timezone: String,
+    pub enabled: bool,
+    /// Unix milliseconds; none when it is off.
+    #[serde(default)]
+    pub next_run_at: Option<i64>,
+    #[serde(default)]
+    pub last_run_at: Option<i64>,
+}
+
+/// `POST /api/bots/{bot}/routines`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NewRoutine {
+    pub name: String,
+    pub prompt: String,
+    pub schedule: Schedule,
+    pub timezone: String,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+}
+
+/// `PATCH /api/routines/{routine}`: the fields given change.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EditRoutine {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub prompt: Option<String>,
+    #[serde(default)]
+    pub schedule: Option<Schedule>,
+    #[serde(default)]
+    pub timezone: Option<String>,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RunStatus {
+    Running,
+    Done,
+    Failed,
+    Stopped,
+    /// It did not run at its time (the previous run was still going, the server was off).
+    Skipped,
+}
+
+/// One run of a routine, `GET /api/routines/{routine}/runs`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineRun {
+    pub id: String,
+    pub routine: String,
+    /// The time it was due, Unix milliseconds; none for a run started by hand.
+    #[serde(default)]
+    pub slot: Option<i64>,
+    pub started_at: i64,
+    #[serde(default)]
+    pub ended_at: Option<i64>,
+    pub status: RunStatus,
+    /// Why it failed or was skipped.
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// The bot's message the run wrote.
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineRuns {
+    pub runs: Vec<RoutineRun>,
 }
