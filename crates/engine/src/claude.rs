@@ -459,6 +459,9 @@ impl Parser {
                         id: block["id"].as_str().unwrap_or_default().into(),
                         name: block["name"].as_str().unwrap_or_default().into(),
                     })],
+                    // Claude Code leaves the words of a thought out of its stream; the block still says the model
+                    // is thinking, which is shown while it lasts.
+                    Some("thinking") => vec![Output::Event(Event::Thought(String::new()))],
                     Some("text") => {
                         // Two text blocks in a row would otherwise run together.
                         self.separate_next = self.text_blocks > 0;
@@ -466,6 +469,12 @@ impl Parser {
                         vec![]
                     }
                     _ => vec![],
+                }
+            }
+            "content_block_delta" if e["delta"]["type"] == "thinking_delta" => {
+                match e["delta"]["thinking"].as_str().filter(|t| !t.is_empty()) {
+                    Some(t) => vec![Output::Event(Event::Thought(t.into()))],
+                    None => vec![],
                 }
             }
             "content_block_delta" if e["delta"]["type"] == "text_delta" => {
@@ -587,6 +596,20 @@ mod tests {
         assert_eq!(r["response"]["behavior"], "allow");
         assert_eq!(r["response"]["updatedInput"]["content"], "outside-ok");
         assert!(r["request_id"].is_string());
+    }
+
+    #[test]
+    fn recorded_thinking_blocks_come_as_thoughts() {
+        let thoughts: Vec<String> = replay()
+            .into_iter()
+            .filter_map(|o| match o {
+                Output::Event(Event::Thought(t)) => Some(t),
+                _ => None,
+            })
+            .collect();
+        // One per thinking block: the recording has the blocks but not their words.
+        assert_eq!(thoughts.len(), RECORDED.matches(r#""content_block":{"signature":"","thinking":"","type":"thinking""#).count());
+        assert!(!thoughts.is_empty() && thoughts.iter().all(String::is_empty));
     }
 
     #[test]

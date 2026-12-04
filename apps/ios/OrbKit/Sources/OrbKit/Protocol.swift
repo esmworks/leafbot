@@ -48,6 +48,20 @@ public struct ServerMsgDelta: Codable, Sendable, Equatable {
     }
 }
 
+public struct ServerMsgThought: Codable, Sendable, Equatable {
+    public var chat: String
+    public var turn: String
+    public var text: String
+    public var at: Int64
+
+    public init(chat: String, turn: String, text: String, at: Int64) {
+        self.chat = chat
+        self.turn = turn
+        self.text = text
+        self.at = at
+    }
+}
+
 public struct ServerMsgTool: Codable, Sendable, Equatable {
     public var chat: String
     public var turn: String
@@ -217,6 +231,10 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     case turnStarted(ServerMsgTurnStarted)
     /// Text added to the turn; carries no `rev`.
     case delta(ServerMsgDelta)
+    /// Words added to what the bot thinks before it answers or acts; carries no `rev`. When the turn's last part
+    /// is an open `thought` they are added to it, otherwise a new one starts at `at`. The next `delta` or `tool`
+    /// closes it.
+    case thought(ServerMsgThought)
     /// A tool call of the turn started or ended; carries no `rev`.
     case tool(ServerMsgTool)
     /// To a client that connects while a turn runs: the parts written so far, in order.
@@ -255,6 +273,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case "message": self = .message(try ServerMsgMessage(from: decoder))
         case "turn.started": self = .turnStarted(try ServerMsgTurnStarted(from: decoder))
         case "delta": self = .delta(try ServerMsgDelta(from: decoder))
+        case "thought": self = .thought(try ServerMsgThought(from: decoder))
         case "tool": self = .tool(try ServerMsgTool(from: decoder))
         case "turn.snapshot": self = .turnSnapshot(try ServerMsgTurnSnapshot(from: decoder))
         case "bot": self = .bot(try ServerMsgBot(from: decoder))
@@ -280,6 +299,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case .message(let v): try c.encode("message", forKey: .tag); try v.encode(to: encoder)
         case .turnStarted(let v): try c.encode("turn.started", forKey: .tag); try v.encode(to: encoder)
         case .delta(let v): try c.encode("delta", forKey: .tag); try v.encode(to: encoder)
+        case .thought(let v): try c.encode("thought", forKey: .tag); try v.encode(to: encoder)
         case .tool(let v): try c.encode("tool", forKey: .tag); try v.encode(to: encoder)
         case .turnSnapshot(let v): try c.encode("turn.snapshot", forKey: .tag); try v.encode(to: encoder)
         case .bot(let v): try c.encode("bot", forKey: .tag); try v.encode(to: encoder)
@@ -397,6 +417,18 @@ public struct PartTool: Codable, Sendable, Equatable {
     }
 }
 
+public struct PartThought: Codable, Sendable, Equatable {
+    public var text: String
+    public var startedAt: Int64
+    public var endedAt: Int64?
+
+    public init(text: String, startedAt: Int64, endedAt: Int64? = nil) {
+        self.text = text
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+    }
+}
+
 public struct PartFile: Codable, Sendable, Equatable {
     public var id: String
     public var name: String
@@ -423,6 +455,9 @@ public struct PartCard: Codable, Sendable, Equatable {
 public enum Part: Codable, Sendable, Equatable {
     case text(PartText)
     case tool(PartTool)
+    /// What the bot thought before it went on, kept apart from its answer: other bots and search read only the
+    /// `text` parts. Times are milliseconds since the epoch; `endedAt` is missing while the bot still writes it.
+    case thought(PartThought)
     /// A file sent with the message; `GET /api/files/{id}` gives it.
     case file(PartFile)
     /// Where a card of the turn shows; the `card` event carries it.
@@ -437,6 +472,7 @@ public enum Part: Codable, Sendable, Equatable {
         switch tag {
         case "text": self = .text(try PartText(from: decoder))
         case "tool": self = .tool(try PartTool(from: decoder))
+        case "thought": self = .thought(try PartThought(from: decoder))
         case "file": self = .file(try PartFile(from: decoder))
         case "card": self = .card(try PartCard(from: decoder))
         default: self = .unknown(tag)
@@ -448,6 +484,7 @@ public enum Part: Codable, Sendable, Equatable {
         switch self {
         case .text(let v): try c.encode("text", forKey: .tag); try v.encode(to: encoder)
         case .tool(let v): try c.encode("tool", forKey: .tag); try v.encode(to: encoder)
+        case .thought(let v): try c.encode("thought", forKey: .tag); try v.encode(to: encoder)
         case .file(let v): try c.encode("file", forKey: .tag); try v.encode(to: encoder)
         case .card(let v): try c.encode("card", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)

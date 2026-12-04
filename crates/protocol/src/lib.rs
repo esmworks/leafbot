@@ -36,6 +36,11 @@ pub enum ServerMsg {
     /// Text added to the turn; carries no `rev`.
     #[serde(rename = "delta")]
     Delta { chat: String, turn: String, text: String },
+    /// Words added to what the bot thinks before it answers or acts; carries no `rev`. When the turn's last part
+    /// is an open `thought` they are added to it, otherwise a new one starts at `at`. The next `delta` or `tool`
+    /// closes it.
+    #[serde(rename = "thought")]
+    Thought { chat: String, turn: String, text: String, at: i64 },
     /// A tool call of the turn started or ended; carries no `rev`.
     #[serde(rename = "tool")]
     Tool { chat: String, turn: String, id: String, name: String, status: ToolStatus },
@@ -102,6 +107,7 @@ impl ServerMsg {
             | ServerMsg::Chat { rev, .. } => Some(*rev),
             ServerMsg::TurnStarted { .. }
             | ServerMsg::Delta { .. }
+            | ServerMsg::Thought { .. }
             | ServerMsg::Tool { .. }
             | ServerMsg::TurnSnapshot { .. }
             | ServerMsg::Unknown => None,
@@ -165,6 +171,16 @@ pub enum Part {
     Text { text: String },
     #[serde(rename = "tool")]
     Tool { id: String, name: String, status: ToolStatus },
+    /// What the bot thought before it went on, kept apart from its answer: other bots and search read only the
+    /// `text` parts. Times are milliseconds since the epoch; `endedAt` is missing while the bot still writes it.
+    #[serde(rename = "thought")]
+    Thought {
+        text: String,
+        #[serde(rename = "startedAt")]
+        started_at: i64,
+        #[serde(rename = "endedAt", default, skip_serializing_if = "Option::is_none")]
+        ended_at: Option<i64>,
+    },
     /// A file sent with the message; `GET /api/files/{id}` gives it.
     #[serde(rename = "file")]
     File { id: String, name: String, mime: String, size: u64 },

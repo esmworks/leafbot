@@ -917,7 +917,7 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>,
                     completed,
                     error,
                     agent: Some(name.clone()),
-                    parts: parts(&m.parts, store),
+                    parts: parts(&m.parts, store, Some(m.created_at)),
                     ..Default::default()
                 }));
                 after = Some(m.status);
@@ -940,7 +940,7 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>,
             id: live.turn.clone(),
             created: now_ms(),
             agent: Some(live.bot.clone()),
-            parts: parts(&live.parts, store),
+            parts: parts(&live.parts, store, None),
             ..Default::default()
         }));
     }
@@ -950,11 +950,21 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>,
     Transcript { session: chat.to_owned(), messages }
 }
 
-fn parts(parts: &[protocol::Part], store: &ChatStore) -> Vec<Part> {
+/// `ended` is when the message was saved, for a finished turn; `None` for the turn running now.
+fn parts(parts: &[protocol::Part], store: &ChatStore, ended: Option<i64>) -> Vec<Part> {
+    let last = parts.len().saturating_sub(1);
     parts
         .iter()
-        .filter_map(|p| match p {
+        .enumerate()
+        .filter_map(|(i, p)| match p {
             protocol::Part::Text { text } => Some(Part::Text { text: text.clone() }),
+            // Only the running turn's last thought is still being written; any other one ended, even if no end
+            // time reached this app, or it would read as thinking forever.
+            protocol::Part::Thought { text, started_at, ended_at } => Some(Part::Reasoning {
+                text: text.clone(),
+                started: *started_at,
+                completed: ended_at.or(ended).or((i < last).then_some(*started_at)),
+            }),
             protocol::Part::Tool { id, name, status } => Some(Part::Tool {
                 id: id.clone(),
                 name: name.clone(),

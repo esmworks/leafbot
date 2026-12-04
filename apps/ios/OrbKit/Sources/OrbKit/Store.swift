@@ -175,6 +175,9 @@ public final class ChatStore {
                 live = nil
                 cards = [:]
             }
+        case .thought:
+            // The phone does not show what a bot thinks yet; its answer follows as text.
+            break
         case .unknown:
             break
         }

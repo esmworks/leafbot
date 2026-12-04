@@ -309,6 +309,11 @@ impl Codezal {
                 self.wrote = true;
                 self.queue.push_back(Event::Text(text));
             }
+            // Thoughts are not the answer: they leave `wrote` and `separate_next` as the answer's text set them.
+            "agent_thought_chunk" => {
+                let Some(text) = u["content"]["text"].as_str().filter(|t| !t.is_empty()) else { return };
+                self.queue.push_back(Event::Thought(text.to_owned()));
+            }
             "tool_call" => {
                 self.separate_next = true;
                 self.queue.push_back(Event::ToolStarted {
@@ -636,7 +641,14 @@ fn tool_name(u: &Value) -> String {
         "execute" => "bash".into(),
         "read" => "read".into(),
         "edit" | "delete" | "move" => "edit".into(),
-        "search" => "grep".into(),
+        // One kind covers several tools; the title's first word tells them apart, so a listing is not shown as
+        // a search.
+        "search" => match title.split_once(' ').map_or(title, |(w, _)| w) {
+            "List" => "list".into(),
+            "Find" => "glob".into(),
+            _ => "grep".into(),
+        },
+        "fetch" if title.starts_with("Search the web") => "websearch".into(),
         "fetch" => "webfetch".into(),
         _ => match title.split_once(": ") {
             Some((server, tool)) if !server.contains(' ') && !tool.contains(' ') => format!("mcp__{server}__{tool}"),
@@ -681,6 +693,32 @@ mod tests {
         assert_eq!(tool_name(&json!({ "kind": "execute", "title": "echo hi" })), "bash");
         assert_eq!(tool_name(&json!({ "kind": "other", "title": "openrustbot: ask_user" })), "mcp__openrustbot__ask_user");
         assert_eq!(tool_name(&json!({ "kind": "other", "title": "Plan the work" })), "Plan the work");
+        assert_eq!(tool_name(&json!({ "kind": "search", "title": "List ." })), "list");
+        assert_eq!(tool_name(&json!({ "kind": "search", "title": "Find *.rs in src" })), "glob");
+        assert_eq!(tool_name(&json!({ "kind": "search", "title": "Grep fn in src" })), "grep");
+        assert_eq!(tool_name(&json!({ "kind": "fetch", "title": "Search the web: news" })), "websearch");
+        assert_eq!(tool_name(&json!({ "kind": "fetch", "title": "Fetch https://example.com" })), "webfetch");
+    }
+
+    #[test]
+    fn thoughts_come_apart_from_the_answer_and_do_not_separate_it() {
+        let mut c = Codezal::new(CodezalConfig::default(), ChatSetup::default(), Provider { id: "x".into(), api_key: "k".into(), base_url: None });
+        let chunk = |kind: &str, text: &str| json!({ "sessionUpdate": kind, "content": { "type": "text", "text": text } });
+        c.update(&chunk("agent_thought_chunk", "The person greets."));
+        c.update(&chunk("agent_thought_chunk", ""));
+        c.update(&chunk("agent_message_chunk", "Merhaba"));
+        c.update(&chunk("agent_thought_chunk", " Done."));
+        c.update(&chunk("agent_message_chunk", "!"));
+        let events: Vec<_> = c.queue.drain(..).collect();
+        assert_eq!(
+            events,
+            [
+                Event::Thought("The person greets.".into()),
+                Event::Text("Merhaba".into()),
+                Event::Thought(" Done.".into()),
+                Event::Text("!".into()),
+            ]
+        );
     }
 
     #[test]

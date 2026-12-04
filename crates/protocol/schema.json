@@ -112,6 +112,36 @@
             "turn": {
               "type": "string"
             },
+            "text": {
+              "type": "string"
+            },
+            "at": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "type": {
+              "type": "string",
+              "const": "thought"
+            }
+          },
+          "required": [
+            "type",
+            "chat",
+            "turn",
+            "text",
+            "at"
+          ],
+          "description": "Words added to what the bot thinks before it answers or acts; carries no `rev`. When the turn's last part\nis an open `thought` they are added to it, otherwise a new one starts at `at`. The next `delta` or `tool`\ncloses it."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "chat": {
+              "type": "string"
+            },
+            "turn": {
+              "type": "string"
+            },
             "id": {
               "type": "string"
             },
@@ -614,6 +644,35 @@
             "name",
             "status"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "endedAt": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            },
+            "kind": {
+              "type": "string",
+              "const": "thought"
+            }
+          },
+          "required": [
+            "kind",
+            "text",
+            "startedAt"
+          ],
+          "description": "What the bot thought before it went on, kept apart from its answer: other bots and search read only the\n`text` parts. Times are milliseconds since the epoch; `endedAt` is missing while the bot still writes it."
         },
         {
           "type": "object",

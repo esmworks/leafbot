@@ -13,6 +13,9 @@ use std::path::PathBuf;
 pub enum Event {
     /// Text appended to the turn.
     Text(String),
+    /// What the model thinks before it answers or acts, appended to the thought it is writing. Shown apart from
+    /// the answer, so the person sees the bot at work during the seconds before its first word.
+    Thought(String),
     ToolStarted { id: String, name: String },
     ToolEnded { id: String, failed: bool },
     /// The turn is over; no more events follow for it.

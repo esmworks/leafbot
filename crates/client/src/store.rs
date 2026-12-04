@@ -167,14 +167,24 @@ impl ChatStore {
             }
             ServerMsg::Delta { chat, turn, text } => {
                 if let Some(live) = self.live.get_mut(&chat).filter(|l| l.turn == turn) {
+                    close_thought(&mut live.parts);
                     match live.parts.last_mut() {
                         Some(Part::Text { text: t }) => t.push_str(&text),
                         _ => live.parts.push(Part::Text { text }),
                     }
                 }
             }
+            ServerMsg::Thought { chat, turn, text, at } => {
+                if let Some(live) = self.live.get_mut(&chat).filter(|l| l.turn == turn) {
+                    match live.parts.last_mut() {
+                        Some(Part::Thought { text: t, ended_at: None, .. }) => t.push_str(&text),
+                        _ => live.parts.push(Part::Thought { text, started_at: at, ended_at: None }),
+                    }
+                }
+            }
             ServerMsg::Tool { chat, turn, id, name, status } => {
                 if let Some(live) = self.live.get_mut(&chat).filter(|l| l.turn == turn) {
+                    close_thought(&mut live.parts);
                     let existing = live.parts.iter_mut().find_map(|p| match p {
                         Part::Tool { id: i, status: s, .. } if *i == id => Some(s),
                         _ => None,
@@ -213,6 +223,17 @@ impl ChatStore {
     }
 }
 
+/// Ends the thought the live turn is writing: the bot went on to answer or act. The server's own end time
+/// comes with the saved message; until then this computer's clock stands in for it.
+fn close_thought(parts: &mut [Part]) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    for p in parts {
+        if let Part::Thought { ended_at: e @ None, .. } = p {
+            *e = Some(now);
+        }
+    }
+}
+
 fn upsert<T>(list: &mut Vec<T>, item: T, id: impl Fn(&T) -> String) {
     let key = id(&item);
     match list.iter_mut().find(|x| id(x) == key) {
@@ -238,6 +259,23 @@ mod tests {
             status: MessageStatus::Done,
             error: None,
         }
+    }
+
+    #[test]
+    fn a_thought_grows_until_the_answer_ends_it_and_the_next_one_starts_apart() {
+        let mut s = ChatStore::default();
+        s.apply(ServerMsg::TurnStarted { chat: "c".into(), turn: "t".into(), bot: "b".into() });
+        let thought = |text: &str, at| ServerMsg::Thought { chat: "c".into(), turn: "t".into(), text: text.into(), at };
+        s.apply(thought("Selam ", 10));
+        s.apply(thought("diyor.", 11));
+        let parts = &s.live("c").unwrap().parts;
+        assert_eq!(parts, &[Part::Thought { text: "Selam diyor.".into(), started_at: 10, ended_at: None }]);
+        s.apply(ServerMsg::Delta { chat: "c".into(), turn: "t".into(), text: "Merhaba".into() });
+        s.apply(thought("Bitti.", 20));
+        let parts = &s.live("c").unwrap().parts;
+        assert!(matches!(parts[0], Part::Thought { ended_at: Some(_), .. }));
+        assert_eq!(parts[1], Part::Text { text: "Merhaba".into() });
+        assert_eq!(parts[2], Part::Thought { text: "Bitti.".into(), started_at: 20, ended_at: None });
     }
 
     #[test]

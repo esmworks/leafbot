@@ -378,7 +378,8 @@ async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey
     (driver, key.map(|(_, k)| k))
 }
 
-/// The bot's own instructions, then the notes always given to it for this chat's person.
+/// Who the bot is and how a chat differs from a coding task, then the bot's own instructions, then the notes
+/// always given to it for this chat's person.
 async fn instructions(app: &App, chat: &ChatRow) -> Option<String> {
     let own = chat.bot.instructions.clone().filter(|t| !t.trim().is_empty());
     let notes = match crate::notes::context(&app.hub.read, &chat.owner, &chat.bot.id).await {
@@ -388,10 +389,25 @@ async fn instructions(app: &App, chat: &ChatRow) -> Option<String> {
             None
         }
     };
-    match (own, notes) {
-        (Some(own), Some(notes)) => Some(format!("{own}\n\n{notes}")),
-        (own, notes) => own.or(notes),
-    }
+    let parts: Vec<String> = [Some(preamble(&chat.bot)), own, notes].into_iter().flatten().collect();
+    Some(parts.join("\n\n"))
+}
+
+/// The agents are made for coding: without this, a greeting starts a look around the working folder, and a bot
+/// asked who it is names the agent program instead of itself and the model it runs on.
+fn preamble(bot: &protocol::Bot) -> String {
+    let model = match bot.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+        Some(m) => format!(" You run on the model {m}."),
+        None => String::new(),
+    };
+    format!(
+        "You are {name}, a bot that people talk to in a chat app.{model} Reply in the language the person writes in. \
+         Answer greetings, small talk and questions you can answer from what you know directly, without tools. Use \
+         tools only when the request needs them: files, commands, the web, or the chat app's own tools. Your working \
+         folder is where your files are kept; look in it only when the person refers to files or asks you to work \
+         with them.",
+        name = bot.name.trim(),
+    )
 }
 
 /// The provider and key a codezal bot's model needs, or why the bot cannot run, in words for the person.
@@ -507,6 +523,7 @@ pub fn answer_text(m: &protocol::ChatMessage) -> String {
 async fn apply(app: &App, chat: &str, event: Event) -> Option<Option<protocol::ChatMessage>> {
     let result = match &event {
         Event::Text(t) => app.hub.text(chat, t).await,
+        Event::Thought(t) => app.hub.thought(chat, t).await,
         Event::ToolStarted { id, name } => app.hub.tool(chat, id, Some(name), ToolStatus::Running).await,
         Event::ToolEnded { id, failed } => {
             let status = if *failed { ToolStatus::Failed } else { ToolStatus::Completed };
@@ -529,6 +546,16 @@ async fn apply(app: &App, chat: &str, event: Event) -> Option<Option<protocol::C
 mod tests {
     use super::*;
     use crate::tools::{SENDS_IN_ALL, SENDS_PER_TURN};
+
+    #[test]
+    fn the_preamble_names_the_bot_and_its_model_when_it_has_one() {
+        let bot = |model: Option<&str>| protocol::Bot { name: "Ada ".into(), model: model.map(Into::into), ..Default::default() };
+        let with = preamble(&bot(Some("opencode-go/deepseek-v4.1-flash")));
+        assert!(with.starts_with("You are Ada, a bot"), "{with}");
+        assert!(with.contains("You run on the model opencode-go/deepseek-v4.1-flash."), "{with}");
+        assert!(!preamble(&bot(Some(" "))).contains("model"));
+        assert!(!preamble(&bot(None)).contains("  "));
+    }
 
     #[test]
     fn everything_following_one_message_shares_one_allowance() {

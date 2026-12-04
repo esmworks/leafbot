@@ -232,6 +232,7 @@ impl Hub {
             ServerMsg::Message { message, .. } => is(&owners.chats, &message.chat),
             ServerMsg::TurnStarted { chat, .. }
             | ServerMsg::Delta { chat, .. }
+            | ServerMsg::Thought { chat, .. }
             | ServerMsg::Tool { chat, .. }
             | ServerMsg::TurnSnapshot { chat, .. } => is(&owners.chats, chat),
             ServerMsg::Chat { chat, .. } => is(&owners.chats, &chat.id),
@@ -1227,6 +1228,7 @@ impl Hub {
         let mut inner = self.inner.lock().await;
         let Inner { conn, live } = &mut *inner;
         let Some(l) = live.get_mut(chat) else { return Ok(()) };
+        close_thought(&mut l.parts, now_ms());
         match l.parts.last_mut() {
             Some(Part::Text { text: t }) => t.push_str(text),
             _ => l.parts.push(Part::Text { text: text.into() }),
@@ -1238,10 +1240,29 @@ impl Hub {
         Ok(())
     }
 
+    /// Adds to the thought the bot is writing, or starts one after an answer or a tool call. Saved as often as
+    /// text, since a model can think at length.
+    pub async fn thought(&self, chat: &str, text: &str) -> anyhow::Result<()> {
+        let mut inner = self.inner.lock().await;
+        let Inner { conn, live } = &mut *inner;
+        let Some(l) = live.get_mut(chat) else { return Ok(()) };
+        let at = now_ms();
+        match l.parts.last_mut() {
+            Some(Part::Thought { text: t, ended_at: None, .. }) => t.push_str(text),
+            _ => l.parts.push(Part::Thought { text: text.into(), started_at: at, ended_at: None }),
+        }
+        let _ = self.tx.send(Arc::new(ServerMsg::Thought { chat: chat.into(), turn: l.turn.clone(), text: text.into(), at }));
+        if l.saved_at.elapsed() >= SAVE_EVERY {
+            save_parts(conn, l).await?;
+        }
+        Ok(())
+    }
+
     pub async fn tool(&self, chat: &str, id: &str, name: Option<&str>, status: ToolStatus) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
         let Inner { conn, live } = &mut *inner;
         let Some(l) = live.get_mut(chat) else { return Ok(()) };
+        close_thought(&mut l.parts, now_ms());
         let existing = l.parts.iter_mut().find_map(|p| match p {
             Part::Tool { id: i, name, status: s } if i == id => Some((name.clone(), s)),
             _ => None,
@@ -1610,7 +1631,23 @@ async fn load_message(conn: &mut SqliteConnection, id: &str) -> anyhow::Result<C
     }
 }
 
+/// Ends the thought the turn is writing, if any: the bot went on to answer or act. Every open one, since a
+/// card can land after a thought without ending it.
+fn close_thought(parts: &mut [Part], at: i64) {
+    for p in parts {
+        if let Part::Thought { ended_at: e @ None, .. } = p {
+            *e = Some(at);
+        }
+    }
+}
+
 fn bot_message(chat: &str, turn: &str, bot: &protocol::Bot, mut parts: Vec<Part>, status: MessageStatus, error: Option<String>) -> ChatMessage {
+    for p in &mut parts {
+        if let Part::Thought { started_at, ended_at: e @ None, .. } = p {
+            // Cut by a restart: when the thinking stopped is not known, and the restart may be hours later.
+            *e = Some(if status == MessageStatus::Interrupted { *started_at } else { now_ms() });
+        }
+    }
     // A tool call still open when the turn ends never got its result.
     for p in &mut parts {
         if let Part::Tool { status: s @ ToolStatus::Running, .. } = p {

@@ -70,6 +70,38 @@ async fn a_message_streams_the_answer_and_a_resent_nonce_is_handled_once() {
 }
 
 #[tokio::test]
+async fn a_thought_streams_apart_from_the_answer_and_is_kept_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let mut feed = s.connect(None).await;
+    assert!(matches!(feed.next().await, ServerMsg::Hello { .. }));
+
+    s.send(&chat, "n1", "think first").await;
+    let (seen, answer) = feed.until_bot_message().await;
+    let thought: String = seen
+        .iter()
+        .filter_map(|m| match m {
+            ServerMsg::Thought { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(thought.contains("for a thought first"), "{thought}");
+    let first = |f: fn(&ServerMsg) -> bool| seen.iter().position(f).unwrap();
+    assert!(first(|m| matches!(m, ServerMsg::Thought { .. })) < first(|m| matches!(m, ServerMsg::Delta { .. })));
+    // Kept, ended, before the answer, and out of the answer's text.
+    match &answer.parts[0] {
+        Part::Thought { text, started_at, ended_at: Some(ended) } => {
+            assert_eq!(text, &thought);
+            assert!(ended >= started_at);
+        }
+        other => panic!("not an ended thought: {other:?}"),
+    }
+    assert_eq!(text_of(&answer), "You wrote: think first");
+    s.shutdown().await;
+}
+
+#[tokio::test]
 async fn reconnecting_with_since_brings_only_what_was_missed() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;
