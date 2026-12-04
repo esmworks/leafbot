@@ -68,6 +68,8 @@ async fn bots_ask_each_other_and_answers_come_back() {
     assert_eq!(title, format!("From {}", me.name));
     assert_eq!(texts_by(&s, &exchange.id, &me.id).await, vec!["Kaç fatura var?".to_owned()]);
     assert_eq!(texts_by(&s, &exchange.id, &bora.id).await.len(), 1);
+    // The asking chat shows the answer as Bora's message.
+    assert_eq!(texts_by(&s, &chat, &bora.id).await, vec![answer.clone()]);
 
     // Sending goes on at once; the answer comes to this chat and this bot reads it in a turn of its own.
     let (failed, said) = call(&s, &key, "bot_send", json!({ "bot": cem.id, "message": "Raporu hazırla." })).await;
