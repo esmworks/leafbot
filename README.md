@@ -61,7 +61,7 @@ The server reads what Claude Code and codezal print, so it runs the versions it 
 digests in `crates/runtimes/runtimes.lock.json`. Unless it is given a CLI with `--claude-bin` and `--codezal-bin`
 (or `OPENRUSTBOT_CLAUDE_BIN` and `OPENRUSTBOT_CODEZAL_BIN`), it downloads each into `<data>/runtimes/` in the background when it
 starts, checks the digest before unpacking anything, and keeps Claude Code from updating itself. A turn that comes
-before the download is done says so. Pinned builds exist for macOS and for Linux with the GNU C library, on arm64 and
+before the download is done says so. Pinned builds exist for macOS and for Linux with the GNU C library (2.39 or newer for codezal), on arm64 and
 x64; elsewhere, give the CLIs. Backups leave `runtimes/` out; it is downloaded again on the next start. A CLI given by
 path whose version is known to break with this server is warned about in the log.
 

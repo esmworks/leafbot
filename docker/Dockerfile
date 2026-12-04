@@ -2,7 +2,7 @@
 # The server image. The agent CLIs are not in it: they are installed into the data volume, so an image update
 # keeps them and their logins.
 
-FROM rust:1.96-bookworm AS build
+FROM rust:1.96-trixie AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
@@ -16,7 +16,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked -j ${JOBS} -p openrustbot-server \
     && install -m 0755 target/release/openrustbot-server /usr/local/bin/openrustbot-server
 
-FROM debian:bookworm-slim
+# Trixie for its C library: the pinned codezal build needs glibc 2.39 or newer.
+FROM debian:trixie-slim
 ARG DEBIAN_FRONTEND=noninteractive
 # The agents' shell tools: git, ripgrep and the usual commands a bot runs.
 RUN apt-get update \
