@@ -114,7 +114,7 @@ pub(crate) struct Note {
 // What the menus do
 
 impl Host {
-    fn can_change(&self, bot: &Bot) -> bool {
+    pub(crate) fn can_change(&self, bot: &Bot) -> bool {
         let me = self.me.as_ref().map(|m| m.id.as_str());
         bot.owner.as_deref().is_none_or(|o| Some(o) == me)
     }
@@ -316,6 +316,12 @@ fn bot_menu(s: &Host, m: Menu, bot: &Bot, sub: bool) -> Menu {
     let id = bot.id.clone();
     let mine = s.can_change(bot);
     let mut m = m.label(bot.name.clone());
+    let i = id.clone();
+    m = if s.is_pinned(&id) {
+        m.item(item("Sabitlemeyi kaldır", &shell::PIN_OFF).on_select(move |s: &mut Host| s.toggle_pin(i.clone())))
+    } else {
+        m.item(item("Sabitle", &shell::PIN).on_select(move |s: &mut Host| s.toggle_pin(i.clone())))
+    };
     if mine {
         let here = bot.group.clone().filter(|g| s.store.groups().iter().any(|x| &x.id == g));
         let mut places = Vec::new();
@@ -349,9 +355,9 @@ fn bot_menu(s: &Host, m: Menu, bot: &Bot, sub: bool) -> Menu {
                         m.sub = open;
                     }
                 },
-            ))
-            .separator();
+            ));
     }
+    m = m.separator();
     let i = id.clone();
     m = m.item(item("Yeni sohbet", &shell::MESSAGE_SQUARE_PLUS).on_select(move |s: &mut Host| {
         s.menu = None;

@@ -60,6 +60,13 @@ impl ChatStore {
         self.places = places.into_iter().map(|p| (p.bot.clone(), p)).collect();
     }
 
+    /// Places changed here before the server confirms them, as its event will.
+    pub fn put_places(&mut self, places: Vec<BotPlace>) {
+        for place in places {
+            self.places.insert(place.bot.clone(), place);
+        }
+    }
+
     /// Where the person keeps `bot`; none for a bot never placed, which is unpinned and listed after the placed ones.
     pub fn place(&self, bot: &str) -> Option<&BotPlace> {
         self.places.get(bot)

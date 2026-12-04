@@ -7,10 +7,14 @@
 //! screen. The icons are Lucide's (ISC) and the "chat" face is open-bot-avatar's (MIT): see
 //! `THIRD_PARTY_NOTICES.md`. Faces are drawn flat: an outline in a 100 by 100 box with two pill eyes.
 
+use crate::places::{DropAt, Dragged, PRIVATE, Spot};
 use crate::{Host, panels, ui};
 use protocol::{Author, Bot, Chat, ChatMessage};
 use rune::tok::type_;
-use rune::{Color, El, Icon, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
+use rune::{
+    Align, Color, DragPayload, El, Icon, PointerEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text,
+    text_input,
+};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 use std::collections::HashMap;
@@ -178,6 +182,11 @@ lucide!(
     PIN,
     "lb-pin",
     r#"<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>"#
+);
+lucide!(
+    PIN_OFF,
+    "lb-pin-off",
+    r#"<path d="M12 17v5"/><path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89"/><path d="m2 2 20 20"/><path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/>"#
 );
 lucide!(
     ARCHIVE,
@@ -581,7 +590,8 @@ pub(crate) fn sections(s: &Host) -> Vec<(String, String, Vec<&Bot>)> {
     let mut sections: Vec<(String, String, Vec<&Bot>)> = Vec::new();
     // A bot that waits for an answer leaves its place for the top of the list.
     let waits = |b: &Bot| s.waiting(&b.id).is_some();
-    let placed = |b: &&Bot| live(b) && !waits(b);
+    // So does a pinned bot, for the faces above the sections.
+    let placed = |b: &&Bot| live(b) && !waits(b) && !s.is_pinned(&b.id);
     sections.push((
         "waiting".into(),
         "Seni bekleyenler".into(),
@@ -596,19 +606,36 @@ pub(crate) fn sections(s: &Host) -> Vec<(String, String, Vec<&Bot>)> {
             .filter(mine)
             .filter(|b| grouped(b).as_deref() == Some(g.id.as_str()))
             .collect();
-        sections.push((g.id.clone(), g.name.clone(), bots));
+        sections.push((g.id.clone(), g.name.clone(), s.in_order(bots)));
     }
-    let loose: Vec<&Bot> = s.store.bots().iter().filter(placed).filter(mine).filter(|b| grouped(b).is_none()).collect();
-    let shared: Vec<&Bot> = s.store.bots().iter().filter(placed).filter(|b| !mine(b)).collect();
+    let loose = s.in_order(s.store.bots().iter().filter(placed).filter(mine).filter(|b| grouped(b).is_none()).collect());
+    let shared = s.in_order(s.store.bots().iter().filter(placed).filter(|b| !mine(b)).collect());
     let alone = sections.iter().all(|(_, _, b)| b.is_empty()) && shared.is_empty();
-    sections.push(("private".into(), if alone { String::new() } else { "Özel".into() }, loose));
+    sections.push((PRIVATE.into(), if alone { String::new() } else { "Özel".into() }, loose));
     sections.push(("shared".into(), "Benimle paylaşılanlar".into(), shared));
     sections
 }
 
-/// The bots in the list's order, for ⌘1–9 and ⌘⇧[ ].
+/// The pinned bots as the faces at the top show them: those the list's search and unread switch leave, in the
+/// person's order, without those waiting for an answer, which head the list instead.
+pub(crate) fn pinned_bots(s: &Host) -> Vec<&Bot> {
+    let wanted = s.bot_search.as_ref().map(|e| e.text.trim().to_lowercase()).filter(|q| !q.is_empty());
+    let shown = s.store.bots().iter().filter(|b| {
+        b.archived != Some(true)
+            && s.is_pinned(&b.id)
+            && s.waiting(&b.id).is_none()
+            && wanted.as_ref().is_none_or(|q| b.name.to_lowercase().contains(q.as_str()))
+            && (!s.only_unread || s.chats_of(&b.id).iter().any(|c| s.unread(&c.id)))
+    });
+    s.in_order(shown.collect())
+}
+
+/// The bots in the list's order, for ⌘1–9 and ⌘⇧[ ]: those waiting, the pinned ones, then the sections.
 pub(crate) fn bot_order(s: &Host) -> Vec<String> {
-    sections(s).into_iter().flat_map(|(_, _, bots)| bots.into_iter().map(|b| b.id.clone())).collect()
+    let mut sections = sections(s).into_iter();
+    let waiting = sections.next().into_iter().flat_map(|(_, _, bots)| bots);
+    let rest = sections.flat_map(|(_, _, bots)| bots);
+    waiting.chain(pinned_bots(s)).chain(rest).map(|b| b.id.clone()).collect()
 }
 
 pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
@@ -622,8 +649,18 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
     let groups = s.store.groups();
     let mut list = col().key("sidebar-list").w_full().px(8.0).pb(12.0);
     let sections = sections(s);
+    let dragging = s.dragging.is_some();
+    let narrowed = !s.drag_on();
     for (key, name, bots) in sections {
-        if bots.is_empty() {
+        let folder = groups.iter().any(|g| g.id == key);
+        // A section a bot can be dropped in; the waiting and shared ones are not the person's to arrange.
+        let spot = (folder || key == PRIVATE).then(|| Spot::Section(key.clone()));
+        // An empty folder stays, to drop bots in; "Özel" shows empty only while a bot is dragged or beside folders.
+        let keep = !narrowed && (folder || (key == PRIVATE && (dragging || !groups.is_empty())));
+        if bots.is_empty() && !keep {
+            if key == "waiting" {
+                list = list.child(pinned_area(s, p));
+            }
             continue;
         }
         if !name.is_empty() {
@@ -645,15 +682,40 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
                         .center()
                         .child(text(bots.len().to_string()).font(style(10.0, 700.0)).color(hex("#000000")))
                 }));
-            if groups.iter().any(|g| g.id == key) {
+            if folder {
+                let group = key.clone();
                 heading = heading.on_secondary_press(move |s: &mut Host, at: rune::PointerPress, _: &mut Tx| {
-                    s.menu = Some(ui::OpenMenu::at(ui::MenuFor::Group(key.clone()), at));
+                    s.menu = Some(ui::OpenMenu::at(ui::MenuFor::Group(group.clone()), at));
                 });
             }
             list = list.child(heading);
         }
-        for bot in bots {
-            list = list.child(bot_row(s, p, bot));
+        let ids: Vec<String> = bots.iter().map(|b| b.id.clone()).collect();
+        let mut rows = col().key(format!("rows-{key}")).w_full();
+        for (i, bot) in bots.into_iter().enumerate() {
+            rows = rows.child(bot_row(s, p, bot, spot.clone(), ids.get(i + 1).cloned()));
+        }
+        if let Some(spot) = &spot {
+            if ids.is_empty() {
+                let words = if dragging { "Buraya bırak" } else { "Botları buraya sürükle" };
+                rows = rows.child(drop_hint(p, &key, words));
+            }
+            if s.drop_at.as_ref() == Some(&DropAt { spot: spot.clone(), before: None, whole: false }) {
+                rows = rows.child(drop_line(p, false).key("drop-end"));
+            }
+            let whole = s.drop_at.as_ref() == Some(&DropAt { spot: spot.clone(), before: None, whole: true });
+            let boxed = col()
+                .key(format!("section-box-{key}"))
+                .w_full()
+                .radius(16.0)
+                .fill(if whole { p.layer2 } else { Color::TRANSPARENT })
+                .child(rows);
+            list = list.child(drop_on_section(boxed, spot.clone()));
+        } else {
+            list = list.child(rows);
+        }
+        if key == "waiting" {
+            list = list.child(pinned_area(s, p));
         }
     }
     let any = s.store.bots().iter().any(|b| b.archived != Some(true));
@@ -696,7 +758,11 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
                 .child(list)
                 .on_secondary_press(|s: &mut Host, at: rune::PointerPress, _: &mut Tx| {
                     s.menu = Some(ui::OpenMenu::at(ui::MenuFor::List, at));
-                }),
+                })
+                // Over no row and no section a drop does nothing, and no line shows where it would land.
+                .accepts_payload(|_: &Host, d: &DragPayload| d.is::<Dragged>())
+                .on_payload_hover(|s: &mut Host, _: &rune::PayloadHover, _: &mut Tx| s.drop_at = None)
+                .on_payload_drop(|s: &mut Host, _: &DragPayload, _: PointerEvent, _: &mut Tx| s.drop_at = None),
         )
         .child(person(s, p))
 }
@@ -766,8 +832,9 @@ fn strip(s: &Host, p: &Pal, leading: f32) -> El {
     ))
 }
 
-/// The name of a bot about to be made, over the list; the bot is made only once it has one.
-fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
+/// A bot's row. In a section the person arranges (`spot`), a dragged bot dropped on it goes before it or, on its
+/// lower half, before `next`.
+fn bot_row(s: &Host, p: &Pal, bot: &Bot, spot: Option<Spot>, next: Option<String>) -> El {
     let selected = match &s.screen {
         panels::Screen::Chat => s.open_bot_id() == Some(bot.id.as_str()),
         panels::Screen::Bot(id) => *id == bot.id,
@@ -853,7 +920,10 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
         }
     };
     let (id, menu_id) = (bot.id.clone(), bot.id.clone());
-    row()
+    let line = spot.as_ref().is_some_and(|spot| {
+        s.drop_at.as_ref() == Some(&DropAt { spot: spot.clone(), before: Some(bot.id.clone()), whole: false })
+    });
+    let shown = row()
         .key(format!("bot-{}", bot.id))
         .role("button")
         .label(bot.name.clone())
@@ -874,6 +944,195 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
         .on_secondary_press(move |s: &mut Host, at: rune::PointerPress, _: &mut Tx| {
             s.menu = Some(ui::OpenMenu::at(ui::MenuFor::Bot(menu_id.clone()), at));
         })
+        .opacity(if s.dragging.as_deref() == Some(bot.id.as_str()) { 0.4 } else { 1.0 })
+        .children(line.then(|| drop_line(p, false)));
+    let shown = drag_source(shown, &bot.id);
+    match spot {
+        Some(spot) => drop_on_item(shown, spot, &bot.id, next, false),
+        None => shown,
+    }
+}
+
+/// Starts a drag of `bot` from `el`, while the list shows everything.
+fn drag_source(el: El, bot: &str) -> El {
+    let (id, start) = (bot.to_owned(), bot.to_owned());
+    el.on_drag_payload(move |s: &Host| s.drag_on().then(|| DragPayload::new(Dragged(id.clone()))))
+        .on_payload_drag_start(move |s: &mut Host, _: &DragPayload, _: &mut Tx| s.dragging = Some(start.clone()))
+        .on_payload_drag_end(|s: &mut Host, _: rune::PayloadDragOutcome, _: &mut Tx| {
+            s.dragging = None;
+            s.drop_at = None;
+        })
+}
+
+/// Where a drop on the bot `bot` in `spot` goes: before it on its first half, before `next` on the other. Tiles
+/// split `across`, rows down.
+fn drop_before(ev: &PointerEvent, bot: &str, next: &Option<String>, across: bool) -> Option<String> {
+    let first = if across { ev.x < ev.w / 2.0 } else { ev.y < ev.h / 2.0 };
+    if first { Some(bot.to_owned()) } else { next.clone() }
+}
+
+/// Lets `el`, the bot `bot` in `spot`, take a dragged bot before or after it.
+fn drop_on_item(el: El, spot: Spot, bot: &str, next: Option<String>, across: bool) -> El {
+    let (take, hover, drop) = (spot.clone(), spot.clone(), spot);
+    let (bot_h, next_h, bot_d) = (bot.to_owned(), next.clone(), bot.to_owned());
+    el.accepts_payload(move |s: &Host, d: &DragPayload| d.downcast_ref::<Dragged>().is_some_and(|d| s.may_put(&d.0, &take)))
+        .on_payload_hover(move |s: &mut Host, h: &rune::PayloadHover, _: &mut Tx| {
+            if let Some(at) = h.point().filter(|_| !h.left()) {
+                let before = drop_before(&at, &bot_h, &next_h, across);
+                s.drop_at = Some(DropAt { spot: hover.clone(), before, whole: false });
+            }
+        })
+        .on_payload_drop(move |s: &mut Host, d: &DragPayload, at: PointerEvent, _: &mut Tx| {
+            if let Some(d) = d.downcast_ref::<Dragged>() {
+                let before = drop_before(&at, &bot_d, &next, across);
+                s.put_bot(d.0.clone(), drop.clone(), before);
+            }
+        })
+}
+
+/// Lets a section's box take a dragged bot over its empty part, as its last.
+fn drop_on_section(el: El, spot: Spot) -> El {
+    let (take, hover, drop) = (spot.clone(), spot.clone(), spot);
+    el.accepts_payload(move |s: &Host, d: &DragPayload| d.downcast_ref::<Dragged>().is_some_and(|d| s.may_put(&d.0, &take)))
+        .on_payload_hover(move |s: &mut Host, h: &rune::PayloadHover, _: &mut Tx| {
+            if !h.left() {
+                s.drop_at = Some(DropAt { spot: hover.clone(), before: None, whole: true });
+            }
+        })
+        .on_payload_drop(move |s: &mut Host, d: &DragPayload, _: PointerEvent, _: &mut Tx| {
+            if let Some(d) = d.downcast_ref::<Dragged>() {
+                s.put_bot(d.0.clone(), drop.clone(), None);
+            }
+        })
+}
+
+/// The 2 point line where a dropped bot would go: across the top of a row, or down the left of a face.
+fn drop_line(p: &Pal, down: bool) -> El {
+    let line = el().key("drop-line").radius(1.0).fill(p.text);
+    if down { line.pin(Some(-3.0), Some(8.0), None, Some(8.0)).w(2.0) } else { line.pin(Some(8.0), Some(-1.0), Some(8.0), None).h(2.0) }
+}
+
+/// A dashed box in an empty section, or where pinned faces would be while a bot is dragged.
+fn drop_hint(p: &Pal, key: &str, words: &str) -> El {
+    el().key(format!("hint-{key}"))
+        .mx(8.0)
+        .my(4.0)
+        .px(12.0)
+        .py(12.0)
+        .radius(16.0)
+        .border(1.0, p.border)
+        .border_dash(4.0, 4.0)
+        .center()
+        .child(text(words.to_owned()).font(style(12.0, 400.0)).color(p.muted))
+}
+
+/// Faces per line of the pinned area: 96 points each, 4 apart, in the list's width less its margins.
+const TILE_W: f32 = 96.0;
+const TILES_PER_LINE: usize = ((SIDEBAR_W - 32.0 + 4.0) / (TILE_W + 4.0)) as usize;
+
+/// The pinned bots as large faces above the sections, centred, a few to a line. With none pinned it shows only
+/// while a bot is dragged, as the place to drop it.
+fn pinned_area(s: &Host, p: &Pal) -> El {
+    let bots = pinned_bots(s);
+    let dragging = s.dragging.is_some();
+    if bots.is_empty() && !(dragging && s.drag_on()) {
+        return el().key("pinned");
+    }
+    let mut area = col().key("pinned").w_full().py(4.0).px(8.0).gap(4.0);
+    if bots.is_empty() {
+        area = area.child(drop_hint(p, "pinned", "Üste sabitlemek için buraya bırak"));
+    }
+    let ids: Vec<String> = bots.iter().map(|b| b.id.clone()).collect();
+    for (n, line) in bots.chunks(TILES_PER_LINE.max(1)).enumerate() {
+        let mut tiles = row().key(format!("pinned-line-{n}")).w_full().gap(4.0).center();
+        for (i, bot) in line.iter().enumerate() {
+            let at = n * TILES_PER_LINE + i;
+            tiles = tiles.child(pinned_tile(s, p, bot, ids.get(at + 1).cloned()));
+        }
+        area = area.child(tiles);
+    }
+    let whole = s.drop_at.as_ref() == Some(&DropAt { spot: Spot::Pinned, before: None, whole: true });
+    let end = s.drop_at.as_ref() == Some(&DropAt { spot: Spot::Pinned, before: None, whole: false });
+    let area = area.radius(16.0).fill(if whole || end { p.layer2 } else { Color::TRANSPARENT });
+    drop_on_section(area, Spot::Pinned)
+}
+
+/// A pinned bot: its face at 68 points with its name under it, the manager's shield at the top right, a dot for an
+/// unread answer at the top left and one for a running turn at the bottom right.
+fn pinned_tile(s: &Host, p: &Pal, bot: &Bot, next: Option<String>) -> El {
+    let selected = match &s.screen {
+        panels::Screen::Chat => s.open_bot_id() == Some(bot.id.as_str()),
+        panels::Screen::Bot(id) => *id == bot.id,
+        _ => false,
+    };
+    let chats = s.chats_of(&bot.id);
+    let unread = chats.iter().any(|c| s.unread(&c.id));
+    let working = chats.iter().any(|c| s.store.live(&c.id).is_some() || c.running_turn.is_some());
+    let mut face = el().key("face").w(68.0).h(68.0).child(avatar(bot, 68.0));
+    if unread {
+        face = face.child(
+            el().key("unread")
+                .label("Okunmamış yanıt var")
+                .pin(Some(-2.0), Some(-2.0), None, None)
+                .w(10.0)
+                .h(10.0)
+                .radius(5.0)
+                .fill(hex("#0ea5e9"))
+                .border(2.0, p.bg_deep),
+        );
+    }
+    if bot.manager == Some(true) {
+        face = face.child(
+            el().key("manager")
+                .label("Yönetici")
+                .pin(None, Some(-4.0), Some(-4.0), None)
+                .w(20.0)
+                .h(20.0)
+                .radius(10.0)
+                .fill(p.bg_base)
+                .border(1.0, p.border)
+                .center()
+                .child(icon(&SHIELD_CHECK, 12.0).color(bot_color(bot))),
+        );
+    }
+    if working {
+        face = face.child(
+            el().key("working")
+                .pin(None, None, Some(-2.0), Some(-2.0))
+                .w(12.0)
+                .h(12.0)
+                .radius(6.0)
+                .fill(hex("#10b981"))
+                .border(2.0, p.bg_deep),
+        );
+    }
+    let line = s.drop_at.as_ref() == Some(&DropAt { spot: Spot::Pinned, before: Some(bot.id.clone()), whole: false });
+    let (id, menu_id) = (bot.id.clone(), bot.id.clone());
+    let tile = col()
+        .key(format!("tile-{}", bot.id))
+        .role("button")
+        .label(bot.name.clone())
+        .w(TILE_W)
+        .px(6.0)
+        .pt(8.0)
+        .pb(6.0)
+        .gap(2.0)
+        .radius(16.0)
+        .center_y()
+        .fill(if selected { p.layer3 } else { Color::TRANSPARENT })
+        .hover(if selected { p.layer3 } else { p.layer2 })
+        .child(face)
+        .child(text(bot.name.clone()).font(style(14.0, 500.0)).color(p.text).align(Align::Center).truncate().w_full())
+        .on_press(move |s: &mut Host| match s.waiting(&id).map(|c| c.chat.clone()) {
+            Some(chat) => s.open_waiting(&chat),
+            None => s.open_bot_chat(&id),
+        })
+        .on_secondary_press(move |s: &mut Host, at: rune::PointerPress, _: &mut Tx| {
+            s.menu = Some(ui::OpenMenu::at(ui::MenuFor::Bot(menu_id.clone()), at));
+        })
+        .opacity(if s.dragging.as_deref() == Some(bot.id.as_str()) { 0.4 } else { 1.0 })
+        .children(line.then(|| drop_line(p, true)));
+    drop_on_item(drag_source(tile, &bot.id), Spot::Pinned, &bot.id, next, true)
 }
 
 fn card_line(card: &protocol::Card) -> String {

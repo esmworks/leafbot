@@ -24,6 +24,7 @@ mod botpage;
 mod cards;
 mod find;
 mod panels;
+mod places;
 mod settings;
 mod palette;
 mod prefs;
@@ -157,6 +158,9 @@ struct Host {
     notes_asked: Option<String>,
     /// The menu a right press on the list opened.
     menu: Option<ui::OpenMenu>,
+    /// Where a dragged bot would land, for the line drawn there; and whether one is being dragged.
+    drop_at: Option<places::DropAt>,
+    dragging: Option<String>,
     /// The box asking for a name or a yes.
     asking: Option<ui::Ask>,
     /// The note at the bottom of the window, with its undo.
@@ -256,6 +260,8 @@ impl Host {
             panel_notes: None,
             notes_asked: None,
             menu: None,
+            drop_at: None,
+            dragging: None,
             asking: None,
             toast: None,
             marked_unread: Default::default(),
@@ -483,6 +489,7 @@ impl Host {
                 Incoming::State(state) => {
                     self.store.set_catalog(state.bots, state.groups, state.chats);
                     self.store.set_routines(state.routines);
+                    self.store.set_places(state.places);
                     self.people = state.people;
                     let known = |id: &String| self.store.chats().iter().any(|c| &c.id == id);
                     if !self.chat_chosen || !self.chat.as_ref().is_some_and(known) {
