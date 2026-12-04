@@ -366,6 +366,7 @@ async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey
         session_id: chat.session_id.clone(),
         resume: chat.session_started,
         model: chat.bot.model.clone(),
+        effort: chat.bot.effort.clone(),
         instructions: instructions(app, chat).await,
         mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone() }),
     };

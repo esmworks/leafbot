@@ -338,6 +338,9 @@ pub struct Bot {
     /// The model; the engine's default when none.
     #[serde(default)]
     pub model: Option<String>,
+    /// How hard the model thinks, one of [`EFFORTS`]; the model's own default when none.
+    #[serde(default)]
+    pub effort: Option<String>,
     /// `claude`, `codezal` or `script`.
     #[serde(default)]
     pub engine: Option<String>,
@@ -488,6 +491,9 @@ pub struct UpdateBot {
     /// chats then start new sessions, since one engine cannot resume the other's.
     #[serde(default)]
     pub engine: Option<String>,
+    /// One of [`EFFORTS`], or empty to leave it to the model.
+    #[serde(default)]
+    pub effort: Option<String>,
     #[serde(default)]
     pub archived: Option<bool>,
     #[serde(default)]
@@ -578,7 +584,14 @@ pub struct ModelChoice {
     /// provider, whose bots name it as `provider/id`.
     pub id: String,
     pub name: String,
+    /// The efforts the model takes, from [`EFFORTS`]; empty when it takes none. Not given when unknown, and then
+    /// every effort is offered.
+    #[serde(default)]
+    pub efforts: Option<Vec<String>>,
 }
+
+/// How hard a bot's model can be told to think, lowest first.
+pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 /// The models of Claude or of one provider. `error` says why the list is short or empty: no key, a key the
 /// provider refused, a provider that lists none; a model it does not list can still be written by hand.

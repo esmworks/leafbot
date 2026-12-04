@@ -129,6 +129,8 @@ enum Phase {
     Provider(u64),
     /// `session/resume` (with `resuming`) or `session/new`.
     Session { id: u64, resuming: bool },
+    /// `session/set_config_option` with the bot's effort, which a session does not keep.
+    Thinking(u64),
     /// Turns can be sent; the running turn's prompt, if one runs.
     Ready { prompt: Option<u64> },
 }
@@ -363,13 +365,23 @@ impl Codezal {
                         tracing::warn!("cannot keep the codezal session's id: {e}");
                     }
                 }
-                self.deadline = None;
-                self.phase = Phase::Ready { prompt: None };
-                if self.stop_requested {
-                    self.queue.push_back(Event::Ended(End::Stopped));
-                } else if let Some(text) = self.waiting.take() {
-                    self.send_prompt(&text);
+                match (self.setup.effort.clone(), self.session.clone()) {
+                    (Some(effort), Some(session)) => {
+                        let id = self.request(
+                            "session/set_config_option",
+                            json!({ "sessionId": session, "configId": "thinking", "value": effort }),
+                        );
+                        self.phase = Phase::Thinking(id);
+                    }
+                    _ => self.ready(),
                 }
+            }
+            Phase::Thinking(want) if want == id => {
+                // The turn still runs, at the model's own effort.
+                if let Some(e) = error {
+                    tracing::warn!("codezal did not take the bot's effort: {}", error_text(e));
+                }
+                self.ready();
             }
             Phase::Ready { prompt: Some(want) } if want == id => {
                 self.phase = Phase::Ready { prompt: None };
@@ -383,6 +395,17 @@ impl Codezal {
                 self.queue.push_back(Event::Ended(end));
             }
             _ => {}
+        }
+    }
+
+    /// The session is open: the turn waiting for it is sent.
+    fn ready(&mut self) {
+        self.deadline = None;
+        self.phase = Phase::Ready { prompt: None };
+        if self.stop_requested {
+            self.queue.push_back(Event::Ended(End::Stopped));
+        } else if let Some(text) = self.waiting.take() {
+            self.send_prompt(&text);
         }
     }
 

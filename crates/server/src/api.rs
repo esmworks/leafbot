@@ -343,6 +343,10 @@ async fn update_bot(
         return Err(bad(Text::with(Key::CodezalModelShape, [providers])));
     }
     check_codezal_model(&engine, &change.model)?;
+    if let Some(effort) = change.effort.as_deref().filter(|e| !e.is_empty() && !protocol::EFFORTS.contains(e)) {
+        let efforts = ("efforts", protocol::EFFORTS.join(", "));
+        return Err(bad(Text::with(Key::UnknownEffort, [("effort", effort.to_owned()), efforts])));
+    }
     if let Some(n) = &change.name {
         change.name = Some(name(n, Key::BotNameLength, 80)?);
     }
@@ -353,7 +357,8 @@ async fn update_bot(
     // A running agent keeps the instructions and model it started with until it is started again. Paused, the
     // running turns stop and what is written waits; resumed, it starts.
     let paused = change.paused.filter(|p| Some(*p) != current.paused.or(Some(false)));
-    if change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.name.is_some() || paused.is_some() {
+    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some();
+    if restarts || change.name.is_some() || paused.is_some() {
         for chat in app.hub.bot_chats(&bot).await? {
             if let Some(row) = app.hub.chat(&chat).await? {
                 if paused == Some(true) {

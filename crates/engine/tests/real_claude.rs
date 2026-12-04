@@ -85,6 +85,28 @@ async fn lists_its_models() {
     let dir = tempfile::tempdir().unwrap();
     let models = Claude::models(config(), dir.path()).await.unwrap();
     println!("{models:?}");
-    assert!(models.iter().any(|(v, _)| v == "opus"), "{models:?}");
-    assert!(models.iter().all(|(v, n)| !v.is_empty() && !n.is_empty()));
+    assert!(models.iter().any(|m| m.value == "opus"), "{models:?}");
+    assert!(models.iter().all(|m| !m.value.is_empty() && !m.name.is_empty()));
+    let opus = models.iter().find(|m| m.value == "opus").unwrap();
+    assert!(opus.efforts.iter().any(|l| l == "high"), "{opus:?}");
+}
+
+/// A bot's effort is given to the CLI, which answers with it.
+#[tokio::test]
+#[ignore = "spends a real turn on the person's Claude login"]
+async fn a_chat_runs_with_the_bots_effort() {
+    let dir = tempfile::tempdir().unwrap();
+    let setup = ChatSetup {
+        workdir: dir.path().join("work"),
+        private_dir: dir.path().join("private"),
+        session_id: uuid::Uuid::new_v4().to_string(),
+        effort: Some("low".into()),
+        ..Default::default()
+    };
+    let mut driver = Driver::Claude(Box::new(Claude::new(config(), setup)));
+    let (said, _, end) = turn(&mut driver, "Reply with only the word: pebble", None).await;
+    println!("{said:?} {end:?}");
+    assert_eq!(end, End::Done);
+    assert!(said.to_lowercase().contains("pebble"), "{said}");
+    driver.close().await;
 }

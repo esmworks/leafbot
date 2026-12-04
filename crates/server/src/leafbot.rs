@@ -442,6 +442,7 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
                 .filter(|d| !d.is_empty()),
             instructions: str_of(b, "instructions").filter(|i| !i.trim().is_empty()),
             model: str_of(b, "model").filter(|m| !m.trim().is_empty()),
+            effort: str_of(b, "effort").filter(|e| protocol::EFFORTS.contains(&e.as_str())),
             // Bots that ran on pi run on codezal here, with the same model names.
             engine: match str_of(b, "engine").as_deref() {
                 None => "claude".into(),

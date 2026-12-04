@@ -48,9 +48,12 @@ pub async fn claude(app: &App, locale: Locale) -> ModelList {
             let _ = tokio::fs::remove_dir_all(&scratch).await;
             match read {
                 Ok(list) if !list.is_empty() => {
-                    // `default` is the bot without a model of its own, which the picker shows as its first row.
-                    let models: Vec<ModelChoice> =
-                        list.into_iter().filter(|(v, _)| v != "default").map(|(id, name)| ModelChoice { id, name }).collect();
+                    // `default` is the bot without a model of its own, whose model is empty; it is listed for the
+                    // efforts that default takes.
+                    let models: Vec<ModelChoice> = list
+                        .into_iter()
+                        .map(|m| ModelChoice { id: if m.value == "default" { String::new() } else { m.value }, name: m.name, efforts: Some(m.efforts) })
+                        .collect();
                     app.models.put("claude".into(), models.clone(), None).await;
                     (models, None)
                 }
@@ -59,7 +62,7 @@ pub async fn claude(app: &App, locale: Locale) -> ModelList {
                     if let Err(e) = other {
                         tracing::warn!("cannot read Claude's models: {e:#}");
                     }
-                    let models = CLAUDE_FALLBACK.iter().map(|(id, name)| ModelChoice { id: (*id).into(), name: (*name).into() }).collect();
+                    let models = CLAUDE_FALLBACK.iter().map(|(id, name)| ModelChoice { id: (*id).into(), name: (*name).into(), efforts: None }).collect();
                     (models, Some(Key::ClaudeModelsFailed.into()))
                 }
             }
@@ -141,7 +144,8 @@ fn parse(body: &serde_json::Value, newest_first: bool) -> Option<Vec<ModelChoice
         .filter_map(|m| {
             let id = m.get("id")?.as_str()?.to_owned();
             let name = m.get("display_name").or_else(|| m.get("name")).and_then(|n| n.as_str()).filter(|n| !n.is_empty()).unwrap_or(&id).to_owned();
-            Some(ModelChoice { id, name })
+            // Providers do not say which efforts a model takes.
+            Some(ModelChoice { id, name, efforts: None })
         })
         .collect();
     if !newest_first {

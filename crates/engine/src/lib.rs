@@ -39,6 +39,8 @@ pub struct ChatSetup {
     pub resume: bool,
     /// The bot's model; the engine's default when none.
     pub model: Option<String>,
+    /// How hard the model thinks (`low` … `max`); the model's default when none.
+    pub effort: Option<String>,
     /// The bot's own instructions, added to the agent's system prompt.
     pub instructions: Option<String>,
     /// The server's tools for this process.

@@ -753,6 +753,14 @@
           "description": "The model; the engine's default when none.",
           "default": null
         },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "How hard the model thinks, one of [`EFFORTS`]; the model's own default when none.",
+          "default": null
+        },
         "engine": {
           "type": [
             "string",
@@ -2092,6 +2100,14 @@
           "description": "`claude` or `codezal`; given with `model` when the bot moves to a model the other engine runs. The bot's\nchats then start new sessions, since one engine cannot resume the other's.",
           "default": null
         },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "One of [`EFFORTS`], or empty to leave it to the model.",
+          "default": null
+        },
         "archived": {
           "type": [
             "boolean",
@@ -2249,6 +2265,17 @@
         },
         "name": {
           "type": "string"
+        },
+        "efforts": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "The efforts the model takes, from [`EFFORTS`]; empty when it takes none. Not given when unknown, and then\nevery effort is offered.",
+          "default": null
         }
       },
       "required": [

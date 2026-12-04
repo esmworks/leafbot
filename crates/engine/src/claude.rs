@@ -50,6 +50,14 @@ struct Process {
     stderr: Arc<Mutex<VecDeque<String>>>,
 }
 
+/// A model the CLI offers: the value `--model` takes, its name, and the efforts it takes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClaudeModel {
+    pub value: String,
+    pub name: String,
+    pub efforts: Vec<String>,
+}
+
 impl Claude {
     pub fn new(config: ClaudeConfig, setup: ChatSetup) -> Self {
         Claude {
@@ -176,9 +184,9 @@ impl Claude {
         Ok(())
     }
 
-    /// The models the CLI's login can use, as `(value, name)`, from its answer to the `initialize` request. The
-    /// process is started for this alone, in `scratch` (no message is sent, so no session is written), and closed.
-    pub async fn models(config: ClaudeConfig, scratch: &std::path::Path) -> anyhow::Result<Vec<(String, String)>> {
+    /// The models the CLI's login can use, from its answer to the `initialize` request. The process is started
+    /// for this alone, in `scratch` (no message is sent, so no session is written), and closed.
+    pub async fn models(config: ClaudeConfig, scratch: &std::path::Path) -> anyhow::Result<Vec<ClaudeModel>> {
         let setup = ChatSetup {
             workdir: scratch.join("work"),
             private_dir: scratch.join("private"),
@@ -212,7 +220,10 @@ impl Claude {
             .filter_map(|m| {
                 let value = m["value"].as_str()?.to_owned();
                 let name = m["displayName"].as_str().filter(|n| !n.is_empty()).unwrap_or(&value).to_owned();
-                Some((value, name))
+                // A model that does not say it takes an effort takes none.
+                let levels = m["supportedEffortLevels"].as_array().into_iter().flatten().filter_map(|l| l.as_str());
+                let efforts = if m["supportsEffort"] == true { levels.map(str::to_owned).collect() } else { vec![] };
+                Some(ClaudeModel { value, name, efforts })
             })
             .collect())
     }
@@ -281,6 +292,9 @@ impl Claude {
         args.extend(["--mcp-config".into(), mcp_config.display().to_string()]);
         if let Some(model) = self.setup.model.as_ref().or(self.config.model.as_ref()) {
             args.extend(["--model".into(), model.clone()]);
+        }
+        if let Some(effort) = &self.setup.effort {
+            args.extend(["--effort".into(), effort.clone()]);
         }
         // From a 0600 file, so the bot's instructions and the person's notes are not on the command line.
         if let Some(text) = self.setup.instructions.as_ref().filter(|t| !t.trim().is_empty()) {

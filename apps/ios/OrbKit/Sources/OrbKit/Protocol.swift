@@ -530,6 +530,8 @@ public struct Bot: Codable, Sendable, Equatable {
     public var instructions: String?
     /// The model; the engine's default when none.
     public var model: String?
+    /// How hard the model thinks, one of [`EFFORTS`]; the model's own default when none.
+    public var effort: String?
     /// `claude`, `codezal` or `script`.
     public var engine: String?
     public var archived: Bool?
@@ -542,7 +544,7 @@ public struct Bot: Codable, Sendable, Equatable {
     /// Who else may use it, besides the owner.
     public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -551,6 +553,7 @@ public struct Bot: Codable, Sendable, Equatable {
         self.description = description
         self.instructions = instructions
         self.model = model
+        self.effort = effort
         self.engine = engine
         self.archived = archived
         self.manager = manager
@@ -1486,12 +1489,14 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     /// `claude` or `codezal`; given with `model` when the bot moves to a model the other engine runs. The bot's
     /// chats then start new sessions, since one engine cannot resume the other's.
     public var engine: String?
+    /// One of [`EFFORTS`], or empty to leave it to the model.
+    public var effort: String?
     public var archived: Bool?
     public var manager: Bool?
     /// Pauses (true) or resumes (false) the bot.
     public var paused: Bool?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -1500,6 +1505,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
         self.instructions = instructions
         self.model = model
         self.engine = engine
+        self.effort = effort
         self.archived = archived
         self.manager = manager
         self.paused = paused
@@ -1584,10 +1590,14 @@ public struct ModelChoice: Codable, Sendable, Equatable {
     /// provider, whose bots name it as `provider/id`.
     public var id: String
     public var name: String
+    /// The efforts the model takes, from [`EFFORTS`]; empty when it takes none. Not given when unknown, and then
+    /// every effort is offered.
+    public var efforts: [String]?
 
-    public init(id: String, name: String) {
+    public init(id: String, name: String, efforts: [String]? = nil) {
         self.id = id
         self.name = name
+        self.efforts = efforts
     }
 }
 

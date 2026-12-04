@@ -228,5 +228,13 @@ async fn a_bot_moves_to_the_other_engine_with_a_model_and_starts_new_sessions() 
     let back: protocol::Bot = serde_json::from_str(&body).unwrap();
     assert_eq!((back.engine.as_deref(), back.model.as_deref()), (Some("claude"), None));
     assert_ne!(session(&s).await, after);
+
+    // The effort is one of the known levels, kept with the bot, and cleared by an empty one.
+    assert_eq!(s.http("PATCH", &bot, Some(&json!({ "effort": "huge" }).to_string()), &[]).await.0, 400);
+    for (effort, want) in [("high", Some("high")), ("", None)] {
+        let (status, body) = s.http("PATCH", &bot, Some(&json!({ "effort": effort }).to_string()), &[]).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(serde_json::from_str::<protocol::Bot>(&body).unwrap().effort.as_deref(), want);
+    }
     s.shutdown().await;
 }

@@ -144,6 +144,7 @@ pub struct ImportBot {
     pub description: Option<String>,
     pub instructions: Option<String>,
     pub model: Option<String>,
+    pub effort: Option<String>,
     pub engine: String,
     pub archived_at: Option<i64>,
     pub created_at: i64,
@@ -174,9 +175,9 @@ pub struct Written {
 
 const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at, b.manager, b.owner,
     (SELECT json_group_array(json_object('person', NULLIF(s.person, '*'), 'level', s.level)) FROM bot_shares s WHERE s.bot = b.id),
-    b.color, b.description, b.paused_at";
+    b.color, b.description, b.paused_at, b.effort";
 
-/// A bot from the fourteen columns of [`BOT_COLUMNS`], starting at `at`.
+/// A bot from the fifteen columns of [`BOT_COLUMNS`], starting at `at`.
 fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
     protocol::Bot {
         id: r.get(at),
@@ -193,6 +194,7 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
         color: r.get(at + 11),
         description: r.get(at + 12),
         paused: r.get::<Option<i64>, _>(at + 13).map(|_| true),
+        effort: r.get(at + 14),
     }
 }
 
@@ -638,6 +640,7 @@ impl Hub {
             ("description", clear(&change.description)),
             ("instructions", clear(&change.instructions)),
             ("model", clear(&change.model)),
+            ("effort", clear(&change.effort)),
         ] {
             if let Some(value) = value {
                 sqlx::query(&format!("UPDATE bots SET {column} = ? WHERE id = ?")).bind(value).bind(id).execute(&mut *tx).await?;
@@ -831,8 +834,8 @@ impl Hub {
         for b in &data.bots {
             let done = sqlx::query(
                 "INSERT OR IGNORE INTO bots
-                 (id, owner, name, engine, group_id, avatar, color, description, instructions, model, archived_at, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 (id, owner, name, engine, group_id, avatar, color, description, instructions, model, effort, archived_at, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&b.id)
             .bind(owner)
@@ -844,6 +847,7 @@ impl Hub {
             .bind(&b.description)
             .bind(&b.instructions)
             .bind(&b.model)
+            .bind(&b.effort)
             .bind(b.archived_at)
             .bind(b.created_at)
             .execute(&mut *tx)
@@ -859,6 +863,7 @@ impl Hub {
                     description: b.description.clone(),
                     instructions: b.instructions.clone(),
                     model: b.model.clone(),
+                    effort: b.effort.clone(),
                     engine: Some(b.engine.clone()),
                     archived: b.archived_at.map(|_| true),
                     owner: Some(owner.into()),

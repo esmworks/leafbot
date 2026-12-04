@@ -22,6 +22,8 @@ struct Seen {
     history: Vec<String>,
     /// Every model request's path and headers (names in lower case).
     requests: Vec<(String, std::collections::HashMap<String, String>)>,
+    /// Every model request's `reasoning_effort`, null when not sent.
+    efforts: Vec<Value>,
 }
 
 const MCP_KEY: &str = "mcp-key-for-this-process";
@@ -76,6 +78,7 @@ async fn answer(conn: TcpStream, seen: Arc<Mutex<Seen>>) {
     seen.lock().unwrap().model_auth.push(auth);
     seen.lock().unwrap().history.push(body["messages"].to_string());
     seen.lock().unwrap().requests.push((path.clone(), headers));
+    seen.lock().unwrap().efforts.push(body["reasoning_effort"].clone());
     // Only Chat Completions is answered; another API is refused, after what reached it was seen.
     if !path.ends_with("/chat/completions") {
         let body = r#"{"error":{"message":"not served here","type":"authentication_error"}}"#;
@@ -185,6 +188,7 @@ fn setup(dir: &std::path::Path, model: &str, port: u16) -> ChatSetup {
         session_id: uuid::Uuid::new_v4().to_string(),
         resume: false,
         model: Some(model.into()),
+        effort: None,
         instructions: Some("Answer briefly.".into()),
         mcp: Some(McpEndpoint { url: format!("http://127.0.0.1:{port}/mcp"), key: MCP_KEY.into() }),
     }
@@ -257,6 +261,26 @@ async fn own_endpoint_answers_uses_tools_fails_on_a_bad_key_and_stops() {
     let (said, _, end) = turn(&mut driver, "fresh", None).await;
     assert_eq!((said.as_str(), end), ("ok: fresh", End::Done));
     driver.close().await;
+}
+
+/// The bot's effort reaches the model, in a new session and in a resumed one; without one, none is sent.
+#[tokio::test]
+#[ignore = "needs the codezal binary (ORB_CODEZAL_BIN)"]
+async fn the_bots_effort_reaches_the_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let (port, seen) = serve().await;
+    let provider = || Provider { id: "custom".into(), api_key: "k".into(), base_url: Some(format!("http://127.0.0.1:{port}/v1")) };
+    let mut plain = Driver::Codezal(Box::new(Codezal::new(config(), setup(dir.path(), "custom/mock", port), provider())));
+    let (_, _, end) = turn(&mut plain, "plain", None).await;
+    assert_eq!(end, End::Done);
+    plain.close().await;
+    let resumed = ChatSetup { effort: Some("medium".into()), resume: true, ..setup(dir.path(), "custom/mock", port) };
+    let resumed = ChatSetup { session_id: std::fs::read_to_string(dir.path().join("private/codezal-session")).unwrap().split(' ').next().unwrap().into(), ..resumed };
+    let mut thinking = Driver::Codezal(Box::new(Codezal::new(config(), resumed, provider())));
+    let (said, _, end) = turn(&mut thinking, "thinking", None).await;
+    assert_eq!((said.as_str(), end), ("ok: thinking", End::Done));
+    thinking.close().await;
+    assert_eq!(seen.lock().unwrap().efforts, [Value::Null, json!("medium")]);
 }
 
 /// A known provider, given its key in memory and pointed at the fake model.
