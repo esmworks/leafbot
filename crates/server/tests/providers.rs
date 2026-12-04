@@ -114,7 +114,7 @@ async fn a_pi_bot_says_what_it_needs() {
     let (status, _) = put(&s, "deepseek", json!({ "key": "ds-key" })).await;
     assert_eq!(status, 200);
     let why = failed_answer(&s, &mut feed, &created.chat.id, "n2").await;
-    assert!(why.contains("cannot start /nonexistent/pi"), "{why}");
+    assert!(why.contains("/nonexistent/pi is not there"), "{why}");
     assert!(!why.contains("ds-key"));
     s.shutdown().await;
 }

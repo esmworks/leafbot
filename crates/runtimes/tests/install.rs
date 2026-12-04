@@ -1,0 +1,162 @@
+//! Installs from a server on this machine; nothing is downloaded from the internet.
+
+use base64::Engine;
+use runtimes::{Artifact, Limits, Package, Pinned};
+use sha2::{Digest, Sha256, Sha512};
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const CLI: &[u8] = b"#!/bin/sh\necho 1.0.0\n";
+
+struct Served {
+    url: String,
+    hits: Arc<AtomicUsize>,
+}
+
+async fn serve(body: Vec<u8>) -> Served {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counted = hits.clone();
+    let app = axum::Router::new().route(
+        "/cli.tar.gz",
+        axum::routing::get(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            let body = body.clone();
+            async move { body }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/cli.tar.gz", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    Served { url, hits }
+}
+
+/// A gzipped tar with these files (path, body, mode).
+fn archive(files: &[(&str, &[u8], u32)]) -> Vec<u8> {
+    let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
+    for (path, body, mode) in files {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(body.len() as u64);
+        h.set_mode(*mode);
+        h.set_cksum();
+        tar.append_data(&mut h, path, *body).unwrap();
+    }
+    tar.into_inner().unwrap().finish().unwrap()
+}
+
+fn pinned(data: &Path, url: &str, body: &[u8]) -> Pinned {
+    Pinned {
+        name: "cli".into(),
+        version: "1.0.0".into(),
+        platform: "test".into(),
+        artifact: Artifact {
+            url: url.into(),
+            sha256: Some(Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect()),
+            sha512: None,
+            root: "cli".into(),
+            executable: "cli/bin/cli".into(),
+            package: None,
+        },
+        dir: data.join("runtimes/cli/1.0.0-test"),
+    }
+}
+
+fn left_in(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
+}
+
+#[tokio::test]
+async fn a_checked_archive_installs_once_and_again_when_changed() {
+    let data = tempfile::tempdir().unwrap();
+    let body = archive(&[("cli/bin/cli", CLI, 0o644), ("cli/docs/README.md", b"docs", 0o644)]);
+    let s = serve(body.clone()).await;
+    let p = pinned(data.path(), &s.url, &body);
+    // What a stopped install left behind.
+    std::fs::create_dir_all(data.path().join("runtimes/cli/.staging-0123")).unwrap();
+
+    let client = reqwest::Client::new();
+    let exe = runtimes::ensure(&client, &p, Limits::default()).await.unwrap();
+    assert_eq!(exe, data.path().join("runtimes/cli/1.0.0-test/cli/bin/cli"));
+    assert_eq!(std::fs::read(&exe).unwrap(), CLI);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&exe).unwrap().permissions().mode() & 0o777, 0o755);
+    }
+    assert_eq!(left_in(&data.path().join("runtimes/cli")), ["1.0.0-test"], "staging is cleared");
+
+    runtimes::ensure(&client, &p, Limits::default()).await.unwrap();
+    assert_eq!(s.hits.load(Ordering::SeqCst), 1, "a whole install is not downloaded again");
+
+    std::fs::write(&exe, b"changed").unwrap();
+    runtimes::ensure(&client, &p, Limits::default()).await.unwrap();
+    assert_eq!(s.hits.load(Ordering::SeqCst), 2, "a changed install is installed again");
+    assert_eq!(std::fs::read(&exe).unwrap(), CLI);
+}
+
+async fn refused(body: Vec<u8>, change: impl FnOnce(&mut Pinned), limits: Limits) -> String {
+    let data = tempfile::tempdir().unwrap();
+    let s = serve(body.clone()).await;
+    let mut p = pinned(data.path(), &s.url, &body);
+    change(&mut p);
+    let err = runtimes::ensure(&reqwest::Client::new(), &p, limits).await.unwrap_err();
+    assert!(!p.dir.exists(), "nothing is installed");
+    assert!(left_in(&data.path().join("runtimes/cli")).is_empty(), "nothing is left");
+    format!("{err:#}")
+}
+
+#[tokio::test]
+async fn an_archive_that_is_not_the_pinned_one_is_refused() {
+    let body = archive(&[("cli/bin/cli", CLI, 0o755)]);
+    let why = refused(body.clone(), |p| p.artifact.sha256 = Some("0".repeat(64)), Limits::default()).await;
+    assert!(why.contains("does not match the digest"), "{why}");
+
+    // npm's digest form.
+    let sha512 = base64::engine::general_purpose::STANDARD.encode(Sha512::digest(&body));
+    let data = tempfile::tempdir().unwrap();
+    let s = serve(body.clone()).await;
+    let mut p = pinned(data.path(), &s.url, &body);
+    (p.artifact.sha256, p.artifact.sha512) = (None, Some(sha512));
+    runtimes::ensure(&reqwest::Client::new(), &p, Limits::default()).await.unwrap();
+
+    let why = refused(body.clone(), |_| {}, Limits { download: 10, unpacked: 1 << 20 }).await;
+    assert!(why.contains("larger than expected"), "{why}");
+    let why = refused(body, |_| {}, Limits { download: 1 << 20, unpacked: 4 }).await;
+    assert!(why.contains("unpacks larger"), "{why}");
+}
+
+#[tokio::test]
+async fn an_archive_reaching_outside_its_folder_or_holding_links_is_refused() {
+    let why = refused(archive(&[("cli/bin/cli", CLI, 0o755), ("other/x", b"x", 0o644)]), |_| {}, Limits::default()).await;
+    assert!(why.contains("outside cli"), "{why}");
+
+    // `tar::Builder` will not write `..`, so the name goes into the header by hand.
+    let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
+    let mut h = tar::Header::new_old();
+    h.as_old_mut().name[..12].copy_from_slice(b"cli/../../ev");
+    h.set_size(1);
+    h.set_mode(0o644);
+    h.set_cksum();
+    tar.append(&h, &b"x"[..]).unwrap();
+    let why = refused(tar.into_inner().unwrap().finish().unwrap(), |_| {}, Limits::default()).await;
+    assert!(why.contains("outside its folder"), "{why}");
+
+    let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
+    let mut h = tar::Header::new_gnu();
+    h.set_entry_type(tar::EntryType::Symlink);
+    h.set_size(0);
+    h.set_cksum();
+    tar.append_link(&mut h, "cli/bin/cli", "/etc/passwd").unwrap();
+    let why = refused(tar.into_inner().unwrap().finish().unwrap(), |_| {}, Limits::default()).await;
+    assert!(why.contains("not a plain file"), "{why}");
+}
+
+#[tokio::test]
+async fn an_archive_without_the_cli_or_with_another_package_is_refused() {
+    let why = refused(archive(&[("cli/README.md", b"x", 0o644)]), |_| {}, Limits::default()).await;
+    assert!(why.contains("has no cli/bin/cli"), "{why}");
+
+    let body = archive(&[("cli/bin/cli", CLI, 0o755), ("cli/package.json", br#"{"name":"other","version":"1.0.0"}"#, 0o644)]);
+    let why = refused(body, |p| p.artifact.package = Some(Package { name: "cli".into(), version: "1.0.0".into() }), Limits::default()).await;
+    assert!(why.contains("the package is not cli 1.0.0"), "{why}");
+}

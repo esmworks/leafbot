@@ -104,9 +104,10 @@ struct Args {
     /// Which agent answers. `script` writes the text back and spends no real turns.
     #[arg(long, value_enum, default_value_t = EngineArg::Claude)]
     engine: EngineArg,
-    /// The `claude` executable.
-    #[arg(long, default_value = "claude")]
-    claude_bin: PathBuf,
+    /// A `claude` executable installed here. Without it the server installs the version it was tested with into the
+    /// data folder.
+    #[arg(long, env = "OPENRUSTBOT_CLAUDE_BIN")]
+    claude_bin: Option<PathBuf>,
     #[arg(long)]
     model: Option<String>,
     /// The CLI's login folder; the person's own `~/.claude` when not given.
@@ -118,9 +119,10 @@ struct Args {
     /// Seconds an agent process may sit without a turn before it is closed.
     #[arg(long, default_value_t = 600)]
     idle_secs: u64,
-    /// The `pi` executable, for bots that use a model with an API key.
-    #[arg(long, env = "OPENRUSTBOT_PI_BIN", default_value = "pi")]
-    pi_bin: PathBuf,
+    /// A `pi` executable installed here, for bots that use a model with an API key. Without it the server installs
+    /// the version it was tested with into the data folder.
+    #[arg(long, env = "OPENRUSTBOT_PI_BIN")]
+    pi_bin: Option<PathBuf>,
     /// The key provider keys are sealed with (32 bytes, base64). Without it, `<data-dir>/secret-key`, made on first
     /// start.
     #[arg(long, env = "OPENRUSTBOT_SECRET_KEY", hide_env_values = true)]
@@ -247,10 +249,48 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn serve(args: Args) -> anyhow::Result<()> {
+    // The CLIs given are used as they are; the others are installed in the background, one after the other, so the
+    // server answers meanwhile and a turn that needs one says it is not there yet.
+    let mut install = vec![];
+    let mut cli = |name: &str, given: Option<PathBuf>, wanted: bool| -> PathBuf {
+        if let Some(bin) = given {
+            if wanted {
+                tokio::spawn(warn_if_blocked(name.to_owned(), bin.clone()));
+            }
+            return bin;
+        }
+        match runtimes::pinned(&args.data_dir, name) {
+            Ok(pinned) => {
+                let bin = pinned.executable();
+                if wanted {
+                    install.push(pinned);
+                }
+                bin
+            }
+            Err(e) => {
+                tracing::warn!("{e:#}; using {name} from the PATH");
+                PathBuf::from(name)
+            }
+        }
+    };
+    // The script engine is for trying the server out: it installs nothing.
+    let real = matches!(args.engine, EngineArg::Claude);
+    let claude_bin = cli("claude", args.claude_bin, real);
+    let pi_bin = cli("pi", args.pi_bin, real);
+    if !install.is_empty() {
+        tokio::spawn(async move {
+            let client = reqwest::Client::new();
+            for pinned in install {
+                if let Err(e) = runtimes::ensure(&client, &pinned, runtimes::Limits::default()).await {
+                    tracing::error!("{e:#}; the server tries again when it next starts");
+                }
+            }
+        });
+    }
     let engine = match args.engine {
         EngineArg::Script => server::EngineChoice::Script,
         EngineArg::Claude => server::EngineChoice::Claude(engine::claude::ClaudeConfig {
-            bin: args.claude_bin,
+            bin: claude_bin,
             model: args.model,
             config_dir: args.claude_config_dir,
             transcript: None,
@@ -268,7 +308,7 @@ async fn serve(args: Args) -> anyhow::Result<()> {
         extra_hosts: args.allow_hosts,
         idle_close: std::time::Duration::from_secs(args.idle_secs),
         access_key: None,
-        pi: engine::pi::PiConfig { bin: args.pi_bin, transcript: None },
+        pi: engine::pi::PiConfig { bin: pi_bin, transcript: None },
         secret_key: args.secret_key,
         public_url: args.public_url,
         access_poll: std::time::Duration::from_secs(60),
@@ -276,4 +316,16 @@ async fn serve(args: Args) -> anyhow::Result<()> {
     .await?;
     tracing::info!(file = %args.data_dir.join("access-key").display(), "access key");
     server::serve(app).await
+}
+
+/// Says so when a CLI installed here is a version known to break with this server.
+async fn warn_if_blocked(name: String, bin: PathBuf) {
+    let run = tokio::process::Command::new(&bin).arg("--version").kill_on_drop(true).output();
+    let Ok(Ok(out)) = tokio::time::timeout(std::time::Duration::from_secs(20), run).await else { return };
+    let text = String::from_utf8_lossy(&out.stdout);
+    if let Some(version) = runtimes::parse_version(&text)
+        && runtimes::blocked(&name, &version)
+    {
+        tracing::warn!(%version, bin = %bin.display(), "this {name} version is known to break with this server; use another");
+    }
 }

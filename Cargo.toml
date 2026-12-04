@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/protocol", "crates/engine", "crates/server", "crates/client", "crates/ticket", "apps/server", "apps/account"]
+members = ["crates/protocol", "crates/engine", "crates/server", "crates/client", "crates/ticket", "crates/runtimes", "apps/server", "apps/account"]
 # The desktop app builds on its own: it needs a newer toolchain and a crates.io patch block that the server
 # must not inherit.
 exclude = ["apps/desktop"]
@@ -16,6 +16,7 @@ protocol = { path = "crates/protocol" }
 engine = { path = "crates/engine" }
 server = { path = "crates/server" }
 ticket = { path = "crates/ticket" }
+runtimes = { path = "crates/runtimes" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 schemars = "1.2"

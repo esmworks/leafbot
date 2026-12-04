@@ -57,6 +57,8 @@ async fn a_sealed_backup_of_an_open_server_restores_into_an_empty_folder() {
     let data = root.path().join("data");
     let (app, chat) = seeded(&data).await;
     let key = std::fs::read_to_string(data.join("access-key")).unwrap();
+    std::fs::create_dir_all(data.join("runtimes/claude/2.1.336-darwin-arm64/package")).unwrap();
+    std::fs::write(data.join("runtimes/claude/2.1.336-darwin-arm64/package/claude"), b"cli").unwrap();
 
     let archive = root.path().join("backup.orb");
     let summary = backup::backup(&data, &archive, Seal::Password(PASSWORD.into())).await.unwrap();
@@ -71,6 +73,7 @@ async fn a_sealed_backup_of_an_open_server_restores_into_an_empty_folder() {
     assert!(manifest.files.iter().any(|f| f.path == "access-key" && f.mode == 0o600));
     assert!(manifest.files.iter().any(|f| f.path.ends_with("plan-link") && f.link.as_deref() == Some("notes/plan.md")));
     assert!(!manifest.files.iter().any(|f| f.path.ends_with("-wal") || f.path.ends_with("-shm")));
+    assert!(!manifest.files.iter().any(|f| f.path.starts_with("runtimes/")), "installed CLIs are downloaded again, for the machine");
 
     // The same password in another Unicode form opens it too (NFD "ş").
     let nfd = "kestane s\u{327}ekeri 2026";

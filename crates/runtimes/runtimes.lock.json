@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "runtimes": {
+    "claude": {
+      "version": "2.1.336",
+      "blocked": [],
+      "artifacts": {
+        "darwin-arm64": {
+          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-arm64/-/claude-agent-sdk-darwin-arm64-0.3.336.tgz",
+          "sha512": "Bfdv7nGCYBP2lLwvjqOCl2e74cW+6zbeA+OdRvQBt0ToLHc6NPEoRpx40jRWYguarqWfouPdPvH9SBcv0eYo6w==",
+          "root": "package",
+          "executable": "package/claude",
+          "package": {
+            "name": "@anthropic-ai/claude-agent-sdk-darwin-arm64",
+            "version": "0.3.336"
+          }
+        },
+        "darwin-x64": {
+          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-x64/-/claude-agent-sdk-darwin-x64-0.3.336.tgz",
+          "sha512": "oZ7EKx0hflSxLgr8TgJbI3j1bRn5NfAlfflSp7pxewj+QM9DKYmf6WIQnlfGu/JeVqwnYLfw89ICBaFbIrj+Fg==",
+          "root": "package",
+          "executable": "package/claude",
+          "package": {
+            "name": "@anthropic-ai/claude-agent-sdk-darwin-x64",
+            "version": "0.3.336"
+          }
+        },
+        "linux-x64": {
+          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64/-/claude-agent-sdk-linux-x64-0.3.336.tgz",
+          "sha512": "ZkAXqw7kHM5vglaBZfX+I+qyPencCHyivpu5ouiWNtwrQqF0Iw7Uqqre7jPonVJF3B+2bbFCjT5SlN6HTW4dTQ==",
+          "root": "package",
+          "executable": "package/claude",
+          "package": {
+            "name": "@anthropic-ai/claude-agent-sdk-linux-x64",
+            "version": "0.3.336"
+          }
+        },
+        "linux-arm64": {
+          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64/-/claude-agent-sdk-linux-arm64-0.3.336.tgz",
+          "sha512": "T39G6glJJxY555KBXNaqJ2Y6Cq1aJTJe2dEjQhqX8EXHf+tt2aN7Fj8Vh8fuJOBC84Z5ZO2wDn8HdE41DOFCSg==",
+          "root": "package",
+          "executable": "package/claude",
+          "package": {
+            "name": "@anthropic-ai/claude-agent-sdk-linux-arm64",
+            "version": "0.3.336"
+          }
+        }
+      }
+    },
+    "pi": {
+      "version": "1.8.0",
+      "blocked": [],
+      "artifacts": {
+        "darwin-arm64": {
+          "url": "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-darwin-arm64.tar.gz",
+          "sha256": "d5e34f47eea56ec0aad6ef1a3bebb7256dc33392cae5b642f51a35a8443604c4",
+          "root": "pi",
+          "executable": "pi/pi"
+        },
+        "darwin-x64": {
+          "url": "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-darwin-x64.tar.gz",
+          "sha256": "54f3bfabcac202c0787aa80e5948798e4d35afeed8e492dab8e11e1cad21eccb",
+          "root": "pi",
+          "executable": "pi/pi"
+        },
+        "linux-x64": {
+          "url": "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-linux-x64.tar.gz",
+          "sha256": "acb943e33e71fe6f4db786f869724d3f43fa20dccac5d6b6b7e0d7461831a2f0",
+          "root": "pi",
+          "executable": "pi/pi"
+        },
+        "linux-arm64": {
+          "url": "https://github.com/earendil-works/pi/releases/download/v1.8.0/pi-linux-arm64.tar.gz",
+          "sha256": "028f26cc2d025091b994193660d5dc08ad50a71b4ec14928661ae3c9ab6e2f9e",
+          "root": "pi",
+          "executable": "pi/pi"
+        }
+      }
+    }
+  }
+}

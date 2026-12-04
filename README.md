@@ -8,11 +8,22 @@ docker compose -f docker/compose.yaml exec openrustbot cat /data/access-key
 ```
 
 The data folder is the `openrustbot-data` volume. Set `OPENRUSTBOT_ALLOW_HOSTS` to the names clients use to reach the
-host (for example its address on the local network). The agent CLIs are not in the image.
+host (for example its address on the local network). The agent CLIs are not in the image: the server downloads them
+on its first start (see below), so that start needs the internet.
+
+## The agent CLIs
+
+The server reads what Claude Code and Pi print, so it runs the versions it was tested with, pinned with their
+digests in `crates/runtimes/runtimes.lock.json`. Unless it is given a CLI with `--claude-bin` and `--pi-bin` (or
+`OPENRUSTBOT_CLAUDE_BIN` and `OPENRUSTBOT_PI_BIN`), it downloads each into `<data>/runtimes/` in the background when it
+starts, checks the digest before unpacking anything, and keeps Claude Code from updating itself. A turn that comes
+before the download is done says so. Pinned builds exist for macOS and for Linux with the GNU C library, on arm64 and
+x64; elsewhere, give the CLIs. Backups leave `runtimes/` out; it is downloaded again on the next start. A CLI given by
+path whose version is known to break with this server is warned about in the log.
 
 ## Bots on models with an API key (Pi)
 
-A bot on the `pi` engine runs the `pi` CLI (`--pi-bin` or `OPENRUSTBOT_PI_BIN`; `pi` on the `PATH` otherwise). Its
+A bot on the `pi` engine runs the `pi` CLI (the pinned one, or `--pi-bin`). Its
 model names the provider: `openrouter/moonshotai/kimi-k2`, `anthropic/claude-haiku-4-5`, or `custom/llama3.2` for an
 OpenAI-compatible endpoint of your own (Ollama, a gateway). Give the key once per provider:
 
