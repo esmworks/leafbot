@@ -1,0 +1,1232 @@
+//! The window in three columns, so a bot is found by its face and its last words, talked to in the middle and
+//! looked after on the right without leaving the chat: on the left the bots by group, each with its face, its last
+//! words and when; in the middle the chat under a header that names the bot and holds its other chats; on the right
+//! the bot's panel (what it is for, its coming routines, its notes and who it is shared with).
+//!
+//! The list is 340 points wide and the panel 360, which leaves a chat of up to 860 a readable line on a laptop
+//! screen. The icons are Lucide's (ISC) and the "chat" face is open-bot-avatar's (MIT): see
+//! `THIRD_PARTY_NOTICES.md`. Faces are drawn flat: an outline in a 100 by 100 box with two pill eyes.
+
+use crate::{Host, panels};
+use protocol::{Author, Bot, Chat, ChatMessage};
+use rune::{Color, El, Icon, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
+use session_view::palette::Pal;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+pub const SIDEBAR_W: f32 = 340.0;
+pub const PANEL_W: f32 = 360.0;
+pub const CHAT_W: f32 = 860.0;
+
+fn style(size: f32, weight: f32) -> TextStyle {
+    TextStyle::new(size, weight)
+}
+
+fn hex(s: &str) -> Color {
+    rune::color::hex(s).unwrap_or(Color::WHITE)
+}
+
+/// Near-black greys and the green accent laid over the timeline's own colours, so the chat, the composer and the
+/// columns beside them read as one surface.
+pub fn register_theme() {
+    static DONE: OnceLock<()> = OnceLock::new();
+    DONE.get_or_init(|| {
+        let c = |l: f32| rune::oklch(l, 0.0, 0.0).hex();
+        let a = |l: f32, alpha: f32| rune::oklch(l, 0.0, 0.0).alpha(alpha).hex();
+        let map = |pairs: Vec<(&str, String)>| {
+            pairs
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), serde_json::Value::String(v)))
+                .collect()
+        };
+        let dark = map(vec![
+            ("background-bg-deep", c(0.11)),
+            ("background-bg-base", c(0.13)),
+            ("background-bg-layer-01", c(0.18)),
+            ("background-bg-layer-02", c(0.2)),
+            ("background-bg-layer-03", c(0.22)),
+            ("background-bg-layer-04", c(0.24)),
+            ("background-bg-contrast", c(0.24)),
+            ("border-border-base", a(1.0, 0.09)),
+            ("border-border-muted", a(1.0, 0.07)),
+            ("border-border-strong", a(1.0, 0.16)),
+            ("text-text-base", c(0.95)),
+            ("text-text-muted", c(0.65)),
+            ("text-text-faint", c(0.52)),
+            ("icon-icon-base", c(0.95)),
+            ("icon-icon-muted", c(0.65)),
+            ("icon-icon-faint", c(0.52)),
+            ("background-bg-accent", "#2b8152ff".into()),
+            ("text-text-accent", "#4fb07dff".into()),
+        ]);
+        let light = map(vec![
+            ("background-bg-deep", c(0.97)),
+            ("background-bg-base", c(0.985)),
+            ("background-bg-layer-01", c(1.0)),
+            ("background-bg-layer-02", c(0.97)),
+            ("background-bg-layer-03", c(0.955)),
+            ("background-bg-layer-04", c(0.94)),
+            ("border-border-base", c(0.91)),
+            ("text-text-base", c(0.18)),
+            ("text-text-muted", c(0.5)),
+            ("background-bg-accent", "#2b8152ff".into()),
+            ("text-text-accent", "#2b8152ff".into()),
+        ]);
+        session_view::themes::register("openrustbot", "openrustbot", [light, dark]);
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Icons and faces
+
+/// A Lucide icon: its outline drawn with Lucide's stroke.
+macro_rules! lucide {
+    ($name:ident, $id:literal, $body:literal) => {
+        pub static $name: Icon = Icon {
+            name: $id,
+            view: 24.0,
+            body: concat!(
+                r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">"#,
+                $body,
+                "</g>"
+            ),
+        };
+    };
+}
+
+lucide!(
+    SEARCH,
+    "lb-search",
+    r#"<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>"#
+);
+lucide!(
+    SETTINGS,
+    "lb-settings",
+    r#"<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>"#
+);
+lucide!(
+    PLUS,
+    "lb-plus",
+    r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#
+);
+lucide!(
+    PANEL_RIGHT,
+    "lb-panel-right",
+    r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>"#
+);
+lucide!(
+    PLAY,
+    "lb-play",
+    r#"<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>"#
+);
+lucide!(
+    CHEVRON_DOWN,
+    "lb-chevron-down",
+    r#"<path d="m6 9 6 6 6-6"/>"#
+);
+lucide!(
+    PENCIL,
+    "lb-pencil",
+    r#"<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>"#
+);
+lucide!(
+    CLOCK,
+    "lb-clock",
+    r#"<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>"#
+);
+lucide!(
+    SQUARE_PEN,
+    "lb-square-pen",
+    r#"<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>"#
+);
+
+/// An object face: its outline in a 0 0 100 100 box, and its eyes' middle, spacing and size.
+struct Face {
+    id: &'static str,
+    path: &'static str,
+    eyes: (f32, f32, f32, f32),
+}
+
+const FACES: &[Face] = &[
+    Face {
+        id: "circle",
+        path: "M50 14A38 38 0 0 1 88 52A38 38 0 0 1 50 90A38 38 0 0 1 12 52A38 38 0 0 1 50 14Z",
+        eyes: (50.0, 48.0, 18.0, 1.2),
+    },
+    Face {
+        id: "square",
+        path: "M30 16H70A14 14 0 0 1 84 30V70A14 14 0 0 1 70 84H30A14 14 0 0 1 16 70V30A14 14 0 0 1 30 16Z",
+        eyes: (50.0, 46.0, 18.0, 1.2),
+    },
+    Face {
+        id: "triangle",
+        path: "M43 21Q50 10 57 21L87 73Q93 85 79 85H21Q7 85 13 73Z",
+        eyes: (50.0, 62.0, 14.0, 1.0),
+    },
+    Face {
+        id: "pill",
+        path: "M32 28H68A22 22 0 0 1 90 50A22 22 0 0 1 68 72H32A22 22 0 0 1 10 50A22 22 0 0 1 32 28Z",
+        eyes: (50.0, 48.0, 18.0, 1.1),
+    },
+    Face {
+        id: "diamond",
+        path: "M44 16Q50 10 56 16L84 44Q90 50 84 56L56 84Q50 90 44 84L16 56Q10 50 16 44Z",
+        eyes: (50.0, 48.0, 16.0, 1.1),
+    },
+    Face {
+        id: "hexagon",
+        path: "M34 16H66Q72 16 75 21L88 45Q91 50 88 55L75 79Q72 84 66 84H34Q28 84 25 79L12 55Q9 50 12 45L25 21Q28 16 34 16Z",
+        eyes: (50.0, 48.0, 18.0, 1.15),
+    },
+    Face {
+        id: "heart",
+        path: "M50 30C56 18 70 14 80 20C92 28 92 46 82 58L54 85Q50 89 46 85L18 58C8 46 8 28 20 20C30 14 44 18 50 30Z",
+        eyes: (50.0, 47.0, 18.0, 1.1),
+    },
+    Face {
+        id: "cloud",
+        path: "M30 76C18 76 10 68 10 58C10 48 18 41 27 41C28 29 38 21 50 21C61 21 70 28 72 38C82 38 90 46 90 57C90 68 82 76 71 76Z",
+        eyes: (50.0, 54.0, 18.0, 1.1),
+    },
+    Face {
+        id: "leaf",
+        path: "M50 8C70 21 84 40 80 58C77 72 65 80 50 84C35 80 23 72 20 58C16 40 30 21 50 8ZM46.5 80H53.5V92H46.5Z",
+        eyes: (50.0, 52.0, 16.0, 1.1),
+    },
+    Face {
+        id: "drop",
+        path: "M50 10C62 28 80 44 80 62C80 79 67 90 50 90C33 90 20 79 20 62C20 44 38 28 50 10Z",
+        eyes: (50.0, 62.0, 16.0, 1.1),
+    },
+    Face {
+        id: "star",
+        path: "M47.5 16.4Q50 11 52.5 16.4L62.3 38L85.9 40.7Q91.8 41.4 87.5 45.4L70 61.5L74.7 84.8Q75.9 90.6 70.7 87.7L50 76L29.3 87.7Q24.1 90.6 25.3 84.8L30 61.5L12.5 45.4Q8.2 41.4 14.1 40.7L37.7 38Z",
+        eyes: (50.0, 55.0, 12.0, 0.9),
+    },
+    Face {
+        id: "chat",
+        path: "M28 14H72C82 14 90 22 90 32V54C90 64 82 72 72 72H42L25 86C23.5 87.3 21.5 86 22.3 84L27 71.5C17 70 10 63 10 54V32C10 22 18 14 28 14Z",
+        eyes: (50.0, 42.0, 18.0, 1.25),
+    },
+];
+
+/// A face's drawing, made once and kept for the run of the app.
+fn face_icon(id: &str) -> &'static Icon {
+    static MADE: OnceLock<Mutex<HashMap<&'static str, &'static Icon>>> = OnceLock::new();
+    let face = FACES.iter().find(|f| f.id == id).unwrap_or(&FACES[0]);
+    let mut made = MADE
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    made.entry(face.id).or_insert_with(|| {
+        let (x, y, spacing, scale) = face.eyes;
+        let (w, h) = (4.0 * scale, 11.0 * scale);
+        let eye = |cx: f32| {
+            format!(
+                r##"<rect x="{}" y="{}" width="{w}" height="{h}" rx="{}" fill="#151515"/>"##,
+                cx - w / 2.0,
+                y - h / 2.0,
+                w / 2.0
+            )
+        };
+        let body = format!(
+            r#"<path d="{}" fill="currentColor"/>{}{}"#,
+            face.path,
+            eye(x - spacing / 2.0),
+            eye(x + spacing / 2.0)
+        );
+        let name: &'static str = Box::leak(format!("lb-face-{}", face.id).into_boxed_str());
+        Box::leak(Box::new(Icon {
+            name,
+            view: 100.0,
+            body: Box::leak(body.into_boxed_str()),
+        }))
+    })
+}
+
+/// Colours for a bot that has none of its own, picked by its id so it keeps the same one everywhere.
+const COLORS: [&str; 10] = [
+    "#2b8152", "#f97316", "#0ea5c6", "#4f5bd5", "#1f8a70", "#7c4dff", "#e91e7a", "#d4a017",
+    "#e5484d", "#3b82f6",
+];
+
+pub fn bot_color(bot: &Bot) -> Color {
+    let sum = bot
+        .id
+        .bytes()
+        .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
+    hex(COLORS[sum as usize % COLORS.len()])
+}
+
+/// A bot's face: an object of its own (`object:<id>`), else a short emoji on its colour, else a circle.
+pub fn avatar(bot: &Bot, size: f32) -> El {
+    let color = bot_color(bot);
+    match bot
+        .avatar
+        .as_deref()
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+    {
+        Some(a) if a.starts_with("object:") => {
+            icon(face_icon(&a["object:".len()..]), size).color(color)
+        }
+        Some(a) if a.chars().count() <= 4 => el()
+            .w(size)
+            .h(size)
+            .radius(size / 2.0)
+            .fill(color.alpha(0.22))
+            .center()
+            .child(text(a.to_owned()).font(style(size * 0.5, 400.0))),
+        _ => icon(face_icon("circle"), size).color(color),
+    }
+}
+
+fn icon_button(p: &Pal, key: &str, what: &'static Icon, label: &str, on: bool) -> El {
+    el().key(key.to_owned())
+        .role("button")
+        .label(label.to_owned())
+        .w(36.0)
+        .h(36.0)
+        .radius(18.0)
+        .center()
+        .fill(if on { p.layer2 } else { Color::TRANSPARENT })
+        .hover(p.layer2)
+        .child(icon(what, 20.0).color(p.text))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Words
+
+/// `13:01` today, the weekday this week, else the day and month: short enough for the end of a list row.
+pub fn short_time(ms: i64, now: i64) -> String {
+    let (t, n) = (rune::LocalTime::at(ms), rune::LocalTime::at(now));
+    if (t.year, t.month, t.day) == (n.year, n.month, n.day) {
+        return format!("{:02}:{:02}", t.hour, t.minute);
+    }
+    if now - ms < 6 * 86_400_000 && now >= ms {
+        let days = (ms / 1000 + t.offset as i64).div_euclid(86_400);
+        return ["Per", "Cum", "Cmt", "Paz", "Pzt", "Sal", "Çar"][days.rem_euclid(7) as usize]
+            .to_owned();
+    }
+    format!("{:02}.{:02}", t.day, t.month)
+}
+
+/// A message's words on one line.
+fn one_line(m: &ChatMessage) -> String {
+    let words = crate::plain(&m.parts);
+    let words = if words.trim().is_empty()
+        && m.parts
+            .iter()
+            .any(|p| matches!(p, protocol::Part::Card { .. }))
+    {
+        "Bir soru sordu".to_owned()
+    } else {
+        words
+    };
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+impl Host {
+    /// The bot's chats, the one with the latest word first.
+    pub(crate) fn chats_of(&self, bot: &str) -> Vec<&Chat> {
+        let mut chats: Vec<&Chat> = self.store.chats().iter().filter(|c| c.bot == bot).collect();
+        let at = |c: &Chat| {
+            self.store
+                .messages(&c.id)
+                .last()
+                .map_or(0, |m| m.created_at)
+        };
+        chats.sort_by_key(|c| std::cmp::Reverse(at(c)));
+        chats
+    }
+
+    /// The bot's latest message in any of its chats.
+    fn bot_last(&self, bot: &str) -> Option<&ChatMessage> {
+        self.store
+            .chats()
+            .iter()
+            .filter(|c| c.bot == bot)
+            .filter_map(|c| self.store.messages(&c.id).last())
+            .max_by_key(|m| m.created_at)
+    }
+
+    /// Whether a bot wrote in `chat` after it was last looked at (or after the app started).
+    pub(crate) fn unread(&self, chat: &str) -> bool {
+        if self.chat.as_deref() == Some(chat) && self.screen == panels::Screen::Chat {
+            return false;
+        }
+        let since = self
+            .seen
+            .get(chat)
+            .copied()
+            .unwrap_or(self.started_ms)
+            .max(self.started_ms);
+        self.store
+            .messages(chat)
+            .last()
+            .is_some_and(|m| matches!(m.author, Author::Bot { .. }) && m.created_at > since)
+    }
+
+    /// The bot whose chat is open.
+    pub(crate) fn open_bot_id(&self) -> Option<&str> {
+        let chat = self.chat.as_deref()?;
+        self.store
+            .chats()
+            .iter()
+            .find(|c| c.id == chat)
+            .map(|c| c.bot.as_str())
+    }
+
+    /// Opens the bot's latest chat that is not a routine's (its main one), or any it has, or a new one.
+    pub(crate) fn open_bot_chat(&mut self, bot: &str) {
+        let chats = self.chats_of(bot);
+        let pick = chats
+            .iter()
+            .find(|c| c.routine.is_none() && c.from_bot.is_none())
+            .or(chats.first())
+            .map(|c| c.id.clone());
+        self.chats_menu = false;
+        match pick {
+            Some(id) => self.select(&id),
+            None => self.open_chat(bot.to_owned()),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The left column
+
+pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
+    let top = row()
+        .key("sidebar-top")
+        .h(52.0)
+        .w_full()
+        .pl(leading.max(12.0) + 4.0)
+        .pr(10.0)
+        .gap(2.0)
+        .center_y()
+        .window_drag()
+        .child(spacer())
+        .child(
+            icon_button(p, "find", &SEARCH, "Sohbet bul (⌘K)", s.finder_open)
+                .on_press(|s: &mut Host| s.toggle_finder()),
+        )
+        .child(
+            icon_button(
+                p,
+                "settings",
+                &SETTINGS,
+                "Ayarlar",
+                s.screen == panels::Screen::Settings,
+            )
+            .on_press(|s: &mut Host| s.open_settings()),
+        );
+    let me = s.me.as_ref().map(|m| m.id.as_str());
+    let mine = |b: &&Bot| b.owner.as_deref().is_none_or(|o| Some(o) == me);
+    let live = |b: &&Bot| b.archived != Some(true);
+    let groups = s.store.groups();
+    let grouped = |b: &Bot| {
+        b.group
+            .clone()
+            .filter(|g| groups.iter().any(|x| x.id == *g))
+    };
+    let mut list = col().key("sidebar-list").w_full().px(8.0).pb(12.0);
+    let mut sections: Vec<(String, String, Vec<&Bot>)> = Vec::new();
+    for g in groups {
+        let bots: Vec<&Bot> = s
+            .store
+            .bots()
+            .iter()
+            .filter(live)
+            .filter(mine)
+            .filter(|b| grouped(b).as_deref() == Some(g.id.as_str()))
+            .collect();
+        sections.push((g.id.clone(), g.name.clone(), bots));
+    }
+    let loose: Vec<&Bot> = s
+        .store
+        .bots()
+        .iter()
+        .filter(live)
+        .filter(mine)
+        .filter(|b| grouped(b).is_none())
+        .collect();
+    let shared: Vec<&Bot> = s
+        .store
+        .bots()
+        .iter()
+        .filter(live)
+        .filter(|b| !mine(b))
+        .collect();
+    let alone = sections.iter().all(|(_, _, b)| b.is_empty()) && shared.is_empty();
+    sections.push((
+        "private".into(),
+        if alone { String::new() } else { "Özel".into() },
+        loose,
+    ));
+    sections.push(("shared".into(), "Benimle paylaşılanlar".into(), shared));
+    for (key, name, bots) in sections {
+        if bots.is_empty() {
+            continue;
+        }
+        if !name.is_empty() {
+            list = list.child(
+                el().key(format!("section-{key}"))
+                    .px(12.0)
+                    .pt(14.0)
+                    .pb(4.0)
+                    .child(
+                        text(name)
+                            .font(style(13.0, 600.0))
+                            .color(p.muted)
+                            .truncate(),
+                    ),
+            );
+        }
+        for bot in bots {
+            list = list.child(bot_row(s, p, bot));
+        }
+    }
+    if s.store.bots().is_empty() {
+        list = list.child(
+            el().key("no-bots")
+                .mx(4.0)
+                .mt(24.0)
+                .padding(24.0)
+                .radius(16.0)
+                .border(1.0, p.border)
+                .center()
+                .child(text("Henüz bot yok.").color(p.muted)),
+        );
+    }
+    col()
+        .key("sidebar")
+        .w(SIDEBAR_W)
+        .h_full()
+        .fill(p.bg_deep)
+        .border_sides([0.0, 1.0, 0.0, 0.0], p.border_muted)
+        .child(top)
+        .child(
+            el().key("sidebar-scroll")
+                .w_full()
+                .grow(1.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(list),
+        )
+        .child(person(s, p))
+}
+
+fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
+    let selected = s.screen != panels::Screen::Settings && s.open_bot_id() == Some(bot.id.as_str());
+    let chats = s.chats_of(&bot.id);
+    let unread = chats.iter().any(|c| s.unread(&c.id));
+    let working = chats
+        .iter()
+        .any(|c| s.store.live(&c.id).is_some() || c.running_turn.is_some());
+    let waiting = chats.iter().find_map(|c| s.store.waiting_card(&c.id));
+    let last = s.bot_last(&bot.id);
+    let mut face = el().key("face").w(38.0).h(38.0).child(avatar(bot, 38.0));
+    if working {
+        face = face.child(
+            el().key("working")
+                .pin(None, None, Some(-2.0), Some(-2.0))
+                .w(12.0)
+                .h(12.0)
+                .radius(6.0)
+                .fill(hex("#10b981"))
+                .border(2.0, p.bg_deep),
+        );
+    }
+    let time = last.map(|m| {
+        text(short_time(m.created_at, s.now_ms))
+            .font(style(13.0, if unread { 600.0 } else { 400.0 }))
+            .color(if unread { p.text } else { p.muted })
+    });
+    let name = row()
+        .key("name-line")
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(
+            text(bot.name.clone())
+                .font(style(15.0, 600.0))
+                .color(p.text)
+                .truncate()
+                .shrink()
+                .min_w(0.0),
+        )
+        .child(spacer())
+        .children(time);
+    let second = match waiting {
+        Some(card) => row()
+            .key("preview")
+            .w_full()
+            .gap(4.0)
+            .child(
+                text("Yanıt bekliyor")
+                    .font(style(14.0, 500.0))
+                    .color(hex("#fbbf24")),
+            )
+            .child(
+                text(card_line(card))
+                    .font(style(14.0, 400.0))
+                    .color(p.muted)
+                    .truncate()
+                    .shrink()
+                    .min_w(0.0),
+            ),
+        None => {
+            let words = last
+                .map(one_line)
+                .filter(|w| !w.is_empty())
+                .or_else(|| {
+                    bot.instructions
+                        .clone()
+                        .map(|i| i.split_whitespace().collect::<Vec<_>>().join(" "))
+                })
+                .unwrap_or_else(|| "Henüz mesaj yok".into());
+            let mut line = row().key("preview").w_full().gap(8.0).center_y().child(
+                text(words)
+                    .font(style(14.0, if unread { 500.0 } else { 400.0 }))
+                    .color(if unread { p.text } else { p.muted })
+                    .truncate()
+                    .shrink()
+                    .min_w(0.0)
+                    .grow(1.0),
+            );
+            if unread {
+                line = line.child(
+                    el().key("unread")
+                        .w(10.0)
+                        .h(10.0)
+                        .radius(5.0)
+                        .fill(hex("#0ea5e9")),
+                );
+            }
+            line
+        }
+    };
+    let id = bot.id.clone();
+    row()
+        .key(format!("bot-{}", bot.id))
+        .role("button")
+        .label(bot.name.clone())
+        .w_full()
+        .px(12.0)
+        .py(6.0)
+        .gap(12.0)
+        .radius(16.0)
+        .center_y()
+        .fill(if selected {
+            p.layer3
+        } else {
+            Color::TRANSPARENT
+        })
+        .hover(if selected { p.layer3 } else { p.layer2 })
+        .child(face)
+        .child(
+            col()
+                .key("words")
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(name)
+                .child(second),
+        )
+        .on_press(move |s: &mut Host| s.open_bot_chat(&id))
+}
+
+fn card_line(card: &protocol::Card) -> String {
+    match &card.spec {
+        protocol::CardSpec::Question { questions } => questions
+            .first()
+            .map(|q| q.question.clone())
+            .unwrap_or_default(),
+        protocol::CardSpec::Form { title, .. } => title.clone(),
+        _ => String::new(),
+    }
+}
+
+/// Who is signed in, at the foot of the list.
+fn person(s: &Host, p: &Pal) -> El {
+    let Some(me) = &s.me else {
+        return el().key("person");
+    };
+    let initials: String = me
+        .name
+        .split_whitespace()
+        .filter_map(|w| w.chars().next())
+        .take(2)
+        .collect::<String>()
+        .to_uppercase();
+    let role = s
+        .people
+        .iter()
+        .find(|x| x.id == me.id)
+        .map(|x| match x.role {
+            protocol::account::Role::Owner => "Sahibi",
+            protocol::account::Role::Admin => "Yönetici",
+            _ => "Üye",
+        });
+    row()
+        .key("person")
+        .w_full()
+        .px(16.0)
+        .py(12.0)
+        .gap(10.0)
+        .center_y()
+        .border_sides([1.0, 0.0, 0.0, 0.0], p.border_muted)
+        .child(
+            el().key("initials")
+                .w(36.0)
+                .h(36.0)
+                .radius(18.0)
+                .fill(p.layer3)
+                .center()
+                .child(text(initials).font(style(14.0, 600.0)).color(p.text)),
+        )
+        .child(
+            col()
+                .key("who")
+                .grow(1.0)
+                .min_w(0.0)
+                .child(
+                    text(me.name.clone())
+                        .font(style(15.0, 600.0))
+                        .color(p.text)
+                        .truncate(),
+                )
+                .children(role.map(|r| text(r).font(style(13.0, 400.0)).color(p.muted))),
+        )
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The chat's header and its menu of the bot's chats
+
+pub fn header(s: &Host, p: &Pal) -> El {
+    let bot = s
+        .open_bot_id()
+        .and_then(|id| s.store.bots().iter().find(|b| b.id == id));
+    let chat = s
+        .chat
+        .as_deref()
+        .and_then(|c| s.store.chats().iter().find(|x| x.id == c));
+    let mut bar = row()
+        .key("chat-header")
+        .w_full()
+        .h(56.0)
+        .px(16.0)
+        .gap(8.0)
+        .center_y()
+        .window_drag();
+    if let Some(bot) = bot {
+        let chip = row()
+            .key("bot-chip")
+            .role("button")
+            .label(format!("{} sohbetleri", bot.name))
+            .h(40.0)
+            .pl(6.0)
+            .pr(10.0)
+            .gap(8.0)
+            .radius(20.0)
+            .center_y()
+            .fill(if s.chats_menu { p.layer3 } else { p.layer1 })
+            .border(1.0, p.border)
+            .hover(p.layer2)
+            .child(avatar(bot, 28.0))
+            .child(
+                text(bot.name.clone())
+                    .font(style(15.0, 600.0))
+                    .color(p.text),
+            )
+            .child(icon(&CHEVRON_DOWN, 16.0).color(p.muted))
+            .on_press(|s: &mut Host| s.chats_menu = !s.chats_menu);
+        bar = bar.child(chip);
+        if let Some(c) = chat.filter(|c| c.title != bot.name) {
+            bar = bar.child(
+                text(c.title.clone())
+                    .font(style(14.0, 400.0))
+                    .color(p.muted)
+                    .truncate()
+                    .shrink()
+                    .min_w(0.0),
+            );
+        }
+    }
+    bar = bar.child(spacer());
+    if !s.connected {
+        bar = bar.child(text("Bağlanıyor…").font(style(13.0, 400.0)).color(p.muted));
+    }
+    if let Some(bot) = bot {
+        let model = bot
+            .model
+            .clone()
+            .filter(|m| !m.is_empty())
+            .unwrap_or_else(|| "Varsayılan model".into());
+        bar = bar.child(
+            el().key("model")
+                .h(36.0)
+                .px(12.0)
+                .radius(18.0)
+                .center()
+                .child(text(model).font(style(14.0, 500.0)).color(p.muted)),
+        );
+    }
+    bar.child(
+        icon_button(p, "panel-toggle", &PANEL_RIGHT, "Bot paneli", s.panel_open)
+            .on_press(|s: &mut Host| s.panel_open = !s.panel_open),
+    )
+}
+
+/// The bot's chats under the header: its own, its routines' and those other bots opened, and a new one.
+pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
+    if !s.chats_menu {
+        return None;
+    }
+    let bot = s.open_bot_id()?.to_owned();
+    let chats = s.chats_of(&bot);
+    let mut list = col().key("chats-list").w_full().padding(6.0).gap(2.0);
+    let new_bot = bot.clone();
+    list = list.child(
+        row()
+            .key("chats-new")
+            .role("button")
+            .label("Yeni sohbet")
+            .h(36.0)
+            .px(10.0)
+            .gap(10.0)
+            .radius(10.0)
+            .center_y()
+            .hover(p.layer3)
+            .child(icon(&SQUARE_PEN, 16.0).color(p.text))
+            .child(text("Yeni sohbet").font(style(14.0, 500.0)).color(p.text))
+            .on_press(move |s: &mut Host| {
+                s.chats_menu = false;
+                s.open_chat(new_bot.clone());
+            }),
+    );
+    // A chat is the bot's own, a routine's, or one another bot opened.
+    let kind = |c: &Chat| {
+        if c.routine.is_some() {
+            1
+        } else if c.from_bot.is_some() {
+            2
+        } else {
+            0
+        }
+    };
+    for (n, label) in ["Sohbetler", "Rutin sohbetleri", "Botlarla"]
+        .into_iter()
+        .enumerate()
+    {
+        let these: Vec<&&Chat> = chats.iter().filter(|c| kind(c) == n).collect();
+        if these.is_empty() {
+            continue;
+        }
+        list = list.child(
+            el().key(format!("chats-{label}"))
+                .px(10.0)
+                .pt(8.0)
+                .pb(2.0)
+                .child(text(label).font(style(12.0, 600.0)).color(p.muted)),
+        );
+        for c in these {
+            let on = s.chat.as_deref() == Some(c.id.as_str());
+            let when = s
+                .store
+                .messages(&c.id)
+                .last()
+                .map(|m| short_time(m.created_at, s.now_ms))
+                .unwrap_or_default();
+            let mark = if s.store.waiting_card(&c.id).is_some() {
+                Some(text("?").font(style(13.0, 700.0)).color(hex("#fbbf24")))
+            } else {
+                None
+            };
+            let id = c.id.clone();
+            list = list.child(
+                row()
+                    .key(format!("chats-{}", c.id))
+                    .role("button")
+                    .label(c.title.clone())
+                    .h(34.0)
+                    .px(10.0)
+                    .gap(8.0)
+                    .radius(10.0)
+                    .center_y()
+                    .fill(if on { p.layer3 } else { Color::TRANSPARENT })
+                    .hover(p.layer3)
+                    .children(mark)
+                    .child(
+                        text(c.title.clone())
+                            .font(style(14.0, if on { 600.0 } else { 400.0 }))
+                            .color(p.text)
+                            .truncate()
+                            .shrink()
+                            .min_w(0.0)
+                            .grow(1.0),
+                    )
+                    .children(
+                        s.unread(&c.id)
+                            .then(|| el().w(8.0).h(8.0).radius(4.0).fill(hex("#0ea5e9"))),
+                    )
+                    .child(text(when).font(style(12.0, 400.0)).color(p.muted))
+                    .on_press(move |s: &mut Host| {
+                        s.chats_menu = false;
+                        s.select(&id);
+                    }),
+            );
+        }
+    }
+    let menu = col()
+        .key("chats-menu")
+        .w(320.0)
+        .radius(16.0)
+        .fill(p.layer1)
+        .border(1.0, p.border)
+        .child(
+            el().key("chats-scroll")
+                .w_full()
+                .max_h(460.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(list),
+        )
+        .on_press(|_: &mut Host| {});
+    let scrim = el()
+        .key("chats-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .on_press(|s: &mut Host| s.chats_menu = false);
+    Some(
+        scrim.child(
+            el().key("chats-place")
+                .pin(Some(SIDEBAR_W + 16.0), Some(52.0), None, None)
+                .child(menu),
+        ),
+    )
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The right column: the bot's panel
+
+pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
+    if !s.panel_open || s.screen != panels::Screen::Chat {
+        return None;
+    }
+    let bot = s
+        .store
+        .bots()
+        .iter()
+        .find(|b| Some(b.id.as_str()) == s.open_bot_id())?;
+    let about = bot
+        .instructions
+        .clone()
+        .filter(|i| !i.trim().is_empty())
+        .map(|i| {
+            let words: Vec<&str> = i.split_whitespace().collect();
+            let short = words.iter().take(40).copied().collect::<Vec<_>>().join(" ");
+            if words.len() > 40 {
+                format!("{short}…")
+            } else {
+                short
+            }
+        });
+    let edit_id = bot.id.clone();
+    let head = col()
+        .key("panel-head")
+        .w_full()
+        .items_center()
+        .gap(8.0)
+        .pt(28.0)
+        .px(20.0)
+        .child(avatar(bot, 96.0))
+        .child(
+            text(bot.name.clone())
+                .font(style(22.0, 600.0))
+                .color(p.text),
+        )
+        .children(about.map(|a| {
+            text(a)
+                .font(style(14.0, 400.0))
+                .color(p.muted)
+                .wrap()
+                .align(rune::Align::Center)
+        }))
+        .child(
+            row().key("panel-actions").pt(6.0).gap(8.0).child(
+                pill(p, "panel-edit", &PENCIL, "Düzenle")
+                    .on_press(move |s: &mut Host| s.open_bot(&edit_id)),
+            ),
+        );
+    let mut sections = col()
+        .key("panel-sections")
+        .w_full()
+        .px(16.0)
+        .pt(20.0)
+        .pb(24.0)
+        .gap(10.0);
+    // Coming routines, the soonest first.
+    let mut routines: Vec<&protocol::Routine> = s
+        .store
+        .routines()
+        .iter()
+        .filter(|r| r.bot == bot.id)
+        .collect();
+    routines.sort_by_key(|r| (!r.enabled, r.next_run_at.unwrap_or(i64::MAX)));
+    let add_id = bot.id.clone();
+    sections = sections.child(
+        row()
+            .key("routines-head")
+            .w_full()
+            .center_y()
+            .child(text("Yaklaşanlar").font(style(15.0, 600.0)).color(p.text))
+            .child(spacer())
+            .child(
+                row()
+                    .key("routine-add")
+                    .role("button")
+                    .label("Rutin ekle")
+                    .h(32.0)
+                    .px(10.0)
+                    .gap(6.0)
+                    .radius(16.0)
+                    .center_y()
+                    .hover(p.layer2)
+                    .child(icon(&PLUS, 16.0).color(p.text))
+                    .child(text("Rutin").font(style(14.0, 500.0)).color(p.text))
+                    .on_press(move |s: &mut Host| s.open_bot(&add_id)),
+            ),
+    );
+    if routines.is_empty() {
+        sections = sections.child(text("Rutini yok.").font(style(14.0, 400.0)).color(p.muted));
+    }
+    for r in routines {
+        let (run, toggle) = (r.id.clone(), r.id.clone());
+        sections = sections.child(
+            row()
+                .key(format!("routine-{}", r.id))
+                .w_full()
+                .px(14.0)
+                .py(12.0)
+                .gap(12.0)
+                .radius(16.0)
+                .center_y()
+                .fill(p.layer1)
+                .border(1.0, p.border)
+                .child(icon(&CLOCK, 18.0).color(p.muted))
+                .child(
+                    col()
+                        .key("routine-words")
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .child(
+                            text(r.name.clone())
+                                .font(style(15.0, 500.0))
+                                .color(p.text)
+                                .truncate(),
+                        )
+                        .child(
+                            text(panels::schedule_words(&r.schedule))
+                                .font(style(13.0, 400.0))
+                                .color(p.muted)
+                                .truncate(),
+                        ),
+                )
+                .child(
+                    el().key("routine-run")
+                        .role("button")
+                        .label("Şimdi çalıştır")
+                        .w(32.0)
+                        .h(32.0)
+                        .radius(16.0)
+                        .center()
+                        .hover(p.layer3)
+                        .child(icon(&PLAY, 16.0).color(p.text))
+                        .on_press(move |s: &mut Host| s.routine(run.clone(), "run")),
+                )
+                .child(
+                    switch(p, &format!("routine-on-{}", r.id), r.enabled)
+                        .on_press(move |s: &mut Host| s.routine(toggle.clone(), "toggle")),
+                ),
+        );
+    }
+    // Notes the bot keeps about its work here.
+    sections = sections
+        .child(el().key("notes-gap").h(8.0))
+        .child(text("Hafıza").font(style(15.0, 600.0)).color(p.text));
+    match s
+        .panel_notes
+        .as_ref()
+        .filter(|(b, _)| *b == bot.id)
+        .map(|(_, n)| n)
+    {
+        None => {
+            sections = sections.child(text("Okunuyor…").font(style(14.0, 400.0)).color(p.muted))
+        }
+        Some(n) if n.notes.is_empty() => {
+            sections = sections.child(
+                text("Bu botun notu yok.")
+                    .font(style(14.0, 400.0))
+                    .color(p.muted),
+            )
+        }
+        Some(n) => {
+            for note in n.notes.iter().take(4) {
+                sections = sections.child(
+                    el().key(format!("note-{}", note.id))
+                        .w_full()
+                        .px(14.0)
+                        .py(10.0)
+                        .radius(14.0)
+                        .fill(p.layer1)
+                        .border(1.0, p.border)
+                        .child(
+                            text(note.text.clone())
+                                .font(style(14.0, 400.0))
+                                .color(p.text)
+                                .wrap(),
+                        ),
+                );
+            }
+            if n.notes.len() > 4 {
+                let id = bot.id.clone();
+                sections = sections.child(
+                    el().key("notes-all")
+                        .role("button")
+                        .label("Tüm notlar")
+                        .child(
+                            text(format!("Tümü ({})", n.notes.len()))
+                                .font(style(14.0, 500.0))
+                                .color(p.accent_text()),
+                        )
+                        .on_press(move |s: &mut Host| s.open_bot(&id)),
+                );
+            }
+        }
+    }
+    // Who else may talk to it.
+    if !bot.shares.is_empty() {
+        sections = sections
+            .child(el().key("shares-gap").h(8.0))
+            .child(text("Paylaşım").font(style(15.0, 600.0)).color(p.text));
+        for share in &bot.shares {
+            let who = share.person.as_deref().map_or("Herkes".to_owned(), |id| {
+                s.people
+                    .iter()
+                    .find(|x| x.id == id)
+                    .map_or("Biri".into(), |x| x.name.clone())
+            });
+            let level = if share.level == protocol::ShareLevel::Edit {
+                "Konuşur ve değiştirir"
+            } else {
+                "Konuşur"
+            };
+            sections = sections.child(
+                row()
+                    .key(format!("share-{who}"))
+                    .w_full()
+                    .gap(8.0)
+                    .child(text(who).font(style(14.0, 500.0)).color(p.text).grow(1.0))
+                    .child(text(level).font(style(13.0, 400.0)).color(p.muted)),
+            );
+        }
+    }
+    Some(
+        col()
+            .key("bot-panel")
+            .w(PANEL_W)
+            .h_full()
+            .fill(p.bg_deep)
+            .border_sides([0.0, 0.0, 0.0, 1.0], p.border_muted)
+            .child(el().key("panel-drag").w_full().h(12.0).window_drag())
+            .child(
+                el().key("panel-scroll")
+                    .w_full()
+                    .grow(1.0)
+                    .scroll(ScrollSpec {
+                        stick_bottom: false,
+                    })
+                    .child(col().key("panel-body").w_full().child(head).child(sections)),
+            ),
+    )
+}
+
+fn pill(p: &Pal, key: &str, what: &'static Icon, label: &str) -> El {
+    row()
+        .key(key.to_owned())
+        .role("button")
+        .label(label.to_owned())
+        .h(36.0)
+        .px(14.0)
+        .gap(8.0)
+        .radius(18.0)
+        .center_y()
+        .fill(p.layer2)
+        .hover(p.layer3)
+        .child(icon(what, 16.0).color(p.text))
+        .child(
+            text(label.to_owned())
+                .font(style(14.0, 500.0))
+                .color(p.text),
+        )
+}
+
+/// An on/off switch: the knob's side says the state at a glance.
+fn switch(p: &Pal, key: &str, on: bool) -> El {
+    let knob = el()
+        .key("knob")
+        .w(20.0)
+        .h(20.0)
+        .radius(10.0)
+        .fill(Color::WHITE);
+    let track = row()
+        .key(key.to_owned())
+        .role("switch")
+        .label(if on { "Açık" } else { "Kapalı" })
+        .w(44.0)
+        .h(24.0)
+        .px(2.0)
+        .radius(12.0)
+        .center_y()
+        .fill(if on { hex("#2b8152") } else { p.contrast });
+    if on {
+        track.child(spacer()).child(knob)
+    } else {
+        track.child(knob).child(spacer())
+    }
+}
+
+trait Accent {
+    fn accent_text(&self) -> Color;
+}
+
+impl Accent for Pal {
+    fn accent_text(&self) -> Color {
+        hex("#4fb07d")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_time;
+
+    #[test]
+    fn a_row_shows_the_hour_today_the_weekday_this_week_and_the_date_before() {
+        // 2026-12-04 12:00 UTC is a Friday.
+        let now = 1_796_385_600_000;
+        let t = rune::LocalTime::at(now - 3_600_000);
+        assert_eq!(
+            short_time(now - 3_600_000, now),
+            format!("{:02}:{:02}", t.hour, t.minute)
+        );
+        assert_eq!(short_time(now - 2 * 86_400_000, now), "Çar");
+        let old = rune::LocalTime::at(now - 10 * 86_400_000);
+        assert_eq!(
+            short_time(now - 10 * 86_400_000, now),
+            format!("{:02}.{:02}", old.day, old.month)
+        );
+    }
+}

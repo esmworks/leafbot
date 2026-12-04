@@ -16,21 +16,28 @@
 //!
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
 //! is saved; `--chat <title>` shows that chat first, `--attach <file>` sends that file with the message, `--finder`
-//! presses ⌘K, `--open settings` or `--open bot:<name>` shows that screen.
+//! presses ⌘K, `--open settings` or `--open bot:<name>` shows that screen, `--open chats` the menu of the open bot's chats.
 
 mod panels;
+mod shell;
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use client::{Api, ChatStore, Endpoint, Update};
-use opencode_kit::model::{Assistant, Attachment, Message, Notice, NoticeKind, Part, ToolStatus, Transcript, set_user_created};
+use opencode_kit::model::{
+    Assistant, Attachment, Message, Notice, NoticeKind, Part, ToolStatus, Transcript,
+    set_user_created,
+};
 use protocol::{Author, ChatMessage, MessageStatus, ServerMsg};
 use rune::tok::type_;
-use rune::{App, AppSpec, Color, Cx, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, Tx, Waker, col, el, row, spacer, text, text_input};
+use rune::{
+    App, AppSpec, Color, Cx, El, Key, KeyEvent, Mods, TextEdit, Tx, Waker, col, el, row, text,
+    text_input,
+};
 use rune_knobs::Knobs;
 use serde_json::json;
 use session_view::composer::{ComposerHost, dock as composer_dock};
@@ -45,7 +52,10 @@ enum Incoming {
     /// A command failed; shown as a line in the chat.
     Failed(String),
     /// A send failed; its pending copy goes away.
-    SendFailed { nonce: String, error: String },
+    SendFailed {
+        nonce: String,
+        error: String,
+    },
     /// A chat this app opened; it is shown.
     Opened(protocol::Chat),
     /// What a panel asked for.
@@ -97,6 +107,18 @@ struct Host {
     /// `--send`: a message to send once connected (headless checks).
     send_once: Option<String>,
     sent_nonce: Option<String>,
+    /// The bot's panel on the right: shown or not.
+    panel_open: bool,
+    /// The menu of the open bot's chats under the header.
+    chats_menu: bool,
+    /// When each chat was last looked at, so a bot's newer words show as unread.
+    seen: std::collections::HashMap<String, i64>,
+    /// Words written before the app started are not new to whoever opens it.
+    started_ms: i64,
+    /// The open bot's notes, for its panel.
+    panel_notes: Option<(String, protocol::Notes)>,
+    /// The bot whose notes were last asked for.
+    notes_asked: Option<String>,
 }
 
 impl Host {
@@ -105,13 +127,19 @@ impl Host {
         let endpoint = match std::env::var("OPENRUSTBOT_URL") {
             Ok(base) => {
                 let key = std::env::var("OPENRUSTBOT_ACCESS_KEY").ok().or_else(|| {
-                    let dir = std::env::var("OPENRUSTBOT_DATA_DIR").unwrap_or_else(|_| "data".into());
-                    std::fs::read_to_string(std::path::Path::new(&dir).join("access-key")).ok().map(|k| k.trim().to_owned())
+                    let dir =
+                        std::env::var("OPENRUSTBOT_DATA_DIR").unwrap_or_else(|_| "data".into());
+                    std::fs::read_to_string(std::path::Path::new(&dir).join("access-key"))
+                        .ok()
+                        .map(|k| k.trim().to_owned())
                 });
                 if key.is_none() {
                     notes.push("Erişim anahtarı bulunamadı: OPENRUSTBOT_ACCESS_KEY ya da OPENRUSTBOT_DATA_DIR verin.".into());
                 }
-                Endpoint { base: base.trim_end_matches('/').to_owned(), key: key.unwrap_or_default() }
+                Endpoint {
+                    base: base.trim_end_matches('/').to_owned(),
+                    key: key.unwrap_or_default(),
+                }
             }
             Err(_) => local_server(&mut notes),
         };
@@ -131,7 +159,10 @@ impl Host {
             me: None,
             connected: false,
             notes,
-            talk: RefCell::new(Transcript { session: String::new(), messages: Vec::new() }),
+            talk: RefCell::new(Transcript {
+                session: String::new(),
+                messages: Vec::new(),
+            }),
             version: 0,
             edit: TextEdit::new(""),
             dock: Dock::default(),
@@ -149,12 +180,20 @@ impl Host {
             people: Vec::new(),
             send_once: arg("--send"),
             sent_nonce: None,
+            panel_open: true,
+            chats_menu: false,
+            seen: Default::default(),
+            started_ms: now_ms(),
+            panel_notes: None,
+            notes_asked: None,
         }
     }
 
     /// Runs `work` on the network thread; whatever it returns lands in the inbox.
     fn spawn(&self, work: impl std::future::Future<Output = Option<Incoming>> + Send + 'static) {
-        let (Some(rt), Some(waker)) = (&self.runtime, self.waker.clone()) else { return };
+        let (Some(rt), Some(waker)) = (&self.runtime, self.waker.clone()) else {
+            return;
+        };
         let inbox = self.inbox.clone();
         rt.spawn(async move {
             if let Some(item) = work.await {
@@ -166,7 +205,8 @@ impl Host {
 
     fn send(&mut self, typed: String) {
         let (Some(chat), Some(me)) = (self.chat.clone(), self.me.clone()) else {
-            self.notes.push("Sunucuya bağlanmadan mesaj gönderilemez.".into());
+            self.notes
+                .push("Sunucuya bağlanmadan mesaj gönderilemez.".into());
             self.rebuild();
             return;
         };
@@ -177,14 +217,21 @@ impl Host {
             }
             if let Some(values) = card_answer(card, &typed) {
                 let (api, id) = (self.api.clone(), card.id.clone());
-                self.spawn(async move { api.answer_card(&id, values).await.err().map(|e| Incoming::Failed(format!("{e:#}"))) });
+                self.spawn(async move {
+                    api.answer_card(&id, values)
+                        .await
+                        .err()
+                        .map(|e| Incoming::Failed(format!("{e:#}")))
+                });
                 return;
             }
         }
         let files = std::mem::take(&mut self.files);
         let mut shown = Vec::new();
         if !typed.is_empty() {
-            shown.push(protocol::Part::Text { text: typed.clone() });
+            shown.push(protocol::Part::Text {
+                text: typed.clone(),
+            });
         }
         shown.extend(files.iter().map(|f| protocol::Part::File {
             id: String::new(),
@@ -196,7 +243,10 @@ impl Host {
         self.store.add_pending(ChatMessage {
             id: format!("pending-{nonce}"),
             chat: chat.clone(),
-            author: Author::Person { id: me.id, name: me.name },
+            author: Author::Person {
+                id: me.id,
+                name: me.name,
+            },
             parts: shown,
             created_at: now_ms(),
             turn: None,
@@ -212,12 +262,20 @@ impl Host {
             for f in files {
                 match api.upload(&f.name, &f.mime, f.bytes.to_vec()).await {
                     Ok(info) => ids.push(info.id),
-                    Err(e) => return Some(Incoming::SendFailed { nonce, error: format!("{}: {e:#}", f.name) }),
+                    Err(e) => {
+                        return Some(Incoming::SendFailed {
+                            nonce,
+                            error: format!("{}: {e:#}", f.name),
+                        });
+                    }
                 }
             }
             match api.send_with_files(&chat, &nonce, &typed, ids).await {
                 Ok(_) => None,
-                Err(e) => Some(Incoming::SendFailed { nonce, error: format!("{e:#}") }),
+                Err(e) => Some(Incoming::SendFailed {
+                    nonce,
+                    error: format!("{e:#}"),
+                }),
             }
         });
         self.rebuild();
@@ -226,6 +284,11 @@ impl Host {
     /// Shows `chat`; a draft and its files belong to the chat they were written in, so they go.
     fn select(&mut self, chat: &str) {
         self.screen = panels::Screen::Chat;
+        self.chats_menu = false;
+        if let Some(old) = self.chat.clone() {
+            self.seen.insert(old, self.now_ms);
+        }
+        self.seen.insert(chat.to_owned(), self.now_ms);
         if self.chat.as_deref() != Some(chat) {
             self.chat = Some(chat.to_owned());
             let focused = self.edit.focused;
@@ -233,6 +296,7 @@ impl Host {
             self.edit.focused = focused;
             self.files.clear();
         }
+        self.ask_panel_notes();
         self.rebuild();
     }
 
@@ -252,19 +316,29 @@ impl Host {
         use session_view::composer::attachments::{mime_for, name_of, push_unique};
         for path in paths {
             let name = name_of(path);
-            let read = std::fs::metadata(path).map_err(|e| e.to_string()).and_then(|m| {
-                if m.is_dir() {
-                    Err("bu bir klasör".to_owned())
-                } else if m.len() > MAX_FILE {
-                    Err(format!("{} MB'tan büyük", MAX_FILE >> 20))
-                } else {
-                    std::fs::read(path).map_err(|e| e.to_string())
-                }
-            });
+            let read = std::fs::metadata(path)
+                .map_err(|e| e.to_string())
+                .and_then(|m| {
+                    if m.is_dir() {
+                        Err("bu bir klasör".to_owned())
+                    } else if m.len() > MAX_FILE {
+                        Err(format!("{} MB'tan büyük", MAX_FILE >> 20))
+                    } else {
+                        std::fs::read(path).map_err(|e| e.to_string())
+                    }
+                });
             match read {
                 Ok(bytes) => {
                     let mime = mime_for(path, &bytes[..bytes.len().min(4096)]);
-                    push_unique(&mut self.files, Attachment { mime: mime.into(), name, bytes: bytes.into(), media: None });
+                    push_unique(
+                        &mut self.files,
+                        Attachment {
+                            mime: mime.into(),
+                            name,
+                            bytes: bytes.into(),
+                            media: None,
+                        },
+                    );
                 }
                 Err(e) => self.notes.push(format!("{name} eklenemedi: {e}")),
             }
@@ -279,9 +353,19 @@ impl Host {
             .chats()
             .iter()
             .filter_map(|c| {
-                let bot = self.store.bots().iter().find(|b| b.id == c.bot).map_or("", |b| b.name.as_str());
-                let line = if c.title == bot || bot.is_empty() { c.title.clone() } else { format!("{} · {bot}", c.title) };
-                (query.is_empty() || line.to_lowercase().contains(&query)).then(|| (c.id.clone(), line))
+                let bot = self
+                    .store
+                    .bots()
+                    .iter()
+                    .find(|b| b.id == c.bot)
+                    .map_or("", |b| b.name.as_str());
+                let line = if c.title == bot || bot.is_empty() {
+                    c.title.clone()
+                } else {
+                    format!("{} · {bot}", c.title)
+                };
+                (query.is_empty() || line.to_lowercase().contains(&query))
+                    .then(|| (c.id.clone(), line))
             })
             .take(12)
             .collect()
@@ -297,7 +381,11 @@ impl Host {
     /// Masks the composer while the chat waits on a secret. The field starts empty either way: a draft written
     /// before is not sent as the secret, and a secret not sent is not shown once the card closes.
     fn sync_secret(&mut self) {
-        let secret = self.chat.as_deref().and_then(|c| self.store.waiting_card(c)).is_some_and(is_secret);
+        let secret = self
+            .chat
+            .as_deref()
+            .and_then(|c| self.store.waiting_card(c))
+            .is_some_and(is_secret);
         if self.edit.is_secure() == secret {
             return;
         }
@@ -308,7 +396,9 @@ impl Host {
     }
 
     fn command(&self, what: &'static str) {
-        let Some(chat) = self.chat.clone() else { return };
+        let Some(chat) = self.chat.clone() else {
+            return;
+        };
         let api = self.api.clone();
         self.spawn(async move {
             let result = match what {
@@ -328,14 +418,19 @@ impl Host {
         for item in items {
             match item {
                 Incoming::State(state) => {
-                    self.store.set_catalog(state.bots, state.groups, state.chats);
+                    self.store
+                        .set_catalog(state.bots, state.groups, state.chats);
                     self.store.set_routines(state.routines);
                     self.people = state.people;
                     let known = |id: &String| self.store.chats().iter().any(|c| &c.id == id);
                     if !self.chat.as_ref().is_some_and(known) {
                         // A person's own chat first; a routine's chat only when there is no other.
                         let chats = self.store.chats();
-                        self.chat = chats.iter().find(|c| c.routine.is_none()).or(chats.first()).map(|c| c.id.clone());
+                        self.chat = chats
+                            .iter()
+                            .find(|c| c.routine.is_none())
+                            .or(chats.first())
+                            .map(|c| c.id.clone());
                     }
                     if let Some(title) = arg("--chat")
                         && let Some(c) = self.store.chats().iter().find(|c| c.title == title)
@@ -345,12 +440,18 @@ impl Host {
                     self.me = Some(state.me);
                     match arg("--open").as_deref() {
                         Some("settings") => self.open_settings(),
+                        Some("chats") => self.chats_menu = true,
                         Some("pair") => {
                             self.open_settings();
                             self.pair();
                         }
                         Some(bot) if bot.starts_with("bot:") => {
-                            let id = self.store.bots().iter().find(|b| b.name == bot[4..]).map(|b| b.id.clone());
+                            let id = self
+                                .store
+                                .bots()
+                                .iter()
+                                .find(|b| b.name == bot[4..])
+                                .map(|b| b.id.clone());
                             if let Some(id) = id {
                                 self.open_bot(&id);
                             }
@@ -377,7 +478,8 @@ impl Host {
                 Incoming::Update(Update::Disconnected(why)) => {
                     if self.connected || self.notes.is_empty() {
                         self.notes.retain(|n| !n.starts_with("Bağlantı koptu"));
-                        self.notes.push(format!("Bağlantı koptu, yeniden deneniyor ({why})."));
+                        self.notes
+                            .push(format!("Bağlantı koptu, yeniden deneniyor ({why})."));
                     }
                     self.connected = false;
                 }
@@ -389,12 +491,27 @@ impl Host {
                 }
             }
         }
+        self.ask_panel_notes();
         self.rebuild();
         true
     }
 
+    /// The panel shows the open bot's notes: asks for them whenever another bot's chat comes up.
+    fn ask_panel_notes(&mut self) {
+        let open = self.open_bot_id().map(str::to_owned);
+        if open != self.notes_asked {
+            self.panel_notes = None;
+            if let Some(bot) = &open {
+                self.load_notes(Some(bot.clone()));
+            }
+            self.notes_asked = open;
+        }
+    }
+
     fn live(&self) -> bool {
-        self.chat.as_deref().is_some_and(|c| self.store.live(c).is_some())
+        self.chat
+            .as_deref()
+            .is_some_and(|c| self.store.live(c).is_some())
     }
 
     /// The id the timeline gives the footer of the chat's last reply: that of the first bot message since the
@@ -402,7 +519,10 @@ impl Host {
     fn last_reply(&self) -> Option<String> {
         let chat = self.chat.as_deref()?;
         let messages = self.store.messages(chat);
-        let from = messages.iter().rposition(|m| !matches!(m.author, Author::Bot { .. })).map_or(0, |i| i + 1);
+        let from = messages
+            .iter()
+            .rposition(|m| !matches!(m.author, Author::Bot { .. }))
+            .map_or(0, |i| i + 1);
         match messages.get(from) {
             Some(first) => Some(first.turn.clone().unwrap_or_else(|| first.id.clone())),
             None => self.store.live(chat).map(|l| l.turn.clone()),
@@ -411,30 +531,54 @@ impl Host {
 
     /// Whether the chat's last word is a bot message that ended interrupted, with nothing running now.
     fn resumable(&self) -> bool {
-        let Some(chat) = self.chat.as_deref() else { return false };
-        self.store.live(chat).is_none() && self.store.messages(chat).last().is_some_and(|m| m.status == MessageStatus::Interrupted)
+        let Some(chat) = self.chat.as_deref() else {
+            return false;
+        };
+        self.store.live(chat).is_none()
+            && self
+                .store
+                .messages(chat)
+                .last()
+                .is_some_and(|m| m.status == MessageStatus::Interrupted)
     }
 
     fn answer_card(&self, card: String, values: Vec<protocol::CardValue>) {
         let api = self.api.clone();
-        self.spawn(async move { api.answer_card(&card, values).await.err().map(|e| Incoming::Failed(format!("{e:#}"))) });
+        self.spawn(async move {
+            api.answer_card(&card, values)
+                .await
+                .err()
+                .map(|e| Incoming::Failed(format!("{e:#}")))
+        });
     }
 
     fn skip_card(&self, card: String) {
         let api = self.api.clone();
-        self.spawn(async move { api.skip_card(&card).await.err().map(|e| Incoming::Failed(format!("{e:#}"))) });
+        self.spawn(async move {
+            api.skip_card(&card)
+                .await
+                .err()
+                .map(|e| Incoming::Failed(format!("{e:#}")))
+        });
     }
 
     fn rebuild(&mut self) {
         let chat = self.chat.clone().unwrap_or_default();
-        *self.talk.borrow_mut() = transcript(&self.store, &chat, &self.notes, self.me.as_ref().map(|m| m.id.as_str()));
+        *self.talk.borrow_mut() = transcript(
+            &self.store,
+            &chat,
+            &self.notes,
+            self.me.as_ref().map(|m| m.id.as_str()),
+        );
         self.version += 1;
         self.sync_secret();
     }
 
     /// For headless checks: the sent message has its answer, and an open panel has what it reads.
     fn ready(&self) -> bool {
-        let Some(chat) = self.chat.as_deref() else { return false };
+        let Some(chat) = self.chat.as_deref() else {
+            return false;
+        };
         if !self.connected {
             return false;
         }
@@ -444,7 +588,10 @@ impl Host {
             panels::Screen::Bot(_) => self.bot_panel.notes.is_some(),
             panels::Screen::Settings => {
                 let f = &self.settings;
-                f.providers.is_some() && f.notes.is_some() && f.sessions.is_some() && (!pairing || f.pair.is_some())
+                f.providers.is_some()
+                    && f.notes.is_some()
+                    && f.sessions.is_some()
+                    && (!pairing || f.pair.is_some())
             }
         };
         if !read && self.said.is_none() {
@@ -454,9 +601,14 @@ impl Host {
             None => self.send_once.is_none(),
             Some(nonce) => {
                 let msgs = self.store.messages(chat);
-                let mine = msgs.iter().position(|m| m.client_nonce.as_deref() == Some(nonce.as_str()));
-                mine.is_some_and(|i| msgs[i + 1..].iter().any(|m| matches!(m.author, Author::Bot { .. })))
-                    && self.store.live(chat).is_none()
+                let mine = msgs
+                    .iter()
+                    .position(|m| m.client_nonce.as_deref() == Some(nonce.as_str()));
+                mine.is_some_and(|i| {
+                    msgs[i + 1..]
+                        .iter()
+                        .any(|m| matches!(m.author, Author::Bot { .. }))
+                }) && self.store.live(chat).is_none()
             }
         }
     }
@@ -472,26 +624,37 @@ impl Host {
 /// message in a chat with more than one bot, where it names the bot. Someone else's message starts with
 /// their name.
 fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>) -> Transcript {
-    let saved: Vec<&protocol::ChatMessage> = store.messages(chat).iter().chain(store.pending(chat)).collect();
+    let saved: Vec<&protocol::ChatMessage> = store
+        .messages(chat)
+        .iter()
+        .chain(store.pending(chat))
+        .collect();
     let live = store.live(chat);
-    let mut bots: Vec<&str> = saved.iter().filter_map(|m| match &m.author {
-        Author::Bot { id, .. } => Some(id.as_str()),
-        _ => None,
-    }).collect();
+    let mut bots: Vec<&str> = saved
+        .iter()
+        .filter_map(|m| match &m.author {
+            Author::Bot { id, .. } => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
     bots.extend(live.map(|l| l.bot.as_str()));
     bots.sort_unstable();
     bots.dedup();
     let many = bots.len() > 1;
-    let label = |messages: &mut Vec<Message>, id: &str, name: &str, after: Option<MessageStatus>| {
-        if many || after.is_some() {
-            let words = match after {
-                _ if many => name.to_owned(),
-                Some(MessageStatus::Interrupted) => "Devamı".to_owned(),
-                _ => "Yeni cevap".to_owned(),
-            };
-            messages.push(Message::Notice(Notice { id: format!("from-{id}"), kind: NoticeKind::Text(words) }));
-        }
-    };
+    let label =
+        |messages: &mut Vec<Message>, id: &str, name: &str, after: Option<MessageStatus>| {
+            if many || after.is_some() {
+                let words = match after {
+                    _ if many => name.to_owned(),
+                    Some(MessageStatus::Interrupted) => "Devamı".to_owned(),
+                    _ => "Yeni cevap".to_owned(),
+                };
+                messages.push(Message::Notice(Notice {
+                    id: format!("from-{id}"),
+                    kind: NoticeKind::Text(words),
+                }));
+            }
+        };
     let mut messages = Vec::new();
     // The status of the bot message just before, when the last message was a bot's.
     let mut after = None;
@@ -499,8 +662,18 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>)
         match &m.author {
             Author::Bot { name, .. } => {
                 let (error, completed) = match m.status {
-                    MessageStatus::Interrupted => (Some("Tur kesildi: sunucu yeniden başladı.".to_owned()), Some(m.created_at)),
-                    MessageStatus::Failed => (Some(m.error.clone().unwrap_or_else(|| "Tur başarısız oldu.".into())), Some(m.created_at)),
+                    MessageStatus::Interrupted => (
+                        Some("Tur kesildi: sunucu yeniden başladı.".to_owned()),
+                        Some(m.created_at),
+                    ),
+                    MessageStatus::Failed => (
+                        Some(
+                            m.error
+                                .clone()
+                                .unwrap_or_else(|| "Tur başarısız oldu.".into()),
+                        ),
+                        Some(m.created_at),
+                    ),
                     MessageStatus::Stopped => (Some("Durduruldu.".to_owned()), Some(m.created_at)),
                     _ => (None, Some(m.created_at)),
                 };
@@ -520,16 +693,25 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>)
             author => {
                 set_user_created(&m.id, m.created_at);
                 let text = match author {
-                    Author::Person { id, name } if me.is_some_and(|me| me != id) => format!("{name}:\n{}", plain(&m.parts)),
+                    Author::Person { id, name } if me.is_some_and(|me| me != id) => {
+                        format!("{name}:\n{}", plain(&m.parts))
+                    }
                     _ => plain(&m.parts),
                 };
-                messages.push(Message::User { id: m.id.clone(), text });
+                messages.push(Message::User {
+                    id: m.id.clone(),
+                    text,
+                });
                 after = None;
             }
         }
     }
     if let Some(live) = store.live(chat) {
-        let name = store.bots().iter().find(|b| b.id == live.bot).map_or(live.bot.as_str(), |b| b.name.as_str());
+        let name = store
+            .bots()
+            .iter()
+            .find(|b| b.id == live.bot)
+            .map_or(live.bot.as_str(), |b| b.name.as_str());
         label(&mut messages, &live.turn, name, after);
         messages.push(Message::Assistant(Assistant {
             id: live.turn.clone(),
@@ -540,9 +722,15 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>)
         }));
     }
     for (i, note) in notes.iter().enumerate() {
-        messages.push(Message::Notice(Notice { id: format!("note-{i}"), kind: NoticeKind::Text(note.clone()) }));
+        messages.push(Message::Notice(Notice {
+            id: format!("note-{i}"),
+            kind: NoticeKind::Text(note.clone()),
+        }));
     }
-    Transcript { session: chat.to_owned(), messages }
+    Transcript {
+        session: chat.to_owned(),
+        messages,
+    }
 }
 
 fn parts(parts: &[protocol::Part], store: &ChatStore) -> Vec<Part> {
@@ -564,9 +752,13 @@ fn parts(parts: &[protocol::Part], store: &ChatStore) -> Vec<Part> {
                 metadata: json!({}),
             }),
             // Until the timeline draws files, a line naming each.
-            protocol::Part::File { name, size, .. } => Some(Part::Text { text: format!("📎 {name} ({} KB)", size.div_ceil(1024)) }),
+            protocol::Part::File { name, size, .. } => Some(Part::Text {
+                text: format!("📎 {name} ({} KB)", size.div_ceil(1024)),
+            }),
             // Until the timeline draws cards, their lines; writing in the chat answers a waiting one.
-            protocol::Part::Card { id } => store.card(id).map(|c| Part::Text { text: card_lines(c) }),
+            protocol::Part::Card { id } => store.card(id).map(|c| Part::Text {
+                text: card_lines(c),
+            }),
             protocol::Part::Unknown => None,
         })
         .collect()
@@ -576,7 +768,14 @@ fn card_lines(card: &protocol::Card) -> String {
     use protocol::{CardSpec, CardState, StatusProgress};
     let mut out = vec![];
     let answer = card.answer.clone().unwrap_or_default();
-    let given = |id: &str| answer.values.iter().find(|v| v.id == id).map(|v| v.values.clone()).unwrap_or_default();
+    let given = |id: &str| {
+        answer
+            .values
+            .iter()
+            .find(|v| v.id == id)
+            .map(|v| v.values.clone())
+            .unwrap_or_default()
+    };
     match &card.spec {
         CardSpec::Question { questions } => {
             for q in questions {
@@ -585,14 +784,23 @@ fn card_lines(card: &protocol::Card) -> String {
                     out.push(d.clone());
                 }
                 for (i, o) in q.options.iter().enumerate() {
-                    let more = o.description.as_deref().map(|d| format!(" — {d}")).unwrap_or_default();
+                    let more = o
+                        .description
+                        .as_deref()
+                        .map(|d| format!(" — {d}"))
+                        .unwrap_or_default();
                     out.push(format!("   {}. {}{more}", i + 1, o.label));
                 }
                 // A blank line ends the options' list, so what follows is not read as part of the last one.
                 out.push(String::new());
                 let chosen: Vec<String> = given(&q.id)
                     .iter()
-                    .map(|v| q.options.iter().find(|o| &o.id == v).map_or(v.clone(), |o| o.label.clone()))
+                    .map(|v| {
+                        q.options
+                            .iter()
+                            .find(|o| &o.id == v)
+                            .map_or(v.clone(), |o| o.label.clone())
+                    })
                     .collect();
                 if card.state == CardState::Answered && q.secret {
                     out.push("→ ••••".into());
@@ -605,11 +813,19 @@ fn card_lines(card: &protocol::Card) -> String {
             out.push(format!("📝 {title}"));
             for f in fields {
                 let star = if f.required { " *" } else { "" };
-                let value = given(&f.id).into_iter().next().or_else(|| f.value.clone()).unwrap_or_default();
+                let value = given(&f.id)
+                    .into_iter()
+                    .next()
+                    .or_else(|| f.value.clone())
+                    .unwrap_or_default();
                 out.push(format!("   {}{star}: {value}", f.label));
             }
         }
-        CardSpec::Status { title, text, progress } => {
+        CardSpec::Status {
+            title,
+            text,
+            progress,
+        } => {
             let mark = match progress {
                 StatusProgress::Done => "✓",
                 StatusProgress::Failed => "✗",
@@ -626,8 +842,12 @@ fn card_lines(card: &protocol::Card) -> String {
         out.push(format!("→ “{t}”"));
     }
     match card.state {
-        CardState::Pending if is_secret(card) => out.push("Gizli soru: yazdığınız mesaj olarak kaydedilmez, yalnızca bota gider.".into()),
-        CardState::Pending if pressable(card) => out.push("Bir seçeneğe basın ya da yanıtınızı yazın.".into()),
+        CardState::Pending if is_secret(card) => {
+            out.push("Gizli soru: yazdığınız mesaj olarak kaydedilmez, yalnızca bota gider.".into())
+        }
+        CardState::Pending if pressable(card) => {
+            out.push("Bir seçeneğe basın ya da yanıtınızı yazın.".into())
+        }
         CardState::Pending => out.push("Yanıtınızı yazın; seçenek numarası da olur.".into()),
         CardState::Skipped => out.push("(Atlandı.)".into()),
         CardState::Expired => out.push("(Yanıt gelmeden kapandı.)".into()),
@@ -649,15 +869,29 @@ fn is_secret(card: &protocol::Card) -> bool {
 /// What is written while a card waits, as the card's own answer when it is one: the secret, or an option of a
 /// single question by its number or label. Otherwise the words go as a message, which the server gives the card.
 fn card_answer(card: &protocol::Card, typed: &str) -> Option<Vec<protocol::CardValue>> {
-    let protocol::CardSpec::Question { questions } = &card.spec else { return None };
-    let [q] = questions.as_slice() else { return None };
+    let protocol::CardSpec::Question { questions } = &card.spec else {
+        return None;
+    };
+    let [q] = questions.as_slice() else {
+        return None;
+    };
     let typed = typed.trim();
     if q.secret {
-        return Some(vec![protocol::CardValue { id: q.id.clone(), values: vec![typed.into()] }]);
+        return Some(vec![protocol::CardValue {
+            id: q.id.clone(),
+            values: vec![typed.into()],
+        }]);
     }
     let lower = typed.to_lowercase();
-    let chosen = q.options.iter().enumerate().find(|(i, o)| (i + 1).to_string() == typed || o.label.to_lowercase() == lower)?;
-    Some(vec![protocol::CardValue { id: q.id.clone(), values: vec![chosen.1.id.clone()] }])
+    let chosen = q
+        .options
+        .iter()
+        .enumerate()
+        .find(|(i, o)| (i + 1).to_string() == typed || o.label.to_lowercase() == lower)?;
+    Some(vec![protocol::CardValue {
+        id: q.id.clone(),
+        values: vec![chosen.1.id.clone()],
+    }])
 }
 
 fn plain(parts: &[protocol::Part]) -> String {
@@ -665,7 +899,9 @@ fn plain(parts: &[protocol::Part]) -> String {
         .iter()
         .filter_map(|p| match p {
             protocol::Part::Text { text } => Some(text.clone()),
-            protocol::Part::File { name, size, .. } => Some(format!("📎 {name} ({} KB)", size.div_ceil(1024))),
+            protocol::Part::File { name, size, .. } => {
+                Some(format!("📎 {name} ({} KB)", size.div_ceil(1024)))
+            }
             _ => None,
         })
         .collect::<Vec<_>>()
@@ -696,33 +932,66 @@ impl TimelineHost for Host {
         self.chat.as_deref() == Some(session) && self.live()
     }
     /// Under the chat's last reply: Continue for an interrupted one, and a waiting card's choices.
-    fn message_footer(&self, p: &Pal, info: &session_view::timeline::MessageFooterInfo<'_>) -> Vec<El> {
+    fn message_footer(
+        &self,
+        p: &Pal,
+        info: &session_view::timeline::MessageFooterInfo<'_>,
+    ) -> Vec<El> {
         use session_view::dock::{Variant, button};
         let mut out = Vec::new();
         if self.last_reply().as_deref() != Some(info.message_id) {
             return out;
         }
         if self.resumable() {
-            out.push(button(p, "resume", "Devam ettir", Variant::Neutral, None, true).on_press_tx(|s: &mut Host, tx: &mut Tx| {
-                s.command("continue");
-                tx.instant();
-            }));
+            out.push(
+                button(p, "resume", "Devam ettir", Variant::Neutral, None, true).on_press_tx(
+                    |s: &mut Host, tx: &mut Tx| {
+                        s.command("continue");
+                        tx.instant();
+                    },
+                ),
+            );
         }
-        let Some(card) = self.chat.as_deref().and_then(|c| self.store.waiting_card(c)) else { return out };
+        let Some(card) = self
+            .chat
+            .as_deref()
+            .and_then(|c| self.store.waiting_card(c))
+        else {
+            return out;
+        };
         // One question with one choice is answered with a press; the rest by writing, as before.
         if let protocol::CardSpec::Question { questions } = &card.spec
             && let [q] = questions.as_slice()
             && pressable(card)
         {
             for (i, o) in q.options.iter().enumerate() {
-                let (card, value) = (card.id.clone(), protocol::CardValue { id: q.id.clone(), values: vec![o.id.clone()] });
+                let (card, value) = (
+                    card.id.clone(),
+                    protocol::CardValue {
+                        id: q.id.clone(),
+                        values: vec![o.id.clone()],
+                    },
+                );
                 let label = format!("{}. {}", i + 1, o.label);
-                out.push(button(p, &format!("card-{}-{i}", card), &label, Variant::Neutral, None, true).on_press(move |s: &mut Host| s.answer_card(card.clone(), vec![value.clone()])));
+                out.push(
+                    button(
+                        p,
+                        &format!("card-{}-{i}", card),
+                        &label,
+                        Variant::Neutral,
+                        None,
+                        true,
+                    )
+                    .on_press(move |s: &mut Host| s.answer_card(card.clone(), vec![value.clone()])),
+                );
             }
         }
         if !matches!(card.spec, protocol::CardSpec::Status { .. }) {
             let id = card.id.clone();
-            out.push(button(p, "card-skip", "Atla", Variant::GhostMuted, None, true).on_press(move |s: &mut Host| s.skip_card(id.clone())));
+            out.push(
+                button(p, "card-skip", "Atla", Variant::GhostMuted, None, true)
+                    .on_press(move |s: &mut Host| s.skip_card(id.clone())),
+            );
         }
         out
     }
@@ -731,8 +1000,18 @@ impl TimelineHost for Host {
     }
     fn timeline_detail(&self) -> session_view::detail::Detail {
         use session_view::detail::{Activity, Category, PRESETS, Placement};
-        let mut d = PRESETS.iter().find(|p| p.0 == "compact").map(|p| p.2).unwrap_or_default();
-        d.set(Category::Notices, Activity { placement: Placement::Separate, expanded: true });
+        let mut d = PRESETS
+            .iter()
+            .find(|p| p.0 == "compact")
+            .map(|p| p.2)
+            .unwrap_or_default();
+        d.set(
+            Category::Notices,
+            Activity {
+                placement: Placement::Separate,
+                expanded: true,
+            },
+        );
         d
     }
     session_view::delegate_view_state!(view);
@@ -760,7 +1039,8 @@ impl ComposerHost for Host {
         &self.files
     }
     fn composer_remove_attachment(&mut self, identity: &str) {
-        self.files.retain(|f| session_view::images::identity(f) != identity);
+        self.files
+            .retain(|f| session_view::images::identity(f) != identity);
     }
     fn composer_paste_attachment(&mut self, attachment: Attachment) -> bool {
         session_view::composer::attachments::push_unique(&mut self.files, attachment)
@@ -770,17 +1050,20 @@ impl ComposerHost for Host {
         true
     }
     fn composer_pick_attachment(&mut self, tx: &mut Tx) {
-        tx.open_files(rune::FileDialogOptions::new(), |s: &mut Host, picked: rune::FileDialogFilesResult, tx: &mut Tx| {
-            match picked {
-                Ok(Some(paths)) => s.attach(&paths),
-                Ok(None) => {}
-                Err(e) => {
-                    s.notes.push(format!("Dosya seçilemedi: {e}"));
-                    s.rebuild();
+        tx.open_files(
+            rune::FileDialogOptions::new(),
+            |s: &mut Host, picked: rune::FileDialogFilesResult, tx: &mut Tx| {
+                match picked {
+                    Ok(Some(paths)) => s.attach(&paths),
+                    Ok(None) => {}
+                    Err(e) => {
+                        s.notes.push(format!("Dosya seçilemedi: {e}"));
+                        s.rebuild();
+                    }
                 }
-            }
-            tx.instant();
-        });
+                tx.instant();
+            },
+        );
     }
     fn composer_has_extra_payload(&self) -> bool {
         !self.files.is_empty()
@@ -789,7 +1072,13 @@ impl ComposerHost for Host {
         if self.edit.is_secure() {
             "Gizli yanıtı yazın: kaydedilmez, yalnızca bota gider.".into()
         } else {
-            "Mesaj yazın (⌘K: sohbet bul)".into()
+            match self
+                .open_bot_id()
+                .and_then(|id| self.store.bots().iter().find(|b| b.id == id))
+            {
+                Some(bot) => format!("{} için mesaj yazın", bot.name),
+                None => "Mesaj yazın".into(),
+            }
         }
     }
     fn composer_on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -836,7 +1125,11 @@ impl DockHost for Host {
 fn setup(s: &mut Host, waker: Waker) {
     let headless = std::env::args().any(|a| a == "--snap");
     s.view.setup(waker.clone(), headless);
-    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("runtime");
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("runtime");
     s.runtime = Some(runtime);
     s.waker = Some(waker.clone());
     let api = s.api.clone();
@@ -870,14 +1163,23 @@ static STARTED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 
 /// Local mode: joins the server on the data folder or starts one. A headless check only joins.
 fn local_server(notes: &mut Vec<String>) -> Endpoint {
-    let data = std::env::var_os("OPENRUSTBOT_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(client::local::default_data_dir);
+    let data = std::env::var_os("OPENRUSTBOT_DATA_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(client::local::default_data_dir);
     let headless = std::env::args().any(|a| a == "--snap");
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
     let found = rt.block_on(async {
         if headless {
-            client::local::joined(&data).await.ok_or_else(|| "no server runs there".to_owned())
+            client::local::joined(&data)
+                .await
+                .ok_or_else(|| "no server runs there".to_owned())
         } else {
-            client::local::join_or_start(&data, &client::local::server_bin(), &[]).await.map_err(|e| format!("{e:#}"))
+            client::local::join_or_start(&data, &client::local::server_bin(), &[])
+                .await
+                .map_err(|e| format!("{e:#}"))
         }
     });
     match found {
@@ -889,7 +1191,10 @@ fn local_server(notes: &mut Vec<String>) -> Endpoint {
         }
         Err(e) => {
             notes.push(format!("Yerel sunucu açılamadı ({}): {e}", data.display()));
-            Endpoint { base: "http://127.0.0.1:7420".into(), key: String::new() }
+            Endpoint {
+                base: "http://127.0.0.1:7420".into(),
+                key: String::new(),
+            }
         }
     }
 }
@@ -918,110 +1223,6 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     tx.instant();
     true
-}
-
-/// The bots by group, each with its chats; a bot's `+` opens a new chat with it.
-fn sidebar(s: &Host, p: &Pal) -> El {
-    let mut list = col().key("sidebar-list").w_full().gap(2.0).padding(8.0);
-    let mut sections: Vec<(Option<&str>, Option<&str>)> = vec![(None, None)];
-    sections.extend(s.store.groups().iter().map(|g| (Some(g.id.as_str()), Some(g.name.as_str()))));
-    // A bot in a group this person does not have (someone else's, shared) is listed with the ungrouped ones.
-    fn group_of<'a>(groups: &[protocol::Group], b: &'a protocol::Bot) -> Option<&'a str> {
-        b.group.as_deref().filter(|g| groups.iter().any(|x| x.id == *g))
-    }
-    for (group, heading) in sections {
-        let bots: Vec<&protocol::Bot> =
-            s.store.bots().iter().filter(|b| group_of(s.store.groups(), b) == group && b.archived != Some(true)).collect();
-        if bots.is_empty() {
-            continue;
-        }
-        if let Some(name) = heading {
-            list = list.child(el().key(format!("group-{}", group.unwrap_or(""))).pt(10.0).px(6.0).child(text(name.to_owned()).font(type_::LABEL).color(p.faint).truncate()));
-        }
-        for bot in bots {
-            let id = bot.id.clone();
-            let avatar = bot.avatar.clone().unwrap_or_else(|| bot.name.chars().next().map(String::from).unwrap_or_default());
-            let new = el()
-                .key(format!("new-{}", bot.id))
-                .px(6.0)
-                .radius(4.0)
-                .child(text("+").color(p.muted))
-                .on_press(move |s: &mut Host| s.open_chat(id.clone()));
-            let open = bot.id.clone();
-            let shown = s.screen == panels::Screen::Bot(bot.id.clone());
-            let name = row()
-                .key(format!("bot-name-{}", bot.id))
-                .role("button")
-                .label(format!("{} ayarları", bot.name))
-                .grow(1.0)
-                .gap(6.0)
-                .center_y()
-                .child(text(avatar).color(p.text))
-                .child(text(bot.name.clone()).color(p.text).truncate().grow(1.0))
-                .on_press(move |s: &mut Host| s.open_bot(&open));
-            list = list.child(
-                row()
-                    .key(format!("bot-{}", bot.id))
-                    .h(30.0)
-                    .px(6.0)
-                    .radius(6.0)
-                    .center_y()
-                    .fill(if shown { p.row_active } else { Color::TRANSPARENT })
-                    .child(name)
-                    .child(new),
-            );
-            for chat in s.store.chats().iter().filter(|c| c.bot == bot.id) {
-                let on = s.screen == panels::Screen::Chat && s.chat.as_deref() == Some(chat.id.as_str());
-                let mark = if s.store.waiting_card(&chat.id).is_some() {
-                    "? "
-                } else if s.store.live(&chat.id).is_some() || chat.running_turn.is_some() {
-                    "● "
-                } else {
-                    ""
-                };
-                let id = chat.id.clone();
-                list = list.child(
-                    row()
-                        .key(format!("chat-{}", chat.id))
-                        .h(28.0)
-                        .pl(28.0)
-                        .pr(8.0)
-                        .radius(6.0)
-                        .center_y()
-                        .fill(if on { p.row_active } else { Color::TRANSPARENT })
-                        .child(text(format!("{mark}{}", chat.title)).color(if on { p.text } else { p.muted }).truncate().grow(1.0))
-                        .on_press(move |s: &mut Host| s.select(&id)),
-                );
-            }
-        }
-    }
-    let top = row()
-        .key("sidebar-top")
-        .h(40.0)
-        .px(14.0)
-        .center_y()
-        .child(text("Sohbetler").color(p.text))
-        .child(spacer())
-        .child(text("⌘K").font(type_::LABEL).color(p.faint));
-    let settings = row()
-        .key("sidebar-settings")
-        .role("button")
-        .label("Ayarlar")
-        .h(40.0)
-        .px(14.0)
-        .center_y()
-        .fill(if s.screen == panels::Screen::Settings { p.row_active } else { Color::TRANSPARENT })
-        .child(text("Ayarlar").color(p.text))
-        .on_press(|s: &mut Host| s.open_settings());
-    col()
-        .key("sidebar")
-        .w(250.0)
-        .h_full()
-        .fill(p.layer1)
-        .child(top)
-        .child(el().key("sidebar-scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
-        .child(el().key("sidebar-rule").h(1.0).w_full().fill(p.border_muted))
-        .child(settings)
 }
 
 /// The ⌘K finder over the window: typing narrows the chats, the arrows move, Return opens.
@@ -1078,7 +1279,12 @@ fn finder(s: &Host, p: &Pal) -> Option<El> {
         );
     }
     if found.is_empty() {
-        list = list.child(el().key("found-none").px(10.0).py(6.0).child(text("Eşleşen sohbet yok.").color(p.faint)));
+        list = list.child(
+            el().key("found-none")
+                .px(10.0)
+                .py(6.0)
+                .child(text("Eşleşen sohbet yok.").color(p.faint)),
+        );
     }
     let panel = col()
         .key("finder")
@@ -1086,13 +1292,28 @@ fn finder(s: &Host, p: &Pal) -> Option<El> {
         .radius(10.0)
         .fill(p.layer2)
         .border(1.0, p.border)
-        .child(row().key("finder-field").h(48.0).px(14.0).center_y().child(field))
+        .child(
+            row()
+                .key("finder-field")
+                .h(48.0)
+                .px(14.0)
+                .center_y()
+                .child(field),
+        )
         .child(el().key("finder-rule").h(1.0).w_full().fill(p.border_muted))
         .child(list)
         // A press on the panel is the panel's, not the scrim's.
         .on_press(|_: &mut Host| {});
-    let scrim = el().key("finder-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(p.scrim).center();
-    Some(scrim.child(panel).on_press(|s: &mut Host| s.finder_open = false))
+    let scrim = el()
+        .key("finder-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(p.scrim)
+        .center();
+    Some(
+        scrim
+            .child(panel)
+            .on_press(|s: &mut Host| s.finder_open = false),
+    )
 }
 
 fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
@@ -1104,47 +1325,81 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     }
     if s.press_finder && s.me.is_some() {
         s.press_finder = false;
-        tx.send_key(KeyEvent { key: Key::Command('k'), mods: Mods { cmd: true, ..Mods::default() } });
+        tx.send_key(KeyEvent {
+            key: Key::Command('k'),
+            mods: Mods {
+                cmd: true,
+                ..Mods::default()
+            },
+        });
     }
     changed | session_view::poll(s, now, tx)
 }
 
 fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     session_view::scroller::set_device_scale(cx.env().scale);
-    session_view::themes::set_active("");
+    shell::register_theme();
+    session_view::themes::set_active("openrustbot");
     let p: &Pal = pal(s.dark);
-    let chat = s.chat.clone().unwrap_or_default();
-    let body = s
-        .with_transcript(&chat, |t| session_view::timeline_area(s, p, &chat, Some(t), Vec::new(), None))
-        .unwrap_or_else(|| session_view::timeline_area(s, p, &chat, None, Vec::new(), None));
-    let status = if s.connected { "Bağlı" } else { "Bağlanıyor…" };
-    let open = s.store.chats().iter().find(|c| c.id == chat);
-    let bot = open.and_then(|c| s.store.bots().iter().find(|b| b.id == c.bot)).map_or("openrustbot", |b| b.name.as_str());
-    let title = match open {
-        Some(c) if c.title != bot => format!("{bot} · {} · {status}", c.title),
-        _ => format!("{bot} · {status}"),
-    };
-    let header = el().key("status").w_full().padding(8.0).child(text(title).color(p.faint).truncate());
-    let card = col()
-        .key("chat")
-        .w_full()
-        .max_w(820.0)
-        .h_full()
-        .fill(p.bg_base)
-        .child(header)
-        .child(body)
-        .child(composer_dock(s, p))
-        .on_drop_files(|s: &mut Host, paths: &[PathBuf], tx: &mut Tx| {
-            s.attach(paths);
-            tx.instant();
-        });
+    let leading = cx.chrome_insets().leading;
+    // The panel needs room beside the list and a readable chat; a narrower window shows it again once widened.
+    let wide = cx.window_size().0 >= shell::SIDEBAR_W + shell::PANEL_W + 520.0;
     let stage = match &s.screen {
         panels::Screen::Bot(_) => panels::bot_view(s, p),
         panels::Screen::Settings => panels::settings_view(s, p),
-        panels::Screen::Chat => el().key("stage").grow(1.0).h_full().fill(p.bg_deep).center().child(card),
+        panels::Screen::Chat => {
+            let chat = s.chat.clone().unwrap_or_default();
+            let body = s
+                .with_transcript(&chat, |t| {
+                    session_view::timeline_area(s, p, &chat, Some(t), Vec::new(), None)
+                })
+                .unwrap_or_else(|| {
+                    session_view::timeline_area(s, p, &chat, None, Vec::new(), None)
+                });
+            let column = col()
+                .key("chat")
+                .w_full()
+                .max_w(shell::CHAT_W)
+                .h_full()
+                .child(body)
+                .child(composer_dock(s, p));
+            col()
+                .key("stage")
+                .grow(1.0)
+                .min_w(0.0)
+                .h_full()
+                .fill(p.bg_base)
+                .child(shell::header(s, p))
+                .child(
+                    col()
+                        .key("chat-place")
+                        .w_full()
+                        .grow(1.0)
+                        .min_h(0.0)
+                        .items_center()
+                        .child(column),
+                )
+                .on_drop_files(|s: &mut Host, paths: &[PathBuf], tx: &mut Tx| {
+                    s.attach(paths);
+                    tx.instant();
+                })
+        }
     };
-    let window = row().key("window").w_full().h_full().child(sidebar(s, p)).child(stage);
-    el().key("root").w_full().h_full().child(window).children(finder(s, p)).children(session_view::overlays(s, p, cx))
+    let window = row()
+        .key("window")
+        .w_full()
+        .h_full()
+        .child(shell::sidebar(s, p, leading))
+        .child(stage)
+        .children(shell::right_panel(s, p).filter(|_| wide));
+    el().key("root")
+        .w_full()
+        .h_full()
+        .fill(p.bg_base)
+        .child(window)
+        .children(shell::chats_menu(s, p))
+        .children(finder(s, p))
+        .children(session_view::overlays(s, p, cx))
 }
 
 fn arg(flag: &str) -> Option<String> {
@@ -1153,7 +1408,10 @@ fn arg(flag: &str) -> Option<String> {
 }
 
 fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
 }
 
 fn main() {
@@ -1164,9 +1422,11 @@ fn main() {
         setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),
-        ..AppSpec::new("openrustbot", (1000.0, 760.0), Host::from_args, view)
+        ..AppSpec::new("openrustbot", (1440.0, 900.0), Host::from_args, view)
     };
-    let mut app = App::new(spec).gpu_backend(rune::GpuBackend::Metal).settle_ready(Duration::from_secs(60), Host::ready);
+    let mut app = App::new(spec)
+        .gpu_backend(rune::GpuBackend::Metal)
+        .settle_ready(Duration::from_secs(60), Host::ready);
     // Closing the window keeps the app (and its connection) running; the menu bar icon brings it back.
     let mut _tray = None;
     if !headless {
@@ -1178,14 +1438,21 @@ fn main() {
             (0..16 * 16)
                 .flat_map(|i| {
                     let (x, y) = (i % 16 - 8, i / 16 - 8);
-                    if x * x + y * y <= 36 { [0, 0, 0, 255] } else { [0, 0, 0, 0] }
+                    if x * x + y * y <= 36 {
+                        [0, 0, 0, 255]
+                    } else {
+                        [0, 0, 0, 0]
+                    }
                 })
                 .collect(),
         )
         .template(true);
         let spec = rune::TraySpec::new("openrustbot", "openrustbot", icon)
             .tooltip("openrustbot")
-            .menu(vec![rune::TrayItem::action("open", "Pencereyi aç"), rune::TrayItem::action("quit", "Çık")]);
+            .menu(vec![
+                rune::TrayItem::action("open", "Pencereyi aç"),
+                rune::TrayItem::action("quit", "Çık"),
+            ]);
         match rune::Tray::new(spec, move |ev| match ev {
             rune::TrayEvent::Activate { .. } => handle.open(),
             rune::TrayEvent::Menu(id) if id == "open" => handle.open(),
@@ -1226,19 +1493,30 @@ mod tests {
             .iter()
             .map(|m| match m {
                 Message::User { text, .. } => format!("user {text}"),
-                Message::Assistant(a) => format!("bot {}{}", a.id, if a.error.is_some() { " !" } else { "" }),
-                Message::Notice(Notice { kind: NoticeKind::Text(t), .. }) => format!("line {t}"),
+                Message::Assistant(a) => {
+                    format!("bot {}{}", a.id, if a.error.is_some() { " !" } else { "" })
+                }
+                Message::Notice(Notice {
+                    kind: NoticeKind::Text(t),
+                    ..
+                }) => format!("line {t}"),
                 _ => "other".into(),
             })
             .collect()
     }
 
     fn person(id: &str, name: &str) -> Author {
-        Author::Person { id: id.into(), name: name.into() }
+        Author::Person {
+            id: id.into(),
+            name: name.into(),
+        }
     }
 
     fn bot(id: &str, name: &str) -> Author {
-        Author::Bot { id: id.into(), name: name.into() }
+        Author::Bot {
+            id: id.into(),
+            name: name.into(),
+        }
     }
 
     #[test]
@@ -1253,7 +1531,17 @@ mod tests {
             store.add_pending(m);
         }
         let t = transcript(&store, "c", &[], Some("me"));
-        assert_eq!(lines(&t), ["user ask", "bot cut !", "line Devamı", "bot rest", "line Yeni cevap", "bot run"]);
+        assert_eq!(
+            lines(&t),
+            [
+                "user ask",
+                "bot cut !",
+                "line Devamı",
+                "bot rest",
+                "line Yeni cevap",
+                "bot run"
+            ]
+        );
     }
 
     #[test]
@@ -1268,6 +1556,16 @@ mod tests {
             store.add_pending(m);
         }
         let t = transcript(&store, "c", &[], Some("me"));
-        assert_eq!(lines(&t), ["user Ada:\nhi", "line Claude", "bot one", "line Muhasebe", "bot two", "user mine"]);
+        assert_eq!(
+            lines(&t),
+            [
+                "user Ada:\nhi",
+                "line Claude",
+                "bot one",
+                "line Muhasebe",
+                "bot two",
+                "user mine"
+            ]
+        );
     }
 }
