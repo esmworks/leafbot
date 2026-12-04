@@ -71,6 +71,23 @@ describe('ACP motoru', () => {
     expect(seen.prompts[0]).toContain('Selam');
   });
 
+  it('talimatları sistem istemine alan ajana onları oturum açılırken verir, ilk mesaja koymaz', async () => {
+    const fresh = fakeAgent({ instructions: true });
+    await engineWith(fresh.app).run(request().req);
+    expect(fresh.seen.metas).toEqual([{ codezal: { instructions: 'Sen yardımcı bir botsun.' } }]);
+    expect(fresh.seen.prompts[0]).not.toContain('<instructions>');
+    expect(fresh.seen.prompts[0]).toContain('Selam');
+    // Each turn opens the session again with the instructions as they stand now.
+    const loaded = fakeAgent({ instructions: true, loadSession: true });
+    await engineWith(loaded.app).run(request({ sessionId: 's1', systemPrompt: 'Kısa cevap ver.' }).req);
+    expect(loaded.seen.metas).toEqual([{ codezal: { instructions: 'Kısa cevap ver.' } }]);
+    // An agent that does not say so gets them before the first message, as before.
+    const other = fakeAgent({});
+    await engineWith(other.app).run(request().req);
+    expect(other.seen.metas).toEqual([undefined]);
+    expect(other.seen.prompts[0]).toContain('<instructions>');
+  });
+
   it('ajanın sorduğu adımı kartla sorar; evet bir kerelik, hayır reddetme olarak gider', async () => {
     const { app, seen } = fakeAgent({
       onPrompt: async (say, { ask }) => {

@@ -11,6 +11,8 @@ export interface Seen {
   configs: string[];
   /** How many sessions were opened. */
   news: number;
+  /** The `_meta` each session/new and session/load came with, in order. */
+  metas: unknown[];
 }
 
 /**
@@ -23,6 +25,8 @@ export function fakeAgent(opts: {
   configOptions?: unknown[];
   /** A new session is refused until the person signs in to the agent. */
   signedOut?: boolean;
+  /** The agent says it takes instructions for its system prompt in `_meta.codezal.instructions`. */
+  instructions?: boolean;
   onPrompt?: (
     say: (u: SessionUpdate) => Promise<void>,
     ctx: {
@@ -41,6 +45,7 @@ export function fakeAgent(opts: {
     toolResults: [],
     configs: [],
     news: 0,
+    metas: [],
   };
   let mcpUrl: string | null = null;
   let onCancel = () => {};
@@ -48,11 +53,16 @@ export function fakeAgent(opts: {
   const app: AgentApp = acpAgent({ name: 'fake' })
     .onRequest('initialize', () => ({
       protocolVersion: 1,
-      agentCapabilities: { loadSession: !!opts.loadSession, mcpCapabilities: { http: !!opts.http } },
+      agentCapabilities: {
+        loadSession: !!opts.loadSession,
+        mcpCapabilities: { http: !!opts.http },
+        ...(opts.instructions ? { _meta: { codezal: { instructions: true } } } : {}),
+      },
       agentInfo: { name: 'fake', version: '1.2.3' },
     }))
     .onRequest('session/new', ({ params }) => {
       seen.news += 1;
+      seen.metas.push(params._meta);
       if (opts.signedOut) throw RequestError.authRequired();
       mcpUrl = params.mcpServers.find((s) => 'url' in s)?.url ?? null;
       return {
@@ -71,6 +81,7 @@ export function fakeAgent(opts: {
     })
     .onRequest('session/load', async ({ params, client }) => {
       seen.loads.push(params.sessionId);
+      seen.metas.push(params._meta);
       if (params.sessionId !== 's1') throw new Error('no such session');
       mcpUrl = params.mcpServers.find((s) => 'url' in s)?.url ?? null;
       // A loaded session replays its past first.

@@ -12,6 +12,7 @@ import {
   ndJsonStream,
   PROTOCOL_VERSION,
   type AgentApp,
+  type AgentCapabilities,
   type ClientContext,
   type McpServer,
   type NewSessionResponse,
@@ -370,6 +371,16 @@ export function appToolCall(call: ToolCallUpdate, exposed: ReadonlySet<string>):
   return label
     .split(/[^A-Za-z0-9_]+/)
     .some((word) => [...exposed].some((name) => word === name || word.endsWith(`__${name}`)));
+}
+
+/**
+ * Whether the agent takes the bot's instructions for its system prompt in `_meta.codezal.instructions`,
+ * as it says when it starts. There they guide every turn as instructions; in the first message they
+ * read as something the person said, and fall out of view once the agent shortens a long conversation.
+ */
+export function takesInstructions(caps: AgentCapabilities): boolean {
+  const own = caps._meta?.codezal;
+  return typeof own === 'object' && own !== null && (own as { instructions?: unknown }).instructions === true;
 }
 
 /** Thinking levels, lowest first, as agents name them; the bot's effort maps onto the nearest one. */
@@ -916,7 +927,16 @@ export class AcpEngine implements Engine {
       const mcpServers: McpServer[] = tools
         ? [{ type: 'http', name: 'leafbot', url: proc.tools?.(tools.url) ?? tools.url, headers: [] }]
         : [];
-      const base = { cwd: req.sandbox.cwd, mcpServers };
+      // An agent that takes the bot's instructions for its system prompt gets them each time the session opens,
+      // so changed instructions apply from the next turn; others read them before the first message.
+      const ownInstructions = takesInstructions(caps);
+      const base = {
+        cwd: req.sandbox.cwd,
+        mcpServers,
+        ...(ownInstructions && req.systemPrompt
+          ? { _meta: { codezal: { instructions: req.systemPrompt } } }
+          : {}),
+      };
       let fresh = false;
       let options: SessionConfigOption[] = [];
       if (sessionId && caps.loadSession) {
@@ -980,9 +1000,10 @@ export class AcpEngine implements Engine {
       req.signal.addEventListener('abort', onAbort, { once: true });
       try {
         // The protocol has no place for instructions: a new session reads them before the first message.
-        const prompt = fresh
-          ? `<instructions>\n${req.systemPrompt}\n</instructions>\n\n${withContext(req)}`
-          : withContext(req);
+        const prompt =
+          fresh && !ownInstructions
+            ? `<instructions>\n${req.systemPrompt}\n</instructions>\n\n${withContext(req)}`
+            : withContext(req);
         const { stopReason } = await peer.request('session/prompt', {
           sessionId: sid,
           prompt: [{ type: 'text', text: prompt }],
