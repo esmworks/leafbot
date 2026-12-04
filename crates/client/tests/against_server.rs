@@ -14,6 +14,8 @@ async fn start(dir: &std::path::Path) -> (Endpoint, tokio::sync::oneshot::Sender
         extra_hosts: vec![],
         idle_close: Duration::from_secs(60),
         access_key: Some(KEY.into()),
+        pi: Default::default(),
+        secret_key: None,
     })
     .await
     .unwrap();
@@ -91,6 +93,8 @@ async fn the_feed_reconnects_after_a_restart_and_brings_only_new_events() {
         extra_hosts: vec![],
         idle_close: Duration::from_secs(60),
         access_key: Some(KEY.into()),
+        pi: Default::default(),
+        secret_key: None,
     })
     .await
     .unwrap();

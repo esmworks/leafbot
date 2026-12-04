@@ -1,0 +1,106 @@
+//! Secrets at rest: provider keys are sealed with AES-256-GCM under the server's secret key before they reach
+//! the database.
+//!
+//! The secret key comes from `OPENRUSTBOT_SECRET_KEY` (32 bytes, base64) or from `<data>/secret-key` (0600),
+//! made on first start. The file is inside the data folder, so a backup carries it; with the variable, the
+//! person keeps the key apart from the backups, and a restore needs it again to read the keys.
+//!
+//! This keeps the keys out of the database file and the backups' plain view; it is no boundary against a bot
+//! with full access, which runs as the same user (see the risks in the PRD).
+
+use aes_gcm::aead::{Aead, KeyInit, Payload};
+use aes_gcm::{Aes256Gcm, Nonce};
+use anyhow::Context;
+use base64::Engine;
+use rand::RngCore;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::Path;
+
+const FILE: &str = "secret-key";
+/// The first bytes of every sealed value: the format, so a later one can be told apart.
+const VERSION: &[u8] = b"s1";
+
+pub struct Sealer(Aes256Gcm);
+
+impl Sealer {
+    /// The key given, or the key file of the data folder, made when missing.
+    pub fn load(data_dir: &Path, given: Option<&str>) -> anyhow::Result<Sealer> {
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let text = match given {
+            Some(k) => k.trim().to_owned(),
+            None => {
+                let path = data_dir.join(FILE);
+                match std::fs::read_to_string(&path) {
+                    Ok(t) => t.trim().to_owned(),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        let mut bytes = [0u8; 32];
+                        rand::rng().fill_bytes(&mut bytes);
+                        let text = b64.encode(bytes);
+                        let mut f = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&path)?;
+                        std::io::Write::write_all(&mut f, text.as_bytes())?;
+                        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+                        text
+                    }
+                    Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
+                }
+            }
+        };
+        let bytes = b64.decode(&text).context("the secret key is not base64")?;
+        anyhow::ensure!(bytes.len() == 32, "the secret key must be 32 bytes, not {}", bytes.len());
+        Ok(Sealer(Aes256Gcm::new_from_slice(&bytes).expect("32 bytes")))
+    }
+
+    /// `plain` sealed under a fresh nonce; `bound` names what it belongs to, and opening checks it.
+    pub fn seal(&self, plain: &str, bound: &[u8]) -> Vec<u8> {
+        let mut nonce = [0u8; 12];
+        rand::rng().fill_bytes(&mut nonce);
+        let sealed = self.0.encrypt(&Nonce::from(nonce), Payload { msg: plain.as_bytes(), aad: bound }).expect("seal");
+        [VERSION, &nonce, &sealed].concat()
+    }
+
+    /// The plain text, or `None` when the value was sealed under another key, for something else, or changed.
+    pub fn open(&self, sealed: &[u8], bound: &[u8]) -> Option<String> {
+        let rest = sealed.strip_prefix(VERSION)?;
+        if rest.len() < 12 + 16 {
+            return None;
+        }
+        let (nonce, body) = rest.split_at(12);
+        let nonce = Nonce::from(<[u8; 12]>::try_from(nonce).ok()?);
+        let plain = self.0.decrypt(&nonce, Payload { msg: body, aad: bound }).ok()?;
+        String::from_utf8(plain).ok()
+    }
+}
+
+/// What a provider key is bound to: its owner and its provider, so a sealed key moved to another row opens
+/// nowhere.
+pub fn provider_bound(owner: &str, provider: &str) -> Vec<u8> {
+    format!("openrustbot provider key\0{owner}\0{provider}").into_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sealed_values_open_only_where_they_belong() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Sealer::load(dir.path(), None).unwrap();
+        let mode = std::fs::metadata(dir.path().join(FILE)).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let a = s.seal("sk-secret", &provider_bound("p1", "openai"));
+        assert!(!a.windows(9).any(|w| w == b"sk-secret"));
+        assert_ne!(a, s.seal("sk-secret", &provider_bound("p1", "openai")), "a fresh nonce each time");
+        assert_eq!(s.open(&a, &provider_bound("p1", "openai")).as_deref(), Some("sk-secret"));
+        assert_eq!(s.open(&a, &provider_bound("p2", "openai")), None);
+        assert_eq!(s.open(&a, &provider_bound("p1", "xai")), None);
+        let mut changed = a.clone();
+        *changed.last_mut().unwrap() ^= 1;
+        assert_eq!(s.open(&changed, &provider_bound("p1", "openai")), None);
+        // The same file gives the same key; another key opens nothing.
+        let again = Sealer::load(dir.path(), None).unwrap();
+        assert_eq!(again.open(&a, &provider_bound("p1", "openai")).as_deref(), Some("sk-secret"));
+        let other = Sealer::load(dir.path(), Some(&base64::engine::general_purpose::STANDARD.encode([7u8; 32]))).unwrap();
+        assert_eq!(other.open(&a, &provider_bound("p1", "openai")), None);
+        assert!(Sealer::load(dir.path(), Some("c2hvcnQ=")).is_err());
+    }
+}

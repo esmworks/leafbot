@@ -8,6 +8,7 @@ pub mod leafbot;
 pub mod mcp;
 pub mod runner;
 pub mod search;
+pub mod secrets;
 pub mod tools;
 
 use std::net::SocketAddr;
@@ -33,6 +34,11 @@ pub struct Config {
     pub idle_close: std::time::Duration,
     /// The access key; read from or written to `<data_dir>/access-key` when not given.
     pub access_key: Option<String>,
+    /// How bots on the `pi` engine are started.
+    pub pi: engine::pi::PiConfig,
+    /// The key provider keys are sealed with (32 bytes, base64); read from or written to `<data_dir>/secret-key`
+    /// when not given.
+    pub secret_key: Option<String>,
 }
 
 pub struct App {
@@ -47,6 +53,8 @@ pub struct App {
     pub mcp_keys: mcp::Keys,
     /// Where the agents reach `/mcp`: the bound port on the loopback address. Set once the server listens.
     pub mcp_url: std::sync::OnceLock<String>,
+    /// Seals and opens the provider keys.
+    pub secrets: secrets::Sealer,
 }
 
 /// Opens the data folder and the database, closes turns a previous run left open, and returns the app.
@@ -56,6 +64,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         Some(k) => k.clone(),
         None => db::access_key(&config.data_dir)?,
     };
+    let secrets = secrets::Sealer::load(&config.data_dir, config.secret_key.as_deref())?;
     let (writer, read) = db::open(&config.data_dir).await?;
     let hub = hub::Hub::new(writer, read);
     let owner = hub.ensure_owner(matches!(config.engine, EngineChoice::Script)).await?;
@@ -73,6 +82,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         stopping: tokio::sync::watch::Sender::new(false),
         mcp_keys: Default::default(),
         mcp_url: Default::default(),
+        secrets,
     }))
 }
 

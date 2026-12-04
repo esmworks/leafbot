@@ -32,6 +32,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/bots/{bot}/chats", post(create_chat))
         .route("/api/groups", post(create_group))
         .route("/api/groups/{group}", axum::routing::patch(update_group).delete(delete_group))
+        .route("/api/providers", get(list_providers))
+        .route("/api/providers/{provider}", axum::routing::put(set_provider).delete(delete_provider))
         .route(protocol::WS_PATH, get(ws))
         .route_layer(middleware::from_fn_with_state(app.clone(), authenticate));
     Router::new()
@@ -95,6 +97,14 @@ fn check_bot_fields(avatar: &Option<String>, instructions: &Option<String>, mode
     Ok(())
 }
 
+/// A Pi bot's model names its provider: `openrouter/moonshotai/kimi-k2`.
+fn check_pi_model(engine: &str, model: &Option<String>) -> Result<(), Failure> {
+    match model.as_deref().map(str::trim) {
+        Some(m) if engine == "pi" && !m.is_empty() => engine::pi::model_problem(m).map_or(Ok(()), |why| Err(bad(why))),
+        _ => Ok(()),
+    }
+}
+
 async fn own_bot(app: &App, me: &Person, bot: &str) -> Result<protocol::Bot, Failure> {
     match app.hub.bot(bot).await? {
         Some((owner, b)) if owner == me.id => Ok(b),
@@ -130,9 +140,10 @@ async fn create_bot(State(app): State<AppState>, axum::Extension(me): axum::Exte
     };
     let engine = match new.engine.as_deref() {
         None | Some("") => default_engine,
-        Some(e @ ("claude" | "script")) => e,
+        Some(e @ ("claude" | "pi" | "script")) => e,
         Some(other) => return Err(bad(format!("Unknown engine {other}."))),
     };
+    check_pi_model(engine, &new.model)?;
     Ok(Json(app.hub.create_bot(&me.id, &new, engine).await?))
 }
 
@@ -143,7 +154,8 @@ async fn update_bot(
     b: Body<UpdateBot>,
 ) -> Result<Json<protocol::Bot>, Failure> {
     let mut change = body(b)?;
-    own_bot(&app, &me, &bot).await?;
+    let current = own_bot(&app, &me, &bot).await?;
+    check_pi_model(current.engine.as_deref().unwrap_or(""), &change.model)?;
     if let Some(n) = &change.name {
         change.name = Some(name(n, "A bot's name", 80)?);
     }
@@ -386,6 +398,85 @@ async fn stream(app: AppState, me: Person, mut socket: WebSocket) -> anyhow::Res
             _ = ping.tick() => socket.send(WsMessage::Ping(Vec::new().into())).await?,
         }
     }
+}
+
+/// The model providers, and which of them the person gave a key for. Keys are never sent back.
+async fn list_providers(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<Vec<protocol::Provider>>, Failure> {
+    let keys = app.hub.provider_keys(&me.id).await?;
+    let list = engine::pi::PROVIDERS
+        .iter()
+        .map(|(id, name)| {
+            let given = keys.get(*id);
+            // A key sealed under another secret key (a restore without it) reads as not set.
+            let set = given.is_some_and(|(sealed, _)| app.secrets.open(sealed, &crate::secrets::provider_bound(&me.id, id)).is_some());
+            protocol::Provider { id: (*id).into(), name: (*name).into(), set, base_url: given.and_then(|(_, u)| u.clone()) }
+        })
+        .collect();
+    Ok(Json(list))
+}
+
+fn known_provider(id: &str) -> Result<&'static str, Failure> {
+    engine::pi::PROVIDERS
+        .iter()
+        .find(|(p, _)| *p == id)
+        .map(|(_, name)| *name)
+        .ok_or_else(|| Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such provider.".into()))
+}
+
+async fn set_provider(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(provider): Path<String>,
+    b: Body<protocol::SetProvider>,
+) -> Result<Json<protocol::Provider>, Failure> {
+    let name = known_provider(&provider)?;
+    let given = body(b)?;
+    let key = given.key.as_deref().map(str::trim).unwrap_or("");
+    if key.chars().count() > 1000 || key.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(bad("The key is one word of at most 1000 characters."));
+    }
+    let custom = provider == "custom";
+    if key.is_empty() && !custom {
+        return Err(bad("The key is needed."));
+    }
+    let base_url = given.base_url.as_deref().map(str::trim).filter(|u| !u.is_empty());
+    match (custom, base_url) {
+        (true, None) => return Err(bad("Your own endpoint needs its address.")),
+        (true, Some(u)) => {
+            let fine = (u.starts_with("http://") || u.starts_with("https://")) && u.len() <= 500 && !u.chars().any(|c| c.is_whitespace() || c.is_control());
+            if !fine {
+                return Err(bad("The address is an http or https URL of at most 500 characters."));
+            }
+        }
+        (false, Some(_)) => return Err(bad(format!("{name} uses its own address; only your own endpoint takes one."))),
+        (false, None) => {}
+    }
+    let sealed = app.secrets.seal(key, &crate::secrets::provider_bound(&me.id, &provider));
+    app.hub.put_provider_key(&me.id, &provider, &sealed, base_url).await?;
+    reload_pi_chats(&app, &me).await?;
+    Ok(Json(protocol::Provider { id: provider, name: name.into(), set: true, base_url: base_url.map(Into::into) }))
+}
+
+async fn delete_provider(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(provider): Path<String>,
+) -> Result<Json<protocol::Provider>, Failure> {
+    let name = known_provider(&provider)?;
+    if app.hub.delete_provider_key(&me.id, &provider).await? {
+        reload_pi_chats(&app, &me).await?;
+    }
+    Ok(Json(protocol::Provider { id: provider, name: name.into(), set: false, base_url: None }))
+}
+
+/// Running Pi agents keep the key they started with; they are started again with the new one.
+async fn reload_pi_chats(app: &App, me: &Person) -> Result<(), Failure> {
+    for chat in app.hub.engine_chats(&me.id, "pi").await? {
+        if let Some(row) = app.hub.chat(&chat).await? {
+            app.runners.reload(&row).await;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

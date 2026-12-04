@@ -853,6 +853,58 @@
         }
       },
       "description": "`POST /api/bots/{bot}/chats` and `PATCH /api/chats/{chat}`."
+    },
+    "Provider": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "What a bot's model starts with: `openrouter` in `openrouter/moonshotai/kimi-k2`."
+        },
+        "name": {
+          "type": "string"
+        },
+        "set": {
+          "type": "boolean",
+          "description": "Whether a key is set (for `custom`: whether the endpoint is set)."
+        },
+        "baseUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The endpoint of the person's own provider.",
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "set"
+      ],
+      "description": "A model provider the person can give a key for, in `GET /api/providers`. The key itself is never sent back."
+    },
+    "SetProvider": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The API key; required except for `custom`, where an endpoint may need none.",
+          "default": null
+        },
+        "baseUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Required for `custom`, an `http` or `https` address of an OpenAI-compatible API (`…/v1`).",
+          "default": null
+        }
+      },
+      "description": "`PUT /api/providers/{provider}`."
     }
   }
 }

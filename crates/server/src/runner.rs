@@ -10,7 +10,7 @@ use std::sync::{Arc, Weak};
 use tokio::sync::{Mutex, mpsc};
 
 /// The engines a turn can run on.
-pub const RUNNABLE_ENGINES: &[&str] = &["claude", "script"];
+pub const RUNNABLE_ENGINES: &[&str] = &["claude", "pi", "script"];
 
 /// What a turn started by "Continue" tells the agent.
 const CONTINUE_PROMPT: &str = "The previous turn was cut off before it finished. Continue from where it stopped.";
@@ -85,7 +85,7 @@ impl Drop for McpKey<'_> {
 }
 
 async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<Command>) {
-    let (mut driver, mut _key) = make_driver(&app, &chat);
+    let (mut driver, mut _key) = make_driver(&app, &chat).await;
     let mut queue: VecDeque<String> = VecDeque::new();
     let mut running = false;
     let mut session_saved = chat.session_started;
@@ -97,7 +97,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             // The session flag may have been set by this runner since the row was read.
             changed.session_started |= session_saved;
             chat = *changed;
-            (driver, _key) = make_driver(&app, &chat);
+            (driver, _key) = make_driver(&app, &chat).await;
         }
         if !running && let Some(text) = queue.pop_front() {
             running = start(&app, &chat, &mut driver, &text).await;
@@ -148,30 +148,63 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
     }
 }
 
-fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey<'a>>) {
-    match (&app.config.engine, chat.engine.as_str()) {
-        (EngineChoice::Claude(config), "claude") => {
-            let data = &app.config.data_dir;
-            let key = app.mcp_url.get().map(|url| {
-                let caller = crate::mcp::Caller { chat: chat.id.clone(), bot: chat.bot.id.clone(), person: chat.owner.clone() };
-                (url.clone(), McpKey(app, app.mcp_keys.issue(caller)))
-            });
-            let mcp = key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone() });
-            let driver = Driver::Claude(Box::new(engine::claude::Claude::new(
-                config.clone(),
-                ChatSetup {
-                    workdir: data.join("workspaces").join(&chat.bot.id),
-                    private_dir: data.join("private").join(&chat.id),
-                    session_id: chat.session_id.clone(),
-                    resume: chat.session_started,
-                    model: chat.bot.model.clone(),
-                    instructions: chat.bot.instructions.clone(),
-                    mcp,
-                },
-            )));
-            (driver, key.map(|(_, k)| k))
+async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey<'a>>) {
+    let pi = if chat.engine == "pi" {
+        match pi_provider(app, chat).await {
+            Ok(p) => Some(p),
+            Err(why) => return (Driver::Unavailable(why), None),
         }
-        _ => (Driver::Script(engine::script::Script::new()), None),
+    } else {
+        None
+    };
+    let claude = match (&app.config.engine, chat.engine.as_str()) {
+        (EngineChoice::Claude(config), "claude") => Some(config.clone()),
+        _ => None,
+    };
+    if pi.is_none() && claude.is_none() {
+        return (Driver::Script(engine::script::Script::new()), None);
+    }
+    let data = &app.config.data_dir;
+    let key = app.mcp_url.get().map(|url| {
+        let caller = crate::mcp::Caller { chat: chat.id.clone(), bot: chat.bot.id.clone(), person: chat.owner.clone() };
+        (url.clone(), McpKey(app, app.mcp_keys.issue(caller)))
+    });
+    let setup = ChatSetup {
+        workdir: data.join("workspaces").join(&chat.bot.id),
+        private_dir: data.join("private").join(&chat.id),
+        session_id: chat.session_id.clone(),
+        resume: chat.session_started,
+        model: chat.bot.model.clone(),
+        instructions: chat.bot.instructions.clone(),
+        mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone() }),
+    };
+    let driver = match (pi, claude) {
+        (Some(provider), _) => Driver::Pi(Box::new(engine::pi::Pi::new(app.config.pi.clone(), setup, provider))),
+        (None, Some(config)) => Driver::Claude(Box::new(engine::claude::Claude::new(config, setup))),
+        (None, None) => unreachable!(),
+    };
+    (driver, key.map(|(_, k)| k))
+}
+
+/// The provider and key a Pi bot's model needs, or why the bot cannot run, in words for the person.
+async fn pi_provider(app: &App, chat: &ChatRow) -> Result<engine::pi::Provider, String> {
+    let model = chat.bot.model.clone().unwrap_or_default();
+    if let Some(why) = engine::pi::model_problem(&model) {
+        return Err(why);
+    }
+    let (provider, _) = engine::pi::split_model(&model).expect("checked");
+    let name = engine::pi::PROVIDERS.iter().find(|(p, _)| *p == provider).map_or(provider, |(_, n)| n);
+    match app.hub.provider_key(&chat.owner, provider).await {
+        Ok(Some((sealed, base_url))) => match app.secrets.open(&sealed, &crate::secrets::provider_bound(&chat.owner, provider)) {
+            Some(api_key) => Ok(engine::pi::Provider { id: provider.into(), api_key, base_url }),
+            None => Err(format!("The key for {name} cannot be read with this server's secret key. Set it again in Settings.")),
+        },
+        Ok(None) if provider == "custom" => Err("Set the address of your own endpoint in Settings to use this bot.".into()),
+        Ok(None) => Err(format!("Add an API key for {name} in Settings to use this bot.")),
+        Err(e) => {
+            tracing::error!(chat = chat.id, "cannot read the provider key: {e:#}");
+            Err("The provider key could not be read.".into())
+        }
     }
 }
 

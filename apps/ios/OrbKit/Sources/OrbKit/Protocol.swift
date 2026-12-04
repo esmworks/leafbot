@@ -627,3 +627,34 @@ public struct EditChat: Codable, Sendable, Equatable {
         self.title = title
     }
 }
+
+/// A model provider the person can give a key for, in `GET /api/providers`. The key itself is never sent back.
+public struct Provider: Codable, Sendable, Equatable {
+    /// What a bot's model starts with: `openrouter` in `openrouter/moonshotai/kimi-k2`.
+    public var id: String
+    public var name: String
+    /// Whether a key is set (for `custom`: whether the endpoint is set).
+    public var set: Bool
+    /// The endpoint of the person's own provider.
+    public var baseUrl: String?
+
+    public init(id: String, name: String, set: Bool, baseUrl: String? = nil) {
+        self.id = id
+        self.name = name
+        self.set = set
+        self.baseUrl = baseUrl
+    }
+}
+
+/// `PUT /api/providers/{provider}`.
+public struct SetProvider: Codable, Sendable, Equatable {
+    /// The API key; required except for `custom`, where an endpoint may need none.
+    public var key: String?
+    /// Required for `custom`, an `http` or `https` address of an OpenAI-compatible API (`…/v1`).
+    public var baseUrl: String?
+
+    public init(key: String? = nil, baseUrl: String? = nil) {
+        self.key = key
+        self.baseUrl = baseUrl
+    }
+}

@@ -10,6 +10,22 @@ docker compose -f docker/compose.yaml exec openrustbot cat /data/access-key
 The data folder is the `openrustbot-data` volume. Set `OPENRUSTBOT_ALLOW_HOSTS` to the names clients use to reach the
 host (for example its address on the local network). The agent CLIs are not in the image.
 
+## Bots on models with an API key (Pi)
+
+A bot on the `pi` engine runs the `pi` CLI (`--pi-bin` or `OPENRUSTBOT_PI_BIN`; `pi` on the `PATH` otherwise). Its
+model names the provider: `openrouter/moonshotai/kimi-k2`, `anthropic/claude-haiku-4-5`, or `custom/llama3.2` for an
+OpenAI-compatible endpoint of your own (Ollama, a gateway). Give the key once per provider:
+
+```sh
+curl -X PUT -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  http://127.0.0.1:7420/api/providers/openrouter -d '{"key":"sk-or-…"}'
+```
+
+Keys are stored sealed with the server's secret key (`<data>/secret-key`, or `OPENRUSTBOT_SECRET_KEY` with 32 random
+bytes in base64) and are never sent back. They reach Pi over its standard input, not its command line or
+environment. A bot with full access runs as the same user as the server and can read them anyway; give a shared bot
+a key you can revoke.
+
 ## Backups
 
 The server binary writes the whole data folder (the access key and CLI logins included) to one archive sealed with a
@@ -21,7 +37,8 @@ OPENRUSTBOT_BACKUP_PASSWORD=… openrustbot-server verify ~/backups/openrustbot.
 OPENRUSTBOT_BACKUP_PASSWORD=… openrustbot-server restore ~/backups/openrustbot.orb --data-dir new-data
 ```
 
-The archive must be written outside the data folder; keep it somewhere else too. `restore` needs a missing or
+The archive must be written outside the data folder; keep it somewhere else too. When the secret key is given with
+`OPENRUSTBOT_SECRET_KEY` it is not in the archive: keep it as well, or set the provider keys again after a restore. `restore` needs a missing or
 empty data folder and refuses a backup from a newer server. In Docker, write the backup to `/tmp` in the container,
 copy it out with `docker cp`, and restore it into a new volume with a one-off container.
 

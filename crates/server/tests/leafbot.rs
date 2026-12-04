@@ -196,7 +196,9 @@ async fn the_owners_bots_groups_chats_and_messages_come_over_once() {
     s.send("t-room", "n-pi", "hesapla").await;
     let answer = next_answer(&mut feed).await;
     assert_eq!(answer.status, MessageStatus::Failed);
-    assert!(answer.error.unwrap().contains("pi engine"));
+    // An imported Pi bot with no model says what it needs instead of failing obscurely.
+    let why = answer.error.unwrap();
+    assert!(why.contains("provider/model"), "{why}");
     s.shutdown().await;
 }
 

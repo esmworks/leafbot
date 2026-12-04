@@ -3,6 +3,7 @@
 //! and their methods are async.
 
 pub mod claude;
+pub mod pi;
 pub mod script;
 
 use std::path::PathBuf;
@@ -54,9 +55,28 @@ pub struct McpEndpoint {
 /// The MCP server's name as the agents see it; tool names become `mcp__openrustbot__<tool>`.
 pub const MCP_SERVER_NAME: &str = "openrustbot";
 
+/// The only variables an agent CLI gets from the server's environment. Everything else, the server's access
+/// key and secrets included, stays out.
+pub(crate) const PASSED_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM"];
+
+/// Writes a file only the server's user reads (0600), in a folder only it opens (0700).
+pub(crate) fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(path)?;
+    std::io::Write::write_all(&mut f, text.as_bytes())
+}
+
 pub enum Driver {
     Claude(Box<claude::Claude>),
+    Pi(Box<pi::Pi>),
     Script(script::Script),
+    /// The chat's agent cannot run, for the reason given (no key for its model provider, say). Every turn
+    /// fails with it.
+    Unavailable(String),
 }
 
 impl Driver {
@@ -64,7 +84,9 @@ impl Driver {
     pub async fn start_turn(&mut self, text: &str) -> anyhow::Result<()> {
         match self {
             Driver::Claude(d) => d.start_turn(text).await,
+            Driver::Pi(d) => d.start_turn(text).await,
             Driver::Script(d) => d.start_turn(text).await,
+            Driver::Unavailable(why) => Err(anyhow::anyhow!("{why}")),
         }
     }
 
@@ -72,7 +94,9 @@ impl Driver {
     pub async fn next_event(&mut self) -> Option<Event> {
         match self {
             Driver::Claude(d) => d.next_event().await,
+            Driver::Pi(d) => d.next_event().await,
             Driver::Script(d) => d.next_event().await,
+            Driver::Unavailable(_) => std::future::pending().await,
         }
     }
 
@@ -80,7 +104,9 @@ impl Driver {
     pub async fn stop(&mut self) -> anyhow::Result<()> {
         match self {
             Driver::Claude(d) => d.stop().await,
+            Driver::Pi(d) => d.stop().await,
             Driver::Script(d) => d.stop().await,
+            Driver::Unavailable(_) => Ok(()),
         }
     }
 
@@ -88,7 +114,9 @@ impl Driver {
     pub async fn close(&mut self) {
         match self {
             Driver::Claude(d) => d.close().await,
+            Driver::Pi(d) => d.close().await,
             Driver::Script(d) => d.close().await,
+            Driver::Unavailable(_) => {}
         }
     }
 
@@ -96,14 +124,16 @@ impl Driver {
     pub fn session_started(&self) -> bool {
         match self {
             Driver::Claude(d) => d.session_started(),
-            Driver::Script(_) => true,
+            // Pi opens the session by its id and creates it when missing, so there is nothing to track.
+            Driver::Pi(_) | Driver::Script(_) | Driver::Unavailable(_) => true,
         }
     }
 
     pub fn is_open(&self) -> bool {
         match self {
             Driver::Claude(d) => d.is_open(),
-            Driver::Script(_) => false,
+            Driver::Pi(d) => d.is_open(),
+            Driver::Script(_) | Driver::Unavailable(_) => false,
         }
     }
 }

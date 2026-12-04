@@ -15,6 +15,8 @@ async fn open(dir: &Path, key: Option<&str>) -> std::sync::Arc<server::App> {
         extra_hosts: vec![],
         idle_close: Duration::from_secs(60),
         access_key: key.map(Into::into),
+        pi: Default::default(),
+        secret_key: None,
     })
     .await
     .unwrap()
