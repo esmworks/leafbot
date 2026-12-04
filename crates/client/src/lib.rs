@@ -73,6 +73,82 @@ impl Api {
         self.call(self.http.post(self.url(&format!("/api/bots/{bot}/chats"))).json(&body)).await
     }
 
+    /// Changes the fields given of a bot the person owns or may edit.
+    pub async fn update_bot(&self, bot: &str, change: &protocol::UpdateBot) -> anyhow::Result<protocol::Bot> {
+        self.call(self.http.patch(self.url(&format!("/api/bots/{bot}"))).json(change)).await
+    }
+
+    pub async fn bot_shares(&self, bot: &str) -> anyhow::Result<protocol::BotShares> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/shares")))).await
+    }
+
+    /// Replaces everyone the bot is shared with.
+    pub async fn set_bot_shares(&self, bot: &str, shares: &protocol::BotShares) -> anyhow::Result<protocol::Bot> {
+        self.call(self.http.put(self.url(&format!("/api/bots/{bot}/shares"))).json(shares)).await
+    }
+
+    /// A bot's notes, or with no bot the person's own.
+    pub async fn notes(&self, bot: Option<&str>) -> anyhow::Result<protocol::Notes> {
+        let path = bot.map_or_else(|| "/api/notes".to_owned(), |b| format!("/api/bots/{b}/notes"));
+        self.call(self.http.get(self.url(&path))).await
+    }
+
+    pub async fn new_note(&self, bot: Option<&str>, note: &protocol::NewNote) -> anyhow::Result<protocol::Note> {
+        let path = bot.map_or_else(|| "/api/notes".to_owned(), |b| format!("/api/bots/{b}/notes"));
+        self.call(self.http.post(self.url(&path)).json(note)).await
+    }
+
+    pub async fn edit_note(&self, note: &str, change: &protocol::EditNote) -> anyhow::Result<protocol::Note> {
+        self.call(self.http.patch(self.url(&format!("/api/notes/{note}"))).json(change)).await
+    }
+
+    pub async fn forget_note(&self, note: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/notes/{note}")))).await
+    }
+
+    pub async fn new_routine(&self, bot: &str, routine: &protocol::NewRoutine) -> anyhow::Result<protocol::Routine> {
+        self.call(self.http.post(self.url(&format!("/api/bots/{bot}/routines"))).json(routine)).await
+    }
+
+    pub async fn edit_routine(&self, routine: &str, change: &protocol::EditRoutine) -> anyhow::Result<protocol::Routine> {
+        self.call(self.http.patch(self.url(&format!("/api/routines/{routine}"))).json(change)).await
+    }
+
+    pub async fn delete_routine(&self, routine: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/routines/{routine}")))).await
+    }
+
+    /// Runs a routine now, outside its schedule.
+    pub async fn run_routine(&self, routine: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.post(self.url(&format!("/api/routines/{routine}/run")))).await
+    }
+
+    /// The model providers Pi can use, and whether the person has set each.
+    pub async fn providers(&self) -> anyhow::Result<Vec<protocol::Provider>> {
+        self.call(self.http.get(self.url("/api/providers"))).await
+    }
+
+    pub async fn set_provider(&self, provider: &str, set: &protocol::SetProvider) -> anyhow::Result<protocol::Provider> {
+        self.call(self.http.put(self.url(&format!("/api/providers/{provider}"))).json(set)).await
+    }
+
+    pub async fn delete_provider(&self, provider: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/providers/{provider}")))).await
+    }
+
+    /// A short-lived code a phone trades for a session of its own; its link goes in a QR code.
+    pub async fn pair_code(&self) -> anyhow::Result<protocol::account::PairCode> {
+        self.call(self.http.post(self.url("/api/pair"))).await
+    }
+
+    pub async fn sessions(&self) -> anyhow::Result<protocol::ServerSessions> {
+        self.call(self.http.get(self.url("/api/sessions"))).await
+    }
+
+    pub async fn end_session(&self, session: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/sessions/{session}")))).await
+    }
+
     pub async fn skills(&self, bot: &str) -> anyhow::Result<Vec<protocol::Skill>> {
         self.call(self.http.get(self.url(&format!("/api/bots/{bot}/skills")))).await
     }

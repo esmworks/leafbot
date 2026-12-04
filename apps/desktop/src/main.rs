@@ -11,11 +11,14 @@
 //! desktop app started (also before it was reopened), never one started by hand.
 //!
 //! The window lists the bots by group with their chats on the left; ⌘K finds a chat by its title or its bot's
-//! name. Files come with a message through the composer's attach button, a paste or a drop on the chat.
+//! name. Files come with a message through the composer's attach button, a paste or a drop on the chat. A bot's
+//! name opens its panel and "Ayarlar" the app's settings (`panels`).
 //!
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
 //! is saved; `--chat <title>` shows that chat first, `--attach <file>` sends that file with the message, `--finder`
-//! presses ⌘K.
+//! presses ⌘K, `--open settings` or `--open bot:<name>` shows that screen.
+
+mod panels;
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -45,6 +48,8 @@ enum Incoming {
     SendFailed { nonce: String, error: String },
     /// A chat this app opened; it is shown.
     Opened(protocol::Chat),
+    /// What a panel asked for.
+    Panel(panels::Loaded),
 }
 
 /// The largest file the server takes (`server::files::MAX_BYTES`).
@@ -82,6 +87,13 @@ struct Host {
     picked: usize,
     /// `--finder`: press ⌘K once connected (headless checks).
     press_finder: bool,
+    screen: panels::Screen,
+    bot_panel: panels::BotPanel,
+    settings: panels::Settings,
+    /// The line a panel shows at its top: what was done, or why not.
+    said: Option<String>,
+    /// Everyone on the server, for sharing.
+    people: Vec<protocol::PersonInfo>,
     /// `--send`: a message to send once connected (headless checks).
     send_once: Option<String>,
     sent_nonce: Option<String>,
@@ -130,6 +142,11 @@ impl Host {
             finder: TextEdit::new(""),
             picked: 0,
             press_finder: std::env::args().any(|a| a == "--finder"),
+            screen: panels::Screen::Chat,
+            bot_panel: Default::default(),
+            settings: Default::default(),
+            said: None,
+            people: Vec::new(),
             send_once: arg("--send"),
             sent_nonce: None,
         }
@@ -208,6 +225,7 @@ impl Host {
 
     /// Shows `chat`; a draft and its files belong to the chat they were written in, so they go.
     fn select(&mut self, chat: &str) {
+        self.screen = panels::Screen::Chat;
         if self.chat.as_deref() != Some(chat) {
             self.chat = Some(chat.to_owned());
             let focused = self.edit.focused;
@@ -311,6 +329,8 @@ impl Host {
             match item {
                 Incoming::State(state) => {
                     self.store.set_catalog(state.bots, state.groups, state.chats);
+                    self.store.set_routines(state.routines);
+                    self.people = state.people;
                     let known = |id: &String| self.store.chats().iter().any(|c| &c.id == id);
                     if !self.chat.as_ref().is_some_and(known) {
                         // A person's own chat first; a routine's chat only when there is no other.
@@ -323,6 +343,20 @@ impl Host {
                         self.chat = Some(c.id.clone());
                     }
                     self.me = Some(state.me);
+                    match arg("--open").as_deref() {
+                        Some("settings") => self.open_settings(),
+                        Some("pair") => {
+                            self.open_settings();
+                            self.pair();
+                        }
+                        Some(bot) if bot.starts_with("bot:") => {
+                            let id = self.store.bots().iter().find(|b| b.name == bot[4..]).map(|b| b.id.clone());
+                            if let Some(id) = id {
+                                self.open_bot(&id);
+                            }
+                        }
+                        _ => {}
+                    }
                     if let Some(path) = arg("--attach") {
                         self.attach(&[PathBuf::from(path)]);
                     }
@@ -330,6 +364,7 @@ impl Host {
                         self.send(text);
                     }
                 }
+                Incoming::Panel(loaded) => self.apply_loaded(loaded),
                 Incoming::Opened(chat) => {
                     let id = chat.id.clone();
                     self.store.apply(ServerMsg::Chat { rev: 0, chat });
@@ -379,10 +414,22 @@ impl Host {
         self.sync_secret();
     }
 
-    /// For headless checks: the sent message has its answer.
+    /// For headless checks: the sent message has its answer, and an open panel has what it reads.
     fn ready(&self) -> bool {
         let Some(chat) = self.chat.as_deref() else { return false };
         if !self.connected {
+            return false;
+        }
+        let pairing = arg("--open").as_deref() == Some("pair");
+        let read = match self.screen {
+            panels::Screen::Chat => true,
+            panels::Screen::Bot(_) => self.bot_panel.notes.is_some(),
+            panels::Screen::Settings => {
+                let f = &self.settings;
+                f.providers.is_some() && f.notes.is_some() && f.sessions.is_some() && (!pairing || f.pair.is_some())
+            }
+        };
+        if !read && self.said.is_none() {
             return false;
         }
         match &self.sent_nonce {
@@ -779,6 +826,8 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
         s.toggle_finder();
     } else if s.finder_open && ev.key == Key::Escape {
         s.finder_open = false;
+    } else if s.screen != panels::Screen::Chat && ev.key == Key::Escape {
+        s.screen = panels::Screen::Chat;
     } else {
         return false;
     }
@@ -813,20 +862,31 @@ fn sidebar(s: &Host, p: &Pal) -> El {
                 .radius(4.0)
                 .child(text("+").color(p.muted))
                 .on_press(move |s: &mut Host| s.open_chat(id.clone()));
+            let open = bot.id.clone();
+            let shown = s.screen == panels::Screen::Bot(bot.id.clone());
+            let name = row()
+                .key(format!("bot-name-{}", bot.id))
+                .role("button")
+                .label(format!("{} ayarları", bot.name))
+                .grow(1.0)
+                .gap(6.0)
+                .center_y()
+                .child(text(avatar).color(p.text))
+                .child(text(bot.name.clone()).color(p.text).truncate().grow(1.0))
+                .on_press(move |s: &mut Host| s.open_bot(&open));
             list = list.child(
                 row()
                     .key(format!("bot-{}", bot.id))
                     .h(30.0)
                     .px(6.0)
-                    .gap(6.0)
+                    .radius(6.0)
                     .center_y()
-                    .child(text(avatar).color(p.text))
-                    .child(text(bot.name.clone()).color(p.text).truncate().grow(1.0))
-                    .child(spacer())
+                    .fill(if shown { p.row_active } else { Color::TRANSPARENT })
+                    .child(name)
                     .child(new),
             );
             for chat in s.store.chats().iter().filter(|c| c.bot == bot.id) {
-                let on = s.chat.as_deref() == Some(chat.id.as_str());
+                let on = s.screen == panels::Screen::Chat && s.chat.as_deref() == Some(chat.id.as_str());
                 let mark = if s.store.waiting_card(&chat.id).is_some() {
                     "? "
                 } else if s.store.live(&chat.id).is_some() || chat.running_turn.is_some() {
@@ -858,6 +918,16 @@ fn sidebar(s: &Host, p: &Pal) -> El {
         .child(text("Sohbetler").color(p.text))
         .child(spacer())
         .child(text("⌘K").font(type_::LABEL).color(p.faint));
+    let settings = row()
+        .key("sidebar-settings")
+        .role("button")
+        .label("Ayarlar")
+        .h(40.0)
+        .px(14.0)
+        .center_y()
+        .fill(if s.screen == panels::Screen::Settings { p.row_active } else { Color::TRANSPARENT })
+        .child(text("Ayarlar").color(p.text))
+        .on_press(|s: &mut Host| s.open_settings());
     col()
         .key("sidebar")
         .w(250.0)
@@ -865,6 +935,8 @@ fn sidebar(s: &Host, p: &Pal) -> El {
         .fill(p.layer1)
         .child(top)
         .child(el().key("sidebar-scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
+        .child(el().key("sidebar-rule").h(1.0).w_full().fill(p.border_muted))
+        .child(settings)
 }
 
 /// The ⌘K finder over the window: typing narrows the chats, the arrows move, Return opens.
@@ -981,7 +1053,11 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
             s.attach(paths);
             tx.instant();
         });
-    let stage = el().key("stage").grow(1.0).h_full().fill(p.bg_deep).center().child(card);
+    let stage = match &s.screen {
+        panels::Screen::Bot(_) => panels::bot_view(s, p),
+        panels::Screen::Settings => panels::settings_view(s, p),
+        panels::Screen::Chat => el().key("stage").grow(1.0).h_full().fill(p.bg_deep).center().child(card),
+    };
     let window = row().key("window").w_full().h_full().child(sidebar(s, p)).child(stage);
     el().key("root").w_full().h_full().child(window).children(finder(s, p)).children(session_view::overlays(s, p, cx))
 }
