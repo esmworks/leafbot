@@ -1,6 +1,8 @@
 import OrbKit
+import PhotosUI
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// The device's key to its server lives in the Keychain. It comes from pairing: the QR code the desktop shows, or
 /// the same link opened or pasted (`openrustbot://pair?...`). Typing the address and the owner's access key is the
@@ -511,12 +513,27 @@ struct SettingsView: View {
     }
 }
 
+/// A file chosen for the next message, read into memory until it is sent.
+struct Picked: Identifiable {
+    let id = UUID()
+    let name: String
+    let mime: String
+    let data: Data
+}
+
 struct ChatView: View {
     let store: ChatStore
     let api: Api
     let me: Person
     @State private var draft = ""
     @State private var error: String?
+    @State private var files: [Picked] = []
+    @State private var importing = false
+    @State private var choosingPhotos = false
+    @State private var photos: [PhotosPickerItem] = []
+
+    /// The largest file the server takes.
+    static let maxFile = 25 << 20
 
     var body: some View {
         VStack(spacing: 0) {
@@ -563,7 +580,55 @@ struct ChatView: View {
     }
 
     var composer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !files.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(files) { f in
+                            HStack(spacing: 4) {
+                                Image(systemName: f.mime.hasPrefix("image/") ? "photo" : "doc")
+                                Text(f.name).lineLimit(1)
+                                Button("Çıkar", systemImage: "xmark.circle.fill") { files.removeAll { $0.id == f.id } }
+                                    .labelStyle(.iconOnly)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .font(.footnote)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                }
+            }
+            field
+        }
+        .padding(12)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls): urls.forEach(attach)
+            case .failure(let e): error = "Dosya seçilemedi: \(e.localizedDescription)"
+            }
+        }
+        .photosPicker(isPresented: $choosingPhotos, selection: $photos, matching: .images)
+        // The field starts empty either way: a draft is not sent as the secret, and an unsent secret does not show.
+        .onChange(of: secretQuestion?.card) { draft = "" }
+        .onChange(of: photos) {
+            let chosen = photos
+            photos = []
+            for item in chosen { Task { await attach(item) } }
+        }
+    }
+
+    var field: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            Menu {
+                Button("Dosya", systemImage: "doc") { importing = true }
+                // A picker inside a menu does not open; the menu's button opens it from the composer.
+                Button("Fotoğraf", systemImage: "photo") { choosingPhotos = true }
+            } label: {
+                Image(systemName: "paperclip").padding(10)
+            }
+            .disabled(secretQuestion != nil)
             Group {
                 if secretQuestion != nil {
                     SecureField("Gizli yanıt", text: $draft)
@@ -586,26 +651,70 @@ struct ChatView: View {
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.roundedRectangle)
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (files.isEmpty || secretQuestion != nil))
         }
-        .padding(12)
+    }
+
+    /// Reads a file the person chose; one over the server's limit is named instead.
+    func attach(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard size <= Self.maxFile else {
+            error = "\(url.lastPathComponent) 25 MB'tan büyük."
+            return
+        }
+        do {
+            let data = try Data(contentsOf: url)
+            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            files.append(Picked(name: url.lastPathComponent, mime: mime, data: data))
+        } catch {
+            self.error = "\(url.lastPathComponent) okunamadı: \(error.localizedDescription)"
+        }
+    }
+
+    func attach(_ item: PhotosPickerItem) async {
+        let type = item.supportedContentTypes.first { $0.preferredMIMEType != nil } ?? .jpeg
+        guard let data = try? await item.loadTransferable(type: Data.self) else {
+            error = "Fotoğraf okunamadı."
+            return
+        }
+        guard data.count <= Self.maxFile else {
+            error = "Fotoğraf 25 MB'tan büyük."
+            return
+        }
+        let name = "foto-\(files.count + 1).\(type.preferredFilenameExtension ?? "jpg")"
+        files.append(Picked(name: name, mime: type.preferredMIMEType ?? "image/jpeg", data: data))
     }
 
     func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let chat = store.chat else { return }
-        draft = ""
+        guard let chat = store.chat else { return }
+        // A secret goes to its card only; files wait for the next message.
         if let secret = secretQuestion {
+            guard !text.isEmpty else { return }
+            draft = ""
             run { _ = try await api.answerCard(secret.card, values: [CardValue(id: secret.question, values: [text])]) }
             return
         }
+        guard !text.isEmpty || !files.isEmpty else { return }
+        let sending = files
+        draft = ""
+        files = []
+        var parts: [Part] = text.isEmpty ? [] : [.text(PartText(text: text))]
+        parts += sending.map { .file(PartFile(id: "", name: $0.name, mime: $0.mime, size: UInt64($0.data.count))) }
         let nonce = UUID().uuidString
         store.addPending(ChatMessage(id: "pending-\(nonce)", chat: chat, author: .person(AuthorPerson(id: me.id, name: me.name)),
-                                     parts: [.text(PartText(text: text))], createdAt: Int64(Date().timeIntervalSince1970 * 1000),
+                                     parts: parts, createdAt: Int64(Date().timeIntervalSince1970 * 1000),
                                      turn: nil, clientNonce: nonce, status: .done))
         Task {
             do {
-                _ = try await api.send(chat: chat, nonce: nonce, text: text)
+                // Each file goes up first; the message then names them.
+                var ids: [String] = []
+                for f in sending {
+                    ids.append(try await api.upload(name: f.name, mime: f.mime, data: f.data).id)
+                }
+                _ = try await api.send(chat: chat, nonce: nonce, text: text, files: ids)
                 error = nil
             } catch {
                 store.dropPending(nonce: nonce)
@@ -878,5 +987,11 @@ struct CardView: View {
 }
 
 func plain(_ parts: [Part]) -> String {
-    parts.compactMap { if case .text(let t) = $0 { t.text } else { nil } }.joined(separator: "\n")
+    parts.compactMap {
+        switch $0 {
+        case .text(let t): t.text
+        case .file(let f): "📎 \(f.name)"
+        default: nil
+        }
+    }.joined(separator: "\n")
 }
