@@ -700,9 +700,6 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
                 let words = if dragging { "Buraya bırak" } else { "Botları buraya sürükle" };
                 rows = rows.child(drop_hint(p, &key, words));
             }
-            if s.drop_at.as_ref() == Some(&DropAt { spot: spot.clone(), before: None, whole: false }) {
-                rows = rows.child(drop_line(p, false).key("drop-end"));
-            }
             let whole = s.drop_at.as_ref() == Some(&DropAt { spot: spot.clone(), before: None, whole: true });
             let boxed = col()
                 .key(format!("section-box-{key}"))
@@ -920,8 +917,15 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot, spot: Option<Spot>, next: Option<String
         }
     };
     let (id, menu_id) = (bot.id.clone(), bot.id.clone());
-    let line = spot.as_ref().is_some_and(|spot| {
-        s.drop_at.as_ref() == Some(&DropAt { spot: spot.clone(), before: Some(bot.id.clone()), whole: false })
+    let line = spot.as_ref().and_then(|spot| {
+        let at = |before: Option<String>| s.drop_at.as_ref() == Some(&DropAt { spot: spot.clone(), before, whole: false });
+        if at(Some(bot.id.clone())) {
+            Some(Edge::Before)
+        } else if next.is_none() && at(None) {
+            Some(Edge::After)
+        } else {
+            None
+        }
     });
     let shown = row()
         .key(format!("bot-{}", bot.id))
@@ -945,7 +949,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot, spot: Option<Spot>, next: Option<String
             s.menu = Some(ui::OpenMenu::at(ui::MenuFor::Bot(menu_id.clone()), at));
         })
         .opacity(if s.dragging.as_deref() == Some(bot.id.as_str()) { 0.4 } else { 1.0 })
-        .children(line.then(|| drop_line(p, false)));
+        .children(line.map(|edge| drop_line(p, edge, false)));
     let shown = drag_source(shown, &bot.id);
     match spot {
         Some(spot) => drop_on_item(shown, spot, &bot.id, next, false),
@@ -1006,10 +1010,23 @@ fn drop_on_section(el: El, spot: Spot) -> El {
         })
 }
 
-/// The 2 point line where a dropped bot would go: across the top of a row, or down the left of a face.
-fn drop_line(p: &Pal, down: bool) -> El {
+/// Which side of a bot a dropped bot would land on.
+#[derive(Clone, Copy)]
+enum Edge {
+    Before,
+    /// After the last one.
+    After,
+}
+
+/// The 2 point line where a dropped bot would go: across a row, or down the side of a face.
+fn drop_line(p: &Pal, edge: Edge, down: bool) -> El {
     let line = el().key("drop-line").radius(1.0).fill(p.text);
-    if down { line.pin(Some(-3.0), Some(8.0), None, Some(8.0)).w(2.0) } else { line.pin(Some(8.0), Some(-1.0), Some(8.0), None).h(2.0) }
+    match (edge, down) {
+        (Edge::Before, true) => line.pin(Some(-3.0), Some(8.0), None, Some(8.0)).w(2.0),
+        (Edge::After, true) => line.pin(None, Some(8.0), Some(-3.0), Some(8.0)).w(2.0),
+        (Edge::Before, false) => line.pin(Some(8.0), Some(-1.0), Some(8.0), None).h(2.0),
+        (Edge::After, false) => line.pin(Some(8.0), None, Some(8.0), Some(-1.0)).h(2.0),
+    }
 }
 
 /// A dashed box in an empty section, or where pinned faces would be while a bot is dragged.
@@ -1041,19 +1058,27 @@ fn pinned_area(s: &Host, p: &Pal) -> El {
     let mut area = col().key("pinned").w_full().py(4.0).px(8.0).gap(4.0);
     if bots.is_empty() {
         area = area.child(drop_hint(p, "pinned", "Üste sabitlemek için buraya bırak"));
+    } else {
+        area = area.center_y();
     }
     let ids: Vec<String> = bots.iter().map(|b| b.id.clone()).collect();
+    // The faces stand in a block as wide as its longest line, centred; a short last line starts at its left.
+    let across = TILES_PER_LINE.max(1).min(bots.len().max(1));
+    let block = across as f32 * TILE_W + (across as f32 - 1.0) * 4.0;
+    let mut lines = col().key("pinned-block").w(block).gap(4.0);
     for (n, line) in bots.chunks(TILES_PER_LINE.max(1)).enumerate() {
-        let mut tiles = row().key(format!("pinned-line-{n}")).w_full().gap(4.0).center();
+        let mut tiles = row().key(format!("pinned-line-{n}")).w_full().gap(4.0);
         for (i, bot) in line.iter().enumerate() {
             let at = n * TILES_PER_LINE + i;
             tiles = tiles.child(pinned_tile(s, p, bot, ids.get(at + 1).cloned()));
         }
-        area = area.child(tiles);
+        lines = lines.child(tiles);
+    }
+    if !bots.is_empty() {
+        area = area.child(lines);
     }
     let whole = s.drop_at.as_ref() == Some(&DropAt { spot: Spot::Pinned, before: None, whole: true });
-    let end = s.drop_at.as_ref() == Some(&DropAt { spot: Spot::Pinned, before: None, whole: false });
-    let area = area.radius(16.0).fill(if whole || end { p.layer2 } else { Color::TRANSPARENT });
+    let area = area.radius(16.0).fill(if whole { p.layer2 } else { Color::TRANSPARENT });
     drop_on_section(area, Spot::Pinned)
 }
 
@@ -1106,7 +1131,14 @@ fn pinned_tile(s: &Host, p: &Pal, bot: &Bot, next: Option<String>) -> El {
                 .border(2.0, p.bg_deep),
         );
     }
-    let line = s.drop_at.as_ref() == Some(&DropAt { spot: Spot::Pinned, before: Some(bot.id.clone()), whole: false });
+    let at = |before: Option<String>| s.drop_at.as_ref() == Some(&DropAt { spot: Spot::Pinned, before, whole: false });
+    let line = if at(Some(bot.id.clone())) {
+        Some(Edge::Before)
+    } else if next.is_none() && at(None) {
+        Some(Edge::After)
+    } else {
+        None
+    };
     let (id, menu_id) = (bot.id.clone(), bot.id.clone());
     let tile = col()
         .key(format!("tile-{}", bot.id))
@@ -1131,7 +1163,7 @@ fn pinned_tile(s: &Host, p: &Pal, bot: &Bot, next: Option<String>) -> El {
             s.menu = Some(ui::OpenMenu::at(ui::MenuFor::Bot(menu_id.clone()), at));
         })
         .opacity(if s.dragging.as_deref() == Some(bot.id.as_str()) { 0.4 } else { 1.0 })
-        .children(line.then(|| drop_line(p, true)));
+        .children(line.map(|edge| drop_line(p, edge, true)));
     drop_on_item(drag_source(tile, &bot.id), Spot::Pinned, &bot.id, next, true)
 }
 
