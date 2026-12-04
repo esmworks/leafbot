@@ -33,8 +33,15 @@ public struct Api: Sendable {
         try await call("GET", "/api/state", body: Optional<SendMessage>.none)
     }
 
-    public func send(chat: String, nonce: String, text: String) async throws -> Sent {
-        try await call("POST", "/api/chats/\(chat)/messages", body: SendMessage(clientNonce: nonce, text: text))
+    /// Sends a person's message; `files` are ids from `upload`, and with files the text may be empty.
+    public func send(chat: String, nonce: String, text: String, files: [String] = []) async throws -> Sent {
+        try await call("POST", "/api/chats/\(chat)/messages", body: SendMessage(clientNonce: nonce, text: text, files: files.isEmpty ? nil : files))
+    }
+
+    /// Sends a file for a later message.
+    public func upload(name: String, mime: String, data: Data) async throws -> FileInfo {
+        let reply = try await raw("POST", "/api/files", body: data, contentType: mime, query: [URLQueryItem(name: "name", value: name)])
+        return try JSONDecoder().decode(FileInfo.self, from: reply)
     }
 
     public func stop(chat: String) async throws {
@@ -84,8 +91,17 @@ public struct Api: Sendable {
     /// The language of the app's screens; the server's refusals come in it too, whatever the phone is set to.
     public static let language = "tr"
 
-    func raw(_ method: String, _ path: String, body: Data?) async throws -> Data {
-        var req = URLRequest(url: endpoint.base.appending(path: path))
+    func raw(_ method: String, _ path: String, body: Data?, contentType: String = "application/json", query: [URLQueryItem] = []) async throws -> Data {
+        var url = endpoint.base.appending(path: path)
+        if !query.isEmpty, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            // Everything but the unreserved characters is escaped, so `+`, `&` and `=` in a file name stay its own.
+            let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+            parts.percentEncodedQuery = query
+                .map { "\($0.name)=\($0.value?.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "")" }
+                .joined(separator: "&")
+            url = parts.url ?? url
+        }
+        var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue(Api.language, forHTTPHeaderField: "Accept-Language")
         if !endpoint.key.isEmpty {
@@ -93,7 +109,7 @@ public struct Api: Sendable {
         }
         if let body {
             req.httpBody = body
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
         let (data, response) = try await URLSession.shared.data(for: req)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
