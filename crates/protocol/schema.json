@@ -2281,6 +2281,68 @@
         }
       ]
     },
+    "Today": {
+      "type": "object",
+      "properties": {
+        "waiting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Card"
+          },
+          "description": "The questions and forms bots wait on in the person's chats, oldest first.",
+          "default": []
+        },
+        "bots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BotDay"
+          },
+          "description": "The bots that worked since then, the busiest first.",
+          "default": []
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RoutineRun"
+          },
+          "description": "The runs of the person's routines that started since then, newest first.",
+          "default": []
+        },
+        "failing": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The person's routines whose last run failed, whenever it was.",
+          "default": []
+        }
+      },
+      "description": "`GET /api/today?since=…`: the person's day, from a time the app chooses (its own midnight, since the server may\nkeep another clock), and what waits for them now. Only the person's own chats and routines are counted."
+    },
+    "BotDay": {
+      "type": "object",
+      "properties": {
+        "bot": {
+          "type": "string"
+        },
+        "turns": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "bot",
+        "turns",
+        "failed"
+      ],
+      "description": "What one bot did in the person's chats since the time asked for: the turns that ended, and how many of them failed."
+    },
     "StartSignIn": {
       "type": "object",
       "properties": {

@@ -1563,6 +1563,39 @@ public enum RunStatus: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET /api/today?since=…`: the person's day, from a time the app chooses (its own midnight, since the server may
+/// keep another clock), and what waits for them now. Only the person's own chats and routines are counted.
+public struct Today: Codable, Sendable, Equatable {
+    /// The questions and forms bots wait on in the person's chats, oldest first.
+    public var waiting: [Card]?
+    /// The bots that worked since then, the busiest first.
+    public var bots: [BotDay]?
+    /// The runs of the person's routines that started since then, newest first.
+    public var runs: [RoutineRun]?
+    /// The person's routines whose last run failed, whenever it was.
+    public var failing: [String]?
+
+    public init(waiting: [Card]? = nil, bots: [BotDay]? = nil, runs: [RoutineRun]? = nil, failing: [String]? = nil) {
+        self.waiting = waiting
+        self.bots = bots
+        self.runs = runs
+        self.failing = failing
+    }
+}
+
+/// What one bot did in the person's chats since the time asked for: the turns that ended, and how many of them failed.
+public struct BotDay: Codable, Sendable, Equatable {
+    public var bot: String
+    public var turns: UInt32
+    public var failed: UInt32
+
+    public init(bot: String, turns: UInt32, failed: UInt32) {
+        self.bot = bot
+        self.turns = turns
+        self.failed = failed
+    }
+}
+
 /// `POST /v1/signin/start`: a code goes to the address. The answer is the same whether or not it has an account.
 public struct StartSignIn: Codable, Sendable, Equatable {
     public var email: String

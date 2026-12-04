@@ -16,6 +16,7 @@ pub mod schedule;
 pub mod search;
 pub mod secrets;
 pub mod skills;
+pub mod today;
 pub mod tools;
 
 use std::net::SocketAddr;

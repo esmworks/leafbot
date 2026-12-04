@@ -205,19 +205,21 @@ pub async fn runs(app: &App, routine: &str, limit: i64) -> anyhow::Result<Vec<Ro
     .bind(limit)
     .fetch_all(&app.hub.read)
     .await?;
-    Ok(rows
-        .iter()
-        .map(|r| RoutineRun {
-            id: r.get(0),
-            routine: r.get(1),
-            slot: r.get(2),
-            started_at: r.get(3),
-            ended_at: r.get(4),
-            status: status_of(r.get(5)),
-            reason: r.get(6),
-            message: r.get(7),
-        })
-        .collect())
+    Ok(rows.iter().map(run_of).collect())
+}
+
+/// The columns `id, routine, slot, started_at, ended_at, status, reason, message` of `routine_runs`, as a run.
+pub(crate) fn run_of(r: &sqlx::sqlite::SqliteRow) -> RoutineRun {
+    RoutineRun {
+        id: r.get(0),
+        routine: r.get(1),
+        slot: r.get(2),
+        started_at: r.get(3),
+        ended_at: r.get(4),
+        status: status_of(r.get(5)),
+        reason: r.get(6),
+        message: r.get(7),
+    }
 }
 
 fn status_of(s: &str) -> RunStatus {

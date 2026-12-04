@@ -161,6 +161,11 @@ impl Api {
         self.call(self.http.get(self.url(&format!("/api/routines/{routine}/runs")))).await
     }
 
+    /// The person's day from `since` (Unix milliseconds, the app's own midnight).
+    pub async fn today(&self, since: i64) -> anyhow::Result<protocol::Today> {
+        self.call(self.http.get(self.url(&format!("/api/today?since={since}")))).await
+    }
+
     /// Runs a routine now, outside its schedule.
     pub async fn run_routine(&self, routine: &str) -> anyhow::Result<()> {
         self.call_empty(self.http.post(self.url(&format!("/api/routines/{routine}/run")))).await

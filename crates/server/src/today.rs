@@ -1,0 +1,63 @@
+//! The person's day (`GET /api/today`): what bots wait on them for, what each bot did, and how their routines ran.
+//! Everything is read from the person's own chats and routines, so a bot shared with them counts only for the
+//! chats they had with it, and another person's work never shows.
+
+use protocol::{BotDay, Today};
+use sqlx::Row;
+
+use crate::App;
+
+pub async fn of(app: &App, person: &str, since: i64) -> anyhow::Result<Today> {
+    let read = &app.hub.read;
+    // A card waits only while its turn runs; one left pending by a turn that is over waits for nobody.
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT k.id FROM cards k JOIN chats c ON c.id = k.chat JOIN turns t ON t.id = k.turn AND t.status = 'running'
+         WHERE c.owner = ? AND k.state = 'pending' ORDER BY k.created_at, k.rowid",
+    )
+    .bind(person)
+    .fetch_all(read)
+    .await?;
+    let mut waiting = Vec::with_capacity(ids.len());
+    for id in ids {
+        waiting.extend(app.hub.card(&id).await?);
+    }
+
+    let bots = sqlx::query(
+        "SELECT t.bot, COUNT(*), SUM(t.status = 'failed') FROM turns t JOIN chats c ON c.id = t.chat
+         WHERE c.owner = ? AND t.ended_at >= ? AND t.status != 'running'
+         GROUP BY t.bot ORDER BY COUNT(*) DESC, t.bot",
+    )
+    .bind(person)
+    .bind(since)
+    .fetch_all(read)
+    .await?
+    .iter()
+    .map(|r| BotDay { bot: r.get(0), turns: r.get::<i64, _>(1) as u32, failed: r.get::<i64, _>(2) as u32 })
+    .collect();
+
+    let runs = sqlx::query(
+        "SELECT r.id, r.routine, r.slot, r.started_at, r.ended_at, r.status, r.reason, r.message
+         FROM routine_runs r JOIN routines o ON o.id = r.routine
+         WHERE o.owner = ? AND r.started_at >= ? ORDER BY r.started_at DESC, r.rowid DESC LIMIT 200",
+    )
+    .bind(person)
+    .bind(since)
+    .fetch_all(read)
+    .await?
+    .iter()
+    .map(crate::routines::run_of)
+    .collect();
+
+    // The last run that ended one way or another; a skipped slot says nothing about whether the routine works.
+    let failing = sqlx::query_scalar(
+        "SELECT o.id FROM routines o WHERE o.owner = ? AND (
+             SELECT r.status FROM routine_runs r WHERE r.routine = o.id AND r.status IN ('done', 'failed', 'stopped')
+             ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1) = 'failed'
+         ORDER BY o.name",
+    )
+    .bind(person)
+    .fetch_all(read)
+    .await?;
+
+    Ok(Today { waiting, bots, runs, failing })
+}

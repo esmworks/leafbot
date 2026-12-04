@@ -883,6 +883,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<NewRoutine>();
     generator.subschema_for::<EditRoutine>();
     generator.subschema_for::<RoutineRuns>();
+    generator.subschema_for::<Today>();
     generator.subschema_for::<account::StartSignIn>();
     generator.subschema_for::<account::FinishSignIn>();
     generator.subschema_for::<account::SignedIn>();
@@ -1090,4 +1091,32 @@ pub struct RoutineRun {
 #[serde(rename_all = "camelCase")]
 pub struct RoutineRuns {
     pub runs: Vec<RoutineRun>,
+}
+
+/// `GET /api/today?since=…`: the person's day, from a time the app chooses (its own midnight, since the server may
+/// keep another clock), and what waits for them now. Only the person's own chats and routines are counted.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Today {
+    /// The questions and forms bots wait on in the person's chats, oldest first.
+    #[serde(default)]
+    pub waiting: Vec<Card>,
+    /// The bots that worked since then, the busiest first.
+    #[serde(default)]
+    pub bots: Vec<BotDay>,
+    /// The runs of the person's routines that started since then, newest first.
+    #[serde(default)]
+    pub runs: Vec<RoutineRun>,
+    /// The person's routines whose last run failed, whenever it was.
+    #[serde(default)]
+    pub failing: Vec<String>,
+}
+
+/// What one bot did in the person's chats since the time asked for: the turns that ended, and how many of them failed.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BotDay {
+    pub bot: String,
+    pub turns: u32,
+    pub failed: u32,
 }

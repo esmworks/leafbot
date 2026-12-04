@@ -45,6 +45,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/routines/{routine}", axum::routing::patch(edit_routine).delete(delete_routine))
         .route("/api/routines/{routine}/run", post(run_routine))
         .route("/api/routines/{routine}/runs", get(routine_runs))
+        .route("/api/today", get(today))
         .route("/api/providers", get(list_providers))
         .route("/api/providers/{provider}", axum::routing::put(set_provider).delete(delete_provider))
         .route("/api/people", get(list_people))
@@ -1015,6 +1016,23 @@ async fn routine_runs(
 ) -> Result<Json<protocol::RoutineRuns>, Failure> {
     own_routine(&app, &me, &id).await?;
     Ok(Json(protocol::RoutineRuns { runs: crate::routines::runs(&app, &id, 50).await? }))
+}
+
+/// `GET /api/today?since=<unix ms>`: the person's day from the time the app gives, its own midnight. Without one,
+/// the last day.
+async fn today(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    axum::extract::Query(query): axum::extract::Query<TodayQuery>,
+) -> Result<Json<protocol::Today>, Failure> {
+    let since = query.since.unwrap_or_else(|| crate::now_ms() - 24 * 3600 * 1000);
+    Ok(Json(crate::today::of(&app, &me.id, since).await?))
+}
+
+#[derive(serde::Deserialize)]
+struct TodayQuery {
+    #[serde(default)]
+    since: Option<i64>,
 }
 
 async fn bot_shares(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(bot): Path<String>) -> Result<Json<protocol::BotShares>, Failure> {
