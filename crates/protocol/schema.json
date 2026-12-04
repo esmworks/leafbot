@@ -410,6 +410,59 @@
             "chats"
           ],
           "description": "`person` deleted these chats, with their messages, cards and files; only that person is sent it."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "person": {
+              "type": "string"
+            },
+            "task": {
+              "$ref": "#/$defs/BoardTask"
+            },
+            "type": {
+              "type": "string",
+              "const": "task"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "person",
+            "task"
+          ],
+          "description": "A task of `person`'s board, new or changed; only that person is sent it."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "person": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "task.deleted"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "person",
+            "id"
+          ]
         }
       ],
       "description": "From the server to a client, over the WebSocket."
@@ -848,6 +901,13 @@
           ],
           "description": "Set for the chat a routine runs in: the routine.",
           "default": null
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Set for the chat a task is worked on in: the task. Like a routine's, it is not among the person's own chats."
         }
       },
       "required": [
@@ -1417,6 +1477,144 @@
         "bot"
       ],
       "description": "Where one person keeps a bot in their sidebar: pinned among the large faces at the top or not, and its order\nthere or in its section. It is that person's alone; the bot's group is its owner's and is on the bot."
+    },
+    "BoardTask": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Shown as #12; each person's board counts from 1."
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "default": ""
+        },
+        "status": {
+          "$ref": "#/$defs/TaskStatus"
+        },
+        "priority": {
+          "$ref": "#/$defs/TaskPriority"
+        },
+        "bot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The bot it is given to.",
+          "default": null
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The chat its bot works on it in, once started.",
+          "default": null
+        },
+        "position": {
+          "type": "number",
+          "format": "double",
+          "description": "Its place in its column, smallest first."
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "createdByBot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The bot that opened it; none when the person did.",
+          "default": null
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaskComment"
+          },
+          "default": []
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "updatedAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "number",
+        "title",
+        "status",
+        "priority",
+        "position",
+        "createdAt",
+        "updatedAt"
+      ],
+      "description": "A task of the person's board (`GET /api/tasks`), with its comments oldest first. Named `BoardTask` in the\nschema, since Swift's own `Task` runs async work."
+    },
+    "TaskStatus": {
+      "type": "string",
+      "enum": [
+        "todo",
+        "in_progress",
+        "in_review",
+        "blocked",
+        "done",
+        "wont_do"
+      ],
+      "description": "Where a task stands; the board has a column for each but `WontDo`, which folds under `Done`."
+    },
+    "TaskPriority": {
+      "type": "string",
+      "enum": [
+        "low",
+        "normal",
+        "high",
+        "urgent"
+      ]
+    },
+    "TaskComment": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "bot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The bot that wrote it; none for the person.",
+          "default": null
+        },
+        "text": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "createdAt"
+      ]
     },
     "ClientMsg": {
       "oneOf": [
@@ -2493,6 +2691,141 @@
         "body"
       ],
       "description": "A skill of the catalog; `name` is the folder it is written to and the name the bot knows it by."
+    },
+    "Tasks": {
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BoardTask"
+          }
+        }
+      },
+      "required": [
+        "tasks"
+      ]
+    },
+    "NewTask": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "default": ""
+        },
+        "priority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskPriority"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "bot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "description": "`POST /api/tasks`. Given to a bot, the bot starts on it at once."
+    },
+    "EditTask": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "priority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskPriority"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "bot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "labels": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "position": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "Its place in its column; a task moved to another column without one goes to the column's top.",
+          "default": null
+        }
+      },
+      "description": "`PATCH /api/tasks/{task}`: the fields given change. `bot` empty takes the task from its bot. A bot newly\ngiven an open task, or an open task moved into progress, starts on it."
+    },
+    "NewTaskComment": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "description": "`POST /api/tasks/{task}/comments`. The person's comment on a task given to a bot sends the bot back to it."
     },
     "AddStarter": {
       "type": "object",

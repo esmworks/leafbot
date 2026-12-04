@@ -182,6 +182,30 @@ public struct ServerMsgChatsDeleted: Codable, Sendable, Equatable {
     }
 }
 
+public struct ServerMsgTask: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var person: String
+    public var task: BoardTask
+
+    public init(rev: UInt64, person: String, task: BoardTask) {
+        self.rev = rev
+        self.person = person
+        self.task = task
+    }
+}
+
+public struct ServerMsgTaskDeleted: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var person: String
+    public var id: String
+
+    public init(rev: UInt64, person: String, id: String) {
+        self.rev = rev
+        self.person = person
+        self.id = id
+    }
+}
+
 /// From the server to a client, over the WebSocket.
 public enum ServerMsg: Codable, Sendable, Equatable {
     /// The first message after `subscribe`: the server's current `rev`. The changes after `since` follow,
@@ -216,6 +240,9 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     case places(ServerMsgPlaces)
     /// `person` deleted these chats, with their messages, cards and files; only that person is sent it.
     case chatsDeleted(ServerMsgChatsDeleted)
+    /// A task of `person`'s board, new or changed; only that person is sent it.
+    case task(ServerMsgTask)
+    case taskDeleted(ServerMsgTaskDeleted)
     /// A `type` this app does not know yet.
     case unknown(String)
 
@@ -240,6 +267,8 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case "card": self = .card(try ServerMsgCard(from: decoder))
         case "places": self = .places(try ServerMsgPlaces(from: decoder))
         case "chats.deleted": self = .chatsDeleted(try ServerMsgChatsDeleted(from: decoder))
+        case "task": self = .task(try ServerMsgTask(from: decoder))
+        case "task.deleted": self = .taskDeleted(try ServerMsgTaskDeleted(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -263,6 +292,8 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case .card(let v): try c.encode("card", forKey: .tag); try v.encode(to: encoder)
         case .places(let v): try c.encode("places", forKey: .tag); try v.encode(to: encoder)
         case .chatsDeleted(let v): try c.encode("chats.deleted", forKey: .tag); try v.encode(to: encoder)
+        case .task(let v): try c.encode("task", forKey: .tag); try v.encode(to: encoder)
+        case .taskDeleted(let v): try c.encode("task.deleted", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -590,14 +621,17 @@ public struct Chat: Codable, Sendable, Equatable {
     public var fromBot: String?
     /// Set for the chat a routine runs in: the routine.
     public var routine: String?
+    /// Set for the chat a task is worked on in: the task. Like a routine's, it is not among the person's own chats.
+    public var task: String?
 
-    public init(id: String, title: String, bot: String, runningTurn: String? = nil, fromBot: String? = nil, routine: String? = nil) {
+    public init(id: String, title: String, bot: String, runningTurn: String? = nil, fromBot: String? = nil, routine: String? = nil, task: String? = nil) {
         self.id = id
         self.title = title
         self.bot = bot
         self.runningTurn = runningTurn
         self.fromBot = fromBot
         self.routine = routine
+        self.task = task
     }
 }
 
@@ -1016,6 +1050,131 @@ public struct BotPlace: Codable, Sendable, Equatable {
         self.bot = bot
         self.pinned = pinned
         self.position = position
+    }
+}
+
+/// A task of the person's board (`GET /api/tasks`), with its comments oldest first. Named `BoardTask` in the
+/// schema, since Swift's own `Task` runs async work.
+public struct BoardTask: Codable, Sendable, Equatable {
+    public var id: String
+    /// Shown as #12; each person's board counts from 1.
+    public var number: UInt32
+    public var title: String
+    public var description: String?
+    public var status: TaskStatus
+    public var priority: TaskPriority
+    /// The bot it is given to.
+    public var bot: String?
+    /// The chat its bot works on it in, once started.
+    public var chat: String?
+    /// Its place in its column, smallest first.
+    public var position: Double
+    public var labels: [String]?
+    /// The bot that opened it; none when the person did.
+    public var createdByBot: String?
+    public var comments: [TaskComment]?
+    public var createdAt: Int64
+    public var updatedAt: Int64
+
+    public init(id: String, number: UInt32, title: String, description: String? = nil, status: TaskStatus, priority: TaskPriority, bot: String? = nil, chat: String? = nil, position: Double, labels: [String]? = nil, createdByBot: String? = nil, comments: [TaskComment]? = nil, createdAt: Int64, updatedAt: Int64) {
+        self.id = id
+        self.number = number
+        self.title = title
+        self.description = description
+        self.status = status
+        self.priority = priority
+        self.bot = bot
+        self.chat = chat
+        self.position = position
+        self.labels = labels
+        self.createdByBot = createdByBot
+        self.comments = comments
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+/// Where a task stands; the board has a column for each but `WontDo`, which folds under `Done`.
+public enum TaskStatus: Codable, Sendable, Equatable {
+    case todo
+    case inProgress
+    case inReview
+    case blocked
+    case done
+    case wontDo
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "todo": self = .todo
+        case "in_progress": self = .inProgress
+        case "in_review": self = .inReview
+        case "blocked": self = .blocked
+        case "done": self = .done
+        case "wont_do": self = .wontDo
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .todo: try c.encode("todo")
+        case .inProgress: try c.encode("in_progress")
+        case .inReview: try c.encode("in_review")
+        case .blocked: try c.encode("blocked")
+        case .done: try c.encode("done")
+        case .wontDo: try c.encode("wont_do")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+public enum TaskPriority: Codable, Sendable, Equatable {
+    case low
+    case normal
+    case high
+    case urgent
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "low": self = .low
+        case "normal": self = .normal
+        case "high": self = .high
+        case "urgent": self = .urgent
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .low: try c.encode("low")
+        case .normal: try c.encode("normal")
+        case .high: try c.encode("high")
+        case .urgent: try c.encode("urgent")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+public struct TaskComment: Codable, Sendable, Equatable {
+    public var id: String
+    /// The bot that wrote it; none for the person.
+    public var bot: String?
+    public var text: String
+    public var createdAt: Int64
+
+    public init(id: String, bot: String? = nil, text: String, createdAt: Int64) {
+        self.id = id
+        self.bot = bot
+        self.text = text
+        self.createdAt = createdAt
     }
 }
 
@@ -1674,6 +1833,63 @@ public struct CatalogSkill: Codable, Sendable, Equatable {
         self.title = title
         self.description = description
         self.body = body
+    }
+}
+
+public struct Tasks: Codable, Sendable, Equatable {
+    public var tasks: [BoardTask]
+
+    public init(tasks: [BoardTask]) {
+        self.tasks = tasks
+    }
+}
+
+/// `POST /api/tasks`. Given to a bot, the bot starts on it at once.
+public struct NewTask: Codable, Sendable, Equatable {
+    public var title: String
+    public var description: String?
+    public var priority: TaskPriority?
+    public var bot: String?
+    public var labels: [String]?
+
+    public init(title: String, description: String? = nil, priority: TaskPriority? = nil, bot: String? = nil, labels: [String]? = nil) {
+        self.title = title
+        self.description = description
+        self.priority = priority
+        self.bot = bot
+        self.labels = labels
+    }
+}
+
+/// `PATCH /api/tasks/{task}`: the fields given change. `bot` empty takes the task from its bot. A bot newly
+/// given an open task, or an open task moved into progress, starts on it.
+public struct EditTask: Codable, Sendable, Equatable {
+    public var title: String?
+    public var description: String?
+    public var status: TaskStatus?
+    public var priority: TaskPriority?
+    public var bot: String?
+    public var labels: [String]?
+    /// Its place in its column; a task moved to another column without one goes to the column's top.
+    public var position: Double?
+
+    public init(title: String? = nil, description: String? = nil, status: TaskStatus? = nil, priority: TaskPriority? = nil, bot: String? = nil, labels: [String]? = nil, position: Double? = nil) {
+        self.title = title
+        self.description = description
+        self.status = status
+        self.priority = priority
+        self.bot = bot
+        self.labels = labels
+        self.position = position
+    }
+}
+
+/// `POST /api/tasks/{task}/comments`. The person's comment on a task given to a bot sends the bot back to it.
+public struct NewTaskComment: Codable, Sendable, Equatable {
+    public var text: String
+
+    public init(text: String) {
+        self.text = text
     }
 }
 

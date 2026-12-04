@@ -161,6 +161,11 @@ public final class ChatStore {
         case .places(let p):
             // The phone does not pin or order bots yet; it only keeps up with the `rev`.
             lastRev = max(lastRev ?? 0, p.rev)
+        case .task(let t):
+            // The phone has no board yet; it only keeps up with the `rev`.
+            lastRev = max(lastRev ?? 0, t.rev)
+        case .taskDeleted(let t):
+            lastRev = max(lastRev ?? 0, t.rev)
         case .chatsDeleted(let d):
             lastRev = max(lastRev ?? 0, d.rev)
             chats.removeAll { d.chats.contains($0.id) }

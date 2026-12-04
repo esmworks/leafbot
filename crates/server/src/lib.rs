@@ -17,6 +17,7 @@ pub mod schedule;
 pub mod search;
 pub mod secrets;
 pub mod skills;
+pub mod tasks;
 pub mod today;
 pub mod tools;
 

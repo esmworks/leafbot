@@ -5,7 +5,7 @@
 //! `delta` and `tool` change only the live turn they name; a `card` is kept by id and shows in the live turn
 //! it belongs to.
 
-use protocol::{Bot, BotPlace, Card, CardState, Chat, ChatMessage, Group, Part, Routine, ServerMsg};
+use protocol::{Bot, BotPlace, Card, CardState, Chat, ChatMessage, Group, Part, Routine, ServerMsg, Task};
 use std::collections::HashMap;
 
 /// A turn being written now.
@@ -28,6 +28,8 @@ pub struct ChatStore {
     groups: Vec<Group>,
     chats: Vec<Chat>,
     routines: Vec<Routine>,
+    /// The person's tasks once `GET /api/tasks` was read; later events keep them current.
+    tasks: Vec<Task>,
     cards: HashMap<String, Card>,
     /// Where the person keeps bots in their sidebar, by bot.
     places: HashMap<String, BotPlace>,
@@ -80,6 +82,14 @@ impl ChatStore {
         &self.routines
     }
 
+    pub fn set_tasks(&mut self, tasks: Vec<Task>) {
+        self.tasks = tasks;
+    }
+
+    pub fn tasks(&self) -> &[Task] {
+        &self.tasks
+    }
+
     pub fn messages(&self, chat: &str) -> &[ChatMessage] {
         self.messages.get(chat).map(Vec::as_slice).unwrap_or(&[])
     }
@@ -126,6 +136,8 @@ impl ChatStore {
             ServerMsg::Chat { chat, .. } => upsert(&mut self.chats, chat, |c| c.id.clone()),
             ServerMsg::Routine { routine, .. } => upsert(&mut self.routines, *routine, |r| r.id.clone()),
             ServerMsg::RoutineDeleted { id, .. } => self.routines.retain(|r| r.id != id),
+            ServerMsg::Task { task, .. } => upsert(&mut self.tasks, *task, |t| t.id.clone()),
+            ServerMsg::TaskDeleted { id, .. } => self.tasks.retain(|t| t.id != id),
             // The person's chats with it stay, to read.
             ServerMsg::BotUnshared { id, .. } => self.bots.retain(|b| b.id != id),
             ServerMsg::Hello { .. } => self.live.clear(),

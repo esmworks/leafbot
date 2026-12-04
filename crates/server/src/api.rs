@@ -46,6 +46,9 @@ pub fn router(app: AppState) -> Router {
         .route("/api/routines/{routine}/run", post(run_routine))
         .route("/api/routines/{routine}/runs", get(routine_runs))
         .route("/api/today", get(today))
+        .route("/api/tasks", get(list_tasks).post(new_task))
+        .route("/api/tasks/{task}", axum::routing::patch(edit_task).delete(delete_task))
+        .route("/api/tasks/{task}/comments", post(comment_task))
         .route("/api/catalog", get(catalog))
         .route("/api/catalog/starters/{starter}", post(add_starter))
         .route("/api/providers", get(list_providers))
@@ -381,9 +384,15 @@ async fn delete_other_chats(
     for chat in &chats {
         app.runners.close(chat).await;
     }
-    let hashes = app.hub.delete_chats(&me.id, &chats).await?;
-    // What only those chats had goes from the disk too: the agent's private folder and the files' bytes.
-    for chat in &chats {
+    remove_chats(&app, &me.id, &chats).await?;
+    Ok(Json(protocol::DeletedChats { chats }))
+}
+
+/// Deletes a person's chats whose runners are closed, with what only they had on the disk: the agent's private
+/// folder and the bytes of their files.
+pub(crate) async fn remove_chats(app: &crate::App, person: &str, chats: &[String]) -> anyhow::Result<()> {
+    let hashes = app.hub.delete_chats(person, chats).await?;
+    for chat in chats {
         let dir = app.config.data_dir.join("private").join(chat);
         if let Err(e) = tokio::fs::remove_dir_all(&dir).await
             && e.kind() != std::io::ErrorKind::NotFound
@@ -393,10 +402,10 @@ async fn delete_other_chats(
     }
     for sha in hashes {
         if !app.hub.file_bytes_used(&sha).await? {
-            crate::files::remove_bytes(&app, &sha).await;
+            crate::files::remove_bytes(app, &sha).await;
         }
     }
-    Ok(Json(protocol::DeletedChats { chats }))
+    Ok(())
 }
 
 async fn create_chat(
@@ -987,6 +996,52 @@ async fn own_note(app: &App, me: &Person, id: &str) -> Result<protocol::Note, Fa
         Some((owner, note)) if owner == me.id => Ok(note),
         _ => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchNote.into())),
     }
+}
+
+async fn list_tasks(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::Tasks>, Failure> {
+    Ok(Json(protocol::Tasks { tasks: crate::tasks::list(&app, &me.id).await? }))
+}
+
+async fn new_task(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    b: Body<protocol::NewTask>,
+) -> Result<Json<protocol::Task>, Failure> {
+    let new = body(b)?;
+    Ok(Json(crate::tasks::create(&app, &me.id, &new, None, true).await?))
+}
+
+/// One of the person's tasks, or not found.
+async fn own_task(app: &App, me: &Person, id: &str) -> Result<protocol::Task, Failure> {
+    crate::tasks::get(app, &me.id, id).await?.ok_or_else(|| Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchTask.into()))
+}
+
+async fn edit_task(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+    b: Body<protocol::EditTask>,
+) -> Result<Json<protocol::Task>, Failure> {
+    let change = body(b)?;
+    let task = own_task(&app, &me, &id).await?;
+    Ok(Json(crate::tasks::edit(&app, &me.id, &task.id, &change, true).await?))
+}
+
+async fn delete_task(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    let task = own_task(&app, &me, &id).await?;
+    crate::tasks::delete(&app, &me.id, &task.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn comment_task(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+    b: Body<protocol::NewTaskComment>,
+) -> Result<Json<protocol::Task>, Failure> {
+    let new = body(b)?;
+    let task = own_task(&app, &me, &id).await?;
+    Ok(Json(crate::tasks::comment(&app, &me.id, &task.id, &new.text, None).await?))
 }
 
 async fn edit_note(

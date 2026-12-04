@@ -166,6 +166,28 @@ impl Api {
         self.call(self.http.get(self.url(&format!("/api/today?since={since}")))).await
     }
 
+    /// The person's tasks, the newest first.
+    pub async fn tasks(&self) -> anyhow::Result<protocol::Tasks> {
+        self.call(self.http.get(self.url("/api/tasks"))).await
+    }
+
+    pub async fn new_task(&self, new: &protocol::NewTask) -> anyhow::Result<protocol::Task> {
+        self.call(self.http.post(self.url("/api/tasks")).json(new)).await
+    }
+
+    pub async fn edit_task(&self, task: &str, change: &protocol::EditTask) -> anyhow::Result<protocol::Task> {
+        self.call(self.http.patch(self.url(&format!("/api/tasks/{task}"))).json(change)).await
+    }
+
+    pub async fn delete_task(&self, task: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/tasks/{task}")))).await
+    }
+
+    pub async fn comment_task(&self, task: &str, text: &str) -> anyhow::Result<protocol::Task> {
+        let body = protocol::NewTaskComment { text: text.to_owned() };
+        self.call(self.http.post(self.url(&format!("/api/tasks/{task}/comments"))).json(&body)).await
+    }
+
     /// The ready-made bots and the catalog's skills, in the app's language.
     pub async fn catalog(&self) -> anyhow::Result<protocol::Catalog> {
         self.call(self.http.get(self.url("/api/catalog"))).await

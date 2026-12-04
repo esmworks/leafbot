@@ -135,6 +135,51 @@ pub fn list() -> Vec<Tool> {
         }),
     },
     Tool {
+        name: "tasks_list",
+        description: "List the person's tasks: work they and their bots keep on a board. Open ones by default.",
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "status": { "type": "string", "enum": ["open", "all", "todo", "in_progress", "in_review", "blocked", "done", "wont_do"], "description": "Which tasks (open: not done or dropped)." },
+                "mine": { "type": "boolean", "description": "Only the tasks given to you." }
+            }
+        }),
+    },
+    Tool {
+        name: "task_create",
+        description: "Open a task on the person's board. Given to a bot, it starts that bot on it in a chat of its own, \
+                      unless you open it while you work on a task yourself: then it waits for the person to start it.",
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "title": { "type": "string" },
+                "description": { "type": "string", "description": "What to do and what counts as done." },
+                "priority": { "type": "string", "enum": ["low", "normal", "high", "urgent"] },
+                "bot": { "type": "string", "description": "The bot to give it to, by name or id; you may give it to yourself." },
+                "labels": { "type": "array", "items": { "type": "string" } }
+            },
+            "required": ["title"]
+        }),
+    },
+    Tool {
+        name: "task_update",
+        description: "Change a task: its status (set blocked, with a comment saying why, when you cannot go on), \
+                      its fields, or add a comment.",
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "task": { "type": "string", "description": "The task's number, like #12, or its id." },
+                "status": { "type": "string", "enum": ["todo", "in_progress", "in_review", "blocked", "done", "wont_do"] },
+                "priority": { "type": "string", "enum": ["low", "normal", "high", "urgent"] },
+                "title": { "type": "string" },
+                "description": { "type": "string" },
+                "bot": { "type": "string", "description": "Give it to this bot, by name or id; an empty string takes it from its bot." },
+                "comment": { "type": "string", "description": "A comment to add." }
+            },
+            "required": ["task"]
+        }),
+    },
+    Tool {
         name: "memory_forget",
         description: "Forget a note that is wrong or no longer needed.",
         input_schema: json!({
@@ -251,6 +296,9 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         "routines_list" => routines_list(app, caller).await,
         "routine_create" => routine_create(app, caller, &args).await,
         "routine_delete" => routine_delete(app, caller, &args).await,
+        "tasks_list" => tasks_list(app, caller, &args).await,
+        "task_create" => task_create(app, caller, &args).await,
+        "task_update" => task_update(app, caller, &args).await,
         "ask_user" => crate::cards::ask(app, caller, crate::cards::question_spec(&args)?).await,
         "ask_form" => crate::cards::ask(app, caller, crate::cards::form_spec(&args)?).await,
         "wait_for_card" => crate::cards::wait(app, caller, args["card"].as_str().context("card is needed")?).await,
@@ -529,6 +577,131 @@ async fn routine_delete(app: &App, caller: &Caller, args: &Value) -> anyhow::Res
     };
     crate::routines::delete(app, &caller.person, &routine.id).await?;
     Ok(format!("Deleted the routine {}.", routine.name))
+}
+
+/// A bot of the caller's person a task may be given to, by id or by name; the caller itself too.
+async fn task_bot(app: &App, caller: &Caller, name: &str) -> anyhow::Result<protocol::Bot> {
+    let name = name.trim();
+    let bots: Vec<protocol::Bot> = app.hub.bots(&caller.person).await?.into_iter().filter(|b| b.archived != Some(true)).collect();
+    let found: Vec<&protocol::Bot> = match bots.iter().find(|b| b.id == name) {
+        Some(b) => vec![b],
+        None => bots.iter().filter(|b| b.name.to_lowercase() == name.to_lowercase()).collect(),
+    };
+    match found.as_slice() {
+        [] => bail!("There is no bot {name} to give it to; bots_list shows them."),
+        [b] => Ok((*b).clone()),
+        _ => bail!("Several bots are called {name}; give the id from bots_list."),
+    }
+}
+
+fn task_line(t: &protocol::Task, bots: &[protocol::Bot]) -> String {
+    let bot = t.bot.as_ref().map(|id| bots.iter().find(|b| &b.id == id).map_or("a deleted bot", |b| b.name.as_str())).map(|n| format!(", for {n}"));
+    let mut line = format!("- #{} {} ({}, {} priority{})", t.number, t.title, t.status.as_str(), t.priority.as_str(), bot.unwrap_or_default());
+    if let Some(first) = t.description.lines().find(|l| !l.trim().is_empty()) {
+        line.push_str(&format!("\n  {}", first.chars().take(160).collect::<String>()));
+    }
+    if let Some(last) = t.comments.last() {
+        let who = if last.bot.is_some() { "bot" } else { "person" };
+        line.push_str(&format!("\n  last comment ({who}): {}", last.text.lines().next().unwrap_or("").chars().take(160).collect::<String>()));
+    }
+    line
+}
+
+async fn tasks_list(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let which = args["status"].as_str().unwrap_or("open");
+    let mine = args["mine"].as_bool().unwrap_or(false);
+    let bots = app.hub.bots(&caller.person).await?;
+    let lines: Vec<String> = crate::tasks::list(app, &caller.person)
+        .await?
+        .into_iter()
+        .filter(|t| match which {
+            "all" => true,
+            "open" => !matches!(t.status, protocol::TaskStatus::Done | protocol::TaskStatus::WontDo),
+            s => t.status.as_str() == s,
+        })
+        .filter(|t| !mine || t.bot.as_deref() == Some(caller.bot.as_str()))
+        .take(100)
+        .map(|t| task_line(&t, &bots))
+        .collect();
+    Ok(if lines.is_empty() { "No tasks.".into() } else { lines.join("\n") })
+}
+
+fn task_status(value: &Value) -> anyhow::Result<Option<protocol::TaskStatus>> {
+    match value.as_str() {
+        None => Ok(None),
+        Some(s) => match protocol::TaskStatus::parse(s) {
+            protocol::TaskStatus::Unknown => bail!("{s} is not a status."),
+            status => Ok(Some(status)),
+        },
+    }
+}
+
+fn task_priority(value: &Value) -> anyhow::Result<Option<protocol::TaskPriority>> {
+    match value.as_str() {
+        None => Ok(None),
+        Some(s) => match protocol::TaskPriority::parse(s) {
+            protocol::TaskPriority::Unknown => bail!("{s} is not a priority."),
+            priority => Ok(Some(priority)),
+        },
+    }
+}
+
+/// A task opened or changed from a task's own chat waits for the person rather than starting a bot, so tasks do
+/// not start one another without end.
+async fn may_start(app: &App, caller: &Caller) -> bool {
+    !crate::tasks::is_task_chat(app, &caller.chat).await
+}
+
+async fn task_create(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let bot = match args["bot"].as_str().filter(|b| !b.trim().is_empty()) {
+        Some(name) => Some(task_bot(app, caller, name).await?),
+        None => None,
+    };
+    let new = protocol::NewTask {
+        title: args["title"].as_str().unwrap_or_default().into(),
+        description: args["description"].as_str().unwrap_or_default().into(),
+        priority: task_priority(&args["priority"])?,
+        bot: bot.as_ref().map(|b| b.id.clone()),
+        labels: args["labels"].as_array().map(|l| l.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+    };
+    let start = may_start(app, caller).await;
+    let task = crate::tasks::create(app, &caller.person, &new, Some(&caller.bot), start).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+    Ok(match (&bot, task.status) {
+        (Some(b), protocol::TaskStatus::InProgress) => format!("Opened task #{} and started {} on it.", task.number, b.name),
+        (Some(b), _) => format!("Opened task #{} for {}; it waits for the person to start it.", task.number, b.name),
+        (None, _) => format!("Opened task #{}.", task.number),
+    })
+}
+
+async fn task_update(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let reference = args["task"].as_str().context("task is needed")?;
+    let Some(task) = crate::tasks::get(app, &caller.person, reference).await? else {
+        bail!("There is no task {reference}; tasks_list shows them.");
+    };
+    let bot = match args["bot"].as_str() {
+        None => None,
+        Some(name) if name.trim().is_empty() => Some(String::new()),
+        Some(name) => Some(task_bot(app, caller, name).await?.id),
+    };
+    let change = protocol::EditTask {
+        title: args["title"].as_str().map(str::to_owned),
+        description: args["description"].as_str().map(str::to_owned),
+        status: task_status(&args["status"])?,
+        priority: task_priority(&args["priority"])?,
+        bot,
+        labels: None,
+        position: None,
+    };
+    let start = may_start(app, caller).await;
+    let fields = change.title.is_some() || change.description.is_some() || change.status.is_some() || change.priority.is_some() || change.bot.is_some();
+    let mut now = task;
+    if let Some(text) = args["comment"].as_str().filter(|t| !t.trim().is_empty()) {
+        now = crate::tasks::comment(app, &caller.person, &now.id, text, Some(&caller.bot)).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+    }
+    if fields {
+        now = crate::tasks::edit(app, &caller.person, &now.id, &change, start).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+    }
+    Ok(format!("Task #{} is {} now.", now.number, now.status.as_str()))
 }
 
 /// Unix milliseconds as a UTC time an agent reads easily.

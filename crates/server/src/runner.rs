@@ -23,6 +23,8 @@ pub enum Command {
     FromBot { prompt: String, from: Box<FromBot> },
     /// A run of a routine, its prompt already saved; the run learns how the turn ended.
     Routine { prompt: String, run: String },
+    /// Work on a task, its prompt already saved; the task learns how the turn ended.
+    Task { prompt: String, task: String },
     Stop,
     Continue,
     /// The bot changed (instructions, model): the agent is started again with them once no turn runs.
@@ -39,6 +41,8 @@ enum Origin {
     Bot(Box<FromBot>),
     /// The id of the routine run.
     Routine(String),
+    /// The id of the task.
+    Task(String),
 }
 
 impl Origin {
@@ -283,6 +287,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 Some(Command::Message(text)) => queue.push_back((text, Origin::Person)),
                 Some(Command::FromBot { prompt, from }) => queue.push_back((prompt, Origin::Bot(from))),
                 Some(Command::Routine { prompt, run }) => queue.push_back((prompt, Origin::Routine(run))),
+                Some(Command::Task { prompt, task }) => queue.push_back((prompt, Origin::Task(task))),
                 // A second tap while the first continue waits or runs would ask the agent twice.
                 Some(Command::Continue) => {
                     if !running && queue.is_empty() {
@@ -442,6 +447,7 @@ async fn ended(app: &App, chat: &ChatRow, origin: Origin, message: Option<protoc
             }
         }
         Origin::Routine(run) => crate::routines::finished(app, &run, message.as_ref()).await,
+        Origin::Task(task) => crate::tasks::finished(app, &task, message.as_ref()).await,
     }
 }
 
