@@ -205,6 +205,12 @@ impl Api {
         self.call(self.http.post(self.url(&format!("/api/cards/{card}/skip")))).await
     }
 
+    /// A file sent in a chat, whole: the server keeps files small enough to read at once.
+    pub async fn download(&self, file: &str) -> anyhow::Result<Vec<u8>> {
+        let res = self.checked(self.http.get(self.url(&format!("/api/files/{file}")))).await?;
+        Ok(res.bytes().await?.to_vec())
+    }
+
     pub async fn stop(&self, chat: &str) -> anyhow::Result<()> {
         self.call_empty(self.http.post(self.url(&format!("/api/chats/{chat}/stop")))).await
     }

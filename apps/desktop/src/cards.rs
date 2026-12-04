@@ -3,7 +3,7 @@
 //! text. The part's text still carries those lines, so copying the reply copies them.
 
 use crate::Host;
-use crate::shell::{FILE, KEY_ROUND, PEN_LINE, bot_color, hex};
+use crate::shell::{CHECK, DOWNLOAD, FILE, KEY_ROUND, PEN_LINE, bot_color, hex};
 use protocol::{Card, CardQuestion, CardSpec, CardState, CardValue, StatusProgress};
 use rune::{Color, El, TextStyle, Tx, col, el, icon, row, spacer, text};
 use session_view::HOST_PART;
@@ -24,14 +24,14 @@ pub fn card_body(card: &Card, lines: String) -> String {
     format!("{HOST_PART}{CARD}{}\n{lines}", card.id)
 }
 
-/// The text part that stands for a file a bot sent: its size and name, then a line naming it.
-pub fn file_body(name: &str, size: u64) -> String {
-    format!("{HOST_PART}{FILE_PART}{size}:{name}\n📎 {name} ({})", file_size(size))
+/// The text part that stands for a file a bot sent: its id, size and name, then a line naming it.
+pub fn file_body(id: &str, name: &str, size: u64) -> String {
+    format!("{}\n📎 {name} ({})", file_line(id, name, size), file_size(size))
 }
 
 /// The line that stands for a file in a person's message, drawn as a card above their bubble.
-pub fn file_line(name: &str, size: u64) -> String {
-    format!("{HOST_PART}{FILE_PART}{size}:{name}")
+pub fn file_line(id: &str, name: &str, size: u64) -> String {
+    format!("{HOST_PART}{FILE_PART}{id}:{size}:{name}")
 }
 
 /// Draws a part made by [`card_body`] or [`file_body`]; `None` for a card no longer in the store.
@@ -40,8 +40,9 @@ pub fn part(s: &Host, p: &Pal, body: &str) -> Option<El> {
     if let Some(id) = head.strip_prefix(CARD) {
         return s.store.card(id).map(|c| card(s, p, c));
     }
-    let (size, name) = head.strip_prefix(FILE_PART)?.split_once(':')?;
-    Some(file(p, name, size.parse().ok()?))
+    let (id, rest) = head.strip_prefix(FILE_PART)?.split_once(':')?;
+    let (size, name) = rest.split_once(':')?;
+    Some(file(p, id, name, size.parse().ok()?))
 }
 
 /// A card that asks one question with options, of which one is chosen: answered with a press on an option.
@@ -72,7 +73,7 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
     match &card.spec {
         CardSpec::Question { questions } => {
             for (n, q) in questions.iter().enumerate() {
-                body = body.child(question(p, card, q, n, color, waiting));
+                body = body.child(question(s, p, card, q, n, color, waiting));
             }
         }
         CardSpec::Form { title, fields, .. } => {
@@ -123,12 +124,16 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
         CardState::Expired => body = body.child(hint(p, "Cevap gelmeden kapandı.")),
         CardState::Pending if !matches!(card.spec, CardSpec::Status { .. }) => {
             let id = card.id.clone();
-            body = body.child(
-                row().key("card-foot").w_full().mt(-8.0).center_y().child(spacer()).child(
-                    button(p, &format!("card-skip-{}", card.id), "Geç", Variant::GhostMuted, None, true)
-                        .on_press(move |s: &mut Host| s.skip_card(id.clone())),
-                ),
+            let mut foot = row().key("card-foot").w_full().mt(-8.0).gap(8.0).center_y().child(spacer()).child(
+                button(p, &format!("card-skip-{}", card.id), "Geç", Variant::GhostMuted, None, true)
+                    .on_press(move |s: &mut Host| s.skip_card(id.clone())),
             );
+            if let Some(ready) = sendable(s, card) {
+                let id = card.id.clone();
+                let send = button(p, &format!("card-send-{}", card.id), "Gönder", Variant::Submit, None, ready);
+                foot = foot.child(if ready { send.on_press(move |s: &mut Host| send_picks(s, &id)) } else { send });
+            }
+            body = body.child(foot);
         }
         _ => {}
     }
@@ -136,7 +141,7 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
 }
 
 /// One question: its words, what it adds, and its options as lettered rows; once answered, only what was chosen.
-fn question(p: &Pal, card: &Card, q: &CardQuestion, n: usize, color: Color, waiting: bool) -> El {
+fn question(s: &Host, p: &Pal, card: &Card, q: &CardQuestion, n: usize, color: Color, waiting: bool) -> El {
     let mut out = col().key(format!("q-{n}")).w_full().gap(8.0).child(
         text(q.question.clone())
             .font(style(15.0, if waiting { 500.0 } else { 400.0 }))
@@ -170,15 +175,23 @@ fn question(p: &Pal, card: &Card, q: &CardQuestion, n: usize, color: Color, wait
         }
     } else if waiting {
         let press = pressable(card);
+        let picks = picked(s, &card.id, &q.id);
         for (i, o) in q.options.iter().enumerate() {
+            let on = picks.contains(&o.id);
+            let mark = if on && q.multiple {
+                badge(color, icon(&CHECK, 14.0).color(Color::WHITE))
+            } else {
+                letter_badge(p, i, &o.label, color)
+            };
             let mut line = row()
-                .key(format!("option-{i}"))
+                .key(format!("option-{n}-{i}"))
                 .w_full()
                 .px(8.0)
                 .py(6.0)
                 .gap(12.0)
                 .radius(16.0)
-                .child(letter_badge(p, i, &o.label, color))
+                .fill(if on { p.layer3 } else { Color::TRANSPARENT })
+                .child(mark)
                 .child(
                     col()
                         .grow(1.0)
@@ -196,6 +209,14 @@ fn question(p: &Pal, card: &Card, q: &CardQuestion, n: usize, color: Color, wait
                     .label(o.label.clone())
                     .hover(p.hover)
                     .on_press(move |s: &mut Host| s.answer_card(id.clone(), vec![value.clone()]));
+            } else if !q.secret {
+                // Several questions, or several picks: each press marks an option, and Send answers them all.
+                let (card_id, q_id, o_id, many) = (card.id.clone(), q.id.clone(), o.id.clone(), q.multiple);
+                line = line
+                    .role(if many { "checkbox" } else { "radio" })
+                    .label(o.label.clone())
+                    .hover(p.hover)
+                    .on_press(move |s: &mut Host| pick(s, &card_id, &q_id, &o_id, many));
             }
             rows = rows.child(line);
         }
@@ -218,6 +239,55 @@ fn question(p: &Pal, card: &Card, q: &CardQuestion, n: usize, color: Color, wait
         );
     }
     out.child(rows)
+}
+
+/// The options picked so far on a question of a waiting card.
+fn picked(s: &Host, card: &str, question: &str) -> Vec<String> {
+    s.card_picks
+        .get(card)
+        .and_then(|v| v.iter().find(|x| x.id == question))
+        .map(|x| x.values.clone())
+        .unwrap_or_default()
+}
+
+fn pick(s: &mut Host, card: &str, question: &str, option: &str, many: bool) {
+    toggle(s.card_picks.entry(card.to_owned()).or_default(), question, option, many);
+    // The card's row is rebuilt only when the version moves.
+    s.version += 1;
+}
+
+/// Marks an option: on a question of several picks it turns on or off, on one of a single pick it replaces the last.
+fn toggle(values: &mut Vec<CardValue>, question: &str, option: &str, many: bool) {
+    let at = match values.iter().position(|v| v.id == question) {
+        Some(at) => at,
+        None => {
+            values.push(CardValue { id: question.to_owned(), values: Vec::new() });
+            values.len() - 1
+        }
+    };
+    let chosen = &mut values[at].values;
+    match chosen.iter().position(|o| o == option) {
+        Some(i) if many => _ = chosen.remove(i),
+        Some(_) => {}
+        None if many => chosen.push(option.to_owned()),
+        None => *chosen = vec![option.to_owned()],
+    }
+}
+
+/// Whether the card is answered with Send (`Some`), and if so whether every question has a pick. A card with a
+/// question to write or a secret is answered in the message field instead.
+fn sendable(s: &Host, card: &Card) -> Option<bool> {
+    let CardSpec::Question { questions } = &card.spec else { return None };
+    if pressable(card) || questions.iter().any(|q| q.secret || q.options.is_empty()) {
+        return None;
+    }
+    Some(questions.iter().all(|q| !picked(s, &card.id, &q.id).is_empty()))
+}
+
+fn send_picks(s: &mut Host, card: &str) {
+    if let Some(values) = s.card_picks.remove(card) {
+        s.answer_card(card.to_owned(), values);
+    }
 }
 
 fn given(card: &Card) -> Vec<CardValue> {
@@ -266,31 +336,75 @@ fn hint(p: &Pal, words: &str) -> El {
     text(words.to_owned()).font(style(13.0, 400.0)).color(p.muted).wrap()
 }
 
-/// A file a bot sent: a tile tinted by its kind, its name and size.
-fn file(p: &Pal, name: &str, size: u64) -> El {
+/// A file sent in the chat: a tile tinted by its kind, its name and size. A press opens it in the app the computer
+/// opens such files with; the arrow beside it saves it to Downloads and shows it there.
+fn file(p: &Pal, id: &str, name: &str, size: u64) -> El {
     let (tint, quiet) = family(name);
     let tile_fill = if quiet { p.layer3 } else { tint.alpha(0.15) };
     let tile_ink = if quiet { p.muted } else { tint };
+    let (open_id, open_name) = (id.to_owned(), name.to_owned());
+    let (save_id, save_name) = (id.to_owned(), name.to_owned());
     row()
-        .key(format!("file-{name}"))
+        .key(format!("file-{id}"))
         .w(288.0)
         .max_w(WIDTH)
-        .px(12.0)
-        .py(8.0)
-        .gap(12.0)
         .radius(16.0)
         .center_y()
         .border(1.0, p.border)
         .fill(p.layer1)
-        .child(el().w(36.0).h(36.0).radius(12.0).fill(tile_fill).center().child(icon(&FILE, 16.0).color(tile_ink)))
+        .hover(p.hover)
         .child(
-            col()
+            row()
+                .key("file-open")
+                .role("button")
+                .label(format!("{name} dosyasını aç"))
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(2.0)
-                .child(text(name.to_owned()).font(style(14.0, 500.0)).color(p.text).truncate())
-                .child(text(file_size(size)).font(style(12.0, 400.0)).color(p.muted)),
+                .pl(12.0)
+                .py(8.0)
+                .gap(12.0)
+                .center_y()
+                .child(
+                    el().w(36.0).h(36.0).radius(12.0).fill(tile_fill).center().child(icon(&FILE, 16.0).color(tile_ink)),
+                )
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(text(name.to_owned()).font(style(14.0, 500.0)).color(p.text).truncate())
+                        .child(text(file_size(size)).font(style(12.0, 400.0)).color(p.muted)),
+                )
+                .on_press(move |s: &mut Host| s.fetch_file(open_id.clone(), open_name.clone(), false)),
         )
+        .child(
+            el().key("file-save")
+                .role("button")
+                .label(format!("{name} dosyasını indir"))
+                .w(32.0)
+                .h(32.0)
+                .mx(8.0)
+                .radius(8.0)
+                .center()
+                .hover(p.layer3)
+                .child(icon(&DOWNLOAD, 16.0).color(p.muted))
+                .on_press(move |s: &mut Host| s.fetch_file(save_id.clone(), save_name.clone(), true)),
+        )
+}
+
+/// Where a fetched file goes: Downloads when it is saved, else a folder of this app's in the temporary folder.
+/// Only the name's last part is used, so a name cannot point elsewhere; a name taken in Downloads gets a number.
+pub fn file_place(id: &str, name: &str, save: bool) -> Option<std::path::PathBuf> {
+    let base = std::path::Path::new(name).file_name()?.to_str()?.to_owned();
+    if !save {
+        return Some(std::env::temp_dir().join("openrustbot-files").join(id).join(base));
+    }
+    let dir = std::path::PathBuf::from(std::env::var_os("HOME")?).join("Downloads");
+    let (stem, ext) = match base.rsplit_once('.') {
+        Some((st, e)) if !st.is_empty() => (st.to_owned(), format!(".{e}")),
+        _ => (base.clone(), String::new()),
+    };
+    (0..1000).map(|n| dir.join(if n == 0 { base.clone() } else { format!("{stem} ({n}){ext}") })).find(|p| !p.exists())
 }
 
 /// The tint of a file's kind, from its extension; `true` for kinds drawn in grey.
@@ -323,9 +437,29 @@ mod tests {
 
     #[test]
     fn a_file_part_keeps_a_name_with_colons() {
-        let body = file_body("rapor: 2026.pdf", 2048);
+        let body = file_body("f1", "rapor: 2026.pdf", 2048);
         let head = body.strip_prefix(HOST_PART).unwrap().split('\n').next().unwrap();
-        assert_eq!(head.strip_prefix(FILE_PART).unwrap().split_once(':'), Some(("2048", "rapor: 2026.pdf")));
+        let (id, rest) = head.strip_prefix(FILE_PART).unwrap().split_once(':').unwrap();
+        assert_eq!((id, rest.split_once(':')), ("f1", Some(("2048", "rapor: 2026.pdf"))));
+    }
+
+    #[test]
+    fn picks_toggle_on_a_question_of_several_and_replace_on_one() {
+        let mut values: Vec<CardValue> = Vec::new();
+        toggle(&mut values, "a", "1", true);
+        toggle(&mut values, "a", "2", true);
+        toggle(&mut values, "a", "1", true);
+        toggle(&mut values, "b", "1", false);
+        toggle(&mut values, "b", "2", false);
+        assert_eq!(values[0].values, vec!["2".to_owned()]);
+        assert_eq!(values[1].values, vec!["2".to_owned()]);
+    }
+
+    #[test]
+    fn a_fetched_file_stays_in_its_folder() {
+        let at = file_place("f1", "../../etc/passwd", false).unwrap();
+        assert!(at.ends_with("openrustbot-files/f1/passwd"));
+        assert!(file_place("f1", "..", false).is_none());
     }
 
     #[test]

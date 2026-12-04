@@ -98,6 +98,8 @@ struct Host {
     follow_system: bool,
     /// Files from another app are being dragged over the chat.
     drop_over: bool,
+    /// Options picked on a waiting card that takes more than one press, by card, until it is sent.
+    card_picks: std::collections::HashMap<String, Vec<protocol::CardValue>>,
     /// Files to go with the next message.
     files: Vec<Attachment>,
     /// The ⌘K chat finder: open or not, what is typed in it and the highlighted row.
@@ -197,6 +199,7 @@ impl Host {
                 None => settings::saved_theme() != Some("light".into()),
             },
             drop_over: false,
+            card_picks: Default::default(),
             follow_system: arg("--theme").is_none() && settings::saved_theme().as_deref() == Some("system"),
             files: Vec::new(),
             finder_open: false,
@@ -581,6 +584,32 @@ impl Host {
         self.spawn(async move { api.answer_card(&card, values).await.err().map(|e| Incoming::Failed(format!("{e:#}"))) });
     }
 
+    /// Fetches a file sent in the chat and opens it with the app the computer opens such files with, or saves it
+    /// to Downloads and shows it in the Finder.
+    fn fetch_file(&self, id: String, name: String, save: bool) {
+        let api = self.api.clone();
+        self.spawn(async move {
+            let run = async {
+                let at = cards::file_place(&id, &name, save).ok_or_else(|| anyhow::anyhow!("{name} için bir yer bulunamadı"))?;
+                // Opened once already: the copy fetched then is the same file.
+                if save || !at.exists() {
+                    let bytes = api.download(&id).await?;
+                    if let Some(dir) = at.parent() {
+                        tokio::fs::create_dir_all(dir).await?;
+                    }
+                    tokio::fs::write(&at, bytes).await?;
+                }
+                let mut open = std::process::Command::new("open");
+                if save {
+                    open.arg("-R");
+                }
+                open.arg(&at).spawn()?;
+                anyhow::Ok(())
+            };
+            run.await.err().map(|e| Incoming::Failed(format!("Dosya açılamadı: {e:#}")))
+        });
+    }
+
     fn skip_card(&self, card: String) {
         let api = self.api.clone();
         self.spawn(async move { api.skip_card(&card).await.err().map(|e| Incoming::Failed(format!("{e:#}"))) });
@@ -728,7 +757,7 @@ fn parts(parts: &[protocol::Part], store: &ChatStore) -> Vec<Part> {
             }),
             // Until the timeline draws files, a line naming each.
             // Drawn as cards of their own (`cards::part`); their lines are what a copy of the reply takes.
-            protocol::Part::File { name, size, .. } => Some(Part::Text { text: cards::file_body(name, *size) }),
+            protocol::Part::File { id, name, size, .. } => Some(Part::Text { text: cards::file_body(id, name, *size) }),
             protocol::Part::Card { id } => store.card(id).map(|c| Part::Text { text: cards::card_body(c, card_lines(c)) }),
             protocol::Part::Unknown => None,
         })
@@ -824,7 +853,7 @@ fn bubble_text(parts: &[protocol::Part]) -> String {
         .iter()
         .filter_map(|p| match p {
             protocol::Part::Text { text } => Some(text.clone()),
-            protocol::Part::File { name, size, .. } => Some(cards::file_line(name, *size)),
+            protocol::Part::File { id, name, size, .. } => Some(cards::file_line(id, name, *size)),
             _ => None,
         })
         .collect::<Vec<_>>()
