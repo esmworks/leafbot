@@ -29,6 +29,7 @@ mod palette;
 mod routine;
 mod shell;
 mod skills;
+mod slash;
 mod ui;
 
 use std::collections::VecDeque;
@@ -149,6 +150,9 @@ struct Host {
     routine_page: routine::RoutinePage,
     /// ⌘/: the list of keys.
     shortcuts_open: bool,
+    /// The `/` menu's highlighted line, and whether Escape closed it until the text changes.
+    slash_pick: usize,
+    slash_closed: bool,
     /// The open bot's skills, for its panel.
     panel_skills: Option<(String, Vec<protocol::Skill>)>,
     skills_open: bool,
@@ -232,6 +236,8 @@ impl Host {
             only_unread: false,
             routine_page: Default::default(),
             shortcuts_open: false,
+            slash_pick: 0,
+            slash_closed: false,
             panel_skills: None,
             skills_open: false,
             skill_form: None,
@@ -1014,7 +1020,11 @@ impl ComposerHost for Host {
         }
     }
     fn composer_on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        on_key(self, ev, tx)
+        self.slash_key(ev, tx) || on_key(self, ev, tx)
+    }
+    fn composer_on_change(&mut self, _tx: &mut Tx) {
+        self.slash_pick = 0;
+        self.slash_closed = false;
     }
     fn composer_stop(&mut self, tx: &mut Tx) {
         self.command("stop");
@@ -1292,6 +1302,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         .h_full()
         .fill(p.bg_base)
         .child(window)
+        .children(slash::menu(s, p))
         .children(shell::chats_menu(s, p))
         .children(shell::account_menu(s, p))
         .children(palette::view(s, p, cx.window_size().1))
