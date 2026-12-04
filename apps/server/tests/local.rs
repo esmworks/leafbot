@@ -83,3 +83,58 @@ async fn a_server_that_cannot_start_says_where_to_look() {
     let err = client::local::join_or_start(&data, BIN.as_ref(), &["--engine", "nope"]).await.unwrap_err();
     assert!(format!("{err:#}").contains("server.log"), "{err:#}");
 }
+
+/// The feed's next report other than an event.
+async fn next(feed: &mut tokio::sync::mpsc::UnboundedReceiver<client::Update>) -> client::Update {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match tokio::time::timeout(left, feed.recv()).await.expect("the feed reports in time").unwrap() {
+            client::Update::Event(_) => {}
+            update => return update,
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_feed_follows_a_server_started_again_on_another_port() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let first = client::local::join_or_start(&data, BIN.as_ref(), SCRIPT).await.unwrap();
+    let find = {
+        let data = data.clone();
+        move || {
+            let data = data.clone();
+            async move { client::local::running(&data).await }
+        }
+    };
+    let mut feed = client::connect_following(first.endpoint.clone(), None, find);
+    assert_eq!(next(&mut feed).await, client::Update::Connected);
+
+    // The server is started again; the new one listens on a port of its own.
+    let pid = first.stop_on_quit.unwrap();
+    client::local::stop(pid);
+    assert!(stopped(pid).await);
+    let second = client::local::join_or_start(&data, BIN.as_ref(), SCRIPT).await.unwrap();
+    assert_ne!(second.endpoint, first.endpoint);
+
+    let moved = loop {
+        match next(&mut feed).await {
+            client::Update::Disconnected(_) => {}
+            update => break update,
+        }
+    };
+    assert_eq!(moved, client::Update::Moved(second.endpoint.clone()));
+    assert_eq!(next(&mut feed).await, client::Update::Connected);
+
+    // The app's requests follow, through every clone of its `Api`.
+    let api = client::Api::new(first.endpoint.clone());
+    let clone = api.clone();
+    api.set_endpoint(second.endpoint.clone());
+    assert!(clone.state().await.is_ok());
+
+    drop(feed);
+    let pid = second.stop_on_quit.unwrap();
+    client::local::stop(pid);
+    assert!(stopped(pid).await);
+}

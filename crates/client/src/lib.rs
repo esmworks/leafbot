@@ -11,28 +11,40 @@ pub use store::ChatStore;
 
 use futures_util::{SinkExt, StreamExt};
 use protocol::{ClientMsg, ServerMsg};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest};
 
 /// Where the server is and the key to reach it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
     /// `http://127.0.0.1:7420`, without a trailing slash.
     pub base: String,
     pub key: String,
 }
 
+/// Clones share the endpoint, so [`Api::set_endpoint`] moves every one of them, a request already retrying
+/// included.
 #[derive(Clone)]
 pub struct Api {
-    endpoint: Endpoint,
+    endpoint: Arc<RwLock<Endpoint>>,
     http: reqwest::Client,
     language: Option<String>,
 }
 
 impl Api {
     pub fn new(endpoint: Endpoint) -> Self {
-        Api { endpoint, http: reqwest::Client::new(), language: None }
+        Api { endpoint: Arc::new(RwLock::new(endpoint)), http: reqwest::Client::new(), language: None }
+    }
+
+    pub fn endpoint(&self) -> Endpoint {
+        self.endpoint.read().unwrap().clone()
+    }
+
+    /// Sends this and every clone's later requests to `endpoint`, as when the server came back on another port.
+    pub fn set_endpoint(&self, endpoint: Endpoint) {
+        *self.endpoint.write().unwrap() = endpoint;
     }
 
     /// The language the server's error texts come in (`en`, `tr`), as the app shows its own.
@@ -220,7 +232,7 @@ impl Api {
     }
 
     fn url(&self, path: &str) -> String {
-        format!("{}{path}", self.endpoint.base)
+        format!("{}{path}", self.endpoint.read().unwrap().base)
     }
 
     async fn call<T: serde::de::DeserializeOwned>(&self, req: reqwest::RequestBuilder) -> anyhow::Result<T> {
@@ -237,7 +249,8 @@ impl Api {
             Some(tag) => req.header(reqwest::header::ACCEPT_LANGUAGE, tag),
             None => req,
         };
-        let res = req.bearer_auth(&self.endpoint.key).send().await?;
+        let key = self.endpoint.read().unwrap().key.clone();
+        let res = req.bearer_auth(key).send().await?;
         if res.status().is_success() {
             return Ok(res);
         }
@@ -258,20 +271,45 @@ pub enum Update {
     Event(ServerMsg),
     /// The connection dropped; the feed tries again by itself.
     Disconnected(String),
+    /// The server is found at another address now (it was started again and took another port); the feed goes
+    /// on there, and the app should send its requests there too.
+    Moved(Endpoint),
 }
 
 /// Keeps a WebSocket open and sends every event to the returned channel. `since` starts as the last `rev`
 /// the app has; the feed then follows the `rev`s it sees, so a reconnect brings only what was missed.
 /// Dropping the receiver ends the feed.
 pub fn connect(endpoint: Endpoint, since: Option<u64>) -> mpsc::UnboundedReceiver<Update> {
+    connect_following(endpoint, since, || std::future::ready(None))
+}
+
+/// [`connect`], asking `find` where the server is after each lost connection. A server started again may
+/// listen on another port, where retrying the old address would never reach it; when `find` names another
+/// endpoint the feed goes on there and reports [`Update::Moved`]. `None` keeps the address it has.
+pub fn connect_following<F, Fut>(endpoint: Endpoint, since: Option<u64>, find: F) -> mpsc::UnboundedReceiver<Update>
+where
+    F: Fn() -> Fut + Send + 'static,
+    Fut: Future<Output = Option<Endpoint>> + Send,
+{
     let (tx, rx) = mpsc::unbounded_channel();
     tokio::spawn(async move {
+        let mut endpoint = endpoint;
         let mut since = since;
         let mut wait = Duration::from_millis(500);
         loop {
             let result = run_once(&endpoint, &mut since, &tx, &mut wait).await;
             if tx.send(Update::Disconnected(format!("{result:#}"))).is_err() {
                 return;
+            }
+            if let Some(found) = find().await
+                && found != endpoint
+            {
+                endpoint = found;
+                wait = Duration::from_millis(500);
+                if tx.send(Update::Moved(endpoint.clone())).is_err() {
+                    return;
+                }
+                continue;
             }
             if tx.is_closed() {
                 return;

@@ -75,6 +75,8 @@ struct Host {
     clock: f64,
     now_ms: i64,
     endpoint: Endpoint,
+    /// The data folder in local mode, where a server started again names the port it took.
+    local_data: Option<std::path::PathBuf>,
     api: Api,
     runtime: Option<tokio::runtime::Runtime>,
     inbox: Inbox,
@@ -180,6 +182,7 @@ struct Host {
 impl Host {
     fn from_args() -> Self {
         let mut notes = vec![];
+        let local_data = std::env::var_os("OPENRUSTBOT_URL").is_none().then(local_data_dir);
         let endpoint = match std::env::var("OPENRUSTBOT_URL") {
             Ok(base) => {
                 let key = std::env::var("OPENRUSTBOT_ACCESS_KEY").ok().or_else(|| {
@@ -191,7 +194,7 @@ impl Host {
                 }
                 Endpoint { base: base.trim_end_matches('/').to_owned(), key: key.unwrap_or_default() }
             }
-            Err(_) => local_server(&mut notes),
+            Err(_) => local_server(&local_data_dir(), &mut notes),
         };
         let locale = arg("--locale").unwrap_or_else(|| "tr".into());
         opencode_i18n::set_locale(&locale);
@@ -201,6 +204,7 @@ impl Host {
             now_ms: now_ms(),
             api: Api::new(endpoint.clone()).with_language(&locale),
             endpoint,
+            local_data,
             runtime: None,
             inbox: Arc::default(),
             waker: None,
@@ -551,6 +555,10 @@ impl Host {
                 Incoming::Update(Update::Connected) => {
                     self.connected = true;
                     self.notes.retain(|n| !n.starts_with("Bağlantı koptu"));
+                }
+                Incoming::Update(Update::Moved(endpoint)) => {
+                    self.api.set_endpoint(endpoint.clone());
+                    self.endpoint = endpoint;
                 }
                 Incoming::Update(Update::Disconnected(why)) => {
                     if self.connected || self.notes.is_empty() {
@@ -1177,10 +1185,22 @@ fn setup(s: &mut Host, waker: Waker) {
         }
     });
     let endpoint = s.endpoint.clone();
+    let local_data = s.local_data.clone();
     let inbox = s.inbox.clone();
     if let Some(rt) = &s.runtime {
         rt.spawn(async move {
-            let mut feed = client::connect(endpoint, None);
+            let mut feed = match local_data {
+                // A server started again takes another port; its new one is in the data folder.
+                Some(data) => client::connect_following(endpoint, None, move || {
+                    let data = data.clone();
+                    async move {
+                        let local = client::local::joined(&data).await?;
+                        *STARTED.lock().unwrap() = local.stop_on_quit;
+                        Some(local.endpoint)
+                    }
+                }),
+                None => client::connect(endpoint, None),
+            };
             while let Some(update) = feed.recv().await {
                 inbox.lock().unwrap().push_back(Incoming::Update(update));
                 waker();
@@ -1191,25 +1211,28 @@ fn setup(s: &mut Host, waker: Waker) {
 }
 
 /// The pid of the server the desktop app started in local mode (now or before it was reopened); quitting stops it.
-static STARTED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+/// It follows the server the feed finds, so a server started by hand in its place is not stopped, and a pid that
+/// ended is never signalled.
+static STARTED: Mutex<Option<u32>> = Mutex::new(None);
+
+fn local_data_dir() -> std::path::PathBuf {
+    std::env::var_os("OPENRUSTBOT_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(client::local::default_data_dir)
+}
 
 /// Local mode: joins the server on the data folder or starts one. A headless check only joins.
-fn local_server(notes: &mut Vec<String>) -> Endpoint {
-    let data = std::env::var_os("OPENRUSTBOT_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(client::local::default_data_dir);
+fn local_server(data: &std::path::Path, notes: &mut Vec<String>) -> Endpoint {
     let headless = std::env::args().any(|a| a == "--snap");
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
     let found = rt.block_on(async {
         if headless {
-            client::local::joined(&data).await.ok_or_else(|| "no server runs there".to_owned())
+            client::local::joined(data).await.ok_or_else(|| "no server runs there".to_owned())
         } else {
-            client::local::join_or_start(&data, &client::local::server_bin(), &[]).await.map_err(|e| format!("{e:#}"))
+            client::local::join_or_start(data, &client::local::server_bin(), &[]).await.map_err(|e| format!("{e:#}"))
         }
     });
     match found {
         Ok(local) => {
-            if let Some(pid) = local.stop_on_quit {
-                let _ = STARTED.set(pid);
-            }
+            *STARTED.lock().unwrap() = local.stop_on_quit;
             local.endpoint
         }
         Err(e) => {
@@ -1221,8 +1244,8 @@ fn local_server(notes: &mut Vec<String>) -> Endpoint {
 
 /// Stops the server the desktop app started; one started by hand goes on.
 fn stop_started_server() {
-    if let Some(pid) = STARTED.get() {
-        client::local::stop(*pid);
+    if let Some(pid) = *STARTED.lock().unwrap() {
+        client::local::stop(pid);
     }
 }
 
