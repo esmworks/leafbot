@@ -11,9 +11,10 @@ use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
 const PAGE_W: f32 = 672.0;
-/// The server keeps an avatar of at most this many characters, and a group name of at most this many.
+/// The server keeps an avatar, a group name and a description of at most these many characters.
 const AVATAR_MAX: usize = 16;
 const GROUP_MAX: usize = 60;
+const DESCRIPTION_MAX: usize = 500;
 
 /// The engines a new bot can be made on; none is the server's default.
 const ENGINES: [(&str, Option<&str>); 3] = [("Varsayılan", None), ("Claude", Some("claude")), ("Pi", Some("pi"))];
@@ -48,6 +49,9 @@ fn check(f: &BotPanel) -> Result<(), String> {
     if avatar_value(f).chars().count() > AVATAR_MAX {
         return Err(format!("Simge en çok {AVATAR_MAX} karakter olabilir."));
     }
+    if f.description.text.trim().chars().count() > DESCRIPTION_MAX {
+        return Err(format!("Kısa açıklama en çok {DESCRIPTION_MAX} karakter olabilir."));
+    }
     if f.new_group.text.trim().chars().count() > GROUP_MAX {
         return Err(format!("Klasör adı en çok {GROUP_MAX} karakter olabilir."));
     }
@@ -60,6 +64,8 @@ fn create_for(f: &BotPanel) -> protocol::CreateBot {
         name: f.name.text.trim().to_owned(),
         group: f.group.clone(),
         avatar: filled(&avatar_value(f)),
+        color: f.color.clone(),
+        description: filled(&f.description.text),
         instructions: filled(&f.instructions.text),
         model: filled(&f.model.text),
         engine: f.engine.clone(),
@@ -73,6 +79,8 @@ fn update_for(f: &BotPanel, bot: &Bot, mine: bool) -> protocol::UpdateBot {
     protocol::UpdateBot {
         name: changed(&f.name.text, Some(&bot.name)),
         avatar: changed(&avatar_value(f), bot.avatar.as_deref()),
+        color: changed(f.color.as_deref().unwrap_or(""), bot.color.as_deref()),
+        description: changed(&f.description.text, bot.description.as_deref()),
         model: changed(&f.model.text, bot.model.as_deref()),
         instructions: changed(&f.instructions.text, bot.instructions.as_deref()),
         group: changed(f.group.as_deref().unwrap_or(""), bot.group.as_deref()).filter(|_| mine),
@@ -308,6 +316,15 @@ pub fn view(s: &Host, p: &Pal) -> El {
             )))
             .children(place),
     );
+    sections.push(labelled(p, "description", "Kısa açıklama", None).child(input(
+        p,
+        "bot-description",
+        "Kısa açıklama",
+        "Ne iş yapar?",
+        &f.description,
+        false,
+        |s| &mut s.bot_panel.description,
+    )));
     sections.push(labelled(p, "instructions", "Talimatlar", None).child(input(
         p,
         "bot-instructions",
@@ -436,9 +453,10 @@ fn input(
     boxed
 }
 
-/// The face as it will look, beside the faces to pick from and an emoji to write instead.
+/// The face as it will look, beside the faces to pick from, its colours and an emoji to write instead.
 fn face_card(p: &Pal, f: &BotPanel) -> El {
-    let preview = Bot { id: f.bot.clone(), avatar: filled(&avatar_value(f)), ..Default::default() };
+    let preview =
+        Bot { id: f.bot.clone(), avatar: filled(&avatar_value(f)), color: f.color.clone(), ..Default::default() };
     let color = shell::bot_color(&preview);
     let emoji_on = !f.emoji.text.trim().is_empty();
     let mut grid = row().key("faces").w_full().flex_wrap().gaps(6.0, 6.0);
@@ -462,6 +480,22 @@ fn face_card(p: &Pal, f: &BotPanel) -> El {
                 }),
         );
     }
+    let mut colors = row().key("colors").w_full().flex_wrap().gaps(6.0, 6.0);
+    for c in shell::COLORS {
+        let on = f.color.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(c));
+        colors = colors.child(
+            el().key(format!("color-{c}"))
+                .role("button")
+                .label(format!("Renk {c}"))
+                .w(32.0)
+                .h(32.0)
+                .radius(16.0)
+                .center()
+                .border(2.0, if on { p.text } else { Color::TRANSPARENT })
+                .child(el().key("dot").w(24.0).h(24.0).radius(12.0).fill(rune::color::hex(c).unwrap_or(Color::WHITE)))
+                .on_press(move |s: &mut Host| s.bot_panel.color = Some(c.to_owned())),
+        );
+    }
     let emoji = el()
         .key("emoji")
         .w(180.0)
@@ -474,7 +508,7 @@ fn face_card(p: &Pal, f: &BotPanel) -> El {
         .radius(24.0)
         .fill(shell::soft(p))
         .child(el().key("face-preview").w(136.0).h(136.0).center().child(shell::avatar(&preview, 96.0)))
-        .child(col().key("face-pick").grow(1.0).min_w(0.0).gap(12.0).child(grid).child(emoji))
+        .child(col().key("face-pick").grow(1.0).min_w(0.0).gap(12.0).child(grid).child(colors).child(emoji))
 }
 
 /// Where the bot sits in the list: a group, none, or a new one written here.
@@ -727,8 +761,19 @@ mod tests {
             face: Some("star".into()),
             group: bot.group.clone(),
             instructions: TextEdit::new(bot.instructions.as_deref().unwrap_or("")),
+            color: bot.color.clone(),
+            description: TextEdit::new(bot.description.as_deref().unwrap_or("")),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_colour_picked_and_a_description_cleared_are_sent() {
+        let b = Bot { color: Some("#2B8152".into()), description: Some("Yazar".into()), ..bot() };
+        let mut f = page_of(&b);
+        (f.color, f.description) = (Some("#e91e7a".into()), TextEdit::new(" "));
+        let want = UpdateBot { color: Some("#e91e7a".into()), description: Some(String::new()), ..Default::default() };
+        assert_eq!(update_for(&f, &b, true), want);
     }
 
     #[test]

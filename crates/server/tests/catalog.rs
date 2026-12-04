@@ -37,10 +37,12 @@ async fn bots_groups_and_chats_are_made_changed_and_streamed() {
         &s,
         "POST",
         "/api/bots",
-        serde_json::json!({ "name": "Ada", "group": work.id, "avatar": "🦉", "instructions": "Kısa cevap ver.", "model": "haiku" }),
+        serde_json::json!({ "name": "Ada", "group": work.id, "avatar": "🦉", "instructions": "Kısa cevap ver.", "model": "haiku",
+            "color": "#E91E7A", "description": "Yazışmaları toparlar." }),
     )
     .await;
     assert_eq!(made.bot.group.as_deref(), Some(work.id.as_str()));
+    assert_eq!((made.bot.color.as_deref(), made.bot.description.as_deref()), (Some("#E91E7A"), Some("Yazışmaları toparlar.")));
     assert_eq!(made.bot.engine.as_deref(), Some("script"));
     assert_eq!(made.chat.bot, made.bot.id);
 
@@ -66,10 +68,13 @@ async fn bots_groups_and_chats_are_made_changed_and_streamed() {
         &s,
         "PATCH",
         &format!("/api/bots/{}", made.bot.id),
-        serde_json::json!({ "instructions": "", "model": "sonnet", "group": home.id }),
+        serde_json::json!({ "instructions": "", "model": "sonnet", "group": home.id, "color": "#2b8152", "description": "" }),
     )
     .await;
     assert_eq!(changed.instructions, None);
+    assert_eq!((changed.color.as_deref(), changed.description.as_deref()), (Some("#2b8152"), None));
+    let listed = state(&s).await.bots.into_iter().find(|b| b.id == made.bot.id).unwrap();
+    assert_eq!(listed.color.as_deref(), Some("#2b8152"));
     assert_eq!(changed.model.as_deref(), Some("sonnet"));
     assert_eq!(changed.avatar.as_deref(), Some("🦉"));
     assert_eq!(changed.group.as_deref(), Some(home.id.as_str()));
@@ -119,6 +124,9 @@ async fn bad_input_and_other_peoples_ids_are_refused() {
         ("POST", "/api/bots", serde_json::json!({ "name": "x".repeat(81) })),
         ("POST", "/api/bots", serde_json::json!({ "name": "A", "model": "two words" })),
         ("POST", "/api/bots", serde_json::json!({ "name": "A", "engine": "gpt" })),
+        ("POST", "/api/bots", serde_json::json!({ "name": "A", "color": "blue" })),
+        ("POST", "/api/bots", serde_json::json!({ "name": "A", "color": "#12345g" })),
+        ("POST", "/api/bots", serde_json::json!({ "name": "A", "description": "x".repeat(501) })),
         ("POST", "/api/groups", serde_json::json!({})),
         ("POST", "/api/bots", serde_json::json!({ "nope": 1 })),
     ] {

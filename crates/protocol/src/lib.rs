@@ -308,6 +308,12 @@ pub struct Bot {
     /// An emoji or short text drawn as the bot's avatar.
     #[serde(default)]
     pub avatar: Option<String>,
+    /// The colour under its avatar, `#rrggbb`; without one, clients pick one from its id.
+    #[serde(default)]
+    pub color: Option<String>,
+    /// A line saying what the bot does.
+    #[serde(default)]
+    pub description: Option<String>,
     /// Added to the agent's system prompt.
     #[serde(default)]
     pub instructions: Option<String>,
@@ -401,6 +407,10 @@ pub struct CreateBot {
     #[serde(default)]
     pub avatar: Option<String>,
     #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
     pub instructions: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
@@ -415,8 +425,8 @@ pub struct Created {
     pub chat: Chat,
 }
 
-/// `PATCH /api/bots/{bot}`: only the fields given change. An empty string clears `group`, `avatar`,
-/// `instructions` and `model`.
+/// `PATCH /api/bots/{bot}`: only the fields given change. An empty string clears `group`, `avatar`, `color`,
+/// `description`, `instructions` and `model`.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateBot {
@@ -426,6 +436,10 @@ pub struct UpdateBot {
     pub group: Option<String>,
     #[serde(default)]
     pub avatar: Option<String>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
     #[serde(default)]
     pub instructions: Option<String>,
     #[serde(default)]

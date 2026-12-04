@@ -30,7 +30,7 @@ bot button lists the bot's other chats (its own, its routines' and those other b
 renames the one on screen. On
 the right, hidden when the window is narrow, is the bot's panel: what it is for, its routines (run now, on or off),
 its notes and who it is shared with. Pressing its face, or the model in the header, opens the bot's page: its face (a
-shape or an emoji), name, group (or a new one), instructions, engine and model, sharing, whether it is a manager, its
+shape or an emoji) and colour, name, a short description (shown under its name in the panel), group (or a new one), instructions, engine and model, sharing, whether it is a manager, its
 routines and notes, and Archive, which takes it out of the list until it is brought back from the groups in the
 settings. Changes wait for Save. The plus at the top of the list opens the same page empty, to make a bot, which then
 opens in its chat. The person at the foot of the list shows whether the server is reached and opens a menu with the
@@ -205,7 +205,7 @@ Make a backup in Leaf Bot's settings, stop the openrustbot server, then:
 OPENRUSTBOT_IMPORT_PASSWORD=… openrustbot-server import-leafbot ~/Downloads/leafbot.ybk --data-dir data
 ```
 
-This brings everyone's bots, groups, conversations with their own bots and the messages in them, the bots' folders,
+This brings everyone's bots (with their faces, colours and descriptions; an uploaded picture stays behind), groups, conversations with their own bots and the messages in them, the bots' folders,
 what the bots remember, the skills turned on for them and their routines. Each person's records stay theirs; a
 conversation someone had with another person's bot, and a routine someone set on another person's bot, stay behind.
 Routines come in turned off, and what one did beyond its instruction and schedule is listed. The other people come

@@ -608,6 +608,22 @@
           "description": "An emoji or short text drawn as the bot's avatar.",
           "default": null
         },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The colour under its avatar, `#rrggbb`; without one, clients pick one from its id.",
+          "default": null
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A line saying what the bot does.",
+          "default": null
+        },
         "instructions": {
           "type": [
             "string",
@@ -1648,6 +1664,20 @@
           ],
           "default": null
         },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "instructions": {
           "type": [
             "string",
@@ -1715,6 +1745,20 @@
           ],
           "default": null
         },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "instructions": {
           "type": [
             "string",
@@ -1744,7 +1788,7 @@
           "default": null
         }
       },
-      "description": "`PATCH /api/bots/{bot}`: only the fields given change. An empty string clears `group`, `avatar`,\n`instructions` and `model`."
+      "description": "`PATCH /api/bots/{bot}`: only the fields given change. An empty string clears `group`, `avatar`, `color`,\n`description`, `instructions` and `model`."
     },
     "EditGroup": {
       "type": "object",
