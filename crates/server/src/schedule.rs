@@ -44,6 +44,7 @@ pub fn check(s: &Schedule) -> Result<(), String> {
             ))
         }
         Schedule::Interval { .. } => Ok(()),
+        Schedule::Unknown => Err("This kind of schedule cannot run on this server.".into()),
         Schedule::Cron { expr } => {
             let cron = Cron::parse(expr)
                 .ok_or_else(|| format!("{expr} is not a five-field cron expression."))?;
@@ -82,6 +83,7 @@ pub fn describe(s: &Schedule) -> String {
         Schedule::Monthly { day, time } => format!("on day {day} of each month at {time}"),
         Schedule::Interval { minutes } => format!("every {minutes} minutes"),
         Schedule::Cron { expr } => format!("on the cron schedule {expr}"),
+        Schedule::Unknown => "on a schedule this server does not know".into(),
     }
 }
 
@@ -237,7 +239,7 @@ impl Cron {
                 let (h, m) = at(time)?;
                 format!("{m} {h} {day} * *")
             }
-            Schedule::Interval { .. } | Schedule::Cron { .. } => return None,
+            Schedule::Interval { .. } | Schedule::Cron { .. } | Schedule::Unknown => return None,
         };
         Cron::parse(&expr)
     }
