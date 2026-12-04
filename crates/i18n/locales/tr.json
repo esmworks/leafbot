@@ -14,7 +14,7 @@
   "device_name": "Cihaza 1 ile 100 karakter arasında bir ad verin.",
   "endpoint_address": "Adres, en çok 500 karakterlik bir http ya da https URL'sidir.",
   "endpoint_needs_address": "Kendi uç noktanız için adresi gerekli.",
-  "file_name": "Dosyaya / ya da \\ içermeyen, en çok 200 karakterlik bir ad verin.",
+  "file_name": "Dosyaya en çok 200 karakterlik, /, \\ ya da : içermeyen ve noktayla başlamayan bir ad verin.",
   "file_too_large": "Bir dosya en çok {mb} MB olabilir.",
   "from_web_page": "Web sayfalarından gelen istekler kabul edilmez.",
   "group_name_length": "Grup adı 1 ile {max} karakter arasında olmalı.",

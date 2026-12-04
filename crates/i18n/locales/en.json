@@ -14,7 +14,7 @@
   "device_name": "Name the device in 1 to 100 characters.",
   "endpoint_address": "The address is an http or https URL of at most 500 characters.",
   "endpoint_needs_address": "Your own endpoint needs its address.",
-  "file_name": "Give the file a name of at most 200 characters, without / or \\.",
+  "file_name": "Give the file a name of at most 200 characters, without /, \\ or :, not starting with a dot.",
   "file_too_large": "A file is at most {mb} MB.",
   "from_web_page": "Requests from web pages are not accepted.",
   "group_name_length": "A group's name needs 1 to {max} characters.",

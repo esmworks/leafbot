@@ -101,8 +101,12 @@ async fn a_file_goes_with_a_message_to_the_agent_and_back_to_its_sender_only() {
 async fn files_too_large_badly_named_or_too_many_are_refused() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
+    // What a server that stopped during an upload left.
+    std::fs::create_dir_all(data.join("files")).unwrap();
+    std::fs::write(data.join("files/.upload-old"), b"half").unwrap();
     let s = Server::start(&data).await;
     let chat = s.chat().await;
+    assert!(!data.join("files/.upload-old").exists(), "cleared at start");
 
     let (status, body) = upload(&s, KEY, "big.bin", "application/octet-stream", vec![0u8; (25 << 20) + 1]).await;
     assert_eq!(status, 413, "{body}");

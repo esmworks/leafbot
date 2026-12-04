@@ -432,10 +432,11 @@ async fn send_message(
         files.push(found.ok_or_else(|| Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchFile.into()))?);
     }
     let infos: Vec<protocol::FileInfo> = files.iter().map(|f| f.0.clone()).collect();
+    // The copies are made before the message is saved: once it is, a retry with the same nonce starts no turn.
+    let handed = crate::files::hand_to_agent(&app, &chat.bot.id, &me.id, &files).await?;
     let sent = app.hub.add_person_message_with(&chat.id, &me, &body.client_nonce, text, &infos).await?;
     if sent.created {
-        let prompt = format!("{text}{}", crate::files::hand_to_agent(&app, &chat.bot.id, &me.id, &files).await?);
-        app.runners.send(&chat, Command::Message(prompt.trim_start().to_owned())).await;
+        app.runners.send(&chat, Command::Message(format!("{text}{handed}").trim_start().to_owned())).await;
     }
     Ok(Json(sent))
 }

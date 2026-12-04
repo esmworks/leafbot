@@ -42,6 +42,20 @@ fn dir(app: &App) -> PathBuf {
     app.config.data_dir.join("files")
 }
 
+/// What an upload is written to before it has its name.
+pub const UPLOAD_PREFIX: &str = ".upload-";
+
+/// Removes uploads a stopped server left half written.
+pub fn clear_leftovers(data_dir: &Path) -> std::io::Result<()> {
+    let Ok(entries) = std::fs::read_dir(data_dir.join("files")) else { return Ok(()) };
+    for e in entries.flatten() {
+        if e.file_name().to_string_lossy().starts_with(UPLOAD_PREFIX) {
+            std::fs::remove_file(e.path())?;
+        }
+    }
+    Ok(())
+}
+
 /// A file name as it may be shown and written into a folder: no path, no control characters, at most 200 characters.
 pub fn clean_name(name: &str) -> Option<String> {
     let name = name.trim();
@@ -68,7 +82,7 @@ pub async fn save(app: &App, owner: &str, name: &str, mime: Option<&str>, body: 
     let name = clean_name(name).ok_or(Refused::BadName)?;
     let dir = dir(app);
     tokio::fs::create_dir_all(&dir).await?;
-    let temp = dir.join(format!(".upload-{}", new_id()));
+    let temp = dir.join(format!("{UPLOAD_PREFIX}{}", new_id()));
     let result = async {
         let mut file = tokio::fs::File::create(&temp).await?;
         let (mut hash, mut size) = (Sha256::new(), 0u64);
