@@ -141,3 +141,13 @@ impl Driver {
         }
     }
 }
+
+/// Why a CLI did not start, saying what to do when it is not there: the server installs the CLIs it was not given
+/// in the background, and a turn may come before that is done.
+pub(crate) fn cannot_start(bin: &std::path::Path, e: std::io::Error) -> anyhow::Error {
+    if e.kind() == std::io::ErrorKind::NotFound {
+        anyhow::anyhow!("{} is not there; if the server installs it, it is still downloading (see the server log)", bin.display())
+    } else {
+        anyhow::anyhow!("cannot start {}: {e}", bin.display())
+    }
+}

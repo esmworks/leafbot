@@ -422,7 +422,7 @@ impl Pi {
             .stderr(Stdio::piped())
             .process_group(0)
             .kill_on_drop(true);
-        let mut child = cmd.spawn().map_err(|e| anyhow::anyhow!("cannot start {}: {e}", self.config.bin.display()))?;
+        let mut child = cmd.spawn().map_err(|e| crate::cannot_start(&self.config.bin, e))?;
         tracing::info!(pid = child.id(), "pi started");
 
         let record = Recorder::open(self.config.transcript.as_deref());

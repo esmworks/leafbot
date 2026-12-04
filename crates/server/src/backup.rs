@@ -253,7 +253,8 @@ fn pack<W: Write>(data_dir: &Path, db_copy: &Path, sink: W) -> anyhow::Result<(S
     add_file(&mut tar, db_copy, DB)?;
     for entry in walk(data_dir)? {
         let rel = entry.strip_prefix(data_dir)?.to_str().context("a file name is not UTF-8")?.to_owned();
-        if is_live_db_file(&rel) {
+        // The installed CLIs are downloaded again when the server starts, for the machine it starts on.
+        if is_live_db_file(&rel) || Path::new(&rel).starts_with(runtimes::DIR) {
             continue;
         }
         let kind = std::fs::symlink_metadata(&entry)?.file_type();

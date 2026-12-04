@@ -245,6 +245,8 @@ impl Claude {
         }
         // The CLI removes login secrets from the environment of the commands it starts.
         cmd.env("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "1");
+        // The server reads the CLI's output, so the CLI stays at the version it was tested with.
+        cmd.env("DISABLE_AUTOUPDATER", "1");
         if let Some(dir) = &self.config.config_dir {
             cmd.env("CLAUDE_CONFIG_DIR", dir);
         }
@@ -255,7 +257,7 @@ impl Claude {
             .stderr(Stdio::piped())
             .process_group(0)
             .kill_on_drop(true);
-        let mut child = cmd.spawn().map_err(|e| anyhow::anyhow!("cannot start {}: {e}", self.config.bin.display()))?;
+        let mut child = cmd.spawn().map_err(|e| crate::cannot_start(&self.config.bin, e))?;
         tracing::info!(pid = child.id(), resume = self.setup.resume, "claude started");
 
         let record = Recorder::open(self.config.transcript.as_deref());
