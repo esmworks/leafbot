@@ -1,5 +1,5 @@
 //! Find in the open chat (⌘F), with the find bar and the timeline's highlights of the session view's own Find
-//! (opencode-rune's `opencode-feature-find`, MIT; see THIRD_PARTY_NOTICES.md). This file only tells it where the
+//! (opencode-rune's `opencode-feature-find`, MIT, a dependency). This file only tells it where the
 //! chat, its transcript and the folds are.
 
 use crate::Host;
@@ -31,7 +31,7 @@ impl FindHost for Host {
         &mut self.find
     }
     fn transcript(&self, session: &str) -> Option<&Transcript> {
-        TimelineHost::transcript(self, session)
+        (self.findable.session == session).then_some(&self.findable)
     }
     fn transcript_version(&self, _session: &str) -> u64 {
         self.version
@@ -48,4 +48,34 @@ impl FindHost for Host {
     fn settings_open(&self) -> bool {
         self.screen != crate::panels::Screen::Chat
     }
+}
+
+/// The chat with what the host draws itself taken out, so Find counts only words on screen. A part drawn as a card
+/// becomes empty rather than going, so each hit keeps its part's place; a prompt keeps the lines its bubble shows,
+/// so a hit's place in them is the place drawn.
+pub(crate) fn findable(talk: &Transcript) -> Transcript {
+    use opencode_kit::model::{Message, Part};
+    use session_view::{HOST_PART, without_host_lines};
+    let messages = talk
+        .messages
+        .iter()
+        .map(|m| match m {
+            Message::User { id, text } if text.contains(HOST_PART) => {
+                Message::User { id: id.clone(), text: without_host_lines(text) }
+            }
+            Message::Assistant(a) if a.parts.iter().any(|p| matches!(p, Part::Text { text } if text.starts_with(HOST_PART))) => {
+                let mut a = a.clone();
+                for p in &mut a.parts {
+                    if let Part::Text { text } = p
+                        && text.starts_with(HOST_PART)
+                    {
+                        text.clear();
+                    }
+                }
+                Message::Assistant(a)
+            }
+            m => m.clone(),
+        })
+        .collect();
+    Transcript { session: talk.session.clone(), messages }
 }

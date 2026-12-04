@@ -89,6 +89,8 @@ struct Host {
     /// Problems to show under the chat (a failed command, a lost connection).
     notes: Vec<String>,
     talk: Transcript,
+    /// The chat as Find reads it: without the lines drawn as cards, whose ids and sizes no one sees.
+    findable: Transcript,
     /// Find in the open chat (⌘F).
     find: opencode_feature_find::Find,
     /// Bumped whenever the transcript is rebuilt, so footers redraw.
@@ -196,6 +198,7 @@ impl Host {
             connected: false,
             notes,
             talk: Transcript { session: String::new(), messages: Vec::new() },
+            findable: Transcript { session: String::new(), messages: Vec::new() },
             find: Default::default(),
             version: 0,
             edit: TextEdit::new(""),
@@ -627,6 +630,7 @@ impl Host {
     fn rebuild(&mut self) {
         let chat = self.chat.clone().unwrap_or_default();
         self.talk = transcript(&self.store, &chat, &self.notes, self.me.as_ref().map(|m| m.id.as_str()));
+        self.findable = find::findable(&self.talk);
         self.version += 1;
         self.sync_secret();
     }
