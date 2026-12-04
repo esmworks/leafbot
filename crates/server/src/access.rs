@@ -297,8 +297,8 @@ async fn verify(app: &App, token: &str) -> Result<protocol::account::TicketClaim
     let now = now_ms() / 1000;
     match verifier.verify(token, now) {
         Ok(c) => Ok(c),
-        Err(ticket::Refused::UnknownKey) if read_keys(app, JWKS_RETRY).await => verifier.verify(token, now).map_err(|e| unauthorized(e.to_string())),
-        Err(e) => Err(unauthorized(e.to_string())),
+        Err(ticket::Refused::UnknownKey) if read_keys(app, JWKS_RETRY).await => verifier.verify(token, now).map_err(|e| unauthorized(Text::Raw(e.to_string()))),
+        Err(e) => Err(unauthorized(Text::Raw(e.to_string()))),
     }
 }
 

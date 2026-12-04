@@ -123,7 +123,8 @@ fn bad(message: impl Into<Text>) -> Failure {
 type Body<T> = Result<Json<T>, axum::extract::rejection::JsonRejection>;
 
 fn body<T>(b: Body<T>) -> Result<T, Failure> {
-    b.map(|Json(v)| v).map_err(|e| bad(e.body_text()))
+    // The JSON reader's own words, which have no catalog entry.
+    b.map(|Json(v)| v).map_err(|e| bad(Text::Raw(e.body_text())))
 }
 
 /// Trims a name and checks its length; names show in the sidebar.
@@ -153,7 +154,15 @@ fn check_bot_fields(avatar: &Option<String>, instructions: &Option<String>, mode
 /// A Pi bot's model names its provider: `openrouter/moonshotai/kimi-k2`.
 fn check_pi_model(engine: &str, model: &Option<String>) -> Result<(), Failure> {
     match model.as_deref().map(str::trim) {
-        Some(m) if engine == "pi" && !m.is_empty() => engine::pi::model_problem(m).map_or(Ok(()), |why| Err(bad(why))),
+        Some(m) if engine == "pi" && !m.is_empty() && engine::pi::split_model(m).is_none() => {
+            let providers = ("providers", engine::pi::PROVIDERS.iter().map(|(p, _)| *p).collect::<Vec<_>>().join(", "));
+            Err(bad(match m.split_once('/') {
+                Some((provider, id)) if !provider.is_empty() && !id.is_empty() => {
+                    Text::with(Key::PiNoProvider, [("provider", provider.to_owned()), providers])
+                }
+                _ => Text::with(Key::PiModelShape, [providers]),
+            }))
+        }
         _ => Ok(()),
     }
 }
@@ -402,7 +411,7 @@ async fn send_message(
     Path(chat): Path<String>,
     body: Result<Json<SendMessage>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<protocol::Sent>, Failure> {
-    let Json(body) = body.map_err(|e| Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, e.body_text().into()))?;
+    let Json(body) = body.map_err(|e| Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, Text::Raw(e.body_text())))?;
     let text = body.text.trim();
     if text.is_empty() || body.client_nonce.is_empty() || body.client_nonce.len() > 100 {
         return Err(Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, Key::TextNeeded.into()));

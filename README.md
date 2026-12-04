@@ -21,6 +21,11 @@ before the download is done says so. Pinned builds exist for macOS and for Linux
 x64; elsewhere, give the CLIs. Backups leave `runtimes/` out; it is downloaded again on the next start. A CLI given by
 path whose version is known to break with this server is warned about in the log.
 
+## Languages
+
+The server's error texts come in English or Turkish, as the request's `Accept-Language` asks; English when it asks
+for neither. Agents get English.
+
 ## Bots on models with an API key (Pi)
 
 A bot on the `pi` engine runs the `pi` CLI (the pinned one, or `--pi-bin`). Its

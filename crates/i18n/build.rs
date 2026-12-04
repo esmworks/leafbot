@@ -35,7 +35,8 @@ fn main() {
         }
     }
     for key in en.keys() {
-        assert!(!key.is_empty() && key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'), "key {key:?}");
+        let words_ok = key.split('_').all(|w| w.starts_with(|c: char| c.is_ascii_lowercase()));
+        assert!(words_ok && key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'), "key {key:?}: lowercase words joined by _");
     }
 
     let mut out = String::new();

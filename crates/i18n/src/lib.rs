@@ -84,17 +84,6 @@ impl From<Key> for Text {
     }
 }
 
-impl From<String> for Text {
-    fn from(s: String) -> Text {
-        Text::Raw(s)
-    }
-}
-
-impl From<&str> for Text {
-    fn from(s: &str) -> Text {
-        Text::Raw(s.to_owned())
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -116,7 +105,7 @@ mod tests {
         let t = Text::with(Key::BotNameLength, [("max", "80".to_owned())]);
         assert_eq!(t.render(Locale::En), "A bot's name needs 1 to 80 characters.");
         assert_eq!(t.render(Locale::Tr), "Bot adı 1 ile 80 karakter arasında olmalı.");
-        assert_eq!(Text::from("as it is").render(Locale::Tr), "as it is");
+        assert_eq!(Text::Raw("as it is".into()).render(Locale::Tr), "as it is");
         // Every key has a text in each language.
         for key in Key::ALL {
             for locale in [Locale::En, Locale::Tr] {

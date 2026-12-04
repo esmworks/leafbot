@@ -32,5 +32,15 @@ async fn errors_come_in_the_language_asked_for() {
     let (status, body) = s.http("POST", "/api/bots", Some("{"), &[("Accept-Language", "tr")]).await;
     assert_eq!(status, 400);
     assert!(!message(&body).1.is_empty());
+
+    // Refusals from the notes and routines, which agents also get (in English).
+    let long = format!(r#"{{"text":"{}"}}"#, "x".repeat(2001));
+    let (status, body) = s.http("POST", "/api/notes", Some(&long), &[tr]).await;
+    assert_eq!((status, message(&body).1), (400, "Bir not en çok 2000 karakter olabilir.".into()));
+    let (_, state) = s.http("GET", "/api/state", None, &[]).await;
+    let state: protocol::ServerState = serde_json::from_str(&state).unwrap();
+    let routine = r#"{"name":"Sabah","prompt":"Özet","schedule":{"type":"daily","time":"9:00"},"timezone":"Europe/Istanbul"}"#;
+    let (status, body) = s.http("POST", &format!("/api/bots/{}/routines", state.bots[0].id), Some(routine), &[tr]).await;
+    assert_eq!((status, message(&body).1), (400, "9:00 bir saat değil; SS:DD biçiminde yazın.".into()));
     s.shutdown().await;
 }
