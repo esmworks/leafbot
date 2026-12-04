@@ -258,10 +258,13 @@ pub(crate) fn face_icon(id: &str) -> &'static Icon {
 }
 
 /// Colours for a bot that has none of its own, picked by its id so it keeps the same one everywhere.
-const COLORS: [&str; 10] =
+pub(crate) const COLORS: [&str; 10] =
     ["#2b8152", "#f97316", "#0ea5c6", "#4f5bd5", "#1f8a70", "#7c4dff", "#e91e7a", "#d4a017", "#e5484d", "#3b82f6"];
 
 pub fn bot_color(bot: &Bot) -> Color {
+    if let Some(own) = bot.color.as_deref().and_then(rune::color::hex) {
+        return own;
+    }
     let sum = bot.id.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
     hex(COLORS[sum as usize % COLORS.len()])
 }
@@ -929,11 +932,18 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
         return None;
     }
     let bot = s.store.bots().iter().find(|b| Some(b.id.as_str()) == s.open_bot_id())?;
-    let about = bot.instructions.clone().filter(|i| !i.trim().is_empty()).map(|i| {
-        let words: Vec<&str> = i.split_whitespace().collect();
-        let short = words.iter().take(40).copied().collect::<Vec<_>>().join(" ");
-        if words.len() > 40 { format!("{short}…") } else { short }
-    });
+    // What the bot says it does; without that, the start of its instructions.
+    let about = bot
+        .description
+        .clone()
+        .filter(|d| !d.trim().is_empty())
+        .or_else(|| bot.instructions.clone())
+        .filter(|i| !i.trim().is_empty())
+        .map(|i| {
+            let words: Vec<&str> = i.split_whitespace().collect();
+            let short = words.iter().take(40).copied().collect::<Vec<_>>().join(" ");
+            if words.len() > 40 { format!("{short}…") } else { short }
+        });
     let edit_id = bot.id.clone();
     // The face itself opens the bot's settings; a pencil on it says so while the pointer is over it.
     let face = el()

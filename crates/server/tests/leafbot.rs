@@ -51,9 +51,10 @@ fn tables() -> Vec<(&'static str, Value)> {
         ])),
         ("bots", json!([
             { "id": "b-claude", "name": "Yazar", "instructions": "Kısa yaz.", "engine": "claude", "model": "haiku",
-              "groupId": "g-own", "avatar": "object:circle", "ownerUserId": OWNER, "archivedAt": null, "createdAt": t("1") },
+              "groupId": "g-own", "avatar": "object:circle", "color": "#e91e7a", "description": "Yazı işleri",
+              "ownerUserId": OWNER, "archivedAt": null, "createdAt": t("1") },
             { "id": "b-pi", "name": "Hesap", "instructions": "", "engine": "pi", "model": "", "groupId": "g-team",
-              "avatar": "🧮", "ownerUserId": OWNER, "archivedAt": t("5"), "createdAt": t("2") },
+              "avatar": "🧮", "color": "blue", "description": "  ", "ownerUserId": OWNER, "archivedAt": t("5"), "createdAt": t("2") },
             { "id": "b-ada", "name": "Ada'nın botu", "engine": "claude", "groupId": "g-other", "ownerUserId": MEMBER, "createdAt": t("2") }
         ])),
         ("threads", json!([
@@ -180,11 +181,14 @@ async fn each_persons_bots_groups_chats_and_messages_come_over_once() {
     assert_eq!(writer.group.as_deref(), Some("g-own"));
     assert_eq!(writer.instructions.as_deref(), Some("Kısa yaz."));
     assert_eq!(writer.model.as_deref(), Some("haiku"));
-    assert_eq!(writer.avatar, None);
+    assert_eq!(writer.avatar.as_deref(), Some("object:circle"));
+    assert_eq!((writer.color.as_deref(), writer.description.as_deref()), (Some("#e91e7a"), Some("Yazı işleri")));
     let counter = state.bots.iter().find(|b| b.id == "b-pi").unwrap();
     assert_eq!(counter.engine.as_deref(), Some("pi"));
     assert_eq!(counter.archived, Some(true));
     assert_eq!(counter.avatar.as_deref(), Some("🧮"));
+    // A colour Leaf Bot would not have kept, and a blank description, come in as none.
+    assert_eq!((counter.color.as_deref(), counter.description.as_deref()), (None, None));
     assert!(!state.bots.iter().any(|b| b.id == "b-ada"), "another person's bot is theirs");
     assert!(!state.chats.iter().any(|c| c.id == "t-ada"));
     let main = state.chats.iter().find(|c| c.id == "t-main").unwrap();

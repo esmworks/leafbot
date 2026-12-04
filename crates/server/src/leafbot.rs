@@ -346,8 +346,9 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 }
 
 /// Leaf Bot's avatars are drawn objects or pictures; only a short emoji-like one carries over.
+/// An emoji, or an object face (`object:star`); a picture or a face whose name is too long to keep is left out.
 fn avatar(v: Option<String>) -> Option<String> {
-    v.filter(|a| !a.contains(':') && a.chars().count() <= 16 && !a.trim().is_empty())
+    v.filter(|a| (!a.contains(':') || a.starts_with("object:")) && a.chars().count() <= 16 && !a.trim().is_empty())
 }
 
 /// Someone from the backup and who they are on this server.
@@ -432,6 +433,10 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
             name: str_of(b, "name").filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Bot".into()),
             group,
             avatar: avatar(str_of(b, "avatar")),
+            color: str_of(b, "color").filter(|c| crate::api::is_hex_color(c)),
+            description: str_of(b, "description")
+                .map(|d| d.trim().chars().take(500).collect::<String>())
+                .filter(|d| !d.is_empty()),
             instructions: str_of(b, "instructions").filter(|i| !i.trim().is_empty()),
             model: str_of(b, "model").filter(|m| !m.trim().is_empty()),
             engine: str_of(b, "engine").unwrap_or_else(|| "claude".into()),
@@ -911,9 +916,10 @@ mod tests {
     }
 
     #[test]
-    fn only_short_avatars_carry_over() {
+    fn emojis_and_object_faces_carry_over_but_pictures_do_not() {
         assert_eq!(avatar(Some("🦉".into())), Some("🦉".into()));
-        assert_eq!(avatar(Some("object:circle".into())), None);
+        assert_eq!(avatar(Some("object:circle".into())), Some("object:circle".into()));
+        assert_eq!(avatar(Some("object:watering-can".into())), None);
         assert_eq!(avatar(Some("data:image/png;base64,AAAA".into())), None);
     }
 }

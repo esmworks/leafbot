@@ -459,6 +459,10 @@ public struct Bot: Codable, Sendable, Equatable {
     public var group: String?
     /// An emoji or short text drawn as the bot's avatar.
     public var avatar: String?
+    /// The colour under its avatar, `#rrggbb`; without one, clients pick one from its id.
+    public var color: String?
+    /// A line saying what the bot does.
+    public var description: String?
     /// Added to the agent's system prompt.
     public var instructions: String?
     /// The model; the engine's default when none.
@@ -473,11 +477,13 @@ public struct Bot: Codable, Sendable, Equatable {
     /// Who else may use it, besides the owner.
     public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
         self.avatar = avatar
+        self.color = color
+        self.description = description
         self.instructions = instructions
         self.model = model
         self.engine = engine
@@ -1216,14 +1222,18 @@ public struct CreateBot: Codable, Sendable, Equatable {
     public var name: String
     public var group: String?
     public var avatar: String?
+    public var color: String?
+    public var description: String?
     public var instructions: String?
     public var model: String?
     public var engine: String?
 
-    public init(name: String, group: String? = nil, avatar: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil) {
+    public init(name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
+        self.color = color
+        self.description = description
         self.instructions = instructions
         self.model = model
         self.engine = engine
@@ -1241,21 +1251,25 @@ public struct Created: Codable, Sendable, Equatable {
     }
 }
 
-/// `PATCH /api/bots/{bot}`: only the fields given change. An empty string clears `group`, `avatar`,
-/// `instructions` and `model`.
+/// `PATCH /api/bots/{bot}`: only the fields given change. An empty string clears `group`, `avatar`, `color`,
+/// `description`, `instructions` and `model`.
 public struct UpdateBot: Codable, Sendable, Equatable {
     public var name: String?
     public var group: String?
     public var avatar: String?
+    public var color: String?
+    public var description: String?
     public var instructions: String?
     public var model: String?
     public var archived: Bool?
     public var manager: Bool?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, instructions: String? = nil, model: String? = nil, archived: Bool? = nil, manager: Bool? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, archived: Bool? = nil, manager: Bool? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
+        self.color = color
+        self.description = description
         self.instructions = instructions
         self.model = model
         self.archived = archived

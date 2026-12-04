@@ -31,6 +31,9 @@ pub struct BotPanel {
     pub face: Option<String>,
     /// An emoji written instead of a face; it wins over the face while it is there.
     pub emoji: TextEdit,
+    /// The colour picked, `#rrggbb`; none keeps the one taken from the bot's id.
+    pub color: Option<String>,
+    pub description: TextEdit,
     /// The group the bot goes in; none keeps it ungrouped.
     pub group: Option<String>,
     /// A new group to make and put the bot in, over the one picked.
@@ -170,6 +173,8 @@ impl Host {
             bot: bot.id.clone(),
             name: edit(&bot.name),
             emoji: edit(if face.is_some() { "" } else { avatar }),
+            color: bot.color.clone(),
+            description: edit(bot.description.as_deref().unwrap_or("")),
             face,
             group: bot.group.clone().filter(|g| self.store.groups().iter().any(|x| x.id == *g)),
             engine: bot.engine.clone(),

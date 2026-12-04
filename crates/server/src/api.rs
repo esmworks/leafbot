@@ -143,10 +143,23 @@ fn name(value: &str, what: Key, max: usize) -> Result<String, Failure> {
 }
 
 /// Checks the optional bot fields; an empty string is allowed (it clears the field on update).
-fn check_bot_fields(avatar: &Option<String>, instructions: &Option<String>, model: &Option<String>) -> Result<(), Failure> {
+fn check_bot_fields(
+    avatar: &Option<String>,
+    color: &Option<String>,
+    description: &Option<String>,
+    instructions: &Option<String>,
+    model: &Option<String>,
+) -> Result<(), Failure> {
     let long = |v: &Option<String>, max: usize| v.as_ref().is_some_and(|s| s.chars().count() > max);
     if long(avatar, 16) {
         return Err(bad(Key::AvatarLength));
+    }
+    // Empty clears it; otherwise `#rrggbb`, which every client can draw.
+    if color.as_deref().is_some_and(|c| !c.is_empty() && !is_hex_color(c)) {
+        return Err(bad(Key::BotColor));
+    }
+    if long(description, 500) {
+        return Err(bad(Key::DescriptionLength));
     }
     if long(instructions, 20_000) {
         return Err(bad(Key::InstructionsLength));
@@ -155,6 +168,11 @@ fn check_bot_fields(avatar: &Option<String>, instructions: &Option<String>, mode
         return Err(bad(Key::ModelName));
     }
     Ok(())
+}
+
+/// `#` and six hex digits.
+pub(crate) fn is_hex_color(c: &str) -> bool {
+    c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// A Pi bot's model names its provider: `openrouter/moonshotai/kimi-k2`.
@@ -211,7 +229,7 @@ fn own_group(app: &App, me: &Person, group: &Option<String>) -> Result<(), Failu
 async fn create_bot(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<CreateBot>) -> Result<Json<protocol::Created>, Failure> {
     let mut new = body(b)?;
     new.name = name(&new.name, Key::BotNameLength, 80)?;
-    check_bot_fields(&new.avatar, &new.instructions, &new.model)?;
+    check_bot_fields(&new.avatar, &new.color, &new.description, &new.instructions, &new.model)?;
     own_group(&app, &me, &new.group)?;
     let none_if_empty = |v: &mut Option<String>| {
         if v.as_deref().is_some_and(|s| s.trim().is_empty()) {
@@ -250,7 +268,7 @@ async fn update_bot(
     if let Some(n) = &change.name {
         change.name = Some(name(n, Key::BotNameLength, 80)?);
     }
-    check_bot_fields(&change.avatar, &change.instructions, &change.model)?;
+    check_bot_fields(&change.avatar, &change.color, &change.description, &change.instructions, &change.model)?;
     own_group(&app, &me, &change.group)?;
     let updated = app.hub.update_bot(&bot, &change).await?;
     // A running agent keeps the instructions and model it started with until it is started again.

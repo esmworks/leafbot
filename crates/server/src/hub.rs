@@ -140,6 +140,8 @@ pub struct ImportBot {
     pub name: String,
     pub group: Option<String>,
     pub avatar: Option<String>,
+    pub color: Option<String>,
+    pub description: Option<String>,
     pub instructions: Option<String>,
     pub model: Option<String>,
     pub engine: String,
@@ -171,9 +173,10 @@ pub struct Written {
 }
 
 const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at, b.manager, b.owner,
-    (SELECT json_group_array(json_object('person', NULLIF(s.person, '*'), 'level', s.level)) FROM bot_shares s WHERE s.bot = b.id)";
+    (SELECT json_group_array(json_object('person', NULLIF(s.person, '*'), 'level', s.level)) FROM bot_shares s WHERE s.bot = b.id),
+    b.color, b.description";
 
-/// A bot from the eleven columns of [`BOT_COLUMNS`], starting at `at`.
+/// A bot from the thirteen columns of [`BOT_COLUMNS`], starting at `at`.
 fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
     protocol::Bot {
         id: r.get(at),
@@ -187,6 +190,8 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
         manager: (r.get::<i64, _>(at + 8) != 0).then_some(true),
         owner: Some(r.get(at + 9)),
         shares: serde_json::from_str(r.get::<&str, _>(at + 10)).unwrap_or_default(),
+        color: r.get(at + 11),
+        description: r.get(at + 12),
     }
 }
 
@@ -464,6 +469,8 @@ impl Hub {
             name: new.name.clone(),
             group: new.group.clone(),
             avatar: new.avatar.clone(),
+            color: new.color.clone(),
+            description: new.description.clone(),
             instructions: new.instructions.clone(),
             model: new.model.clone(),
             engine: Some(engine.into()),
@@ -473,8 +480,8 @@ impl Hub {
         let chat = protocol::Chat { id: new_id(), title: bot.name.clone(), bot: bot.id.clone(), ..Default::default() };
         let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
         sqlx::query(
-            "INSERT INTO bots (id, owner, name, engine, group_id, avatar, instructions, model, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO bots (id, owner, name, engine, group_id, avatar, color, description, instructions, model, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&bot.id)
         .bind(owner)
@@ -482,6 +489,8 @@ impl Hub {
         .bind(engine)
         .bind(&bot.group)
         .bind(&bot.avatar)
+        .bind(&bot.color)
+        .bind(&bot.description)
         .bind(&bot.instructions)
         .bind(&bot.model)
         .bind(now)
@@ -512,6 +521,8 @@ impl Hub {
         for (column, value) in [
             ("group_id", clear(&change.group)),
             ("avatar", clear(&change.avatar)),
+            ("color", clear(&change.color)),
+            ("description", clear(&change.description)),
             ("instructions", clear(&change.instructions)),
             ("model", clear(&change.model)),
         ] {
@@ -649,8 +660,9 @@ impl Hub {
         }
         for b in &data.bots {
             let done = sqlx::query(
-                "INSERT OR IGNORE INTO bots (id, owner, name, engine, group_id, avatar, instructions, model, archived_at, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR IGNORE INTO bots
+                 (id, owner, name, engine, group_id, avatar, color, description, instructions, model, archived_at, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&b.id)
             .bind(owner)
@@ -658,6 +670,8 @@ impl Hub {
             .bind(&b.engine)
             .bind(&b.group)
             .bind(&b.avatar)
+            .bind(&b.color)
+            .bind(&b.description)
             .bind(&b.instructions)
             .bind(&b.model)
             .bind(b.archived_at)
@@ -671,6 +685,8 @@ impl Hub {
                     name: b.name.clone(),
                     group: b.group.clone(),
                     avatar: b.avatar.clone(),
+                    color: b.color.clone(),
+                    description: b.description.clone(),
                     instructions: b.instructions.clone(),
                     model: b.model.clone(),
                     engine: Some(b.engine.clone()),
