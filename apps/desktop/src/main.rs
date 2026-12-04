@@ -10,15 +10,18 @@
 //! (`OPENRUSTBOT_SERVER_BIN`) is started there as a process of its own; quitting the app stops a server the
 //! desktop app started (also before it was reopened), never one started by hand.
 //!
-//! The window lists the bots by group with their chats on the left; ⌘K finds a chat by its title or its bot's
-//! name. Files come with a message through the composer's attach button, a paste or a drop on the chat. A bot's
-//! name opens its panel and "Ayarlar" the app's settings (`panels`).
+//! The window has three columns (`shell`): the bots by group on the left, the chat with its header in the middle and
+//! the open bot's panel on the right; ⌘K finds a chat by its title or its bot's name. Files come with a message
+//! through the composer's attach button, a paste or a drop on the chat. "Düzenle" on the panel opens the bot's full
+//! panel and the gear the app's settings (`panels`).
 //!
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
 //! is saved; `--chat <title>` shows that chat first, `--attach <file>` sends that file with the message, `--finder`
-//! presses ⌘K, `--open settings` or `--open bot:<name>` shows that screen.
+//! presses ⌘K, `--open settings` or `--open bot:<name>` shows that screen, `--open chats`
+//! the menu of the open bot's chats.
 
 mod panels;
+mod shell;
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -30,7 +33,7 @@ use client::{Api, ChatStore, Endpoint, Update};
 use opencode_kit::model::{Assistant, Attachment, Message, Notice, NoticeKind, Part, ToolStatus, Transcript, set_user_created};
 use protocol::{Author, ChatMessage, MessageStatus, ServerMsg};
 use rune::tok::type_;
-use rune::{App, AppSpec, Color, Cx, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, Tx, Waker, col, el, row, spacer, text, text_input};
+use rune::{App, AppSpec, Color, Cx, El, Key, KeyEvent, Mods, TextEdit, Tx, Waker, col, el, row, text, text_input};
 use rune_knobs::Knobs;
 use serde_json::json;
 use session_view::composer::{ComposerHost, dock as composer_dock};
@@ -97,6 +100,18 @@ struct Host {
     /// `--send`: a message to send once connected (headless checks).
     send_once: Option<String>,
     sent_nonce: Option<String>,
+    /// The bot's panel on the right: shown or not.
+    panel_open: bool,
+    /// The menu of the open bot's chats under the header.
+    chats_menu: bool,
+    /// When each chat was last looked at, so a bot's newer words show as unread.
+    seen: std::collections::HashMap<String, i64>,
+    /// Words written before the app started are not new to whoever opens it.
+    started_ms: i64,
+    /// The open bot's notes, for its panel.
+    panel_notes: Option<(String, protocol::Notes)>,
+    /// The bot whose notes were last asked for.
+    notes_asked: Option<String>,
 }
 
 impl Host {
@@ -149,6 +164,12 @@ impl Host {
             people: Vec::new(),
             send_once: arg("--send"),
             sent_nonce: None,
+            panel_open: true,
+            chats_menu: false,
+            seen: Default::default(),
+            started_ms: now_ms(),
+            panel_notes: None,
+            notes_asked: None,
         }
     }
 
@@ -225,7 +246,9 @@ impl Host {
 
     /// Shows `chat`; a draft and its files belong to the chat they were written in, so they go.
     fn select(&mut self, chat: &str) {
+        self.mark_seen();
         self.screen = panels::Screen::Chat;
+        self.chats_menu = false;
         if self.chat.as_deref() != Some(chat) {
             self.chat = Some(chat.to_owned());
             let focused = self.edit.focused;
@@ -233,6 +256,8 @@ impl Host {
             self.edit.focused = focused;
             self.files.clear();
         }
+        self.mark_seen();
+        self.ask_panel_notes();
         self.rebuild();
     }
 
@@ -345,6 +370,7 @@ impl Host {
                     self.me = Some(state.me);
                     match arg("--open").as_deref() {
                         Some("settings") => self.open_settings(),
+                        Some("chats") => self.chats_menu = true,
                         Some("pair") => {
                             self.open_settings();
                             self.pair();
@@ -389,8 +415,34 @@ impl Host {
                 }
             }
         }
+        self.mark_seen();
+        self.ask_panel_notes();
         self.rebuild();
         true
+    }
+
+    /// The panel shows the open bot's notes: asks for them whenever another bot's chat comes up.
+    fn ask_panel_notes(&mut self) {
+        let open = self.open_bot_id().map(str::to_owned);
+        if open != self.notes_asked {
+            self.panel_notes = None;
+            if let Some(bot) = &open {
+                self.load_notes(Some(bot.clone()));
+            }
+            self.notes_asked = open;
+        }
+    }
+
+    /// Whatever the open chat shows has been read: stamped up to its latest message, whose time is the server's.
+    pub(crate) fn mark_seen(&mut self) {
+        if self.screen != panels::Screen::Chat {
+            return;
+        }
+        let Some(chat) = self.chat.clone() else { return };
+        let last = self.store.messages(&chat).last().map_or(0, |m| m.created_at);
+        let at = self.now_ms.max(last);
+        let seen = self.seen.entry(chat).or_insert(0);
+        *seen = (*seen).max(at);
     }
 
     fn live(&self) -> bool {
@@ -789,7 +841,10 @@ impl ComposerHost for Host {
         if self.edit.is_secure() {
             "Gizli yanıtı yazın: kaydedilmez, yalnızca bota gider.".into()
         } else {
-            "Mesaj yazın (⌘K: sohbet bul)".into()
+            match self.open_bot_id().and_then(|id| self.store.bots().iter().find(|b| b.id == id)) {
+                Some(bot) => format!("{} için mesaj yazın", bot.name),
+                None => "Mesaj yazın".into(),
+            }
         }
     }
     fn composer_on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -920,110 +975,6 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// The bots by group, each with its chats; a bot's `+` opens a new chat with it.
-fn sidebar(s: &Host, p: &Pal) -> El {
-    let mut list = col().key("sidebar-list").w_full().gap(2.0).padding(8.0);
-    let mut sections: Vec<(Option<&str>, Option<&str>)> = vec![(None, None)];
-    sections.extend(s.store.groups().iter().map(|g| (Some(g.id.as_str()), Some(g.name.as_str()))));
-    // A bot in a group this person does not have (someone else's, shared) is listed with the ungrouped ones.
-    fn group_of<'a>(groups: &[protocol::Group], b: &'a protocol::Bot) -> Option<&'a str> {
-        b.group.as_deref().filter(|g| groups.iter().any(|x| x.id == *g))
-    }
-    for (group, heading) in sections {
-        let bots: Vec<&protocol::Bot> =
-            s.store.bots().iter().filter(|b| group_of(s.store.groups(), b) == group && b.archived != Some(true)).collect();
-        if bots.is_empty() {
-            continue;
-        }
-        if let Some(name) = heading {
-            list = list.child(el().key(format!("group-{}", group.unwrap_or(""))).pt(10.0).px(6.0).child(text(name.to_owned()).font(type_::LABEL).color(p.faint).truncate()));
-        }
-        for bot in bots {
-            let id = bot.id.clone();
-            let avatar = bot.avatar.clone().unwrap_or_else(|| bot.name.chars().next().map(String::from).unwrap_or_default());
-            let new = el()
-                .key(format!("new-{}", bot.id))
-                .px(6.0)
-                .radius(4.0)
-                .child(text("+").color(p.muted))
-                .on_press(move |s: &mut Host| s.open_chat(id.clone()));
-            let open = bot.id.clone();
-            let shown = s.screen == panels::Screen::Bot(bot.id.clone());
-            let name = row()
-                .key(format!("bot-name-{}", bot.id))
-                .role("button")
-                .label(format!("{} ayarları", bot.name))
-                .grow(1.0)
-                .gap(6.0)
-                .center_y()
-                .child(text(avatar).color(p.text))
-                .child(text(bot.name.clone()).color(p.text).truncate().grow(1.0))
-                .on_press(move |s: &mut Host| s.open_bot(&open));
-            list = list.child(
-                row()
-                    .key(format!("bot-{}", bot.id))
-                    .h(30.0)
-                    .px(6.0)
-                    .radius(6.0)
-                    .center_y()
-                    .fill(if shown { p.row_active } else { Color::TRANSPARENT })
-                    .child(name)
-                    .child(new),
-            );
-            for chat in s.store.chats().iter().filter(|c| c.bot == bot.id) {
-                let on = s.screen == panels::Screen::Chat && s.chat.as_deref() == Some(chat.id.as_str());
-                let mark = if s.store.waiting_card(&chat.id).is_some() {
-                    "? "
-                } else if s.store.live(&chat.id).is_some() || chat.running_turn.is_some() {
-                    "● "
-                } else {
-                    ""
-                };
-                let id = chat.id.clone();
-                list = list.child(
-                    row()
-                        .key(format!("chat-{}", chat.id))
-                        .h(28.0)
-                        .pl(28.0)
-                        .pr(8.0)
-                        .radius(6.0)
-                        .center_y()
-                        .fill(if on { p.row_active } else { Color::TRANSPARENT })
-                        .child(text(format!("{mark}{}", chat.title)).color(if on { p.text } else { p.muted }).truncate().grow(1.0))
-                        .on_press(move |s: &mut Host| s.select(&id)),
-                );
-            }
-        }
-    }
-    let top = row()
-        .key("sidebar-top")
-        .h(40.0)
-        .px(14.0)
-        .center_y()
-        .child(text("Sohbetler").color(p.text))
-        .child(spacer())
-        .child(text("⌘K").font(type_::LABEL).color(p.faint));
-    let settings = row()
-        .key("sidebar-settings")
-        .role("button")
-        .label("Ayarlar")
-        .h(40.0)
-        .px(14.0)
-        .center_y()
-        .fill(if s.screen == panels::Screen::Settings { p.row_active } else { Color::TRANSPARENT })
-        .child(text("Ayarlar").color(p.text))
-        .on_press(|s: &mut Host| s.open_settings());
-    col()
-        .key("sidebar")
-        .w(250.0)
-        .h_full()
-        .fill(p.layer1)
-        .child(top)
-        .child(el().key("sidebar-scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
-        .child(el().key("sidebar-rule").h(1.0).w_full().fill(p.border_muted))
-        .child(settings)
-}
-
 /// The ⌘K finder over the window: typing narrows the chats, the arrows move, Return opens.
 fn finder(s: &Host, p: &Pal) -> Option<El> {
     if !s.finder_open {
@@ -1111,40 +1062,50 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
 
 fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     session_view::scroller::set_device_scale(cx.env().scale);
-    session_view::themes::set_active("");
+    shell::register_theme();
+    session_view::themes::set_active("openrustbot");
     let p: &Pal = pal(s.dark);
-    let chat = s.chat.clone().unwrap_or_default();
-    let body = s
-        .with_transcript(&chat, |t| session_view::timeline_area(s, p, &chat, Some(t), Vec::new(), None))
-        .unwrap_or_else(|| session_view::timeline_area(s, p, &chat, None, Vec::new(), None));
-    let status = if s.connected { "Bağlı" } else { "Bağlanıyor…" };
-    let open = s.store.chats().iter().find(|c| c.id == chat);
-    let bot = open.and_then(|c| s.store.bots().iter().find(|b| b.id == c.bot)).map_or("openrustbot", |b| b.name.as_str());
-    let title = match open {
-        Some(c) if c.title != bot => format!("{bot} · {} · {status}", c.title),
-        _ => format!("{bot} · {status}"),
-    };
-    let header = el().key("status").w_full().padding(8.0).child(text(title).color(p.faint).truncate());
-    let card = col()
-        .key("chat")
-        .w_full()
-        .max_w(820.0)
-        .h_full()
-        .fill(p.bg_base)
-        .child(header)
-        .child(body)
-        .child(composer_dock(s, p))
-        .on_drop_files(|s: &mut Host, paths: &[PathBuf], tx: &mut Tx| {
-            s.attach(paths);
-            tx.instant();
-        });
+    let leading = cx.chrome_insets().leading;
+    // The panel needs room beside the list and a readable chat; a narrower window shows it again once widened.
+    let wide = cx.window_size().0 >= shell::SIDEBAR_W + shell::PANEL_W + 520.0;
     let stage = match &s.screen {
         panels::Screen::Bot(_) => panels::bot_view(s, p),
         panels::Screen::Settings => panels::settings_view(s, p),
-        panels::Screen::Chat => el().key("stage").grow(1.0).h_full().fill(p.bg_deep).center().child(card),
+        panels::Screen::Chat => {
+            let chat = s.chat.clone().unwrap_or_default();
+            let body = s
+                .with_transcript(&chat, |t| session_view::timeline_area(s, p, &chat, Some(t), Vec::new(), None))
+                .unwrap_or_else(|| session_view::timeline_area(s, p, &chat, None, Vec::new(), None));
+            let column = col().key("chat").w_full().max_w(shell::CHAT_W).h_full().child(body).child(composer_dock(s, p));
+            col()
+                .key("stage")
+                .grow(1.0)
+                .min_w(0.0)
+                .h_full()
+                .fill(p.bg_base)
+                .child(shell::header(s, p))
+                .child(col().key("chat-place").w_full().grow(1.0).min_h(0.0).items_center().child(column))
+                .on_drop_files(|s: &mut Host, paths: &[PathBuf], tx: &mut Tx| {
+                    s.attach(paths);
+                    tx.instant();
+                })
+        }
     };
-    let window = row().key("window").w_full().h_full().child(sidebar(s, p)).child(stage);
-    el().key("root").w_full().h_full().child(window).children(finder(s, p)).children(session_view::overlays(s, p, cx))
+    let window = row()
+        .key("window")
+        .w_full()
+        .h_full()
+        .child(shell::sidebar(s, p, leading))
+        .child(stage)
+        .children(shell::right_panel(s, p).filter(|_| wide));
+    el().key("root")
+        .w_full()
+        .h_full()
+        .fill(p.bg_base)
+        .child(window)
+        .children(shell::chats_menu(s, p))
+        .children(finder(s, p))
+        .children(session_view::overlays(s, p, cx))
 }
 
 fn arg(flag: &str) -> Option<String> {
@@ -1164,7 +1125,7 @@ fn main() {
         setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),
-        ..AppSpec::new("openrustbot", (1000.0, 760.0), Host::from_args, view)
+        ..AppSpec::new("openrustbot", (1440.0, 900.0), Host::from_args, view)
     };
     let mut app = App::new(spec).gpu_backend(rune::GpuBackend::Metal).settle_ready(Duration::from_secs(60), Host::ready);
     // Closing the window keeps the app (and its connection) running; the menu bar icon brings it back.

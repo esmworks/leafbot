@@ -91,8 +91,14 @@ impl Host {
     pub(crate) fn apply_loaded(&mut self, loaded: Loaded) {
         match loaded {
             Loaded::Notes(None, notes) => self.settings.notes = Some(notes),
-            Loaded::Notes(Some(bot), notes) if bot == self.bot_panel.bot => self.bot_panel.notes = Some(notes),
-            Loaded::Notes(..) => {}
+            Loaded::Notes(Some(bot), notes) => {
+                if self.open_bot_id() == Some(bot.as_str()) {
+                    self.panel_notes = Some((bot.clone(), notes.clone()));
+                }
+                if bot == self.bot_panel.bot {
+                    self.bot_panel.notes = Some(notes);
+                }
+            }
             Loaded::Providers(list) => self.settings.providers = Some(list),
             Loaded::Sessions(list) => self.settings.sessions = Some(list),
             Loaded::Pair(code) => {
@@ -110,6 +116,7 @@ impl Host {
     }
 
     pub(crate) fn open_bot(&mut self, id: &str) {
+        self.mark_seen();
         let Some(bot) = self.store.bots().iter().find(|b| b.id == id) else { return };
         self.bot_panel = BotPanel {
             bot: bot.id.clone(),
@@ -127,6 +134,7 @@ impl Host {
     }
 
     pub(crate) fn open_settings(&mut self) {
+        self.mark_seen();
         self.screen = Screen::Settings;
         self.said = None;
         self.settings.provider = None;
@@ -136,7 +144,7 @@ impl Host {
         self.load_sessions();
     }
 
-    fn load_notes(&self, bot: Option<String>) {
+    pub(crate) fn load_notes(&self, bot: Option<String>) {
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::Notes(bot.clone(), api.notes(bot.as_deref()).await?)) });
     }
@@ -238,7 +246,7 @@ impl Host {
         });
     }
 
-    fn routine(&self, id: String, what: &'static str) {
+    pub(crate) fn routine(&self, id: String, what: &'static str) {
         let api = self.api.clone();
         let enabled = self.store.routines().iter().find(|r| r.id == id).is_some_and(|r| r.enabled);
         self.job(async move {
@@ -385,7 +393,7 @@ fn notes(s: &Host, p: &Pal, bot: Option<&str>) -> Vec<El> {
     out
 }
 
-fn schedule_words(schedule: &protocol::Schedule) -> String {
+pub(crate) fn schedule_words(schedule: &protocol::Schedule) -> String {
     use protocol::Schedule::*;
     match schedule {
         Hourly { minute } => format!("her saat :{minute:02}"),
@@ -410,7 +418,7 @@ pub fn bot_view(s: &Host, p: &Pal) -> El {
     let mut sections = vec![title(p, "t-settings", "Ayarlar")];
     if editable {
         sections.push(field(p, "bot-name", "Ad", &f.name, false, |s| &mut s.bot_panel.name));
-        sections.push(field(p, "bot-avatar", "Simge (emoji ya da kısa yazı)", &f.avatar, false, |s| &mut s.bot_panel.avatar));
+        sections.push(field(p, "bot-avatar", "Simge (emoji ya da object:circle, square, star, heart, leaf…)", &f.avatar, false, |s| &mut s.bot_panel.avatar));
         sections.push(field(p, "bot-model", "Model (boşsa motorun varsayılanı)", &f.model, false, |s| &mut s.bot_panel.model));
         sections.push(field(p, "bot-instructions", "Talimat", &f.instructions, true, |s| &mut s.bot_panel.instructions));
         sections.push(row().key("bot-save-row").w_full().child(spacer()).child(button(p, "bot-save", "Kaydet", Variant::Submit, None, true).on_press(|s: &mut Host| s.save_bot())));
@@ -469,7 +477,9 @@ pub fn bot_view(s: &Host, p: &Pal) -> El {
             .child(spacer())
             .child(button(p, "routine-add", "Rutini ekle", Variant::Neutral, None, true).on_press(|s: &mut Host| s.add_routine())),
     );
-    let heading = format!("{} {}", bot.avatar.clone().unwrap_or_default(), bot.name).trim().to_owned();
+    // An object face is drawn beside the name in the list and the panel; only an emoji reads as text here.
+    let emoji = bot.avatar.as_deref().filter(|a| !a.starts_with("object:")).unwrap_or_default();
+    let heading = format!("{emoji} {}", bot.name).trim().to_owned();
     frame(s, p, heading, sections)
 }
 
