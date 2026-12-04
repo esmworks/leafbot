@@ -3,9 +3,11 @@
 //! person go straight to one and keeps each page short.
 
 use crate::panels::{self, Screen, Tab};
+use crate::ui::{self, Ask, YesFor};
 use crate::{Host, shell};
 use rune::tok::type_;
-use rune::{Color, El, Icon, ScrollSpec, TextEdit, TextStyle, col, el, icon, row, text, text_input};
+use rune::{Color, El, Icon, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
+use rune_kit::{Select, SelectAppearance};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
@@ -28,7 +30,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         name: "Genel",
         group: "",
         icon: &shell::SLIDERS,
-        words: "tema koyu açık görünüm kısayol",
+        words: "tema koyu açık sistem görünüm",
     },
     Section {
         tab: Tab::Providers,
@@ -51,7 +53,13 @@ pub(crate) const SECTIONS: &[Section] = &[
         icon: &shell::CLOCK,
         words: "zamanlama saat her gün",
     },
-    Section { tab: Tab::Groups, name: "Gruplar", group: "Botlar", icon: &shell::FOLDER, words: "klasör alan düzen" },
+    Section {
+        tab: Tab::Groups,
+        name: "Alanlar ve klasörler",
+        group: "Botlar",
+        icon: &shell::FOLDER,
+        words: "klasör alan grup arşiv düzen",
+    },
     Section {
         tab: Tab::People,
         name: "Kişiler",
@@ -71,7 +79,8 @@ pub(crate) const SECTIONS: &[Section] = &[
 
 /// The section of that name, for opening one from the command line.
 pub fn tab_named(name: &str) -> Option<Tab> {
-    SECTIONS.iter().find(|x| x.name.eq_ignore_ascii_case(name)).map(|x| x.tab)
+    let name = name.to_lowercase();
+    SECTIONS.iter().find(|x| x.name.to_lowercase().starts_with(&name)).map(|x| x.tab)
 }
 
 /// Whether a section's name or its words hold every word typed, case and Turkish dots aside.
@@ -194,10 +203,15 @@ fn drag_h(leading: f32) -> f32 {
 fn page(s: &Host, p: &Pal, leading: f32) -> El {
     let f = &s.settings;
     let name = SECTIONS.iter().find(|x| x.tab == f.tab).map_or("", |x| x.name);
-    let mut body =
-        col().key(format!("settings-page-{name}")).w_full().max_w(PAGE_W).px(32.0).pt(8.0).pb(48.0).gap(6.0).child(
-            el().key("settings-heading").pb(18.0).child(text(name).font(TextStyle::new(24.0, 600.0)).color(p.text)),
-        );
+    let mut body = col()
+        .key(format!("settings-page-{name}"))
+        .w_full()
+        .max_w(PAGE_W)
+        .px(32.0)
+        .pt(8.0)
+        .pb(48.0)
+        .gap(32.0)
+        .child(el().key("settings-heading").child(text(name).font(TextStyle::new(24.0, 600.0)).color(p.text)));
     if let Some(said) = &s.said {
         body = body.child(
             el().key("said")
@@ -212,16 +226,12 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
     let sections = match f.tab {
         Tab::Profile => profile(s, p),
         Tab::General => general(s, p),
-        Tab::Providers => panels::providers(s, p),
-        Tab::Memory => {
-            let mut out = vec![panels::faint(p, "Bütün botlarınız bunları bilir.")];
-            out.extend(panels::notes(s, p, None));
-            out
-        }
+        Tab::Providers => providers(s, p),
+        Tab::Memory => memory(s, p),
         Tab::Routines => routines(s, p),
         Tab::Groups => groups(s, p),
-        Tab::People => panels::people(s, p),
-        Tab::Connection => panels::connection(s, p),
+        Tab::People => people(s, p),
+        Tab::Connection => connection(s, p),
         Tab::About => about(s, p),
     };
     col()
@@ -240,9 +250,96 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
         )
 }
 
-/// A card that holds a few rows, as a section's parts are drawn.
-fn card(p: &Pal, key: &str, rows: Vec<El>) -> El {
-    col().key(key.to_owned()).w_full().px(16.0).py(8.0).radius(16.0).fill(p.layer1).border(1.0, p.border).children(rows)
+/// A part of a section: its title and a hint over a bordered box of rows, a line between each.
+fn card(p: &Pal, key: &str, title: Option<&str>, hint: Option<String>, rows: Vec<El>) -> El {
+    let mut out = col().key(key.to_owned()).w_full().gap(6.0);
+    if let Some(t) = title {
+        out = out.child(text(t.to_owned()).font(TextStyle::new(14.0, 500.0)).color(p.text));
+    }
+    if let Some(h) = hint {
+        out = out.child(text(h).font(type_::LABEL).color(p.muted).wrap());
+    }
+    let mut boxed = col().key("box").w_full().radius(16.0).fill(p.layer1).border(1.0, p.border);
+    for (i, r) in rows.into_iter().enumerate() {
+        if i > 0 {
+            boxed = boxed.child(el().key(format!("rule-{i}")).w_full().h(1.0).fill(p.border_muted));
+        }
+        boxed = boxed.child(r);
+    }
+    out.child(boxed)
+}
+
+/// A row of a card: what it is with a hint under it, and on the right what changes it.
+fn item(p: &Pal, key: &str, lead: Option<El>, label: impl Into<String>, hint: Option<String>, controls: Vec<El>) -> El {
+    let mut words = col().key("words").grow(1.0).min_w(0.0).gap(2.0).child(text(label.into()).color(p.text).wrap());
+    if let Some(h) = hint {
+        words = words.child(text(h).font(type_::LABEL).color(p.muted).wrap());
+    }
+    row()
+        .key(key.to_owned())
+        .w_full()
+        .min_h(56.0)
+        .px(16.0)
+        .py(12.0)
+        .gap(12.0)
+        .center_y()
+        .children(lead)
+        .child(words)
+        .children(controls)
+}
+
+/// A card's only row when it has nothing to list.
+fn empty(p: &Pal, key: &str, words: &str) -> El {
+    el().key(key.to_owned()).w_full().px(16.0).py(16.0).child(text(words.to_owned()).color(p.muted).wrap())
+}
+
+/// A value shown on the right of a row.
+fn value(p: &Pal, words: impl Into<String>) -> El {
+    text(words.into()).color(p.muted).truncate().max_w(320.0)
+}
+
+/// A small word beside a name, such as "siz".
+fn tag(p: &Pal, key: &str, words: &str) -> El {
+    el().key(key.to_owned())
+        .px(8.0)
+        .py(2.0)
+        .radius(8.0)
+        .fill(p.layer3)
+        .child(text(words.to_owned()).font(type_::LABEL).color(p.muted))
+}
+
+fn initials(name: &str) -> String {
+    name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase()
+}
+
+/// A one-line field inside a row, sent with Enter or the button beside it.
+fn inline_field(
+    p: &Pal,
+    key: &str,
+    placeholder: &str,
+    value: &TextEdit,
+    get: fn(&mut Host) -> &mut TextEdit,
+    submit: fn(&mut Host),
+) -> El {
+    el().key(format!("{key}-box"))
+        .grow(1.0)
+        .min_w(0.0)
+        .px(12.0)
+        .py(8.0)
+        .radius(10.0)
+        .fill(p.layer2)
+        .border(1.0, p.border_muted)
+        .child(
+            text_input(value, type_::BODY)
+                .key(format!("{key}-input"))
+                .label(placeholder.to_owned())
+                .single_line()
+                .grow(1.0)
+                .color(p.text)
+                .placeholder(placeholder, p.faint)
+                .on_edit(get)
+                .on_submit(move |s: &mut Host, _| submit(s)),
+        )
 }
 
 fn role_words(role: &protocol::account::Role) -> &'static str {
@@ -255,253 +352,568 @@ fn role_words(role: &protocol::account::Role) -> &'static str {
 
 fn profile(s: &Host, p: &Pal) -> Vec<El> {
     let Some(me) = &s.me else { return vec![panels::faint(p, "Bağlanıyor…")] };
-    let initials: String =
-        me.name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase();
     let role = s.people.iter().find(|x| x.id == me.id).map_or("", |x| role_words(&x.role));
     let mine = s.store.bots().iter().filter(|b| b.owner.as_deref().is_none_or(|o| o == me.id)).count();
+    let photo = el()
+        .key("profile-initials")
+        .w(56.0)
+        .h(56.0)
+        .radius(28.0)
+        .fill(p.layer3)
+        .center()
+        .child(text(initials(&me.name)).font(TextStyle::new(20.0, 600.0)).color(p.text));
     vec![card(
         p,
-        "profile-card",
+        "profile-you",
+        Some("Siz"),
+        None,
         vec![
-            row()
-                .key("profile-row")
-                .w_full()
-                .py(8.0)
-                .gap(16.0)
-                .center_y()
-                .child(
-                    el().key("profile-initials")
-                        .w(64.0)
-                        .h(64.0)
-                        .radius(32.0)
-                        .fill(p.layer3)
-                        .center()
-                        .child(text(initials).font(TextStyle::new(22.0, 600.0)).color(p.text)),
-                )
-                .child(
-                    col()
-                        .key("profile-words")
-                        .gap(2.0)
-                        .child(text(me.name.clone()).font(TextStyle::new(20.0, 600.0)).color(p.text))
-                        .child(text(format!("{role} · {mine} bot")).color(p.muted)),
-                ),
+            item(
+                p,
+                "profile-photo",
+                None,
+                "Fotoğraf",
+                Some("Bu sunucudaki diğer kişilere adınızın yanında görünür.".into()),
+                vec![photo],
+            ),
+            item(
+                p,
+                "profile-name",
+                None,
+                "Adınız ve soyadınız",
+                Some("Sol altta görünür, botlar da bilir.".into()),
+                vec![value(p, me.name.clone())],
+            ),
+            item(p, "profile-role", None, "Rol", None, vec![value(p, role)]),
+            item(p, "profile-bots", None, "Botlarınız", None, vec![value(p, format!("{mine} bot"))]),
         ],
     )]
 }
 
 fn general(s: &Host, p: &Pal) -> Vec<El> {
-    let theme = panels::line("theme".into())
-        .child(text("Görünüm").color(p.text).grow(1.0))
-        .child(panels::choice(p, "theme-dark", "Koyu", s.dark).on_press(|s: &mut Host| s.set_theme(true)))
-        .child(panels::choice(p, "theme-light", "Açık", !s.dark).on_press(|s: &mut Host| s.set_theme(false)));
-    let key = |k: &str, what: &str| {
-        panels::line(format!("key-{k}")).child(text(what.to_owned()).color(p.text).grow(1.0)).child(
-            el().key("key-cap")
-                .px(8.0)
-                .py(2.0)
-                .radius(6.0)
-                .border(1.0, p.border)
-                .child(text(k.to_owned()).font(type_::LABEL).color(p.muted)),
-        )
+    const THEMES: [&str; 3] = ["Sistemi izle", "Açık", "Koyu"];
+    let current = if s.follow_system {
+        0
+    } else if s.dark {
+        2
+    } else {
+        1
     };
-    vec![
-        card(p, "general-look", vec![theme]),
-        panels::title(p, "t-keys", "Kısayollar"),
-        card(p, "general-keys", vec![key("⌘K", "Sohbet bul"), key("⌘,", "Ayarlar"), key("Esc", "Geri dön")]),
-    ]
+    let select = Select::new("theme", &THEMES)
+        .label("Tema")
+        .current(Some(THEMES[current]))
+        .appearance(SelectAppearance::Field)
+        .width(200.0)
+        .menu_width(200.0)
+        .open(s.settings.theme_open)
+        .on_toggle(|s: &mut Host| s.settings.theme_open = !s.settings.theme_open)
+        .on_close(|s: &mut Host| s.settings.theme_open = false)
+        .on_choose(|s: &mut Host, chosen: &str, _: &mut Tx| {
+            s.settings.theme_open = false;
+            match chosen {
+                "Sistemi izle" => s.follow_system_theme(),
+                "Açık" => s.set_theme(false),
+                _ => s.set_theme(true),
+            }
+        });
+    let mut trigger = el();
+    ui::mount(p, |k, layer| trigger = select.build(k, layer));
+    vec![card(p, "general-look", Some("Görünüm"), None, vec![item(p, "theme", None, "Tema", None, vec![trigger])])]
 }
 
-/// Every routine of the person's bots, each with its bot, its schedule, a run button and its switch.
+/// Pi's model providers: those with a key, then those that can be given one.
+fn providers(s: &Host, p: &Pal) -> Vec<El> {
+    let Some(list) = &s.settings.providers else { return vec![panels::faint(p, "Okunuyor…")] };
+    let (on, off): (Vec<&protocol::Provider>, Vec<&protocol::Provider>) = list.iter().partition(|x| x.set);
+    let mut rows: Vec<El> = on.iter().map(|x| provider(s, p, x)).collect();
+    if rows.is_empty() {
+        rows.push(empty(p, "providers-none", "Henüz bağlı sağlayıcı yok."));
+    }
+    let mut out = vec![card(
+        p,
+        "providers-on",
+        Some("Bağlı"),
+        Some(
+            "Pi ile çalışan botlar modeli buradan bağlanan sağlayıcının anahtarıyla kullanır. Anahtar sunucuda \
+             mühürlü saklanır."
+                .into(),
+        ),
+        rows,
+    )];
+    if !off.is_empty() {
+        out.push(card(
+            p,
+            "providers-off",
+            Some("Bağlanabilecekler"),
+            None,
+            off.iter().map(|x| provider(s, p, x)).collect(),
+        ));
+    }
+    out
+}
+
+/// One provider's row, and under it its key form while that is being written.
+fn provider(s: &Host, p: &Pal, pr: &protocol::Provider) -> El {
+    let f = &s.settings;
+    let letter = pr.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+    let mark = el()
+        .key("mark")
+        .w(36.0)
+        .h(36.0)
+        .radius(10.0)
+        .fill(p.layer3)
+        .center()
+        .child(text(letter).font(TextStyle::new(15.0, 600.0)).color(p.text));
+    let detail = match (pr.set, &pr.base_url) {
+        (true, Some(url)) => format!("Bağlı · {url}"),
+        (true, None) => "Bağlı · anahtar kaydedildi".into(),
+        _ => "Bağlı değil".into(),
+    };
+    let set = pr.id.clone();
+    let mut controls = vec![
+        button(
+            p,
+            &format!("provider-set-{}", pr.id),
+            if pr.set { "Değiştir" } else { "Anahtar ekle" },
+            Variant::Neutral,
+            None,
+            true,
+        )
+        .on_press(move |s: &mut Host| {
+            s.settings.provider = Some(set.clone());
+            s.settings.key = TextEdit::new("").secure();
+            s.settings.base_url = TextEdit::new("");
+        }),
+    ];
+    if pr.set {
+        let (id, name) = (pr.id.clone(), pr.name.clone());
+        controls.push(
+            button(p, &format!("provider-del-{}", pr.id), "Kaldır", Variant::GhostMuted, None, true).on_press(
+                move |s: &mut Host| {
+                    s.asking = Some(Ask::Yes {
+                        title: "Sağlayıcıyı kaldır".into(),
+                        words: format!(
+                            "{name} kaldırılsın mı? Onu kullanan botlar başka bir sağlayıcıya geçene kadar çalışmaz."
+                        ),
+                        yes: "Kaldır",
+                        then: YesFor::DeleteProvider(id.clone()),
+                    });
+                },
+            ),
+        );
+    }
+    let head = item(p, &format!("provider-{}", pr.id), Some(mark), pr.name.clone(), Some(detail), controls);
+    if f.provider.as_deref() != Some(pr.id.as_str()) {
+        return head;
+    }
+    let mut form = col().key("provider-form").w_full().px(16.0).pb(16.0).gap(8.0);
+    if pr.id == "custom" {
+        form = form.child(panels::field(p, "provider-url", "Adres (OpenAI uyumlu, …/v1)", &f.base_url, false, |s| {
+            &mut s.settings.base_url
+        }));
+    }
+    form = form.child(panels::field(p, "provider-key", "API anahtarı", &f.key, false, |s| &mut s.settings.key)).child(
+        row()
+            .key("provider-actions")
+            .w_full()
+            .gap(8.0)
+            .child(spacer())
+            .child(
+                button(p, "provider-cancel", "Vazgeç", Variant::Ghost, None, true)
+                    .on_press(|s: &mut Host| s.settings.provider = None),
+            )
+            .child(
+                button(p, "provider-save", "Kaydet", Variant::Submit, None, true)
+                    .on_press(|s: &mut Host| s.save_provider()),
+            ),
+    );
+    col().key(format!("provider-open-{}", pr.id)).w_full().child(head).child(form)
+}
+
+fn icon_press(p: &Pal, key: &str, what: &'static Icon, label: &str) -> El {
+    el().key(key.to_owned())
+        .role("button")
+        .label(label.to_owned())
+        .w(32.0)
+        .h(32.0)
+        .radius(16.0)
+        .center()
+        .hover(p.layer3)
+        .child(icon(what, 16.0).color(p.muted))
+}
+
+/// The notes every bot reads about the person, then where each bot's own notes are.
+fn memory(s: &Host, p: &Pal) -> Vec<El> {
+    let f = &s.settings;
+    let mut rows = Vec::new();
+    let mut hint = "Sabitlenen notlar her konuşmada bota mutlaka verilir.".to_owned();
+    match &f.notes {
+        None => rows.push(empty(p, "notes-wait", "Okunuyor…")),
+        Some(n) => {
+            hint = format!(
+                "Sabitlenen notlar her konuşmada bota mutlaka verilir ({} / {} bayt dolu); diğerlerini bot ararken \
+                 bulur.",
+                n.essential_bytes, n.essential_budget
+            );
+            for note in &n.notes {
+                let (id, id2, pinned) = (note.id.clone(), note.id.clone(), note.essential);
+                let by = if note.origin == "bot" { "Bot yazdı" } else { "Siz yazdınız" };
+                let pin_label = if pinned { "Sabitlemeyi kaldır" } else { "Sabitle" };
+                let mut pin = icon_press(p, &format!("pin-{}", note.id), &shell::PIN, pin_label)
+                    .on_press(move |s: &mut Host| s.note_essential(None, id.clone(), !pinned));
+                if pinned {
+                    pin = pin.fill(p.layer3);
+                }
+                rows.push(item(
+                    p,
+                    &format!("note-{}", note.id),
+                    None,
+                    note.text.clone(),
+                    Some(by.into()),
+                    vec![
+                        pin,
+                        icon_press(p, &format!("forget-{}", note.id), &shell::TRASH, "Sil")
+                            .on_press(move |s: &mut Host| s.forget_note(None, id2.clone())),
+                    ],
+                ));
+            }
+            if n.notes.is_empty() {
+                rows.push(empty(p, "notes-none", "Henüz kayıt yok."));
+            }
+        }
+    }
+    rows.push(
+        row()
+            .key("note-new")
+            .w_full()
+            .px(16.0)
+            .py(12.0)
+            .gap(8.0)
+            .center_y()
+            .child(inline_field(
+                p,
+                "note-field",
+                "Kendiniz hakkında botların bilmesi gereken bir şey ekleyin",
+                &f.note,
+                |s| &mut s.settings.note,
+                |s| s.add_note(None),
+            ))
+            .child(
+                button(p, "note-add", "Ekle", Variant::Neutral, None, true).on_press(|s: &mut Host| s.add_note(None)),
+            ),
+    );
+    let mut out = vec![card(p, "notes-you", Some("Sizin hakkınızda"), Some(hint), rows)];
+    let bots: Vec<&protocol::Bot> = s.store.bots().iter().filter(|b| b.archived != Some(true)).collect();
+    if !bots.is_empty() {
+        let rows = bots
+            .into_iter()
+            .map(|b| {
+                let id = b.id.clone();
+                item(
+                    p,
+                    &format!("bot-notes-{}", b.id),
+                    Some(el().key("face").w(28.0).h(28.0).child(shell::avatar(b, 28.0))),
+                    b.name.clone(),
+                    None,
+                    vec![icon(&shell::CHEVRON_RIGHT, 16.0).color(p.muted)],
+                )
+                .role("button")
+                .label(format!("{} botunun notları", b.name))
+                .hover(p.layer2)
+                .on_press(move |s: &mut Host| s.open_bot(&id))
+            })
+            .collect();
+        out.push(card(
+            p,
+            "notes-bots",
+            Some("Botların kendi notları"),
+            Some("Her botun kendi tuttuğu notlar, botun sayfasındaki Hafıza bölümündedir.".into()),
+            rows,
+        ));
+    }
+    out
+}
+
+/// Every routine of the person's bots: its bot, its schedule and its switch; the row opens it.
 fn routines(s: &Host, p: &Pal) -> Vec<El> {
     // An archived bot's routines do not run (the server skips them) and come back with it.
     let archived = |r: &&protocol::Routine| s.store.bots().iter().any(|b| b.id == r.bot && b.archived == Some(true));
     let mut list: Vec<&protocol::Routine> = s.store.routines().iter().filter(|r| !archived(r)).collect();
     list.sort_by_key(|r| (!r.enabled, r.next_run_at.unwrap_or(i64::MAX)));
     if list.is_empty() {
-        return vec![panels::faint(p, "Rutin yok. Bir botun panelinden ekleyebilirsiniz.")];
+        return vec![card(
+            p,
+            "routines",
+            None,
+            None,
+            vec![empty(p, "routines-none", "Rutin yok. Bir botun sağ panelinden ekleyebilirsiniz.")],
+        )];
     }
-    let mut out = vec![panels::faint(p, "Botların kendi kendine çalıştığı işler, sıradaki en üstte.")];
-    for r in list {
-        let bot = s.store.bots().iter().find(|b| b.id == r.bot);
-        let who = bot.map_or("?", |b| b.name.as_str());
-        let (run, toggle, open, page, bot_id) =
-            (r.id.clone(), r.id.clone(), r.bot.clone(), r.id.clone(), r.bot.clone());
-        let mut face = el().key("routine-face").w(32.0).h(32.0);
-        if let Some(b) = bot {
-            face = face.child(shell::avatar(b, 32.0));
-        }
-        out.push(
-            row()
-                .key(format!("routine-{}", r.id))
-                .w_full()
-                .px(14.0)
-                .py(10.0)
-                .gap(12.0)
-                .radius(16.0)
-                .center_y()
-                .fill(p.layer1)
-                .border(1.0, p.border)
-                .child(face)
-                .child(
-                    col()
-                        .key("routine-words")
-                        .role("button")
-                        .label(format!("{} rutinini aç", r.name))
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .on_press(move |s: &mut Host| s.open_routine(Some(&page), &bot_id))
-                        .child(text(r.name.clone()).font(TextStyle::new(15.0, 500.0)).color(p.text).truncate())
-                        .child(
-                            text(format!("{who} · {}", panels::schedule_words(&r.schedule)))
-                                .font(TextStyle::new(13.0, 400.0))
-                                .color(p.muted)
-                                .truncate(),
-                        ),
-                )
-                .child(
-                    button(p, &format!("routine-open-{}", r.id), "Bot", Variant::GhostMuted, None, true)
-                        .on_press(move |s: &mut Host| s.open_bot(&open)),
-                )
-                .child(
-                    el().key("routine-run")
-                        .role("button")
-                        .label("Şimdi çalıştır")
-                        .w(32.0)
-                        .h(32.0)
-                        .radius(16.0)
-                        .center()
-                        .hover(p.layer3)
-                        .child(icon(&shell::PLAY, 16.0).color(p.text))
-                        .on_press(move |s: &mut Host| s.routine(run.clone(), "run")),
-                )
-                .child(
+    let rows = list
+        .into_iter()
+        .map(|r| {
+            let bot = s.store.bots().iter().find(|b| b.id == r.bot);
+            let who = bot.map_or("?", |b| b.name.as_str());
+            let (toggle, page, bot_id) = (r.id.clone(), r.id.clone(), r.bot.clone());
+            let mut face = el().key("routine-face").w(28.0).h(28.0);
+            if let Some(b) = bot {
+                face = face.child(shell::avatar(b, 28.0));
+            }
+            item(
+                p,
+                &format!("routine-{}", r.id),
+                Some(face),
+                r.name.clone(),
+                Some(format!("{who} · {}", panels::schedule_words(&r.schedule))),
+                vec![
                     shell::switch(p, &format!("routine-on-{}", r.id), r.enabled)
                         .on_press(move |s: &mut Host| s.routine(toggle.clone(), "toggle")),
-                ),
-        );
-    }
-    out
+                ],
+            )
+            .role("button")
+            .label(format!("{} rutinini aç", r.name))
+            .hover(p.layer2)
+            .on_press(move |s: &mut Host| s.open_routine(Some(&page), &bot_id))
+        })
+        .collect();
+    vec![card(p, "routines", None, None, rows)]
 }
 
-/// The person's groups, a new one, and which group each of their bots is in.
+/// The person's folders, a new one, and the bots they archived.
 fn groups(s: &Host, p: &Pal) -> Vec<El> {
     let me = s.me.as_ref().map(|m| m.id.as_str());
-    let mine: Vec<&protocol::Bot> = s
-        .store
-        .bots()
-        .iter()
-        .filter(|b| b.archived != Some(true) && b.owner.as_deref().is_none_or(|o| Some(o) == me))
-        .collect();
-    let mut out =
-        vec![panels::faint(p, "Gruplar bot listesini bölümlere ayırır. Bir grup silinince botları grupsuz kalır.")];
-    let mut rows = Vec::new();
-    for g in s.store.groups() {
-        let n = mine.iter().filter(|b| b.group.as_deref() == Some(g.id.as_str())).count();
-        let id = g.id.clone();
-        rows.push(
-            panels::line(format!("group-{}", g.id))
-                .child(icon(&shell::FOLDER, 16.0).color(p.muted))
-                .child(text(g.name.clone()).color(p.text).grow(1.0))
-                .child(panels::faint(p, format!("{n} bot")))
-                .child(
-                    button(p, &format!("group-del-{}", g.id), "Sil", Variant::GhostMuted, None, true)
-                        .on_press(move |s: &mut Host| s.delete_group(id.clone())),
-                ),
-        );
-    }
-    if rows.is_empty() {
-        rows.push(panels::faint(p, "Henüz grup yok."));
-    }
-    out.push(card(p, "groups-card", rows));
-    out.push(
+    let mine = |b: &&protocol::Bot| b.owner.as_deref().is_none_or(|o| Some(o) == me);
+    let mut rows = vec![
         row()
             .key("group-new")
             .w_full()
+            .px(16.0)
+            .py(12.0)
             .gap(8.0)
-            .items_end()
-            .pt(4.0)
-            .child(el().key("group-new-field").grow(1.0).child(panels::field(
+            .center_y()
+            .child(inline_field(
                 p,
                 "group-name",
-                "Yeni grup",
+                "Yeni klasör adı",
                 &s.settings.group_name,
-                false,
                 |s| &mut s.settings.group_name,
-            )))
-            .child(button(p, "group-add", "Ekle", Variant::Neutral, None, true).on_press(|s: &mut Host| s.add_group())),
-    );
-    if !mine.is_empty() {
-        out.push(panels::title(p, "t-bot-groups", "Botların grupları"));
-        let mut rows = Vec::new();
-        for b in mine {
-            let mut r = panels::line(format!("bot-group-{}", b.id))
-                .child(el().key("face").w(24.0).h(24.0).child(shell::avatar(b, 24.0)))
-                .child(text(b.name.clone()).color(p.text).w(128.0).truncate());
-            let (none_id, current) = (b.id.clone(), b.group.clone());
-            // The choices wrap onto more lines instead of running past the card once there are many groups.
-            let mut pills = row().key("pills").grow(1.0).shrink().flex_wrap().gaps(6.0, 6.0).child(
-                panels::choice(p, "group-none", "Özel", current.is_none())
-                    .on_press(move |s: &mut Host| s.move_bot(none_id.clone(), None)),
-            );
-            for g in s.store.groups() {
-                let (bot, group) = (b.id.clone(), g.id.clone());
-                let on = current.as_deref() == Some(g.id.as_str());
-                pills = pills.child(
-                    panels::choice(p, &format!("group-{}", g.id), &g.name, on)
-                        .on_press(move |s: &mut Host| s.move_bot(bot.clone(), Some(group.clone()))),
-                );
-            }
-            r = r.child(pills);
-            rows.push(r);
-        }
-        out.push(card(p, "bot-groups-card", rows));
+                |s| s.add_group(),
+            ))
+            .child(
+                button(p, "group-add", "Klasör ekle", Variant::Neutral, None, true)
+                    .on_press(|s: &mut Host| s.add_group()),
+            ),
+    ];
+    for g in s.store.groups() {
+        let n = s
+            .store
+            .bots()
+            .iter()
+            .filter(|b| b.archived != Some(true) && b.group.as_deref() == Some(g.id.as_str()))
+            .count();
+        let (id, name) = (g.id.clone(), g.name.clone());
+        rows.push(item(
+            p,
+            &format!("group-{}", g.id),
+            Some(icon(&shell::FOLDER, 16.0).color(p.muted)),
+            g.name.clone(),
+            Some(format!("{n} bot")),
+            vec![button(p, &format!("group-del-{}", g.id), "Sil", Variant::GhostMuted, None, true).on_press(
+                move |s: &mut Host| {
+                    s.asking = Some(Ask::Yes {
+                        title: "Klasörü sil".into(),
+                        words: format!("\"{name}\" klasörü silinsin mi? İçindeki botlar Özel’e döner."),
+                        yes: "Sil",
+                        then: YesFor::DeleteGroup(id.clone()),
+                    });
+                },
+            )],
+        ));
+    }
+    if s.store.groups().is_empty() {
+        rows.push(empty(p, "groups-none", "Klasörün yok."));
     }
     // An archived bot is out of the list but keeps everything; here it comes back.
-    let archived: Vec<&protocol::Bot> = s
-        .store
-        .bots()
-        .iter()
-        .filter(|b| b.archived == Some(true) && b.owner.as_deref().is_none_or(|o| Some(o) == me))
-        .collect();
-    if !archived.is_empty() {
-        out.push(panels::title(p, "t-archived", "Arşivlenen botlar"));
-        let mut rows = Vec::new();
-        for b in archived {
-            let id = b.id.clone();
-            rows.push(
-                panels::line(format!("archived-{}", b.id))
-                    .child(el().key("face").w(24.0).h(24.0).child(shell::avatar(b, 24.0)))
-                    .child(text(b.name.clone()).color(p.text).grow(1.0).truncate())
-                    .child(
-                        button(p, &format!("restore-{}", b.id), "Geri getir", Variant::Neutral, None, true)
-                            .on_press(move |s: &mut Host| s.restore_bot(id.clone())),
-                    ),
-            );
-        }
-        out.push(card(p, "archived-card", rows));
+    let archived: Vec<&protocol::Bot> =
+        s.store.bots().iter().filter(|b| b.archived == Some(true)).filter(mine).collect();
+    let mut gone = Vec::new();
+    for b in &archived {
+        let id = b.id.clone();
+        gone.push(item(
+            p,
+            &format!("archived-{}", b.id),
+            Some(el().key("face").w(28.0).h(28.0).child(shell::avatar(b, 28.0))),
+            b.name.clone(),
+            None,
+            vec![
+                button(p, &format!("restore-{}", b.id), "Geri getir", Variant::Neutral, None, true)
+                    .on_press(move |s: &mut Host| s.restore_bot(id.clone())),
+            ],
+        ));
     }
-    out
-}
-
-fn about(s: &Host, p: &Pal) -> Vec<El> {
-    let row_of = |k: &str, label: &str, value: String| {
-        panels::line(format!("about-{k}"))
-            .child(text(label.to_owned()).color(p.text).grow(1.0))
-            .child(text(value).color(p.muted))
-    };
+    if gone.is_empty() {
+        gone.push(empty(p, "archived-none", "Arşivlenen bot yok. Kenar çubuğundan arşivlenen bot burada bekler."));
+    }
     vec![
         card(
             p,
-            "about-card",
-            vec![
-                row_of("version", "Uygulama sürümü", env!("CARGO_PKG_VERSION").to_owned()),
-                row_of("server", "Sunucu", s.endpoint.base.clone()),
-                row_of("state", "Durum", if s.connected { "Bağlı".into() } else { "Bağlanıyor…".into() }),
-            ],
+            "groups",
+            Some("Klasörlerin"),
+            Some("Klasörler bot listeni bölümlere ayırır. Bir klasör silinince içindeki botlar Özel’e döner.".into()),
+            rows,
         ),
+        card(p, "archived", Some("Arşivlenen botlar"), None, gone),
+    ]
+}
+
+/// Everyone on the server, with their role.
+fn people(s: &Host, p: &Pal) -> Vec<El> {
+    let me = s.me.as_ref().map(|m| m.id.as_str());
+    let rows = s
+        .people
+        .iter()
+        .map(|x| {
+            let tile = el()
+                .key("person-tile")
+                .w(36.0)
+                .h(36.0)
+                .radius(10.0)
+                .fill(p.layer3)
+                .center()
+                .child(text(initials(&x.name)).font(TextStyle::new(13.0, 600.0)).color(p.text));
+            let mut controls = Vec::new();
+            if Some(x.id.as_str()) == me {
+                controls.push(tag(p, "you", "siz"));
+            }
+            item(p, &format!("person-{}", x.id), Some(tile), x.name.clone(), Some(role_words(&x.role).into()), controls)
+        })
+        .collect();
+    vec![
+        card(p, "people", None, Some("Bu sunucuyu kullanan kişiler. Herkesin sohbetleri kendine aittir.".into()), rows),
         panels::faint(
             p,
-            "Simgeler Lucide'dan (ISC ve MIT), bir bot yüzü open-bot-avatar'dan (MIT); lisans metinleri depodaki THIRD_PARTY_NOTICES.md dosyasında.",
+            "Yeni kişileri openrustbot.com hesabınızdan davet edersiniz; sunucu bağlıyken listeye kendiliğinden gelirler.",
+        ),
+    ]
+}
+
+/// The server this app talks to, pairing another device and the devices signed in.
+fn connection(s: &Host, p: &Pal) -> Vec<El> {
+    let f = &s.settings;
+    let server = card(
+        p,
+        "server",
+        Some("Sunucu"),
+        None,
+        vec![
+            item(p, "server-address", None, "Adres", None, vec![value(p, s.endpoint.base.clone())]),
+            item(
+                p,
+                "server-state",
+                None,
+                "Durum",
+                None,
+                vec![value(p, if s.connected { "Bağlı" } else { "Bağlanıyor…" })],
+            ),
+        ],
+    );
+    let pair = match &f.pair {
+        None => item(
+            p,
+            "pair",
+            None,
+            "QR kodu",
+            Some("iPhone uygulamasıyla okutulur; 2 dakika geçerlidir.".into()),
+            vec![
+                button(p, "pair-show", "QR kodu göster", Variant::Neutral, None, true)
+                    .on_press(|s: &mut Host| s.pair()),
+            ],
+        ),
+        Some((link, width, dark)) => col()
+            .key("pair-open")
+            .w_full()
+            .padding(16.0)
+            .gap(10.0)
+            .child(row().key("pair-qr").w_full().child(spacer()).child(panels::qr(*width, dark)).child(spacer()))
+            .child(panels::faint(
+                p,
+                "Telefonun kamerasıyla ya da uygulamadaki \"QR ile eşle\" ile okutun. Okutulamazsa bu bağlantıyı \
+                 telefonda açın:",
+            ))
+            .child(text(link.clone()).font(type_::LABEL).color(p.muted).wrap_anywhere())
+            .child(row().key("pair-again").w_full().child(spacer()).child(
+                button(p, "pair-new", "Yeni kod", Variant::Ghost, None, true).on_press(|s: &mut Host| s.pair()),
+            )),
+    };
+    let pair = card(
+        p,
+        "pair",
+        Some("Başka bir cihaz bağla"),
+        Some("Telefon uygulamasında bu sunucuya oturum açmak için.".into()),
+        vec![pair],
+    );
+    let now = crate::now_ms();
+    let devices = match &f.sessions {
+        None => vec![empty(p, "sessions-wait", "Okunuyor…")],
+        Some(list) if list.is_empty() => vec![empty(p, "sessions-none", "Eşlenmiş cihaz yok.")],
+        Some(list) => list
+            .iter()
+            .map(|x| {
+                let id = x.id.clone();
+                let control = if x.current {
+                    tag(p, "this", "Bu cihaz")
+                } else {
+                    button(p, &format!("session-end-{}", x.id), "Oturumu kapat", Variant::GhostMuted, None, true)
+                        .on_press(move |s: &mut Host| s.end_session(id.clone()))
+                };
+                item(
+                    p,
+                    &format!("session-{}", x.id),
+                    None,
+                    x.device.clone(),
+                    Some(format!("Son kullanım {}", shell::short_time(x.last_seen_at, now))),
+                    vec![control],
+                )
+            })
+            .collect(),
+    };
+    vec![server, pair, card(p, "sessions", Some("Oturum açık cihazlar"), None, devices)]
+}
+
+fn about(_s: &Host, p: &Pal) -> Vec<El> {
+    let logo = protocol::Bot {
+        avatar: Some("object:sprout".into()),
+        color: Some(shell::COLORS[0].into()),
+        ..Default::default()
+    };
+    vec![
+        row().key("about-head").w_full().gap(16.0).center_y().child(shell::avatar(&logo, 56.0)).child(
+            col()
+                .key("about-words")
+                .gap(2.0)
+                .child(text("openrustbot").font(TextStyle::new(20.0, 600.0)).color(p.text))
+                .child(text(format!("Sürüm {}", env!("CARGO_PKG_VERSION"))).color(p.muted)),
+        ),
+        card(
+            p,
+            "license",
+            Some("Lisans"),
+            None,
+            vec![
+                item(p, "license-own", None, "openrustbot", Some("MIT lisansıyla dağıtılır.".into()), vec![]),
+                item(
+                    p,
+                    "license-others",
+                    None,
+                    "Üçüncü taraf bildirimleri",
+                    Some(
+                        "Simgeler Lucide'dan (ISC ve MIT), bot yüzleri open-bot-avatar'dan (MIT); lisans metinleri \
+                         depodaki THIRD_PARTY_NOTICES.md dosyasında."
+                            .into(),
+                    ),
+                    vec![],
+                ),
+            ],
         ),
     ]
 }
@@ -519,11 +931,19 @@ pub fn saved_theme() -> Option<String> {
 impl Host {
     pub(crate) fn set_theme(&mut self, dark: bool) {
         self.dark = dark;
+        self.follow_system = false;
+        self.save_theme(if dark { "dark" } else { "light" });
+    }
+
+    /// The look follows the computer's own light or dark setting from now on.
+    fn follow_system_theme(&mut self) {
+        self.follow_system = true;
+        self.save_theme("system");
+    }
+
+    fn save_theme(&mut self, theme: &str) {
         let file = theme_file();
-        let saved = file
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|_| std::fs::write(&file, if dark { "dark" } else { "light" }));
+        let saved = file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&file, theme));
         if let Err(e) = saved {
             self.said = Some(format!("Görünüm kaydedilemedi, bir sonraki açılışta eskisine döner: {e}"));
         }
@@ -537,32 +957,14 @@ impl Host {
     fn add_group(&mut self) {
         let name = self.settings.group_name.text.trim().to_owned();
         if name.is_empty() {
-            self.said = Some("Grubun bir adı olmalı.".into());
+            self.said = Some("Klasörün bir adı olmalı.".into());
             return;
         }
         self.settings.group_name = TextEdit::new("");
         let api = self.api.clone();
         self.job(async move {
             api.new_group(&name).await?;
-            Ok(panels::Loaded::Said(format!("\"{name}\" grubu eklendi.")))
-        });
-    }
-
-    fn delete_group(&self, id: String) {
-        let api = self.api.clone();
-        self.job(async move {
-            api.delete_group(&id).await?;
-            Ok(panels::Loaded::Said("Grup silindi; botları grupsuz kaldı.".into()))
-        });
-    }
-
-    /// Puts a bot in a group, or in none (the server reads an empty group as none).
-    fn move_bot(&self, bot: String, group: Option<String>) {
-        let api = self.api.clone();
-        self.job(async move {
-            let change = protocol::UpdateBot { group: Some(group.unwrap_or_default()), ..Default::default() };
-            api.update_bot(&bot, &change).await?;
-            Ok(panels::Loaded::Said("Botun grubu değişti.".into()))
+            Ok(panels::Loaded::Said(format!("\"{name}\" klasörü eklendi.")))
         });
     }
 }
