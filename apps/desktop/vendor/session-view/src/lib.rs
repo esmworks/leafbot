@@ -544,6 +544,11 @@ pub trait TimelineHost: Sized + 'static {
     fn bubble_fill(&self, _p: &palette::Pal) -> Option<Color> {
         None
     }
+    /// Words beside the jump-to-latest button's arrow, such as how many replies came while the person read further
+    /// up; None: the arrow alone.
+    fn jump_label(&self, _session: &str) -> Option<String> {
+        None
+    }
     /// A reply's text part the host draws itself (a card it keeps, a file), in place of the reply card. Only parts
     /// that start with [`HOST_PART`] are asked; `host_part_version` moving rebuilds them.
     fn host_part(&self, _p: &palette::Pal, _body: &str) -> Option<El> {

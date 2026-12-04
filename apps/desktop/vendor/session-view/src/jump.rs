@@ -3,7 +3,7 @@
 //! the timeline follows new content again once it lands.
 use std::collections::HashMap;
 
-use rune::{Anim, El, Icon, Live, Tx, col, el, icon, row, spacer};
+use rune::{Anim, El, Icon, Live, Tx, col, el, icon, row, spacer, text};
 use rune_kit::ScrollBar;
 
 use crate::TimelineHost;
@@ -398,6 +398,36 @@ pub fn face(p: &Pal, radius: f32) -> El {
         .child(icon(&ARROW_DOWN, 16.0).color(p.text))
 }
 
+/// The button with words beside its arrow: a round-ended pill as tall as the composer's controls, on the same glass.
+pub fn labelled_face(p: &Pal, words: &str) -> El {
+    let [far, near, ring, edge] = p.raised;
+    let mut button = row()
+        .key("jump-latest")
+        .role("button")
+        .label(words.to_owned())
+        .h(36.0)
+        .px(12.0)
+        .gap(6.0)
+        .radius(18.0)
+        .center_y();
+    if !crate::style::permanent_cpu_canvas() {
+        button = button.backdrop_blur(2.0);
+    }
+    button
+        .fill(p.frost)
+        .shadow(2.0, 8.0, p.bg_base)
+        .box_shadow(edge)
+        .box_shadow(ring)
+        .box_shadow(near)
+        .box_shadow(far)
+        .focus_default(p)
+        .hover(p.hover)
+        .press(p.pressed)
+        .hover_motion(Anim::INSTANT, Anim::INSTANT)
+        .child(icon(&ARROW_DOWN, 16.0).color(p.text))
+        .child(text(words.to_owned()).key("jump-count").font(crate::style::UI).color(p.text))
+}
+
 /// Wraps the timeline's `scroll` with its bottom fade, scroll-edge callbacks, and styled
 /// scrollbar (`timeline-fade`). Callers that keep `pills` in a sibling region can memoize this
 /// subtree independently of pill and job updates (`ours.md` §3.2) and pass it to [`over_scroll`].
@@ -439,7 +469,10 @@ pub fn over_scroll<S: TimelineHost>(s: &S, p: &Pal, id: &str, scroll_fade: El, p
     show_look(s, id, shown);
     let target = format!("scroll-{id}");
     let session = id.to_owned();
-    let mut button = face(p, s.knobs().get(&crate::knobs::CAPSULE_RADIUS))
+    let mut button = match s.jump_label(id) {
+        Some(words) => labelled_face(p, &words),
+        None => face(p, s.knobs().get(&crate::knobs::CAPSULE_RADIUS)),
+    }
         .live_opacity(look.fade.smooth_with(enter).rest_with(leave))
         .live_offset(look.rise_out.smooth_with(leave))
         .on_press_tx(move |s: &mut S, tx: &mut Tx| {

@@ -96,6 +96,8 @@ struct Host {
     first_new: Option<(String, String)>,
     /// The chat on screen when last looked, so coming back to it from a page counts as coming onto it.
     entered: Option<String>,
+    /// When the person scrolled up from the end of the chat on screen, so the jump button counts the replies since.
+    away: Option<(String, i64)>,
     /// Find in the open chat (⌘F).
     find: opencode_feature_find::Find,
     /// Bumped whenever the transcript is rebuilt, so footers redraw.
@@ -206,6 +208,7 @@ impl Host {
             findable: Transcript { session: String::new(), messages: Vec::new() },
             first_new: None,
             entered: None,
+            away: None,
             find: Default::default(),
             version: 0,
             edit: TextEdit::new(""),
@@ -1006,6 +1009,12 @@ impl TimelineHost for Host {
                 .on_press_tx(move |_: &mut Host, tx: &mut Tx| tx.copy(details.clone())),
         ]
     }
+    /// How many bot replies came since the person scrolled up from the end, beside the jump button's arrow.
+    fn jump_label(&self, session: &str) -> Option<String> {
+        let (chat, since) = self.away.as_ref().filter(|(c, _)| c == session)?;
+        let n = self.store.messages(chat).iter().filter(|m| matches!(m.author, Author::Bot { .. }) && m.created_at > *since).count();
+        (n > 0).then(|| format!("{n} yeni mesaj"))
+    }
     fn host_part(&self, p: &Pal, body: &str) -> Option<El> {
         shell::divider(p, body).or_else(|| cards::part(self, p, body))
     }
@@ -1311,6 +1320,13 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     if s.track_entry() {
         changed = true;
         tx.instant();
+    }
+    // Scrolled up from the end, the jump button counts from then; back at the end, it counts nothing.
+    let far = s.chat.clone().filter(|c| s.screen == panels::Screen::Chat && s.ends().far(c));
+    if far.as_ref() != s.away.as_ref().map(|(c, _)| c) {
+        s.away = far.map(|c| (c, s.now_ms));
+        s.version += 1;
+        changed = true;
     }
     let found = s.screen == panels::Screen::Chat && opencode_feature_find::poll(s, tx);
     changed | found | session_view::poll(s, now, tx)
