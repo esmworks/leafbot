@@ -49,6 +49,20 @@ curl -X POST -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json'
 the previous one still goes is skipped, and so is one the server missed by more than 15 minutes. A bot can also set
 up its own routines from a chat (`routine_create`).
 
+## The account service
+
+`apps/account` is the service behind openrustbot.com accounts: people sign in with a code sent to their email,
+link their servers, invite others by address and get short tickets a server checks on its own, against the keys
+the service publishes at `/.well-known/jwks.json`.
+
+```sh
+cargo run -p openrustbot-account -- --data-dir ./account-data --issuer https://account.example.com \
+  --smtp-url 'smtps://user:password@smtp.example.com:465' --mail-from 'openrustbot <hello@example.com>'
+```
+
+`--mail-to-log` writes the emails to the log instead, for trying the service out; the sign-in codes are then in the
+log. A plain `smtp://` URL to another machine is sent with STARTTLS.
+
 ## Backups
 
 The server binary writes the whole data folder (the access key and CLI logins included) to one archive sealed with a

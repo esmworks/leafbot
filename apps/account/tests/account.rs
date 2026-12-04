@@ -1,0 +1,296 @@
+//! The account service end to end over HTTP: signing in with an emailed code, device sessions, linking a server,
+//! members and invites under the owner and admin rules, tickets a server checks on its own, and SMTP.
+
+use openrustbot_account::mail::{Mailer, Memory};
+use protocol::account::*;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+const ISSUER: &str = "https://account.example.com";
+
+struct Service {
+    addr: std::net::SocketAddr,
+    mail: Arc<Memory>,
+    clock: Arc<AtomicI64>,
+    _dir: tempfile::TempDir,
+}
+
+impl Service {
+    async fn start() -> Service {
+        let dir = tempfile::tempdir().unwrap();
+        let mail = Arc::new(Memory::default());
+        let clock = Arc::new(AtomicI64::new(1_800_000_000_000));
+        let c = clock.clone();
+        let app = openrustbot_account::open(openrustbot_account::Config {
+            data_dir: dir.path().to_owned(),
+            issuer: ISSUER.into(),
+            mailer: mail.clone(),
+            clock: Arc::new(move || c.load(Ordering::SeqCst)),
+        })
+        .await
+        .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(openrustbot_account::serve(app, listener, std::future::pending()));
+        Service { addr, mail, clock, _dir: dir }
+    }
+
+    fn later(&self, ms: i64) {
+        self.clock.fetch_add(ms, Ordering::SeqCst);
+    }
+
+    fn now_s(&self) -> i64 {
+        self.clock.load(Ordering::SeqCst) / 1000
+    }
+
+    async fn http(&self, method: &str, path: &str, token: Option<&str>, body: Option<Value>) -> (u16, String) {
+        let body = body.map(|b| b.to_string()).unwrap_or_default();
+        let mut req = format!(
+            "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n",
+            body.len()
+        );
+        if let Some(t) = token {
+            req.push_str(&format!("Authorization: Bearer {t}\r\n"));
+        }
+        req.push_str("\r\n");
+        req.push_str(&body);
+        let mut stream = tokio::net::TcpStream::connect(self.addr).await.unwrap();
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let mut out = String::new();
+        stream.read_to_string(&mut out).await.unwrap();
+        (out[9..12].parse().unwrap(), out.split_once("\r\n\r\n").map(|(_, b)| b.to_owned()).unwrap_or_default())
+    }
+
+    async fn ok<T: serde::de::DeserializeOwned>(&self, method: &str, path: &str, token: Option<&str>, body: Option<Value>) -> T {
+        let (status, text) = self.http(method, path, token, body).await;
+        assert_eq!(status, 200, "{method} {path}: {text}");
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn code_for(&self, to: &str) -> String {
+        let mail = self.mail.last_to(to).expect("a mail");
+        mail.subject.split(' ').next().unwrap().to_owned()
+    }
+
+    async fn sign_in(&self, address: &str, device: &str) -> SignedIn {
+        self.later(31_000);
+        assert_eq!(self.http("POST", "/v1/signin/start", None, Some(json!({ "email": address }))).await.0, 204);
+        let code = self.code_for(&address.to_lowercase());
+        self.ok("POST", "/v1/signin/finish", None, Some(json!({ "email": address, "code": code, "device": device }))).await
+    }
+}
+
+#[tokio::test]
+async fn people_sign_in_with_a_code_and_keep_device_sessions() {
+    let s = Service::start().await;
+    let start = |e: &str| s.http("POST", "/v1/signin/start", None, Some(json!({ "email": e })));
+    assert_eq!(start("  Ada@Example.com ").await.0, 204);
+    let code = s.code_for("ada@example.com");
+    assert!(code.len() == 6 && code.chars().all(|c| c.is_ascii_digit()), "{code}");
+    assert!(s.mail.last_to("ada@example.com").unwrap().text.contains(&code));
+    assert_eq!(start("ada@example.com").await.0, 429, "a code was just sent");
+    assert_eq!(start("not an address").await.0, 400);
+
+    // Five wrong tries end the code, the right one included.
+    let finish = |code: &str| s.http("POST", "/v1/signin/finish", None, Some(json!({ "email": "ada@example.com", "code": code, "device": "Mac" })));
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    for _ in 0..openrustbot_account::CODE_TRIES {
+        assert_eq!(finish(wrong).await.0, 400);
+    }
+    assert_eq!(finish(&code).await.0, 400);
+
+    // A fresh code works once.
+    s.later(31_000);
+    assert_eq!(start("ada@example.com").await.0, 204);
+    let code = s.code_for("ada@example.com");
+    let (status, body) = finish(&code).await;
+    assert_eq!(status, 200, "{body}");
+    let ada: SignedIn = serde_json::from_str(&body).unwrap();
+    assert_eq!(ada.account.email, "ada@example.com");
+    assert_eq!(finish(&code).await.0, 400, "used");
+    let me: Account = s.ok("GET", "/v1/me", Some(&ada.token), None).await;
+    assert_eq!(me.id, ada.account.id);
+    let me: Account = s.ok("PATCH", "/v1/me", Some(&ada.token), Some(json!({ "name": "Ada" }))).await;
+    assert_eq!(me.name.as_deref(), Some("Ada"));
+
+    // A code expires after ten minutes.
+    s.later(31_000);
+    assert_eq!(start("ada@example.com").await.0, 204);
+    let late = s.code_for("ada@example.com");
+    s.later(openrustbot_account::CODE_TTL_MS);
+    assert_eq!(finish(&late).await.0, 400);
+    // At most five codes an hour to one address: three sent so far.
+    for _ in 0..2 {
+        s.later(31_000);
+        assert_eq!(start("ada@example.com").await.0, 204);
+    }
+    s.later(31_000);
+    let (status, body) = start("ada@example.com").await;
+    assert!(status == 429 && body.contains("in an hour"), "{body}");
+    s.later(3_600_000);
+    assert_eq!(start("ada@example.com").await.0, 204);
+
+    // Each device has its session; ending one signs that device out only.
+    let phone = s.sign_in("ada@example.com", "iPhone").await;
+    assert_eq!(phone.account.id, ada.account.id);
+    let list: DeviceSessions = s.ok("GET", "/v1/sessions", Some(&ada.token), None).await;
+    assert_eq!(list.sessions.iter().map(|x| (x.device.as_str(), x.current)).collect::<Vec<_>>(), vec![("Mac", true), ("iPhone", false)]);
+    assert_eq!(s.http("DELETE", &format!("/v1/sessions/{}", phone.session), Some(&ada.token), None).await.0, 204);
+    assert_eq!(s.http("GET", "/v1/me", Some(&phone.token), None).await.0, 401);
+    let forged = format!("{}.{}", ada.session, "x".repeat(43));
+    assert_eq!(s.http("GET", "/v1/me", Some(&forged), None).await.0, 401);
+    assert_eq!(s.http("GET", "/v1/me", Some("garbage"), None).await.0, 401);
+    assert_eq!(s.http("POST", "/v1/signout", Some(&ada.token), None).await.0, 204);
+    assert_eq!(s.http("GET", "/v1/me", Some(&ada.token), None).await.0, 401);
+}
+
+#[tokio::test]
+async fn a_linked_server_has_members_invites_and_an_owner_nobody_removes() {
+    let s = Service::start().await;
+    let ada = s.sign_in("ada@example.com", "Mac").await;
+    let bob = s.sign_in("bob@example.com", "Mac").await;
+    let carol = s.sign_in("carol@example.com", "Mac").await;
+    let (a, b, c) = (Some(ada.token.as_str()), Some(bob.token.as_str()), Some(carol.token.as_str()));
+
+    let link: LinkToken = s.ok("POST", "/v1/servers", a, Some(json!({ "name": "Ev" }))).await;
+    let mine: AccountServers = s.ok("GET", "/v1/servers", a, None).await;
+    assert_eq!((mine.servers[0].role, mine.servers[0].linked), (Role::Owner, false));
+    let server = link.server.clone();
+    let (status, body) = s.http("POST", &format!("/v1/servers/{server}/tickets"), a, None).await;
+    assert!(status == 400 && body.contains("not linked"), "{body}");
+
+    // The server links itself once with the token, and gets a secret of its own.
+    let wrong = json!({ "token": format!("{server}.nope"), "ownerPerson": "p-ada" });
+    assert_eq!(s.http("POST", "/v1/host/link", None, Some(wrong)).await.0, 400);
+    let linked: Linked = s.ok("POST", "/v1/host/link", None, Some(json!({ "token": link.token, "url": "http://home.example.com:7420", "ownerPerson": "p-ada" }))).await;
+    assert_eq!((linked.server.as_str(), linked.issuer.as_str()), (server.as_str(), ISSUER));
+    assert_eq!(s.http("POST", "/v1/host/link", None, Some(json!({ "token": link.token, "ownerPerson": "p-ada" }))).await.0, 400, "used");
+    let host = Some(linked.secret.as_str());
+    assert_eq!(s.http("PUT", "/v1/host", host, Some(json!({ "url": "ftp://x" }))).await.0, 400);
+    assert_eq!(s.http("PUT", "/v1/host", host, Some(json!({ "url": "https://home.example.com" }))).await.0, 204);
+    assert_eq!(s.http("GET", "/v1/host/access", a, None).await.0, 401, "a person's token is not the server's");
+    let access: HostAccess = s.ok("GET", "/v1/host/access", host, None).await;
+    assert_eq!(access.members.len(), 1);
+    assert_eq!((access.members[0].role, access.members[0].person.as_deref()), (Role::Owner, Some("p-ada")));
+    let first_epoch = access.epoch;
+
+    // Invites are for one address.
+    let invite: Invite = s.ok("POST", &format!("/v1/servers/{server}/invites"), a, Some(json!({ "email": "Bob@example.com", "role": "admin" }))).await;
+    assert!(s.mail.last_to("bob@example.com").unwrap().subject.contains("invited you to Ev"));
+    assert_eq!(s.http("POST", &format!("/v1/servers/{server}/invites"), a, Some(json!({ "email": "x@example.com", "role": "owner" }))).await.0, 400);
+    assert_eq!(s.http("POST", &format!("/v1/invites/{}/accept", invite.id), c, None).await.0, 404, "not Carol's");
+    let pending: Invites = s.ok("GET", "/v1/invites", b, None).await;
+    assert_eq!(pending.invites.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), vec![invite.id.as_str()]);
+    let joined: AccountServer = s.ok("POST", &format!("/v1/invites/{}/accept", invite.id), b, None).await;
+    assert_eq!((joined.role, joined.url.as_deref()), (Role::Admin, Some("https://home.example.com")));
+    assert_eq!(s.http("POST", &format!("/v1/invites/{}/accept", invite.id), b, None).await.0, 404, "used");
+    let (status, body) = s.http("POST", &format!("/v1/servers/{server}/invites"), a, Some(json!({ "email": "bob@example.com", "role": "member" }))).await;
+    assert!(status == 400 && body.contains("already"), "{body}");
+
+    // Nobody changes or removes the owner: not an admin, not the owner.
+    let members: Members = s.ok("GET", &format!("/v1/servers/{server}/members"), b, None).await;
+    let owner = members.members.iter().find(|m| m.role == Role::Owner).unwrap().id.clone();
+    let bob_member = members.members.iter().find(|m| m.account == bob.account.id).unwrap().id.clone();
+    assert_eq!(s.http("PATCH", &format!("/v1/servers/{server}/members/{owner}"), b, Some(json!({ "role": "member" }))).await.0, 403);
+    assert_eq!(s.http("DELETE", &format!("/v1/servers/{server}/members/{owner}"), b, None).await.0, 403);
+    assert_eq!(s.http("DELETE", &format!("/v1/servers/{server}/members/{owner}"), a, None).await.0, 403);
+    assert_eq!(s.http("PATCH", &format!("/v1/servers/{server}/members/{bob_member}"), a, Some(json!({ "role": "owner" }))).await.0, 400);
+
+    // An admin invites; a member does not, and leaves on their own.
+    let invite: Invite = s.ok("POST", &format!("/v1/servers/{server}/invites"), b, Some(json!({ "email": "carol@example.com", "role": "member", "person": "p-carol" }))).await;
+    let _: AccountServer = s.ok("POST", &format!("/v1/invites/{}/accept", invite.id), c, None).await;
+    assert_eq!(s.http("POST", &format!("/v1/servers/{server}/invites"), c, Some(json!({ "email": "dan@example.com", "role": "member" }))).await.0, 403);
+    assert_eq!(s.http("DELETE", &format!("/v1/servers/{server}/members/{bob_member}"), c, None).await.0, 403);
+    let access: HostAccess = s.ok("GET", "/v1/host/access", host, None).await;
+    assert_eq!(access.members.len(), 3);
+    assert_eq!(access.members[2].person.as_deref(), Some("p-carol"));
+    assert!(access.epoch >= first_epoch + 2, "each change moves the epoch");
+
+    // Tickets: checked by the server with the published keys alone.
+    let jwks: ticket::Jwks = s.ok("GET", JWKS_PATH, None, None).await;
+    let verifier = ticket::Verifier::new(ISSUER, &server, &jwks);
+    let t: Ticket = s.ok("POST", &format!("/v1/servers/{server}/tickets"), c, None).await;
+    let claims = verifier.verify(&t.token, s.now_s()).unwrap();
+    assert_eq!((claims.sub.as_str(), claims.role, claims.person.as_deref()), (carol.account.id.as_str(), Role::Member, Some("p-carol")));
+    assert_eq!(claims.epoch, access.epoch);
+    assert_eq!(verifier.verify(&t.token, s.now_s()), Err(ticket::Refused::Reused));
+    let other = ticket::Verifier::new(ISSUER, "another-server", &jwks);
+    let t: Ticket = s.ok("POST", &format!("/v1/servers/{server}/tickets"), a, None).await;
+    assert_eq!(other.verify(&t.token, s.now_s()), Err(ticket::Refused::WrongServer));
+    assert_eq!(verifier.verify(&t.token, s.now_s() + 120), Err(ticket::Refused::Expired));
+
+    assert_eq!(claims.sid, carol.session);
+
+    // A device that signs out is listed for the server, which ends its own sessions made from that device's tickets.
+    let phone = s.sign_in("carol@example.com", "iPhone").await;
+    let t: Ticket = s.ok("POST", &format!("/v1/servers/{server}/tickets"), Some(&phone.token), None).await;
+    assert_eq!(verifier.verify(&t.token, s.now_s()).unwrap().sid, phone.session);
+    assert_eq!(s.http("POST", "/v1/signout", Some(&phone.token), None).await.0, 204);
+    let now: HostAccess = s.ok("GET", "/v1/host/access", host, None).await;
+    assert_eq!(now.ended_sessions, vec![phone.session.clone()]);
+    assert_eq!(now.epoch, access.epoch, "members did not change");
+    s.later(DEVICE_LEASE_S * 1000 + 1);
+    let now: HostAccess = s.ok("GET", "/v1/host/access", host, None).await;
+    assert!(now.ended_sessions.is_empty(), "past the lease no server holds a session from it");
+
+    let carol_member = access.members[2].id.clone();
+    assert_eq!(s.http("DELETE", &format!("/v1/servers/{server}/members/{carol_member}"), c, None).await.0, 204);
+    assert_eq!(s.http("POST", &format!("/v1/servers/{server}/tickets"), c, None).await.0, 404, "gone");
+    let after: HostAccess = s.ok("GET", "/v1/host/access", host, None).await;
+    assert!(after.epoch > access.epoch && after.members.len() == 2);
+
+    // A link token expires; a new one links the server again with a new secret.
+    let again: LinkToken = s.ok("POST", &format!("/v1/servers/{server}/link"), a, None).await;
+    assert_eq!(s.http("POST", &format!("/v1/servers/{server}/link"), b, None).await.0, 403);
+    s.later(openrustbot_account::LINK_TTL_MS + 1);
+    assert_eq!(s.http("POST", "/v1/host/link", None, Some(json!({ "token": again.token, "ownerPerson": "p-ada" }))).await.0, 400);
+}
+
+/// The SMTP mailer talks to a mail server: here one on this machine that keeps what it is given.
+#[tokio::test]
+async fn mail_goes_out_through_smtp() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let (read, mut write) = stream.into_split();
+        let mut lines = BufReader::new(read).lines();
+        write.write_all(b"220 localhost ESMTP\r\n").await.unwrap();
+        let mut data = String::new();
+        let mut in_data = false;
+        while let Ok(Some(line)) = lines.next_line().await {
+            if in_data {
+                if line == "." {
+                    in_data = false;
+                    write.write_all(b"250 queued\r\n").await.unwrap();
+                } else {
+                    data.push_str(&line);
+                    data.push('\n');
+                }
+                continue;
+            }
+            let reply: &[u8] = match line.split(' ').next().unwrap_or("").to_uppercase().as_str() {
+                "EHLO" => b"250-localhost\r\n250 8BITMIME\r\n",
+                "DATA" => {
+                    in_data = true;
+                    b"354 go on\r\n"
+                }
+                "QUIT" => {
+                    write.write_all(b"221 bye\r\n").await.unwrap();
+                    break;
+                }
+                _ => b"250 ok\r\n",
+            };
+            write.write_all(reply).await.unwrap();
+        }
+        data
+    });
+    let smtp = openrustbot_account::mail::Smtp::new(&format!("smtp://127.0.0.1:{port}"), "openrustbot <hello@example.com>").unwrap();
+    let mail = openrustbot_account::mail::Mail { to: "ada@example.com".into(), subject: "123456 is your code".into(), text: "Your code is 123456.".into() };
+    smtp.send(&mail).await.unwrap();
+    drop(smtp);
+    let data = tokio::time::timeout(std::time::Duration::from_secs(10), server).await.unwrap().unwrap();
+    assert!(data.contains("To: ada@example.com") && data.contains("Subject: 123456 is your code") && data.contains("Your code is 123456."), "{data}");
+}
