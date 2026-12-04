@@ -24,6 +24,10 @@ start while it runs. A running server names its pid and port in
 
 With `OPENRUSTBOT_URL` (and `OPENRUSTBOT_ACCESS_KEY`), the app talks to that server instead.
 
+The window lists the bots by group, each with its chats; a bot's `+` opens a new chat with it, and ⌘K finds a chat by
+its title or its bot's name. Files go with a message through the composer's attach button, a paste or a drop on the
+chat, up to 25 MB each. While a bot waits on a secret answer, the composer masks what is typed.
+
 ## The agent CLIs
 
 The server reads what Claude Code and Pi print, so it runs the versions it was tested with, pinned with their

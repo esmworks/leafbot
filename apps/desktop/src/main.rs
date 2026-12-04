@@ -10,18 +10,24 @@
 //! (`OPENRUSTBOT_SERVER_BIN`) is started there as a process of its own; quitting the app stops a server the
 //! desktop app started (also before it was reopened), never one started by hand.
 //!
+//! The window lists the bots by group with their chats on the left; ⌘K finds a chat by its title or its bot's
+//! name. Files come with a message through the composer's attach button, a paste or a drop on the chat.
+//!
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
-//! is saved.
+//! is saved; `--chat <title>` shows that chat first, `--attach <file>` sends that file with the message, `--finder`
+//! presses ⌘K.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use client::{Api, ChatStore, Endpoint, Update};
-use opencode_kit::model::{Assistant, Message, Notice, NoticeKind, Part, ToolStatus, Transcript, set_user_created};
-use protocol::{Author, ChatMessage, MessageStatus};
-use rune::{App, AppSpec, Cx, El, TextEdit, Tx, Waker, col, el, text};
+use opencode_kit::model::{Assistant, Attachment, Message, Notice, NoticeKind, Part, ToolStatus, Transcript, set_user_created};
+use protocol::{Author, ChatMessage, MessageStatus, ServerMsg};
+use rune::tok::type_;
+use rune::{App, AppSpec, Color, Cx, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, Tx, Waker, col, el, row, spacer, text, text_input};
 use rune_knobs::Knobs;
 use serde_json::json;
 use session_view::composer::{ComposerHost, dock as composer_dock};
@@ -37,7 +43,12 @@ enum Incoming {
     Failed(String),
     /// A send failed; its pending copy goes away.
     SendFailed { nonce: String, error: String },
+    /// A chat this app opened; it is shown.
+    Opened(protocol::Chat),
 }
+
+/// The largest file the server takes (`server::files::MAX_BYTES`).
+const MAX_FILE: u64 = 25 << 20;
 
 type Inbox = Arc<Mutex<VecDeque<Incoming>>>;
 
@@ -63,6 +74,14 @@ struct Host {
     dock: Dock,
     view: ViewState,
     dark: bool,
+    /// Files to go with the next message.
+    files: Vec<Attachment>,
+    /// The ⌘K chat finder: open or not, what is typed in it and the highlighted row.
+    finder_open: bool,
+    finder: TextEdit,
+    picked: usize,
+    /// `--finder`: press ⌘K once connected (headless checks).
+    press_finder: bool,
     /// `--send`: a message to send once connected (headless checks).
     send_once: Option<String>,
     sent_nonce: Option<String>,
@@ -106,6 +125,11 @@ impl Host {
             dock: Dock::default(),
             view: ViewState::default(),
             dark: arg("--theme").as_deref() != Some("light"),
+            files: Vec::new(),
+            finder_open: false,
+            finder: TextEdit::new(""),
+            picked: 0,
+            press_finder: std::env::args().any(|a| a == "--finder"),
             send_once: arg("--send"),
             sent_nonce: None,
         }
@@ -129,19 +153,34 @@ impl Host {
             self.rebuild();
             return;
         };
-        if let Some(card) = self.store.waiting_card(&chat)
-            && let Some(values) = card_answer(card, &typed)
-        {
-            let (api, id) = (self.api.clone(), card.id.clone());
-            self.spawn(async move { api.answer_card(&id, values).await.err().map(|e| Incoming::Failed(format!("{e:#}"))) });
-            return;
+        // A waiting card takes its answer first; files stay for the next message, and a secret never goes as one.
+        if let Some(card) = self.store.waiting_card(&chat) {
+            if is_secret(card) && typed.is_empty() {
+                return;
+            }
+            if let Some(values) = card_answer(card, &typed) {
+                let (api, id) = (self.api.clone(), card.id.clone());
+                self.spawn(async move { api.answer_card(&id, values).await.err().map(|e| Incoming::Failed(format!("{e:#}"))) });
+                return;
+            }
         }
+        let files = std::mem::take(&mut self.files);
+        let mut shown = Vec::new();
+        if !typed.is_empty() {
+            shown.push(protocol::Part::Text { text: typed.clone() });
+        }
+        shown.extend(files.iter().map(|f| protocol::Part::File {
+            id: String::new(),
+            name: f.name.clone(),
+            mime: f.mime.clone(),
+            size: f.bytes.len() as u64,
+        }));
         let nonce = client::nonce();
         self.store.add_pending(ChatMessage {
             id: format!("pending-{nonce}"),
             chat: chat.clone(),
             author: Author::Person { id: me.id, name: me.name },
-            parts: vec![protocol::Part::Text { text: typed.clone() }],
+            parts: shown,
             created_at: now_ms(),
             turn: None,
             client_nonce: Some(nonce.clone()),
@@ -151,12 +190,103 @@ impl Host {
         self.sent_nonce = Some(nonce.clone());
         let api = self.api.clone();
         self.spawn(async move {
-            match api.send(&chat, &nonce, &typed).await {
+            // Each file goes up first; the message then names them.
+            let mut ids = Vec::new();
+            for f in files {
+                match api.upload(&f.name, &f.mime, f.bytes.to_vec()).await {
+                    Ok(info) => ids.push(info.id),
+                    Err(e) => return Some(Incoming::SendFailed { nonce, error: format!("{}: {e:#}", f.name) }),
+                }
+            }
+            match api.send_with_files(&chat, &nonce, &typed, ids).await {
                 Ok(_) => None,
                 Err(e) => Some(Incoming::SendFailed { nonce, error: format!("{e:#}") }),
             }
         });
         self.rebuild();
+    }
+
+    /// Shows `chat`; a draft and its files belong to the chat they were written in, so they go.
+    fn select(&mut self, chat: &str) {
+        if self.chat.as_deref() != Some(chat) {
+            self.chat = Some(chat.to_owned());
+            let focused = self.edit.focused;
+            self.edit = TextEdit::new("");
+            self.edit.focused = focused;
+            self.files.clear();
+        }
+        self.rebuild();
+    }
+
+    /// Opens a new chat with `bot` and shows it once the server made it.
+    fn open_chat(&self, bot: String) {
+        let api = self.api.clone();
+        self.spawn(async move {
+            match api.new_chat(&bot, None).await {
+                Ok(chat) => Some(Incoming::Opened(chat)),
+                Err(e) => Some(Incoming::Failed(format!("Sohbet açılamadı: {e:#}"))),
+            }
+        });
+    }
+
+    /// Reads files to go with the next message; a folder or a file over the server's limit is named in a note.
+    fn attach(&mut self, paths: &[PathBuf]) {
+        use session_view::composer::attachments::{mime_for, name_of, push_unique};
+        for path in paths {
+            let name = name_of(path);
+            let read = std::fs::metadata(path).map_err(|e| e.to_string()).and_then(|m| {
+                if m.is_dir() {
+                    Err("bu bir klasör".to_owned())
+                } else if m.len() > MAX_FILE {
+                    Err(format!("{} MB'tan büyük", MAX_FILE >> 20))
+                } else {
+                    std::fs::read(path).map_err(|e| e.to_string())
+                }
+            });
+            match read {
+                Ok(bytes) => {
+                    let mime = mime_for(path, &bytes[..bytes.len().min(4096)]);
+                    push_unique(&mut self.files, Attachment { mime: mime.into(), name, bytes: bytes.into(), media: None });
+                }
+                Err(e) => self.notes.push(format!("{name} eklenemedi: {e}")),
+            }
+        }
+        self.rebuild();
+    }
+
+    /// The chats the finder shows for what is typed in it, at most a screenful: the chat's id and its line.
+    fn found(&self) -> Vec<(String, String)> {
+        let query = self.finder.text.trim().to_lowercase();
+        self.store
+            .chats()
+            .iter()
+            .filter_map(|c| {
+                let bot = self.store.bots().iter().find(|b| b.id == c.bot).map_or("", |b| b.name.as_str());
+                let line = if c.title == bot || bot.is_empty() { c.title.clone() } else { format!("{} · {bot}", c.title) };
+                (query.is_empty() || line.to_lowercase().contains(&query)).then(|| (c.id.clone(), line))
+            })
+            .take(12)
+            .collect()
+    }
+
+    fn toggle_finder(&mut self) {
+        self.finder_open = !self.finder_open;
+        self.finder = TextEdit::new("");
+        self.finder.focused = self.finder_open;
+        self.picked = 0;
+    }
+
+    /// Masks the composer while the chat waits on a secret. The field starts empty either way: a draft written
+    /// before is not sent as the secret, and a secret not sent is not shown once the card closes.
+    fn sync_secret(&mut self) {
+        let secret = self.chat.as_deref().and_then(|c| self.store.waiting_card(c)).is_some_and(is_secret);
+        if self.edit.is_secure() == secret {
+            return;
+        }
+        let focused = self.edit.focused;
+        self.edit = TextEdit::new("");
+        self.edit.focused = focused;
+        self.edit.set_secure(secret);
     }
 
     fn command(&self, what: &'static str) {
@@ -180,11 +310,30 @@ impl Host {
         for item in items {
             match item {
                 Incoming::State(state) => {
-                    self.chat = state.chats.first().map(|c| c.id.clone());
+                    self.store.set_catalog(state.bots, state.groups, state.chats);
+                    let known = |id: &String| self.store.chats().iter().any(|c| &c.id == id);
+                    if !self.chat.as_ref().is_some_and(known) {
+                        // A person's own chat first; a routine's chat only when there is no other.
+                        let chats = self.store.chats();
+                        self.chat = chats.iter().find(|c| c.routine.is_none()).or(chats.first()).map(|c| c.id.clone());
+                    }
+                    if let Some(title) = arg("--chat")
+                        && let Some(c) = self.store.chats().iter().find(|c| c.title == title)
+                    {
+                        self.chat = Some(c.id.clone());
+                    }
                     self.me = Some(state.me);
+                    if let Some(path) = arg("--attach") {
+                        self.attach(&[PathBuf::from(path)]);
+                    }
                     if let Some(text) = self.send_once.take() {
                         self.send(text);
                     }
+                }
+                Incoming::Opened(chat) => {
+                    let id = chat.id.clone();
+                    self.store.apply(ServerMsg::Chat { rev: 0, chat });
+                    self.select(&id);
                 }
                 Incoming::Update(Update::Connected) => {
                     self.connected = true;
@@ -227,6 +376,7 @@ impl Host {
         let chat = self.chat.clone().unwrap_or_default();
         *self.talk.borrow_mut() = transcript(&self.store, &chat, &self.notes);
         self.version += 1;
+        self.sync_secret();
     }
 
     /// For headless checks: the sent message has its answer.
@@ -401,7 +551,8 @@ fn plain(parts: &[protocol::Part]) -> String {
     parts
         .iter()
         .filter_map(|p| match p {
-            protocol::Part::Text { text } => Some(text.as_str()),
+            protocol::Part::Text { text } => Some(text.clone()),
+            protocol::Part::File { name, size, .. } => Some(format!("📎 {name} ({} KB)", size.div_ceil(1024))),
             _ => None,
         })
         .collect::<Vec<_>>()
@@ -464,13 +615,53 @@ impl ComposerHost for Host {
     }
     fn composer_send(&mut self, tx: &mut Tx) {
         let typed = self.edit.text.trim().to_owned();
-        if typed.is_empty() {
+        if typed.is_empty() && self.files.is_empty() {
             return;
         }
         self.send(typed);
         self.edit = TextEdit::new("");
         self.edit.focused = true;
+        self.sync_secret();
         tx.instant();
+    }
+    fn composer_attachments(&self) -> &[Attachment] {
+        &self.files
+    }
+    fn composer_remove_attachment(&mut self, identity: &str) {
+        self.files.retain(|f| session_view::images::identity(f) != identity);
+    }
+    fn composer_paste_attachment(&mut self, attachment: Attachment) -> bool {
+        session_view::composer::attachments::push_unique(&mut self.files, attachment)
+    }
+    fn composer_paste_files(&mut self, files: &[PathBuf]) -> bool {
+        self.attach(files);
+        true
+    }
+    fn composer_pick_attachment(&mut self, tx: &mut Tx) {
+        tx.open_files(rune::FileDialogOptions::new(), |s: &mut Host, picked: rune::FileDialogFilesResult, tx: &mut Tx| {
+            match picked {
+                Ok(Some(paths)) => s.attach(&paths),
+                Ok(None) => {}
+                Err(e) => {
+                    s.notes.push(format!("Dosya seçilemedi: {e}"));
+                    s.rebuild();
+                }
+            }
+            tx.instant();
+        });
+    }
+    fn composer_has_extra_payload(&self) -> bool {
+        !self.files.is_empty()
+    }
+    fn composer_placeholder(&self) -> String {
+        if self.edit.is_secure() {
+            "Gizli yanıtı yazın: kaydedilmez, yalnızca bota gider.".into()
+        } else {
+            "Mesaj yazın (⌘K: sohbet bul)".into()
+        }
+    }
+    fn composer_on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        on_key(self, ev, tx)
     }
     fn composer_stop(&mut self, tx: &mut Tx) {
         self.command("stop");
@@ -582,12 +773,181 @@ fn tracing_note(msg: &str) {
     eprintln!("openrustbot-desktop: {msg}");
 }
 
+/// ⌘K opens and closes the chat finder; Escape closes it.
+fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.is_command('k') {
+        s.toggle_finder();
+    } else if s.finder_open && ev.key == Key::Escape {
+        s.finder_open = false;
+    } else {
+        return false;
+    }
+    tx.instant();
+    true
+}
+
+/// The bots by group, each with its chats; a bot's `+` opens a new chat with it.
+fn sidebar(s: &Host, p: &Pal) -> El {
+    let mut list = col().key("sidebar-list").w_full().gap(2.0).padding(8.0);
+    let mut sections: Vec<(Option<&str>, Option<&str>)> = vec![(None, None)];
+    sections.extend(s.store.groups().iter().map(|g| (Some(g.id.as_str()), Some(g.name.as_str()))));
+    // A bot in a group this person does not have (someone else's, shared) is listed with the ungrouped ones.
+    fn group_of<'a>(groups: &[protocol::Group], b: &'a protocol::Bot) -> Option<&'a str> {
+        b.group.as_deref().filter(|g| groups.iter().any(|x| x.id == *g))
+    }
+    for (group, heading) in sections {
+        let bots: Vec<&protocol::Bot> =
+            s.store.bots().iter().filter(|b| group_of(s.store.groups(), b) == group && b.archived != Some(true)).collect();
+        if bots.is_empty() {
+            continue;
+        }
+        if let Some(name) = heading {
+            list = list.child(el().key(format!("group-{}", group.unwrap_or(""))).pt(10.0).px(6.0).child(text(name.to_owned()).font(type_::LABEL).color(p.faint).truncate()));
+        }
+        for bot in bots {
+            let id = bot.id.clone();
+            let avatar = bot.avatar.clone().unwrap_or_else(|| bot.name.chars().next().map(String::from).unwrap_or_default());
+            let new = el()
+                .key(format!("new-{}", bot.id))
+                .px(6.0)
+                .radius(4.0)
+                .child(text("+").color(p.muted))
+                .on_press(move |s: &mut Host| s.open_chat(id.clone()));
+            list = list.child(
+                row()
+                    .key(format!("bot-{}", bot.id))
+                    .h(30.0)
+                    .px(6.0)
+                    .gap(6.0)
+                    .center_y()
+                    .child(text(avatar).color(p.text))
+                    .child(text(bot.name.clone()).color(p.text).truncate().grow(1.0))
+                    .child(spacer())
+                    .child(new),
+            );
+            for chat in s.store.chats().iter().filter(|c| c.bot == bot.id) {
+                let on = s.chat.as_deref() == Some(chat.id.as_str());
+                let mark = if s.store.waiting_card(&chat.id).is_some() {
+                    "? "
+                } else if s.store.live(&chat.id).is_some() || chat.running_turn.is_some() {
+                    "● "
+                } else {
+                    ""
+                };
+                let id = chat.id.clone();
+                list = list.child(
+                    row()
+                        .key(format!("chat-{}", chat.id))
+                        .h(28.0)
+                        .pl(28.0)
+                        .pr(8.0)
+                        .radius(6.0)
+                        .center_y()
+                        .fill(if on { p.row_active } else { Color::TRANSPARENT })
+                        .child(text(format!("{mark}{}", chat.title)).color(if on { p.text } else { p.muted }).truncate().grow(1.0))
+                        .on_press(move |s: &mut Host| s.select(&id)),
+                );
+            }
+        }
+    }
+    let top = row()
+        .key("sidebar-top")
+        .h(40.0)
+        .px(14.0)
+        .center_y()
+        .child(text("Sohbetler").color(p.text))
+        .child(spacer())
+        .child(text("⌘K").font(type_::LABEL).color(p.faint));
+    col()
+        .key("sidebar")
+        .w(250.0)
+        .h_full()
+        .fill(p.layer1)
+        .child(top)
+        .child(el().key("sidebar-scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
+}
+
+/// The ⌘K finder over the window: typing narrows the chats, the arrows move, Return opens.
+fn finder(s: &Host, p: &Pal) -> Option<El> {
+    if !s.finder_open {
+        return None;
+    }
+    let found = s.found();
+    let field = text_input(&s.finder, type_::BODY)
+        .key("finder-query")
+        .label("Sohbet bul")
+        .single_line()
+        .grow(1.0)
+        .autofocus()
+        .color(p.text)
+        .placeholder("Sohbet ya da bot adı", p.faint)
+        .on_edit(|s: &mut Host| &mut s.finder)
+        .on_input_key(|s: &mut Host, ev: &KeyEvent, tx: &mut Tx| {
+            let n = s.found().len();
+            match ev.key {
+                Key::Down if n > 0 => s.picked = (s.picked + 1) % n,
+                Key::Up if n > 0 => s.picked = (s.picked + n - 1) % n,
+                Key::Escape => s.finder_open = false,
+                _ => return false,
+            }
+            tx.instant();
+            true
+        })
+        .on_input_change(|s: &mut Host, _: &mut Tx| s.picked = 0)
+        .on_submit(|s: &mut Host, tx: &mut Tx| {
+            if let Some((id, _)) = s.found().get(s.picked).cloned() {
+                s.finder_open = false;
+                s.select(&id);
+            }
+            tx.instant();
+        });
+    let mut list = col().key("finder-results").w_full().padding(6.0).gap(2.0);
+    for (i, (id, line)) in found.iter().enumerate() {
+        let on = i == s.picked;
+        let id = id.clone();
+        list = list.child(
+            row()
+                .key(format!("found-{id}"))
+                .h(32.0)
+                .px(10.0)
+                .radius(6.0)
+                .center_y()
+                .fill(if on { p.row_active } else { Color::TRANSPARENT })
+                .child(text(line.clone()).color(p.text).truncate())
+                .on_press(move |s: &mut Host| {
+                    s.finder_open = false;
+                    s.select(&id);
+                }),
+        );
+    }
+    if found.is_empty() {
+        list = list.child(el().key("found-none").px(10.0).py(6.0).child(text("Eşleşen sohbet yok.").color(p.faint)));
+    }
+    let panel = col()
+        .key("finder")
+        .w(520.0)
+        .radius(10.0)
+        .fill(p.layer2)
+        .border(1.0, p.border)
+        .child(row().key("finder-field").h(48.0).px(14.0).center_y().child(field))
+        .child(el().key("finder-rule").h(1.0).w_full().fill(p.border_muted))
+        .child(list)
+        // A press on the panel is the panel's, not the scrim's.
+        .on_press(|_: &mut Host| {});
+    let scrim = el().key("finder-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(p.scrim).center();
+    Some(scrim.child(panel).on_press(|s: &mut Host| s.finder_open = false))
+}
+
 fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     s.clock = now;
     s.now_ms = now_ms();
     let changed = s.drain();
     if changed {
         tx.instant();
+    }
+    if s.press_finder && s.me.is_some() {
+        s.press_finder = false;
+        tx.send_key(KeyEvent { key: Key::Command('k'), mods: Mods { cmd: true, ..Mods::default() } });
     }
     changed | session_view::poll(s, now, tx)
 }
@@ -601,7 +961,13 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         .with_transcript(&chat, |t| session_view::timeline_area(s, p, &chat, Some(t), Vec::new(), None))
         .unwrap_or_else(|| session_view::timeline_area(s, p, &chat, None, Vec::new(), None));
     let status = if s.connected { "Bağlı" } else { "Bağlanıyor…" };
-    let header = el().key("status").w_full().padding(8.0).child(text(format!("Claude · {status}")).color(p.faint));
+    let open = s.store.chats().iter().find(|c| c.id == chat);
+    let bot = open.and_then(|c| s.store.bots().iter().find(|b| b.id == c.bot)).map_or("openrustbot", |b| b.name.as_str());
+    let title = match open {
+        Some(c) if c.title != bot => format!("{bot} · {} · {status}", c.title),
+        _ => format!("{bot} · {status}"),
+    };
+    let header = el().key("status").w_full().padding(8.0).child(text(title).color(p.faint).truncate());
     let card = col()
         .key("chat")
         .w_full()
@@ -610,8 +976,14 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         .fill(p.bg_base)
         .child(header)
         .child(body)
-        .child(composer_dock(s, p));
-    el().key("stage").w_full().h_full().fill(p.bg_deep).center().child(card).children(session_view::overlays(s, p, cx))
+        .child(composer_dock(s, p))
+        .on_drop_files(|s: &mut Host, paths: &[PathBuf], tx: &mut Tx| {
+            s.attach(paths);
+            tx.instant();
+        });
+    let stage = el().key("stage").grow(1.0).h_full().fill(p.bg_deep).center().child(card);
+    let window = row().key("window").w_full().h_full().child(sidebar(s, p)).child(stage);
+    el().key("root").w_full().h_full().child(window).children(finder(s, p)).children(session_view::overlays(s, p, cx))
 }
 
 fn arg(flag: &str) -> Option<String> {
@@ -630,6 +1002,7 @@ fn main() {
         families: ("Inter", "OpenMono"),
         setup: Some(setup),
         poll: Some(poll),
+        on_key: Some(on_key),
         ..AppSpec::new("openrustbot", (1000.0, 760.0), Host::from_args, view)
     };
     let mut app = App::new(spec).gpu_backend(rune::GpuBackend::Metal).settle_ready(Duration::from_secs(60), Host::ready);
@@ -643,7 +1016,7 @@ fn main() {
             16,
             (0..16 * 16)
                 .flat_map(|i| {
-                    let (x, y) = ((i % 16) as i32 - 8, (i / 16) as i32 - 8);
+                    let (x, y) = (i % 16 - 8, i / 16 - 8);
                     if x * x + y * y <= 36 { [0, 0, 0, 255] } else { [0, 0, 0, 0] }
                 })
                 .collect(),
