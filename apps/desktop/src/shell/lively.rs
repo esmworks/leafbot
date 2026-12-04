@@ -8,13 +8,17 @@
 //! 2026 Dominik Scholz: see `THIRD_PARTY_NOTICES.md`. Its faces are turned in 3D; these are flat, so a turn shows
 //! as the eyes moving across the face.
 //!
+//! The eyes also turn to the pointer wherever it is in the window, as the person moves it, the way a face in the
+//! room would; the look reaches about three quarters a face's width away and saturates softly further out.
+//!
 //! All of it is Rune loops, which the render thread plays without the app drawing anything again. Each bot gets
 //! its own timings from its id, so a list of bots does not move in step; Reduce Motion holds every loop still on
 //! its first pose, which is the face at rest.
 
 use super::{EYES, bot_color, face_body};
 use protocol::Bot;
-use rune::{Beat, Cycle, Easing, El, LoopSpec, Sequence, el, icon};
+use rune::{Beat, Cycle, Easing, El, Live, LoopSpec, Sequence, Spring, el, icon};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::sync::{Mutex, OnceLock};
@@ -31,13 +35,83 @@ pub enum Doing {
 /// rate down while bots are on the screen.
 const FPS: f32 = 30.0;
 
-/// How far the eyes go from the middle of the face at a full look, in the face's 100 by 100 box.
-const LOOK_X: f32 = 3.2;
-const LOOK_Y: f32 = 2.2;
+/// How far the eyes go from the middle of the face when they look about on their own, in the face's 100 by 100 box.
+const LOOK_X: f32 = 4.0;
+const LOOK_Y: f32 = 3.0;
+
+/// How far the eyes go to follow the pointer at a full look, in the same box: on top of their own looks, and still
+/// inside every face's outline.
+const FOLLOW_X: f32 = 6.0;
+const FOLLOW_Y: f32 = 4.5;
+
+/// The least distance, in points, over which a face's look reaches about three quarters, so a small face in a list
+/// still turns for a pointer right beside it.
+const REACH: f32 = 56.0;
+
+/// A face on the screen that follows the pointer: where it was last drawn, where in it the eyes are (0 to 1), and
+/// where they look now.
+struct Follower {
+    drawn: Live<[f32; 4]>,
+    eyes: (f32, f32),
+    look: Live<[f32; 2]>,
+}
+
+thread_local! {
+    /// The faces drawn so far, by place and bot. One that is no longer on the screen keeps where it was and is aimed
+    /// to no effect; there are only as many as places a bot's face is shown.
+    static FOLLOWERS: RefCell<HashMap<String, Follower>> = RefCell::default();
+}
+
+/// Turns every moving face's eyes to the pointer at `at` (window points), or back to the person for `None` (the
+/// pointer has left the window, or the window is behind another app). Changes no state the view reads, so the
+/// caller can say [`rune::Tx::live_only`].
+pub fn follow_pointer(at: Option<[f32; 2]>) {
+    FOLLOWERS.with(|all| {
+        for f in all.borrow().values() {
+            let [x, y, w, h] = f.drawn.get();
+            f.look.set(match at {
+                Some(at) if w > 0.0 => {
+                    let [lx, ly] = pointer_look(at, [x, y, w, h], f.eyes);
+                    let k = w / 100.0;
+                    [lx * FOLLOW_X * k, ly * FOLLOW_Y * k]
+                }
+                _ => [0.0, 0.0],
+            });
+        }
+    });
+}
+
+/// Where a face at `drawn` with its eyes at `eyes` looks for a pointer at `at`, -1 to 1 each way (right, down).
+fn pointer_look(at: [f32; 2], [x, y, w, h]: [f32; 4], eyes: (f32, f32)) -> [f32; 2] {
+    let reach = w.max(h).max(REACH);
+    let dx = (at[0] - (x + w * eyes.0)) / reach;
+    let dy = (at[1] - (y + h * eyes.1)) / reach;
+    let m = dx.hypot(dy);
+    if !m.is_finite() || m < 1e-6 {
+        return [0.0, 0.0];
+    }
+    let k = m.tanh() / m;
+    [dx * k, dy * k]
+}
+
+/// The follower for the face at `place`, made the first time it is drawn.
+fn follower(place: String, eyes: (f32, f32)) -> (Live<[f32; 4]>, Live<[f32; 2]>) {
+    FOLLOWERS.with(|all| {
+        let mut all = all.borrow_mut();
+        let f = all.entry(place).or_insert_with(|| Follower {
+            drawn: Live::new([0.0; 4]),
+            eyes,
+            look: Live::new([0.0; 2]),
+        });
+        f.eyes = eyes;
+        (f.drawn.clone(), f.look.clone())
+    })
+}
 
 /// A bot's face that moves as `doing` says, or rests in its first pose for `None`, where its loops settle rather
-/// than stop; a face that is an emoji is drawn still.
-pub fn lively(bot: &Bot, size: f32, doing: Option<Doing>) -> El {
+/// than stop; a face that is an emoji is drawn still. `place` names where it is shown (one face of a bot in each),
+/// for its eyes to follow the pointer from there.
+pub fn lively(bot: &Bot, size: f32, doing: Option<Doing>, place: &str) -> El {
     // No face of its own is the circle, which moves as well.
     let id = match bot.avatar.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
         None => "circle",
@@ -47,6 +121,7 @@ pub fn lively(bot: &Bot, size: f32, doing: Option<Doing>) -> El {
         },
     };
     let (body, eyes) = face_body(id);
+    let (drawn, look) = follower(format!("{place}/{}", bot.id), (eyes.x / 100.0, eyes.y / 100.0));
     let seed = seed_of(&bot.id);
     let k = size / 100.0;
     let eye_color = rune::color::hex(EYES).unwrap_or(rune::Color::BLACK);
@@ -82,9 +157,20 @@ pub fn lively(bot: &Bot, size: f32, doing: Option<Doing>) -> El {
         doing.map(|d| LoopSpec::sequence(breath(seed, d, k))),
     )
     .child(icon(body, size).color(bot_color(bot)))
-    .child(looks);
-    moves(el().key("rocks").w(size).h(size).origin(0.5, 0.9), doing.map(|d| LoopSpec::sequence(rock(seed, d))))
-        .child(breathes)
+    // The eyes' own looks ride on where the pointer draws them, which eases there rather than jumping.
+    .child(
+        el().key("follows")
+            .pin(Some(0.0), Some(0.0), None, None)
+            .w(size)
+            .h(size)
+            .live_offset(look.smooth(Spring::new(0.35, 0.0)))
+            .child(looks),
+    );
+    moves(
+        el().key("rocks").w(size).h(size).origin(0.5, 0.9).drawn_rect_into(&drawn),
+        doing.map(|d| LoopSpec::sequence(rock(seed, d))),
+    )
+    .child(breathes)
 }
 
 fn moves(e: El, spec: Option<LoopSpec>) -> El {
@@ -273,6 +359,16 @@ mod tests {
         let periods: std::collections::HashSet<u32> =
             ["a", "b", "c", "d"].iter().map(|id| (blink(seed_of(id), Doing::Idle).period * 1000.0) as u32).collect();
         assert!(periods.len() > 1);
+    }
+
+    #[test]
+    fn the_eyes_turn_toward_the_pointer_and_never_past_a_full_look() {
+        let face = [100.0, 100.0, 40.0, 40.0];
+        let right = pointer_look([300.0, 116.0], face, (0.5, 0.4));
+        assert!(right[0] > 0.9 && right[0] <= 1.0 && right[1].abs() < 0.01);
+        let above_left = pointer_look([80.0, 60.0], face, (0.5, 0.4));
+        assert!(above_left[0] < 0.0 && above_left[1] < 0.0);
+        assert_eq!(pointer_look([120.0, 116.0], face, (0.5, 0.4)), [0.0, 0.0], "a pointer on the eyes is looked at");
     }
 
     #[test]
