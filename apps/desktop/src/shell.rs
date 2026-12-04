@@ -7,7 +7,7 @@
 //! screen. The icons are Lucide's (ISC) and the "chat" face is open-bot-avatar's (MIT): see
 //! `THIRD_PARTY_NOTICES.md`. Faces are drawn flat: an outline in a 100 by 100 box with two pill eyes.
 
-use crate::{Host, panels};
+use crate::{Host, panels, ui};
 use protocol::{Author, Bot, Chat, ChatMessage};
 use rune::tok::type_;
 use rune::{Color, El, Icon, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
@@ -158,6 +158,45 @@ lucide!(
     "lb-archive",
     r#"<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>"#
 );
+lucide!(
+    FOLDER_INPUT,
+    "lb-folder-input",
+    r#"<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/><path d="m9 16 3-3-3-3"/>"#
+);
+lucide!(
+    FOLDER_PLUS,
+    "lb-folder-plus",
+    r#"<path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>"#
+);
+lucide!(
+    MESSAGE_SQUARE_PLUS,
+    "lb-message-square-plus",
+    r#"<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M12 8v6"/><path d="M9 11h6"/>"#
+);
+lucide!(
+    MAIL_OPEN,
+    "lb-mail-open",
+    r#"<path d="M21.2 8.4c.5.38.8.97.8 1.6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 .8-1.6l8-6a2 2 0 0 1 2.4 0l8 6Z"/><path d="m22 10-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10"/>"#
+);
+lucide!(CIRCLE_DOT, "lb-circle-dot", r#"<circle cx="12" cy="12" r="1"/><circle cx="12" cy="12" r="10"/>"#);
+lucide!(
+    SETTINGS_2,
+    "lb-settings-2",
+    r#"<path d="M14 17H5"/><path d="M19 7h-9"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>"#
+);
+lucide!(X, "lb-x", r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#);
+lucide!(
+    TRASH,
+    "lb-trash",
+    r#"<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>"#
+);
+lucide!(ARROW_UP, "lb-arrow-up", r#"<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>"#);
+lucide!(ARROW_DOWN, "lb-arrow-down", r#"<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>"#);
+lucide!(
+    SHIELD_CHECK,
+    "lb-shield-check",
+    r#"<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>"#
+);
 
 /// An object face: its outline in a 0 0 100 100 box, and its eyes' middle, spacing and size.
 struct Face {
@@ -289,9 +328,9 @@ fn icon_button(p: &Pal, key: &str, what: &'static Icon, label: &str, on: bool) -
     el().key(key.to_owned())
         .role("button")
         .label(label.to_owned())
-        .w(36.0)
-        .h(36.0)
-        .radius(18.0)
+        .w(40.0)
+        .h(40.0)
+        .radius(20.0)
         .center()
         .fill(if on { soft(p) } else { Color::TRANSPARENT })
         .hover(soft(p))
@@ -390,8 +429,19 @@ impl Host {
         if self.chat.as_deref() == Some(chat) && self.screen == panels::Screen::Chat {
             return false;
         }
+        if self.marked_unread.contains(chat) {
+            return true;
+        }
         let since = self.seen.get(chat).copied().unwrap_or(self.started_ms).max(self.started_ms);
         self.store.messages(chat).last().is_some_and(|m| matches!(m.author, Author::Bot { .. }) && m.created_at > since)
+    }
+
+    /// A question or form one of the bot's chats waits on.
+    pub(crate) fn waiting(&self, bot: &str) -> Option<&protocol::Card> {
+        self.chats_of(bot)
+            .into_iter()
+            .filter_map(|c| self.store.waiting_card(&c.id))
+            .find(|c| matches!(c.spec, protocol::CardSpec::Question { .. } | protocol::CardSpec::Form { .. }))
     }
 
     /// The bot whose chat is open.
@@ -411,56 +461,52 @@ impl Host {
             None => self.open_chat(bot.to_owned()),
         }
     }
+
+    /// The chat a question waits in, rather than the bot's main chat.
+    pub(crate) fn open_waiting(&mut self, chat: &str) {
+        self.chats_menu = false;
+        self.select(chat);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The left column
 
 pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
-    let top = row()
-        .key("sidebar-top")
-        .h(52.0)
-        .w_full()
-        .pl(leading.max(12.0) + 4.0)
-        .pr(10.0)
-        .gap(2.0)
-        .center_y()
-        .window_drag()
-        .child(spacer())
-        .child(
-            icon_button(p, "find", &SEARCH, "Sohbet bul (⌘K)", s.finder_open)
-                .on_press(|s: &mut Host| s.toggle_finder()),
-        )
-        .child(icon_button(p, "new-bot", &PLUS, "Yeni bot", s.screen == panels::Screen::NewBot).on_press_tx(
-            |s: &mut Host, tx: &mut Tx| {
-                s.open_new_bot();
-                tx.focus("bot-name-input", false);
-            },
-        ))
-        .child(
-            icon_button(p, "settings", &SETTINGS, "Ayarlar", s.screen == panels::Screen::Settings)
-                .on_press(|s: &mut Host| s.open_settings()),
-        );
+    let top = strip(s, p, leading);
     let me = s.me.as_ref().map(|m| m.id.as_str());
     let mine = |b: &&Bot| b.owner.as_deref().is_none_or(|o| Some(o) == me);
-    let live = |b: &&Bot| b.archived != Some(true);
+    let wanted = s.bot_search.as_ref().map(|e| e.text.trim().to_lowercase()).filter(|q| !q.is_empty());
+    let live = |b: &&Bot| {
+        b.archived != Some(true)
+            && wanted.as_ref().is_none_or(|q| b.name.to_lowercase().contains(q.as_str()))
+            && (!s.only_unread || s.chats_of(&b.id).iter().any(|c| s.unread(&c.id)))
+    };
     let groups = s.store.groups();
     let grouped = |b: &Bot| b.group.clone().filter(|g| groups.iter().any(|x| x.id == *g));
     let mut list = col().key("sidebar-list").w_full().px(8.0).pb(12.0);
     let mut sections: Vec<(String, String, Vec<&Bot>)> = Vec::new();
+    // A bot that waits for an answer leaves its place for the top of the list.
+    let waits = |b: &Bot| s.waiting(&b.id).is_some();
+    let placed = |b: &&Bot| live(b) && !waits(b);
+    sections.push((
+        "waiting".into(),
+        "Seni bekleyenler".into(),
+        s.store.bots().iter().filter(live).filter(|b| waits(b)).collect(),
+    ));
     for g in groups {
         let bots: Vec<&Bot> = s
             .store
             .bots()
             .iter()
-            .filter(live)
+            .filter(placed)
             .filter(mine)
             .filter(|b| grouped(b).as_deref() == Some(g.id.as_str()))
             .collect();
         sections.push((g.id.clone(), g.name.clone(), bots));
     }
-    let loose: Vec<&Bot> = s.store.bots().iter().filter(live).filter(mine).filter(|b| grouped(b).is_none()).collect();
-    let shared: Vec<&Bot> = s.store.bots().iter().filter(live).filter(|b| !mine(b)).collect();
+    let loose: Vec<&Bot> = s.store.bots().iter().filter(placed).filter(mine).filter(|b| grouped(b).is_none()).collect();
+    let shared: Vec<&Bot> = s.store.bots().iter().filter(placed).filter(|b| !mine(b)).collect();
     let alone = sections.iter().all(|(_, _, b)| b.is_empty()) && shared.is_empty();
     sections.push(("private".into(), if alone { String::new() } else { "Özel".into() }, loose));
     sections.push(("shared".into(), "Benimle paylaşılanlar".into(), shared));
@@ -469,29 +515,59 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
             continue;
         }
         if !name.is_empty() {
-            list = list.child(
-                el().key(format!("section-{key}"))
-                    .px(12.0)
-                    .pt(14.0)
-                    .pb(4.0)
-                    .child(text(name).font(style(13.0, 600.0)).color(p.muted).truncate()),
-            );
+            let mut heading = row()
+                .key(format!("section-{key}"))
+                .px(16.0)
+                .pt(12.0)
+                .pb(4.0)
+                .gap(6.0)
+                .center_y()
+                .children(groups.iter().any(|g| g.id == key).then(|| icon(&FOLDER, 14.0).color(p.muted)))
+                .child(text(name).font(style(13.0, 600.0)).color(p.muted).truncate())
+                .children((key == "waiting").then(|| {
+                    el().key("waiting-count")
+                        .px(6.0)
+                        .h(16.0)
+                        .radius(8.0)
+                        .fill(hex("#f59e0b"))
+                        .center()
+                        .child(text(bots.len().to_string()).font(style(10.0, 700.0)).color(hex("#000000")))
+                }));
+            if groups.iter().any(|g| g.id == key) {
+                heading = heading.on_secondary_press(move |s: &mut Host, at: rune::PointerPress, _: &mut Tx| {
+                    s.menu = Some(ui::OpenMenu::at(ui::MenuFor::Group(key.clone()), at));
+                });
+            }
+            list = list.child(heading);
         }
         for bot in bots {
             list = list.child(bot_row(s, p, bot));
         }
     }
-    if s.store.bots().is_empty() {
+    let any = s.store.bots().iter().any(|b| b.archived != Some(true));
+    if !any {
         list = list.child(
-            el().key("no-bots")
+            col()
+                .key("no-bots")
                 .mx(4.0)
                 .mt(24.0)
                 .padding(24.0)
+                .gap(12.0)
                 .radius(16.0)
                 .border(1.0, p.border)
                 .center()
-                .child(text("Henüz bot yok.").color(p.muted)),
+                .child(text("Henüz bot yok.").color(p.muted))
+                .child(button(p, "first-bot", "İlk botu oluştur", Variant::Neutral, None, true).on_press_tx(
+                    |s: &mut Host, tx: &mut Tx| {
+                        s.open_new_bot();
+                        tx.focus("bot-name-input", false);
+                    },
+                )),
         );
+    } else if s.only_unread && !s.store.bots().iter().filter(live).any(|_| true) {
+        list = list.child(empty_line(p, "Okunmamış bir şey yok."));
+    } else if wanted.is_some() && !s.store.bots().iter().filter(live).any(|_| true) {
+        list = list.child(empty_line(p, "Bu adla bir bot yok."));
     }
     col()
         .key("sidebar")
@@ -500,8 +576,82 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
         .fill(p.bg_deep)
         .border_sides([0.0, 1.0, 0.0, 0.0], p.border_muted)
         .child(top)
-        .child(el().key("sidebar-scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
+        .child(
+            el().key("sidebar-scroll")
+                .w_full()
+                .grow(1.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(list)
+                .on_secondary_press(|s: &mut Host, at: rune::PointerPress, _: &mut Tx| {
+                    s.menu = Some(ui::OpenMenu::at(ui::MenuFor::List, at));
+                }),
+        )
         .child(person(s, p))
+}
+
+fn empty_line(p: &Pal, words: &str) -> El {
+    el().key("list-empty").px(16.0).pt(16.0).child(text(words.to_owned()).font(style(14.0, 400.0)).color(p.muted))
+}
+
+/// The list's top: the app's name, a field that narrows the list to names, the switch to only unread bots, and a
+/// new bot. Settings are in the person's menu and on ⌘,.
+fn strip(s: &Host, p: &Pal, leading: f32) -> El {
+    let mut top = row().key("sidebar-top").h(52.0).w_full().pl(leading.max(12.0) + 4.0).pr(10.0).gap(2.0).center_y();
+    if let Some(edit) = &s.bot_search {
+        let field = text_input(edit, type_::BODY)
+            .key("bot-search-input")
+            .label("Bot ara")
+            .single_line()
+            .grow(1.0)
+            .min_w(0.0)
+            .color(p.text)
+            .placeholder("Bot ara", p.faint)
+            .on_edit(|s: &mut Host| s.bot_search.as_mut().expect("the search field is open while it is edited"))
+            .on_input_key(|s: &mut Host, ev: &rune::KeyEvent, _: &mut Tx| {
+                if ev.key != rune::Key::Escape {
+                    return false;
+                }
+                s.bot_search = None;
+                true
+            });
+        let pill = row()
+            .key("bot-search")
+            .h(40.0)
+            .grow(1.0)
+            .min_w(0.0)
+            .pl(14.0)
+            .pr(4.0)
+            .gap(4.0)
+            .radius(20.0)
+            .fill(soft(p))
+            .center_y()
+            .child(field)
+            .child(
+                icon_button(p, "bot-search-close", &X, "Aramayı kapat", false)
+                    .on_press(|s: &mut Host| s.bot_search = None),
+            );
+        return top.child(pill);
+    }
+    top = top
+        .window_drag()
+        .child(text("openrustbot").font(style(15.0, 600.0)).color(p.text).truncate().min_w(0.0))
+        .child(spacer());
+    let (unread_on, unread_label) =
+        if s.only_unread { (true, "Bütün botları göster") } else { (false, "Yalnızca okunmamışları göster") };
+    top.child(icon_button(p, "bot-search-open", &SEARCH, "Ara", false).on_press_tx(|s: &mut Host, tx: &mut Tx| {
+        s.bot_search = Some(TextEdit::new(""));
+        tx.focus("bot-search-input", false);
+    }))
+    .child(
+        icon_button(p, "only-unread", &CIRCLE_DOT, unread_label, unread_on)
+            .on_press(|s: &mut Host| s.only_unread = !s.only_unread),
+    )
+    .child(icon_button(p, "new-bot", &PLUS, "Yeni bot", s.screen == panels::Screen::NewBot).on_press_tx(
+        |s: &mut Host, tx: &mut Tx| {
+            s.open_new_bot();
+            tx.focus("bot-name-input", false);
+        },
+    ))
 }
 
 /// The name of a bot about to be made, over the list; the bot is made only once it has one.
@@ -514,9 +664,22 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
     let chats = s.chats_of(&bot.id);
     let unread = chats.iter().any(|c| s.unread(&c.id));
     let working = chats.iter().any(|c| s.store.live(&c.id).is_some() || c.running_turn.is_some());
-    let waiting = chats.iter().find_map(|c| s.store.waiting_card(&c.id));
+    let waiting = s.waiting(&bot.id);
     let last = s.bot_last(&bot.id);
     let mut face = el().key("face").w(38.0).h(38.0).child(avatar(bot, 38.0));
+    if bot.manager == Some(true) {
+        face = face.child(
+            el().key("manager")
+                .label("Yönetici")
+                .pin(None, Some(-3.0), Some(-3.0), None)
+                .w(16.0)
+                .h(16.0)
+                .radius(8.0)
+                .fill(p.bg_deep)
+                .center()
+                .child(icon(&SHIELD_CHECK, 12.0).color(hex("#0ea5e9"))),
+        );
+    }
     if working {
         face = face.child(
             el().key("working")
@@ -546,11 +709,14 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
             .key("preview")
             .w_full()
             .gap(4.0)
-            .child(text("Yanıt bekliyor").font(style(14.0, 500.0)).color(hex("#fbbf24")))
+            .child(text("Cevapla:").font(style(14.0, 600.0)).color(hex("#f59e0b")))
             .child(text(card_line(card)).font(style(14.0, 400.0)).color(p.muted).truncate().shrink().min_w(0.0)),
         None => {
             let words = preview(chats.iter().flat_map(|c| s.store.messages(&c.id)))
-                .or_else(|| bot.instructions.clone().map(|i| i.split_whitespace().collect::<Vec<_>>().join(" ")))
+                .or_else(|| {
+                    let about = bot.description.clone().filter(|d| !d.trim().is_empty()).or(bot.instructions.clone());
+                    about.map(|i| i.split_whitespace().collect::<Vec<_>>().join(" "))
+                })
                 .unwrap_or_else(|| "Henüz mesaj yok".into());
             let mut line = row().key("preview").w_full().gap(8.0).center_y().child(
                 text(words)
@@ -567,7 +733,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
             line
         }
     };
-    let id = bot.id.clone();
+    let (id, menu_id) = (bot.id.clone(), bot.id.clone());
     row()
         .key(format!("bot-{}", bot.id))
         .role("button")
@@ -582,7 +748,13 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
         .hover(if selected { p.layer3 } else { p.layer2 })
         .child(face)
         .child(col().key("words").grow(1.0).min_w(0.0).gap(1.0).child(name).child(second))
-        .on_press(move |s: &mut Host| s.open_bot_chat(&id))
+        .on_press(move |s: &mut Host| match s.waiting(&id).map(|c| c.chat.clone()) {
+            Some(chat) => s.open_waiting(&chat),
+            None => s.open_bot_chat(&id),
+        })
+        .on_secondary_press(move |s: &mut Host, at: rune::PointerPress, _: &mut Tx| {
+            s.menu = Some(ui::OpenMenu::at(ui::MenuFor::Bot(menu_id.clone()), at));
+        })
 }
 
 fn card_line(card: &protocol::Card) -> String {

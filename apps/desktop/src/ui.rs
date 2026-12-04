@@ -1,0 +1,551 @@
+//! What the screens draw alike, built once: the menus a right press opens, the boxes that ask for a name or a
+//! yes, and the short note with an undo at the bottom of the window. They come from rune-kit in the app's own
+//! colours and are laid on one top layer the window draws last, so every surface opens them the same way.
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+
+use protocol::Bot;
+use rune::tok::type_;
+use rune::{El, PointerPress, TextEdit, Tx, col, el, row, spacer, text_input};
+use rune_kit::{Dialog, Kit, Menu, MenuEntry, MenuItem, Toast, ToastRegion};
+use session_view::dock::{Variant, button};
+use session_view::palette::Pal;
+
+use crate::panels::{Loaded, Screen};
+use crate::{Host, shell};
+
+thread_local! {
+    static LAYER: RefCell<Vec<El>> = const { RefCell::new(Vec::new()) };
+}
+
+/// How long a note with an undo stays.
+const TOAST_MS: i64 = 10_000;
+
+pub(crate) fn kit(p: &Pal) -> &'static Kit {
+    session_view::palette::kit(p)
+}
+
+/// Builds onto the window's top layer.
+fn mount(p: &Pal, f: impl FnOnce(&Kit, &mut Vec<El>)) {
+    LAYER.with(|l| f(kit(p), &mut l.borrow_mut()));
+}
+
+/// The open menu, box and note, after whatever the screens put on the top layer: the window's last children.
+pub(crate) fn top(s: &Host, p: &Pal) -> Vec<El> {
+    menu(s, p);
+    asking(s, p);
+    let mut out = LAYER.with(|l| std::mem::take(&mut *l.borrow_mut()));
+    out.extend(toast(s, p));
+    out
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// State
+
+/// What a right press opened a menu on.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum MenuFor {
+    Bot(String),
+    Group(String),
+    /// The bot list's empty room.
+    List,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct OpenMenu {
+    pub(crate) on: MenuFor,
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    /// Whether its "Şuraya taşı" list is open.
+    pub(crate) sub: bool,
+}
+
+impl OpenMenu {
+    pub(crate) fn at(on: MenuFor, at: PointerPress) -> OpenMenu {
+        OpenMenu { on, x: at.x, y: at.y, sub: false }
+    }
+}
+
+/// What a name written in the box is for.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum NameFor {
+    RenameBot(String),
+    RenameGroup(String),
+    /// A new folder, and the bot to move into it once it is made.
+    NewFolder(Option<String>),
+}
+
+/// What a yes in the box does.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum YesFor {
+    DeleteGroup(String),
+}
+
+pub(crate) enum Ask {
+    Name { title: &'static str, edit: TextEdit, then: NameFor },
+    Yes { title: String, words: String, yes: &'static str, then: YesFor },
+}
+
+/// What the note's "Geri al" puts back.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Undo {
+    Unarchive(String),
+}
+
+pub(crate) struct Note {
+    pub(crate) words: String,
+    pub(crate) undo: Option<Undo>,
+    pub(crate) until: i64,
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// What the menus do
+
+impl Host {
+    fn can_change(&self, bot: &Bot) -> bool {
+        let me = self.me.as_ref().map(|m| m.id.as_str());
+        bot.owner.as_deref().is_none_or(|o| Some(o) == me)
+    }
+
+    pub(crate) fn say(&mut self, words: impl Into<String>, undo: Option<Undo>) {
+        self.toast = Some(Note { words: words.into(), undo, until: self.now_ms + TOAST_MS });
+    }
+
+    fn ask_name(&mut self, title: &'static str, now: &str, then: NameFor, tx: &mut Tx) {
+        self.menu = None;
+        self.asking = Some(Ask::Name { title, edit: TextEdit::new(now), then });
+        tx.focus("name-dialog-input", false);
+    }
+
+    /// Writes a bot's change and takes the server's answer into the list.
+    fn change_bot(&self, id: String, change: protocol::UpdateBot) {
+        let api = self.api.clone();
+        self.job(async move { Ok(Loaded::Bot(api.update_bot(&id, &change).await?)) });
+    }
+
+    fn move_to(&mut self, id: String, group: Option<String>) {
+        self.menu = None;
+        // An empty id takes the bot out of its folder.
+        let change = protocol::UpdateBot { group: Some(group.unwrap_or_default()), ..Default::default() };
+        self.change_bot(id, change);
+    }
+
+    fn archive_from_list(&mut self, id: String) {
+        self.menu = None;
+        let api = self.api.clone();
+        let change = protocol::UpdateBot { archived: Some(true), ..Default::default() };
+        self.job(async move { Ok(Loaded::ArchivedFromList(api.update_bot(&id, &change).await?)) });
+    }
+
+    /// An archived bot leaves the list with a note that brings it back.
+    pub(crate) fn archived_from_list(&mut self, bot: Bot) {
+        let (id, name) = (bot.id.clone(), bot.name.clone());
+        let open = self.open_bot_id() == Some(id.as_str());
+        self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
+        if open || self.screen == Screen::Bot(id.clone()) {
+            if let Some(next) = self.store.bots().iter().find(|b| b.archived != Some(true)).map(|b| b.id.clone()) {
+                self.open_bot_chat(&next);
+            } else {
+                self.chat = None;
+                self.screen = Screen::Chat;
+            }
+        }
+        self.say(format!("{name} arşivlendi"), Some(Undo::Unarchive(id)));
+    }
+
+    fn undo(&mut self, undo: Undo) {
+        self.toast = None;
+        match undo {
+            Undo::Unarchive(id) => {
+                let change = protocol::UpdateBot { archived: Some(false), ..Default::default() };
+                self.change_bot(id, change);
+            }
+        }
+    }
+
+    /// The chats a bot wrote in since they were looked at, or that were marked so.
+    fn unread_chats(&self, bot: &str) -> Vec<String> {
+        self.chats_of(bot).into_iter().filter(|c| self.unread(&c.id)).map(|c| c.id.clone()).collect()
+    }
+
+    fn mark_read(&mut self, bots: &[String]) {
+        self.menu = None;
+        for bot in bots {
+            for chat in self.chats_of(bot).into_iter().map(|c| c.id.clone()).collect::<Vec<_>>() {
+                self.marked_unread.remove(&chat);
+                let last = self.store.messages(&chat).last().map_or(0, |m| m.created_at);
+                let seen = self.seen.entry(chat).or_insert(0);
+                *seen = (*seen).max(last.max(self.now_ms));
+            }
+        }
+    }
+
+    /// The bot's main chat shows as unread until it is opened again.
+    fn mark_unread(&mut self, bot: &str) {
+        self.menu = None;
+        let chats = self.chats_of(bot);
+        let main = chats.iter().find(|c| c.routine.is_none() && c.from_bot.is_none()).or(chats.first());
+        if let Some(chat) = main.map(|c| c.id.clone()) {
+            self.marked_unread.insert(chat);
+        }
+    }
+
+    fn bots_in(&self, group: Option<&str>) -> Vec<String> {
+        self.store
+            .bots()
+            .iter()
+            .filter(|b| b.archived != Some(true) && b.group.as_deref() == group)
+            .map(|b| b.id.clone())
+            .collect()
+    }
+
+    /// Swaps a folder with the one beside it in the list.
+    fn move_group(&mut self, id: String, by: isize) {
+        self.menu = None;
+        let groups = self.store.groups();
+        let Some(at) = groups.iter().position(|g| g.id == id) else { return };
+        let Some(other) = at.checked_add_signed(by).and_then(|i| groups.get(i)) else { return };
+        let (a, b) = (groups[at].clone(), other.clone());
+        let api = self.api.clone();
+        // Equal positions would keep their order; the moved one takes the other's place and gives its own.
+        let (pa, pb) =
+            if a.position == b.position { (b.position + by as i64, a.position) } else { (b.position, a.position) };
+        self.job(async move {
+            let one = protocol::EditGroup { name: None, position: Some(pa) };
+            let two = protocol::EditGroup { name: None, position: Some(pb) };
+            Ok(Loaded::Groups(vec![api.edit_group(&a.id, &one).await?, api.edit_group(&b.id, &two).await?]))
+        });
+    }
+
+    /// The name box's answer.
+    fn name_given(&mut self) {
+        let Some(Ask::Name { edit, then, .. }) = self.asking.take() else { return };
+        let name = edit.text.trim().to_owned();
+        if name.is_empty() {
+            return;
+        }
+        let api = self.api.clone();
+        match then {
+            NameFor::RenameBot(id) => {
+                self.change_bot(id, protocol::UpdateBot { name: Some(name), ..Default::default() });
+            }
+            NameFor::RenameGroup(id) => self.job(async move {
+                let group = api.edit_group(&id, &protocol::EditGroup { name: Some(name), position: None }).await?;
+                Ok(Loaded::Groups(vec![group]))
+            }),
+            NameFor::NewFolder(bot) => self.job(async move {
+                let group = api.new_group(&name).await?;
+                let moved = match bot {
+                    Some(bot) => {
+                        let change = protocol::UpdateBot { group: Some(group.id.clone()), ..Default::default() };
+                        Some(api.update_bot(&bot, &change).await?)
+                    }
+                    None => None,
+                };
+                Ok(Loaded::Folder(group, moved))
+            }),
+        }
+    }
+
+    fn yes_given(&mut self) {
+        let Some(Ask::Yes { then, .. }) = self.asking.take() else { return };
+        let api = self.api.clone();
+        match then {
+            YesFor::DeleteGroup(id) => self.job(async move {
+                api.delete_group(&id).await?;
+                Ok(Loaded::GroupGone(id))
+            }),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Menus
+
+fn item(label: &str, what: &'static rune::Icon) -> MenuItem {
+    MenuItem::new(label.to_owned()).icon(what)
+}
+
+fn menu(s: &Host, p: &Pal) {
+    let Some(open) = &s.menu else { return };
+    let base =
+        Menu::new("list-menu").at(open.x, open.y).open(true).min_width(220.0).on_close(|s: &mut Host| s.menu = None);
+    let built = match &open.on {
+        MenuFor::Bot(id) => s.store.bots().iter().find(|b| &b.id == id).map(|b| bot_menu(s, base, b, open.sub)),
+        MenuFor::Group(id) => s.store.groups().iter().position(|g| &g.id == id).map(|at| group_menu(s, base, at)),
+        MenuFor::List => Some(list_menu(s, base)),
+    };
+    if let Some(m) = built {
+        mount(p, |k, layer| {
+            let _ = m.build(k, layer);
+        });
+    }
+}
+
+fn bot_menu(s: &Host, m: Menu, bot: &Bot, sub: bool) -> Menu {
+    let id = bot.id.clone();
+    let mine = s.can_change(bot);
+    let mut m = m.label(bot.name.clone());
+    if mine {
+        let here = bot.group.clone().filter(|g| s.store.groups().iter().any(|x| &x.id == g));
+        let mut places = Vec::new();
+        let i = id.clone();
+        places.push(MenuEntry::item(
+            MenuItem::new("Özel")
+                .checked(here.is_none())
+                .disabled(here.is_none())
+                .on_select(move |s: &mut Host| s.move_to(i.clone(), None)),
+        ));
+        for g in s.store.groups() {
+            let (i, to) = (id.clone(), g.id.clone());
+            let on = here.as_deref() == Some(g.id.as_str());
+            places.push(MenuEntry::item(
+                MenuItem::new(g.name.clone())
+                    .icon(&shell::FOLDER)
+                    .checked(on)
+                    .disabled(on)
+                    .on_select(move |s: &mut Host| s.move_to(i.clone(), Some(to.clone()))),
+            ));
+        }
+        places.push(MenuEntry::Separator);
+        let i = id.clone();
+        places.push(MenuEntry::item(item("Yeni klasör…", &shell::FOLDER_PLUS).on_select_tx(
+            move |s: &mut Host, tx: &mut Tx| s.ask_name("Yeni klasör", "", NameFor::NewFolder(Some(i.clone())), tx),
+        )));
+        m = m
+            .item(item("Şuraya taşı", &shell::FOLDER_INPUT).submenu(places, sub).on_submenu(
+                |s: &mut Host, open: bool| {
+                    if let Some(m) = &mut s.menu {
+                        m.sub = open;
+                    }
+                },
+            ))
+            .separator();
+    }
+    let i = id.clone();
+    m = m.item(item("Yeni sohbet", &shell::MESSAGE_SQUARE_PLUS).on_select(move |s: &mut Host| {
+        s.menu = None;
+        s.open_chat(i.clone());
+    }));
+    if mine {
+        let (i, name) = (id.clone(), bot.name.clone());
+        m = m.item(item("Botu yeniden adlandır", &shell::PENCIL).on_select_tx(move |s: &mut Host, tx: &mut Tx| {
+            s.ask_name("Botu yeniden adlandır", &name, NameFor::RenameBot(i.clone()), tx)
+        }));
+    }
+    let i = id.clone();
+    m = if s.unread_chats(&id).is_empty() {
+        m.item(item("Okunmadı olarak işaretle", &shell::CIRCLE_DOT).on_select(move |s: &mut Host| s.mark_unread(&i)))
+    } else {
+        m.item(
+            item("Okundu olarak işaretle", &shell::MAIL_OPEN).on_select(move |s: &mut Host| s.mark_read(&[i.clone()])),
+        )
+    };
+    let i = id.clone();
+    m = m.item(item("Bot ayarları", &shell::SETTINGS_2).on_select(move |s: &mut Host| {
+        s.menu = None;
+        s.open_bot(&i);
+    }));
+    if mine {
+        let i = id.clone();
+        m = m.separator().item(
+            item("Arşivle", &shell::ARCHIVE).danger(true).on_select(move |s: &mut Host| s.archive_from_list(i.clone())),
+        );
+    }
+    m
+}
+
+fn group_menu(s: &Host, m: Menu, at: usize) -> Menu {
+    let groups = s.store.groups();
+    let g = &groups[at];
+    let (id, name) = (g.id.clone(), g.name.clone());
+    let bots = s.bots_in(Some(&id));
+    let unread = bots.iter().any(|b| !s.unread_chats(b).is_empty());
+    let (i, n) = (id.clone(), name.clone());
+    let mut m = m.label(name.clone()).item(item("Yeniden adlandır", &shell::PENCIL).on_select_tx(
+        move |s: &mut Host, tx: &mut Tx| s.ask_name("Grubu yeniden adlandır", &n, NameFor::RenameGroup(i.clone()), tx),
+    ));
+    m = m.item(
+        item("Gruptakileri okundu işaretle", &shell::MAIL_OPEN)
+            .disabled(!unread)
+            .on_select(move |s: &mut Host| s.mark_read(&bots)),
+    );
+    let (up, down) = (id.clone(), id.clone());
+    m = m
+        .item(
+            item("Yukarı taşı", &shell::ARROW_UP)
+                .disabled(at == 0)
+                .on_select(move |s: &mut Host| s.move_group(up.clone(), -1)),
+        )
+        .item(
+            item("Aşağı taşı", &shell::ARROW_DOWN)
+                .disabled(at + 1 >= groups.len())
+                .on_select(move |s: &mut Host| s.move_group(down.clone(), 1)),
+        );
+    m.separator().item(item("Sil", &shell::TRASH).danger(true).on_select(move |s: &mut Host| {
+        s.menu = None;
+        s.asking = Some(Ask::Yes {
+            title: "Klasörü sil".into(),
+            words: format!("\"{name}\" klasörü silinsin mi? İçindeki botlar Özel’e döner."),
+            yes: "Sil",
+            then: YesFor::DeleteGroup(id.clone()),
+        });
+    }))
+}
+
+fn list_menu(s: &Host, m: Menu) -> Menu {
+    let bots: Vec<String> = s.store.bots().iter().filter(|b| b.archived != Some(true)).map(|b| b.id.clone()).collect();
+    let unread = bots.iter().any(|b| !s.unread_chats(b).is_empty());
+    m.item(item("Yeni bot", &shell::PLUS).on_select_tx(|s: &mut Host, tx: &mut Tx| {
+        s.menu = None;
+        s.open_new_bot();
+        tx.focus("bot-name-input", false);
+    }))
+    .item(
+        item("Yeni klasör", &shell::FOLDER_PLUS)
+            .on_select_tx(|s: &mut Host, tx: &mut Tx| s.ask_name("Yeni klasör", "", NameFor::NewFolder(None), tx)),
+    )
+    .separator()
+    .item(
+        item("Tümünü okundu işaretle", &shell::MAIL_OPEN)
+            .disabled(!unread)
+            .on_select(move |s: &mut Host| s.mark_read(&bots)),
+    )
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Boxes
+
+fn asking(s: &Host, p: &Pal) {
+    let Some(ask) = &s.asking else { return };
+    let close = |s: &mut Host| s.asking = None;
+    let dialog = match ask {
+        Ask::Name { title, edit, .. } => {
+            let ready = !edit.text.trim().is_empty();
+            let input = text_input(edit, type_::BODY)
+                .key("name-dialog-input")
+                .label((*title).to_owned())
+                .single_line()
+                .color(p.text)
+                .placeholder("Ad", p.faint)
+                .max_len(60)
+                .on_edit(|s: &mut Host| match &mut s.asking {
+                    Some(Ask::Name { edit, .. }) => edit,
+                    _ => unreachable!("the name box is open while its field is edited"),
+                })
+                .on_submit(|s: &mut Host, _| s.name_given())
+                .grow(1.0);
+            let field = el()
+                .key("name-dialog-box")
+                .w_full()
+                .px(12.0)
+                .py(9.0)
+                .radius(12.0)
+                .fill(p.layer1)
+                .border(1.0, p.border)
+                .child(input);
+            let footer = row()
+                .key("name-dialog-actions")
+                .w_full()
+                .gap(8.0)
+                .child(spacer())
+                .child(button(p, "name-dialog-cancel", "Vazgeç", Variant::Ghost, None, true).on_press(close))
+                .child(
+                    button(p, "name-dialog-save", "Kaydet", Variant::Submit, None, ready)
+                        .on_press(|s: &mut Host| s.name_given()),
+                );
+            Dialog::new("name-dialog", *title)
+                .open(true)
+                .fit()
+                .width(384.0)
+                .close_button(false)
+                .on_close(close)
+                .child(col().key("name-dialog-body").w_full().px(20.0).pb(20.0).gap(16.0).child(field).child(footer))
+        }
+        Ask::Yes { title, words, yes, .. } => {
+            let footer = row()
+                .key("yes-dialog-actions")
+                .w_full()
+                .gap(8.0)
+                .child(spacer())
+                .child(button(p, "yes-dialog-cancel", "Vazgeç", Variant::Ghost, None, true).on_press(close))
+                .child(
+                    button(p, "yes-dialog-yes", yes, Variant::Submit, None, true)
+                        .on_press(|s: &mut Host| s.yes_given()),
+                );
+            Dialog::new("yes-dialog", title.clone())
+                .open(true)
+                .fit()
+                .width(420.0)
+                .close_button(false)
+                .description(words.clone())
+                .on_close(close)
+                .child(col().key("yes-dialog-body").w_full().px(20.0).pb(20.0).child(footer))
+        }
+    };
+    mount(p, |k, layer| dialog.build(k, layer));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The note
+
+fn toast(s: &Host, p: &Pal) -> Option<El> {
+    let note = s.toast.as_ref().filter(|n| n.until > s.now_ms)?;
+    let k = kit(p);
+    let mut t = Toast::new("toast", note.words.clone()).on_close(|s: &mut Host| s.toast = None);
+    if let Some(undo) = note.undo.clone() {
+        t = t.action(k, "Geri al", true, move |s: &mut Host, _: &mut Tx| s.undo(undo.clone()));
+    }
+    Some(ToastRegion::new().toast(t.build(k)).build(k))
+}
+
+/// `--open menu:bot:<name>`, `menu:bot-move:<name>`, `menu:group:<name>`, `menu:list`, `search:<words>`,
+/// `unread`, `name:<bot>`, `delete:<folder>` and `toast:<bot>`: a surface opened at start, for headless checks.
+pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
+    let bot = |s: &Host, name: &str| s.store.bots().iter().find(|b| b.name == name).map(|b| b.id.clone());
+    let group = |s: &Host, name: &str| s.store.groups().iter().find(|g| g.name == name).map(|g| g.id.clone());
+    let at = PointerPress { x: 120.0, y: 160.0 };
+    let (kind, arg) = what.split_once(':').unwrap_or((what, ""));
+    match kind {
+        "menu" => {
+            let (on, name) = arg.split_once(':').unwrap_or((arg, ""));
+            let target = match on {
+                "bot" | "bot-move" => bot(s, name).map(MenuFor::Bot),
+                "group" => group(s, name).map(MenuFor::Group),
+                _ => Some(MenuFor::List),
+            };
+            s.menu = target.map(|t| OpenMenu { sub: on == "bot-move", ..OpenMenu::at(t, at) });
+        }
+        "search" => s.bot_search = Some(TextEdit::new(arg)),
+        "unread" => s.only_unread = true,
+        "name" => {
+            if let Some(id) = bot(s, arg) {
+                s.asking = Some(Ask::Name {
+                    title: "Botu yeniden adlandır",
+                    edit: TextEdit::new(arg),
+                    then: NameFor::RenameBot(id),
+                });
+            }
+        }
+        "delete" => {
+            if let Some(id) = group(s, arg) {
+                s.asking = Some(Ask::Yes {
+                    title: "Klasörü sil".into(),
+                    words: format!("\"{arg}\" klasörü silinsin mi? İçindeki botlar Özel’e döner."),
+                    yes: "Sil",
+                    then: YesFor::DeleteGroup(id),
+                });
+            }
+        }
+        "toast" => {
+            if let Some(id) = bot(s, arg) {
+                s.say(format!("{arg} arşivlendi"), Some(Undo::Unarchive(id)));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The ids of chats a person marked unread, kept until they are opened.
+pub(crate) type Marked = HashSet<String>;

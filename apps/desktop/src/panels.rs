@@ -104,6 +104,15 @@ pub enum Loaded {
     Refused(String, Option<String>),
     /// A bot as it was archived.
     Archived(protocol::Bot),
+    /// A bot as a menu of the list changed it.
+    Bot(protocol::Bot),
+    /// A bot archived from the list's menu, which a note can bring back.
+    ArchivedFromList(protocol::Bot),
+    /// Folders as they were renamed or moved.
+    Groups(Vec<protocol::Group>),
+    /// A new folder, and the bot moved into it.
+    Folder(protocol::Group, Option<protocol::Bot>),
+    GroupGone(String),
 }
 
 fn edit(text: &str) -> TextEdit {
@@ -161,6 +170,20 @@ impl Host {
             Loaded::Refused(why, folder) => self.refused(why, folder),
             Loaded::Saved(bot) => self.saved(bot),
             Loaded::Archived(bot) => self.archived(bot),
+            Loaded::Bot(bot) => self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot }),
+            Loaded::ArchivedFromList(bot) => self.archived_from_list(bot),
+            Loaded::Groups(groups) => {
+                for group in groups {
+                    self.store.apply(protocol::ServerMsg::Group { rev: 0, group });
+                }
+            }
+            Loaded::Folder(group, bot) => {
+                self.store.apply(protocol::ServerMsg::Group { rev: 0, group });
+                if let Some(bot) = bot {
+                    self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
+                }
+            }
+            Loaded::GroupGone(id) => self.store.apply(protocol::ServerMsg::GroupDeleted { rev: 0, id }),
         }
     }
 
