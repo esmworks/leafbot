@@ -824,6 +824,42 @@ public struct FileInfo: Codable, Sendable, Equatable {
     }
 }
 
+/// A skill of a bot (`GET /api/bots/{bot}/skills`). `name` is also its folder.
+public struct Skill: Codable, Sendable, Equatable {
+    public var name: String
+    public var description: String
+
+    public init(name: String, description: String) {
+        self.name = name
+        self.description = description
+    }
+}
+
+/// A skill with its instructions (`GET /api/bots/{bot}/skills/{name}`).
+public struct SkillText: Codable, Sendable, Equatable {
+    public var name: String
+    public var description: String
+    public var body: String
+
+    public init(name: String, description: String, body: String) {
+        self.name = name
+        self.description = description
+        self.body = body
+    }
+}
+
+/// `PUT /api/bots/{bot}/skills/{name}`: the name is lowercase letters and digits joined by hyphens.
+public struct PutSkill: Codable, Sendable, Equatable {
+    /// When the agent should use it; one line.
+    public var description: String
+    public var body: String
+
+    public init(description: String, body: String) {
+        self.description = description
+        self.body = body
+    }
+}
+
 /// The body of every failed `/api` request.
 public struct ApiError: Codable, Sendable, Equatable {
     public var code: ErrorCode

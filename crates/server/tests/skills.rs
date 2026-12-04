@@ -1,0 +1,81 @@
+//! Skills written through the API land where both CLIs read them.
+
+mod common;
+
+use common::*;
+use sha2::Digest;
+
+async fn another_person(s: &Server, data: &std::path::Path) -> String {
+    s.app.hub.add_imported_person("p-ada", "Ada", 0, None).await.unwrap();
+    let hash: String = sha2::Sha256::digest(b"ada-secret").iter().map(|b| format!("{b:02x}")).collect();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(data.join("openrustbot.sqlite"));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    sqlx::query("INSERT INTO device_sessions (id, person, secret_hash, device, created_at, last_seen_at) VALUES ('d-ada', 'p-ada', ?, 'Mac', 0, 0)")
+        .bind(hash)
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    "Bearer d-ada.ada-secret".into()
+}
+
+#[tokio::test]
+async fn a_skill_is_written_for_both_clis_changed_and_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    let (_, state) = s.http("GET", "/api/state", None, &[]).await;
+    let bot = serde_json::from_str::<protocol::ServerState>(&state).unwrap().bots[0].id.clone();
+    let url = format!("/api/bots/{bot}/skills/weekly-report");
+    let (status, body) = s.http("GET", &format!("/api/bots/{bot}/skills"), None, &[]).await;
+    assert_eq!((status, body.as_str()), (200, "[]"), "a new bot has no skills folder yet");
+
+    let put = r#"{"description":"Her cuma:\n \"kısa\" rapor","body":"1. Topla\n2. Yaz\n"}"#;
+    let (status, body) = s.http("PUT", &url, Some(put), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let written = "---\nname: \"weekly-report\"\ndescription: \"Her cuma: \\\"kısa\\\" rapor\"\n---\n\n1. Topla\n2. Yaz\n";
+    for place in [".claude", ".agents"] {
+        let path = data.join(format!("workspaces/{bot}/{place}/skills/weekly-report/SKILL.md"));
+        assert_eq!(std::fs::read_to_string(path).unwrap(), written);
+    }
+    let (_, body) = s.http("GET", &format!("/api/bots/{bot}/skills"), None, &[]).await;
+    let list: Vec<protocol::Skill> = serde_json::from_str(&body).unwrap();
+    assert_eq!(list, [protocol::Skill { name: "weekly-report".into(), description: "Her cuma: \"kısa\" rapor".into() }]);
+
+    // A script next to it stays when the instructions change.
+    std::fs::write(data.join(format!("workspaces/{bot}/.claude/skills/weekly-report/collect.sh")), "echo").unwrap();
+    s.http("PUT", &url, Some(r#"{"description":"Rapor","body":"Yeni"}"#), &[]).await;
+    let (_, body) = s.http("GET", &url, None, &[]).await;
+    let one: protocol::SkillText = serde_json::from_str(&body).unwrap();
+    assert_eq!((one.description.as_str(), one.body.as_str()), ("Rapor", "Yeni"));
+    assert!(data.join(format!("workspaces/{bot}/.claude/skills/weekly-report/collect.sh")).exists());
+
+    let (status, body) = s.http("PUT", &format!("/api/bots/{bot}/skills/Weekly%20Report"), Some(put), &[("Accept-Language", "tr")]).await;
+    assert_eq!(status, 400, "{body}");
+    assert!(body.contains("örneğin weekly-report"), "{body}");
+    assert_eq!(s.http("PUT", &url, Some(r#"{"description":" ","body":"x"}"#), &[]).await.0, 400);
+    assert_eq!(s.http("PUT", &url, Some(r#"{"description":"x","body":"  "}"#), &[]).await.0, 400);
+    assert_eq!(s.http("GET", &format!("/api/bots/{bot}/skills/nope"), None, &[]).await.0, 404);
+    // A name that walks out of the skills folder reaches nothing.
+    for name in ["%2E%2E", "%2E%2E%2F%2E%2E", "..%2F.claude"] {
+        assert_eq!(s.http("GET", &format!("/api/bots/{bot}/skills/{name}"), None, &[]).await.0, 404, "{name}");
+        assert_eq!(s.http("DELETE", &format!("/api/bots/{bot}/skills/{name}"), None, &[]).await.0, 404, "{name}");
+    }
+    assert!(data.join(format!("workspaces/{bot}/.claude/skills/weekly-report/SKILL.md")).exists());
+
+    // Someone the bot is shared with to talk sees its skills but does not change them.
+    let ada = another_person(&s, &data).await;
+    let share = r#"{"shares":[{"person":"p-ada","level":"talk"}]}"#;
+    assert_eq!(s.http("PUT", &format!("/api/bots/{bot}/shares"), Some(share), &[]).await.0, 200);
+    let as_ada = [("Authorization", ada.as_str())];
+    assert_eq!(s.http("GET", &format!("/api/bots/{bot}/skills"), None, &as_ada).await.0, 200);
+    assert_eq!(s.http("GET", &url, None, &as_ada).await.0, 403);
+    assert_eq!(s.http("PUT", &url, Some(put), &as_ada).await.0, 403);
+    assert_eq!(s.http("DELETE", &url, None, &as_ada).await.0, 403);
+
+    assert_eq!(s.http("DELETE", &url, None, &[]).await.0, 204);
+    for place in [".claude", ".agents"] {
+        assert!(!data.join(format!("workspaces/{bot}/{place}/skills/weekly-report")).exists());
+    }
+    assert_eq!(s.http("DELETE", &url, None, &[]).await.0, 404);
+    s.shutdown().await;
+}

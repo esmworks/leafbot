@@ -65,6 +65,21 @@ The bytes are kept once under `<data>/files/`, named by their SHA-256. The agent
 under `attachments/<person>/`, and the path in its prompt. Only the sender downloads a file (`GET /api/files/<id>`).
 Everyone who uses a shared bot shares its folder, so a bot shared with others can read what each of them sent it.
 
+## Skills
+
+A skill is an Agent Skills folder: a `SKILL.md` saying when to use it and what to do. The server writes it into the
+bot's folder, under `.claude/skills/` for Claude Code and `.agents/skills/` for Pi, and the CLI reads it on its next
+start. Other files in a skill's folder (a script, say) are left as they are.
+
+```sh
+curl -X PUT -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  http://127.0.0.1:7420/api/bots/<bot>/skills/weekly-report \
+  -d '{"description":"Writes the weekly report on Fridays.","body":"1. Collect the week'"'"'s notes.\n2. Write a short report."}'
+```
+
+`GET /api/bots/<bot>/skills` lists them, `DELETE` on the same path removes one. Those who may only talk with a shared
+bot see its skills but do not change them.
+
 ## Routines
 
 A routine is a prompt a bot runs on a schedule, in a chat of its own: hourly, daily, Monday to Friday, weekly,

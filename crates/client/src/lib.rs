@@ -66,6 +66,20 @@ impl Api {
         self.call(self.http.post(self.url(&format!("/api/chats/{chat}/messages"))).json(&body)).await
     }
 
+    pub async fn skills(&self, bot: &str) -> anyhow::Result<Vec<protocol::Skill>> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/skills")))).await
+    }
+
+    /// Writes a skill into the bot's folder; `name` is lowercase letters and digits joined by hyphens.
+    pub async fn put_skill(&self, bot: &str, name: &str, description: &str, body: &str) -> anyhow::Result<protocol::SkillText> {
+        let skill = protocol::PutSkill { description: description.into(), body: body.into() };
+        self.call(self.http.put(self.url(&format!("/api/bots/{bot}/skills/{name}"))).json(&skill)).await
+    }
+
+    pub async fn delete_skill(&self, bot: &str, name: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/bots/{bot}/skills/{name}")))).await
+    }
+
     pub async fn stop(&self, chat: &str) -> anyhow::Result<()> {
         self.call_empty(self.http.post(self.url(&format!("/api/chats/{chat}/stop")))).await
     }
