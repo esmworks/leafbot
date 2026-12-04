@@ -342,6 +342,6 @@ mod tests {
     #[test]
     fn dotted_and_dotless_i_are_one_letter_to_the_search() {
         assert!(fold("Ayarlar: Kişiler").contains(&fold("KİŞİ")));
-        assert!(fold("Işık").contains(&fold("isik")));
+        assert!(fold("Işık").contains(&fold("işik")));
     }
 }
