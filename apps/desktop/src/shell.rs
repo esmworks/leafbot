@@ -9,7 +9,9 @@
 
 use crate::{Host, panels};
 use protocol::{Author, Bot, Chat, ChatMessage};
-use rune::{Color, El, Icon, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
+use rune::tok::type_;
+use rune::{Color, El, Icon, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
+use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -278,8 +280,8 @@ fn icon_button(p: &Pal, key: &str, what: &'static Icon, label: &str, on: bool) -
         .h(36.0)
         .radius(18.0)
         .center()
-        .fill(if on { p.layer2 } else { Color::TRANSPARENT })
-        .hover(p.layer2)
+        .fill(if on { soft(p) } else { Color::TRANSPARENT })
+        .hover(soft(p))
         .child(icon(what, 20.0).color(p.text))
 }
 
@@ -404,6 +406,13 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
             icon_button(p, "find", &SEARCH, "Sohbet bul (⌘K)", s.finder_open)
                 .on_press(|s: &mut Host| s.toggle_finder()),
         )
+        .child(icon_button(p, "new-bot", &PLUS, "Yeni bot", s.new_bot_open).on_press_tx(|s: &mut Host, tx: &mut Tx| {
+            s.new_bot_open = !s.new_bot_open;
+            s.new_bot_name = TextEdit::new("");
+            if s.new_bot_open {
+                tx.focus("new-bot-name", false);
+            }
+        }))
         .child(
             icon_button(p, "settings", &SETTINGS, "Ayarlar", s.screen == panels::Screen::Settings)
                 .on_press(|s: &mut Host| s.open_settings()),
@@ -413,7 +422,7 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
     let live = |b: &&Bot| b.archived != Some(true);
     let groups = s.store.groups();
     let grouped = |b: &Bot| b.group.clone().filter(|g| groups.iter().any(|x| x.id == *g));
-    let mut list = col().key("sidebar-list").w_full().px(8.0).pb(12.0);
+    let mut list = col().key("sidebar-list").w_full().px(8.0).pb(12.0).children(new_bot(s, p));
     let mut sections: Vec<(String, String, Vec<&Bot>)> = Vec::new();
     for g in groups {
         let bots: Vec<&Bot> = s
@@ -469,6 +478,60 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
         .child(top)
         .child(el().key("sidebar-scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
         .child(person(s, p))
+}
+
+/// The name of a bot about to be made, over the list; the bot is made only once it has one.
+fn new_bot(s: &Host, p: &Pal) -> Option<El> {
+    if !s.new_bot_open {
+        return None;
+    }
+    let input = text_input(&s.new_bot_name, type_::BODY)
+        .key("new-bot-name")
+        .label("Yeni botun adı")
+        .single_line()
+        .color(p.text)
+        .placeholder("Yeni botun adı", p.faint)
+        .on_edit(|s: &mut Host| &mut s.new_bot_name)
+        .on_submit(|s: &mut Host, _| s.create_bot())
+        .grow(1.0);
+    let ready = !s.new_bot_name.text.trim().is_empty();
+    Some(
+        col()
+            .key("new-bot")
+            .w_full()
+            .mb(8.0)
+            .padding(10.0)
+            .gap(8.0)
+            .radius(16.0)
+            .fill(soft(p))
+            .child(
+                el().key("new-bot-box")
+                    .w_full()
+                    .px(10.0)
+                    .py(8.0)
+                    .radius(10.0)
+                    .fill(p.bg_base)
+                    .border(1.0, p.border_muted)
+                    .child(input),
+            )
+            .child(
+                row()
+                    .key("new-bot-actions")
+                    .w_full()
+                    .gap(6.0)
+                    .child(spacer())
+                    .child(button(p, "new-bot-cancel", "Vazgeç", Variant::Ghost, None, true).on_press(
+                        |s: &mut Host| {
+                            s.new_bot_open = false;
+                            s.new_bot_name = TextEdit::new("");
+                        },
+                    ))
+                    .child(
+                        button(p, "new-bot-make", "Oluştur", Variant::Submit, None, ready)
+                            .on_press(|s: &mut Host| s.create_bot()),
+                    ),
+            ),
+    )
 }
 
 fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
