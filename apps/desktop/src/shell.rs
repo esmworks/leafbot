@@ -113,6 +113,21 @@ lucide!(
     "lb-pencil",
     r#"<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>"#
 );
+lucide!(
+    PEN_LINE,
+    "lb-pen-line",
+    r#"<path d="M13 21h8"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>"#
+);
+lucide!(
+    KEY_ROUND,
+    "lb-key-round",
+    r#"<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/>"#
+);
+lucide!(
+    FILE,
+    "lb-file",
+    r#"<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/>"#
+);
 lucide!(CLOCK, "lb-clock", r#"<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>"#);
 lucide!(
     SQUARE_PEN,
@@ -947,48 +962,59 @@ pub fn account_menu(s: &Host, p: &Pal) -> Option<El> {
 pub fn header(s: &Host, p: &Pal) -> El {
     let bot = s.open_bot_id().and_then(|id| s.store.bots().iter().find(|b| b.id == id));
     let chat = s.chat.as_deref().and_then(|c| s.store.chats().iter().find(|x| x.id == c));
-    let mut bar = row().key("chat-header").w_full().h(56.0).px(16.0).gap(8.0).center_y().window_drag();
-    if let Some(bot) = bot {
-        let chip = row()
-            .key("bot-chip")
-            .role("button")
-            .label(format!("{} sohbetleri", bot.name))
-            .h(40.0)
-            .pl(6.0)
-            .pr(10.0)
-            .gap(8.0)
-            .radius(20.0)
-            .center_y()
-            .fill(if s.chats_menu { p.layer3 } else { p.layer1 })
-            .border(1.0, p.border)
-            .hover(p.layer2)
-            .child(avatar(bot, 28.0))
-            .child(text(bot.name.clone()).font(style(15.0, 600.0)).color(p.text))
-            .child(icon(&CHEVRON_DOWN, 16.0).color(p.muted))
-            .on_press(|s: &mut Host| {
-                s.chats_menu = !s.chats_menu;
-                s.renaming = None;
-            });
-        bar = bar.child(chip);
-        if let Some(c) = chat.filter(|c| c.title != bot.name) {
-            bar =
-                bar.child(text(c.title.clone()).font(style(14.0, 400.0)).color(p.muted).truncate().shrink().min_w(0.0));
-        }
-    }
-    bar = bar.child(spacer());
+    // Three columns: the two sides share what is left equally, so the bot's chip stays in the middle.
+    let mut left = row().key("head-left").grow(1.0).w(0.0).min_w(0.0).gap(8.0).center_y();
     if !s.connected {
-        bar = bar.child(text("Bağlanıyor…").font(style(13.0, 400.0)).color(p.muted));
+        left = left.child(text("Bağlanıyor…").font(style(13.0, 400.0)).color(p.muted));
     }
+    let mut middle = row().key("head-middle").min_w(0.0).shrink().center_y();
+    if let Some(bot) = bot {
+        // A chat named apart from its bot shows that name beside the bot's, quieter.
+        let title = chat.filter(|c| c.title != bot.name).map(|c| c.title.clone());
+        middle = middle.child(
+            row()
+                .key("bot-chip")
+                .role("button")
+                .label(format!("{} sohbetleri", bot.name))
+                .h(40.0)
+                .min_w(0.0)
+                .shrink()
+                .pl(6.0)
+                .pr(12.0)
+                .gap(8.0)
+                .radius(20.0)
+                .center_y()
+                .fill(if s.chats_menu { p.layer3 } else { p.layer1 })
+                .border(1.0, p.border)
+                .hover(p.layer2)
+                .child(avatar(bot, 28.0))
+                .child(text(bot.name.clone()).font(style(15.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0))
+                .children(title.map(|t| text(t).font(style(15.0, 400.0)).color(p.muted).truncate().shrink().min_w(0.0)))
+                .child(icon(&CHEVRON_DOWN, 16.0).color(p.muted))
+                .on_press(|s: &mut Host| {
+                    s.chats_menu = !s.chats_menu;
+                    s.renaming = None;
+                }),
+        );
+    }
+    let mut right = row().key("head-right").grow(1.0).w(0.0).min_w(0.0).gap(8.0).center_y().child(spacer());
     if let Some(bot) = bot {
         // There is no list of models to pick from, so the pill opens the bot's settings, where the model is written.
-        let model = bot.model.clone().filter(|m| !m.is_empty()).unwrap_or_else(|| "Varsayılan model".into());
+        // The model's own name, without its provider, so it fits beside the centred chip.
+        let model = bot
+            .model
+            .as_deref()
+            .filter(|m| !m.is_empty())
+            .map_or_else(|| "Varsayılan model".to_owned(), |m| m.rsplit('/').next().unwrap_or(m).to_owned());
         let id = bot.id.clone();
-        bar = bar.child(
+        right = right.child(
             row()
                 .key("model")
                 .role("button")
                 .label("Modeli değiştir")
                 .h(36.0)
+                .min_w(0.0)
+                .shrink()
                 .pl(12.0)
                 .pr(8.0)
                 .gap(4.0)
@@ -997,15 +1023,26 @@ pub fn header(s: &Host, p: &Pal) -> El {
                 .fill(p.layer1)
                 .border(1.0, p.border)
                 .hover(p.layer2)
-                .child(text(model).font(style(14.0, 500.0)).color(p.text))
+                .child(text(model).font(style(14.0, 500.0)).color(p.text).truncate().shrink().min_w(0.0))
                 .child(icon(&CHEVRON_DOWN, 16.0).color(p.muted))
                 .on_press(move |s: &mut Host| s.open_bot(&id)),
         );
     }
-    bar.child(
+    right = right.child(
         icon_button(p, "panel-toggle", &PANEL_RIGHT, "Bot paneli", s.panel_open)
             .on_press(|s: &mut Host| s.panel_open = !s.panel_open),
-    )
+    );
+    row()
+        .key("chat-header")
+        .w_full()
+        .h(56.0)
+        .px(16.0)
+        .gap(8.0)
+        .center_y()
+        .window_drag()
+        .child(left)
+        .child(middle)
+        .child(right)
 }
 
 /// The bot's chats under the header: its own, its routines' and those other bots opened, and a new one.
@@ -1112,7 +1149,8 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
         s.chats_menu = false;
         s.renaming = None;
     });
-    Some(scrim.child(el().key("chats-place").pin(Some(SIDEBAR_W + 16.0), Some(52.0), None, None).child(menu)))
+    // Under the bot's chip, centred on it as the chip is on the chat.
+    Some(scrim.child(menu.anchored("bot-chip", rune::Side::Bottom, rune::Align::Center, 8.0)))
 }
 
 /// Renaming the chat on screen: an item of the chats menu, which becomes a field with its title once pressed.

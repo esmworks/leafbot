@@ -110,6 +110,16 @@ impl RowSpec {
         let body = s.line_hold().paced(&t.session, message, part).filter(|&n| body.is_char_boundary(n)).map_or(body, |n| &body[..n]);
         // Prose always trims its bottom half-leading: the footer under it moves down by it
         // (`parts::footer_top`), so a row's height is the same whether its turn runs or ended.
+        // A part the host draws itself stands on its own, without the reply card around it.
+        if body.starts_with(crate::HOST_PART)
+            && let Some(own) = s.host_part(p, body)
+        {
+            let row = self.wrap(s, col().w_full().pt(pt).child(own));
+            return match reply_hover(t, mi, part, live, footer) {
+                Some(group) => row.hover_group_shared(group).hover_motion(crate::style::INSTANT, crate::style::INSTANT),
+                None => row,
+            };
+        }
         let trim_bottom = rhythm::prose_bottom_trim(body);
         // The reply sits in a round card of its own, at most `REPLY_MAX` wide.
         let width = crate::genui::width(s).min(parts::REPLY_MAX) - 2.0 * parts::REPLY_PX;
@@ -196,7 +206,7 @@ impl RowSpec {
                         let videos = (!*live && opencode_kit::path::mentions_video(body)).then(|| (s.media_store().videos.version(), s.active_session_id().and_then(|id| s.session_directory(id))));
                         let scale_bits = crate::scroller::device_scale().to_bits();
                         let look = (p.theme, p.generation, p.dark, p.readable, opencode_ui::readability::stamp(), opencode_i18n::locale().id(), crate::style::hover_none());
-                        let ver = (&t.session, body.as_str(), *live, [pt.to_bits(), self.room_under(s).to_bits()], fade.to_bits(), look, self.streaming, find_ver, dw, s.diagrams().hidden_in(body), line, (copied, wrap, math_gen, pictures, footer, crate::style::content_w().to_bits(), scale_bits, chips, own, (code, videos)));
+                        let ver = (&t.session, body.as_str(), *live, [pt.to_bits(), self.room_under(s).to_bits()], fade.to_bits(), look, self.streaming, find_ver, dw, s.diagrams().hidden_in(body), line, (copied, wrap, math_gen, pictures, footer, crate::style::content_w().to_bits(), scale_bits, chips, own, (code, videos, body.starts_with(crate::HOST_PART).then(|| s.host_part_version()))));
                         return rune::memo(self.key.clone(), ver, || {
                             ROW_BUILDS.set(ROW_BUILDS.get() + 1);
                             if has_math {

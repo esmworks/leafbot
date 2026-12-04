@@ -21,6 +21,7 @@
 //! the menu of the open bot's chats.
 
 mod botpage;
+mod cards;
 mod panels;
 mod settings;
 mod palette;
@@ -682,8 +683,8 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>)
             author => {
                 set_user_created(&m.id, m.created_at);
                 let text = match author {
-                    Author::Person { id, name } if me.is_some_and(|me| me != id) => format!("{name}:\n{}", plain(&m.parts)),
-                    _ => plain(&m.parts),
+                    Author::Person { id, name } if me.is_some_and(|me| me != id) => format!("{name}:\n{}", bubble_text(&m.parts)),
+                    _ => bubble_text(&m.parts),
                 };
                 messages.push(Message::User { id: m.id.clone(), text });
                 after = None;
@@ -726,9 +727,9 @@ fn parts(parts: &[protocol::Part], store: &ChatStore) -> Vec<Part> {
                 metadata: json!({}),
             }),
             // Until the timeline draws files, a line naming each.
-            protocol::Part::File { name, size, .. } => Some(Part::Text { text: format!("📎 {name} ({} KB)", size.div_ceil(1024)) }),
-            // Until the timeline draws cards, their lines; writing in the chat answers a waiting one.
-            protocol::Part::Card { id } => store.card(id).map(|c| Part::Text { text: card_lines(c) }),
+            // Drawn as cards of their own (`cards::part`); their lines are what a copy of the reply takes.
+            protocol::Part::File { name, size, .. } => Some(Part::Text { text: cards::file_body(name, *size) }),
+            protocol::Part::Card { id } => store.card(id).map(|c| Part::Text { text: cards::card_body(c, card_lines(c)) }),
             protocol::Part::Unknown => None,
         })
         .collect()
@@ -789,7 +790,7 @@ fn card_lines(card: &protocol::Card) -> String {
     }
     match card.state {
         CardState::Pending if is_secret(card) => out.push("Gizli soru: yazdığınız mesaj olarak kaydedilmez, yalnızca bota gider.".into()),
-        CardState::Pending if pressable(card) => out.push("Bir seçeneğe basın ya da yanıtınızı yazın.".into()),
+        CardState::Pending if cards::pressable(card) => out.push("Bir seçeneğe basın ya da yanıtınızı yazın.".into()),
         CardState::Pending => out.push("Yanıtınızı yazın; seçenek numarası da olur.".into()),
         CardState::Skipped => out.push("(Atlandı.)".into()),
         CardState::Expired => out.push("(Yanıt gelmeden kapandı.)".into()),
@@ -798,18 +799,13 @@ fn card_lines(card: &protocol::Card) -> String {
     out.join("\n").trim_end().to_owned()
 }
 
-/// A card that asks one question with options, of which one is chosen: answered with a press under the reply.
-fn pressable(card: &protocol::Card) -> bool {
-    matches!(&card.spec, protocol::CardSpec::Question { questions } if questions.len() == 1 && !questions[0].secret && !questions[0].multiple && !questions[0].options.is_empty())
-}
-
 /// A card that asks one secret question: what is written goes to the card only.
 fn is_secret(card: &protocol::Card) -> bool {
     matches!(&card.spec, protocol::CardSpec::Question { questions } if questions.len() == 1 && questions[0].secret)
 }
 
 /// What is written while a card waits, as the card's own answer when it is one: the secret, or an option of a
-/// single question by its number or label. Otherwise the words go as a message, which the server gives the card.
+/// single question by its letter, number or label. Otherwise the words go as a message, which the server gives the card.
 fn card_answer(card: &protocol::Card, typed: &str) -> Option<Vec<protocol::CardValue>> {
     let protocol::CardSpec::Question { questions } = &card.spec else { return None };
     let [q] = questions.as_slice() else { return None };
@@ -818,8 +814,21 @@ fn card_answer(card: &protocol::Card, typed: &str) -> Option<Vec<protocol::CardV
         return Some(vec![protocol::CardValue { id: q.id.clone(), values: vec![typed.into()] }]);
     }
     let lower = typed.to_lowercase();
-    let chosen = q.options.iter().enumerate().find(|(i, o)| (i + 1).to_string() == typed || o.label.to_lowercase() == lower)?;
+    let chosen = q.options.iter().enumerate().find(|(i, o)| (i + 1).to_string() == typed || cards::letter(*i).eq_ignore_ascii_case(typed) || o.label.to_lowercase() == lower)?;
     Some(vec![protocol::CardValue { id: q.id.clone(), values: vec![chosen.1.id.clone()] }])
+}
+
+/// A person's message as their bubble shows it: its files as lines drawn as cards above it (`cards::file_line`).
+fn bubble_text(parts: &[protocol::Part]) -> String {
+    parts
+        .iter()
+        .filter_map(|p| match p {
+            protocol::Part::Text { text } => Some(text.clone()),
+            protocol::Part::File { name, size, .. } => Some(cards::file_line(name, *size)),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn plain(parts: &[protocol::Part]) -> String {
@@ -827,7 +836,7 @@ fn plain(parts: &[protocol::Part]) -> String {
         .iter()
         .filter_map(|p| match p {
             protocol::Part::Text { text } => Some(text.clone()),
-            protocol::Part::File { name, size, .. } => Some(format!("📎 {name} ({} KB)", size.div_ceil(1024))),
+            protocol::Part::File { name, size, .. } => Some(format!("📎 {name} ({})", cards::file_size(*size))),
             _ => None,
         })
         .collect::<Vec<_>>()
@@ -857,7 +866,7 @@ impl TimelineHost for Host {
     fn is_session_live(&self, session: &str) -> bool {
         self.chat.as_deref() == Some(session) && self.live()
     }
-    /// Under the chat's last reply: Continue for an interrupted one, and a waiting card's choices.
+    /// Under the chat's last reply: Continue for an interrupted one. A waiting card's choices are on the card.
     fn message_footer(&self, p: &Pal, info: &session_view::timeline::MessageFooterInfo<'_>) -> Vec<El> {
         use session_view::dock::{Variant, button};
         let mut out = Vec::new();
@@ -870,23 +879,14 @@ impl TimelineHost for Host {
                 tx.instant();
             }));
         }
-        let Some(card) = self.chat.as_deref().and_then(|c| self.store.waiting_card(c)) else { return out };
-        // One question with one choice is answered with a press; the rest by writing, as before.
-        if let protocol::CardSpec::Question { questions } = &card.spec
-            && let [q] = questions.as_slice()
-            && pressable(card)
-        {
-            for (i, o) in q.options.iter().enumerate() {
-                let (card, value) = (card.id.clone(), protocol::CardValue { id: q.id.clone(), values: vec![o.id.clone()] });
-                let label = format!("{}. {}", i + 1, o.label);
-                out.push(button(p, &format!("card-{}-{i}", card), &label, Variant::Neutral, None, true).on_press(move |s: &mut Host| s.answer_card(card.clone(), vec![value.clone()])));
-            }
-        }
-        if !matches!(card.spec, protocol::CardSpec::Status { .. }) {
-            let id = card.id.clone();
-            out.push(button(p, "card-skip", "Atla", Variant::GhostMuted, None, true).on_press(move |s: &mut Host| s.skip_card(id.clone())));
-        }
         out
+    }
+    fn host_part(&self, p: &Pal, body: &str) -> Option<El> {
+        cards::part(self, p, body)
+    }
+    /// A card's state, the bot's colour and the store move with the version.
+    fn host_part_version(&self) -> u64 {
+        self.version
     }
     fn message_footer_version(&self) -> u64 {
         self.version

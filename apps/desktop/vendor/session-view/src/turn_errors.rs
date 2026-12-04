@@ -175,8 +175,8 @@ fn titled(p: &Pal, message: &str) -> El {
 }
 
 fn mark(p: &Pal) -> El {
-    // On the first line's middle, as `items-start` puts it beside 16 pt lines.
-    icon(&rune_theme_opencode::icons::OUTLINE_HEXAGONAL_WARNING, 16.0).key("mark").color(p.danger)
+    // On the first line's middle, beside the card's 24 pt lines.
+    icon(&rune_theme_opencode::icons::OUTLINE_HEXAGONAL_WARNING, 20.0).key("mark").color(p.danger).mt(2.0)
 }
 
 /// The turn's error row: a limit's notice, or the warning mark and the error.
@@ -205,7 +205,22 @@ pub fn error<S: TimelineHost>(s: &S, p: &Pal, a: &Assistant) -> El {
         return row().key("limit").w_full().role("status").label(words).child(readable(p, line));
     }
     let message = unwrap_error(a.failure.as_ref().map_or(a.error.as_deref().unwrap_or(""), |f| f.message.as_str()));
-    row().key("error").w_full().gap(8.0).role("alert").label(message.clone()).child(mark(p)).child(titled(p, &message))
+    // A card of its own, tinted with the danger colour and as round as a reply, so a failed turn is not missed.
+    let words = titled(p, &message).font(crate::timeline::parts::CHAT_FONT);
+    row()
+        .key("error")
+        .w_full()
+        .max_w(crate::timeline::parts::REPLY_MAX)
+        .px(20.0)
+        .py(16.0)
+        .gap(12.0)
+        .radius(crate::timeline::parts::BUBBLE_R)
+        .border(1.0, p.danger.alpha(0.3))
+        .fill(p.danger.alpha(0.1))
+        .role("alert")
+        .label(message.clone())
+        .child(mark(p))
+        .child(words)
 }
 
 /// The Retry row's lines: what failed, and the attempt with its countdown at `now`.

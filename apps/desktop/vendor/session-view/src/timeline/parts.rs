@@ -120,6 +120,17 @@ pub const REPLY_PY: f32 = 16.0;
 /// `message-part.css:1931-1967`), or in its place when it has none.
 #[allow(clippy::too_many_arguments)]
 pub fn user_bubble<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, body: &str, place: Place, glow: f32, steer: Option<&str>, quotes: Option<El>, meta: &[(String, bool)]) -> El {
+    // Lines the host draws itself (a file sent with the prompt) stand above the bubble, in the order sent.
+    if body.contains(crate::HOST_PART) {
+        let (own, rest): (Vec<&str>, Vec<&str>) = body.lines().partition(|l| l.starts_with(crate::HOST_PART));
+        let own = col().key("own-parts").items_end().gap(8.0).children(own.into_iter().filter_map(|l| s.host_part(p, l)));
+        let rest = rest.join("\n");
+        if rest.trim().is_empty() {
+            return col().key("own-only").w_full().items_end().child(own);
+        }
+        let bubble = user_bubble(s, p, session, id, &rest, place, glow, steer, quotes, meta);
+        return col().key("own-and-bubble").w_full().items_end().gap(8.0).child(own).child(bubble);
+    }
     let Place { above, below, top: over, fold } = place;
     let pending = steer.is_some();
     let menu = s.user_menu(p, session, id, body, pending);

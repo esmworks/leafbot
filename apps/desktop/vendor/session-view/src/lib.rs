@@ -544,6 +544,14 @@ pub trait TimelineHost: Sized + 'static {
     fn bubble_fill(&self, _p: &palette::Pal) -> Option<Color> {
         None
     }
+    /// A reply's text part the host draws itself (a card it keeps, a file), in place of the reply card. Only parts
+    /// that start with [`HOST_PART`] are asked; `host_part_version` moving rebuilds them.
+    fn host_part(&self, _p: &palette::Pal, _body: &str) -> Option<El> {
+        None
+    }
+    fn host_part_version(&self) -> u64 {
+        0
+    }
 }
 
 /// Full timeline region: virtualized message stack, linear bottom fade, live overlay scroll bar,
@@ -604,6 +612,9 @@ pub fn poll_math<S: TimelineHost>(s: &S) -> bool {
 }
 
 /// All ⌘⇧K knob groups owned by `session-view`.
+/// Starts a text part that [`TimelineHost::host_part`] draws.
+pub const HOST_PART: char = '\u{2063}';
+
 pub const KNOB_GROUPS: &[rune_knobs::Group] = &[
     knobs::TIMELINE_GROUP,
     disclosure::GROUP,
