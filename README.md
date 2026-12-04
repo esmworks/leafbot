@@ -28,6 +28,10 @@ The window lists the bots by group, each with its chats; a bot's `+` opens a new
 its title or its bot's name. Files go with a message through the composer's attach button, a paste or a drop on the
 chat, up to 25 MB each. While a bot waits on a secret answer, the composer masks what is typed.
 
+A bot's name in the sidebar opens its panel: its name, picture, model and instructions, who it is shared with, its
+notes and its routines. "Ayarlar" at the bottom holds Pi's model providers and their keys, your own notes, a QR code
+that pairs a phone (only when the server runs with `--public-url`), the people on the server and the signed-in devices.
+
 ## The agent CLIs
 
 The server reads what Claude Code and Pi print, so it runs the versions it was tested with, pinned with their

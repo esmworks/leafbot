@@ -136,3 +136,51 @@ async fn the_feed_reconnects_after_a_restart_and_brings_only_new_events() {
     let _ = tx.send(());
     task.await.unwrap();
 }
+
+#[tokio::test]
+async fn the_panels_change_a_bot_its_notes_routines_and_providers() {
+    let dir = tempfile::tempdir().unwrap();
+    let (endpoint, stop, task) = start(dir.path()).await;
+    let api = Api::new(endpoint);
+    let state = api.state().await.unwrap();
+    let bot = state.bots[0].id.clone();
+
+    let chat = api.new_chat(&bot, Some("Plan")).await.unwrap();
+    assert_eq!((chat.bot.as_str(), chat.title.as_str()), (bot.as_str(), "Plan"));
+
+    let change = protocol::UpdateBot { instructions: Some("Kısa yaz.".into()), model: Some("haiku".into()), ..Default::default() };
+    let changed = api.update_bot(&bot, &change).await.unwrap();
+    assert_eq!((changed.instructions.as_deref(), changed.model.as_deref()), (Some("Kısa yaz."), Some("haiku")));
+
+    let everyone = protocol::BotShares { shares: vec![protocol::BotShare { person: None, level: protocol::ShareLevel::Talk }] };
+    assert_eq!(api.set_bot_shares(&bot, &everyone).await.unwrap().shares, everyone.shares);
+    assert_eq!(api.bot_shares(&bot).await.unwrap(), everyone);
+
+    let note = api.new_note(Some(&bot), &protocol::NewNote { text: "Faturalar ayın 5inde.".into(), essential: false }).await.unwrap();
+    api.edit_note(&note.id, &protocol::EditNote { essential: Some(true), ..Default::default() }).await.unwrap();
+    let notes = api.notes(Some(&bot)).await.unwrap();
+    assert!(notes.notes.iter().any(|n| n.id == note.id && n.essential) && notes.essential_bytes > 0);
+    api.forget_note(&note.id).await.unwrap();
+    assert!(api.notes(Some(&bot)).await.unwrap().notes.is_empty());
+    api.new_note(None, &protocol::NewNote { text: "Adım Ada.".into(), essential: true }).await.unwrap();
+    assert_eq!(api.notes(None).await.unwrap().notes.len(), 1);
+
+    let daily = protocol::Schedule::Daily { time: "08:30".into() };
+    let routine = protocol::NewRoutine { name: "Özet".into(), prompt: "Özetle".into(), schedule: daily, timezone: "Europe/Istanbul".into(), enabled: Some(true) };
+    let routine = api.new_routine(&bot, &routine).await.unwrap();
+    let off = api.edit_routine(&routine.id, &protocol::EditRoutine { enabled: Some(false), ..Default::default() }).await.unwrap();
+    assert!(!off.enabled);
+    api.run_routine(&routine.id).await.unwrap();
+    api.delete_routine(&routine.id).await.unwrap();
+
+    let set = protocol::SetProvider { key: Some("test-key-not-real".into()), base_url: None };
+    assert!(api.set_provider("openrouter", &set).await.unwrap().set);
+    assert!(api.providers().await.unwrap().iter().any(|p| p.id == "openrouter" && p.set));
+    api.delete_provider("openrouter").await.unwrap();
+    assert!(api.providers().await.unwrap().iter().all(|p| !p.set));
+
+    // The owner's access key is no device session, so there is none to end.
+    assert!(api.sessions().await.unwrap().sessions.iter().all(|s| !s.current));
+    let _ = stop.send(());
+    task.await.unwrap();
+}
