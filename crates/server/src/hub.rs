@@ -100,6 +100,36 @@ pub struct Imported {
     pub chats: Vec<ImportChat>,
     /// Sorted by time.
     pub messages: Vec<ChatMessage>,
+    pub notes: Vec<ImportNote>,
+    pub routines: Vec<ImportRoutine>,
+}
+
+#[derive(Debug)]
+pub struct ImportNote {
+    pub id: String,
+    /// None for a note about the person.
+    pub bot: Option<String>,
+    pub text: String,
+    pub essential: bool,
+    /// `person` or `bot`.
+    pub origin: &'static str,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// A routine comes in off: it runs unattended, so the person turns it on after reading it here.
+#[derive(Debug)]
+pub struct ImportRoutine {
+    pub id: String,
+    pub bot: String,
+    /// The chat its runs write to; made with it.
+    pub chat: String,
+    pub name: String,
+    pub prompt: String,
+    pub schedule: protocol::Schedule,
+    pub timezone: String,
+    pub last_run_at: Option<i64>,
+    pub created_at: i64,
 }
 
 #[derive(Debug)]
@@ -130,6 +160,12 @@ pub struct Written {
     pub bots: usize,
     pub chats: usize,
     pub messages: usize,
+    pub notes: usize,
+    /// Notes left out because their bot or person had as many as a scope holds.
+    pub notes_full: usize,
+    /// Notes that were always given in Leaf Bot but did not fit the budget here; they come in found by search.
+    pub notes_unpinned: usize,
+    pub routines: usize,
 }
 
 const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at, b.manager, b.owner,
@@ -565,6 +601,20 @@ impl Hub {
         Ok(())
     }
 
+    /// Adds someone brought over from another app, with no way to sign in yet: an invite naming their id binds an
+    /// account to them. Someone already here is left as they are. Returns whether they were added.
+    pub async fn add_imported_person(&self, id: &str, name: &str, created_at: i64, removed_at: Option<i64>) -> anyhow::Result<bool> {
+        let mut inner = self.inner.lock().await;
+        let done = sqlx::query("INSERT OR IGNORE INTO people (id, name, role, created_at, removed_at) VALUES (?, ?, 'member', ?, ?)")
+            .bind(id)
+            .bind(name)
+            .bind(created_at)
+            .bind(removed_at)
+            .execute(&mut inner.conn)
+            .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
     /// Writes imported records in one transaction; records whose id exists already are left as they are.
     pub async fn import(&self, owner: &str, data: &Imported) -> anyhow::Result<Written> {
         let mut inner = self.inner.lock().await;
@@ -647,6 +697,95 @@ impl Hub {
             written.messages += 1;
             events.push(event);
         }
+        for n in &data.notes {
+            let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM notes WHERE id = ?").bind(&n.id).fetch_optional(&mut *tx).await?;
+            if exists.is_some() {
+                continue;
+            }
+            // The limits a note written here meets; an import does not get around them.
+            let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notes WHERE owner = ? AND bot IS ?")
+                .bind(owner)
+                .bind(&n.bot)
+                .fetch_one(&mut *tx)
+                .await?;
+            if count >= crate::notes::PER_SCOPE {
+                written.notes_full += 1;
+                continue;
+            }
+            let mut essential = n.essential;
+            if essential {
+                let used: i64 = sqlx::query_scalar(
+                    "SELECT COALESCE(SUM(LENGTH(CAST(text AS BLOB))), 0) FROM notes WHERE owner = ? AND bot IS ? AND essential = 1",
+                )
+                .bind(owner)
+                .bind(&n.bot)
+                .fetch_one(&mut *tx)
+                .await?;
+                let budget = if n.bot.is_some() { crate::notes::BOT_BUDGET } else { crate::notes::PERSON_BUDGET };
+                if used as u64 + n.text.len() as u64 > budget {
+                    essential = false;
+                    written.notes_unpinned += 1;
+                }
+            }
+            sqlx::query("INSERT INTO notes (id, owner, bot, text, essential, origin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+                .bind(&n.id)
+                .bind(owner)
+                .bind(&n.bot)
+                .bind(&n.text)
+                .bind(essential)
+                .bind(n.origin)
+                .bind(n.created_at)
+                .bind(n.updated_at)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("INSERT INTO notes_fts (folded, note) VALUES (?, ?)").bind(search::fold(&n.text)).bind(&n.id).execute(&mut *tx).await?;
+            written.notes += 1;
+        }
+        let mut routine_chats = vec![];
+        for r in &data.routines {
+            let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM routines WHERE id = ?").bind(&r.id).fetch_optional(&mut *tx).await?;
+            if exists.is_some() {
+                continue;
+            }
+            let chat = protocol::Chat { id: r.chat.clone(), title: r.name.clone(), bot: r.bot.clone(), routine: Some(r.id.clone()), ..Default::default() };
+            let chat_exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM chats WHERE id = ?").bind(&chat.id).fetch_optional(&mut *tx).await?;
+            if chat_exists.is_none() {
+                insert_chat(&mut tx, owner, &chat, r.created_at).await?;
+                events.push(write_event(&mut tx, Some(&chat.id), Some(owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?);
+                routine_chats.push(chat.id.clone());
+            }
+            sqlx::query(
+                "INSERT INTO routines (id, owner, bot, chat, name, prompt, schedule, timezone, enabled, next_run_at, last_run_at, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?)",
+            )
+            .bind(&r.id)
+            .bind(owner)
+            .bind(&r.bot)
+            .bind(&r.chat)
+            .bind(&r.name)
+            .bind(&r.prompt)
+            .bind(serde_json::to_string(&r.schedule)?)
+            .bind(&r.timezone)
+            .bind(r.last_run_at)
+            .bind(r.created_at)
+            .bind(now_ms())
+            .execute(&mut *tx)
+            .await?;
+            let routine = protocol::Routine {
+                id: r.id.clone(),
+                bot: r.bot.clone(),
+                chat: r.chat.clone(),
+                name: r.name.clone(),
+                prompt: r.prompt.clone(),
+                schedule: r.schedule.clone(),
+                timezone: r.timezone.clone(),
+                enabled: false,
+                next_run_at: None,
+                last_run_at: r.last_run_at,
+            };
+            events.push(write_event(&mut tx, None, Some(owner), |rev| ServerMsg::Routine { rev, routine: Box::new(routine) }).await?);
+            written.routines += 1;
+        }
         tx.commit().await?;
         {
             let mut owners = self.owners.write().unwrap();
@@ -656,8 +795,8 @@ impl Hub {
             for b in &data.bots {
                 owners.bots.insert(b.id.clone(), owner.into());
             }
-            for c in &data.chats {
-                owners.chats.insert(c.id.clone(), owner.into());
+            for c in data.chats.iter().map(|c| &c.id).chain(&routine_chats) {
+                owners.chats.insert(c.clone(), owner.into());
             }
         }
         for e in events {

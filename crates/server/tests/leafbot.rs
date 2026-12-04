@@ -60,7 +60,8 @@ fn tables() -> Vec<(&'static str, Value)> {
             { "id": "t-main", "botId": "b-claude", "title": sealed("Plan ışığı"), "kind": "user", "userId": OWNER, "createdAt": t("3") },
             { "id": "t-room", "botId": "b-pi", "title": "", "kind": "room", "userId": OWNER, "createdAt": t("3") },
             { "id": "t-routine", "botId": "b-claude", "title": "Sabah", "kind": "routine", "userId": null, "createdAt": t("3") },
-            { "id": "t-ada", "botId": "b-ada", "title": "Ada", "kind": "user", "userId": MEMBER, "createdAt": t("3") }
+            { "id": "t-ada", "botId": "b-ada", "title": "Ada", "kind": "user", "userId": MEMBER, "createdAt": t("3") },
+            { "id": "t-ada-yazar", "botId": "b-claude", "title": "Ada ve Yazar", "kind": "user", "userId": MEMBER, "createdAt": t("3") }
         ])),
         ("messages", json!([
             { "id": "m1", "threadId": "t-main", "role": "user", "author": "user", "userId": OWNER, "text": sealed("Merhaba İzmir"), "clientId": "c1", "createdAt": "2026-11-04T10:00:00.000Z" },
@@ -70,6 +71,46 @@ fn tables() -> Vec<(&'static str, Value)> {
             { "id": "m5", "threadId": "t-room", "role": "assistant", "author": "bot:b-ada", "text": "Odadan selam", "createdAt": "2026-11-04T10:03:00.000Z" },
             { "id": "m6", "threadId": "t-routine", "role": "assistant", "author": "bot:b-claude", "text": "Rapor", "createdAt": "2026-11-04T10:04:00.000Z" },
             { "id": "m7", "threadId": "t-ada", "role": "user", "author": "user", "userId": MEMBER, "text": "Ada'nın sırrı", "createdAt": "2026-11-04T10:05:00.000Z" }
+        ])),
+        ("memories", json!([
+            { "id": "n-bot", "scope": "bot", "botId": "b-claude", "content": sealed("Erhan kısa cevap sever"), "pinned": true, "unverified": false, "source": "user", "createdAt": t("4"), "updatedAt": t("5") },
+            { "id": "n-me", "scope": "user", "userId": OWNER, "content": "Doğum günü 3 Mart", "pinned": false, "unverified": false, "source": "bot", "createdAt": t("4") },
+            { "id": "n-old", "scope": "user", "userId": null, "content": "Kahveyi sade içer", "pinned": false, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-common", "scope": "common", "content": "Şirketin adı Örnek", "pinned": false, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-site", "scope": "bot", "botId": "b-claude", "site": "example.com", "content": "Giriş sağ üstte", "pinned": false, "unverified": false, "source": "bot", "createdAt": t("4") },
+            { "id": "n-p1", "scope": "user", "userId": OWNER, "content": "a".repeat(1500), "pinned": true, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-p2", "scope": "user", "userId": OWNER, "content": "b".repeat(1500), "pinned": true, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-p3", "scope": "user", "userId": OWNER, "content": "c".repeat(1500), "pinned": true, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-room", "scope": "room", "place": "room:x", "content": "Odada", "pinned": false, "unverified": false, "source": "bot", "createdAt": t("4") },
+            { "id": "n-unverified", "scope": "bot", "botId": "b-claude", "content": "Sayfa öyle dedi", "pinned": false, "unverified": true, "source": "bot", "createdAt": t("4") },
+            { "id": "n-expired", "scope": "user", "userId": OWNER, "content": "Bu hafta izinli", "validUntil": "2020-01-01T00:00:00.000Z", "pinned": false, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-long", "scope": "user", "userId": OWNER, "content": "d".repeat(2001), "pinned": false, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-ada", "scope": "user", "userId": MEMBER, "content": "Ada'nın notu", "pinned": false, "unverified": false, "source": "user", "createdAt": t("4") },
+            { "id": "n-ada-bot", "scope": "bot", "botId": "b-ada", "content": "Ada'nın botunun notu", "pinned": false, "unverified": false, "source": "user", "createdAt": t("4") }
+        ])),
+        ("skills", json!([
+            { "id": "s-team", "name": "Haftalık Rapor yaz!", "description": "Her cuma\nrapor: \"kısa\"", "body": "1. Topla\n2. Yaz\n", "scope": "team", "userId": null, "builtIn": null },
+            { "id": "s-built", "name": "server-setup", "description": "Ships with Leaf Bot", "body": "x", "scope": "team", "userId": null, "builtIn": "server-setup" },
+            { "id": "s-ada", "name": "Ada'nın yolu", "description": "Onun", "body": "y", "scope": "personal", "userId": MEMBER, "builtIn": null },
+            { "id": "s-unused", "name": "Kullanılmayan", "description": "Hiçbir botta", "body": "z", "scope": "team", "userId": null, "builtIn": null }
+        ])),
+        ("bot_skills", json!([
+            { "botId": "b-claude", "skillId": "s-team" },
+            { "botId": "b-claude", "skillId": "s-built" },
+            { "botId": "b-claude", "skillId": "s-ada" },
+            { "botId": "b-ada", "skillId": "s-team" }
+        ])),
+        ("routines", json!([
+            { "id": "r-daily", "botId": "b-claude", "name": "Sabah özeti", "prompt": "{{konu}} için özet", "inputs": { "konu": "İzmir" },
+              "schedule": { "type": "daily", "time": "09:00" }, "timezone": "Europe/Istanbul", "enabled": true, "steps": [],
+              "createdByUserId": OWNER, "reportOnly": false, "model": "", "slackReaction": "", "lastRunAt": t("6"), "createdAt": t("2") },
+            { "id": "r-fortnight", "botId": "b-claude", "name": "İki haftada bir", "prompt": "Faturalara bak", "inputs": {},
+              "schedule": { "type": "weekly", "days": [5], "time": "10:00", "weeks": 2, "anchor": "2026-11-06" }, "timezone": "Mars/Olympus",
+              "enabled": true, "steps": [{ "kind": "notify" }], "createdByUserId": null, "reportOnly": true, "model": "", "createdAt": t("2") },
+            { "id": "r-ada", "botId": "b-claude", "name": "Ada'nın rutini", "prompt": "x", "schedule": { "type": "daily", "time": "08:00" },
+              "timezone": "UTC", "createdByUserId": MEMBER, "createdAt": t("2") },
+            { "id": "r-ada-bot", "botId": "b-ada", "name": "Ada'nın botunda", "prompt": "x", "schedule": { "type": "daily", "time": "08:00" },
+              "timezone": "UTC", "createdByUserId": MEMBER, "createdAt": t("2") }
         ])),
     ]
 }
@@ -115,7 +156,7 @@ fn text(parts: &[Part]) -> String {
 }
 
 #[tokio::test]
-async fn the_owners_bots_groups_chats_and_messages_come_over_once() {
+async fn each_persons_bots_groups_chats_and_messages_come_over_once() {
     let dir = tempfile::tempdir().unwrap();
     let backup = dir.path().join("leaf.ybk");
     write_backup(&backup, server::leafbot::LEAFBOT_SCHEMA, PASSWORD);
@@ -124,8 +165,10 @@ async fn the_owners_bots_groups_chats_and_messages_come_over_once() {
     let mut feed = s.connect(None).await;
 
     let report = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
-    assert_eq!((report.groups, report.bots, report.chats, report.messages, report.files), (2, 2, 2, 4, 1), "{report:?}");
-    assert_eq!(report.skipped_chats, vec![("routine".to_string(), 1), ("user".to_string(), 1)]);
+    assert_eq!((report.groups, report.bots, report.chats, report.messages, report.files), (3, 3, 3, 5, 2), "{report:?}");
+    let skipped: Vec<(&str, usize)> = report.skipped_chats.iter().map(|(k, n)| (k.as_str(), *n)).collect();
+    assert_eq!(skipped, [("routine", 1), ("with another person's bot", 1)], "she could not use the owner's bot here");
+    assert_eq!((report.people, report.ids.clone()), (1, vec![("Ada".to_string(), MEMBER.to_string(), false)]));
 
     let (status, body) = s.http("GET", "/api/state", None, &[]).await;
     assert_eq!(status, 200);
@@ -142,7 +185,8 @@ async fn the_owners_bots_groups_chats_and_messages_come_over_once() {
     assert_eq!(counter.engine.as_deref(), Some("pi"));
     assert_eq!(counter.archived, Some(true));
     assert_eq!(counter.avatar.as_deref(), Some("🧮"));
-    assert!(!state.bots.iter().any(|b| b.id == "b-ada"), "another person's bot stays out");
+    assert!(!state.bots.iter().any(|b| b.id == "b-ada"), "another person's bot is theirs");
+    assert!(!state.chats.iter().any(|c| c.id == "t-ada"));
     let main = state.chats.iter().find(|c| c.id == "t-main").unwrap();
     assert_eq!(main.title, "Plan ışığı", "the sealed title was opened");
     assert_eq!(state.chats.iter().find(|c| c.id == "t-room").unwrap().title, "Hesap");
@@ -160,7 +204,7 @@ async fn the_owners_bots_groups_chats_and_messages_come_over_once() {
     let found = server::search::messages(&s.app.hub.read, "izmir", 5).await.unwrap();
     assert_eq!(found, ["m1"], "imported text is searchable");
     assert_eq!(std::fs::read_to_string(data.join("workspaces/b-claude/notes/plan.md")).unwrap(), "# Plan\n");
-    assert!(!data.join("workspaces/b-ada").exists());
+    assert_eq!(std::fs::read_to_string(data.join("workspaces/b-ada/secret.txt")).unwrap(), "not mine");
 
     // Connected clients see the import as events.
     let mut saw_message = false;
@@ -203,6 +247,72 @@ async fn the_owners_bots_groups_chats_and_messages_come_over_once() {
 }
 
 #[tokio::test]
+async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let backup = dir.path().join("leaf.ybk");
+    write_backup(&backup, server::leafbot::LEAFBOT_SCHEMA, PASSWORD);
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    let owner = s.app.owner.id.clone();
+
+    let report = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
+    assert_eq!((report.notes, report.notes_unpinned, report.skills, report.routines), (10, 1, 2, 3), "{report:?}");
+    let skipped: Vec<(&str, usize)> = report.skipped_notes.iter().map(|(w, n)| (w.as_str(), *n)).collect();
+    assert_eq!(skipped, [("expired", 1), ("room", 1), ("too long", 1), ("unverified", 1)]);
+
+    let notes: Vec<(String, String, Option<String>, String, bool, String)> =
+        sqlx::query_as("SELECT id, owner, bot, text, essential, origin FROM notes WHERE owner = ? ORDER BY id").bind(&owner).fetch_all(&s.app.hub.read).await.unwrap();
+    let ids: Vec<&str> = notes.iter().map(|n| n.0.as_str()).collect();
+    assert_eq!(ids, ["n-bot", "n-common", "n-me", "n-old", "n-p1", "n-p2", "n-p3", "n-site"], "another person's notes are theirs");
+    let note = |id: &str| notes.iter().find(|n| n.0 == id).unwrap();
+    assert_eq!((note("n-bot").2.as_deref(), note("n-bot").3.as_str(), note("n-bot").4), (Some("b-claude"), "Erhan kısa cevap sever", true));
+    assert_eq!((note("n-me").2.as_deref(), note("n-me").5.as_str()), (None, "bot"));
+    assert_eq!(note("n-site").3, "example.com: Giriş sağ üstte");
+    let pinned: Vec<bool> = ["n-p1", "n-p2", "n-p3"].iter().map(|id| note(id).4).collect();
+    assert_eq!(pinned, [true, true, false], "always-given notes keep within the person's budget");
+    let found: Vec<String> = sqlx::query_scalar("SELECT note FROM notes_fts WHERE notes_fts MATCH 'kahveyi'").fetch_all(&s.app.hub.read).await.unwrap();
+    assert_eq!(found, ["n-old"], "imported notes are searchable");
+
+    for place in [".claude", ".agents"] {
+        let skill = std::fs::read_to_string(data.join(format!("workspaces/b-claude/{place}/skills/haftalik-rapor-yaz/SKILL.md"))).unwrap();
+        assert_eq!(skill, "---\nname: \"haftalik-rapor-yaz\"\ndescription: \"Her cuma rapor: \\\"kısa\\\"\"\n---\n\n1. Topla\n2. Yaz\n");
+    }
+    let skills = std::fs::read_dir(data.join("workspaces/b-claude/.claude/skills")).unwrap().count();
+    assert_eq!(skills, 1, "skills Leaf Bot shipped and another person's own stay out");
+    assert!(data.join("workspaces/b-ada/.claude/skills/haftalik-rapor-yaz/SKILL.md").exists(), "a shared skill comes with each bot that had it");
+
+    let (_, body) = s.http("GET", "/api/state", None, &[]).await;
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    let routines = state.routines;
+    let mut names: Vec<&str> = routines.iter().map(|r| r.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["Sabah özeti", "İki haftada bir"]);
+    let daily = routines.iter().find(|r| r.id == "r-daily").unwrap();
+    assert_eq!(daily.prompt, "İzmir için özet");
+    assert_eq!(daily.schedule, protocol::Schedule::Daily { time: "09:00".into() });
+    assert_eq!((daily.enabled, daily.next_run_at, daily.timezone.as_str()), (false, None, "Europe/Istanbul"));
+    assert!(daily.last_run_at.is_some());
+    let chat = state.chats.iter().find(|c| c.id == daily.chat).unwrap();
+    assert_eq!(chat.routine.as_deref(), Some("r-daily"));
+    let fortnight = routines.iter().find(|r| r.id == "r-fortnight").unwrap();
+    assert_eq!((&fortnight.schedule, fortnight.timezone.as_str()), (&protocol::Schedule::Unknown, "UTC"));
+    let lost = &report.routines_changed.iter().find(|(n, _)| n == "İki haftada bir").unwrap().1;
+    assert_eq!(lost, &["its schedule", "its time zone", "its steps", "report only (it may now change things)"]);
+
+    // A routine runs only once the person turns it on, and one with a schedule this server cannot run stays off.
+    let (status, body) = s.http("PATCH", "/api/routines/r-fortnight", Some(r#"{"enabled":true}"#), &[]).await;
+    assert!((400..500).contains(&status), "{status} {body}");
+    let (status, body) = s.http("PATCH", "/api/routines/r-daily", Some(r#"{"enabled":true}"#), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let on: protocol::Routine = serde_json::from_str(&body).unwrap();
+    assert!(on.enabled && on.next_run_at.is_some());
+
+    let again = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
+    assert_eq!((again.notes, again.skills, again.routines), (0, 0, 0), "a second import adds nothing");
+    s.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_wrong_password_a_changed_byte_or_another_leafbot_version_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
@@ -225,5 +335,121 @@ async fn a_wrong_password_a_changed_byte_or_another_leafbot_version_is_refused()
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bots").fetch_one(&s.app.hub.read).await.unwrap();
     assert_eq!(count, 1, "a refused import writes nothing");
     assert_eq!(std::fs::read_dir(&data).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(".leafbot")).count(), 0);
+    s.shutdown().await;
+}
+
+/// Signs Ada in with a device session of her own, as an invite naming her id would.
+async fn sign_in(data: &Path, person: &str) -> String {
+    use sha2::Digest;
+    let secret = "ada-secret";
+    let hash: String = sha2::Sha256::digest(secret.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(data.join("openrustbot.sqlite"));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    sqlx::query("INSERT INTO device_sessions (id, person, secret_hash, device, created_at, last_seen_at) VALUES ('d-ada', ?, ?, 'Mac', 0, 0)")
+        .bind(person)
+        .bind(hash)
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    format!("d-ada.{secret}")
+}
+
+/// Reads a feed up to the event `last` picks out; returns everything read, as the client got it, and the bots it was
+/// told about.
+async fn read_until(feed: &mut Feed, last: impl Fn(&ServerMsg) -> bool) -> (String, Vec<String>) {
+    let (mut seen, mut bots) = (String::new(), vec![]);
+    loop {
+        let msg = feed.next().await;
+        seen.push_str(&serde_json::to_string(&msg).unwrap());
+        if let ServerMsg::Bot { bot, .. } = &msg {
+            bots.push(bot.id.clone());
+        }
+        if last(&msg) {
+            return (seen, bots);
+        }
+    }
+}
+
+#[tokio::test]
+async fn another_persons_records_become_theirs_and_only_theirs() {
+    let dir = tempfile::tempdir().unwrap();
+    let backup = dir.path().join("leaf.ybk");
+    write_backup(&backup, server::leafbot::LEAFBOT_SCHEMA, PASSWORD);
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
+
+    let people: Vec<(String, String, String, Option<String>)> =
+        sqlx::query_as("SELECT id, name, role, account FROM people WHERE id = ?").bind(MEMBER).fetch_all(&s.app.hub.read).await.unwrap();
+    assert_eq!(people, [(MEMBER.to_string(), "Ada".to_string(), "member".to_string(), None)], "no way in until an invite binds her");
+
+    let ada = format!("Bearer {}", sign_in(&data, MEMBER).await);
+    let as_ada = [("Authorization", ada.as_str())];
+    let (status, body) = s.http("GET", "/api/state", None, &as_ada).await;
+    assert_eq!(status, 200, "{body}");
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    assert_eq!(state.me.name, "Ada");
+    assert_eq!(state.bots.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["b-ada"]);
+    assert_eq!(state.bots[0].group.as_deref(), Some("g-other"));
+    assert_eq!(state.groups.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["g-other"]);
+    let mut chats: Vec<&str> = state.chats.iter().map(|c| c.id.as_str()).collect();
+    chats.sort();
+    assert_eq!(chats, ["routine-r-ada-bot", "t-ada"]);
+    assert_eq!(state.routines.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["r-ada-bot"], "a routine she set on the owner's bot stays behind");
+
+    let author: String = sqlx::query_scalar("SELECT author_id FROM messages WHERE id = 'm7'").fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(author, MEMBER);
+    let (_, body) = s.http("GET", "/api/notes", None, &as_ada).await;
+    assert!(body.contains("Ada'nın notu") && !body.contains("Kahveyi"), "{body}");
+    let (_, body) = s.http("GET", "/api/bots/b-ada/notes", None, &as_ada).await;
+    assert!(body.contains("Ada'nın botunun notu"), "{body}");
+
+    // The owner sees none of it.
+    let (_, body) = s.http("GET", "/api/state", None, &[]).await;
+    assert!(!body.contains("b-ada") && !body.contains("t-ada") && !body.contains("g-other"), "{body}");
+    let (_, body) = s.http("GET", "/api/notes", None, &[]).await;
+    assert!(!body.contains("Ada'nın"), "{body}");
+    assert_eq!(s.http("GET", "/api/bots/b-ada/notes", None, &[]).await.0, 404);
+
+    // Search finds each person's own text only.
+    let owner = s.app.owner.id.clone();
+    assert!(server::search::in_bot_chats(&s.app.hub.read, "sırrı", "b-ada", &owner, 5).await.unwrap().is_empty());
+    assert_eq!(server::search::in_bot_chats(&s.app.hub.read, "sırrı", "b-ada", MEMBER, 5).await.unwrap().len(), 1);
+    assert!(server::search::in_bot_chats(&s.app.hub.read, "izmir", "b-claude", MEMBER, 5).await.unwrap().is_empty());
+    assert!(server::notes::search(&s.app.hub.read, &owner, "b-claude", "notu", 5).await.unwrap().is_empty());
+    assert!(server::notes::search(&s.app.hub.read, MEMBER, "b-ada", "kahveyi", 5).await.unwrap().is_empty());
+    assert_eq!(server::notes::search(&s.app.hub.read, MEMBER, "b-ada", "notu", 5).await.unwrap().len(), 2);
+
+    // A feed replayed from the start holds each person's own events only.
+    let mut owners = s.connect(Some(0)).await;
+    let mut adas = s.connect_as(&ada["Bearer ".len()..], Some(0)).await;
+    let chat = s.chat().await;
+    let (seen, bots) = read_until(&mut owners, |m| matches!(m, ServerMsg::Chat { chat: c, .. } if c.id == chat)).await;
+    assert!(seen.contains("t-main"), "{seen}");
+    // Her bot's words in the owner's room are the owner's history; her bot itself is not.
+    assert!(!bots.iter().any(|b| b == "b-ada"), "{bots:?}");
+    for hers in ["\"t-ada\"", "g-other", "r-ada-bot", "Ada'nın notu", "Ada'nın sırrı", "\"m7\""] {
+        assert!(!seen.contains(hers), "the owner's feed shows {hers}: {seen}");
+    }
+    let (status, body) = s.http("PATCH", "/api/routines/r-ada-bot", Some(r#"{"enabled":true}"#), &as_ada).await;
+    assert_eq!(status, 200, "{body}");
+    let (seen, bots) = read_until(&mut adas, |m| matches!(m, ServerMsg::Routine { routine, .. } if routine.enabled)).await;
+    assert_eq!(bots, ["b-ada"]);
+    assert!(seen.contains("\"m7\""), "{seen}");
+    for owners in ["b-claude", "t-main", "t-room", "g-own", "r-daily", "Merhaba", "Odadan"] {
+        assert!(!seen.contains(owners), "Ada's feed shows {owners}");
+    }
+
+    let again = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
+    assert_eq!((again.people, again.bots, again.chats, again.messages, again.notes), (0, 0, 0, 0, 0), "a second import adds nothing");
+
+    // The import runs with the server stopped; on the next start the access key is still the owner's, though the
+    // people brought over are older.
+    s.shutdown().await;
+    let s = Server::start(&data).await;
+    assert_eq!(s.app.owner.id, owner);
+    let (_, body) = s.http("GET", "/api/state", None, &[]).await;
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    assert_eq!(state.me.name, "Erhan");
     s.shutdown().await;
 }

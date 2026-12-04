@@ -194,7 +194,26 @@ async fn main() -> anyhow::Result<()> {
                 r.groups, r.bots, r.chats, r.messages, r.files
             );
             for (kind, n) in r.skipped_chats {
-                println!("left for later: {n} conversations of kind {kind}");
+                println!("conversations left out ({kind}): {n}");
+            }
+            println!("imported {} notes, {} skills and {} routines (routines come in off)", r.notes, r.skills, r.routines);
+            for (why, n) in r.skipped_notes {
+                println!("notes left out ({why}): {n}");
+            }
+            if r.notes_unpinned > 0 {
+                println!("{} notes were always given in Leaf Bot; here they are found by search, for want of room", r.notes_unpinned);
+            }
+            for (name, lost) in r.routines_changed {
+                println!("routine {name:?} comes without {}", lost.join(", "));
+            }
+            if r.people > 0 {
+                println!("added {} people", r.people);
+            }
+            if !r.ids.is_empty() {
+                println!("people from the backup; an invite that names someone's id gives them their records:");
+                for (name, id, off) in r.ids {
+                    println!("  {name}: {id}{}", if off { " (turned off in Leaf Bot; an invite lets them in again)" } else { "" });
+                }
             }
             Ok(())
         }

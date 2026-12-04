@@ -114,9 +114,13 @@ Make a backup in Leaf Bot's settings, stop the openrustbot server, then:
 OPENRUSTBOT_IMPORT_PASSWORD=… openrustbot-server import-leafbot ~/Downloads/leafbot.ybk --data-dir data
 ```
 
-This brings the owner's bots, groups, conversations with them and their messages, and the bots' folders. Memory,
-skills, routines and other people come later. The importer reads backups of one Leaf Bot version; for another
-version it says so. Running it again adds only what is new.
+This brings everyone's bots, groups, conversations with their own bots and the messages in them, the bots' folders,
+what the bots remember, the skills turned on for them and their routines. Each person's records stay theirs; a
+conversation someone had with another person's bot, and a routine someone set on another person's bot, stay behind.
+Routines come in turned off, and what one did beyond its instruction and schedule is listed. The other people come
+in without a way to sign in: the importer prints each one's id, and an invite from the linked account that names the
+id gives that person their records. The importer reads backups of one Leaf Bot version; for another version it says
+so. Running it again adds only what is new.
 
 ## Trademarks
 
