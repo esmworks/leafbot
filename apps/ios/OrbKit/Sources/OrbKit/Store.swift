@@ -131,6 +131,10 @@ public final class ChatStore {
         case .routineDeleted(let r):
             lastRev = max(lastRev ?? 0, r.rev)
             routines.removeAll { $0.id == r.id }
+        case .botUnshared(let b):
+            // The person's chats with it stay, to read.
+            lastRev = max(lastRev ?? 0, b.rev)
+            bots.removeAll { $0.id == b.id }
         case .unknown:
             break
         }

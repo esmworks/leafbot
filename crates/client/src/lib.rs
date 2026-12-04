@@ -78,6 +78,8 @@ impl Api {
 }
 
 /// What the live feed reports to the app.
+// Almost every update is an event, moved once from the socket to the store; boxing it would only add an allocation.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Update {
     Connected,

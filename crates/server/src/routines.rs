@@ -83,6 +83,10 @@ fn plan(s: &Schedule, timezone: &str, last: Option<i64>) -> Result<Option<i64>, 
 
 /// Saves a routine for one of the owner's bots, with a chat of its own for its runs.
 pub async fn create(app: &App, owner: &str, bot: &protocol::Bot, new: &NewRoutine) -> Result<Routine, Error> {
+    // A routine runs unattended in its owner's name, so only on the person's own bot.
+    if bot.owner.as_deref() != Some(owner) {
+        return Err(Error::Refused("Only the bot's owner sets up its routines.".into()));
+    }
     let name = checked_name(&new.name)?;
     let prompt = checked_prompt(&new.prompt)?;
     let enabled = new.enabled.unwrap_or(true);

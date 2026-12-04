@@ -280,3 +280,142 @@ async fn people_on_one_server_see_only_their_own() {
     s.shutdown().await;
     let _ = ServerMsg::Unknown;
 }
+
+/// A linked server with Ada as the owner and Bob and Carol as members, each with a device session.
+async fn three(dir: &std::path::Path) -> (Accounts, Server, DeviceToken, DeviceToken) {
+    let a = Accounts::start().await;
+    let s = Server::start_with(dir, |c| c.access_poll = Duration::from_millis(100)).await;
+    let ada = a.sign_in("ada@example.com").await;
+    let bob = a.sign_in("bob@example.com").await;
+    let carol = a.sign_in("carol@example.com").await;
+    let link: LinkToken = a.ok("POST", "/v1/servers", &ada.token, Some(json!({ "name": "Home" }))).await;
+    assert_eq!(as_(&s, KEY, "POST", "/api/link", Some(json!({ "service": a.url(), "token": link.token }))).await.0, 200);
+    a.join(&link.server, &ada.token, &bob, None).await;
+    a.join(&link.server, &ada.token, &carol, None).await;
+    let b = device(&s, &a, &link.server, &bob, "Mac").await;
+    let c = device(&s, &a, &link.server, &carol, "Mac").await;
+    (a, s, b, c)
+}
+
+async fn state_of(s: &Server, token: &str) -> protocol::ServerState {
+    let (status, text) = as_(s, token, "GET", "/api/state", None).await;
+    assert_eq!(status, 200, "{text}");
+    serde_json::from_str(&text).unwrap()
+}
+
+#[tokio::test]
+async fn a_shared_bot_is_talked_with_in_chats_and_notes_of_ones_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_a, s, bob, carol) = three(dir.path()).await;
+    let (b, c) = (bob.token.as_str(), carol.token.as_str());
+    let owner = s.app.owner.id.clone();
+    let ada_chat = s.chat().await;
+    let bot = s.app.hub.chat(&ada_chat).await.unwrap().unwrap().bot.id.clone();
+    let (_, text) = as_(&s, KEY, "POST", "/api/groups", Some(json!({ "name": "Work" }))).await;
+    let group = serde_json::from_str::<Value>(&text).unwrap()["id"].as_str().unwrap().to_owned();
+    assert_eq!(as_(&s, KEY, "PATCH", &format!("/api/bots/{bot}"), Some(json!({ "group": group }))).await.0, 200);
+
+    // Only the owner shares, and only with people on the server.
+    let share = |person: Option<&str>, level: &str| json!({ "shares": [{ "person": person, "level": level }] });
+    assert_eq!(as_(&s, b, "PUT", &format!("/api/bots/{bot}/shares"), Some(share(Some(&bob.me.id), "edit"))).await.0, 404);
+    assert_eq!(as_(&s, KEY, "PUT", &format!("/api/bots/{bot}/shares"), Some(share(Some("nobody"), "talk"))).await.0, 400);
+    assert_eq!(as_(&s, KEY, "PUT", &format!("/api/bots/{bot}/shares"), Some(share(Some(&owner), "talk"))).await.0, 400);
+    let mut bob_feed = s.connect_as(b, None).await;
+    let (status, text) = as_(&s, KEY, "PUT", &format!("/api/bots/{bot}/shares"), Some(share(Some(&bob.me.id), "talk"))).await;
+    assert_eq!(status, 200, "{text}");
+    loop {
+        if let ServerMsg::Bot { bot: shown, .. } = bob_feed.next().await {
+            assert_eq!((shown.id.as_str(), shown.owner.as_deref()), (bot.as_str(), Some(owner.as_str())));
+            break;
+        }
+    }
+
+    // Bob has it, outside his groups; Carol does not.
+    let st = state_of(&s, b).await;
+    let shared = st.bots.iter().find(|x| x.id == bot).expect("shared with Bob");
+    assert_eq!((shared.group.as_deref(), shared.shares.len()), (None, 1));
+    assert!(state_of(&s, c).await.bots.is_empty());
+    assert_eq!(as_(&s, c, "POST", &format!("/api/bots/{bot}/chats"), Some(json!({}))).await.0, 404);
+
+    // Bob talks with it in a chat of his own, which Ada does not see.
+    let (status, text) = as_(&s, b, "POST", &format!("/api/bots/{bot}/chats"), Some(json!({}))).await;
+    assert_eq!(status, 200, "{text}");
+    let bob_chat: protocol::Chat = serde_json::from_str(&text).unwrap();
+    let (status, text) = as_(&s, b, "POST", &format!("/api/chats/{}/messages", bob_chat.id), Some(json!({ "clientNonce": "n1", "text": "hi from Bob" }))).await;
+    assert_eq!(status, 200, "{text}");
+    let (_, answer) = bob_feed.until_bot_message().await;
+    assert_eq!(answer.chat, bob_chat.id);
+    assert!(!state_of(&s, KEY).await.chats.iter().any(|x| x.id == bob_chat.id));
+
+    // Talking is not changing; with edit Bob changes the bot, but not where it sits in Ada's sidebar.
+    let rename = json!({ "name": "Shared" });
+    assert_eq!(as_(&s, b, "PATCH", &format!("/api/bots/{bot}"), Some(rename.clone())).await.0, 403);
+    assert_eq!(as_(&s, KEY, "PUT", &format!("/api/bots/{bot}/shares"), Some(share(Some(&bob.me.id), "edit"))).await.0, 200);
+    assert_eq!(as_(&s, b, "PATCH", &format!("/api/bots/{bot}"), Some(rename)).await.0, 200);
+    assert_eq!(as_(&s, b, "PATCH", &format!("/api/bots/{bot}"), Some(json!({ "archived": true }))).await.0, 403);
+    assert_eq!(as_(&s, b, "PATCH", &format!("/api/bots/{bot}"), Some(json!({ "group": "" }))).await.0, 403);
+    assert_eq!(as_(&s, b, "GET", &format!("/api/bots/{bot}/shares"), None).await.0, 404);
+    let st = state_of(&s, KEY).await;
+    let mine = st.bots.iter().find(|x| x.id == bot).unwrap();
+    assert_eq!((mine.name.as_str(), mine.group.as_deref()), ("Shared", Some(group.as_str())));
+
+    // Notes about the bot's work are each person's own.
+    let bob_key = s.app.mcp_keys.issue(server::mcp::Caller { chat: bob_chat.id.clone(), bot: bot.clone(), person: bob.me.id.clone() });
+    let ada_key = s.app.mcp_keys.issue(server::mcp::Caller { chat: ada_chat.clone(), bot: bot.clone(), person: owner.clone() });
+    let (failed, text) = call(&s, &bob_key, "memory_write", json!({ "text": "Bob prefers short answers." })).await;
+    assert!(!failed, "{text}");
+    let (_, text) = call(&s, &ada_key, "memory_search", json!({ "query": "short answers" })).await;
+    assert!(!text.contains("Bob prefers"), "{text}");
+    let (_, text) = call(&s, &bob_key, "memory_search", json!({ "query": "short answers" })).await;
+    assert!(text.contains("Bob prefers"), "{text}");
+    let (_, text) = as_(&s, KEY, "GET", &format!("/api/bots/{bot}/notes"), None).await;
+    assert!(!text.contains("Bob prefers"), "{text}");
+    let (_, text) = as_(&s, b, "GET", &format!("/api/bots/{bot}/notes"), None).await;
+    assert!(text.contains("Bob prefers"), "{text}");
+
+    // Routines run in their owner's name, so only on the owner's bots.
+    let routine = json!({ "name": "Daily", "prompt": "Hi", "schedule": { "type": "daily", "time": "08:00" }, "timezone": "UTC" });
+    assert!(as_(&s, b, "POST", &format!("/api/bots/{bot}/routines"), Some(routine)).await.0 >= 400);
+    let (failed, text) = call(&s, &bob_key, "routine_create", json!({ "name": "Daily", "prompt": "Hi", "schedule": { "type": "daily", "time": "08:00" } })).await;
+    assert!(failed && text.contains("owner"), "{text}");
+
+    // Shared with everyone, Carol has it too.
+    assert_eq!(as_(&s, KEY, "PUT", &format!("/api/bots/{bot}/shares"), Some(share(None, "talk"))).await.0, 200);
+    assert!(state_of(&s, c).await.bots.iter().any(|x| x.id == bot));
+
+    // Unshared: Bob's list loses it, his chat stays to read, and he can write there no more.
+    assert_eq!(as_(&s, KEY, "PUT", &format!("/api/bots/{bot}/shares"), Some(json!({ "shares": [] }))).await.0, 200);
+    loop {
+        if let ServerMsg::BotUnshared { id, .. } = bob_feed.next().await {
+            assert_eq!(id, bot);
+            break;
+        }
+    }
+    let st = state_of(&s, b).await;
+    assert!(!st.bots.iter().any(|x| x.id == bot) && st.chats.iter().any(|x| x.id == bob_chat.id));
+    let (status, text) = as_(&s, b, "POST", &format!("/api/chats/{}/messages", bob_chat.id), Some(json!({ "clientNonce": "n2", "text": "still there?" }))).await;
+    assert!(status == 403 && text.contains("no longer shared"), "{status} {text}");
+    assert!(state_of(&s, c).await.bots.is_empty());
+    s.shutdown().await;
+}
+
+/// A shared bot on a model with an API key runs on its owner's key.
+#[tokio::test]
+async fn a_shared_bot_runs_on_its_owners_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_a, s, bob, _carol) = three(dir.path()).await;
+    let b = bob.token.as_str();
+    let (status, text) = as_(&s, KEY, "POST", "/api/bots", Some(json!({ "name": "Kimi", "engine": "pi", "model": "openrouter/moonshotai/kimi-k2" }))).await;
+    assert_eq!(status, 200, "{text}");
+    let pi: protocol::Created = serde_json::from_str(&text).unwrap();
+    assert_eq!(as_(&s, KEY, "PUT", &format!("/api/bots/{}/shares", pi.bot.id), Some(json!({ "shares": [{ "person": bob.me.id, "level": "talk" }] }))).await.0, 200);
+    // Bob's own key is not used for Ada's bot.
+    assert_eq!(as_(&s, b, "PUT", "/api/providers/openrouter", Some(json!({ "key": "sk-bob" }))).await.0, 200);
+    let (_, text) = as_(&s, b, "POST", &format!("/api/bots/{}/chats", pi.bot.id), Some(json!({}))).await;
+    let chat: protocol::Chat = serde_json::from_str(&text).unwrap();
+    let mut feed = s.connect_as(b, None).await;
+    assert_eq!(as_(&s, b, "POST", &format!("/api/chats/{}/messages", chat.id), Some(json!({ "clientNonce": "n", "text": "hi" }))).await.0, 200);
+    let (_, answer) = feed.until_bot_message().await;
+    assert!(answer.error.as_deref().is_some_and(|e| e.contains("its owner needs to add one")), "{answer:?}");
+    s.shutdown().await;
+}

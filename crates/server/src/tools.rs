@@ -218,12 +218,8 @@ async fn memory_write(app: &App, caller: &Caller, args: &Value) -> anyhow::Resul
         Some("person") => Scope::Person,
         Some(other) => bail!("about is bot or person, not {other}"),
     };
-    // A bot's notes belong to the bot's owner; a person's to that person.
-    let owner = match scope {
-        Scope::Bot(b) => app.hub.bot_owner(b).unwrap_or_else(|| caller.person.clone()),
-        Scope::Person => caller.person.clone(),
-    };
-    let (note, new) = notes::create(&app.hub, &owner, scope, text, false, "bot").await?;
+    // Notes are the person's, those about the bot's work too: on a shared bot each person's stay apart.
+    let (note, new) = notes::create(&app.hub, &caller.person, scope, text, false, "bot").await?;
     Ok(if new { format!("Saved note {}.", note.id) } else { format!("That note was saved already as {}.", note.id) })
 }
 

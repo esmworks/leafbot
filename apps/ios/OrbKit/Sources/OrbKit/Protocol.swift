@@ -138,6 +138,16 @@ public struct ServerMsgRoutineDeleted: Codable, Sendable, Equatable {
     }
 }
 
+public struct ServerMsgBotUnshared: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var id: String
+
+    public init(rev: UInt64, id: String) {
+        self.rev = rev
+        self.id = id
+    }
+}
+
 /// From the server to a client, over the WebSocket.
 public enum ServerMsg: Codable, Sendable, Equatable {
     /// The first message after `subscribe`: the server's current `rev`. The changes after `since` follow,
@@ -164,6 +174,8 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     /// A routine, new or changed (also after each run: its last and next run).
     case routine(ServerMsgRoutine)
     case routineDeleted(ServerMsgRoutineDeleted)
+    /// A bot is no longer shared with the person; their chats with it stay, to read.
+    case botUnshared(ServerMsgBotUnshared)
     /// A `type` this app does not know yet.
     case unknown(String)
 
@@ -184,6 +196,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case "chat": self = .chat(try ServerMsgChat(from: decoder))
         case "routine": self = .routine(try ServerMsgRoutine(from: decoder))
         case "routine.deleted": self = .routineDeleted(try ServerMsgRoutineDeleted(from: decoder))
+        case "bot.unshared": self = .botUnshared(try ServerMsgBotUnshared(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -203,6 +216,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case .chat(let v): try c.encode("chat", forKey: .tag); try v.encode(to: encoder)
         case .routine(let v): try c.encode("routine", forKey: .tag); try v.encode(to: encoder)
         case .routineDeleted(let v): try c.encode("routine.deleted", forKey: .tag); try v.encode(to: encoder)
+        case .botUnshared(let v): try c.encode("bot.unshared", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -410,8 +424,12 @@ public struct Bot: Codable, Sendable, Equatable {
     public var archived: Bool?
     /// A manager reads the chats of its person's other bots.
     public var manager: Bool?
+    /// The person whose bot it is; someone else's for a bot shared with the person.
+    public var owner: String?
+    /// Who else may use it, besides the owner.
+    public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -421,6 +439,45 @@ public struct Bot: Codable, Sendable, Equatable {
         self.engine = engine
         self.archived = archived
         self.manager = manager
+        self.owner = owner
+        self.shares = shares
+    }
+}
+
+/// One person a bot is shared with, or everyone on the server when `person` is none.
+public struct BotShare: Codable, Sendable, Equatable {
+    public var person: String?
+    public var level: ShareLevel
+
+    public init(person: String? = nil, level: ShareLevel) {
+        self.person = person
+        self.level = level
+    }
+}
+
+/// What a person a bot is shared with may do with it.
+public enum ShareLevel: Codable, Sendable, Equatable {
+    case talk
+    case edit
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "talk": self = .talk
+        case "edit": self = .edit
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .talk: try c.encode("talk")
+        case .edit: try c.encode("edit")
+        case .unknown(let s): try c.encode(s)
+        }
     }
 }
 
@@ -1376,5 +1433,14 @@ public struct LinkStatus: Codable, Sendable, Equatable {
         self.url = url
         self.checkedAt = checkedAt
         self.error = error
+    }
+}
+
+/// `PUT /api/bots/{bot}/shares`: everyone the bot is shared with, replacing the list.
+public struct BotShares: Codable, Sendable, Equatable {
+    public var shares: [BotShare]
+
+    public init(shares: [BotShare]) {
+        self.shares = shares
     }
 }

@@ -257,7 +257,7 @@ pub async fn search(read: &SqlitePool, person: &str, bot: &str, query: &str, lim
     let Some(expr) = match_any(query) else { return Ok(vec![]) };
     let rows = sqlx::query(&format!(
         "SELECT {} FROM notes_fts f JOIN notes n ON n.id = f.note
-         WHERE notes_fts MATCH ? AND (n.bot = ? OR (n.bot IS NULL AND n.owner = ?))
+         WHERE notes_fts MATCH ? AND (n.bot = ? OR n.bot IS NULL) AND n.owner = ?
          ORDER BY f.rank, n.updated_at DESC LIMIT ?",
         COLUMNS.split(", ").map(|c| format!("n.{c}")).collect::<Vec<_>>().join(", ")
     ))
@@ -270,18 +270,16 @@ pub async fn search(read: &SqlitePool, person: &str, bot: &str, query: &str, lim
     Ok(rows.iter().map(note_from).collect())
 }
 
-/// Whether `person`, talking with `bot`, may see and change `note`.
+/// Whether `person`, talking with `bot`, may see and change `note`. Notes are the person's own, also those about
+/// a bot's work: on a shared bot each person's are apart.
 pub fn visible(note: &Note, owner: &str, person: &str, bot: &str) -> bool {
-    match &note.bot {
-        Some(b) => b == bot,
-        None => owner == person,
-    }
+    owner == person && note.bot.as_deref().is_none_or(|b| b == bot)
 }
 
 /// The notes always given to `bot` working for `person`, as a part of its instructions; `None` without any.
 pub async fn context(read: &SqlitePool, person: &str, bot: &str) -> anyhow::Result<Option<String>> {
     let rows = sqlx::query(&format!(
-        "SELECT {COLUMNS} FROM notes WHERE essential = 1 AND (bot = ? OR (bot IS NULL AND owner = ?))
+        "SELECT {COLUMNS} FROM notes WHERE essential = 1 AND (bot = ? OR bot IS NULL) AND owner = ?
          ORDER BY bot IS NULL, updated_at, id"
     ))
     .bind(bot)
@@ -300,7 +298,10 @@ pub async fn restart_agents(app: &crate::App, owner: &str, bot: Option<&str>) ->
         None => app.hub.chats(owner).await?.into_iter().map(|c| c.id).collect(),
     };
     for chat in chats {
-        if let Some(row) = app.hub.chat(&chat).await? {
+        // On a shared bot only the note owner's chats see the note.
+        if let Some(row) = app.hub.chat(&chat).await?
+            && row.owner == owner
+        {
             app.runners.reload(&row).await;
         }
     }

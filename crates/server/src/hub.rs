@@ -6,7 +6,7 @@
 
 use crate::{new_id, now_ms, search};
 use engine::End;
-use protocol::{Author, ChatMessage, MessageStatus, Part, Person, ServerMsg, ToolStatus};
+use protocol::{Author, ChatMessage, MessageStatus, Part, Person, ServerMsg, ShareLevel, ToolStatus};
 use sqlx::{Row, SqliteConnection, SqlitePool};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -31,6 +31,34 @@ struct Owners {
     chats: HashMap<String, String>,
     bots: HashMap<String, String>,
     groups: HashMap<String, String>,
+    /// Who else may use a bot, by bot: a person's id or `*` for everyone, and how.
+    shares: HashMap<String, Vec<(String, ShareLevel)>>,
+}
+
+/// What a person may do with a bot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Use {
+    Talk,
+    Edit,
+    Own,
+}
+
+impl Owners {
+    fn use_of(&self, person: &str, bot: &str) -> Option<Use> {
+        if self.bots.get(bot).is_some_and(|o| o == person) {
+            return Some(Use::Own);
+        }
+        self.shares
+            .get(bot)?
+            .iter()
+            .filter(|(p, _)| p == person || p == "*")
+            .filter_map(|(_, level)| match level {
+                ShareLevel::Talk => Some(Use::Talk),
+                ShareLevel::Edit => Some(Use::Edit),
+                ShareLevel::Unknown => None,
+            })
+            .max()
+    }
 }
 
 struct Inner {
@@ -104,9 +132,10 @@ pub struct Written {
     pub messages: usize,
 }
 
-const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at, b.manager";
+const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at, b.manager, b.owner,
+    (SELECT json_group_array(json_object('person', NULLIF(s.person, '*'), 'level', s.level)) FROM bot_shares s WHERE s.bot = b.id)";
 
-/// A bot from the nine columns of [`BOT_COLUMNS`], starting at `at`.
+/// A bot from the eleven columns of [`BOT_COLUMNS`], starting at `at`.
 fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
     protocol::Bot {
         id: r.get(at),
@@ -118,6 +147,8 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
         engine: Some(r.get(at + 6)),
         archived: r.get::<Option<i64>, _>(at + 7).map(|_| true),
         manager: (r.get::<i64, _>(at + 8) != 0).then_some(true),
+        owner: Some(r.get(at + 9)),
+        shares: serde_json::from_str(r.get::<&str, _>(at + 10)).unwrap_or_default(),
     }
 }
 
@@ -140,6 +171,9 @@ impl Hub {
                 map.insert(r.get(0), r.get(1));
             }
         }
+        for r in sqlx::query("SELECT bot, person, level FROM bot_shares").fetch_all(&self.read).await? {
+            owners.shares.entry(r.get(0)).or_default().push((r.get(1), ShareLevel::parse(r.get(2))));
+        }
         *self.owners.write().unwrap() = owners;
         Ok(())
     }
@@ -155,7 +189,9 @@ impl Hub {
             | ServerMsg::Tool { chat, .. }
             | ServerMsg::TurnSnapshot { chat, .. } => is(&owners.chats, chat),
             ServerMsg::Chat { chat, .. } => is(&owners.chats, &chat.id),
-            ServerMsg::Bot { bot, .. } => is(&owners.bots, &bot.id),
+            ServerMsg::Bot { bot, .. } => owners.use_of(person, &bot.id).is_some(),
+            // Only an id, and only for those who may no longer use the bot.
+            ServerMsg::BotUnshared { id, .. } => owners.use_of(person, id).is_none(),
             ServerMsg::Group { group, .. } => is(&owners.groups, &group.id),
             // A routine is its bot's owner's.
             ServerMsg::Routine { routine, .. } => is(&owners.bots, &routine.bot),
@@ -225,12 +261,53 @@ impl Hub {
     }
 
     /// The bots a person owns, archived ones included (clients hide them).
+    /// The person's own bots and those shared with them. Someone else's bot is in none of the person's groups.
     pub async fn bots(&self, person: &str) -> anyhow::Result<Vec<protocol::Bot>> {
-        let rows = sqlx::query(&format!("SELECT {BOT_COLUMNS} FROM bots b WHERE b.owner = ? ORDER BY b.created_at"))
-            .bind(person)
-            .fetch_all(&self.read)
-            .await?;
-        Ok(rows.iter().map(|r| bot_from(r, 0)).collect())
+        let rows = sqlx::query(&format!(
+            "SELECT {BOT_COLUMNS} FROM bots b
+             WHERE b.owner = ? OR b.id IN (SELECT bot FROM bot_shares WHERE person = ? OR person = '*') ORDER BY b.created_at"
+        ))
+        .bind(person)
+        .bind(person)
+        .fetch_all(&self.read)
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|r| bot_from(r, 0))
+            .map(|b| if b.owner.as_deref() == Some(person) { b } else { protocol::Bot { group: None, ..b } })
+            .collect())
+    }
+
+    /// What `person` may do with `bot`; none when it is neither theirs nor shared with them.
+    pub fn use_of(&self, person: &str, bot: &str) -> Option<Use> {
+        self.owners.read().unwrap().use_of(person, bot)
+    }
+
+    /// Replaces who a bot is shared with. Those who lose it learn so; their chats with it stay.
+    pub async fn set_shares(&self, bot: &str, shares: &[(String, ShareLevel)]) -> anyhow::Result<protocol::Bot> {
+        let mut inner = self.inner.lock().await;
+        let now = now_ms();
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        sqlx::query("DELETE FROM bot_shares WHERE bot = ?").bind(bot).execute(&mut *tx).await?;
+        for (person, level) in shares {
+            sqlx::query("INSERT INTO bot_shares (bot, person, level, created_at) VALUES (?, ?, ?, ?)")
+                .bind(bot)
+                .bind(person)
+                .bind(level.as_str())
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+        }
+        let row = sqlx::query(&format!("SELECT b.owner, {BOT_COLUMNS} FROM bots b WHERE b.id = ?")).bind(bot).fetch_one(&mut *tx).await?;
+        let owner: String = row.get(0);
+        let updated = bot_from(&row, 1);
+        let shown = write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::Bot { rev, bot: updated.clone() }).await?;
+        let gone = write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::BotUnshared { rev, id: bot.to_owned() }).await?;
+        tx.commit().await?;
+        self.owners.write().unwrap().shares.insert(bot.to_owned(), shares.to_vec());
+        let _ = self.tx.send(Arc::new(shown));
+        let _ = self.tx.send(Arc::new(gone));
+        Ok(updated)
     }
 
     pub async fn groups(&self, person: &str) -> anyhow::Result<Vec<protocol::Group>> {
@@ -351,8 +428,8 @@ impl Hub {
             instructions: new.instructions.clone(),
             model: new.model.clone(),
             engine: Some(engine.into()),
-            archived: None,
-            manager: None,
+            owner: Some(owner.into()),
+            ..Default::default()
         };
         let chat = protocol::Chat { id: new_id(), title: bot.name.clone(), bot: bot.id.clone(), ..Default::default() };
         let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
@@ -545,7 +622,8 @@ impl Hub {
                     model: b.model.clone(),
                     engine: Some(b.engine.clone()),
                     archived: b.archived_at.map(|_| true),
-                    manager: None,
+                    owner: Some(owner.into()),
+                    ..Default::default()
                 };
                 events.push(write_event(&mut tx, None, Some(owner), |rev| ServerMsg::Bot { rev, bot }).await?);
             }

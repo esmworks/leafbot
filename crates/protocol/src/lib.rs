@@ -59,6 +59,9 @@ pub enum ServerMsg {
     Routine { rev: u64, routine: Box<Routine> },
     #[serde(rename = "routine.deleted")]
     RoutineDeleted { rev: u64, id: String },
+    /// A bot is no longer shared with the person; their chats with it stay, to read.
+    #[serde(rename = "bot.unshared")]
+    BotUnshared { rev: u64, id: String },
     /// A type this version does not know.
     #[serde(other)]
     #[schemars(skip)]
@@ -76,6 +79,7 @@ impl ServerMsg {
             | ServerMsg::GroupDeleted { rev, .. }
             | ServerMsg::Routine { rev, .. }
             | ServerMsg::RoutineDeleted { rev, .. }
+            | ServerMsg::BotUnshared { rev, .. }
             | ServerMsg::Chat { rev, .. } => Some(*rev),
             ServerMsg::TurnStarted { .. }
             | ServerMsg::Delta { .. }
@@ -308,6 +312,64 @@ pub struct Bot {
     /// A manager reads the chats of its person's other bots.
     #[serde(default)]
     pub manager: Option<bool>,
+    /// The person whose bot it is; someone else's for a bot shared with the person.
+    #[serde(default)]
+    pub owner: Option<String>,
+    /// Who else may use it, besides the owner.
+    #[serde(default)]
+    pub shares: Vec<BotShare>,
+}
+
+/// What a person a bot is shared with may do with it.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ShareLevel {
+    /// Talk with it in chats of their own.
+    Talk,
+    /// Also change its name, avatar, instructions and model.
+    Edit,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+impl ShareLevel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ShareLevel::Talk => "talk",
+            ShareLevel::Edit => "edit",
+            ShareLevel::Unknown => "unknown",
+        }
+    }
+
+    /// The more of two.
+    pub fn max_level(self, other: ShareLevel) -> ShareLevel {
+        if self == ShareLevel::Edit || other == ShareLevel::Edit { ShareLevel::Edit } else { self }
+    }
+
+    pub fn parse(text: &str) -> ShareLevel {
+        match text {
+            "talk" => ShareLevel::Talk,
+            "edit" => ShareLevel::Edit,
+            _ => ShareLevel::Unknown,
+        }
+    }
+}
+
+/// One person a bot is shared with, or everyone on the server when `person` is none.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BotShare {
+    #[serde(default)]
+    pub person: Option<String>,
+    pub level: ShareLevel,
+}
+
+/// `PUT /api/bots/{bot}/shares`: everyone the bot is shared with, replacing the list.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BotShares {
+    pub shares: Vec<BotShare>,
 }
 
 /// A group of bots in the sidebar.
@@ -550,6 +612,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<ServerSessions>();
     generator.subschema_for::<LinkAccount>();
     generator.subschema_for::<LinkStatus>();
+    generator.subschema_for::<BotShares>();
     let defs = generator.take_definitions(true);
     serde_json::json!({ "$schema": "https://json-schema.org/draft/2020-12/schema", "$defs": defs })
 }
