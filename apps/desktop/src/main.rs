@@ -14,7 +14,8 @@
 //! name. Files come with a message through the composer's attach button, a paste or a drop on the chat.
 //!
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
-//! is saved; `--attach <file>` sends that file with it, `--finder` opens the chat finder.
+//! is saved; `--chat <title>` shows that chat first, `--attach <file>` sends that file with the message, `--finder`
+//! presses ⌘K.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -26,7 +27,7 @@ use client::{Api, ChatStore, Endpoint, Update};
 use opencode_kit::model::{Assistant, Attachment, Message, Notice, NoticeKind, Part, ToolStatus, Transcript, set_user_created};
 use protocol::{Author, ChatMessage, MessageStatus, ServerMsg};
 use rune::tok::type_;
-use rune::{App, AppSpec, Color, Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, Waker, col, el, row, spacer, text, text_input};
+use rune::{App, AppSpec, Color, Cx, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, Tx, Waker, col, el, row, spacer, text, text_input};
 use rune_knobs::Knobs;
 use serde_json::json;
 use session_view::composer::{ComposerHost, dock as composer_dock};
@@ -79,6 +80,8 @@ struct Host {
     finder_open: bool,
     finder: TextEdit,
     picked: usize,
+    /// `--finder`: press ⌘K once connected (headless checks).
+    press_finder: bool,
     /// `--send`: a message to send once connected (headless checks).
     send_once: Option<String>,
     sent_nonce: Option<String>,
@@ -123,9 +126,10 @@ impl Host {
             view: ViewState::default(),
             dark: arg("--theme").as_deref() != Some("light"),
             files: Vec::new(),
-            finder_open: std::env::args().any(|a| a == "--finder"),
+            finder_open: false,
             finder: TextEdit::new(""),
             picked: 0,
+            press_finder: std::env::args().any(|a| a == "--finder"),
             send_once: arg("--send"),
             sent_nonce: None,
         }
@@ -149,13 +153,16 @@ impl Host {
             self.rebuild();
             return;
         };
-        if self.files.is_empty()
-            && let Some(card) = self.store.waiting_card(&chat)
-            && let Some(values) = card_answer(card, &typed)
-        {
-            let (api, id) = (self.api.clone(), card.id.clone());
-            self.spawn(async move { api.answer_card(&id, values).await.err().map(|e| Incoming::Failed(format!("{e:#}"))) });
-            return;
+        // A waiting card takes its answer first; files stay for the next message, and a secret never goes as one.
+        if let Some(card) = self.store.waiting_card(&chat) {
+            if is_secret(card) && typed.is_empty() {
+                return;
+            }
+            if let Some(values) = card_answer(card, &typed) {
+                let (api, id) = (self.api.clone(), card.id.clone());
+                self.spawn(async move { api.answer_card(&id, values).await.err().map(|e| Incoming::Failed(format!("{e:#}"))) });
+                return;
+            }
         }
         let files = std::mem::take(&mut self.files);
         let mut shown = Vec::new();
@@ -247,7 +254,7 @@ impl Host {
         self.rebuild();
     }
 
-    /// The chats the finder shows for what is typed in it: the chat's id and its line.
+    /// The chats the finder shows for what is typed in it, at most a screenful: the chat's id and its line.
     fn found(&self) -> Vec<(String, String)> {
         let query = self.finder.text.trim().to_lowercase();
         self.store
@@ -258,6 +265,7 @@ impl Host {
                 let line = if c.title == bot || bot.is_empty() { c.title.clone() } else { format!("{} · {bot}", c.title) };
                 (query.is_empty() || line.to_lowercase().contains(&query)).then(|| (c.id.clone(), line))
             })
+            .take(12)
             .collect()
     }
 
@@ -268,17 +276,16 @@ impl Host {
         self.picked = 0;
     }
 
-    /// Masks the composer while the chat waits on a secret; what was typed for it goes when the card closes.
+    /// Masks the composer while the chat waits on a secret. The field starts empty either way: a draft written
+    /// before is not sent as the secret, and a secret not sent is not shown once the card closes.
     fn sync_secret(&mut self) {
         let secret = self.chat.as_deref().and_then(|c| self.store.waiting_card(c)).is_some_and(is_secret);
         if self.edit.is_secure() == secret {
             return;
         }
-        if !secret {
-            let focused = self.edit.focused;
-            self.edit = TextEdit::new("");
-            self.edit.focused = focused;
-        }
+        let focused = self.edit.focused;
+        self.edit = TextEdit::new("");
+        self.edit.focused = focused;
         self.edit.set_secure(secret);
     }
 
@@ -309,6 +316,11 @@ impl Host {
                         // A person's own chat first; a routine's chat only when there is no other.
                         let chats = self.store.chats();
                         self.chat = chats.iter().find(|c| c.routine.is_none()).or(chats.first()).map(|c| c.id.clone());
+                    }
+                    if let Some(title) = arg("--chat")
+                        && let Some(c) = self.store.chats().iter().find(|c| c.title == title)
+                    {
+                        self.chat = Some(c.id.clone());
                     }
                     self.me = Some(state.me);
                     if let Some(path) = arg("--attach") {
@@ -779,9 +791,13 @@ fn sidebar(s: &Host, p: &Pal) -> El {
     let mut list = col().key("sidebar-list").w_full().gap(2.0).padding(8.0);
     let mut sections: Vec<(Option<&str>, Option<&str>)> = vec![(None, None)];
     sections.extend(s.store.groups().iter().map(|g| (Some(g.id.as_str()), Some(g.name.as_str()))));
+    // A bot in a group this person does not have (someone else's, shared) is listed with the ungrouped ones.
+    fn group_of<'a>(groups: &[protocol::Group], b: &'a protocol::Bot) -> Option<&'a str> {
+        b.group.as_deref().filter(|g| groups.iter().any(|x| x.id == *g))
+    }
     for (group, heading) in sections {
         let bots: Vec<&protocol::Bot> =
-            s.store.bots().iter().filter(|b| b.group.as_deref() == group && b.archived != Some(true)).collect();
+            s.store.bots().iter().filter(|b| group_of(s.store.groups(), b) == group && b.archived != Some(true)).collect();
         if bots.is_empty() {
             continue;
         }
@@ -886,7 +902,7 @@ fn finder(s: &Host, p: &Pal) -> Option<El> {
             tx.instant();
         });
     let mut list = col().key("finder-results").w_full().padding(6.0).gap(2.0);
-    for (i, (id, line)) in found.iter().enumerate().take(12) {
+    for (i, (id, line)) in found.iter().enumerate() {
         let on = i == s.picked;
         let id = id.clone();
         list = list.child(
@@ -915,8 +931,11 @@ fn finder(s: &Host, p: &Pal) -> Option<El> {
         .border(1.0, p.border)
         .child(row().key("finder-field").h(48.0).px(14.0).center_y().child(field))
         .child(el().key("finder-rule").h(1.0).w_full().fill(p.border_muted))
-        .child(list);
-    Some(el().key("finder-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(p.scrim).center().child(panel))
+        .child(list)
+        // A press on the panel is the panel's, not the scrim's.
+        .on_press(|_: &mut Host| {});
+    let scrim = el().key("finder-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(p.scrim).center();
+    Some(scrim.child(panel).on_press(|s: &mut Host| s.finder_open = false))
 }
 
 fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
@@ -925,6 +944,10 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     let changed = s.drain();
     if changed {
         tx.instant();
+    }
+    if s.press_finder && s.me.is_some() {
+        s.press_finder = false;
+        tx.send_key(KeyEvent { key: Key::Command('k'), mods: Mods { cmd: true, ..Mods::default() } });
     }
     changed | session_view::poll(s, now, tx)
 }
@@ -993,7 +1016,7 @@ fn main() {
             16,
             (0..16 * 16)
                 .flat_map(|i| {
-                    let (x, y) = ((i % 16) as i32 - 8, (i / 16) as i32 - 8);
+                    let (x, y) = (i % 16 - 8, i / 16 - 8);
                     if x * x + y * y <= 36 { [0, 0, 0, 255] } else { [0, 0, 0, 0] }
                 })
                 .collect(),
