@@ -298,7 +298,14 @@ pub(crate) fn shortcuts(s: &Host, p: &Pal) {
         return;
     }
     let mut rows = col().key("shortcuts-list").w_full().px(20.0).pb(16.0);
+    // The sending press follows the choice in the General settings; the other one breaks the line.
+    let by_mod = s.prefs.send == crate::prefs::SendKey::Mod;
     for (i, (label, keys)) in SHORTCUTS.iter().enumerate() {
+        let keys: &[&str] = match *label {
+            "Mesajı gönder" if by_mod => &["⌘", "↵"],
+            "Yeni satır" if by_mod => &["↵"],
+            _ => keys,
+        };
         let mut chips = row().key("keys").gap(4.0);
         for k in keys.iter() {
             chips = chips.child(
