@@ -1642,6 +1642,8 @@ fn close_thought(parts: &mut [Part], at: i64) {
 }
 
 fn bot_message(chat: &str, turn: &str, bot: &protocol::Bot, mut parts: Vec<Part>, status: MessageStatus, error: Option<String>) -> ChatMessage {
+    // A thought without words only said the bot was thinking, which is over now.
+    parts.retain(|p| !matches!(p, Part::Thought { text, .. } if text.trim().is_empty()));
     for p in &mut parts {
         if let Part::Thought { started_at, ended_at: e @ None, .. } = p {
             // Cut by a restart: when the thinking stopped is not known, and the restart may be hours later.

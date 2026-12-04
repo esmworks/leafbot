@@ -98,6 +98,12 @@ async fn a_thought_streams_apart_from_the_answer_and_is_kept_ended() {
         other => panic!("not an ended thought: {other:?}"),
     }
     assert_eq!(text_of(&answer), "You wrote: think first");
+
+    // A thought without words is shown live but not kept.
+    s.send(&chat, "n2", "blank tool").await;
+    let (seen, answer) = feed.until_bot_message().await;
+    assert!(seen.iter().any(|m| matches!(m, ServerMsg::Thought { text, .. } if text.is_empty())));
+    assert!(!answer.parts.iter().any(|p| matches!(p, Part::Thought { .. })), "{:?}", answer.parts);
     s.shutdown().await;
 }
 

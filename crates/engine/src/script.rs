@@ -1,7 +1,7 @@
 //! A driver that answers without any agent: it writes back the person's text a few characters at a time.
 //! The server and both clients are tested with it, so no real turn is spent on them.
 //!
-//! Text with the word `think` starts with a thought; `tool` adds one tool call; `fail` ends the turn failed; `slow` writes slowly, `slowest` takes
+//! Text with the word `think` starts with a thought, `blank` with one without words, as Claude Code gives them; `tool` adds one tool call; `fail` ends the turn failed; `slow` writes slowly, `slowest` takes
 //! minutes.
 
 use crate::{End, Event};
@@ -33,6 +33,9 @@ impl Script {
         let answer = format!("You wrote: {text}");
         let chars: Vec<char> = answer.chars().collect();
         let (first, rest) = chars.split_at(chars.len() / 2);
+        if text.contains("blank") {
+            self.queue.push_back(Event::Thought(String::new()));
+        }
         if text.contains("think") {
             for chunk in ["**Reading the message**\n\n", "The person asked ", "for a thought first."] {
                 self.queue.push_back(Event::Thought(chunk.into()));

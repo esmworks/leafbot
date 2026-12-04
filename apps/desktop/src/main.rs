@@ -960,6 +960,8 @@ fn parts(parts: &[protocol::Part], store: &ChatStore, ended: Option<i64>) -> Vec
             protocol::Part::Text { text } => Some(Part::Text { text: text.clone() }),
             // Only the running turn's last thought is still being written; any other one ended, even if no end
             // time reached this app, or it would read as thinking forever.
+            // One without words only says the bot is thinking: shown while it is the last, then gone.
+            protocol::Part::Thought { text, .. } if text.trim().is_empty() && (ended.is_some() || i < last) => None,
             protocol::Part::Thought { text, started_at, ended_at } => Some(Part::Reasoning {
                 text: text.clone(),
                 started: *started_at,
