@@ -364,6 +364,23 @@ impl Host {
         tx.instant();
         true
     }
+
+    /// With ⌘ Enter chosen to send, a plain Enter breaks the line and ⌘ (or Ctrl) Enter sends. The other
+    /// choice is the box's own: Enter sends, Shift Enter breaks the line.
+    pub(crate) fn send_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.prefs.send != crate::prefs::SendKey::Mod || ev.key != Key::Enter || ev.mods.shift || ev.mods.alt {
+            return false;
+        }
+        if ev.mods.cmd || ev.mods.ctrl {
+            if !tx.key_repeat() {
+                self.composer_send(tx);
+            }
+        } else {
+            self.edit.insert("\n");
+            tx.instant();
+        }
+        true
+    }
 }
 
 /// A date and time for the file: `4 Aralık 2026 13:01`.

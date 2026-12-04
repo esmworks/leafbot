@@ -391,34 +391,130 @@ fn profile(s: &Host, p: &Pal) -> Vec<El> {
 }
 
 fn general(s: &Host, p: &Pal) -> Vec<El> {
+    use crate::prefs::{ChatWidth, Density, SendKey, ZOOMS};
     const THEMES: [&str; 3] = ["Sistemi izle", "Açık", "Koyu"];
-    let current = if s.follow_system {
+    const WIDTHS: [&str; 3] = ["Okuma genişliği", "Geniş", "Bütün pencere"];
+    const DENSITIES: [&str; 2] = ["Son mesajla", "Sıkışık"];
+    const SEND_KEYS: [&str; 2] = ["Enter ile", "⌘ / Ctrl + Enter ile"];
+    let theme = if s.follow_system {
         0
     } else if s.dark {
         2
     } else {
         1
     };
-    let select = Select::new("theme", &THEMES)
-        .label("Tema")
-        .current(Some(THEMES[current]))
+    let prefs = s.prefs;
+    let zooms: Vec<String> = ZOOMS.iter().map(|z| format!("%{}", (z * 100.0).round())).collect();
+    let zoom = ZOOMS.iter().position(|z| (z - prefs.zoom).abs() < 0.001).unwrap_or(3);
+    let theme = choose(s, p, "theme", "Tema", &THEMES, THEMES[theme], |s, chosen| match chosen {
+        "Sistemi izle" => s.follow_system_theme(),
+        "Açık" => s.set_theme(false),
+        _ => s.set_theme(true),
+    });
+    let width = choose(s, p, "chat-width", "Sohbet genişliği", &WIDTHS, WIDTHS[prefs.width as usize], |s, chosen| {
+        s.prefs.width = match chosen {
+            "Geniş" => ChatWidth::Wide,
+            "Bütün pencere" => ChatWidth::Full,
+            _ => ChatWidth::Normal,
+        };
+        s.save_prefs();
+    });
+    let density =
+        choose(s, p, "density", "Kenar çubuğu", &DENSITIES, DENSITIES[prefs.density as usize], |s, chosen| {
+            s.prefs.density = if chosen == "Sıkışık" { Density::Compact } else { Density::Comfortable };
+            s.save_prefs();
+        });
+    let zoom = choose(s, p, "zoom", "Arayüz boyutu", &zooms, &zooms[zoom], |s, chosen| {
+        let percent = chosen.trim_start_matches('%').parse::<f32>().unwrap_or(100.0);
+        s.prefs.zoom = ZOOMS.iter().copied().find(|z| (z * 100.0).round() == percent).unwrap_or(1.0);
+        s.save_prefs();
+    });
+    let send = choose(s, p, "send-key", "Mesajı gönder", &SEND_KEYS, SEND_KEYS[prefs.send as usize], |s, chosen| {
+        s.prefs.send = if chosen == SEND_KEYS[1] { SendKey::Mod } else { SendKey::Enter };
+        s.save_prefs();
+    });
+    vec![
+        card(
+            p,
+            "general-look",
+            Some("Görünüm"),
+            None,
+            vec![
+                item(p, "theme", None, "Tema", None, vec![theme]),
+                item(
+                    p,
+                    "chat-width",
+                    None,
+                    "Sohbet genişliği",
+                    Some("Geniş görünüm uzun tabloları ve kodu satır kırmadan gösterir. Bu cihazda.".into()),
+                    vec![width],
+                ),
+                item(
+                    p,
+                    "density",
+                    None,
+                    "Kenar çubuğu",
+                    Some(
+                        "Sıkışık görünüm daha çok bot gösterir: her biri son mesajsız tek kısa satır. Bu cihazda."
+                            .into(),
+                    ),
+                    vec![density],
+                ),
+                item(
+                    p,
+                    "zoom",
+                    None,
+                    "Arayüz boyutu",
+                    Some("Bu cihazda tüm uygulamayı büyütür ya da küçültür.".into()),
+                    vec![zoom],
+                ),
+            ],
+        ),
+        card(
+            p,
+            "general-typing",
+            Some("Yazma"),
+            None,
+            vec![item(
+                p,
+                "send-key",
+                None,
+                "Mesajı gönder",
+                Some("Diğeri satırı kırar. Bu cihazda saklanır.".into()),
+                vec![send],
+            )],
+        ),
+    ]
+}
+
+/// A list of choices in a field, open while `key` is the open one; picking one closes it and runs `pick`.
+fn choose<O: AsRef<str>>(
+    s: &Host,
+    p: &Pal,
+    key: &'static str,
+    label: &str,
+    options: &[O],
+    current: &str,
+    pick: impl Fn(&mut Host, &str) + Clone + 'static,
+) -> El {
+    let select = Select::new(key, options)
+        .label(label)
+        .current(Some(current))
         .appearance(SelectAppearance::Field)
-        .width(200.0)
-        .menu_width(200.0)
-        .open(s.settings.theme_open)
-        .on_toggle(|s: &mut Host| s.settings.theme_open = !s.settings.theme_open)
-        .on_close(|s: &mut Host| s.settings.theme_open = false)
-        .on_choose(|s: &mut Host, chosen: &str, _: &mut Tx| {
-            s.settings.theme_open = false;
-            match chosen {
-                "Sistemi izle" => s.follow_system_theme(),
-                "Açık" => s.set_theme(false),
-                _ => s.set_theme(true),
-            }
+        .width(220.0)
+        .menu_width(220.0)
+        .open(s.settings.select_open == Some(key))
+        .on_toggle(move |s: &mut Host| {
+            s.settings.select_open = if s.settings.select_open == Some(key) { None } else { Some(key) }
+        })
+        .on_close(|s: &mut Host| s.settings.select_open = None)
+        .on_choose(move |s: &mut Host, chosen: &str, _: &mut Tx| {
+            s.settings.select_open = None;
+            pick(s, chosen);
         });
     let mut trigger = el();
     ui::mount(p, |k, layer| trigger = select.build(k, layer));
-    vec![card(p, "general-look", Some("Görünüm"), None, vec![item(p, "theme", None, "Tema", None, vec![trigger])])]
+    trigger
 }
 
 /// Pi's model providers: those with a key, then those that can be given one.
@@ -949,6 +1045,13 @@ impl Host {
     fn follow_system_theme(&mut self) {
         self.follow_system = true;
         self.save_theme("system");
+    }
+
+    /// Keeps this computer's choices for the next run; a failed save says the choice lasts until then.
+    fn save_prefs(&mut self) {
+        if let Err(e) = self.prefs.save() {
+            self.said = Some(format!("Ayar kaydedilemedi, bir sonraki açılışta eskisine döner: {e}"));
+        }
     }
 
     fn save_theme(&mut self, theme: &str) {

@@ -18,7 +18,6 @@ use std::sync::{Mutex, OnceLock};
 
 pub const SIDEBAR_W: f32 = 340.0;
 pub const PANEL_W: f32 = 360.0;
-pub const CHAT_W: f32 = 860.0;
 
 fn style(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight)
@@ -779,7 +778,10 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
     let working = chats.iter().any(|c| s.store.live(&c.id).is_some() || c.running_turn.is_some());
     let waiting = s.waiting(&bot.id);
     let last = s.bot_last(&bot.id);
-    let mut face = el().key("face").w(38.0).h(38.0).child(avatar(bot, 38.0));
+    // Tight rows leave out the last message, so more bots fit on a small screen.
+    let compact = s.prefs.density == crate::prefs::Density::Compact;
+    let side = if compact { 26.0 } else { 38.0 };
+    let mut face = el().key("face").w(side).h(side).child(avatar(bot, side));
     if bot.manager == Some(true) {
         face = face.child(
             el().key("manager")
@@ -816,14 +818,18 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
         .center_y()
         .child(text(bot.name.clone()).font(style(15.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0))
         .child(spacer())
-        .children(time);
+        .children(time)
+        .children((compact && unread).then(|| el().key("unread").w(10.0).h(10.0).radius(5.0).fill(hex("#0ea5e9"))));
     let second = match waiting {
-        Some(card) => row()
-            .key("preview")
-            .w_full()
-            .gap(4.0)
-            .child(text("Cevapla:").font(style(14.0, 600.0)).color(hex("#f59e0b")))
-            .child(text(card_line(card)).font(style(14.0, 400.0)).color(p.muted).truncate().shrink().min_w(0.0)),
+        _ if compact => None,
+        Some(card) => Some(
+            row()
+                .key("preview")
+                .w_full()
+                .gap(4.0)
+                .child(text("Cevapla:").font(style(14.0, 600.0)).color(hex("#f59e0b")))
+                .child(text(card_line(card)).font(style(14.0, 400.0)).color(p.muted).truncate().shrink().min_w(0.0)),
+        ),
         None => {
             let words = preview(chats.iter().flat_map(|c| s.store.messages(&c.id)))
                 .or_else(|| {
@@ -843,7 +849,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
             if unread {
                 line = line.child(el().key("unread").w(10.0).h(10.0).radius(5.0).fill(hex("#0ea5e9")));
             }
-            line
+            Some(line)
         }
     };
     let (id, menu_id) = (bot.id.clone(), bot.id.clone());
@@ -853,14 +859,14 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
         .label(bot.name.clone())
         .w_full()
         .px(12.0)
-        .py(6.0)
-        .gap(12.0)
+        .py(if compact { 4.0 } else { 6.0 })
+        .gap(if compact { 10.0 } else { 12.0 })
         .radius(16.0)
         .center_y()
         .fill(if selected { p.layer3 } else { Color::TRANSPARENT })
         .hover(if selected { p.layer3 } else { p.layer2 })
         .child(face)
-        .child(col().key("words").grow(1.0).min_w(0.0).gap(1.0).child(name).child(second))
+        .child(col().key("words").grow(1.0).min_w(0.0).gap(1.0).child(name).children(second))
         .on_press(move |s: &mut Host| match s.waiting(&id).map(|c| c.chat.clone()) {
             Some(chat) => s.open_waiting(&chat),
             None => s.open_bot_chat(&id),

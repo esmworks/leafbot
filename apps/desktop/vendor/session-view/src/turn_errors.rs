@@ -217,7 +217,7 @@ pub fn error<S: TimelineHost>(s: &S, p: &Pal, a: &Assistant) -> El {
     row()
         .key("error")
         .w_full()
-        .max_w(crate::timeline::parts::REPLY_MAX)
+        .max_w(crate::timeline::parts::reply_max(crate::genui::width(s)))
         .px(20.0)
         .py(16.0)
         .gap(12.0)

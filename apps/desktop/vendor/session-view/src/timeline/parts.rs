@@ -98,8 +98,14 @@ pub fn prompt_meta<S: TimelineHost>(s: &S, t: &Transcript, message: Option<usize
 pub const CHAT_FONT: TextStyle = TextStyle::new(15.0, 440.0).lh(24.0);
 /// A prompt bubble's and a reply card's corner.
 pub const BUBBLE_R: f32 = 24.0;
-/// The widest a reply card grows, and its padding.
+/// The widest a reply card grows in the reading-width column, and its padding.
 pub const REPLY_MAX: f32 = 730.0;
+
+/// The widest a reply card grows in a lane `lane` wide: the same share of the column as `REPLY_MAX` is
+/// of the reading width, and at most 92% of a lane wider than the reading width, so a wider column gives long tables and code room.
+pub fn reply_max(lane: f32) -> f32 {
+    (crate::style::content_w() * (REPLY_MAX / 860.0)).max(REPLY_MAX).min((lane * 0.92).max(REPLY_MAX))
+}
 pub const REPLY_PX: f32 = 20.0;
 pub const REPLY_PY: f32 = 16.0;
 

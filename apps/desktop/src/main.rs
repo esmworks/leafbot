@@ -26,6 +26,7 @@ mod find;
 mod panels;
 mod settings;
 mod palette;
+mod prefs;
 mod routine;
 mod shell;
 mod skills;
@@ -105,6 +106,8 @@ struct Host {
     edit: TextEdit,
     dock: Dock,
     view: ViewState,
+    /// Choices kept on this computer: chat width, send key, sidebar density, zoom.
+    prefs: prefs::Prefs,
     dark: bool,
     /// The look follows the computer's light or dark setting, over `dark`.
     follow_system: bool,
@@ -214,6 +217,7 @@ impl Host {
             edit: TextEdit::new(""),
             dock: Dock::default(),
             view: ViewState::default(),
+            prefs: prefs::Prefs::load(),
             dark: match arg("--theme") {
                 Some(theme) => theme != "light",
                 None => settings::saved_theme() != Some("light".into()),
@@ -1024,7 +1028,7 @@ impl TimelineHost for Host {
     }
     /// The chat column's width, so the messages and the box under them line up with the header.
     fn content_width(&self) -> f32 {
-        shell::CHAT_W
+        self.prefs.column()
     }
     /// The person's bubble takes the colour of the bot they write to, a little darker so white words read on it.
     fn bubble_fill(&self, _p: &Pal) -> Option<rune::Color> {
@@ -1099,7 +1103,7 @@ impl ComposerHost for Host {
         }
     }
     fn composer_on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        self.slash_key(ev, tx) || on_key(self, ev, tx)
+        self.slash_key(ev, tx) || self.send_key(ev, tx) || on_key(self, ev, tx)
     }
     fn composer_on_change(&mut self, _tx: &mut Tx) {
         self.slash_pick = 0;
@@ -1226,7 +1230,7 @@ impl Host {
             || self.place_open
             || self.bot_panel.place_open
             || self.bot_panel.share_open.is_some()
-            || self.settings.theme_open
+            || self.settings.select_open.is_some()
             || self.routine_page.kind_open;
         self.asking = None;
         self.menu = None;
@@ -1236,7 +1240,7 @@ impl Host {
         self.place_open = false;
         self.bot_panel.place_open = false;
         self.bot_panel.share_open = None;
-        self.settings.theme_open = false;
+        self.settings.select_open = None;
         self.routine_page.kind_open = false;
         open
     }
@@ -1333,6 +1337,7 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
 }
 
 fn view(s: &Host, cx: &mut Cx<Host>) -> El {
+    cx.zoom(s.prefs.zoom);
     session_view::scroller::set_device_scale(cx.env().scale);
     shell::register_theme();
     session_view::themes::set_active("openrustbot");
@@ -1362,7 +1367,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 s.with_transcript(&chat, |t| session_view::timeline_area(s, p, &chat, Some(t), Vec::new(), None))
                     .unwrap_or_else(|| session_view::timeline_area(s, p, &chat, None, Vec::new(), None))
             });
-            let column = col().key("chat").w_full().max_w(shell::CHAT_W).h_full().child(body).child(composer_dock(s, p));
+            let column = col().key("chat").w_full().max_w(s.prefs.column()).h_full().child(body).child(composer_dock(s, p));
             col()
                 .key("stage")
                 .grow(1.0)

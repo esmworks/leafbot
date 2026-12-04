@@ -123,13 +123,15 @@ impl RowSpec {
             };
         }
         let trim_bottom = rhythm::prose_bottom_trim(body);
-        // The reply sits in a round card of its own, at most `REPLY_MAX` wide.
-        let width = crate::genui::width(s).min(parts::REPLY_MAX) - 2.0 * parts::REPLY_PX;
+        // The reply sits in a round card of its own, at most `parts::reply_max` wide.
+        let lane = crate::genui::width(s);
+        let reply_max = parts::reply_max(lane);
+        let width = lane.min(reply_max) - 2.0 * parts::REPLY_PX;
         let md_el = markdown_view_find(s, p, &self.key, body, fade, live, Some(message), prompt, width);
         let md_el = if trim_bottom > 0.0 { md_el.mb(-trim_bottom) } else { md_el };
         let card = col()
             .key("reply-card")
-            .max_w(parts::REPLY_MAX)
+            .max_w(reply_max)
             .px(parts::REPLY_PX)
             .py(parts::REPLY_PY)
             .radius(parts::BUBBLE_R)

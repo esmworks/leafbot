@@ -1,0 +1,137 @@
+//! Choices that belong to this computer rather than to the account: how wide the chat is, which key
+//! sends, how tight the bot list is and how large the whole window draws. A laptop and a wide monitor
+//! want different ones, so they stay here and are not sent to the server.
+
+use std::path::PathBuf;
+
+/// How wide the conversation column is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatWidth {
+    /// A line short enough to read without losing the place.
+    #[default]
+    Normal,
+    /// Room for long tables and code without wrapping.
+    Wide,
+    /// As wide as the window.
+    Full,
+}
+
+/// Which press sends the message; the other one breaks the line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SendKey {
+    #[default]
+    Enter,
+    /// ⌘ Enter (Ctrl Enter off macOS), for people who write long messages with many lines.
+    Mod,
+}
+
+/// How the sidebar lists bots.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Density {
+    /// Each bot with its last message.
+    #[default]
+    Comfortable,
+    /// One short line each, so more bots fit.
+    Compact,
+}
+
+/// The sizes the whole window can draw at, as a browser's page zoom offers them.
+pub const ZOOMS: [f32; 9] = [0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Prefs {
+    pub width: ChatWidth,
+    pub send: SendKey,
+    pub density: Density,
+    pub zoom: f32,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0 }
+    }
+}
+
+impl Prefs {
+    /// The widest the chat column may be. The whole-window choice is bounded by the window itself.
+    pub fn column(&self) -> f32 {
+        match self.width {
+            ChatWidth::Normal => 860.0,
+            ChatWidth::Wide => 1180.0,
+            ChatWidth::Full => 100_000.0,
+        }
+    }
+
+    /// The choices as `name=value` lines; an unknown or broken line keeps its default.
+    pub fn parse(saved: &str) -> Self {
+        let mut prefs = Self::default();
+        for line in saved.lines() {
+            let Some((name, value)) = line.split_once('=') else { continue };
+            match (name.trim(), value.trim()) {
+                ("width", "wide") => prefs.width = ChatWidth::Wide,
+                ("width", "full") => prefs.width = ChatWidth::Full,
+                ("send", "mod") => prefs.send = SendKey::Mod,
+                ("density", "compact") => prefs.density = Density::Compact,
+                ("zoom", z) => {
+                    if let Some(z) = z.parse::<f32>().ok().filter(|z| ZOOMS.iter().any(|k| (k - z).abs() < 0.001)) {
+                        prefs.zoom = z;
+                    }
+                }
+                _ => {}
+            }
+        }
+        prefs
+    }
+
+    pub fn render(&self) -> String {
+        let width = match self.width {
+            ChatWidth::Normal => "normal",
+            ChatWidth::Wide => "wide",
+            ChatWidth::Full => "full",
+        };
+        let send = if self.send == SendKey::Mod { "mod" } else { "enter" };
+        let density = if self.density == Density::Compact { "compact" } else { "comfortable" };
+        format!("width={width}\nsend={send}\ndensity={density}\nzoom={}\n", self.zoom)
+    }
+
+    /// The choices saved on this computer, or the defaults.
+    pub fn load() -> Self {
+        std::fs::read_to_string(file()).map(|s| Self::parse(&s)).unwrap_or_default()
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        let file = file();
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(file, self.render())
+    }
+}
+
+/// Next to the saved theme in the app's own data folder. `--prefs <file>` reads and writes another,
+/// so a scripted run does not change the choices of the person using the app.
+fn file() -> PathBuf {
+    let args: Vec<String> = std::env::args().collect();
+    match args.windows(2).find(|w| w[0] == "--prefs") {
+        Some(w) => PathBuf::from(&w[1]),
+        None => client::local::default_data_dir().join("desktop-prefs"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_choices_come_back_as_they_were_written() {
+        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25 };
+        assert_eq!(Prefs::parse(&prefs.render()), prefs);
+        assert_eq!(Prefs::parse(&Prefs::default().render()), Prefs::default());
+    }
+
+    #[test]
+    fn a_broken_or_unknown_line_keeps_the_default() {
+        let prefs = Prefs::parse("width=huge\nzoom=7\nsend\ndensity=compact\n");
+        assert_eq!(prefs, Prefs { density: Density::Compact, ..Prefs::default() });
+    }
+}

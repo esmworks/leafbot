@@ -93,8 +93,8 @@ pub struct Settings {
     /// The pairing link, the QR code's side in modules and its dark modules, row by row.
     pub pair: Option<(String, usize, Vec<bool>)>,
     pub sessions: Option<Vec<protocol::ServerSession>>,
-    /// The theme list is open.
-    pub theme_open: bool,
+    /// Which of the General tab's lists is open, by its key.
+    pub select_open: Option<&'static str>,
 }
 
 /// What a panel's request brought back.
