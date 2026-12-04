@@ -66,8 +66,64 @@ public struct Api: Sendable {
         try await call("POST", "/api/bots/\(bot)/chats", body: EditChat())
     }
 
-    public func notes(bot: String) async throws -> Notes {
-        try await call("GET", "/api/bots/\(bot)/notes", body: Optional<EditChat>.none)
+    /// A bot's notes, or with no bot the person's own.
+    public func notes(bot: String?) async throws -> Notes {
+        try await call("GET", bot.map { "/api/bots/\($0)/notes" } ?? "/api/notes", body: Optional<EditChat>.none)
+    }
+
+    public func newNote(bot: String?, _ note: NewNote) async throws -> Note {
+        try await call("POST", bot.map { "/api/bots/\($0)/notes" } ?? "/api/notes", body: note)
+    }
+
+    public func editNote(_ id: String, _ change: EditNote) async throws -> Note {
+        try await call("PATCH", "/api/notes/\(id)", body: change)
+    }
+
+    public func forgetNote(_ id: String) async throws {
+        _ = try await raw("DELETE", "/api/notes/\(id)", body: nil)
+    }
+
+    public func updateBot(_ bot: String, _ change: UpdateBot) async throws -> Bot {
+        try await call("PATCH", "/api/bots/\(bot)", body: change)
+    }
+
+    /// Replaces everyone the bot is shared with.
+    public func setShares(bot: String, _ shares: BotShares) async throws -> Bot {
+        try await call("PUT", "/api/bots/\(bot)/shares", body: shares)
+    }
+
+    public func newRoutine(bot: String, _ routine: NewRoutine) async throws -> Routine {
+        try await call("POST", "/api/bots/\(bot)/routines", body: routine)
+    }
+
+    public func editRoutine(_ id: String, _ change: EditRoutine) async throws -> Routine {
+        try await call("PATCH", "/api/routines/\(id)", body: change)
+    }
+
+    public func deleteRoutine(_ id: String) async throws {
+        _ = try await raw("DELETE", "/api/routines/\(id)", body: nil)
+    }
+
+    /// Runs a routine now; its answer arrives in the routine's chat.
+    public func runRoutine(_ id: String) async throws {
+        _ = try await raw("POST", "/api/routines/\(id)/run", body: nil)
+    }
+
+    public func providers() async throws -> [Provider] {
+        try await call("GET", "/api/providers", body: Optional<EditChat>.none)
+    }
+
+    public func setProvider(_ id: String, _ value: SetProvider) async throws -> Provider {
+        try await call("PUT", "/api/providers/\(id)", body: value)
+    }
+
+    public func deleteProvider(_ id: String) async throws {
+        _ = try await raw("DELETE", "/api/providers/\(id)", body: nil)
+    }
+
+    public func sessions() async throws -> [ServerSession] {
+        let list: ServerSessions = try await call("GET", "/api/sessions", body: Optional<EditChat>.none)
+        return list.sessions
     }
 
     /// Ends this device's own session on the server.
