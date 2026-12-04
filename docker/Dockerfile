@@ -7,6 +7,8 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY apps/server apps/server
+# Only its manifest is needed: it is a workspace member, but this image runs the server alone.
+COPY apps/account apps/account
 # One job at a time per crate keeps the build from taking the whole machine.
 ARG JOBS=4
 RUN --mount=type=cache,target=/usr/local/cargo/registry \

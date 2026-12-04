@@ -57,27 +57,30 @@ pub struct Smtp {
 
 impl Smtp {
     pub fn new(url: &str, from: &str) -> anyhow::Result<Smtp> {
-        let url = with_tls(url);
+        let url = with_tls(url)?;
         let transport = lettre::AsyncSmtpTransport::<lettre::Tokio1Executor>::from_url(&url)?.build();
         Ok(Smtp { transport, from: from.parse()? })
     }
 }
 
-/// `smtp://` without a `tls` setting is plain text; to another machine it becomes `tls=required`.
-fn with_tls(url: &str) -> String {
-    let Some(rest) = url.strip_prefix("smtp://") else { return url.to_owned() };
-    if url.contains("tls=") {
-        return url.to_owned();
+/// `smtp://` without a `tls` setting is plain text; to another machine it becomes `tls=required`. Read as a URL, as
+/// lettre reads it, so the scheme's case or a `tls=` inside the password changes nothing.
+fn with_tls(url: &str) -> anyhow::Result<String> {
+    let mut parsed = url::Url::parse(url)?;
+    if parsed.scheme() != "smtp" || parsed.query_pairs().any(|(k, _)| k == "tls") {
+        return Ok(url.to_owned());
     }
-    let authority = rest.split(['/', '?']).next().unwrap_or("");
-    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    let host = host.strip_prefix('[').and_then(|h| h.split_once(']')).map_or_else(|| host.rsplit_once(':').map_or(host, |(h, _)| h), |(h, _)| h);
-    let local = host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
-    if local {
-        url.to_owned()
-    } else {
-        format!("{url}{}tls=required", if url.contains('?') { '&' } else { '?' })
+    let local = match parsed.host() {
+        // Outside http and the like, the URL crate leaves an IPv4 address as a name.
+        Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost") || d.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    };
+    if !local {
+        parsed.query_pairs_mut().append_pair("tls", "required");
     }
+    Ok(parsed.into())
 }
 
 impl Mailer for Smtp {
@@ -98,13 +101,31 @@ impl Mailer for Smtp {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn tls(url: &str) -> Option<String> {
+        let url = url::Url::parse(&with_tls(url).unwrap()).unwrap();
+        url.query_pairs().find(|(k, _)| k == "tls").map(|(_, v)| v.into_owned())
+    }
+
     #[test]
     fn plain_smtp_to_another_machine_requires_starttls() {
-        assert_eq!(super::with_tls("smtp://u:p@smtp.example.com:587"), "smtp://u:p@smtp.example.com:587?tls=required");
-        assert_eq!(super::with_tls("smtp://smtp.example.com?tls=opportunistic"), "smtp://smtp.example.com?tls=opportunistic");
-        assert_eq!(super::with_tls("smtps://u:p@smtp.example.com"), "smtps://u:p@smtp.example.com");
-        assert_eq!(super::with_tls("smtp://127.0.0.1:2525"), "smtp://127.0.0.1:2525");
-        assert_eq!(super::with_tls("smtp://[::1]:25"), "smtp://[::1]:25");
-        assert_eq!(super::with_tls("smtp://localhost"), "smtp://localhost");
+        assert_eq!(tls("smtp://u:p@smtp.example.com:587").as_deref(), Some("required"));
+        assert_eq!(tls("SMTP://u:p@smtp.example.com:587").as_deref(), Some("required"));
+        assert_eq!(tls("smtp://u:xtls=1@smtp.example.com").as_deref(), Some("required"));
+        assert_eq!(tls("smtp://smtp.example.com?tls=opportunistic").as_deref(), Some("opportunistic"));
+        assert_eq!(tls("smtps://u:p@smtp.example.com"), None);
+        assert_eq!(tls("smtp://127.0.0.1:2525"), None);
+        assert_eq!(tls("smtp://[::1]:25"), None);
+        assert_eq!(tls("smtp://LocalHost"), None);
+    }
+
+    #[test]
+    fn lettre_takes_the_urls() {
+        let from = "openrustbot <hello@example.com>";
+        for url in ["smtp://u:p@smtp.example.com:587", "smtps://u:p@smtp.example.com:465", "smtp://127.0.0.1:2525"] {
+            assert!(Smtp::new(url, from).is_ok(), "{url}");
+        }
+        assert!(Smtp::new("http://smtp.example.com", from).is_err());
     }
 }

@@ -501,7 +501,16 @@ async fn host_report(State(app): State<Arc<App>>, Extension(Host(server)): Exten
 
 async fn host_access(State(app): State<Arc<App>>, Extension(Host(server)): Extension<Host>) -> Result<Json<HostAccess>, Failure> {
     let epoch: i64 = sqlx::query_scalar("SELECT epoch FROM servers WHERE id = ?").bind(&server).fetch_one(&app.db).await?;
-    Ok(Json(HostAccess { epoch: epoch as u64, members: member_list(&app, &server).await? }))
+    let since = app.now() - protocol::account::DEVICE_LEASE_S * 1000;
+    let ended_sessions = sqlx::query_scalar(
+        "SELECT s.id FROM sessions s JOIN members m ON m.account = s.account
+         WHERE m.server = ? AND s.revoked_at IS NOT NULL AND s.revoked_at > ? ORDER BY s.revoked_at",
+    )
+    .bind(&server)
+    .bind(since)
+    .fetch_all(&app.db)
+    .await?;
+    Ok(Json(HostAccess { epoch: epoch as u64, members: member_list(&app, &server).await?, ended_sessions }))
 }
 
 // --- members ---

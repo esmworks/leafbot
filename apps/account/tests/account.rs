@@ -221,6 +221,20 @@ async fn a_linked_server_has_members_invites_and_an_owner_nobody_removes() {
     assert_eq!(other.verify(&t.token, s.now_s()), Err(ticket::Refused::WrongServer));
     assert_eq!(verifier.verify(&t.token, s.now_s() + 120), Err(ticket::Refused::Expired));
 
+    assert_eq!(claims.sid, carol.session);
+
+    // A device that signs out is listed for the server, which ends its own sessions made from that device's tickets.
+    let phone = s.sign_in("carol@example.com", "iPhone").await;
+    let t: Ticket = s.ok("POST", &format!("/v1/servers/{server}/tickets"), Some(&phone.token), None).await;
+    assert_eq!(verifier.verify(&t.token, s.now_s()).unwrap().sid, phone.session);
+    assert_eq!(s.http("POST", "/v1/signout", Some(&phone.token), None).await.0, 204);
+    let now: HostAccess = s.ok("GET", "/v1/host/access", host, None).await;
+    assert_eq!(now.ended_sessions, vec![phone.session.clone()]);
+    assert_eq!(now.epoch, access.epoch, "members did not change");
+    s.later(DEVICE_LEASE_S * 1000 + 1);
+    let now: HostAccess = s.ok("GET", "/v1/host/access", host, None).await;
+    assert!(now.ended_sessions.is_empty(), "past the lease no server holds a session from it");
+
     let carol_member = access.members[2].id.clone();
     assert_eq!(s.http("DELETE", &format!("/v1/servers/{server}/members/{carol_member}"), c, None).await.0, 204);
     assert_eq!(s.http("POST", &format!("/v1/servers/{server}/tickets"), c, None).await.0, 404, "gone");

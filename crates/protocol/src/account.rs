@@ -15,6 +15,9 @@ pub const TICKET_TTL_S: i64 = 60;
 pub const TICKET_SKEW_S: i64 = 30;
 /// A pairing code shown as a QR code lives two minutes.
 pub const PAIR_TTL_S: i64 = 120;
+/// A server's own session for a device lasts at most this long without a new ticket, and the account service lists
+/// ended device sessions for as long, so a server that was away longer still learns of every one it must end.
+pub const DEVICE_LEASE_S: i64 = 30 * 24 * 3600;
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -175,12 +178,16 @@ pub struct HostReport {
     pub url: Option<String>,
 }
 
-/// `GET /v1/host/access`: who may use the server now. `epoch` goes up whenever that changes.
+/// `GET /v1/host/access`: who may use the server now. `epoch` goes up whenever members or roles change.
+/// `endedSessions` are the members' device sessions (a ticket's `sid`) that were signed out or ended within
+/// [`DEVICE_LEASE_S`]; the server ends its own sessions made from them.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HostAccess {
     pub epoch: u64,
     pub members: Vec<Member>,
+    #[serde(default)]
+    pub ended_sessions: Vec<String>,
 }
 
 /// Someone who may use a server.
