@@ -72,7 +72,7 @@ pub(crate) const SECTIONS: &[Section] = &[
         name: "Bağlantı",
         group: "Sunucu",
         icon: &shell::LINK,
-        words: "telefon qr eşle cihaz oturum adres",
+        words: "telefon qr eşle cihaz oturum adres sunucular uzak sunucu ekle bu bilgisayar",
     },
     Section { tab: Tab::About, name: "Hakkında", group: "Sunucu", icon: &shell::INFO, words: "sürüm lisans" },
 ];
@@ -893,13 +893,129 @@ fn people(s: &Host, p: &Pal) -> Vec<El> {
     ]
 }
 
-/// The server this app talks to, pairing another device and the devices signed in.
+/// The servers this app can open, with this computer's first; the open one is marked and the others open with a
+/// press. Under them, the form that adds one.
+fn server_list(s: &Host, p: &Pal) -> El {
+    use crate::servers::Open;
+    let f = &s.settings;
+    let lead = |what: &'static Icon| {
+        el().key("mark").w(36.0).h(36.0).radius(10.0).fill(p.layer3).center().child(icon(what, 18.0).color(p.text))
+    };
+    let control = |which: Open, key: String| {
+        if which == s.open {
+            tag(p, &key, "Açık")
+        } else if s.switching {
+            value(p, "")
+        } else {
+            button(p, &key, "Aç", Variant::Neutral, None, true).on_press(move |s: &mut Host| s.open_server(which.clone()))
+        }
+    };
+    let mut rows = vec![item(
+        p,
+        "server-here",
+        Some(lead(&shell::MONITOR)),
+        "Bu bilgisayar",
+        Some("Bu bilgisayarda çalışır; anahtar ve internet gerekmez.".into()),
+        vec![control(Open::Here, "server-open-here".into())],
+    )];
+    if s.open == Open::Given {
+        rows.push(item(
+            p,
+            "server-given",
+            Some(lead(&shell::SERVER)),
+            crate::servers::name_of(&s.endpoint.base),
+            Some("Açılışta OPENRUSTBOT_URL ile verildi; listede tutulmaz.".into()),
+            vec![tag(p, "server-open-given", "Açık")],
+        ));
+    }
+    for r in &s.servers.remotes {
+        let which = Open::Remote(r.id.clone());
+        let mut controls = vec![control(which.clone(), format!("server-open-{}", r.id))];
+        if which != s.open {
+            let (id, name) = (r.id.clone(), r.name.clone());
+            controls.push(
+                button(p, &format!("server-forget-{}", r.id), "Kaldır", Variant::GhostMuted, None, true).on_press(
+                    move |s: &mut Host| {
+                        s.asking = Some(Ask::Yes {
+                            title: "Sunucuyu kaldır".into(),
+                            words: format!(
+                                "{name} bu bilgisayarın listesinden ve anahtarıyla birlikte çıkarılsın mı? Sunucunun \
+                                 kendisi ve oradaki botlar değişmez; eşleştirmeyle eklendiyse oturumu sunucunun \
+                                 Bağlantı sayfasından kapatabilirsiniz."
+                            ),
+                            yes: "Kaldır",
+                            then: YesFor::ForgetServer(id.clone()),
+                        });
+                    },
+                ),
+            );
+        }
+        rows.push(item(p, &format!("server-{}", r.id), Some(lead(&shell::SERVER)), r.name.clone(), Some(r.base.clone()), controls));
+    }
+    if f.server_form {
+        let busy = f.server_busy;
+        rows.push(
+            col()
+                .key("server-form")
+                .w_full()
+                .px(16.0)
+                .pb(16.0)
+                .pt(8.0)
+                .gap(8.0)
+                .child(panels::field(p, "server-address", "Adres ya da eşleştirme bağlantısı", &f.server_address, false, |s| {
+                    &mut s.settings.server_address
+                }))
+                .child(panels::field(p, "server-key", "Erişim anahtarı (eşleştirme bağlantısıyla gerekmez)", &f.server_key, false, |s| {
+                    &mut s.settings.server_key
+                }))
+                .child(
+                    row()
+                        .key("server-actions")
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .children(busy.then(|| panels::faint(p, "Sunucuya soruluyor…")))
+                        .child(spacer())
+                        .child(
+                            button(p, "server-cancel", "Vazgeç", Variant::Ghost, None, !busy)
+                                .on_press(|s: &mut Host| s.settings.server_form = false),
+                        )
+                        .child(
+                            button(p, "server-add", "Ekle", Variant::Submit, None, !busy)
+                                .on_press(|s: &mut Host| s.add_server()),
+                        ),
+                ),
+        );
+    } else {
+        rows.push(
+            row().key("server-more").w_full().px(16.0).py(12.0).child(
+                button(p, "server-new", "Sunucu ekle", Variant::Neutral, None, true)
+                    .on_press(|s: &mut Host| s.open_server_form()),
+            ),
+        );
+    }
+    card(
+        p,
+        "servers",
+        Some("Sunucular"),
+        Some(
+            "Pencere bir seferde bir sunucuyu gösterir. Başka bir sunucu, adresi ve erişim anahtarıyla ya da o sunucunun \
+             bu sayfada gösterdiği eşleştirme bağlantısıyla eklenir. Bu bilgisayarın sunucusu, başka birine geçince de \
+             çalışmaya devam eder."
+                .into(),
+        ),
+        rows,
+    )
+}
+
+/// The servers this app can open, the one open now, pairing another device and the devices signed in.
 fn connection(s: &Host, p: &Pal) -> Vec<El> {
     let f = &s.settings;
+    let servers = server_list(s, p);
     let server = card(
         p,
         "server",
-        Some("Sunucu"),
+        Some("Açık sunucu"),
         None,
         vec![
             item(p, "server-address", None, "Adres", None, vec![value(p, s.endpoint.base.clone())]),
@@ -973,7 +1089,7 @@ fn connection(s: &Host, p: &Pal) -> Vec<El> {
             })
             .collect(),
     };
-    vec![server, pair, card(p, "sessions", Some("Oturum açık cihazlar"), None, devices)]
+    vec![servers, server, pair, card(p, "sessions", Some("Oturum açık cihazlar"), None, devices)]
 }
 
 fn about(_s: &Host, p: &Pal) -> Vec<El> {

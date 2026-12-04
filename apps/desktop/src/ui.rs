@@ -94,6 +94,8 @@ pub(crate) enum YesFor {
     /// A bot's chats but the one written in last.
     DeleteOtherChats(String),
     DeleteTask(String),
+    /// A saved server, by id: this app forgets it and its key.
+    ForgetServer(String),
 }
 
 pub(crate) enum Ask {
@@ -327,6 +329,7 @@ impl Host {
                 Ok(Loaded::ChatsDeleted(bot, deleted.chats))
             }),
             YesFor::DeleteTask(id) => self.task_deleted(id),
+            YesFor::ForgetServer(id) => self.forget_server(&id),
         }
     }
 }
@@ -612,6 +615,24 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
                 _ => Some(MenuFor::List),
             };
             s.menu = target.map(|t| OpenMenu { sub: on == "bot-move", ..OpenMenu::at(t, at) });
+        }
+        // `server:here` or `server:<name>` moves to that server; the capture waits for its window.
+        "server" => {
+            let to = match arg {
+                "here" => Some(crate::servers::Open::Here),
+                name => s.servers.remotes.iter().find(|r| r.name == name).map(|r| crate::servers::Open::Remote(r.id.clone())),
+            };
+            if let Some(to) = to {
+                s.open_server(to);
+            }
+        }
+        // `server-add:<address or pairing link>` fills the add form and sends it; the capture waits for the answer.
+        "server-add" => {
+            s.open_settings();
+            s.open_tab(crate::panels::Tab::Connection);
+            s.open_server_form();
+            s.settings.server_address = TextEdit::new(arg);
+            s.add_server();
         }
         "search" => s.bot_search = Some(TextEdit::new(arg)),
         "unread" => s.only_unread = true,

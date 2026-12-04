@@ -137,6 +137,12 @@ lucide!(
 );
 lucide!(CHECK, "lb-check", r#"<path d="M20 6 9 17l-5-5"/>"#);
 lucide!(CLOCK, "lb-clock", r#"<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>"#);
+lucide!(MONITOR, "lb-monitor", r#"<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>"#);
+lucide!(
+    SERVER,
+    "lb-server",
+    r#"<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/>"#
+);
 lucide!(
     SQUARE_PEN,
     "lb-square-pen",
@@ -1332,20 +1338,32 @@ fn card_line(card: &protocol::Card) -> String {
     }
 }
 
-/// Who is signed in and their role here, at the foot of the list; it opens a menu with the profile and settings.
+/// Who is signed in and their role here, at the foot of the list; it opens a menu with the servers, the profile
+/// and the settings. Before a server has answered it still shows, under that server's name, so a server that
+/// never answers can be left from its menu.
 fn person(s: &Host, p: &Pal) -> El {
-    let Some(me) = &s.me else {
-        return el().key("person");
+    let here = s.open == crate::servers::Open::Here;
+    let (name, initials, under) = match &s.me {
+        Some(me) => {
+            let initials: String =
+                me.name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase();
+            let role = s.people.iter().find(|x| x.id == me.id).map(|x| match x.role {
+                protocol::account::Role::Owner => "Sahibi",
+                protocol::account::Role::Admin => "Yönetici",
+                _ => "Üye",
+            });
+            // Until the server answers, the line under the name says so instead of the role; on another
+            // computer's server it names that server too.
+            let under = match (s.connected, role) {
+                (false, _) => Some("Bağlanıyor…".to_owned()),
+                (true, Some(role)) if !here => Some(format!("{role} · {}", s.server_name(&s.open))),
+                (true, None) if !here => Some(s.server_name(&s.open)),
+                (true, role) => role.map(str::to_owned),
+            };
+            (me.name.clone(), initials, under)
+        }
+        None => (s.server_name(&s.open), "…".to_owned(), Some("Bağlanıyor…".to_owned())),
     };
-    let initials: String =
-        me.name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase();
-    let role = s.people.iter().find(|x| x.id == me.id).map(|x| match x.role {
-        protocol::account::Role::Owner => "Sahibi",
-        protocol::account::Role::Admin => "Yönetici",
-        _ => "Üye",
-    });
-    // Until the server answers, the line under the name says so instead of the role.
-    let under = if s.connected { role } else { Some("Bağlanıyor…") };
     let face = el()
         .key("initials")
         .w(36.0)
@@ -1382,7 +1400,7 @@ fn person(s: &Host, p: &Pal) -> El {
                     .key("who")
                     .grow(1.0)
                     .min_w(0.0)
-                    .child(text(me.name.clone()).font(style(14.0, 500.0)).color(p.text).truncate())
+                    .child(text(name).font(style(14.0, 500.0)).color(p.text).truncate())
                     .children(under.map(|r| text(r).font(style(13.0, 400.0)).color(p.muted).truncate())),
             )
             .child(icon(&CHEVRONS_UP_DOWN, 16.0).color(p.muted))
@@ -1390,7 +1408,7 @@ fn person(s: &Host, p: &Pal) -> El {
     )
 }
 
-/// The person's menu above their row: the profile and the settings.
+/// The person's menu above their row: the servers, then the profile and the settings.
 pub fn account_menu(s: &Host, p: &Pal) -> Option<El> {
     if !s.account_menu {
         return None;
@@ -1411,7 +1429,32 @@ pub fn account_menu(s: &Host, p: &Pal) -> Option<El> {
             .child(text(label.to_owned()).font(style(14.0, 500.0)).color(p.text).grow(1.0))
             .children(keys.map(|k| text(k.to_owned()).font(style(13.0, 400.0)).color(p.muted)))
     };
-    let menu = col()
+    // The servers first, so moving to another one is two presses from anywhere, the open one ticked.
+    use crate::servers::Open;
+    let server = |which: Open, what: &'static Icon, label: String| {
+        let open = which == s.open;
+        let key = match &which {
+            Open::Here => "account-server-here".to_owned(),
+            Open::Remote(id) => format!("account-server-{id}"),
+            Open::Given => "account-server-given".to_owned(),
+        };
+        let line = row()
+            .key(key)
+            .role("button")
+            .label(label.clone())
+            .w_full()
+            .h(36.0)
+            .px(10.0)
+            .gap(10.0)
+            .radius(10.0)
+            .center_y()
+            .hover(p.layer3)
+            .child(icon(what, 16.0).color(p.text))
+            .child(text(label).font(style(14.0, 500.0)).color(p.text).truncate().grow(1.0).min_w(0.0))
+            .children(open.then(|| icon(&CHECK, 16.0).color(p.text)));
+        if open { line.on_press(|s: &mut Host| s.account_menu = false) } else { line.on_press(move |s: &mut Host| s.open_server(which.clone())) }
+    };
+    let mut menu = col()
         .key("account-list")
         .w(s.prefs.sidebar - 16.0)
         .padding(6.0)
@@ -1419,6 +1462,30 @@ pub fn account_menu(s: &Host, p: &Pal) -> Option<El> {
         .radius(16.0)
         .fill(p.layer1)
         .border(1.0, p.border)
+        .child(
+            row()
+                .key("account-servers-head")
+                .w_full()
+                .px(10.0)
+                .pt(4.0)
+                .pb(2.0)
+                .child(text(if s.switching { "Sunucu açılıyor…" } else { "Sunucular" }).font(style(12.0, 500.0)).color(p.muted)),
+        )
+        .child(server(Open::Here, &MONITOR, "Bu bilgisayar".into()));
+    if s.open == Open::Given {
+        menu = menu.child(server(Open::Given, &SERVER, s.server_name(&Open::Given)));
+    }
+    for r in &s.servers.remotes {
+        menu = menu.child(server(Open::Remote(r.id.clone()), &SERVER, r.name.clone()));
+    }
+    let menu = menu
+        .child(item("account-server-add", &PLUS, "Sunucu ekle…", None).on_press(|s: &mut Host| {
+            s.account_menu = false;
+            s.open_settings();
+            s.open_tab(panels::Tab::Connection);
+            s.open_server_form();
+        }))
+        .child(el().key("account-rule").w_full().h(1.0).my(4.0).fill(p.border_muted))
         .child(item("account-profile", &USER_ROUND, "Profil", None).on_press(|s: &mut Host| {
             s.account_menu = false;
             s.open_settings();

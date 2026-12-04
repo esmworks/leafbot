@@ -37,6 +37,15 @@ start while it runs. A running server names its pid and port in
 
 With `OPENRUSTBOT_URL` (and `OPENRUSTBOT_ACCESS_KEY`), the app talks to that server instead.
 
+The app can also keep other servers and move between them without being restarted: the menu over the person at the
+foot of the list, and Settings › Bağlantı, list this computer's server first and the others under it. A server is
+added by its address and access key, or by the pairing link its own Bağlantı page shows, which the app trades for a
+device session of its own (listed, and ended, among that server's signed-in devices). The app checks that the server
+answers and takes the key before it saves or opens it. Moving to another server makes the window anew on it; this
+computer's server keeps running meanwhile. The list and the one open last are kept in `desktop-servers` in the
+platform's app data folder, beside the app's other choices and readable by this user alone, and the app opens on that server next time; `OPENRUSTBOT_URL` still wins over
+it.
+
 The window has three columns. On the left are the bots by group, each with its face, its latest line, when it was
 written and a dot for unread words; pressing one opens its main chat. In the middle is the chat, under a header whose
 bot button lists the bot's other chats (its own, its routines' and those other bots opened), starts a new one and

@@ -5,10 +5,11 @@
 //! `session-view` transcript (`transcript`): that function is the only place that knows both shapes.
 //!
 //! Server: with `OPENRUSTBOT_URL`, that server, its key from `OPENRUSTBOT_ACCESS_KEY` or the `access-key` file in
-//! `OPENRUSTBOT_DATA_DIR`. Without it, local mode: the server running on the data folder (`OPENRUSTBOT_DATA_DIR`,
-//! else the platform's app data folder) is joined, or `openrustbot-server` next to this program
-//! (`OPENRUSTBOT_SERVER_BIN`) is started there as a process of its own; quitting the app stops a server the
-//! desktop app started (also before it was reopened), never one started by hand.
+//! `OPENRUSTBOT_DATA_DIR`. Without it, the server last opened from the list of servers (`servers`), or local mode:
+//! the server running on the data folder (`OPENRUSTBOT_DATA_DIR`, else the platform's app data folder) is joined,
+//! or `openrustbot-server` next to this program (`OPENRUSTBOT_SERVER_BIN`) is started there as a process of its
+//! own; quitting the app stops a server the desktop app started (also before it was reopened), never one started
+//! by hand. Moving to another server from the list makes the window anew on it.
 //!
 //! The window has three columns (`shell`): the bots by group on the left, the chat with its header in the middle and
 //! the open bot's panel on the right; ⌘K finds a chat by its title or its bot's name. Files come with a message
@@ -18,7 +19,8 @@
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
 //! is saved; `--chat <title>` shows that chat first, `--attach <file>` sends that file with the message, `--finder`
 //! presses ⌘K, `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen, `--open chats`
-//! the menu of the open bot's chats.
+//! the menu of the open bot's chats. `--servers <file>` gives the list of servers (a headless run has none without
+//! it); `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one.
 
 mod board;
 mod botpage;
@@ -31,6 +33,7 @@ mod settings;
 mod palette;
 mod prefs;
 mod routine;
+mod servers;
 mod shell;
 mod skills;
 mod slash;
@@ -67,6 +70,8 @@ enum Incoming {
     Made(protocol::Created, Option<String>),
     /// What a panel asked for.
     Panel(panels::Loaded),
+    /// Another server answered; the window moves to it. `local_data` is set for this computer's server.
+    Switch { endpoint: Endpoint, open: servers::Open, local_data: Option<PathBuf> },
 }
 
 /// The largest file the server takes (`server::files::MAX_BYTES`).
@@ -75,6 +80,11 @@ const MAX_FILE: u64 = 25 << 20;
 type Inbox = Arc<Mutex<VecDeque<Incoming>>>;
 
 struct Host {
+    /// The servers this app can open, and which one the window is on.
+    servers: servers::Servers,
+    open: servers::Open,
+    /// Another server is being checked or started; the lists wait for it.
+    switching: bool,
     knobs: Knobs,
     clock: f64,
     now_ms: i64,
@@ -193,9 +203,18 @@ struct Host {
 impl Host {
     fn from_args() -> Self {
         let mut notes = vec![];
-        let local_data = std::env::var_os("OPENRUSTBOT_URL").is_none().then(local_data_dir);
-        let endpoint = match std::env::var("OPENRUSTBOT_URL") {
-            Ok(base) => {
+        let servers = servers::Servers::load();
+        // A server given at start wins over the one remembered; the list still offers the others.
+        let remembered = std::env::var_os("OPENRUSTBOT_URL").is_none().then(|| servers.opened()).flatten();
+        let open = match (std::env::var_os("OPENRUSTBOT_URL"), remembered) {
+            (Some(_), _) => servers::Open::Given,
+            (None, Some(remote)) => servers::Open::Remote(remote.id.clone()),
+            (None, None) => servers::Open::Here,
+        };
+        let local_data = (open == servers::Open::Here).then(local_data_dir);
+        let endpoint = match (std::env::var("OPENRUSTBOT_URL"), remembered) {
+            (Err(_), Some(remote)) => Endpoint { base: remote.base.clone(), key: remote.key.clone() },
+            (Ok(base), _) => {
                 let key = std::env::var("OPENRUSTBOT_ACCESS_KEY").ok().or_else(|| {
                     let dir = std::env::var("OPENRUSTBOT_DATA_DIR").unwrap_or_else(|_| "data".into());
                     std::fs::read_to_string(std::path::Path::new(&dir).join("access-key")).ok().map(|k| k.trim().to_owned())
@@ -205,11 +224,23 @@ impl Host {
                 }
                 Endpoint { base: base.trim_end_matches('/').to_owned(), key: key.unwrap_or_default() }
             }
-            Err(_) => local_server(&local_data_dir(), &mut notes),
+            (Err(_), None) => local_server(&local_data_dir(), &mut notes),
         };
+        let mut host = Self::with(endpoint, local_data, notes, servers, open);
+        host.press_finder = std::env::args().any(|a| a == "--finder");
+        host.send_once = arg("--send");
+        host
+    }
+
+    /// A window on `endpoint` with nothing read from it yet. `from_args` makes the first one; opening another
+    /// server makes a new one, so nothing of the last server's people, bots or chats stays behind.
+    fn with(endpoint: Endpoint, local_data: Option<PathBuf>, notes: Vec<String>, servers: servers::Servers, open: servers::Open) -> Self {
         let locale = arg("--locale").unwrap_or_else(|| "tr".into());
         opencode_i18n::set_locale(&locale);
         Host {
+            servers,
+            open,
+            switching: false,
             knobs: Knobs::default(),
             clock: 0.0,
             now_ms: now_ms(),
@@ -250,13 +281,13 @@ impl Host {
             finder_open: false,
             finder: TextEdit::new(""),
             picked: 0,
-            press_finder: std::env::args().any(|a| a == "--finder"),
+            press_finder: false,
             screen: panels::Screen::Chat,
             bot_panel: Default::default(),
             settings: Default::default(),
             said: None,
             people: Vec::new(),
-            send_once: arg("--send"),
+            send_once: None,
             sent_nonce: None,
             panel_open: true,
             chats_menu: false,
@@ -558,6 +589,11 @@ impl Host {
                     }
                 }
                 Incoming::Panel(loaded) => self.apply_loaded(loaded),
+                // What came with it in this batch is the last server's and goes with it.
+                Incoming::Switch { endpoint, open, local_data } => {
+                    self.switch_to(endpoint, open, local_data);
+                    return true;
+                }
                 Incoming::Opened(chat) => {
                     let id = chat.id.clone();
                     self.store.apply(ServerMsg::Chat { rev: 0, chat });
@@ -740,7 +776,7 @@ impl Host {
     /// For headless checks: the sent message has its answer, and an open panel has what it reads.
     fn ready(&self) -> bool {
         let Some(chat) = self.chat.as_deref() else { return false };
-        if !self.connected {
+        if !self.connected || self.switching || self.settings.server_busy {
             return false;
         }
         let pairing = arg("--open").as_deref() == Some("pair");

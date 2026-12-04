@@ -97,6 +97,12 @@ pub struct Settings {
     pub sessions: Option<Vec<protocol::ServerSession>>,
     /// Which of the General tab's lists is open, by its key.
     pub select_open: Option<&'static str>,
+    /// The form adding a server, while open: its address or pairing link, its key, and whether it is being
+    /// checked.
+    pub server_form: bool,
+    pub server_address: TextEdit,
+    pub server_key: TextEdit,
+    pub server_busy: bool,
 }
 
 /// What a panel's request brought back.
@@ -145,6 +151,10 @@ pub enum Loaded {
     Tasks(Vec<protocol::Task>),
     TaskSaved(protocol::Task),
     TaskGone(String),
+    /// A server that answered with the key it was given, and the name it knows the person by.
+    ServerAdded(crate::servers::Remote, String),
+    /// Why a server was not added, or not opened.
+    ServerRefused(String),
 }
 
 fn edit(text: &str) -> TextEdit {
@@ -233,6 +243,8 @@ impl Host {
             Loaded::Tasks(list) => self.tasks_loaded(list),
             Loaded::TaskSaved(task) => self.task_saved(task),
             Loaded::TaskGone(id) => self.task_gone(id),
+            Loaded::ServerAdded(remote, me) => self.server_added(remote, me),
+            Loaded::ServerRefused(why) => self.server_refused(why),
         }
     }
 

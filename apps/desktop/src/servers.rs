@@ -1,0 +1,518 @@
+//! The servers this app can open, one at a time.
+//!
+//! This computer's own server is always there and comes first: it needs no key and opens without a network. Other
+//! servers are added by their address and access key, or by the pairing link another server's Bağlantı page shows.
+//! A pairing link is traded for a device session of this app's own, so the server can sign this computer out from
+//! its device list without its key being changed. The open one is remembered for the next start.
+//!
+//! The list lives in `desktop-servers` beside the app's other choices, readable by this user alone because it holds
+//! keys. `--servers <file>` reads and writes another one; a headless check without it reads and writes none, so a
+//! scripted run never opens or changes the person's servers.
+
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use client::{Api, Endpoint};
+use rune::TextEdit;
+use serde_json::{Value, json};
+
+use crate::panels::{Loaded, Screen};
+use crate::{Host, Incoming};
+
+/// How long a server has to answer before it counts as not reached.
+const ANSWER_WITHIN: Duration = Duration::from_secs(15);
+
+impl Host {
+    /// Moves the window to another server once that server answers; the one on screen stays until then.
+    /// This computer's server is joined, or started when it is not running. A saved server is asked who its key
+    /// belongs to first, so one that is down or no longer takes the key is said, not left at "Bağlanıyor…".
+    /// Leaving this computer's server does not stop it: its bots and routines go on, and coming back is quick.
+    pub(crate) fn open_server(&mut self, to: Open) {
+        if to == self.open || self.switching {
+            return;
+        }
+        self.account_menu = false;
+        match to {
+            Open::Here => {
+                let data = crate::local_data_dir();
+                let headless = std::env::args().any(|a| a == "--snap");
+                self.switching = true;
+                self.spawn(async move {
+                    let _one_at_a_time = crate::RESTARTING.lock().await;
+                    let found = if headless {
+                        client::local::joined(&data).await.ok_or_else(|| anyhow::anyhow!("no server runs on {}", data.display()))
+                    } else {
+                        client::local::join_or_start(&data, &client::local::server_bin(), &[]).await
+                    };
+                    Some(match found {
+                        Ok(local) => {
+                            crate::FAILED_RESTARTS.store(0, Ordering::Relaxed);
+                            *crate::STARTED.lock().unwrap() = local.stop_on_quit;
+                            Incoming::Switch { endpoint: local.endpoint, open: Open::Here, local_data: Some(data) }
+                        }
+                        Err(e) => Incoming::Panel(Loaded::ServerRefused(format!("Bu bilgisayarın sunucusu açılamadı: {e:#}"))),
+                    })
+                });
+            }
+            Open::Remote(id) => {
+                let Some(remote) = self.servers.remotes.iter().find(|r| r.id == id).cloned() else { return };
+                self.switching = true;
+                self.spawn(async move {
+                    let endpoint = Endpoint { base: remote.base.clone(), key: remote.key.clone() };
+                    Some(match reach(&endpoint).await {
+                        Ok(_) => Incoming::Switch { endpoint, open: Open::Remote(id), local_data: None },
+                        Err(why) => Incoming::Panel(Loaded::ServerRefused(format!("{} açılamadı: {why}.", remote.name))),
+                    })
+                });
+            }
+            // Given only at start; it is not in the list to be picked again.
+            Open::Given => {}
+        }
+    }
+
+    /// A new window on the server that answered. Only what belongs to this computer comes along (the look, the
+    /// zoom, the list's width); the last server's people, bots, chats and open requests go with its window.
+    pub(crate) fn switch_to(&mut self, endpoint: Endpoint, open: Open, local_data: Option<PathBuf>) {
+        let Some(waker) = self.waker.clone() else { return };
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+        let mut servers = std::mem::take(&mut self.servers);
+        servers.open = match &open {
+            Open::Remote(id) => Some(id.clone()),
+            _ => None,
+        };
+        let saved = servers.save();
+        let mut fresh = Host::with(endpoint, local_data, Vec::new(), servers, open.clone());
+        fresh.knobs = std::mem::take(&mut self.knobs);
+        fresh.prefs = self.prefs;
+        fresh.dark = self.dark;
+        fresh.follow_system = self.follow_system;
+        fresh.clock = self.clock;
+        *self = fresh;
+        crate::setup(self, waker);
+        let name = self.server_name(&open);
+        match saved {
+            Ok(()) => self.say(format!("{name} açıldı."), None),
+            Err(e) => self.say(format!("{name} açıldı; seçim kaydedilemedi, bir sonraki açılışta hatırlanmaz: {e}"), None),
+        }
+    }
+
+    /// A server as the lists name it.
+    pub(crate) fn server_name(&self, which: &Open) -> String {
+        match which {
+            Open::Here => "Bu bilgisayar".into(),
+            Open::Remote(id) => self.servers.remotes.iter().find(|r| &r.id == id).map_or_else(|| "Sunucu".into(), |r| r.name.clone()),
+            Open::Given => name_of(&self.endpoint.base),
+        }
+    }
+
+    pub(crate) fn open_server_form(&mut self) {
+        self.settings.server_form = true;
+        self.settings.server_address = TextEdit::new("");
+        self.settings.server_key = TextEdit::new("").secure();
+    }
+
+    /// Checks what the form was given against the server and saves it when the server takes it.
+    pub(crate) fn add_server(&mut self) {
+        if self.settings.server_busy {
+            return;
+        }
+        let given = match read_given(&self.settings.server_address.text, &self.settings.server_key.text) {
+            Ok(given) => given,
+            Err(why) => {
+                self.said = Some(why);
+                return;
+            }
+        };
+        self.settings.server_busy = true;
+        self.said = None;
+        self.spawn(async move {
+            Some(Incoming::Panel(match add(given).await {
+                Ok((remote, me)) => Loaded::ServerAdded(remote, me),
+                Err(why) => Loaded::ServerRefused(why),
+            }))
+        });
+    }
+
+    pub(crate) fn server_added(&mut self, remote: Remote, me: String) {
+        self.settings.server_busy = false;
+        let name = remote.name.clone();
+        self.servers.add(remote);
+        self.settings.server_form = false;
+        self.settings.server_address = TextEdit::new("");
+        self.settings.server_key = TextEdit::new("").secure();
+        self.said = Some(match self.servers.save() {
+            Ok(()) => format!("{name} eklendi; orada {me} olarak açılır."),
+            Err(e) => format!("{name} eklendi ama kaydedilemedi; uygulama kapanınca unutulur: {e}"),
+        });
+    }
+
+    pub(crate) fn server_refused(&mut self, why: String) {
+        self.settings.server_busy = false;
+        self.switching = false;
+        // The settings page says it at its top; from the person's menu it comes as a note at the bottom.
+        if self.screen == Screen::Settings {
+            self.said = Some(why);
+        } else {
+            self.say(why, None);
+        }
+    }
+
+    pub(crate) fn forget_server(&mut self, id: &str) {
+        let name = self.server_name(&Open::Remote(id.to_owned()));
+        if !self.servers.remove(id) {
+            return;
+        }
+        self.said = Some(match self.servers.save() {
+            Ok(()) => format!("{name} listeden çıkarıldı."),
+            Err(e) => format!("{name} listeden çıkarıldı ama kaydedilemedi: {e}"),
+        });
+    }
+}
+
+/// Trades a pairing code for this app's own session when given one, then asks the server who the key is for.
+async fn add(given: Given) -> Result<(Remote, String), String> {
+    let (base, key) = match given {
+        Given::Key { base, key } => (base, key),
+        Given::Pair { base, code } => {
+            let api = Api::new(Endpoint { base: base.clone(), key: String::new() }).with_language("tr");
+            match tokio::time::timeout(ANSWER_WITHIN, api.pair_device(&code, &device_name())).await {
+                Ok(Ok(token)) => (base, token.token),
+                Ok(Err(e)) if refused(&e) => {
+                    return Err(format!(
+                        "{} eşleştirme kodunu kabul etmedi: kod iki dakika geçerlidir ve bir kez kullanılır; sunucunun \
+                         Bağlantı sayfasından yenisini alın. ({e:#})",
+                        name_of(&base)
+                    ));
+                }
+                Ok(Err(e)) => return Err(format!("{}: {}.", name_of(&base), why(&e))),
+                Err(_) => return Err(format!("{} {} saniyede yanıt vermedi.", name_of(&base), ANSWER_WITHIN.as_secs())),
+            }
+        }
+    };
+    let me = reach(&Endpoint { base: base.clone(), key: key.clone() })
+        .await
+        .map_err(|why| format!("{} eklenmedi: {why}.", name_of(&base)))?;
+    let id = format!("s{:x}", crate::now_ms());
+    Ok((Remote { id, name: name_of(&base), base, key }, me))
+}
+
+/// The name the server knows the key's person by, or why it gave none, in words for the person.
+async fn reach(endpoint: &Endpoint) -> Result<String, String> {
+    let api = Api::new(endpoint.clone()).with_language("tr");
+    match tokio::time::timeout(ANSWER_WITHIN, api.state()).await {
+        Ok(Ok(state)) => Ok(state.me.name),
+        Ok(Err(e)) => Err(why(&e)),
+        Err(_) => Err(format!("sunucu {} saniyede yanıt vermedi", ANSWER_WITHIN.as_secs())),
+    }
+}
+
+/// Whether the server answered and turned the key or code down, rather than not being reached.
+fn refused(e: &anyhow::Error) -> bool {
+    let text = format!("{e:#}");
+    text.contains("(401") || text.contains("(403")
+}
+
+fn why(e: &anyhow::Error) -> String {
+    let text = format!("{e:#}");
+    if refused(e) {
+        format!("sunucu anahtarı kabul etmedi ({text})")
+    } else if answered(&text) {
+        format!("sunucu bir hata verdi ({text})")
+    } else {
+        format!("sunucuya ulaşılamadı ({text})")
+    }
+}
+
+/// The client names an HTTP status the server gave as `(NNN Reason)`; a failure without one never reached it.
+fn answered(text: &str) -> bool {
+    text.match_indices('(').any(|(at, _)| {
+        let after = &text.as_bytes()[at + 1..];
+        after.len() > 3 && after[..3].iter().all(u8::is_ascii_digit) && after[3] == b' '
+    }) || text.contains("the server answered")
+}
+
+/// How the server lists this computer among its signed-in devices.
+fn device_name() -> String {
+    let computer = std::process::Command::new("scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    match computer {
+        Some(c) => format!("openrustbot masaüstü · {c}"),
+        None => "openrustbot masaüstü".into(),
+    }
+}
+
+/// Which server the window is on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Open {
+    /// This computer's own.
+    Here,
+    /// A saved one, by its id.
+    Remote(String),
+    /// The one `OPENRUSTBOT_URL` gave at start, which is not in the list.
+    Given,
+}
+
+/// A server other than this computer's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Remote {
+    pub id: String,
+    /// Shown in the lists: the address without its scheme.
+    pub name: String,
+    /// `https://bot.example.com`, without a trailing slash.
+    pub base: String,
+    /// The server's access key, or the token of this app's device session there.
+    pub key: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Servers {
+    pub remotes: Vec<Remote>,
+    /// The remote open now; `None` for this computer's server.
+    pub open: Option<String>,
+}
+
+impl Servers {
+    /// The list as `render` wrote it. A broken file gives an empty list, which opens this computer's server, and a
+    /// remembered choice that names no saved server does the same.
+    pub fn parse(saved: &str) -> Self {
+        let Ok(saved) = serde_json::from_str::<Value>(saved) else { return Self::default() };
+        let field = |v: &Value, name: &str| v.get(name).and_then(Value::as_str).map(str::to_owned);
+        let remotes: Vec<Remote> = saved
+            .get("remotes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|r| {
+                Some(Remote { id: field(r, "id")?, name: field(r, "name")?, base: field(r, "base")?, key: field(r, "key")? })
+            })
+            .collect();
+        let open = field(&saved, "open").filter(|id| remotes.iter().any(|r| &r.id == id));
+        Self { remotes, open }
+    }
+
+    pub fn render(&self) -> String {
+        let remotes: Vec<Value> =
+            self.remotes.iter().map(|r| json!({ "id": r.id, "name": r.name, "base": r.base, "key": r.key })).collect();
+        let mut out = serde_json::to_string_pretty(&json!({ "open": self.open, "remotes": remotes })).unwrap_or_default();
+        out.push('\n');
+        out
+    }
+
+    /// The servers saved on this computer; none when nothing is saved or a headless check gave no file.
+    pub fn load() -> Self {
+        file().and_then(|f| std::fs::read_to_string(f).ok()).map(|s| Self::parse(&s)).unwrap_or_default()
+    }
+
+    /// Writes the list readable by this user alone, whole or not at all.
+    pub fn save(&self) -> std::io::Result<()> {
+        let Some(file) = file() else { return Ok(()) };
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let part = file.with_extension("part");
+        {
+            use std::io::Write;
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            let mut out = options.open(&part)?;
+            out.write_all(self.render().as_bytes())?;
+            out.sync_all()?;
+        }
+        // A file left from before with wider rights keeps them through the rename otherwise.
+        #[cfg(unix)]
+        std::fs::set_permissions(&part, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+        std::fs::rename(&part, &file)
+    }
+
+    pub fn opened(&self) -> Option<&Remote> {
+        let id = self.open.as_deref()?;
+        self.remotes.iter().find(|r| r.id == id)
+    }
+
+    /// Adds a server, or gives one already saved at that address its new key under the same id; the id kept.
+    pub fn add(&mut self, remote: Remote) -> String {
+        if let Some(had) = self.remotes.iter_mut().find(|r| r.base == remote.base) {
+            had.key = remote.key;
+            had.name = remote.name;
+            return had.id.clone();
+        }
+        let id = remote.id.clone();
+        self.remotes.push(remote);
+        id
+    }
+
+    /// Forgets a server; the open one is never removed, so the window always has a server behind it.
+    pub fn remove(&mut self, id: &str) -> bool {
+        if self.open.as_deref() == Some(id) {
+            return false;
+        }
+        let before = self.remotes.len();
+        self.remotes.retain(|r| r.id != id);
+        self.remotes.len() != before
+    }
+}
+
+/// What the add form was given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Given {
+    /// A pairing link: its server and the one-time code to trade for a device session.
+    Pair { base: String, code: String },
+    /// An address and the server's access key.
+    Key { base: String, key: String },
+}
+
+/// Reads the add form, in words for the person when it cannot be used.
+pub fn read_given(address: &str, key: &str) -> Result<Given, String> {
+    let address = address.trim();
+    if let Some(pair) = protocol::account::PairCode::from_link(address) {
+        return Ok(Given::Pair { base: normal_base(&pair.url)?, code: pair.code });
+    }
+    if address.starts_with("openrustbot://") {
+        return Err("Eşleştirme bağlantısı okunamadı; sunucunun Bağlantı sayfasından yeniden kopyalayın.".into());
+    }
+    if address.is_empty() {
+        return Err("Sunucunun adresini ya da eşleştirme bağlantısını yazın.".into());
+    }
+    let base = normal_base(address)?;
+    let key = key.trim();
+    if key.is_empty() {
+        return Err(
+            "Bu adres için erişim anahtarı gerekir. Anahtar yoksa sunucunun Bağlantı sayfasındaki eşleştirme \
+             bağlantısını yapıştırın."
+                .into(),
+        );
+    }
+    Ok(Given::Key { base, key: key.to_owned() })
+}
+
+/// The address as requests are built on it: with a scheme and no trailing slash or path. Without a scheme a
+/// server on this computer or the local network is taken as plain `http` (the server serves no TLS itself) and
+/// any other as `https`, where it sits behind a proxy that does.
+pub fn normal_base(address: &str) -> Result<String, String> {
+    let address = address.trim().trim_end_matches('/');
+    let (scheme, rest) = match address.split_once("://") {
+        Some((s, rest)) if s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https") => {
+            (s.to_ascii_lowercase(), rest)
+        }
+        Some((s, _)) => return Err(format!("\"{s}://\" ile başlayan bir adres açılamaz; http ya da https olmalı.")),
+        None => {
+            let host = host_of(address);
+            let local = host == "localhost"
+                || host.ends_with(".local")
+                || host.starts_with('[')
+                || host.parse::<std::net::Ipv4Addr>().is_ok();
+            ((if local { "http" } else { "https" }).to_owned(), address)
+        }
+    };
+    let authority = rest.split('/').next().unwrap_or_default();
+    if authority.is_empty() || authority.contains(char::is_whitespace) {
+        return Err("Bu bir sunucu adresine benzemiyor.".into());
+    }
+    Ok(format!("{scheme}://{authority}"))
+}
+
+/// The address as the lists show it.
+pub fn name_of(base: &str) -> String {
+    base.split_once("://").map_or(base, |(_, rest)| rest).to_owned()
+}
+
+fn host_of(authority: &str) -> &str {
+    let authority = authority.split('/').next().unwrap_or_default();
+    if authority.starts_with('[') {
+        return authority.split_inclusive(']').next().unwrap_or(authority);
+    }
+    authority.split(':').next().unwrap_or(authority)
+}
+
+/// `desktop-servers` in the app's own data folder; `--servers <file>` for another. A headless check without it
+/// gets none.
+fn file() -> Option<PathBuf> {
+    let args: Vec<String> = std::env::args().collect();
+    match args.windows(2).find(|w| w[0] == "--servers") {
+        Some(w) => Some(PathBuf::from(&w[1])),
+        None if args.iter().any(|a| a == "--snap") => None,
+        None => Some(client::local::default_data_dir().join("desktop-servers")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn remote(id: &str, base: &str) -> Remote {
+        Remote { id: id.into(), name: name_of(base), base: base.into(), key: format!("key-{id}") }
+    }
+
+    #[test]
+    fn saved_servers_come_back_as_they_were_written() {
+        let servers =
+            Servers { remotes: vec![remote("a", "https://bot.example.com"), remote("b", "http://192.168.1.5:7420")], open: Some("b".into()) };
+        assert_eq!(Servers::parse(&servers.render()), servers);
+        assert_eq!(Servers::parse(&Servers::default().render()), Servers::default());
+    }
+
+    #[test]
+    fn a_broken_file_or_a_choice_of_a_server_not_saved_opens_this_computer() {
+        assert_eq!(Servers::parse("{not json"), Servers::default());
+        let saved = Servers { remotes: vec![remote("a", "https://bot.example.com")], open: Some("gone".into()) };
+        assert_eq!(Servers::parse(&saved.render()).open, None);
+    }
+
+    #[test]
+    fn adding_a_saved_address_again_changes_its_key_and_keeps_its_id() {
+        let mut servers = Servers { remotes: vec![remote("a", "https://bot.example.com")], open: None };
+        let id = servers.add(Remote { key: "new".into(), ..remote("b", "https://bot.example.com") });
+        assert_eq!(id, "a");
+        assert_eq!(servers.remotes.len(), 1);
+        assert_eq!(servers.remotes[0].key, "new");
+    }
+
+    #[test]
+    fn the_open_server_is_not_removed() {
+        let mut servers = Servers { remotes: vec![remote("a", "https://x.example"), remote("b", "https://y.example")], open: Some("a".into()) };
+        assert!(!servers.remove("a"));
+        assert!(servers.remove("b"));
+        assert_eq!(servers.remotes.len(), 1);
+    }
+
+    #[test]
+    fn an_address_gets_a_scheme_and_loses_its_path() {
+        assert_eq!(normal_base("bot.example.com/").unwrap(), "https://bot.example.com");
+        assert_eq!(normal_base("HTTPS://bot.example.com/api/state").unwrap(), "https://bot.example.com");
+        assert_eq!(normal_base("192.168.1.5:7420").unwrap(), "http://192.168.1.5:7420");
+        assert_eq!(normal_base("localhost:7420").unwrap(), "http://localhost:7420");
+        assert_eq!(normal_base("mac-mini.local:7420").unwrap(), "http://mac-mini.local:7420");
+        assert!(normal_base("ftp://bot.example.com").is_err());
+        assert!(normal_base("not an address").is_err());
+    }
+
+    #[test]
+    fn a_refused_key_is_told_apart_from_a_failing_server_and_one_not_reached() {
+        assert!(why(&anyhow::anyhow!("invalid key (401 Unauthorized)")).starts_with("sunucu anahtarı kabul etmedi"));
+        assert!(why(&anyhow::anyhow!("boom (500 Internal Server Error)")).starts_with("sunucu bir hata verdi"));
+        assert!(why(&anyhow::anyhow!("error sending request for url (https://x.example/api/state)")).starts_with("sunucuya ulaşılamadı"));
+    }
+
+    #[test]
+    fn the_form_takes_a_pairing_link_or_an_address_with_its_key() {
+        let link = protocol::account::PairCode { url: "https://bot.example.com".into(), server: None, code: "ABC-123".into() }.to_link();
+        assert_eq!(read_given(&link, ""), Ok(Given::Pair { base: "https://bot.example.com".into(), code: "ABC-123".into() }));
+        assert_eq!(
+            read_given(" bot.example.com ", " k "),
+            Ok(Given::Key { base: "https://bot.example.com".into(), key: "k".into() })
+        );
+        assert!(read_given("bot.example.com", "").is_err(), "an address alone has no key");
+        assert!(read_given("openrustbot://pair?url=x", "").is_err(), "a cut link says so");
+    }
+}
