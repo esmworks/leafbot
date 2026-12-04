@@ -214,7 +214,9 @@ impl Claude {
             Some(m) => json!({ crate::MCP_SERVER_NAME: {
                 "type": "http",
                 "url": m.url,
-                "headers": { "Authorization": format!("Bearer {}", m.key) }
+                "headers": { "Authorization": format!("Bearer {}", m.key) },
+                // Milliseconds.
+                "timeout": crate::MCP_TOOL_TIMEOUT.as_millis() as u64
             }}),
             None => json!({}),
         };

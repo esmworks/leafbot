@@ -36,7 +36,22 @@ pub struct FromBot {
     pub chat: String,
     /// How many steps of bots writing to bots led to this turn; a person's message is 0.
     pub depth: u32,
+    /// Messages to other bots still allowed for everything that follows from one person's message.
+    pub budget: Budget,
     pub reply: Reply,
+}
+
+/// What is left of the messages to other bots that one person's message may lead to. Shared by every turn that
+/// follows from it, answers included, so bots giving each other work cannot multiply turns.
+pub type Budget = std::sync::Arc<std::sync::atomic::AtomicU32>;
+
+/// Why a turn may not write to another bot now.
+#[derive(Debug, PartialEq)]
+pub enum Refused {
+    /// This turn wrote the most one turn may.
+    Turn,
+    /// Everything that followed from the person's message wrote the most it may.
+    Total,
 }
 
 #[derive(Debug)]
@@ -50,11 +65,19 @@ pub enum Reply {
 }
 
 /// What the tools need to know of a chat's running turn.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct TurnInfo {
     depth: u32,
     /// Messages to other bots sent from this turn.
     sent: u32,
+    budget: Budget,
+}
+
+impl TurnInfo {
+    fn new(depth: u32, budget: Option<Budget>) -> Self {
+        let budget = budget.unwrap_or_else(|| std::sync::Arc::new(crate::tools::SENDS_IN_ALL.into()));
+        TurnInfo { depth, sent: 0, budget }
+    }
 }
 
 /// A chat's runner: where to send commands, and its task.
@@ -108,15 +131,18 @@ impl Runners {
         self.turns.lock().unwrap().get(chat).map_or(0, |t| t.depth)
     }
 
-    /// Counts a message to another bot sent from the chat's running turn; false when the turn sent `max` already.
-    pub fn count_sent(&self, chat: &str, max: u32) -> bool {
+    /// Counts a message to another bot sent from the chat's running turn, against the turn's `max` and what is
+    /// left for everything that follows from the person's message. Gives that budget, for the turn it starts.
+    pub fn count_sent(&self, chat: &str, max: u32) -> Result<Budget, Refused> {
+        use std::sync::atomic::Ordering;
         let mut turns = self.turns.lock().unwrap();
-        let info = turns.entry(chat.to_owned()).or_default();
+        let info = turns.entry(chat.to_owned()).or_insert_with(|| TurnInfo::new(0, None));
         if info.sent >= max {
-            return false;
+            return Err(Refused::Turn);
         }
+        info.budget.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).map_err(|_| Refused::Total)?;
         info.sent += 1;
-        true
+        Ok(info.budget.clone())
     }
 
     /// Sends a command to the chat's runner, starting the runner first if needed.
@@ -188,8 +214,8 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             (driver, _key) = make_driver(&app, &chat).await;
         }
         if !running && let Some((text, from)) = queue.pop_front() {
-            let depth = from.as_ref().map_or(0, |f| f.depth);
-            app.runners.turns.lock().unwrap().insert(chat.id.clone(), TurnInfo { depth, sent: 0 });
+            let info = TurnInfo::new(from.as_ref().map_or(0, |f| f.depth), from.as_ref().map(|f| f.budget.clone()));
+            app.runners.turns.lock().unwrap().insert(chat.id.clone(), info);
             answering = from;
             match start(&app, &chat, &mut driver, &text).await {
                 Ok(()) => running = true,
@@ -235,8 +261,10 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 {
                     running = false;
                     app.runners.turns.lock().unwrap().remove(&chat.id);
+                    // Taken even when the message could not be saved, so a waiting bot_ask learns the turn ended.
+                    let asked = answering.take();
                     if let Some(message) = ended {
-                        deliver(&app, &chat, answering.take(), message).await;
+                        deliver(&app, &chat, asked, message).await;
                     }
                 }
                 if !session_saved && driver.session_started() {
@@ -371,7 +399,7 @@ async fn deliver(app: &App, chat: &ChatRow, from: Option<Box<FromBot>>, answer: 
             }
             let prompt = format!("The answer of the bot {} to your message:\n\n{text}", chat.bot.name);
             // The answer's turn stays at the answering turn's depth, so bots writing back and forth still stop.
-            let from = FromBot { bot: chat.bot.clone(), chat: chat.id.clone(), depth: from.depth, reply: Reply::None };
+            let from = FromBot { bot: chat.bot.clone(), chat: chat.id.clone(), depth: from.depth, budget: from.budget, reply: Reply::None };
             app.runners.send(&back, Command::FromBot { prompt, from: Box::new(from) }).await;
         }
     }
@@ -418,4 +446,30 @@ async fn apply(app: &App, chat: &str, event: Event) -> Option<Option<protocol::C
         tracing::error!(chat, "cannot save a turn event: {e:#}");
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tools::{SENDS_IN_ALL, SENDS_PER_TURN};
+
+    #[test]
+    fn everything_following_one_message_shares_one_allowance() {
+        let runners = Runners::new(Weak::new());
+        let budget: Budget = std::sync::Arc::new(SENDS_IN_ALL.into());
+        for chat in ["a", "b", "c"] {
+            runners.turns.lock().unwrap().insert(chat.into(), TurnInfo::new(1, Some(budget.clone())));
+        }
+        for _ in 0..SENDS_PER_TURN {
+            runners.count_sent("a", SENDS_PER_TURN).unwrap();
+            runners.count_sent("b", SENDS_PER_TURN).unwrap();
+        }
+        assert_eq!(runners.count_sent("a", SENDS_PER_TURN).unwrap_err(), Refused::Turn);
+        for _ in 2 * SENDS_PER_TURN..SENDS_IN_ALL {
+            runners.count_sent("c", SENDS_PER_TURN).unwrap();
+        }
+        assert_eq!(runners.count_sent("c", SENDS_PER_TURN).unwrap_err(), Refused::Total);
+        // A new person's message starts with a full allowance.
+        runners.count_sent("d", SENDS_PER_TURN).unwrap();
+    }
 }

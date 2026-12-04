@@ -205,6 +205,19 @@ mod tests {
     }
 
     #[test]
+    fn another_bots_answer_during_a_turn_leaves_the_live_turn() {
+        let mut s = ChatStore::default();
+        s.apply(ServerMsg::TurnStarted { chat: "c".into(), turn: "t".into(), bot: "b".into() });
+        s.apply(ServerMsg::Delta { chat: "c".into(), turn: "t".into(), text: "Soruyorum".into() });
+        let mut answer = bot_msg("a", "t", "Bora's answer", 1);
+        answer.turn = None;
+        answer.author = Author::Bot { id: "bora".into(), name: "Bora".into() };
+        s.apply(ServerMsg::Message { rev: 6, message: answer });
+        assert_eq!(s.live("c").unwrap().parts, vec![Part::Text { text: "Soruyorum".into() }]);
+        assert_eq!(s.messages("c").len(), 1);
+    }
+
+    #[test]
     fn a_delta_of_another_turn_is_ignored() {
         let mut s = ChatStore::default();
         s.apply(ServerMsg::TurnStarted { chat: "c".into(), turn: "t2".into(), bot: "b".into() });
