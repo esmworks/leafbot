@@ -603,8 +603,8 @@ fn person(s: &Host, p: &Pal) -> El {
             .gap(10.0)
             .radius(16.0)
             .center_y()
-            .fill(if s.account_menu { p.layer2 } else { Color::TRANSPARENT })
-            .hover(p.layer2)
+            .fill(if s.account_menu { soft(p) } else { Color::TRANSPARENT })
+            .hover(soft(p))
             .child(face)
             .child(
                 col()

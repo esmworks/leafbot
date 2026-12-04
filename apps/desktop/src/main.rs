@@ -256,6 +256,7 @@ impl Host {
         self.mark_seen();
         self.screen = panels::Screen::Chat;
         self.chats_menu = false;
+        self.account_menu = false;
         if self.chat.as_deref() != Some(chat) {
             self.chat = Some(chat.to_owned());
             let focused = self.edit.focused;

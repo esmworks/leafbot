@@ -157,6 +157,7 @@ impl Host {
     pub(crate) fn open_settings(&mut self) {
         self.mark_seen();
         self.screen = Screen::Settings;
+        self.account_menu = false;
         // A search left from the last visit would hide sections the person did not filter out this time.
         self.settings.find = TextEdit::new("");
         self.said = None;
