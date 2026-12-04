@@ -13,15 +13,15 @@ const NAV_W: f32 = 256.0;
 const PAGE_W: f32 = 768.0;
 
 /// A section: what it is, its name, the group it sits in, its icon and other words that find it.
-struct Section {
-    tab: Tab,
-    name: &'static str,
+pub(crate) struct Section {
+    pub(crate) tab: Tab,
+    pub(crate) name: &'static str,
     group: &'static str,
     icon: &'static Icon,
     words: &'static str,
 }
 
-const SECTIONS: &[Section] = &[
+pub(crate) const SECTIONS: &[Section] = &[
     Section { tab: Tab::Profile, name: "Profil", group: "", icon: &shell::USER_ROUND, words: "ad isim rol hesap" },
     Section {
         tab: Tab::General,
@@ -517,7 +517,7 @@ pub fn saved_theme() -> Option<String> {
 }
 
 impl Host {
-    fn set_theme(&mut self, dark: bool) {
+    pub(crate) fn set_theme(&mut self, dark: bool) {
         self.dark = dark;
         let file = theme_file();
         let saved = file

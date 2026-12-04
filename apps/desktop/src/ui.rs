@@ -35,6 +35,7 @@ pub(crate) fn mount(p: &Pal, f: impl FnOnce(&Kit, &mut Vec<El>)) {
 pub(crate) fn top(s: &Host, p: &Pal) -> Vec<El> {
     menu(s, p);
     asking(s, p);
+    crate::palette::shortcuts(s, p);
     let mut out = LAYER.with(|l| std::mem::take(&mut *l.borrow_mut()));
     out.extend(toast(s, p));
     out
@@ -537,6 +538,12 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
         }
         "search" => s.bot_search = Some(TextEdit::new(arg)),
         "unread" => s.only_unread = true,
+        "shortcuts" => s.shortcuts_open = true,
+        "palette" => {
+            s.toggle_finder();
+            s.finder = TextEdit::new(arg);
+            s.finder.focused = true;
+        }
         "name" => {
             if let Some(id) = bot(s, arg) {
                 s.asking = Some(Ask::Name {
