@@ -228,6 +228,11 @@ impl Api {
     }
 
     /// Pins, unpins and orders bots in the person's sidebar; bots not named keep their places.
+    /// Deletes the person's chats with `bot` but the one they wrote in last and those its routines run in.
+    pub async fn delete_other_chats(&self, bot: &str) -> anyhow::Result<protocol::DeletedChats> {
+        self.call(self.http.delete(self.url(&format!("/api/bots/{bot}/chats")))).await
+    }
+
     pub async fn set_places(&self, places: Vec<protocol::BotPlace>) -> anyhow::Result<Vec<protocol::BotPlace>> {
         self.call(self.http.put(self.url("/api/places")).json(&protocol::SetPlaces { places })).await
     }

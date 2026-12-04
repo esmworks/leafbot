@@ -187,6 +187,15 @@ impl ChatStore {
                     self.places.insert(place.bot.clone(), place);
                 }
             }
+            ServerMsg::ChatsDeleted { chats, .. } => {
+                self.chats.retain(|c| !chats.contains(&c.id));
+                self.cards.retain(|_, card| !chats.contains(&card.chat));
+                self.pending.retain(|m| !chats.contains(&m.chat));
+                for chat in &chats {
+                    self.messages.remove(chat);
+                    self.live.remove(chat);
+                }
+            }
             ServerMsg::Unknown => {}
         }
     }
@@ -325,5 +334,19 @@ mod tests {
         assert_eq!(s.groups().len(), 1);
         assert_eq!(s.chats().len(), 1);
         assert_eq!(s.last_rev, Some(6));
+    }
+
+    #[test]
+    fn deleted_chats_leave_with_their_messages_and_live_turn() {
+        let mut s = ChatStore::default();
+        for id in ["c", "d"] {
+            s.apply(ServerMsg::Chat { rev: 1, chat: Chat { id: id.into(), title: "Ada".into(), bot: "b".into(), ..Default::default() } });
+        }
+        s.apply(ServerMsg::Message { rev: 2, message: bot_msg("m", "t", "Merhaba", 1) });
+        s.apply(ServerMsg::TurnStarted { chat: "c".into(), turn: "u".into(), bot: "b".into() });
+        s.apply(ServerMsg::ChatsDeleted { rev: 3, person: "p".into(), chats: vec!["c".into()] });
+        assert_eq!(s.chats().iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["d"]);
+        assert!(s.messages("c").is_empty() && s.live("c").is_none());
+        assert_eq!(s.last_rev, Some(3));
     }
 }

@@ -380,6 +380,36 @@
             "places"
           ],
           "description": "Where `person` keeps these bots in their sidebar, changed; only that person is sent it."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "person": {
+              "type": "string"
+            },
+            "chats": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "chats.deleted"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "person",
+            "chats"
+          ],
+          "description": "`person` deleted these chats, with their messages, cards and files; only that person is sent it."
         }
       ],
       "description": "From the server to a client, over the WebSocket."
@@ -1788,6 +1818,21 @@
         "chat"
       ],
       "description": "Answer to `CreateBot`."
+    },
+    "DeletedChats": {
+      "type": "object",
+      "properties": {
+        "chats": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "chats"
+      ],
+      "description": "Answer to `DELETE /api/bots/{bot}/chats`: the person's chats with the bot that were deleted, all but the one\nthey talk in and those routines run in."
     },
     "UpdateBot": {
       "type": "object",

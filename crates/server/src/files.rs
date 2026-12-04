@@ -42,6 +42,15 @@ fn dir(app: &App) -> PathBuf {
     app.config.data_dir.join("files")
 }
 
+/// Removes a file's bytes once no file has them.
+pub async fn remove_bytes(app: &App, sha256: &str) {
+    if let Err(e) = tokio::fs::remove_file(dir(app).join(sha256)).await
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!("cannot remove a deleted file's bytes: {e}");
+    }
+}
+
 /// What an upload is written to before it has its name.
 pub const UPLOAD_PREFIX: &str = ".upload-";
 

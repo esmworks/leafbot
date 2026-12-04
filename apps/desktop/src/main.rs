@@ -580,7 +580,17 @@ impl Host {
                     {
                         self.first_catch_up = Some(*rev);
                     }
+                    // The chat open here deleted elsewhere: the bot's chat that stays opens instead.
+                    let gone = match &event {
+                        ServerMsg::ChatsDeleted { chats, .. } => self.chat.as_ref().filter(|c| chats.contains(c)).and_then(|c| {
+                            self.store.chats().iter().find(|x| &x.id == c).map(|x| x.bot.clone())
+                        }),
+                        _ => None,
+                    };
                     self.store.apply(event);
+                    if let Some(bot) = gone {
+                        self.open_bot_chat(&bot);
+                    }
                     if self.first_catch_up.is_some_and(|rev| self.store.last_rev.unwrap_or(0) >= rev) {
                         self.first_catch_up = None;
                         if !self.chat_chosen {

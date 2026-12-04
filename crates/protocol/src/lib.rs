@@ -68,6 +68,9 @@ pub enum ServerMsg {
     /// Where `person` keeps these bots in their sidebar, changed; only that person is sent it.
     #[serde(rename = "places")]
     Places { rev: u64, person: String, places: Vec<BotPlace> },
+    /// `person` deleted these chats, with their messages, cards and files; only that person is sent it.
+    #[serde(rename = "chats.deleted")]
+    ChatsDeleted { rev: u64, person: String, chats: Vec<String> },
     /// A type this version does not know.
     #[serde(other)]
     #[schemars(skip)]
@@ -88,6 +91,7 @@ impl ServerMsg {
             | ServerMsg::BotUnshared { rev, .. }
             | ServerMsg::Card { rev, .. }
             | ServerMsg::Places { rev, .. }
+            | ServerMsg::ChatsDeleted { rev, .. }
             | ServerMsg::Chat { rev, .. } => Some(*rev),
             ServerMsg::TurnStarted { .. }
             | ServerMsg::Delta { .. }
@@ -808,6 +812,13 @@ pub struct LocalServer {
 
 pub const LOCAL_SERVER_FILE: &str = "server.json";
 
+/// Answer to `DELETE /api/bots/{bot}/chats`: the person's chats with the bot that were deleted, all but the one
+/// they talk in and those routines run in.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+pub struct DeletedChats {
+    pub chats: Vec<String>,
+}
+
 /// Answer to `SendMessage`.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -858,6 +869,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<ApiError>();
     generator.subschema_for::<CreateBot>();
     generator.subschema_for::<Created>();
+    generator.subschema_for::<DeletedChats>();
     generator.subschema_for::<UpdateBot>();
     generator.subschema_for::<EditGroup>();
     generator.subschema_for::<SetPlaces>();

@@ -234,7 +234,7 @@ impl Hub {
             | ServerMsg::TurnSnapshot { chat, .. } => is(&owners.chats, chat),
             ServerMsg::Chat { chat, .. } => is(&owners.chats, &chat.id),
             ServerMsg::Card { card, .. } => is(&owners.chats, &card.chat),
-            ServerMsg::Places { person: whose, .. } => whose == person,
+            ServerMsg::Places { person: whose, .. } | ServerMsg::ChatsDeleted { person: whose, .. } => whose == person,
             ServerMsg::Bot { bot, .. } => owners.use_of(person, &bot.id).is_some(),
             // Only an id, and only for those who may no longer use the bot.
             ServerMsg::BotUnshared { id, .. } => owners.use_of(person, id).is_none(),
@@ -460,6 +460,92 @@ impl Hub {
     /// The chats of one bot.
     pub async fn bot_chats(&self, bot: &str) -> anyhow::Result<Vec<String>> {
         Ok(sqlx::query_scalar("SELECT id FROM chats WHERE bot = ?").bind(bot).fetch_all(&self.read).await?)
+    }
+
+    /// The chats "delete the other chats" removes from `person`'s chats with `bot`: all but the one they wrote in
+    /// last, and never one a routine runs in. None when the person has no chat of their own with it to keep.
+    pub async fn other_chats(&self, person: &str, bot: &str) -> anyhow::Result<Vec<String>> {
+        let kept: Option<String> = sqlx::query_scalar(
+            "SELECT c.id FROM chats c WHERE c.owner = ? AND c.bot = ? AND c.routine IS NULL AND c.from_bot IS NULL
+               AND c.id NOT IN (SELECT chat FROM routines)
+             ORDER BY COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.chat = c.id), c.created_at) DESC, c.created_at DESC
+             LIMIT 1",
+        )
+        .bind(person)
+        .bind(bot)
+        .fetch_optional(&self.read)
+        .await?;
+        let Some(kept) = kept else { return Ok(vec![]) };
+        Ok(sqlx::query_scalar(
+            "SELECT id FROM chats WHERE owner = ? AND bot = ? AND id != ? AND routine IS NULL
+               AND id NOT IN (SELECT chat FROM routines) ORDER BY created_at",
+        )
+        .bind(person)
+        .bind(bot)
+        .bind(&kept)
+        .fetch_all(&self.read)
+        .await?)
+    }
+
+    /// Deletes `person`'s chats `ids` with all they hold: messages, turns, cards, their search entries and saved
+    /// changes, and the files sent in them that no other message has. Their runners are closed first. Returns
+    /// the content hashes of the files deleted, whose bytes the caller removes once no file has them.
+    pub async fn delete_chats(&self, person: &str, ids: &[String]) -> anyhow::Result<Vec<String>> {
+        if ids.is_empty() {
+            return Ok(vec![]);
+        }
+        let mut inner = self.inner.lock().await;
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        let list = serde_json::to_string(ids)?;
+        // Only the person's own chats, whatever was asked.
+        let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM chats WHERE owner = ? AND id IN (SELECT value FROM json_each(?))")
+            .bind(person)
+            .bind(&list)
+            .fetch_all(&mut *tx)
+            .await?;
+        let list = serde_json::to_string(&ids)?;
+        let in_list = "(SELECT value FROM json_each(?))";
+        let files_of = |chats: &str| {
+            format!(
+                "SELECT DISTINCT json_extract(p.value, '$.id') FROM messages m, json_each(m.parts) p
+                 WHERE m.chat {chats} {in_list} AND json_extract(p.value, '$.kind') = 'file'"
+            )
+        };
+        let sent: Vec<String> = sqlx::query_scalar(&files_of("IN")).bind(&list).fetch_all(&mut *tx).await?;
+        let elsewhere: Vec<String> = sqlx::query_scalar(&files_of("NOT IN")).bind(&list).fetch_all(&mut *tx).await?;
+        let gone: Vec<String> = sent.into_iter().filter(|f| !elsewhere.contains(f)).collect();
+        let hashes: Vec<String> = sqlx::query_scalar(&format!("DELETE FROM files WHERE owner = ? AND id IN {in_list} RETURNING sha256"))
+            .bind(person)
+            .bind(serde_json::to_string(&gone)?)
+            .fetch_all(&mut *tx)
+            .await?;
+        sqlx::query(&format!("DELETE FROM messages_fts WHERE message IN (SELECT id FROM messages WHERE chat IN {in_list})"))
+            .bind(&list)
+            .execute(&mut *tx)
+            .await?;
+        for table in ["cards", "events", "chats"] {
+            let column = if table == "chats" { "id" } else { "chat" };
+            sqlx::query(&format!("DELETE FROM {table} WHERE {column} IN {in_list}")).bind(&list).execute(&mut *tx).await?;
+        }
+        let event = write_event(&mut tx, None, Some(person), |rev| ServerMsg::ChatsDeleted { rev, person: person.into(), chats: ids.clone() }).await?;
+        tx.commit().await?;
+        for id in &ids {
+            inner.live.remove(id);
+        }
+        drop(inner);
+        {
+            let mut owners = self.owners.write().unwrap();
+            for id in &ids {
+                owners.chats.remove(id);
+            }
+        }
+        let _ = self.tx.send(Arc::new(event));
+        Ok(hashes)
+    }
+
+    /// Whether a file still has these bytes.
+    pub async fn file_bytes_used(&self, sha256: &str) -> anyhow::Result<bool> {
+        Ok(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM files WHERE sha256 = ?").bind(sha256).fetch_one(&self.read).await? > 0)
     }
 
     /// Makes a bot and its first chat.

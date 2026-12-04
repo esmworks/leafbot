@@ -211,6 +211,16 @@ impl Runners {
         }
     }
 
+    /// Ends a chat's runner and waits for its agent process to close: the chat is being deleted.
+    pub async fn close(&self, chat: &str) {
+        let runner = self.map.lock().await.remove(chat);
+        if let Some((tx, task)) = runner {
+            let _ = tx.send(Command::Close);
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(10), task).await;
+        }
+        self.turns.lock().unwrap().remove(chat);
+    }
+
     /// Stops every runner and waits for its agent process to close.
     pub async fn close_all(&self) {
         let runners: Vec<_> = self.map.lock().await.drain().collect();

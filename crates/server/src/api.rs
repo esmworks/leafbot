@@ -32,7 +32,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/chats/{chat}", axum::routing::patch(rename_chat))
         .route("/api/bots", post(create_bot))
         .route("/api/bots/{bot}", axum::routing::patch(update_bot))
-        .route("/api/bots/{bot}/chats", post(create_chat))
+        .route("/api/bots/{bot}/chats", post(create_chat).delete(delete_other_chats))
         .route("/api/bots/{bot}/shares", get(bot_shares).put(set_bot_shares))
         .route("/api/groups", post(create_group))
         .route("/api/places", axum::routing::put(set_places))
@@ -290,6 +290,35 @@ async fn update_bot(
         }
     }
     Ok(Json(updated))
+}
+
+/// Deletes the person's chats with a bot but the one they wrote in last and those its routines run in.
+async fn delete_other_chats(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(bot): Path<String>,
+) -> Result<Json<protocol::DeletedChats>, Failure> {
+    usable_bot(&app, &me, &bot, Use::Talk).await?;
+    let chats = app.hub.other_chats(&me.id, &bot).await?;
+    for chat in &chats {
+        app.runners.close(chat).await;
+    }
+    let hashes = app.hub.delete_chats(&me.id, &chats).await?;
+    // What only those chats had goes from the disk too: the agent's private folder and the files' bytes.
+    for chat in &chats {
+        let dir = app.config.data_dir.join("private").join(chat);
+        if let Err(e) = tokio::fs::remove_dir_all(&dir).await
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(chat, "cannot remove a deleted chat's folder: {e}");
+        }
+    }
+    for sha in hashes {
+        if !app.hub.file_bytes_used(&sha).await? {
+            crate::files::remove_bytes(&app, &sha).await;
+        }
+    }
+    Ok(Json(protocol::DeletedChats { chats }))
 }
 
 async fn create_chat(

@@ -170,6 +170,18 @@ public struct ServerMsgPlaces: Codable, Sendable, Equatable {
     }
 }
 
+public struct ServerMsgChatsDeleted: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var person: String
+    public var chats: [String]
+
+    public init(rev: UInt64, person: String, chats: [String]) {
+        self.rev = rev
+        self.person = person
+        self.chats = chats
+    }
+}
+
 /// From the server to a client, over the WebSocket.
 public enum ServerMsg: Codable, Sendable, Equatable {
     /// The first message after `subscribe`: the server's current `rev`. The changes after `since` follow,
@@ -202,6 +214,8 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     case card(ServerMsgCard)
     /// Where `person` keeps these bots in their sidebar, changed; only that person is sent it.
     case places(ServerMsgPlaces)
+    /// `person` deleted these chats, with their messages, cards and files; only that person is sent it.
+    case chatsDeleted(ServerMsgChatsDeleted)
     /// A `type` this app does not know yet.
     case unknown(String)
 
@@ -225,6 +239,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case "bot.unshared": self = .botUnshared(try ServerMsgBotUnshared(from: decoder))
         case "card": self = .card(try ServerMsgCard(from: decoder))
         case "places": self = .places(try ServerMsgPlaces(from: decoder))
+        case "chats.deleted": self = .chatsDeleted(try ServerMsgChatsDeleted(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -247,6 +262,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case .botUnshared(let v): try c.encode("bot.unshared", forKey: .tag); try v.encode(to: encoder)
         case .card(let v): try c.encode("card", forKey: .tag); try v.encode(to: encoder)
         case .places(let v): try c.encode("places", forKey: .tag); try v.encode(to: encoder)
+        case .chatsDeleted(let v): try c.encode("chats.deleted", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -1285,6 +1301,16 @@ public struct Created: Codable, Sendable, Equatable {
     public init(bot: Bot, chat: Chat) {
         self.bot = bot
         self.chat = chat
+    }
+}
+
+/// Answer to `DELETE /api/bots/{bot}/chats`: the person's chats with the bot that were deleted, all but the one
+/// they talk in and those routines run in.
+public struct DeletedChats: Codable, Sendable, Equatable {
+    public var chats: [String]
+
+    public init(chats: [String]) {
+        self.chats = chats
     }
 }
 

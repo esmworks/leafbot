@@ -91,6 +91,8 @@ pub(crate) enum YesFor {
     LeaveBot,
     DeleteProvider(String),
     DeleteSkill(String, String),
+    /// A bot's chats but the one written in last.
+    DeleteOtherChats(String),
 }
 
 pub(crate) enum Ask {
@@ -141,6 +143,18 @@ impl Host {
         let api = self.api.clone();
         let change = protocol::UpdateBot { paused: Some(paused), ..Default::default() };
         self.act(async move { Ok(Loaded::Paused(api.update_bot(&id, &change).await?)) });
+    }
+
+    /// A bot's other chats deleted: the list forgets them, and a chat of them that was open gives way to the one
+    /// that stays.
+    pub(crate) fn chats_deleted(&mut self, bot: String, chats: Vec<String>) {
+        let open = self.chat.as_ref().is_some_and(|c| chats.contains(c));
+        let count = chats.len();
+        self.store.apply(protocol::ServerMsg::ChatsDeleted { rev: 0, person: String::new(), chats });
+        if open {
+            self.open_bot_chat(&bot);
+        }
+        self.say(if count == 0 { "Silinecek başka sohbet yok".to_owned() } else { format!("{count} sohbet silindi") }, None);
     }
 
     /// A bot paused or resumed: the list shows it, and a note says what that means.
@@ -307,6 +321,10 @@ impl Host {
             YesFor::LeaveBot => self.left_page(),
             YesFor::DeleteProvider(id) => self.delete_provider(id),
             YesFor::DeleteSkill(bot, name) => self.delete_skill(bot, name),
+            YesFor::DeleteOtherChats(bot) => self.act(async move {
+                let deleted = api.delete_other_chats(&bot).await?;
+                Ok(Loaded::ChatsDeleted(bot, deleted.chats))
+            }),
         }
     }
 }
@@ -391,6 +409,16 @@ fn bot_menu(s: &Host, m: Menu, bot: &Bot, sub: bool) -> Menu {
             s.ask_name("Botu yeniden adlandır", &name, NameFor::RenameBot(i.clone()), tx)
         }));
     }
+    let (i, name) = (id.clone(), bot.name.clone());
+    m = m.item(item("Diğer sohbetleri sil…", &shell::TRASH).on_select(move |s: &mut Host| {
+        s.menu = None;
+        s.asking = Some(Ask::Yes {
+            title: "Diğer sohbetleri sil".into(),
+            words: format!("{name} botunun ana sohbet dışındaki bütün sohbetleri dosyalarıyla silinsin mi? Geri alınamaz."),
+            yes: "Sil",
+            then: YesFor::DeleteOtherChats(i.clone()),
+        });
+    }));
     let i = id.clone();
     m = if s.unread_chats(&id).is_empty() {
         m.item(item("Okunmadı olarak işaretle", &shell::CIRCLE_DOT).on_select(move |s: &mut Host| s.mark_unread(&i)))
