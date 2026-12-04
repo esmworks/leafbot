@@ -427,6 +427,26 @@ pub fn short_time(ms: i64, now: i64) -> String {
     format!("{:02}.{:02}", t.day, t.month)
 }
 
+/// When a message was written, over it in the chat: `Bugün 22:04`, `Dün 09:10`, the weekday within the week, else
+/// the date, with the year when it is not this one.
+pub fn day_label(ms: i64, now: i64) -> String {
+    let (t, n) = (rune::LocalTime::at(ms), rune::LocalTime::at(now));
+    let clock = format!("{:02}:{:02}", t.hour, t.minute);
+    let day = |at: i64, offset: i32| (at / 1000 + offset as i64).div_euclid(86_400);
+    let (when, today) = (day(ms, t.offset), day(now, n.offset));
+    const WEEKDAYS: [&str; 7] = ["Perşembe", "Cuma", "Cumartesi", "Pazar", "Pazartesi", "Salı", "Çarşamba"];
+    const MONTHS: [&str; 12] =
+        ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+    let month = MONTHS[(t.month as usize).clamp(1, 12) - 1];
+    match today - when {
+        0 => format!("Bugün {clock}"),
+        1 => format!("Dün {clock}"),
+        2..=6 => format!("{} {clock}", WEEKDAYS[when.rem_euclid(7) as usize]),
+        _ if t.year == n.year => format!("{} {month} {clock}", t.day),
+        _ => format!("{} {month} {} {clock}", t.day, t.year),
+    }
+}
+
 /// When something comes next: `bugün 21:00`, `yarın 09:00`, the weekday within the week, else the date.
 pub fn next_when(ms: i64, now: i64) -> String {
     let (t, n) = (rune::LocalTime::at(ms), rune::LocalTime::at(now));
@@ -1038,9 +1058,10 @@ pub fn header(s: &Host, p: &Pal) -> El {
         );
     }
     if !finding {
-        right = right.child(icon_button(p, "find-toggle", &SEARCH, "Sohbette bul", false).on_press_tx(
-            |s: &mut Host, tx: &mut Tx| opencode_feature_find::open(s, tx),
-        ));
+        right = right.child(
+            icon_button(p, "find-toggle", &SEARCH, "Sohbette bul", false)
+                .on_press_tx(|s: &mut Host, tx: &mut Tx| opencode_feature_find::open(s, tx)),
+        );
     }
     right = right.child(
         icon_button(p, "panel-toggle", &PANEL_RIGHT, "Bot paneli", s.panel_open)
@@ -1478,6 +1499,41 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
     )
 }
 
+/// A line the chat draws between messages (`transcript`'s marks): the day over a message, or where the new ones
+/// start. Anything else is not one of these.
+pub fn divider(p: &Pal, body: &str) -> Option<El> {
+    let mark = body.strip_prefix(session_view::HOST_PART)?;
+    if let Some(day) = mark.strip_prefix("day:") {
+        return Some(
+            row()
+                .key("day-chip")
+                .w_full()
+                .py(8.0)
+                .center()
+                .role("separator")
+                .label(day.to_owned())
+                .child(text(day.to_owned()).font(style(12.0, 400.0)).color(p.muted)),
+        );
+    }
+    if mark != "new" {
+        return None;
+    }
+    let sky = hex("#0ea5e9");
+    let rule = |key: &'static str| el().key(key).h(1.0).grow(1.0).fill(sky.alpha(0.4));
+    Some(
+        row()
+            .key("first-new")
+            .w_full()
+            .gap(12.0)
+            .center_y()
+            .role("separator")
+            .label("Yeni mesajlar")
+            .child(rule("rule-before"))
+            .child(text("Yeni mesajlar").font(style(12.0, 500.0)).color(sky))
+            .child(rule("rule-after")),
+    )
+}
+
 /// A quiet card in the panel: a wash of the text's colour, so it stands off the column in either theme.
 pub(crate) fn soft(p: &Pal) -> Color {
     p.text.alpha(0.06)
@@ -1512,7 +1568,7 @@ impl Accent for Pal {
 
 #[cfg(test)]
 mod tests {
-    use super::{next_when, preview, short_time};
+    use super::{day_label, next_when, preview, short_time};
     use protocol::{Author, ChatMessage, MessageStatus, Part};
 
     fn message(at: i64, text: &str, status: MessageStatus, error: Option<&str>) -> ChatMessage {
@@ -1565,5 +1621,18 @@ mod tests {
         assert_eq!(next_when(now + 3 * day, now), format!("Pazartesi {}", clock(now + 3 * day)));
         let far = rune::LocalTime::at(now + 10 * day);
         assert_eq!(next_when(now + 10 * day, now), format!("{} Aralık {}", far.day, clock(now + 10 * day)));
+    }
+
+    #[test]
+    fn a_message_is_dated_by_how_long_ago_it_came() {
+        let now = 1_796_000_000_000; // 2026-11-29, a Sunday
+        let t = rune::LocalTime::at(now);
+        let clock = format!("{:02}:{:02}", t.hour, t.minute);
+        assert_eq!(day_label(now, now), format!("Bugün {clock}"));
+        assert_eq!(day_label(now - 86_400_000, now), format!("Dün {clock}"));
+        let week = rune::LocalTime::at(now - 3 * 86_400_000);
+        assert!(day_label(now - 3 * 86_400_000, now).ends_with(&format!("{:02}:{:02}", week.hour, week.minute)));
+        let old = rune::LocalTime::at(now - 400 * 86_400_000);
+        assert!(day_label(now - 400 * 86_400_000, now).contains(&old.year.to_string()), "another year names it");
     }
 }

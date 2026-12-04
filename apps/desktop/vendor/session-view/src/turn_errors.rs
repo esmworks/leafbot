@@ -306,6 +306,13 @@ pub fn notice_with<S: TimelineHost>(
             .child(crate::activity::event_row::mark(p, m, words)).children(kids)
     };
     use crate::activity::event_row::Mark;
+    // A line the host draws itself (a day between messages, the first new one) stands in the notice's place.
+    if let NoticeKind::Text(t) = &n.kind
+        && t.starts_with(crate::HOST_PART)
+        && let Some(own) = s.host_part(p, t)
+    {
+        return own;
+    }
     if matches!(n.kind, NoticeKind::Agent { .. } | NoticeKind::Model { .. }) {
         return switched_divider(s, p, n, alongside, from, run);
     }

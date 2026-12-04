@@ -91,6 +91,9 @@ struct Host {
     talk: Transcript,
     /// The chat as Find reads it: without the lines drawn as cards, whose ids and sizes no one sees.
     findable: Transcript,
+    /// The first bot message that came after the person last read the chat open on screen, as it was when they
+    /// opened it: the line over it stays while they read on, and replies written meanwhile come under it.
+    first_new: Option<(String, String)>,
     /// Find in the open chat (⌘F).
     find: opencode_feature_find::Find,
     /// Bumped whenever the transcript is rebuilt, so footers redraw.
@@ -199,6 +202,7 @@ impl Host {
             notes,
             talk: Transcript { session: String::new(), messages: Vec::new() },
             findable: Transcript { session: String::new(), messages: Vec::new() },
+            first_new: None,
             find: Default::default(),
             version: 0,
             edit: TextEdit::new(""),
@@ -333,10 +337,19 @@ impl Host {
             self.edit = TextEdit::new("");
             self.edit.focused = focused;
             self.files.clear();
+            self.first_new = self.first_unread(chat).map(|m| (chat.to_owned(), m));
         }
         self.mark_seen();
         self.ask_panel_notes();
         self.rebuild();
+    }
+
+    /// The first bot message after what the person read in `chat`, by the rule the list's unread dot follows; none
+    /// when the chat starts with it, as then the whole chat is new.
+    fn first_unread(&self, chat: &str) -> Option<String> {
+        let since = self.seen.get(chat).copied().unwrap_or(self.started_ms).max(self.started_ms);
+        let messages = self.store.messages(chat);
+        messages.iter().skip(1).find(|m| matches!(m.author, Author::Bot { .. }) && m.created_at > since).map(|m| m.id.clone())
     }
 
     /// Opens a new chat with `bot` and shows it once the server made it.
@@ -629,7 +642,9 @@ impl Host {
 
     fn rebuild(&mut self) {
         let chat = self.chat.clone().unwrap_or_default();
-        self.talk = transcript(&self.store, &chat, &self.notes, self.me.as_ref().map(|m| m.id.as_str()));
+        let first_new = self.first_new.as_ref().filter(|(c, _)| *c == chat).map(|(_, m)| m.clone());
+        let marks = Marks { now: self.now_ms, first_new };
+        self.talk = transcript(&self.store, &chat, &self.notes, self.me.as_ref().map(|m| m.id.as_str()), Some(&marks));
         self.findable = find::findable(&self.talk);
         self.version += 1;
         self.sync_secret();
@@ -676,7 +691,19 @@ impl Host {
 /// starts a bot message that follows another's (a routine's run, a continued turn, another bot), and every bot
 /// message in a chat with more than one bot, where it names the bot. Someone else's message starts with
 /// their name.
-fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>) -> Transcript {
+/// What the chat shows between its messages besides them: the day and time over the first message and after an hour's
+/// silence, and the line over the first new message.
+struct Marks {
+    now: i64,
+    first_new: Option<String>,
+}
+
+/// Over a message an hour or more after the one before it, or the first.
+fn needs_day(before: Option<i64>, at: i64) -> bool {
+    before.is_none_or(|b| at - b > 3_600_000)
+}
+
+fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>, marks: Option<&Marks>) -> Transcript {
     let saved: Vec<&protocol::ChatMessage> = store.messages(chat).iter().chain(store.pending(chat)).collect();
     let live = store.live(chat);
     let mut bots: Vec<&str> = saved.iter().filter_map(|m| match &m.author {
@@ -700,7 +727,19 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>)
     let mut messages = Vec::new();
     // The status of the bot message just before, when the last message was a bot's.
     let mut after = None;
+    let mut before = None;
     for m in &saved {
+        if let Some(marks) = marks {
+            if needs_day(before, m.created_at) {
+                let words = format!("{}day:{}", session_view::HOST_PART, shell::day_label(m.created_at, marks.now));
+                messages.push(Message::Notice(Notice { id: format!("day-{}", m.id), kind: NoticeKind::Text(words) }));
+            }
+            if marks.first_new.as_deref() == Some(m.id.as_str()) {
+                let words = format!("{}new", session_view::HOST_PART);
+                messages.push(Message::Notice(Notice { id: "first-new".into(), kind: NoticeKind::Text(words) }));
+            }
+        }
+        before = Some(m.created_at);
         match &m.author {
             Author::Bot { name, .. } => {
                 let (error, completed) = match m.status {
@@ -941,7 +980,7 @@ impl TimelineHost for Host {
         ]
     }
     fn host_part(&self, p: &Pal, body: &str) -> Option<El> {
-        cards::part(self, p, body)
+        shell::divider(p, body).or_else(|| cards::part(self, p, body))
     }
     /// A card's state, the bot's colour and the store move with the version.
     fn host_part_version(&self) -> u64 {
@@ -1456,7 +1495,7 @@ mod tests {
         ] {
             store.add_pending(m);
         }
-        let t = transcript(&store, "c", &[], Some("me"));
+        let t = transcript(&store, "c", &[], Some("me"), None);
         assert_eq!(lines(&t), ["user ask", "bot cut !", "line Devamı", "bot rest", "line Yeni cevap", "bot run"]);
     }
 
@@ -1471,7 +1510,26 @@ mod tests {
         ] {
             store.add_pending(m);
         }
-        let t = transcript(&store, "c", &[], Some("me"));
+        let t = transcript(&store, "c", &[], Some("me"), None);
         assert_eq!(lines(&t), ["user Ada:\nhi", "line Claude", "bot one", "line Muhasebe", "bot two", "user mine"]);
+    }
+
+    #[test]
+    fn the_chat_dates_its_first_message_and_any_after_an_hour_and_marks_the_first_new_one() {
+        let mut store = ChatStore::default();
+        let at = |m: ChatMessage, created_at: i64| ChatMessage { created_at, ..m };
+        for m in [
+            at(said("ask", person("me", "Ben"), MessageStatus::Done), 0),
+            at(said("soon", bot("b", "Claude"), MessageStatus::Done), 60_000),
+            at(said("later", bot("b", "Claude"), MessageStatus::Done), 2 * 3_600_000),
+        ] {
+            store.add_pending(m);
+        }
+        let marks = Marks { now: 2 * 3_600_000, first_new: Some("later".into()) };
+        let t = transcript(&store, "c", &[], Some("me"), Some(&marks));
+        let shown: Vec<String> = lines(&t).into_iter().map(|l| l.replace(session_view::HOST_PART, "")).collect();
+        let day = |ms| format!("line day:{}", shell::day_label(ms, 2 * 3_600_000));
+        assert_eq!(shown, [day(0), "user ask".into(), "bot soon".into(), day(2 * 3_600_000), "line new".into(), "line Yeni cevap".into(), "bot later".into()]);
+        assert!(needs_day(None, 5) && !needs_day(Some(0), 3_600_000) && needs_day(Some(0), 3_600_001));
     }
 }
