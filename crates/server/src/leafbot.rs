@@ -71,6 +71,10 @@ pub struct Report {
     pub routines: usize,
     /// What a routine had that does not come over, by routine name.
     pub routines_changed: Vec<(String, Vec<&'static str>)>,
+    /// People added (everyone but the owner).
+    pub people: usize,
+    /// Everyone but the owner, by name, with the id an invite names to give them their records.
+    pub ids: Vec<(String, String)>,
 }
 
 /// A skill as a folder in a bot's workspace.
@@ -345,42 +349,84 @@ fn avatar(v: Option<String>) -> Option<String> {
     v.filter(|a| !a.contains(':') && a.chars().count() <= 16 && !a.trim().is_empty())
 }
 
-/// Maps the owner's part of the backup onto this server's records.
-pub fn read_owner_data(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result<(Imported, Report)> {
-    let open = Opener::new(unpacked)?;
-    let users = unpacked.rows("users")?;
-    let leaf_owner = users
-        .iter()
-        .find(|u| u.get("role").and_then(Value::as_str) == Some("owner"))
-        .context("the backup has no owner")?;
-    let leaf_owner_id = str_of(leaf_owner, "id").context("the owner has no id")?;
-    let owner_name = str_of(leaf_owner, "displayName").or_else(|| str_of(leaf_owner, "username")).filter(|n| !n.trim().is_empty());
-    // The person keeps the name they had in Leaf Bot unless they already named themselves here.
-    let person_name = match &owner_name {
-        Some(n) if owner.name == crate::hub::DEFAULT_OWNER_NAME => n.clone(),
-        _ => owner.name.clone(),
-    };
+/// Someone from the backup and who they are on this server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeafPerson {
+    /// Their id in Leaf Bot.
+    pub leaf: String,
+    /// Their id here: the owner's own, or for anyone else the Leaf Bot id, so a second import finds them.
+    pub id: String,
+    pub name: String,
+    pub owner: bool,
+    /// When Leaf Bot stopped letting them sign in.
+    pub removed_at: Option<i64>,
+    pub created_at: i64,
+}
 
+/// What a backup holds, by person, ready to write.
+pub struct Backup {
+    /// The owner first.
+    pub people: Vec<(LeafPerson, Imported)>,
+    pub skills: Vec<ImportSkill>,
+    pub report: Report,
+}
+
+/// Maps the backup onto this server's records: the owner's become the owner's here, everyone else's become theirs.
+/// A conversation one person had with another person's bot stays behind (it would show them a bot they cannot use).
+pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result<Backup> {
+    let open = Opener::new(unpacked)?;
+    let mut report = Report::default();
+
+    let mut people: Vec<LeafPerson> = vec![];
+    let mut owner_name = None;
+    for u in unpacked.rows("users")? {
+        let leaf = str_of(&u, "id").context("a person without an id")?;
+        let name = str_of(&u, "displayName").or_else(|| str_of(&u, "username")).filter(|n| !n.trim().is_empty());
+        let created_at = millis(u.get("createdAt")).unwrap_or_else(crate::now_ms);
+        if u.get("role").and_then(Value::as_str) == Some("owner") {
+            ensure!(!people.iter().any(|p| p.owner), "the backup has two owners");
+            // The person keeps the name they had in Leaf Bot unless they already named themselves here.
+            let here = match &name {
+                Some(n) if owner.name == crate::hub::DEFAULT_OWNER_NAME => n.clone(),
+                _ => owner.name.clone(),
+            };
+            owner_name = name;
+            people.insert(0, LeafPerson { leaf, id: owner.id.clone(), name: here, owner: true, removed_at: None, created_at });
+        } else {
+            ensure!(plain_id(&leaf), "a person id the importer does not take: {leaf:?}");
+            people.push(LeafPerson {
+                id: leaf.clone(),
+                leaf,
+                name: name.unwrap_or_else(|| "Person".into()),
+                owner: false,
+                removed_at: millis(u.get("disabledAt")),
+                created_at,
+            });
+        }
+    }
+    ensure!(people.first().is_some_and(|p| p.owner), "the backup has no owner");
+    let leaf_owner = people[0].leaf.clone();
+    let by_leaf: HashMap<String, LeafPerson> = people.iter().map(|p| (p.leaf.clone(), p.clone())).collect();
+    let mut data: HashMap<String, Imported> = people.iter().map(|p| (p.leaf.clone(), Imported::default())).collect();
+    data.get_mut(&leaf_owner).unwrap().owner_name = owner_name;
+
+    // Bots, by whose they are.
     let all_bots = unpacked.rows("bots")?;
     let bot_names: HashMap<String, String> =
         all_bots.iter().filter_map(|b| Some((str_of(b, "id")?, str_of(b, "name").unwrap_or_default()))).collect();
-    let mut bots = vec![];
-    let mut wanted_groups = HashSet::new();
+    let mut bot_owner: HashMap<String, String> = HashMap::new();
+    let mut wanted_groups: HashMap<String, HashSet<String>> = HashMap::new();
     for b in &all_bots {
-        if str_of(b, "ownerUserId").as_deref() != Some(leaf_owner_id.as_str()) {
-            continue;
-        }
+        let Some(whose) = str_of(b, "ownerUserId").filter(|u| by_leaf.contains_key(u)) else { continue };
         let id = str_of(b, "id").context("a bot without an id")?;
         // The id names the bot's folder, so it must be a plain name.
-        ensure!(
-            !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'),
-            "a bot id the importer does not take: {id:?}"
-        );
+        ensure!(plain_id(&id), "a bot id the importer does not take: {id:?}");
         let group = str_of(b, "groupId");
         if let Some(g) = &group {
-            wanted_groups.insert(g.clone());
+            wanted_groups.entry(whose.clone()).or_default().insert(g.clone());
         }
-        bots.push(ImportBot {
+        bot_owner.insert(id.clone(), whose.clone());
+        data.get_mut(&whose).unwrap().bots.push(ImportBot {
             id,
             name: str_of(b, "name").filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Bot".into()),
             group,
@@ -392,55 +438,67 @@ pub fn read_owner_data(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow:
             created_at: millis(b.get("createdAt")).unwrap_or_else(crate::now_ms),
         });
     }
-    let own_bots: HashSet<String> = bots.iter().map(|b| b.id.clone()).collect();
 
-    // The owner's own groups and the team spaces their bots sit in.
-    let mut groups = vec![];
+    // Each person's own groups; the team spaces the owner's bots sit in become the owner's. Someone else's bot in a
+    // team space comes in without a group: a group here is one person's.
     for g in unpacked.rows("groups")? {
         let id = str_of(&g, "id").context("a group without an id")?;
-        let own = str_of(&g, "ownerUserId").as_deref() == Some(leaf_owner_id.as_str());
-        if own || wanted_groups.contains(&id) {
-            let position = g.get("position").and_then(Value::as_i64).unwrap_or(0);
-            groups.push((id, str_of(&g, "name").unwrap_or_else(|| "Group".into()), position));
-        }
+        let whose = match str_of(&g, "ownerUserId") {
+            Some(u) if by_leaf.contains_key(&u) => u,
+            None if wanted_groups.get(&leaf_owner).is_some_and(|w| w.contains(&id)) => leaf_owner.clone(),
+            _ => continue,
+        };
+        let position = g.get("position").and_then(Value::as_i64).unwrap_or(0);
+        data.get_mut(&whose).unwrap().groups.push((id, str_of(&g, "name").unwrap_or_else(|| "Group".into()), position));
     }
-    let group_ids: HashSet<String> = groups.iter().map(|g| g.0.clone()).collect();
-    for b in &mut bots {
-        if b.group.as_ref().is_some_and(|g| !group_ids.contains(g)) {
-            b.group = None;
+    for d in data.values_mut() {
+        let groups: HashSet<String> = d.groups.iter().map(|g| g.0.clone()).collect();
+        for b in &mut d.bots {
+            if b.group.as_ref().is_some_and(|g| !groups.contains(g)) {
+                b.group = None;
+            }
         }
     }
 
-    let mut report = Report::default();
     let mut skipped: HashMap<String, usize> = HashMap::new();
-    let mut chats = vec![];
+    let mut thread_person: HashMap<String, String> = HashMap::new();
     for t in unpacked.rows("threads")? {
         let kind = str_of(&t, "kind").unwrap_or_else(|| "user".into());
         let bot = str_of(&t, "botId").unwrap_or_default();
-        let mine = str_of(&t, "userId").as_deref() == Some(leaf_owner_id.as_str());
-        if !matches!(kind.as_str(), "user" | "room") || !mine || !own_bots.contains(&bot) {
+        // A backup from before people came in has no person on these; they were the owner's.
+        let whose = str_of(&t, "userId").unwrap_or_else(|| leaf_owner.clone());
+        if !matches!(kind.as_str(), "user" | "room") || !by_leaf.contains_key(&whose) {
             *skipped.entry(kind).or_default() += 1;
             continue;
         }
+        if bot_owner.get(&bot) != Some(&whose) {
+            *skipped.entry("with another person's bot".into()).or_default() += 1;
+            continue;
+        }
+        let id = str_of(&t, "id").context("a conversation without an id")?;
         let title = open.text(t.get("title")).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| bot_names.get(&bot).cloned().unwrap_or_default());
-        chats.push(ImportChat {
-            id: str_of(&t, "id").context("a conversation without an id")?,
+        thread_person.insert(id.clone(), whose.clone());
+        data.get_mut(&whose).unwrap().chats.push(ImportChat {
+            id,
             bot,
             title: if title.trim().is_empty() { "Chat".into() } else { title },
             created_at: millis(t.get("createdAt")).unwrap_or_else(crate::now_ms),
         });
     }
-    let chat_ids: HashSet<String> = chats.iter().map(|c| c.id.clone()).collect();
 
-    let mut messages = vec![];
     for m in unpacked.rows("messages")? {
-        let Some(chat) = str_of(&m, "threadId").filter(|c| chat_ids.contains(c)) else { continue };
+        let Some(chat) = str_of(&m, "threadId") else { continue };
+        let Some(whose) = thread_person.get(&chat) else { continue };
         let role = str_of(&m, "role").unwrap_or_default();
         let text = open.text(m.get("text")).unwrap_or_default();
         let created_at = millis(m.get("createdAt")).unwrap_or(0);
         let id = str_of(&m, "id").context("a message without an id")?;
         let (author, status, error) = match role.as_str() {
-            "user" => (Author::Person { id: owner.id.clone(), name: person_name.clone() }, MessageStatus::Done, None),
+            "user" => {
+                // In a room more than one person writes; each message names its own.
+                let writer = str_of(&m, "userId").and_then(|u| by_leaf.get(&u)).unwrap_or(&by_leaf[whose]);
+                (Author::Person { id: writer.id.clone(), name: writer.name.clone() }, MessageStatus::Done, None)
+            }
             "assistant" | "error" => {
                 let raw = str_of(&m, "author").unwrap_or_default();
                 let bot_id = raw.strip_prefix("bot:").unwrap_or(&raw).to_owned();
@@ -458,7 +516,7 @@ pub fn read_owner_data(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow:
             continue;
         }
         let parts = if status == MessageStatus::Failed { vec![] } else { vec![Part::Text { text }] };
-        messages.push(ChatMessage {
+        data.get_mut(whose).unwrap().messages.push(ChatMessage {
             id,
             chat,
             author,
@@ -470,13 +528,29 @@ pub fn read_owner_data(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow:
             error,
         });
     }
-    messages.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+    for d in data.values_mut() {
+        d.messages.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+    }
 
-    let notes = read_notes(unpacked, &open, &leaf_owner_id, &own_bots, &mut report)?;
-    let routines = read_routines(unpacked, &leaf_owner_id, &own_bots, &mut report)?;
+    for (whose, note) in read_notes(unpacked, &open, &leaf_owner, &by_leaf, &bot_owner, &mut report)? {
+        data.get_mut(&whose).unwrap().notes.push(note);
+    }
+    for (whose, routine) in read_routines(unpacked, &bot_owner, &mut report)? {
+        data.get_mut(&whose).unwrap().routines.push(routine);
+    }
+    let skills = read_skills(unpacked, &bot_owner)?;
 
     report.skipped_chats = sorted(skipped);
-    Ok((Imported { owner_name, groups, bots, chats, messages, notes, routines }, report))
+    let people = people.into_iter().map(|p| {
+        let d = data.remove(&p.leaf).unwrap_or_default();
+        (p, d)
+    });
+    Ok(Backup { people: people.collect(), skills, report })
+}
+
+/// An id that may name a folder or sit in a path: a plain name.
+fn plain_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 fn sorted(counts: HashMap<String, usize>) -> Vec<(String, usize)> {
@@ -485,33 +559,34 @@ fn sorted(counts: HashMap<String, usize>) -> Vec<(String, usize)> {
     v
 }
 
-/// The owner's notes: about their bots, about them, and those every bot read (`common`). A note about a place
-/// (`room`) has nowhere to go; one a bot wrote from outside text (`unverified`) would come in as if checked, and
-/// one whose time is over would be given again, so those stay behind.
+/// Notes, by whose they become: a bot's go to the bot's person, a person's to that person, and those every bot read
+/// (`common`) to the owner. A note about a place (`room`) has nowhere to go; one a bot wrote from outside text
+/// (`unverified`) would come in as if checked, and one whose time is over would be given again, so those stay behind.
 fn read_notes(
     unpacked: &Unpacked,
     open: &Opener,
     owner: &str,
-    own_bots: &HashSet<String>,
+    people: &HashMap<String, LeafPerson>,
+    bot_owner: &HashMap<String, String>,
     report: &mut Report,
-) -> anyhow::Result<Vec<ImportNote>> {
+) -> anyhow::Result<Vec<(String, ImportNote)>> {
     let now = crate::now_ms();
     let mut skipped: HashMap<String, usize> = HashMap::new();
     let mut skip = |why: &str| *skipped.entry(why.into()).or_default() += 1;
     let mut notes = vec![];
     for m in unpacked.rows("memories")? {
-        let bot = match str_of(&m, "scope").as_deref() {
-            Some("bot") => match str_of(&m, "botId") {
-                Some(b) if own_bots.contains(&b) => Some(b),
-                _ => continue,
+        let (whose, bot) = match str_of(&m, "scope").as_deref() {
+            Some("bot") => match str_of(&m, "botId").and_then(|b| Some((bot_owner.get(&b)?.clone(), b))) {
+                Some((whose, b)) => (whose, Some(b)),
+                None => continue,
             },
             // A backup from before people came in has no person on these; they were the owner's.
             Some("user") => match str_of(&m, "userId") {
-                None => None,
-                Some(u) if u == owner => None,
+                None => (owner.to_owned(), None),
+                Some(u) if people.contains_key(&u) => (u, None),
                 Some(_) => continue,
             },
-            Some("common") => None,
+            Some("common") => (owner.to_owned(), None),
             Some("room") => {
                 skip("room");
                 continue;
@@ -540,7 +615,7 @@ fn read_notes(
             continue;
         }
         let created_at = millis(m.get("createdAt")).unwrap_or(now);
-        notes.push(ImportNote {
+        notes.push((whose, ImportNote {
             id: str_of(&m, "id").context("a note without an id")?,
             bot,
             text,
@@ -548,7 +623,7 @@ fn read_notes(
             origin: if str_of(&m, "source").as_deref() == Some("user") { "person" } else { "bot" },
             created_at,
             updated_at: millis(m.get("updatedAt")).unwrap_or(created_at),
-        });
+        }));
     }
     report.skipped_notes = sorted(skipped);
     Ok(notes)
@@ -606,13 +681,14 @@ fn fill_inputs(text: &str, inputs: Option<&Value>) -> String {
     out
 }
 
-/// The routines of the owner's bots that the owner set up (or that predate people). Each comes in off, with a chat
-/// of its own; what it did beyond its instruction and schedule is reported, not brought over.
-fn read_routines(unpacked: &Unpacked, owner: &str, own_bots: &HashSet<String>, report: &mut Report) -> anyhow::Result<Vec<ImportRoutine>> {
+/// The routines that the bot's own person set up (or that predate people), by whose they are: a routine runs in
+/// one person's name, and here only on their own bot. Each comes in off, with a chat of its own; what it did beyond
+/// its instruction and schedule is reported, not brought over.
+fn read_routines(unpacked: &Unpacked, bot_owner: &HashMap<String, String>, report: &mut Report) -> anyhow::Result<Vec<(String, ImportRoutine)>> {
     let mut routines = vec![];
     for r in unpacked.rows("routines")? {
-        let Some(bot) = str_of(&r, "botId").filter(|b| own_bots.contains(b)) else { continue };
-        if str_of(&r, "createdByUserId").is_some_and(|u| u != owner) {
+        let Some((bot, whose)) = str_of(&r, "botId").and_then(|b| Some((b.clone(), bot_owner.get(&b)?.clone()))) else { continue };
+        if str_of(&r, "createdByUserId").is_some_and(|u| u != whose) {
             continue;
         }
         let id = str_of(&r, "id").context("a routine without an id")?;
@@ -665,7 +741,7 @@ fn read_routines(unpacked: &Unpacked, owner: &str, own_bots: &HashSet<String>, r
             report.routines_changed.push((name.clone(), lost));
         }
         let created_at = millis(r.get("createdAt")).unwrap_or_else(crate::now_ms);
-        routines.push(ImportRoutine {
+        routines.push((whose, ImportRoutine {
             chat: format!("routine-{id}"),
             id,
             bot,
@@ -675,7 +751,7 @@ fn read_routines(unpacked: &Unpacked, owner: &str, own_bots: &HashSet<String>, r
             timezone,
             last_run_at: millis(r.get("lastRunAt")),
             created_at,
-        });
+        }));
     }
     Ok(routines)
 }
@@ -697,29 +773,19 @@ fn skill_folder(name: &str) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
-/// The skills turned on for the owner's bots: shared ones and the owner's own, not the ones Leaf Bot shipped
-/// (this server does not keep them up to date).
-pub fn read_skills(unpacked: &Unpacked) -> anyhow::Result<Vec<ImportSkill>> {
-    let users = unpacked.rows("users")?;
-    let Some(leaf_owner) = users.iter().find(|u| u.get("role").and_then(Value::as_str) == Some("owner")).and_then(|u| str_of(u, "id")) else {
-        return Ok(vec![]);
-    };
-    let own_bots: HashSet<String> = unpacked
-        .rows("bots")?
-        .iter()
-        .filter(|b| str_of(b, "ownerUserId").as_deref() == Some(leaf_owner.as_str()))
-        .filter_map(|b| str_of(b, "id"))
-        .collect();
+/// The skills turned on for each bot: shared ones and the bot's person's own, not the ones Leaf Bot shipped (this
+/// server does not keep them up to date).
+fn read_skills(unpacked: &Unpacked, bot_owner: &HashMap<String, String>) -> anyhow::Result<Vec<ImportSkill>> {
     let skills: HashMap<String, serde_json::Map<String, Value>> =
         unpacked.rows("skills")?.into_iter().filter_map(|s| Some((str_of(&s, "id")?, s))).collect();
     let mut out = vec![];
     for link in unpacked.rows("bot_skills")? {
         let (Some(bot), Some(skill)) = (str_of(&link, "botId"), str_of(&link, "skillId")) else { continue };
-        let Some(s) = skills.get(&skill).filter(|_| own_bots.contains(&bot)) else { continue };
+        let (Some(s), Some(whose)) = (skills.get(&skill), bot_owner.get(&bot)) else { continue };
         if str_of(s, "builtIn").is_some() {
             continue;
         }
-        if str_of(s, "scope").as_deref() == Some("personal") && str_of(s, "userId").as_deref() != Some(leaf_owner.as_str()) {
+        if str_of(s, "scope").as_deref() == Some("personal") && str_of(s, "userId").as_ref() != Some(whose) {
             continue;
         }
         let name = str_of(s, "name").unwrap_or_default();
@@ -797,20 +863,31 @@ pub async fn import(app: &crate::App, path: &Path, password: &str) -> anyhow::Re
     let work = tempfile::Builder::new().prefix(".leafbot-import").tempdir_in(&app.config.data_dir)?;
     let (path, password, work_path) = (path.to_owned(), password.to_owned(), work.path().to_owned());
     let unpacked = tokio::task::spawn_blocking(move || unpack(&path, &password, &work_path)).await??;
-    let (data, mut report) = read_owner_data(&unpacked, &app.owner)?;
-    let skills = read_skills(&unpacked)?;
-    let written = app.hub.import(&app.owner.id, &data).await?;
-    report.groups = written.groups;
-    report.bots = written.bots;
-    report.chats = written.chats;
-    report.messages = written.messages;
-    report.notes = written.notes;
-    report.notes_unpinned = written.notes_unpinned;
-    if written.notes_full > 0 {
-        report.skipped_notes.push(("full".into(), written.notes_full));
+    let Backup { people, skills, mut report } = read_all(&unpacked, &app.owner)?;
+    let mut bots = vec![];
+    for (person, data) in &people {
+        if !person.owner && app.hub.add_imported_person(&person.id, &person.name, person.created_at, person.removed_at).await? {
+            report.people += 1;
+        }
+        if !person.owner {
+            report.ids.push((person.name.clone(), person.id.clone()));
+        }
+        let written = app.hub.import(&person.id, data).await?;
+        report.groups += written.groups;
+        report.bots += written.bots;
+        report.chats += written.chats;
+        report.messages += written.messages;
+        report.notes += written.notes;
+        report.notes_unpinned += written.notes_unpinned;
+        report.routines += written.routines;
+        if written.notes_full > 0 {
+            match report.skipped_notes.iter_mut().find(|(why, _)| why == "full") {
+                Some(full) => full.1 += written.notes_full,
+                None => report.skipped_notes.push(("full".into(), written.notes_full)),
+            }
+        }
+        bots.extend(data.bots.iter().map(|b| b.id.clone()));
     }
-    report.routines = written.routines;
-    let bots: Vec<String> = data.bots.iter().map(|b| b.id.clone()).collect();
     let data_dir = app.config.data_dir.clone();
     let (files, skills) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
         Ok((copy_workspaces(&unpacked, &bots, &data_dir)?, write_skills(&skills, &data_dir)?))

@@ -601,6 +601,20 @@ impl Hub {
         Ok(())
     }
 
+    /// Adds someone brought over from another app, with no way to sign in yet: an invite naming their id binds an
+    /// account to them. Someone already here is left as they are. Returns whether they were added.
+    pub async fn add_imported_person(&self, id: &str, name: &str, created_at: i64, removed_at: Option<i64>) -> anyhow::Result<bool> {
+        let mut inner = self.inner.lock().await;
+        let done = sqlx::query("INSERT OR IGNORE INTO people (id, name, role, created_at, removed_at) VALUES (?, ?, 'member', ?, ?)")
+            .bind(id)
+            .bind(name)
+            .bind(created_at)
+            .bind(removed_at)
+            .execute(&mut inner.conn)
+            .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
     /// Writes imported records in one transaction; records whose id exists already are left as they are.
     pub async fn import(&self, owner: &str, data: &Imported) -> anyhow::Result<Written> {
         let mut inner = self.inner.lock().await;
