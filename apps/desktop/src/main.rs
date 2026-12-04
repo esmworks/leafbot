@@ -122,6 +122,13 @@ impl Host {
             self.rebuild();
             return;
         };
+        if let Some(card) = self.store.waiting_card(&chat)
+            && let Some(values) = card_answer(card, &typed)
+        {
+            let (api, id) = (self.api.clone(), card.id.clone());
+            self.spawn(async move { api.answer_card(&id, values).await.err().map(|e| Incoming::Failed(format!("{e:#}"))) });
+            return;
+        }
         let nonce = client::nonce();
         self.store.add_pending(ChatMessage {
             id: format!("pending-{nonce}"),
@@ -253,7 +260,7 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String]) -> Transcript {
                     completed,
                     error,
                     agent: Some(name.clone()),
-                    parts: parts(&m.parts),
+                    parts: parts(&m.parts, store),
                     ..Default::default()
                 }));
             }
@@ -268,7 +275,7 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String]) -> Transcript {
             id: live.turn.clone(),
             created: now_ms(),
             agent: Some(live.bot.clone()),
-            parts: parts(&live.parts),
+            parts: parts(&live.parts, store),
             ..Default::default()
         }));
     }
@@ -278,7 +285,7 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String]) -> Transcript {
     Transcript { session: chat.to_owned(), messages }
 }
 
-fn parts(parts: &[protocol::Part]) -> Vec<Part> {
+fn parts(parts: &[protocol::Part], store: &ChatStore) -> Vec<Part> {
     parts
         .iter()
         .filter_map(|p| match p {
@@ -298,9 +305,89 @@ fn parts(parts: &[protocol::Part]) -> Vec<Part> {
             }),
             // Until the timeline draws files, a line naming each.
             protocol::Part::File { name, size, .. } => Some(Part::Text { text: format!("📎 {name} ({} KB)", size.div_ceil(1024)) }),
+            // Until the timeline draws cards, their lines; writing in the chat answers a waiting one.
+            protocol::Part::Card { id } => store.card(id).map(|c| Part::Text { text: card_lines(c) }),
             protocol::Part::Unknown => None,
         })
         .collect()
+}
+
+fn card_lines(card: &protocol::Card) -> String {
+    use protocol::{CardSpec, CardState, StatusProgress};
+    let mut out = vec![];
+    let answer = card.answer.clone().unwrap_or_default();
+    let given = |id: &str| answer.values.iter().find(|v| v.id == id).map(|v| v.values.clone()).unwrap_or_default();
+    match &card.spec {
+        CardSpec::Question { questions } => {
+            for q in questions {
+                out.push(format!("❓ {}", q.question));
+                if let Some(d) = &q.detail {
+                    out.push(d.clone());
+                }
+                for (i, o) in q.options.iter().enumerate() {
+                    let more = o.description.as_deref().map(|d| format!(" — {d}")).unwrap_or_default();
+                    out.push(format!("   {}. {}{more}", i + 1, o.label));
+                }
+                let chosen: Vec<String> = given(&q.id)
+                    .iter()
+                    .map(|v| q.options.iter().find(|o| &o.id == v).map_or(v.clone(), |o| o.label.clone()))
+                    .collect();
+                if card.state == CardState::Answered && q.secret {
+                    out.push("→ ••••".into());
+                } else if !chosen.is_empty() {
+                    out.push(format!("→ {}", chosen.join(", ")));
+                }
+            }
+        }
+        CardSpec::Form { title, fields, .. } => {
+            out.push(format!("📝 {title}"));
+            for f in fields {
+                let star = if f.required { " *" } else { "" };
+                let value = given(&f.id).into_iter().next().or_else(|| f.value.clone()).unwrap_or_default();
+                out.push(format!("   {}{star}: {value}", f.label));
+            }
+        }
+        CardSpec::Status { title, text, progress } => {
+            let mark = match progress {
+                StatusProgress::Done => "✓",
+                StatusProgress::Failed => "✗",
+                _ => "⏳",
+            };
+            out.push(format!("{mark} {title}"));
+            out.extend(text.clone());
+        }
+        CardSpec::Unknown => out.push("(Bu uygulamanın gösteremediği bir kart.)".into()),
+    }
+    if let Some(t) = &answer.text {
+        out.push(format!("→ “{t}”"));
+    }
+    match card.state {
+        CardState::Pending if is_secret(card) => out.push("Gizli soru: yazdığınız mesaj olarak kaydedilmez, yalnızca bota gider.".into()),
+        CardState::Pending => out.push("Yanıtınızı yazın; seçenek numarası da olur.".into()),
+        CardState::Skipped => out.push("(Atlandı.)".into()),
+        CardState::Expired => out.push("(Yanıt gelmeden kapandı.)".into()),
+        _ => {}
+    }
+    out.join("\n")
+}
+
+/// A card that asks one secret question: what is written goes to the card only.
+fn is_secret(card: &protocol::Card) -> bool {
+    matches!(&card.spec, protocol::CardSpec::Question { questions } if questions.len() == 1 && questions[0].secret)
+}
+
+/// What is written while a card waits, as the card's own answer when it is one: the secret, or an option of a
+/// single question by its number or label. Otherwise the words go as a message, which the server gives the card.
+fn card_answer(card: &protocol::Card, typed: &str) -> Option<Vec<protocol::CardValue>> {
+    let protocol::CardSpec::Question { questions } = &card.spec else { return None };
+    let [q] = questions.as_slice() else { return None };
+    let typed = typed.trim();
+    if q.secret {
+        return Some(vec![protocol::CardValue { id: q.id.clone(), values: vec![typed.into()] }]);
+    }
+    let lower = typed.to_lowercase();
+    let chosen = q.options.iter().enumerate().find(|(i, o)| (i + 1).to_string() == typed || o.label.to_lowercase() == lower)?;
+    Some(vec![protocol::CardValue { id: q.id.clone(), values: vec![chosen.1.id.clone()] }])
 }
 
 fn plain(parts: &[protocol::Part]) -> String {

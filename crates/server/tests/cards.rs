@@ -1,0 +1,216 @@
+//! Cards: a bot's tool call shows a card and returns the person's answer; only what the saved card offers is
+//! taken, a secret is never saved, and a card closes with its turn.
+
+mod common;
+
+use common::*;
+use protocol::{Card, CardState, Part, ServerMsg};
+use serde_json::{Value, json};
+use sha2::Digest;
+
+/// Calls a tool over `/mcp` in the background, as the CLI does while the turn runs.
+fn call_tool(s: &Server, key: &str, name: &str, args: Value) -> tokio::task::JoinHandle<Value> {
+    let url = format!("http://{}/mcp", s.addr);
+    let key = key.to_owned();
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+    tokio::spawn(async move {
+        let r = reqwest::Client::new().post(url).bearer_auth(key).json(&body).send().await.unwrap();
+        let v: Value = r.json().await.unwrap();
+        let text = v["result"]["content"][0]["text"].as_str().unwrap_or_default().to_owned();
+        if v["result"]["isError"] == true {
+            return json!({ "error": text });
+        }
+        serde_json::from_str(&text).unwrap_or(Value::String(text))
+    })
+}
+
+/// The next card that waits for an answer, past the changes of earlier cards.
+async fn asked_card(feed: &mut Feed) -> Card {
+    loop {
+        let card = next_card(feed).await;
+        if card.state == CardState::Pending {
+            return card;
+        }
+    }
+}
+
+async fn next_card(feed: &mut Feed) -> Card {
+    loop {
+        if let ServerMsg::Card { card, .. } = feed.next().await {
+            return *card;
+        }
+    }
+}
+
+/// A turn running in the first chat, as a person's message starts it, and the key its process would have.
+async fn running_turn(s: &Server) -> (server::hub::ChatRow, String, String) {
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let turn = s.app.hub.start_turn(&row).await.unwrap();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+    (row, turn, key)
+}
+
+fn answer(values: Value) -> String {
+    json!({ "values": values }).to_string()
+}
+
+#[tokio::test]
+async fn a_bot_asks_and_gets_what_the_person_chose() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (row, turn, key) = running_turn(&s).await;
+    let mut feed = s.connect(None).await;
+    let asked = call_tool(&s, &key, "ask_user", json!({ "questions": [
+        { "question": "Hangi gün?", "options": [{ "label": "Pazartesi" }, { "label": "Cuma" }] },
+        { "id": "code", "question": "Gelen kod?", "secret": true },
+    ]}));
+    let card = asked_card(&mut feed).await;
+    assert_eq!((card.state, card.chat.as_str(), card.turn.as_str()), (CardState::Pending, row.id.as_str(), turn.as_str()));
+
+    let url = format!("/api/cards/{}/answer", card.id);
+    let (status, body) = s.http("POST", &url, Some(&answer(json!([{ "id": "q1", "values": ["9"] }, { "id": "code", "values": ["1"] }]))), &[("Accept-Language", "tr")]).await;
+    assert_eq!(status, 400);
+    assert!(body.contains("“Hangi gün?” için böyle bir seçenek yok"), "{body}");
+    let (status, body) = s.http("POST", &url, Some(&answer(json!([{ "id": "q1", "values": ["2"] }]))), &[]).await;
+    assert_eq!(status, 400, "the secret question needs its answer too: {body}");
+
+    let (status, body) = s.http("POST", &url, Some(&answer(json!([{ "id": "q1", "values": ["2"] }, { "id": "code", "values": [" 482913 "] }]))), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let answered: Card = serde_json::from_str(&body).unwrap();
+    assert_eq!(answered.state, CardState::Answered);
+    assert_eq!(serde_json::to_value(&answered.answer).unwrap(), json!({ "values": [{ "id": "q1", "values": ["2"] }] }));
+    let (status, _) = s.http("POST", &url, Some(&answer(json!([{ "id": "q1", "values": ["1"] }, { "id": "code", "values": ["1"] }]))), &[]).await;
+    assert_eq!(status, 409, "a card is answered once");
+
+    let got = asked.await.unwrap();
+    assert_eq!(got["status"], "answered", "{got}");
+    assert_eq!(got["answers"][0]["answer"], json!(["Cuma"]));
+    assert_eq!(got["answers"][1]["answer"], json!(["482913"]), "the bot gets the secret");
+
+    // Read again later, the secret is no longer there.
+    let again = call_tool(&s, &key, "wait_for_card", json!({ "card": card.id })).await.unwrap();
+    assert_eq!(again["answers"][1]["answer"], Value::Null, "{again}");
+    let saved: String = sqlx::query_scalar("SELECT group_concat(payload, ' ') FROM events").fetch_one(&s.app.hub.read).await.unwrap();
+    let kept: String = sqlx::query_scalar("SELECT group_concat(coalesce(answer, ''), ' ') FROM cards").fetch_one(&s.app.hub.read).await.unwrap();
+    assert!(!saved.contains("482913") && !kept.contains("482913"), "a secret answer was saved");
+
+    let message = s.app.hub.end_turn(&row.id, &engine::End::Done).await.unwrap().unwrap();
+    assert!(message.parts.contains(&Part::Card { id: card.id.clone() }), "{:?}", message.parts);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn words_written_in_the_chat_answer_the_waiting_card() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (row, turn, key) = running_turn(&s).await;
+    let mut feed = s.connect(None).await;
+    let asked = call_tool(&s, &key, "ask_user", json!({ "questions": [{ "question": "Rapor hangi gün gelsin?" }] }));
+    let card = asked_card(&mut feed).await;
+
+    let sent = s.send(&row.id, "n1", "Cuma sabahı olsun").await;
+    assert!(sent.created);
+    let got = asked.await.unwrap();
+    assert_eq!((got["status"].as_str(), got["text"].as_str()), (Some("answered"), Some("Cuma sabahı olsun")), "{got}");
+    let saved = s.app.hub.card(&card.id).await.unwrap().unwrap();
+    assert_eq!(saved.answer.and_then(|a| a.text).as_deref(), Some("Cuma sabahı olsun"));
+
+    // The words went to the card, not to a turn of their own: the turn running is still the one that asked.
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let ended = s.app.hub.end_turn(&row.id, &engine::End::Done).await.unwrap().unwrap();
+    assert_eq!(ended.turn.as_deref(), Some(turn.as_str()));
+    let bots: i64 = sqlx::query_scalar("SELECT count(*) FROM messages WHERE chat = ? AND author_kind = 'bot'")
+        .bind(&row.id)
+        .fetch_one(&s.app.hub.read)
+        .await
+        .unwrap();
+    assert_eq!(bots, 1);
+
+    // A skipped form tells the bot so.
+    s.app.hub.start_turn(&row).await.unwrap();
+    let asked = call_tool(&s, &key, "ask_form", json!({ "title": "Adres", "fields": [{ "id": "city", "label": "Şehir", "required": true }] }));
+    let card = asked_card(&mut feed).await;
+    let (status, _) = s.http("POST", &format!("/api/cards/{}/skip", card.id), Some(""), &[]).await;
+    assert_eq!(status, 200);
+    assert_eq!(asked.await.unwrap()["status"], "skipped");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_card_is_only_its_chats_and_closes_with_its_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    let (row, _, key) = running_turn(&s).await;
+    let mut feed = s.connect(None).await;
+
+    let refused = call_tool(&s, &key, "ask_form", json!({ "title": "x", "fields": [{ "id": "d", "kind": "date", "label": "Gün", "value": "yarın" }] })).await.unwrap();
+    assert!(refused["error"].as_str().unwrap().contains("does not fit"), "{refused}");
+
+    let asked = call_tool(&s, &key, "ask_form", json!({ "title": "Gezi", "fields": [
+        { "id": "city", "kind": "select", "label": "Şehir", "options": ["İzmir", "Ankara"], "required": true },
+        { "id": "day", "kind": "date", "label": "Gün" },
+    ]}));
+    let card = asked_card(&mut feed).await;
+    let second = call_tool(&s, &key, "ask_user", json!({ "questions": [{ "question": "Bir de?" }] })).await.unwrap();
+    assert!(second["error"].as_str().unwrap().contains("still waits"), "one card waits at a time: {second}");
+
+    // Someone else neither sees nor answers it.
+    s.app.hub.add_imported_person("p-ada", "Ada", 0, None).await.unwrap();
+    let hash: String = sha2::Sha256::digest(b"ada-secret").iter().map(|b| format!("{b:02x}")).collect();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(data.join("openrustbot.sqlite"));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    sqlx::query("INSERT INTO device_sessions (id, person, secret_hash, device, created_at, last_seen_at) VALUES ('d-ada', 'p-ada', ?, 'Mac', 0, 0)")
+        .bind(hash)
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    let ada = [("Authorization", "Bearer d-ada.ada-secret")];
+    let body = answer(json!([{ "id": "city", "values": ["İzmir"] }]));
+    assert_eq!(s.http("POST", &format!("/api/cards/{}/answer", card.id), Some(&body), &ada).await.0, 404);
+    assert!(!s.app.hub.shows("p-ada", &ServerMsg::Card { rev: 1, card: Box::new(card.clone()) }));
+
+    // Stopping the turn closes it, and the bot learns it.
+    s.app.hub.end_turn(&row.id, &engine::End::Stopped).await.unwrap();
+    assert_eq!(asked.await.unwrap()["status"], "expired");
+    assert_eq!(next_card(&mut feed).await.state, CardState::Expired);
+    assert_eq!(s.http("POST", &format!("/api/cards/{}/answer", card.id), Some(&body), &[]).await.0, 409);
+
+    // A card left waiting when the server stopped is closed when it starts again.
+    s.app.hub.start_turn(&row).await.unwrap();
+    let left = call_tool(&s, &key, "ask_user", json!({ "questions": [{ "question": "Kaldı mı?" }] }));
+    let card = asked_card(&mut feed).await;
+    left.abort();
+    drop(feed);
+    s.shutdown().await;
+    let s = Server::start(&data).await;
+    assert_eq!(s.app.hub.card(&card.id).await.unwrap().unwrap().state, CardState::Expired);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_status_card_shows_and_changes_without_waiting() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (row, _, key) = running_turn(&s).await;
+    let mut feed = s.connect(None).await;
+    let shown = call_tool(&s, &key, "show_status", json!({ "title": "Raporu hazırlıyorum", "text": "3 dosyadan 1'i" })).await.unwrap();
+    let id = shown["card"].as_str().unwrap().to_owned();
+    assert_eq!(next_card(&mut feed).await.state, CardState::Shown);
+    call_tool(&s, &key, "show_status", json!({ "title": "Rapor hazır", "progress": "done", "card": id })).await.unwrap();
+    let changed = next_card(&mut feed).await;
+    assert_eq!(serde_json::to_value(&changed.spec).unwrap(), json!({ "kind": "status", "title": "Rapor hazır", "progress": "done" }));
+    // A waiting status does not exist, so the bot may still ask.
+    let asked = call_tool(&s, &key, "ask_user", json!({ "questions": [{ "question": "Göndereyim mi?", "options": [{ "label": "Evet" }] }] }));
+    let card = asked_card(&mut feed).await;
+    assert_eq!(s.http("POST", &format!("/api/cards/{id}/skip"), Some(""), &[]).await.0, 409, "a status has nothing to skip");
+    s.http("POST", &format!("/api/cards/{}/answer", card.id), Some(&answer(json!([{ "id": "q1", "values": ["1"] }]))), &[]).await;
+    assert_eq!(asked.await.unwrap()["answers"][0]["answer"], json!(["Evet"]));
+
+    // With no turn running there is nowhere to show one.
+    s.app.hub.end_turn(&row.id, &engine::End::Done).await.unwrap();
+    let late = call_tool(&s, &key, "show_status", json!({ "title": "Geç" })).await.unwrap();
+    assert!(late["error"].as_str().unwrap().contains("no turn"), "{late}");
+    s.shutdown().await;
+}

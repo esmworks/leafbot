@@ -524,7 +524,7 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(store.messages + store.pending, id: \.id) { m in
-                            MessageRow(message: m)
+                            MessageRow(message: m, store: store, api: api)
                             if store.resumableTurn != nil, m.id == store.messages.last?.id {
                                 Button("Devam ettir") { run { try await api.continueTurn(chat: m.chat) } }
                                     .buttonStyle(.bordered)
@@ -532,7 +532,7 @@ struct ChatView: View {
                             }
                         }
                         if let live = store.live {
-                            PartsView(parts: live.parts, writing: true)
+                            PartsView(parts: live.parts, writing: true, store: store, api: api)
                         }
                         if let error {
                             Text(error).font(.footnote).foregroundStyle(.red)
@@ -555,10 +555,23 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    /// A card asking one secret question takes the message field's place: what is written goes to the card only.
+    var secretQuestion: (card: String, question: String)? {
+        guard let card = store.waitingCard, case .question(let q) = card.spec, q.questions.count == 1,
+              q.questions[0].secret == true else { return nil }
+        return (card.id, q.questions[0].id)
+    }
+
     var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("Mesaj", text: $draft, axis: .vertical)
-                .lineLimit(1...6)
+            Group {
+                if secretQuestion != nil {
+                    SecureField("Gizli yanıt", text: $draft)
+                } else {
+                    TextField("Mesaj", text: $draft, axis: .vertical)
+                        .lineLimit(1...6)
+                }
+            }
                 .padding(10)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
             if store.live != nil {
@@ -582,6 +595,10 @@ struct ChatView: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let chat = store.chat else { return }
         draft = ""
+        if let secret = secretQuestion {
+            run { _ = try await api.answerCard(secret.card, values: [CardValue(id: secret.question, values: [text])]) }
+            return
+        }
         let nonce = UUID().uuidString
         store.addPending(ChatMessage(id: "pending-\(nonce)", chat: chat, author: .person(AuthorPerson(id: me.id, name: me.name)),
                                      parts: [.text(PartText(text: text))], createdAt: Int64(Date().timeIntervalSince1970 * 1000),
@@ -611,6 +628,8 @@ struct ChatView: View {
 
 struct MessageRow: View {
     let message: ChatMessage
+    let store: ChatStore
+    let api: Api
 
     var body: some View {
         switch message.author {
@@ -625,7 +644,7 @@ struct MessageRow: View {
             }
         default:
             VStack(alignment: .leading, spacing: 6) {
-                PartsView(parts: message.parts, writing: false)
+                PartsView(parts: message.parts, writing: false, store: store, api: api)
                 switch message.status {
                 case .interrupted: note("Tur kesildi: sunucu yeniden başladı.")
                 case .stopped: note("Durduruldu.")
@@ -644,6 +663,8 @@ struct MessageRow: View {
 struct PartsView: View {
     let parts: [Part]
     let writing: Bool
+    let store: ChatStore
+    let api: Api
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -658,6 +679,10 @@ struct PartsView: View {
                 case .file(let f):
                     Label("\(f.name) (\(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file)))", systemImage: "paperclip")
                         .font(.footnote)
+                case .card(let c):
+                    if let card = store.cards[c.id] {
+                        CardView(card: card, api: api)
+                    }
                 case .unknown:
                     EmptyView()
                 }
@@ -675,6 +700,179 @@ struct PartsView: View {
         case .completed: "checkmark"
         case .failed: "xmark"
         case .unknown: "questionmark"
+        }
+    }
+}
+
+/// A bot's card: questions or a form to answer here, or a status. Once closed it stays, read-only.
+struct CardView: View {
+    let card: Card
+    let api: Api
+    @State private var chosen: [String: Set<String>] = [:]
+    @State private var written: [String: String] = [:]
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            switch card.spec {
+            case .question(let q):
+                ForEach(q.questions, id: \.id) { question($0, alone: q.questions.count == 1) }
+            case .form(let f):
+                Text(f.title).font(.headline)
+                ForEach(f.fields, id: \.id) { field($0) }
+            case .status(let s):
+                Label(s.title, systemImage: s.progress == .done ? "checkmark.circle" : s.progress == .failed ? "xmark.circle" : "hourglass")
+                    .font(.subheadline.weight(.semibold))
+                if let text = s.text { Text(text).font(.footnote).foregroundStyle(.secondary) }
+            case .unknown:
+                Text("Bu uygulamanın gösteremediği bir kart.").font(.footnote).foregroundStyle(.secondary)
+            }
+            if let text = card.answer?.text {
+                Text("Sohbette yanıtlandı: \(text)").font(.footnote).foregroundStyle(.secondary)
+            }
+            footer
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    var waiting: Bool { card.state == .pending }
+
+    @ViewBuilder func question(_ q: CardQuestion, alone: Bool) -> some View {
+        Text(q.question).font(.subheadline.weight(.semibold))
+        if let d = q.detail { Text(d).font(.footnote).foregroundStyle(.secondary) }
+        let options = q.options ?? []
+        let given = card.answer?.values?.first { $0.id == q.id }?.values ?? []
+        if !options.isEmpty {
+            ForEach(options, id: \.id) { o in
+                let on = waiting ? chosen[q.id, default: []].contains(o.id) : given.contains(o.id)
+                Button {
+                    if alone && q.multiple != true {
+                        answer([CardValue(id: q.id, values: [o.id])])
+                    } else if q.multiple == true {
+                        chosen[q.id, default: []].formSymmetricDifference([o.id])
+                    } else {
+                        chosen[q.id] = [o.id]
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(o.label, systemImage: on ? "checkmark.circle.fill" : "circle")
+                        if let d = o.description { Text(d).font(.caption).foregroundStyle(.secondary) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.roundedRectangle)
+                .disabled(!waiting || busy)
+            }
+        } else if q.secret == true {
+            if waiting {
+                Text("Gizli soru: yanıtı aşağıdaki alana yazın; mesaj olarak kaydedilmez.").font(.footnote).foregroundStyle(.secondary)
+            } else if card.state == .answered {
+                Text("••••").foregroundStyle(.secondary)
+            }
+        } else if waiting {
+            TextField("Yanıt", text: binding(q.id), axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+        } else if let text = given.first {
+            Text(text).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder func field(_ f: FormField) -> some View {
+        let label = f.label + (f.required == true ? " *" : "")
+        let given = card.answer?.values?.first { $0.id == f.id }?.values.first
+        if !waiting {
+            LabeledContent(label, value: given ?? "—")
+        } else if f.kind == .select {
+            Picker(label, selection: binding(f.id)) {
+                Text("Seçin").tag("")
+                ForEach(f.options ?? [], id: \.self) { Text($0).tag($0) }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(label).font(.footnote)
+                TextField(f.kind == .date ? "2026-12-31" : (f.placeholder ?? ""), text: binding(f.id), axis: f.kind == .textarea ? .vertical : .horizontal)
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(f.kind == .textarea ? 3...8 : 1...1)
+            }
+        }
+    }
+
+    @ViewBuilder var footer: some View {
+        switch card.state {
+        case .pending:
+            let single: Bool = {
+                if case .question(let q) = card.spec, q.questions.count == 1, q.questions[0].multiple != true,
+                   !(q.questions[0].options ?? []).isEmpty || q.questions[0].secret == true { return true }
+                return false
+            }()
+            HStack {
+                if !single {
+                    Button(submitLabel) { answer(values()) }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.roundedRectangle)
+                }
+                Button("Atla") { run { _ = try await api.skipCard(card.id) } }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.roundedRectangle)
+            }
+            .disabled(busy)
+            if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+        case .skipped:
+            Text("Atlandı.").font(.footnote).foregroundStyle(.secondary)
+        case .expired:
+            Text("Yanıt gelmeden kapandı.").font(.footnote).foregroundStyle(.secondary)
+        default:
+            EmptyView()
+        }
+    }
+
+    var submitLabel: String {
+        if case .form(let f) = card.spec, let s = f.submit { return s }
+        return "Gönder"
+    }
+
+    func binding(_ id: String) -> Binding<String> {
+        Binding(get: { written[id] ?? initial(id) }, set: { written[id] = $0 })
+    }
+
+    func initial(_ id: String) -> String {
+        if case .form(let f) = card.spec { return f.fields.first { $0.id == id }?.value ?? "" }
+        return ""
+    }
+
+    func values() -> [CardValue] {
+        switch card.spec {
+        case .question(let q):
+            return q.questions.map { q in
+                (q.options ?? []).isEmpty
+                    ? CardValue(id: q.id, values: [written[q.id] ?? ""])
+                    : CardValue(id: q.id, values: (q.options ?? []).map(\.id).filter { chosen[q.id, default: []].contains($0) })
+            }
+        case .form(let f):
+            return f.fields.map { CardValue(id: $0.id, values: [written[$0.id] ?? $0.value ?? ""]) }
+        default:
+            return []
+        }
+    }
+
+    func answer(_ values: [CardValue]) {
+        run { _ = try await api.answerCard(card.id, values: values) }
+    }
+
+    func run(_ work: @escaping @Sendable () async throws -> Void) {
+        busy = true
+        Task {
+            do {
+                try await work()
+                error = nil
+            } catch {
+                self.error = error.localizedDescription
+            }
+            busy = false
         }
     }
 }

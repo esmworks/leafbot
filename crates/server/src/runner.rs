@@ -91,6 +91,8 @@ pub enum Reply {
 #[derive(Debug, Clone)]
 struct TurnInfo {
     depth: u32,
+    /// A person's message started it, so a person reads the chat now (not another bot or a routine).
+    person: bool,
     /// Messages to other bots sent from this turn.
     sent: u32,
     budget: Budget,
@@ -99,7 +101,7 @@ struct TurnInfo {
 impl TurnInfo {
     fn new(depth: u32, budget: Option<Budget>) -> Self {
         let budget = budget.unwrap_or_else(|| std::sync::Arc::new(crate::tools::SENDS_IN_ALL.into()));
-        TurnInfo { depth, sent: 0, budget }
+        TurnInfo { depth, person: true, sent: 0, budget }
     }
 }
 
@@ -147,6 +149,11 @@ impl Runners {
         }
         waits.insert(chat.to_owned(), on.to_owned());
         Some(Waiting { runners: self, chat: chat.to_owned() })
+    }
+
+    /// Whether a person's message started the chat's running turn, so a person is there to answer a card.
+    pub fn asked_by_person(&self, chat: &str) -> bool {
+        self.turns.lock().unwrap().get(chat).is_none_or(|t| t.person)
     }
 
     /// How many steps of bots writing to bots led to the chat's running turn.
@@ -237,7 +244,8 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             (driver, _key) = make_driver(&app, &chat).await;
         }
         if !running && let Some((text, from)) = queue.pop_front() {
-            app.runners.turns.lock().unwrap().insert(chat.id.clone(), TurnInfo::new(from.depth(), from.budget()));
+            let info = TurnInfo { person: matches!(from, Origin::Person), ..TurnInfo::new(from.depth(), from.budget()) };
+            app.runners.turns.lock().unwrap().insert(chat.id.clone(), info);
             answering = from;
             match start(&app, &chat, &mut driver, &text).await {
                 Ok(()) => running = true,

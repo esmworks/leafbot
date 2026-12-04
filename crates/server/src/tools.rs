@@ -142,6 +142,99 @@ pub fn list() -> Vec<Tool> {
             "properties": { "id": { "type": "string", "description": "The note's id." } },
             "required": ["id"]
         }),
+    },
+    Tool {
+        name: "ask_user",
+        description: "Ask the person 1 to 3 short questions in a card and wait for the answers. Use it, not a question \
+                      in your reply, when you need a choice or a detail to go on. A question with options is answered \
+                      by choosing; one without, in words. Write in the person's language. Returns JSON: \
+                      {\"status\":\"answered\",\"answers\":[{\"id\",\"question\",\"answer\":[...]}]}, or with \
+                      \"text\" when they wrote in the chat instead; \"skipped\" when they closed it; \"expired\"; or \
+                      \"waiting\" with the card's id, then call wait_for_card. Only while a person's message runs \
+                      this turn.",
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "questions": {
+                    "type": "array", "minItems": 1, "maxItems": 3,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": { "type": "string", "description": "Your id for it (q1, q2, q3 when left out)." },
+                            "question": { "type": "string", "description": "At most 500 characters." },
+                            "detail": { "type": "string", "description": "A line of context under it." },
+                            "options": {
+                                "type": "array", "maxItems": 10,
+                                "items": {
+                                    "type": "object",
+                                    "properties": { "label": { "type": "string" }, "description": { "type": "string" } },
+                                    "required": ["label"]
+                                }
+                            },
+                            "multiple": { "type": "boolean", "description": "More than one option may be chosen." },
+                            "secret": { "type": "boolean", "description": "Masked and never saved, such as a one-time code. No options." }
+                        },
+                        "required": ["question"]
+                    }
+                }
+            },
+            "required": ["questions"]
+        }),
+    },
+    Tool {
+        name: "ask_form",
+        description: "Show the person a form and wait for it to be filled in, when you need several details at once \
+                      (an address, a booking). Returns JSON {\"status\":\"answered\",\"values\":{field id: value}} \
+                      (empty optional fields are left out), or skipped, expired, waiting as ask_user does.",
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "title": { "type": "string" },
+                "submit": { "type": "string", "description": "The send button's label." },
+                "fields": {
+                    "type": "array", "minItems": 1, "maxItems": 20,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": { "type": "string", "description": "Letters, digits, _ - . ; the key of its value." },
+                            "kind": { "type": "string", "enum": ["text", "textarea", "select", "date"] },
+                            "label": { "type": "string" },
+                            "required": { "type": "boolean" },
+                            "placeholder": { "type": "string" },
+                            "options": { "type": "array", "items": { "type": "string" }, "description": "For select." },
+                            "value": { "type": "string", "description": "Filled in already; a date is YYYY-MM-DD." }
+                        },
+                        "required": ["id", "label"]
+                    }
+                }
+            },
+            "required": ["title", "fields"]
+        }),
+    },
+    Tool {
+        name: "wait_for_card",
+        description: "Go on waiting for the answer to a card that ask_user or ask_form showed, after it returned \
+                      \"waiting\". Shows nothing new; returns as they do.",
+        input_schema: json!({
+            "type": "object",
+            "properties": { "card": { "type": "string" } },
+            "required": ["card"]
+        }),
+    },
+    Tool {
+        name: "show_status",
+        description: "Show the person what you are doing in a status card during long work, and keep it up to date: \
+                      give the card's id to change the same card. Does not wait. Returns the card's id.",
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "title": { "type": "string" },
+                "text": { "type": "string" },
+                "progress": { "type": "string", "enum": ["working", "done", "failed"] },
+                "card": { "type": "string", "description": "A status card to change." }
+            },
+            "required": ["title"]
+        }),
     }]
 }
 
@@ -158,6 +251,17 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         "routines_list" => routines_list(app, caller).await,
         "routine_create" => routine_create(app, caller, &args).await,
         "routine_delete" => routine_delete(app, caller, &args).await,
+        "ask_user" => crate::cards::ask(app, caller, crate::cards::question_spec(&args)?).await,
+        "ask_form" => crate::cards::ask(app, caller, crate::cards::form_spec(&args)?).await,
+        "wait_for_card" => crate::cards::wait(app, caller, args["card"].as_str().context("card is needed")?).await,
+        "show_status" => {
+            let spec = crate::cards::status_spec(&args)?;
+            let card = match args["card"].as_str() {
+                Some(id) => app.hub.update_status_card(&caller.chat, id, spec).await?,
+                None => app.hub.add_card(&caller.chat, spec).await?,
+            };
+            Ok(json!({ "card": card.id }).to_string())
+        }
         other => bail!("unknown tool {other}"),
     }
 }

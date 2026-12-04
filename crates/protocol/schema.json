@@ -327,6 +327,29 @@
             "id"
           ],
           "description": "A bot is no longer shared with the person; their chats with it stay, to read."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "card": {
+              "$ref": "#/$defs/Card"
+            },
+            "type": {
+              "type": "string",
+              "const": "card"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "card"
+          ],
+          "description": "A card, new or changed: shown, answered, closed. Its turn has a `card` part where it shows."
         }
       ],
       "description": "From the server to a client, over the WebSocket."
@@ -509,6 +532,23 @@
             "size"
           ],
           "description": "A file sent with the message; `GET /api/files/{id}` gives it."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "card"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "description": "Where a card of the turn shows; the `card` event carries it."
         }
       ],
       "description": "A part of a message or of a running turn."
@@ -935,6 +975,343 @@
       ],
       "description": "When a routine runs, read in the routine's time zone. Times are `HH:MM`; days are 0 (Sunday) to 6."
     },
+    "Card": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chat": {
+          "type": "string"
+        },
+        "turn": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "spec": {
+          "$ref": "#/$defs/CardSpec"
+        },
+        "state": {
+          "$ref": "#/$defs/CardState"
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CardAnswer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the person gave, once answered. A secret answer is never here."
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Unix milliseconds."
+        },
+        "answeredAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "chat",
+        "turn",
+        "bot",
+        "spec",
+        "state",
+        "createdAt"
+      ],
+      "description": "A card a bot shows in a chat during a turn: questions or a form it waits on, or a status it keeps up to date.\nOnly the agent's own words are in it; the apps write the fixed labels (Send, Skip) in their language."
+    },
+    "CardSpec": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "questions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/CardQuestion"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "question"
+            }
+          },
+          "required": [
+            "kind",
+            "questions"
+          ],
+          "description": "One to three questions; each is answered by choosing among its options or, without options, in words."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FormField"
+              }
+            },
+            "submit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The send button's label; the app's own when none."
+            },
+            "kind": {
+              "type": "string",
+              "const": "form"
+            }
+          },
+          "required": [
+            "kind",
+            "title",
+            "fields"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "progress": {
+              "$ref": "#/$defs/StatusProgress"
+            },
+            "kind": {
+              "type": "string",
+              "const": "status"
+            }
+          },
+          "required": [
+            "kind",
+            "title",
+            "progress"
+          ],
+          "description": "What the bot is doing; nothing to answer."
+        }
+      ]
+    },
+    "CardQuestion": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CardOption"
+          },
+          "description": "None: answered in words."
+        },
+        "multiple": {
+          "type": "boolean",
+          "description": "More than one option may be chosen."
+        },
+        "secret": {
+          "type": "boolean",
+          "description": "The answer is shown masked and kept only by the bot (a one-time code). The app asks it in place of the\nmessage field."
+        }
+      },
+      "required": [
+        "id",
+        "question"
+      ]
+    },
+    "CardOption": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ]
+    },
+    "FormField": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/FieldKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "placeholder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The choices of a `select`."
+        },
+        "value": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Filled in when the form shows."
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "label"
+      ]
+    },
+    "FieldKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "text"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "textarea",
+          "description": "Several lines."
+        },
+        {
+          "type": "string",
+          "const": "select",
+          "description": "One of `options`."
+        },
+        {
+          "type": "string",
+          "const": "date",
+          "description": "`YYYY-MM-DD`."
+        }
+      ]
+    },
+    "StatusProgress": {
+      "type": "string",
+      "enum": [
+        "working",
+        "done",
+        "failed"
+      ]
+    },
+    "CardState": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "answered"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "pending",
+          "description": "The bot waits for the answer."
+        },
+        {
+          "type": "string",
+          "const": "skipped",
+          "description": "The person closed it without answering."
+        },
+        {
+          "type": "string",
+          "const": "expired",
+          "description": "The turn ended before an answer came."
+        },
+        {
+          "type": "string",
+          "const": "shown",
+          "description": "A status; nothing to answer."
+        }
+      ]
+    },
+    "CardAnswer": {
+      "type": "object",
+      "properties": {
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CardValue"
+          }
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Written in the chat while the card waited."
+        }
+      },
+      "description": "What the person gave: the values of each question or field, or words written in the chat instead."
+    },
+    "CardValue": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "values"
+      ],
+      "description": "The answer to one question or field: the ids of the chosen options, or the one text written."
+    },
     "ClientMsg": {
       "oneOf": [
         {
@@ -1196,6 +1573,21 @@
       ],
       "description": "`PUT /api/bots/{bot}/skills/{name}`: the name is lowercase letters and digits joined by hyphens."
     },
+    "AnswerCard": {
+      "type": "object",
+      "properties": {
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CardValue"
+          }
+        }
+      },
+      "required": [
+        "values"
+      ],
+      "description": "`POST /api/cards/{id}/answer`."
+    },
     "ApiError": {
       "type": "object",
       "properties": {
@@ -1228,6 +1620,11 @@
           "type": "string",
           "const": "busy",
           "description": "The chat already runs a turn and this request needs it idle."
+        },
+        {
+          "type": "string",
+          "const": "conflict",
+          "description": "Done already, by this or another device (a card answered twice)."
         }
       ]
     },

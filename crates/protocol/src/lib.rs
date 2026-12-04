@@ -62,6 +62,9 @@ pub enum ServerMsg {
     /// A bot is no longer shared with the person; their chats with it stay, to read.
     #[serde(rename = "bot.unshared")]
     BotUnshared { rev: u64, id: String },
+    /// A card, new or changed: shown, answered, closed. Its turn has a `card` part where it shows.
+    #[serde(rename = "card")]
+    Card { rev: u64, card: Box<Card> },
     /// A type this version does not know.
     #[serde(other)]
     #[schemars(skip)]
@@ -80,6 +83,7 @@ impl ServerMsg {
             | ServerMsg::Routine { rev, .. }
             | ServerMsg::RoutineDeleted { rev, .. }
             | ServerMsg::BotUnshared { rev, .. }
+            | ServerMsg::Card { rev, .. }
             | ServerMsg::Chat { rev, .. } => Some(*rev),
             ServerMsg::TurnStarted { .. }
             | ServerMsg::Delta { .. }
@@ -149,6 +153,9 @@ pub enum Part {
     /// A file sent with the message; `GET /api/files/{id}` gives it.
     #[serde(rename = "file")]
     File { id: String, name: String, mime: String, size: u64 },
+    /// Where a card of the turn shows; the `card` event carries it.
+    #[serde(rename = "card")]
+    Card { id: String },
     #[serde(other)]
     #[schemars(skip)]
     Unknown,
@@ -580,6 +587,168 @@ pub struct FileInfo {
     pub size: u64,
 }
 
+/// A card a bot shows in a chat during a turn: questions or a form it waits on, or a status it keeps up to date.
+/// Only the agent's own words are in it; the apps write the fixed labels (Send, Skip) in their language.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Card {
+    pub id: String,
+    pub chat: String,
+    pub turn: String,
+    pub bot: String,
+    pub spec: CardSpec,
+    pub state: CardState,
+    /// What the person gave, once answered. A secret answer is never here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<CardAnswer>,
+    /// Unix milliseconds.
+    pub created_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_at: Option<i64>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(tag = "kind")]
+pub enum CardSpec {
+    /// One to three questions; each is answered by choosing among its options or, without options, in words.
+    #[serde(rename = "question")]
+    Question { questions: Vec<CardQuestion> },
+    #[serde(rename = "form")]
+    Form {
+        title: String,
+        fields: Vec<FormField>,
+        /// The send button's label; the app's own when none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        submit: Option<String>,
+    },
+    /// What the bot is doing; nothing to answer.
+    #[serde(rename = "status")]
+    Status {
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        progress: StatusProgress,
+    },
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CardQuestion {
+    pub id: String,
+    pub question: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// None: answered in words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<CardOption>,
+    /// More than one option may be chosen.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multiple: bool,
+    /// The answer is shown masked and kept only by the bot (a one-time code). The app asks it in place of the
+    /// message field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CardOption {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FormField {
+    pub id: String,
+    pub kind: FieldKind,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
+    /// The choices of a `select`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    /// Filled in when the form shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldKind {
+    Text,
+    /// Several lines.
+    Textarea,
+    /// One of `options`.
+    Select,
+    /// `YYYY-MM-DD`.
+    Date,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum StatusProgress {
+    Working,
+    Done,
+    Failed,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum CardState {
+    /// The bot waits for the answer.
+    Pending,
+    Answered,
+    /// The person closed it without answering.
+    Skipped,
+    /// The turn ended before an answer came.
+    Expired,
+    /// A status; nothing to answer.
+    Shown,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// What the person gave: the values of each question or field, or words written in the chat instead.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CardAnswer {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<CardValue>,
+    /// Written in the chat while the card waited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// The answer to one question or field: the ids of the chosen options, or the one text written.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CardValue {
+    pub id: String,
+    pub values: Vec<String>,
+}
+
+/// `POST /api/cards/{id}/answer`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerCard {
+    pub values: Vec<CardValue>,
+}
+
 /// Answer to `SendMessage`.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -606,6 +775,8 @@ pub enum ErrorCode {
     BadRequest,
     /// The chat already runs a turn and this request needs it idle.
     Busy,
+    /// Done already, by this or another device (a card answered twice).
+    Conflict,
     Internal,
     #[serde(other)]
     #[schemars(skip)]
@@ -624,6 +795,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<Skill>();
     generator.subschema_for::<SkillText>();
     generator.subschema_for::<PutSkill>();
+    generator.subschema_for::<AnswerCard>();
     generator.subschema_for::<ApiError>();
     generator.subschema_for::<CreateBot>();
     generator.subschema_for::<Created>();

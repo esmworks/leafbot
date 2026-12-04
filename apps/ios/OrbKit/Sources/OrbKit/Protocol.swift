@@ -148,6 +148,16 @@ public struct ServerMsgBotUnshared: Codable, Sendable, Equatable {
     }
 }
 
+public struct ServerMsgCard: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var card: Card
+
+    public init(rev: UInt64, card: Card) {
+        self.rev = rev
+        self.card = card
+    }
+}
+
 /// From the server to a client, over the WebSocket.
 public enum ServerMsg: Codable, Sendable, Equatable {
     /// The first message after `subscribe`: the server's current `rev`. The changes after `since` follow,
@@ -176,6 +186,8 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     case routineDeleted(ServerMsgRoutineDeleted)
     /// A bot is no longer shared with the person; their chats with it stay, to read.
     case botUnshared(ServerMsgBotUnshared)
+    /// A card, new or changed: shown, answered, closed. Its turn has a `card` part where it shows.
+    case card(ServerMsgCard)
     /// A `type` this app does not know yet.
     case unknown(String)
 
@@ -197,6 +209,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case "routine": self = .routine(try ServerMsgRoutine(from: decoder))
         case "routine.deleted": self = .routineDeleted(try ServerMsgRoutineDeleted(from: decoder))
         case "bot.unshared": self = .botUnshared(try ServerMsgBotUnshared(from: decoder))
+        case "card": self = .card(try ServerMsgCard(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -217,6 +230,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case .routine(let v): try c.encode("routine", forKey: .tag); try v.encode(to: encoder)
         case .routineDeleted(let v): try c.encode("routine.deleted", forKey: .tag); try v.encode(to: encoder)
         case .botUnshared(let v): try c.encode("bot.unshared", forKey: .tag); try v.encode(to: encoder)
+        case .card(let v): try c.encode("card", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -334,12 +348,22 @@ public struct PartFile: Codable, Sendable, Equatable {
     }
 }
 
+public struct PartCard: Codable, Sendable, Equatable {
+    public var id: String
+
+    public init(id: String) {
+        self.id = id
+    }
+}
+
 /// A part of a message or of a running turn.
 public enum Part: Codable, Sendable, Equatable {
     case text(PartText)
     case tool(PartTool)
     /// A file sent with the message; `GET /api/files/{id}` gives it.
     case file(PartFile)
+    /// Where a card of the turn shows; the `card` event carries it.
+    case card(PartCard)
     /// A `kind` this app does not know yet.
     case unknown(String)
 
@@ -351,6 +375,7 @@ public enum Part: Codable, Sendable, Equatable {
         case "text": self = .text(try PartText(from: decoder))
         case "tool": self = .tool(try PartTool(from: decoder))
         case "file": self = .file(try PartFile(from: decoder))
+        case "card": self = .card(try PartCard(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -361,6 +386,7 @@ public enum Part: Codable, Sendable, Equatable {
         case .text(let v): try c.encode("text", forKey: .tag); try v.encode(to: encoder)
         case .tool(let v): try c.encode("tool", forKey: .tag); try v.encode(to: encoder)
         case .file(let v): try c.encode("file", forKey: .tag); try v.encode(to: encoder)
+        case .card(let v): try c.encode("card", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -672,6 +698,271 @@ public enum Schedule: Codable, Sendable, Equatable {
     }
 }
 
+/// A card a bot shows in a chat during a turn: questions or a form it waits on, or a status it keeps up to date.
+/// Only the agent's own words are in it; the apps write the fixed labels (Send, Skip) in their language.
+public struct Card: Codable, Sendable, Equatable {
+    public var id: String
+    public var chat: String
+    public var turn: String
+    public var bot: String
+    public var spec: CardSpec
+    public var state: CardState
+    /// What the person gave, once answered. A secret answer is never here.
+    public var answer: CardAnswer?
+    /// Unix milliseconds.
+    public var createdAt: Int64
+    public var answeredAt: Int64?
+
+    public init(id: String, chat: String, turn: String, bot: String, spec: CardSpec, state: CardState, answer: CardAnswer? = nil, createdAt: Int64, answeredAt: Int64? = nil) {
+        self.id = id
+        self.chat = chat
+        self.turn = turn
+        self.bot = bot
+        self.spec = spec
+        self.state = state
+        self.answer = answer
+        self.createdAt = createdAt
+        self.answeredAt = answeredAt
+    }
+}
+
+public struct CardSpecQuestion: Codable, Sendable, Equatable {
+    public var questions: [CardQuestion]
+
+    public init(questions: [CardQuestion]) {
+        self.questions = questions
+    }
+}
+
+public struct CardSpecForm: Codable, Sendable, Equatable {
+    public var title: String
+    public var fields: [FormField]
+    /// The send button's label; the app's own when none.
+    public var submit: String?
+
+    public init(title: String, fields: [FormField], submit: String? = nil) {
+        self.title = title
+        self.fields = fields
+        self.submit = submit
+    }
+}
+
+public struct CardSpecStatus: Codable, Sendable, Equatable {
+    public var title: String
+    public var text: String?
+    public var progress: StatusProgress
+
+    public init(title: String, text: String? = nil, progress: StatusProgress) {
+        self.title = title
+        self.text = text
+        self.progress = progress
+    }
+}
+
+public enum CardSpec: Codable, Sendable, Equatable {
+    /// One to three questions; each is answered by choosing among its options or, without options, in words.
+    case question(CardSpecQuestion)
+    case form(CardSpecForm)
+    /// What the bot is doing; nothing to answer.
+    case status(CardSpecStatus)
+    /// A `kind` this app does not know yet.
+    case unknown(String)
+
+    private enum TagKey: String, CodingKey { case tag = "kind" }
+
+    public init(from decoder: any Decoder) throws {
+        let tag = try decoder.container(keyedBy: TagKey.self).decode(String.self, forKey: .tag)
+        switch tag {
+        case "question": self = .question(try CardSpecQuestion(from: decoder))
+        case "form": self = .form(try CardSpecForm(from: decoder))
+        case "status": self = .status(try CardSpecStatus(from: decoder))
+        default: self = .unknown(tag)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: TagKey.self)
+        switch self {
+        case .question(let v): try c.encode("question", forKey: .tag); try v.encode(to: encoder)
+        case .form(let v): try c.encode("form", forKey: .tag); try v.encode(to: encoder)
+        case .status(let v): try c.encode("status", forKey: .tag); try v.encode(to: encoder)
+        case .unknown(let t): try c.encode(t, forKey: .tag)
+        }
+    }
+}
+
+public struct CardQuestion: Codable, Sendable, Equatable {
+    public var id: String
+    public var question: String
+    public var detail: String?
+    /// None: answered in words.
+    public var options: [CardOption]?
+    /// More than one option may be chosen.
+    public var multiple: Bool?
+    /// The answer is shown masked and kept only by the bot (a one-time code). The app asks it in place of the
+    /// message field.
+    public var secret: Bool?
+
+    public init(id: String, question: String, detail: String? = nil, options: [CardOption]? = nil, multiple: Bool? = nil, secret: Bool? = nil) {
+        self.id = id
+        self.question = question
+        self.detail = detail
+        self.options = options
+        self.multiple = multiple
+        self.secret = secret
+    }
+}
+
+public struct CardOption: Codable, Sendable, Equatable {
+    public var id: String
+    public var label: String
+    public var description: String?
+
+    public init(id: String, label: String, description: String? = nil) {
+        self.id = id
+        self.label = label
+        self.description = description
+    }
+}
+
+public struct FormField: Codable, Sendable, Equatable {
+    public var id: String
+    public var kind: FieldKind
+    public var label: String
+    public var required: Bool?
+    public var placeholder: String?
+    /// The choices of a `select`.
+    public var options: [String]?
+    /// Filled in when the form shows.
+    public var value: String?
+
+    public init(id: String, kind: FieldKind, label: String, required: Bool? = nil, placeholder: String? = nil, options: [String]? = nil, value: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.label = label
+        self.required = required
+        self.placeholder = placeholder
+        self.options = options
+        self.value = value
+    }
+}
+
+public enum FieldKind: Codable, Sendable, Equatable {
+    case text
+    case textarea
+    case select
+    case date
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "text": self = .text
+        case "textarea": self = .textarea
+        case "select": self = .select
+        case "date": self = .date
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .text: try c.encode("text")
+        case .textarea: try c.encode("textarea")
+        case .select: try c.encode("select")
+        case .date: try c.encode("date")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+public enum StatusProgress: Codable, Sendable, Equatable {
+    case working
+    case done
+    case failed
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "working": self = .working
+        case "done": self = .done
+        case "failed": self = .failed
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .working: try c.encode("working")
+        case .done: try c.encode("done")
+        case .failed: try c.encode("failed")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+public enum CardState: Codable, Sendable, Equatable {
+    case answered
+    case pending
+    case skipped
+    case expired
+    case shown
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "answered": self = .answered
+        case "pending": self = .pending
+        case "skipped": self = .skipped
+        case "expired": self = .expired
+        case "shown": self = .shown
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .answered: try c.encode("answered")
+        case .pending: try c.encode("pending")
+        case .skipped: try c.encode("skipped")
+        case .expired: try c.encode("expired")
+        case .shown: try c.encode("shown")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// What the person gave: the values of each question or field, or words written in the chat instead.
+public struct CardAnswer: Codable, Sendable, Equatable {
+    public var values: [CardValue]?
+    /// Written in the chat while the card waited.
+    public var text: String?
+
+    public init(values: [CardValue]? = nil, text: String? = nil) {
+        self.values = values
+        self.text = text
+    }
+}
+
+/// The answer to one question or field: the ids of the chosen options, or the one text written.
+public struct CardValue: Codable, Sendable, Equatable {
+    public var id: String
+    public var values: [String]
+
+    public init(id: String, values: [String]) {
+        self.id = id
+        self.values = values
+    }
+}
+
 public struct ClientMsgSubscribe: Codable, Sendable, Equatable {
     public var since: UInt64?
 
@@ -860,6 +1151,15 @@ public struct PutSkill: Codable, Sendable, Equatable {
     }
 }
 
+/// `POST /api/cards/{id}/answer`.
+public struct AnswerCard: Codable, Sendable, Equatable {
+    public var values: [CardValue]
+
+    public init(values: [CardValue]) {
+        self.values = values
+    }
+}
+
 /// The body of every failed `/api` request.
 public struct ApiError: Codable, Sendable, Equatable {
     public var code: ErrorCode
@@ -878,6 +1178,7 @@ public enum ErrorCode: Codable, Sendable, Equatable {
     case badRequest
     case `internal`
     case busy
+    case conflict
     /// A value this app does not know yet.
     case unknown(String)
 
@@ -890,6 +1191,7 @@ public enum ErrorCode: Codable, Sendable, Equatable {
         case "bad_request": self = .badRequest
         case "internal": self = .`internal`
         case "busy": self = .busy
+        case "conflict": self = .conflict
         default: self = .unknown(s)
         }
     }
@@ -903,6 +1205,7 @@ public enum ErrorCode: Codable, Sendable, Equatable {
         case .badRequest: try c.encode("bad_request")
         case .`internal`: try c.encode("internal")
         case .busy: try c.encode("busy")
+        case .conflict: try c.encode("conflict")
         case .unknown(let s): try c.encode(s)
         }
     }

@@ -10,7 +10,8 @@ public struct LiveTurn: Equatable, Sendable {
 
 /// One chat as the server describes it. The rules match the desktop's store (`crates/client`): `hello`
 /// drops the live turn (a snapshot follows); a saved message is kept once by id, replaces the pending copy
-/// with its nonce and ends the turn that wrote it; `delta` and `tool` change only the turn they name.
+/// with its nonce and ends the turn that wrote it; `delta` and `tool` change only the turn they name; a `card`
+/// is kept by id and shows in the live turn it belongs to.
 @MainActor @Observable
 public final class ChatStore {
     public private(set) var chat: String?
@@ -26,6 +27,8 @@ public final class ChatStore {
     public private(set) var groups: [Group] = []
     public private(set) var chats: [Chat] = []
     public private(set) var routines: [Routine] = []
+    /// The cards of the chat, by id; a `card` part names one.
+    public private(set) var cards: [String: Card] = [:]
     public var connected = false
     public var problem: String?
 
@@ -37,6 +40,7 @@ public final class ChatStore {
         messages = []
         pending = []
         live = nil
+        cards = [:]
         // The rev belongs to the chat's server; another chat may be on another server with its own revs.
         lastRev = nil
     }
@@ -51,6 +55,11 @@ public final class ChatStore {
         self.groups = groups.sorted { $0.position < $1.position }
         self.chats = chats
         self.routines = routines
+    }
+
+    /// The card that waits for an answer in the chat; what is written there answers it.
+    public var waitingCard: Card? {
+        cards.values.first { $0.chat == chat && $0.state == .pending }
     }
 
     public func addPending(_ message: ChatMessage) {
@@ -140,6 +149,15 @@ public final class ChatStore {
             // The person's chats with it stay, to read.
             lastRev = max(lastRev ?? 0, b.rev)
             bots.removeAll { $0.id == b.id }
+        case .card(let c):
+            lastRev = max(lastRev ?? 0, c.rev)
+            let card = c.card
+            guard card.chat == chat else { return }
+            cards[card.id] = card
+            if var l = live, l.turn == card.turn, !l.parts.contains(.card(PartCard(id: card.id))) {
+                l.parts.append(.card(PartCard(id: card.id)))
+                live = l
+            }
         case .unknown:
             break
         }

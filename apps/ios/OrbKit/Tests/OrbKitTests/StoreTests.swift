@@ -36,6 +36,21 @@ struct StoreTests {
         if case .text(let t) = live.parts[2] { #expect(t.text == "dünya") } else { Issue.record("text part") }
     }
 
+    @Test func aCardShowsInItsTurnAndWaitsUntilAnswered() throws {
+        let store = ChatStore()
+        store.select(chat: "c1")
+        store.apply(json: Data(#"{"type":"turn.started","chat":"c1","turn":"t1","bot":"b1"}"#.utf8))
+        let pending = #"{"type":"card","rev":4,"card":{"id":"k1","chat":"c1","turn":"t1","bot":"b1","spec":{"kind":"question","questions":[{"id":"q1","question":"Hangi gün?","options":[{"id":"1","label":"Cuma"}]}]},"state":"pending","createdAt":1}}"#
+        store.apply(json: Data(pending.utf8))
+        #expect(store.decodeErrors.isEmpty)
+        #expect(store.live?.parts == [.card(PartCard(id: "k1"))])
+        #expect(store.waitingCard?.id == "k1")
+        store.apply(json: Data(pending.replacingOccurrences(of: "\"pending\"", with: "\"answered\"").utf8))
+        #expect(store.live?.parts.count == 1)
+        #expect(store.waitingCard == nil)
+        #expect(store.lastRev == 4)
+    }
+
     @Test func pendingCopyGoesWhenTheServerSavesIt() throws {
         let store = ChatStore()
         store.select(chat: "c1")

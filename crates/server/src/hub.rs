@@ -24,6 +24,8 @@ pub struct Hub {
     pub read: SqlitePool,
     /// Who owns each chat, bot and group, for deciding who receives a change without a query per event.
     owners: std::sync::RwLock<Owners>,
+    /// The bots waiting on a card's answer.
+    pub cards: crate::cards::Waiters,
 }
 
 #[derive(Default)]
@@ -191,7 +193,7 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
 impl Hub {
     pub fn new(conn: SqliteConnection, read: SqlitePool) -> Self {
         let (tx, _) = broadcast::channel(1024);
-        Hub { inner: Mutex::new(Inner { conn, live: HashMap::new() }), tx, read, owners: Default::default() }
+        Hub { inner: Mutex::new(Inner { conn, live: HashMap::new() }), tx, read, owners: Default::default(), cards: Default::default() }
     }
 
     /// The single writer connection, for the modules that keep their own tables (notes). Held briefly.
@@ -225,6 +227,7 @@ impl Hub {
             | ServerMsg::Tool { chat, .. }
             | ServerMsg::TurnSnapshot { chat, .. } => is(&owners.chats, chat),
             ServerMsg::Chat { chat, .. } => is(&owners.chats, &chat.id),
+            ServerMsg::Card { card, .. } => is(&owners.chats, &card.chat),
             ServerMsg::Bot { bot, .. } => owners.use_of(person, &bot.id).is_some(),
             // Only an id, and only for those who may no longer use the bot.
             ServerMsg::BotUnshared { id, .. } => owners.use_of(person, id).is_none(),
@@ -1074,6 +1077,12 @@ impl Hub {
         };
         let message = bot_message(chat, &live.turn, &live.bot, live.parts, status, error);
         self.close_turn(&mut inner, &live.turn, &message).await?;
+        // Nobody waits for an answer once the turn is over.
+        let expired = expire_cards(&mut inner.conn, Some(chat)).await?;
+        self.cards.expire_chat(chat);
+        for event in expired {
+            let _ = self.tx.send(Arc::new(event));
+        }
         Ok(Some(message))
     }
 
@@ -1093,7 +1102,126 @@ impl Hub {
             let message = bot_message(&chat, &turn, &bot, parts, MessageStatus::Interrupted, None);
             self.close_turn(&mut inner, &turn, &message).await?;
         }
+        for event in expire_cards(&mut inner.conn, None).await? {
+            let _ = self.tx.send(Arc::new(event));
+        }
         Ok(rows.len())
+    }
+
+    /// Shows a card in the chat's running turn, where the turn's parts have reached. A card that waits for an
+    /// answer is refused while another waits in the chat.
+    pub async fn add_card(&self, chat: &str, spec: protocol::CardSpec) -> anyhow::Result<protocol::Card> {
+        use protocol::{CardSpec, CardState};
+        let mut inner = self.inner.lock().await;
+        let Inner { conn, live } = &mut *inner;
+        let Some(l) = live.get_mut(chat) else {
+            anyhow::bail!("This chat runs no turn now, so a card cannot show. Say it in your reply instead.");
+        };
+        let state = if matches!(spec, CardSpec::Status { .. }) { CardState::Shown } else { CardState::Pending };
+        if state == CardState::Pending {
+            let waiting: Option<String> = sqlx::query_scalar("SELECT id FROM cards WHERE chat = ? AND state = 'pending'")
+                .bind(chat)
+                .fetch_optional(&mut *conn)
+                .await?;
+            if let Some(id) = waiting {
+                anyhow::bail!("Card {id} still waits for the person. Wait for it with wait_for_card before asking again.");
+            }
+        }
+        let card = protocol::Card {
+            id: new_id(),
+            chat: chat.into(),
+            turn: l.turn.clone(),
+            bot: l.bot.id.clone(),
+            spec,
+            state,
+            answer: None,
+            created_at: now_ms(),
+            answered_at: None,
+        };
+        let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+        sqlx::query("INSERT INTO cards (id, chat, turn, bot, spec, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+            .bind(&card.id)
+            .bind(chat)
+            .bind(&card.turn)
+            .bind(&card.bot)
+            .bind(serde_json::to_string(&card.spec)?)
+            .bind(card_state_str(state))
+            .bind(card.created_at)
+            .execute(&mut *tx)
+            .await?;
+        let event = write_event(&mut tx, Some(chat), None, |rev| ServerMsg::Card { rev, card: Box::new(card.clone()) }).await?;
+        tx.commit().await?;
+        l.parts.push(Part::Card { id: card.id.clone() });
+        save_parts(conn, l).await?;
+        // Before anyone can see it, so an answer always finds the one waiting.
+        if state == CardState::Pending {
+            self.cards.open(&card.id, chat);
+        }
+        let _ = self.tx.send(Arc::new(event));
+        Ok(card)
+    }
+
+    /// Changes what a status card of the chat says.
+    pub async fn update_status_card(&self, chat: &str, id: &str, spec: protocol::CardSpec) -> anyhow::Result<protocol::Card> {
+        let mut inner = self.inner.lock().await;
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        let Some(mut card) = load_card(&mut tx, id).await?.filter(|c| c.chat == chat) else {
+            anyhow::bail!("No card {id} in this chat.");
+        };
+        if !matches!(card.spec, protocol::CardSpec::Status { .. }) {
+            anyhow::bail!("Card {id} is not a status card.");
+        }
+        sqlx::query("UPDATE cards SET spec = ? WHERE id = ?").bind(serde_json::to_string(&spec)?).bind(id).execute(&mut *tx).await?;
+        card.spec = spec;
+        let event = write_event(&mut tx, Some(chat), None, |rev| ServerMsg::Card { rev, card: Box::new(card.clone()) }).await?;
+        tx.commit().await?;
+        let _ = self.tx.send(Arc::new(event));
+        Ok(card)
+    }
+
+    /// Closes a waiting card as `state`, keeping `answer`. `None` when it no longer waits: answered from another
+    /// device, or its turn ended.
+    pub async fn settle_card(
+        &self,
+        id: &str,
+        state: protocol::CardState,
+        answer: Option<&protocol::CardAnswer>,
+    ) -> anyhow::Result<Option<protocol::Card>> {
+        let mut inner = self.inner.lock().await;
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        let now = now_ms();
+        let done = sqlx::query("UPDATE cards SET state = ?, answer = ?, answered_at = ? WHERE id = ? AND state = 'pending'")
+            .bind(card_state_str(state))
+            .bind(answer.map(serde_json::to_string).transpose()?)
+            .bind(now)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        if done.rows_affected() == 0 {
+            return Ok(None);
+        }
+        let card = load_card(&mut tx, id).await?.expect("the card was just changed");
+        let event = write_event(&mut tx, Some(&card.chat), None, |rev| ServerMsg::Card { rev, card: Box::new(card.clone()) }).await?;
+        tx.commit().await?;
+        let _ = self.tx.send(Arc::new(event));
+        Ok(Some(card))
+    }
+
+    pub async fn card(&self, id: &str) -> anyhow::Result<Option<protocol::Card>> {
+        let mut conn = self.read.acquire().await?;
+        load_card(&mut conn, id).await
+    }
+
+    /// The card that waits for an answer in the chat, if one does.
+    pub async fn waiting_card(&self, chat: &str) -> anyhow::Result<Option<protocol::Card>> {
+        let id: Option<String> = sqlx::query_scalar("SELECT id FROM cards WHERE chat = ? AND state = 'pending'")
+            .bind(chat)
+            .fetch_optional(&self.read)
+            .await?;
+        match id {
+            Some(id) => self.card(&id).await,
+            None => Ok(None),
+        }
     }
 
     /// Saves a message with its change-log entry in one transaction, then broadcasts it.
@@ -1198,6 +1326,55 @@ async fn insert_chat(tx: &mut SqliteConnection, owner: &str, chat: &protocol::Ch
 async fn current_rev(conn: &mut SqliteConnection) -> anyhow::Result<u64> {
     let rev: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(rev), 0) FROM events").fetch_one(conn).await?;
     Ok(rev as u64)
+}
+
+/// Closes the waiting cards of `chat`, or of every chat, as expired; gives their events to broadcast.
+async fn expire_cards(conn: &mut SqliteConnection, chat: Option<&str>) -> anyhow::Result<Vec<ServerMsg>> {
+    let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM cards WHERE state = 'pending' AND (? IS NULL OR chat = ?)")
+        .bind(chat)
+        .bind(chat)
+        .fetch_all(&mut *tx)
+        .await?;
+    let mut events = vec![];
+    for id in ids {
+        sqlx::query("UPDATE cards SET state = 'expired' WHERE id = ?").bind(&id).execute(&mut *tx).await?;
+        let card = load_card(&mut tx, &id).await?.expect("the card was just changed");
+        events.push(write_event(&mut tx, Some(&card.chat), None, |rev| ServerMsg::Card { rev, card: Box::new(card.clone()) }).await?);
+    }
+    tx.commit().await?;
+    Ok(events)
+}
+
+async fn load_card(conn: &mut SqliteConnection, id: &str) -> anyhow::Result<Option<protocol::Card>> {
+    let row = sqlx::query("SELECT id, chat, turn, bot, spec, state, answer, created_at, answered_at FROM cards WHERE id = ?")
+        .bind(id)
+        .fetch_optional(conn)
+        .await?;
+    let Some(r) = row else { return Ok(None) };
+    Ok(Some(protocol::Card {
+        id: r.get(0),
+        chat: r.get(1),
+        turn: r.get(2),
+        bot: r.get(3),
+        spec: serde_json::from_str(r.get::<&str, _>(4))?,
+        state: serde_json::from_value(serde_json::Value::String(r.get(5)))?,
+        answer: r.get::<Option<&str>, _>(6).map(serde_json::from_str).transpose()?,
+        created_at: r.get(7),
+        answered_at: r.get(8),
+    }))
+}
+
+fn card_state_str(s: protocol::CardState) -> &'static str {
+    use protocol::CardState::*;
+    match s {
+        Pending => "pending",
+        Answered => "answered",
+        Skipped => "skipped",
+        Expired => "expired",
+        Shown => "shown",
+        Unknown => "unknown",
+    }
 }
 
 async fn save_parts(conn: &mut SqliteConnection, live: &mut Live) -> anyhow::Result<()> {

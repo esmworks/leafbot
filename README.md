@@ -65,6 +65,20 @@ The bytes are kept once under `<data>/files/`, named by their SHA-256. The agent
 under `attachments/<person>/`, and the path in its prompt. Only the sender downloads a file (`GET /api/files/<id>`).
 Everyone who uses a shared bot shares its folder, so a bot shared with others can read what each of them sent it.
 
+## Cards
+
+A bot asks the person through a card instead of a question in its reply: `ask_user` (one to three questions,
+answered by choosing an option or in words, a secret one masked and never saved), `ask_form` (text, longer text,
+a choice of options, a date) and `show_status` (what it is doing, changed in place). The bot's tool call waits for
+the answer and gets it as its result; after two minutes it returns "still waiting" and `wait_for_card` goes on.
+The card closes when the person answers or skips it, when the turn ends, or after an hour.
+
+The apps answer with `POST /api/cards/<id>/answer` (`{"values":[{"id":"q1","values":["2"]}]}`, option ids or the
+text written) or `POST /api/cards/<id>/skip`. The server checks the answer against the card it saved, so only what
+the card offered is taken. Words written in the chat while a card waits answer it and start no turn of their own;
+a message with files goes as a message. Only someone reading the chat can answer, so a bot that another bot or a
+routine started cannot ask.
+
 ## Skills
 
 A skill is an Agent Skills folder: a `SKILL.md` saying when to use it and what to do. The server writes it into the

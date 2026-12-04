@@ -3,6 +3,7 @@
 pub mod access;
 pub mod api;
 pub mod backup;
+pub mod cards;
 pub mod db;
 pub mod files;
 pub mod hub;
