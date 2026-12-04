@@ -20,6 +20,7 @@
 //! presses ⌘K, `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen, `--open chats`
 //! the menu of the open bot's chats.
 
+mod board;
 mod botpage;
 mod cards;
 mod discover;
@@ -166,6 +167,7 @@ struct Host {
     /// The day as the Bugün page last read it.
     today: Option<protocol::Today>,
     discover: discover::Discover,
+    board: board::Board,
     /// The box asking for a name or a yes.
     asking: Option<ui::Ask>,
     /// The note at the bottom of the window, with its undo.
@@ -269,6 +271,7 @@ impl Host {
             dragging: None,
             today: None,
             discover: Default::default(),
+            board: Default::default(),
             asking: None,
             toast: None,
             marked_unread: Default::default(),
@@ -1663,7 +1666,7 @@ fn latest_chat(store: &ChatStore) -> Option<String> {
     let bots = store.bots();
     let live = |c: &&protocol::Chat| bots.iter().any(|b| b.id == c.bot && b.archived != Some(true));
     let chats: Vec<&protocol::Chat> = store.chats().iter().filter(live).collect();
-    let own: Vec<&protocol::Chat> = chats.iter().copied().filter(|c| c.routine.is_none()).collect();
+    let own: Vec<&protocol::Chat> = chats.iter().copied().filter(|c| c.routine.is_none() && c.task.is_none()).collect();
     let pool = if own.is_empty() { chats } else { own };
     let last = |c: &&protocol::Chat| store.messages(&c.id).last().map_or(0, |m| m.created_at);
     // The first of equals, so a fresh server opens its first chat.

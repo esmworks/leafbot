@@ -93,6 +93,7 @@ pub(crate) enum YesFor {
     DeleteSkill(String, String),
     /// A bot's chats but the one written in last.
     DeleteOtherChats(String),
+    DeleteTask(String),
 }
 
 pub(crate) enum Ask {
@@ -242,7 +243,7 @@ impl Host {
     fn mark_unread(&mut self, bot: &str) {
         self.menu = None;
         let chats = self.chats_of(bot);
-        let main = chats.iter().find(|c| c.routine.is_none() && c.from_bot.is_none()).or(chats.first());
+        let main = chats.iter().find(|c| c.routine.is_none() && c.task.is_none() && c.from_bot.is_none()).or(chats.first());
         if let Some(chat) = main.map(|c| c.id.clone()) {
             self.marked_unread.insert(chat);
         }
@@ -325,6 +326,7 @@ impl Host {
                 let deleted = api.delete_other_chats(&bot).await?;
                 Ok(Loaded::ChatsDeleted(bot, deleted.chats))
             }),
+            YesFor::DeleteTask(id) => self.task_deleted(id),
         }
     }
 }

@@ -338,7 +338,8 @@ async fn begin(app: &App, owner: &str, id: &str, comment: Option<&str>) -> Resul
     }
     let prompt = match comment {
         Some(c) => format!(
-            "The person commented on task #{}:\n\n{c}\n\nGo on with the work accordingly and write the result briefly.",
+            "The person commented on task #{}:\n\n{c}\n\nGo on with the work accordingly and write the result briefly; \
+             if you still need something from them, set the task to blocked with task_update and say what.",
             task.number
         ),
         None => {
@@ -357,8 +358,9 @@ async fn begin(app: &App, owner: &str, id: &str, comment: Option<&str>) -> Resul
             format!(
                 "Task #{} was given to you.\nTitle: {}\nPriority: {}\n\nDescription:\n{}\n\nComments:\n{comments}\n\n\
                  Do the work. When done, write briefly what you did and the result; what you write is added to the task \
-                 as a comment and the task moves to review. If you cannot go on, set its status to blocked with \
-                 task_update and say why; ask the person if you need something from them.",
+                 as a comment and the task moves to review. Nobody reads this chat while you work, so ask nothing \
+                 here: if you cannot go on or need something from the person, set the task to blocked with \
+                 task_update and say in your reply what you need.",
                 task.number,
                 task.title,
                 task.priority.as_str(),

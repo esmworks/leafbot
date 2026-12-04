@@ -384,7 +384,7 @@ async fn finish(app: &App, card: &protocol::Card, state: CardState, outcome: Out
 /// Shows a card that waits and waits for it.
 pub async fn ask(app: &App, caller: &Caller, spec: CardSpec) -> anyhow::Result<String> {
     if !app.runners.asked_by_person(&caller.chat) {
-        bail!("No person reads this chat during this turn (another bot or a routine started it). Put the question in your reply instead.");
+        bail!("No person reads this chat during this turn (another bot, a routine or a task started it). Put the question in your reply instead.");
     }
     let card = app.hub.add_card(&caller.chat, spec).await?;
     wait(app, caller, &card.id).await

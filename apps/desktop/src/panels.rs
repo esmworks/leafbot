@@ -142,6 +142,9 @@ pub enum Loaded {
     /// What giving a skill to a bot did, for the note at the bottom.
     SkillGiven(String),
     DiscoverFailed(String),
+    Tasks(Vec<protocol::Task>),
+    TaskSaved(protocol::Task),
+    TaskGone(String),
 }
 
 fn edit(text: &str) -> TextEdit {
@@ -227,6 +230,9 @@ impl Host {
             Loaded::StarterAdded(made) => self.starter_added(made),
             Loaded::SkillGiven(words) => self.skill_given(words),
             Loaded::DiscoverFailed(why) => self.discover_failed(why),
+            Loaded::Tasks(list) => self.tasks_loaded(list),
+            Loaded::TaskSaved(task) => self.task_saved(task),
+            Loaded::TaskGone(id) => self.task_gone(id),
         }
     }
 

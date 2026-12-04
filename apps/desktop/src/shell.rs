@@ -585,7 +585,7 @@ impl Host {
     pub(crate) fn open_bot_chat(&mut self, bot: &str) {
         let chats = self.chats_of(bot);
         let pick =
-            chats.iter().find(|c| c.routine.is_none() && c.from_bot.is_none()).or(chats.first()).map(|c| c.id.clone());
+            chats.iter().find(|c| c.routine.is_none() && c.task.is_none() && c.from_bot.is_none()).or(chats.first()).map(|c| c.id.clone());
         self.chats_menu = false;
         match pick {
             Some(id) => self.select(&id),
@@ -1570,11 +1570,13 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
             1
         } else if c.from_bot.is_some() {
             2
+        } else if c.task.is_some() {
+            3
         } else {
             0
         }
     };
-    for (n, label) in ["Sohbetler", "Rutin sohbetleri", "Botlarla"].into_iter().enumerate() {
+    for (n, label) in ["Sohbetler", "Rutin sohbetleri", "Botlarla", "Görev sohbetleri"].into_iter().enumerate() {
         let these: Vec<&&Chat> = chats.iter().filter(|c| kind(c) == n).collect();
         if these.is_empty() {
             continue;

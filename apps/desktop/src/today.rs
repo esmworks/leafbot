@@ -62,6 +62,10 @@ impl Host {
         match tool {
             Tool::Today => self.ask_today(),
             Tool::Discover => self.ask_catalog(),
+            Tool::Tasks => {
+                self.board.read = false;
+                self.ask_tasks();
+            }
             _ => {}
         }
         self.rebuild();
@@ -85,6 +89,7 @@ pub(crate) fn read(s: &Host) -> bool {
     match s.screen {
         Screen::Tool(Tool::Today) => s.today.is_some(),
         Screen::Tool(Tool::Discover) => s.discover.catalog.is_some(),
+        Screen::Tool(Tool::Tasks) => s.board.read,
         _ => true,
     }
 }
@@ -101,9 +106,12 @@ pub fn view(s: &Host, p: &Pal, tool: Tool) -> El {
         .window_drag()
         .child(round(p, "tool-back", &shell::CHEVRON_LEFT, "Geri").on_press(|s: &mut Host| s.leave_tool()))
         .child(text(tool.name()).font(TextStyle::new(16.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0).grow(1.0));
+    if tool == Tool::Tasks {
+        return crate::board::view(s, p, header);
+    }
     let sections = match tool {
         Tool::Today => day(s, p),
-        Tool::Tasks => missing(p, "Görevler bu sunucuda henüz yok.", "Bir işi bota görev olarak verip sonucunu buradan izleyebileceksin. Şimdilik işi botla sohbette ya da bir rutinle yürütebilirsin."),
+        Tool::Tasks => vec![],
         Tool::Boards => missing(p, "Panolar bu sunucuda henüz yok.", "Botların tuttuğu sayıları kutucuklarla gösteren panolar burada olacak. Şimdilik bir bottan özeti sohbette isteyebilirsin."),
         Tool::Apps => missing(p, "Uygulamalar bu sunucuda henüz yok.", "Botların yaptığı küçük uygulamaları kaydedip buradan açmak için önce sunucunun onları saklayıp gösterebilmesi gerekiyor."),
         Tool::Discover => crate::discover::view(s, p),
