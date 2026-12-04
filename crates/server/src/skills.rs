@@ -142,6 +142,11 @@ mod tests {
         assert_eq!(parse(&t), Some(("rapor".into(), "Her cuma: \"kısa\"".into(), "1. Topla\n2. Yaz".into())));
         let by_hand = "---\nname: notlar\ndescription: 'Notları düzenler'\n---\nGövde\n";
         assert_eq!(parse(by_hand), Some(("notlar".into(), "Notları düzenler".into(), "Gövde".into())));
+        // Characters that mean something in plain YAML stay inside the quotes.
+        let tricky = "- Use when: the user asks #1 'x' \\ [a] {b} & * ! | > @ %";
+        let t = text("x", tricky, "b");
+        assert!(t.contains("description: \"- Use when"), "{t}");
+        assert_eq!(parse(&t).map(|p| p.1), Some(tricky.to_owned()));
         assert_eq!(parse("no header"), None);
     }
 }

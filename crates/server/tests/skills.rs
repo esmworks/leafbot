@@ -26,6 +26,8 @@ async fn a_skill_is_written_for_both_clis_changed_and_removed() {
     let (_, state) = s.http("GET", "/api/state", None, &[]).await;
     let bot = serde_json::from_str::<protocol::ServerState>(&state).unwrap().bots[0].id.clone();
     let url = format!("/api/bots/{bot}/skills/weekly-report");
+    let (status, body) = s.http("GET", &format!("/api/bots/{bot}/skills"), None, &[]).await;
+    assert_eq!((status, body.as_str()), (200, "[]"), "a new bot has no skills folder yet");
 
     let put = r#"{"description":"Her cuma:\n \"kısa\" rapor","body":"1. Topla\n2. Yaz\n"}"#;
     let (status, body) = s.http("PUT", &url, Some(put), &[]).await;
@@ -53,6 +55,12 @@ async fn a_skill_is_written_for_both_clis_changed_and_removed() {
     assert_eq!(s.http("PUT", &url, Some(r#"{"description":" ","body":"x"}"#), &[]).await.0, 400);
     assert_eq!(s.http("PUT", &url, Some(r#"{"description":"x","body":"  "}"#), &[]).await.0, 400);
     assert_eq!(s.http("GET", &format!("/api/bots/{bot}/skills/nope"), None, &[]).await.0, 404);
+    // A name that walks out of the skills folder reaches nothing.
+    for name in ["%2E%2E", "%2E%2E%2F%2E%2E", "..%2F.claude"] {
+        assert_eq!(s.http("GET", &format!("/api/bots/{bot}/skills/{name}"), None, &[]).await.0, 404, "{name}");
+        assert_eq!(s.http("DELETE", &format!("/api/bots/{bot}/skills/{name}"), None, &[]).await.0, 404, "{name}");
+    }
+    assert!(data.join(format!("workspaces/{bot}/.claude/skills/weekly-report/SKILL.md")).exists());
 
     // Someone the bot is shared with to talk sees its skills but does not change them.
     let ada = another_person(&s, &data).await;
