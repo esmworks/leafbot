@@ -111,6 +111,8 @@ impl Host {
             // Named in the message as `$` does, for the bot to use on what follows.
             self.edit = TextEdit::new(format!("${name} "));
             self.edit.focused = true;
+            // A press on the menu took the focus; the person goes on typing in the box.
+            tx.focus("prompt", false);
             tx.instant();
             return;
         }
@@ -146,6 +148,10 @@ impl Host {
             Command::Panel => self.panel_open = !self.panel_open,
             Command::Export => self.export_chat(),
             Command::Shortcuts => self.shortcuts_open = true,
+        }
+        // What stays in the chat gives the box its focus back, which a press on the menu took.
+        if matches!(c, Command::Stop | Command::Panel | Command::Export) {
+            tx.focus("prompt", false);
         }
         tx.instant();
     }
