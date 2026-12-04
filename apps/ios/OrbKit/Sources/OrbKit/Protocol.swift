@@ -488,12 +488,14 @@ public struct Bot: Codable, Sendable, Equatable {
     public var archived: Bool?
     /// A manager reads the chats of its person's other bots.
     public var manager: Bool?
+    /// Paused by its owner: it starts no turn and runs no routine until resumed.
+    public var paused: Bool?
     /// The person whose bot it is; someone else's for a bot shared with the person.
     public var owner: String?
     /// Who else may use it, besides the owner.
     public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -505,6 +507,7 @@ public struct Bot: Codable, Sendable, Equatable {
         self.engine = engine
         self.archived = archived
         self.manager = manager
+        self.paused = paused
         self.owner = owner
         self.shares = shares
     }
@@ -1297,8 +1300,10 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     public var model: String?
     public var archived: Bool?
     public var manager: Bool?
+    /// Pauses (true) or resumes (false) the bot.
+    public var paused: Bool?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, archived: Bool? = nil, manager: Bool? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -1308,6 +1313,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
         self.model = model
         self.archived = archived
         self.manager = manager
+        self.paused = paused
     }
 }
 

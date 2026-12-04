@@ -174,9 +174,9 @@ pub struct Written {
 
 const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at, b.manager, b.owner,
     (SELECT json_group_array(json_object('person', NULLIF(s.person, '*'), 'level', s.level)) FROM bot_shares s WHERE s.bot = b.id),
-    b.color, b.description";
+    b.color, b.description, b.paused_at";
 
-/// A bot from the thirteen columns of [`BOT_COLUMNS`], starting at `at`.
+/// A bot from the fourteen columns of [`BOT_COLUMNS`], starting at `at`.
 fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
     protocol::Bot {
         id: r.get(at),
@@ -192,6 +192,7 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
         shares: serde_json::from_str(r.get::<&str, _>(at + 10)).unwrap_or_default(),
         color: r.get(at + 11),
         description: r.get(at + 12),
+        paused: r.get::<Option<i64>, _>(at + 13).map(|_| true),
     }
 }
 
@@ -533,6 +534,15 @@ impl Hub {
         }
         if let Some(manager) = change.manager {
             sqlx::query("UPDATE bots SET manager = ? WHERE id = ?").bind(manager).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(paused) = change.paused {
+            // Paused again, it keeps when it was first paused.
+            sqlx::query("UPDATE bots SET paused_at = CASE WHEN ? THEN COALESCE(paused_at, ?) END WHERE id = ?")
+                .bind(paused)
+                .bind(now_ms())
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
         }
         if let Some(archived) = change.archived {
             sqlx::query("UPDATE bots SET archived_at = ? WHERE id = ?")

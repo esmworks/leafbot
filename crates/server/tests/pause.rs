@@ -1,0 +1,62 @@
+//! A paused bot does no work: its running turn stops, what is written to it waits, its routines are skipped and
+//! cannot be run by hand. Resumed, what waited is answered.
+
+mod common;
+
+use common::*;
+use protocol::{MessageStatus, Routine, RoutineRun, RunStatus};
+use serde_json::json;
+use std::time::Duration;
+
+async fn pause(s: &Server, bot: &str, paused: bool) -> protocol::Bot {
+    let body = json!({ "paused": paused }).to_string();
+    let (status, body) = s.http("PATCH", &format!("/api/bots/{bot}"), Some(&body), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+#[tokio::test]
+async fn a_paused_bot_stops_holds_what_is_written_and_skips_its_routines() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let mut feed = s.connect(None).await;
+
+    // A turn runs; pausing stops it.
+    s.send(&chat, "n1", "slowest please").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let paused = pause(&s, &bot, true).await;
+    assert_eq!(paused.paused, Some(true));
+    let (_, stopped) = feed.until_bot_message().await;
+    assert_eq!(stopped.status, MessageStatus::Stopped);
+
+    // What is written now is kept, and no turn starts.
+    s.send(&chat, "n2", "merhaba").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let (_, body) = s.http("GET", "/api/state", None, &[]).await;
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    let shown = state.chats.iter().find(|c| c.id == chat).unwrap();
+    assert!(shown.running_turn.is_none(), "{shown:?}");
+    assert_eq!(state.bots.iter().find(|b| b.id == bot).unwrap().paused, Some(true));
+
+    // Its routine is skipped at its time, and cannot be run by hand.
+    let body = json!({ "name": "Nöbet", "prompt": "check", "schedule": { "type": "interval", "minutes": 30 }, "timezone": "UTC" });
+    let (_, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    server::routines::tick(&s.app, r.next_run_at.unwrap()).await.unwrap();
+    let (_, body) = s.http("GET", &format!("/api/routines/{}/runs", r.id), None, &[]).await;
+    let runs = serde_json::from_str::<protocol::RoutineRuns>(&body).unwrap().runs;
+    let run: &RoutineRun = &runs[0];
+    assert!(run.status == RunStatus::Skipped && run.reason.as_deref() == Some("The bot is paused."), "{runs:?}");
+    let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), None, &[]).await;
+    assert!(status == 400 && body.contains("paused"), "{body}");
+
+    // Resumed, what was written is answered.
+    assert_eq!(pause(&s, &bot, false).await.paused, None);
+    let (_, answer) = feed.until_bot_message().await;
+    assert_eq!(answer.chat, chat);
+    assert_eq!(answer.status, MessageStatus::Done);
+    assert!(text_of(&answer).contains("merhaba"), "{}", text_of(&answer));
+    s.shutdown().await;
+}

@@ -243,6 +243,9 @@ fn status_name(s: RunStatus) -> &'static str {
 
 /// Starts a run now, outside the schedule. Refused while the previous run still goes.
 pub async fn run_now(app: &App, owner: &str, routine: &Routine) -> Result<RoutineRun, Error> {
+    if matches!(app.hub.bot(&routine.bot).await?, Some((_, b)) if b.paused == Some(true)) {
+        return Err(Error::Refused(Key::BotPaused.into()));
+    }
     match start(app, owner, routine, None).await? {
         Started::Run(run) => Ok(run),
         Started::Busy => Err(Error::Refused(Key::RunStillGoing.into())),
@@ -391,9 +394,11 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
     for row in &due {
         let (owner, mut routine) = from_row(row)?;
         let slot = routine.next_run_at.unwrap_or(now);
-        let bot_paused = matches!(app.hub.bot(&routine.bot).await?, Some((_, b)) if b.archived == Some(true));
-        let outcome = if bot_paused {
+        let bot = app.hub.bot(&routine.bot).await?.map(|(_, b)| b);
+        let outcome = if bot.as_ref().is_some_and(|b| b.archived == Some(true)) {
             record_skip(app, &routine.id, slot, "The bot is archived.").await.map(|_| false)
+        } else if bot.as_ref().is_some_and(|b| b.paused == Some(true)) {
+            record_skip(app, &routine.id, slot, "The bot is paused.").await.map(|_| false)
         } else if now - slot > LATE_GRACE {
             record_skip(app, &routine.id, slot, "The server was off at that time.").await.map(|_| false)
         } else {

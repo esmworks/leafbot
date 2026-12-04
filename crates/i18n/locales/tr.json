@@ -8,6 +8,7 @@
   "bot_color": "Renk #rrggbb biçiminde yazılır.",
   "description_length": "Kısa açıklama en çok 500 karakter olabilir.",
   "bot_archived": "Bot arşivlendi.",
+  "bot_paused": "Bot duraklatıldı; önce sürdür.",
   "bot_name_length": "Bot adı 1 ile {max} karakter arasında olmalı.",
   "bot_yours": "Bot zaten sizin.",
   "card_closed": "Bu kart zaten yanıtlandı ya da kapandı.",

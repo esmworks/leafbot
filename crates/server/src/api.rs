@@ -263,8 +263,9 @@ async fn update_bot(
 ) -> Result<Json<protocol::Bot>, Failure> {
     let mut change = body(b)?;
     let current = usable_bot(&app, &me, &bot, Use::Edit).await?;
-    // The group is the owner's sidebar; archiving and the manager's reach change the bot for everyone.
-    if current.owner.as_deref() != Some(me.id.as_str()) && (change.group.is_some() || change.archived.is_some() || change.manager.is_some()) {
+    // The group is the owner's sidebar; archiving, pausing and the manager's reach change the bot for everyone.
+    let for_everyone = change.archived.is_some() || change.manager.is_some() || change.paused.is_some();
+    if current.owner.as_deref() != Some(me.id.as_str()) && (change.group.is_some() || for_everyone) {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
     }
     check_pi_model(current.engine.as_deref().unwrap_or(""), &change.model)?;
@@ -274,10 +275,15 @@ async fn update_bot(
     check_bot_fields(&change.avatar, &change.color, &change.description, &change.instructions, &change.model)?;
     own_group(&app, &me, &change.group)?;
     let updated = app.hub.update_bot(&bot, &change).await?;
-    // A running agent keeps the instructions and model it started with until it is started again.
-    if change.instructions.is_some() || change.model.is_some() || change.name.is_some() {
+    // A running agent keeps the instructions and model it started with until it is started again. Paused, the
+    // running turns stop and what is written waits; resumed, it starts.
+    let paused = change.paused.filter(|p| Some(*p) != current.paused.or(Some(false)));
+    if change.instructions.is_some() || change.model.is_some() || change.name.is_some() || paused.is_some() {
         for chat in app.hub.bot_chats(&bot).await? {
             if let Some(row) = app.hub.chat(&chat).await? {
+                if paused == Some(true) {
+                    app.runners.stop(&row.id).await;
+                }
                 app.runners.reload(&row).await;
             }
         }

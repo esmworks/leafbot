@@ -335,6 +335,9 @@ pub struct Bot {
     /// A manager reads the chats of its person's other bots.
     #[serde(default)]
     pub manager: Option<bool>,
+    /// Paused by its owner: it starts no turn and runs no routine until resumed.
+    #[serde(default)]
+    pub paused: Option<bool>,
     /// The person whose bot it is; someone else's for a bot shared with the person.
     #[serde(default)]
     pub owner: Option<String>,
@@ -474,6 +477,9 @@ pub struct UpdateBot {
     pub archived: Option<bool>,
     #[serde(default)]
     pub manager: Option<bool>,
+    /// Pauses (true) or resumes (false) the bot.
+    #[serde(default)]
+    pub paused: Option<bool>,
 }
 
 /// `POST /api/groups` and `PATCH /api/groups/{group}`.

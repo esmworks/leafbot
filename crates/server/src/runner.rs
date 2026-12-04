@@ -191,6 +191,16 @@ impl Runners {
         map.insert(chat.id.clone(), (tx, task));
     }
 
+    /// Stops the turn running in a chat, if it has a runner; a chat without one runs nothing.
+    pub async fn stop(&self, chat: &str) {
+        let map = self.map.lock().await;
+        if let Some((tx, task)) = map.get(chat)
+            && !task.is_finished()
+        {
+            let _ = tx.send(Command::Stop);
+        }
+    }
+
     /// Passes a changed bot to a chat's runner, if it has one; a chat without one reads the bot when it starts.
     pub async fn reload(&self, chat: &ChatRow) {
         let map = self.map.lock().await;
@@ -243,7 +253,9 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             chat = *changed;
             (driver, _key) = make_driver(&app, &chat).await;
         }
-        if !running && let Some((text, from)) = queue.pop_front() {
+        // A paused bot keeps what is written to it until it is resumed, which reloads the chat.
+        let paused = chat.bot.paused == Some(true);
+        if !running && !paused && let Some((text, from)) = queue.pop_front() {
             let info = TurnInfo { person: matches!(from, Origin::Person), ..TurnInfo::new(from.depth(), from.budget()) };
             app.runners.turns.lock().unwrap().insert(chat.id.clone(), info);
             answering = from;

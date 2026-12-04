@@ -693,6 +693,14 @@
           "description": "A manager reads the chats of its person's other bots.",
           "default": null
         },
+        "paused": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Paused by its owner: it starts no turn and runs no routine until resumed.",
+          "default": null
+        },
         "owner": {
           "type": [
             "string",
@@ -1845,6 +1853,14 @@
             "boolean",
             "null"
           ],
+          "default": null
+        },
+        "paused": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Pauses (true) or resumes (false) the bot.",
           "default": null
         }
       },

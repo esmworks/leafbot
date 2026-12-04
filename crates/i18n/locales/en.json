@@ -8,6 +8,7 @@
   "bot_color": "The colour is written #rrggbb.",
   "description_length": "The description is at most 500 characters.",
   "bot_archived": "The bot is archived.",
+  "bot_paused": "The bot is paused; resume it first.",
   "bot_name_length": "A bot's name needs 1 to {max} characters.",
   "bot_yours": "The bot is yours already.",
   "card_closed": "This card was already answered or has closed.",
