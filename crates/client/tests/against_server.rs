@@ -148,6 +148,10 @@ async fn the_panels_change_a_bot_its_notes_routines_and_providers() {
     let chat = api.new_chat(&bot, Some("Plan")).await.unwrap();
     assert_eq!((chat.bot.as_str(), chat.title.as_str()), (bot.as_str(), "Plan"));
 
+    let made = api.create_bot(&protocol::CreateBot { name: "Kahve".into(), ..Default::default() }).await.unwrap();
+    assert_eq!((made.bot.name.as_str(), made.chat.bot.as_str()), ("Kahve", made.bot.id.as_str()));
+    assert!(api.state().await.unwrap().bots.iter().any(|b| b.id == made.bot.id));
+
     let change = protocol::UpdateBot { instructions: Some("Kısa yaz.".into()), model: Some("haiku".into()), ..Default::default() };
     let changed = api.update_bot(&bot, &change).await.unwrap();
     assert_eq!((changed.instructions.as_deref(), changed.model.as_deref()), (Some("Kısa yaz."), Some("haiku")));

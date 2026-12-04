@@ -78,6 +78,11 @@ impl Api {
         self.call(self.http.patch(self.url(&format!("/api/bots/{bot}"))).json(change)).await
     }
 
+    /// A new bot of the person's, with its first chat.
+    pub async fn create_bot(&self, bot: &protocol::CreateBot) -> anyhow::Result<protocol::Created> {
+        self.call(self.http.post(self.url("/api/bots")).json(bot)).await
+    }
+
     /// A new group of the person's bots, placed last unless a position is given.
     pub async fn new_group(&self, name: &str) -> anyhow::Result<protocol::Group> {
         let edit = protocol::EditGroup { name: Some(name.to_owned()), position: None };

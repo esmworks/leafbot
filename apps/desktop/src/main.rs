@@ -52,6 +52,8 @@ enum Incoming {
     SendFailed { nonce: String, error: String },
     /// A chat this app opened; it is shown.
     Opened(protocol::Chat),
+    /// A bot this app made; its settings are shown, to give it the rest.
+    Made(protocol::Created),
     /// What a panel asked for.
     Panel(panels::Loaded),
 }
@@ -107,6 +109,9 @@ struct Host {
     chats_menu: bool,
     /// The menu over the person at the foot of the list: profile and settings.
     account_menu: bool,
+    /// The name field for a new bot over the list, while it is open.
+    new_bot_open: bool,
+    new_bot_name: TextEdit,
     /// When each chat was last looked at, so a bot's newer words show as unread.
     seen: std::collections::HashMap<String, i64>,
     /// Words written before the app started are not new to whoever opens it.
@@ -173,6 +178,8 @@ impl Host {
             panel_open: true,
             chats_menu: false,
             account_menu: false,
+            new_bot_open: false,
+            new_bot_name: TextEdit::new(""),
             seen: Default::default(),
             started_ms: now_ms(),
             panel_notes: None,
@@ -276,6 +283,24 @@ impl Host {
             match api.new_chat(&bot, None).await {
                 Ok(chat) => Some(Incoming::Opened(chat)),
                 Err(e) => Some(Incoming::Failed(format!("Sohbet açılamadı: {e:#}"))),
+            }
+        });
+    }
+
+    /// Makes a bot with the name written over the list; nothing is made until it has one.
+    fn create_bot(&mut self) {
+        let name = self.new_bot_name.text.trim().to_owned();
+        if name.is_empty() {
+            return;
+        }
+        self.new_bot_open = false;
+        self.new_bot_name = TextEdit::new("");
+        let api = self.api.clone();
+        self.spawn(async move {
+            let new = protocol::CreateBot { name, ..Default::default() };
+            match api.create_bot(&new).await {
+                Ok(made) => Some(Incoming::Made(made)),
+                Err(e) => Some(Incoming::Failed(format!("Bot oluşturulamadı: {e:#}"))),
             }
         });
     }
@@ -384,6 +409,7 @@ impl Host {
                         }
                         Some("chats") => self.chats_menu = true,
                         Some("account") => self.account_menu = true,
+                        Some("new-bot") => self.new_bot_open = true,
                         Some("pair") => {
                             self.open_settings();
                             self.settings.tab = panels::Tab::Connection;
@@ -409,6 +435,12 @@ impl Host {
                     let id = chat.id.clone();
                     self.store.apply(ServerMsg::Chat { rev: 0, chat });
                     self.select(&id);
+                }
+                Incoming::Made(made) => {
+                    let id = made.bot.id.clone();
+                    self.store.apply(ServerMsg::Bot { rev: 0, bot: made.bot });
+                    self.store.apply(ServerMsg::Chat { rev: 0, chat: made.chat });
+                    self.open_bot(&id);
                 }
                 Incoming::Update(Update::Connected) => {
                     self.connected = true;
