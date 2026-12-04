@@ -1451,8 +1451,12 @@ fn local_server(data: &std::path::Path, notes: &mut Vec<String>) -> Endpoint {
     }
 }
 
-/// Stops the server the desktop app started; one started by hand goes on.
+/// Stops the server the desktop app started; one started by hand goes on. A headless check leaves it running: it only
+/// joins the server the person's own app may be using, and must not cut that app off when it quits.
 fn stop_started_server() {
+    if std::env::args().any(|a| a == "--snap") {
+        return;
+    }
     if let Some(pid) = *STARTED.lock().unwrap() {
         client::local::stop(pid);
     }
