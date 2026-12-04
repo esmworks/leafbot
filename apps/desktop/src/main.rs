@@ -94,6 +94,8 @@ struct Host {
     /// The first bot message that came after the person last read the chat open on screen, as it was when they
     /// opened it: the line over it stays while they read on, and replies written meanwhile come under it.
     first_new: Option<(String, String)>,
+    /// The chat on screen when last looked, so coming back to it from a page counts as coming onto it.
+    entered: Option<String>,
     /// Find in the open chat (⌘F).
     find: opencode_feature_find::Find,
     /// Bumped whenever the transcript is rebuilt, so footers redraw.
@@ -203,6 +205,7 @@ impl Host {
             talk: Transcript { session: String::new(), messages: Vec::new() },
             findable: Transcript { session: String::new(), messages: Vec::new() },
             first_new: None,
+            entered: None,
             find: Default::default(),
             version: 0,
             edit: TextEdit::new(""),
@@ -337,11 +340,31 @@ impl Host {
             self.edit = TextEdit::new("");
             self.edit.focused = focused;
             self.files.clear();
-            self.first_new = self.first_unread(chat).map(|m| (chat.to_owned(), m));
         }
-        self.mark_seen();
+        if !self.track_entry() {
+            self.mark_seen();
+        }
         self.ask_panel_notes();
         self.rebuild();
+    }
+
+    /// Coming onto a chat, from another one or from a page over it, places the line over its first new message
+    /// before the chat counts as read; leaving one counts what was on screen as read. False when nothing changed.
+    fn track_entry(&mut self) -> bool {
+        let here = if self.screen == panels::Screen::Chat { self.chat.clone() } else { None };
+        if here == self.entered {
+            return false;
+        }
+        if let Some(left) = self.entered.take() {
+            self.seen_until_now(left);
+        }
+        if let Some(chat) = here.clone() {
+            self.first_new = self.first_unread(&chat).map(|m| (chat.clone(), m));
+            self.seen_until_now(chat);
+        }
+        self.entered = here;
+        self.rebuild();
+        true
     }
 
     /// The first bot message after what the person read in `chat`, by the rule the list's unread dot follows; none
@@ -575,6 +598,10 @@ impl Host {
             return;
         }
         let Some(chat) = self.chat.clone() else { return };
+        self.seen_until_now(chat);
+    }
+
+    fn seen_until_now(&mut self, chat: String) {
         self.marked_unread.remove(&chat);
         let last = self.store.messages(&chat).last().map_or(0, |m| m.created_at);
         let at = self.now_ms.max(last);
@@ -1280,6 +1307,10 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     if s.press_finder && s.me.is_some() {
         s.press_finder = false;
         tx.send_key(KeyEvent { key: Key::Command('k'), mods: Mods { cmd: true, ..Mods::default() } });
+    }
+    if s.track_entry() {
+        changed = true;
+        tx.instant();
     }
     let found = s.screen == panels::Screen::Chat && opencode_feature_find::poll(s, tx);
     changed | found | session_view::poll(s, now, tx)
