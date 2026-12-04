@@ -78,6 +78,21 @@ impl Api {
         self.call(self.http.patch(self.url(&format!("/api/bots/{bot}"))).json(change)).await
     }
 
+    /// A new group of the person's bots, placed last unless a position is given.
+    pub async fn new_group(&self, name: &str) -> anyhow::Result<protocol::Group> {
+        let edit = protocol::EditGroup { name: Some(name.to_owned()), position: None };
+        self.call(self.http.post(self.url("/api/groups")).json(&edit)).await
+    }
+
+    pub async fn edit_group(&self, group: &str, change: &protocol::EditGroup) -> anyhow::Result<protocol::Group> {
+        self.call(self.http.patch(self.url(&format!("/api/groups/{group}"))).json(change)).await
+    }
+
+    /// Removes a group; its bots stay, ungrouped.
+    pub async fn delete_group(&self, group: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/groups/{group}")))).await
+    }
+
     pub async fn bot_shares(&self, bot: &str) -> anyhow::Result<protocol::BotShares> {
         self.call(self.http.get(self.url(&format!("/api/bots/{bot}/shares")))).await
     }

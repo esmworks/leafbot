@@ -29,9 +29,10 @@ written and a dot for unread words; pressing one opens its main chat. In the mid
 bot button lists the bot's other chats (its own, its routines' and those other bots opened) and starts a new one. On
 the right, hidden when the window is narrow, is the bot's panel: what it is for, its routines (run now, on or off),
 its notes and who it is shared with. "Düzenle" there opens the full panel: name, picture, model, instructions,
-sharing, notes and routines. The gear at the top of the list holds Pi's model providers and their keys, your own
-notes, a QR code that pairs a phone (only when the server runs with `--public-url`), the people on the server and the
-signed-in devices. ⌘K finds a chat by its title or its bot's name. Files go with a message through the composer's
+sharing, notes and routines. The gear at the top of the list (or ⌘,) opens the settings over the whole window, with
+their sections on the left and a search over them: your profile, the look, Pi's model providers and their keys, your
+own notes, every routine, the groups and which bot is in which, the people on the server, a QR code that pairs a
+phone (only when the server runs with `--public-url`) with the signed-in devices, and the app's version. ⌘K finds a chat by its title or its bot's name. Files go with a message through the composer's
 attach button, a paste or a drop on the chat, up to 25 MB each. While a bot waits on a secret answer, the composer
 masks what is typed.
 

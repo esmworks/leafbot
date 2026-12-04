@@ -1,5 +1,6 @@
 //! The screens beside the chat: a bot's panel (its settings, who it is shared with, its notes and routines) and the
-//! app's settings (Pi's model providers, the person's own notes, pairing a phone, people and signed-in devices).
+//! parts of the app's settings that read from the server (Pi's model providers, the person's own notes, pairing a
+//! phone, people and signed-in devices; `settings` lays them out).
 //! Each change goes to the server at once; lists come back through the live feed (bots, routines) or are read
 //! again after the change (notes, providers, devices).
 
@@ -35,9 +36,29 @@ pub struct BotPanel {
     pub routine_time: TextEdit,
 }
 
+/// A section of the settings.
+#[derive(Clone, Copy, PartialEq, Default)]
+pub enum Tab {
+    Profile,
+    #[default]
+    General,
+    Providers,
+    Memory,
+    Routines,
+    Groups,
+    People,
+    Connection,
+    About,
+}
+
 /// The settings screen.
 #[derive(Default)]
 pub struct Settings {
+    pub tab: Tab,
+    /// What is typed in the search over the sections.
+    pub find: TextEdit,
+    /// The name of a group being added.
+    pub group_name: TextEdit,
     pub providers: Option<Vec<protocol::Provider>>,
     /// The provider whose key is being written.
     pub provider: Option<String>,
@@ -79,7 +100,7 @@ fn local_zone() -> String {
 
 impl Host {
     /// Runs a panel's request; a failure becomes the panel's line.
-    fn job(&self, work: impl std::future::Future<Output = anyhow::Result<Loaded>> + Send + 'static) {
+    pub(crate) fn job(&self, work: impl std::future::Future<Output = anyhow::Result<Loaded>> + Send + 'static) {
         self.spawn(async move {
             Some(Incoming::Panel(match work.await {
                 Ok(loaded) => loaded,
@@ -262,7 +283,7 @@ impl Host {
         });
     }
 
-    fn save_provider(&mut self) {
+    pub(crate) fn save_provider(&mut self) {
         let Some(id) = self.settings.provider.take() else { return };
         let key = Some(self.settings.key.text.trim().to_owned()).filter(|k| !k.is_empty());
         let base_url = Some(self.settings.base_url.text.trim().to_owned()).filter(|u| !u.is_empty());
@@ -274,7 +295,7 @@ impl Host {
         });
     }
 
-    fn delete_provider(&self, id: String) {
+    pub(crate) fn delete_provider(&self, id: String) {
         let api = self.api.clone();
         self.job(async move {
             api.delete_provider(&id).await?;
@@ -295,7 +316,7 @@ impl Host {
         });
     }
 
-    fn end_session(&self, id: String) {
+    pub(crate) fn end_session(&self, id: String) {
         let api = self.api.clone();
         self.job(async move {
             api.end_session(&id).await?;
@@ -304,16 +325,16 @@ impl Host {
     }
 }
 
-fn title(p: &Pal, key: &str, words: &str) -> El {
+pub(crate) fn title(p: &Pal, key: &str, words: &str) -> El {
     el().key(key.to_owned()).pt(22.0).pb(4.0).child(text(words.to_owned()).font(type_::TITLE).color(p.text))
 }
 
-fn faint(p: &Pal, words: impl Into<String>) -> El {
+pub(crate) fn faint(p: &Pal, words: impl Into<String>) -> El {
     text(words.into()).color(p.faint).wrap()
 }
 
 /// A labelled field; `lines` lets it grow to several lines.
-fn field(p: &Pal, key: &str, label: &str, value: &TextEdit, lines: bool, get: fn(&mut Host) -> &mut TextEdit) -> El {
+pub(crate) fn field(p: &Pal, key: &str, label: &str, value: &TextEdit, lines: bool, get: fn(&mut Host) -> &mut TextEdit) -> El {
     let mut input = text_input(value, type_::BODY).key(format!("{key}-input")).label(label.to_owned()).color(p.text).placeholder(label, p.faint).on_edit(get);
     if !lines {
         input = input.single_line();
@@ -327,7 +348,7 @@ fn field(p: &Pal, key: &str, label: &str, value: &TextEdit, lines: bool, get: fn
 }
 
 /// A choice that shows whether it is the one made.
-fn choice(p: &Pal, key: &str, label: &str, on: bool) -> El {
+pub(crate) fn choice(p: &Pal, key: &str, label: &str, on: bool) -> El {
     el().key(key.to_owned())
         .role("button")
         .label(label.to_owned())
@@ -340,7 +361,7 @@ fn choice(p: &Pal, key: &str, label: &str, on: bool) -> El {
         .child(text(label.to_owned()).font(type_::LABEL).color(if on { p.text } else { p.muted }))
 }
 
-fn line(key: String) -> El {
+pub(crate) fn line(key: String) -> El {
     row().key(key).w_full().gap(8.0).py(4.0).center_y()
 }
 
@@ -356,7 +377,7 @@ fn frame(s: &Host, p: &Pal, heading: String, sections: Vec<El>) -> El {
 }
 
 /// The notes a bot keeps, or with no bot those about the person; each can be kept always in mind or forgotten.
-fn notes(s: &Host, p: &Pal, bot: Option<&str>) -> Vec<El> {
+pub(crate) fn notes(s: &Host, p: &Pal, bot: Option<&str>) -> Vec<El> {
     let (loaded, field_value, get): (&Option<protocol::Notes>, &TextEdit, fn(&mut Host) -> &mut TextEdit) = match bot {
         Some(_) => (&s.bot_panel.notes, &s.bot_panel.note, |s| &mut s.bot_panel.note),
         None => (&s.settings.notes, &s.settings.note, |s| &mut s.settings.note),
@@ -387,6 +408,7 @@ fn notes(s: &Host, p: &Pal, bot: Option<&str>) -> Vec<El> {
             .key("note-new")
             .w_full()
             .gap(8.0)
+            .items_end()
             .child(el().key("note-new-field").grow(1.0).child(field(p, "note-field", "Yeni not", field_value, true, get)))
             .child(button(p, "note-add", "Ekle", Variant::Neutral, None, true).on_press(move |s: &mut Host| s.add_note(b.clone()))),
     );
@@ -502,10 +524,10 @@ fn qr(width: usize, dark: &[bool]) -> El {
     grid
 }
 
-pub fn settings_view(s: &Host, p: &Pal) -> El {
+/// Pi's model providers, each with its key set or not; one at a time is being written.
+pub(crate) fn providers(s: &Host, p: &Pal) -> Vec<El> {
     let f = &s.settings;
-    let mut sections = vec![title(p, "t-providers", "Model sağlayıcıları (Pi)")];
-    sections.push(faint(p, "Pi ile çalışan botlar modeli buradan seçilen sağlayıcının anahtarıyla kullanır. Anahtar sunucuda mühürlü saklanır."));
+    let mut sections = vec![faint(p, "Pi ile çalışan botlar modeli buradan seçilen sağlayıcının anahtarıyla kullanır. Anahtar sunucuda mühürlü saklanır.")];
     match &f.providers {
         None => sections.push(faint(p, "Okunuyor…")),
         Some(list) => {
@@ -546,10 +568,29 @@ pub fn settings_view(s: &Host, p: &Pal) -> El {
         }
     }
 
-    sections.push(title(p, "t-my-notes", "Hakkınızdaki notlar"));
-    sections.push(faint(p, "Bütün botlarınız bunları bilir."));
-    sections.extend(notes(s, p, None));
+    sections
+}
 
+/// Everyone on the server, with their role.
+pub(crate) fn people(s: &Host, p: &Pal) -> Vec<El> {
+    let mut sections = Vec::new();
+    for person in &s.people {
+        let role = match person.role {
+            protocol::account::Role::Owner => "sahip",
+            protocol::account::Role::Admin => "yönetici",
+            _ => "üye",
+        };
+        sections.push(line(format!("person-{}", person.id)).child(text(person.name.clone()).color(p.text).grow(1.0)).child(faint(p, role)));
+    }
+    sections.push(faint(p, "Yeni kişileri openrustbot.com hesabınızdan davet edersiniz; sunucu bağlıyken listeye kendiliğinden gelirler."));
+
+    sections
+}
+
+/// Pairing a phone and the devices signed in.
+pub(crate) fn connection(s: &Host, p: &Pal) -> Vec<El> {
+    let f = &s.settings;
+    let mut sections = Vec::new();
     sections.push(title(p, "t-pair", "Telefonu eşle"));
     match &f.pair {
         None => sections.push(
@@ -562,17 +603,6 @@ pub fn settings_view(s: &Host, p: &Pal) -> El {
             sections.push(row().key("pair-again").w_full().child(spacer()).child(button(p, "pair-new", "Yeni kod", Variant::Ghost, None, true).on_press(|s: &mut Host| s.pair())));
         }
     }
-
-    sections.push(title(p, "t-people", "Kişiler"));
-    for person in &s.people {
-        let role = match person.role {
-            protocol::account::Role::Owner => "sahip",
-            protocol::account::Role::Admin => "yönetici",
-            _ => "üye",
-        };
-        sections.push(line(format!("person-{}", person.id)).child(text(person.name.clone()).color(p.text).grow(1.0)).child(faint(p, role)));
-    }
-    sections.push(faint(p, "Yeni kişileri openrustbot.com hesabınızdan davet edersiniz; sunucu bağlıyken listeye kendiliğinden gelirler."));
 
     sections.push(title(p, "t-sessions", "Oturum açmış cihazlar"));
     match &f.sessions {
@@ -591,5 +621,5 @@ pub fn settings_view(s: &Host, p: &Pal) -> El {
             }
         }
     }
-    frame(s, p, "Ayarlar".into(), sections)
+    sections
 }
