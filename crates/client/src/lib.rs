@@ -4,6 +4,7 @@
 //! `rev`, and hands every event to the caller. [`ChatStore`] applies those events in the same way the iPhone
 //! app does, so both clients show the same chat.
 
+pub mod local;
 pub mod store;
 
 pub use store::ChatStore;

@@ -11,6 +11,17 @@ The data folder is the `openrustbot-data` volume. Set `OPENRUSTBOT_ALLOW_HOSTS` 
 host (for example its address on the local network). The agent CLIs are not in the image: the server downloads them
 on its first start (see below), so that start needs the internet.
 
+## The desktop app and its local server
+
+Started without `OPENRUSTBOT_URL`, the desktop app runs the server on this computer: it joins the server already
+running on its data folder (`~/Library/Application Support/openrustbot` on macOS, or `OPENRUSTBOT_DATA_DIR`), or
+starts `openrustbot-server` from next to itself (or `OPENRUSTBOT_SERVER_BIN`) as a process of its own, writing to
+`server.log` in that folder. Closing the window, or the app failing, leaves the server and its bots running.
+"Quit" in the menu bar stops the server only if this app started it. A running server names its pid and port in
+`server.json` in the data folder; the app trusts that file only once the port answers with the folder's key.
+
+With `OPENRUSTBOT_URL` (and `OPENRUSTBOT_ACCESS_KEY`), the app talks to that server instead.
+
 ## The agent CLIs
 
 The server reads what Claude Code and Pi print, so it runs the versions it was tested with, pinned with their

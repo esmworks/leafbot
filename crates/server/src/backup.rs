@@ -255,7 +255,9 @@ fn pack<W: Write>(data_dir: &Path, db_copy: &Path, sink: W) -> anyhow::Result<(S
         let rel = entry.strip_prefix(data_dir)?.to_str().context("a file name is not UTF-8")?.to_owned();
         // The installed CLIs are downloaded again when the server starts, for the machine it starts on.
         let half_written = Path::new(&rel).starts_with("files") && Path::new(&rel).file_name().is_some_and(|n| n.to_string_lossy().starts_with(crate::files::UPLOAD_PREFIX));
-        if is_live_db_file(&rel) || Path::new(&rel).starts_with(runtimes::DIR) || half_written {
+        // Where the server serves now says nothing about the restored one.
+        let serving = rel == protocol::LOCAL_SERVER_FILE;
+        if is_live_db_file(&rel) || Path::new(&rel).starts_with(runtimes::DIR) || half_written || serving {
             continue;
         }
         let kind = std::fs::symlink_metadata(&entry)?.file_type();

@@ -60,6 +60,7 @@ async fn a_sealed_backup_of_an_open_server_restores_into_an_empty_folder() {
     let key = std::fs::read_to_string(data.join("access-key")).unwrap();
     std::fs::create_dir_all(data.join("runtimes/claude/2.1.336-darwin-arm64/package")).unwrap();
     std::fs::write(data.join("runtimes/claude/2.1.336-darwin-arm64/package/claude"), b"cli").unwrap();
+    std::fs::write(data.join(protocol::LOCAL_SERVER_FILE), br#"{"pid":1,"port":7420}"#).unwrap();
 
     let archive = root.path().join("backup.orb");
     let summary = backup::backup(&data, &archive, Seal::Password(PASSWORD.into())).await.unwrap();
@@ -75,6 +76,7 @@ async fn a_sealed_backup_of_an_open_server_restores_into_an_empty_folder() {
     assert!(manifest.files.iter().any(|f| f.path.ends_with("plan-link") && f.link.as_deref() == Some("notes/plan.md")));
     assert!(!manifest.files.iter().any(|f| f.path.ends_with("-wal") || f.path.ends_with("-shm")));
     assert!(!manifest.files.iter().any(|f| f.path.starts_with("runtimes/")), "installed CLIs are downloaded again, for the machine");
+    assert!(!manifest.files.iter().any(|f| f.path == protocol::LOCAL_SERVER_FILE), "where the server served is not carried over");
 
     // The same password in another Unicode form opens it too (NFD "ş").
     let nfd = "kestane s\u{327}ekeri 2026";

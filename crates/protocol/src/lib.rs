@@ -749,6 +749,16 @@ pub struct AnswerCard {
     pub values: Vec<CardValue>,
 }
 
+/// `<data-dir>/server.json`, written by a running server, so the desktop app joins it instead of starting a
+/// second one. Not proof the server runs: the app checks the port answers with the access key.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct LocalServer {
+    pub pid: u32,
+    pub port: u16,
+}
+
+pub const LOCAL_SERVER_FILE: &str = "server.json";
+
 /// Answer to `SendMessage`.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]

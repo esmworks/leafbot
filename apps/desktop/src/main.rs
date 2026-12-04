@@ -4,8 +4,11 @@
 //! through `inbox`, waking it. The window applies them to a `client::ChatStore` and draws the store as a
 //! `session-view` transcript (`transcript`): that function is the only place that knows both shapes.
 //!
-//! Server: `OPENRUSTBOT_URL` (default `http://127.0.0.1:7420`); key: `OPENRUSTBOT_ACCESS_KEY`, else the
-//! `access-key` file in `OPENRUSTBOT_DATA_DIR` (default `data`).
+//! Server: with `OPENRUSTBOT_URL`, that server, its key from `OPENRUSTBOT_ACCESS_KEY` or the `access-key` file in
+//! `OPENRUSTBOT_DATA_DIR`. Without it, local mode: the server running on the data folder (`OPENRUSTBOT_DATA_DIR`,
+//! else the platform's app data folder) is joined, or `openrustbot-server` next to this program
+//! (`OPENRUSTBOT_SERVER_BIN`) is started there as a process of its own; quitting the app stops only a server it
+//! started.
 //!
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
 //! is saved.
@@ -67,16 +70,20 @@ struct Host {
 
 impl Host {
     fn from_args() -> Self {
-        let base = std::env::var("OPENRUSTBOT_URL").unwrap_or_else(|_| "http://127.0.0.1:7420".into());
-        let key = std::env::var("OPENRUSTBOT_ACCESS_KEY").ok().or_else(|| {
-            let dir = std::env::var("OPENRUSTBOT_DATA_DIR").unwrap_or_else(|_| "data".into());
-            std::fs::read_to_string(std::path::Path::new(&dir).join("access-key")).ok().map(|k| k.trim().to_owned())
-        });
         let mut notes = vec![];
-        if key.is_none() {
-            notes.push("Erişim anahtarı bulunamadı: OPENRUSTBOT_ACCESS_KEY ya da OPENRUSTBOT_DATA_DIR verin.".into());
-        }
-        let endpoint = Endpoint { base: base.trim_end_matches('/').to_owned(), key: key.unwrap_or_default() };
+        let endpoint = match std::env::var("OPENRUSTBOT_URL") {
+            Ok(base) => {
+                let key = std::env::var("OPENRUSTBOT_ACCESS_KEY").ok().or_else(|| {
+                    let dir = std::env::var("OPENRUSTBOT_DATA_DIR").unwrap_or_else(|_| "data".into());
+                    std::fs::read_to_string(std::path::Path::new(&dir).join("access-key")).ok().map(|k| k.trim().to_owned())
+                });
+                if key.is_none() {
+                    notes.push("Erişim anahtarı bulunamadı: OPENRUSTBOT_ACCESS_KEY ya da OPENRUSTBOT_DATA_DIR verin.".into());
+                }
+                Endpoint { base: base.trim_end_matches('/').to_owned(), key: key.unwrap_or_default() }
+            }
+            Err(_) => local_server(&mut notes),
+        };
         let locale = arg("--locale").unwrap_or_else(|| "tr".into());
         opencode_i18n::set_locale(&locale);
         Host {
@@ -535,6 +542,43 @@ fn setup(s: &mut Host, waker: Waker) {
     s.rebuild();
 }
 
+/// The pid of the server this app started in local mode; quitting stops it.
+static STARTED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+/// Local mode: joins the server on the data folder or starts one. A headless check only joins.
+fn local_server(notes: &mut Vec<String>) -> Endpoint {
+    let data = std::env::var_os("OPENRUSTBOT_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(client::local::default_data_dir);
+    let headless = std::env::args().any(|a| a == "--snap");
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
+    let found = rt.block_on(async {
+        if headless {
+            let joined = client::local::running(&data).await.map(|endpoint| client::local::Local { endpoint, started: None });
+            joined.ok_or_else(|| "no server runs there".to_owned())
+        } else {
+            client::local::join_or_start(&data, &client::local::server_bin(), &[]).await.map_err(|e| format!("{e:#}"))
+        }
+    });
+    match found {
+        Ok(local) => {
+            if let Some(pid) = local.started {
+                let _ = STARTED.set(pid);
+            }
+            local.endpoint
+        }
+        Err(e) => {
+            notes.push(format!("Yerel sunucu açılamadı ({}): {e}", data.display()));
+            Endpoint { base: "http://127.0.0.1:7420".into(), key: String::new() }
+        }
+    }
+}
+
+/// Stops the server this app started, if it did; one it joined goes on.
+fn stop_started_server() {
+    if let Some(pid) = STARTED.get() {
+        client::local::stop(*pid);
+    }
+}
+
 fn tracing_note(msg: &str) {
     eprintln!("openrustbot-desktop: {msg}");
 }
@@ -612,7 +656,10 @@ fn main() {
         match rune::Tray::new(spec, move |ev| match ev {
             rune::TrayEvent::Activate { .. } => handle.open(),
             rune::TrayEvent::Menu(id) if id == "open" => handle.open(),
-            rune::TrayEvent::Menu(id) if id == "quit" => handle.quit(),
+            rune::TrayEvent::Menu(id) if id == "quit" => {
+                stop_started_server();
+                handle.quit()
+            }
             _ => {}
         }) {
             Ok(t) => _tray = Some(t),
@@ -620,4 +667,5 @@ fn main() {
         }
     }
     app.run();
+    stop_started_server();
 }
