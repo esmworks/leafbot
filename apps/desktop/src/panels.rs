@@ -7,7 +7,7 @@
 use super::{Host, Incoming};
 use protocol::{BotShare, ShareLevel};
 use rune::tok::type_;
-use rune::{Color, El, TextEdit, col, el, row, spacer, text, text_input};
+use rune::{Color, El, TextEdit, col, el, row, text, text_input};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
@@ -93,6 +93,8 @@ pub struct Settings {
     /// The pairing link, the QR code's side in modules and its dark modules, row by row.
     pub pair: Option<(String, usize, Vec<bool>)>,
     pub sessions: Option<Vec<protocol::ServerSession>>,
+    /// The theme list is open.
+    pub theme_open: bool,
 }
 
 /// What a panel's request brought back.
@@ -275,7 +277,7 @@ impl Host {
         });
     }
 
-    fn add_note(&mut self, bot: Option<String>) {
+    pub(crate) fn add_note(&mut self, bot: Option<String>) {
         let field = if bot.is_some() { &mut self.bot_panel.note } else { &mut self.settings.note };
         let text = field.text.trim().to_owned();
         if text.is_empty() {
@@ -289,7 +291,7 @@ impl Host {
         });
     }
 
-    fn note_essential(&self, bot: Option<String>, id: String, essential: bool) {
+    pub(crate) fn note_essential(&self, bot: Option<String>, id: String, essential: bool) {
         let api = self.api.clone();
         self.job(async move {
             api.edit_note(&id, &protocol::EditNote { essential: Some(essential), ..Default::default() }).await?;
@@ -297,7 +299,7 @@ impl Host {
         });
     }
 
-    fn forget_note(&self, bot: Option<String>, id: String) {
+    pub(crate) fn forget_note(&self, bot: Option<String>, id: String) {
         let api = self.api.clone();
         self.job(async move {
             api.forget_note(&id).await?;
@@ -360,10 +362,6 @@ impl Host {
             Ok(Loaded::Sessions(api.sessions().await?.sessions))
         });
     }
-}
-
-pub(crate) fn title(p: &Pal, key: &str, words: &str) -> El {
-    el().key(key.to_owned()).pt(22.0).pb(4.0).child(text(words.to_owned()).font(type_::TITLE).color(p.text))
 }
 
 pub(crate) fn faint(p: &Pal, words: impl Into<String>) -> El {
@@ -456,7 +454,7 @@ pub(crate) fn schedule_words(schedule: &protocol::Schedule) -> String {
 }
 
 /// A QR code, a row at a time, each run of one colour one box.
-fn qr(width: usize, dark: &[bool]) -> El {
+pub(crate) fn qr(width: usize, dark: &[bool]) -> El {
     let m = 5.0;
     let mut grid = col().key("qr").padding(4.0 * m).fill(Color::WHITE);
     for y in 0..width {
@@ -472,104 +470,4 @@ fn qr(width: usize, dark: &[bool]) -> El {
         grid = grid.child(r);
     }
     grid
-}
-
-/// Pi's model providers, each with its key set or not; one at a time is being written.
-pub(crate) fn providers(s: &Host, p: &Pal) -> Vec<El> {
-    let f = &s.settings;
-    let mut sections = vec![faint(p, "Pi ile çalışan botlar modeli buradan seçilen sağlayıcının anahtarıyla kullanır. Anahtar sunucuda mühürlü saklanır.")];
-    match &f.providers {
-        None => sections.push(faint(p, "Okunuyor…")),
-        Some(list) => {
-            for pr in list {
-                let (a, b) = (pr.id.clone(), pr.id.clone());
-                let state = match (pr.set, &pr.base_url) {
-                    (true, Some(url)) => format!("ayarlı · {url}"),
-                    (true, None) => "anahtar var".into(),
-                    _ => "ayarlı değil".into(),
-                };
-                let mut r = line(format!("provider-{}", pr.id))
-                    .child(col().key("provider-text").grow(1.0).gap(2.0).child(text(pr.name.clone()).color(p.text)).child(text(state).font(type_::LABEL).color(p.faint)))
-                    .child(button(p, &format!("provider-set-{}", pr.id), if pr.set { "Değiştir" } else { "Anahtar gir" }, Variant::Neutral, None, true).on_press(move |s: &mut Host| {
-                        s.settings.provider = Some(a.clone());
-                        s.settings.key = TextEdit::new("").secure();
-                        s.settings.base_url = TextEdit::new("");
-                    }));
-                if pr.set {
-                    r = r.child(button(p, &format!("provider-del-{}", pr.id), "Sil", Variant::GhostMuted, None, true).on_press(move |s: &mut Host| s.delete_provider(b.clone())));
-                }
-                sections.push(r);
-                if f.provider.as_deref() == Some(pr.id.as_str()) {
-                    if pr.id == "custom" {
-                        sections.push(field(p, "provider-url", "Adres (OpenAI uyumlu, …/v1)", &f.base_url, false, |s| &mut s.settings.base_url));
-                    }
-                    sections.push(field(p, "provider-key", "API anahtarı", &f.key, false, |s| &mut s.settings.key));
-                    sections.push(
-                        row()
-                            .key("provider-actions")
-                            .w_full()
-                            .gap(8.0)
-                            .child(spacer())
-                            .child(button(p, "provider-cancel", "Vazgeç", Variant::Ghost, None, true).on_press(|s: &mut Host| s.settings.provider = None))
-                            .child(button(p, "provider-save", "Kaydet", Variant::Submit, None, true).on_press(|s: &mut Host| s.save_provider())),
-                    );
-                }
-            }
-        }
-    }
-
-    sections
-}
-
-/// Everyone on the server, with their role.
-pub(crate) fn people(s: &Host, p: &Pal) -> Vec<El> {
-    let mut sections = Vec::new();
-    for person in &s.people {
-        let role = match person.role {
-            protocol::account::Role::Owner => "sahip",
-            protocol::account::Role::Admin => "yönetici",
-            _ => "üye",
-        };
-        sections.push(line(format!("person-{}", person.id)).child(text(person.name.clone()).color(p.text).grow(1.0)).child(faint(p, role)));
-    }
-    sections.push(faint(p, "Yeni kişileri openrustbot.com hesabınızdan davet edersiniz; sunucu bağlıyken listeye kendiliğinden gelirler."));
-
-    sections
-}
-
-/// Pairing a phone and the devices signed in.
-pub(crate) fn connection(s: &Host, p: &Pal) -> Vec<El> {
-    let f = &s.settings;
-    let mut sections = Vec::new();
-    sections.push(title(p, "t-pair", "Telefonu eşle"));
-    match &f.pair {
-        None => sections.push(
-            row().key("pair-row").w_full().child(faint(p, "iPhone uygulamasıyla okutulacak bir QR kodu gösterir; 2 dakika geçerlidir.")).child(spacer()).child(button(p, "pair", "QR kodu göster", Variant::Neutral, None, true).on_press(|s: &mut Host| s.pair())),
-        ),
-        Some((link, width, dark)) => {
-            sections.push(row().key("pair-qr").w_full().child(spacer()).child(qr(*width, dark)).child(spacer()));
-            sections.push(faint(p, "Telefonun kamerasıyla ya da uygulamadaki \"QR ile eşle\" ile okutun. Okutulamazsa bu bağlantıyı telefonda açın:"));
-            sections.push(text(link.clone()).font(type_::LABEL).color(p.muted).wrap_anywhere());
-            sections.push(row().key("pair-again").w_full().child(spacer()).child(button(p, "pair-new", "Yeni kod", Variant::Ghost, None, true).on_press(|s: &mut Host| s.pair())));
-        }
-    }
-
-    sections.push(title(p, "t-sessions", "Oturum açmış cihazlar"));
-    match &f.sessions {
-        None => sections.push(faint(p, "Okunuyor…")),
-        Some(list) if list.is_empty() => sections.push(faint(p, "Eşlenmiş cihaz yok.")),
-        Some(list) => {
-            for x in list {
-                let id = x.id.clone();
-                let mut r = line(format!("session-{}", x.id)).child(text(x.device.clone()).color(p.text).grow(1.0));
-                if x.current {
-                    r = r.child(faint(p, "bu cihaz"));
-                } else {
-                    r = r.child(button(p, &format!("session-end-{}", x.id), "Oturumu kapat", Variant::GhostMuted, None, true).on_press(move |s: &mut Host| s.end_session(id.clone())));
-                }
-                sections.push(r);
-            }
-        }
-    }
-    sections
 }

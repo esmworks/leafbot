@@ -266,7 +266,7 @@ impl Host {
         if self.screen == Screen::Bot(id) {
             self.left_page();
         }
-        self.notes.push(format!("{name} arşivlendi. Ayarlar → Gruplar'dan geri getirilir."));
+        self.notes.push(format!("{name} arşivlendi. Ayarlar → Alanlar ve klasörler bölümünden geri getirilir."));
     }
 
     /// Brings an archived bot back into the list.

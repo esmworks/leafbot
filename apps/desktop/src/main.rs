@@ -93,6 +93,8 @@ struct Host {
     dock: Dock,
     view: ViewState,
     dark: bool,
+    /// The look follows the computer's light or dark setting, over `dark`.
+    follow_system: bool,
     /// Files to go with the next message.
     files: Vec<Attachment>,
     /// The ⌘K chat finder: open or not, what is typed in it and the highlighted row.
@@ -191,6 +193,7 @@ impl Host {
                 Some(theme) => theme != "light",
                 None => settings::saved_theme() != Some("light".into()),
             },
+            follow_system: arg("--theme").is_none() && settings::saved_theme().as_deref() == Some("system"),
             files: Vec::new(),
             finder_open: false,
             finder: TextEdit::new(""),
@@ -1140,7 +1143,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     session_view::scroller::set_device_scale(cx.env().scale);
     shell::register_theme();
     session_view::themes::set_active("openrustbot");
-    let p: &Pal = pal(s.dark);
+    let p: &Pal = pal(if s.follow_system { cx.system_dark() } else { s.dark });
     let leading = cx.chrome_insets().leading;
     // The panel needs room beside the list and a readable chat; a narrower window shows it again once widened.
     let wide = cx.window_size().0 >= shell::SIDEBAR_W + shell::PANEL_W + 520.0;
