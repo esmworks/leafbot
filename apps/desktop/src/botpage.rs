@@ -366,7 +366,7 @@ fn header(p: &Pal, heading: String, archive: Option<El>, save: Option<El>) -> El
         .children(save)
 }
 
-fn page(s: &Host, p: &Pal, header: El, sections: Vec<El>) -> El {
+pub(crate) fn page(s: &Host, p: &Pal, header: El, sections: Vec<El>) -> El {
     let mut body = col().key("bot-page-body").w_full().max_w(PAGE_W).px(24.0).py(24.0).gap(20.0);
     if let Some(said) = &s.said {
         body = body.child(note(p, "said", said));
@@ -381,7 +381,7 @@ fn page(s: &Host, p: &Pal, header: El, sections: Vec<El>) -> El {
     )
 }
 
-fn round(p: &Pal, key: &str, what: &'static Icon, label: &str) -> El {
+pub(crate) fn round(p: &Pal, key: &str, what: &'static Icon, label: &str) -> El {
     el().key(key.to_owned())
         .role("button")
         .label(label.to_owned())
@@ -393,7 +393,7 @@ fn round(p: &Pal, key: &str, what: &'static Icon, label: &str) -> El {
         .child(icon(what, 20.0).color(p.text))
 }
 
-fn note(p: &Pal, key: &str, words: &str) -> El {
+pub(crate) fn note(p: &Pal, key: &str, words: &str) -> El {
     el().key(key.to_owned())
         .w_full()
         .px(16.0)
@@ -403,12 +403,12 @@ fn note(p: &Pal, key: &str, words: &str) -> El {
         .child(text(words.to_owned()).color(p.text).wrap())
 }
 
-fn section_title(p: &Pal, key: &str, words: &str) -> El {
+pub(crate) fn section_title(p: &Pal, key: &str, words: &str) -> El {
     el().key(key.to_owned()).pt(8.0).child(text(words.to_owned()).font(TextStyle::new(16.0, 600.0)).color(p.text))
 }
 
 /// A field's label, and under it whatever the field is.
-fn labelled(p: &Pal, key: &str, label: &str, hint: Option<&str>) -> El {
+pub(crate) fn labelled(p: &Pal, key: &str, label: &str, hint: Option<&str>) -> El {
     let mut c = col()
         .key(key.to_owned())
         .w_full()
@@ -420,7 +420,7 @@ fn labelled(p: &Pal, key: &str, label: &str, hint: Option<&str>) -> El {
     c
 }
 
-fn input(
+pub(crate) fn input(
     p: &Pal,
     key: &str,
     label: &str,
@@ -661,33 +661,31 @@ fn advanced(p: &Pal, f: &BotPanel) -> El {
 /// The bot's routines, each on or off, run now or deleted, then one to add, daily at a time.
 fn routines(s: &Host, p: &Pal) -> Vec<El> {
     let f = &s.bot_panel;
-    let mut out = Vec::new();
     let list: Vec<&protocol::Routine> = s.store.routines().iter().filter(|r| r.bot == f.bot).collect();
     let mut card = col().key("routines").w_full().px(16.0).py(8.0).radius(16.0).fill(shell::soft(p));
     if list.is_empty() {
         card = card.child(panels::line("routines-none".into()).child(panels::faint(p, "Rutin yok.")));
     }
     for r in list {
-        let (a, b, c) = (r.id.clone(), r.id.clone(), r.id.clone());
+        let (a, b, open, bot) = (r.id.clone(), r.id.clone(), r.id.clone(), r.bot.clone());
         let when = format!("{} · {}", panels::schedule_words(&r.schedule), r.timezone);
         card = card.child(
             panels::line(format!("routine-{}", r.id))
                 .child(
                     col()
                         .key("routine-text")
+                        .role("button")
+                        .label(format!("{} rutinini aç", r.name))
                         .grow(1.0)
                         .min_w(0.0)
                         .gap(2.0)
                         .child(text(r.name.clone()).color(p.text))
-                        .child(text(when).font(type_::LABEL).color(p.faint)),
+                        .child(text(when).font(type_::LABEL).color(p.faint))
+                        .on_press(move |s: &mut Host| s.open_routine(Some(&open), &bot)),
                 )
                 .child(
                     button(p, &format!("routine-run-{}", r.id), "Şimdi çalıştır", Variant::Neutral, None, true)
                         .on_press(move |s: &mut Host| s.routine(b.clone(), "run")),
-                )
-                .child(
-                    button(p, &format!("routine-del-{}", r.id), "Sil", Variant::GhostMuted, None, true)
-                        .on_press(move |s: &mut Host| s.routine(c.clone(), "delete")),
                 )
                 .child(
                     shell::switch(p, &format!("routine-on-{}", r.id), r.enabled)
@@ -695,46 +693,14 @@ fn routines(s: &Host, p: &Pal) -> Vec<El> {
                 ),
         );
     }
-    out.push(card);
-    out.push(panels::faint(p, format!("Yeni rutin, her gün bu saatte ({}):", panels::local_zone())));
-    out.push(
-        row()
-            .key("routine-name-time")
-            .w_full()
-            .gap(16.0)
-            .items_start()
-            .child(labelled(p, "routine-name", "Ad", None).w(0.0).grow(1.0).min_w(0.0).child(input(
-                p,
-                "routine-name",
-                "Rutinin adı",
-                "Örn. Sabah özeti",
-                &f.routine_name,
-                false,
-                |s| &mut s.bot_panel.routine_name,
-            )))
-            .child(labelled(p, "routine-time", "Saat", None).w(140.0).child(input(
-                p,
-                "routine-time",
-                "Saat",
-                "09:00",
-                &f.routine_time,
-                false,
-                |s| &mut s.bot_panel.routine_time,
-            ))),
-    );
-    out.push(labelled(p, "routine-prompt", "Ne yapsın", None).child(input(
-        p,
-        "routine-prompt",
-        "Ne yapsın",
-        "Örn. Bugünün takvimini ve gelen önemli e-postaları özetle.",
-        &f.routine_prompt,
-        true,
-        |s| &mut s.bot_panel.routine_prompt,
-    )));
-    out.push(row().key("routine-new").w_full().child(spacer()).child(
-        button(p, "routine-add", "Rutini ekle", Variant::Neutral, None, true).on_press(|s: &mut Host| s.add_routine()),
-    ));
-    out
+    let bot = f.bot.clone();
+    vec![
+        card,
+        row().key("routine-new").w_full().child(spacer()).child(
+            button(p, "routine-add", "Yeni rutin", Variant::Neutral, None, true)
+                .on_press(move |s: &mut Host| s.open_routine(None, &bot)),
+        ),
+    ]
 }
 
 #[cfg(test)]

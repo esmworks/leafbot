@@ -27,7 +27,7 @@ pub(crate) fn kit(p: &Pal) -> &'static Kit {
 }
 
 /// Builds onto the window's top layer.
-fn mount(p: &Pal, f: impl FnOnce(&Kit, &mut Vec<El>)) {
+pub(crate) fn mount(p: &Pal, f: impl FnOnce(&Kit, &mut Vec<El>)) {
     LAYER.with(|l| f(kit(p), &mut l.borrow_mut()));
 }
 
@@ -80,6 +80,9 @@ pub(crate) enum NameFor {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum YesFor {
     DeleteGroup(String),
+    DeleteRoutine(String),
+    /// Leave the routine page without saving.
+    LeaveRoutine,
 }
 
 pub(crate) enum Ask {
@@ -266,6 +269,11 @@ impl Host {
                 api.delete_group(&id).await?;
                 Ok(Loaded::GroupGone(id))
             }),
+            YesFor::DeleteRoutine(id) => self.act(async move {
+                api.delete_routine(&id).await?;
+                Ok(Loaded::RoutineGone(id))
+            }),
+            YesFor::LeaveRoutine => self.left_routine(),
         }
     }
 }

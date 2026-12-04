@@ -23,6 +23,7 @@
 mod botpage;
 mod panels;
 mod settings;
+mod routine;
 mod shell;
 mod ui;
 
@@ -135,6 +136,7 @@ struct Host {
     /// The field over the list that narrows it to names, while open.
     bot_search: Option<TextEdit>,
     only_unread: bool,
+    routine_page: routine::RoutinePage,
 }
 
 impl Host {
@@ -206,6 +208,7 @@ impl Host {
             marked_unread: Default::default(),
             bot_search: None,
             only_unread: false,
+            routine_page: Default::default(),
         }
     }
 
@@ -451,7 +454,12 @@ impl Host {
                                 self.open_bot(&id);
                             }
                         }
-                        Some(what) => ui::open_for_snapshot(self, what),
+                        Some(what) => {
+                            let (kind, name) = what.split_once(':').unwrap_or((what, ""));
+                            if !routine::open_for_snapshot(self, kind, name) {
+                                ui::open_for_snapshot(self, what);
+                            }
+                        }
                         None => {}
                     }
                     if let Some(path) = arg("--attach") {
@@ -593,6 +601,7 @@ impl Host {
             panels::Screen::Chat => true,
             panels::Screen::Bot(_) => self.bot_panel.notes.is_some(),
             panels::Screen::NewBot => true,
+            panels::Screen::Routine => routine::read(self),
             panels::Screen::Settings => {
                 let f = &self.settings;
                 f.providers.is_some() && f.notes.is_some() && f.sessions.is_some() && (!pairing || f.pair.is_some())
@@ -1076,6 +1085,8 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
     } else if s.finder_open && ev.key == Key::Escape {
         s.finder_open = false;
+    } else if s.screen == panels::Screen::Routine && ev.key == Key::Escape {
+        s.leave_routine();
     } else if s.screen != panels::Screen::Chat && ev.key == Key::Escape {
         s.screen = panels::Screen::Chat;
     } else {
@@ -1200,6 +1211,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     let stage = match &s.screen {
         panels::Screen::Bot(_) | panels::Screen::NewBot => botpage::view(s, p),
         panels::Screen::Settings => el(),
+        panels::Screen::Routine => routine::view(s, p),
         panels::Screen::Chat => {
             let chat = s.chat.clone().unwrap_or_default();
             let body = s

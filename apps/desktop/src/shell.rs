@@ -24,7 +24,7 @@ fn style(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight)
 }
 
-fn hex(s: &str) -> Color {
+pub(crate) fn hex(s: &str) -> Color {
     rune::color::hex(s).unwrap_or(Color::WHITE)
 }
 
@@ -659,7 +659,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
     let selected = match &s.screen {
         panels::Screen::Chat => s.open_bot_id() == Some(bot.id.as_str()),
         panels::Screen::Bot(id) => *id == bot.id,
-        panels::Screen::Settings | panels::Screen::NewBot => false,
+        panels::Screen::Settings | panels::Screen::NewBot | panels::Screen::Routine => false,
     };
     let chats = s.chats_of(&bot.id);
     let unread = chats.iter().any(|c| s.unread(&c.id));
@@ -1185,14 +1185,14 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
                     .hover(p.layer2)
                     .child(icon(&PLUS, 16.0).color(p.text))
                     .child(text("Rutin").font(style(14.0, 500.0)).color(p.text))
-                    .on_press(move |s: &mut Host| s.open_bot(&add_id)),
+                    .on_press(move |s: &mut Host| s.open_routine(None, &add_id)),
             ),
     );
     if routines.is_empty() {
         sections = sections.child(text("Rutini yok.").font(style(14.0, 400.0)).color(p.muted));
     }
     for r in routines {
-        let (run, toggle) = (r.id.clone(), r.id.clone());
+        let (run, toggle, open, bot_id) = (r.id.clone(), r.id.clone(), r.id.clone(), r.bot.clone());
         sections = sections.child(
             row()
                 .key(format!("routine-{}", r.id))
@@ -1210,7 +1210,10 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
                         .grow(1.0)
                         .min_w(0.0)
                         .child(text(r.name.clone()).font(style(14.0, 500.0)).color(p.text).truncate())
-                        .child(text(routine_line(r, s.now_ms)).font(style(13.0, 400.0)).color(p.muted).truncate()),
+                        .child(text(routine_line(r, s.now_ms)).font(style(13.0, 400.0)).color(p.muted).truncate())
+                        .role("button")
+                        .label(format!("{} rutinini aç", r.name))
+                        .on_press(move |s: &mut Host| s.open_routine(Some(&open), &bot_id)),
                 )
                 .child(
                     el().key("routine-run")
