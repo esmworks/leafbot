@@ -320,12 +320,16 @@ async fn a_shared_bot_is_talked_with_in_chats_and_notes_of_ones_own() {
     assert_eq!(as_(&s, b, "PUT", &format!("/api/bots/{bot}/shares"), Some(share(Some(&bob.me.id), "edit"))).await.0, 404);
     assert_eq!(as_(&s, KEY, "PUT", &format!("/api/bots/{bot}/shares"), Some(share(Some("nobody"), "talk"))).await.0, 400);
     assert_eq!(as_(&s, KEY, "PUT", &format!("/api/bots/{bot}/shares"), Some(share(Some(&owner), "talk"))).await.0, 400);
+    let mut ada_feed = s.connect(None).await;
+    s.send(&ada_chat, "n-ada", "Ada's zebra plans").await;
+    ada_feed.until_bot_message().await;
     let mut bob_feed = s.connect_as(b, None).await;
     let (status, text) = as_(&s, KEY, "PUT", &format!("/api/bots/{bot}/shares"), Some(share(Some(&bob.me.id), "talk"))).await;
     assert_eq!(status, 200, "{text}");
     loop {
         if let ServerMsg::Bot { bot: shown, .. } = bob_feed.next().await {
-            assert_eq!((shown.id.as_str(), shown.owner.as_deref()), (bot.as_str(), Some(owner.as_str())));
+            // Ada's group is hers; to Bob the bot is ungrouped, live as in his state.
+            assert_eq!((shown.id.as_str(), shown.owner.as_deref(), shown.group.as_deref()), (bot.as_str(), Some(owner.as_str()), None));
             break;
         }
     }
@@ -372,6 +376,16 @@ async fn a_shared_bot_is_talked_with_in_chats_and_notes_of_ones_own() {
     assert!(!text.contains("Bob prefers"), "{text}");
     let (_, text) = as_(&s, b, "GET", &format!("/api/bots/{bot}/notes"), None).await;
     assert!(text.contains("Bob prefers"), "{text}");
+
+    // Bob's agents find nothing of Ada's chats with the same bot.
+    let (_, text) = call(&s, &bob_key, "search_chats", json!({ "query": "zebra" })).await;
+    assert!(!text.contains("zebra"), "{text}");
+    let (_, text) = as_(&s, b, "POST", "/api/bots", Some(json!({ "name": "Boss" }))).await;
+    let boss: protocol::Created = serde_json::from_str(&text).unwrap();
+    assert_eq!(as_(&s, b, "PATCH", &format!("/api/bots/{}", boss.bot.id), Some(json!({ "manager": true }))).await.0, 200);
+    let boss_key = s.app.mcp_keys.issue(server::mcp::Caller { chat: boss.chat.id.clone(), bot: boss.bot.id.clone(), person: bob.me.id.clone() });
+    let (_, text) = call(&s, &boss_key, "bot_chats_read", json!({ "bot": bot })).await;
+    assert!(!text.contains("zebra") && text.contains("hi from Bob"), "{text}");
 
     // Routines run in their owner's name, so only on the owner's bots.
     let routine = json!({ "name": "Daily", "prompt": "Hi", "schedule": { "type": "daily", "time": "08:00" }, "timezone": "UTC" });

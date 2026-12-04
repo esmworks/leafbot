@@ -434,16 +434,33 @@ async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow:
         }
     };
     let shows = |msg: &ServerMsg| app.hub.shows(&me.id, msg);
+    let text = |msg: &ServerMsg| -> anyhow::Result<String> {
+        Ok(match msg {
+            // Someone else's bot is in none of the person's groups, as in `/api/state`.
+            ServerMsg::Bot { rev, bot } if bot.owner.as_deref().is_some_and(|o| o != me.id) && bot.group.is_some() => {
+                serde_json::to_string(&ServerMsg::Bot { rev: *rev, bot: protocol::Bot { group: None, ..bot.clone() } })?
+            }
+            _ => serde_json::to_string(msg)?,
+        })
+    };
     let (first, mut feed) = app.hub.subscribe(since).await?;
     for msg in first.iter().filter(|m| shows(m)) {
-        socket.send(WsMessage::Text(serde_json::to_string(msg)?.into())).await?;
+        socket.send(WsMessage::Text(text(msg)?.into())).await?;
     }
+    // A session made from a ticket ends with its lease; the socket goes with it.
+    let lease = caller.expires_at.map(|at| Duration::from_millis((at - crate::now_ms()).max(0) as u64));
+    let lease_end = tokio::time::sleep(lease.unwrap_or(Duration::from_secs(86_400 * 365)));
+    tokio::pin!(lease_end);
     let mut ping = tokio::time::interval(Duration::from_secs(25));
     ping.tick().await;
     let mut stopping = app.stopping.subscribe();
     loop {
         tokio::select! {
             _ = async { stopping.wait_for(|s| *s).await.map(|_| ()) } => {
+                let _ = socket.send(WsMessage::Close(None)).await;
+                return Ok(());
+            }
+            () = &mut lease_end, if lease.is_some() => {
                 let _ = socket.send(WsMessage::Close(None)).await;
                 return Ok(());
             }
@@ -457,7 +474,7 @@ async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow:
             msg = feed.recv() => match msg {
                 Ok(msg) => {
                     if shows(&msg) {
-                        socket.send(WsMessage::Text(serde_json::to_string(&*msg)?.into())).await?;
+                        socket.send(WsMessage::Text(text(&msg)?.into())).await?;
                     }
                 }
                 // Too slow to keep up: close, and the client catches up with `since` on reconnect.
