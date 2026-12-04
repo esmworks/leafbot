@@ -472,8 +472,9 @@ impl Host {
 // ---------------------------------------------------------------------------------------------------------------
 // The left column
 
-pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
-    let top = strip(s, p, leading);
+/// The list's sections as shown, in order: waiting bots first, then the folders, the person's own and those shared
+/// with them, each narrowed by the search and the unread switch.
+pub(crate) fn sections(s: &Host) -> Vec<(String, String, Vec<&Bot>)> {
     let me = s.me.as_ref().map(|m| m.id.as_str());
     let mine = |b: &&Bot| b.owner.as_deref().is_none_or(|o| Some(o) == me);
     let wanted = s.bot_search.as_ref().map(|e| e.text.trim().to_lowercase()).filter(|q| !q.is_empty());
@@ -484,7 +485,6 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
     };
     let groups = s.store.groups();
     let grouped = |b: &Bot| b.group.clone().filter(|g| groups.iter().any(|x| x.id == *g));
-    let mut list = col().key("sidebar-list").w_full().px(8.0).pb(12.0);
     let mut sections: Vec<(String, String, Vec<&Bot>)> = Vec::new();
     // A bot that waits for an answer leaves its place for the top of the list.
     let waits = |b: &Bot| s.waiting(&b.id).is_some();
@@ -510,6 +510,25 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
     let alone = sections.iter().all(|(_, _, b)| b.is_empty()) && shared.is_empty();
     sections.push(("private".into(), if alone { String::new() } else { "Özel".into() }, loose));
     sections.push(("shared".into(), "Benimle paylaşılanlar".into(), shared));
+    sections
+}
+
+/// The bots in the list's order, for ⌘1–9 and ⌘⇧[ ].
+pub(crate) fn bot_order(s: &Host) -> Vec<String> {
+    sections(s).into_iter().flat_map(|(_, _, bots)| bots.into_iter().map(|b| b.id.clone())).collect()
+}
+
+pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
+    let top = strip(s, p, leading);
+    let wanted = s.bot_search.as_ref().map(|e| e.text.trim().to_lowercase()).filter(|q| !q.is_empty());
+    let live = |b: &&Bot| {
+        b.archived != Some(true)
+            && wanted.as_ref().is_none_or(|q| b.name.to_lowercase().contains(q.as_str()))
+            && (!s.only_unread || s.chats_of(&b.id).iter().any(|c| s.unread(&c.id)))
+    };
+    let groups = s.store.groups();
+    let mut list = col().key("sidebar-list").w_full().px(8.0).pb(12.0);
+    let sections = sections(s);
     for (key, name, bots) in sections {
         if bots.is_empty() {
             continue;

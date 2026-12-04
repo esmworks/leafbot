@@ -23,6 +23,7 @@
 mod botpage;
 mod panels;
 mod settings;
+mod palette;
 mod routine;
 mod shell;
 mod ui;
@@ -36,8 +37,7 @@ use std::time::Duration;
 use client::{Api, ChatStore, Endpoint, Update};
 use opencode_kit::model::{Assistant, Attachment, Message, Notice, NoticeKind, Part, ToolStatus, Transcript, set_user_created};
 use protocol::{Author, ChatMessage, MessageStatus, ServerMsg};
-use rune::tok::type_;
-use rune::{App, AppSpec, Color, Cx, El, Key, KeyEvent, Mods, TextEdit, Tx, Waker, col, el, row, text, text_input};
+use rune::{App, AppSpec, Cx, El, Key, KeyEvent, Mods, TextEdit, Tx, Waker, col, el, row};
 use rune_knobs::Knobs;
 use serde_json::json;
 use session_view::composer::{ComposerHost, dock as composer_dock};
@@ -137,6 +137,8 @@ struct Host {
     bot_search: Option<TextEdit>,
     only_unread: bool,
     routine_page: routine::RoutinePage,
+    /// ⌘/: the list of keys.
+    shortcuts_open: bool,
 }
 
 impl Host {
@@ -209,6 +211,7 @@ impl Host {
             bot_search: None,
             only_unread: false,
             routine_page: Default::default(),
+            shortcuts_open: false,
         }
     }
 
@@ -356,31 +359,6 @@ impl Host {
     }
 
     /// The chats the finder shows for what is typed in it, at most a screenful: the chat's id and its line.
-    fn found(&self) -> Vec<(String, String)> {
-        let query = self.finder.text.trim().to_lowercase();
-        self.store
-            .chats()
-            .iter()
-            .filter_map(|c| {
-                let bot = self.store.bots().iter().find(|b| b.id == c.bot);
-                if bot.is_some_and(|b| b.archived == Some(true)) {
-                    return None;
-                }
-                let bot = bot.map_or("", |b| b.name.as_str());
-                let line = if c.title == bot || bot.is_empty() { c.title.clone() } else { format!("{} · {bot}", c.title) };
-                (query.is_empty() || line.to_lowercase().contains(&query)).then(|| (c.id.clone(), line))
-            })
-            .take(12)
-            .collect()
-    }
-
-    fn toggle_finder(&mut self) {
-        self.finder_open = !self.finder_open;
-        self.finder = TextEdit::new("");
-        self.finder.focused = self.finder_open;
-        self.picked = 0;
-    }
-
     /// Masks the composer while the chat waits on a secret. The field starts empty either way: a draft written
     /// before is not sent as the secret, and a secret not sent is not shown once the card closes.
     fn sync_secret(&mut self) {
@@ -1075,8 +1053,27 @@ fn tracing_note(msg: &str) {
 
 /// ⌘K opens and closes the chat finder; Escape closes it.
 fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let digit = match ev.key {
+        Key::Command(c) if ev.mods.cmd && !ev.mods.shift => c.to_digit(10).filter(|d| *d >= 1),
+        _ => None,
+    };
+    let beside = match ev.key {
+        Key::Command(']' | '}') if ev.mods.cmd && ev.mods.shift => Some(1),
+        Key::Command('[' | '{') if ev.mods.cmd && ev.mods.shift => Some(-1),
+        _ => None,
+    };
     if ev.is_command('k') {
         s.toggle_finder();
+    } else if ev.is_command('/') {
+        s.shortcuts_open = !s.shortcuts_open;
+    } else if let Some(d) = digit {
+        if !s.open_nth(d as usize - 1) {
+            return false;
+        }
+    } else if let Some(by) = beside {
+        if !s.open_beside(by) {
+            return false;
+        }
     } else if ev.is_command(',') {
         if s.screen == panels::Screen::Settings {
             s.screen = panels::Screen::Chat;
@@ -1097,76 +1094,6 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// The ⌘K finder over the window: typing narrows the chats, the arrows move, Return opens.
-fn finder(s: &Host, p: &Pal) -> Option<El> {
-    if !s.finder_open {
-        return None;
-    }
-    let found = s.found();
-    let field = text_input(&s.finder, type_::BODY)
-        .key("finder-query")
-        .label("Sohbet bul")
-        .single_line()
-        .grow(1.0)
-        .autofocus()
-        .color(p.text)
-        .placeholder("Sohbet ya da bot adı", p.faint)
-        .on_edit(|s: &mut Host| &mut s.finder)
-        .on_input_key(|s: &mut Host, ev: &KeyEvent, tx: &mut Tx| {
-            let n = s.found().len();
-            match ev.key {
-                Key::Down if n > 0 => s.picked = (s.picked + 1) % n,
-                Key::Up if n > 0 => s.picked = (s.picked + n - 1) % n,
-                Key::Escape => s.finder_open = false,
-                _ => return false,
-            }
-            tx.instant();
-            true
-        })
-        .on_input_change(|s: &mut Host, _: &mut Tx| s.picked = 0)
-        .on_submit(|s: &mut Host, tx: &mut Tx| {
-            if let Some((id, _)) = s.found().get(s.picked).cloned() {
-                s.finder_open = false;
-                s.select(&id);
-            }
-            tx.instant();
-        });
-    let mut list = col().key("finder-results").w_full().padding(6.0).gap(2.0);
-    for (i, (id, line)) in found.iter().enumerate() {
-        let on = i == s.picked;
-        let id = id.clone();
-        list = list.child(
-            row()
-                .key(format!("found-{id}"))
-                .h(32.0)
-                .px(10.0)
-                .radius(6.0)
-                .center_y()
-                .fill(if on { p.row_active } else { Color::TRANSPARENT })
-                .child(text(line.clone()).color(p.text).truncate())
-                .on_press(move |s: &mut Host| {
-                    s.finder_open = false;
-                    s.select(&id);
-                }),
-        );
-    }
-    if found.is_empty() {
-        list = list.child(el().key("found-none").px(10.0).py(6.0).child(text("Eşleşen sohbet yok.").color(p.faint)));
-    }
-    let panel = col()
-        .key("finder")
-        .w(520.0)
-        .radius(10.0)
-        .fill(p.layer2)
-        .border(1.0, p.border)
-        .child(row().key("finder-field").h(48.0).px(14.0).center_y().child(field))
-        .child(el().key("finder-rule").h(1.0).w_full().fill(p.border_muted))
-        .child(list)
-        // A press on the panel is the panel's, not the scrim's.
-        .on_press(|_: &mut Host| {});
-    let scrim = el().key("finder-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(p.scrim).center();
-    Some(scrim.child(panel).on_press(|s: &mut Host| s.finder_open = false))
-}
-
 fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     s.clock = now;
     s.now_ms = now_ms();
@@ -1204,7 +1131,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
             .w_full()
             .h_full()
             .child(settings::window(s, p, leading))
-            .children(finder(s, p))
+            .children(palette::view(s, p, cx.window_size().1))
             .children(session_view::overlays(s, p, cx))
             .children(ui::top(s, p));
     }
@@ -1246,7 +1173,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         .child(window)
         .children(shell::chats_menu(s, p))
         .children(shell::account_menu(s, p))
-        .children(finder(s, p))
+        .children(palette::view(s, p, cx.window_size().1))
         .children(session_view::overlays(s, p, cx))
         .children(ui::top(s, p))
 }

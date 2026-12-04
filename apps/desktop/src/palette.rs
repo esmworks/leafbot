@@ -1,0 +1,347 @@
+//! ⌘K: one field that finds a bot, a routine or a chat by its name, or does something by its name (a new bot,
+//! a theme, a settings section), and ⌘/, the list of the keys the app answers to.
+
+use rune::tok::type_;
+use rune::{Color, El, Icon, Key, KeyEvent, TextStyle, Tx, col, el, icon, row, text, text_input};
+use rune_kit::Dialog;
+use session_view::palette::Pal;
+
+use crate::panels::Tab;
+use crate::{Host, settings, shell, ui};
+
+/// What the field can do by name.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Command {
+    NewBot,
+    Shortcuts,
+    Light,
+    Dark,
+    Settings(Tab),
+}
+
+#[derive(Clone, PartialEq)]
+pub(crate) enum Hit {
+    Command(Command),
+    Bot(String),
+    Routine(String),
+    Chat(String),
+}
+
+/// A row of the results: what it opens, its words and the line under them.
+pub(crate) struct Found {
+    pub(crate) hit: Hit,
+    pub(crate) title: String,
+    pub(crate) under: Option<String>,
+}
+
+/// Lower case with Turkish's dotted and dotless i read as one, so "isi" finds "İşi".
+fn fold(s: &str) -> String {
+    s.replace(['İ', 'I'], "i").to_lowercase().replace('ı', "i")
+}
+
+fn commands() -> Vec<(Command, String)> {
+    let mut out = vec![
+        (Command::NewBot, "Yeni bot".to_owned()),
+        (Command::Shortcuts, "Klavye kısayolları".to_owned()),
+        (Command::Light, "Tema: Açık".to_owned()),
+        (Command::Dark, "Tema: Koyu".to_owned()),
+    ];
+    out.extend(settings::SECTIONS.iter().map(|x| (Command::Settings(x.tab), format!("Ayarlar: {}", x.name))));
+    out
+}
+
+impl Host {
+    /// The results for what is written, in the order they show: commands, bots, routines, then chats.
+    pub(crate) fn found(&self) -> Vec<Found> {
+        let query = fold(self.finder.text.trim());
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let hits = |words: &str| query.split_whitespace().all(|w| fold(words).contains(w));
+        let mut out: Vec<Found> = commands()
+            .into_iter()
+            .filter(|(_, t)| hits(t))
+            .take(6)
+            .map(|(c, title)| Found { hit: Hit::Command(c), title, under: None })
+            .collect();
+        let live = |bot: &str| self.store.bots().iter().find(|b| b.id == bot).filter(|b| b.archived != Some(true));
+        out.extend(self.store.bots().iter().filter(|b| b.archived != Some(true) && hits(&b.name)).take(5).map(|b| {
+            Found {
+                hit: Hit::Bot(b.id.clone()),
+                title: b.name.clone(),
+                under: b.description.clone().filter(|d| !d.is_empty()),
+            }
+        }));
+        out.extend(self.store.routines().iter().filter(|r| hits(&r.name)).filter_map(|r| {
+            let bot = live(&r.bot)?;
+            Some(Found {
+                hit: Hit::Routine(r.id.clone()),
+                title: r.name.clone(),
+                under: Some(format!("{} rutini", bot.name)),
+            })
+        }));
+        // A bot's main chat carries its name, which the bot's own row already finds.
+        out.extend(
+            self.store
+                .chats()
+                .iter()
+                .filter(|c| c.routine.is_none() && hits(&c.title))
+                .filter_map(|c| {
+                    let bot = live(&c.bot)?;
+                    (c.title != bot.name).then(|| Found {
+                        hit: Hit::Chat(c.id.clone()),
+                        title: c.title.clone(),
+                        under: Some(format!("{} sohbeti", bot.name)),
+                    })
+                })
+                .take(6),
+        );
+        out
+    }
+
+    pub(crate) fn toggle_finder(&mut self) {
+        self.finder_open = !self.finder_open;
+        self.finder = rune::TextEdit::new("");
+        self.finder.focused = self.finder_open;
+        self.picked = 0;
+    }
+
+    fn pick(&mut self, hit: Hit, tx: &mut Tx) {
+        self.finder_open = false;
+        match hit {
+            Hit::Command(Command::NewBot) => {
+                self.open_new_bot();
+                tx.focus("bot-name-input", false);
+            }
+            Hit::Command(Command::Shortcuts) => self.shortcuts_open = true,
+            Hit::Command(Command::Light) => self.set_theme(false),
+            Hit::Command(Command::Dark) => self.set_theme(true),
+            Hit::Command(Command::Settings(tab)) => {
+                self.open_settings();
+                self.settings.tab = tab;
+            }
+            Hit::Bot(id) => self.open_bot_chat(&id),
+            Hit::Routine(id) => {
+                let bot = self.store.routines().iter().find(|r| r.id == id).map(|r| r.bot.clone()).unwrap_or_default();
+                self.open_routine(Some(&id), &bot);
+            }
+            Hit::Chat(id) => self.select(&id),
+        }
+    }
+
+    /// ⌘1–9: the bot at that place in the list.
+    pub(crate) fn open_nth(&mut self, n: usize) -> bool {
+        let Some(id) = shell::bot_order(self).get(n).cloned() else { return false };
+        self.open_bot_chat(&id);
+        true
+    }
+
+    /// ⌘⇧] and ⌘⇧[: the next or previous bot in the list, round from the end to the start.
+    pub(crate) fn open_beside(&mut self, by: isize) -> bool {
+        let order = shell::bot_order(self);
+        if order.is_empty() {
+            return false;
+        }
+        let at = self.open_bot_id().and_then(|id| order.iter().position(|b| b == id));
+        let next = match at {
+            Some(i) => (i as isize + by).rem_euclid(order.len() as isize) as usize,
+            None if by < 0 => order.len() - 1,
+            None => 0,
+        };
+        let id = order[next].clone();
+        self.open_bot_chat(&id);
+        true
+    }
+}
+
+fn lead(s: &Host, p: &Pal, hit: &Hit) -> El {
+    let round = |what: &'static Icon| {
+        el().key("found-icon")
+            .w(28.0)
+            .h(28.0)
+            .radius(14.0)
+            .fill(shell::soft(p))
+            .center()
+            .child(icon(what, 15.0).color(p.text))
+    };
+    match hit {
+        Hit::Bot(id) => match s.store.bots().iter().find(|b| &b.id == id) {
+            Some(b) => el().key("found-face").w(28.0).h(28.0).child(shell::avatar(b, 28.0)),
+            None => round(&shell::USER_ROUND),
+        },
+        Hit::Routine(_) => round(&shell::CLOCK),
+        Hit::Chat(_) => round(&shell::MESSAGE_SQUARE_PLUS),
+        Hit::Command(Command::NewBot) => round(&shell::PLUS),
+        Hit::Command(Command::Shortcuts) => round(&shell::INFO),
+        Hit::Command(Command::Light | Command::Dark) => round(&shell::SLIDERS),
+        Hit::Command(Command::Settings(_)) => round(&shell::SETTINGS),
+    }
+}
+
+pub(crate) fn view(s: &Host, p: &Pal, height: f32) -> Option<El> {
+    if !s.finder_open {
+        return None;
+    }
+    let found = s.found();
+    let field = text_input(&s.finder, type_::BODY)
+        .key("finder-query")
+        .label("Ara")
+        .single_line()
+        .grow(1.0)
+        .autofocus()
+        .color(p.text)
+        .placeholder("Ara ya da ne yapılacağını yaz", p.faint)
+        .on_edit(|s: &mut Host| &mut s.finder)
+        .on_input_key(|s: &mut Host, ev: &KeyEvent, tx: &mut Tx| {
+            let n = s.found().len();
+            match ev.key {
+                Key::Down if n > 0 => s.picked = (s.picked + 1).min(n - 1),
+                Key::Up => s.picked = s.picked.saturating_sub(1),
+                Key::Escape => s.finder_open = false,
+                _ => return false,
+            }
+            tx.instant();
+            true
+        })
+        .on_input_change(|s: &mut Host, _: &mut Tx| s.picked = 0)
+        .on_submit(|s: &mut Host, tx: &mut Tx| {
+            if let Some(hit) = s.found().into_iter().nth(s.picked).map(|f| f.hit) {
+                s.pick(hit, tx);
+            }
+            tx.instant();
+        });
+    let mut list = col().key("finder-results").w_full().px(8.0).pb(8.0).gap(2.0);
+    for (i, f) in found.iter().enumerate() {
+        let on = i == s.picked;
+        let hit = f.hit.clone();
+        let mut words = col()
+            .key("found-words")
+            .grow(1.0)
+            .min_w(0.0)
+            .child(text(f.title.clone()).font(TextStyle::new(14.0, 500.0)).color(p.text).truncate());
+        if let Some(under) = &f.under {
+            words = words.child(text(under.clone()).font(TextStyle::new(12.0, 400.0)).color(p.muted).truncate());
+        }
+        list = list.child(
+            row()
+                .key(format!("found-{i}"))
+                .role("option")
+                .label(f.title.clone())
+                .w_full()
+                .min_h(44.0)
+                .px(10.0)
+                .py(6.0)
+                .gap(10.0)
+                .radius(16.0)
+                .center_y()
+                .fill(if on { shell::soft(p) } else { Color::TRANSPARENT })
+                .hover(shell::soft(p))
+                .child(lead(s, p, &f.hit))
+                .child(words)
+                .on_press_tx(move |s: &mut Host, tx: &mut Tx| s.pick(hit.clone(), tx)),
+        );
+    }
+    if found.is_empty() {
+        let words = if s.finder.text.trim().is_empty() {
+            "Bir botu, rutini ya da sohbeti adıyla bul; ya da ne yapılacağını yaz: yeni bot, tema, ayarlar."
+        } else {
+            "Bir şey bulunamadı."
+        };
+        list = list.child(
+            el().key("found-none")
+                .px(12.0)
+                .py(10.0)
+                .child(text(words).font(TextStyle::new(14.0, 400.0)).color(p.muted).wrap()),
+        );
+    }
+    let field_row = row()
+        .key("finder-field")
+        .h(56.0)
+        .px(18.0)
+        .gap(12.0)
+        .center_y()
+        .child(icon(&shell::SEARCH, 18.0).color(p.muted))
+        .child(field);
+    let panel = col()
+        .key("finder")
+        .w(576.0)
+        .radius(24.0)
+        .fill(p.layer1)
+        .border(1.0, p.border)
+        .child(field_row)
+        .child(list)
+        // A press on the panel is the panel's, not the scrim's.
+        .on_press(|_: &mut Host| {});
+    let scrim = col()
+        .key("finder-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(p.scrim)
+        .items_center()
+        .pt(height * 0.15);
+    Some(scrim.child(panel).on_press(|s: &mut Host| s.finder_open = false))
+}
+
+const SHORTCUTS: &[(&str, &[&str])] = &[
+    ("Botlarda ve sohbetlerde ara", &["⌘", "K"]),
+    ("Listede o sıradaki botu aç", &["⌘", "1–9"]),
+    ("Listede önceki ya da sonraki bot", &["⌘", "⇧", "[ ]"]),
+    ("Ayarları aç", &["⌘", ","]),
+    ("Bu listeyi göster", &["⌘", "/"]),
+    ("Mesajı gönder", &["↵"]),
+    ("Yeni satır", &["⇧", "↵"]),
+    ("Menüyü ya da pencereyi kapat", &["Esc"]),
+];
+
+/// ⌘/: the keys the app answers to.
+pub(crate) fn shortcuts(s: &Host, p: &Pal) {
+    if !s.shortcuts_open {
+        return;
+    }
+    let mut rows = col().key("shortcuts-list").w_full().px(20.0).pb(16.0);
+    for (i, (label, keys)) in SHORTCUTS.iter().enumerate() {
+        let mut chips = row().key("keys").gap(4.0);
+        for k in keys.iter() {
+            chips = chips.child(
+                el().key(format!("kbd-{k}"))
+                    .min_w(24.0)
+                    .h(24.0)
+                    .px(6.0)
+                    .radius(6.0)
+                    .fill(shell::soft(p))
+                    .border(1.0, p.border)
+                    .center()
+                    .child(text(k.to_string()).font(TextStyle::new(12.0, 500.0)).color(p.text)),
+            );
+        }
+        let mut line = row()
+            .key(format!("shortcut-{i}"))
+            .w_full()
+            .py(8.0)
+            .gap(12.0)
+            .center_y()
+            .child(text(label.to_string()).font(type_::BODY).color(p.muted).grow(1.0).min_w(0.0))
+            .child(chips);
+        if i > 0 {
+            line = line.border_sides([1.0, 0.0, 0.0, 0.0], p.border_muted);
+        }
+        rows = rows.child(line);
+    }
+    let dialog = Dialog::new("shortcuts", "Klavye kısayolları")
+        .open(true)
+        .fit()
+        .width(448.0)
+        .on_close(|s: &mut Host| s.shortcuts_open = false)
+        .child(rows);
+    ui::mount(p, |k, layer| dialog.build(k, layer));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fold;
+
+    #[test]
+    fn dotted_and_dotless_i_are_one_letter_to_the_search() {
+        assert!(fold("Ayarlar: Kişiler").contains(&fold("KİŞİ")));
+        assert!(fold("Işık").contains(&fold("isik")));
+    }
+}
