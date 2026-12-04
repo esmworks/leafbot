@@ -14,6 +14,7 @@ pub mod runner;
 pub mod schedule;
 pub mod search;
 pub mod secrets;
+pub mod skills;
 pub mod tools;
 
 use std::net::SocketAddr;

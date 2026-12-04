@@ -757,23 +757,6 @@ fn read_routines(unpacked: &Unpacked, bot_owner: &HashMap<String, String>, repor
     Ok(routines)
 }
 
-/// A skill's name as a folder name: lower case letters, digits and hyphens, as Agent Skills names are.
-fn skill_folder(name: &str) -> Option<String> {
-    let mut out = String::new();
-    // Turkish dotless ı has no decomposition; read as i, as a person would type it.
-    let name = name.replace('ı', "i");
-    for c in name.nfkd().filter(|c| c.is_ascii() || c.is_alphanumeric()).flat_map(char::to_lowercase) {
-        if c.is_ascii_alphanumeric() {
-            out.push(c);
-        } else if !out.ends_with('-') && !out.is_empty() {
-            out.push('-');
-        }
-    }
-    let out: String = out.trim_end_matches('-').chars().take(64).collect();
-    let out = out.trim_end_matches('-').to_owned();
-    (!out.is_empty()).then_some(out)
-}
-
 /// The skills turned on for each bot: shared ones and the bot's person's own, not the ones Leaf Bot shipped (this
 /// server does not keep them up to date).
 fn read_skills(unpacked: &Unpacked, bot_owner: &HashMap<String, String>) -> anyhow::Result<Vec<ImportSkill>> {
@@ -790,17 +773,10 @@ fn read_skills(unpacked: &Unpacked, bot_owner: &HashMap<String, String>) -> anyh
             continue;
         }
         let name = str_of(s, "name").unwrap_or_default();
-        let Some(folder) = skill_folder(&name) else { continue };
-        let description: String = str_of(s, "description").unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
-        let description: String = if description.is_empty() { name.trim().to_owned() } else { description }.chars().take(1024).collect();
-        let body = str_of(s, "body").unwrap_or_default();
-        // JSON strings are YAML double-quoted strings, so nothing in a name or description breaks the header.
-        let text = format!(
-            "---\nname: {}\ndescription: {}\n---\n\n{}\n",
-            serde_json::to_string(&folder)?,
-            serde_json::to_string(&description)?,
-            body.trim_end()
-        );
+        let Some(folder) = crate::skills::folder_name(&name) else { continue };
+        let description = crate::skills::clean_description(&str_of(s, "description").unwrap_or_default());
+        let description = if description.is_empty() { crate::skills::clean_description(&name) } else { description };
+        let text = crate::skills::text(&folder, &description, &str_of(s, "body").unwrap_or_default());
         out.push(ImportSkill { bot, folder, text });
     }
     out.sort_by(|a, b| (&a.bot, &a.folder).cmp(&(&b.bot, &b.folder)));
@@ -813,7 +789,7 @@ pub fn write_skills(skills: &[ImportSkill], data_dir: &Path) -> anyhow::Result<u
     let mut written = 0;
     for s in skills {
         let mut any = false;
-        for place in [".claude", ".agents"] {
+        for place in crate::skills::PLACES {
             let path = data_dir.join("workspaces").join(&s.bot).join(place).join("skills").join(&s.folder).join("SKILL.md");
             if path.exists() {
                 continue;
@@ -909,15 +885,6 @@ mod tests {
         assert_eq!(millis(Some(&Value::from("2026-12-04T05:57:19.345Z"))), Some(1_796_363_839_345));
         assert_eq!(millis(Some(&Value::from("2000-02-29T00:00:00Z"))), Some(951_782_400_000));
         assert_eq!(millis(Some(&Value::from("yesterday"))), None);
-    }
-
-    #[test]
-    fn skill_names_become_folder_names() {
-        assert_eq!(skill_folder("Haftalık Rapor yaz!").as_deref(), Some("haftalik-rapor-yaz"));
-        assert_eq!(skill_folder("  Çözüm / İzmir  ").as_deref(), Some("cozum-izmir"));
-        assert_eq!(skill_folder("../../etc").as_deref(), Some("etc"));
-        assert_eq!(skill_folder("!!!"), None);
-        assert_eq!(skill_folder(&"a".repeat(80)).map(|f| f.len()), Some(64));
     }
 
     #[test]

@@ -544,6 +544,32 @@ pub struct SendMessage {
     pub files: Vec<String>,
 }
 
+/// A skill of a bot (`GET /api/bots/{bot}/skills`). `name` is also its folder.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Skill {
+    pub name: String,
+    pub description: String,
+}
+
+/// A skill with its instructions (`GET /api/bots/{bot}/skills/{name}`).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillText {
+    pub name: String,
+    pub description: String,
+    pub body: String,
+}
+
+/// `PUT /api/bots/{bot}/skills/{name}`: the name is lowercase letters and digits joined by hyphens.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PutSkill {
+    /// When the agent should use it; one line.
+    pub description: String,
+    pub body: String,
+}
+
 /// Answer to `POST /api/files?name=<name>` (the body is the file, its type in `Content-Type`).
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -595,6 +621,9 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<SendMessage>();
     generator.subschema_for::<Sent>();
     generator.subschema_for::<FileInfo>();
+    generator.subschema_for::<Skill>();
+    generator.subschema_for::<SkillText>();
+    generator.subschema_for::<PutSkill>();
     generator.subschema_for::<ApiError>();
     generator.subschema_for::<CreateBot>();
     generator.subschema_for::<Created>();

@@ -1143,6 +1143,59 @@
       ],
       "description": "Answer to `POST /api/files?name=<name>` (the body is the file, its type in `Content-Type`)."
     },
+    "Skill": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description"
+      ],
+      "description": "A skill of a bot (`GET /api/bots/{bot}/skills`). `name` is also its folder."
+    },
+    "SkillText": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "body"
+      ],
+      "description": "A skill with its instructions (`GET /api/bots/{bot}/skills/{name}`)."
+    },
+    "PutSkill": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string",
+          "description": "When the agent should use it; one line."
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "description",
+        "body"
+      ],
+      "description": "`PUT /api/bots/{bot}/skills/{name}`: the name is lowercase letters and digits joined by hyphens."
+    },
     "ApiError": {
       "type": "object",
       "properties": {

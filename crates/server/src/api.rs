@@ -47,6 +47,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/providers", get(list_providers))
         .route("/api/providers/{provider}", axum::routing::put(set_provider).delete(delete_provider))
         .route("/api/people", get(list_people))
+        .route("/api/bots/{bot}/skills", get(list_skills))
+        .route("/api/bots/{bot}/skills/{name}", get(get_skill).put(put_skill).delete(delete_skill))
         .route("/api/files", post(upload_file))
         .route("/api/files/{file}", get(download_file))
         .route("/api/pair", post(new_pair_code))
@@ -439,6 +441,66 @@ async fn send_message(
         app.runners.send(&chat, Command::Message(format!("{text}{handed}").trim_start().to_owned())).await;
     }
     Ok(Json(sent))
+}
+
+/// A bot's skills; anyone who may talk with the bot sees which it has.
+async fn list_skills(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(bot): Path<String>) -> Result<Json<Vec<protocol::Skill>>, Failure> {
+    let bot = usable_bot(&app, &me, &bot, Use::Talk).await?;
+    let data = app.config.data_dir.clone();
+    Ok(Json(tokio::task::spawn_blocking(move || crate::skills::list(&data, &bot.id)).await.map_err(anyhow::Error::from)??))
+}
+
+/// A skill's instructions, for those who may change the bot.
+async fn get_skill(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path((bot, name)): Path<(String, String)>,
+) -> Result<Json<protocol::SkillText>, Failure> {
+    let bot = usable_bot(&app, &me, &bot, Use::Edit).await?;
+    let data = app.config.data_dir.clone();
+    let found = tokio::task::spawn_blocking(move || crate::skills::get(&data, &bot.id, &name)).await.map_err(anyhow::Error::from)??;
+    found.map(Json).ok_or_else(|| Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchSkill.into()))
+}
+
+/// Writes a skill into the bot's folder, where both CLIs find it on their next start.
+async fn put_skill(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path((bot, name)): Path<(String, String)>,
+    skill: Body<protocol::PutSkill>,
+) -> Result<Json<protocol::SkillText>, Failure> {
+    let skill = body(skill)?;
+    let bot = usable_bot(&app, &me, &bot, Use::Edit).await?;
+    match crate::skills::folder_name(&name) {
+        Some(folder) if folder == name => {}
+        other => return Err(bad(Text::with(Key::SkillName, [("example", other.unwrap_or_else(|| "weekly-report".into()))]))),
+    }
+    let description = crate::skills::clean_description(&skill.description);
+    if description.is_empty() || skill.description.chars().count() > crate::skills::DESCRIPTION_MAX {
+        return Err(bad(Key::SkillDescription));
+    }
+    let body_len = skill.body.trim().chars().count();
+    if body_len == 0 || body_len > crate::skills::BODY_MAX {
+        return Err(bad(Key::SkillBody));
+    }
+    let data = app.config.data_dir.clone();
+    let (id, n, d, b) = (bot.id.clone(), name.clone(), description.clone(), skill.body.clone());
+    tokio::task::spawn_blocking(move || crate::skills::put(&data, &id, &n, &d, &b)).await.map_err(anyhow::Error::from)??;
+    Ok(Json(protocol::SkillText { name, description, body: skill.body.trim_end().to_owned() }))
+}
+
+async fn delete_skill(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path((bot, name)): Path<(String, String)>,
+) -> Result<StatusCode, Failure> {
+    let bot = usable_bot(&app, &me, &bot, Use::Edit).await?;
+    let data = app.config.data_dir.clone();
+    if tokio::task::spawn_blocking(move || crate::skills::remove(&data, &bot.id, &name)).await.map_err(anyhow::Error::from)?? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchSkill.into()))
+    }
 }
 
 /// `POST /api/files?name=<name>`: the body is the file, its type in `Content-Type`.
