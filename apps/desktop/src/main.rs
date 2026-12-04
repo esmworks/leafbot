@@ -1536,6 +1536,42 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
 }
 
+/// The menu-bar icon: the logo's silhouette, black on clear, which macOS tints for light and dark menu bars. The
+/// 32 px one is drawn at the bar's height, so it stays sharp on a Retina screen.
+fn tray_icon() -> rune::TrayIcon {
+    let decoded = (|| {
+        let png = include_bytes!("../../../assets/icon/trayTemplate@2x.png");
+        let mut reader = png::Decoder::new(std::io::Cursor::new(&png[..])).read_info().ok()?;
+        let mut pixels = vec![0; reader.output_buffer_size()?];
+        let frame = reader.next_frame(&mut pixels).ok()?;
+        (frame.color_type == png::ColorType::Rgba && frame.bit_depth == png::BitDepth::Eight).then(|| {
+            pixels.truncate(frame.buffer_size());
+            (frame.width, frame.height, pixels)
+        })
+    })();
+    // A dot, should the file ever not read.
+    let (width, height, pixels) = decoded.unwrap_or_else(|| {
+        let dot = (0..16 * 16).flat_map(|i: i32| {
+            let (x, y) = (i % 16 - 8, i / 16 - 8);
+            if x * x + y * y <= 36 { [0, 0, 0, 255] } else { [0, 0, 0, 0] }
+        });
+        (16, 16, dot.collect())
+    });
+    rune::TrayIcon::rgba(width, height, pixels).template(true)
+}
+
+/// The Dock's icon. An app bundle names its icon in its Info.plist; run as a bare program, as from a build, the
+/// app would get the system's blank one instead.
+#[cfg(target_os = "macos")]
+fn set_dock_icon() {
+    use objc2::AllocAnyThread;
+    let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+    let data = objc2_foundation::NSData::with_bytes(include_bytes!("../../../assets/icon/icon.png"));
+    let Some(image) = objc2_app_kit::NSImage::initWithData(objc2_app_kit::NSImage::alloc(), &data) else { return };
+    // SAFETY: on the main thread, with an image that lives as long as the app holds it.
+    unsafe { objc2_app_kit::NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&image)) };
+}
+
 fn main() {
     let headless = std::env::args().any(|a| a == "--snap");
     let spec = AppSpec {
@@ -1550,20 +1586,11 @@ fn main() {
     // Closing the window keeps the app (and its connection) running; the menu bar icon brings it back.
     let mut _tray = None;
     if !headless {
+        #[cfg(target_os = "macos")]
+        set_dock_icon();
         app = app.keep_running();
         let handle = app.handle();
-        let icon = rune::TrayIcon::rgba(
-            16,
-            16,
-            (0..16 * 16)
-                .flat_map(|i| {
-                    let (x, y) = (i % 16 - 8, i / 16 - 8);
-                    if x * x + y * y <= 36 { [0, 0, 0, 255] } else { [0, 0, 0, 0] }
-                })
-                .collect(),
-        )
-        .template(true);
-        let spec = rune::TraySpec::new("openrustbot", "openrustbot", icon)
+        let spec = rune::TraySpec::new("openrustbot", "openrustbot", tray_icon())
             .tooltip("openrustbot")
             .menu(vec![rune::TrayItem::action("open", "Pencereyi aç"), rune::TrayItem::action("quit", "Çık")]);
         match rune::Tray::new(spec, move |ev| match ev {
