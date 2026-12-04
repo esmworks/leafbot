@@ -224,8 +224,11 @@ impl Claude {
         if let Some(model) = self.setup.model.as_ref().or(self.config.model.as_ref()) {
             args.extend(["--model".into(), model.clone()]);
         }
+        // From a 0600 file, so the bot's instructions and the person's notes are not on the command line.
         if let Some(text) = self.setup.instructions.as_ref().filter(|t| !t.trim().is_empty()) {
-            args.extend(["--append-system-prompt".into(), text.clone()]);
+            let path = self.setup.private_dir.join("instructions.md");
+            write_private(&path, text)?;
+            args.extend(["--append-system-prompt-file".into(), path.display().to_string()]);
         }
         let flag = if self.setup.resume { "--resume" } else { "--session-id" };
         args.extend([flag.into(), self.setup.session_id.clone()]);

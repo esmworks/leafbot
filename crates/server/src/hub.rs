@@ -126,6 +126,11 @@ impl Hub {
         Hub { inner: Mutex::new(Inner { conn, live: HashMap::new() }), tx, read, owners: Default::default() }
     }
 
+    /// The single writer connection, for the modules that keep their own tables (notes). Held briefly.
+    pub(crate) async fn writer(&self) -> tokio::sync::MappedMutexGuard<'_, SqliteConnection> {
+        tokio::sync::MutexGuard::map(self.inner.lock().await, |i| &mut i.conn)
+    }
+
     /// Reads who owns what, once at start; later changes keep it current.
     pub async fn load_owners(&self) -> anyhow::Result<()> {
         let mut owners = Owners::default();
@@ -240,6 +245,10 @@ impl Hub {
             .fetch_optional(&self.read)
             .await?;
         Ok(row.map(|r| (r.get(0), bot_from(&r, 1))))
+    }
+
+    pub fn bot_owner(&self, id: &str) -> Option<String> {
+        self.owners.read().unwrap().bots.get(id).cloned()
     }
 
     pub fn group_owner(&self, id: &str) -> Option<String> {

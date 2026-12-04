@@ -1,0 +1,133 @@
+//! Notes: the person's screen (API) and the agent's tools, who sees which note, search with Turkish endings, and
+//! the budget of notes that are always given.
+
+mod common;
+
+use common::*;
+use serde_json::{Value, json};
+
+async fn call(s: &Server, key: &str, tool: &str, args: Value) -> (bool, String) {
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
+    let auth = format!("Bearer {key}");
+    let (status, text) = s.http("POST", "/mcp", Some(&body.to_string()), &[("Authorization", &auth)]).await;
+    assert_eq!(status, 200, "{text}");
+    let r: Value = serde_json::from_str(&text).unwrap();
+    (r["result"]["isError"] == true, r["result"]["content"][0]["text"].as_str().unwrap_or_default().to_owned())
+}
+
+fn id_in(said: &str) -> String {
+    said.trim_end_matches('.').rsplit(' ').next().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn the_person_keeps_notes_within_the_budget() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+
+    let (status, body) = s.http("POST", "/api/notes", Some(&json!({ "text": "  Ada çayı şekersiz içer. ", "essential": true }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let note: protocol::Note = serde_json::from_str(&body).unwrap();
+    assert_eq!((note.text.as_str(), note.essential, note.bot.as_deref()), ("Ada çayı şekersiz içer.", true, None));
+    // The same text again is the same note.
+    let (_, again) = s.http("POST", "/api/notes", Some(&json!({ "text": "Ada çayı şekersiz içer." }).to_string()), &[]).await;
+    assert_eq!(serde_json::from_str::<protocol::Note>(&again).unwrap().id, note.id);
+
+    let (status, _) = s.http("POST", "/api/notes", Some(&json!({ "text": "   " }).to_string()), &[]).await;
+    assert_eq!(status, 400);
+    let big = "x".repeat(1960);
+    for _ in 0..2 {
+        let (status, _) = s.http("POST", "/api/notes", Some(&json!({ "text": format!("{big}{}", server::new_id()), "essential": true }).to_string()), &[]).await;
+        assert_eq!(status, 200);
+    }
+    let (status, body) = s.http("POST", "/api/notes", Some(&json!({ "text": "z".repeat(100), "essential": true }).to_string()), &[]).await;
+    assert_eq!(status, 400, "the person's budget is 4096 bytes: {body}");
+    // Searchable notes have no budget.
+    let (status, _) = s.http("POST", "/api/notes", Some(&json!({ "text": "one more searchable" }).to_string()), &[]).await;
+    assert_eq!(status, 200);
+    let (_, body) = s.http("POST", "/api/notes", Some(&json!({ "text": "one more searchable", "essential": true }).to_string()), &[]).await;
+    assert!(serde_json::from_str::<protocol::Note>(&body).unwrap().essential, "saving it again as always given marks it");
+    let (_, body) = s.http("PATCH", "/api/notes/x", Some(&json!({ "essential": false }).to_string()), &[]).await;
+    assert!(body.contains("No such note"), "{body}");
+
+    let (_, body) = s.http("GET", "/api/notes", None, &[]).await;
+    let list: protocol::Notes = serde_json::from_str(&body).unwrap();
+    assert_eq!(list.notes.len(), 4);
+    assert!(list.notes.iter().all(|n| n.essential), "{:?}", list.notes);
+    assert!(list.essential_bytes <= list.essential_budget);
+
+    let (status, body) = s.http("POST", &format!("/api/bots/{bot}/notes"), Some(&json!({ "text": "Raporlar cuma günleri gider.", "essential": true }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let bot_note: protocol::Note = serde_json::from_str(&body).unwrap();
+    assert_eq!(bot_note.bot.as_deref(), Some(bot.as_str()));
+    let context = server::notes::context(&s.app.hub.read, &s.app.owner.id, &bot).await.unwrap().unwrap();
+    assert!(context.contains("Raporlar cuma") && context.contains("Ada çayı"), "{context}");
+
+    let (status, body) = s.http("PATCH", &format!("/api/notes/{}", bot_note.id), Some(&json!({ "essential": false }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let context = server::notes::context(&s.app.hub.read, &s.app.owner.id, &bot).await.unwrap().unwrap();
+    assert!(!context.contains("Raporlar cuma"));
+    assert_eq!(s.http("DELETE", &format!("/api/notes/{}", bot_note.id), None, &[]).await.0, 204);
+    assert_eq!(s.http("DELETE", &format!("/api/notes/{}", bot_note.id), None, &[]).await.0, 404);
+    assert_eq!(s.http("GET", "/api/bots/nope/notes", None, &[]).await.0, 404);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn agents_write_find_and_forget_notes_they_may_see() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let other = s.app.hub.create_bot(&row.owner, &protocol::CreateBot { name: "Ada".into(), ..Default::default() }, "script").await.unwrap();
+    let caller = |chat: &str, bot: &str| server::mcp::Caller { chat: chat.into(), bot: bot.into(), person: row.owner.clone() };
+    let first = s.app.mcp_keys.issue(caller(&chat, &row.bot.id));
+    let second = s.app.mcp_keys.issue(caller(&other.chat.id, &other.bot.id));
+
+    let (failed, said) = call(&s, &first, "memory_write", json!({ "text": "Raporlar cuma günleri İZMİR şubesine gider." })).await;
+    assert!(!failed, "{said}");
+    let report = id_in(&said);
+    let (failed, said) = call(&s, &first, "memory_write", json!({ "text": "Kişi kısa yanıtları sever.", "about": "person" })).await;
+    assert!(!failed, "{said}");
+    let (_, said) = call(&s, &second, "memory_write", json!({ "text": "Ada'nın raporları pazartesi." })).await;
+    let others = id_in(&said);
+
+    // Another ending of the same word, and the dotted capital İ, find the note.
+    let (_, found) = call(&s, &first, "memory_search", json!({ "query": "raporları izmir" })).await;
+    assert!(found.contains(&report), "{found}");
+    assert!(!found.contains(&others), "another bot's note: {found}");
+    // Short words match whole only; longer ones also by their stem.
+    let (_, found) = call(&s, &first, "memory_search", json!({ "query": "yanıt" })).await;
+    assert_eq!(found, "No notes match.");
+    let (_, found) = call(&s, &first, "memory_search", json!({ "query": "yanıtlar" })).await;
+    assert!(found.contains("kısa yanıtları") && found.contains("about the person"), "{found}");
+    // The person's notes are seen by all their bots.
+    let (_, found) = call(&s, &second, "memory_search", json!({ "query": "yanıtları" })).await;
+    assert!(found.contains("kısa yanıtları"), "{found}");
+    let (_, found) = call(&s, &first, "memory_search", json!({ "query": "zzzz" })).await;
+    assert_eq!(found, "No notes match.");
+
+    let (failed, said) = call(&s, &first, "memory_write", json!({ "id": report, "text": "Raporlar perşembe gider." })).await;
+    assert!(!failed, "{said}");
+    let (_, found) = call(&s, &first, "memory_search", json!({ "query": "perşembe" })).await;
+    assert!(found.contains(&report), "{found}");
+    let (_, found) = call(&s, &first, "memory_search", json!({ "query": "cuma" })).await;
+    assert_eq!(found, "No notes match.", "the old text is gone from the index");
+
+    let (failed, _) = call(&s, &first, "memory_forget", json!({ "id": others })).await;
+    assert!(failed, "a bot cannot forget another bot's note");
+    let (failed, _) = call(&s, &first, "memory_write", json!({ "id": others, "text": "x" })).await;
+    assert!(failed, "nor change it");
+    let (failed, said) = call(&s, &first, "memory_forget", json!({ "id": report })).await;
+    assert!(!failed, "{said}");
+    let (_, found) = call(&s, &first, "memory_search", json!({ "query": "perşembe" })).await;
+    assert_eq!(found, "No notes match.");
+
+    // Agents write searchable notes; the person decides what is always given.
+    let (_, body) = s.http("GET", &format!("/api/bots/{}/notes", other.bot.id), None, &[]).await;
+    let list: protocol::Notes = serde_json::from_str(&body).unwrap();
+    assert_eq!(list.notes.len(), 1);
+    assert!(!list.notes[0].essential && list.notes[0].origin == "bot");
+    s.shutdown().await;
+}
