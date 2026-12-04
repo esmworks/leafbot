@@ -349,9 +349,10 @@ fn copy_press<S: TimelineHost>(s: &S, p: &Pal, button: El, session: &str, id: &s
                             a.parts
                                 .iter()
                                 .filter_map(|part| match part {
-                                    Part::Text { text } => Some(text.as_str()),
+                                    Part::Text { text } => Some(crate::without_host_lines(text)),
                                     _ => None,
                                 })
+                                .filter(|t| !t.trim().is_empty())
                                 .collect::<Vec<_>>()
                                 .join("\n\n"),
                         ),

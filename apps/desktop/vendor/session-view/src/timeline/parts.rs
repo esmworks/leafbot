@@ -42,7 +42,7 @@ pub fn default_user_menu<S: TimelineHost>(s: &S, p: &Pal, id: &str, body: &str) 
         return None;
     }
     let copy_key = format!("copy-u-{id}");
-    let copied = body.to_owned();
+    let copied = crate::without_host_lines(body);
     let glyph = crate::copied::glyph(s, &copy_key, 14.0, p.icon_muted);
     Some(
         user_menu_button(p, format!("copy-{id}"), opencode_i18n::t!("ui.message.copyMessage"), false)
@@ -123,7 +123,7 @@ pub fn user_bubble<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, bod
     // Lines the host draws itself (a file sent with the prompt) stand above the bubble, in the order sent.
     if body.contains(crate::HOST_PART) {
         let (own, rest): (Vec<&str>, Vec<&str>) = body.lines().partition(|l| l.starts_with(crate::HOST_PART));
-        let own = col().key("own-parts").items_end().gap(8.0).children(own.into_iter().filter_map(|l| s.host_part(p, l)));
+        let own = col().key("own-parts").items_end().gap(8.0).children(own.into_iter().enumerate().filter_map(|(i, l)| s.host_part(p, l).map(|e| el().key(format!("own-{i}")).child(e))));
         let rest = rest.join("\n");
         if rest.trim().is_empty() {
             return col().key("own-only").w_full().items_end().child(own);

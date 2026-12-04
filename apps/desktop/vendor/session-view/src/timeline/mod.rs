@@ -106,13 +106,15 @@ impl RowSpec {
     fn text_row<S: TimelineHost>(&self, s: &S, p: &Pal, t: &Transcript, mi: usize, part: usize, body: &str, fade: f32, live: bool, pt: f32, footer: bool) -> El {
         let message = t.messages[mi].id();
         let prompt = prompt_dir(t, mi);
+        // A part the host draws is read whole: the drip may not have reached the end of its first line yet.
+        let whole = body;
         // Adaptive Drip reveals bytes, so the trim sees the exact slice that draws.
         let body = s.line_hold().paced(&t.session, message, part).filter(|&n| body.is_char_boundary(n)).map_or(body, |n| &body[..n]);
         // Prose always trims its bottom half-leading: the footer under it moves down by it
         // (`parts::footer_top`), so a row's height is the same whether its turn runs or ended.
         // A part the host draws itself stands on its own, without the reply card around it.
-        if body.starts_with(crate::HOST_PART)
-            && let Some(own) = s.host_part(p, body)
+        if whole.starts_with(crate::HOST_PART)
+            && let Some(own) = s.host_part(p, whole)
         {
             let row = self.wrap(s, col().w_full().pt(pt).child(own));
             return match reply_hover(t, mi, part, live, footer) {
