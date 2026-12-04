@@ -15,6 +15,21 @@ async fn stopped(pid: u32) -> bool {
     !client::local::alive(pid)
 }
 
+/// Whether `pid` has left the process table, a zombie included.
+async fn reaped(pid: u32) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let out = std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+        if String::from_utf8_lossy(&out.stdout).trim().is_empty() {
+            return true;
+        }
+        if Instant::now() > deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 #[tokio::test]
 async fn the_app_starts_one_server_joins_it_and_stops_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -188,6 +203,7 @@ async fn a_server_that_stopped_answering_is_replaced() {
 
     let second = client::local::replace(&data, pid, BIN.as_ref(), SCRIPT).await.unwrap();
     assert!(!client::local::alive(pid), "the frozen server is ended");
+    assert!(reaped(pid).await, "its end is collected, so it does not stay a zombie");
     let again = second.stop_on_quit.expect("started by the app");
     assert_ne!(again, pid);
     assert_eq!(client::local::health(&data, Duration::from_secs(5)).await, Health::Answers);

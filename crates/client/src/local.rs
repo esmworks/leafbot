@@ -187,16 +187,25 @@ pub async fn join_or_start(data_dir: &Path, server_bin: &Path, extra: &[&str]) -
             .and_then(|b| serde_json::from_slice::<protocol::LocalServer>(&b).ok())
             .is_some_and(|m| m.pid == pid);
         if mine && let Some(local) = joined(data_dir).await {
-            // The child is not waited on from here: it runs on after this app.
-            drop(child);
+            // It runs on after this app; while the app runs, its end is collected so it does not stay a zombie.
+            reap(child);
             return Ok(local);
         }
         if Instant::now() > deadline {
             stop(pid);
+            reap(child);
             bail!("the server did not answer within {} s; see {}", START_WAIT.as_secs(), log_path.display());
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+}
+
+/// Waits for the end of a server this app started, on a thread of its own, so its exit is read and it does not
+/// stay in the process table as a zombie until the app quits. Waiting does not end it.
+fn reap(mut child: std::process::Child) {
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
 }
 
 /// Asks a server this app started to stop, as Ctrl-C would: it closes its agents and saves running turns.
