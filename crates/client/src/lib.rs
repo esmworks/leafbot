@@ -26,11 +26,18 @@ pub struct Endpoint {
 pub struct Api {
     endpoint: Endpoint,
     http: reqwest::Client,
+    language: Option<String>,
 }
 
 impl Api {
     pub fn new(endpoint: Endpoint) -> Self {
-        Api { endpoint, http: reqwest::Client::new() }
+        Api { endpoint, http: reqwest::Client::new(), language: None }
+    }
+
+    /// The language the server's error texts come in (`en`, `tr`), as the app shows its own.
+    pub fn with_language(mut self, tag: &str) -> Self {
+        self.language = Some(tag.to_owned());
+        self
     }
 
     pub async fn state(&self) -> anyhow::Result<protocol::ServerState> {
@@ -65,6 +72,10 @@ impl Api {
     }
 
     async fn checked(&self, req: reqwest::RequestBuilder) -> anyhow::Result<reqwest::Response> {
+        let req = match &self.language {
+            Some(tag) => req.header(reqwest::header::ACCEPT_LANGUAGE, tag),
+            None => req,
+        };
         let res = req.bearer_auth(&self.endpoint.key).send().await?;
         if res.status().is_success() {
             return Ok(res);

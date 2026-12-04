@@ -3,6 +3,7 @@
 //! member list the server reads from the account service, since in this version nothing tells it of a change.
 
 use crate::api::Failure;
+use i18n::{Key, Text};
 use crate::{App, new_id, now_ms};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
@@ -52,19 +53,19 @@ pub struct LinkState {
     pub error: Option<String>,
 }
 
-fn denied(status: axum::http::StatusCode, code: ErrorCode, message: impl Into<String>) -> Failure {
+fn denied(status: axum::http::StatusCode, code: ErrorCode, message: impl Into<Text>) -> Failure {
     Failure(status, code, message.into())
 }
 
-fn bad(message: impl Into<String>) -> Failure {
+fn bad(message: impl Into<Text>) -> Failure {
     denied(axum::http::StatusCode::BAD_REQUEST, ErrorCode::BadRequest, message)
 }
 
-fn unauthorized(message: impl Into<String>) -> Failure {
+fn unauthorized(message: impl Into<Text>) -> Failure {
     denied(axum::http::StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized, message)
 }
 
-fn forbidden(message: impl Into<String>) -> Failure {
+fn forbidden(message: impl Into<Text>) -> Failure {
     denied(axum::http::StatusCode::FORBIDDEN, ErrorCode::Forbidden, message)
 }
 
@@ -137,7 +138,7 @@ fn access_changed(app: &App) {
 async fn new_session(app: &App, person: &str, device: &str, sid: Option<&str>, expires_at: Option<i64>) -> Result<DeviceToken, Failure> {
     let device = device.trim();
     if device.is_empty() || device.chars().count() > 100 {
-        return Err(bad("Name the device in 1 to 100 characters."));
+        return Err(bad(Key::DeviceName));
     }
     let (id, secret, now) = (new_id(), new_secret(), now_ms());
     {
@@ -157,7 +158,7 @@ async fn new_session(app: &App, person: &str, device: &str, sid: Option<&str>, e
         .await
         .map_err(anyhow::Error::from)?;
     }
-    let me = app.hub.person(person).await?.ok_or_else(|| unauthorized("No such person."))?;
+    let me = app.hub.person(person).await?.ok_or_else(|| unauthorized(Key::NoSuchPerson))?;
     Ok(DeviceToken { token: format!("{id}.{secret}"), session: id, me, expires_at })
 }
 
@@ -198,7 +199,7 @@ pub async fn end_session(app: &App, caller: &Caller, id: &str) -> Result<(), Fai
             .rows_affected()
     };
     if done == 0 {
-        return Err(denied(axum::http::StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such session."));
+        return Err(denied(axum::http::StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchSession));
     }
     access_changed(app);
     Ok(())
@@ -223,7 +224,7 @@ pub fn public_url(app: &App) -> Option<String> {
 /// A code for the QR code: the device that reads it gets a session of the caller's own.
 pub async fn pair_code(app: &App, caller: &Caller) -> Result<PairCode, Failure> {
     let Some(url) = public_url(app) else {
-        return Err(bad("A phone cannot reach this server yet: start it with --public-url, or --allow-host with its address on the network."));
+        return Err(bad(Key::NoPublicAddress));
     };
     let (code, now) = (new_secret(), now_ms());
     {
@@ -258,7 +259,7 @@ pub async fn pair(app: &App, given: &PairDevice) -> Result<DeviceToken, Failure>
         .map_err(anyhow::Error::from)?
     };
     let Some(person) = person else {
-        return Err(unauthorized("The code is not right, was used already or has expired; show a new one."));
+        return Err(unauthorized(Key::PairCodeRefused));
     };
     new_session(app, &person, &given.device, None, None).await
 }
@@ -282,7 +283,7 @@ pub async fn exchange(app: &App, given: &TicketDevice) -> Result<DeviceToken, Fa
         .await
         .map_err(anyhow::Error::from)?;
     let Some(person) = person else {
-        return Err(forbidden("You may not use this server; ask its owner for an invite."));
+        return Err(forbidden(Key::NotInvited));
     };
     new_session(app, &person, &given.device, Some(&claims.sid), Some(now_ms() + DEVICE_LEASE_S * 1000)).await
 }
@@ -290,7 +291,7 @@ pub async fn exchange(app: &App, given: &TicketDevice) -> Result<DeviceToken, Fa
 async fn verify(app: &App, token: &str) -> Result<protocol::account::TicketClaims, Failure> {
     let verifier = {
         let state = app.link.lock().await;
-        let Some(link) = &state.link else { return Err(bad("This server is not linked to an account.")) };
+        let Some(link) = &state.link else { return Err(bad(Key::NotLinked)) };
         link.verifier.clone()
     };
     let now = now_ms() / 1000;
@@ -358,23 +359,23 @@ pub async fn status(app: &App) -> LinkStatus {
 /// Links the server with the token its owner got from the account service, then reads the member list.
 pub async fn link(app: &App, caller: &Caller, given: &LinkAccount) -> Result<LinkStatus, Failure> {
     if caller.role != Role::Owner {
-        return Err(forbidden("Only the owner links the server to an account."));
+        return Err(forbidden(Key::OwnerOnlyLink));
     }
     let service = given.service.trim().trim_end_matches('/').to_owned();
     if !(service.starts_with("https://") || service.starts_with("http://")) {
-        return Err(bad("The account service is an http or https address."));
+        return Err(bad(Key::AccountServiceAddress));
     }
     if app.link.lock().await.link.is_some() {
-        return Err(bad("The server is linked already; unlink it first."));
+        return Err(bad(Key::LinkedAlready));
     }
     let request = LinkServer { token: given.token.trim().to_owned(), url: public_url(app), owner_person: app.owner.id.clone() };
-    let response = app.http.post(format!("{service}/v1/host/link")).json(&request).send().await.map_err(|e| bad(format!("The account service cannot be reached: {e}")))?;
+    let response = app.http.post(format!("{service}/v1/host/link")).json(&request).send().await.map_err(|e| bad(Text::with(Key::AccountServiceUnreachable, [("why", e.to_string())])))?;
     if !response.status().is_success() {
-        let why = response.json::<protocol::ApiError>().await.map(|e| e.message).unwrap_or_else(|_| "The account service refused the link.".into());
+        let why = response.json::<protocol::ApiError>().await.map(|e| Text::Raw(e.message)).unwrap_or(Key::AccountServiceRefused.into());
         return Err(bad(why));
     }
-    let linked: Linked = response.json().await.map_err(|e| bad(format!("The account service's answer cannot be read: {e}")))?;
-    let (jwks, text) = fetch_keys(app, &service).await.map_err(|e| bad(format!("The account service's keys cannot be read: {e}")))?;
+    let linked: Linked = response.json().await.map_err(|e| bad(Text::with(Key::AccountServiceAnswer, [("why", e.to_string())])))?;
+    let (jwks, text) = fetch_keys(app, &service).await.map_err(|e| bad(Text::with(Key::AccountServiceKeys, [("why", e.to_string())])))?;
     {
         let mut w = app.hub.writer().await;
         sqlx::query("INSERT INTO account_link (id, service, issuer, server, secret, jwks, linked_at) VALUES (1, ?, ?, ?, ?, ?, ?)")
@@ -412,7 +413,7 @@ pub async fn link(app: &App, caller: &Caller, given: &LinkAccount) -> Result<Lin
 /// the paired devices.
 pub async fn unlink(app: &App, caller: &Caller) -> Result<(), Failure> {
     if caller.role != Role::Owner {
-        return Err(forbidden("Only the owner unlinks the server."));
+        return Err(forbidden(Key::OwnerOnlyUnlink));
     }
     forget_link(app).await?;
     Ok(())

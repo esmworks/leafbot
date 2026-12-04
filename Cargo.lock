@@ -1203,6 +1203,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "i18n"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2629,6 +2636,7 @@ dependencies = [
  "futures-util",
  "ghash",
  "hkdf",
+ "i18n",
  "jiff",
  "openrustbot-account",
  "protocol",
