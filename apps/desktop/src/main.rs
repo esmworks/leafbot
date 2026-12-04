@@ -152,7 +152,10 @@ impl Host {
             edit: TextEdit::new(""),
             dock: Dock::default(),
             view: ViewState::default(),
-            dark: arg("--theme").as_deref() != Some("light"),
+            dark: match arg("--theme") {
+                Some(theme) => theme != "light",
+                None => settings::saved_theme() != Some("light".into()),
+            },
             files: Vec::new(),
             finder_open: false,
             finder: TextEdit::new(""),
@@ -378,6 +381,7 @@ impl Host {
                         Some("chats") => self.chats_menu = true,
                         Some("pair") => {
                             self.open_settings();
+                            self.settings.tab = panels::Tab::Connection;
                             self.pair();
                         }
                         Some(bot) if bot.starts_with("bot:") => {

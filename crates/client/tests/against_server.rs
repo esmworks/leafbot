@@ -184,6 +184,10 @@ async fn the_panels_change_a_bot_its_notes_routines_and_providers() {
     assert_eq!(renamed.name, "Muhasebe");
     let moved = api.update_bot(&bot, &protocol::UpdateBot { group: Some(group.id.clone()), ..Default::default() }).await.unwrap();
     assert_eq!(moved.group.as_deref(), Some(group.id.as_str()));
+    // An empty group takes the bot out of its group.
+    let out = api.update_bot(&bot, &protocol::UpdateBot { group: Some(String::new()), ..Default::default() }).await.unwrap();
+    assert_eq!(out.group, None);
+    api.update_bot(&bot, &protocol::UpdateBot { group: Some(group.id.clone()), ..Default::default() }).await.unwrap();
     // Removing a group keeps its bots, now in no group.
     api.delete_group(&group.id).await.unwrap();
     let state = api.state().await.unwrap();

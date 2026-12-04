@@ -83,7 +83,7 @@ fn matches(section: &Section, find: &str) -> bool {
 }
 
 pub fn window(s: &Host, p: &Pal, leading: f32) -> El {
-    row().key("settings").w_full().h_full().fill(p.bg_base).child(nav(s, p, leading)).child(page(s, p))
+    row().key("settings").w_full().h_full().fill(p.bg_base).child(nav(s, p, leading)).child(page(s, p, leading))
 }
 
 fn nav(s: &Host, p: &Pal, leading: f32) -> El {
@@ -133,7 +133,7 @@ fn nav(s: &Host, p: &Pal, leading: f32) -> El {
         .px(12.0)
         .gap(4.0)
         // Room for the window buttons when they are drawn over the content.
-        .child(el().key("settings-drag").w_full().h(if leading > 0.0 { 48.0 } else { 12.0 }).window_drag())
+        .child(el().key("settings-drag").w_full().h(drag_h(leading)).window_drag())
         .child(row().key("settings-title").pb(12.0).child(back))
         .child(el().key("settings-find-place").w_full().pb(8.0).child(search));
     let find = f.find.text.as_str();
@@ -185,7 +185,13 @@ fn nav(s: &Host, p: &Pal, leading: f32) -> El {
         )
 }
 
-fn page(s: &Host, p: &Pal) -> El {
+/// The strip at the top of both columns that drags the window; taller where the window buttons are drawn over it,
+/// the same on both sides so the page's title lines up with the list's.
+fn drag_h(leading: f32) -> f32 {
+    if leading > 0.0 { 48.0 } else { 12.0 }
+}
+
+fn page(s: &Host, p: &Pal, leading: f32) -> El {
     let f = &s.settings;
     let name = SECTIONS.iter().find(|x| x.tab == f.tab).map_or("", |x| x.name);
     let mut body =
@@ -223,7 +229,7 @@ fn page(s: &Host, p: &Pal) -> El {
         .grow(1.0)
         .min_w(0.0)
         .h_full()
-        .child(el().key("settings-main-drag").w_full().h(12.0).window_drag())
+        .child(el().key("settings-main-drag").w_full().h(drag_h(leading)).window_drag())
         .child(
             el().key("settings-scroll")
                 .w_full()
@@ -286,8 +292,8 @@ fn profile(s: &Host, p: &Pal) -> Vec<El> {
 fn general(s: &Host, p: &Pal) -> Vec<El> {
     let theme = panels::line("theme".into())
         .child(text("Görünüm").color(p.text).grow(1.0))
-        .child(panels::choice(p, "theme-dark", "Koyu", s.dark).on_press(|s: &mut Host| s.dark = true))
-        .child(panels::choice(p, "theme-light", "Açık", !s.dark).on_press(|s: &mut Host| s.dark = false));
+        .child(panels::choice(p, "theme-dark", "Koyu", s.dark).on_press(|s: &mut Host| s.set_theme(true)))
+        .child(panels::choice(p, "theme-light", "Açık", !s.dark).on_press(|s: &mut Host| s.set_theme(false)));
     let key = |k: &str, what: &str| {
         panels::line(format!("key-{k}")).child(text(what.to_owned()).color(p.text).grow(1.0)).child(
             el().key("key-cap")
@@ -424,20 +430,22 @@ fn groups(s: &Host, p: &Pal) -> Vec<El> {
         for b in mine {
             let mut r = panels::line(format!("bot-group-{}", b.id))
                 .child(el().key("face").w(24.0).h(24.0).child(shell::avatar(b, 24.0)))
-                .child(text(b.name.clone()).color(p.text).grow(1.0).truncate());
+                .child(text(b.name.clone()).color(p.text).w(128.0).truncate());
             let (none_id, current) = (b.id.clone(), b.group.clone());
-            r = r.child(
+            // The choices wrap onto more lines instead of running past the card once there are many groups.
+            let mut pills = row().key("pills").grow(1.0).shrink().flex_wrap().gaps(6.0, 6.0).child(
                 panels::choice(p, "group-none", "Grupsuz", current.is_none())
                     .on_press(move |s: &mut Host| s.move_bot(none_id.clone(), None)),
             );
             for g in s.store.groups() {
                 let (bot, group) = (b.id.clone(), g.id.clone());
                 let on = current.as_deref() == Some(g.id.as_str());
-                r = r.child(
+                pills = pills.child(
                     panels::choice(p, &format!("group-{}", g.id), &g.name, on)
                         .on_press(move |s: &mut Host| s.move_bot(bot.clone(), Some(group.clone()))),
                 );
             }
+            r = r.child(pills);
             rows.push(r);
         }
         out.push(card(p, "bot-groups-card", rows));
@@ -468,7 +476,29 @@ fn about(s: &Host, p: &Pal) -> Vec<El> {
     ]
 }
 
+/// Where the look chosen here is kept between runs: the app's own data folder, also when it talks to another server.
+fn theme_file() -> std::path::PathBuf {
+    client::local::default_data_dir().join("desktop-theme")
+}
+
+/// The look chosen in the settings before, if any.
+pub fn saved_theme() -> Option<String> {
+    std::fs::read_to_string(theme_file()).ok().map(|t| t.trim().to_owned())
+}
+
 impl Host {
+    fn set_theme(&mut self, dark: bool) {
+        self.dark = dark;
+        let file = theme_file();
+        let saved = file
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|_| std::fs::write(&file, if dark { "dark" } else { "light" }));
+        if let Err(e) = saved {
+            self.said = Some(format!("Görünüm kaydedilemedi, bir sonraki açılışta eskisine döner: {e}"));
+        }
+    }
+
     pub(crate) fn open_tab(&mut self, tab: Tab) {
         self.settings.tab = tab;
         self.said = None;
