@@ -26,6 +26,14 @@ bytes in base64) and are never sent back. They reach Pi over its standard input,
 environment. A bot with full access runs as the same user as the server and can read them anyway; give a shared bot
 a key you can revoke.
 
+## Bots working together
+
+A bot can list its person's other bots and write to them: `bot_ask` waits for the answer (up to ten minutes),
+`bot_send` gives work and the answer comes back to the asking chat later as a new message. Each pair has its own chat
+("From <bot>"), so the person sees what was asked and answered. Bots writing to bots stop after three steps from the
+person's message, and one turn writes to other bots at most ten times. A bot marked `manager` (`PATCH /api/bots/<id>`
+with `{"manager": true}`) may also read the person's chats with the other bots.
+
 ## Backups
 
 The server binary writes the whole data folder (the access key and CLI logins included) to one archive sealed with a

@@ -1,0 +1,144 @@
+//! Bots writing to bots: asking and waiting, giving work whose answer comes back later, the limits that keep bots
+//! from keeping each other busy, and who may read other bots' chats.
+
+mod common;
+
+use common::*;
+use serde_json::{Value, json};
+use std::time::Duration;
+
+async fn call(s: &Server, key: &str, tool: &str, args: Value) -> (bool, String) {
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
+    let auth = format!("Bearer {key}");
+    let (status, text) = s.http("POST", "/mcp", Some(&body.to_string()), &[("Authorization", &auth)]).await;
+    assert_eq!(status, 200, "{text}");
+    let r: Value = serde_json::from_str(&text).unwrap();
+    (r["result"]["isError"] == true, r["result"]["content"][0]["text"].as_str().unwrap_or_default().to_owned())
+}
+
+/// The texts of a chat's messages by one author, oldest first.
+async fn texts_by(s: &Server, chat: &str, author: &str) -> Vec<String> {
+    sqlx::query_scalar("SELECT text FROM messages WHERE chat = ? AND author_id = ? ORDER BY created_at, rowid")
+        .bind(chat)
+        .bind(author)
+        .fetch_all(&s.app.hub.read)
+        .await
+        .unwrap()
+}
+
+async fn bot(s: &Server, id: &str) -> protocol::Bot {
+    s.app.hub.bot(id).await.unwrap().unwrap().1
+}
+
+async fn until<F: AsyncFnMut() -> bool>(what: &str, mut check: F) {
+    for _ in 0..500 {
+        if check().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+#[tokio::test]
+async fn bots_ask_each_other_and_answers_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let owner = row.owner.clone();
+    let make = |name: &str| protocol::CreateBot { name: name.into(), instructions: Some(format!("{name} keeps the books.\nMore.")), ..Default::default() };
+    let bora = s.app.hub.create_bot(&owner, &make("Bora"), "script").await.unwrap().bot;
+    let cem = s.app.hub.create_bot(&owner, &make("Cem"), "script").await.unwrap().bot;
+    let me = row.bot.clone();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: me.id.clone(), person: owner.clone() });
+
+    let (failed, list) = call(&s, &key, "bots_list", json!({})).await;
+    assert!(!failed, "{list}");
+    assert!(list.contains("Bora (id") && list.contains("Bora keeps the books.") && !list.contains("More."), "{list}");
+    assert!(list.contains("Cem (id") && !list.contains(&format!("id {})", me.id)), "{list}");
+
+    // Asking waits for the answer.
+    let (failed, answer) = call(&s, &key, "bot_ask", json!({ "bot": "bora", "message": "Kaç fatura var?" })).await;
+    assert!(!failed, "{answer}");
+    assert!(answer.starts_with("You wrote: A message from the bot") && answer.contains("Kaç fatura var?"), "{answer}");
+    // The exchange is a chat of the person's with Bora, written by this bot.
+    let exchange = s.app.hub.exchange_chat(&owner, &bora, &bot(&s, &me.id).await).await.unwrap();
+    let title: String = sqlx::query_scalar("SELECT title FROM chats WHERE id = ?").bind(&exchange.id).fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(title, format!("From {}", me.name));
+    assert_eq!(texts_by(&s, &exchange.id, &me.id).await, vec!["Kaç fatura var?".to_owned()]);
+    assert_eq!(texts_by(&s, &exchange.id, &bora.id).await.len(), 1);
+
+    // Sending goes on at once; the answer comes to this chat and this bot reads it in a turn of its own.
+    let (failed, said) = call(&s, &key, "bot_send", json!({ "bot": cem.id, "message": "Raporu hazırla." })).await;
+    assert!(!failed, "{said}");
+    assert!(said.contains("will come to this chat"), "{said}");
+    until("Cem's answer in the asking chat", async || !texts_by(&s, &chat, &cem.id).await.is_empty()).await;
+    assert!(texts_by(&s, &chat, &cem.id).await[0].contains("Raporu hazırla."));
+    until("this bot's turn on the answer", async || {
+        texts_by(&s, &chat, &me.id).await.iter().any(|t| t.contains("The answer of the bot Cem"))
+    })
+    .await;
+
+    // Mistakes are told, not done.
+    let (failed, said) = call(&s, &key, "bot_ask", json!({ "bot": me.name, "message": "x" })).await;
+    assert!(failed && said.contains("That is you"), "{said}");
+    let (failed, said) = call(&s, &key, "bot_send", json!({ "bot": "Nobody", "message": "x" })).await;
+    assert!(failed && said.contains("There is no bot Nobody"), "{said}");
+    let (failed, said) = call(&s, &key, "bot_send", json!({ "bot": "Cem", "message": "  " })).await;
+    assert!(failed && said.contains("message is needed"), "{said}");
+
+    // Only a manager reads other bots' chats.
+    let (failed, said) = call(&s, &key, "bot_chats_read", json!({ "bot": "Bora" })).await;
+    assert!(failed && said.contains("Only a manager"), "{said}");
+    let (status, body) = s.http("PATCH", &format!("/api/bots/{}", me.id), Some(&json!({ "manager": true }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(serde_json::from_str::<protocol::Bot>(&body).unwrap().manager, Some(true));
+    let (failed, said) = call(&s, &key, "bot_chats_read", json!({ "bot": "Bora", "limit": 5 })).await;
+    assert!(!failed, "{said}");
+    assert!(said.contains(&format!("From {} · {} ·", me.name, me.name)) && said.contains("Kaç fatura var?"), "{said}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn bots_writing_to_bots_stop_after_a_few_steps() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let owner = row.owner.clone();
+    let a = row.bot.id.clone();
+    let b = s.app.hub.create_bot(&owner, &protocol::CreateBot { name: "Bora".into(), ..Default::default() }, "script").await.unwrap().bot.id;
+    let c = s.app.hub.create_bot(&owner, &protocol::CreateBot { name: "Cem".into(), ..Default::default() }, "script").await.unwrap().bot.id;
+    let key = |chat: &str, bot: &str| s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.into(), bot: bot.into(), person: owner.clone() });
+
+    // A gives B slow work, B passes it to C, C to A: each turn is one step further from the person.
+    let mut from = (chat.clone(), a.clone());
+    for (step, to) in [(1, &b), (2, &c), (3, &a)] {
+        let (failed, said) = call(&s, &key(&from.0, &from.1), "bot_send", json!({ "bot": to, "message": "slow", "expect_reply": false })).await;
+        assert!(!failed, "{said}");
+        let there = s.app.hub.exchange_chat(&owner, &bot(&s, to).await, &bot(&s, &from.1).await).await.unwrap();
+        until("the turn to start", async || s.app.runners.depth(&there.id) == step).await;
+        from = (there.id, to.clone());
+    }
+    let (failed, said) = call(&s, &key(&from.0, &from.1), "bot_send", json!({ "bot": b, "message": "again" })).await;
+    assert!(failed && said.contains("3 times in a row"), "{said}");
+
+    // A turn that waits for an answer cannot be asked by the chat it waits for, nor through others.
+    let runners = &s.app.runners;
+    let one = runners.wait_for("x", "y").unwrap();
+    let two = runners.wait_for("y", "z").unwrap();
+    assert!(runners.wait_for("z", "x").is_none() && runners.wait_for("y", "y").is_none());
+    drop((one, two));
+    assert!(runners.wait_for("z", "x").is_some());
+
+    // One turn sends at most ten messages to other bots; the first chat sent one above.
+    let first = key(&chat, &a);
+    for _ in 1..server::tools::SENDS_PER_TURN {
+        let (failed, said) = call(&s, &first, "bot_send", json!({ "bot": "Cem", "message": "x", "expect_reply": false })).await;
+        assert!(!failed, "{said}");
+    }
+    let (failed, said) = call(&s, &first, "bot_send", json!({ "bot": "Cem", "message": "x" })).await;
+    assert!(failed && said.contains("10 times already"), "{said}");
+    s.shutdown().await;
+}

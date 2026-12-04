@@ -499,6 +499,14 @@
             "null"
           ],
           "default": null
+        },
+        "manager": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "A manager reads the chats of its person's other bots.",
+          "default": null
         }
       },
       "required": [
@@ -546,6 +554,14 @@
             "null"
           ],
           "description": "The turn running now, if any.",
+          "default": null
+        },
+        "fromBot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Set when another bot writes to `bot` in this chat: that bot. Its messages appear as the writing bot's.",
           "default": null
         }
       },
@@ -811,6 +827,13 @@
           "default": null
         },
         "archived": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "manager": {
           "type": [
             "boolean",
             "null"

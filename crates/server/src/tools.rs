@@ -52,6 +52,53 @@ pub fn list() -> Vec<Tool> {
         }),
     },
     Tool {
+        name: "bots_list",
+        description: "List the other bots of the person you work for, whom you can write to with bot_ask and bot_send.",
+        input_schema: json!({ "type": "object", "properties": {} }),
+    },
+    Tool {
+        name: "bot_ask",
+        description: "Ask another bot and wait for its answer (up to 10 minutes). It does not see this chat: the message \
+                      must carry everything it needs (context, names, the result you expect). For longer work use \
+                      bot_send, which does not wait.",
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "bot": { "type": "string", "description": "The bot's name or id, from bots_list." },
+                "message": { "type": "string" }
+            },
+            "required": ["bot", "message"]
+        }),
+    },
+    Tool {
+        name: "bot_send",
+        description: "Give another bot work and go on: its answer comes to this chat later as a new message. It does \
+                      not see this chat, so the message must carry everything it needs. With expect_reply false no \
+                      answer comes back (for passing on information).",
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "bot": { "type": "string", "description": "The bot's name or id, from bots_list." },
+                "message": { "type": "string" },
+                "expect_reply": { "type": "boolean", "description": "Whether its answer should come back (true)." }
+            },
+            "required": ["bot", "message"]
+        }),
+    },
+    Tool {
+        name: "bot_chats_read",
+        description: "Read the latest messages of another bot's chats with the person you work for. Only for a \
+                      manager bot.",
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "bot": { "type": "string", "description": "The bot's name or id, from bots_list." },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "At most this many (20)." }
+            },
+            "required": ["bot"]
+        }),
+    },
+    Tool {
         name: "memory_forget",
         description: "Forget a note that is wrong or no longer needed.",
         input_schema: json!({
@@ -68,6 +115,10 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         "memory_search" => memory_search(app, caller, &args).await,
         "memory_write" => memory_write(app, caller, &args).await,
         "memory_forget" => memory_forget(app, caller, &args).await,
+        "bots_list" => bots_list(app, caller).await,
+        "bot_ask" => bot_ask(app, caller, &args).await,
+        "bot_send" => bot_send(app, caller, &args).await,
+        "bot_chats_read" => bot_chats_read(app, caller, &args).await,
         other => bail!("unknown tool {other}"),
     }
 }
@@ -146,6 +197,126 @@ async fn memory_forget(app: &App, caller: &Caller, args: &Value) -> anyhow::Resu
         notes::restart_agents(app, &owner, note.bot.as_deref()).await?;
     }
     Ok(format!("Forgot note {id}."))
+}
+
+/// Bots writing to bots: at most this many steps from a person's message, so two bots cannot keep each other busy.
+pub const MAX_DEPTH: u32 = 3;
+/// Messages to other bots one turn may send.
+pub const SENDS_PER_TURN: u32 = 10;
+/// How long `bot_ask` waits for the answer.
+pub const ASK_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
+/// The longest message to another bot, in characters.
+const MESSAGE_MAX: usize = 20_000;
+
+async fn bots_list(app: &App, caller: &Caller) -> anyhow::Result<String> {
+    let lines: Vec<String> = app
+        .hub
+        .bots(&caller.person)
+        .await?
+        .into_iter()
+        .filter(|b| b.id != caller.bot && b.archived != Some(true))
+        .map(|b| {
+            let manager = if b.manager == Some(true) { " · manager" } else { "" };
+            let about: String = b.instructions.as_deref().unwrap_or("").lines().next().unwrap_or("").chars().take(120).collect();
+            if about.is_empty() { format!("- {} (id {}){manager}", b.name, b.id) } else { format!("- {} (id {}){manager}: {about}", b.name, b.id) }
+        })
+        .collect();
+    Ok(if lines.is_empty() { "There are no other bots.".into() } else { lines.join("\n") })
+}
+
+/// Another bot of the caller's person, by id or by name.
+async fn other_bot(app: &App, caller: &Caller, name: &str) -> anyhow::Result<protocol::Bot> {
+    let name = name.trim();
+    let bots = app.hub.bots(&caller.person).await?;
+    let found: Vec<protocol::Bot> = match bots.iter().find(|b| b.id == name) {
+        Some(b) => vec![b.clone()],
+        None => bots.into_iter().filter(|b| b.name.eq_ignore_ascii_case(name) || b.name.to_lowercase() == name.to_lowercase()).collect(),
+    };
+    match found.as_slice() {
+        [] => bail!("There is no bot {name}; bots_list shows them."),
+        [b] if b.id == caller.bot => bail!("That is you."),
+        [b] if b.archived == Some(true) => bail!("{} is archived and takes no messages.", b.name),
+        [b] => Ok(b.clone()),
+        _ => bail!("Several bots are called {name}; give the id from bots_list."),
+    }
+}
+
+/// Saves the message in the other bot's chat for this bot and queues it there. Returns the other bot, and for
+/// `bot_ask` the mark that this chat waits for that one.
+async fn hand_over<'a>(
+    app: &'a App,
+    caller: &Caller,
+    args: &Value,
+    reply: crate::runner::Reply,
+) -> anyhow::Result<(protocol::Bot, Option<crate::runner::Waiting<'a>>)> {
+    let message = args["message"].as_str().map(str::trim).filter(|m| !m.is_empty()).context("message is needed")?;
+    anyhow::ensure!(message.chars().count() <= MESSAGE_MAX, "A message is at most {MESSAGE_MAX} characters.");
+    let to = other_bot(app, caller, args["bot"].as_str().context("bot is needed")?).await?;
+    let depth = app.runners.depth(&caller.chat) + 1;
+    if depth > MAX_DEPTH {
+        bail!("Bots have written to bots {MAX_DEPTH} times in a row for this; answer with what you have instead.");
+    }
+    if !app.runners.count_sent(&caller.chat, SENDS_PER_TURN) {
+        bail!("This turn has written to other bots {SENDS_PER_TURN} times already.");
+    }
+    let (_, me) = app.hub.bot(&caller.bot).await?.context("this bot is gone")?;
+    let chat = app.hub.exchange_chat(&caller.person, &to, &me).await?;
+    let waiting = match reply {
+        // Its turn there may itself wait for this chat's answer; asking it would leave both waiting.
+        crate::runner::Reply::Wait(_) => Some(app.runners.wait_for(&caller.chat, &chat.id).with_context(|| {
+            format!("{} is waiting for your answer, so it cannot answer you now; use bot_send or answer first.", to.name)
+        })?),
+        _ => None,
+    };
+    app.hub.add_bot_message(&chat.id, &me, message).await?;
+    let expects = !matches!(reply, crate::runner::Reply::None);
+    let prompt = format!(
+        "A message from the bot {}. It does not see your other chats{}\n\n{message}",
+        me.name,
+        if expects { "; your answer goes back to it." } else { ", and it expects no answer." }
+    );
+    let from = crate::runner::FromBot { bot: me, chat: caller.chat.clone(), depth, reply };
+    app.runners.send(&chat, crate::runner::Command::FromBot { prompt, from: Box::new(from) }).await;
+    Ok((to, waiting))
+}
+
+async fn bot_ask(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let (to, _waiting) = hand_over(app, caller, args, crate::runner::Reply::Wait(tx)).await?;
+    match tokio::time::timeout(ASK_WAIT, rx).await {
+        Ok(Ok(answer)) => Ok(crate::runner::answer_text(&answer)),
+        Ok(Err(_)) => bail!("{} stopped before it answered.", to.name),
+        Err(_) => bail!("{} did not answer within {} minutes.", to.name, ASK_WAIT.as_secs() / 60),
+    }
+}
+
+async fn bot_send(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let expects = args["expect_reply"].as_bool().unwrap_or(true);
+    let reply = if expects { crate::runner::Reply::Message } else { crate::runner::Reply::None };
+    let (to, _) = hand_over(app, caller, args, reply).await?;
+    Ok(if expects {
+        format!("Sent to {}. Its answer will come to this chat as a new message.", to.name)
+    } else {
+        format!("Sent to {}.", to.name)
+    })
+}
+
+async fn bot_chats_read(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let (_, me) = app.hub.bot(&caller.bot).await?.context("this bot is gone")?;
+    if me.manager != Some(true) {
+        bail!("Only a manager bot reads other bots' chats; the person can make this bot one.");
+    }
+    let bot = other_bot(app, caller, args["bot"].as_str().context("bot is needed")?).await?;
+    let limit = args["limit"].as_i64().unwrap_or(20).clamp(1, 50);
+    let messages = app.hub.recent_messages(&caller.person, &bot.id, limit).await?;
+    if messages.is_empty() {
+        return Ok(format!("{} has no messages yet.", bot.name));
+    }
+    let lines: Vec<String> = messages
+        .into_iter()
+        .map(|(title, who, text, at)| format!("[{title} · {who} · {}]\n{}", iso(at), text.chars().take(500).collect::<String>()))
+        .collect();
+    Ok(lines.join("\n\n"))
 }
 
 /// Unix milliseconds as a UTC time an agent reads easily.

@@ -219,7 +219,7 @@ mod tests {
         s.apply(ServerMsg::Group { rev: 1, group: Group { id: "g".into(), name: "İş".into(), position: 1 } });
         s.apply(ServerMsg::Group { rev: 2, group: Group { id: "h".into(), name: "Ev".into(), position: 0 } });
         s.apply(ServerMsg::Bot { rev: 3, bot: bot.clone() });
-        s.apply(ServerMsg::Chat { rev: 4, chat: Chat { id: "c".into(), title: "Ada".into(), bot: "b".into(), running_turn: None } });
+        s.apply(ServerMsg::Chat { rev: 4, chat: Chat { id: "c".into(), title: "Ada".into(), bot: "b".into(), ..Default::default() } });
         assert_eq!(s.groups().iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["h", "g"]);
         s.apply(ServerMsg::Bot { rev: 5, bot: Bot { group: None, ..bot } });
         s.apply(ServerMsg::GroupDeleted { rev: 6, id: "g".into() });
