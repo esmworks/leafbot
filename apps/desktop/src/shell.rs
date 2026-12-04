@@ -346,12 +346,24 @@ fn routine_line(r: &protocol::Routine, now: i64) -> String {
 /// A message's words on one line.
 fn one_line(m: &ChatMessage) -> String {
     let words = crate::plain(&m.parts);
-    let words = if words.trim().is_empty() && m.parts.iter().any(|p| matches!(p, protocol::Part::Card { .. })) {
+    let words = if !words.trim().is_empty() {
+        words
+    } else if m.parts.iter().any(|p| matches!(p, protocol::Part::Card { .. })) {
         "Bir soru sordu".to_owned()
+    } else if let Some(why) = m.error.as_deref().filter(|e| !e.trim().is_empty()) {
+        // A turn that failed before it wrote anything still tells the person why.
+        format!("Hata: {why}")
     } else {
         words
     };
     words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What a bot row says under its name: its newest message that has words, newest first.
+fn preview<'a>(messages: impl IntoIterator<Item = &'a ChatMessage>) -> Option<String> {
+    let mut messages: Vec<&ChatMessage> = messages.into_iter().collect();
+    messages.sort_by_key(|m| std::cmp::Reverse(m.created_at));
+    messages.into_iter().map(one_line).find(|w| !w.is_empty())
 }
 
 impl Host {
@@ -537,9 +549,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
             .child(text("Yanıt bekliyor").font(style(14.0, 500.0)).color(hex("#fbbf24")))
             .child(text(card_line(card)).font(style(14.0, 400.0)).color(p.muted).truncate().shrink().min_w(0.0)),
         None => {
-            let words = last
-                .map(one_line)
-                .filter(|w| !w.is_empty())
+            let words = preview(chats.iter().flat_map(|c| s.store.messages(&c.id)))
                 .or_else(|| bot.instructions.clone().map(|i| i.split_whitespace().collect::<Vec<_>>().join(" ")))
                 .unwrap_or_else(|| "Henüz mesaj yok".into());
             let mut line = row().key("preview").w_full().gap(8.0).center_y().child(
@@ -1154,7 +1164,32 @@ impl Accent for Pal {
 
 #[cfg(test)]
 mod tests {
-    use super::{next_when, short_time};
+    use super::{next_when, preview, short_time};
+    use protocol::{Author, ChatMessage, MessageStatus, Part};
+
+    fn message(at: i64, text: &str, status: MessageStatus, error: Option<&str>) -> ChatMessage {
+        ChatMessage {
+            id: format!("m{at}"),
+            chat: "c".into(),
+            author: Author::Bot { id: "b".into(), name: "Bot".into() },
+            parts: if text.is_empty() { vec![] } else { vec![Part::Text { text: text.into() }] },
+            created_at: at,
+            turn: Some("t".into()),
+            client_nonce: None,
+            status,
+            error: error.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn a_row_says_why_the_last_turn_failed_or_the_last_words_before_an_empty_answer() {
+        let asked = message(1, "Merhaba", MessageStatus::Done, None);
+        let failed = message(2, "", MessageStatus::Failed, Some("Not logged in\n· Please run /login"));
+        assert_eq!(preview([&asked, &failed]).as_deref(), Some("Hata: Not logged in · Please run /login"));
+        let stopped = message(3, "", MessageStatus::Stopped, None);
+        assert_eq!(preview([&stopped, &asked]).as_deref(), Some("Merhaba"));
+        assert_eq!(preview([&stopped]), None);
+    }
 
     #[test]
     fn a_row_shows_the_hour_today_the_weekday_this_week_and_the_date_before() {
