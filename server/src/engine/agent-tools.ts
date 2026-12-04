@@ -108,6 +108,21 @@ export const AGENT_TOOLS: Partial<Record<string, AgentTool>> & Record<AcpAgentId
     // told by the models it offers.
     signIn: [],
   },
+  codezal: {
+    cli: 'codezal',
+    latest: { npm: '@esmworks/codezal' },
+    npm: '@esmworks/codezal',
+    // A key is typed into its terminal view (`/providers`), or read from any variable its config names,
+    // so no file or variable tells for sure; a turn without one says so with "auth required".
+    signIn: [],
+    // The package's own program only starts this one, with whichever Node is on the PATH.
+    native: (platform, arch) => [
+      '@esmworks',
+      `codezal-${platform}-${arch}`,
+      'bin',
+      platform === 'win32' ? 'codezal.exe' : 'codezal',
+    ],
+  },
 };
 
 let ownBase: string | null = null;

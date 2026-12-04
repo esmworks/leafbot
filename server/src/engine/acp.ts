@@ -81,6 +81,7 @@ export const ACP_COMMANDS: Record<AcpAgentId, { command: string; args: string[] 
   kimi: { command: 'kimi', args: ['acp'] },
   // pi's own RPC mode, spoken to through `piAgent`, with the extension that asks before its steps.
   pi: { command: 'pi', args: ['--mode', 'rpc', '-e', PI_EXTENSION_PATH] },
+  codezal: { command: 'codezal', args: ['acp'] },
 };
 
 export { builtInOf } from '@leafbot/shared';
@@ -382,6 +383,20 @@ export function takesInstructions(caps: AgentCapabilities): boolean {
   const own = caps._meta?.codezal;
   return typeof own === 'object' && own !== null && (own as { instructions?: unknown }).instructions === true;
 }
+
+/**
+ * Codezal runs its tools without asking unless its session is in its `ask` mode, and the app hears only
+ * of the steps an agent asks about: on its own default an "Ask first" bot would run commands and change
+ * files with no card. Known by what it says when it starts, so a copy added from the registry is put in
+ * that mode too.
+ */
+export function asksOnlyInAskMode(caps: AgentCapabilities): boolean {
+  const own = caps._meta?.codezal;
+  return typeof own === 'object' && own !== null;
+}
+
+/** The mode in which Codezal asks before commands, file changes, MCP calls and reach outside its folder. */
+export const CODEZAL_ASK_MODE = 'ask';
 
 /** Thinking levels, lowest first, as agents name them; the bot's effort maps onto the nearest one. */
 const LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
@@ -963,6 +978,10 @@ export class AcpEngine implements Engine {
       live = true;
       startDone();
       const sid = sessionId!;
+      // Each time the session opens, since a loaded one starts in the agent's default mode again. A failure
+      // ends the turn: going on would run the agent's steps with no card.
+      if (asksOnlyInAskMode(caps))
+        await peer.request('session/set_mode', { sessionId: sid, modeId: CODEZAL_ASK_MODE });
       // The model first: what thinking levels there are can depend on it.
       const pick = req.agentModel ? modelChoice(options, req.agentModel) : null;
       if (req.agentModel && !pick && offeredModels(options)?.current !== req.agentModel)

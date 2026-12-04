@@ -14,6 +14,9 @@ version is 0.x, a minor release may change the data format or the API; the serve
   leave the conversation, the bot forgets them and its text goes back into the message box, for a message sent by
   mistake. The bot's next turn starts a new session that is handed the recent messages. Not offered in rooms or while
   the bot is working.
+- Codezal can run a bot as a coding agent beside Gemini CLI, Codex, OpenCode, Kimi Code and Pi. Its sessions are put
+  in its asking mode each time they open, so its commands, file changes and calls outside its folder come as cards,
+  and the bot's effort sets how hard its model thinks.
 
 ## 0.16.1 — 2026-12-03
 
