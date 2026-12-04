@@ -26,12 +26,15 @@ With `OPENRUSTBOT_URL` (and `OPENRUSTBOT_ACCESS_KEY`), the app talks to that ser
 
 The window has three columns. On the left are the bots by group, each with its face, its latest line, when it was
 written and a dot for unread words; pressing one opens its main chat. In the middle is the chat, under a header whose
-bot button lists the bot's other chats (its own, its routines' and those other bots opened) and starts a new one. On
+bot button lists the bot's other chats (its own, its routines' and those other bots opened), starts a new one and
+renames the one on screen. On
 the right, hidden when the window is narrow, is the bot's panel: what it is for, its routines (run now, on or off),
-its notes and who it is shared with. Pressing its face, or the model in the header, opens the full panel: name,
-picture, model, instructions, sharing, notes and routines. The person at the foot of the list shows whether the server
-is reached and opens a menu with the profile and settings. The plus at the top of the list asks for a name and makes a
-bot with it, then opens its panel. The gear at the top of the list (or ⌘,) opens the settings
+its notes and who it is shared with. Pressing its face, or the model in the header, opens the bot's page: its face (a
+shape or an emoji), name, group (or a new one), instructions, engine and model, sharing, whether it is a manager, its
+routines and notes, and Archive, which takes it out of the list until it is brought back from the groups in the
+settings. Changes wait for Save. The plus at the top of the list opens the same page empty, to make a bot, which then
+opens in its chat. The person at the foot of the list shows whether the server is reached and opens a menu with the
+profile and settings. The gear at the top of the list (or ⌘,) opens the settings
 over the whole window, with
 their sections on the left and a search over them: your profile, the look, Pi's model providers and their keys, your
 own notes, every routine, the groups and which bot is in which, the people on the server, a QR code that pairs a

@@ -151,6 +151,15 @@ async fn the_panels_change_a_bot_its_notes_routines_and_providers() {
     let made = api.create_bot(&protocol::CreateBot { name: "Kahve".into(), ..Default::default() }).await.unwrap();
     assert_eq!((made.bot.name.as_str(), made.chat.bot.as_str()), ("Kahve", made.bot.id.as_str()));
     assert!(api.state().await.unwrap().bots.iter().any(|b| b.id == made.bot.id));
+    let renamed = api.rename_chat(&made.chat.id, "Sabah kahvesi").await.unwrap();
+    assert_eq!((renamed.id.as_str(), renamed.title.as_str()), (made.chat.id.as_str(), "Sabah kahvesi"));
+
+    // An archived bot stays in the person's list, marked, so a client can offer it back.
+    let archive = |on| protocol::UpdateBot { archived: Some(on), ..Default::default() };
+    assert_eq!(api.update_bot(&made.bot.id, &archive(true)).await.unwrap().archived, Some(true));
+    let listed = api.state().await.unwrap().bots.into_iter().find(|b| b.id == made.bot.id).unwrap();
+    assert_eq!(listed.archived, Some(true));
+    assert_ne!(api.update_bot(&made.bot.id, &archive(false)).await.unwrap().archived, Some(true));
 
     let change = protocol::UpdateBot { instructions: Some("Kısa yaz.".into()), model: Some("haiku".into()), ..Default::default() };
     let changed = api.update_bot(&bot, &change).await.unwrap();

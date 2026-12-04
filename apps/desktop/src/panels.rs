@@ -7,7 +7,7 @@
 use super::{Host, Incoming};
 use protocol::{BotShare, ShareLevel};
 use rune::tok::type_;
-use rune::{Color, El, ScrollSpec, TextEdit, col, el, row, spacer, text, text_input};
+use rune::{Color, El, TextEdit, col, el, row, spacer, text, text_input};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
@@ -17,17 +17,33 @@ pub enum Screen {
     #[default]
     Chat,
     Bot(String),
+    /// The page that makes a bot: the bot's page with nothing written yet.
+    NewBot,
     Settings,
 }
 
-/// A bot's panel: the fields as they are being written, and its notes as last read.
+/// A bot's page: the fields as they are being written, and its notes as last read. A new bot has no id yet.
 #[derive(Default)]
 pub struct BotPanel {
     pub bot: String,
     pub name: TextEdit,
-    pub avatar: TextEdit,
+    /// The object face picked, when the face is one.
+    pub face: Option<String>,
+    /// An emoji written instead of a face; it wins over the face while it is there.
+    pub emoji: TextEdit,
+    /// The group the bot goes in; none keeps it ungrouped.
+    pub group: Option<String>,
+    /// A new group to make and put the bot in, over the one picked.
+    pub new_group: TextEdit,
     pub model: TextEdit,
     pub instructions: TextEdit,
+    /// What runs it; none takes the server's default. Chosen only when the bot is made.
+    pub engine: Option<String>,
+    pub manager: bool,
+    /// The advanced settings are unfolded.
+    pub advanced: bool,
+    /// A save or a making is on its way, so a second press does not send it again.
+    pub busy: bool,
     pub shares: Vec<BotShare>,
     pub notes: Option<protocol::Notes>,
     pub note: TextEdit,
@@ -79,6 +95,12 @@ pub enum Loaded {
     Pair(protocol::account::PairCode),
     /// A line to show at the top of the panel: what was done, or why it was not.
     Said(String),
+    /// A bot as its page saved it.
+    Saved(protocol::Bot),
+    /// Why a bot's page was not saved, and a folder the save made before it failed.
+    Refused(String, Option<String>),
+    /// A bot as it was archived.
+    Archived(protocol::Bot),
 }
 
 fn edit(text: &str) -> TextEdit {
@@ -86,7 +108,7 @@ fn edit(text: &str) -> TextEdit {
 }
 
 /// The time zone a new routine runs in: the computer's own.
-fn local_zone() -> String {
+pub(crate) fn local_zone() -> String {
     if let Ok(tz) = std::env::var("TZ")
         && !tz.is_empty()
     {
@@ -133,16 +155,25 @@ impl Host {
                 }
             }
             Loaded::Said(line) => self.said = Some(line),
+            Loaded::Refused(why, folder) => self.refused(why, folder),
+            Loaded::Saved(bot) => self.saved(bot),
+            Loaded::Archived(bot) => self.archived(bot),
         }
     }
 
     pub(crate) fn open_bot(&mut self, id: &str) {
         self.mark_seen();
         let Some(bot) = self.store.bots().iter().find(|b| b.id == id) else { return };
+        let avatar = bot.avatar.as_deref().unwrap_or("").trim();
+        let face = avatar.strip_prefix("object:").map(str::to_owned);
         self.bot_panel = BotPanel {
             bot: bot.id.clone(),
             name: edit(&bot.name),
-            avatar: edit(bot.avatar.as_deref().unwrap_or("")),
+            emoji: edit(if face.is_some() { "" } else { avatar }),
+            face,
+            group: bot.group.clone().filter(|g| self.store.groups().iter().any(|x| x.id == *g)),
+            engine: bot.engine.clone(),
+            manager: bot.manager == Some(true),
             model: edit(bot.model.as_deref().unwrap_or("")),
             instructions: edit(bot.instructions.as_deref().unwrap_or("")),
             shares: bot.shares.clone(),
@@ -150,6 +181,8 @@ impl Host {
             ..Default::default()
         };
         self.screen = Screen::Bot(id.to_owned());
+        self.account_menu = false;
+        self.chats_menu = false;
         self.said = None;
         self.load_notes(Some(id.to_owned()));
     }
@@ -178,38 +211,11 @@ impl Host {
         self.job(async move { Ok(Loaded::Sessions(api.sessions().await?.sessions)) });
     }
 
-    fn save_bot(&mut self) {
-        let f = &self.bot_panel;
-        let Some(bot) = self.store.bots().iter().find(|b| b.id == f.bot) else { return };
-        if f.name.text.trim().is_empty() {
-            self.said = Some("Botun bir adı olmalı.".into());
-            return;
-        }
-        // Only what was changed is sent, so a field another device changed meanwhile is not written back.
-        let changed = |e: &TextEdit, now: Option<&str>| Some(e.text.trim().to_owned()).filter(|v| v != now.unwrap_or(""));
-        let change = protocol::UpdateBot {
-            name: changed(&f.name, Some(&bot.name)),
-            avatar: changed(&f.avatar, bot.avatar.as_deref()),
-            model: changed(&f.model, bot.model.as_deref()),
-            instructions: changed(&f.instructions, bot.instructions.as_deref()),
-            ..Default::default()
-        };
-        if change == protocol::UpdateBot::default() {
-            self.said = Some("Değişen bir şey yok.".into());
-            return;
-        }
-        let (api, bot) = (self.api.clone(), f.bot.clone());
-        self.job(async move {
-            api.update_bot(&bot, &change).await?;
-            Ok(Loaded::Said("Kaydedildi.".into()))
-        });
-    }
-
-    fn share_level(&self, person: Option<&str>) -> Option<ShareLevel> {
+    pub(crate) fn share_level(&self, person: Option<&str>) -> Option<ShareLevel> {
         self.bot_panel.shares.iter().find(|s| s.person.as_deref() == person).map(|s| s.level)
     }
 
-    fn set_share(&mut self, person: Option<String>, level: Option<ShareLevel>) {
+    pub(crate) fn set_share(&mut self, person: Option<String>, level: Option<ShareLevel>) {
         let shares = &mut self.bot_panel.shares;
         shares.retain(|s| s.person != person);
         if let Some(level) = level {
@@ -253,7 +259,7 @@ impl Host {
         });
     }
 
-    fn add_routine(&mut self) {
+    pub(crate) fn add_routine(&mut self) {
         let f = &mut self.bot_panel;
         let (name, prompt, time) = (f.routine_name.text.trim().to_owned(), f.routine_prompt.text.trim().to_owned(), f.routine_time.text.trim().to_owned());
         if name.is_empty() || prompt.is_empty() {
@@ -368,17 +374,6 @@ pub(crate) fn line(key: String) -> El {
     row().key(key).w_full().gap(8.0).py(4.0).center_y()
 }
 
-/// The panel's frame: a back button, the heading, the panel's line, then the sections, scrolling.
-fn frame(s: &Host, p: &Pal, heading: String, sections: Vec<El>) -> El {
-    let back = button(p, "back", "← Sohbete dön", Variant::Ghost, None, true).on_press(|s: &mut Host| s.screen = Screen::Chat);
-    let mut body = col().key("panel-body").w_full().max_w(720.0).padding(24.0).gap(6.0).child(row().key("panel-top").w_full().center_y().child(text(heading).font(rune::TextStyle::new(20.0, 600.0)).color(p.text)).child(spacer()).child(back));
-    if let Some(said) = &s.said {
-        body = body.child(el().key("said").w_full().px(10.0).py(6.0).radius(6.0).fill(p.layer2).child(text(said.clone()).color(p.muted).wrap()));
-    }
-    let content = col().key("panel-center").w_full().items_center().child(body.children(sections));
-    el().key("stage").grow(1.0).h_full().fill(p.bg_base).child(el().key("panel-scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(content))
-}
-
 /// The notes a bot keeps, or with no bot those about the person; each can be kept always in mind or forgotten.
 pub(crate) fn notes(s: &Host, p: &Pal, bot: Option<&str>) -> Vec<El> {
     let (loaded, field_value, get): (&Option<protocol::Notes>, &TextEdit, fn(&mut Host) -> &mut TextEdit) = match bot {
@@ -430,82 +425,6 @@ pub(crate) fn schedule_words(schedule: &protocol::Schedule) -> String {
         Cron { expr } => format!("cron {expr}"),
         _ => "bilinmeyen zamanlama".into(),
     }
-}
-
-pub fn bot_view(s: &Host, p: &Pal) -> El {
-    let f = &s.bot_panel;
-    let Some(bot) = s.store.bots().iter().find(|b| b.id == f.bot) else {
-        return frame(s, p, "Bot".into(), vec![faint(p, "Bu bot artık yok.")]);
-    };
-    let me = s.me.as_ref().map(|m| m.id.as_str());
-    let mine = bot.owner.as_deref().is_none_or(|o| Some(o) == me);
-    let editable = mine || bot.shares.iter().any(|sh| sh.level == ShareLevel::Edit && (sh.person.is_none() || sh.person.as_deref() == me));
-    let mut sections = vec![title(p, "t-settings", "Ayarlar")];
-    if editable {
-        sections.push(field(p, "bot-name", "Ad", &f.name, false, |s| &mut s.bot_panel.name));
-        sections.push(field(p, "bot-avatar", "Simge (emoji ya da object:circle, square, star, heart, leaf…)", &f.avatar, false, |s| &mut s.bot_panel.avatar));
-        sections.push(field(p, "bot-model", "Model (boşsa motorun varsayılanı)", &f.model, false, |s| &mut s.bot_panel.model));
-        sections.push(field(p, "bot-instructions", "Talimat", &f.instructions, true, |s| &mut s.bot_panel.instructions));
-        sections.push(row().key("bot-save-row").w_full().child(spacer()).child(button(p, "bot-save", "Kaydet", Variant::Submit, None, true).on_press(|s: &mut Host| s.save_bot())));
-    } else {
-        sections.push(faint(p, "Bu botu değiştirme izniniz yok."));
-    }
-    sections.push(faint(p, format!("Motor: {}", bot.engine.as_deref().unwrap_or("claude"))));
-
-    if mine {
-        sections.push(title(p, "t-shares", "Paylaşım"));
-        let mut people: Vec<(Option<String>, String)> = vec![(None, "Herkes".into())];
-        people.extend(s.people.iter().filter(|x| Some(x.id.as_str()) != me).map(|x| (Some(x.id.clone()), x.name.clone())));
-        if people.len() == 1 {
-            sections.push(faint(p, "Sunucuda sizden başka kimse yok; herkesle paylaşmak sonra gelenleri de kapsar."));
-        }
-        for (person, name) in people {
-            let level = s.share_level(person.as_deref());
-            let key = person.clone().unwrap_or_else(|| "all".into());
-            let mut r = line(format!("share-{key}")).child(text(name).color(p.text).grow(1.0));
-            for (label, want) in [("Yok", None), ("Konuşma", Some(ShareLevel::Talk)), ("Düzenleme", Some(ShareLevel::Edit))] {
-                let who = person.clone();
-                r = r.child(choice(p, &format!("share-{key}-{label}"), label, level == want).on_press(move |s: &mut Host| s.set_share(who.clone(), want)));
-            }
-            sections.push(r);
-        }
-    }
-
-    sections.push(title(p, "t-notes", "Hafıza"));
-    sections.extend(notes(s, p, Some(&f.bot)));
-
-    sections.push(title(p, "t-routines", "Rutinler"));
-    let routines: Vec<&protocol::Routine> = s.store.routines().iter().filter(|r| r.bot == f.bot).collect();
-    if routines.is_empty() {
-        sections.push(faint(p, "Rutin yok."));
-    }
-    for r in routines {
-        let (a, b, c) = (r.id.clone(), r.id.clone(), r.id.clone());
-        let state = if r.enabled { format!("{} · {}", schedule_words(&r.schedule), r.timezone) } else { "kapalı".into() };
-        sections.push(
-            line(format!("routine-{}", r.id))
-                .child(col().key("routine-text").grow(1.0).gap(2.0).child(text(r.name.clone()).color(p.text)).child(text(state).font(type_::LABEL).color(p.faint)))
-                .child(choice(p, &format!("routine-on-{}", r.id), "Açık", r.enabled).on_press(move |s: &mut Host| s.routine(a.clone(), "toggle")))
-                .child(button(p, &format!("routine-run-{}", r.id), "Şimdi çalıştır", Variant::Neutral, None, true).on_press(move |s: &mut Host| s.routine(b.clone(), "run")))
-                .child(button(p, &format!("routine-del-{}", r.id), "Sil", Variant::GhostMuted, None, true).on_press(move |s: &mut Host| s.routine(c.clone(), "delete"))),
-        );
-    }
-    sections.push(faint(p, format!("Yeni rutin, her gün bu saatte ({}):", local_zone())));
-    sections.push(field(p, "routine-name", "Ad", &f.routine_name, false, |s| &mut s.bot_panel.routine_name));
-    sections.push(field(p, "routine-prompt", "Ne yapsın", &f.routine_prompt, true, |s| &mut s.bot_panel.routine_prompt));
-    sections.push(
-        row()
-            .key("routine-new")
-            .w_full()
-            .gap(8.0)
-            .child(el().key("routine-time-box").w(140.0).child(field(p, "routine-time", "Saat", &f.routine_time, false, |s| &mut s.bot_panel.routine_time)))
-            .child(spacer())
-            .child(button(p, "routine-add", "Rutini ekle", Variant::Neutral, None, true).on_press(|s: &mut Host| s.add_routine())),
-    );
-    // An object face is drawn beside the name in the list and the panel; only an emoji reads as text here.
-    let emoji = bot.avatar.as_deref().filter(|a| !a.starts_with("object:")).unwrap_or_default();
-    let heading = format!("{emoji} {}", bot.name).trim().to_owned();
-    frame(s, p, heading, sections)
 }
 
 /// A QR code, a row at a time, each run of one colour one box.

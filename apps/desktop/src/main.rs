@@ -20,6 +20,7 @@
 //! presses ⌘K, `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen, `--open chats`
 //! the menu of the open bot's chats.
 
+mod botpage;
 mod panels;
 mod settings;
 mod shell;
@@ -52,8 +53,8 @@ enum Incoming {
     SendFailed { nonce: String, error: String },
     /// A chat this app opened; it is shown.
     Opened(protocol::Chat),
-    /// A bot this app made; its settings are shown, to give it the rest.
-    Made(protocol::Created),
+    /// A bot this app made, shown in its chat, and what of the making did not go through.
+    Made(protocol::Created, Option<String>),
     /// What a panel asked for.
     Panel(panels::Loaded),
 }
@@ -109,9 +110,8 @@ struct Host {
     chats_menu: bool,
     /// The menu over the person at the foot of the list: profile and settings.
     account_menu: bool,
-    /// The name field for a new bot over the list, while it is open.
-    new_bot_open: bool,
-    new_bot_name: TextEdit,
+    /// The new title of the chat on screen, while the chats menu renames it.
+    renaming: Option<TextEdit>,
     /// When each chat was last looked at, so a bot's newer words show as unread.
     seen: std::collections::HashMap<String, i64>,
     /// Words written before the app started are not new to whoever opens it.
@@ -178,8 +178,7 @@ impl Host {
             panel_open: true,
             chats_menu: false,
             account_menu: false,
-            new_bot_open: false,
-            new_bot_name: TextEdit::new(""),
+            renaming: None,
             seen: Default::default(),
             started_ms: now_ms(),
             panel_notes: None,
@@ -264,6 +263,7 @@ impl Host {
         self.screen = panels::Screen::Chat;
         self.chats_menu = false;
         self.account_menu = false;
+        self.renaming = None;
         if self.chat.as_deref() != Some(chat) {
             self.chat = Some(chat.to_owned());
             let focused = self.edit.focused;
@@ -287,20 +287,18 @@ impl Host {
         });
     }
 
-    /// Makes a bot with the name written over the list; nothing is made until it has one.
-    fn create_bot(&mut self) {
-        let name = self.new_bot_name.text.trim().to_owned();
-        if name.is_empty() {
+    /// Gives the chat on screen the title written in the chats menu; an empty one changes nothing.
+    fn rename_chat(&mut self) {
+        let Some(title) = self.renaming.take().map(|e| e.text.trim().to_owned()).filter(|t| !t.is_empty()) else {
             return;
-        }
-        self.new_bot_open = false;
-        self.new_bot_name = TextEdit::new("");
+        };
+        let Some(chat) = self.chat.clone() else { return };
+        self.chats_menu = false;
         let api = self.api.clone();
         self.spawn(async move {
-            let new = protocol::CreateBot { name, ..Default::default() };
-            match api.create_bot(&new).await {
-                Ok(made) => Some(Incoming::Made(made)),
-                Err(e) => Some(Incoming::Failed(format!("Bot oluşturulamadı: {e:#}"))),
+            match api.rename_chat(&chat, &title).await {
+                Ok(chat) => Some(Incoming::Opened(chat)),
+                Err(e) => Some(Incoming::Failed(format!("Sohbetin adı değişmedi: {e:#}"))),
             }
         });
     }
@@ -337,7 +335,11 @@ impl Host {
             .chats()
             .iter()
             .filter_map(|c| {
-                let bot = self.store.bots().iter().find(|b| b.id == c.bot).map_or("", |b| b.name.as_str());
+                let bot = self.store.bots().iter().find(|b| b.id == c.bot);
+                if bot.is_some_and(|b| b.archived == Some(true)) {
+                    return None;
+                }
+                let bot = bot.map_or("", |b| b.name.as_str());
                 let line = if c.title == bot || bot.is_empty() { c.title.clone() } else { format!("{} · {bot}", c.title) };
                 (query.is_empty() || line.to_lowercase().contains(&query)).then(|| (c.id.clone(), line))
             })
@@ -392,7 +394,10 @@ impl Host {
                     let known = |id: &String| self.store.chats().iter().any(|c| &c.id == id);
                     if !self.chat.as_ref().is_some_and(known) {
                         // A person's own chat first; a routine's chat only when there is no other.
-                        let chats = self.store.chats();
+                        // An archived bot's chats wait until it is brought back.
+                        let bots = self.store.bots();
+                        let live = |c: &&protocol::Chat| bots.iter().any(|b| b.id == c.bot && b.archived != Some(true));
+                        let chats: Vec<&protocol::Chat> = self.store.chats().iter().filter(live).collect();
                         self.chat = chats.iter().find(|c| c.routine.is_none()).or(chats.first()).map(|c| c.id.clone());
                     }
                     if let Some(title) = arg("--chat")
@@ -409,7 +414,12 @@ impl Host {
                         }
                         Some("chats") => self.chats_menu = true,
                         Some("account") => self.account_menu = true,
-                        Some("new-bot") => self.new_bot_open = true,
+                        Some("new-bot") => self.open_new_bot(),
+                        Some("rename") => {
+                            self.chats_menu = true;
+                            let title = self.chat.as_deref().and_then(|c| self.store.chats().iter().find(|x| x.id == c)).map(|c| c.title.clone());
+                            self.renaming = title.map(|t| TextEdit::new(&t));
+                        }
                         Some("pair") => {
                             self.open_settings();
                             self.settings.tab = panels::Tab::Connection;
@@ -436,11 +446,16 @@ impl Host {
                     self.store.apply(ServerMsg::Chat { rev: 0, chat });
                     self.select(&id);
                 }
-                Incoming::Made(made) => {
-                    let id = made.bot.id.clone();
+                Incoming::Made(made, warning) => {
+                    self.bot_panel.busy = false;
+                    self.notes.extend(warning);
+                    let chat = made.chat.id.clone();
                     self.store.apply(ServerMsg::Bot { rev: 0, bot: made.bot });
                     self.store.apply(ServerMsg::Chat { rev: 0, chat: made.chat });
-                    self.open_bot(&id);
+                    // The new bot is met in its chat; its page is a press on its face away.
+                    if self.screen == panels::Screen::NewBot {
+                        self.select(&chat);
+                    }
                 }
                 Incoming::Update(Update::Connected) => {
                     self.connected = true;
@@ -540,6 +555,7 @@ impl Host {
         let read = match self.screen {
             panels::Screen::Chat => true,
             panels::Screen::Bot(_) => self.bot_panel.notes.is_some(),
+            panels::Screen::NewBot => true,
             panels::Screen::Settings => {
                 let f = &self.settings;
                 f.providers.is_some() && f.notes.is_some() && f.sessions.is_some() && (!pairing || f.pair.is_some())
@@ -1131,7 +1147,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
             .children(session_view::overlays(s, p, cx));
     }
     let stage = match &s.screen {
-        panels::Screen::Bot(_) => panels::bot_view(s, p),
+        panels::Screen::Bot(_) | panels::Screen::NewBot => botpage::view(s, p),
         panels::Screen::Settings => el(),
         panels::Screen::Chat => {
             let chat = s.chat.clone().unwrap_or_default();

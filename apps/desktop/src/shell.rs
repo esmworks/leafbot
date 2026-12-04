@@ -153,6 +153,11 @@ lucide!(
 );
 lucide!(INFO, "lb-info", r#"<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>"#);
 lucide!(CHEVRON_LEFT, "lb-chevron-left", r#"<path d="m15 18-6-6 6-6"/>"#);
+lucide!(
+    ARCHIVE,
+    "lb-archive",
+    r#"<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>"#
+);
 
 /// An object face: its outline in a 0 0 100 100 box, and its eyes' middle, spacing and size.
 struct Face {
@@ -220,8 +225,13 @@ const FACES: &[Face] = &[
     },
 ];
 
+/// The object faces a bot can take, in the order the picker shows them.
+pub(crate) fn face_ids() -> impl Iterator<Item = &'static str> {
+    FACES.iter().map(|f| f.id)
+}
+
 /// A face's drawing, made once and kept for the run of the app.
-fn face_icon(id: &str) -> &'static Icon {
+pub(crate) fn face_icon(id: &str) -> &'static Icon {
     static MADE: OnceLock<Mutex<HashMap<&'static str, &'static Icon>>> = OnceLock::new();
     let face = FACES.iter().find(|f| f.id == id).unwrap_or(&FACES[0]);
     let mut made = MADE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
@@ -406,13 +416,12 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
             icon_button(p, "find", &SEARCH, "Sohbet bul (⌘K)", s.finder_open)
                 .on_press(|s: &mut Host| s.toggle_finder()),
         )
-        .child(icon_button(p, "new-bot", &PLUS, "Yeni bot", s.new_bot_open).on_press_tx(|s: &mut Host, tx: &mut Tx| {
-            s.new_bot_open = !s.new_bot_open;
-            s.new_bot_name = TextEdit::new("");
-            if s.new_bot_open {
-                tx.focus("new-bot-name", false);
-            }
-        }))
+        .child(icon_button(p, "new-bot", &PLUS, "Yeni bot", s.screen == panels::Screen::NewBot).on_press_tx(
+            |s: &mut Host, tx: &mut Tx| {
+                s.open_new_bot();
+                tx.focus("bot-name-input", false);
+            },
+        ))
         .child(
             icon_button(p, "settings", &SETTINGS, "Ayarlar", s.screen == panels::Screen::Settings)
                 .on_press(|s: &mut Host| s.open_settings()),
@@ -422,7 +431,7 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
     let live = |b: &&Bot| b.archived != Some(true);
     let groups = s.store.groups();
     let grouped = |b: &Bot| b.group.clone().filter(|g| groups.iter().any(|x| x.id == *g));
-    let mut list = col().key("sidebar-list").w_full().px(8.0).pb(12.0).children(new_bot(s, p));
+    let mut list = col().key("sidebar-list").w_full().px(8.0).pb(12.0);
     let mut sections: Vec<(String, String, Vec<&Bot>)> = Vec::new();
     for g in groups {
         let bots: Vec<&Bot> = s
@@ -481,64 +490,11 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
 }
 
 /// The name of a bot about to be made, over the list; the bot is made only once it has one.
-fn new_bot(s: &Host, p: &Pal) -> Option<El> {
-    if !s.new_bot_open {
-        return None;
-    }
-    let input = text_input(&s.new_bot_name, type_::BODY)
-        .key("new-bot-name")
-        .label("Yeni botun adı")
-        .single_line()
-        .color(p.text)
-        .placeholder("Yeni botun adı", p.faint)
-        .on_edit(|s: &mut Host| &mut s.new_bot_name)
-        .on_submit(|s: &mut Host, _| s.create_bot())
-        .grow(1.0);
-    let ready = !s.new_bot_name.text.trim().is_empty();
-    Some(
-        col()
-            .key("new-bot")
-            .w_full()
-            .mb(8.0)
-            .padding(10.0)
-            .gap(8.0)
-            .radius(16.0)
-            .fill(soft(p))
-            .child(
-                el().key("new-bot-box")
-                    .w_full()
-                    .px(10.0)
-                    .py(8.0)
-                    .radius(10.0)
-                    .fill(p.bg_base)
-                    .border(1.0, p.border_muted)
-                    .child(input),
-            )
-            .child(
-                row()
-                    .key("new-bot-actions")
-                    .w_full()
-                    .gap(6.0)
-                    .child(spacer())
-                    .child(button(p, "new-bot-cancel", "Vazgeç", Variant::Ghost, None, true).on_press(
-                        |s: &mut Host| {
-                            s.new_bot_open = false;
-                            s.new_bot_name = TextEdit::new("");
-                        },
-                    ))
-                    .child(
-                        button(p, "new-bot-make", "Oluştur", Variant::Submit, None, ready)
-                            .on_press(|s: &mut Host| s.create_bot()),
-                    ),
-            ),
-    )
-}
-
 fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
     let selected = match &s.screen {
         panels::Screen::Chat => s.open_bot_id() == Some(bot.id.as_str()),
         panels::Screen::Bot(id) => *id == bot.id,
-        panels::Screen::Settings => false,
+        panels::Screen::Settings | panels::Screen::NewBot => false,
     };
     let chats = s.chats_of(&bot.id);
     let unread = chats.iter().any(|c| s.unread(&c.id));
@@ -752,7 +708,10 @@ pub fn header(s: &Host, p: &Pal) -> El {
             .child(avatar(bot, 28.0))
             .child(text(bot.name.clone()).font(style(15.0, 600.0)).color(p.text))
             .child(icon(&CHEVRON_DOWN, 16.0).color(p.muted))
-            .on_press(|s: &mut Host| s.chats_menu = !s.chats_menu);
+            .on_press(|s: &mut Host| {
+                s.chats_menu = !s.chats_menu;
+                s.renaming = None;
+            });
         bar = bar.child(chip);
         if let Some(c) = chat.filter(|c| c.title != bot.name) {
             bar =
@@ -819,6 +778,9 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
                 s.open_chat(new_bot.clone());
             }),
     );
+    if let Some(current) = s.chat.as_deref().and_then(|c| chats.iter().find(|x| x.id == c)) {
+        list = list.child(rename_item(s, p, current));
+    }
     // A chat is the bot's own, a routine's, or one another bot opened.
     let kind = |c: &Chat| {
         if c.routine.is_some() {
@@ -889,11 +851,74 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
         .border(1.0, p.border)
         .child(el().key("chats-scroll").w_full().max_h(460.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
         .on_press(|_: &mut Host| {});
-    let scrim = el()
-        .key("chats-scrim")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .on_press(|s: &mut Host| s.chats_menu = false);
+    let scrim = el().key("chats-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).on_press(|s: &mut Host| {
+        s.chats_menu = false;
+        s.renaming = None;
+    });
     Some(scrim.child(el().key("chats-place").pin(Some(SIDEBAR_W + 16.0), Some(52.0), None, None).child(menu)))
+}
+
+/// Renaming the chat on screen: an item of the chats menu, which becomes a field with its title once pressed.
+fn rename_item(s: &Host, p: &Pal, chat: &Chat) -> El {
+    let Some(edit) = &s.renaming else {
+        let title = chat.title.clone();
+        return row()
+            .key("chats-rename")
+            .role("button")
+            .label("Sohbeti yeniden adlandır")
+            .h(36.0)
+            .px(10.0)
+            .gap(10.0)
+            .radius(10.0)
+            .center_y()
+            .hover(p.layer3)
+            .child(icon(&PENCIL, 16.0).color(p.text))
+            .child(text("Sohbeti yeniden adlandır").font(style(14.0, 500.0)).color(p.text))
+            .on_press_tx(move |s: &mut Host, tx: &mut Tx| {
+                s.renaming = Some(TextEdit::new(&title));
+                tx.focus("chats-rename-input", false);
+            });
+    };
+    let input = text_input(edit, type_::BODY)
+        .key("chats-rename-input")
+        .label("Sohbetin yeni adı")
+        .single_line()
+        .color(p.text)
+        .placeholder("Sohbetin adı", p.faint)
+        .on_edit(|s: &mut Host| s.renaming.get_or_insert_with(|| TextEdit::new("")))
+        .on_submit(|s: &mut Host, _| s.rename_chat())
+        .grow(1.0);
+    let ready = !edit.text.trim().is_empty();
+    col()
+        .key("chats-rename-form")
+        .w_full()
+        .padding(6.0)
+        .gap(6.0)
+        .child(
+            el().key("chats-rename-box")
+                .w_full()
+                .px(10.0)
+                .py(7.0)
+                .radius(10.0)
+                .fill(p.bg_base)
+                .border(1.0, p.border_muted)
+                .child(input),
+        )
+        .child(
+            row()
+                .key("chats-rename-actions")
+                .w_full()
+                .gap(6.0)
+                .child(spacer())
+                .child(
+                    button(p, "chats-rename-cancel", "Vazgeç", Variant::Ghost, None, true)
+                        .on_press(|s: &mut Host| s.renaming = None),
+                )
+                .child(
+                    button(p, "chats-rename-save", "Kaydet", Variant::Submit, None, ready)
+                        .on_press(|s: &mut Host| s.rename_chat()),
+                ),
+        )
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1086,7 +1111,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
 }
 
 /// A quiet card in the panel: a wash of the text's colour, so it stands off the column in either theme.
-fn soft(p: &Pal) -> Color {
+pub(crate) fn soft(p: &Pal) -> Color {
     p.text.alpha(0.06)
 }
 
