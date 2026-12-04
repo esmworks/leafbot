@@ -366,12 +366,17 @@ impl Host {
     }
 
     /// With ⌘ Enter chosen to send, a plain Enter breaks the line and ⌘ (or Ctrl) Enter sends. The other
-    /// choice is the box's own: Enter sends, Shift Enter breaks the line.
+    /// choice is the box's own: Enter sends, Shift Enter breaks the line. A secret is sent with Enter either way.
     pub(crate) fn send_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        if self.prefs.send != crate::prefs::SendKey::Mod || ev.key != Key::Enter || ev.mods.shift || ev.mods.alt {
+        if ev.key != Key::Enter || ev.mods.shift || ev.mods.alt {
             return false;
         }
-        if ev.mods.cmd || ev.mods.ctrl {
+        // A secret is one line: the masked box would take Enter as an unseen line break, so Enter sends it.
+        let secret = self.edit.is_secure();
+        if !secret && self.prefs.send != crate::prefs::SendKey::Mod {
+            return false;
+        }
+        if secret || ev.mods.cmd || ev.mods.ctrl {
             if !tx.key_repeat() {
                 self.composer_send(tx);
             }
