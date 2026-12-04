@@ -16,6 +16,7 @@ fn config() -> ClaudeConfig {
         bin: std::env::var_os("ORB_CLAUDE_BIN").map(Into::into).unwrap_or_else(|| "claude".into()),
         model: Some("haiku".into()),
         config_dir: None,
+        scrub_env: true,
         transcript: std::env::var_os("ORB_RECORD").map(Into::into),
     }
 }

@@ -28,7 +28,11 @@ RUN apt-get update \
 RUN useradd --uid 1000 --user-group --home-dir /data --no-create-home --shell /bin/bash openrustbot \
     && install -d -o openrustbot -g openrustbot -m 0700 /data
 COPY --from=build /usr/local/bin/openrustbot-server /usr/local/bin/openrustbot-server
+# Claude Code strips login secrets from the environment of a bot's commands only through bubblewrap, which the
+# container's default limits do not let run; without this it does not start. The container is the boundary, and
+# the server passes the CLI no secrets in its environment.
 ENV LANG=C.UTF-8 \
+    OPENRUSTBOT_CLAUDE_ENV_SCRUB=false \
     OPENRUSTBOT_DATA_DIR=/data \
     OPENRUSTBOT_LISTEN=0.0.0.0:7420 \
     PATH=/data/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
