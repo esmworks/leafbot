@@ -34,10 +34,7 @@ pub fn register_theme() {
         let c = |l: f32| rune::oklch(l, 0.0, 0.0).hex();
         let a = |l: f32, alpha: f32| rune::oklch(l, 0.0, 0.0).alpha(alpha).hex();
         let map = |pairs: Vec<(&str, String)>| {
-            pairs
-                .into_iter()
-                .map(|(k, v)| (k.to_owned(), serde_json::Value::String(v)))
-                .collect()
+            pairs.into_iter().map(|(k, v)| (k.to_owned(), serde_json::Value::String(v))).collect()
         };
         let dark = map(vec![
             ("background-bg-deep", c(0.11)),
@@ -94,46 +91,26 @@ macro_rules! lucide {
     };
 }
 
-lucide!(
-    SEARCH,
-    "lb-search",
-    r#"<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>"#
-);
+lucide!(SEARCH, "lb-search", r#"<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>"#);
 lucide!(
     SETTINGS,
     "lb-settings",
     r#"<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>"#
 );
-lucide!(
-    PLUS,
-    "lb-plus",
-    r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#
-);
-lucide!(
-    PANEL_RIGHT,
-    "lb-panel-right",
-    r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>"#
-);
+lucide!(PLUS, "lb-plus", r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#);
+lucide!(PANEL_RIGHT, "lb-panel-right", r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>"#);
 lucide!(
     PLAY,
     "lb-play",
     r#"<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>"#
 );
-lucide!(
-    CHEVRON_DOWN,
-    "lb-chevron-down",
-    r#"<path d="m6 9 6 6 6-6"/>"#
-);
+lucide!(CHEVRON_DOWN, "lb-chevron-down", r#"<path d="m6 9 6 6 6-6"/>"#);
 lucide!(
     PENCIL,
     "lb-pencil",
     r#"<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>"#
 );
-lucide!(
-    CLOCK,
-    "lb-clock",
-    r#"<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>"#
-);
+lucide!(CLOCK, "lb-clock", r#"<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>"#);
 lucide!(
     SQUARE_PEN,
     "lb-square-pen",
@@ -158,11 +135,7 @@ const FACES: &[Face] = &[
         path: "M30 16H70A14 14 0 0 1 84 30V70A14 14 0 0 1 70 84H30A14 14 0 0 1 16 70V30A14 14 0 0 1 30 16Z",
         eyes: (50.0, 46.0, 18.0, 1.2),
     },
-    Face {
-        id: "triangle",
-        path: "M43 21Q50 10 57 21L87 73Q93 85 79 85H21Q7 85 13 73Z",
-        eyes: (50.0, 62.0, 14.0, 1.0),
-    },
+    Face { id: "triangle", path: "M43 21Q50 10 57 21L87 73Q93 85 79 85H21Q7 85 13 73Z", eyes: (50.0, 62.0, 14.0, 1.0) },
     Face {
         id: "pill",
         path: "M32 28H68A22 22 0 0 1 90 50A22 22 0 0 1 68 72H32A22 22 0 0 1 10 50A22 22 0 0 1 32 28Z",
@@ -214,10 +187,7 @@ const FACES: &[Face] = &[
 fn face_icon(id: &str) -> &'static Icon {
     static MADE: OnceLock<Mutex<HashMap<&'static str, &'static Icon>>> = OnceLock::new();
     let face = FACES.iter().find(|f| f.id == id).unwrap_or(&FACES[0]);
-    let mut made = MADE
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut made = MADE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
     made.entry(face.id).or_insert_with(|| {
         let (x, y, spacing, scale) = face.eyes;
         let (w, h) = (4.0 * scale, 11.0 * scale);
@@ -236,40 +206,24 @@ fn face_icon(id: &str) -> &'static Icon {
             eye(x + spacing / 2.0)
         );
         let name: &'static str = Box::leak(format!("lb-face-{}", face.id).into_boxed_str());
-        Box::leak(Box::new(Icon {
-            name,
-            view: 100.0,
-            body: Box::leak(body.into_boxed_str()),
-        }))
+        Box::leak(Box::new(Icon { name, view: 100.0, body: Box::leak(body.into_boxed_str()) }))
     })
 }
 
 /// Colours for a bot that has none of its own, picked by its id so it keeps the same one everywhere.
-const COLORS: [&str; 10] = [
-    "#2b8152", "#f97316", "#0ea5c6", "#4f5bd5", "#1f8a70", "#7c4dff", "#e91e7a", "#d4a017",
-    "#e5484d", "#3b82f6",
-];
+const COLORS: [&str; 10] =
+    ["#2b8152", "#f97316", "#0ea5c6", "#4f5bd5", "#1f8a70", "#7c4dff", "#e91e7a", "#d4a017", "#e5484d", "#3b82f6"];
 
 pub fn bot_color(bot: &Bot) -> Color {
-    let sum = bot
-        .id
-        .bytes()
-        .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
+    let sum = bot.id.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
     hex(COLORS[sum as usize % COLORS.len()])
 }
 
 /// A bot's face: an object of its own (`object:<id>`), else a short emoji on its colour, else a circle.
 pub fn avatar(bot: &Bot, size: f32) -> El {
     let color = bot_color(bot);
-    match bot
-        .avatar
-        .as_deref()
-        .map(str::trim)
-        .filter(|a| !a.is_empty())
-    {
-        Some(a) if a.starts_with("object:") => {
-            icon(face_icon(&a["object:".len()..]), size).color(color)
-        }
+    match bot.avatar.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+        Some(a) if a.starts_with("object:") => icon(face_icon(&a["object:".len()..]), size).color(color),
         Some(a) if a.chars().count() <= 4 => el()
             .w(size)
             .h(size)
@@ -305,8 +259,7 @@ pub fn short_time(ms: i64, now: i64) -> String {
     }
     if now - ms < 6 * 86_400_000 && now >= ms {
         let days = (ms / 1000 + t.offset as i64).div_euclid(86_400);
-        return ["Per", "Cum", "Cmt", "Paz", "Pzt", "Sal", "Çar"][days.rem_euclid(7) as usize]
-            .to_owned();
+        return ["Per", "Cum", "Cmt", "Paz", "Pzt", "Sal", "Çar"][days.rem_euclid(7) as usize].to_owned();
     }
     format!("{:02}.{:02}", t.day, t.month)
 }
@@ -314,11 +267,7 @@ pub fn short_time(ms: i64, now: i64) -> String {
 /// A message's words on one line.
 fn one_line(m: &ChatMessage) -> String {
     let words = crate::plain(&m.parts);
-    let words = if words.trim().is_empty()
-        && m.parts
-            .iter()
-            .any(|p| matches!(p, protocol::Part::Card { .. }))
-    {
+    let words = if words.trim().is_empty() && m.parts.iter().any(|p| matches!(p, protocol::Part::Card { .. })) {
         "Bir soru sordu".to_owned()
     } else {
         words
@@ -330,12 +279,7 @@ impl Host {
     /// The bot's chats, the one with the latest word first.
     pub(crate) fn chats_of(&self, bot: &str) -> Vec<&Chat> {
         let mut chats: Vec<&Chat> = self.store.chats().iter().filter(|c| c.bot == bot).collect();
-        let at = |c: &Chat| {
-            self.store
-                .messages(&c.id)
-                .last()
-                .map_or(0, |m| m.created_at)
-        };
+        let at = |c: &Chat| self.store.messages(&c.id).last().map_or(0, |m| m.created_at);
         chats.sort_by_key(|c| std::cmp::Reverse(at(c)));
         chats
     }
@@ -355,36 +299,21 @@ impl Host {
         if self.chat.as_deref() == Some(chat) && self.screen == panels::Screen::Chat {
             return false;
         }
-        let since = self
-            .seen
-            .get(chat)
-            .copied()
-            .unwrap_or(self.started_ms)
-            .max(self.started_ms);
-        self.store
-            .messages(chat)
-            .last()
-            .is_some_and(|m| matches!(m.author, Author::Bot { .. }) && m.created_at > since)
+        let since = self.seen.get(chat).copied().unwrap_or(self.started_ms).max(self.started_ms);
+        self.store.messages(chat).last().is_some_and(|m| matches!(m.author, Author::Bot { .. }) && m.created_at > since)
     }
 
     /// The bot whose chat is open.
     pub(crate) fn open_bot_id(&self) -> Option<&str> {
         let chat = self.chat.as_deref()?;
-        self.store
-            .chats()
-            .iter()
-            .find(|c| c.id == chat)
-            .map(|c| c.bot.as_str())
+        self.store.chats().iter().find(|c| c.id == chat).map(|c| c.bot.as_str())
     }
 
     /// Opens the bot's latest chat that is not a routine's (its main one), or any it has, or a new one.
     pub(crate) fn open_bot_chat(&mut self, bot: &str) {
         let chats = self.chats_of(bot);
-        let pick = chats
-            .iter()
-            .find(|c| c.routine.is_none() && c.from_bot.is_none())
-            .or(chats.first())
-            .map(|c| c.id.clone());
+        let pick =
+            chats.iter().find(|c| c.routine.is_none() && c.from_bot.is_none()).or(chats.first()).map(|c| c.id.clone());
         self.chats_menu = false;
         match pick {
             Some(id) => self.select(&id),
@@ -412,24 +341,14 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
                 .on_press(|s: &mut Host| s.toggle_finder()),
         )
         .child(
-            icon_button(
-                p,
-                "settings",
-                &SETTINGS,
-                "Ayarlar",
-                s.screen == panels::Screen::Settings,
-            )
-            .on_press(|s: &mut Host| s.open_settings()),
+            icon_button(p, "settings", &SETTINGS, "Ayarlar", s.screen == panels::Screen::Settings)
+                .on_press(|s: &mut Host| s.open_settings()),
         );
     let me = s.me.as_ref().map(|m| m.id.as_str());
     let mine = |b: &&Bot| b.owner.as_deref().is_none_or(|o| Some(o) == me);
     let live = |b: &&Bot| b.archived != Some(true);
     let groups = s.store.groups();
-    let grouped = |b: &Bot| {
-        b.group
-            .clone()
-            .filter(|g| groups.iter().any(|x| x.id == *g))
-    };
+    let grouped = |b: &Bot| b.group.clone().filter(|g| groups.iter().any(|x| x.id == *g));
     let mut list = col().key("sidebar-list").w_full().px(8.0).pb(12.0);
     let mut sections: Vec<(String, String, Vec<&Bot>)> = Vec::new();
     for g in groups {
@@ -443,27 +362,10 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
             .collect();
         sections.push((g.id.clone(), g.name.clone(), bots));
     }
-    let loose: Vec<&Bot> = s
-        .store
-        .bots()
-        .iter()
-        .filter(live)
-        .filter(mine)
-        .filter(|b| grouped(b).is_none())
-        .collect();
-    let shared: Vec<&Bot> = s
-        .store
-        .bots()
-        .iter()
-        .filter(live)
-        .filter(|b| !mine(b))
-        .collect();
+    let loose: Vec<&Bot> = s.store.bots().iter().filter(live).filter(mine).filter(|b| grouped(b).is_none()).collect();
+    let shared: Vec<&Bot> = s.store.bots().iter().filter(live).filter(|b| !mine(b)).collect();
     let alone = sections.iter().all(|(_, _, b)| b.is_empty()) && shared.is_empty();
-    sections.push((
-        "private".into(),
-        if alone { String::new() } else { "Özel".into() },
-        loose,
-    ));
+    sections.push(("private".into(), if alone { String::new() } else { "Özel".into() }, loose));
     sections.push(("shared".into(), "Benimle paylaşılanlar".into(), shared));
     for (key, name, bots) in sections {
         if bots.is_empty() {
@@ -475,12 +377,7 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
                     .px(12.0)
                     .pt(14.0)
                     .pb(4.0)
-                    .child(
-                        text(name)
-                            .font(style(13.0, 600.0))
-                            .color(p.muted)
-                            .truncate(),
-                    ),
+                    .child(text(name).font(style(13.0, 600.0)).color(p.muted).truncate()),
             );
         }
         for bot in bots {
@@ -506,25 +403,19 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
         .fill(p.bg_deep)
         .border_sides([0.0, 1.0, 0.0, 0.0], p.border_muted)
         .child(top)
-        .child(
-            el().key("sidebar-scroll")
-                .w_full()
-                .grow(1.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(list),
-        )
+        .child(el().key("sidebar-scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
         .child(person(s, p))
 }
 
 fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
-    let selected = s.screen != panels::Screen::Settings && s.open_bot_id() == Some(bot.id.as_str());
+    let selected = match &s.screen {
+        panels::Screen::Chat => s.open_bot_id() == Some(bot.id.as_str()),
+        panels::Screen::Bot(id) => *id == bot.id,
+        panels::Screen::Settings => false,
+    };
     let chats = s.chats_of(&bot.id);
     let unread = chats.iter().any(|c| s.unread(&c.id));
-    let working = chats
-        .iter()
-        .any(|c| s.store.live(&c.id).is_some() || c.running_turn.is_some());
+    let working = chats.iter().any(|c| s.store.live(&c.id).is_some() || c.running_turn.is_some());
     let waiting = chats.iter().find_map(|c| s.store.waiting_card(&c.id));
     let last = s.bot_last(&bot.id);
     let mut face = el().key("face").w(38.0).h(38.0).child(avatar(bot, 38.0));
@@ -549,14 +440,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
         .w_full()
         .gap(8.0)
         .center_y()
-        .child(
-            text(bot.name.clone())
-                .font(style(15.0, 600.0))
-                .color(p.text)
-                .truncate()
-                .shrink()
-                .min_w(0.0),
-        )
+        .child(text(bot.name.clone()).font(style(15.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0))
         .child(spacer())
         .children(time);
     let second = match waiting {
@@ -564,28 +448,13 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
             .key("preview")
             .w_full()
             .gap(4.0)
-            .child(
-                text("Yanıt bekliyor")
-                    .font(style(14.0, 500.0))
-                    .color(hex("#fbbf24")),
-            )
-            .child(
-                text(card_line(card))
-                    .font(style(14.0, 400.0))
-                    .color(p.muted)
-                    .truncate()
-                    .shrink()
-                    .min_w(0.0),
-            ),
+            .child(text("Yanıt bekliyor").font(style(14.0, 500.0)).color(hex("#fbbf24")))
+            .child(text(card_line(card)).font(style(14.0, 400.0)).color(p.muted).truncate().shrink().min_w(0.0)),
         None => {
             let words = last
                 .map(one_line)
                 .filter(|w| !w.is_empty())
-                .or_else(|| {
-                    bot.instructions
-                        .clone()
-                        .map(|i| i.split_whitespace().collect::<Vec<_>>().join(" "))
-                })
+                .or_else(|| bot.instructions.clone().map(|i| i.split_whitespace().collect::<Vec<_>>().join(" ")))
                 .unwrap_or_else(|| "Henüz mesaj yok".into());
             let mut line = row().key("preview").w_full().gap(8.0).center_y().child(
                 text(words)
@@ -597,13 +466,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
                     .grow(1.0),
             );
             if unread {
-                line = line.child(
-                    el().key("unread")
-                        .w(10.0)
-                        .h(10.0)
-                        .radius(5.0)
-                        .fill(hex("#0ea5e9")),
-                );
+                line = line.child(el().key("unread").w(10.0).h(10.0).radius(5.0).fill(hex("#0ea5e9")));
             }
             line
         }
@@ -619,31 +482,16 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot) -> El {
         .gap(12.0)
         .radius(16.0)
         .center_y()
-        .fill(if selected {
-            p.layer3
-        } else {
-            Color::TRANSPARENT
-        })
+        .fill(if selected { p.layer3 } else { Color::TRANSPARENT })
         .hover(if selected { p.layer3 } else { p.layer2 })
         .child(face)
-        .child(
-            col()
-                .key("words")
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(1.0)
-                .child(name)
-                .child(second),
-        )
+        .child(col().key("words").grow(1.0).min_w(0.0).gap(1.0).child(name).child(second))
         .on_press(move |s: &mut Host| s.open_bot_chat(&id))
 }
 
 fn card_line(card: &protocol::Card) -> String {
     match &card.spec {
-        protocol::CardSpec::Question { questions } => questions
-            .first()
-            .map(|q| q.question.clone())
-            .unwrap_or_default(),
+        protocol::CardSpec::Question { questions } => questions.first().map(|q| q.question.clone()).unwrap_or_default(),
         protocol::CardSpec::Form { title, .. } => title.clone(),
         _ => String::new(),
     }
@@ -654,22 +502,13 @@ fn person(s: &Host, p: &Pal) -> El {
     let Some(me) = &s.me else {
         return el().key("person");
     };
-    let initials: String = me
-        .name
-        .split_whitespace()
-        .filter_map(|w| w.chars().next())
-        .take(2)
-        .collect::<String>()
-        .to_uppercase();
-    let role = s
-        .people
-        .iter()
-        .find(|x| x.id == me.id)
-        .map(|x| match x.role {
-            protocol::account::Role::Owner => "Sahibi",
-            protocol::account::Role::Admin => "Yönetici",
-            _ => "Üye",
-        });
+    let initials: String =
+        me.name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase();
+    let role = s.people.iter().find(|x| x.id == me.id).map(|x| match x.role {
+        protocol::account::Role::Owner => "Sahibi",
+        protocol::account::Role::Admin => "Yönetici",
+        _ => "Üye",
+    });
     row()
         .key("person")
         .w_full()
@@ -692,12 +531,7 @@ fn person(s: &Host, p: &Pal) -> El {
                 .key("who")
                 .grow(1.0)
                 .min_w(0.0)
-                .child(
-                    text(me.name.clone())
-                        .font(style(15.0, 600.0))
-                        .color(p.text)
-                        .truncate(),
-                )
+                .child(text(me.name.clone()).font(style(15.0, 600.0)).color(p.text).truncate())
                 .children(role.map(|r| text(r).font(style(13.0, 400.0)).color(p.muted))),
         )
 }
@@ -706,21 +540,9 @@ fn person(s: &Host, p: &Pal) -> El {
 // The chat's header and its menu of the bot's chats
 
 pub fn header(s: &Host, p: &Pal) -> El {
-    let bot = s
-        .open_bot_id()
-        .and_then(|id| s.store.bots().iter().find(|b| b.id == id));
-    let chat = s
-        .chat
-        .as_deref()
-        .and_then(|c| s.store.chats().iter().find(|x| x.id == c));
-    let mut bar = row()
-        .key("chat-header")
-        .w_full()
-        .h(56.0)
-        .px(16.0)
-        .gap(8.0)
-        .center_y()
-        .window_drag();
+    let bot = s.open_bot_id().and_then(|id| s.store.bots().iter().find(|b| b.id == id));
+    let chat = s.chat.as_deref().and_then(|c| s.store.chats().iter().find(|x| x.id == c));
+    let mut bar = row().key("chat-header").w_full().h(56.0).px(16.0).gap(8.0).center_y().window_drag();
     if let Some(bot) = bot {
         let chip = row()
             .key("bot-chip")
@@ -736,23 +558,13 @@ pub fn header(s: &Host, p: &Pal) -> El {
             .border(1.0, p.border)
             .hover(p.layer2)
             .child(avatar(bot, 28.0))
-            .child(
-                text(bot.name.clone())
-                    .font(style(15.0, 600.0))
-                    .color(p.text),
-            )
+            .child(text(bot.name.clone()).font(style(15.0, 600.0)).color(p.text))
             .child(icon(&CHEVRON_DOWN, 16.0).color(p.muted))
             .on_press(|s: &mut Host| s.chats_menu = !s.chats_menu);
         bar = bar.child(chip);
         if let Some(c) = chat.filter(|c| c.title != bot.name) {
-            bar = bar.child(
-                text(c.title.clone())
-                    .font(style(14.0, 400.0))
-                    .color(p.muted)
-                    .truncate()
-                    .shrink()
-                    .min_w(0.0),
-            );
+            bar =
+                bar.child(text(c.title.clone()).font(style(14.0, 400.0)).color(p.muted).truncate().shrink().min_w(0.0));
         }
     }
     bar = bar.child(spacer());
@@ -760,11 +572,7 @@ pub fn header(s: &Host, p: &Pal) -> El {
         bar = bar.child(text("Bağlanıyor…").font(style(13.0, 400.0)).color(p.muted));
     }
     if let Some(bot) = bot {
-        let model = bot
-            .model
-            .clone()
-            .filter(|m| !m.is_empty())
-            .unwrap_or_else(|| "Varsayılan model".into());
+        let model = bot.model.clone().filter(|m| !m.is_empty()).unwrap_or_else(|| "Varsayılan model".into());
         bar = bar.child(
             el().key("model")
                 .h(36.0)
@@ -817,10 +625,7 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
             0
         }
     };
-    for (n, label) in ["Sohbetler", "Rutin sohbetleri", "Botlarla"]
-        .into_iter()
-        .enumerate()
-    {
+    for (n, label) in ["Sohbetler", "Rutin sohbetleri", "Botlarla"].into_iter().enumerate() {
         let these: Vec<&&Chat> = chats.iter().filter(|c| kind(c) == n).collect();
         if these.is_empty() {
             continue;
@@ -834,12 +639,7 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
         );
         for c in these {
             let on = s.chat.as_deref() == Some(c.id.as_str());
-            let when = s
-                .store
-                .messages(&c.id)
-                .last()
-                .map(|m| short_time(m.created_at, s.now_ms))
-                .unwrap_or_default();
+            let when = s.store.messages(&c.id).last().map(|m| short_time(m.created_at, s.now_ms)).unwrap_or_default();
             let mark = if s.store.waiting_card(&c.id).is_some() {
                 Some(text("?").font(style(13.0, 700.0)).color(hex("#fbbf24")))
             } else {
@@ -868,10 +668,7 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
                             .min_w(0.0)
                             .grow(1.0),
                     )
-                    .children(
-                        s.unread(&c.id)
-                            .then(|| el().w(8.0).h(8.0).radius(4.0).fill(hex("#0ea5e9"))),
-                    )
+                    .children(s.unread(&c.id).then(|| el().w(8.0).h(8.0).radius(4.0).fill(hex("#0ea5e9"))))
                     .child(text(when).font(style(12.0, 400.0)).color(p.muted))
                     .on_press(move |s: &mut Host| {
                         s.chats_menu = false;
@@ -886,27 +683,13 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
         .radius(16.0)
         .fill(p.layer1)
         .border(1.0, p.border)
-        .child(
-            el().key("chats-scroll")
-                .w_full()
-                .max_h(460.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(list),
-        )
+        .child(el().key("chats-scroll").w_full().max_h(460.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
         .on_press(|_: &mut Host| {});
     let scrim = el()
         .key("chats-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .on_press(|s: &mut Host| s.chats_menu = false);
-    Some(
-        scrim.child(
-            el().key("chats-place")
-                .pin(Some(SIDEBAR_W + 16.0), Some(52.0), None, None)
-                .child(menu),
-        ),
-    )
+    Some(scrim.child(el().key("chats-place").pin(Some(SIDEBAR_W + 16.0), Some(52.0), None, None).child(menu)))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -916,65 +699,32 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
     if !s.panel_open || s.screen != panels::Screen::Chat {
         return None;
     }
-    let bot = s
-        .store
-        .bots()
-        .iter()
-        .find(|b| Some(b.id.as_str()) == s.open_bot_id())?;
-    let about = bot
-        .instructions
-        .clone()
-        .filter(|i| !i.trim().is_empty())
-        .map(|i| {
-            let words: Vec<&str> = i.split_whitespace().collect();
-            let short = words.iter().take(40).copied().collect::<Vec<_>>().join(" ");
-            if words.len() > 40 {
-                format!("{short}…")
-            } else {
-                short
-            }
-        });
+    let bot = s.store.bots().iter().find(|b| Some(b.id.as_str()) == s.open_bot_id())?;
+    let about = bot.instructions.clone().filter(|i| !i.trim().is_empty()).map(|i| {
+        let words: Vec<&str> = i.split_whitespace().collect();
+        let short = words.iter().take(40).copied().collect::<Vec<_>>().join(" ");
+        if words.len() > 40 { format!("{short}…") } else { short }
+    });
     let edit_id = bot.id.clone();
-    let head = col()
-        .key("panel-head")
-        .w_full()
-        .items_center()
-        .gap(8.0)
-        .pt(28.0)
-        .px(20.0)
-        .child(avatar(bot, 96.0))
-        .child(
-            text(bot.name.clone())
-                .font(style(22.0, 600.0))
-                .color(p.text),
-        )
-        .children(about.map(|a| {
-            text(a)
-                .font(style(14.0, 400.0))
-                .color(p.muted)
-                .wrap()
-                .align(rune::Align::Center)
-        }))
-        .child(
-            row().key("panel-actions").pt(6.0).gap(8.0).child(
-                pill(p, "panel-edit", &PENCIL, "Düzenle")
-                    .on_press(move |s: &mut Host| s.open_bot(&edit_id)),
-            ),
-        );
-    let mut sections = col()
-        .key("panel-sections")
-        .w_full()
-        .px(16.0)
-        .pt(20.0)
-        .pb(24.0)
-        .gap(10.0);
+    let head =
+        col()
+            .key("panel-head")
+            .w_full()
+            .items_center()
+            .gap(8.0)
+            .pt(28.0)
+            .px(20.0)
+            .child(avatar(bot, 96.0))
+            .child(text(bot.name.clone()).font(style(22.0, 600.0)).color(p.text))
+            .children(about.map(|a| text(a).font(style(14.0, 400.0)).color(p.muted).wrap().align(rune::Align::Center)))
+            .child(
+                row().key("panel-actions").pt(6.0).gap(8.0).child(
+                    pill(p, "panel-edit", &PENCIL, "Düzenle").on_press(move |s: &mut Host| s.open_bot(&edit_id)),
+                ),
+            );
+    let mut sections = col().key("panel-sections").w_full().px(16.0).pt(20.0).pb(24.0).gap(10.0);
     // Coming routines, the soonest first.
-    let mut routines: Vec<&protocol::Routine> = s
-        .store
-        .routines()
-        .iter()
-        .filter(|r| r.bot == bot.id)
-        .collect();
+    let mut routines: Vec<&protocol::Routine> = s.store.routines().iter().filter(|r| r.bot == bot.id).collect();
     routines.sort_by_key(|r| (!r.enabled, r.next_run_at.unwrap_or(i64::MAX)));
     let add_id = bot.id.clone();
     sections = sections.child(
@@ -1022,12 +772,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
                         .key("routine-words")
                         .grow(1.0)
                         .min_w(0.0)
-                        .child(
-                            text(r.name.clone())
-                                .font(style(15.0, 500.0))
-                                .color(p.text)
-                                .truncate(),
-                        )
+                        .child(text(r.name.clone()).font(style(15.0, 500.0)).color(p.text).truncate())
                         .child(
                             text(panels::schedule_words(&r.schedule))
                                 .font(style(13.0, 400.0))
@@ -1054,24 +799,12 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
         );
     }
     // Notes the bot keeps about its work here.
-    sections = sections
-        .child(el().key("notes-gap").h(8.0))
-        .child(text("Hafıza").font(style(15.0, 600.0)).color(p.text));
-    match s
-        .panel_notes
-        .as_ref()
-        .filter(|(b, _)| *b == bot.id)
-        .map(|(_, n)| n)
-    {
-        None => {
-            sections = sections.child(text("Okunuyor…").font(style(14.0, 400.0)).color(p.muted))
-        }
+    sections =
+        sections.child(el().key("notes-gap").h(8.0)).child(text("Hafıza").font(style(15.0, 600.0)).color(p.text));
+    match s.panel_notes.as_ref().filter(|(b, _)| *b == bot.id).map(|(_, n)| n) {
+        None => sections = sections.child(text("Okunuyor…").font(style(14.0, 400.0)).color(p.muted)),
         Some(n) if n.notes.is_empty() => {
-            sections = sections.child(
-                text("Bu botun notu yok.")
-                    .font(style(14.0, 400.0))
-                    .color(p.muted),
-            )
+            sections = sections.child(text("Bu botun notu yok.").font(style(14.0, 400.0)).color(p.muted))
         }
         Some(n) => {
             for note in n.notes.iter().take(4) {
@@ -1083,12 +816,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
                         .radius(14.0)
                         .fill(p.layer1)
                         .border(1.0, p.border)
-                        .child(
-                            text(note.text.clone())
-                                .font(style(14.0, 400.0))
-                                .color(p.text)
-                                .wrap(),
-                        ),
+                        .child(text(note.text.clone()).font(style(14.0, 400.0)).color(p.text).wrap()),
                 );
             }
             if n.notes.len() > 4 {
@@ -1098,9 +826,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
                         .role("button")
                         .label("Tüm notlar")
                         .child(
-                            text(format!("Tümü ({})", n.notes.len()))
-                                .font(style(14.0, 500.0))
-                                .color(p.accent_text()),
+                            text(format!("Tümü ({})", n.notes.len())).font(style(14.0, 500.0)).color(p.accent_text()),
                         )
                         .on_press(move |s: &mut Host| s.open_bot(&id)),
                 );
@@ -1114,16 +840,9 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
             .child(text("Paylaşım").font(style(15.0, 600.0)).color(p.text));
         for share in &bot.shares {
             let who = share.person.as_deref().map_or("Herkes".to_owned(), |id| {
-                s.people
-                    .iter()
-                    .find(|x| x.id == id)
-                    .map_or("Biri".into(), |x| x.name.clone())
+                s.people.iter().find(|x| x.id == id).map_or("Biri".into(), |x| x.name.clone())
             });
-            let level = if share.level == protocol::ShareLevel::Edit {
-                "Konuşur ve değiştirir"
-            } else {
-                "Konuşur"
-            };
+            let level = if share.level == protocol::ShareLevel::Edit { "Konuşur ve değiştirir" } else { "Konuşur" };
             sections = sections.child(
                 row()
                     .key(format!("share-{who}"))
@@ -1146,9 +865,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
                 el().key("panel-scroll")
                     .w_full()
                     .grow(1.0)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
+                    .scroll(ScrollSpec { stick_bottom: false })
                     .child(col().key("panel-body").w_full().child(head).child(sections)),
             ),
     )
@@ -1165,23 +882,15 @@ fn pill(p: &Pal, key: &str, what: &'static Icon, label: &str) -> El {
         .radius(18.0)
         .center_y()
         .fill(p.layer2)
+        .border(1.0, p.border)
         .hover(p.layer3)
         .child(icon(what, 16.0).color(p.text))
-        .child(
-            text(label.to_owned())
-                .font(style(14.0, 500.0))
-                .color(p.text),
-        )
+        .child(text(label.to_owned()).font(style(14.0, 500.0)).color(p.text))
 }
 
 /// An on/off switch: the knob's side says the state at a glance.
 fn switch(p: &Pal, key: &str, on: bool) -> El {
-    let knob = el()
-        .key("knob")
-        .w(20.0)
-        .h(20.0)
-        .radius(10.0)
-        .fill(Color::WHITE);
+    let knob = el().key("knob").w(20.0).h(20.0).radius(10.0).fill(Color::WHITE);
     let track = row()
         .key(key.to_owned())
         .role("switch")
@@ -1191,12 +900,8 @@ fn switch(p: &Pal, key: &str, on: bool) -> El {
         .px(2.0)
         .radius(12.0)
         .center_y()
-        .fill(if on { hex("#2b8152") } else { p.contrast });
-    if on {
-        track.child(spacer()).child(knob)
-    } else {
-        track.child(knob).child(spacer())
-    }
+        .fill(if on { hex("#2b8152") } else { p.layer3 });
+    if on { track.child(spacer()).child(knob) } else { track.child(knob).child(spacer()) }
 }
 
 trait Accent {
@@ -1218,15 +923,9 @@ mod tests {
         // 2026-12-04 12:00 UTC is a Friday.
         let now = 1_796_385_600_000;
         let t = rune::LocalTime::at(now - 3_600_000);
-        assert_eq!(
-            short_time(now - 3_600_000, now),
-            format!("{:02}:{:02}", t.hour, t.minute)
-        );
+        assert_eq!(short_time(now - 3_600_000, now), format!("{:02}:{:02}", t.hour, t.minute));
         assert_eq!(short_time(now - 2 * 86_400_000, now), "Çar");
         let old = rune::LocalTime::at(now - 10 * 86_400_000);
-        assert_eq!(
-            short_time(now - 10 * 86_400_000, now),
-            format!("{:02}.{:02}", old.day, old.month)
-        );
+        assert_eq!(short_time(now - 10 * 86_400_000, now), format!("{:02}.{:02}", old.day, old.month));
     }
 }

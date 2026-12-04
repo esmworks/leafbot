@@ -24,13 +24,16 @@ start while it runs. A running server names its pid and port in
 
 With `OPENRUSTBOT_URL` (and `OPENRUSTBOT_ACCESS_KEY`), the app talks to that server instead.
 
-The window lists the bots by group, each with its chats; a bot's `+` opens a new chat with it, and ⌘K finds a chat by
-its title or its bot's name. Files go with a message through the composer's attach button, a paste or a drop on the
-chat, up to 25 MB each. While a bot waits on a secret answer, the composer masks what is typed.
-
-A bot's name in the sidebar opens its panel: its name, picture, model and instructions, who it is shared with, its
-notes and its routines. "Ayarlar" at the bottom holds Pi's model providers and their keys, your own notes, a QR code
-that pairs a phone (only when the server runs with `--public-url`), the people on the server and the signed-in devices.
+The window has three columns. On the left are the bots by group, each with its face, its latest line, when it was
+written and a dot for unread words; pressing one opens its main chat. In the middle is the chat, under a header whose
+bot button lists the bot's other chats (its own, its routines' and those other bots opened) and starts a new one. On
+the right, hidden when the window is narrow, is the bot's panel: what it is for, its routines (run now, on or off),
+its notes and who it is shared with. "Düzenle" there opens the full panel: name, picture, model, instructions,
+sharing, notes and routines. The gear at the top of the list holds Pi's model providers and their keys, your own
+notes, a QR code that pairs a phone (only when the server runs with `--public-url`), the people on the server and the
+signed-in devices. ⌘K finds a chat by its title or its bot's name. Files go with a message through the composer's
+attach button, a paste or a drop on the chat, up to 25 MB each. While a bot waits on a secret answer, the composer
+masks what is typed.
 
 ## The agent CLIs
 
