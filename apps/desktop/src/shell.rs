@@ -20,7 +20,6 @@ use session_view::palette::Pal;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-pub const SIDEBAR_W: f32 = 340.0;
 pub const PANEL_W: f32 = 360.0;
 
 fn style(size: f32, weight: f32) -> TextStyle {
@@ -742,7 +741,7 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
     }
     col()
         .key("sidebar")
-        .w(SIDEBAR_W)
+        .w(s.prefs.sidebar)
         .h_full()
         .fill(p.bg_deep)
         .border_sides([0.0, 1.0, 0.0, 0.0], p.border_muted)
@@ -762,6 +761,31 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
                 .on_payload_drop(|s: &mut Host, _: &DragPayload, _: PointerEvent, _: &mut Tx| s.drop_at = None),
         )
         .child(person(s, p))
+        .child(sidebar_edge())
+}
+
+/// The list's right edge, dragged to widen or narrow the list; a double click gives it its first width back.
+fn sidebar_edge() -> El {
+    use crate::prefs::{SIDEBAR, SIDEBAR_MAX, SIDEBAR_MIN};
+    el().key("sidebar-edge")
+        .pin(None, Some(0.0), Some(0.0), Some(0.0))
+        .w(6.0)
+        .cursor(rune::Cursor::ResizeColumn)
+        .help("Genişliği değiştirmek için sürükle; çift tıkla eski hâline gelir")
+        .on_drag(|s: &mut Host, d: &mut rune::Drag, tx: &mut Tx| {
+            tx.instant();
+            match d.phase {
+                rune::Phase::Down => d.data = s.prefs.sidebar,
+                rune::Phase::Move => s.prefs.sidebar = (d.data + d.dx).clamp(SIDEBAR_MIN, SIDEBAR_MAX).round(),
+                rune::Phase::Up if d.cancelled() => s.prefs.sidebar = d.data,
+                rune::Phase::Up => s.save_prefs(),
+            }
+        })
+        .on_double_press_tx(|s: &mut Host, tx: &mut Tx| {
+            tx.instant();
+            s.prefs.sidebar = SIDEBAR;
+            s.save_prefs();
+        })
 }
 
 fn empty_line(p: &Pal, words: &str) -> El {
@@ -1045,7 +1069,10 @@ fn drop_hint(p: &Pal, key: &str, words: &str) -> El {
 
 /// Faces per line of the pinned area: 96 points each, 4 apart, in the list's width less its margins.
 const TILE_W: f32 = 96.0;
-const TILES_PER_LINE: usize = ((SIDEBAR_W - 32.0 + 4.0) / (TILE_W + 4.0)) as usize;
+
+fn tiles_per_line(s: &Host) -> usize {
+    (((s.prefs.sidebar - 32.0 + 4.0) / (TILE_W + 4.0)) as usize).max(1)
+}
 
 /// The pinned bots as large faces above the sections, centred, a few to a line. With none pinned it shows only
 /// while a bot is dragged, as the place to drop it.
@@ -1063,13 +1090,14 @@ fn pinned_area(s: &Host, p: &Pal) -> El {
     }
     let ids: Vec<String> = bots.iter().map(|b| b.id.clone()).collect();
     // The faces stand in a block as wide as its longest line, centred; a short last line starts at its left.
-    let across = TILES_PER_LINE.max(1).min(bots.len().max(1));
+    let per_line = tiles_per_line(s);
+    let across = per_line.min(bots.len().max(1));
     let block = across as f32 * TILE_W + (across as f32 - 1.0) * 4.0;
     let mut lines = col().key("pinned-block").w(block).gap(4.0);
-    for (n, line) in bots.chunks(TILES_PER_LINE.max(1)).enumerate() {
+    for (n, line) in bots.chunks(per_line).enumerate() {
         let mut tiles = row().key(format!("pinned-line-{n}")).w_full().gap(4.0);
         for (i, bot) in line.iter().enumerate() {
-            let at = n * TILES_PER_LINE + i;
+            let at = n * per_line + i;
             tiles = tiles.child(pinned_tile(s, p, bot, ids.get(at + 1).cloned()));
         }
         lines = lines.child(tiles);
@@ -1256,7 +1284,7 @@ pub fn account_menu(s: &Host, p: &Pal) -> Option<El> {
     };
     let menu = col()
         .key("account-list")
-        .w(SIDEBAR_W - 16.0)
+        .w(s.prefs.sidebar - 16.0)
         .padding(6.0)
         .gap(2.0)
         .radius(16.0)

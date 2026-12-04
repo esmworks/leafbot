@@ -1483,7 +1483,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     let p: &Pal = pal(if s.follow_system { cx.system_dark() } else { s.dark });
     let leading = cx.chrome_insets().leading;
     // The panel needs room beside the list and a readable chat; a narrower window shows it again once widened.
-    let wide = cx.window_size().0 >= shell::SIDEBAR_W + shell::PANEL_W + 520.0;
+    let wide = cx.window_size().0 >= s.prefs.sidebar + shell::PANEL_W + 520.0;
     if s.screen == panels::Screen::Settings {
         // The settings take the whole window, as a place of their own that Escape or the arrow leaves.
         return el()

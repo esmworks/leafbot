@@ -44,11 +44,17 @@ pub struct Prefs {
     pub send: SendKey,
     pub density: Density,
     pub zoom: f32,
+    /// The bot list's width, from [`SIDEBAR_MIN`] to [`SIDEBAR_MAX`].
+    pub sidebar: f32,
 }
+
+pub const SIDEBAR: f32 = 340.0;
+pub const SIDEBAR_MIN: f32 = 240.0;
+pub const SIDEBAR_MAX: f32 = 480.0;
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0 }
+        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR }
     }
 }
 
@@ -77,6 +83,11 @@ impl Prefs {
                         prefs.zoom = z;
                     }
                 }
+                ("sidebar", w) => {
+                    if let Some(w) = w.parse::<f32>().ok().filter(|w| (SIDEBAR_MIN..=SIDEBAR_MAX).contains(w)) {
+                        prefs.sidebar = w;
+                    }
+                }
                 _ => {}
             }
         }
@@ -91,7 +102,7 @@ impl Prefs {
         };
         let send = if self.send == SendKey::Mod { "mod" } else { "enter" };
         let density = if self.density == Density::Compact { "compact" } else { "comfortable" };
-        format!("width={width}\nsend={send}\ndensity={density}\nzoom={}\n", self.zoom)
+        format!("width={width}\nsend={send}\ndensity={density}\nzoom={}\nsidebar={}\n", self.zoom, self.sidebar)
     }
 
     /// The choices saved on this computer, or the defaults.
@@ -124,14 +135,14 @@ mod tests {
 
     #[test]
     fn saved_choices_come_back_as_they_were_written() {
-        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25 };
+        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0 };
         assert_eq!(Prefs::parse(&prefs.render()), prefs);
         assert_eq!(Prefs::parse(&Prefs::default().render()), Prefs::default());
     }
 
     #[test]
     fn a_broken_or_unknown_line_keeps_the_default() {
-        let prefs = Prefs::parse("width=huge\nzoom=7\nsend\ndensity=compact\n");
+        let prefs = Prefs::parse("width=huge\nzoom=7\nsend\ndensity=compact\nsidebar=900\n");
         assert_eq!(prefs, Prefs { density: Density::Compact, ..Prefs::default() });
     }
 }

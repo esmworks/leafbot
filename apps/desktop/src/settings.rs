@@ -1048,7 +1048,7 @@ impl Host {
     }
 
     /// Keeps this computer's choices for the next run; a failed save says the choice lasts until then.
-    fn save_prefs(&mut self) {
+    pub(crate) fn save_prefs(&mut self) {
         if let Err(e) = self.prefs.save() {
             self.said = Some(format!("Ayar kaydedilemedi, bir sonraki açılışta eskisine döner: {e}"));
         }
