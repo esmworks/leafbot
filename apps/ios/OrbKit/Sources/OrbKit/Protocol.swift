@@ -381,8 +381,10 @@ public struct Bot: Codable, Sendable, Equatable {
     /// `claude`, `pi` or `script`.
     public var engine: String?
     public var archived: Bool?
+    /// A manager reads the chats of its person's other bots.
+    public var manager: Bool?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, archived: Bool? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -391,6 +393,7 @@ public struct Bot: Codable, Sendable, Equatable {
         self.model = model
         self.engine = engine
         self.archived = archived
+        self.manager = manager
     }
 }
 
@@ -414,12 +417,15 @@ public struct Chat: Codable, Sendable, Equatable {
     public var bot: String
     /// The turn running now, if any.
     public var runningTurn: String?
+    /// Set when another bot writes to `bot` in this chat: that bot. Its messages appear as the writing bot's.
+    public var fromBot: String?
 
-    public init(id: String, title: String, bot: String, runningTurn: String? = nil) {
+    public init(id: String, title: String, bot: String, runningTurn: String? = nil, fromBot: String? = nil) {
         self.id = id
         self.title = title
         self.bot = bot
         self.runningTurn = runningTurn
+        self.fromBot = fromBot
     }
 }
 
@@ -597,14 +603,16 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     public var instructions: String?
     public var model: String?
     public var archived: Bool?
+    public var manager: Bool?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, instructions: String? = nil, model: String? = nil, archived: Bool? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, instructions: String? = nil, model: String? = nil, archived: Bool? = nil, manager: Bool? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
         self.instructions = instructions
         self.model = model
         self.archived = archived
+        self.manager = manager
     }
 }
 

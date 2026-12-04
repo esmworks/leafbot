@@ -7,7 +7,7 @@ use engine::{ChatSetup, Driver, End, Event};
 use protocol::ToolStatus;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Weak};
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{Mutex, mpsc, oneshot};
 
 /// The engines a turn can run on.
 pub const RUNNABLE_ENGINES: &[&str] = &["claude", "pi", "script"];
@@ -19,11 +19,42 @@ const CONTINUE_PROMPT: &str = "The previous turn was cut off before it finished.
 pub enum Command {
     /// A person's message, already saved.
     Message(String),
+    /// Another bot's message, already saved; `prompt` is what the agent reads.
+    FromBot { prompt: String, from: Box<FromBot> },
     Stop,
     Continue,
     /// The bot changed (instructions, model): the agent is started again with them once no turn runs.
     Reload(Box<ChatRow>),
     Close,
+}
+
+/// Where a message from another bot came from, and where the answer goes.
+#[derive(Debug)]
+pub struct FromBot {
+    /// The bot that wrote, and the chat it wrote from.
+    pub bot: protocol::Bot,
+    pub chat: String,
+    /// How many steps of bots writing to bots led to this turn; a person's message is 0.
+    pub depth: u32,
+    pub reply: Reply,
+}
+
+#[derive(Debug)]
+pub enum Reply {
+    /// No answer is wanted.
+    None,
+    /// The answer goes to the writing bot's chat as a new message, which it reads in a turn of its own.
+    Message,
+    /// The writing bot waits for the answer (`bot_ask`).
+    Wait(oneshot::Sender<protocol::ChatMessage>),
+}
+
+/// What the tools need to know of a chat's running turn.
+#[derive(Debug, Default, Clone, Copy)]
+struct TurnInfo {
+    depth: u32,
+    /// Messages to other bots sent from this turn.
+    sent: u32,
 }
 
 /// A chat's runner: where to send commands, and its task.
@@ -32,11 +63,60 @@ type Handle = (mpsc::UnboundedSender<Command>, tokio::task::JoinHandle<()>);
 pub struct Runners {
     app: Weak<App>,
     map: Mutex<HashMap<String, Handle>>,
+    turns: std::sync::Mutex<HashMap<String, TurnInfo>>,
+    /// Chats whose turn waits in `bot_ask` for another chat's answer.
+    waits: std::sync::Mutex<HashMap<String, String>>,
+}
+
+/// Marks a chat's turn as waiting for another chat until dropped.
+pub struct Waiting<'a> {
+    runners: &'a Runners,
+    chat: String,
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.runners.waits.lock().unwrap().remove(&self.chat);
+    }
 }
 
 impl Runners {
     pub fn new(app: Weak<App>) -> Self {
-        Runners { app, map: Mutex::new(HashMap::new()) }
+        Runners { app, map: Mutex::new(HashMap::new()), turns: Default::default(), waits: Default::default() }
+    }
+
+    /// Marks `chat` as waiting for `on`, unless `on` already waits, directly or through others, for `chat`: then
+    /// the two would wait for each other and `None` is returned.
+    pub fn wait_for(&self, chat: &str, on: &str) -> Option<Waiting<'_>> {
+        let mut waits = self.waits.lock().unwrap();
+        let mut at = on;
+        while let Some(next) = waits.get(at) {
+            if next == chat {
+                return None;
+            }
+            at = next;
+        }
+        if on == chat {
+            return None;
+        }
+        waits.insert(chat.to_owned(), on.to_owned());
+        Some(Waiting { runners: self, chat: chat.to_owned() })
+    }
+
+    /// How many steps of bots writing to bots led to the chat's running turn.
+    pub fn depth(&self, chat: &str) -> u32 {
+        self.turns.lock().unwrap().get(chat).map_or(0, |t| t.depth)
+    }
+
+    /// Counts a message to another bot sent from the chat's running turn; false when the turn sent `max` already.
+    pub fn count_sent(&self, chat: &str, max: u32) -> bool {
+        let mut turns = self.turns.lock().unwrap();
+        let info = turns.entry(chat.to_owned()).or_default();
+        if info.sent >= max {
+            return false;
+        }
+        info.sent += 1;
+        true
     }
 
     /// Sends a command to the chat's runner, starting the runner first if needed.
@@ -51,7 +131,7 @@ impl Runners {
         let Some(app) = self.app.upgrade() else { return };
         let (tx, rx) = mpsc::unbounded_channel();
         let _ = tx.send(cmd);
-        let task = tokio::spawn(run(app, chat.clone(), rx));
+        let task = tokio::spawn(boxed_run(app, chat.clone(), rx));
         map.insert(chat.id.clone(), (tx, task));
     }
 
@@ -84,9 +164,17 @@ impl Drop for McpKey<'_> {
     }
 }
 
+/// A runner behind a plain boxed future: a runner can start another (a bot's answer goes to another chat), and
+/// the named type keeps that cycle out of the compiler's `Send` check.
+fn boxed_run(app: Arc<App>, chat: ChatRow, rx: mpsc::UnboundedReceiver<Command>) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+    Box::pin(run(app, chat, rx))
+}
+
 async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<Command>) {
     let (mut driver, mut _key) = make_driver(&app, &chat).await;
-    let mut queue: VecDeque<String> = VecDeque::new();
+    let mut queue: VecDeque<(String, Option<Box<FromBot>>)> = VecDeque::new();
+    // The bot message the running turn answers, if a bot asked for it.
+    let mut answering: Option<Box<FromBot>> = None;
     let mut running = false;
     let mut session_saved = chat.session_started;
     let mut reload: Option<Box<ChatRow>> = None;
@@ -99,16 +187,30 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             chat = *changed;
             (driver, _key) = make_driver(&app, &chat).await;
         }
-        if !running && let Some(text) = queue.pop_front() {
-            running = start(&app, &chat, &mut driver, &text).await;
+        if !running && let Some((text, from)) = queue.pop_front() {
+            let depth = from.as_ref().map_or(0, |f| f.depth);
+            app.runners.turns.lock().unwrap().insert(chat.id.clone(), TurnInfo { depth, sent: 0 });
+            answering = from;
+            match start(&app, &chat, &mut driver, &text).await {
+                Ok(()) => running = true,
+                Err(failed) => {
+                    app.runners.turns.lock().unwrap().remove(&chat.id);
+                    // Without a saved message the asking bot still learns the turn did not run.
+                    let asked = answering.take();
+                    if let Some(message) = failed {
+                        deliver(&app, &chat, asked, message).await;
+                    }
+                }
+            }
         }
         tokio::select! {
             cmd = rx.recv() => match cmd {
-                Some(Command::Message(text)) => queue.push_back(text),
+                Some(Command::Message(text)) => queue.push_back((text, None)),
+                Some(Command::FromBot { prompt, from }) => queue.push_back((prompt, Some(from))),
                 // A second tap while the first continue waits or runs would ask the agent twice.
                 Some(Command::Continue) => {
                     if !running && queue.is_empty() {
-                        queue.push_back(CONTINUE_PROMPT.into());
+                        queue.push_back((CONTINUE_PROMPT.into(), None));
                     }
                 }
                 Some(Command::Reload(changed)) => reload = Some(changed),
@@ -129,9 +231,13 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             },
             event = driver.next_event(), if running => {
                 if let Some(event) = event
-                    && apply(&app, &chat.id, event).await
+                    && let Some(ended) = apply(&app, &chat.id, event).await
                 {
                     running = false;
+                    app.runners.turns.lock().unwrap().remove(&chat.id);
+                    if let Some(message) = ended {
+                        deliver(&app, &chat, answering.take(), message).await;
+                    }
                 }
                 if !session_saved && driver.session_started() {
                     match app.hub.mark_session_started(&chat.id).await {
@@ -224,31 +330,76 @@ async fn pi_provider(app: &App, chat: &ChatRow) -> Result<engine::pi::Provider, 
     }
 }
 
-/// Starts a turn; false when it could not start. When the agent cannot start, the failure is saved as the
-/// turn's message; when the turn cannot even be saved, it is only logged.
-async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: &str) -> bool {
+/// Starts a turn. When the agent cannot start, the failure is saved as the turn's message and returned; when
+/// the turn cannot even be saved, it is only logged.
+async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: &str) -> Result<(), Option<protocol::ChatMessage>> {
     if let Err(e) = app.hub.start_turn(chat).await {
         tracing::error!(chat = chat.id, "cannot open a turn: {e:#}");
-        return false;
+        return Err(None);
     }
     // A bot brought over from elsewhere may use an engine this server does not run (yet).
     if !RUNNABLE_ENGINES.contains(&chat.engine.as_str()) {
         let why = format!("This bot uses the {} engine, which this server cannot run yet.", chat.engine);
-        let _ = app.hub.end_turn(&chat.id, &End::Failed(why)).await;
-        return false;
+        return Err(app.hub.end_turn(&chat.id, &End::Failed(why)).await.ok().flatten());
     }
     match driver.start_turn(text).await {
-        Ok(()) => true,
+        Ok(()) => Ok(()),
         Err(e) => {
             tracing::warn!(chat = chat.id, "turn did not start: {e:#}");
-            let _ = app.hub.end_turn(&chat.id, &End::Failed(format!("{e:#}"))).await;
-            false
+            Err(app.hub.end_turn(&chat.id, &End::Failed(format!("{e:#}"))).await.ok().flatten())
         }
     }
 }
 
-/// Applies one event; true when the turn ended.
-async fn apply(app: &App, chat: &str, event: Event) -> bool {
+/// Gives a bot the answer to its message: back to the tool that waits, or into its chat as a new message.
+async fn deliver(app: &App, chat: &ChatRow, from: Option<Box<FromBot>>, answer: protocol::ChatMessage) {
+    let Some(from) = from else { return };
+    match from.reply {
+        Reply::None => {}
+        Reply::Wait(tx) => {
+            let _ = tx.send(answer);
+        }
+        Reply::Message => {
+            let back = match app.hub.chat(&from.chat).await {
+                Ok(Some(back)) if !back.archived => back,
+                _ => return,
+            };
+            let text = answer_text(&answer);
+            if let Err(e) = app.hub.add_bot_message(&back.id, &chat.bot, &text).await {
+                tracing::error!(chat = back.id, "cannot save a bot's answer: {e:#}");
+                return;
+            }
+            let prompt = format!("The answer of the bot {} to your message:\n\n{text}", chat.bot.name);
+            // The answer's turn stays at the answering turn's depth, so bots writing back and forth still stop.
+            let from = FromBot { bot: chat.bot.clone(), chat: chat.id.clone(), depth: from.depth, reply: Reply::None };
+            app.runners.send(&back, Command::FromBot { prompt, from: Box::new(from) }).await;
+        }
+    }
+}
+
+/// A turn's message as the bot that asked reads it.
+pub fn answer_text(m: &protocol::ChatMessage) -> String {
+    let text: String = m
+        .parts
+        .iter()
+        .filter_map(|p| match p {
+            protocol::Part::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let text = text.trim();
+    match m.status {
+        protocol::MessageStatus::Done if text.is_empty() => "(It answered without text.)".into(),
+        protocol::MessageStatus::Done => text.into(),
+        protocol::MessageStatus::Failed => format!("(Its turn failed: {})", m.error.as_deref().unwrap_or("no reason given")),
+        _ if text.is_empty() => "(Its turn stopped before it answered.)".into(),
+        _ => format!("{text}\n\n(Its turn stopped before it finished.)"),
+    }
+}
+
+/// Applies one event. When it ends the turn: `Some`, with the saved message when it could be saved.
+async fn apply(app: &App, chat: &str, event: Event) -> Option<Option<protocol::ChatMessage>> {
     let result = match &event {
         Event::Text(t) => app.hub.text(chat, t).await,
         Event::ToolStarted { id, name } => app.hub.tool(chat, id, Some(name), ToolStatus::Running).await,
@@ -256,10 +407,15 @@ async fn apply(app: &App, chat: &str, event: Event) -> bool {
             let status = if *failed { ToolStatus::Failed } else { ToolStatus::Completed };
             app.hub.tool(chat, id, None, status).await
         }
-        Event::Ended(end) => app.hub.end_turn(chat, end).await,
+        Event::Ended(end) => {
+            return Some(app.hub.end_turn(chat, end).await.unwrap_or_else(|e| {
+                tracing::error!(chat, "cannot save the end of a turn: {e:#}");
+                None
+            }));
+        }
     };
     if let Err(e) = result {
         tracing::error!(chat, "cannot save a turn event: {e:#}");
     }
-    matches!(event, Event::Ended(_))
+    None
 }

@@ -207,6 +207,9 @@ pub struct Bot {
     pub engine: Option<String>,
     #[serde(default)]
     pub archived: Option<bool>,
+    /// A manager reads the chats of its person's other bots.
+    #[serde(default)]
+    pub manager: Option<bool>,
 }
 
 /// A group of bots in the sidebar.
@@ -259,6 +262,8 @@ pub struct UpdateBot {
     pub model: Option<String>,
     #[serde(default)]
     pub archived: Option<bool>,
+    #[serde(default)]
+    pub manager: Option<bool>,
 }
 
 /// `POST /api/groups` and `PATCH /api/groups/{group}`.
@@ -346,7 +351,7 @@ pub struct SetProvider {
     pub base_url: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Chat {
     pub id: String,
@@ -355,6 +360,9 @@ pub struct Chat {
     /// The turn running now, if any.
     #[serde(default)]
     pub running_turn: Option<String>,
+    /// Set when another bot writes to `bot` in this chat: that bot. Its messages appear as the writing bot's.
+    #[serde(default)]
+    pub from_bot: Option<String>,
 }
 
 /// `POST /api/chats/{chat}/messages`.
