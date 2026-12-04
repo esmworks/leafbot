@@ -113,6 +113,12 @@ struct Args {
     /// The CLI's login folder; the person's own `~/.claude` when not given.
     #[arg(long)]
     claude_config_dir: Option<PathBuf>,
+    /// Whether Claude Code strips login secrets from the environment of the commands a bot runs. On Linux that
+    /// needs bubblewrap, and Claude Code does not start without it; turn it off only where bubblewrap cannot run
+    /// and something else is the boundary, as the container is in the Docker image. The server passes the CLI no
+    /// secrets in its environment either way.
+    #[arg(long, env = "OPENRUSTBOT_CLAUDE_ENV_SCRUB", default_value_t = true, action = clap::ArgAction::Set)]
+    claude_env_scrub: bool,
     /// Another host name clients may use, e.g. the Mac's address on the local network. Repeatable.
     #[arg(long = "allow-host", env = "OPENRUSTBOT_ALLOW_HOSTS", value_delimiter = ',')]
     allow_hosts: Vec<String>,
@@ -180,6 +186,7 @@ async fn main() -> anyhow::Result<()> {
                     bin: "claude".into(),
                     model: None,
                     config_dir: None,
+                    scrub_env: true,
                     transcript: None,
                 }),
                 extra_hosts: vec![],
@@ -287,6 +294,7 @@ async fn serve(args: Args) -> anyhow::Result<()> {
             bin: claude_bin,
             model: args.model,
             config_dir: args.claude_config_dir,
+            scrub_env: args.claude_env_scrub,
             transcript: None,
         }),
     };
@@ -336,5 +344,18 @@ async fn warn_if_blocked(name: String, bin: PathBuf) {
         && runtimes::blocked(&name, &version)
     {
         tracing::warn!(%version, bin = %bin.display(), "this {name} version is known to break with this server; use another");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Cli;
+    use clap::Parser;
+
+    #[test]
+    fn claude_strips_its_commands_environment_unless_told_the_place_cannot() {
+        let scrub = |args: &[&str]| Cli::try_parse_from(args).unwrap().serve.claude_env_scrub;
+        assert!(scrub(&["openrustbot-server"]));
+        assert!(!scrub(&["openrustbot-server", "--claude-env-scrub", "false"]));
     }
 }

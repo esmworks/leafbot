@@ -11,6 +11,19 @@ The data folder is the `openrustbot-data` volume. Set `OPENRUSTBOT_ALLOW_HOSTS` 
 host (for example its address on the local network). The agent CLIs are not in the image: the server downloads them
 on its first start (see below), so that start needs the internet.
 
+Claude Code then needs a login, kept in the volume. Once the server's log says `installed cli=claude`, start it in the
+container and type `/login`:
+
+```sh
+docker compose -f docker/compose.yaml exec -it -e DISABLE_AUTOUPDATER=1 -e CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0 \
+  openrustbot sh -c 'exec "$(ls -d /data/runtimes/claude/*/package/claude | tail -n 1)"'
+```
+
+In the image, Claude Code does not strip login secrets from the environment of a bot's commands
+(`OPENRUSTBOT_CLAUDE_ENV_SCRUB=false`): on Linux that needs bubblewrap, which a container's default limits do not let
+run, and Claude Code does not start without it. The container is the boundary, and the server passes the CLI no
+secrets in its environment. On a Linux host without Docker, install bubblewrap instead.
+
 ## The desktop app and its local server
 
 Started without `OPENRUSTBOT_URL`, the desktop app runs the server on this computer: it joins the server already

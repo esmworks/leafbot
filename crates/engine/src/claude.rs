@@ -22,6 +22,9 @@ pub struct ClaudeConfig {
     pub model: Option<String>,
     /// The CLI's own settings and login folder. `None` uses the CLI's default (the person's `~/.claude`).
     pub config_dir: Option<PathBuf>,
+    /// Whether the CLI strips login secrets from the environment of the commands it starts. On Linux it needs
+    /// bubblewrap for that and refuses to start without it; a container's default limits do not let bubblewrap run.
+    pub scrub_env: bool,
     /// When set, every line written to and read from the CLI is appended here as JSON
     /// (`{"dir":"in"|"out","line":…}`), for recording fixtures.
     pub transcript: Option<PathBuf>,
@@ -243,8 +246,9 @@ impl Claude {
                 cmd.env(key, v);
             }
         }
-        // The CLI removes login secrets from the environment of the commands it starts.
-        cmd.env("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "1");
+        // The CLI removes login secrets from the environment of the commands it starts, unless told the place it
+        // runs in cannot (see `ClaudeConfig::scrub_env`).
+        cmd.env("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", if self.config.scrub_env { "1" } else { "0" });
         // The server reads the CLI's output, so the CLI stays at the version it was tested with.
         cmd.env("DISABLE_AUTOUPDATER", "1");
         if let Some(dir) = &self.config.config_dir {
