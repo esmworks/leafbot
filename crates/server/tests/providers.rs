@@ -222,8 +222,11 @@ async fn a_bot_moves_to_the_other_engine_with_a_model_and_starts_new_sessions() 
     let (status, _) = s.http("PATCH", &bot, Some(&json!({ "engine": "codezal", "model": "deepseek/deepseek-pro" }).to_string()), &[]).await;
     assert_eq!(status, 200);
     assert_eq!(session(&s).await, after);
-    let (status, body) = s.http("PATCH", &bot, Some(&json!({ "engine": "claude", "model": "opus" }).to_string()), &[]).await;
+    // Back on Claude with its default model: the provider's id must not stay behind, as Claude cannot run it.
+    let (status, body) = s.http("PATCH", &bot, Some(&json!({ "engine": "claude", "model": "" }).to_string()), &[]).await;
     assert_eq!(status, 200, "{body}");
+    let back: protocol::Bot = serde_json::from_str(&body).unwrap();
+    assert_eq!((back.engine.as_deref(), back.model.as_deref()), (Some("claude"), None));
     assert_ne!(session(&s).await, after);
     s.shutdown().await;
 }

@@ -88,23 +88,31 @@ impl Host {
     fn pick_model(&mut self, source: &str, model: &str) {
         let Some(menu) = self.model_menu.take() else { return };
         let Some(bot) = self.store.bots().iter().find(|b| b.id == menu.bot).cloned() else { return };
-        let (engine, model) = if source == CLAUDE { ("claude", model.to_owned()) } else { ("codezal", format!("{source}/{model}")) };
-        let same_engine = bot.engine.as_deref().unwrap_or("claude") == engine;
-        if same_engine && bot.model.as_deref().unwrap_or("") == model {
-            return;
-        }
-        let change = UpdateBot {
-            model: Some(model),
-            engine: (!same_engine).then(|| engine.to_owned()),
-            ..Default::default()
-        };
+        let Some(change) = change_for(&bot, source, model) else { return };
+        let moved = change.engine.is_some();
         let api = self.api.clone();
-        let id = bot.id.clone();
         self.act(async move {
-            let saved = api.update_bot(&id, &change).await?;
-            Ok(if same_engine { Loaded::Bot(saved) } else { Loaded::EngineMoved(saved) })
+            let saved = api.update_bot(&bot.id, &change).await?;
+            Ok(if moved { Loaded::EngineMoved(saved) } else { Loaded::Bot(saved) })
         });
     }
+}
+
+/// The bot's change for a model picked from a source: a provider's model is stored as `provider/model` and runs
+/// on codezal, Claude's as it is (empty for its default). The engine is named only when it changes; nothing is
+/// sent when the bot already has that model.
+fn change_for(bot: &Bot, source: &str, model: &str) -> Option<UpdateBot> {
+    let (engine, model) = if source == CLAUDE { ("claude", model.to_owned()) } else { ("codezal", format!("{source}/{model}")) };
+    let same_engine = bot.engine.as_deref().unwrap_or("claude") == engine;
+    if same_engine && bot.model.as_deref().unwrap_or("") == model {
+        return None;
+    }
+    Some(UpdateBot { model: Some(model), engine: (!same_engine).then(|| engine.to_owned()), ..Default::default() })
+}
+
+/// Whether the bot runs on this model of this source, for the list's check mark.
+fn chosen(bot: &Bot, source: &str, id: &str) -> bool {
+    change_for(bot, source, id).is_none()
 }
 
 /// The menu, anchored under the model button.
@@ -148,10 +156,7 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
     let query = s.model_query.text.trim().to_owned();
     let wanted = query.to_lowercase();
     let matches = |m: &ModelChoice| wanted.is_empty() || m.id.to_lowercase().contains(&wanted) || m.name.to_lowercase().contains(&wanted);
-    let on_model = |id: &str| {
-        let model = bot.model.as_deref().unwrap_or("");
-        if viewed == CLAUDE { bot.engine.as_deref().unwrap_or("claude") == "claude" && model == id } else { model == format!("{viewed}/{id}") }
-    };
+    let on_model = |id: &str| chosen(bot, &viewed, id);
     let list = s.model_lists.get(&viewed).cloned().flatten();
     let mut rows: Vec<(String, String)> = vec![];
     if viewed == CLAUDE && (wanted.is_empty() || "varsayılan".contains(&wanted)) {
@@ -212,6 +217,7 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
     }
 
     let submit_source = viewed.clone();
+    let first_match = list.as_ref().and_then(|l| l.models.iter().find(|m| !wanted.is_empty() && matches(m))).map(|m| m.id.clone());
     let search = row()
         .key("model-search-row")
         .w_full()
@@ -229,10 +235,13 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
                 .color(p.text)
                 .placeholder("Modellerde ara", p.faint)
                 .on_edit(|s: &mut Host| &mut s.model_query)
+                // Enter takes the first model the search found, or the typed id when nothing is listed for it.
                 .on_submit(move |s: &mut Host, _| {
                     let typed = s.model_query.text.trim().to_owned();
-                    if submit_source != CLAUDE && !typed.is_empty() {
-                        s.pick_model(&submit_source.clone(), &typed);
+                    match &first_match {
+                        Some(id) => s.pick_model(&submit_source.clone(), &id.clone()),
+                        None if submit_source != CLAUDE && !typed.is_empty() => s.pick_model(&submit_source.clone(), &typed),
+                        None => {}
                     }
                 })
                 .grow(1.0),
@@ -339,5 +348,24 @@ mod tests {
         assert_eq!(rail_name(&own), "ollama:11434");
         let named = protocol::Provider { id: "deepseek".into(), name: "DeepSeek".into(), set: true, base_url: None };
         assert_eq!(rail_name(&named), "DeepSeek");
+    }
+
+    #[test]
+    fn a_picked_model_moves_the_bot_only_when_its_engine_changes() {
+        let on_claude = bot("claude", "opus");
+        let to_custom = change_for(&on_claude, "custom", "gemma3:12b").unwrap();
+        assert_eq!((to_custom.model.as_deref(), to_custom.engine.as_deref()), (Some("custom/gemma3:12b"), Some("codezal")));
+        let other_claude = change_for(&on_claude, CLAUDE, "sonnet").unwrap();
+        assert_eq!((other_claude.model.as_deref(), other_claude.engine), (Some("sonnet"), None));
+        assert!(change_for(&on_claude, CLAUDE, "opus").is_none());
+        assert!(chosen(&on_claude, CLAUDE, "opus") && !chosen(&on_claude, CLAUDE, ""));
+
+        let on_router = bot("codezal", "openrouter/moonshotai/kimi-k2");
+        let back = change_for(&on_router, CLAUDE, "").unwrap();
+        assert_eq!((back.model.as_deref(), back.engine.as_deref()), (Some(""), Some("claude")));
+        let typed = change_for(&on_router, "openrouter", "z-ai/glm-5").unwrap();
+        assert_eq!((typed.model.as_deref(), typed.engine), (Some("openrouter/z-ai/glm-5"), None));
+        assert!(chosen(&on_router, "openrouter", "moonshotai/kimi-k2"));
+        assert!(!chosen(&on_router, "custom", "moonshotai/kimi-k2") && !chosen(&on_router, CLAUDE, "moonshotai/kimi-k2"));
     }
 }
