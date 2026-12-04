@@ -105,6 +105,7 @@ lucide!(
     r#"<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>"#
 );
 lucide!(CHEVRON_DOWN, "lb-chevron-down", r#"<path d="m6 9 6 6 6-6"/>"#);
+lucide!(CHEVRONS_UP_DOWN, "lb-chevrons-up-down", r#"<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>"#);
 lucide!(
     PENCIL,
     "lb-pencil",
@@ -296,6 +297,35 @@ pub fn short_time(ms: i64, now: i64) -> String {
         return ["Per", "Cum", "Cmt", "Paz", "Pzt", "Sal", "Çar"][days.rem_euclid(7) as usize].to_owned();
     }
     format!("{:02}.{:02}", t.day, t.month)
+}
+
+/// When something comes next: `bugün 21:00`, `yarın 09:00`, the weekday within the week, else the date.
+pub fn next_when(ms: i64, now: i64) -> String {
+    let (t, n) = (rune::LocalTime::at(ms), rune::LocalTime::at(now));
+    let clock = format!("{:02}:{:02}", t.hour, t.minute);
+    let day = |at: i64, offset: i32| (at / 1000 + offset as i64).div_euclid(86_400);
+    let (when, today) = (day(ms, t.offset), day(now, n.offset));
+    const WEEKDAYS: [&str; 7] = ["Perşembe", "Cuma", "Cumartesi", "Pazar", "Pazartesi", "Salı", "Çarşamba"];
+    const MONTHS: [&str; 12] =
+        ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+    match when - today {
+        0 => format!("bugün {clock}"),
+        1 => format!("yarın {clock}"),
+        2..=6 => format!("{} {clock}", WEEKDAYS[when.rem_euclid(7) as usize]),
+        _ => format!("{} {} {clock}", t.day, MONTHS[(t.month as usize).clamp(1, 12) - 1]),
+    }
+}
+
+/// A routine's line under its name: paused, or how often and when it runs next.
+fn routine_line(r: &protocol::Routine, now: i64) -> String {
+    let words = panels::schedule_words(&r.schedule);
+    let mut chars = words.chars();
+    let words = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or(words);
+    match (r.enabled, r.next_run_at) {
+        (false, _) => format!("Duraklatıldı · {words}"),
+        (true, Some(at)) => format!("{words} · sıradaki {}", next_when(at, now)),
+        (true, None) => words,
+    }
 }
 
 /// A message's words on one line.
@@ -531,7 +561,7 @@ fn card_line(card: &protocol::Card) -> String {
     }
 }
 
-/// Who is signed in, at the foot of the list.
+/// Who is signed in and their role here, at the foot of the list; it opens a menu with the profile and settings.
 fn person(s: &Host, p: &Pal) -> El {
     let Some(me) = &s.me else {
         return el().key("person");
@@ -543,38 +573,96 @@ fn person(s: &Host, p: &Pal) -> El {
         protocol::account::Role::Admin => "Yönetici",
         _ => "Üye",
     });
-    row()
-        .key("person")
-        .w_full()
-        .px(16.0)
-        .py(12.0)
-        .gap(10.0)
-        .center_y()
-        .border_sides([1.0, 0.0, 0.0, 0.0], p.border_muted)
+    // Until the server answers, the line under the name says so instead of the role.
+    let under = if s.connected { role } else { Some("Bağlanıyor…") };
+    let face = el()
+        .key("initials")
+        .w(36.0)
+        .h(36.0)
+        .radius(18.0)
+        .fill(p.layer3)
+        .center()
+        .child(text(initials).font(style(14.0, 600.0)).color(p.text))
         .child(
-            el().key("initials")
-                .w(36.0)
-                .h(36.0)
-                .radius(18.0)
-                .fill(p.layer3)
-                .center()
-                .child(text(initials).font(style(14.0, 600.0)).color(p.text)),
-        )
-        .child(
-            col()
-                .key("who")
-                .grow(1.0)
-                .min_w(0.0)
-                .child(text(me.name.clone()).font(style(15.0, 600.0)).color(p.text).truncate())
-                .children(role.map(|r| text(r).font(style(13.0, 400.0)).color(p.muted))),
-        )
-        .role("button")
-        .label("Profil")
-        .hover(p.layer2)
-        .on_press(|s: &mut Host| {
+            el().key("presence")
+                .pin(None, None, Some(-2.0), Some(-2.0))
+                .w(10.0)
+                .h(10.0)
+                .radius(5.0)
+                .fill(if s.connected { hex("#10b981") } else { hex("#f59e0b") })
+                .border(2.0, p.bg_deep),
+        );
+    el().key("person-box").w_full().px(8.0).py(8.0).border_sides([1.0, 0.0, 0.0, 0.0], p.border_muted).child(
+        row()
+            .key("person")
+            .role("button")
+            .label("Hesap")
+            .w_full()
+            .px(6.0)
+            .py(6.0)
+            .gap(10.0)
+            .radius(16.0)
+            .center_y()
+            .fill(if s.account_menu { p.layer2 } else { Color::TRANSPARENT })
+            .hover(p.layer2)
+            .child(face)
+            .child(
+                col()
+                    .key("who")
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .child(text(me.name.clone()).font(style(14.0, 500.0)).color(p.text).truncate())
+                    .children(under.map(|r| text(r).font(style(13.0, 400.0)).color(p.muted).truncate())),
+            )
+            .child(icon(&CHEVRONS_UP_DOWN, 16.0).color(p.muted))
+            .on_press(|s: &mut Host| s.account_menu = !s.account_menu),
+    )
+}
+
+/// The person's menu above their row: the profile and the settings.
+pub fn account_menu(s: &Host, p: &Pal) -> Option<El> {
+    if !s.account_menu {
+        return None;
+    }
+    let item = |key: &str, what: &'static Icon, label: &str, keys: Option<&str>| {
+        row()
+            .key(key.to_owned())
+            .role("button")
+            .label(label.to_owned())
+            .w_full()
+            .h(36.0)
+            .px(10.0)
+            .gap(10.0)
+            .radius(10.0)
+            .center_y()
+            .hover(p.layer3)
+            .child(icon(what, 16.0).color(p.text))
+            .child(text(label.to_owned()).font(style(14.0, 500.0)).color(p.text).grow(1.0))
+            .children(keys.map(|k| text(k.to_owned()).font(style(13.0, 400.0)).color(p.muted)))
+    };
+    let menu = col()
+        .key("account-list")
+        .w(SIDEBAR_W - 16.0)
+        .padding(6.0)
+        .gap(2.0)
+        .radius(16.0)
+        .fill(p.layer1)
+        .border(1.0, p.border)
+        .child(item("account-profile", &USER_ROUND, "Profil", None).on_press(|s: &mut Host| {
+            s.account_menu = false;
             s.open_settings();
             s.open_tab(panels::Tab::Profile);
-        })
+        }))
+        .child(item("account-settings", &SETTINGS, "Ayarlar", Some("⌘,")).on_press(|s: &mut Host| {
+            s.account_menu = false;
+            s.open_settings();
+        }))
+        .on_press(|_: &mut Host| {});
+    let scrim = el()
+        .key("account-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .on_press(|s: &mut Host| s.account_menu = false);
+    Some(scrim.child(el().key("account-place").pin(Some(8.0), None, None, Some(68.0)).child(menu)))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -613,14 +701,26 @@ pub fn header(s: &Host, p: &Pal) -> El {
         bar = bar.child(text("Bağlanıyor…").font(style(13.0, 400.0)).color(p.muted));
     }
     if let Some(bot) = bot {
+        // There is no list of models to pick from, so the pill opens the bot's settings, where the model is written.
         let model = bot.model.clone().filter(|m| !m.is_empty()).unwrap_or_else(|| "Varsayılan model".into());
+        let id = bot.id.clone();
         bar = bar.child(
-            el().key("model")
+            row()
+                .key("model")
+                .role("button")
+                .label("Modeli değiştir")
                 .h(36.0)
-                .px(12.0)
+                .pl(12.0)
+                .pr(8.0)
+                .gap(4.0)
                 .radius(18.0)
-                .center()
-                .child(text(model).font(style(14.0, 500.0)).color(p.muted)),
+                .center_y()
+                .fill(p.layer1)
+                .border(1.0, p.border)
+                .hover(p.layer2)
+                .child(text(model).font(style(14.0, 500.0)).color(p.text))
+                .child(icon(&CHEVRON_DOWN, 16.0).color(p.muted))
+                .on_press(move |s: &mut Host| s.open_bot(&id)),
         );
     }
     bar.child(
@@ -747,22 +847,39 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
         if words.len() > 40 { format!("{short}…") } else { short }
     });
     let edit_id = bot.id.clone();
-    let head =
-        col()
-            .key("panel-head")
-            .w_full()
-            .items_center()
-            .gap(8.0)
-            .pt(28.0)
-            .px(20.0)
-            .child(avatar(bot, 96.0))
-            .child(text(bot.name.clone()).font(style(22.0, 600.0)).color(p.text))
-            .children(about.map(|a| text(a).font(style(14.0, 400.0)).color(p.muted).wrap().align(rune::Align::Center)))
-            .child(
-                row().key("panel-actions").pt(6.0).gap(8.0).child(
-                    pill(p, "panel-edit", &PENCIL, "Düzenle").on_press(move |s: &mut Host| s.open_bot(&edit_id)),
-                ),
-            );
+    // The face itself opens the bot's settings; a pencil on it says so while the pointer is over it.
+    let face = el()
+        .key("panel-face")
+        .role("button")
+        .label("Botu düzenle")
+        .hover_group()
+        .w(96.0)
+        .h(96.0)
+        .child(avatar(bot, 96.0))
+        .child(
+            el().key("edit-mark")
+                .pin(None, None, Some(-2.0), Some(-2.0))
+                .w(32.0)
+                .h(32.0)
+                .radius(16.0)
+                .center()
+                .fill(p.bg_base)
+                .border(1.0, p.border)
+                .group_opacity(0.0, 1.0)
+                .child(icon(&PENCIL, 16.0).color(p.text)),
+        )
+        .on_press(move |s: &mut Host| s.open_bot(&edit_id));
+    let head = col()
+        .key("panel-head")
+        .w_full()
+        .items_center()
+        .gap(6.0)
+        .pt(28.0)
+        .px(20.0)
+        .child(face)
+        .child(el().key("name-gap").h(2.0))
+        .child(text(bot.name.clone()).font(style(20.0, 600.0)).color(p.text))
+        .children(about.map(|a| text(a).font(style(14.0, 400.0)).color(p.muted).wrap().align(rune::Align::Center)));
     let mut sections = col().key("panel-sections").w_full().px(16.0).pt(20.0).pb(24.0).gap(10.0);
     // Coming routines, the soonest first.
     let mut routines: Vec<&protocol::Routine> = s.store.routines().iter().filter(|r| r.bot == bot.id).collect();
@@ -800,37 +917,31 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
             row()
                 .key(format!("routine-{}", r.id))
                 .w_full()
-                .px(14.0)
+                .px(16.0)
                 .py(12.0)
                 .gap(12.0)
                 .radius(16.0)
                 .center_y()
-                .fill(p.layer1)
-                .border(1.0, p.border)
-                .child(icon(&CLOCK, 18.0).color(p.muted))
+                .fill(soft(p))
+                .child(icon(&CLOCK, 16.0).color(p.muted))
                 .child(
                     col()
                         .key("routine-words")
                         .grow(1.0)
                         .min_w(0.0)
-                        .child(text(r.name.clone()).font(style(15.0, 500.0)).color(p.text).truncate())
-                        .child(
-                            text(panels::schedule_words(&r.schedule))
-                                .font(style(13.0, 400.0))
-                                .color(p.muted)
-                                .truncate(),
-                        ),
+                        .child(text(r.name.clone()).font(style(14.0, 500.0)).color(p.text).truncate())
+                        .child(text(routine_line(r, s.now_ms)).font(style(13.0, 400.0)).color(p.muted).truncate()),
                 )
                 .child(
                     el().key("routine-run")
                         .role("button")
                         .label("Şimdi çalıştır")
-                        .w(32.0)
-                        .h(32.0)
-                        .radius(16.0)
+                        .w(28.0)
+                        .h(28.0)
+                        .radius(14.0)
                         .center()
                         .hover(p.layer3)
-                        .child(icon(&PLAY, 16.0).color(p.text))
+                        .child(icon(&PLAY, 14.0).color(p.text))
                         .on_press(move |s: &mut Host| s.routine(run.clone(), "run")),
                 )
                 .child(
@@ -855,8 +966,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
                         .px(14.0)
                         .py(10.0)
                         .radius(14.0)
-                        .fill(p.layer1)
-                        .border(1.0, p.border)
+                        .fill(soft(p))
                         .child(text(note.text.clone()).font(style(14.0, 400.0)).color(p.text).wrap()),
                 );
             }
@@ -912,36 +1022,25 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
     )
 }
 
-fn pill(p: &Pal, key: &str, what: &'static Icon, label: &str) -> El {
-    row()
-        .key(key.to_owned())
-        .role("button")
-        .label(label.to_owned())
-        .h(36.0)
-        .px(14.0)
-        .gap(8.0)
-        .radius(18.0)
-        .center_y()
-        .fill(p.layer2)
-        .border(1.0, p.border)
-        .hover(p.layer3)
-        .child(icon(what, 16.0).color(p.text))
-        .child(text(label.to_owned()).font(style(14.0, 500.0)).color(p.text))
+/// A quiet card in the panel: a wash of the text's colour, so it stands off the column in either theme.
+fn soft(p: &Pal) -> Color {
+    p.text.alpha(0.06)
 }
 
 /// An on/off switch: the knob's side says the state at a glance.
 pub(crate) fn switch(p: &Pal, key: &str, on: bool) -> El {
-    let knob = el().key("knob").w(20.0).h(20.0).radius(10.0).fill(Color::WHITE);
+    // On, the track takes the text's colour and the knob the page's; off, a quiet track and a light knob.
+    let knob = el().key("knob").w(16.0).h(16.0).radius(8.0).fill(if on { p.bg_base } else { Color::WHITE });
     let track = row()
         .key(key.to_owned())
         .role("switch")
         .label(if on { "Açık" } else { "Kapalı" })
-        .w(44.0)
-        .h(24.0)
-        .px(2.0)
-        .radius(12.0)
+        .w(32.0)
+        .h(18.0)
+        .px(1.0)
+        .radius(9.0)
         .center_y()
-        .fill(if on { hex("#2b8152") } else { p.layer3 });
+        .fill(if on { p.text } else { p.text.alpha(0.18) });
     if on { track.child(spacer()).child(knob) } else { track.child(knob).child(spacer()) }
 }
 
@@ -957,7 +1056,7 @@ impl Accent for Pal {
 
 #[cfg(test)]
 mod tests {
-    use super::short_time;
+    use super::{next_when, short_time};
 
     #[test]
     fn a_row_shows_the_hour_today_the_weekday_this_week_and_the_date_before() {
@@ -968,5 +1067,22 @@ mod tests {
         assert_eq!(short_time(now - 2 * 86_400_000, now), "Çar");
         let old = rune::LocalTime::at(now - 10 * 86_400_000);
         assert_eq!(short_time(now - 10 * 86_400_000, now), format!("{:02}.{:02}", old.day, old.month));
+    }
+
+    #[test]
+    fn a_coming_run_says_today_tomorrow_the_weekday_or_the_date() {
+        // 2026-12-04 12:00 UTC is a Friday, and half an hour later still the same day, from UTC−12 to UTC+11.
+        let now = 1_796_385_600_000;
+        let clock = |ms: i64| {
+            let t = rune::LocalTime::at(ms);
+            format!("{:02}:{:02}", t.hour, t.minute)
+        };
+        let hour = 3_600_000;
+        let day = 24 * hour;
+        assert_eq!(next_when(now + hour / 2, now), format!("bugün {}", clock(now + hour / 2)));
+        assert_eq!(next_when(now + day, now), format!("yarın {}", clock(now + day)));
+        assert_eq!(next_when(now + 3 * day, now), format!("Pazartesi {}", clock(now + 3 * day)));
+        let far = rune::LocalTime::at(now + 10 * day);
+        assert_eq!(next_when(now + 10 * day, now), format!("{} Aralık {}", far.day, clock(now + 10 * day)));
     }
 }

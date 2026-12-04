@@ -105,6 +105,8 @@ struct Host {
     panel_open: bool,
     /// The menu of the open bot's chats under the header.
     chats_menu: bool,
+    /// The menu over the person at the foot of the list: profile and settings.
+    account_menu: bool,
     /// When each chat was last looked at, so a bot's newer words show as unread.
     seen: std::collections::HashMap<String, i64>,
     /// Words written before the app started are not new to whoever opens it.
@@ -170,6 +172,7 @@ impl Host {
             sent_nonce: None,
             panel_open: true,
             chats_menu: false,
+            account_menu: false,
             seen: Default::default(),
             started_ms: now_ms(),
             panel_notes: None,
@@ -379,6 +382,7 @@ impl Host {
                             self.settings.tab = settings::tab_named(&tab["settings:".len()..]).unwrap_or_default();
                         }
                         Some("chats") => self.chats_menu = true,
+                        Some("account") => self.account_menu = true,
                         Some("pair") => {
                             self.open_settings();
                             self.settings.tab = panels::Tab::Connection;
@@ -1129,6 +1133,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         .fill(p.bg_base)
         .child(window)
         .children(shell::chats_menu(s, p))
+        .children(shell::account_menu(s, p))
         .children(finder(s, p))
         .children(session_view::overlays(s, p, cx))
 }
