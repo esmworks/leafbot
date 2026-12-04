@@ -113,6 +113,8 @@ pub enum Loaded {
     Archived(protocol::Bot),
     /// A bot as a menu of the list changed it.
     Bot(protocol::Bot),
+    /// A bot paused or resumed from the list.
+    Paused(protocol::Bot),
     /// Bots as they were pinned or ordered in the list.
     Places(Vec<protocol::BotPlace>),
     /// A bot archived from the list's menu, which a note can bring back.
@@ -188,6 +190,7 @@ impl Host {
             Loaded::Saved(bot) => self.saved(bot),
             Loaded::Archived(bot) => self.archived(bot),
             Loaded::Bot(bot) => self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot }),
+            Loaded::Paused(bot) => self.paused_from_list(bot),
             Loaded::Places(places) => self.store.put_places(places),
             Loaded::ArchivedFromList(bot) => self.archived_from_list(bot),
             Loaded::Groups(groups) => {

@@ -1506,7 +1506,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 s.with_transcript(&chat, |t| session_view::timeline_area(s, p, &chat, Some(t), Vec::new(), None))
                     .unwrap_or_else(|| session_view::timeline_area(s, p, &chat, None, Vec::new(), None))
             });
-            let column = col().key("chat").w_full().max_w(s.prefs.column().unwrap_or(f32::INFINITY)).h_full().child(body).child(composer_dock(s, p));
+            let column = col().key("chat").w_full().max_w(s.prefs.column().unwrap_or(f32::INFINITY)).h_full().child(body).children(shell::paused_bar(s, p)).child(composer_dock(s, p));
             col()
                 .key("stage")
                 .grow(1.0)

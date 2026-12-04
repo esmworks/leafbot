@@ -106,6 +106,8 @@ pub(crate) enum Undo {
 
 pub(crate) struct Note {
     pub(crate) words: String,
+    /// A line under the words, saying what follows from them.
+    pub(crate) detail: Option<String>,
     pub(crate) undo: Option<Undo>,
     pub(crate) until: i64,
 }
@@ -130,7 +132,27 @@ impl Host {
     }
 
     pub(crate) fn say(&mut self, words: impl Into<String>, undo: Option<Undo>) {
-        self.toast = Some(Note { words: words.into(), undo, until: self.now_ms + TOAST_MS });
+        self.toast = Some(Note { words: words.into(), detail: None, undo, until: self.now_ms + TOAST_MS });
+    }
+
+    /// Pauses or resumes a bot from the list.
+    pub(crate) fn pause_from_list(&mut self, id: String, paused: bool) {
+        self.menu = None;
+        let api = self.api.clone();
+        let change = protocol::UpdateBot { paused: Some(paused), ..Default::default() };
+        self.act(async move { Ok(Loaded::Paused(api.update_bot(&id, &change).await?)) });
+    }
+
+    /// A bot paused or resumed: the list shows it, and a note says what that means.
+    pub(crate) fn paused_from_list(&mut self, bot: Bot) {
+        let (name, paused) = (bot.name.clone(), bot.paused == Some(true));
+        self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
+        let (words, detail) = if paused {
+            (format!("{name} duraklatıldı"), Some("Süren işi durdu, rutinleri atlanır; yazdıkların sürdürünce başlar.".to_owned()))
+        } else {
+            (format!("{name} sürdürüldü"), None)
+        };
+        self.toast = Some(Note { words, detail, undo: None, until: self.now_ms + TOAST_MS });
     }
 
     fn ask_name(&mut self, title: &'static str, now: &str, then: NameFor, tx: &mut Tx) {
@@ -384,6 +406,12 @@ fn bot_menu(s: &Host, m: Menu, bot: &Bot, sub: bool) -> Menu {
     }));
     if mine {
         let i = id.clone();
+        m = if bot.paused == Some(true) {
+            m.item(item("Sürdür", &shell::PLAY).on_select(move |s: &mut Host| s.pause_from_list(i.clone(), false)))
+        } else {
+            m.item(item("Duraklat", &shell::PAUSE).on_select(move |s: &mut Host| s.pause_from_list(i.clone(), true)))
+        };
+        let i = id.clone();
         m = m.separator().item(
             item("Arşivle", &shell::ARCHIVE).danger(true).on_select(move |s: &mut Host| s.archive_from_list(i.clone())),
         );
@@ -529,6 +557,9 @@ fn toast(s: &Host, p: &Pal) -> Option<El> {
     let note = s.toast.as_ref().filter(|n| n.until > s.now_ms)?;
     let k = kit(p);
     let mut t = Toast::new("toast", note.words.clone()).on_close(|s: &mut Host| s.toast = None);
+    if let Some(detail) = &note.detail {
+        t = t.description(detail.clone());
+    }
     if let Some(undo) = note.undo.clone() {
         t = t.action(k, "Geri al", true, move |s: &mut Host, _: &mut Tx| s.undo(undo.clone()));
     }

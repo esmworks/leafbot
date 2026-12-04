@@ -358,6 +358,7 @@ async fn bots_list(app: &App, caller: &Caller) -> anyhow::Result<String> {
         .filter(|b| b.id != caller.bot && b.archived != Some(true))
         .map(|b| {
             let manager = if b.manager == Some(true) { " · manager" } else { "" };
+            let manager = if b.paused == Some(true) { format!("{manager} · paused, takes no work") } else { manager.to_owned() };
             let about: String = b.instructions.as_deref().unwrap_or("").lines().next().unwrap_or("").chars().take(120).collect();
             if about.is_empty() { format!("- {} (id {}){manager}", b.name, b.id) } else { format!("- {} (id {}){manager}: {about}", b.name, b.id) }
         })
@@ -393,6 +394,9 @@ async fn hand_over<'a>(
     let message = args["message"].as_str().map(str::trim).filter(|m| !m.is_empty()).context("message is needed")?;
     anyhow::ensure!(message.chars().count() <= MESSAGE_MAX, "A message is at most {MESSAGE_MAX} characters.");
     let to = other_bot(app, caller, args["bot"].as_str().context("bot is needed")?).await?;
+    if to.paused == Some(true) {
+        bail!("{} is paused and takes no work. Tell the person; they can resume it, or you give the work to another bot.", to.name);
+    }
     let depth = app.runners.depth(&caller.chat) + 1;
     if depth > MAX_DEPTH {
         bail!("Bots have written to bots {MAX_DEPTH} times in a row for this; answer with what you have instead.");

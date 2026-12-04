@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use protocol::{MessageStatus, Routine, RoutineRun, RunStatus};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::time::Duration;
 
 async fn pause(s: &Server, bot: &str, paused: bool) -> protocol::Bot {
@@ -51,6 +51,16 @@ async fn a_paused_bot_stops_holds_what_is_written_and_skips_its_routines() {
     assert!(run.status == RunStatus::Skipped && run.reason.as_deref() == Some("The bot is paused."), "{runs:?}");
     let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), None, &[]).await;
     assert!(status == 400 && body.contains("paused"), "{body}");
+
+    // Another bot is told it is paused, rather than left waiting for an answer.
+    let owner = s.app.hub.chat(&chat).await.unwrap().unwrap().owner;
+    let other = s.app.hub.create_bot(&owner, &protocol::CreateBot { name: "Cem".into(), ..Default::default() }, "script").await.unwrap();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: other.chat.id.clone(), bot: other.bot.id.clone(), person: owner });
+    let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "bot_ask", "arguments": { "bot": bot, "message": "Kaç fatura var?" } } });
+    let (_, text) = s.http("POST", "/mcp", Some(&call.to_string()), &[("Authorization", &format!("Bearer {key}"))]).await;
+    let r: Value = serde_json::from_str(&text).unwrap();
+    assert!(r["result"]["isError"] == true && r["result"]["content"][0]["text"].as_str().unwrap().contains("is paused"), "{text}");
 
     // Resumed, what was written is answered.
     assert_eq!(pause(&s, &bot, false).await.paused, None);

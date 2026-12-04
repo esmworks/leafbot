@@ -263,8 +263,9 @@ async fn update_bot(
 ) -> Result<Json<protocol::Bot>, Failure> {
     let mut change = body(b)?;
     let current = usable_bot(&app, &me, &bot, Use::Edit).await?;
-    // The group is the owner's sidebar; archiving, pausing and the manager's reach change the bot for everyone.
-    let for_everyone = change.archived.is_some() || change.manager.is_some() || change.paused.is_some();
+    // The group is the owner's sidebar; archiving and the manager's reach change the bot for everyone. Anyone who
+    // may edit it may pause it.
+    let for_everyone = change.archived.is_some() || change.manager.is_some();
     if current.owner.as_deref() != Some(me.id.as_str()) && (change.group.is_some() || for_everyone) {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
     }

@@ -183,6 +183,11 @@ lucide!(
     r#"<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>"#
 );
 lucide!(
+    PAUSE,
+    "lb-pause",
+    r#"<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>"#
+);
+lucide!(
     PIN_OFF,
     "lb-pin-off",
     r#"<path d="M12 17v5"/><path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89"/><path d="m2 2 20 20"/><path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/>"#
@@ -894,6 +899,9 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot, spot: Option<Spot>, next: Option<String
                 .border(2.0, p.bg_deep),
         );
     }
+    if bot.paused == Some(true) {
+        face = face.child(paused_badge(p, 16.0).pin(Some(-3.0), None, None, Some(-3.0)));
+    }
     let time = last.map(|m| {
         text(short_time(m.created_at, s.now_ms))
             .font(style(13.0, if unread { 600.0 } else { 400.0 }))
@@ -1034,6 +1042,62 @@ fn drop_on_section(el: El, spot: Spot) -> El {
         })
 }
 
+/// Over the composer of a paused bot's chat: what is written waits, and a way to resume it for who may.
+pub(crate) fn paused_bar(s: &Host, p: &Pal) -> Option<El> {
+    let bot = s.store.bots().iter().find(|b| Some(b.id.as_str()) == s.open_bot_id() && b.paused == Some(true))?;
+    let id = bot.id.clone();
+    let resume = s.can_change(bot).then(|| {
+        row()
+            .key("paused-resume")
+            .role("button")
+            .h(28.0)
+            .px(10.0)
+            .gap(6.0)
+            .radius(8.0)
+            .center_y()
+            .fill(p.layer3)
+            .hover(p.layer2)
+            .child(icon(&PLAY, 14.0).color(p.text))
+            .child(text("Sürdür").font(style(13.0, 500.0)).color(p.text))
+            .on_press(move |s: &mut Host| s.pause_from_list(id.clone(), false))
+    });
+    Some(
+        row()
+            .key("paused-bar")
+            .mx(16.0)
+            .mb(8.0)
+            .px(12.0)
+            .py(8.0)
+            .gap(10.0)
+            .radius(12.0)
+            .fill(p.layer1)
+            .border(1.0, p.border)
+            .center_y()
+            .child(icon(&PAUSE, 16.0).color(p.muted))
+            .child(
+                text(format!("{} duraklatıldı. Yazdıkların, onu sürdürene kadar bekler.", bot.name))
+                    .font(style(13.0, 400.0))
+                    .color(p.muted)
+                    .grow(1.0)
+                    .min_w(0.0),
+            )
+            .children(resume),
+    )
+}
+
+/// The mark of a paused bot, on the lower left of its face.
+fn paused_badge(p: &Pal, side: f32) -> El {
+    el().key("paused")
+        .label("Duraklatıldı")
+        .w(side)
+        .h(side)
+        .radius(side / 2.0)
+        .fill(p.bg_base)
+        .border(1.0, p.border)
+        .center()
+        .child(icon(&PAUSE, side * 0.6).color(p.muted))
+}
+
 /// Which side of a bot a dropped bot would land on.
 #[derive(Clone, Copy)]
 enum Edge {
@@ -1158,6 +1222,9 @@ fn pinned_tile(s: &Host, p: &Pal, bot: &Bot, next: Option<String>) -> El {
                 .fill(hex("#10b981"))
                 .border(2.0, p.bg_deep),
         );
+    }
+    if bot.paused == Some(true) {
+        face = face.child(paused_badge(p, 20.0).pin(Some(-4.0), None, None, Some(-4.0)));
     }
     let at = |before: Option<String>| s.drop_at.as_ref() == Some(&DropAt { spot: Spot::Pinned, before, whole: false });
     let line = if at(Some(bot.id.clone())) {
