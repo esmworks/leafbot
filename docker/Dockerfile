@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1
+# The server image. The agent CLIs are not in it: they are installed into the data volume, so an image update
+# keeps them and their logins.
+
+FROM rust:1.96-bookworm AS build
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
+COPY apps/server apps/server
+# One job at a time per crate keeps the build from taking the whole machine.
+ARG JOBS=4
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/target \
+    cargo build --release --locked -j ${JOBS} -p openrustbot-server \
+    && install -m 0755 target/release/openrustbot-server /usr/local/bin/openrustbot-server
+
+FROM debian:bookworm-slim
+ARG DEBIAN_FRONTEND=noninteractive
+# The agents' shell tools: git, ripgrep and the usual commands a bot runs.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends \
+       bash ca-certificates curl git less procps ripgrep tini unzip xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+# The server and the agents run as one user; the container is the boundary.
+# /data starts empty (no shell profile files), so `restore` can fill a new volume.
+RUN useradd --uid 1000 --user-group --home-dir /data --no-create-home --shell /bin/bash openrustbot \
+    && install -d -o openrustbot -g openrustbot -m 0700 /data
+COPY --from=build /usr/local/bin/openrustbot-server /usr/local/bin/openrustbot-server
+ENV LANG=C.UTF-8 \
+    OPENRUSTBOT_DATA_DIR=/data \
+    OPENRUSTBOT_LISTEN=0.0.0.0:7420 \
+    PATH=/data/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+USER openrustbot
+WORKDIR /data
+VOLUME /data
+EXPOSE 7420
+STOPSIGNAL SIGTERM
+HEALTHCHECK --interval=30s --timeout=5s CMD curl -fsS http://127.0.0.1:7420/api/health || exit 1
+ENTRYPOINT ["/usr/bin/tini", "--", "openrustbot-server"]

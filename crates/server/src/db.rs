@@ -10,6 +10,9 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::time::Duration;
 
+/// The database migrations this server knows; a backup from a server with more is refused.
+pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+
 pub async fn open(data_dir: &Path) -> anyhow::Result<(SqliteConnection, SqlitePool)> {
     let options = SqliteConnectOptions::new()
         .filename(data_dir.join("openrustbot.sqlite"))
@@ -19,7 +22,7 @@ pub async fn open(data_dir: &Path) -> anyhow::Result<(SqliteConnection, SqlitePo
         .foreign_keys(true)
         .busy_timeout(Duration::from_secs(5));
     let mut writer = options.clone().connect().await?;
-    sqlx::migrate!("./migrations").run(&mut writer).await?;
+    MIGRATOR.run(&mut writer).await?;
     let read = SqlitePoolOptions::new().max_connections(4).connect_with(options.read_only(true)).await?;
     Ok((writer, read))
 }

@@ -1,0 +1,11 @@
+target
+data
+apps/desktop
+apps/ios
+fixtures
+docs
+assets
+.git
+*.sqlite*
+PRD.md
+TASKS.md

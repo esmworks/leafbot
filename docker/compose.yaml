@@ -1,0 +1,21 @@
+# Run from the repository root: docker compose -f docker/compose.yaml up -d
+# Clients reach the server by the names in OPENRUSTBOT_ALLOW_HOSTS (the host's name or address).
+services:
+  openrustbot:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: openrustbot-server:local
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    environment:
+      OPENRUSTBOT_ALLOW_HOSTS: ${OPENRUSTBOT_ALLOW_HOSTS:-}
+    ports:
+      - "7420:7420"
+    volumes:
+      - openrustbot-data:/data
+
+volumes:
+  openrustbot-data:
