@@ -95,6 +95,8 @@ struct Host {
     dark: bool,
     /// The look follows the computer's light or dark setting, over `dark`.
     follow_system: bool,
+    /// Files from another app are being dragged over the chat.
+    drop_over: bool,
     /// Files to go with the next message.
     files: Vec<Attachment>,
     /// The ⌘K chat finder: open or not, what is typed in it and the highlighted row.
@@ -193,6 +195,7 @@ impl Host {
                 Some(theme) => theme != "light",
                 None => settings::saved_theme() != Some("light".into()),
             },
+            drop_over: false,
             follow_system: arg("--theme").is_none() && settings::saved_theme().as_deref() == Some("system"),
             files: Vec::new(),
             finder_open: false,
@@ -892,6 +895,11 @@ impl TimelineHost for Host {
     fn content_width(&self) -> f32 {
         shell::CHAT_W
     }
+    /// The person's bubble takes the colour of the bot they write to, a little darker so white words read on it.
+    fn bubble_fill(&self, _p: &Pal) -> Option<rune::Color> {
+        let bot = self.open_bot_id().and_then(|id| self.store.bots().iter().find(|b| b.id == id))?;
+        Some(shell::bot_color(bot).mix(rune::Color::BLACK, 0.18))
+    }
 
     fn timeline_detail(&self) -> session_view::detail::Detail {
         use session_view::detail::{Activity, Category, PRESETS, Placement};
@@ -1072,6 +1080,32 @@ fn tracing_note(msg: &str) {
     eprintln!("openrustbot-desktop: {msg}");
 }
 
+impl Host {
+    /// Closes whatever box, menu or list is open over the page; false when none was.
+    fn close_front(&mut self) -> bool {
+        let open = self.asking.is_some()
+            || self.menu.is_some()
+            || self.shortcuts_open
+            || self.skills_open
+            || self.place_open
+            || self.bot_panel.place_open
+            || self.bot_panel.share_open.is_some()
+            || self.settings.theme_open
+            || self.routine_page.kind_open;
+        self.asking = None;
+        self.menu = None;
+        self.shortcuts_open = false;
+        self.skills_open = false;
+        self.skill_form = None;
+        self.place_open = false;
+        self.bot_panel.place_open = false;
+        self.bot_panel.share_open = None;
+        self.settings.theme_open = false;
+        self.routine_page.kind_open = false;
+        open
+    }
+}
+
 /// ⌘K opens and closes the chat finder; Escape closes it.
 fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let digit = match ev.key {
@@ -1083,6 +1117,11 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Command('[' | '{') if ev.mods.cmd && ev.mods.shift => Some(-1),
         _ => None,
     };
+    // Escape closes the box or list in front before it leaves the page behind it.
+    if ev.key == Key::Escape && s.close_front() {
+        tx.instant();
+        return true;
+    }
     if ev.is_command('k') {
         s.toggle_finder();
     } else if ev.is_command('/') {
@@ -1164,9 +1203,11 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         panels::Screen::Routine => routine::view(s, p),
         panels::Screen::Chat => {
             let chat = s.chat.clone().unwrap_or_default();
-            let body = s
-                .with_transcript(&chat, |t| session_view::timeline_area(s, p, &chat, Some(t), Vec::new(), None))
-                .unwrap_or_else(|| session_view::timeline_area(s, p, &chat, None, Vec::new(), None));
+            // A chat with nothing said yet shows whom it is with instead of an empty timeline.
+            let body = shell::empty_chat(s, p, &chat).unwrap_or_else(|| {
+                s.with_transcript(&chat, |t| session_view::timeline_area(s, p, &chat, Some(t), Vec::new(), None))
+                    .unwrap_or_else(|| session_view::timeline_area(s, p, &chat, None, Vec::new(), None))
+            });
             let column = col().key("chat").w_full().max_w(shell::CHAT_W).h_full().child(body).child(composer_dock(s, p));
             col()
                 .key("stage")
@@ -1176,10 +1217,13 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 .fill(p.bg_base)
                 .child(shell::header(s, p))
                 .child(col().key("chat-place").w_full().grow(1.0).min_h(0.0).items_center().child(column))
+                .children(s.drop_over.then(|| shell::drop_overlay(p)))
                 .on_drop_files(|s: &mut Host, paths: &[PathBuf], tx: &mut Tx| {
+                    s.drop_over = false;
                     s.attach(paths);
                     tx.instant();
                 })
+                .on_drop_hover(|s: &mut Host, over: bool, _: &mut Tx| s.drop_over = over)
         }
     };
     let window = row()
