@@ -1268,6 +1268,17 @@ fn setup(s: &mut Host, waker: Waker) {
         {
             rt.spawn(watch_local_server(data, notes.clone()));
         }
+        // On a saved server, this computer's server still runs, as it would have had the app opened on it, so its
+        // bots and routines do not stop because another server was open when the app was last quit.
+        if matches!(s.open, servers::Open::Remote(_)) && !headless {
+            rt.spawn(async {
+                let _one_at_a_time = RESTARTING.lock().await;
+                match client::local::join_or_start(&local_data_dir(), &client::local::server_bin(), &[]).await {
+                    Ok(local) => *STARTED.lock().unwrap() = local.stop_on_quit,
+                    Err(e) => tracing_note(&format!("this computer's server did not start: {e:#}")),
+                }
+            });
+        }
         rt.spawn(async move {
             let mut feed = match local_data {
                 // A server started again takes another port; its new one is in the data folder.
