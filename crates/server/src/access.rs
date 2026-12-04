@@ -1,0 +1,622 @@
+//! Who reaches the server: the owner with the access key, a device paired with a QR code, and the people of the
+//! linked openrustbot.com account, who come with a ticket the account service signed. Also the link itself, and the
+//! member list the server reads from the account service, since in this version nothing tells it of a change.
+
+use crate::api::Failure;
+use crate::{App, new_id, now_ms};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
+use protocol::account::{DEVICE_LEASE_S, HostAccess, HostReport, JWKS_PATH, LinkServer, Linked, PAIR_TTL_S, PairCode, Role};
+use protocol::{DeviceToken, ErrorCode, LinkAccount, LinkStatus, PairDevice, Person, PersonInfo, ServerSession, TicketDevice};
+use sha2::{Digest, Sha256};
+use sqlx::Row;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// A session's last use is written at most this often.
+const SEEN_EVERY_MS: i64 = 5 * 60_000;
+/// Keys for an unknown `kid` are fetched again at most this often, so bad tickets cannot make the server hammer
+/// the account service.
+const JWKS_RETRY: Duration = Duration::from_secs(60);
+/// The keys are read again this often anyway, so a replaced key is known before it is needed.
+const JWKS_EVERY: Duration = Duration::from_secs(3600);
+const SEAL_BOUND: &[u8] = b"account-link";
+
+/// Who a request comes from.
+#[derive(Clone, Debug)]
+pub struct Caller {
+    pub person: Person,
+    pub role: Role,
+    /// The device session; none for the access key.
+    pub session: Option<String>,
+}
+
+/// The link while the server has one.
+pub struct Link {
+    pub service: String,
+    pub issuer: String,
+    pub server: String,
+    secret: String,
+    verifier: Arc<ticket::Verifier>,
+    keys_read: Option<Instant>,
+    reported: Option<String>,
+}
+
+/// What the server knows of its link; kept in [`App`].
+#[derive(Default)]
+pub struct LinkState {
+    pub link: Option<Link>,
+    pub checked_at: Option<i64>,
+    pub error: Option<String>,
+}
+
+fn denied(status: axum::http::StatusCode, code: ErrorCode, message: impl Into<String>) -> Failure {
+    Failure(status, code, message.into())
+}
+
+fn bad(message: impl Into<String>) -> Failure {
+    denied(axum::http::StatusCode::BAD_REQUEST, ErrorCode::BadRequest, message)
+}
+
+fn unauthorized(message: impl Into<String>) -> Failure {
+    denied(axum::http::StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized, message)
+}
+
+fn forbidden(message: impl Into<String>) -> Failure {
+    denied(axum::http::StatusCode::FORBIDDEN, ErrorCode::Forbidden, message)
+}
+
+fn hash(secret: &str) -> String {
+    Sha256::digest(secret.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn new_secret() -> String {
+    B64.encode(rand::random::<[u8; 32]>())
+}
+
+fn role_of(text: &str) -> Role {
+    Role::parse(text)
+}
+
+/// The owner, for the access key. Read each time, so a changed name shows at once.
+pub async fn owner(app: &App) -> anyhow::Result<Caller> {
+    let person = app.hub.person(&app.owner.id).await?.unwrap_or_else(|| app.owner.clone());
+    Ok(Caller { person, role: Role::Owner, session: None })
+}
+
+/// The person a device token `<session>.<secret>` belongs to, while the session is open and the person is still on
+/// the server.
+pub async fn by_token(app: &App, token: &str) -> anyhow::Result<Option<Caller>> {
+    let Some((id, secret)) = token.split_once('.') else { return Ok(None) };
+    let now = now_ms();
+    let row = sqlx::query(
+        "SELECT d.secret_hash, d.last_seen_at, p.id, p.name, p.role FROM device_sessions d JOIN people p ON p.id = d.person
+         WHERE d.id = ? AND d.ended_at IS NULL AND (d.expires_at IS NULL OR d.expires_at > ?) AND p.removed_at IS NULL",
+    )
+    .bind(id)
+    .bind(now)
+    .fetch_optional(&app.hub.read)
+    .await?;
+    let Some(row) = row else { return Ok(None) };
+    if !crate::api::same(hash(secret).as_bytes(), row.get::<&str, _>(0).as_bytes()) {
+        return Ok(None);
+    }
+    if now - row.get::<i64, _>(1) > SEEN_EVERY_MS {
+        let mut w = app.hub.writer().await;
+        sqlx::query("UPDATE device_sessions SET last_seen_at = ? WHERE id = ?").bind(now).bind(id).execute(&mut *w).await?;
+    }
+    Ok(Some(Caller {
+        person: Person { id: row.get(2), name: row.get(3) },
+        role: role_of(row.get(4)),
+        session: Some(id.to_owned()),
+    }))
+}
+
+/// Whether a caller found earlier may still be served; open WebSockets ask when access changes.
+pub async fn still_valid(app: &App, caller: &Caller) -> anyhow::Result<bool> {
+    let Some(session) = &caller.session else { return Ok(true) };
+    let open: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM device_sessions d JOIN people p ON p.id = d.person
+         WHERE d.id = ? AND d.ended_at IS NULL AND (d.expires_at IS NULL OR d.expires_at > ?) AND p.removed_at IS NULL)",
+    )
+    .bind(session)
+    .bind(now_ms())
+    .fetch_one(&app.hub.read)
+    .await?;
+    Ok(open)
+}
+
+/// Tells open WebSockets to check whether they may stay.
+fn access_changed(app: &App) {
+    app.access_changed.send_modify(|n| *n += 1);
+}
+
+async fn new_session(app: &App, person: &str, device: &str, sid: Option<&str>, expires_at: Option<i64>) -> Result<DeviceToken, Failure> {
+    let device = device.trim();
+    if device.is_empty() || device.chars().count() > 100 {
+        return Err(bad("Name the device in 1 to 100 characters."));
+    }
+    let (id, secret, now) = (new_id(), new_secret(), now_ms());
+    {
+        let mut w = app.hub.writer().await;
+        sqlx::query(
+            "INSERT INTO device_sessions (id, person, secret_hash, device, sid, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(person)
+        .bind(hash(&secret))
+        .bind(device)
+        .bind(sid)
+        .bind(now)
+        .bind(expires_at)
+        .bind(now)
+        .execute(&mut *w)
+        .await
+        .map_err(anyhow::Error::from)?;
+    }
+    let me = app.hub.person(person).await?.ok_or_else(|| unauthorized("No such person."))?;
+    Ok(DeviceToken { token: format!("{id}.{secret}"), session: id, me, expires_at })
+}
+
+/// The person's device sessions.
+pub async fn sessions(app: &App, caller: &Caller) -> anyhow::Result<Vec<ServerSession>> {
+    let rows = sqlx::query(
+        "SELECT id, device, created_at, last_seen_at, expires_at FROM device_sessions
+         WHERE person = ? AND ended_at IS NULL AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at",
+    )
+    .bind(&caller.person.id)
+    .bind(now_ms())
+    .fetch_all(&app.hub.read)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| ServerSession {
+            id: r.get(0),
+            device: r.get(1),
+            created_at: r.get(2),
+            last_seen_at: r.get(3),
+            expires_at: r.get(4),
+            current: caller.session.as_deref() == Some(r.get::<&str, _>(0)),
+        })
+        .collect())
+}
+
+/// Ends one of the person's device sessions.
+pub async fn end_session(app: &App, caller: &Caller, id: &str) -> Result<(), Failure> {
+    let done = {
+        let mut w = app.hub.writer().await;
+        sqlx::query("UPDATE device_sessions SET ended_at = ? WHERE id = ? AND person = ? AND ended_at IS NULL")
+            .bind(now_ms())
+            .bind(id)
+            .bind(&caller.person.id)
+            .execute(&mut *w)
+            .await
+            .map_err(anyhow::Error::from)?
+            .rows_affected()
+    };
+    if done == 0 {
+        return Err(denied(axum::http::StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such session."));
+    }
+    access_changed(app);
+    Ok(())
+}
+
+/// Everyone on the server who has not been removed.
+pub async fn people(app: &App) -> anyhow::Result<Vec<PersonInfo>> {
+    let rows = sqlx::query("SELECT id, name, role FROM people WHERE removed_at IS NULL ORDER BY created_at").fetch_all(&app.hub.read).await?;
+    Ok(rows.iter().map(|r| PersonInfo { id: r.get(0), name: r.get(1), role: role_of(r.get(2)) }).collect())
+}
+
+/// The address a phone is given: `--public-url`, else the first extra host name on the port the server listens on.
+pub fn public_url(app: &App) -> Option<String> {
+    if let Some(url) = &app.config.public_url {
+        return Some(url.trim_end_matches('/').to_owned());
+    }
+    let host = app.config.extra_hosts.first()?;
+    let port = app.port.get().copied().unwrap_or(app.config.listen.port());
+    Some(format!("http://{host}:{port}"))
+}
+
+/// A code for the QR code: the device that reads it gets a session of the caller's own.
+pub async fn pair_code(app: &App, caller: &Caller) -> Result<PairCode, Failure> {
+    let Some(url) = public_url(app) else {
+        return Err(bad("A phone cannot reach this server yet: start it with --public-url, or --allow-host with its address on the network."));
+    };
+    let (code, now) = (new_secret(), now_ms());
+    {
+        let mut w = app.hub.writer().await;
+        sqlx::query("DELETE FROM pair_codes WHERE expires_at < ?").bind(now - 86_400_000).execute(&mut *w).await.map_err(anyhow::Error::from)?;
+        sqlx::query("INSERT INTO pair_codes (hash, person, expires_at) VALUES (?, ?, ?)")
+            .bind(hash(&code))
+            .bind(&caller.person.id)
+            .bind(now + PAIR_TTL_S * 1000)
+            .execute(&mut *w)
+            .await
+            .map_err(anyhow::Error::from)?;
+    }
+    let server = app.link.lock().await.link.as_ref().map(|l| l.server.clone());
+    Ok(PairCode { url, server, code })
+}
+
+/// Trades a code from the QR code for a device session; a code works once, for two minutes.
+pub async fn pair(app: &App, given: &PairDevice) -> Result<DeviceToken, Failure> {
+    let now = now_ms();
+    let person: Option<String> = {
+        let mut w = app.hub.writer().await;
+        sqlx::query_scalar(
+            "UPDATE pair_codes SET used_at = ? WHERE hash = ? AND used_at IS NULL AND expires_at > ?
+             AND person IN (SELECT id FROM people WHERE removed_at IS NULL) RETURNING person",
+        )
+        .bind(now)
+        .bind(hash(given.code.trim()))
+        .bind(now)
+        .fetch_optional(&mut *w)
+        .await
+        .map_err(anyhow::Error::from)?
+    };
+    let Some(person) = person else {
+        return Err(unauthorized("The code is not right, was used already or has expired; show a new one."));
+    };
+    new_session(app, &person, &given.device, None, None).await
+}
+
+/// Trades a ticket from the account service for a device session, which lasts until the lease ends.
+pub async fn exchange(app: &App, given: &TicketDevice) -> Result<DeviceToken, Failure> {
+    let claims = verify(app, &given.ticket).await?;
+    // A ticket written after the last list the server read: read it now, so a new member gets in at once.
+    let epoch: Option<i64> = sqlx::query_scalar("SELECT epoch FROM account_link").fetch_optional(&app.hub.read).await.map_err(anyhow::Error::from)?;
+    if epoch.is_some_and(|e| (claims.epoch as i64) > e)
+        && let Err(e) = poll(app).await
+    {
+        tracing::warn!("reading the member list for a new ticket failed: {e:#}");
+    }
+    // The membership the ticket names must be in the list the server has now: a member removed since the ticket
+    // was signed does not get in.
+    let person: Option<String> = sqlx::query_scalar("SELECT id FROM people WHERE account = ? AND member = ? AND removed_at IS NULL")
+        .bind(&claims.sub)
+        .bind(&claims.mid)
+        .fetch_optional(&app.hub.read)
+        .await
+        .map_err(anyhow::Error::from)?;
+    let Some(person) = person else {
+        return Err(forbidden("You may not use this server; ask its owner for an invite."));
+    };
+    new_session(app, &person, &given.device, Some(&claims.sid), Some(now_ms() + DEVICE_LEASE_S * 1000)).await
+}
+
+async fn verify(app: &App, token: &str) -> Result<protocol::account::TicketClaims, Failure> {
+    let verifier = {
+        let state = app.link.lock().await;
+        let Some(link) = &state.link else { return Err(bad("This server is not linked to an account.")) };
+        link.verifier.clone()
+    };
+    let now = now_ms() / 1000;
+    match verifier.verify(token, now) {
+        Ok(c) => Ok(c),
+        Err(ticket::Refused::UnknownKey) if read_keys(app, JWKS_RETRY).await => verifier.verify(token, now).map_err(|e| unauthorized(e.to_string())),
+        Err(e) => Err(unauthorized(e.to_string())),
+    }
+}
+
+/// Reads the service's keys again unless they were read within `not_within`; whether it did.
+async fn read_keys(app: &App, not_within: Duration) -> bool {
+    let (service, verifier) = {
+        let mut state = app.link.lock().await;
+        let Some(link) = state.link.as_mut() else { return false };
+        if link.keys_read.is_some_and(|t| t.elapsed() < not_within) {
+            return false;
+        }
+        link.keys_read = Some(Instant::now());
+        (link.service.clone(), link.verifier.clone())
+    };
+    match fetch_keys(app, &service).await {
+        Ok((jwks, text)) => {
+            verifier.set_keys(&jwks);
+            let mut w = app.hub.writer().await;
+            let _ = sqlx::query("UPDATE account_link SET jwks = ?").bind(text).execute(&mut *w).await;
+            true
+        }
+        Err(e) => {
+            tracing::warn!("reading the account service's keys failed: {e:#}");
+            false
+        }
+    }
+}
+
+async fn fetch_keys(app: &App, service: &str) -> anyhow::Result<(ticket::Jwks, String)> {
+    let text = app.http.get(format!("{service}{JWKS_PATH}")).send().await?.error_for_status()?.text().await?;
+    Ok((serde_json::from_str(&text)?, text))
+}
+
+/// Reads the link from the database when the server starts.
+pub async fn load(app: &App) -> anyhow::Result<()> {
+    let row = sqlx::query("SELECT service, issuer, server, secret, jwks FROM account_link").fetch_optional(&app.hub.read).await?;
+    let Some(row) = row else { return Ok(()) };
+    let secret = app.secrets.open(row.get::<&[u8], _>(3), SEAL_BOUND).ok_or_else(|| anyhow::anyhow!("the account link's secret cannot be read"))?;
+    let jwks: ticket::Jwks = serde_json::from_str(row.get(4))?;
+    let (issuer, server): (String, String) = (row.get(1), row.get(2));
+    let verifier = Arc::new(ticket::Verifier::new(&issuer, &server, &jwks));
+    app.link.lock().await.link = Some(Link { service: row.get(0), issuer, server, secret, verifier, keys_read: None, reported: None });
+    Ok(())
+}
+
+pub async fn status(app: &App) -> LinkStatus {
+    let state = app.link.lock().await;
+    LinkStatus {
+        linked: state.link.is_some(),
+        service: state.link.as_ref().map(|l| l.service.clone()),
+        server: state.link.as_ref().map(|l| l.server.clone()),
+        url: public_url(app),
+        checked_at: state.checked_at,
+        error: state.error.clone(),
+    }
+}
+
+/// Links the server with the token its owner got from the account service, then reads the member list.
+pub async fn link(app: &App, caller: &Caller, given: &LinkAccount) -> Result<LinkStatus, Failure> {
+    if caller.role != Role::Owner {
+        return Err(forbidden("Only the owner links the server to an account."));
+    }
+    let service = given.service.trim().trim_end_matches('/').to_owned();
+    if !(service.starts_with("https://") || service.starts_with("http://")) {
+        return Err(bad("The account service is an http or https address."));
+    }
+    if app.link.lock().await.link.is_some() {
+        return Err(bad("The server is linked already; unlink it first."));
+    }
+    let request = LinkServer { token: given.token.trim().to_owned(), url: public_url(app), owner_person: app.owner.id.clone() };
+    let response = app.http.post(format!("{service}/v1/host/link")).json(&request).send().await.map_err(|e| bad(format!("The account service cannot be reached: {e}")))?;
+    if !response.status().is_success() {
+        let why = response.json::<protocol::ApiError>().await.map(|e| e.message).unwrap_or_else(|_| "The account service refused the link.".into());
+        return Err(bad(why));
+    }
+    let linked: Linked = response.json().await.map_err(|e| bad(format!("The account service's answer cannot be read: {e}")))?;
+    let (jwks, text) = fetch_keys(app, &service).await.map_err(|e| bad(format!("The account service's keys cannot be read: {e}")))?;
+    {
+        let mut w = app.hub.writer().await;
+        sqlx::query("INSERT INTO account_link (id, service, issuer, server, secret, jwks, linked_at) VALUES (1, ?, ?, ?, ?, ?, ?)")
+            .bind(&service)
+            .bind(&linked.issuer)
+            .bind(&linked.server)
+            .bind(app.secrets.seal(&linked.secret, SEAL_BOUND))
+            .bind(&text)
+            .bind(now_ms())
+            .execute(&mut *w)
+            .await
+            .map_err(anyhow::Error::from)?;
+    }
+    let verifier = Arc::new(ticket::Verifier::new(&linked.issuer, &linked.server, &jwks));
+    *app.link.lock().await = LinkState {
+        link: Some(Link {
+            service,
+            issuer: linked.issuer,
+            server: linked.server,
+            secret: linked.secret,
+            verifier,
+            keys_read: Some(Instant::now()),
+            reported: public_url(app),
+        }),
+        checked_at: None,
+        error: None,
+    };
+    if let Err(e) = poll(app).await {
+        tracing::warn!("reading the member list after linking failed: {e:#}");
+    }
+    Ok(status(app).await)
+}
+
+/// Unlinks the server: everyone who came through the account is signed out, the owner keeps the access key and
+/// the paired devices.
+pub async fn unlink(app: &App, caller: &Caller) -> Result<(), Failure> {
+    if caller.role != Role::Owner {
+        return Err(forbidden("Only the owner unlinks the server."));
+    }
+    forget_link(app).await?;
+    Ok(())
+}
+
+async fn forget_link(app: &App) -> anyhow::Result<()> {
+    let now = now_ms();
+    {
+        let mut w = app.hub.writer().await;
+        let mut tx = sqlx::Connection::begin(&mut *w).await?;
+        sqlx::query("DELETE FROM account_link").execute(&mut *tx).await?;
+        sqlx::query("UPDATE people SET removed_at = ? WHERE account IS NOT NULL AND role != 'owner' AND removed_at IS NULL").bind(now).execute(&mut *tx).await?;
+        sqlx::query(
+            "UPDATE device_sessions SET ended_at = ? WHERE ended_at IS NULL
+             AND (sid IS NOT NULL OR person IN (SELECT id FROM people WHERE removed_at IS NOT NULL))",
+        )
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+    }
+    app.link.lock().await.link = None;
+    access_changed(app);
+    Ok(())
+}
+
+/// Reads the member list from the account service and applies it. A refusal means the service no longer knows
+/// this server, so the link goes; when the service cannot be reached the last list stays in force.
+pub async fn poll(app: &App) -> anyhow::Result<()> {
+    let (service, secret, keys_old) = {
+        let state = app.link.lock().await;
+        let Some(link) = &state.link else { return Ok(()) };
+        (link.service.clone(), link.secret.clone(), link.keys_read.is_none_or(|t| t.elapsed() > JWKS_EVERY))
+    };
+    // The secret is the whole key the service gave, `<server>.<secret>`.
+    let bearer = secret;
+    let result = app.http.get(format!("{service}/v1/host/access")).bearer_auth(&bearer).send().await;
+    let response = match result {
+        Ok(r) => r,
+        Err(e) => {
+            app.link.lock().await.error = Some(format!("The account service cannot be reached: {e}"));
+            return Err(e.into());
+        }
+    };
+    let status = response.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::NOT_FOUND {
+        tracing::warn!("the account service no longer knows this server; unlinking");
+        forget_link(app).await?;
+        app.link.lock().await.error = Some("The account service no longer knows this server; link it again.".into());
+        return Ok(());
+    }
+    let access: HostAccess = match response.error_for_status() {
+        Ok(r) => r.json().await?,
+        Err(e) => {
+            app.link.lock().await.error = Some(format!("The account service answered: {e}"));
+            return Err(e.into());
+        }
+    };
+    if apply(app, &access).await? {
+        access_changed(app);
+    }
+    {
+        let mut state = app.link.lock().await;
+        state.checked_at = Some(now_ms());
+        state.error = None;
+    }
+    if keys_old {
+        read_keys(app, JWKS_RETRY).await;
+    }
+    report_url(app, &service, &bearer).await;
+    Ok(())
+}
+
+/// Tells the account service where phones reach the server, when that changed.
+async fn report_url(app: &App, service: &str, bearer: &str) {
+    let url = public_url(app);
+    {
+        let state = app.link.lock().await;
+        if state.link.as_ref().is_none_or(|l| l.reported == url) {
+            return;
+        }
+    }
+    let sent = app.http.put(format!("{service}/v1/host")).bearer_auth(bearer).json(&HostReport { url: url.clone() }).send().await;
+    if sent.is_ok_and(|r| r.status().is_success())
+        && let Some(link) = app.link.lock().await.link.as_mut()
+    {
+        link.reported = url;
+    }
+}
+
+/// Makes the people match the member list; whether anyone's access changed.
+async fn apply(app: &App, access: &HostAccess) -> anyhow::Result<bool> {
+    let now = now_ms();
+    let owner = &app.owner.id;
+    let mut changed = 0u64;
+    let mut w = app.hub.writer().await;
+    let mut tx = sqlx::Connection::begin(&mut *w).await?;
+    for m in &access.members {
+        let role = match m.role {
+            Role::Owner => "owner",
+            Role::Admin => "admin",
+            _ => "member",
+        };
+        if m.role == Role::Owner {
+            // The account's owner is the server's owner, whichever person the list names.
+            sqlx::query("UPDATE people SET account = NULL WHERE account = ? AND id != ?").bind(&m.account).bind(owner).execute(&mut *tx).await?;
+            sqlx::query("UPDATE people SET account = ?, member = ?, email = ?, removed_at = NULL WHERE id = ?")
+                .bind(&m.account)
+                .bind(&m.id)
+                .bind(&m.email)
+                .bind(owner)
+                .execute(&mut *tx)
+                .await?;
+            continue;
+        }
+        let known: Option<(String, String)> = sqlx::query_as("SELECT id, role FROM people WHERE account = ?").bind(&m.account).fetch_optional(&mut *tx).await?;
+        if let Some((id, was)) = known {
+            let r = sqlx::query(
+                "UPDATE people SET role = ?, member = ?, email = ?, removed_at = NULL
+                 WHERE id = ? AND (role != ? OR member IS NOT ? OR email IS NOT ? OR removed_at IS NOT NULL)",
+            )
+            .bind(role)
+            .bind(&m.id)
+            .bind(&m.email)
+            .bind(&id)
+            .bind(role)
+            .bind(&m.id)
+            .bind(&m.email)
+            .execute(&mut *tx)
+            .await?;
+            changed += r.rows_affected();
+            if was == "owner" {
+                tracing::warn!(person = id, "the account service lists the server's owner as {role}; the owner stays owner");
+            }
+            continue;
+        }
+        // The person the owner named in the invite, only when that person has no account yet and is not the owner;
+        // anyone else is a new person.
+        let mut bound = 0;
+        if let Some(p) = m.person.as_deref() {
+            bound = sqlx::query(
+                "UPDATE people SET account = ?, member = ?, email = ?, role = ?, removed_at = NULL
+                 WHERE id = ? AND account IS NULL AND role != 'owner'",
+            )
+            .bind(&m.account)
+            .bind(&m.id)
+            .bind(&m.email)
+            .bind(role)
+            .bind(p)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        }
+        if bound == 0 {
+            let name = m.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| m.email.split('@').next().unwrap_or("Someone").to_owned());
+            sqlx::query("INSERT INTO people (id, name, created_at, role, account, member, email) VALUES (?, ?, ?, ?, ?, ?, ?)")
+                .bind(new_id())
+                .bind(name)
+                .bind(now)
+                .bind(role)
+                .bind(&m.account)
+                .bind(&m.id)
+                .bind(&m.email)
+                .execute(&mut *tx)
+                .await?;
+        }
+        changed += 1;
+    }
+    let accounts = serde_json::to_string(&access.members.iter().map(|m| &m.account).collect::<Vec<_>>())?;
+    changed += sqlx::query(
+        "UPDATE people SET removed_at = ? WHERE account IS NOT NULL AND role != 'owner' AND removed_at IS NULL
+         AND account NOT IN (SELECT value FROM json_each(?))",
+    )
+    .bind(now)
+    .bind(&accounts)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    changed += sqlx::query("UPDATE device_sessions SET ended_at = ? WHERE ended_at IS NULL AND person IN (SELECT id FROM people WHERE removed_at IS NOT NULL)")
+        .bind(now)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    changed += sqlx::query("UPDATE device_sessions SET ended_at = ? WHERE ended_at IS NULL AND sid IN (SELECT value FROM json_each(?))")
+        .bind(now)
+        .bind(serde_json::to_string(&access.ended_sessions)?)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    sqlx::query("UPDATE account_link SET epoch = ?").bind(access.epoch as i64).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(changed > 0)
+}
+
+/// Reads the member list every `access_poll`, and at once when woken.
+pub fn spawn_poller(app: Arc<App>) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut stopping = app.stopping.subscribe();
+        loop {
+            if let Err(e) = poll(&app).await {
+                tracing::debug!("reading the member list failed: {e:#}");
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(app.config.access_poll) => {}
+                _ = app.access_wake.notified() => {}
+                _ = stopping.wait_for(|s| *s) => return,
+            }
+        }
+    })
+}

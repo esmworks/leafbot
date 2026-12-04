@@ -198,8 +198,10 @@ async fn a_linked_server_has_members_invites_and_an_owner_nobody_removes() {
     assert_eq!(s.http("DELETE", &format!("/v1/servers/{server}/members/{owner}"), a, None).await.0, 403);
     assert_eq!(s.http("PATCH", &format!("/v1/servers/{server}/members/{bob_member}"), a, Some(json!({ "role": "owner" }))).await.0, 400);
 
-    // An admin invites; a member does not, and leaves on their own.
-    let invite: Invite = s.ok("POST", &format!("/v1/servers/{server}/invites"), b, Some(json!({ "email": "carol@example.com", "role": "member", "person": "p-carol" }))).await;
+    // An admin invites; a member does not, and leaves on their own. Only the owner names the server's person.
+    let carol_as = json!({ "email": "carol@example.com", "role": "member", "person": "p-carol" });
+    assert_eq!(s.http("POST", &format!("/v1/servers/{server}/invites"), b, Some(carol_as.clone())).await.0, 403);
+    let invite: Invite = s.ok("POST", &format!("/v1/servers/{server}/invites"), a, Some(carol_as)).await;
     let _: AccountServer = s.ok("POST", &format!("/v1/invites/{}/accept", invite.id), c, None).await;
     assert_eq!(s.http("POST", &format!("/v1/servers/{server}/invites"), c, Some(json!({ "email": "dan@example.com", "role": "member" }))).await.0, 403);
     assert_eq!(s.http("DELETE", &format!("/v1/servers/{server}/members/{bob_member}"), c, None).await.0, 403);

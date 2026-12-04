@@ -32,8 +32,11 @@ ghash = "0.5"
 hkdf = "0.12"
 base64 = "0.22"
 jiff = { version = "1", features = ["tzdb-bundle-always"] }
+ticket.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 
 [dev-dependencies]
 tokio-tungstenite = "0.28"
 client = { path = "../client" }
+openrustbot-account = { path = "../../apps/account" }
 serde.workspace = true

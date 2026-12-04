@@ -9,7 +9,7 @@ use protocol::account::{TICKET_ALG, TICKET_SKEW_S, TICKET_TTL_S, TicketClaims, T
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 
 /// A public key in a JWKS.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -130,26 +130,23 @@ impl std::error::Error for Refused {}
 pub struct Verifier {
     issuer: String,
     server: String,
-    keys: HashMap<String, VerifyingKey>,
+    keys: RwLock<HashMap<String, VerifyingKey>>,
     seen: Mutex<HashMap<String, i64>>,
 }
 
 impl Verifier {
     /// The keys of a JWKS; keys of another kind are left out.
     pub fn new(issuer: &str, server: &str, jwks: &Jwks) -> Verifier {
-        let keys = jwks
-            .keys
-            .iter()
-            .filter(|k| k.kty == "EC" && k.crv == "P-256" && k.alg == TICKET_ALG)
-            .filter_map(|k| {
-                let (x, y) = (B64.decode(&k.x).ok()?, B64.decode(&k.y).ok()?);
-                let mut sec1 = vec![4u8];
-                sec1.extend(x);
-                sec1.extend(y);
-                Some((k.kid.clone(), VerifyingKey::from_sec1_bytes(&sec1).ok()?))
-            })
-            .collect();
-        Verifier { issuer: issuer.into(), server: server.into(), keys, seen: Mutex::default() }
+        Verifier { issuer: issuer.into(), server: server.into(), keys: RwLock::new(keys_of(jwks)), seen: Mutex::default() }
+    }
+
+    /// Takes the keys the service publishes now, keeping the tickets already seen.
+    pub fn set_keys(&self, jwks: &Jwks) {
+        *self.keys.write().unwrap() = keys_of(jwks);
+    }
+
+    pub fn server(&self) -> &str {
+        &self.server
     }
 
     /// The claims of a valid ticket at `now` (Unix seconds); it counts as used from then on.
@@ -167,7 +164,7 @@ impl Verifier {
         if header.alg != TICKET_ALG {
             return Err(Refused::UnknownKey);
         }
-        let key = header.kid.as_ref().and_then(|k| self.keys.get(k)).ok_or(Refused::UnknownKey)?;
+        let key = header.kid.as_ref().and_then(|k| self.keys.read().unwrap().get(k).copied()).ok_or(Refused::UnknownKey)?;
         let signature = B64.decode(s).ok().and_then(|b| Signature::from_slice(&b).ok()).ok_or(Refused::Malformed)?;
         key.verify(format!("{h}.{p}").as_bytes(), &signature).map_err(|_| Refused::BadSignature)?;
         let claims: TicketClaims = B64.decode(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).ok_or(Refused::Malformed)?;
@@ -193,6 +190,20 @@ impl Verifier {
         }
         Ok(claims)
     }
+}
+
+fn keys_of(jwks: &Jwks) -> HashMap<String, VerifyingKey> {
+    jwks.keys
+        .iter()
+        .filter(|k| k.kty == "EC" && k.crv == "P-256" && k.alg == TICKET_ALG)
+        .filter_map(|k| {
+            let (x, y) = (B64.decode(&k.x).ok()?, B64.decode(&k.y).ok()?);
+            let mut sec1 = vec![4u8];
+            sec1.extend(x);
+            sec1.extend(y);
+            Some((k.kid.clone(), VerifyingKey::from_sec1_bytes(&sec1).ok()?))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -235,6 +246,11 @@ mod tests {
         let again = Signer::from_bytes(&signer.to_bytes()).unwrap();
         assert_eq!(again.kid(), signer.kid());
         assert_eq!(v.verify(&again.sign(&TicketClaims { jti: "ticket-2".into(), ..claims() }), NOW).unwrap().jti, "ticket-2");
+        // A new key is taken; the tickets seen so far stay seen.
+        let next = Signer::generate();
+        v.set_keys(&Jwks { keys: vec![signer.jwk(), next.jwk()] });
+        assert!(v.verify(&next.sign(&TicketClaims { jti: "ticket-3".into(), ..claims() }), NOW).is_ok());
+        assert_eq!(v.verify(&token, NOW + 7), Err(Refused::Reused));
     }
 
     #[test]

@@ -886,6 +886,14 @@
           },
           "default": []
         },
+        "people": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PersonInfo"
+          },
+          "description": "Everyone on the server, the person included, for sharing and showing names.",
+          "default": []
+        },
         "serverVersion": {
           "type": "string"
         }
@@ -911,6 +919,46 @@
       "required": [
         "id",
         "name"
+      ]
+    },
+    "PersonInfo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "role"
+      ],
+      "description": "Someone who uses this server, as the others see them (`GET /api/people`)."
+    },
+    "Role": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "member"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "owner",
+          "description": "Made the server; nobody changes or removes the owner."
+        },
+        {
+          "type": "string",
+          "const": "admin",
+          "description": "Invites people and changes who may use the server."
+        }
       ]
     },
     "SendMessage": {
@@ -1652,26 +1700,6 @@
       ],
       "description": "A server as one person sees it in their account."
     },
-    "Role": {
-      "oneOf": [
-        {
-          "type": "string",
-          "enum": [
-            "member"
-          ]
-        },
-        {
-          "type": "string",
-          "const": "owner",
-          "description": "Made the server; nobody changes or removes the owner."
-        },
-        {
-          "type": "string",
-          "const": "admin",
-          "description": "Invites people and changes who may use the server."
-        }
-      ]
-    },
     "LinkToken": {
       "type": "object",
       "properties": {
@@ -1871,6 +1899,188 @@
         "code"
       ],
       "description": "What a pairing QR code holds: where the server is and a one-time code it redeems for a device session, so a\nphone pairs even when it cannot reach the account service."
+    },
+    "PairDevice": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "device": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "device"
+      ],
+      "description": "`POST /api/sessions/pair`: a device trades the code from the QR code for a session of its own."
+    },
+    "TicketDevice": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string"
+        },
+        "device": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ticket",
+        "device"
+      ],
+      "description": "`POST /api/sessions/ticket`: a device trades a ticket from the account service for a session of its own."
+    },
+    "DeviceToken": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "me": {
+          "$ref": "#/$defs/Person"
+        },
+        "expiresAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Unix ms after which the device needs a new ticket; none for a device paired with a code.",
+          "default": null
+        }
+      },
+      "required": [
+        "token",
+        "session",
+        "me"
+      ],
+      "description": "The key a device uses from then on, as `Authorization: Bearer <token>`."
+    },
+    "ServerSessions": {
+      "type": "object",
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ServerSession"
+          }
+        }
+      },
+      "required": [
+        "sessions"
+      ]
+    },
+    "ServerSession": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "device": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "lastSeenAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "expiresAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "default": null
+        },
+        "current": {
+          "type": "boolean",
+          "description": "The session this request came with."
+        }
+      },
+      "required": [
+        "id",
+        "device",
+        "createdAt",
+        "lastSeenAt",
+        "current"
+      ],
+      "description": "A device with a session on this server (`GET /api/sessions`)."
+    },
+    "LinkAccount": {
+      "type": "object",
+      "properties": {
+        "service": {
+          "type": "string",
+          "description": "The account service, like `https://account.openrustbot.com`."
+        },
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "service",
+        "token"
+      ],
+      "description": "`POST /api/link`: the owner links the server to an account service with the token it gave."
+    },
+    "LinkStatus": {
+      "type": "object",
+      "properties": {
+        "linked": {
+          "type": "boolean"
+        },
+        "service": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "server": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The address phones are given; the server tells the account service.",
+          "default": null
+        },
+        "checkedAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Unix ms of the last member list read from the account service.",
+          "default": null
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why the last read failed, when it did.",
+          "default": null
+        }
+      },
+      "required": [
+        "linked"
+      ],
+      "description": "`GET /api/link`: whether the server is linked, and how its member list stands."
     }
   }
 }

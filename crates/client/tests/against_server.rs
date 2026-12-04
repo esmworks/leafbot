@@ -16,6 +16,8 @@ async fn start(dir: &std::path::Path) -> (Endpoint, tokio::sync::oneshot::Sender
         access_key: Some(KEY.into()),
         pi: Default::default(),
         secret_key: None,
+            public_url: None,
+            access_poll: Duration::from_secs(60),
     })
     .await
     .unwrap();
@@ -95,6 +97,8 @@ async fn the_feed_reconnects_after_a_restart_and_brings_only_new_events() {
         access_key: Some(KEY.into()),
         pi: Default::default(),
         secret_key: None,
+            public_url: None,
+            access_poll: Duration::from_secs(60),
     })
     .await
     .unwrap();

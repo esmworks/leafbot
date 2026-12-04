@@ -40,6 +40,21 @@ enum Command {
     /// Bring the owner's bots, groups, conversations and messages over from a Leaf Bot backup. Stop the server
     /// first. Running it again adds only what is new.
     ImportLeafbot(ImportArgs),
+    /// Link the running server to an openrustbot.com account, with the token from the account's server list. People
+    /// the owner invites there can then sign in to this server.
+    Link {
+        #[arg(long, env = "OPENRUSTBOT_DATA_DIR", default_value = "data")]
+        data_dir: PathBuf,
+        /// The running server, as this machine reaches it.
+        #[arg(long, default_value = "http://127.0.0.1:7420")]
+        server: String,
+        /// The account service.
+        #[arg(long, env = "OPENRUSTBOT_ACCOUNT_URL")]
+        account: String,
+        /// The link token. Kept out of the command line when given as `OPENRUSTBOT_LINK_TOKEN`.
+        #[arg(long, env = "OPENRUSTBOT_LINK_TOKEN", hide_env_values = true)]
+        token: String,
+    },
     /// Restore an archive into an empty or missing data folder. Stop the server first.
     Restore {
         archive: PathBuf,
@@ -110,6 +125,10 @@ struct Args {
     /// start.
     #[arg(long, env = "OPENRUSTBOT_SECRET_KEY", hide_env_values = true)]
     secret_key: Option<String>,
+    /// Where phones reach this server, like `https://bots.example.com`; given in the QR code and to the account
+    /// service. Its host name is accepted like `--allow-host`.
+    #[arg(long, env = "OPENRUSTBOT_PUBLIC_URL")]
+    public_url: Option<String>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -165,6 +184,8 @@ async fn main() -> anyhow::Result<()> {
                 access_key: None,
                 pi: Default::default(),
                 secret_key: std::env::var("OPENRUSTBOT_SECRET_KEY").ok(),
+                public_url: None,
+                access_poll: std::time::Duration::from_secs(60),
             })
             .await?;
             let r = server::leafbot::import(&app, &a.backup, &password).await?;
@@ -174,6 +195,26 @@ async fn main() -> anyhow::Result<()> {
             );
             for (kind, n) in r.skipped_chats {
                 println!("left for later: {n} conversations of kind {kind}");
+            }
+            Ok(())
+        }
+        Some(Command::Link { data_dir, server, account, token }) => {
+            let key = std::fs::read_to_string(data_dir.join("access-key"))?;
+            let response = reqwest::Client::new()
+                .post(format!("{}/api/link", server.trim_end_matches('/')))
+                .bearer_auth(key.trim())
+                .json(&protocol::LinkAccount { service: account, token })
+                .send()
+                .await?;
+            if !response.status().is_success() {
+                let why = response.json::<protocol::ApiError>().await.map(|e| e.message).unwrap_or_else(|_| "the server refused".into());
+                anyhow::bail!("{why}");
+            }
+            let status: protocol::LinkStatus = response.json().await?;
+            println!("linked as server {}", status.server.unwrap_or_default());
+            match status.url {
+                Some(url) => println!("phones reach it at {url}"),
+                None => println!("start the server with --public-url so phones can reach it"),
             }
             Ok(())
         }
@@ -210,6 +251,8 @@ async fn serve(args: Args) -> anyhow::Result<()> {
         access_key: None,
         pi: engine::pi::PiConfig { bin: args.pi_bin, transcript: None },
         secret_key: args.secret_key,
+        public_url: args.public_url,
+        access_poll: std::time::Duration::from_secs(60),
     })
     .await?;
     tracing::info!(file = %args.data_dir.join("access-key").display(), "access key");

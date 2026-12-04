@@ -21,7 +21,12 @@ pub struct Server {
 
 impl Server {
     pub async fn start(dir: &Path) -> Server {
-        let app = server::open(server::Config {
+        Server::start_with(dir, |_| {}).await
+    }
+
+    /// With some settings changed.
+    pub async fn start_with(dir: &Path, change: impl FnOnce(&mut server::Config)) -> Server {
+        let mut config = server::Config {
             data_dir: dir.to_owned(),
             listen: "127.0.0.1:0".parse().unwrap(),
             engine: server::EngineChoice::Script,
@@ -30,9 +35,11 @@ impl Server {
             access_key: Some(KEY.into()),
             pi: engine::pi::PiConfig { bin: "/nonexistent/pi".into(), transcript: None },
             secret_key: None,
-        })
-        .await
-        .unwrap();
+            public_url: None,
+            access_poll: Duration::from_secs(60),
+        };
+        change(&mut config);
+        let app = server::open(config).await.unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -92,8 +99,13 @@ impl Server {
     }
 
     pub async fn connect(&self, since: Option<u64>) -> Feed {
+        self.connect_as(KEY, since).await
+    }
+
+    /// The feed for whoever `key` belongs to: the access key or a device's token.
+    pub async fn connect_as(&self, key: &str, since: Option<u64>) -> Feed {
         let mut req = format!("ws://127.0.0.1:{}{}", self.addr.port(), protocol::WS_PATH).into_client_request().unwrap();
-        req.headers_mut().insert("Authorization", format!("Bearer {KEY}").parse().unwrap());
+        req.headers_mut().insert("Authorization", format!("Bearer {key}").parse().unwrap());
         let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
         let sub = serde_json::to_string(&protocol::ClientMsg::Subscribe { since }).unwrap();
         ws.send(tungstenite::Message::Text(sub.into())).await.unwrap();
