@@ -90,8 +90,10 @@ struct OrbApp: App {
         credentials = nil
     }
 
-    /// The server ended this device's session, or removed its person: the key is worthless now.
-    func forget() {
+    /// The server ended this device's session, or removed its person: the key is worthless now. Only the key that
+    /// was refused is forgotten; a phone paired again since keeps its new one.
+    func forget(_ refused: Credentials) {
+        guard credentials == refused else { return }
         CredentialStore.delete()
         credentials = nil
         pairing = "Bu cihazın sunucudaki oturumu kapatıldı. Yeniden bağlanmak için yeni bir QR kodu tarayın."
@@ -206,7 +208,7 @@ struct ManualView: View {
 struct MainView: View {
     let credentials: Credentials
     let signOut: () -> Void
-    let forget: () -> Void
+    let forget: (Credentials) -> Void
     @State private var store = ChatStore()
     @State private var connection: Connection?
     @State private var api: Api?
@@ -254,6 +256,8 @@ struct MainView: View {
             }
         }
         .task { await connect() }
+        // The socket's task outlives the view; a phone paired again must not keep the old key's connection.
+        .onDisappear { connection?.stop() }
     }
 
     func connect() async {
@@ -273,7 +277,7 @@ struct MainView: View {
                 return
             } catch {
                 if (error as? ServerError)?.unauthorized == true {
-                    forget()
+                    forget(credentials)
                     return
                 }
                 store.problem = error.localizedDescription
@@ -292,7 +296,8 @@ struct MainView: View {
     func restart() {
         guard let endpoint = credentials.endpoint else { return }
         connection?.stop()
-        let c = Connection(endpoint: endpoint, store: store) { forget() }
+        let refused = credentials
+        let c = Connection(endpoint: endpoint, store: store) { forget(refused) }
         connection = c
         c.start()
     }
