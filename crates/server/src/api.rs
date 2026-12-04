@@ -14,8 +14,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use protocol::{ApiError, ClientMsg, ErrorCode, Person, SendMessage, ServerMsg};
-use std::collections::HashSet;
+use protocol::{ApiError, ClientMsg, CreateBot, EditChat, EditGroup, ErrorCode, Person, SendMessage, ServerMsg, UpdateBot};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,6 +26,12 @@ pub fn router(app: AppState) -> Router {
         .route("/api/chats/{chat}/messages", post(send_message))
         .route("/api/chats/{chat}/stop", post(stop))
         .route("/api/chats/{chat}/continue", post(continue_turn))
+        .route("/api/chats/{chat}", axum::routing::patch(rename_chat))
+        .route("/api/bots", post(create_bot))
+        .route("/api/bots/{bot}", axum::routing::patch(update_bot))
+        .route("/api/bots/{bot}/chats", post(create_chat))
+        .route("/api/groups", post(create_group))
+        .route("/api/groups/{group}", axum::routing::patch(update_group).delete(delete_group))
         .route(protocol::WS_PATH, get(ws))
         .route_layer(middleware::from_fn_with_state(app.clone(), authenticate));
     Router::new()
@@ -53,6 +58,162 @@ impl From<anyhow::Error> for Failure {
 
 fn not_found() -> Failure {
     Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such chat.".into())
+}
+
+fn bad(message: impl Into<String>) -> Failure {
+    Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, message.into())
+}
+
+type Body<T> = Result<Json<T>, axum::extract::rejection::JsonRejection>;
+
+fn body<T>(b: Body<T>) -> Result<T, Failure> {
+    b.map(|Json(v)| v).map_err(|e| bad(e.body_text()))
+}
+
+/// Trims a name and checks its length; names show in the sidebar.
+fn name(value: &str, what: &str, max: usize) -> Result<String, Failure> {
+    let v = value.trim();
+    if v.is_empty() || v.chars().count() > max {
+        return Err(bad(format!("{what} needs 1 to {max} characters.")));
+    }
+    Ok(v.to_owned())
+}
+
+/// Checks the optional bot fields; an empty string is allowed (it clears the field on update).
+fn check_bot_fields(avatar: &Option<String>, instructions: &Option<String>, model: &Option<String>) -> Result<(), Failure> {
+    let long = |v: &Option<String>, max: usize| v.as_ref().is_some_and(|s| s.chars().count() > max);
+    if long(avatar, 16) {
+        return Err(bad("The avatar is at most 16 characters."));
+    }
+    if long(instructions, 20_000) {
+        return Err(bad("Instructions are at most 20000 characters."));
+    }
+    if long(model, 100) || model.as_ref().is_some_and(|m| m.chars().any(char::is_whitespace)) {
+        return Err(bad("The model is one name of at most 100 characters."));
+    }
+    Ok(())
+}
+
+async fn own_bot(app: &App, me: &Person, bot: &str) -> Result<protocol::Bot, Failure> {
+    match app.hub.bot(bot).await? {
+        Some((owner, b)) if owner == me.id => Ok(b),
+        _ => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such bot.".into())),
+    }
+}
+
+/// A group given by id must be the person's own; an empty id means none.
+fn own_group(app: &App, me: &Person, group: &Option<String>) -> Result<(), Failure> {
+    match group.as_deref() {
+        None | Some("") => Ok(()),
+        Some(id) if app.hub.group_owner(id).as_deref() == Some(me.id.as_str()) => Ok(()),
+        Some(_) => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, "No such group.".into())),
+    }
+}
+
+async fn create_bot(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<CreateBot>) -> Result<Json<protocol::Created>, Failure> {
+    let mut new = body(b)?;
+    new.name = name(&new.name, "A bot's name", 80)?;
+    check_bot_fields(&new.avatar, &new.instructions, &new.model)?;
+    own_group(&app, &me, &new.group)?;
+    let none_if_empty = |v: &mut Option<String>| {
+        if v.as_deref().is_some_and(|s| s.trim().is_empty()) {
+            *v = None;
+        }
+    };
+    for v in [&mut new.group, &mut new.avatar, &mut new.instructions, &mut new.model] {
+        none_if_empty(v);
+    }
+    let default_engine = match app.config.engine {
+        crate::EngineChoice::Script => "script",
+        crate::EngineChoice::Claude(_) => "claude",
+    };
+    let engine = match new.engine.as_deref() {
+        None | Some("") => default_engine,
+        Some(e @ ("claude" | "script")) => e,
+        Some(other) => return Err(bad(format!("Unknown engine {other}."))),
+    };
+    Ok(Json(app.hub.create_bot(&me.id, &new, engine).await?))
+}
+
+async fn update_bot(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(bot): Path<String>,
+    b: Body<UpdateBot>,
+) -> Result<Json<protocol::Bot>, Failure> {
+    let mut change = body(b)?;
+    own_bot(&app, &me, &bot).await?;
+    if let Some(n) = &change.name {
+        change.name = Some(name(n, "A bot's name", 80)?);
+    }
+    check_bot_fields(&change.avatar, &change.instructions, &change.model)?;
+    own_group(&app, &me, &change.group)?;
+    let updated = app.hub.update_bot(&bot, &change).await?;
+    // A running agent keeps the instructions and model it started with until it is started again.
+    if change.instructions.is_some() || change.model.is_some() || change.name.is_some() {
+        for chat in app.hub.bot_chats(&bot).await? {
+            if let Some(row) = app.hub.chat(&chat).await? {
+                app.runners.reload(&row).await;
+            }
+        }
+    }
+    Ok(Json(updated))
+}
+
+async fn create_chat(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(bot): Path<String>,
+    b: Body<EditChat>,
+) -> Result<Json<protocol::Chat>, Failure> {
+    let edit = body(b)?;
+    let bot = own_bot(&app, &me, &bot).await?;
+    if bot.archived == Some(true) {
+        return Err(bad("The bot is archived."));
+    }
+    let title = match &edit.title {
+        Some(t) => name(t, "A chat's title", 120)?,
+        None => bot.name.clone(),
+    };
+    Ok(Json(app.hub.create_chat(&me.id, &bot.id, &title).await?))
+}
+
+async fn rename_chat(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(chat): Path<String>,
+    b: Body<EditChat>,
+) -> Result<Json<protocol::Chat>, Failure> {
+    let edit = body(b)?;
+    let chat = visible_chat(&app, &me, &chat).await?;
+    let title = name(edit.title.as_deref().unwrap_or(""), "A chat's title", 120)?;
+    Ok(Json(app.hub.rename_chat(&chat.id, &title).await?))
+}
+
+async fn create_group(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<EditGroup>) -> Result<Json<protocol::Group>, Failure> {
+    let edit = body(b)?;
+    let n = name(edit.name.as_deref().unwrap_or(""), "A group's name", 60)?;
+    Ok(Json(app.hub.create_group(&me.id, &n, edit.position).await?))
+}
+
+async fn update_group(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(group): Path<String>,
+    b: Body<EditGroup>,
+) -> Result<Json<protocol::Group>, Failure> {
+    let mut edit = body(b)?;
+    own_group(&app, &me, &Some(group.clone()))?;
+    if let Some(n) = &edit.name {
+        edit.name = Some(name(n, "A group's name", 60)?);
+    }
+    Ok(Json(app.hub.update_group(&group, &edit).await?))
+}
+
+async fn delete_group(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(group): Path<String>) -> Result<StatusCode, Failure> {
+    own_group(&app, &me, &Some(group.clone()))?;
+    app.hub.delete_group(&group).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn check_host(State(app): State<AppState>, req: Request, next: Next) -> Response {
@@ -112,6 +273,7 @@ async fn health() -> Json<serde_json::Value> {
 async fn state(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::ServerState>, Failure> {
     Ok(Json(protocol::ServerState {
         bots: app.hub.bots(&me.id).await?,
+        groups: app.hub.groups(&me.id).await?,
         chats: app.hub.chats(&me.id).await?,
         me,
         server_version: env!("CARGO_PKG_VERSION").into(),
@@ -137,6 +299,9 @@ async fn send_message(
         return Err(Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, "Text and clientNonce are needed.".into()));
     }
     let chat = visible_chat(&app, &me, &chat).await?;
+    if chat.archived {
+        return Err(bad("The bot is archived."));
+    }
     let sent = app.hub.add_person_message(&chat.id, &me, &body.client_nonce, text).await?;
     if sent.created {
         app.runners.send(&chat, Command::Message(text.to_owned())).await;
@@ -183,11 +348,7 @@ async fn stream(app: AppState, me: Person, mut socket: WebSocket) -> anyhow::Res
             _ => anyhow::bail!("expected subscribe"),
         }
     };
-    let visible: HashSet<String> = app.hub.chats(&me.id).await?.into_iter().map(|c| c.id).collect();
-    let shows = |msg: &ServerMsg| match chat_of(msg) {
-        Some(chat) => visible.contains(chat),
-        None => true,
-    };
+    let shows = |msg: &ServerMsg| app.hub.shows(&me.id, msg);
     let (first, mut feed) = app.hub.subscribe(since).await?;
     for msg in first.iter().filter(|m| shows(m)) {
         socket.send(WsMessage::Text(serde_json::to_string(msg)?.into())).await?;
@@ -218,17 +379,6 @@ async fn stream(app: AppState, me: Person, mut socket: WebSocket) -> anyhow::Res
             },
             _ = ping.tick() => socket.send(WsMessage::Ping(Vec::new().into())).await?,
         }
-    }
-}
-
-fn chat_of(msg: &ServerMsg) -> Option<&str> {
-    match msg {
-        ServerMsg::Message { message, .. } => Some(&message.chat),
-        ServerMsg::TurnStarted { chat, .. }
-        | ServerMsg::Delta { chat, .. }
-        | ServerMsg::Tool { chat, .. }
-        | ServerMsg::TurnSnapshot { chat, .. } => Some(chat),
-        ServerMsg::Hello { .. } | ServerMsg::Unknown => None,
     }
 }
 

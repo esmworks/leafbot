@@ -22,6 +22,15 @@ pub struct Hub {
     inner: Mutex<Inner>,
     tx: broadcast::Sender<Arc<ServerMsg>>,
     pub read: SqlitePool,
+    /// Who owns each chat, bot and group, for deciding who receives a change without a query per event.
+    owners: std::sync::RwLock<Owners>,
+}
+
+#[derive(Default)]
+struct Owners {
+    chats: HashMap<String, String>,
+    bots: HashMap<String, String>,
+    groups: HashMap<String, String>,
 }
 
 struct Inner {
@@ -46,12 +55,60 @@ pub struct ChatRow {
     pub engine: String,
     pub session_id: String,
     pub session_started: bool,
+    pub archived: bool,
+}
+
+const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at";
+
+/// A bot from the eight columns of [`BOT_COLUMNS`], starting at `at`.
+fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
+    protocol::Bot {
+        id: r.get(at),
+        name: r.get(at + 1),
+        group: r.get(at + 2),
+        avatar: r.get(at + 3),
+        instructions: r.get(at + 4),
+        model: r.get(at + 5),
+        engine: Some(r.get(at + 6)),
+        archived: r.get::<Option<i64>, _>(at + 7).map(|_| true),
+    }
 }
 
 impl Hub {
     pub fn new(conn: SqliteConnection, read: SqlitePool) -> Self {
         let (tx, _) = broadcast::channel(1024);
-        Hub { inner: Mutex::new(Inner { conn, live: HashMap::new() }), tx, read }
+        Hub { inner: Mutex::new(Inner { conn, live: HashMap::new() }), tx, read, owners: Default::default() }
+    }
+
+    /// Reads who owns what, once at start; later changes keep it current.
+    pub async fn load_owners(&self) -> anyhow::Result<()> {
+        let mut owners = Owners::default();
+        for (table, map) in [("chats", &mut owners.chats), ("bots", &mut owners.bots), ("groups", &mut owners.groups)] {
+            for r in sqlx::query(&format!("SELECT id, owner FROM {table}")).fetch_all(&self.read).await? {
+                map.insert(r.get(0), r.get(1));
+            }
+        }
+        *self.owners.write().unwrap() = owners;
+        Ok(())
+    }
+
+    /// Whether `person` receives `msg`. The one place the access rule for the live feed lives.
+    pub fn shows(&self, person: &str, msg: &ServerMsg) -> bool {
+        let owners = self.owners.read().unwrap();
+        let is = |map: &HashMap<String, String>, id: &str| map.get(id).is_some_and(|o| o == person);
+        match msg {
+            ServerMsg::Message { message, .. } => is(&owners.chats, &message.chat),
+            ServerMsg::TurnStarted { chat, .. }
+            | ServerMsg::Delta { chat, .. }
+            | ServerMsg::Tool { chat, .. }
+            | ServerMsg::TurnSnapshot { chat, .. } => is(&owners.chats, chat),
+            ServerMsg::Chat { chat, .. } => is(&owners.chats, &chat.id),
+            ServerMsg::Bot { bot, .. } => is(&owners.bots, &bot.id),
+            ServerMsg::Group { group, .. } => is(&owners.groups, &group.id),
+            // The group is gone from the map by now; only its owner had it, and an unknown id harms nobody.
+            ServerMsg::GroupDeleted { .. } | ServerMsg::Hello { .. } => true,
+            ServerMsg::Unknown => false,
+        }
     }
 
     /// The owner, with one bot and one chat on a new database.
@@ -113,30 +170,233 @@ impl Hub {
             .collect())
     }
 
+    /// The bots a person owns, archived ones included (clients hide them).
     pub async fn bots(&self, person: &str) -> anyhow::Result<Vec<protocol::Bot>> {
-        let rows = sqlx::query("SELECT id, name FROM bots WHERE owner = ? ORDER BY created_at")
+        let rows = sqlx::query(&format!("SELECT {BOT_COLUMNS} FROM bots b WHERE b.owner = ? ORDER BY b.created_at"))
             .bind(person)
             .fetch_all(&self.read)
             .await?;
-        Ok(rows.into_iter().map(|r| protocol::Bot { id: r.get(0), name: r.get(1) }).collect())
+        Ok(rows.iter().map(|r| bot_from(r, 0)).collect())
+    }
+
+    pub async fn groups(&self, person: &str) -> anyhow::Result<Vec<protocol::Group>> {
+        let rows = sqlx::query("SELECT id, name, position FROM groups WHERE owner = ? ORDER BY position, created_at")
+            .bind(person)
+            .fetch_all(&self.read)
+            .await?;
+        Ok(rows.iter().map(|r| protocol::Group { id: r.get(0), name: r.get(1), position: r.get(2) }).collect())
+    }
+
+    /// A bot with its owner.
+    pub async fn bot(&self, id: &str) -> anyhow::Result<Option<(String, protocol::Bot)>> {
+        let row = sqlx::query(&format!("SELECT b.owner, {BOT_COLUMNS} FROM bots b WHERE b.id = ?"))
+            .bind(id)
+            .fetch_optional(&self.read)
+            .await?;
+        Ok(row.map(|r| (r.get(0), bot_from(&r, 1))))
+    }
+
+    pub fn group_owner(&self, id: &str) -> Option<String> {
+        self.owners.read().unwrap().groups.get(id).cloned()
     }
 
     pub async fn chat(&self, id: &str) -> anyhow::Result<Option<ChatRow>> {
-        let row = sqlx::query(
-            "SELECT c.id, c.owner, b.id, b.name, b.engine, c.session_id, c.session_started
-             FROM chats c JOIN bots b ON b.id = c.bot WHERE c.id = ?",
-        )
+        let row = sqlx::query(&format!(
+            "SELECT c.id, c.owner, c.session_id, c.session_started, {BOT_COLUMNS}
+             FROM chats c JOIN bots b ON b.id = c.bot WHERE c.id = ?"
+        ))
         .bind(id)
         .fetch_optional(&self.read)
         .await?;
-        Ok(row.map(|r| ChatRow {
-            id: r.get(0),
-            owner: r.get(1),
-            bot: protocol::Bot { id: r.get(2), name: r.get(3) },
-            engine: r.get(4),
-            session_id: r.get(5),
-            session_started: r.get::<i64, _>(6) != 0,
+        Ok(row.map(|r| {
+            let bot = bot_from(&r, 4);
+            ChatRow {
+                id: r.get(0),
+                owner: r.get(1),
+                session_id: r.get(2),
+                session_started: r.get::<i64, _>(3) != 0,
+                engine: bot.engine.clone().unwrap_or_default(),
+                archived: bot.archived == Some(true),
+                bot,
+            }
         }))
+    }
+
+    /// The chats of one bot.
+    pub async fn bot_chats(&self, bot: &str) -> anyhow::Result<Vec<String>> {
+        Ok(sqlx::query_scalar("SELECT id FROM chats WHERE bot = ?").bind(bot).fetch_all(&self.read).await?)
+    }
+
+    /// Makes a bot and its first chat.
+    pub async fn create_bot(&self, owner: &str, new: &protocol::CreateBot, engine: &str) -> anyhow::Result<protocol::Created> {
+        let mut inner = self.inner.lock().await;
+        let now = now_ms();
+        let bot = protocol::Bot {
+            id: new_id(),
+            name: new.name.clone(),
+            group: new.group.clone(),
+            avatar: new.avatar.clone(),
+            instructions: new.instructions.clone(),
+            model: new.model.clone(),
+            engine: Some(engine.into()),
+            archived: None,
+        };
+        let chat = protocol::Chat { id: new_id(), title: bot.name.clone(), bot: bot.id.clone(), running_turn: None };
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        sqlx::query(
+            "INSERT INTO bots (id, owner, name, engine, group_id, avatar, instructions, model, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&bot.id)
+        .bind(owner)
+        .bind(&bot.name)
+        .bind(engine)
+        .bind(&bot.group)
+        .bind(&bot.avatar)
+        .bind(&bot.instructions)
+        .bind(&bot.model)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        insert_chat(&mut tx, owner, &chat, now).await?;
+        let e1 = write_event(&mut tx, None, Some(owner), |rev| ServerMsg::Bot { rev, bot: bot.clone() }).await?;
+        let e2 = write_event(&mut tx, Some(&chat.id), Some(owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?;
+        tx.commit().await?;
+        {
+            let mut owners = self.owners.write().unwrap();
+            owners.bots.insert(bot.id.clone(), owner.into());
+            owners.chats.insert(chat.id.clone(), owner.into());
+        }
+        let _ = self.tx.send(Arc::new(e1));
+        let _ = self.tx.send(Arc::new(e2));
+        Ok(protocol::Created { bot, chat })
+    }
+
+    /// Changes the fields given; an empty string clears an optional field.
+    pub async fn update_bot(&self, id: &str, change: &protocol::UpdateBot) -> anyhow::Result<protocol::Bot> {
+        let mut inner = self.inner.lock().await;
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        let clear = |v: &Option<String>| v.as_ref().map(|s| if s.is_empty() { None } else { Some(s.clone()) });
+        if let Some(name) = &change.name {
+            sqlx::query("UPDATE bots SET name = ? WHERE id = ?").bind(name).bind(id).execute(&mut *tx).await?;
+        }
+        for (column, value) in [
+            ("group_id", clear(&change.group)),
+            ("avatar", clear(&change.avatar)),
+            ("instructions", clear(&change.instructions)),
+            ("model", clear(&change.model)),
+        ] {
+            if let Some(value) = value {
+                sqlx::query(&format!("UPDATE bots SET {column} = ? WHERE id = ?")).bind(value).bind(id).execute(&mut *tx).await?;
+            }
+        }
+        if let Some(archived) = change.archived {
+            sqlx::query("UPDATE bots SET archived_at = ? WHERE id = ?")
+                .bind(archived.then(now_ms))
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        let row = sqlx::query(&format!("SELECT b.owner, {BOT_COLUMNS} FROM bots b WHERE b.id = ?")).bind(id).fetch_one(&mut *tx).await?;
+        let owner: String = row.get(0);
+        let bot = bot_from(&row, 1);
+        let event = write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::Bot { rev, bot: bot.clone() }).await?;
+        tx.commit().await?;
+        let _ = self.tx.send(Arc::new(event));
+        Ok(bot)
+    }
+
+    pub async fn create_group(&self, owner: &str, name: &str, position: Option<i64>) -> anyhow::Result<protocol::Group> {
+        let mut inner = self.inner.lock().await;
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        let position = match position {
+            Some(p) => p,
+            None => sqlx::query_scalar("SELECT COALESCE(MAX(position), -1) + 1 FROM groups WHERE owner = ?")
+                .bind(owner)
+                .fetch_one(&mut *tx)
+                .await?,
+        };
+        let group = protocol::Group { id: new_id(), name: name.into(), position };
+        sqlx::query("INSERT INTO groups (id, owner, name, position, created_at) VALUES (?, ?, ?, ?, ?)")
+            .bind(&group.id)
+            .bind(owner)
+            .bind(&group.name)
+            .bind(group.position)
+            .bind(now_ms())
+            .execute(&mut *tx)
+            .await?;
+        let event = write_event(&mut tx, None, Some(owner), |rev| ServerMsg::Group { rev, group: group.clone() }).await?;
+        tx.commit().await?;
+        self.owners.write().unwrap().groups.insert(group.id.clone(), owner.into());
+        let _ = self.tx.send(Arc::new(event));
+        Ok(group)
+    }
+
+    pub async fn update_group(&self, id: &str, change: &protocol::EditGroup) -> anyhow::Result<protocol::Group> {
+        let mut inner = self.inner.lock().await;
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        if let Some(name) = &change.name {
+            sqlx::query("UPDATE groups SET name = ? WHERE id = ?").bind(name).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(position) = change.position {
+            sqlx::query("UPDATE groups SET position = ? WHERE id = ?").bind(position).bind(id).execute(&mut *tx).await?;
+        }
+        let r = sqlx::query("SELECT id, name, position, owner FROM groups WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
+        let group = protocol::Group { id: r.get(0), name: r.get(1), position: r.get(2) };
+        let owner: String = r.get(3);
+        let event = write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::Group { rev, group: group.clone() }).await?;
+        tx.commit().await?;
+        let _ = self.tx.send(Arc::new(event));
+        Ok(group)
+    }
+
+    /// Removes a group; its bots become ungrouped, each with a `bot` event.
+    pub async fn delete_group(&self, id: &str) -> anyhow::Result<()> {
+        let mut inner = self.inner.lock().await;
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        let owner: String = sqlx::query_scalar("SELECT owner FROM groups WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
+        let rows = sqlx::query(&format!("SELECT {BOT_COLUMNS} FROM bots b WHERE b.group_id = ?")).bind(id).fetch_all(&mut *tx).await?;
+        sqlx::query("UPDATE bots SET group_id = NULL WHERE group_id = ?").bind(id).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM groups WHERE id = ?").bind(id).execute(&mut *tx).await?;
+        let mut events = Vec::new();
+        for r in &rows {
+            let bot = protocol::Bot { group: None, ..bot_from(r, 0) };
+            events.push(write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::Bot { rev, bot: bot.clone() }).await?);
+        }
+        events.push(write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::GroupDeleted { rev, id: id.into() }).await?);
+        tx.commit().await?;
+        self.owners.write().unwrap().groups.remove(id);
+        for e in events {
+            let _ = self.tx.send(Arc::new(e));
+        }
+        Ok(())
+    }
+
+    /// Opens another chat with a bot; it gets a new agent session.
+    pub async fn create_chat(&self, owner: &str, bot: &str, title: &str) -> anyhow::Result<protocol::Chat> {
+        let mut inner = self.inner.lock().await;
+        let chat = protocol::Chat { id: new_id(), title: title.into(), bot: bot.into(), running_turn: None };
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        insert_chat(&mut tx, owner, &chat, now_ms()).await?;
+        let event = write_event(&mut tx, Some(&chat.id), Some(owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?;
+        tx.commit().await?;
+        self.owners.write().unwrap().chats.insert(chat.id.clone(), owner.into());
+        let _ = self.tx.send(Arc::new(event));
+        Ok(chat)
+    }
+
+    pub async fn rename_chat(&self, id: &str, title: &str) -> anyhow::Result<protocol::Chat> {
+        let mut inner = self.inner.lock().await;
+        let running_turn = inner.live.get(id).map(|l| l.turn.clone());
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        sqlx::query("UPDATE chats SET title = ? WHERE id = ?").bind(title).bind(id).execute(&mut *tx).await?;
+        let r = sqlx::query("SELECT id, title, bot, owner FROM chats WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
+        let chat = protocol::Chat { id: r.get(0), title: r.get(1), bot: r.get(2), running_turn };
+        let owner: String = r.get(3);
+        let event = write_event(&mut tx, Some(id), Some(&owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?;
+        tx.commit().await?;
+        let _ = self.tx.send(Arc::new(event));
+        Ok(chat)
     }
 
     /// Whether `person` may see what happens in `chat`. The one place the access rule lives.
@@ -293,7 +553,7 @@ impl Hub {
             let turn: String = row.get(0);
             let chat: String = row.get(1);
             let parts: Vec<Part> = serde_json::from_str(row.get::<&str, _>(2)).unwrap_or_default();
-            let bot = protocol::Bot { id: row.get(3), name: row.get(4) };
+            let bot = protocol::Bot { id: row.get(3), name: row.get(4), ..Default::default() };
             let message = bot_message(&chat, &turn, &bot, parts, MessageStatus::Interrupted, None);
             self.close_turn(&mut inner, &turn, &message).await?;
         }
@@ -329,18 +589,9 @@ impl Hub {
 
 /// Writes a message, its change-log entry and its search row. The caller commits and broadcasts.
 async fn write_message(tx: &mut SqliteConnection, message: &ChatMessage) -> anyhow::Result<(u64, ServerMsg)> {
-    let now = now_ms();
-    let rev: i64 = sqlx::query_scalar("INSERT INTO events (chat, payload, created_at) VALUES (?, '', ?) RETURNING rev")
-        .bind(&message.chat)
-        .bind(now)
-        .fetch_one(&mut *tx)
-        .await?;
-    let event = ServerMsg::Message { rev: rev as u64, message: message.clone() };
-    sqlx::query("UPDATE events SET payload = ? WHERE rev = ?")
-        .bind(serde_json::to_string(&event)?)
-        .bind(rev)
-        .execute(&mut *tx)
-        .await?;
+    let event = write_event(tx, Some(&message.chat), None, |rev| ServerMsg::Message { rev, message: message.clone() }).await?;
+    let ServerMsg::Message { rev, .. } = event else { unreachable!() };
+    let rev = rev as i64;
     let text = plain_text(&message.parts);
     let (kind, author) = match &message.author {
         Author::Person { id, .. } => ("person", id.clone()),
@@ -373,6 +624,37 @@ async fn write_message(tx: &mut SqliteConnection, message: &ChatMessage) -> anyh
             .await?;
     }
     Ok((rev as u64, event))
+}
+
+/// Writes a change-log entry whose payload needs its own `rev`. The caller commits and broadcasts.
+async fn write_event(
+    tx: &mut SqliteConnection,
+    chat: Option<&str>,
+    person: Option<&str>,
+    make: impl FnOnce(u64) -> ServerMsg,
+) -> anyhow::Result<ServerMsg> {
+    let rev: i64 = sqlx::query_scalar("INSERT INTO events (chat, person, payload, created_at) VALUES (?, ?, '', ?) RETURNING rev")
+        .bind(chat)
+        .bind(person)
+        .bind(now_ms())
+        .fetch_one(&mut *tx)
+        .await?;
+    let event = make(rev as u64);
+    sqlx::query("UPDATE events SET payload = ? WHERE rev = ?").bind(serde_json::to_string(&event)?).bind(rev).execute(&mut *tx).await?;
+    Ok(event)
+}
+
+async fn insert_chat(tx: &mut SqliteConnection, owner: &str, chat: &protocol::Chat, now: i64) -> anyhow::Result<()> {
+    sqlx::query("INSERT INTO chats (id, owner, bot, title, session_id, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(&chat.id)
+        .bind(owner)
+        .bind(&chat.bot)
+        .bind(&chat.title)
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
 }
 
 async fn current_rev(conn: &mut SqliteConnection) -> anyhow::Result<u64> {

@@ -52,6 +52,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
     let (writer, read) = db::open(&config.data_dir).await?;
     let hub = hub::Hub::new(writer, read);
     let owner = hub.ensure_owner(matches!(config.engine, EngineChoice::Script)).await?;
+    hub.load_owners().await?;
     let closed = hub.interrupt_leftover_turns().await?;
     if closed > 0 {
         tracing::info!(closed, "marked turns of the previous run as interrupted");

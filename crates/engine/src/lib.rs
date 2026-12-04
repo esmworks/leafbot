@@ -26,7 +26,7 @@ pub enum End {
 }
 
 /// Where and how a chat's agent runs.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ChatSetup {
     /// The agent's working folder.
     pub workdir: PathBuf,
@@ -36,6 +36,10 @@ pub struct ChatSetup {
     pub session_id: String,
     /// Whether a turn already ran in this session, so a new process must resume rather than create it.
     pub resume: bool,
+    /// The bot's model; the engine's default when none.
+    pub model: Option<String>,
+    /// The bot's own instructions, added to the agent's system prompt.
+    pub instructions: Option<String>,
 }
 
 pub enum Driver {

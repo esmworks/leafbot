@@ -140,8 +140,8 @@ async fn connection(
     while let Some(msg) = ws.next().await {
         let tungstenite::Message::Text(text) = msg? else { continue };
         let event: ServerMsg = serde_json::from_str(text.as_str())?;
-        if let ServerMsg::Message { rev, .. } = &event {
-            *since = Some(since.map_or(*rev, |s| s.max(*rev)));
+        if let Some(rev) = event.rev() {
+            *since = Some(since.map_or(rev, |s| s.max(rev)));
         }
         tx.send(Update::Event(event))?;
     }

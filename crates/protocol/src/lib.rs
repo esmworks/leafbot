@@ -42,10 +42,41 @@ pub enum ServerMsg {
     /// To a client that connects while a turn runs: the parts written so far, in order.
     #[serde(rename = "turn.snapshot")]
     TurnSnapshot { chat: String, turn: String, bot: String, parts: Vec<Part> },
+    /// A bot, new or changed (an archived bot has `archived: true`).
+    #[serde(rename = "bot")]
+    Bot { rev: u64, bot: Bot },
+    /// A group of the sidebar, new or changed.
+    #[serde(rename = "group")]
+    Group { rev: u64, group: Group },
+    /// A group was removed; its bots are ungrouped (a `bot` event follows for each).
+    #[serde(rename = "group.deleted")]
+    GroupDeleted { rev: u64, id: String },
+    /// A chat, new or changed.
+    #[serde(rename = "chat")]
+    Chat { rev: u64, chat: Chat },
     /// A type this version does not know.
     #[serde(other)]
     #[schemars(skip)]
     Unknown,
+}
+
+impl ServerMsg {
+    /// The `rev` of a lasting change; none for live turn events.
+    pub fn rev(&self) -> Option<u64> {
+        match self {
+            ServerMsg::Hello { .. } => None,
+            ServerMsg::Message { rev, .. }
+            | ServerMsg::Bot { rev, .. }
+            | ServerMsg::Group { rev, .. }
+            | ServerMsg::GroupDeleted { rev, .. }
+            | ServerMsg::Chat { rev, .. } => Some(*rev),
+            ServerMsg::TurnStarted { .. }
+            | ServerMsg::Delta { .. }
+            | ServerMsg::Tool { .. }
+            | ServerMsg::TurnSnapshot { .. }
+            | ServerMsg::Unknown => None,
+        }
+    }
 }
 
 /// From a client to the server, over the WebSocket.
@@ -142,6 +173,8 @@ pub enum MessageStatus {
 pub struct ServerState {
     pub me: Person,
     pub bots: Vec<Bot>,
+    #[serde(default)]
+    pub groups: Vec<Group>,
     pub chats: Vec<Chat>,
     pub server_version: String,
 }
@@ -152,10 +185,96 @@ pub struct Person {
     pub name: String,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct Bot {
     pub id: String,
     pub name: String,
+    /// The sidebar group; none for an ungrouped bot.
+    #[serde(default)]
+    pub group: Option<String>,
+    /// An emoji or short text drawn as the bot's avatar.
+    #[serde(default)]
+    pub avatar: Option<String>,
+    /// Added to the agent's system prompt.
+    #[serde(default)]
+    pub instructions: Option<String>,
+    /// The model; the engine's default when none.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// `claude`, `pi` or `script`.
+    #[serde(default)]
+    pub engine: Option<String>,
+    #[serde(default)]
+    pub archived: Option<bool>,
+}
+
+/// A group of bots in the sidebar.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+pub struct Group {
+    pub id: String,
+    pub name: String,
+    /// Groups are listed by this, smallest first.
+    pub position: i64,
+}
+
+/// `POST /api/bots`. The server makes the bot's first chat with it.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateBot {
+    pub name: String,
+    #[serde(default)]
+    pub group: Option<String>,
+    #[serde(default)]
+    pub avatar: Option<String>,
+    #[serde(default)]
+    pub instructions: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub engine: Option<String>,
+}
+
+/// Answer to `CreateBot`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+pub struct Created {
+    pub bot: Bot,
+    pub chat: Chat,
+}
+
+/// `PATCH /api/bots/{bot}`: only the fields given change. An empty string clears `group`, `avatar`,
+/// `instructions` and `model`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateBot {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub group: Option<String>,
+    #[serde(default)]
+    pub avatar: Option<String>,
+    #[serde(default)]
+    pub instructions: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub archived: Option<bool>,
+}
+
+/// `POST /api/groups` and `PATCH /api/groups/{group}`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+pub struct EditGroup {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub position: Option<i64>,
+}
+
+/// `POST /api/bots/{bot}/chats` and `PATCH /api/chats/{chat}`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+pub struct EditChat {
+    #[serde(default)]
+    pub title: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
@@ -219,6 +338,11 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<SendMessage>();
     generator.subschema_for::<Sent>();
     generator.subschema_for::<ApiError>();
+    generator.subschema_for::<CreateBot>();
+    generator.subschema_for::<Created>();
+    generator.subschema_for::<UpdateBot>();
+    generator.subschema_for::<EditGroup>();
+    generator.subschema_for::<EditChat>();
     let defs = generator.take_definitions(true);
     serde_json::json!({ "$schema": "https://json-schema.org/draft/2020-12/schema", "$defs": defs })
 }

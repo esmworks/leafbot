@@ -18,6 +18,8 @@ pub enum Command {
     Message(String),
     Stop,
     Continue,
+    /// The bot changed (instructions, model): the agent is started again with them once no turn runs.
+    Reload(Box<ChatRow>),
     Close,
 }
 
@@ -50,6 +52,16 @@ impl Runners {
         map.insert(chat.id.clone(), (tx, task));
     }
 
+    /// Passes a changed bot to a chat's runner, if it has one; a chat without one reads the bot when it starts.
+    pub async fn reload(&self, chat: &ChatRow) {
+        let map = self.map.lock().await;
+        if let Some((tx, task)) = map.get(&chat.id)
+            && !task.is_finished()
+        {
+            let _ = tx.send(Command::Reload(Box::new(chat.clone())));
+        }
+    }
+
     /// Stops every runner and waits for its agent process to close.
     pub async fn close_all(&self) {
         let runners: Vec<_> = self.map.lock().await.drain().collect();
@@ -60,13 +72,21 @@ impl Runners {
     }
 }
 
-async fn run(app: Arc<App>, chat: ChatRow, mut rx: mpsc::UnboundedReceiver<Command>) {
+async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<Command>) {
     let mut driver = make_driver(&app, &chat);
     let mut queue: VecDeque<String> = VecDeque::new();
     let mut running = false;
     let mut session_saved = chat.session_started;
+    let mut reload: Option<Box<ChatRow>> = None;
     let idle = app.config.idle_close;
     loop {
+        if !running && let Some(mut changed) = reload.take() {
+            driver.close().await;
+            // The session flag may have been set by this runner since the row was read.
+            changed.session_started |= session_saved;
+            chat = *changed;
+            driver = make_driver(&app, &chat);
+        }
         if !running && let Some(text) = queue.pop_front() {
             running = start(&app, &chat, &mut driver, &text).await;
         }
@@ -79,6 +99,7 @@ async fn run(app: Arc<App>, chat: ChatRow, mut rx: mpsc::UnboundedReceiver<Comma
                         queue.push_back(CONTINUE_PROMPT.into());
                     }
                 }
+                Some(Command::Reload(changed)) => reload = Some(changed),
                 Some(Command::Stop) => {
                     if running && let Err(e) = driver.stop().await {
                         tracing::warn!(chat = chat.id, "stop failed: {e:#}");
@@ -126,6 +147,8 @@ fn make_driver(app: &App, chat: &ChatRow) -> Driver {
                     private_dir: data.join("private").join(&chat.id),
                     session_id: chat.session_id.clone(),
                     resume: chat.session_started,
+                    model: chat.bot.model.clone(),
+                    instructions: chat.bot.instructions.clone(),
                 },
             )))
         }

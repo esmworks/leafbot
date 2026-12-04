@@ -213,8 +213,11 @@ impl Claude {
         .map(String::from)
         .to_vec();
         args.push(settings.display().to_string());
-        if let Some(model) = &self.config.model {
+        if let Some(model) = self.setup.model.as_ref().or(self.config.model.as_ref()) {
             args.extend(["--model".into(), model.clone()]);
+        }
+        if let Some(text) = self.setup.instructions.as_ref().filter(|t| !t.trim().is_empty()) {
+            args.extend(["--append-system-prompt".into(), text.clone()]);
         }
         let flag = if self.setup.resume { "--resume" } else { "--session-id" };
         args.extend([flag.into(), self.setup.session_id.clone()]);

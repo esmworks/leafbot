@@ -58,6 +58,23 @@ struct StoreTests {
         #expect(store.messages.isEmpty)
     }
 
+    @Test func catalogFollowsBotGroupAndChatEvents() {
+        let store = ChatStore()
+        store.apply(json: Data(#"{"type":"group","rev":1,"group":{"id":"g","name":"İş","position":1}}"#.utf8))
+        store.apply(json: Data(#"{"type":"group","rev":2,"group":{"id":"h","name":"Ev","position":0}}"#.utf8))
+        store.apply(json: Data(#"{"type":"bot","rev":3,"bot":{"id":"b","name":"Ada","group":"g","avatar":"🦉"}}"#.utf8))
+        store.apply(json: Data(#"{"type":"chat","rev":4,"chat":{"id":"c","title":"Ada","bot":"b"}}"#.utf8))
+        store.apply(json: Data(#"{"type":"bot","rev":5,"bot":{"id":"b","name":"Ada","archived":true}}"#.utf8))
+        store.apply(json: Data(#"{"type":"group.deleted","rev":6,"id":"g"}"#.utf8))
+        #expect(store.decodeErrors.isEmpty)
+        #expect(store.groups.map(\.id) == ["h"])
+        #expect(store.bots.count == 1)
+        #expect(store.bots.first?.archived == true)
+        #expect(store.bots.first?.group == nil)
+        #expect(store.chats.map(\.id) == ["c"])
+        #expect(store.lastRev == 6)
+    }
+
     @Test func unknownEventsAndValuesDoNotStopTheFeed() {
         let store = ChatStore()
         store.select(chat: "c1")

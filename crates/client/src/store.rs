@@ -4,7 +4,7 @@
 //! is applied once (by id), replaces the pending copy with its nonce and ends the turn that wrote it;
 //! `delta` and `tool` change only the live turn they name.
 
-use protocol::{ChatMessage, Part, ServerMsg};
+use protocol::{Bot, Chat, ChatMessage, Group, Part, ServerMsg};
 use std::collections::HashMap;
 
 /// A turn being written now.
@@ -23,9 +23,32 @@ pub struct ChatStore {
     live: HashMap<String, LiveTurn>,
     /// Messages sent from here that the server has not confirmed yet, by nonce.
     pending: Vec<ChatMessage>,
+    bots: Vec<Bot>,
+    groups: Vec<Group>,
+    chats: Vec<Chat>,
 }
 
 impl ChatStore {
+    /// Takes the lists of `GET /api/state`; later events keep them current.
+    pub fn set_catalog(&mut self, bots: Vec<Bot>, groups: Vec<Group>, chats: Vec<Chat>) {
+        self.bots = bots;
+        self.groups = groups;
+        self.chats = chats;
+    }
+
+    pub fn bots(&self) -> &[Bot] {
+        &self.bots
+    }
+
+    /// Groups in sidebar order.
+    pub fn groups(&self) -> &[Group] {
+        &self.groups
+    }
+
+    pub fn chats(&self) -> &[Chat] {
+        &self.chats
+    }
+
     pub fn messages(&self, chat: &str) -> &[ChatMessage] {
         self.messages.get(chat).map(Vec::as_slice).unwrap_or(&[])
     }
@@ -49,10 +72,19 @@ impl ChatStore {
     }
 
     pub fn apply(&mut self, event: ServerMsg) {
+        if let Some(rev) = event.rev() {
+            self.last_rev = Some(self.last_rev.map_or(rev, |r| r.max(rev)));
+        }
         match event {
+            ServerMsg::Bot { bot, .. } => upsert(&mut self.bots, bot, |b| b.id.clone()),
+            ServerMsg::Group { group, .. } => {
+                upsert(&mut self.groups, group, |g| g.id.clone());
+                self.groups.sort_by_key(|g| g.position);
+            }
+            ServerMsg::GroupDeleted { id, .. } => self.groups.retain(|g| g.id != id),
+            ServerMsg::Chat { chat, .. } => upsert(&mut self.chats, chat, |c| c.id.clone()),
             ServerMsg::Hello { .. } => self.live.clear(),
-            ServerMsg::Message { rev, message } => {
-                self.last_rev = Some(self.last_rev.map_or(rev, |r| r.max(rev)));
+            ServerMsg::Message { message, .. } => {
                 if let Some(nonce) = &message.client_nonce {
                     self.pending.retain(|m| m.client_nonce.as_ref() != Some(nonce));
                 }
@@ -98,6 +130,14 @@ impl ChatStore {
             }
             ServerMsg::Unknown => {}
         }
+    }
+}
+
+fn upsert<T>(list: &mut Vec<T>, item: T, id: impl Fn(&T) -> String) {
+    let key = id(&item);
+    match list.iter_mut().find(|x| id(x) == key) {
+        Some(existing) => *existing = item,
+        None => list.push(item),
     }
 }
 
@@ -170,5 +210,23 @@ mod tests {
         s.apply(ServerMsg::TurnStarted { chat: "c".into(), turn: "t2".into(), bot: "b".into() });
         s.apply(ServerMsg::Delta { chat: "c".into(), turn: "t1".into(), text: "old".into() });
         assert!(s.live("c").unwrap().parts.is_empty());
+    }
+
+    #[test]
+    fn catalog_follows_bot_group_and_chat_events() {
+        let mut s = ChatStore::default();
+        let bot = Bot { id: "b".into(), name: "Ada".into(), group: Some("g".into()), ..Default::default() };
+        s.apply(ServerMsg::Group { rev: 1, group: Group { id: "g".into(), name: "İş".into(), position: 1 } });
+        s.apply(ServerMsg::Group { rev: 2, group: Group { id: "h".into(), name: "Ev".into(), position: 0 } });
+        s.apply(ServerMsg::Bot { rev: 3, bot: bot.clone() });
+        s.apply(ServerMsg::Chat { rev: 4, chat: Chat { id: "c".into(), title: "Ada".into(), bot: "b".into(), running_turn: None } });
+        assert_eq!(s.groups().iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["h", "g"]);
+        s.apply(ServerMsg::Bot { rev: 5, bot: Bot { group: None, ..bot } });
+        s.apply(ServerMsg::GroupDeleted { rev: 6, id: "g".into() });
+        assert_eq!(s.bots().len(), 1);
+        assert_eq!(s.bots()[0].group, None);
+        assert_eq!(s.groups().len(), 1);
+        assert_eq!(s.chats().len(), 1);
+        assert_eq!(s.last_rev, Some(6));
     }
 }

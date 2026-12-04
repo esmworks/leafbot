@@ -167,6 +167,98 @@
             "parts"
           ],
           "description": "To a client that connects while a turn runs: the parts written so far, in order."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "bot": {
+              "$ref": "#/$defs/Bot"
+            },
+            "type": {
+              "type": "string",
+              "const": "bot"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "bot"
+          ],
+          "description": "A bot, new or changed (an archived bot has `archived: true`)."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "group": {
+              "$ref": "#/$defs/Group"
+            },
+            "type": {
+              "type": "string",
+              "const": "group"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "group"
+          ],
+          "description": "A group of the sidebar, new or changed."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "group.deleted"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "id"
+          ],
+          "description": "A group was removed; its bots are ungrouped (a `bot` event follows for each)."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "chat": {
+              "$ref": "#/$defs/Chat"
+            },
+            "type": {
+              "type": "string",
+              "const": "chat"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "chat"
+          ],
+          "description": "A chat, new or changed."
         }
       ],
       "description": "From the server to a client, over the WebSocket."
@@ -352,6 +444,117 @@
       ],
       "description": "How the turn that wrote a message ended. A person's message is always `done`."
     },
+    "Bot": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "group": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The sidebar group; none for an ungrouped bot.",
+          "default": null
+        },
+        "avatar": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "An emoji or short text drawn as the bot's avatar.",
+          "default": null
+        },
+        "instructions": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Added to the agent's system prompt.",
+          "default": null
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The model; the engine's default when none.",
+          "default": null
+        },
+        "engine": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`claude`, `pi` or `script`.",
+          "default": null
+        },
+        "archived": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "Group": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "position": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Groups are listed by this, smallest first."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "position"
+      ],
+      "description": "A group of bots in the sidebar."
+    },
+    "Chat": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "runningTurn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The turn running now, if any.",
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "bot"
+      ]
+    },
     "ClientMsg": {
       "oneOf": [
         {
@@ -391,6 +594,13 @@
             "$ref": "#/$defs/Bot"
           }
         },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Group"
+          },
+          "default": []
+        },
         "chats": {
           "type": "array",
           "items": {
@@ -422,48 +632,6 @@
       "required": [
         "id",
         "name"
-      ]
-    },
-    "Bot": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "name"
-      ]
-    },
-    "Chat": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "title": {
-          "type": "string"
-        },
-        "bot": {
-          "type": "string"
-        },
-        "runningTurn": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "The turn running now, if any.",
-          "default": null
-        }
-      },
-      "required": [
-        "id",
-        "title",
-        "bot"
       ]
     },
     "SendMessage": {
@@ -540,6 +708,151 @@
           "description": "The chat already runs a turn and this request needs it idle."
         }
       ]
+    },
+    "CreateBot": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "group": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "avatar": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "instructions": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "engine": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "description": "`POST /api/bots`. The server makes the bot's first chat with it."
+    },
+    "Created": {
+      "type": "object",
+      "properties": {
+        "bot": {
+          "$ref": "#/$defs/Bot"
+        },
+        "chat": {
+          "$ref": "#/$defs/Chat"
+        }
+      },
+      "required": [
+        "bot",
+        "chat"
+      ],
+      "description": "Answer to `CreateBot`."
+    },
+    "UpdateBot": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "group": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "avatar": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "instructions": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "archived": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "description": "`PATCH /api/bots/{bot}`: only the fields given change. An empty string clears `group`, `avatar`,\n`instructions` and `model`."
+    },
+    "EditGroup": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "position": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "default": null
+        }
+      },
+      "description": "`POST /api/groups` and `PATCH /api/groups/{group}`."
+    },
+    "EditChat": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "description": "`POST /api/bots/{bot}/chats` and `PATCH /api/chats/{chat}`."
     }
   }
 }

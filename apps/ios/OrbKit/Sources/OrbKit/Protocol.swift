@@ -78,6 +78,46 @@ public struct ServerMsgTurnSnapshot: Codable, Sendable, Equatable {
     }
 }
 
+public struct ServerMsgBot: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var bot: Bot
+
+    public init(rev: UInt64, bot: Bot) {
+        self.rev = rev
+        self.bot = bot
+    }
+}
+
+public struct ServerMsgGroup: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var group: Group
+
+    public init(rev: UInt64, group: Group) {
+        self.rev = rev
+        self.group = group
+    }
+}
+
+public struct ServerMsgGroupDeleted: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var id: String
+
+    public init(rev: UInt64, id: String) {
+        self.rev = rev
+        self.id = id
+    }
+}
+
+public struct ServerMsgChat: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var chat: Chat
+
+    public init(rev: UInt64, chat: Chat) {
+        self.rev = rev
+        self.chat = chat
+    }
+}
+
 /// From the server to a client, over the WebSocket.
 public enum ServerMsg: Codable, Sendable, Equatable {
     /// The first message after `subscribe`: the server's current `rev`. The changes after `since` follow,
@@ -93,6 +133,14 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     case tool(ServerMsgTool)
     /// To a client that connects while a turn runs: the parts written so far, in order.
     case turnSnapshot(ServerMsgTurnSnapshot)
+    /// A bot, new or changed (an archived bot has `archived: true`).
+    case bot(ServerMsgBot)
+    /// A group of the sidebar, new or changed.
+    case group(ServerMsgGroup)
+    /// A group was removed; its bots are ungrouped (a `bot` event follows for each).
+    case groupDeleted(ServerMsgGroupDeleted)
+    /// A chat, new or changed.
+    case chat(ServerMsgChat)
     /// A `type` this app does not know yet.
     case unknown(String)
 
@@ -107,6 +155,10 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case "delta": self = .delta(try ServerMsgDelta(from: decoder))
         case "tool": self = .tool(try ServerMsgTool(from: decoder))
         case "turn.snapshot": self = .turnSnapshot(try ServerMsgTurnSnapshot(from: decoder))
+        case "bot": self = .bot(try ServerMsgBot(from: decoder))
+        case "group": self = .group(try ServerMsgGroup(from: decoder))
+        case "group.deleted": self = .groupDeleted(try ServerMsgGroupDeleted(from: decoder))
+        case "chat": self = .chat(try ServerMsgChat(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -120,6 +172,10 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case .delta(let v): try c.encode("delta", forKey: .tag); try v.encode(to: encoder)
         case .tool(let v): try c.encode("tool", forKey: .tag); try v.encode(to: encoder)
         case .turnSnapshot(let v): try c.encode("turn.snapshot", forKey: .tag); try v.encode(to: encoder)
+        case .bot(let v): try c.encode("bot", forKey: .tag); try v.encode(to: encoder)
+        case .group(let v): try c.encode("group", forKey: .tag); try v.encode(to: encoder)
+        case .groupDeleted(let v): try c.encode("group.deleted", forKey: .tag); try v.encode(to: encoder)
+        case .chat(let v): try c.encode("chat", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -311,6 +367,62 @@ public enum MessageStatus: Codable, Sendable, Equatable {
     }
 }
 
+public struct Bot: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    /// The sidebar group; none for an ungrouped bot.
+    public var group: String?
+    /// An emoji or short text drawn as the bot's avatar.
+    public var avatar: String?
+    /// Added to the agent's system prompt.
+    public var instructions: String?
+    /// The model; the engine's default when none.
+    public var model: String?
+    /// `claude`, `pi` or `script`.
+    public var engine: String?
+    public var archived: Bool?
+
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, archived: Bool? = nil) {
+        self.id = id
+        self.name = name
+        self.group = group
+        self.avatar = avatar
+        self.instructions = instructions
+        self.model = model
+        self.engine = engine
+        self.archived = archived
+    }
+}
+
+/// A group of bots in the sidebar.
+public struct Group: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    /// Groups are listed by this, smallest first.
+    public var position: Int64
+
+    public init(id: String, name: String, position: Int64) {
+        self.id = id
+        self.name = name
+        self.position = position
+    }
+}
+
+public struct Chat: Codable, Sendable, Equatable {
+    public var id: String
+    public var title: String
+    public var bot: String
+    /// The turn running now, if any.
+    public var runningTurn: String?
+
+    public init(id: String, title: String, bot: String, runningTurn: String? = nil) {
+        self.id = id
+        self.title = title
+        self.bot = bot
+        self.runningTurn = runningTurn
+    }
+}
+
 public struct ClientMsgSubscribe: Codable, Sendable, Equatable {
     public var since: UInt64?
 
@@ -349,12 +461,14 @@ public enum ClientMsg: Codable, Sendable, Equatable {
 public struct ServerState: Codable, Sendable, Equatable {
     public var me: Person
     public var bots: [Bot]
+    public var groups: [Group]?
     public var chats: [Chat]
     public var serverVersion: String
 
-    public init(me: Person, bots: [Bot], chats: [Chat], serverVersion: String) {
+    public init(me: Person, bots: [Bot], groups: [Group]? = nil, chats: [Chat], serverVersion: String) {
         self.me = me
         self.bots = bots
+        self.groups = groups
         self.chats = chats
         self.serverVersion = serverVersion
     }
@@ -367,31 +481,6 @@ public struct Person: Codable, Sendable, Equatable {
     public init(id: String, name: String) {
         self.id = id
         self.name = name
-    }
-}
-
-public struct Bot: Codable, Sendable, Equatable {
-    public var id: String
-    public var name: String
-
-    public init(id: String, name: String) {
-        self.id = id
-        self.name = name
-    }
-}
-
-public struct Chat: Codable, Sendable, Equatable {
-    public var id: String
-    public var title: String
-    public var bot: String
-    /// The turn running now, if any.
-    public var runningTurn: String?
-
-    public init(id: String, title: String, bot: String, runningTurn: String? = nil) {
-        self.id = id
-        self.title = title
-        self.bot = bot
-        self.runningTurn = runningTurn
     }
 }
 
@@ -466,5 +555,75 @@ public enum ErrorCode: Codable, Sendable, Equatable {
         case .busy: try c.encode("busy")
         case .unknown(let s): try c.encode(s)
         }
+    }
+}
+
+/// `POST /api/bots`. The server makes the bot's first chat with it.
+public struct CreateBot: Codable, Sendable, Equatable {
+    public var name: String
+    public var group: String?
+    public var avatar: String?
+    public var instructions: String?
+    public var model: String?
+    public var engine: String?
+
+    public init(name: String, group: String? = nil, avatar: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil) {
+        self.name = name
+        self.group = group
+        self.avatar = avatar
+        self.instructions = instructions
+        self.model = model
+        self.engine = engine
+    }
+}
+
+/// Answer to `CreateBot`.
+public struct Created: Codable, Sendable, Equatable {
+    public var bot: Bot
+    public var chat: Chat
+
+    public init(bot: Bot, chat: Chat) {
+        self.bot = bot
+        self.chat = chat
+    }
+}
+
+/// `PATCH /api/bots/{bot}`: only the fields given change. An empty string clears `group`, `avatar`,
+/// `instructions` and `model`.
+public struct UpdateBot: Codable, Sendable, Equatable {
+    public var name: String?
+    public var group: String?
+    public var avatar: String?
+    public var instructions: String?
+    public var model: String?
+    public var archived: Bool?
+
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, instructions: String? = nil, model: String? = nil, archived: Bool? = nil) {
+        self.name = name
+        self.group = group
+        self.avatar = avatar
+        self.instructions = instructions
+        self.model = model
+        self.archived = archived
+    }
+}
+
+/// `POST /api/groups` and `PATCH /api/groups/{group}`.
+public struct EditGroup: Codable, Sendable, Equatable {
+    public var name: String?
+    public var position: Int64?
+
+    public init(name: String? = nil, position: Int64? = nil) {
+        self.name = name
+        self.position = position
+    }
+}
+
+/// `POST /api/bots/{bot}/chats` and `PATCH /api/chats/{chat}`.
+public struct EditChat: Codable, Sendable, Equatable {
+    public var title: String?
+
+    public init(title: String? = nil) {
+        self.title = title
     }
 }
