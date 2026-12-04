@@ -1572,7 +1572,7 @@ public struct Today: Codable, Sendable, Equatable {
     public var bots: [BotDay]?
     /// The runs of the person's routines that started since then, newest first.
     public var runs: [RoutineRun]?
-    /// The person's routines whose last run failed, whenever it was.
+    /// The person's routines, switched on, whose last run failed, whenever it was.
     public var failing: [String]?
 
     public init(waiting: [Card]? = nil, bots: [BotDay]? = nil, runs: [RoutineRun]? = nil, failing: [String]? = nil) {

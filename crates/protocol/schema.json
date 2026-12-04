@@ -2313,7 +2313,7 @@
           "items": {
             "type": "string"
           },
-          "description": "The person's routines whose last run failed, whenever it was.",
+          "description": "The person's routines, switched on, whose last run failed, whenever it was.",
           "default": []
         }
       },

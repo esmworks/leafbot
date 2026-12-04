@@ -106,6 +106,11 @@ async fn the_day_shows_what_waits_what_bots_did_and_how_routines_ran_to_its_pers
     assert!(later.bots.is_empty() && later.runs.is_empty(), "{later:?}");
     assert_eq!((later.waiting.len(), later.failing.len()), (1, 1));
 
+    // A routine switched off no longer waits on the person.
+    let (status, body) = s.http("PATCH", &format!("/api/routines/{}", broken.id), Some(r#"{"enabled":false}"#), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(today(&s, start, None).await.failing.is_empty());
+
     // Another person sees none of it.
     let ada = another_person(&s, dir.path()).await;
     assert_eq!(today(&s, 0, Some(&ada)).await, Today::default());

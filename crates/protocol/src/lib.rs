@@ -1109,7 +1109,7 @@ pub struct Today {
     /// The runs of the person's routines that started since then, newest first.
     #[serde(default)]
     pub runs: Vec<RoutineRun>,
-    /// The person's routines whose last run failed, whenever it was.
+    /// The person's routines, switched on, whose last run failed, whenever it was.
     #[serde(default)]
     pub failing: Vec<String>,
 }

@@ -48,9 +48,10 @@ pub async fn of(app: &App, person: &str, since: i64) -> anyhow::Result<Today> {
     .map(crate::routines::run_of)
     .collect();
 
-    // The last run that ended one way or another; a skipped slot says nothing about whether the routine works.
+    // The last run that ended one way or another; a skipped slot says nothing about whether the routine works. A
+    // routine switched off waits for nothing.
     let failing = sqlx::query_scalar(
-        "SELECT o.id FROM routines o WHERE o.owner = ? AND (
+        "SELECT o.id FROM routines o WHERE o.owner = ? AND o.enabled = 1 AND (
              SELECT r.status FROM routine_runs r WHERE r.routine = o.id AND r.status IN ('done', 'failed', 'stopped')
              ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1) = 'failed'
          ORDER BY o.name",
