@@ -1670,6 +1670,17 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         .w_full()
         .h_full()
         .fill(p.bg_base)
+        // Bots' faces look at the pointer; aiming them changes nothing the view reads.
+        .on_pointer_move_local(|s: &mut Host, at, tx| {
+            shell::follow_pointer(s.window_focused.then_some([at.window_x, at.window_y]));
+            tx.live_only();
+        })
+        .on_hover_change(|_: &mut Host, inside, tx| {
+            if !inside {
+                shell::follow_pointer(None);
+                tx.live_only();
+            }
+        })
         .child(window)
         .children(slash::menu(s, p))
         .children(shell::chats_menu(s, p))
@@ -1737,8 +1748,16 @@ fn main() {
     };
     // The window's controls sit in a band as tall as the list's top row, so the traffic lights line up with its
     // buttons.
-    let mut app = App::new(spec).titlebar(rune::Titlebar::new(shell::TOP_ROW)).gpu_backend(rune::GpuBackend::Metal).settle_ready(Duration::from_secs(60), Host::ready)
-        .on_focus(|s: &mut Host, focused, _| s.window_focused = focused);
+    let mut app = App::new(spec)
+        .titlebar(rune::Titlebar::new(shell::TOP_ROW))
+        .gpu_backend(rune::GpuBackend::Metal)
+        .settle_ready(Duration::from_secs(60), Host::ready)
+        .on_focus(|s: &mut Host, focused, _| {
+            s.window_focused = focused;
+            if !focused {
+                shell::follow_pointer(None);
+            }
+        });
     // Closing the window keeps the app (and its connection) running; the menu bar icon brings it back.
     let mut _tray = None;
     if !headless {

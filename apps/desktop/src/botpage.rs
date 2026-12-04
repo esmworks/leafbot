@@ -415,8 +415,10 @@ pub(crate) fn page(s: &Host, p: &Pal, header: El, sections: Vec<El>) -> El {
     if let Some(said) = &s.said {
         body = body.child(note(p, "said", said));
     }
+    // The scroll box is a column: a plain box lays its child out as a row, which stretches the page to the viewport's
+    // height, so the page spills over it and the box finds nothing to scroll.
     col().key("stage").grow(1.0).min_w(0.0).h_full().fill(p.bg_base).child(header).child(
-        el().key("bot-page-scroll")
+        col().key("bot-page-scroll")
             .w_full()
             .grow(1.0)
             .min_h(0.0)

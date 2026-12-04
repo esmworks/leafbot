@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 mod lively;
-pub use lively::{Doing, lively};
+pub use lively::{Doing, follow_pointer, lively};
 
 pub const PANEL_W: f32 = 360.0;
 
@@ -387,8 +387,8 @@ fn bot_working(s: &Host, bot: &str) -> bool {
 }
 
 /// A bot's face where it stands for the bot itself: it moves while the window is in front.
-fn moving_face(s: &Host, bot: &Bot, size: f32, doing: Doing) -> El {
-    lively(bot, size, s.window_focused.then_some(doing))
+fn moving_face(s: &Host, bot: &Bot, size: f32, doing: Doing, place: &str) -> El {
+    lively(bot, size, s.window_focused.then_some(doing), place)
 }
 
 fn doing(working: bool) -> Doing {
@@ -829,7 +829,7 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
         .border_sides([0.0, 1.0, 0.0, 0.0], p.border_muted)
         .child(top)
         .child(
-            el().key("sidebar-scroll")
+            col().key("sidebar-scroll")
                 .w_full()
                 .grow(1.0)
                 .scroll(ScrollSpec { stick_bottom: false })
@@ -988,7 +988,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot, spot: Option<Spot>, next: Option<String
     // Tight rows leave out the last message, so more bots fit on a small screen.
     let compact = s.prefs.density == crate::prefs::Density::Compact;
     let side = if compact { 26.0 } else { 38.0 };
-    let mut face = el().key("face").w(side).h(side).child(moving_face(s, bot, side, doing(working)));
+    let mut face = el().key("face").w(side).h(side).child(moving_face(s, bot, side, doing(working), "row"));
     if bot.manager == Some(true) {
         face = face.child(
             el().key("manager")
@@ -1299,7 +1299,7 @@ fn pinned_tile(s: &Host, p: &Pal, bot: &Bot, next: Option<String>) -> El {
     let chats = s.chats_of(&bot.id);
     let unread = chats.iter().any(|c| s.unread(&c.id));
     let working = chats.iter().any(|c| s.store.live(&c.id).is_some() || c.running_turn.is_some());
-    let mut face = el().key("face").w(68.0).h(68.0).child(moving_face(s, bot, 68.0, doing(working)));
+    let mut face = el().key("face").w(68.0).h(68.0).child(moving_face(s, bot, 68.0, doing(working), "tile"));
     if unread {
         face = face.child(
             el().key("unread")
@@ -1580,7 +1580,7 @@ pub fn header(s: &Host, p: &Pal) -> El {
                 .fill(if s.chats_menu { p.layer3 } else { p.layer1 })
                 .border(1.0, p.border)
                 .hover(p.layer2)
-                .child(moving_face(s, bot, 28.0, doing(bot_working(s, &bot.id))))
+                .child(moving_face(s, bot, 28.0, doing(bot_working(s, &bot.id)), "header"))
                 .child(text(bot.name.clone()).font(style(15.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0))
                 .children(title.map(|t| text(t).font(style(15.0, 400.0)).color(p.muted).truncate().shrink().min_w(0.0)))
                 .child(icon(&CHEVRON_DOWN, 16.0).color(p.muted))
@@ -1749,7 +1749,7 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
         .radius(16.0)
         .fill(p.layer1)
         .border(1.0, p.border)
-        .child(el().key("chats-scroll").w_full().max_h(460.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
+        .child(col().key("chats-scroll").w_full().max_h(460.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
         .on_press(|_: &mut Host| {});
     let scrim = el().key("chats-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).on_press(|s: &mut Host| {
         s.chats_menu = false;
@@ -1848,7 +1848,7 @@ pub fn empty_chat(s: &Host, p: &Pal, chat: &str) -> Option<El> {
             .gap(12.0)
             .pt(96.0)
             .px(24.0)
-            .child(moving_face(s, bot, 72.0, Doing::Idle))
+            .child(moving_face(s, bot, 72.0, Doing::Idle, "empty"))
             .child(
                 col()
                     .key("empty-words")
@@ -1892,7 +1892,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
         .hover_group()
         .w(96.0)
         .h(96.0)
-        .child(moving_face(s, bot, 96.0, doing(bot_working(s, &bot.id))))
+        .child(moving_face(s, bot, 96.0, doing(bot_working(s, &bot.id)), "panel"))
         .child(
             el().key("edit-mark")
                 .pin(None, None, Some(-2.0), Some(-2.0))
@@ -2061,7 +2061,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
             .border_sides([0.0, 0.0, 0.0, 1.0], p.border_muted)
             .child(el().key("panel-drag").w_full().h(12.0).window_drag())
             .child(
-                el().key("panel-scroll")
+                col().key("panel-scroll")
                     .w_full()
                     .grow(1.0)
                     .scroll(ScrollSpec { stick_bottom: false })
