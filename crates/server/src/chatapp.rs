@@ -1,10 +1,11 @@
-//! Slack and Discord: like Telegram, a bot's owner gives it an app's tokens and pairs their own account; what that
-//! account writes to the app in a direct message becomes the owner's message in one chat of the bot, and the bot's
-//! finished answers go back to that direct message.
+//! Slack, Discord and Microsoft Teams: like Telegram, a bot's owner gives it an app's tokens and pairs their own
+//! account; what that account writes to the app in a direct message becomes the owner's message in one chat of the
+//! bot, and the bot's finished answers go back to that direct message.
 //!
-//! Neither needs a public address: Slack's Socket Mode and Discord's Gateway are WebSockets the server opens. One task
-//! listens per connected app (`slack.rs`, `discord.rs`); one more follows the hub's events and sends the answers, a
-//! note when the bot waits on a card and, where the platform has one, the "typing" sign.
+//! Slack and Discord need no public address: Socket Mode and the Gateway are WebSockets the server opens. One task
+//! listens per connected app (`slack.rs`, `discord.rs`). Teams only calls a public HTTPS address (`teams.rs`), so it
+//! has no listener: its messages arrive at `POST /api/teams/{bot}/messages`. One more task follows the hub's events
+//! and sends the answers, a note when the bot waits on a card and, where the platform has one, the "typing" sign.
 //!
 //! A pairing is a single-use code the owner sends the app as `pair <code>`; it is shown on the bot's page. A message
 //! takes the same path as one from the app (`api::deliver`), with the platform's own message id as the nonce, so a
@@ -36,6 +37,7 @@ const TYPING_FOR: Duration = Duration::from_secs(15 * 60);
 pub enum Kind {
     Slack,
     Discord,
+    Teams,
 }
 
 impl Kind {
@@ -43,6 +45,7 @@ impl Kind {
         match s {
             "slack" => Some(Kind::Slack),
             "discord" => Some(Kind::Discord),
+            "teams" => Some(Kind::Teams),
             _ => None,
         }
     }
@@ -51,6 +54,7 @@ impl Kind {
         match self {
             Kind::Slack => "slack",
             Kind::Discord => "discord",
+            Kind::Teams => "teams",
         }
     }
 
@@ -58,14 +62,25 @@ impl Kind {
         match self {
             Kind::Slack => "Slack",
             Kind::Discord => "Discord",
+            Kind::Teams => "Teams",
         }
     }
 
-    /// Characters in one message: Slack takes about 4000 in a text, Discord 2000; this leaves room.
+    /// Characters in one message: Slack takes about 4000 in a text, Discord 2000, Teams about 28 KB of which this
+    /// keeps to a readable 4000; this leaves room.
     fn chunk(self) -> usize {
         match self {
             Kind::Slack => 3500,
             Kind::Discord => 1900,
+            Kind::Teams => 3800,
+        }
+    }
+
+    /// How often the "typing" sign is sent again: Discord's lasts ten seconds, Teams' a few.
+    fn typing_every(self) -> Duration {
+        match self {
+            Kind::Teams => Duration::from_secs(3),
+            _ => TYPING_EVERY,
         }
     }
 }
@@ -76,6 +91,8 @@ pub struct ChatApps {
     apis: RwLock<HashMap<Kind, String>>,
     listeners: Mutex<HashMap<(String, Kind), AbortHandle>>,
     typing: Mutex<HashMap<String, AbortHandle>>,
+    /// Teams' sign-in keys of the Bot Framework and the tokens the server asked for.
+    pub(crate) teams: crate::teams::Teams,
 }
 
 impl ChatApps {
@@ -84,7 +101,8 @@ impl ChatApps {
         self.apis.write().unwrap().insert(kind, base.trim_end_matches('/').to_owned());
     }
 
-    /// Slack's Web API or Discord's REST API; `OPENRUSTBOT_SLACK_API` and `OPENRUSTBOT_DISCORD_API` name others.
+    /// Slack's Web API, Discord's REST API or the Microsoft sign-in address Teams asks tokens from;
+    /// `OPENRUSTBOT_SLACK_API`, `OPENRUSTBOT_DISCORD_API` and `OPENRUSTBOT_TEAMS_LOGIN` name others.
     pub(crate) fn base(&self, kind: Kind) -> String {
         if let Some(base) = self.apis.read().unwrap().get(&kind).cloned() {
             return base;
@@ -92,6 +110,7 @@ impl ChatApps {
         let (var, default) = match kind {
             Kind::Slack => ("OPENRUSTBOT_SLACK_API", "https://slack.com/api"),
             Kind::Discord => ("OPENRUSTBOT_DISCORD_API", "https://discord.com/api/v10"),
+            Kind::Teams => ("OPENRUSTBOT_TEAMS_LOGIN", "https://login.microsoftonline.com"),
         };
         std::env::var(var).map(|b| b.trim_end_matches('/').to_owned()).unwrap_or_else(|_| default.to_owned())
     }
@@ -137,6 +156,12 @@ pub(crate) struct Link {
     pub kind: Kind,
     pub token: String,
     pub app_token: Option<String>,
+    /// The platform's id of the app (Teams: the Microsoft App ID).
+    pub account_id: String,
+    /// Teams: the Azure tenant tokens are asked from.
+    pub tenant: Option<String>,
+    /// Teams: where the connector is, as the last validated message said.
+    pub service_url: Option<String>,
     pub name: String,
     pub person: String,
     pub paired_user: Option<String>,
@@ -150,7 +175,7 @@ pub(crate) struct Link {
 }
 
 impl Link {
-    fn view(&self) -> ChatAppLink {
+    fn view(&self, app: &App) -> ChatAppLink {
         let open = self.pair_until.is_some_and(|until| until > crate::now_ms());
         let code = self.pair_code.as_deref().filter(|_| open);
         ChatAppLink {
@@ -160,6 +185,7 @@ impl Link {
             paired: self.paired_user.as_ref().map(|_| self.paired_name.clone().unwrap_or_default()),
             chat: self.chat.clone(),
             error: self.error.clone(),
+            endpoint: (self.kind == Kind::Teams).then(|| crate::teams::endpoint(app, &self.bot)),
         }
     }
 }
@@ -172,8 +198,8 @@ fn bound(bot: &str, kind: Kind, what: &str) -> Vec<u8> {
 /// not read, gets no answers, and its listener ends.
 pub(crate) async fn load(app: &App, bot: &str, kind: Kind) -> anyhow::Result<Option<Link>> {
     let row = sqlx::query(
-        "SELECT bot, token, app_token, name, person, paired_user, paired_name, pair_code, pair_until, chat, dm,
-                delivered_at, error
+        "SELECT bot, token, app_token, account_id, tenant, service_url, name, person, paired_user, paired_name,
+                pair_code, pair_until, chat, dm, delivered_at, error
          FROM chat_app_links
          WHERE bot = ? AND kind = ? AND person IN (SELECT id FROM people WHERE removed_at IS NULL)",
     )
@@ -195,6 +221,9 @@ pub(crate) async fn load(app: &App, bot: &str, kind: Kind) -> anyhow::Result<Opt
         kind,
         token,
         app_token,
+        account_id: r.get("account_id"),
+        tenant: r.get("tenant"),
+        service_url: r.get("service_url"),
         name: r.get("name"),
         person: r.get("person"),
         paired_user: r.get("paired_user"),
@@ -239,6 +268,13 @@ fn find_tokens(kind: Kind, given: &ConnectChatApp) -> Result<(String, Option<Str
             let token = find_discord_token(&given.token).ok_or("paste the bot's token from the Developer Portal's Bot page")?;
             Ok((token, None))
         }
+        Kind::Teams => {
+            let secret = given.token.trim();
+            if secret.is_empty() || secret.len() > 256 || secret.chars().any(char::is_control) {
+                return Err("paste the client secret's value from the Azure bot's Certificates & secrets page");
+            }
+            Ok((secret.to_owned(), None))
+        }
     }
 }
 
@@ -259,7 +295,7 @@ fn pair_code_of(text: &str) -> Option<&str> {
 }
 
 pub async fn get(app: &App, bot: &str, kind: Kind) -> Result<Option<ChatAppLink>, Failure> {
-    Ok(load(app, bot, kind).await?.map(|l| l.view()))
+    Ok(load(app, bot, kind).await?.map(|l| l.view(app)))
 }
 
 /// Connects `bot` to the app of the tokens in `given`, for `me`, with a new pairing code; it replaces what the bot
@@ -268,9 +304,15 @@ pub async fn connect(app: &Arc<App>, me: &Person, bot: &str, kind: Kind, given: 
     let label = kind.label().to_owned();
     let (token, app_token) = find_tokens(kind, given).map_err(|hint| bad(Text::with(Key::ChatAppTokenInvalid, [("app", label.clone()), ("hint", hint.to_owned())])))?;
     let refused = |e: CallError| bad(Text::with(Key::ChatAppTokenRefused, [("app", label.clone()), ("why", e.to_string())]));
+    let mut tenant = None;
     let account = match kind {
         Kind::Slack => crate::slack::probe(app, &token, app_token.as_deref().unwrap_or_default()).await,
         Kind::Discord => crate::discord::probe(app, &token).await,
+        Kind::Teams => {
+            let (app_id, given_tenant) = crate::teams::ids(given).map_err(|hint| bad(Text::with(Key::ChatAppTokenInvalid, [("app", label.clone()), ("hint", hint.to_owned())])))?;
+            tenant = given_tenant;
+            crate::teams::probe(app, &app_id, tenant.as_deref(), &token).await
+        }
     }
     .map_err(refused)?;
     let taken: Option<String> = sqlx::query_scalar("SELECT bot FROM chat_app_links WHERE kind = ? AND account_id = ? AND bot <> ?")
@@ -288,10 +330,11 @@ pub async fn connect(app: &Arc<App>, me: &Person, bot: &str, kind: Kind, given: 
         let mut w = app.hub.writer().await;
         sqlx::query(
             "INSERT INTO chat_app_links (bot, kind, token, app_token, account_id, name, person, pair_code, pair_until,
-                                         delivered_at, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
+                                         delivered_at, created_at, tenant)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11)
              ON CONFLICT(bot, kind) DO UPDATE SET
-                 token = excluded.token, app_token = excluded.app_token, name = excluded.name,
+                 token = excluded.token, app_token = excluded.app_token, name = excluded.name, tenant = excluded.tenant,
+                 service_url = CASE WHEN account_id = excluded.account_id THEN service_url END,
                  person = excluded.person, pair_code = excluded.pair_code, pair_until = excluded.pair_until,
                  error = NULL,
                  paired_user = CASE WHEN account_id = excluded.account_id THEN paired_user END,
@@ -311,12 +354,14 @@ pub async fn connect(app: &Arc<App>, me: &Person, bot: &str, kind: Kind, given: 
         .bind(new_code())
         .bind(now + PAIR_FOR_MS)
         .bind(now)
+        .bind(tenant)
         .execute(&mut *w)
         .await
         .map_err(anyhow::Error::from)?;
     }
+    app.chatapps.teams.forget_token(bot);
     start(app, bot, kind);
-    Ok(load(app, bot, kind).await?.context("the link just saved is gone")?.view())
+    Ok(load(app, bot, kind).await?.context("the link just saved is gone")?.view(app))
 }
 
 /// A new pairing code; the account paired before stays until another sends it.
@@ -335,13 +380,14 @@ pub async fn pair(app: &Arc<App>, bot: &str, kind: Kind) -> Result<ChatAppLink, 
     if done.rows_affected() == 0 {
         return Err(Failure(axum::http::StatusCode::NOT_FOUND, protocol::ErrorCode::NotFound, Text::with(Key::ChatAppNotLinked, [("app", kind.label().to_owned())])));
     }
-    Ok(load(app, bot, kind).await?.context("the link is gone")?.view())
+    Ok(load(app, bot, kind).await?.context("the link is gone")?.view(app))
 }
 
 pub async fn disconnect(app: &App, bot: &str, kind: Kind) -> anyhow::Result<()> {
     if let Some(task) = app.chatapps.listeners.lock().unwrap().remove(&(bot.to_owned(), kind)) {
         task.abort();
     }
+    app.chatapps.teams.forget_token(bot);
     let chat: Option<Option<String>> = sqlx::query_scalar("SELECT chat FROM chat_app_links WHERE bot = ? AND kind = ?")
         .bind(bot)
         .bind(kind.as_str())
@@ -360,6 +406,8 @@ fn start(app: &Arc<App>, bot: &str, kind: Kind) {
     let task = match kind {
         Kind::Slack => tokio::spawn(crate::slack::run(app.clone(), bot.to_owned())),
         Kind::Discord => tokio::spawn(crate::discord::run(app.clone(), bot.to_owned())),
+        // Teams calls the server; nothing listens.
+        Kind::Teams => return,
     };
     if let Some(old) = app.chatapps.listeners.lock().unwrap().insert((bot.to_owned(), kind), task.abort_handle()) {
         old.abort();
@@ -406,6 +454,7 @@ async fn say_to(app: &App, link: &Link, channel: &str, text: &str) -> Result<(),
         match link.kind {
             Kind::Slack => patient(|| crate::slack::say(app, &link.token, channel, &piece)).await?,
             Kind::Discord => patient(|| crate::discord::say(app, &link.token, channel, &piece)).await?,
+            Kind::Teams => patient(|| crate::teams::say(app, link, channel, &piece)).await?,
         }
     }
     Ok(())
@@ -421,12 +470,19 @@ pub(crate) struct Dm {
     pub id: String,
     pub text: String,
     pub has_media: bool,
+    /// Teams: the connector address the message came from, validated with it.
+    pub service_url: Option<String>,
 }
 
 /// One direct message: a pairing, a command, or words for the bot. After pairing only the paired account's are read;
 /// a stranger is told only that a code is wrong, and only when one was sent.
 pub(crate) async fn handle(app: &Arc<App>, bot: &str, kind: Kind, dm: &Dm) -> anyhow::Result<()> {
-    let Some(link) = load(app, bot, kind).await? else { return Ok(()) };
+    let Some(mut link) = load(app, bot, kind).await? else { return Ok(()) };
+    let stored_url = link.service_url.clone();
+    // Answers to this message go where it came from.
+    if let Some(url) = &dm.service_url {
+        link.service_url = Some(url.clone());
+    }
     let text = dm.text.trim();
     let paired = link.paired_user.as_deref() == Some(dm.user.as_str());
     let locale = app.locale_of(&link.person);
@@ -450,15 +506,16 @@ pub(crate) async fn handle(app: &Arc<App>, bot: &str, kind: Kind, dm: &Dm) -> an
             Some(n) => n.clone(),
             None => match kind {
                 Kind::Slack => crate::slack::user_name(app, &link.token, &dm.user).await,
-                Kind::Discord => dm.user.clone(),
+                Kind::Discord | Kind::Teams => dm.user.clone(),
             },
         };
         {
             let mut w = app.hub.writer().await;
-            sqlx::query("UPDATE chat_app_links SET paired_user = ?, paired_name = ?, dm = ?, pair_code = NULL, pair_until = NULL WHERE bot = ? AND kind = ?")
+            sqlx::query("UPDATE chat_app_links SET paired_user = ?, paired_name = ?, dm = ?, service_url = COALESCE(?, service_url), pair_code = NULL, pair_until = NULL WHERE bot = ? AND kind = ?")
                 .bind(&dm.user)
                 .bind(&name)
                 .bind(&dm.channel)
+                .bind(&dm.service_url)
                 .bind(bot)
                 .bind(kind.as_str())
                 .execute(&mut *w)
@@ -470,6 +527,17 @@ pub(crate) async fn handle(app: &Arc<App>, bot: &str, kind: Kind, dm: &Dm) -> an
     }
     if !paired {
         return Ok(());
+    }
+    // The conversation and connector can move; the newest validated message of the paired account says where.
+    if (dm.service_url.is_some() && dm.service_url != stored_url) || link.dm.as_deref() != Some(dm.channel.as_str()) {
+        let mut w = app.hub.writer().await;
+        sqlx::query("UPDATE chat_app_links SET dm = ?, service_url = COALESCE(?, service_url) WHERE bot = ? AND kind = ?")
+            .bind(&dm.channel)
+            .bind(&dm.service_url)
+            .bind(bot)
+            .bind(kind.as_str())
+            .execute(&mut *w)
+            .await?;
     }
     if text.eq_ignore_ascii_case("!stop") {
         if let Some(chat) = &link.chat {
@@ -531,7 +599,7 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
         let links: Vec<(String, String)> = match sqlx::query_as("SELECT bot, kind FROM chat_app_links").fetch_all(&app.hub.read).await {
             Ok(links) => links,
             Err(e) => {
-                tracing::error!("cannot read the Slack and Discord links: {e:#}");
+                tracing::error!("cannot read the chat app links: {e:#}");
                 return;
             }
         };
@@ -543,7 +611,7 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
         let mut feed = match app.hub.subscribe(None).await {
             Ok((_, feed)) => feed,
             Err(e) => {
-                tracing::error!("cannot follow the hub for Slack and Discord: {e:#}");
+                tracing::error!("cannot follow the hub for the chat apps: {e:#}");
                 return;
             }
         };
@@ -580,7 +648,7 @@ async fn link_of(app: &App, chat: &str) -> Option<Link> {
     load(app, &bot, Kind::parse(&kind)?).await.ok().flatten()
 }
 
-async fn on_event(app: &App, msg: &ServerMsg) {
+async fn on_event(app: &Arc<App>, msg: &ServerMsg) {
     match msg {
         ServerMsg::Message { message, .. } if matches!(message.author, Author::Bot { .. }) => {
             // Also for a chat the link has left (`!new` during a turn).
@@ -613,20 +681,25 @@ async fn on_event(app: &App, msg: &ServerMsg) {
 }
 
 /// Sends the "typing" sign to the link's channel until the turn's answer comes (or a while passes), where the
-/// platform has one: Discord does, Slack has none for a bot.
-fn typing(app: &App, link: &Link, chat: &str) {
-    if link.kind != Kind::Discord {
+/// platform has one: Discord and Teams do, Slack has none for a bot.
+fn typing(app: &Arc<App>, link: &Link, chat: &str) {
+    if link.kind == Kind::Slack {
         return;
     }
-    let (http, base, token) = (app.http.clone(), app.chatapps.base(link.kind), link.token.clone());
-    let channel = link.dm.clone().unwrap_or_default();
+    let (shared, kind) = (app.clone(), link.kind);
+    let (http, base, token) = (app.http.clone(), app.chatapps.base(kind), link.token.clone());
+    let (link, channel) = (crate::teams::Sender::of(link), link.dm.clone().unwrap_or_default());
     let task = tokio::spawn(async move {
         let until = tokio::time::Instant::now() + TYPING_FOR;
         while tokio::time::Instant::now() < until {
-            if crate::discord::typing(&http, &base, &token, &channel).await.is_err() {
+            let sent = match kind {
+                Kind::Teams => crate::teams::typing(&shared, &link, &channel).await,
+                _ => crate::discord::typing(&http, &base, &token, &channel).await,
+            };
+            if sent.is_err() {
                 return;
             }
-            tokio::time::sleep(TYPING_EVERY).await;
+            tokio::time::sleep(kind.typing_every()).await;
         }
     });
     if let Some(old) = app.chatapps.typing.lock().unwrap().insert(chat.to_owned(), task.abort_handle()) {
@@ -661,6 +734,9 @@ async fn deliver_answer(app: &App, link: &Link, m: &ChatMessage) -> bool {
             }
             return false;
         }
+    }
+    if link.error.is_some() && !text.is_empty() {
+        set_error(app, &link.bot, link.kind, None).await;
     }
     let mut w = app.hub.writer().await;
     let _ = sqlx::query("UPDATE chat_app_links SET delivered_at = MAX(delivered_at, ?) WHERE bot = ? AND kind = ?")
@@ -712,22 +788,22 @@ mod tests {
 
     #[test]
     fn tokens_are_found_in_what_was_pasted() {
-        let given = ConnectChatApp { token: "Bot token: xoxb-1234-abcdefghijklmnop keep it".into(), app_token: Some("xapp-1-A0123-456-abcdefabcdef".into()) };
+        let given = ConnectChatApp { token: "Bot token: xoxb-1234-abcdefghijklmnop keep it".into(), app_token: Some("xapp-1-A0123-456-abcdefabcdef".into()), ..Default::default() };
         let (bot, app) = find_tokens(Kind::Slack, &given).unwrap();
         assert_eq!((bot.as_str(), app.as_deref()), ("xoxb-1234-abcdefghijklmnop", Some("xapp-1-A0123-456-abcdefabcdef")));
-        let both = ConnectChatApp { token: "xoxb-1234-abcdefghijklmnop\nxapp-1-A0123-456-abcdefabcdef".into(), app_token: None };
+        let both = ConnectChatApp { token: "xoxb-1234-abcdefghijklmnop\nxapp-1-A0123-456-abcdefabcdef".into(), app_token: None, ..Default::default() };
         assert!(find_tokens(Kind::Slack, &both).is_ok());
-        assert!(find_tokens(Kind::Slack, &ConnectChatApp { token: "xoxb-1234-abcdefghijklmnop".into(), app_token: None }).is_err());
-        assert!(find_tokens(Kind::Slack, &ConnectChatApp { token: "hello".into(), app_token: None }).is_err());
-        let discord = ConnectChatApp { token: "Bot MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.abcdefghijklmnopqrstuvwxyz0123456".into(), app_token: None };
+        assert!(find_tokens(Kind::Slack, &ConnectChatApp { token: "xoxb-1234-abcdefghijklmnop".into(), app_token: None, ..Default::default() }).is_err());
+        assert!(find_tokens(Kind::Slack, &ConnectChatApp { token: "hello".into(), app_token: None, ..Default::default() }).is_err());
+        let discord = ConnectChatApp { token: "Bot MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.abcdefghijklmnopqrstuvwxyz0123456".into(), app_token: None, ..Default::default() };
         assert_eq!(find_tokens(Kind::Discord, &discord).unwrap().0, "MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.abcdefghijklmnopqrstuvwxyz0123456");
-        assert!(find_tokens(Kind::Discord, &ConnectChatApp { token: "short".into(), app_token: None }).is_err());
+        assert!(find_tokens(Kind::Discord, &ConnectChatApp { token: "short".into(), app_token: None, ..Default::default() }).is_err());
     }
 
     #[test]
     fn long_text_is_cut_under_each_platforms_limit() {
         let text = "word ".repeat(2000);
-        for (kind, limit) in [(Kind::Slack, 4000), (Kind::Discord, 2000)] {
+        for (kind, limit) in [(Kind::Slack, 4000), (Kind::Discord, 2000), (Kind::Teams, 4000)] {
             let pieces = crate::telegram::pieces(&text, kind.chunk());
             assert!(pieces.len() > 1 && pieces.iter().all(|p| p.chars().count() <= limit));
         }

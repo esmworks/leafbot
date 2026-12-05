@@ -245,6 +245,7 @@ fn direct_message(d: &Value) -> Option<Dm> {
         id: d["id"].as_str()?.to_owned(),
         text: d["content"].as_str().unwrap_or_default().to_owned(),
         has_media: d["attachments"].as_array().is_some_and(|a| !a.is_empty()),
+        service_url: None,
     })
 }
 

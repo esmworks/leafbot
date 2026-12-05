@@ -34,6 +34,7 @@ pub mod telegram;
 pub mod chatapp;
 mod discord;
 mod slack;
+mod teams;
 pub mod tools;
 
 use std::net::SocketAddr;
@@ -105,7 +106,7 @@ pub struct App {
     pub prices: prices::Prices,
     /// The Telegram pollers and "typing" signs running now.
     pub telegram: telegram::Telegram,
-    /// The Slack and Discord listeners and "typing" signs running now.
+    /// The Slack, Discord and Teams links' listeners and "typing" signs running now.
     pub chatapps: chatapp::ChatApps,
     /// The remote MCP connections' sessions and sign-ins under way.
     pub connections: connections::Connections,

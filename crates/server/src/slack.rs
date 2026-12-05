@@ -181,6 +181,7 @@ fn direct_message(event: &Value) -> Option<Dm> {
         id: event["ts"].as_str()?.to_owned(),
         text: unescaped(event["text"].as_str().unwrap_or_default()),
         has_media: shared || event["files"].as_array().is_some_and(|f| !f.is_empty()),
+        service_url: None,
     })
 }
 

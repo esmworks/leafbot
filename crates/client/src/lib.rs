@@ -242,9 +242,8 @@ impl Api {
         self.call(self.http.get(self.url(&format!("/api/bots/{bot}/chat-apps/{kind}")))).await
     }
 
-    pub async fn connect_chat_app(&self, bot: &str, kind: &str, token: &str, app_token: Option<&str>) -> anyhow::Result<protocol::ChatAppLink> {
-        let body = protocol::ConnectChatApp { token: token.to_owned(), app_token: app_token.map(str::to_owned) };
-        self.call(self.http.put(self.url(&format!("/api/bots/{bot}/chat-apps/{kind}"))).json(&body)).await
+    pub async fn connect_chat_app(&self, bot: &str, kind: &str, body: &protocol::ConnectChatApp) -> anyhow::Result<protocol::ChatAppLink> {
+        self.call(self.http.put(self.url(&format!("/api/bots/{bot}/chat-apps/{kind}"))).json(body)).await
     }
 
     pub async fn pair_chat_app(&self, bot: &str, kind: &str) -> anyhow::Result<protocol::ChatAppLink> {

@@ -1868,8 +1868,8 @@ pub struct ConnectTelegram {
     pub token: String,
 }
 
-/// `GET`, `PUT` and `POST .../pair` on `/api/bots/{bot}/chat-apps/{kind}` (`slack` or `discord`): the Slack app or
-/// Discord bot a bot answers through. The tokens are never sent back.
+/// `GET`, `PUT` and `POST .../pair` on `/api/bots/{bot}/chat-apps/{kind}` (`slack`, `discord` or `teams`): the Slack
+/// app, Discord bot or Azure bot a bot answers through. The tokens are never sent back.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatAppLink {
@@ -1891,17 +1891,27 @@ pub struct ChatAppLink {
     /// Why the link stopped listening, in English; none while it works.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Teams only: the messaging endpoint to give the Azure bot. A full address when the server knows the one it is
+    /// reached at from outside, else only the path, to which that address is put in front.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
 }
 
 /// `PUT /api/bots/{bot}/chat-apps/{kind}`: connects the bot to the app of these tokens, replacing any.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectChatApp {
-    /// Slack's bot token (`xoxb-`), or Discord's bot token; or text holding it.
+    /// Slack's bot token (`xoxb-`), Discord's bot token, or the Azure bot's client secret; or text holding it.
     pub token: String,
-    /// Slack's app-level token (`xapp-`) that opens Socket Mode; not for Discord.
+    /// Slack's app-level token (`xapp-`) that opens Socket Mode; not for Discord or Teams.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_token: Option<String>,
+    /// Teams only: the Azure bot's Microsoft App ID (a GUID).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
+    /// Teams only: the Azure tenant of a single-tenant bot; none for a multi-tenant one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant: Option<String>,
 }
 
 /// How a connection signs in to its server.

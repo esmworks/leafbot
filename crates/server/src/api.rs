@@ -102,6 +102,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/health", get(health))
         .route("/api/sessions/pair", post(pair))
         .route("/api/sessions/ticket", post(ticket))
+        // Azure Bot Service calls this; the Bot Framework's signed token stands for the access key.
+        .route("/api/teams/{bot}/messages", post(crate::teams::messages))
         .route(crate::mcp::PATH, post(crate::mcp::handle))
         .route(crate::mcp::CONNECTION_PATH, post(crate::mcp::handle_connection))
         // The browser comes back here from a sign-in; the single-use `state` it carries stands for the person.
@@ -1465,7 +1467,7 @@ async fn disconnect_telegram(State(app): State<AppState>, axum::Extension(me): a
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// A bot's Slack or Discord link; like Telegram's, only the bot's owner connects it.
+/// A bot's Slack, Discord or Teams link; like Telegram's, only the bot's owner connects it.
 async fn chat_app_kind(kind: &str) -> Result<crate::chatapp::Kind, Failure> {
     crate::chatapp::Kind::parse(kind).ok_or_else(|| Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Text::with(Key::ChatAppNotLinked, [("app", kind.to_owned())])))
 }

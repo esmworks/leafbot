@@ -3549,26 +3549,47 @@
             "null"
           ],
           "description": "Why the link stopped listening, in English; none while it works."
+        },
+        "endpoint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Teams only: the messaging endpoint to give the Azure bot. A full address when the server knows the one it is\nreached at from outside, else only the path, to which that address is put in front."
         }
       },
       "required": [
         "name"
       ],
-      "description": "`GET`, `PUT` and `POST .../pair` on `/api/bots/{bot}/chat-apps/{kind}` (`slack` or `discord`): the Slack app or\nDiscord bot a bot answers through. The tokens are never sent back."
+      "description": "`GET`, `PUT` and `POST .../pair` on `/api/bots/{bot}/chat-apps/{kind}` (`slack`, `discord` or `teams`): the Slack\napp, Discord bot or Azure bot a bot answers through. The tokens are never sent back."
     },
     "ConnectChatApp": {
       "type": "object",
       "properties": {
         "token": {
           "type": "string",
-          "description": "Slack's bot token (`xoxb-`), or Discord's bot token; or text holding it."
+          "description": "Slack's bot token (`xoxb-`), Discord's bot token, or the Azure bot's client secret; or text holding it."
         },
         "appToken": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Slack's app-level token (`xapp-`) that opens Socket Mode; not for Discord."
+          "description": "Slack's app-level token (`xapp-`) that opens Socket Mode; not for Discord or Teams."
+        },
+        "appId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Teams only: the Azure bot's Microsoft App ID (a GUID)."
+        },
+        "tenant": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Teams only: the Azure tenant of a single-tenant bot; none for a multi-tenant one."
         }
       },
       "required": [

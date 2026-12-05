@@ -2318,8 +2318,8 @@ public struct ConnectTelegram: Codable, Sendable, Equatable {
     }
 }
 
-/// `GET`, `PUT` and `POST .../pair` on `/api/bots/{bot}/chat-apps/{kind}` (`slack` or `discord`): the Slack app or
-/// Discord bot a bot answers through. The tokens are never sent back.
+/// `GET`, `PUT` and `POST .../pair` on `/api/bots/{bot}/chat-apps/{kind}` (`slack`, `discord` or `teams`): the Slack
+/// app, Discord bot or Azure bot a bot answers through. The tokens are never sent back.
 public struct ChatAppLink: Codable, Sendable, Equatable {
     /// The app's bot user name.
     public var name: String
@@ -2334,27 +2334,37 @@ public struct ChatAppLink: Codable, Sendable, Equatable {
     public var chat: String?
     /// Why the link stopped listening, in English; none while it works.
     public var error: String?
+    /// Teams only: the messaging endpoint to give the Azure bot. A full address when the server knows the one it is
+    /// reached at from outside, else only the path, to which that address is put in front.
+    public var endpoint: String?
 
-    public init(name: String, pairCode: String? = nil, pairUntil: Int64? = nil, paired: String? = nil, chat: String? = nil, error: String? = nil) {
+    public init(name: String, pairCode: String? = nil, pairUntil: Int64? = nil, paired: String? = nil, chat: String? = nil, error: String? = nil, endpoint: String? = nil) {
         self.name = name
         self.pairCode = pairCode
         self.pairUntil = pairUntil
         self.paired = paired
         self.chat = chat
         self.error = error
+        self.endpoint = endpoint
     }
 }
 
 /// `PUT /api/bots/{bot}/chat-apps/{kind}`: connects the bot to the app of these tokens, replacing any.
 public struct ConnectChatApp: Codable, Sendable, Equatable {
-    /// Slack's bot token (`xoxb-`), or Discord's bot token; or text holding it.
+    /// Slack's bot token (`xoxb-`), Discord's bot token, or the Azure bot's client secret; or text holding it.
     public var token: String
-    /// Slack's app-level token (`xapp-`) that opens Socket Mode; not for Discord.
+    /// Slack's app-level token (`xapp-`) that opens Socket Mode; not for Discord or Teams.
     public var appToken: String?
+    /// Teams only: the Azure bot's Microsoft App ID (a GUID).
+    public var appId: String?
+    /// Teams only: the Azure tenant of a single-tenant bot; none for a multi-tenant one.
+    public var tenant: String?
 
-    public init(token: String, appToken: String? = nil) {
+    public init(token: String, appToken: String? = nil, appId: String? = nil, tenant: String? = nil) {
         self.token = token
         self.appToken = appToken
+        self.appId = appId
+        self.tenant = tenant
     }
 }
 
