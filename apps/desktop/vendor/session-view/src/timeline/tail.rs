@@ -413,6 +413,7 @@ fn status_row<S: TimelineHost>(s: &S, p: &Pal, session: &str, turn_key: &str, wo
         None => working,
     };
     let word_el = crate::working::row(s, p, session, drawn, words, fades.map(|_| turn_key)).key("working");
+    let lead = if drawn { s.working_lead(p, session) } else { None };
     let (heading_key, heading_text) = match thought_heading {
         Some((k, h)) if drawn => (k, h),
         _ => (format!("status-thought-{session}"), String::new()),
@@ -438,6 +439,7 @@ fn status_row<S: TimelineHost>(s: &S, p: &Pal, session: &str, turn_key: &str, wo
         .animate_layout()
         .animated_changes()
         .motion(opencode_ui::roll::SLIDE)
+        .children(lead.map(|l| el().key("working-lead").mr(8.0).child(l)))
         .child(word_el)
         .child(heading_el);
     if drawn && !reduced {

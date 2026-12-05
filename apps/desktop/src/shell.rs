@@ -412,8 +412,20 @@ fn moving_face(s: &Host, bot: &Bot, size: f32, doing: Doing, place: &str) -> El 
     lively(bot, size, s.window_focused.then_some(doing), place)
 }
 
-fn doing(working: bool) -> Doing {
-    if working { Doing::Working } else { Doing::Idle }
+/// How a bot's face moves: at work while a turn of it runs, glad for a moment once it has answered, else at rest.
+fn doing(s: &Host, bot: &str, working: bool) -> Doing {
+    if working {
+        Doing::Working
+    } else if s.doings.glad(bot) {
+        Doing::Done
+    } else {
+        Doing::Idle
+    }
+}
+
+/// The face leading the line under a running turn: small, at work.
+pub(crate) fn working_face(s: &Host, bot: &Bot) -> El {
+    moving_face(s, bot, 20.0, Doing::Working, "status")
 }
 
 /// The object faces a bot can take, in the order the picker shows them.
@@ -465,6 +477,23 @@ pub(crate) fn face_icon(id: &str) -> &'static Icon {
     let body =
         format!(r#"<path d="{}" fill="currentColor"/>{}{}"#, face.path, eye(x - spacing / 2.0), eye(x + spacing / 2.0));
     made_icon(format!("lb-face-{}", face.id), body)
+}
+
+/// A face's eyes smiling, each an arc bowed upward over where the open eye stands, for a bot that has just finished
+/// its work. Drawn over the outline in the face's own box.
+pub(crate) fn happy_eyes(id: &str) -> &'static Icon {
+    let face = FACES.iter().find(|f| f.id == id).unwrap_or(&FACES[0]);
+    let Eyes { x, y, spacing, w, h } = eyes_of(face);
+    // As wide as the open eye and a half, its ends a little below the eye's middle, bowed up to near its top.
+    let (half, base, peak, stroke) = (w * 0.72, y + h * 0.1, y - h * 0.42, w * 0.6);
+    let arc = |cx: f32| {
+        format!(
+            r#"<path d="M{} {base}Q{cx} {peak} {} {base}" fill="none" stroke="currentColor" stroke-width="{stroke}" stroke-linecap="round"/>"#,
+            cx - half,
+            cx + half
+        )
+    };
+    made_icon(format!("lb-happy-{}", face.id), format!("{}{}", arc(x - spacing / 2.0), arc(x + spacing / 2.0)))
 }
 
 /// A face's outline without its eyes, and where the eyes go: for a face whose eyes move on their own.
@@ -1009,7 +1038,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot, spot: Option<Spot>, next: Option<String
     // Tight rows leave out the last message, so more bots fit on a small screen.
     let compact = s.prefs.density == crate::prefs::Density::Compact;
     let side = if compact { 26.0 } else { 38.0 };
-    let mut face = el().key("face").w(side).h(side).child(moving_face(s, bot, side, doing(working), "row"));
+    let mut face = el().key("face").w(side).h(side).child(moving_face(s, bot, side, doing(s, &bot.id, working), "row"));
     if bot.manager == Some(true) {
         face = face.child(
             el().key("manager")
@@ -1320,7 +1349,7 @@ fn pinned_tile(s: &Host, p: &Pal, bot: &Bot, next: Option<String>) -> El {
     let chats = s.chats_of(&bot.id);
     let unread = chats.iter().any(|c| s.unread(&c.id));
     let working = chats.iter().any(|c| s.store.live(&c.id).is_some() || c.running_turn.is_some());
-    let mut face = el().key("face").w(68.0).h(68.0).child(moving_face(s, bot, 68.0, doing(working), "tile"));
+    let mut face = el().key("face").w(68.0).h(68.0).child(moving_face(s, bot, 68.0, doing(s, &bot.id, working), "tile"));
     if unread {
         face = face.child(
             el().key("unread")
@@ -1601,7 +1630,7 @@ pub fn header(s: &Host, p: &Pal) -> El {
                 .fill(if s.chats_menu { p.layer3 } else { p.layer1 })
                 .border(1.0, p.border)
                 .hover(p.layer2)
-                .child(moving_face(s, bot, 28.0, doing(bot_working(s, &bot.id)), "header"))
+                .child(moving_face(s, bot, 28.0, doing(s, &bot.id, bot_working(s, &bot.id)), "header"))
                 .child(text(bot.name.clone()).font(style(15.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0))
                 .children(title.map(|t| text(t).font(style(15.0, 400.0)).color(p.muted).truncate().shrink().min_w(0.0)))
                 .child(icon(&CHEVRON_DOWN, 16.0).color(p.muted))
@@ -1913,7 +1942,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
         .hover_group()
         .w(96.0)
         .h(96.0)
-        .child(moving_face(s, bot, 96.0, doing(bot_working(s, &bot.id)), "panel"))
+        .child(moving_face(s, bot, 96.0, doing(s, &bot.id, bot_working(s, &bot.id)), "panel"))
         .child(
             el().key("edit-mark")
                 .pin(None, None, Some(-2.0), Some(-2.0))

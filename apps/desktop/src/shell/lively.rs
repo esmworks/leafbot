@@ -8,6 +8,9 @@
 //! 2026 Dominik Scholz: see `THIRD_PARTY_NOTICES.md`. Its faces are turned in 3D; these are flat, so a turn shows
 //! as the eyes moving across the face.
 //!
+//! Just done with its work, it is glad for a few seconds: its eyes smile as arcs and it hops, swaying side to side,
+//! as the same model's happy mood does at rest.
+//!
 //! The eyes also turn to the pointer wherever it is in the window, as the person moves it, the way a face in the
 //! room would; the look reaches about three quarters a face's width away and saturates softly further out.
 //!
@@ -15,7 +18,7 @@
 //! its own timings from its id, so a list of bots does not move in step; Reduce Motion holds every loop still on
 //! its first pose, which is the face at rest.
 
-use super::{EYES, bot_color, face_body};
+use super::{EYES, bot_color, face_body, happy_eyes};
 use protocol::Bot;
 use rune::{Beat, Cycle, Easing, El, Live, LoopSpec, Sequence, Spring, el, icon};
 use std::cell::RefCell;
@@ -29,6 +32,8 @@ pub enum Doing {
     Idle,
     /// A turn is running: it thinks, runs its tools and writes.
     Working,
+    /// Its turn has just ended with an answer: it is glad for a moment.
+    Done,
 }
 
 /// How often the loops are sampled: the moves are slow and small, so this is smooth and keeps the window's frame
@@ -146,12 +151,15 @@ pub fn lively(bot: &Bot, size: f32, doing: Option<Doing>, place: &str) -> El {
                 doing.map(|d| LoopSpec::cycle(blink(seed, d))),
             ))
     };
-    let looks = moves(
-        el().key("looks").pin(Some(0.0), Some(0.0), None, None).w(size).h(size),
-        doing.map(|d| LoopSpec::sequence(gaze(seed, d, k))),
-    )
-    .child(eye("left", eyes.x - eyes.spacing / 2.0))
-    .child(eye("right", eyes.x + eyes.spacing / 2.0));
+    let looks = el().key("looks").pin(Some(0.0), Some(0.0), None, None).w(size).h(size);
+    // Glad, it looks at the person with smiling eyes and does not blink; otherwise its eyes look about and blink.
+    let looks = if doing == Some(Doing::Done) {
+        looks.child(icon(happy_eyes(id), size).color(eye_color))
+    } else {
+        moves(looks, doing.map(|d| LoopSpec::sequence(gaze(seed, d, k))))
+            .child(eye("left", eyes.x - eyes.spacing / 2.0))
+            .child(eye("right", eyes.x + eyes.spacing / 2.0))
+    };
     let breathes = moves(
         el().key("breathes").w(size).h(size).origin(0.5, 1.0),
         doing.map(|d| LoopSpec::sequence(breath(seed, d, k))),
@@ -203,6 +211,8 @@ fn rock(seed: u32, doing: Doing) -> Sequence {
     let (period, lean, swing) = match doing {
         Doing::Idle => (5.3 * (1.0 + 0.15 * noise(v, 2)), 0.0, 1.6),
         Doing::Working => (4.1 * (1.0 + 0.15 * noise(v, 2)), -4.0, 1.4),
+        // Glad: sways side to side once every two hops.
+        Doing::Done => (2.0 * HOP, 0.0, 4.5),
     };
     let beats = beats(format!("rock-{doing:?}-{v}"), || {
         let deg = |d: f32| d * PI / 180.0;
@@ -216,12 +226,25 @@ fn rock(seed: u32, doing: Doing) -> Sequence {
     Sequence::new(beats).repeating().delay(f64::from(noise(v, 3) * period)).fps(FPS)
 }
 
-/// Rises a little and fills out as it breathes in, from its base; at work, a quicker, smaller bob.
+/// How long one hop of a glad bot takes, up and down, in seconds.
+const HOP: f32 = 0.92;
+
+/// Rises a little and fills out as it breathes in, from its base; at work, a quicker, smaller bob. Glad, it hops.
 fn breath(seed: u32, doing: Doing, k: f32) -> Sequence {
     let v = seed % VARIANTS;
+    if doing == Doing::Done {
+        let beats = beats(format!("hop-{k}"), || {
+            vec![
+                beat(0.0),
+                beat(HOP * 0.5).translate(0.0, -3.2 * k).easing(Easing::EASE_OUT),
+                beat(HOP).easing(Easing::EASE_IN),
+            ]
+        });
+        return Sequence::new(beats).repeating().fps(FPS);
+    }
     let (period, lift, swell) = match doing {
         Doing::Idle => (3.4 * (1.0 + 0.12 * noise(v, 4)), 1.2, 0.014),
-        Doing::Working => (1.4, 0.8, 0.008),
+        Doing::Working | Doing::Done => (1.4, 0.8, 0.008),
     };
     let beats = beats(format!("breath-{doing:?}-{v}-{k}"), || {
         vec![beat(0.0), beat(period * 0.5).translate(0.0, -lift * k).scale(1.0 + swell), beat(period)]
@@ -248,7 +271,7 @@ fn gaze(seed: u32, doing: Doing, k: f32) -> Sequence {
                 })
                 .collect(),
             // Up to one side to think, then over the page a line at a time, a little lower each line.
-            Doing::Working => {
+            Doing::Working | Doing::Done => {
                 const LINE: [(f32, f32); 7] =
                     [(-0.8, 0.5), (-0.3, 0.5), (0.3, 0.5), (0.8, 0.5), (0.4, 0.65), (-0.2, 0.65), (-0.7, 0.65)];
                 let mut spots = vec![((0.75, -0.8), 1.2 + 0.4 * noise(v, 7))];
@@ -261,7 +284,7 @@ fn gaze(seed: u32, doing: Doing, k: f32) -> Sequence {
         };
         let quick = match doing {
             Doing::Idle => 0.16,
-            Doing::Working => 0.12,
+            Doing::Working | Doing::Done => 0.12,
         };
         let at = |(x, y): (f32, f32)| (x * LOOK_X * k, y * LOOK_Y * k);
         let last = at(spots[spots.len() - 1].0);
@@ -284,7 +307,7 @@ fn blink(seed: u32, doing: Doing) -> Cycle {
     let v = seed % VARIANTS;
     let period = match doing {
         Doing::Idle => 4.2,
-        Doing::Working => 6.0,
+        Doing::Working | Doing::Done => 6.0,
     } * (1.0 + 0.25 * noise(v, 8));
     let twice = noise(v, 9) > 0.7;
     let stops = kept_stops(format!("blink-{doing:?}-{v}"), || {
@@ -369,6 +392,15 @@ mod tests {
         let above_left = pointer_look([80.0, 60.0], face, (0.5, 0.4));
         assert!(above_left[0] < 0.0 && above_left[1] < 0.0);
         assert_eq!(pointer_look([120.0, 116.0], face, (0.5, 0.4)), [0.0, 0.0], "a pointer on the eyes is looked at");
+    }
+
+    #[test]
+    fn a_glad_face_hops_up_and_lands_where_it_started() {
+        let hop = breath(1, Doing::Done, 1.0);
+        let all = super::beats(format!("hop-{}", 1.0f32), Vec::new);
+        assert!(all.iter().any(|b| b.translate[1] < -3.0), "it leaves the ground");
+        assert_eq!(all.first().unwrap().translate, all.last().unwrap().translate);
+        assert_eq!(hop.rest().translate, [0.0, 0.0], "Reduce Motion holds it on the ground");
     }
 
     #[test]

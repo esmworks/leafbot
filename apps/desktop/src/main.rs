@@ -28,6 +28,7 @@ mod board;
 mod botpage;
 mod cards;
 mod discover;
+mod doing;
 mod find;
 mod models;
 mod panels;
@@ -104,6 +105,8 @@ struct Host {
     /// Whether this window is the one in front. Bots' faces move only then: behind another app they rest, and the
     /// window draws nothing while nothing else changes.
     window_focused: bool,
+    /// What bots are doing while their turns run, and which have just answered.
+    doings: doing::Doings,
     now_ms: i64,
     endpoint: Endpoint,
     /// The data folder in local mode, where a server started again names the port it took.
@@ -270,6 +273,7 @@ impl Host {
             knobs: Knobs::default(),
             clock: 0.0,
             window_focused: true,
+            doings: doing::Doings::default(),
             now_ms: now_ms(),
             api: Api::new(endpoint.clone()).with_language(&locale),
             endpoint,
@@ -1217,6 +1221,21 @@ impl TimelineHost for Host {
     fn is_session_live(&self, session: &str) -> bool {
         self.chat.as_deref() == Some(session) && self.live()
     }
+    /// The step the running turn is at, in place of a bare "working".
+    fn working_label_for(&self, session: &str) -> Option<&'static str> {
+        self.doings.words(session)
+    }
+    /// The bot at work leads the line under its turn, working.
+    fn working_lead(&self, _p: &Pal, session: &str) -> Option<El> {
+        let live = self.store.live(session)?;
+        let bot = self.store.bots().iter().find(|b| b.id == live.bot)?;
+        Some(shell::working_face(self, bot))
+    }
+    /// For how long the step has gone on, beside its words.
+    fn turn_tail_extra(&self, p: &Pal, session: &str, _lane: bool) -> Option<El> {
+        let elapsed = self.doings.elapsed(session)?;
+        Some(rune::text(format!("· {elapsed}")).font(session_view::style::UI).color(p.muted))
+    }
     /// On the chat's last turn when it ended without finishing: carry it on (the server's Continue), and copy
     /// what went wrong. A waiting card's choices are on the card.
     fn error_actions(&self, p: &Pal, turn: &Assistant) -> Vec<El> {
@@ -1711,6 +1730,7 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
         s.version += 1;
         changed = true;
     }
+    changed |= doing::poll(s, now, tx);
     let found = s.screen == panels::Screen::Chat && opencode_feature_find::poll(s, tx);
     // `session_view::poll` step by step, to ask for motion right after the timeline paces the text in by a
     // step, which would jump otherwise, and before the steps that may snap their own change (a diagram

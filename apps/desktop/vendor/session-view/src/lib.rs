@@ -476,6 +476,11 @@ pub trait TimelineHost: Sized + 'static {
     fn turn_tail_extra(&self, _p: &palette::Pal, _session: &str, _lane: bool) -> Option<El> {
         None
     }
+    /// What leads the status line under a running turn, 8 before its words (the bot at work, say). Asked only
+    /// while the line is drawn.
+    fn working_lead(&self, _p: &palette::Pal, _session: &str) -> Option<El> {
+        None
+    }
     /// Extra elements rendered beneath an assistant turn's footer (`session.message.footer`).
     fn message_footer(&self, _p: &palette::Pal, _info: &timeline::MessageFooterInfo<'_>) -> Vec<El> {
         Vec::new()
