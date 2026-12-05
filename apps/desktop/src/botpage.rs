@@ -396,6 +396,9 @@ pub fn view(s: &Host, p: &Pal) -> El {
     if mine && !creating {
         sections.push(browser_section(p, f));
         sections.push(computer_section(p, f));
+        if let Some(bot) = s.store.bots().iter().find(|b| b.id == f.bot) {
+            sections.push(approvals_section(p, f, bot));
+        }
     }
     if !creating && let Some(l) = &f.limits {
         sections.push(limits(p, f, l));
@@ -927,6 +930,155 @@ fn browser_section(p: &Pal, f: &BotPanel) -> El {
     )
 }
 
+/// Which approval list a rule belongs to.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Rules {
+    Allow,
+    Ask,
+}
+
+/// What the bot's rules become when `rule` is added to or removed from one list; none when nothing changes.
+pub(crate) fn rules_after(bot: &Bot, which: Rules, rule: &str, add: bool) -> Option<Vec<String>> {
+    let rule = rule.trim();
+    let mut list = match which {
+        Rules::Allow => bot.allow_rules.clone(),
+        Rules::Ask => bot.ask_rules.clone(),
+    };
+    let before = list.len();
+    if add {
+        if rule.is_empty() || list.iter().any(|r| r == rule) {
+            return None;
+        }
+        list.push(rule.to_owned());
+    } else {
+        list.retain(|r| r != rule);
+    }
+    (add || list.len() != before).then_some(list)
+}
+
+/// What the bot may do without asking and what it always asks about. The switch and each rule are sent at once: a
+/// permission is not something to leave half-saved behind the Save button.
+fn approvals_section(p: &Pal, f: &BotPanel, bot: &Bot) -> El {
+    let asking = bot.approval.as_deref() == Some("ask");
+    let words = col()
+        .key("approval-words")
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(2.0)
+        .child(text("Önce sor").font(TextStyle::new(14.0, 500.0)).color(p.text))
+        .child(
+            text("Bot bir adım atmadan önce sohbette bir onay kartı gösterir ve siz izin verene kadar bekler. Değişiklik hemen uygulanır.")
+                .font(type_::LABEL)
+                .color(p.muted)
+                .wrap(),
+        );
+    let mut out = col().key("approvals").w_full().gap(6.0).child(section_title(p, "t-approvals", "Onaylar")).child(
+        row()
+            .key("approval-row")
+            .role("switch")
+            .label("Önce sor")
+            .w_full()
+            .px(16.0)
+            .py(12.0)
+            .gap(16.0)
+            .radius(16.0)
+            .center_y()
+            .fill(shell::soft(p))
+            .child(words)
+            .child(shell::switch(p, "approval-switch", asking))
+            .on_press(move |s: &mut Host| s.set_approval(!asking)),
+    );
+    if asking {
+        out = out
+            .child(rule_list(
+                p,
+                "allow",
+                "Sormadan izin ver",
+                "Araç adı ya da Bash(komut başı) olarak yazılır, örn. Edit, Bash(git status), Bash(ls). Birden çok komut içeren satırlara bu kurallar uymaz.",
+                &bot.allow_rules,
+                &f.allow_rule,
+                |s| &mut s.bot_panel.allow_rule,
+                Rules::Allow,
+            ))
+            .child(rule_list(
+                p,
+                "ask",
+                "Her zaman sor",
+                "Daha geniş bir izin kuralı olsa bile bu kurallara uyan adım için kart gösterilir. Bash yazarsanız her komut sorulur.",
+                &bot.ask_rules,
+                &f.ask_rule,
+                |s| &mut s.bot_panel.ask_rule,
+                Rules::Ask,
+            ));
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rule_list(p: &Pal, key: &str, title: &str, hint: &str, rules: &[String], edit: &TextEdit, get: fn(&mut Host) -> &mut TextEdit, which: Rules) -> El {
+    let mut list = col().key(format!("rules-{key}")).w_full().gap(0.0).radius(16.0).fill(shell::soft(p));
+    for (i, rule) in rules.iter().enumerate() {
+        let gone = rule.clone();
+        list = list.child(
+            row()
+                .key(format!("rule-{key}-{i}"))
+                .w_full()
+                .min_h(44.0)
+                .px(16.0)
+                .py(6.0)
+                .gap(12.0)
+                .center_y()
+                .child(text(rule.clone()).color(p.text).truncate().grow(1.0).min_w(0.0))
+                .child(
+                    button(p, &format!("rule-{key}-drop-{i}"), "Kaldır", Variant::Neutral, None, true)
+                        .on_press(move |s: &mut Host| s.change_rules(which, gone.clone(), false)),
+                ),
+        );
+    }
+    if rules.is_empty() {
+        list = list.child(
+            row().key(format!("rules-{key}-empty")).w_full().px(16.0).py(12.0).child(text("Kural yok").font(type_::LABEL).color(p.muted)),
+        );
+    }
+    let adding = row()
+        .key(format!("rule-{key}-add"))
+        .w_full()
+        .gap(8.0)
+        .items_start()
+        .child(input(p, &format!("rule-{key}"), title, "Araç adı ya da Bash(komut başı)", edit, false, get).w(0.0).grow(1.0).min_w(0.0))
+        .child(button(p, &format!("rule-{key}-add-button"), "Ekle", Variant::Neutral, None, true).on_press(move |s: &mut Host| {
+            let edit = match which {
+                Rules::Allow => &mut s.bot_panel.allow_rule,
+                Rules::Ask => &mut s.bot_panel.ask_rule,
+            };
+            let written = edit.text.clone();
+            *edit = TextEdit::new("");
+            s.change_rules(which, written, true);
+        }));
+    labelled(p, &format!("rules-{key}-box"), title, Some(hint)).child(list).child(adding)
+}
+
+impl Host {
+    /// Switches the bot between full access and asking first, at once.
+    pub(crate) fn set_approval(&mut self, ask: bool) {
+        let (api, id) = (self.api.clone(), self.bot_panel.bot.clone());
+        let change = protocol::UpdateBot { approval: Some(if ask { "ask" } else { "full" }.into()), ..Default::default() };
+        self.act(async move { Ok(Loaded::Bot(api.update_bot(&id, &change).await?)) });
+    }
+
+    /// Adds `rule` to a list or takes it off, at once; the server says which rules it cannot take.
+    pub(crate) fn change_rules(&mut self, which: Rules, rule: String, add: bool) {
+        let Some(bot) = self.store.bots().iter().find(|b| b.id == self.bot_panel.bot) else { return };
+        let Some(list) = rules_after(bot, which, &rule, add) else { return };
+        let (api, id) = (self.api.clone(), bot.id.clone());
+        let change = match which {
+            Rules::Allow => protocol::UpdateBot { allow_rules: Some(list), ..Default::default() },
+            Rules::Ask => protocol::UpdateBot { ask_rules: Some(list), ..Default::default() },
+        };
+        self.act(async move { Ok(Loaded::Bot(api.update_bot(&id, &change).await?)) });
+    }
+}
+
 impl Host {
     /// Read quietly: the answer is the same for every bot, and a server that does not know it has nothing to say.
     pub(crate) fn load_browser_status(&self, bot: String) {
@@ -1105,6 +1257,18 @@ mod tests {
         (f.color, f.description) = (Some("#e91e7a".into()), TextEdit::new(" "));
         let want = UpdateBot { color: Some("#e91e7a".into()), description: Some(String::new()), ..Default::default() };
         assert_eq!(update_for(&f, &b, true), want);
+    }
+
+    #[test]
+    fn a_rule_is_added_once_and_removed_by_its_text() {
+        use super::{Rules, rules_after};
+        let bot = Bot { allow_rules: vec!["Edit".into()], ask_rules: vec!["Bash".into()], ..bot() };
+        assert_eq!(rules_after(&bot, Rules::Allow, " Bash(git status) ", true), Some(vec!["Edit".into(), "Bash(git status)".into()]));
+        assert_eq!(rules_after(&bot, Rules::Allow, "Edit", true), None, "it is there already");
+        assert_eq!(rules_after(&bot, Rules::Allow, "  ", true), None);
+        assert_eq!(rules_after(&bot, Rules::Allow, "Edit", false), Some(vec![]));
+        assert_eq!(rules_after(&bot, Rules::Allow, "Write", false), None, "nothing to remove");
+        assert_eq!(rules_after(&bot, Rules::Ask, "Edit", true), Some(vec!["Bash".into(), "Edit".into()]), "the lists are apart");
     }
 
     #[test]

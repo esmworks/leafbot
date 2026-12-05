@@ -56,6 +56,10 @@ pub struct BotPanel {
     /// The bot has a computer of its own, and the image it is made from (empty: the server's default).
     pub computer: bool,
     pub computer_image: TextEdit,
+    /// What is being written to add to the bot's allow list and to its always-ask list (Approvals; each add or
+    /// remove is sent at once, so there is no copy of the lists here to go stale).
+    pub allow_rule: TextEdit,
+    pub ask_rule: TextEdit,
     /// Whether the server can run a computer, once read.
     pub computer_status: Option<protocol::ComputerStatus>,
     /// What the bot keeps for itself to come back to.
