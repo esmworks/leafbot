@@ -384,17 +384,30 @@ async fn mine(app: &App, me: &Person, id: &str) -> Result<Row, Failure> {
 }
 
 /// The agents' name for a connection: lower-case letters, digits and `_`, unique among the person's.
-async fn new_slug(app: &App, owner: &str, name: &str) -> anyhow::Result<String> {
-    let mut base: String = name
-        .to_lowercase()
+/// The part of a tool's name an agent sees for a connection: lowercase ASCII letters, digits and single
+/// underscores, at most 32. Turkish letters keep their base letter, so "Yerel araçlar" reads `yerel_araclar` and
+/// not `yerel_ara_lar`.
+fn slug_base(name: &str) -> String {
+    let ascii: String = name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-        .collect::<String>()
-        .split('_')
-        .filter(|p| !p.is_empty())
-        .collect::<Vec<_>>()
-        .join("_");
+        .map(|c| match c {
+            'ç' | 'Ç' => 'c',
+            'ğ' | 'Ğ' => 'g',
+            'ı' | 'I' | 'İ' => 'i',
+            'ö' | 'Ö' => 'o',
+            'ş' | 'Ş' => 's',
+            'ü' | 'Ü' => 'u',
+            c if c.is_ascii_alphanumeric() => c.to_ascii_lowercase(),
+            _ => '_',
+        })
+        .collect();
+    let mut base = ascii.split('_').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("_");
     base.truncate(32);
+    base.trim_end_matches('_').to_owned()
+}
+
+async fn new_slug(app: &App, owner: &str, name: &str) -> anyhow::Result<String> {
+    let mut base = slug_base(name);
     if base.is_empty() || base == engine::MCP_SERVER_NAME || base.starts_with(|c: char| c.is_ascii_digit()) {
         base = format!("c_{base}").trim_end_matches('_').to_owned();
     }
@@ -915,5 +928,19 @@ pub async fn call(app: &App, caller: &Caller, slug: &str, name: &str, args: Valu
         }
         Err(mcp_client::Failure::Rpc(m)) => anyhow::bail!("{} refused the call: {}", row.name, mask(&m)),
         Err(e) => anyhow::bail!("{} cannot be reached: {}", row.name, mask(&e.to_string())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::slug_base;
+
+    #[test]
+    fn a_slug_keeps_the_base_of_turkish_letters() {
+        assert_eq!(slug_base("Yerel araçlar"), "yerel_araclar");
+        assert_eq!(slug_base("İŞ Takibi — Güncel"), "is_takibi_guncel");
+        assert_eq!(slug_base("GitHub (iş)"), "github_is");
+        assert_eq!(slug_base("···"), "");
+        assert!(slug_base(&"a b ".repeat(20)).len() <= 32 && !slug_base(&"a b ".repeat(20)).ends_with('_'));
     }
 }
