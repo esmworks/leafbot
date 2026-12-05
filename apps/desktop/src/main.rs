@@ -1276,7 +1276,7 @@ impl DockHost for Host {
 
 /// Starts the network thread: the first screen's state, then the live feed.
 fn setup(s: &mut Host, waker: Waker) {
-    let headless = std::env::args().any(|a| a == "--snap");
+    let headless = rune::is_headless();
     s.view.setup(waker.clone(), headless);
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("runtime");
     s.runtime = Some(runtime);
@@ -1429,7 +1429,7 @@ fn local_data_dir() -> std::path::PathBuf {
 
 /// Local mode: joins the server on the data folder or starts one. A headless check only joins.
 fn local_server(data: &std::path::Path, notes: &mut Vec<String>) -> Endpoint {
-    let headless = std::env::args().any(|a| a == "--snap");
+    let headless = rune::is_headless();
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
     let found = rt.block_on(async {
         if headless {
@@ -1453,7 +1453,7 @@ fn local_server(data: &std::path::Path, notes: &mut Vec<String>) -> Endpoint {
 /// Stops the server the desktop app started; one started by hand goes on. A headless check leaves it running: it only
 /// joins the server the person's own app may be using, and must not cut that app off when it quits.
 fn stop_started_server() {
-    if std::env::args().any(|a| a == "--snap") {
+    if rune::is_headless() {
         return;
     }
     if let Some(pid) = *STARTED.lock().unwrap() {
@@ -1557,7 +1557,7 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     {
         static DOCK_ICON: std::sync::Once = std::sync::Once::new();
         DOCK_ICON.call_once(|| {
-            if !std::env::args().any(|a| a == "--snap") {
+            if !rune::is_headless() {
                 set_dock_icon();
             }
         });
@@ -1724,7 +1724,7 @@ fn set_dock_icon() {
 }
 
 fn main() {
-    let headless = std::env::args().any(|a| a == "--snap");
+    let headless = rune::is_headless();
     let spec = AppSpec {
         fonts: rune_theme_opencode::FONTS,
         families: ("Inter", "OpenMono"),
