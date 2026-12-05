@@ -42,6 +42,7 @@
   "no_such_bot": "Böyle bir bot yok.",
   "no_such_card": "Böyle bir kart yok.",
   "no_such_chat": "Böyle bir sohbet yok.",
+  "no_such_message": "Böyle bir mesaj yok.",
   "no_such_file": "Böyle bir dosya yok.",
   "no_such_group": "Böyle bir grup yok.",
   "no_such_note": "Böyle bir not yok.",
@@ -98,5 +99,11 @@
   "models_key_refused": "{provider} anahtarı kabul etmedi; Ayarlar'da yeniden girin.",
   "models_not_listed": "{provider} model listesi vermiyor; modelin kimliğini yazın.",
   "models_unreachable": "{provider} sağlayıcısına ulaşılamadı; modelin kimliğini yazın ya da yeniden deneyin.",
-  "claude_models_failed": "Claude'un modelleri okunamadı; bilinen modeller listeleniyor."
+  "claude_models_failed": "Claude'un modelleri okunamadı; bilinen modeller listeleniyor.",
+  "message_unanswered": "Bot bu mesaj üzerinde hâlâ çalışıyor.",
+  "chat_busy": "Bot işini bitirene kadar bekleyin.",
+  "one_emoji": "Tepki tek bir emoji olmalı.",
+  "react_bot_only": "Yalnızca botun mesajına tepki verilebilir.",
+  "own_message_only": "Yalnızca kendi mesajınızı geri alabilirsiniz.",
+  "reply_bot_only": "Yalnızca bu sohbetteki bir bot mesajı yanıtlanabilir."
 }

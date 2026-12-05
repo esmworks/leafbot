@@ -217,9 +217,11 @@ pub fn turn_tail<S: TimelineHost>(s: &S, p: &Pal, t: &Transcript, run_key: &str,
     let items_row = row().key("reply-footer-items").h(COPY).gap(4.0).center_y()
         .frame_motion(INSTANT)
         .child(copy)
+        .children(reply_actions(s, p, session, copy_id, shown && has_text))
         .children((!items.is_empty()).then(|| meta_row(p, items)));
     let wrapper = row().key("reply-footer").h(COPY).gap(4.0).center_y()
         .children(sources.as_ref().filter(|_| shown).map(|c| crate::sources_chip::chip(s, p, c)))
+        .children(reply_badges(s, p, session, copy_id, shown && has_text))
         .child(items_row)
         .pin(Some(0.0), Some(copy_y), Some(0.0), None);
     let lane = lane.child(footer_row(wrapper));
@@ -271,9 +273,11 @@ pub fn settled_tail<S: TimelineHost>(s: &S, p: &Pal, t: &Transcript, reply: Opti
     } else {
         let Some(button) = button else { return col() };
         let copy = button.ml(if sources.is_some() { 4.0 } else { COPY_AT.0 });
-        let items_row = row().key("reply-footer-items").h(COPY).gap(4.0).center_y().child(copy).children((!items.is_empty()).then(|| meta_row(p, items)));
+        let actions = reply.and_then(|i| reply_actions(s, p, &t.session, t.messages[i].id(), true));
+        let items_row = row().key("reply-footer-items").h(COPY).gap(4.0).center_y().child(copy).children(actions).children((!items.is_empty()).then(|| meta_row(p, items)));
         let trailing = if keep_copy { items_row } else { crate::style::hover_reveal(items_row) };
-        wrapper.children(sources.as_ref().map(|c| crate::sources_chip::chip(s, p, c))).child(trailing)
+        let badges = reply.and_then(|i| reply_badges(s, p, &t.session, t.messages[i].id(), true));
+        wrapper.children(sources.as_ref().map(|c| crate::sources_chip::chip(s, p, c))).children(badges).child(trailing)
     };
     let plugin_footer = if s.message_footer_version() != 0 {
         turn_footer_info(t, reply.unwrap_or(anchor), true).map_or_else(Vec::new, |info| s.message_footer(p, &info))
@@ -287,6 +291,19 @@ pub fn settled_tail<S: TimelineHost>(s: &S, p: &Pal, t: &Transcript, reply: Opti
         .hover_motion(INSTANT, INSTANT)
         .child(footer)
         .children((!plugin_footer.is_empty()).then(|| col().key("plugin-message-footer").w_full().mt(4.0).gap(4.0).children(plugin_footer)))
+}
+
+/// What the host keeps in view before Copy (`TimelineHost::reply_badges`), hovered or not.
+fn reply_badges<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, enabled: bool) -> Option<El> {
+    let badges = if enabled { s.reply_badges(p, session, id) } else { Vec::new() };
+    (!badges.is_empty()).then(|| row().key("reply-badges").h(COPY).ml(COPY_AT.0).gap(2.0).center_y().children(badges))
+}
+
+/// The host's buttons after Copy (`TimelineHost::reply_actions`), in a row of their own that shows while the reply is
+/// hovered; none while the footer is hidden (`enabled`) or the host has none.
+fn reply_actions<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, enabled: bool) -> Option<El> {
+    let buttons = if enabled { s.reply_actions(p, session, id) } else { Vec::new() };
+    (!buttons.is_empty()).then(|| crate::style::hover_reveal(row().key("reply-actions").h(COPY).gap(2.0).center_y().children(buttons)))
 }
 
 /// The 20 pt Copy icon button: wired for press when `enabled`, inert placeholder while hidden so

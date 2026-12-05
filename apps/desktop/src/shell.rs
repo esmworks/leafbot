@@ -139,6 +139,26 @@ lucide!(
     r#"<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>"#
 );
 lucide!(CHECK, "lb-check", r#"<path d="M20 6 9 17l-5-5"/>"#);
+// The buttons under a message.
+lucide!(
+    FILE_CODE,
+    "lb-file-code",
+    r#"<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/>"#
+);
+lucide!(
+    VOLUME,
+    "lb-volume-2",
+    r#"<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/>"#
+);
+lucide!(SQUARE, "lb-square", r#"<rect width="18" height="18" x="3" y="3" rx="2"/>"#);
+lucide!(
+    SMILE_PLUS,
+    "lb-smile-plus",
+    r#"<path d="M13.267 2.08a10 10 0 108.653 8.653"/><path d="M15 10V9"/><path d="M16 5h6"/><path d="M16.472 15a6 6 0 01-8.943 0"/><path d="M19 2v6"/><path d="M9 10V9"/>"#
+);
+lucide!(REPLY, "lb-reply", r#"<path d="M20 18v-2a4 4 0 0 0-4-4H4"/><path d="m9 17-5-5 5-5"/>"#);
+lucide!(GIT_BRANCH, "lb-git-branch", r#"<path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>"#);
+lucide!(HISTORY, "lb-history", r#"<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>"#);
 lucide!(CLOCK, "lb-clock", r#"<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>"#);
 lucide!(MONITOR, "lb-monitor", r#"<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>"#);
 lucide!(
@@ -2153,6 +2173,8 @@ mod tests {
             client_nonce: None,
             status,
             error: error.map(Into::into),
+            reaction: None,
+            reply_to: None,
         }
     }
 

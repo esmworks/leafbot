@@ -1,0 +1,598 @@
+//! The buttons under a message: under a bot's reply after its Copy, and under the person's own prompt. Each shows only
+//! where what it does can be done. Also what those buttons leave in view: the emoji on a reply, the line a prompt
+//! answers, the message pinned over the chat and the one the next prompt will answer.
+
+use std::collections::HashSet;
+use std::io::Write as _;
+use std::process::{Child, Command, Stdio};
+
+use opencode_kit::model::{Message, Part};
+use protocol::{Author, ChatMessage};
+use rune::{El, TextStyle, Tx, icon, row, text};
+use session_view::palette::Pal;
+
+use crate::ui::{Ask, YesFor};
+use crate::{Host, Incoming, panels::Loaded, shell};
+
+/// The emoji a reply can be given, in the order offered.
+pub const EMOJIS: [&str; 8] = ["👍", "👎", "❤️", "😂", "🙏", "🔥", "👏", "🎉"];
+
+/// The bot's message the next prompt answers, chosen with Reply.
+pub struct Replying {
+    pub chat: String,
+    pub message: String,
+    /// The start of its words, as the bar over the composer shows them.
+    pub text: String,
+}
+
+/// What the buttons show between presses.
+#[derive(Default)]
+pub struct Actions {
+    /// Replies shown as their markdown is written.
+    raw: HashSet<String>,
+    /// The reply being read aloud, and the process reading it.
+    speaking: Option<(String, Child)>,
+    /// The voice for the app's language, once looked up (`None` inside: the computer's own).
+    voice: Option<Option<String>>,
+    /// The reply, as the timeline names it, whose emoji are offered in place of its own.
+    picker: Option<String>,
+    pub replying: Option<Replying>,
+    /// Prompts left last in their chat because the reply after them was deleted: they wait on nothing.
+    pub answered: HashSet<String>,
+    /// Moves whenever any button would draw differently, so the rows that hold them are built again.
+    pub version: u64,
+}
+
+impl Actions {
+    pub fn raw(&self, id: &str) -> bool {
+        self.raw.contains(id)
+    }
+
+    fn toggle_raw(&mut self, id: &str) {
+        if !self.raw.remove(id) {
+            self.raw.insert(id.to_owned());
+        }
+        self.version += 1;
+    }
+
+    fn toggle_picker(&mut self, id: &str) {
+        self.picker = if self.picker.as_deref() == Some(id) { None } else { Some(id.to_owned()) };
+        self.version += 1;
+    }
+
+    fn close_picker(&mut self) {
+        if self.picker.take().is_some() {
+            self.version += 1;
+        }
+    }
+
+    /// Whether a reply is being read aloud now.
+    pub fn reading(&self) -> bool {
+        self.speaking.is_some()
+    }
+
+    fn speaking(&self, id: &str) -> bool {
+        self.speaking.as_ref().is_some_and(|(at, _)| at == id)
+    }
+
+    /// Reads `words` aloud for reply `id`, or stops when that reply is the one being read. Another reply being read
+    /// stops first.
+    fn toggle_speech(&mut self, id: &str, words: &str) -> Result<(), String> {
+        let again = self.speaking(id);
+        self.stop_speech();
+        if again {
+            return Ok(());
+        }
+        let voice = self.voice.get_or_insert_with(voice_for_locale).clone();
+        let child = speak(&spoken(words), voice.as_deref()).map_err(|e| format!("Sesli okunamadı: {e}"))?;
+        self.speaking = Some((id.to_owned(), child));
+        self.version += 1;
+        Ok(())
+    }
+
+    fn stop_speech(&mut self) {
+        if let Some((_, mut child)) = self.speaking.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+            self.version += 1;
+        }
+    }
+
+    /// True when reading aloud ended on its own since the last look, so its button turns back.
+    pub fn poll(&mut self) -> bool {
+        let done = self.speaking.as_mut().is_some_and(|(_, c)| !matches!(c.try_wait(), Ok(None)));
+        if done {
+            self.speaking = None;
+            self.version += 1;
+        }
+        done
+    }
+}
+
+impl Drop for Actions {
+    fn drop(&mut self) {
+        self.stop_speech();
+    }
+}
+
+/// A 20 pt button with a 14 pt glyph, as the reply's Copy is drawn, naming what it does to a pointer resting on it.
+fn button(p: &Pal, key: String, label: &str, glyph: &'static rune::Icon) -> El {
+    button_with(p, key, label, icon(glyph, 14.0).color(p.icon_muted))
+}
+
+/// [`button`] around a glyph drawn by the caller.
+fn button_with(p: &Pal, key: String, label: &str, glyph: El) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label.to_owned())
+        .help(label.to_owned())
+        .help_above()
+        .size(20.0, 20.0)
+        .center()
+        .radius(4.0)
+        .hover(p.hover)
+        .press(p.pressed)
+        .child(glyph)
+}
+
+/// The buttons after a reply's Copy. `id` is the reply as the timeline names it.
+pub fn reply_buttons(s: &Host, p: &Pal, _session: &str, id: &str) -> Vec<El> {
+    let words = reply_words(s, id);
+    let mut out = Vec::new();
+    if let Some(words) = &words {
+        let raw = s.actions.raw(id);
+        let key = id.to_owned();
+        out.push(
+            button(p, format!("raw-{id}"), if raw { "Biçimli göster" } else { "Markdown olarak göster" }, &shell::FILE_CODE).on_press(move |s: &mut Host| s.actions.toggle_raw(&key)),
+        );
+        if speech_available() {
+            let speaking = s.actions.speaking(id);
+            let (key, words) = (id.to_owned(), words.clone());
+            out.push(
+                button(p, format!("speak-{id}"), if speaking { "Okumayı durdur" } else { "Sesli oku" }, if speaking { &shell::SQUARE } else { &shell::VOLUME }).on_press_tx(
+                    move |s: &mut Host, tx: &mut Tx| {
+                        if let Err(e) = s.actions.toggle_speech(&key, &words) {
+                            s.say(e, None);
+                        }
+                        tx.instant();
+                    },
+                ),
+            );
+        }
+    }
+    // The rest act on the saved message; the running turn has none yet.
+    let (Some(chat), Some(saved)) = (s.chat.clone(), stored(s, id)) else { return out };
+    let message = saved.id.clone();
+    let m = message.clone();
+    out.push(button(p, format!("delete-{id}"), "Sil", &shell::TRASH).on_press(move |s: &mut Host| ask_delete(s, m.clone())));
+    if let Some(words) = words {
+        let key = id.to_owned();
+        out.push(button(p, format!("react-{id}"), "Tepki ekle", &shell::SMILE_PLUS).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
+            s.actions.toggle_picker(&key);
+            tx.instant();
+        }));
+        let (m, chat) = (message.clone(), chat.clone());
+        out.push(button(p, format!("reply-{id}"), "Yanıtla", &shell::REPLY).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
+            s.actions.replying = Some(Replying { chat: chat.clone(), message: m.clone(), text: excerpt(&words, 160) });
+            s.actions.version += 1;
+            s.edit.focused = true;
+            tx.instant();
+        }));
+    }
+    let archived = s.store.chats().iter().find(|c| c.id == chat).and_then(|c| s.store.bots().iter().find(|b| b.id == c.bot)).is_some_and(|b| b.archived == Some(true));
+    if !archived {
+        let m = message.clone();
+        out.push(button(p, format!("fork-{id}"), "Buradan yeni bir sohbet dalı aç", &shell::GIT_BRANCH).on_press(move |s: &mut Host| fork(s, m.clone())));
+    }
+    let pinned = s.store.chats().iter().find(|c| c.id == chat).and_then(|c| c.pinned.as_ref()).is_some_and(|q| q.id == message);
+    let m = message;
+    out.push(button(p, format!("pin-{id}"), if pinned { "Sabitlemeyi kaldır" } else { "Sohbetin üstüne sabitle" }, &shell::PIN).on_press(move |s: &mut Host| {
+        set_pin(s, chat.clone(), (!pinned).then(|| m.clone()));
+    }));
+    out
+}
+
+/// What stays in view before a reply's Copy: the emoji the person put on it, or while choosing, the emoji offered.
+pub fn reply_badges(s: &Host, p: &Pal, _session: &str, id: &str) -> Vec<El> {
+    let Some(saved) = stored(s, id) else { return Vec::new() };
+    let message = saved.id.clone();
+    let current = saved.reaction.clone();
+    if s.actions.picker.as_deref() == Some(id) {
+        let mut out: Vec<El> = EMOJIS
+            .iter()
+            .map(|&emoji| {
+                let chosen = current.as_deref() == Some(emoji);
+                let m = message.clone();
+                let label = if chosen { "Tepkiyi kaldır".to_owned() } else { format!("Tepki: {emoji}") };
+                let glyph = text(emoji).font(TextStyle::new(13.0, 400.0));
+                let b = button_with(p, format!("emoji-{id}-{emoji}"), &label, glyph);
+                let b = if chosen { b.fill(p.layer3) } else { b };
+                b.on_press_tx(move |s: &mut Host, tx: &mut Tx| {
+                    s.actions.close_picker();
+                    react(s, m.clone(), (!chosen).then(|| emoji.to_owned()));
+                    tx.instant();
+                })
+            })
+            .collect();
+        out.push(button(p, format!("emoji-close-{id}"), "Kapat", &shell::X).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
+            s.actions.close_picker();
+            tx.instant();
+        }));
+        return out;
+    }
+    let Some(emoji) = current else { return Vec::new() };
+    let chip = row()
+        .key(format!("reaction-{id}"))
+        .role("button")
+        .label(format!("Tepki: {emoji}. Kaldırmak için bas."))
+        .help("Tepkiyi kaldır".to_owned())
+        .help_above()
+        .h(20.0)
+        .px(6.0)
+        .center_y()
+        .radius(10.0)
+        .fill(p.layer2)
+        .hover(p.hover)
+        .press(p.pressed)
+        .child(text(emoji).font(TextStyle::new(13.0, 400.0)))
+        .on_press(move |s: &mut Host| react(s, message.clone(), None));
+    vec![chip]
+}
+
+/// The buttons under the person's own prompt `id`, whose words are `body`.
+pub fn own_buttons(s: &Host, p: &Pal, _session: &str, id: &str, body: &str) -> Vec<El> {
+    let mut out = Vec::new();
+    if !body.trim().is_empty() {
+        let key = format!("copy-u-{id}");
+        let words = session_view::without_host_lines(body);
+        let glyph = session_view::copied::glyph(s, &key, 14.0, p.icon_muted);
+        out.push(button_with(p, format!("copy-{id}"), "Kopyala", glyph).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
+            tx.copy(words.clone());
+            session_view::copied::mark_copied(s, key.clone(), tx);
+        }));
+    }
+    let Some(chat) = s.chat.clone() else { return out };
+    let messages = s.store.messages(&chat);
+    let Some(at) = messages.iter().position(|m| m.id == id) else { return out };
+    let running = s.store.live(&chat).is_some();
+    let own = matches!(&messages[at].author, Author::Person { id: who, .. } if s.me.as_ref().is_some_and(|me| &me.id == who));
+    // The server keeps a prompt the running turn still answers, and takes back nothing while a turn runs.
+    if own && !running {
+        let (m, chat) = (id.to_owned(), chat.clone());
+        out.push(button(p, format!("rewind-{id}"), "Buraya geri sar", &shell::HISTORY).on_press(move |s: &mut Host| {
+            s.asking = Some(Ask::Yes {
+                title: "Buraya geri sar".into(),
+                words: "Sohbet bu mesajın öncesine geri sarılsın mı? Bu mesaj ve sonrasındaki her şey sohbetten çıkar, bot da onları unutur. Mesajın metni yazma kutusuna geri gelir. Bot, son mesajları okuyarak yeni bir oturumla devam eder.".into(),
+                yes: "Geri sar",
+                then: YesFor::Rewind(chat.clone(), m.clone()),
+            });
+        }));
+    }
+    let answered = messages[at + 1..].iter().any(|m| matches!(m.author, Author::Bot { .. }));
+    if !running || answered {
+        let m = id.to_owned();
+        out.push(button(p, format!("delete-{id}"), "Sil", &shell::TRASH).on_press(move |s: &mut Host| ask_delete(s, m.clone())));
+    }
+    out
+}
+
+/// The line at the top of prompt `id` naming the bot's message it answers.
+pub fn user_quote(s: &Host, p: &Pal, _session: &str, id: &str) -> Option<El> {
+    let chat = s.chat.as_deref()?;
+    let m = s.store.messages(chat).iter().chain(s.store.pending(chat)).find(|m| m.id == id)?;
+    let quoted = m.reply_to.as_ref()?;
+    // On a coloured bubble its words are white; the quote goes with them, a little quieter.
+    let ink = if session_view::TimelineHost::bubble_fill(s, p).is_some() { rune::Color::WHITE.alpha(0.75) } else { p.muted };
+    Some(
+        row()
+            .key("reply-quote")
+            .mb(6.0)
+            .gap(6.0)
+            .center_y()
+            .label(format!("Yanıtlanan: {}", plain(&quoted.text)))
+            .child(icon(&shell::REPLY, 12.0).color(ink))
+            .child(text(plain(&quoted.text)).font(TextStyle::new(12.0, 400.0)).color(ink).truncate()),
+    )
+}
+
+/// The message pinned over the open chat: pressing it shows it, the cross unpins it.
+pub fn pinned_bar(s: &Host, p: &Pal) -> Option<El> {
+    let chat = s.store.chats().iter().find(|c| Some(&c.id) == s.chat.as_ref())?;
+    let pin = chat.pinned.as_ref()?;
+    let (chat_id, message) = (chat.id.clone(), pin.id.clone());
+    let unpin = chat_id.clone();
+    Some(
+        row()
+            .key("pinned-bar")
+            .mx(16.0)
+            .mt(8.0)
+            .mb(4.0)
+            .h(36.0)
+            .pl(12.0)
+            .pr(6.0)
+            .gap(8.0)
+            .radius(10.0)
+            .fill(p.layer1)
+            .border(1.0, p.border)
+            .center_y()
+            .child(icon(&shell::PIN, 14.0).color(p.muted))
+            .child(
+                row()
+                    .key("pinned-show")
+                    .role("button")
+                    .label(format!("Sabitlenen mesaja git: {}", plain(&pin.text)))
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .h_full()
+                    .center_y()
+                    .child(text(plain(&pin.text)).font(TextStyle::new(13.0, 400.0)).color(p.text).truncate())
+                    .on_press_tx(move |s: &mut Host, tx: &mut Tx| show_message(s, &chat_id, &message, tx)),
+            )
+            .child(button(p, "pinned-unpin".into(), "Sabitlemeyi kaldır", &shell::X).on_press(move |s: &mut Host| set_pin(s, unpin.clone(), None))),
+    )
+}
+
+/// Over the composer, the bot's message the next prompt answers, with a cross that lets it go.
+pub fn reply_bar(s: &Host, p: &Pal) -> Option<El> {
+    let replying = s.actions.replying.as_ref().filter(|r| Some(&r.chat) == s.chat.as_ref())?;
+    Some(
+        row()
+            .key("reply-bar")
+            .mx(16.0)
+            .mb(8.0)
+            .h(36.0)
+            .pl(12.0)
+            .pr(6.0)
+            .gap(8.0)
+            .radius(10.0)
+            .fill(p.layer1)
+            .border(1.0, p.border)
+            .center_y()
+            .child(icon(&shell::REPLY, 14.0).color(p.muted))
+            .child(text(format!("Yanıtlanan: {}", plain(&replying.text))).font(TextStyle::new(13.0, 400.0)).color(p.muted).grow(1.0).min_w(0.0).truncate())
+            .child(button(p, "reply-cancel".into(), "Yanıtlamaktan vazgeç", &shell::X).on_press_tx(|s: &mut Host, tx: &mut Tx| {
+                s.actions.replying = None;
+                tx.instant();
+            })),
+    )
+}
+
+/// The bot's message the next prompt answers, taken for sending when it is in `chat` and still there.
+pub(crate) fn take_reply(s: &mut Host, chat: &str) -> Option<Replying> {
+    let r = s.actions.replying.take_if(|r| r.chat == chat)?;
+    s.store.messages(chat).iter().any(|m| m.id == r.message).then_some(r)
+}
+
+/// The saved bot message the timeline shows as reply `id`, in the chat on screen.
+fn stored<'a>(s: &'a Host, id: &str) -> Option<&'a ChatMessage> {
+    let chat = s.chat.as_deref()?;
+    s.store.messages(chat).iter().find(|m| matches!(m.author, Author::Bot { .. }) && m.turn.as_deref().unwrap_or(&m.id) == id)
+}
+
+fn ask_delete(s: &mut Host, message: String) {
+    s.asking = Some(Ask::Yes {
+        title: "Mesajı sil".into(),
+        words: "Bu mesaj sohbetten silinsin mi? Botun daha önce okuduğu kısmı botta kalır.".into(),
+        yes: "Sil",
+        then: YesFor::DeleteMessage(message),
+    });
+}
+
+fn react(s: &mut Host, message: String, emoji: Option<String>) {
+    let api = s.api.clone();
+    s.act(async move {
+        api.set_reaction(&message, emoji.as_deref()).await?;
+        Ok(Loaded::Done)
+    });
+}
+
+fn set_pin(s: &mut Host, chat: String, message: Option<String>) {
+    let api = s.api.clone();
+    s.act(async move {
+        api.set_pin(&chat, message.as_deref()).await?;
+        Ok(Loaded::Done)
+    });
+}
+
+/// A new chat holding the chat up to `message`, opened once the server made it.
+fn fork(s: &mut Host, message: String) {
+    let api = s.api.clone();
+    s.spawn(async move {
+        Some(match api.fork(&message).await {
+            Ok(chat) => Incoming::Opened(chat),
+            Err(e) => Incoming::Panel(Loaded::Failed(format!("Olmadı: {e:#}"))),
+        })
+    });
+}
+
+/// Scrolls the open chat to its saved message `message`.
+fn show_message(s: &mut Host, chat: &str, message: &str, tx: &mut Tx) {
+    if s.talk.session != chat {
+        return;
+    }
+    // The timeline names a reply by its turn.
+    let shown = s.store.messages(chat).iter().find(|m| m.id == message).map(|m| match m.author {
+        Author::Bot { .. } => m.turn.clone().unwrap_or_else(|| m.id.clone()),
+        _ => m.id.clone(),
+    });
+    let Some(shown) = shown else { return };
+    let t = &s.talk;
+    let at = |mi: usize| t.messages.get(mi).is_some_and(|m| m.id() == shown);
+    let rows = session_view::timeline::rows(s, t);
+    let key = rows.iter().find_map(|r| {
+        use session_view::timeline::RowContent;
+        let hit = match &r.content {
+            RowContent::User { message, .. } | RowContent::TurnText { message, .. } | RowContent::Error { message, .. } => at(*message),
+            RowContent::Turn { start, end, .. } => (*start..*end).any(at),
+            _ => false,
+        };
+        hit.then(|| r.key.clone())
+    });
+    if let Some(key) = key {
+        tx.scroll_into_view_in(format!("scroll-{chat}"), key);
+        tx.instant();
+    }
+}
+
+/// A quoted excerpt as it reads, without the marks that format it.
+fn plain(markdown: &str) -> String {
+    let words: Vec<String> = unlink(markdown).split_whitespace().map(|w| w.trim_start_matches(['#', '>']).replace(['*', '`'], "")).filter(|w| !w.is_empty()).collect();
+    words.join(" ")
+}
+
+/// The first `max` characters of `words` on one line, with an ellipsis when cut.
+fn excerpt(words: &str, max: usize) -> String {
+    let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= max {
+        return line;
+    }
+    let mut out: String = line.chars().take(max).collect();
+    out.push('…');
+    out
+}
+
+/// The words of reply `id` in the chat on screen, joined as they read; `None` for a reply without words.
+fn reply_words(s: &Host, id: &str) -> Option<String> {
+    let reply = s.talk.messages.iter().find_map(|m| match m {
+        Message::Assistant(a) if a.id == id => Some(a),
+        _ => None,
+    })?;
+    let words: Vec<&str> = reply
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            Part::Text { text } if !text.starts_with(session_view::HOST_PART) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let words = words.join("\n\n");
+    (!words.trim().is_empty()).then_some(words)
+}
+
+/// What is read aloud of a reply's markdown: its words without the marks that format them, and without code, which
+/// reads as noise.
+fn spoken(markdown: &str) -> String {
+    let mut out = String::new();
+    let mut in_code = false;
+    for line in markdown.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code || trimmed.starts_with('|') && trimmed.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
+            continue;
+        }
+        let line = trimmed.trim_start_matches(['#', '>', ' ']).trim_start_matches("- ").trim_start_matches("* ");
+        out.push_str(&unlink(line).replace(['*', '_', '`', '|'], " "));
+        out.push('\n');
+    }
+    out
+}
+
+/// `[words](address)` read as its words.
+fn unlink(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(open) = rest.find('[') {
+        let Some(close) = rest[open..].find("](").map(|n| open + n) else { break };
+        let Some(end) = rest[close..].find(')').map(|n| close + n) else { break };
+        out.push_str(&rest[..open]);
+        out.push_str(&rest[open + 1..close]);
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whether this computer can read aloud: macOS's `say`, elsewhere Speech Dispatcher's `spd-say`.
+fn speech_available() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| if cfg!(target_os = "macos") { std::path::Path::new("/usr/bin/say").exists() } else { on_path("spd-say") })
+}
+
+fn on_path(name: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|d| d.join(name).is_file()))
+}
+
+/// Starts reading `words`, in `voice` when one is given. The words go in on standard input, so a long reply is not
+/// bound by the length of a command line.
+fn speak(words: &str, voice: Option<&str>) -> std::io::Result<Child> {
+    let mut cmd = if cfg!(target_os = "macos") {
+        let mut c = Command::new("/usr/bin/say");
+        if let Some(v) = voice {
+            c.args(["-v", v]);
+        }
+        c.args(["-f", "-"]);
+        c
+    } else {
+        let mut c = Command::new("spd-say");
+        if let Some(v) = voice {
+            c.args(["-l", v]);
+        }
+        c.args(["-w", "-e"]);
+        c
+    };
+    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(words.as_bytes())?;
+    }
+    Ok(child)
+}
+
+/// The voice that reads the app's language: on macOS the first installed voice for it (`say -v ?` lists each with
+/// its locale, such as `tr_TR`), elsewhere the language itself; `None` leaves the computer's own voice.
+fn voice_for_locale() -> Option<String> {
+    let lang = opencode_i18n::locale().id().split(['-', '_']).next().unwrap_or("").to_lowercase();
+    if lang.is_empty() {
+        return None;
+    }
+    if !cfg!(target_os = "macos") {
+        return Some(lang);
+    }
+    let out = Command::new("/usr/bin/say").args(["-v", "?"]).output().ok()?;
+    pick_voice(&String::from_utf8_lossy(&out.stdout), &lang)
+}
+
+/// From `say -v ?`'s lines (`Yelda    tr_TR    # Merhaba…`), the first voice whose locale is in `lang`. A voice's name
+/// can hold spaces, so the locale is the last word before the `#`.
+fn pick_voice(list: &str, lang: &str) -> Option<String> {
+    list.lines().find_map(|line| {
+        let before = line.split('#').next()?.trim_end();
+        let (name, locale) = before.rsplit_once(char::is_whitespace)?;
+        locale.to_lowercase().split(['_', '-']).next().filter(|l| *l == lang).map(|_| name.trim().to_owned())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_voice_is_picked_by_its_locale_even_with_spaces_in_its_name() {
+        let list = "Albert              en_US    # Hello! My name is Albert.\nGood News          en_US    # Hi\nYelda               tr_TR    # Merhaba! Benim adım Yelda.\n";
+        assert_eq!(pick_voice(list, "tr").as_deref(), Some("Yelda"));
+        assert_eq!(pick_voice(list, "en").as_deref(), Some("Albert"));
+        assert_eq!(pick_voice(list, "de"), None);
+        // Newer macOS names a voice with its language in brackets.
+        assert_eq!(pick_voice("Yelda (Türkçe (Türkiye)) tr_TR    # Merhaba!\n", "tr").as_deref(), Some("Yelda (Türkçe (Türkiye))"));
+    }
+
+    #[test]
+    fn read_aloud_skips_code_and_formatting_marks() {
+        let md = "# Başlık\n\n**Kalın** ve [bağlantı](https://ornek.com).\n\n```rust\nfn main() {}\n```\n- madde\n";
+        let said = spoken(md);
+        assert!(said.contains("Başlık"));
+        assert!(said.contains("Kalın"));
+        assert!(said.contains("bağlantı"));
+        assert!(!said.contains("https"));
+        assert!(!said.contains("fn main"));
+        assert!(!said.contains('*'));
+    }
+
+    #[test]
+    fn a_quoted_excerpt_reads_without_its_marks() {
+        assert_eq!(plain("You wrote: Merhaba **dünya**, [bir bağlantı](https://ornek.com)"), "You wrote: Merhaba dünya, bir bağlantı");
+    }
+}

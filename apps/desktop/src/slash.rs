@@ -554,6 +554,8 @@ mod tests {
             client_nonce: None,
             status: protocol::MessageStatus::Done,
             error: None,
+            reaction: None,
+            reply_to: None,
         };
         let messages = vec![
             msg(

@@ -140,6 +140,10 @@ pub enum Loaded {
     GroupGone(String),
     /// Why a change made from the list did not happen: the note at the bottom says it, as the list has no line.
     Failed(String),
+    /// A change whose result comes back through the feed.
+    Done,
+    /// A message of chat `.0` taken back, and its words for the composer.
+    Rewound(String, String),
     /// What a routine button did, for the note at the bottom.
     Told(String),
     Runs(String, Vec<protocol::RoutineRun>),
@@ -242,6 +246,8 @@ impl Host {
             }
             Loaded::GroupGone(id) => self.store.apply(protocol::ServerMsg::GroupDeleted { rev: 0, id }),
             Loaded::Failed(why) => self.say(why, None),
+            Loaded::Done => {}
+            Loaded::Rewound(chat, words) => self.rewound(&chat, words),
             Loaded::Told(words) => self.say(words, None),
             Loaded::Runs(routine, runs) => self.runs_loaded(routine, runs),
             Loaded::RoutineSaved(r) => self.routine_saved(r),

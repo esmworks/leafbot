@@ -23,6 +23,7 @@
 //! its effort's choices open. `--servers <file>` gives the list of servers (a headless run has none without it);
 //! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one.
 
+mod actions;
 mod board;
 mod botpage;
 mod cards;
@@ -217,6 +218,8 @@ struct Host {
     skill_form: Option<skills::SkillForm>,
     /// The panel's "Yer" list, while open.
     place_open: bool,
+    /// What the buttons under messages show between presses.
+    actions: actions::Actions,
 }
 
 impl Host {
@@ -339,6 +342,7 @@ impl Host {
             skills_open: false,
             skill_form: None,
             place_open: false,
+            actions: actions::Actions::default(),
         }
     }
 
@@ -383,6 +387,7 @@ impl Host {
             size: f.bytes.len() as u64,
         }));
         let nonce = client::nonce();
+        let reply = actions::take_reply(self, &chat);
         self.store.add_pending(ChatMessage {
             id: format!("pending-{nonce}"),
             chat: chat.clone(),
@@ -393,7 +398,10 @@ impl Host {
             client_nonce: Some(nonce.clone()),
             status: MessageStatus::Done,
             error: None,
+            reaction: None,
+            reply_to: reply.as_ref().map(|r| protocol::Quoted { id: r.message.clone(), text: r.text.clone() }),
         });
+        let reply_to = reply.map(|r| r.message);
         self.sent_nonce = Some(nonce.clone());
         let api = self.api.clone();
         self.spawn(async move {
@@ -405,11 +413,20 @@ impl Host {
                     Err(e) => return Some(Incoming::SendFailed { nonce, error: format!("{}: {e:#}", f.name) }),
                 }
             }
-            match api.send_with_files(&chat, &nonce, &typed, ids).await {
+            match api.send_with_files(&chat, &nonce, &typed, ids, reply_to).await {
                 Ok(_) => None,
                 Err(e) => Some(Incoming::SendFailed { nonce, error: format!("{e:#}") }),
             }
         });
+        self.rebuild();
+    }
+
+    /// The words of a message taken back return to the composer of its chat, to write again.
+    pub(crate) fn rewound(&mut self, chat: &str, words: String) {
+        if self.chat.as_deref() == Some(chat) && !words.is_empty() {
+            self.edit.replace_text(words);
+            self.edit.focused = true;
+        }
         self.rebuild();
     }
 
@@ -688,7 +705,24 @@ impl Host {
                     };
                     // The day shown changes with what bots ask and finish, and with routines' runs.
                     let day_moved = matches!(event, ServerMsg::Card { .. } | ServerMsg::Message { .. } | ServerMsg::Routine { .. });
+                    // A message's emoji, a pin, a deletion or a turn starting changes what a message's buttons show.
+                    if matches!(
+                        event,
+                        ServerMsg::Message { .. } | ServerMsg::MessagesDeleted { .. } | ServerMsg::Chat { .. } | ServerMsg::TurnStarted { .. } | ServerMsg::TurnSnapshot { .. } | ServerMsg::Hello { .. }
+                    ) {
+                        self.actions.version += 1;
+                    }
+                    let deleted_in = match &event {
+                        ServerMsg::MessagesDeleted { chat, .. } => Some(chat.clone()),
+                        _ => None,
+                    };
                     self.store.apply(event);
+                    // A prompt whose reply was deleted is not waiting for one, though nothing follows it.
+                    if let Some(chat) = deleted_in
+                        && let Some(last) = self.store.messages(&chat).last().filter(|m| matches!(m.author, Author::Person { .. }))
+                    {
+                        self.actions.answered.insert(last.id.clone());
+                    }
                     if day_moved && self.screen == panels::Screen::Tool(today::Tool::Today) {
                         self.ask_today();
                     }
@@ -1106,6 +1140,31 @@ impl TimelineHost for Host {
     fn knobs(&self) -> &Knobs {
         &self.knobs
     }
+    fn reply_actions(&self, p: &Pal, session: &str, message: &str) -> Vec<El> {
+        actions::reply_buttons(self, p, session, message)
+    }
+    fn reply_actions_version(&self) -> u64 {
+        self.actions.version
+    }
+    fn reply_raw(&self, message: &str) -> bool {
+        self.actions.raw(message)
+    }
+    // The prompt's buttons stand under it, so its corner holds none.
+    fn user_menu(&self, _p: &Pal, _session: &str, _id: &str, _body: &str, _pending: bool) -> Option<El> {
+        None
+    }
+    fn user_actions(&self, p: &Pal, session: &str, id: &str, body: &str) -> Vec<El> {
+        actions::own_buttons(self, p, session, id, body)
+    }
+    fn reply_badges(&self, p: &Pal, session: &str, message: &str) -> Vec<El> {
+        actions::reply_badges(self, p, session, message)
+    }
+    fn user_quote(&self, p: &Pal, session: &str, id: &str) -> Option<El> {
+        actions::user_quote(self, p, session, id)
+    }
+    fn user_actions_version(&self) -> u64 {
+        self.actions.version
+    }
     fn clock(&self) -> f64 {
         self.clock
     }
@@ -1138,6 +1197,10 @@ impl TimelineHost for Host {
     }
     fn reduced_motion(&self) -> bool {
         std::env::args().any(|a| a == "--reduced-motion")
+    }
+    fn timeline_busy(&self, t: &Transcript) -> bool {
+        let quiet = matches!(t.messages.iter().rev().find(|m| !matches!(m, Message::Notice(_))), Some(Message::User { id, .. }) if self.actions.answered.contains(id));
+        if quiet { self.is_session_live(&t.session) } else { t.busy() }
     }
     fn smooth_timeline(&self) -> bool {
         !self.reduced_motion()
@@ -1591,6 +1654,14 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     // place instead of growing; a change that resets what is shown should land at once. Asked first, so any
     // step below that snaps its own change still wins (in one handler the last call does).
     let mut snap = drained == Drained::Other;
+    // A reply read aloud to its end turns its button back at once; while one reads, look again shortly.
+    if s.actions.poll() {
+        changed = true;
+        snap = true;
+    }
+    if s.actions.reading() {
+        tx.wake_at(now + 0.5);
+    }
     if snap {
         tx.instant();
     } else if drained == Drained::Stream && s.smooth_timeline() {
@@ -1673,7 +1744,16 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 s.with_transcript(&chat, |t| session_view::timeline_area(s, p, &chat, Some(t), Vec::new(), None))
                     .unwrap_or_else(|| session_view::timeline_area(s, p, &chat, None, Vec::new(), None))
             });
-            let column = col().key("chat").w_full().max_w(s.prefs.column().unwrap_or(f32::INFINITY)).h_full().child(body).children(shell::paused_bar(s, p)).child(composer_dock(s, p));
+            let column = col()
+                .key("chat")
+                .w_full()
+                .max_w(s.prefs.column().unwrap_or(f32::INFINITY))
+                .h_full()
+                .children(actions::pinned_bar(s, p))
+                .child(body)
+                .children(shell::paused_bar(s, p))
+                .children(actions::reply_bar(s, p))
+                .child(composer_dock(s, p));
             col()
                 .key("stage")
                 .grow(1.0)
@@ -1879,6 +1959,8 @@ mod tests {
             client_nonce: None,
             status,
             error: None,
+            reaction: None,
+            reply_to: None,
         }
     }
 

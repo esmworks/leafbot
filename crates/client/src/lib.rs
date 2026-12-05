@@ -59,7 +59,7 @@ impl Api {
 
     /// Sends a person's message with a fresh nonce; a retry with the same nonce is handled once.
     pub async fn send(&self, chat: &str, client_nonce: &str, text: &str) -> anyhow::Result<protocol::Sent> {
-        let body = protocol::SendMessage { client_nonce: client_nonce.into(), text: text.into(), files: vec![] };
+        let body = protocol::SendMessage { client_nonce: client_nonce.into(), text: text.into(), files: vec![], reply_to: None };
         self.call(self.http.post(self.url(&format!("/api/chats/{chat}/messages"))).json(&body)).await
     }
 
@@ -73,10 +73,38 @@ impl Api {
         self.call(req).await
     }
 
-    /// Sends a message with files uploaded before; the text may be empty.
-    pub async fn send_with_files(&self, chat: &str, client_nonce: &str, text: &str, files: Vec<String>) -> anyhow::Result<protocol::Sent> {
-        let body = protocol::SendMessage { client_nonce: client_nonce.into(), text: text.into(), files };
+    /// Sends a message with files uploaded before; the text may be empty. `reply_to` names a bot's message of the
+    /// chat the words answer.
+    pub async fn send_with_files(&self, chat: &str, client_nonce: &str, text: &str, files: Vec<String>, reply_to: Option<String>) -> anyhow::Result<protocol::Sent> {
+        let body = protocol::SendMessage { client_nonce: client_nonce.into(), text: text.into(), files, reply_to };
         self.call(self.http.post(self.url(&format!("/api/chats/{chat}/messages"))).json(&body)).await
+    }
+
+    /// Deletes a message of one of the person's chats.
+    pub async fn delete_message(&self, message: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/messages/{message}")))).await
+    }
+
+    /// Puts one emoji on a bot's message, or with none takes it off.
+    pub async fn set_reaction(&self, message: &str, emoji: Option<&str>) -> anyhow::Result<protocol::ChatMessage> {
+        let body = protocol::SetReaction { emoji: emoji.map(str::to_owned) };
+        self.call(self.http.put(self.url(&format!("/api/messages/{message}/reaction"))).json(&body)).await
+    }
+
+    /// Pins a message of the chat over it, or with none unpins.
+    pub async fn set_pin(&self, chat: &str, message: Option<&str>) -> anyhow::Result<protocol::Chat> {
+        let body = protocol::SetPin { message: message.map(str::to_owned) };
+        self.call(self.http.put(self.url(&format!("/api/chats/{chat}/pin"))).json(&body)).await
+    }
+
+    /// Takes back the person's message and everything after it; gives its words back.
+    pub async fn rewind(&self, message: &str) -> anyhow::Result<protocol::Rewound> {
+        self.call(self.http.post(self.url(&format!("/api/messages/{message}/rewind")))).await
+    }
+
+    /// A new chat holding the chat up to and including this message.
+    pub async fn fork(&self, message: &str) -> anyhow::Result<protocol::Chat> {
+        self.call(self.http.post(self.url(&format!("/api/messages/{message}/fork")))).await
     }
 
     /// Opens a new chat with `bot`; without a title the server names it.

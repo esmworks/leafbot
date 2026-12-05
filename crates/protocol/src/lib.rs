@@ -81,6 +81,9 @@ pub enum ServerMsg {
     Task { rev: u64, person: String, task: Box<Task> },
     #[serde(rename = "task.deleted")]
     TaskDeleted { rev: u64, person: String, id: String },
+    /// Messages of `chat` were deleted, or taken back with all that came after them.
+    #[serde(rename = "messages.deleted")]
+    MessagesDeleted { rev: u64, chat: String, ids: Vec<String> },
     /// A type this version does not know.
     #[serde(other)]
     #[schemars(skip)]
@@ -104,6 +107,7 @@ impl ServerMsg {
             | ServerMsg::ChatsDeleted { rev, .. }
             | ServerMsg::Task { rev, .. }
             | ServerMsg::TaskDeleted { rev, .. }
+            | ServerMsg::MessagesDeleted { rev, .. }
             | ServerMsg::Chat { rev, .. } => Some(*rev),
             ServerMsg::TurnStarted { .. }
             | ServerMsg::Delta { .. }
@@ -148,6 +152,20 @@ pub struct ChatMessage {
     /// Why a turn failed, in words for a person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The emoji the chat's person put on a bot's message; none when they have not reacted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reaction: Option<String>,
+    /// The bot's message a person's message answers, as it read when they answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<Quoted>,
+}
+
+/// Another message named by this one: its id and the start of its words.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Quoted {
+    pub id: String,
+    pub text: String,
 }
 
 /// Who wrote a message.
@@ -649,6 +667,9 @@ pub struct Chat {
     /// Set for the chat a task is worked on in: the task. Like a routine's, it is not among the person's own chats.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
+    /// The message pinned over the chat, one at most.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<Quoted>,
 }
 
 /// `POST /api/chats/{chat}/messages`.
@@ -662,6 +683,32 @@ pub struct SendMessage {
     /// Ids from `POST /api/files`, in the order they show.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// A bot's message of the same chat this one answers; the bot reads it quoted before the text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<String>,
+}
+
+/// `PUT /api/messages/{id}/reaction`: one emoji, or none to take it back.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SetReaction {
+    #[serde(default)]
+    pub emoji: Option<String>,
+}
+
+/// `PUT /api/chats/{chat}/pin`: the message to pin over the chat, or none to unpin.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SetPin {
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+/// `POST /api/messages/{id}/rewind`: the words of the message taken back, to write again.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Rewound {
+    pub text: String,
 }
 
 /// A skill of a bot (`GET /api/bots/{bot}/skills`). `name` is also its folder.
@@ -1010,6 +1057,8 @@ mod tests {
                 client_nonce: Some("n1".into()),
                 status: MessageStatus::Done,
                 error: None,
+                reaction: None,
+                reply_to: None,
             },
         };
         let json = serde_json::to_string(&msg).unwrap();
