@@ -22,6 +22,16 @@ use protocol::{CardOption, CardQuestion, CardSpec, UpdateBot};
 use serde_json::Value;
 use std::sync::{Arc, Weak};
 
+/// The engines whose permission requests reach the server for every step, so "ask first" can hold them. The other
+/// agents decide most steps themselves (an ACP agent asks only for what its own settings say to ask about), so a bot
+/// on one of them cannot be put in this mode: it would show "ask first" while running with full access.
+pub const ASKING_ENGINES: &[&str] = &["claude", "codex", "script"];
+
+/// Whether a bot on `engine` can ask first.
+pub fn can_ask(engine: &str) -> bool {
+    ASKING_ENGINES.contains(&engine)
+}
+
 /// The tool name every engine's shell command goes by.
 const SHELL: &str = "Bash";
 
@@ -31,8 +41,12 @@ const RUNS_ANYTHING: &[&str] = &[
     "nice", "time", "timeout", "stdbuf", "watch", "busybox", "ssh", "script", "setsid", "strace", "find",
 ];
 
-/// Programs whose first argument is the thing being done, so a rule keeps both words (`git status`, not `git`).
-const WITH_SUBCOMMAND: &[&str] = &["git", "npm", "pnpm", "yarn", "cargo", "docker", "kubectl", "gh", "brew", "go", "pip", "uv", "rustup", "systemctl"];
+/// Programs that run code they are given in their arguments: a rule for every command starting with one of them would
+/// allow anything (`python -c …`), so such a rule can only name one exact command.
+const RUNS_CODE: &[&str] = &[
+    "python", "python3", "python2", "node", "deno", "bun", "perl", "ruby", "php", "lua", "awk", "gawk", "osascript", "npx", "pnpx",
+    "bunx", "uvx", "make", "Rscript", "julia", "pwsh", "powershell", "tclsh", "expect",
+];
 
 const RULE_MAX: usize = 200;
 const RULES_MAX: usize = 200;
@@ -46,8 +60,10 @@ const DETAIL_MAX: usize = 900;
 pub enum Rule {
     /// Every use of the tool.
     Tool(String),
-    /// A shell command by its first words.
+    /// One shell command, word for word.
     Command(String),
+    /// Every shell command that starts with these words, written `Bash(git status *)`.
+    Prefix(String),
 }
 
 impl Rule {
@@ -56,6 +72,7 @@ impl Rule {
         match self {
             Rule::Tool(t) => t.clone(),
             Rule::Command(c) => format!("{SHELL}({c})"),
+            Rule::Prefix(c) => format!("{SHELL}({c} *)"),
         }
     }
 }
@@ -77,18 +94,26 @@ pub fn parse_rule(raw: &str, allow: bool) -> Result<Rule, Text> {
         if !shell(name.trim()) {
             return Err(bad(Key::ApprovalRuleEmpty));
         }
-        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        // A rule is one exact command unless it ends in `*`: then it is every command that starts with its words.
+        let prefix = words == "*" || words.ends_with(" *");
+        if prefix {
+            words = words.trim_end_matches('*').trim_end().to_owned();
+        }
         if words.is_empty() {
             return Err(bad(Key::ApprovalRuleEmpty));
         }
-        if !is_simple(&words) {
+        if !is_simple(&words) || words.contains('*') {
             return Err(bad(Key::ApprovalRuleCompound));
         }
         let program = words.split(' ').next().unwrap_or_default();
-        if runs_anything(program) {
+        if allow && runs_anything(program) {
             return Err(bad(Key::ApprovalRuleShell));
         }
-        return Ok(Rule::Command(words));
+        if allow && prefix && runs_code(program) {
+            return Err(bad(Key::ApprovalRuleShell));
+        }
+        return Ok(if prefix { Rule::Prefix(words) } else { Rule::Command(words) });
     }
     if !raw.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '-')) {
         return Err(bad(Key::ApprovalRuleEmpty));
@@ -127,6 +152,13 @@ fn runs_anything(program: &str) -> bool {
     RUNS_ANYTHING.contains(&base)
 }
 
+fn runs_code(program: &str) -> bool {
+    let base = program.rsplit('/').next().unwrap_or(program);
+    // `python3.12`, `node18`: the name without its version.
+    let name = base.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    RUNS_CODE.contains(&base) || RUNS_CODE.contains(&name)
+}
+
 /// Whether a command is one plain command: nothing that starts another, redirects, or substitutes.
 pub fn is_simple(command: &str) -> bool {
     !command.chars().any(|c| matches!(c, ';' | '&' | '|' | '`' | '<' | '>' | '\n' | '\r' | '\0' | '(' | ')'))
@@ -148,14 +180,23 @@ fn starts_with_words(command: &str, prefix: &str) -> bool {
 fn covers(rule: &Rule, request: &PermissionRequest, allow: bool) -> bool {
     match rule {
         Rule::Tool(t) => *t == request.tool,
-        Rule::Command(prefix) => {
+        Rule::Command(prefix) | Rule::Prefix(prefix) => {
             if request.tool != SHELL {
                 return false;
             }
             let Some(command) = request.command.as_deref() else { return false };
             if allow {
-                return is_simple(command) && starts_with_words(&words(command), prefix);
+                // Checked as written: a newline or tab between words would read as a space once they are joined.
+                if !is_simple(command) {
+                    return false;
+                }
+                let command = words(command);
+                return match rule {
+                    Rule::Prefix(_) => starts_with_words(&command, prefix),
+                    _ => command == *prefix,
+                };
             }
+            // An ask rule asks for anything starting with its words, wherever a command starts in a compound one.
             command
                 .split(|c: char| matches!(c, ';' | '&' | '|' | '`' | '\n' | '\r' | '(' | ')'))
                 .any(|part| starts_with_words(&words(part.trim_start_matches(['$', '{'])), prefix))
@@ -184,25 +225,19 @@ pub fn verdict(allow: &[String], ask: &[String], request: &PermissionRequest) ->
     Verdict::Ask
 }
 
-/// The rule "always allow" keeps for a request, when one can be kept: the tool's name, or the first words of one simple
-/// command. A compound command or a whole shell gets none, as it would never match again or match too much.
+/// The rule "always allow" keeps for a request, when one can be kept: the tool's name, or the very command shown,
+/// word for word. Its first words would be broader than what the person saw (`rm a.txt` would allow `rm -rf ~`), so
+/// a broader rule is only one the owner writes in the list themselves. A compound command gets none.
 pub fn remembered(request: &PermissionRequest) -> Option<String> {
     if request.tool != SHELL {
         return parse_rule(&request.tool, true).ok().map(|r| r.text());
     }
-    let command = words(request.command.as_deref()?);
-    if !is_simple(&command) {
+    let raw = request.command.as_deref()?;
+    if !is_simple(raw) || raw.contains('*') {
         return None;
     }
-    let mut it = command.split(' ');
-    let program = it.next()?;
-    let mut prefix = program.to_owned();
-    if WITH_SUBCOMMAND.contains(&program) {
-        // `git` alone would allow every git command, pushes included; without a subcommand to keep there is no rule.
-        let sub = it.next().filter(|w| !w.starts_with('-'))?;
-        prefix = format!("{program} {sub}");
-    }
-    parse_rule(&format!("{SHELL}({prefix})"), true).ok().map(|r| r.text())
+    let command = words(raw);
+    parse_rule(&format!("{SHELL}({command})"), true).ok().map(|r| r.text())
 }
 
 // ---- What the card says ---------------------------------------------------------------------------------------
@@ -220,8 +255,10 @@ pub fn redact(text: &str, secrets: &[String]) -> String {
         ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "AUTH", "CREDENTIAL"].iter().any(|w| n.contains(w))
     };
     let shaped = |t: &str| ["sk-", "ghp_", "gho_", "github_pat_", "xoxb-", "xoxp-", "AKIA", "AIza"].iter().any(|p| t.starts_with(p));
+    let mysql = text.contains("mysql");
     let mut out = String::with_capacity(text.len());
     let mut mask_next = false;
+    let mut prev = String::new();
     let mut rest = text.as_str();
     while !rest.is_empty() {
         let split = rest.find(|c: char| !c.is_whitespace()).unwrap_or(rest.len());
@@ -235,19 +272,36 @@ pub fn redact(text: &str, secrets: &[String]) -> String {
         }
         let bare = token.trim_matches(|c| matches!(c, '"' | '\''));
         let lower = bare.to_lowercase();
+        let before = std::mem::replace(&mut prev, lower.clone());
         if mask_next {
             // "Authorization: Bearer x": the scheme is kept and the token after it is the secret.
-            if matches!(lower.as_str(), "bearer" | "basic") {
+            if matches!(lower.as_str(), "bearer" | "basic" | "token" | "digest") {
                 out.push_str(token);
                 continue;
             }
             mask_next = false;
+            // A closing quote or a comma after the secret stays, so the line still reads.
+            let kept = token.len() - token.trim_end_matches([',', ';', '\'', '"']).len();
             out.push_str(MASK);
+            out.push_str(&token[token.len() - kept..]);
             continue;
         }
-        if matches!(lower.as_str(), "bearer" | "basic" | "authorization:") {
+        // A scheme word, a header that names a secret (`X-Api-Key:`), or a flag that does with its value apart
+        // (`--token x`): the next word is the secret.
+        let header = bare.ends_with(':') && named(bare.trim_end_matches(':'));
+        let flag = bare.starts_with('-') && !bare.contains('=') && named(bare);
+        if matches!(lower.as_str(), "bearer" | "basic" | "authorization:") || header || flag {
             mask_next = true;
             out.push_str(token);
+            continue;
+        }
+        // `curl -u name:password`, `mysql -pPASSWORD`.
+        if matches!(before.as_str(), "-u" | "--user") && let Some((name, _)) = token.split_once(':') {
+            out.push_str(&format!("{name}:{MASK}"));
+            continue;
+        }
+        if mysql && bare.starts_with("-p") && bare.len() > 2 && !bare.starts_with("--") {
+            out.push_str(&format!("-p{MASK}"));
             continue;
         }
         if let Some((name, _)) = bare.split_once('=').filter(|(n, v)| !v.is_empty() && named(n)) {
@@ -456,12 +510,16 @@ mod tests {
 
     #[test]
     fn a_command_prefix_allows_on_word_boundaries_only() {
-        let allow = list(&["Bash(git status)", "Bash(ls)"]);
+        let allow = list(&["Bash(git status *)", "Bash(ls *)", "Bash(rm a.txt)"]);
         let v = |c: &str| verdict(&allow, &[], &bash(c));
         assert_eq!(v("git status"), Verdict::Allow);
         assert_eq!(v("git   status  -s"), Verdict::Allow, "spaces do not matter");
         assert_eq!(v("ls"), Verdict::Allow);
         assert_eq!(v("ls -la src"), Verdict::Allow);
+        // A rule without `*` is that one command only.
+        assert_eq!(v("rm  a.txt"), Verdict::Allow);
+        assert_eq!(v("rm a.txt -rf ~"), Verdict::Ask);
+        assert_eq!(v("rm -rf ~"), Verdict::Ask);
         assert_eq!(v("lsof -i"), Verdict::Ask, "ls is not the first word of lsof");
         assert_eq!(v("git statusx"), Verdict::Ask);
         assert_eq!(v("git push"), Verdict::Ask);
@@ -470,7 +528,7 @@ mod tests {
 
     #[test]
     fn a_compound_command_matches_no_allow_rule() {
-        let allow = list(&["Bash(git status)", "Bash(ls)"]);
+        let allow = list(&["Bash(git status *)", "Bash(ls *)"]);
         for c in [
             "ls; rm -rf /",
             "ls && rm x",
@@ -492,19 +550,25 @@ mod tests {
 
     #[test]
     fn a_whole_shell_cannot_be_allowed() {
-        for r in ["Bash", "Bash(sh -c)", "Bash(sh)", "Bash(bash -lc)", "Bash(/bin/sh -c)", "Bash(env)", "Bash(sudo ls)", "Bash(xargs rm)", "Bash(ls; rm)", "Bash()", "Bash(", "Edit(x)", "", "a b"] {
+        for r in [
+            "Bash", "Bash(sh -c)", "Bash(sh)", "Bash(bash -lc)", "Bash(/bin/sh -c)", "Bash(env)", "Bash(sudo ls)", "Bash(xargs rm)", "Bash(ls; rm)",
+            "Bash()", "Bash(", "Edit(x)", "", "a b", "Bash(*)", "Bash(python *)", "Bash(python3.12 *)", "Bash(node x *)", "Bash(npx *)", "Bash(a*b)",
+        ] {
             assert!(parse_rule(r, true).is_err(), "{r:?} must not be an allow rule");
         }
+        // One exact command of a program that runs code is fine: it is only that command.
+        assert_eq!(parse_rule("Bash(python build.py)", true), Ok(Rule::Command("python build.py".into())));
         // The ask list may name the shell: every command then asks.
         assert_eq!(parse_rule("Bash", false), Ok(Rule::Tool("Bash".into())));
         assert_eq!(parse_rule("bash(git  status)", true), Ok(Rule::Command("git status".into())));
-        assert_eq!(clean_rules(&list(&["Edit", "Edit", "Bash( ls )"]), true).unwrap(), ["Edit", "Bash(ls)"]);
+        assert_eq!(parse_rule("Bash(git status  *)", true), Ok(Rule::Prefix("git status".into())));
+        assert_eq!(clean_rules(&list(&["Edit", "Edit", "Bash( ls )", "Bash(ls *)"]), true).unwrap(), ["Edit", "Bash(ls)", "Bash(ls *)"]);
         assert!(clean_rules(&list(&["Edit", "Bash(sh -c)"]), true).is_err());
     }
 
     #[test]
     fn the_ask_list_wins_over_a_broader_allow_rule() {
-        let allow = list(&["Bash(git)", "Edit", "mcp__github__create_issue"]);
+        let allow = list(&["Bash(git *)", "Edit", "mcp__github__create_issue"]);
         let ask = list(&["Bash(git push)", "mcp__github__create_issue"]);
         assert_eq!(verdict(&allow, &ask, &bash("git status")), Verdict::Allow);
         assert_eq!(verdict(&allow, &ask, &bash("git push origin main")), Verdict::Ask);
@@ -526,11 +590,14 @@ mod tests {
     }
 
     #[test]
-    fn always_allow_keeps_the_narrowest_rule_that_can_match_again() {
-        assert_eq!(remembered(&bash("git status -s")).as_deref(), Some("Bash(git status)"));
-        assert_eq!(remembered(&bash("git -C x status")), None, "no subcommand to keep: git as a whole is too much");
-        assert_eq!(remembered(&bash("ls -la")).as_deref(), Some("Bash(ls)"));
-        assert_eq!(remembered(&bash("cargo test -p x")).as_deref(), Some("Bash(cargo test)"));
+    fn always_allow_keeps_only_the_command_shown() {
+        assert_eq!(remembered(&bash("git  status -s")).as_deref(), Some("Bash(git status -s)"));
+        assert_eq!(remembered(&bash("rm a.txt")).as_deref(), Some("Bash(rm a.txt)"));
+        assert_eq!(remembered(&bash("python build.py")).as_deref(), Some("Bash(python build.py)"));
+        let kept = list(&[&remembered(&bash("python build.py")).unwrap()]);
+        assert_eq!(verdict(&kept, &[], &bash("python build.py")), Verdict::Allow);
+        assert_eq!(verdict(&kept, &[], &bash("python -c 'import os'")), Verdict::Ask);
+        assert_eq!(remembered(&bash("ls *.txt")), None, "a star would make it a prefix rule");
         assert_eq!(remembered(&bash("ls; rm x")), None, "a compound command is never remembered");
         assert_eq!(remembered(&bash("sh -c 'ls'")), None, "a shell is never remembered");
         assert_eq!(remembered(&bash("")), None);
@@ -546,6 +613,11 @@ mod tests {
         for leak in ["abc.def", "hunter2", &key, "zzz", "=p ", "sk-abc"] {
             assert!(!out.contains(leak), "{leak} leaked in {out}");
         }
+        let out = redact("curl -H 'Authorization: token realsecret' --token s3cr3t -H 'X-Api-Key: k3y' -u admin:pw1 && mysql -pDBPASS -P 3306", &[]);
+        for leak in ["realsecret", "s3cr3t", "k3y", "pw1", "DBPASS"] {
+            assert!(!out.contains(leak), "{leak} leaked in {out}");
+        }
+        assert!(out.contains("admin:") && out.contains("-P 3306"), "{out}");
         assert!(out.contains("curl") && out.contains("ok"), "{out}");
         let (what, detail) = describe(
             &PermissionRequest { tool: "mcp__srv__send".into(), command: None, input: json!({ "token": "t0psecret", "to": "a@b.c" }), summary: None },

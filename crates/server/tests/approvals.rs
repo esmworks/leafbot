@@ -67,7 +67,7 @@ async fn a_card_is_answered_allow_deny_or_always_and_always_is_remembered() {
     assert_eq!(q.id, "approval");
     assert!(q.question.contains("Bash: git status -s"), "{}", q.question);
     assert_eq!(q.options.iter().map(|o| (o.id.as_str(), o.label.as_str())).collect::<Vec<_>>(), [("allow", "Allow"), ("deny", "Deny"), ("always", "Always allow")]);
-    assert_eq!(q.options[2].description.as_deref(), Some("Remembered as Bash(git status)"));
+    assert_eq!(q.options[2].description.as_deref(), Some("Remembered as Bash(git status -s)"));
     assert_eq!(answer_with(&s, &card, "allow").await.0, 200);
     let said = text_of(&bot_message(&mut feed).await);
     assert!(said.contains("permit: allowed"), "{said}");
@@ -83,13 +83,13 @@ async fn a_card_is_answered_allow_deny_or_always_and_always_is_remembered() {
     let card = pending(&mut feed).await;
     assert_eq!(answer_with(&s, &card, "always").await.0, 200);
     assert!(text_of(&bot_message(&mut feed).await).contains("permit: allowed"));
-    assert_eq!(current(&s, &bot).await.allow_rules, ["Bash(git status)"]);
+    assert_eq!(current(&s, &bot).await.allow_rules, ["Bash(git status -s)"]);
 
     // The rule now allows the command without a card, but not a longer line that adds one.
-    s.send(&chat, "n4", "now permit Bash \"git status\"").await;
+    s.send(&chat, "n4", "now permit Bash \"git  status -s\"").await;
     let said = text_of(&bot_message(&mut feed).await);
     assert!(said.contains("permit: allowed"), "{said}");
-    s.send(&chat, "n5", "and permit Bash \"git status && rm -rf x\"").await;
+    s.send(&chat, "n5", "and permit Bash \"git status -s && rm -rf x\"").await;
     let card = pending(&mut feed).await;
     assert_eq!(question(&card).options.len(), 2, "a compound command cannot be remembered");
     assert_eq!(answer_with(&s, &card, "always").await.0, 400, "so \"always\" is not an answer to it");
@@ -176,6 +176,12 @@ async fn rules_are_checked_and_only_the_owner_sets_the_mode() {
     assert_eq!(status, 400, "the whole shell cannot be allowed");
     let (status, _) = patch_bot(&s, &bot, json!({ "approval": "sometimes" })).await;
     assert_eq!(status, 400);
+    // An agent that decides its own steps cannot hold "ask first": neither moving an asking bot onto one nor asking
+    // on one is let through.
+    let (status, body) = patch_bot(&s, &bot, json!({ "engine": "opencode" })).await;
+    assert_eq!(status, 400, "{body}");
+    let (status, body) = patch_bot(&s, &bot, json!({ "engine": "codezal", "model": "anthropic/claude-haiku-4-5" })).await;
+    assert_eq!(status, 400, "{body}");
     let (status, body) = patch_bot(&s, &bot, json!({ "allowRules": ["Bash( git  status )", "Edit", "Edit"], "askRules": ["Bash"] })).await;
     assert_eq!(status, 200, "{body}");
     let updated: Bot = serde_json::from_str(&body).unwrap();

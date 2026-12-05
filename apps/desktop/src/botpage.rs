@@ -994,7 +994,7 @@ fn approvals_section(p: &Pal, f: &BotPanel, bot: &Bot) -> El {
                 p,
                 "allow",
                 "Sormadan izin ver",
-                "Araç adı ya da Bash(komut başı) olarak yazılır, örn. Edit, Bash(git status), Bash(ls). Birden çok komut içeren satırlara bu kurallar uymaz.",
+                "Araç adı ya da Bash(komut) olarak yazılır: Bash(git status) yalnızca o komuttur, Bash(git status *) onunla başlayan her komuttur. Örn. Edit, Bash(ls *). Birden çok komut içeren satırlara bu kurallar uymaz.",
                 &bot.allow_rules,
                 &f.allow_rule,
                 |s| &mut s.bot_panel.allow_rule,
@@ -1045,7 +1045,7 @@ fn rule_list(p: &Pal, key: &str, title: &str, hint: &str, rules: &[String], edit
         .w_full()
         .gap(8.0)
         .items_start()
-        .child(input(p, &format!("rule-{key}"), title, "Araç adı ya da Bash(komut başı)", edit, false, get).w(0.0).grow(1.0).min_w(0.0))
+        .child(input(p, &format!("rule-{key}"), title, "Araç adı ya da Bash(komut)", edit, false, get).w(0.0).grow(1.0).min_w(0.0))
         .child(button(p, &format!("rule-{key}-add-button"), "Ekle", Variant::Neutral, None, true).on_press(move |s: &mut Host| {
             let edit = match which {
                 Rules::Allow => &mut s.bot_panel.allow_rule,

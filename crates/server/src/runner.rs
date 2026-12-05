@@ -446,6 +446,11 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
             None => return (Driver::Unavailable(unrunnable(other)), None),
         },
     };
+    // A bot set to ask first on an engine that cannot (it was moved there some other way) does not run with full
+    // access behind the person's back.
+    if chat.bot.approval.as_deref() == Some("ask") && !crate::approvals::can_ask(&chat.engine) {
+        return (Driver::Unavailable(format!("This bot asks first, and {} cannot: switch it to Claude or Codex, or give it full access.", chat.engine)), None);
+    }
     // A bot that asks first has its agent's permission requests decided on cards; full access has no gate.
     let gate = |secrets: Vec<String>| {
         (chat.bot.approval.as_deref() == Some("ask")).then(|| {

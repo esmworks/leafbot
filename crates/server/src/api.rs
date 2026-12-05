@@ -426,6 +426,10 @@ async fn update_bot(
             return Err(bad(Key::ApprovalBadMode));
         }
     }
+    let asks = change.approval.as_deref().or(current.approval.as_deref()) == Some("ask");
+    if asks && !crate::approvals::can_ask(&engine) {
+        return Err(bad(Text::with(Key::ApprovalEngineCannotAsk, [("engine", engine.clone())])));
+    }
     if let Some(rules) = &change.allow_rules {
         change.allow_rules = Some(crate::approvals::clean_rules(rules, true).map_err(bad)?);
     }
