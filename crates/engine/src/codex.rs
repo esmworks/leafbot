@@ -758,10 +758,11 @@ fn prepare_home(config: &CodexConfig, home: &Path) -> anyhow::Result<()> {
             if std::fs::read_link(&link).ok().as_deref() == Some(login.as_path()) {
                 return Ok(());
             }
-        } else {
-            // Codex replaced the link with a file when it renewed the token: that file is the newest login.
+        } else if newer(&link, &login) {
+            // Codex replaced the link with a file when it renewed the token: that file is the newest login. One left
+            // in a chat not opened for a while is older than a login made since, and is only dropped.
             tracing::warn!("codex replaced the login link; moving its login back");
-            let temp = login.with_extension("json.leafbot-tmp");
+            let temp = login.with_extension("json.tmp");
             std::fs::copy(&link, &temp)?;
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -773,6 +774,12 @@ fn prepare_home(config: &CodexConfig, home: &Path) -> anyhow::Result<()> {
     }
     std::os::unix::fs::symlink(&login, &link)?;
     Ok(())
+}
+
+/// Whether `a` was written after `b`.
+fn newer(a: &Path, b: &Path) -> bool {
+    let at = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    matches!((at(a), at(b)), (Some(a), Some(b)) if a > b)
 }
 
 /// Starts `codex app-server` with the given home and working folder. The key, when given, is the only secret the
@@ -946,6 +953,36 @@ impl Recorder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_renewed_login_goes_back_only_when_it_is_newer() {
+        let dir = std::env::temp_dir().join(format!("codex-login-{}", std::process::id()));
+        let (login_dir, home) = (dir.join("login"), dir.join("home"));
+        std::fs::create_dir_all(&login_dir).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let config = CodexConfig { login_home: Some(login_dir.clone()), ..Default::default() };
+        let login = login_dir.join("auth.json");
+        let set = |path: &Path, text: &str, secs: u64| {
+            std::fs::write(path, text).unwrap();
+            let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+            std::fs::File::options().write(true).open(path).unwrap().set_modified(at).unwrap();
+        };
+
+        // A file left in a chat's home from before the person signed in again is dropped.
+        set(&login, "signed in again", 2_000_000_000);
+        set(&home.join("auth.json"), "old", 1_000_000_000);
+        prepare_home(&config, &home).unwrap();
+        assert_eq!(std::fs::read_to_string(&login).unwrap(), "signed in again");
+        assert!(std::fs::symlink_metadata(home.join("auth.json")).unwrap().file_type().is_symlink());
+
+        // One Codex renewed since is the login now.
+        std::fs::remove_file(home.join("auth.json")).unwrap();
+        set(&home.join("auth.json"), "renewed", 2_100_000_000);
+        prepare_home(&config, &home).unwrap();
+        assert_eq!(std::fs::read_to_string(&login).unwrap(), "renewed");
+        assert!(std::fs::symlink_metadata(home.join("auth.json")).unwrap().file_type().is_symlink());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_turn_is_charged_what_the_thread_total_rose_by_and_cached_input_is_taken_out() {
