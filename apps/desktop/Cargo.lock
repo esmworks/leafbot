@@ -2623,6 +2623,7 @@ dependencies = [
  "protocol",
  "qrcode",
  "rune",
+ "rune-i18n",
  "rune-kit",
  "rune-knobs",
  "rune-theme-opencode",

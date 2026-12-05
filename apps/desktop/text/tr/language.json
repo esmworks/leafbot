@@ -1,0 +1,8 @@
+{
+  "language_name": "Türkçe",
+  "languages_offered.one": "{{count}} dil",
+  "languages_offered.other": "{{count}} dil",
+  "settings_language": "Dil",
+  "settings_language_hint": "Uygulama ve sunucunun iletileri bu dilde gelir. Bu cihazda.",
+  "settings_language_system": "Bilgisayarınki gibi"
+}

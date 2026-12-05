@@ -1,10 +1,14 @@
-//! Turns `locales/*.json` into a `Key` enum and one table per language. A key missing from a language, or a text
-//! whose `{placeholders}` differ from English, stops the build: a wrong key is a compile error, not a blank.
+//! Turns `locales/*.json` into a `Key` enum and one table per language. English and Turkish must have every key;
+//! another language may lack some, and English stands in for them, so a text added in English is shown at once and
+//! translated later. A text whose `{placeholders}` differ from English, or a key English does not have, stops the
+//! build: a wrong key is a compile error, not a blank.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-const LANGUAGES: [&str; 2] = ["en", "tr"];
+const LANGUAGES: [&str; 15] = ["en", "tr", "ar", "de", "es", "fr", "hi", "id", "it", "pl", "pt", "ru", "uk", "vi", "zh"];
+/// The languages every key must have.
+const WHOLE: [&str; 2] = ["en", "tr"];
 
 fn placeholders(text: &str) -> BTreeSet<String> {
     text.split('{').skip(1).filter_map(|s| s.split_once('}').map(|(name, _)| name.to_owned())).collect()
@@ -27,7 +31,10 @@ fn main() {
     let en = &catalogs[0];
     for (lang, catalog) in LANGUAGES.iter().zip(&catalogs) {
         for key in en.keys() {
-            let text = catalog.get(key).unwrap_or_else(|| panic!("{lang} has no text for {key}"));
+            let Some(text) = catalog.get(key) else {
+                assert!(!WHOLE.contains(lang), "{lang} has no text for {key}");
+                continue;
+            };
             assert_eq!(placeholders(text), placeholders(&en[key]), "{lang} {key}: the placeholders differ from English");
         }
         for key in catalog.keys() {
@@ -56,7 +63,7 @@ fn main() {
     for (lang, catalog) in LANGUAGES.iter().zip(&catalogs) {
         writeln!(out, "static {}: &[&str] = &[", lang.to_uppercase()).unwrap();
         for key in en.keys() {
-            writeln!(out, "    {:?},", catalog[key]).unwrap();
+            writeln!(out, "    {:?},", catalog.get(key).unwrap_or(&en[key])).unwrap();
         }
         writeln!(out, "];\n").unwrap();
     }

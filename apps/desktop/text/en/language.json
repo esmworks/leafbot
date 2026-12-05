@@ -1,0 +1,8 @@
+{
+  "language_name": "English",
+  "languages_offered.one": "{{count}} language",
+  "languages_offered.other": "{{count}} languages",
+  "settings_language": "Language",
+  "settings_language_hint": "The app and the server's messages come in it. On this device.",
+  "settings_language_system": "As the computer"
+}

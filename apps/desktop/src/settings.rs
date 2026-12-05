@@ -2,6 +2,7 @@
 //! the right the section picked. A long single page made each part hard to find; a list of named sections lets the
 //! person go straight to one and keeps each page short.
 
+use crate::text::t;
 use crate::panels::{self, Screen, Tab};
 use crate::ui::{self, Ask, YesFor};
 use crate::{Host, shell};
@@ -465,6 +466,18 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
         s.prefs.send = if chosen == SEND_KEYS[1] { SendKey::Mod } else { SendKey::Enter };
         s.save_prefs();
     });
+    // The first choice follows the computer; the others are each language in its own name, so a person who cannot read
+    // the language now shown still finds theirs.
+    let mut languages: Vec<&str> = vec![t!("settings_language_system")];
+    languages.extend(crate::text::languages().iter().map(|l| l.label()));
+    let shown = match prefs.language {
+        None => languages[0],
+        Some(_) => crate::text::current().label(),
+    };
+    let language = choose(s, p, "language", t!("settings_language"), &languages, shown, |s, chosen| {
+        let picked = crate::text::languages().iter().find(|l| l.label() == chosen).map(|l| l.id());
+        s.set_language(picked);
+    });
     const TURNS: [&str; 2] = ["Yalnızca cevap", "Her şeyi göster"];
     let turns = choose(s, p, "turns", "Bot çalışırken", &TURNS, TURNS[prefs.all as usize], |s, chosen| {
         s.prefs.all = chosen == TURNS[1];
@@ -478,6 +491,7 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
             Some("Görünüm"),
             None,
             vec![
+                item(p, "language", None, t!("settings_language"), Some(t!("settings_language_hint").into()), vec![language]),
                 item(p, "theme", None, "Tema", None, vec![theme]),
                 item(
                     p,
@@ -1213,6 +1227,17 @@ impl Host {
     }
 
     /// Keeps this computer's choices for the next run; a failed save says the choice lasts until then.
+    /// Shows the app in `picked` (a language's id), or in the computer's language for `None`, and asks the server's
+    /// texts in it from now on. What was read in the last language (the catalog's words) is read again.
+    pub(crate) fn set_language(&mut self, picked: Option<&'static str>) {
+        self.prefs.language = picked;
+        let id = crate::text::choose(picked);
+        self.api = self.api.clone().with_language(id);
+        self.discover.catalog = None;
+        self.save_prefs();
+        self.rebuild();
+    }
+
     pub(crate) fn save_prefs(&mut self) {
         if let Err(e) = self.prefs.save() {
             self.said = Some(format!("Ayar kaydedilemedi, bir sonraki açılışta eskisine döner: {e}"));

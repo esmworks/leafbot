@@ -48,6 +48,8 @@ pub struct Prefs {
     pub sidebar: f32,
     /// Every turn shows its tool calls, thinking and in-between words, not only its answer.
     pub all: bool,
+    /// The language the person picked (an id of `text::languages`); `None` follows the computer's.
+    pub language: Option<&'static str>,
 }
 
 pub const SIDEBAR: f32 = 340.0;
@@ -56,7 +58,7 @@ pub const SIDEBAR_MAX: f32 = 480.0;
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR, all: false }
+        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR, all: false, language: None }
     }
 }
 
@@ -81,6 +83,7 @@ impl Prefs {
                 ("send", "mod") => prefs.send = SendKey::Mod,
                 ("density", "compact") => prefs.density = Density::Compact,
                 ("all", "yes") => prefs.all = true,
+                ("language", id) => prefs.language = crate::text::languages().iter().map(|l| l.id()).find(|l| *l == id),
                 ("zoom", z) => {
                     if let Some(z) = z.parse::<f32>().ok().filter(|z| ZOOMS.iter().any(|k| (k - z).abs() < 0.001)) {
                         prefs.zoom = z;
@@ -105,7 +108,12 @@ impl Prefs {
         };
         let send = if self.send == SendKey::Mod { "mod" } else { "enter" };
         let density = if self.density == Density::Compact { "compact" } else { "comfortable" };
-        format!("width={width}\nsend={send}\ndensity={density}\nzoom={}\nsidebar={}\nall={}\n", self.zoom, self.sidebar, if self.all { "yes" } else { "no" })
+        let mut out =
+            format!("width={width}\nsend={send}\ndensity={density}\nzoom={}\nsidebar={}\nall={}\n", self.zoom, self.sidebar, if self.all { "yes" } else { "no" });
+        if let Some(id) = self.language {
+            out.push_str(&format!("language={id}\n"));
+        }
+        out
     }
 
     /// The choices saved on this computer, or the defaults.
@@ -138,14 +146,14 @@ mod tests {
 
     #[test]
     fn saved_choices_come_back_as_they_were_written() {
-        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0, all: true };
+        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0, all: true, language: Some("de") };
         assert_eq!(Prefs::parse(&prefs.render()), prefs);
         assert_eq!(Prefs::parse(&Prefs::default().render()), Prefs::default());
     }
 
     #[test]
     fn a_broken_or_unknown_line_keeps_the_default() {
-        let prefs = Prefs::parse("width=huge\nzoom=7\nsend\ndensity=compact\nsidebar=900\n");
+        let prefs = Prefs::parse("width=huge\nzoom=7\nsend\ndensity=compact\nsidebar=900\nlanguage=xx\n");
         assert_eq!(prefs, Prefs { density: Density::Compact, ..Prefs::default() });
     }
 }

@@ -48,6 +48,7 @@ mod tables;
 mod palette;
 mod focus;
 mod prefs;
+mod text;
 mod routine;
 mod routine_flow;
 mod servers;
@@ -287,8 +288,9 @@ impl Host {
     /// A window on `endpoint` with nothing read from it yet. `from_args` makes the first one; opening another
     /// server makes a new one, so nothing of the last server's people, bots or chats stays behind.
     fn with(endpoint: Endpoint, local_data: Option<PathBuf>, notes: Vec<String>, servers: servers::Servers, open: servers::Open) -> Self {
-        let locale = arg("--locale").unwrap_or_else(|| "tr".into());
-        opencode_i18n::set_locale(&locale);
+        let prefs = prefs::Prefs::load();
+        // `--locale` (a scripted run's), else the person's pick, else the computer's own language.
+        let locale = text::choose(arg("--locale").as_deref().or(prefs.language));
         Host {
             servers,
             open,
@@ -321,7 +323,7 @@ impl Host {
             edit: TextEdit::new(""),
             dock: Dock::default(),
             view: ViewState::default(),
-            prefs: prefs::Prefs::load(),
+            prefs,
             dark: match arg("--theme") {
                 Some(theme) => theme != "light",
                 None => settings::saved_theme() != Some("light".into()),

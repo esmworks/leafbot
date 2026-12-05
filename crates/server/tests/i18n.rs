@@ -19,6 +19,13 @@ async fn errors_come_in_the_language_asked_for() {
     assert_eq!((status, message(&body)), (404, ("not_found".into(), "Böyle bir sohbet yok.".into())));
     let (_, body) = s.http("PATCH", "/api/chats/nope", Some(r#"{"title":"x"}"#), &[]).await;
     assert_eq!(message(&body).1, "No such chat.", "English when none is asked for");
+    // The other languages, by their primary tag; one with no catalog gets English.
+    for (asked, expected) in [("de-AT", "de"), ("zh-Hant-TW", "zh"), ("ar", "ar"), ("sv-SE", "en")] {
+        let (_, body) = s.http("PATCH", "/api/chats/nope", Some(r#"{"title":"x"}"#), &[("Accept-Language", asked)]).await;
+        let catalog: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&std::fs::read_to_string(format!("../i18n/locales/{expected}.json")).unwrap()).unwrap();
+        assert_eq!(message(&body).1, catalog["no_such_chat"], "{asked}");
+    }
 
     // Refused before the handler: no key, a host this server does not answer to.
     let (status, body) = s.http("GET", "/api/state", None, &[tr, ("Authorization", "")]).await;

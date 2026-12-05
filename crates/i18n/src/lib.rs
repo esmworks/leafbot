@@ -1,4 +1,5 @@
-//! The texts the server sends people, in English and Turkish, chosen by the request's `Accept-Language`.
+//! The texts the server sends people, in the language the request's `Accept-Language` asks for. English and Turkish
+//! have every text; the other languages fall back to English for a text they do not have yet.
 
 include!(concat!(env!("OUT_DIR"), "/catalog.rs"));
 
@@ -8,6 +9,19 @@ pub enum Locale {
     #[default]
     En,
     Tr,
+    Ar,
+    De,
+    Es,
+    Fr,
+    Hi,
+    Id,
+    It,
+    Pl,
+    Pt,
+    Ru,
+    Uk,
+    Vi,
+    Zh,
 }
 
 impl Locale {
@@ -23,11 +37,7 @@ impl Locale {
                     .find_map(|f| f.trim().strip_prefix("q=").map(|q| q.trim().parse::<f32>().unwrap_or(0.0)))
                     .unwrap_or(1.0);
                 let primary = tag.split(['-', '_']).next()?.to_ascii_lowercase();
-                let locale = match primary.as_str() {
-                    "en" => Locale::En,
-                    "tr" => Locale::Tr,
-                    _ => return None,
-                };
+                let locale = Locale::from_tag(&primary)?;
                 (q > 0.0).then_some((q, i, locale))
             })
             .collect();
@@ -36,17 +46,72 @@ impl Locale {
         asked.first().map(|a| a.2).unwrap_or_default()
     }
 
+    pub const ALL: [Locale; 15] = [
+        Locale::En,
+        Locale::Tr,
+        Locale::Ar,
+        Locale::De,
+        Locale::Es,
+        Locale::Fr,
+        Locale::Hi,
+        Locale::Id,
+        Locale::It,
+        Locale::Pl,
+        Locale::Pt,
+        Locale::Ru,
+        Locale::Uk,
+        Locale::Vi,
+        Locale::Zh,
+    ];
+
+    /// The language of a primary tag (`pt` of `pt-BR`), in any case.
+    pub fn from_tag(tag: &str) -> Option<Locale> {
+        let primary = tag.split(['-', '_']).next()?.to_ascii_lowercase();
+        Locale::ALL.into_iter().find(|l| l.tag() == primary)
+    }
+
     pub fn tag(self) -> &'static str {
         match self {
             Locale::En => "en",
             Locale::Tr => "tr",
+            Locale::Ar => "ar",
+            Locale::De => "de",
+            Locale::Es => "es",
+            Locale::Fr => "fr",
+            Locale::Hi => "hi",
+            Locale::Id => "id",
+            Locale::It => "it",
+            Locale::Pl => "pl",
+            Locale::Pt => "pt",
+            Locale::Ru => "ru",
+            Locale::Uk => "uk",
+            Locale::Vi => "vi",
+            Locale::Zh => "zh",
         }
+    }
+
+    /// Whether the language is written right to left.
+    pub fn right_to_left(self) -> bool {
+        self == Locale::Ar
     }
 
     fn table(self) -> &'static [&'static str] {
         match self {
             Locale::En => EN,
             Locale::Tr => TR,
+            Locale::Ar => AR,
+            Locale::De => DE,
+            Locale::Es => ES,
+            Locale::Fr => FR,
+            Locale::Hi => HI,
+            Locale::Id => ID,
+            Locale::It => IT,
+            Locale::Pl => PL,
+            Locale::Pt => PT,
+            Locale::Ru => RU,
+            Locale::Uk => UK,
+            Locale::Vi => VI,
+            Locale::Zh => ZH,
         }
     }
 }
@@ -93,9 +158,13 @@ mod tests {
     fn the_language_asked_for_first_is_chosen() {
         assert_eq!(Locale::from_accept_language("tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7"), Locale::Tr);
         assert_eq!(Locale::from_accept_language("en-GB, tr;q=0.5"), Locale::En);
-        assert_eq!(Locale::from_accept_language("de-DE, tr;q=0.4, en;q=0.3"), Locale::Tr);
+        assert_eq!(Locale::from_accept_language("de-DE, tr;q=0.4, en;q=0.3"), Locale::De);
+        assert_eq!(Locale::from_accept_language("sv-SE, pt-BR;q=0.8, en;q=0.3"), Locale::Pt);
+        assert_eq!(Locale::from_accept_language("zh-Hant-TW"), Locale::Zh);
+        assert_eq!(Locale::from_accept_language("sv, ja"), Locale::En);
         assert_eq!(Locale::from_accept_language("en;q=0.2, TR"), Locale::Tr);
-        assert_eq!(Locale::from_accept_language("tr;q=0, de"), Locale::En);
+        assert_eq!(Locale::from_accept_language("tr;q=0, de"), Locale::De);
+        assert_eq!(Locale::from_accept_language("tr;q=0, sv"), Locale::En);
         assert_eq!(Locale::from_accept_language(""), Locale::En);
         assert_eq!(Locale::from_accept_language("*"), Locale::En);
     }
@@ -108,7 +177,7 @@ mod tests {
         assert_eq!(Text::Raw("as it is".into()).render(Locale::Tr), "as it is");
         // Every key has a text in each language.
         for key in Key::ALL {
-            for locale in [Locale::En, Locale::Tr] {
+            for locale in Locale::ALL {
                 assert!(!Text::from(*key).render(locale).is_empty(), "{} {}", locale.tag(), key.id());
             }
         }
