@@ -816,7 +816,7 @@ impl Host {
                         self.ask_today();
                     }
                     if pages_moved {
-                        self.ask_apps();
+                        self.ask_apps_quietly();
                     }
                     if let Some(bot) = gone {
                         self.open_bot_chat(&bot);

@@ -35,6 +35,12 @@ impl Host {
         self.job(async move { Ok(Loaded::Apps(api.apps().await?.apps)) });
     }
 
+    /// Reads the list for the page cards, saying nothing when it cannot: an older server has no apps.
+    pub(crate) fn ask_apps_quietly(&self) {
+        let api = self.api.clone();
+        self.spawn(async move { api.apps().await.ok().map(|a| crate::Incoming::Panel(Loaded::Apps(a.apps))) });
+    }
+
     pub(crate) fn apps_loaded(&mut self, list: Vec<PageApp>) {
         self.apps.read = true;
         self.apps.list = list;
