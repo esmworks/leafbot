@@ -1,0 +1,335 @@
+//! The generic ACP agent driver against a script that speaks the protocol the way OpenCode does (its options for
+//! model and thinking level, `session/resume`). Switches written at the top of the script choose what it can do:
+//! `LOAD`, `RESUME` (which ways it opens a session again), `HTTP` (whether it takes HTTP MCP servers) and
+//! `LOGIN` (whether it says its login is missing). The prompt picks what a turn does: `perm-in` and `perm-out` ask
+//! permission for a file inside and outside the folder, `echo` says back what it was sent, `slow` waits to be
+//! cancelled, `stubborn` ignores the cancel, `login` answers that its login is missing. What it receives is
+//! logged next to it for the tests to read.
+
+use engine::agents::{self, Agent, AgentsConfig};
+use engine::{ChatSetup, End, Event, McpEndpoint};
+use std::os::unix::fs::PermissionsExt;
+use std::time::Duration;
+
+const FAKE: &str = r#"
+LOG="$DIR/fake.log"
+echo "ARGS $*" >> "$LOG"
+echo "ENV $(env | cut -d= -f1 | sort | tr '\n' ' ')" >> "$LOG"
+out() { printf '%s\n' "$1"; }
+id_of() { printf '%s' "$1" | sed -n 's/^{"jsonrpc":"2.0","id":\([0-9]*\),.*/\1/p'; }
+chunk() { out '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fake-ses","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"'"$1"'"}}}}'; }
+OPTIONS='[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"m/a","options":[{"value":"m/a","name":"M A"},{"value":"m/b","name":"M B"}]},{"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":"default","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"},{"value":"default","name":"Default"}]}]'
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$LOG"
+  id=$(id_of "$line")
+  case "$line" in
+    *'"method":"initialize"'*)
+      resume='{}'; [ "$RESUME" = 1 ] && resume='{"resume":{}}'
+      out '{"jsonrpc":"2.0","id":'$id',"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":'$([ "$LOAD" = 1 ] && echo true || echo false)',"mcpCapabilities":{"http":'$([ "$HTTP" = 1 ] && echo true || echo false)'},"sessionCapabilities":'$resume'},"authMethods":[{"id":"fake-login","name":"Login"}],"agentInfo":{"name":"Fake"}}}' ;;
+    *'"method":"authenticate"'*)
+      out '{"jsonrpc":"2.0","id":'$id',"error":{"code":-32000,"message":"Authentication required"}}' ;;
+    *'"method":"session/new"'*)
+      if [ "$LOGIN" = 1 ]; then out '{"jsonrpc":"2.0","id":'$id',"error":{"code":-32000,"message":"Authentication required"}}'; continue; fi
+      touch "$DIR/ses"
+      out '{"jsonrpc":"2.0","id":'$id',"result":{"sessionId":"fake-ses","configOptions":'"$OPTIONS"'}}' ;;
+    *'"method":"session/resume"'*|*'"method":"session/load"'*)
+      if [ -f "$DIR/ses" ]; then out '{"jsonrpc":"2.0","id":'$id',"result":{}}'
+      else out '{"jsonrpc":"2.0","id":'$id',"error":{"code":-32002,"message":"session not found"}}'; fi ;;
+    *'"method":"session/set_config_option"'*)
+      out '{"jsonrpc":"2.0","id":'$id',"result":{"configOptions":'"$OPTIONS"'}}' ;;
+    *'"method":"session/prompt"'*)
+      case "$line" in
+        *login*) out '{"jsonrpc":"2.0","id":'$id',"error":{"code":-32000,"message":"Authentication required"}}' ;;
+        *perm-in*|*perm-out*)
+          case "$line" in *perm-in*) file=notes/a.md ;; *) file=/etc/passwd ;; esac
+          out '{"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"sessionId":"fake-ses","toolCall":{"toolCallId":"t1","kind":"edit","title":"edit","rawInput":{"filePath":"'$file'"}},"options":[{"optionId":"always","name":"Always","kind":"allow_always"},{"optionId":"once","name":"Once","kind":"allow_once"},{"optionId":"no","name":"No","kind":"reject_once"}]}}'
+          IFS= read -r answer
+          printf '%s\n' "$answer" >> "$LOG"
+          case "$answer" in *'"optionId":"once"'*) chunk allowed ;; *'"optionId":"no"'*) chunk refused ;; *) chunk other ;; esac
+          out '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn"}}' ;;
+        *slow*|*stubborn*)
+          chunk working
+          while IFS= read -r more; do
+            printf '%s\n' "$more" >> "$LOG"
+            case "$more" in
+              *'"method":"session/cancel"'*)
+                case "$line" in *stubborn*) continue ;; esac
+                out '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"cancelled"}}'
+                break ;;
+            esac
+          done ;;
+        *echo*)
+          text=$(printf '%s' "$line" | sed 's/.*"text":"\(.*\)"}\]}}$/\1/')
+          chunk "$text"
+          out '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn"}}' ;;
+        *)
+          chunk o
+          out '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fake-ses","update":{"sessionUpdate":"tool_call","toolCallId":"c1","kind":"execute","title":"ls"}}}'
+          out '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fake-ses","update":{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed"}}}'
+          chunk k
+          out '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fake-ses","update":{"sessionUpdate":"usage_update","used":1,"size":2,"cost":{"amount":0.25,"currency":"USD"}}}}'
+          out '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn","usage":{"inputTokens":1000,"outputTokens":5,"cachedReadTokens":600}}}' ;;
+      esac ;;
+  esac
+done
+"#;
+
+struct Rig {
+    dir: tempfile::TempDir,
+    config: AgentsConfig,
+    setup: ChatSetup,
+}
+
+fn rig(load: bool, resume: bool, http: bool, login: bool) -> Rig {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("opencode");
+    let flag = |b: bool| if b { 1 } else { 0 };
+    let script = format!("#!/bin/sh\nDIR='{}'\nLOAD={}\nRESUME={}\nHTTP={}\nLOGIN={}\n{FAKE}", dir.path().display(), flag(load), flag(resume), flag(http), flag(login));
+    std::fs::write(&bin, script).unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut config = AgentsConfig::default();
+    config.bins.insert("opencode".into(), bin);
+    config.cancel_grace = Some(Duration::from_millis(400));
+    let setup = ChatSetup {
+        workdir: dir.path().join("work"),
+        private_dir: dir.path().join("private"),
+        session_id: "session-1".into(),
+        model: Some("m/b".into()),
+        effort: Some("high".into()),
+        instructions: Some("You are a test bot.".into()),
+        mcp: Some(McpEndpoint { url: "http://127.0.0.1:1/mcp".into(), key: "the-secret-key".into(), connections: vec![] }),
+        ..Default::default()
+    };
+    std::fs::create_dir_all(&setup.private_dir).unwrap();
+    Rig { dir, config, setup }
+}
+
+impl Rig {
+    fn driver(&self) -> Agent {
+        Agent::new(self.config.clone(), agents::spec("opencode").unwrap(), self.setup.clone())
+    }
+
+    fn log(&self) -> String {
+        std::fs::read_to_string(self.dir.path().join("fake.log")).unwrap_or_default()
+    }
+}
+
+async fn turn(agent: &mut Agent, text: &str) -> Vec<Event> {
+    agent.start_turn(text).await.unwrap();
+    events(agent).await
+}
+
+async fn events(agent: &mut Agent) -> Vec<Event> {
+    let mut events = vec![];
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(20), agent.next_event()).await.expect("turn ends").unwrap();
+        let ended = matches!(event, Event::Ended(_));
+        events.push(event);
+        if ended {
+            return events;
+        }
+    }
+}
+
+fn said(events: &[Event]) -> String {
+    events.iter().filter_map(|e| if let Event::Text(t) = e { Some(t.as_str()) } else { None }).collect()
+}
+
+fn failure(events: &[Event]) -> String {
+    match events.last() {
+        Some(Event::Ended(End::Failed(why))) => why.clone(),
+        other => panic!("expected a failure, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_turn_streams_text_tools_and_usage_with_the_bots_model_effort_instructions_and_tools() {
+    let rig = rig(true, true, true, false);
+    let mut agent = rig.driver();
+    let events = turn(&mut agent, "hello").await;
+    // The text after a tool starts a paragraph.
+    assert_eq!(said(&events), "o\n\nk");
+    assert!(events.contains(&Event::ToolStarted { id: "c1".into(), name: "bash".into() }));
+    assert!(events.contains(&Event::ToolEnded { id: "c1".into(), failed: false }));
+    assert_eq!(events.last(), Some(&Event::Ended(End::Done)));
+    let Some(Event::Usage(u)) = events.iter().find(|e| matches!(e, Event::Usage(_))) else { panic!("usage") };
+    let m = &u.models[0];
+    // Cached input is taken out of the input; the cost is the session's total, a new session starting from zero; the
+    // model is the one the agent now runs.
+    assert_eq!((m.input_tokens, m.output_tokens, m.cache_read_tokens, m.model.as_str()), (400, 5, 600, "m/b"));
+    assert!((m.cost_usd.unwrap() - 0.25).abs() < 1e-9);
+
+    let log = rig.log();
+    assert!(log.contains("ARGS acp"), "{log}");
+    // Only the passed variables and the agent's own reach it, and the key is on the wire, not in its arguments.
+    let env = log.lines().find(|l| l.starts_with("ENV ")).unwrap();
+    for name in env.trim_start_matches("ENV ").split_whitespace() {
+        assert!(["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "OPENCODE_DISABLE_AUTOUPDATE", "OPENCODE_CONFIG_CONTENT", "OPENCODE_DISABLE_CLAUDE_CODE", "PWD", "SHLVL", "_", "OLDPWD"].contains(&name), "{name} reached the agent: {env}");
+    }
+    assert!(env.contains("OPENCODE_DISABLE_AUTOUPDATE") && env.contains("OPENCODE_CONFIG_CONTENT"), "{env}");
+    assert!(!log.lines().filter(|l| l.starts_with("ARGS")).any(|l| l.contains("the-secret-key")));
+    let new = log.lines().find(|l| l.contains("session/new")).expect("a new session");
+    assert!(new.contains(r#""type":"http""#) && new.contains("Bearer the-secret-key") && new.contains("http://127.0.0.1:1/mcp"), "{new}");
+    let init = log.lines().find(|l| l.contains(r#""method":"initialize""#)).unwrap();
+    assert!(init.contains(r#""terminal":false"#) && init.contains(r#""readTextFile":false"#), "{init}");
+    assert!(log.contains(r#""configId":"model","sessionId":"fake-ses","value":"m/b""#) || log.contains(r#""value":"m/b""#), "{log}");
+    assert!(log.contains(r#""value":"high""#), "{log}");
+    let prompt = log.lines().find(|l| l.contains("session/prompt")).unwrap();
+    assert!(prompt.contains("<instructions>\\nYou are a test bot.\\n</instructions>"), "{prompt}");
+    assert_eq!(std::fs::read_to_string(rig.setup.private_dir.join("acp-opencode-session")).unwrap().trim(), "session-1 fake-ses");
+
+    // A second turn in the same process is sent as it is, without the instructions again.
+    let events = turn(&mut agent, "again").await;
+    assert_eq!(said(&events), "o\n\nk");
+    let prompts: Vec<_> = rig.log().lines().filter(|l| l.contains("session/prompt")).map(str::to_owned).collect();
+    assert!(!prompts[1].contains("<instructions>"), "{}", prompts[1]);
+    agent.close().await;
+    assert!(!agent.is_open());
+
+    // A new process resumes the session rather than opening another, and the model is the one already set.
+    let mut agent = rig.driver();
+    let events = turn(&mut agent, "third").await;
+    assert_eq!(said(&events), "o\n\nk");
+    let log = rig.log();
+    assert_eq!(log.matches(r#""method":"session/new""#).count(), 1, "{log}");
+    assert_eq!(log.matches(r#""method":"session/resume""#).count(), 1, "{log}");
+    agent.close().await;
+}
+
+#[tokio::test]
+async fn permission_requests_are_allowed_inside_the_folder_and_refused_outside_it() {
+    let rig = rig(true, true, true, false);
+    let mut agent = rig.driver();
+    assert_eq!(said(&turn(&mut agent, "perm-in").await), "allowed");
+    assert_eq!(said(&turn(&mut agent, "perm-out").await), "refused");
+    agent.close().await;
+}
+
+#[tokio::test]
+async fn an_agent_that_cannot_open_a_session_again_is_told_the_exchange_so_far() {
+    // It can neither load nor resume.
+    let rig = rig(false, false, true, false);
+    let mut agent = rig.driver();
+    assert_eq!(said(&turn(&mut agent, "echo one").await), "<instructions>\nYou are a test bot.\n</instructions>\n\necho one");
+    agent.close().await;
+    let mut agent = rig.driver();
+    agent.set_recap(Some("Person: one\n\nYou: first".into()));
+    let told = said(&turn(&mut agent, "echo two").await);
+    assert!(told.starts_with("<instructions>"), "{told}");
+    assert!(told.contains("This chat continues in a new session") && told.contains("Person: one\n\nYou: first") && told.ends_with("echo two"), "{told}");
+    assert_eq!(rig.log().matches(r#""method":"session/new""#).count(), 2);
+    assert_eq!(rig.log().matches("session/load").count() + rig.log().matches("session/resume").count(), 0);
+    agent.close().await;
+
+    // One that loads sessions gets the chat's own, and no recap.
+    let rig = self::rig(true, false, true, false);
+    let mut agent = rig.driver();
+    turn(&mut agent, "echo one").await;
+    agent.close().await;
+    let mut agent = rig.driver();
+    agent.set_recap(Some("Person: one".into()));
+    assert_eq!(said(&turn(&mut agent, "echo two").await), "echo two");
+    assert!(rig.log().contains(r#""method":"session/load""#));
+    agent.close().await;
+}
+
+#[tokio::test]
+async fn a_session_the_agent_no_longer_has_is_started_again_with_the_exchange() {
+    let rig = rig(true, true, true, false);
+    let mut agent = rig.driver();
+    turn(&mut agent, "echo one").await;
+    agent.close().await;
+    // The agent lost its sessions meanwhile.
+    std::fs::remove_file(rig.dir.path().join("ses")).unwrap();
+    let mut agent = rig.driver();
+    agent.set_recap(Some("Person: one".into()));
+    let told = said(&turn(&mut agent, "echo two").await);
+    assert!(told.contains("Person: one") && told.ends_with("echo two"), "{told}");
+    assert_eq!(rig.log().matches(r#""method":"session/new""#).count(), 2);
+    agent.close().await;
+}
+
+#[tokio::test]
+async fn a_missing_login_is_told_as_the_agents_own() {
+    let rig = rig(true, true, true, true);
+    let mut agent = rig.driver();
+    let why = failure(&turn(&mut agent, "hello").await);
+    assert!(why.contains("OpenCode is not signed in") && why.contains("opencode auth login"), "{why}");
+    // The agent was asked once to authenticate with the way it offers, and still said no.
+    assert!(rig.log().contains(r#""method":"authenticate""#) && rig.log().contains("fake-login"));
+    agent.close().await;
+
+    // Said in answer to a prompt, it is the same.
+    let rig = self::rig(true, true, true, false);
+    let mut agent = rig.driver();
+    let why = failure(&turn(&mut agent, "login").await);
+    assert!(why.contains("not signed in"), "{why}");
+    agent.close().await;
+}
+
+#[tokio::test]
+async fn a_cancelled_turn_ends_stopped_and_one_that_ignores_the_cancel_has_its_process_ended() {
+    let rig = rig(true, true, true, false);
+    let mut agent = rig.driver();
+    agent.start_turn("slow").await.unwrap();
+    loop {
+        if agent.next_event().await == Some(Event::Text("working".into())) {
+            break;
+        }
+    }
+    agent.stop().await.unwrap();
+    assert_eq!(events(&mut agent).await.last(), Some(&Event::Ended(End::Stopped)));
+    assert!(agent.is_open(), "an agent that answered the cancel is kept");
+
+    agent.start_turn("stubborn").await.unwrap();
+    loop {
+        if agent.next_event().await == Some(Event::Text("working".into())) {
+            break;
+        }
+    }
+    agent.stop().await.unwrap();
+    let began = std::time::Instant::now();
+    assert_eq!(events(&mut agent).await.last(), Some(&Event::Ended(End::Stopped)));
+    assert!(began.elapsed() < Duration::from_secs(10));
+    assert!(!agent.is_open(), "the process of one that ignored the cancel is ended");
+}
+
+#[tokio::test]
+async fn an_agent_without_http_gets_no_tools_and_the_person_is_told_once() {
+    let rig = rig(true, true, false, false);
+    let mut agent = rig.driver();
+    let first = said(&turn(&mut agent, "hello").await);
+    assert!(first.starts_with("(This agent cannot take the app's tools over HTTP"), "{first}");
+    assert!(rig.log().lines().find(|l| l.contains("session/new")).unwrap().contains(r#""mcpServers":[]"#));
+    assert_eq!(said(&turn(&mut agent, "again").await), "o\n\nk");
+    agent.close().await;
+}
+
+#[tokio::test]
+async fn an_agent_that_is_not_installed_says_so_and_its_models_are_read_from_a_session() {
+    let mut config = AgentsConfig::default();
+    config.bins.insert("gemini".into(), "/nonexistent/gemini".into());
+    let spec = agents::spec("gemini").unwrap();
+    assert!(!config.installed(spec));
+    let setup = ChatSetup { workdir: std::env::temp_dir().join("agents-not-installed"), ..Default::default() };
+    let mut agent = Agent::new(config.clone(), spec, setup);
+    let err = agent.start_turn("hi").await.unwrap_err();
+    assert!(err.to_string().contains("Gemini CLI is not installed on the server"), "{err}");
+
+    let rig = rig(true, true, true, false);
+    let spec = agents::spec("opencode").unwrap();
+    assert!(rig.config.installed(spec));
+    let list = agents::models(&rig.config, spec, &rig.dir.path().join("scratch")).await.unwrap();
+    assert_eq!(list.models, [("m/a".to_owned(), "M A".to_owned()), ("m/b".to_owned(), "M B".to_owned())]);
+    assert_eq!(list.current.as_deref(), Some("m/a"));
+}
+
+#[tokio::test]
+async fn a_model_the_agent_does_not_list_fails_the_turn_instead_of_running_on_another() {
+    let mut rig = rig(true, true, true, false);
+    rig.setup.model = Some("m/zzz".into());
+    let mut agent = rig.driver();
+    let why = failure(&turn(&mut agent, "hello").await);
+    assert!(why.contains("OpenCode has no model m/zzz"), "{why}");
+    agent.close().await;
+}

@@ -1,0 +1,915 @@
+//! Other coding agents that speak the Agent Client Protocol (`<agent> acp`), one process per chat: OpenCode, Gemini
+//! CLI, Kimi Code, Cursor and GitHub Copilot, each an engine of its own (`opencode`, `gemini`, `kimi`, `cursor`,
+//! `copilot`).
+//!
+//! **Trust.** These agents run their own commands and change files as the server's user, without a sandbox: the
+//! server cannot put them in one, and they are not held to the bot's folder by anything but their own rules and
+//! the check below. That is the same trust as a Claude bot's, so only a bot's owner can choose such an engine.
+//! The agents are never installed by the server; one that is not on the PATH (or at the path the server was
+//! given) is reported as not installed. Each uses its own login on the server, found where the agent keeps it.
+//!
+//! **Permissions.** Nobody is there to answer a card yet, so a request is answered at once: with the allow option
+//! when every path it names is inside the bot's working folder, with the reject option when one is outside it,
+//! or when the request is for something else than a step (a change of mode). Only the one-time options are
+//! chosen, so no standing rule is left behind in the agent.
+//!
+//! **Environment.** Only [`crate::PASSED_ENV`] from the server's environment reaches an agent, plus what its
+//! entry in the catalog adds (its auto-update turned off). The MCP key is given in the session's server
+//! description over the agent's standard input, never on its command line. An agent that keeps its settings in a
+//! folder of its own that can be moved would get one per chat; none of these can be moved without losing its
+//! login or starting another background copy (OpenCode 2 talks to one shared background service), so the
+//! person's own settings for it can still apply to bots.
+//!
+//! **Sessions.** The agent names a session; the chat keeps that name in its private folder and resumes the
+//! session in the next process (`session/resume`, else `session/load`). An agent that can do neither loses it:
+//! the next session is told the recent exchange, like any session that started again. Instructions have no place
+//! in the protocol, so they go in an `<instructions>` block before the first message of a new session.
+
+use crate::acp::{self, Launch, Link, Msg, Recv, Spend, Stream};
+use crate::{ChatSetup, End, Event, ModelUsage, Usage, write_private};
+use serde_json::{Value, json};
+use std::collections::{HashMap, VecDeque};
+use std::ffi::OsString;
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// One agent the server can run.
+pub struct AgentSpec {
+    /// The engine's name.
+    pub id: &'static str,
+    pub name: &'static str,
+    /// The executable, looked up on the PATH, and its arguments for the protocol's mode.
+    pub bin: &'static str,
+    pub args: &'static [&'static str],
+    /// Added to the agent's environment: its auto-update turned off, which an agent that updates itself while it
+    /// runs would otherwise do under a turn.
+    pub env: &'static [(&'static str, &'static str)],
+    /// How a person signs the agent in on the server, for the error that says it is not signed in.
+    pub login: &'static str,
+}
+
+/// The agents, with their commands. Only OpenCode was run when this was written (`opencode acp`, version 2.4.4); the
+/// others are from each project's documentation and were not run, so their commands and variables are unverified.
+pub const AGENTS: &[AgentSpec] = &[
+    AgentSpec { id: "opencode", name: "OpenCode", bin: "opencode", args: &["acp"], env: &[("OPENCODE_DISABLE_AUTOUPDATE", "1")], login: "opencode auth login" },
+    // Unverified: `--acp` is Gemini CLI's switch for the protocol (older releases: `--experimental-acp`).
+    AgentSpec { id: "gemini", name: "Gemini CLI", bin: "gemini", args: &["--acp"], env: &[], login: "gemini" },
+    // Unverified. Kimi Code reads the first variable, the earlier Python Kimi CLI the second.
+    AgentSpec {
+        id: "kimi",
+        name: "Kimi Code",
+        bin: "kimi",
+        args: &["acp"],
+        env: &[("KIMI_CODE_NO_AUTO_UPDATE", "1"), ("KIMI_CLI_NO_AUTO_UPDATE", "1")],
+        login: "kimi login",
+    },
+    // Unverified: Cursor's command-line agent (`agent` is the same program under a shorter name).
+    AgentSpec { id: "cursor", name: "Cursor", bin: "cursor-agent", args: &["acp"], env: &[], login: "cursor-agent login" },
+    // Unverified: Copilot's command-line tool in its protocol mode over standard input and output.
+    AgentSpec { id: "copilot", name: "GitHub Copilot", bin: "copilot", args: &["--acp", "--stdio"], env: &[], login: "copilot login" },
+];
+
+pub fn spec(id: &str) -> Option<&'static AgentSpec> {
+    AGENTS.iter().find(|a| a.id == id)
+}
+
+/// How the server starts the agents. Shared by every chat.
+#[derive(Debug, Clone, Default)]
+pub struct AgentsConfig {
+    /// Executables the server was told of, by engine name, over looking the agent up on the PATH.
+    pub bins: HashMap<String, PathBuf>,
+    /// When set, every line read from an agent, and written to it, is appended here as JSON
+    /// (`{"dir":"in"|"out","line":…}`), for recording fixtures.
+    pub transcript: Option<PathBuf>,
+    /// How long an agent has to end a turn it was told to cancel before its process is ended; 15 seconds when not set.
+    pub cancel_grace: Option<Duration>,
+}
+
+impl AgentsConfig {
+    /// The executable of an agent, when it is there.
+    pub fn find(&self, spec: &AgentSpec) -> Option<PathBuf> {
+        let runs = |p: &Path| p.is_file() && std::fs::metadata(p).is_ok_and(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o111 != 0);
+        match self.bins.get(spec.id) {
+            Some(p) if p.components().count() > 1 => runs(p).then(|| p.clone()),
+            Some(p) => search_path(p.as_os_str(), runs),
+            None => search_path(spec.bin.as_ref(), runs),
+        }
+    }
+
+    pub fn installed(&self, spec: &AgentSpec) -> bool {
+        self.find(spec).is_some()
+    }
+
+    fn cancel_grace(&self) -> Duration {
+        self.cancel_grace.unwrap_or(Duration::from_secs(15))
+    }
+}
+
+fn search_path(name: &std::ffi::OsStr, runs: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).map(|d| d.join(name)).find(|p| runs(p))
+}
+
+/// What an agent is started with besides the passed environment.
+fn agent_env(spec: &AgentSpec) -> Vec<(&'static str, OsString)> {
+    let mut env: Vec<_> = spec.env.iter().map(|(k, v)| (*k, OsString::from(v))).collect();
+    if spec.id == "opencode" {
+        // OpenCode lets every step through unless its settings say to ask. What reaches outside the bot's folder
+        // is made to ask, so the check in `allowed` sees it and refuses it; a person's own settings that allow it
+        // do not apply when OpenCode is started with these. (OpenCode 2 reads `permissions`, 1 reads `permission`;
+        // each ignores the other's spelling.) Applies when this process starts OpenCode's background service; one
+        // that already runs keeps its own settings.
+        let rules = json!({
+            "permission": { "external_directory": "ask" },
+            "permissions": [{ "action": "external_directory", "resource": "*", "effect": "ask" }],
+        });
+        env.push(("OPENCODE_CONFIG_CONTENT", rules.to_string().into()));
+        // The person's own Claude Code instructions and skills are not the bot's.
+        env.push(("OPENCODE_DISABLE_CLAUDE_CODE", "1".into()));
+    }
+    env
+}
+
+/// How long a new process may take to start, connect the server's tools and open its session.
+const SETUP_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The JSON-RPC error code of an agent that needs its own login.
+const AUTH_REQUIRED: i64 = -32000;
+
+/// The note a person gets, once at a new session, when the agent cannot take the server's tools.
+const NO_TOOLS_NOTE: &str = "(This agent cannot take the app's tools over HTTP, so this bot cannot take notes, send messages or ask with cards here.)\n\n";
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum How {
+    New,
+    Resume,
+    Load,
+}
+
+/// Where a process is on its way to the first turn, by the id of the request it waits on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Phase {
+    Initialize(u64),
+    Authenticate(u64),
+    Session { id: u64, how: How },
+    /// `session/set_config_option` for the model (`required`) or the effort.
+    Config { id: u64, required: bool },
+    /// Turns can be sent; the running turn's prompt, if one runs.
+    Ready { prompt: Option<u64> },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Deadline {
+    Setup,
+    /// A cancelled turn has this long to end.
+    Cancel,
+}
+
+/// What the agent said it can do in `initialize`.
+#[derive(Debug, Default, Clone)]
+struct Caps {
+    load: bool,
+    resume: bool,
+    http: bool,
+    /// The first way the agent offers to sign in, tried once when it says its login is missing.
+    auth: Option<String>,
+}
+
+impl Caps {
+    fn read(result: &Value) -> Caps {
+        let c = &result["agentCapabilities"];
+        Caps {
+            load: c["loadSession"].as_bool().unwrap_or(false),
+            resume: c["sessionCapabilities"]["resume"].is_object(),
+            http: c["mcpCapabilities"]["http"].as_bool().unwrap_or(false),
+            auth: result["authMethods"].as_array().and_then(|m| m.first()).and_then(|m| m["id"].as_str()).map(str::to_owned),
+        }
+    }
+}
+
+pub struct Agent {
+    config: AgentsConfig,
+    spec: &'static AgentSpec,
+    setup: ChatSetup,
+    link: Option<Link>,
+    phase: Phase,
+    deadline: Option<(Instant, Deadline)>,
+    /// The agent's id of the chat's session, once it is open.
+    session: Option<String>,
+    queue: VecDeque<Event>,
+    running: bool,
+    stop_requested: bool,
+    /// The turn's text while the process gets ready for it.
+    waiting: Option<String>,
+    stream: Stream,
+    spend: Spend,
+    caps: Caps,
+    /// The session's options as the agent last listed them: its model, its thinking level.
+    options: Vec<Value>,
+    /// Options still to set before the turn: the option's id, the value, and whether the turn fails without it.
+    todo: VecDeque<(String, String, bool)>,
+    /// The session is new, so its first message carries the instructions.
+    intro: bool,
+    /// A session the chat had could not be opened again, so the new one is told the exchange so far.
+    lost: bool,
+    /// The recent exchange, given by the server before a turn for a session that may be lost.
+    recap: Option<String>,
+    authenticated: bool,
+}
+
+impl Agent {
+    pub fn new(config: AgentsConfig, spec: &'static AgentSpec, setup: ChatSetup) -> Self {
+        Agent {
+            config,
+            spec,
+            setup,
+            link: None,
+            phase: Phase::Ready { prompt: None },
+            deadline: None,
+            session: None,
+            queue: VecDeque::new(),
+            running: false,
+            stop_requested: false,
+            waiting: None,
+            stream: Stream::default(),
+            spend: Spend::default(),
+            caps: Caps::default(),
+            options: vec![],
+            todo: VecDeque::new(),
+            intro: false,
+            lost: false,
+            recap: None,
+            authenticated: false,
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.link.is_some()
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.link.as_ref().and_then(Link::pid)
+    }
+
+    /// The recent exchange, for the case that the chat's session cannot be opened again and a new one starts. It is
+    /// used only then.
+    pub fn set_recap(&mut self, recap: Option<String>) {
+        self.recap = recap;
+    }
+
+    pub async fn start_turn(&mut self, text: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.running, "a turn is already running");
+        self.stop_requested = false;
+        self.stream.reset();
+        self.forget_exited();
+        if self.link.is_none() {
+            self.link = Some(self.spawn()?);
+            self.deadline = Some((Instant::now() + SETUP_TIMEOUT, Deadline::Setup));
+            // No file system or terminal of the client's: the agent uses its own tools.
+            let id = self.request(
+                "initialize",
+                json!({
+                    "protocolVersion": 1,
+                    "clientInfo": { "name": "openrustbot", "version": env!("CARGO_PKG_VERSION") },
+                    "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
+                }),
+            );
+            self.phase = Phase::Initialize(id);
+            self.waiting = Some(text.to_owned());
+        } else {
+            self.send_prompt(text);
+        }
+        self.running = true;
+        Ok(())
+    }
+
+    pub async fn next_event(&mut self) -> Option<Event> {
+        loop {
+            if let Some(event) = self.queue.pop_front() {
+                if matches!(event, Event::Ended(_)) {
+                    self.running = false;
+                    self.waiting = None;
+                    self.deadline = None;
+                }
+                return Some(event);
+            }
+            if !self.running {
+                return std::future::pending().await;
+            }
+            let Some(link) = self.link.as_mut() else {
+                self.queue.push_back(Event::Ended(End::Failed("The agent is not running.".into())));
+                continue;
+            };
+            match link.recv(self.deadline.map(|d| d.0)).await {
+                Recv::Line(line) => self.feed(&line).await,
+                Recv::Timeout => match self.deadline.map(|d| d.1) {
+                    Some(Deadline::Cancel) => {
+                        // It did not end the turn it was told to cancel: its process is ended with what it started.
+                        tracing::warn!(agent = self.spec.id, "did not stop when asked; ending its process");
+                        self.close_process().await;
+                        self.queue.push_back(Event::Ended(End::Stopped));
+                    }
+                    _ => self.fail_setup(&format!("{} did not get ready in time.", self.spec.name)).await,
+                },
+                Recv::Closed => {
+                    let exit = self.link.take().unwrap().exited().await;
+                    self.phase = Phase::Ready { prompt: None };
+                    tracing::warn!(agent = self.spec.id, status = %exit.status, stderr = %exit.stderr.join("\n"), "agent exited during a turn");
+                    self.queue.push_back(Event::Ended(End::Failed(exit.reason())));
+                }
+            }
+        }
+    }
+
+    /// One line of output, in whatever phase the process is.
+    async fn feed(&mut self, line: &str) {
+        match Msg::parse(line) {
+            Some(Msg::Request { method, id, params }) => self.answer(&method, id, &params),
+            Some(Msg::Notification { method, params }) if method == "session/update" => {
+                if params["sessionId"].as_str() != self.session.as_deref() {
+                    return;
+                }
+                let u = &params["update"];
+                if u["sessionUpdate"].as_str() == Some("usage_update") {
+                    // Also sent when a session is opened again, so the total is known before a turn starts.
+                    self.spend.update(u);
+                } else if matches!(self.phase, Phase::Ready { prompt: Some(_) }) {
+                    self.stream.update(u, &mut self.queue);
+                }
+            }
+            Some(Msg::Response { id, value }) => self.response(id, &value).await,
+            Some(Msg::Notification { .. }) => {}
+            None => tracing::debug!(agent = self.spec.id, line, "printed a line that is not JSON-RPC"),
+        }
+    }
+
+    /// A request of the agent's. A permission request is decided here; nothing else is implemented.
+    fn answer(&mut self, method: &str, id: Value, params: &Value) {
+        let reply = if method == "session/request_permission" {
+            let allow = allowed(&self.setup.workdir, params);
+            tracing::info!(agent = self.spec.id, title = %params["toolCall"]["title"], allow, "asked for permission");
+            acp::permission_answer(id, acp::pick_option(params, if allow { "allow" } else { "reject" }))
+        } else {
+            acp::method_not_found(id, method)
+        };
+        self.send(reply);
+    }
+
+    async fn response(&mut self, id: u64, v: &Value) {
+        let error = acp::error_of(v);
+        let name = self.spec.name;
+        // The agent's own login is missing: a person's to fix on the server, not a lost session.
+        if let Some(e) = error.filter(|e| e["code"].as_i64() == Some(AUTH_REQUIRED))
+            && self.waits_for(id)
+        {
+            return match (self.phase, self.caps.auth.clone()) {
+                (Phase::Session { .. }, Some(method)) if !self.authenticated => {
+                    tracing::info!(agent = self.spec.id, "needs its login; asking it to authenticate");
+                    let id = self.request("authenticate", json!({ "methodId": method }));
+                    self.phase = Phase::Authenticate(id);
+                }
+                _ => self.login_missing(&acp::error_text(e)).await,
+            };
+        }
+        match self.phase {
+            Phase::Initialize(want) if want == id => {
+                if let Some(e) = error {
+                    return self.fail_setup(&format!("{name} did not start: {}", acp::error_text(e))).await;
+                }
+                self.caps = Caps::read(&v["result"]);
+                self.open_session();
+            }
+            Phase::Authenticate(want) if want == id => {
+                if let Some(e) = error {
+                    return self.login_missing(&acp::error_text(e)).await;
+                }
+                self.authenticated = true;
+                self.open_session();
+            }
+            Phase::Session { id: want, how } if want == id => {
+                match error {
+                    // The session cannot be opened again (it is gone, or the agent cannot): a new one is started and
+                    // told the exchange so far.
+                    Some(e) if how != How::New => {
+                        tracing::info!(agent = self.spec.id, "cannot open the chat's session again ({}); starting a new one", acp::error_text(e));
+                        self.forget_session();
+                        self.lost = true;
+                        self.open_session();
+                        return;
+                    }
+                    Some(e) => return self.fail_setup(&format!("{name} could not open the chat's session: {}", acp::error_text(e))).await,
+                    None => {}
+                }
+                if how == How::New {
+                    let Some(session) = v["result"]["sessionId"].as_str() else {
+                        return self.fail_setup(&format!("{name} opened a session without an id.")).await;
+                    };
+                    self.session = Some(session.to_owned());
+                    self.intro = true;
+                    if let Err(e) = self.keep_session(session) {
+                        tracing::warn!("cannot keep the agent session's id: {e}");
+                    }
+                }
+                self.spend.opened(how == How::New);
+                if let Some(options) = v["result"]["configOptions"].as_array() {
+                    self.options = options.clone();
+                }
+                match self.plan_config() {
+                    Ok(()) => self.next_config().await,
+                    Err(why) => self.fail_setup(&why).await,
+                }
+            }
+            Phase::Config { id: want, required } if want == id => {
+                if let Some(e) = error {
+                    let why = acp::error_text(e);
+                    if required {
+                        return self.fail_setup(&format!("{name} did not take the bot's model: {why}")).await;
+                    }
+                    // The turn still runs, at the agent's own effort.
+                    tracing::warn!(agent = self.spec.id, "did not take the bot's effort: {why}");
+                } else if let Some(options) = v["result"]["configOptions"].as_array() {
+                    self.options = options.clone();
+                }
+                self.next_config().await;
+            }
+            Phase::Ready { prompt: Some(want) } if want == id => {
+                self.phase = Phase::Ready { prompt: None };
+                self.deadline = None;
+                let end = acp::end_of(error, v["result"]["stopReason"].as_str(), self.stop_requested);
+                if let Some(usage) = self.usage(&v["result"]["usage"]) {
+                    self.queue.push_back(Event::Usage(usage));
+                }
+                self.queue.push_back(Event::Ended(end));
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether `id` is the request the process is waiting on.
+    fn waits_for(&self, id: u64) -> bool {
+        match self.phase {
+            Phase::Initialize(w) | Phase::Authenticate(w) => w == id,
+            Phase::Session { id: w, .. } | Phase::Config { id: w, .. } => w == id,
+            Phase::Ready { prompt } => prompt == Some(id),
+        }
+    }
+
+    /// The agent says it is not signed in.
+    async fn login_missing(&mut self, detail: &str) {
+        let why = format!(
+            "{} is not signed in on the server ({detail}). Sign it in as the server's user with `{}`.",
+            self.spec.name, self.spec.login
+        );
+        if matches!(self.phase, Phase::Ready { .. }) {
+            self.phase = Phase::Ready { prompt: None };
+            self.queue.push_back(Event::Ended(End::Failed(why)));
+        } else {
+            self.fail_setup(&why).await;
+        }
+    }
+
+    /// What is left to do when the session is open: its model and thinking level to the bot's. A model the agent
+    /// does not list is a mistake that would otherwise run on another model, so it fails the turn.
+    fn plan_config(&mut self) -> Result<(), String> {
+        self.todo.clear();
+        let find = |options: &[Value], category: &str| options.iter().find(|o| o["category"].as_str() == Some(category) || o["id"].as_str() == Some(category)).cloned();
+        if let Some(model) = self.setup.model.clone().filter(|m| !m.is_empty()) {
+            match find(&self.options, "model") {
+                Some(option) => {
+                    if option["currentValue"].as_str() != Some(&model) {
+                        if !values(&option).iter().any(|(v, _)| *v == model) {
+                            return Err(format!("{} has no model {model}.", self.spec.name));
+                        }
+                        self.todo.push_back((option["id"].as_str().unwrap_or("model").to_owned(), model, true));
+                    }
+                }
+                // Options the agent did not list (a session opened again may not): the agent is asked, and says.
+                None if self.options.is_empty() => self.todo.push_back(("model".into(), model, true)),
+                None => return Err(format!("{} does not let a bot choose its model.", self.spec.name)),
+            }
+        }
+        if let (Some(effort), Some(option)) = (self.setup.effort.clone(), find(&self.options, "thought_level")) {
+            let offered = values(&option);
+            if let Some(level) = thought_level(&effort, &offered.iter().map(|(v, _)| v.as_str()).collect::<Vec<_>>())
+                && option["currentValue"].as_str() != Some(level)
+            {
+                self.todo.push_back((option["id"].as_str().unwrap_or("thought_level").to_owned(), level.to_owned(), false));
+            }
+        }
+        Ok(())
+    }
+
+    async fn next_config(&mut self) {
+        let (Some((config, value, required)), Some(session)) = (self.todo.pop_front(), self.session.clone()) else {
+            return self.ready();
+        };
+        let id = self.request("session/set_config_option", json!({ "sessionId": session, "configId": config, "value": value }));
+        self.phase = Phase::Config { id, required };
+    }
+
+    /// The session is open: the turn waiting for it is sent.
+    fn ready(&mut self) {
+        self.deadline = None;
+        self.phase = Phase::Ready { prompt: None };
+        if self.stop_requested {
+            self.queue.push_back(Event::Ended(End::Stopped));
+        } else if let Some(text) = self.waiting.take() {
+            self.send_prompt(&text);
+        }
+    }
+
+    /// Resumes the chat's session when the agent can, otherwise loads it, otherwise starts a new one (told the
+    /// exchange so far, as the old one is lost). Either way with the server's tools, which a resumed session does
+    /// not keep.
+    fn open_session(&mut self) {
+        let cwd = self.setup.workdir.display().to_string();
+        let mcp: Vec<Value> = match (&self.setup.mcp, self.caps.http) {
+            (Some(m), true) => m
+                .servers()
+                .into_iter()
+                .map(|(name, url)| json!({ "type": "http", "name": name, "url": url, "headers": [{ "name": "Authorization", "value": format!("Bearer {}", m.key) }] }))
+                .collect(),
+            _ => vec![],
+        };
+        let kept = self.session.clone().or_else(|| self.kept_session());
+        let how = match (&kept, self.caps.resume, self.caps.load) {
+            (Some(_), true, _) => How::Resume,
+            (Some(_), false, true) => How::Load,
+            (Some(_), false, false) => {
+                tracing::info!(agent = self.spec.id, "cannot load a past session; starting a new one");
+                self.forget_session();
+                self.lost = true;
+                How::New
+            }
+            (None, _, _) => How::New,
+        };
+        let id = match how {
+            How::New => self.request("session/new", json!({ "cwd": cwd, "mcpServers": mcp })),
+            How::Resume | How::Load => {
+                let session = kept.unwrap();
+                self.session = Some(session.clone());
+                let method = if how == How::Resume { "session/resume" } else { "session/load" };
+                self.request(method, json!({ "sessionId": session, "cwd": cwd, "mcpServers": mcp }))
+            }
+        };
+        self.phase = Phase::Session { id, how };
+    }
+
+    /// Where the chat keeps the agent's id of its session, next to the server's id of the session it stands for: a
+    /// chat started over gets a new server id, and so a new agent session.
+    fn session_file(&self) -> PathBuf {
+        self.setup.private_dir.join(format!("acp-{}-session", self.spec.id))
+    }
+
+    fn kept_session(&self) -> Option<String> {
+        let text = std::fs::read_to_string(self.session_file()).ok()?;
+        let (ours, theirs) = text.trim().split_once(' ')?;
+        (ours == self.setup.session_id && !theirs.is_empty()).then(|| theirs.to_owned())
+    }
+
+    fn keep_session(&self, session: &str) -> std::io::Result<()> {
+        write_private(&self.session_file(), &format!("{} {session}\n", self.setup.session_id))
+    }
+
+    fn forget_session(&mut self) {
+        self.session = None;
+        self.spend.forget();
+        let _ = std::fs::remove_file(self.session_file());
+    }
+
+    /// The process could not get ready: it is closed and the turn fails.
+    async fn fail_setup(&mut self, why: &str) {
+        tracing::warn!(agent = self.spec.id, "setup failed: {why}");
+        self.close_process().await;
+        self.queue.push_back(Event::Ended(End::Failed(why.into())));
+    }
+
+    /// The model the turn ran on: the bot's own, which the session was set to before the turn, else the one the
+    /// agent last listed as the session's.
+    fn model(&self) -> String {
+        self.setup
+            .model
+            .clone()
+            .filter(|m| !m.is_empty())
+            .or_else(|| {
+                let option = self.options.iter().find(|o| o["category"].as_str() == Some("model") || o["id"].as_str() == Some("model"))?;
+                option["currentValue"].as_str().map(str::to_owned)
+            })
+            .unwrap_or_else(|| self.spec.id.to_owned())
+    }
+
+    /// The turn's tokens from the prompt's answer and its cost from the session's totals. An agent counts cached
+    /// input inside `inputTokens`; here it is taken out, as the other engines report it.
+    fn usage(&self, u: &Value) -> Option<Usage> {
+        let n = |k: &str| u[k].as_u64().unwrap_or(0);
+        let (cache_read, cache_write) = (n("cachedReadTokens"), n("cachedWriteTokens"));
+        let m = ModelUsage {
+            model: self.model(),
+            input_tokens: n("inputTokens").saturating_sub(cache_read + cache_write),
+            output_tokens: n("outputTokens"),
+            cache_read_tokens: cache_read,
+            cache_write_tokens: cache_write,
+            cost_usd: self.spend.turn(),
+        };
+        (!m.is_empty()).then(|| Usage { models: vec![m] })
+    }
+
+    fn forget_exited(&mut self) {
+        let Some(link) = self.link.as_mut() else { return };
+        let Some(exit) = link.try_exited() else { return };
+        tracing::warn!(agent = self.spec.id, status = %exit.status, stderr = %exit.stderr.join("\n"), "agent exited between turns; starting it again");
+        self.link = None;
+        self.phase = Phase::Ready { prompt: None };
+    }
+
+    pub async fn stop(&mut self) -> anyhow::Result<()> {
+        if !self.running {
+            return Ok(());
+        }
+        self.stop_requested = true;
+        match self.phase {
+            Phase::Ready { prompt: Some(_) } => {
+                if let Some(session) = self.session.clone() {
+                    self.send(json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": { "sessionId": session } }));
+                }
+                self.deadline = Some((Instant::now() + self.config.cancel_grace(), Deadline::Cancel));
+            }
+            Phase::Ready { prompt: None } => {}
+            _ => {
+                // Still getting ready: the turn was never sent. The half-set-up process is not kept.
+                self.close_process().await;
+                self.queue.push_back(Event::Ended(End::Stopped));
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn close(&mut self) {
+        self.close_process().await;
+        if self.running {
+            self.running = false;
+            self.waiting = None;
+            self.queue.clear();
+        }
+    }
+
+    async fn close_process(&mut self) {
+        self.phase = Phase::Ready { prompt: None };
+        self.deadline = None;
+        if let Some(link) = self.link.take() {
+            link.close().await;
+        }
+    }
+
+    fn send_prompt(&mut self, text: &str) {
+        let Some(session) = self.session.clone() else {
+            self.queue.push_back(Event::Ended(End::Failed("The agent has no session.".into())));
+            return;
+        };
+        let mut said = String::new();
+        if std::mem::take(&mut self.intro) {
+            if let Some(i) = self.setup.instructions.as_deref().filter(|t| !t.trim().is_empty()) {
+                said.push_str(&format!("<instructions>\n{i}\n</instructions>\n\n"));
+            }
+            if !self.caps.http && self.setup.mcp.is_some() {
+                self.queue.push_back(Event::Text(NO_TOOLS_NOTE.into()));
+            }
+        }
+        match (std::mem::take(&mut self.lost), self.recap.take()) {
+            (true, Some(recap)) => said.push_str(&crate::handoff_text(&recap, text)),
+            _ => said.push_str(text),
+        }
+        self.spend.prompt();
+        let id = self.request("session/prompt", json!({ "sessionId": session, "prompt": [{ "type": "text", "text": said }] }));
+        self.phase = Phase::Ready { prompt: Some(id) };
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> u64 {
+        self.link.as_mut().map_or(0, |l| l.request(method, params))
+    }
+
+    fn send(&mut self, value: Value) {
+        if let Some(l) = &self.link {
+            l.send(value);
+        }
+    }
+
+    fn spawn(&self) -> anyhow::Result<Link> {
+        std::fs::create_dir_all(&self.setup.workdir)?;
+        let bin = self.config.find(self.spec).ok_or_else(|| anyhow::anyhow!("{} is not installed on the server", self.spec.name))?;
+        let env = agent_env(self.spec);
+        let link = Link::spawn(Launch {
+            bin: &bin,
+            args: self.spec.args,
+            cwd: &self.setup.workdir,
+            env: &env,
+            transcript: self.config.transcript.as_deref(),
+            hide: None,
+        })?;
+        tracing::info!(agent = self.spec.id, pid = link.pid(), "agent started");
+        Ok(link)
+    }
+}
+
+/// Whether a permission request is for a step inside the bot's working folder: every path it names is, and it is
+/// not a request to change the agent's mode. A request that names no path is a command or a tool of the agent's,
+/// which runs in the working folder.
+pub fn allowed(workdir: &Path, params: &Value) -> bool {
+    let call = &params["toolCall"];
+    if call["kind"].as_str() == Some("switch_mode") {
+        return false;
+    }
+    request_paths(call).iter().all(|p| inside(workdir, p))
+}
+
+/// The paths a tool call names: its locations, and the path-like fields of its input.
+fn request_paths(call: &Value) -> Vec<String> {
+    let mut out = vec![];
+    for l in call["locations"].as_array().into_iter().flatten() {
+        out.extend(l["path"].as_str().map(str::to_owned));
+    }
+    let input = &call["rawInput"];
+    for key in ["path", "filePath", "file_path", "filepath", "directory", "dir", "cwd", "workdir", "workingDirectory", "parentDir"] {
+        out.extend(input[key].as_str().filter(|p| !p.is_empty()).map(str::to_owned));
+    }
+    for key in ["paths", "files", "filePaths"] {
+        out.extend(input[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+    }
+    out
+}
+
+/// Whether `path` (relative to the working folder when it is not absolute) is the folder or inside it, with
+/// `..` and links resolved as far as the path exists.
+fn inside(workdir: &Path, path: &str) -> bool {
+    let base = resolve(workdir);
+    let p = Path::new(path);
+    let full = if p.is_absolute() { p.to_path_buf() } else { workdir.join(p) };
+    resolve(&full).starts_with(base)
+}
+
+/// The path with `.` and `..` taken out and the links of its existing part followed.
+fn resolve(path: &Path) -> PathBuf {
+    let mut clean = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::ParentDir => {
+                clean.pop();
+            }
+            Component::CurDir => {}
+            other => clean.push(other),
+        }
+    }
+    // The longest existing part is canonical; the rest is appended as written.
+    let mut rest = vec![];
+    let mut head = clean.clone();
+    loop {
+        if let Ok(real) = head.canonicalize() {
+            return rest.iter().rev().fold(real, |acc, c: &std::ffi::OsString| acc.join(c));
+        }
+        match (head.file_name().map(|n| n.to_owned()), head.parent().map(Path::to_path_buf)) {
+            (Some(name), Some(parent)) => {
+                rest.push(name);
+                head = parent;
+            }
+            _ => return clean,
+        }
+    }
+}
+
+/// The choices of a select option as (value, name), whether the agent lists them flat or in groups.
+fn values(option: &Value) -> Vec<(String, String)> {
+    let mut out = vec![];
+    for o in option["options"].as_array().into_iter().flatten() {
+        if let Some(group) = o["options"].as_array() {
+            for g in group {
+                out.extend(g["value"].as_str().map(|v| (v.to_owned(), g["name"].as_str().unwrap_or(v).to_owned())));
+            }
+        } else if let Some(v) = o["value"].as_str() {
+            out.push((v.to_owned(), o["name"].as_str().unwrap_or(v).to_owned()));
+        }
+    }
+    out
+}
+
+/// The level of those an agent offers that is nearest to the bot's effort; none when it offers none this app knows.
+fn thought_level<'a>(effort: &str, offered: &[&'a str]) -> Option<&'a str> {
+    const RANK: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "max"];
+    if let Some(same) = offered.iter().find(|o| **o == effort) {
+        return Some(same);
+    }
+    let want = RANK.iter().position(|r| *r == effort)? as i32;
+    offered.iter().filter_map(|o| RANK.iter().position(|r| r == o).map(|i| (*o, (i as i32 - want).abs()))).min_by_key(|(_, d)| *d).map(|(o, _)| o)
+}
+
+/// What an agent reports of its models in a new session's options.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentModels {
+    /// Each model's id and its name.
+    pub models: Vec<(String, String)>,
+    pub current: Option<String>,
+}
+
+/// The models an agent offers, read from the model option of a session opened in `scratch` (and deleted again where
+/// the agent can). Empty when the agent reports none.
+pub async fn models(config: &AgentsConfig, spec: &'static AgentSpec, scratch: &Path) -> anyhow::Result<AgentModels> {
+    std::fs::create_dir_all(scratch)?;
+    let bin = config.find(spec).ok_or_else(|| anyhow::anyhow!("{} is not installed on the server", spec.name))?;
+    let env = agent_env(spec);
+    let mut link = Link::spawn(Launch { bin: &bin, args: spec.args, cwd: scratch, env: &env, transcript: None, hide: None })?;
+    let result = read_models(&mut link, spec, scratch).await;
+    link.close().await;
+    result
+}
+
+async fn read_models(link: &mut Link, spec: &AgentSpec, scratch: &Path) -> anyhow::Result<AgentModels> {
+    let deadline = Instant::now() + Duration::from_secs(40);
+    let init = call(link, spec, "initialize", json!({ "protocolVersion": 1, "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false } }), deadline).await?;
+    let made = call(link, spec, "session/new", json!({ "cwd": scratch.display().to_string(), "mcpServers": [] }), deadline).await?;
+    let options = made["configOptions"].as_array().cloned().unwrap_or_default();
+    let option = options.iter().find(|o| o["category"].as_str() == Some("model") || o["id"].as_str() == Some("model"));
+    let read = AgentModels { models: option.map(values).unwrap_or_default(), current: option.and_then(|o| o["currentValue"].as_str().map(str::to_owned)) };
+    // The session was only for reading: it is deleted, or closed, where the agent can, so models listed again do
+    // not fill the agent's session list.
+    let caps = &init["agentCapabilities"]["sessionCapabilities"];
+    if let (Some(method), Some(session)) = (["delete", "close"].into_iter().find(|m| caps[m].is_object()), made["sessionId"].as_str()) {
+        let _ = call(link, spec, &format!("session/{method}"), json!({ "sessionId": session }), Instant::now() + Duration::from_secs(3)).await;
+    }
+    Ok(read)
+}
+
+/// One request and its answer, outside a chat: what the agent asks meanwhile is declined.
+async fn call(link: &mut Link, spec: &AgentSpec, method: &str, params: Value, deadline: Instant) -> anyhow::Result<Value> {
+    let want = link.request(method, params);
+    loop {
+        match link.recv(Some(deadline)).await {
+            Recv::Line(line) => match Msg::parse(&line) {
+                Some(Msg::Request { method, id, .. }) => link.send(acp::method_not_found(id, &method)),
+                Some(Msg::Response { id, value }) if id == want => {
+                    if let Some(e) = acp::error_of(&value) {
+                        if e["code"].as_i64() == Some(AUTH_REQUIRED) {
+                            anyhow::bail!("{} is not signed in on the server; sign it in with `{}`", spec.name, spec.login);
+                        }
+                        anyhow::bail!("{}", acp::error_text(e));
+                    }
+                    return Ok(value["result"].clone());
+                }
+                _ => {}
+            },
+            Recv::Closed => anyhow::bail!("{} ended before it answered", spec.name),
+            Recv::Timeout => anyhow::bail!("{} did not answer {method} in time", spec.name),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_step_is_allowed_inside_the_folder_and_refused_outside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("bot");
+        std::fs::create_dir_all(work.join("notes")).unwrap();
+        let outside = dir.path().join("elsewhere");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, work.join("link")).unwrap();
+        let call = |input: Value, locations: Value| json!({ "toolCall": { "kind": "edit", "rawInput": input, "locations": locations } });
+        assert!(allowed(&work, &call(json!({ "filePath": "notes/a.md" }), json!([]))));
+        assert!(allowed(&work, &call(json!({ "filePath": work.join("new/b.md").display().to_string() }), json!([]))));
+        assert!(allowed(&work, &json!({ "toolCall": { "kind": "execute", "rawInput": { "command": "ls" } } })));
+        assert!(!allowed(&work, &call(json!({ "filePath": "../elsewhere/x" }), json!([]))));
+        assert!(!allowed(&work, &call(json!({}), json!([{ "path": outside.join("x").display().to_string() }]))));
+        assert!(!allowed(&work, &call(json!({ "paths": ["notes", "/etc/passwd"] }), json!([]))));
+        assert!(!allowed(&work, &call(json!({ "path": "link/secret" }), json!([]))));
+        assert!(!allowed(&work, &json!({ "toolCall": { "kind": "switch_mode" } })));
+    }
+
+    #[test]
+    fn effort_goes_to_the_nearest_level_the_agent_offers() {
+        let offered = ["default", "low", "high", "max"];
+        assert_eq!(thought_level("low", &offered), Some("low"));
+        assert_eq!(thought_level("medium", &offered), Some("low"));
+        assert_eq!(thought_level("xhigh", &offered), Some("high"));
+        assert_eq!(thought_level("max", &offered), Some("max"));
+        assert_eq!(thought_level("nonsense", &offered), None);
+        assert_eq!(thought_level("high", &["default"]), None);
+    }
+
+    #[test]
+    fn model_choices_are_read_flat_or_in_groups() {
+        let flat = json!({ "options": [{ "value": "a/x", "name": "A X" }, { "value": "b/y", "name": "B Y" }] });
+        assert_eq!(values(&flat), [("a/x".into(), "A X".into()), ("b/y".into(), "B Y".into())]);
+        let grouped = json!({ "options": [{ "group": "g", "name": "G", "options": [{ "value": "a/x", "name": "A X" }] }] });
+        assert_eq!(values(&grouped), [("a/x".into(), "A X".into())]);
+    }
+
+    #[test]
+    fn the_catalog_names_each_engine_once() {
+        let mut ids: Vec<_> = AGENTS.iter().map(|a| a.id).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), AGENTS.len());
+        assert!(spec("opencode").is_some() && spec("nope").is_none());
+    }
+}

@@ -3,6 +3,7 @@
 //! and their methods are async.
 
 pub mod acp;
+pub mod agents;
 pub mod claude;
 pub mod codex;
 pub mod codezal;
@@ -134,6 +135,8 @@ pub enum Driver {
     Claude(Box<claude::Claude>),
     Codezal(Box<codezal::Codezal>),
     Codex(Box<codex::Codex>),
+    /// Any other agent that speaks the Agent Client Protocol.
+    Agent(Box<agents::Agent>),
     Script(script::Script),
     /// The chat's agent cannot run, for the reason given (no key for its model provider, say). Every turn
     /// fails with it.
@@ -147,6 +150,7 @@ impl Driver {
             Driver::Claude(d) => d.start_turn(text).await,
             Driver::Codezal(d) => d.start_turn(text).await,
             Driver::Codex(d) => d.start_turn(text).await,
+            Driver::Agent(d) => d.start_turn(text).await,
             Driver::Script(d) => d.start_turn(text).await,
             Driver::Unavailable(why) => Err(anyhow::anyhow!("{why}")),
         }
@@ -158,6 +162,7 @@ impl Driver {
             Driver::Claude(d) => d.next_event().await,
             Driver::Codezal(d) => d.next_event().await,
             Driver::Codex(d) => d.next_event().await,
+            Driver::Agent(d) => d.next_event().await,
             Driver::Script(d) => d.next_event().await,
             Driver::Unavailable(_) => std::future::pending().await,
         }
@@ -169,6 +174,7 @@ impl Driver {
             Driver::Claude(d) => d.stop().await,
             Driver::Codezal(d) => d.stop().await,
             Driver::Codex(d) => d.stop().await,
+            Driver::Agent(d) => d.stop().await,
             Driver::Script(d) => d.stop().await,
             Driver::Unavailable(_) => Ok(()),
         }
@@ -180,8 +186,17 @@ impl Driver {
             Driver::Claude(d) => d.close().await,
             Driver::Codezal(d) => d.close().await,
             Driver::Codex(d) => d.close().await,
+            Driver::Agent(d) => d.close().await,
             Driver::Script(d) => d.close().await,
             Driver::Unavailable(_) => {}
+        }
+    }
+
+    /// Gives an agent that cannot open its session again the recent exchange, to tell a new session. The other
+    /// engines start their lost sessions without it.
+    pub fn set_recap(&mut self, recap: Option<String>) {
+        if let Driver::Agent(d) = self {
+            d.set_recap(recap);
         }
     }
 
@@ -190,7 +205,7 @@ impl Driver {
         match self {
             Driver::Claude(d) => d.session_started(),
             // Codezal and Codex keep their session's id themselves and start a new one when it is gone.
-            Driver::Codezal(_) | Driver::Codex(_) | Driver::Script(_) | Driver::Unavailable(_) => true,
+            Driver::Codezal(_) | Driver::Codex(_) | Driver::Agent(_) | Driver::Script(_) | Driver::Unavailable(_) => true,
         }
     }
 
@@ -199,9 +214,16 @@ impl Driver {
             Driver::Claude(d) => d.is_open(),
             Driver::Codezal(d) => d.is_open(),
             Driver::Codex(d) => d.is_open(),
+            Driver::Agent(d) => d.is_open(),
             Driver::Script(_) | Driver::Unavailable(_) => false,
         }
     }
+}
+
+/// `text` with what was said so far before it, for an agent session that started again and remembers nothing of the
+/// chat. `said` is the exchange, oldest first.
+pub fn handoff_text(said: &str, text: &str) -> String {
+    format!("This chat continues in a new session, which has none of it. What was said so far, oldest first:\n\n{said}\n\nThe person now writes:\n{text}")
 }
 
 /// Why a CLI did not start, saying what to do when it is not there: the server installs the CLIs it was not given
