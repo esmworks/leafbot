@@ -1,7 +1,7 @@
 //! The ready-made bots and the skills any bot can take (`catalog.json`), each word in Turkish and English. A bot
 //! is made from one with its instructions, its catalog skills written into its folder, and its routines switched
-//! off. Only what works without anyone's sign-in is in it: a ready-made bot that needs pages served or an account
-//! connected is left out.
+//! off. Only what works without anyone's sign-in is in it: a ready-made bot that needs an account connected is left
+//! out.
 
 use i18n::Locale;
 use protocol::{Catalog, CatalogGroup, CatalogSkill, Schedule, Starter, StarterRoutine};

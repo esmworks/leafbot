@@ -1,7 +1,5 @@
 {
   "today_answer": "Trả lời",
-  "today_apps_missing": "Máy chủ này chưa có Ứng dụng.",
-  "today_apps_missing_words": "Để lưu các ứng dụng nhỏ mà bot của bạn tạo ra và mở chúng từ đây, trước tiên máy chủ phải có khả năng lưu trữ và hiển thị chúng.",
   "today_asking": "{{name}} đang hỏi",
   "today_back": "Quay lại",
   "today_bots": "Những gì các bot đã làm",

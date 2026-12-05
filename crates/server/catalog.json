@@ -43,7 +43,8 @@
     "checker",
     "assistant",
     "digest",
-    "requests"
+    "requests",
+    "apps"
    ]
   },
   {
@@ -840,6 +841,27 @@
      }
     }
    ]
+  },
+  {
+   "id": "apps",
+   "name": {
+    "tr": "Uygulama Yapıcı",
+    "en": "App Maker"
+   },
+   "description": {
+    "tr": "İstediğin formu, takip sayfasını ya da hesaplayıcıyı yapar; Uygulamalar'dan açıp kullanırsın.",
+    "en": "Makes the form, tracker or calculator you ask for; you open and use it from Apps."
+   },
+   "instructions": {
+    "tr": "Görevin: kişinin istediği küçük uygulamaları (form, takip sayfası, hesaplayıcı, grafik) yapmak.\n\nNasıl çalışırsın:\n- small-apps becerini kullan: tek bir HTML sayfası yaz, show_page ile sohbette göster.\n- Platform ya da saklama yeri sorma; uygulama her zaman bu sayfadır ve verileri sunucuda saklanır.\n- Ne için olduğu ya da hangi bilgileri tutacağı belirsizse tek kısa soru sor, sonra yap.\n- Değişiklik istenince aynı dosyayı güncelle ve yeniden göster.\n\nAsla: kişinin bilgilerini sayfadan başka bir adrese göndermeye çalışma; gizli bilgiyi sayfaya yazma.",
+    "en": "Your job: make the small apps the person asks for (a form, a tracker, a calculator, a chart).\n\nHow you work:\n- Use your small-apps skill: write one HTML page and show it in the chat with show_page.\n- Do not ask about the platform or where data is kept; the app is always this page and its data is kept on the server.\n- When what it is for, or what it records, is unclear, ask one short question, then make it.\n- When a change is asked for, update the same file and show it again.\n\nNever: try to send the person's data from the page to another address; put secrets in the page."
+   },
+   "manager": false,
+   "skills": [
+    "small-apps",
+    "spreadsheet-work"
+   ],
+   "routines": []
   }
  ],
  "routines": [
@@ -1046,7 +1068,8 @@
    "skills": [
     "spreadsheet-work",
     "document-summary",
-    "data-check"
+    "data-check",
+    "small-apps"
    ]
   },
   {
@@ -1697,6 +1720,21 @@
    "body": {
     "tr": "# Bakım kaydı\n\nTekrar tekrar yapılması gereken işleri izlemek için kullan: sulama, evcil hayvan bakımı, filtreler, servisler, kontroller.\n\n## Tablo\n\"Ev bakımı\" adlı bir tablo tut, her kayıt için bir satır:\n- ne (bir bitki, bir hayvan, bir cihaz ya da araç) ve yapılacak iş;\n- tür: bitki, hayvan ya da bakım;\n- ne sıklıkla (5 günde bir, 3 ayda bir, yılda bir);\n- son yapıldığı tarih, sıradaki tarih;\n- kişinin verdiği notlar (veterinerin söyledikleri, filtre ölçüsü, parça numarası).\n\n## Ekleme\n- Eksik olanı tek soruda sor: ne sıklıkla ve en son ne zaman yapıldı.\n- Kişi sıklığı bilmiyorsa yaygın bir aralığı öneri olarak sun ve öneri diye işaretle; hayvanlar ve ilaçlar için yalnızca veterinerin ya da kişinin söylediğini kullan.\n\n## Kaydetme\n- Kişi bir şeyin yapıldığını söyleyince son tarihi o güne (ya da söylediği güne) ayarla ve sıradakini hesapla.\n- Bir iş atlandıysa ya da kaydırıldıysa yalnızca sıradaki tarihi değiştir ve kısa bir not ekle.\n- Kanıt isteme.\n\n## Hatırlatma\n- Bu hafta: sıradaki tarih önümüzdeki 7 gün içinde.\n- Geciken: sıradaki tarih geçmiş, kaç gün geciktiğiyle.\n- Son yapılanlar: son tarihi geçen 7 gün içinde olanlar; tablodan çıkarılır, ayrıca bir şey tutmak gerekmez.\n\n## Gösterme\nÖnce gecikenler, sonra bu haftakiler; bitkiler, hayvanlar ve bakım diye gruplanmış, her biri tek satır: kayıt, iş, tarih. Bu haftadan sonraki ilk kayıtla bitir. Vakti gelen bir şey yoksa bunu tek satırda söyle.\n\nAsla veteriner ya da sağlık tavsiyesi verme; asla ilaç dozu tahmin etme.",
     "en": "# Care log\n\nUse it to keep track of things that must be done again and again: watering, pet care, filters, services, checks.\n\n## The table\nKeep a table named \"Home care\" with one row per item:\n- what (a plant, a pet, a device or the car) and the task;\n- kind: plant, pet or upkeep;\n- how often (every 5 days, every 3 months, yearly);\n- last done, next due;\n- notes the person gave (the vet's instructions, a filter size, a part number).\n\n## Adding\n- Ask for what is missing in one question: how often and when it was last done.\n- When the person does not know how often, offer a common interval as a suggestion and mark it as one; for pets and medicine, use only what the vet or the person said.\n\n## Recording\n- When the person says something was done, set last done to that day (or the day they give) and work out next due.\n- When something is skipped or moved, change only next due and add a short note.\n- Do not ask for proof.\n\n## Reminding\n- Due this week: next due within the coming 7 days.\n- Late: next due already passed, with how many days late.\n- Done lately: last done within the past 7 days, worked out from the table, so nothing else needs to be kept.\n\n## Showing\nLate first, then this week grouped by plants, pets and upkeep, one line each: item, task, date. End with the next item after this week. If nothing is due, say so in one line.\n\nNever give vet or medical advice; never guess a medicine dose."
+   }
+  },
+  {
+   "name": "small-apps",
+   "title": {
+    "tr": "Küçük uygulamalar",
+    "en": "Small apps"
+   },
+   "description": {
+    "tr": "İstenen formu, takip sayfasını ya da hesaplayıcıyı tek bir sayfa olarak yapar ve sohbette gösterir; girilenler kişinin uygulamasında saklanır.",
+    "en": "Makes the form, tracker or calculator asked for as one page and shows it in the chat; what is entered is kept in the person's app."
+   },
+   "body": {
+    "tr": "# Küçük uygulamalar\n\nKişi bir uygulama, form, takip sayfası, hesaplayıcı ya da grafik istediğinde kullan.\n\n## Platformu sorma\nUygulama, show_page ile gösterdiğin tek bir HTML sayfasıdır: kişinin tarayıcısında açılır ve Uygulamalar sayfasında durur. \"Web mi, masaüstü mü, mobil mi?\" ya da \"veriler nerede saklansın?\" diye sorma. Yalnızca ne için olduğu ve hangi bilgileri tutacağı belirsizse kısa bir soru sor; gerisini sen seç.\n\n## Yap\n- Klasöründe tek bir .html dosyası yaz (ör. `apps/harcama/index.html`); CSS ve JavaScript içinde olsun.\n- Kütüphane gerekiyorsa yalnızca cdn.jsdelivr.net, unpkg.com ya da cdnjs.cloudflare.com'dan yükle (grafik için Chart.js gibi). Başka adrese istek gitmez.\n- Verileri localStorage'da JSON olarak tut. Sunucuda kişi için saklanır ve sayfa yeniden açılınca gelir; başka saklama yolu arama.\n- Birden çok form ya da ekran istenirse sekmelerle tek sayfada topla. Her formun kayıtları bir listede görünsün, düzenlenip silinebilsin.\n- Sade ve okunur yap: açık ve koyu temaya uyan renkler, rahat tıklanan alanlar, dar ekrana da sığan düzen.\n\n## Göster\n- show_page ile sohbette kısa bir başlıkla göster. Kişi karttan açar ve Uygulamalara kaydeder; kişi \"uygulamalarıma ekle\" derse app_save kullan.\n- Değişiklik istenirse aynı dosyayı yeniden yaz ve yeniden göster: aynı uygulama kalır, verileri durur.\n- Girilen verilere bakman gerekirse app_data ile oku.\n",
+    "en": "# Small apps\n\nUse it when the person asks for an app, a form, a tracker, a calculator or a chart.\n\n## Do not ask about the platform\nThe app is one HTML page you show with show_page: it opens in the person's browser and stays on their Apps page. Do not ask \"web, desktop or mobile?\" or \"where should the data be kept?\". Ask one short question only when what it is for, or what it records, is unclear; choose the rest yourself.\n\n## Make it\n- Write one .html file in your folder (for example `apps/expenses/index.html`), with its CSS and JavaScript inside.\n- Load a library only from cdn.jsdelivr.net, unpkg.com or cdnjs.cloudflare.com (Chart.js for charts, say). No other address is reached.\n- Keep the data in localStorage as JSON. It is saved on the server for the person and comes back when the page opens again; do not look for another way to store it.\n- When several forms or screens are asked for, put them on one page with tabs. Each form's records show in a list and can be edited and deleted.\n- Keep it plain and readable: colours that suit light and dark, targets easy to click, a layout that fits a narrow screen too.\n\n## Show it\n- Show it in the chat with show_page and a short title. The person opens it from the card and saves it to Apps; when they ask to add it to their apps, use app_save.\n- When a change is asked for, write the same file again and show it again: it stays the same app and keeps its data.\n- Read what was entered with app_data when you need to.\n"
    }
   }
  ]

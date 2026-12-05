@@ -123,6 +123,7 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
             );
             body = body.children(words.clone().map(|w| text(w).font(style(14.0, 400.0)).color(p.muted).wrap()));
         }
+        CardSpec::Page { title, app, link } => body = crate::apps::card(s, p, body, title, app, link),
         CardSpec::Unknown => body = body.child(hint(p, t!("cards_unknown"))),
     }
     if let Some(words) = card.answer.as_ref().and_then(|a| a.text.clone()).filter(|_| !is_secret(card)) {

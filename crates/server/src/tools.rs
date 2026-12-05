@@ -20,6 +20,7 @@ pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
         tools.extend(crate::computer::tools());
     }
     tools.extend(crate::tables::tools(crate::tables::count(app, &caller.person, &caller.bot).await > 0));
+    tools.extend(crate::apps::tools());
     tools
 }
 
@@ -432,6 +433,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         other if crate::browser::is_tool(other) => crate::browser::call(app, caller, other, &args).await,
         other if crate::computer::is_tool(other) => crate::computer::call(app, caller, other, &args).await,
         other if crate::tables::is_tool(other) => crate::tables::call(app, caller, other, &args).await,
+        other if crate::apps::is_tool(other) => crate::apps::call(app, caller, other, &args).await,
         other => match crate::vault::call(app, caller, other, &args).await {
             Some(result) => result,
             None => bail!("unknown tool {other}"),

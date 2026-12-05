@@ -1,7 +1,5 @@
 {
   "today_answer": "回复",
-  "today_apps_missing": "此服务器上还没有应用。",
-  "today_apps_missing_words": "要保存你的机器人制作的小应用并从这里打开它们，服务器首先需要能够存储和显示它们。",
   "today_asking": "{{name}} 正在提问",
   "today_back": "返回",
   "today_bots": "机器人的工作",

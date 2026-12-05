@@ -991,6 +991,16 @@ pub enum CardSpec {
         text: Option<String>,
         progress: StatusProgress,
     },
+    /// A page the bot made (an HTML file in its folder), to open in a browser and keep among the person's apps.
+    /// Nothing to answer.
+    #[serde(rename = "page")]
+    Page {
+        title: String,
+        /// The app it is ([`PageApp::id`]), saved among the person's apps or not yet.
+        app: String,
+        /// Where the page opens, a path on the server ([`PageApp::link`]).
+        link: String,
+    },
     #[serde(other)]
     #[schemars(skip)]
     Unknown,
@@ -1210,6 +1220,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<BotTables>();
     generator.subschema_for::<TableRows>();
     generator.subschema_for::<Dashboards>();
+    generator.subschema_for::<PageApps>();
     generator.subschema_for::<Meeting>();
     generator.subschema_for::<Meetings>();
     generator.subschema_for::<NewMeeting>();
@@ -2192,6 +2203,35 @@ pub struct Dashboard {
 #[serde(rename_all = "camelCase")]
 pub struct Dashboards {
     pub dashboards: Vec<Dashboard>,
+}
+
+/// A page a bot made, kept with the data it stores. Each is its person's own: a bot shows it in a chat, and the person
+/// (or the bot, when asked) saves it among their apps.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PageApp {
+    pub id: String,
+    /// The bot that made it; none once that bot is deleted (the app stays).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
+    pub name: String,
+    /// Where the page opens: a path on the server whose secret part stands for the person, for this page only. The
+    /// page cannot reach anything else of theirs.
+    pub link: String,
+    /// When it was saved among the person's apps; none while it is only shown in a chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_at: Option<i64>,
+    /// How many values the page keeps.
+    #[serde(default)]
+    pub kept: i64,
+    pub updated_at: i64,
+}
+
+/// `GET /api/apps`: the pages the person saved among their apps, the newest change first.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PageApps {
+    pub apps: Vec<PageApp>,
 }
 
 /// `GET /api/today?since=…`: the person's day, from a time the app chooses (its own midnight, since the server may

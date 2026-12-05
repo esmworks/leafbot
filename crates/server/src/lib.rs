@@ -9,6 +9,7 @@ pub mod catalog;
 pub mod computer;
 pub mod cards;
 pub mod connections;
+pub mod apps;
 pub mod dashboards;
 pub mod db;
 pub mod files;

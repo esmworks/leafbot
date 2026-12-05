@@ -1087,6 +1087,14 @@ struct CardView: View {
                 Label(s.title, systemImage: s.progress == .done ? "checkmark.circle" : s.progress == .failed ? "xmark.circle" : "hourglass")
                     .font(.subheadline.weight(.semibold))
                 if let text = s.text { Text(text).font(.footnote).foregroundStyle(.secondary) }
+            case .page(let p):
+                // The page opens in the browser; its link opens that page and its data only.
+                if let url = URL(string: p.link, relativeTo: api.endpoint.base) {
+                    Link(destination: url) { Label(p.title, systemImage: "macwindow") }
+                        .font(.subheadline.weight(.semibold))
+                } else {
+                    Label(p.title, systemImage: "macwindow").font(.subheadline.weight(.semibold))
+                }
             case .unknown:
                 Text("A card this app cannot show.").font(.footnote).foregroundStyle(.secondary)
             }
