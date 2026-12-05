@@ -105,5 +105,12 @@
   "one_emoji": "A reaction is one emoji.",
   "react_bot_only": "Only a bot's message takes a reaction.",
   "own_message_only": "Only your own message can be taken back.",
-  "reply_bot_only": "Only a bot's message of this chat can be answered."
+  "reply_bot_only": "Only a bot's message of this chat can be answered.",
+  "routine_steps_max": "A routine has at most {max} steps.",
+  "routine_step_id": "Each step needs an id of its own: 1 to 40 letters, digits, - or _.",
+  "routine_step_empty": "Step {step} has nothing to do or say.",
+  "routine_step_bot": "Step {step} asks a bot that is not one of yours.",
+  "routine_step_route": "Step {step} goes on to a step that does not come after it.",
+  "routine_step_kind": "Step {step} is of a kind this server does not know.",
+  "routine_step_when": "Step {step}'s condition has no words to look for."
 }

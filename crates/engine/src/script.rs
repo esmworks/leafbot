@@ -1,8 +1,8 @@
 //! A driver that answers without any agent: it writes back the person's text a few characters at a time.
 //! The server and both clients are tested with it, so no real turn is spent on them.
 //!
-//! Text with the word `think` starts with a thought, `blank` with one without words, as Claude Code gives them; `tool` adds one tool call; `fail` ends the turn failed; `slow` writes slowly, `slowest` takes
-//! minutes.
+//! Text with the word `think` starts with a thought, `blank` with one without words, as Claude Code gives them; `tool` adds one tool call; `fail` ends the turn failed; `hush` answers only `NO_REPLY`, as a
+//! routine's bot with nothing to report; `slow` writes slowly, `slowest` takes minutes.
 
 use crate::{End, Event};
 use std::collections::VecDeque;
@@ -30,7 +30,7 @@ impl Script {
         } else {
             Duration::from_millis(30)
         };
-        let answer = format!("You wrote: {text}");
+        let answer = if text.contains("hush") { "NO_REPLY".to_owned() } else { format!("You wrote: {text}") };
         let chars: Vec<char> = answer.chars().collect();
         let (first, rest) = chars.split_at(chars.len() / 2);
         if text.contains("blank") {

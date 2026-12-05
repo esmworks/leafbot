@@ -465,16 +465,29 @@ async fn hand_over<'a>(
         })?),
         _ => None,
     };
+    post_to_bot(app, &chat, me, message, crate::runner::FromBot { bot: protocol::Bot::default(), chat: caller.chat.clone(), depth, budget, reply }).await?;
+    Ok((to, waiting))
+}
+
+/// Saves `message` from `me` in `chat` (the chat in which `me` writes to another bot) and queues it there; `from`
+/// says where the answer goes, and its bot is set to `me`.
+pub(crate) async fn post_to_bot(
+    app: &App,
+    chat: &crate::hub::ChatRow,
+    me: protocol::Bot,
+    message: &str,
+    mut from: crate::runner::FromBot,
+) -> anyhow::Result<()> {
     app.hub.add_bot_message(&chat.id, &me, message).await?;
-    let expects = !matches!(reply, crate::runner::Reply::None);
+    let expects = !matches!(from.reply, crate::runner::Reply::None);
     let prompt = format!(
         "A message from the bot {}. It does not see your other chats{}\n\n{message}",
         me.name,
         if expects { "; your answer goes back to it." } else { ", and it expects no answer." }
     );
-    let from = crate::runner::FromBot { bot: me, chat: caller.chat.clone(), depth, budget, reply };
-    app.runners.send(&chat, crate::runner::Command::FromBot { prompt, from: Box::new(from) }).await;
-    Ok((to, waiting))
+    from.bot = me;
+    app.runners.send(chat, crate::runner::Command::FromBot { prompt, from: Box::new(from) }).await;
+    Ok(())
 }
 
 async fn bot_ask(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
@@ -557,6 +570,7 @@ async fn routine_create(app: &App, caller: &Caller, args: &Value) -> anyhow::Res
         schedule,
         timezone,
         enabled: Some(true),
+        steps: None,
     };
     let (_, bot) = app.hub.bot(&caller.bot).await?.context("this bot is gone")?;
     let routine = crate::routines::create(app, &caller.person, &bot, &new).await?;

@@ -1103,6 +1103,14 @@
           ],
           "format": "int64",
           "default": null
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RoutineStep"
+          },
+          "description": "What runs after its own prompt, in order.",
+          "default": []
         }
       },
       "required": [
@@ -1260,6 +1268,126 @@
         }
       ],
       "description": "When a routine runs, read in the routine's time zone. Times are `HH:MM`; days are 0 (Sunday) to 6."
+    },
+    "RoutineStep": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/StepKind"
+        },
+        "prompt": {
+          "type": "string",
+          "description": "An agent step's instruction.",
+          "default": ""
+        },
+        "bot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The bot an agent step asks; none is the routine's own.",
+          "default": null
+        },
+        "text": {
+          "type": "string",
+          "description": "A notify step's words.",
+          "default": ""
+        },
+        "withBefore": {
+          "type": "boolean",
+          "description": "Whether a notify step adds what the step before gave.",
+          "default": false
+        },
+        "when": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StepWhen"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "next": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where the run goes after the step ends well.",
+          "default": null
+        },
+        "onError": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where the run goes when an agent step fails (\"olmazsa\"); none ends the run failed.",
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "description": "One step of a routine after its own prompt. A route (`next`, `onError`) names a later step's id, or for `next`\n`end`; none goes on to the step after it."
+    },
+    "StepKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "agent",
+          "description": "A bot works on what the step before gave: the routine's own bot, or another of the person's."
+        },
+        {
+          "type": "string",
+          "const": "notify",
+          "description": "Words written to the routine's chat without a bot, with what the step before gave when asked."
+        }
+      ],
+      "description": "What a step of a routine is."
+    },
+    "StepWhen": {
+      "type": "object",
+      "properties": {
+        "contains": {
+          "type": "string"
+        },
+        "absent": {
+          "type": "boolean",
+          "default": false
+        },
+        "otherwise": {
+          "$ref": "#/$defs/Otherwise",
+          "default": "skip"
+        }
+      },
+      "required": [
+        "contains"
+      ],
+      "description": "A step runs only when what reached it has (or, with `absent`, lacks) these words; read without a bot."
+    },
+    "Otherwise": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": []
+        },
+        {
+          "type": "string",
+          "const": "skip",
+          "description": "The step is passed over and the run goes on."
+        },
+        {
+          "type": "string",
+          "const": "end",
+          "description": "The run ends there, well."
+        }
+      ],
+      "description": "What a step's condition does when it does not hold."
     },
     "Card": {
       "type": "object",
@@ -2549,6 +2677,16 @@
             "null"
           ],
           "default": null
+        },
+        "steps": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/RoutineStep"
+          },
+          "default": null
         }
       },
       "required": [
@@ -2599,6 +2737,16 @@
             "boolean",
             "null"
           ],
+          "default": null
+        },
+        "steps": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/RoutineStep"
+          },
           "default": null
         }
       },
@@ -2666,6 +2814,26 @@
           ],
           "description": "The bot's message the run wrote.",
           "default": null
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How an ended run went; none while it runs and for one skipped.",
+          "default": null
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StepRun"
+          },
+          "description": "Its steps that started, its own prompt first.",
+          "default": []
         }
       },
       "required": [
@@ -2691,6 +2859,99 @@
           "type": "string",
           "const": "skipped",
           "description": "It did not run at its time (the previous run was still going, the server was off)."
+        }
+      ]
+    },
+    "RunOutcome": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "failed"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "ok",
+          "description": "It ended with something to say."
+        },
+        {
+          "type": "string",
+          "const": "quiet",
+          "description": "The bot had nothing worth reporting; the steps after it did not run."
+        }
+      ]
+    },
+    "StepRun": {
+      "type": "object",
+      "properties": {
+        "position": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "0 is the routine's own prompt; 1 its first step."
+        },
+        "step": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The step's id; none for the routine's own prompt.",
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/StepStatus"
+        },
+        "output": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What it gave, cut short; its chat has all of it.",
+          "default": null
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "startedAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "endedAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "default": null
+        }
+      },
+      "required": [
+        "position",
+        "status",
+        "startedAt"
+      ],
+      "description": "How one step of a run went."
+    },
+    "StepStatus": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "running",
+            "done",
+            "failed",
+            "stopped"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "skipped",
+          "description": "Its condition did not hold, or the run's route went past it."
         }
       ]
     },

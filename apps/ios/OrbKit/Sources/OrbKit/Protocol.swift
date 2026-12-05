@@ -726,8 +726,10 @@ public struct Routine: Codable, Sendable, Equatable {
     /// Unix milliseconds; none when it is off.
     public var nextRunAt: Int64?
     public var lastRunAt: Int64?
+    /// What runs after its own prompt, in order.
+    public var steps: [RoutineStep]?
 
-    public init(id: String, bot: String, chat: String, name: String, prompt: String, schedule: Schedule, timezone: String, enabled: Bool, nextRunAt: Int64? = nil, lastRunAt: Int64? = nil) {
+    public init(id: String, bot: String, chat: String, name: String, prompt: String, schedule: Schedule, timezone: String, enabled: Bool, nextRunAt: Int64? = nil, lastRunAt: Int64? = nil, steps: [RoutineStep]? = nil) {
         self.id = id
         self.bot = bot
         self.chat = chat
@@ -738,6 +740,7 @@ public struct Routine: Codable, Sendable, Equatable {
         self.enabled = enabled
         self.nextRunAt = nextRunAt
         self.lastRunAt = lastRunAt
+        self.steps = steps
     }
 }
 
@@ -845,6 +848,103 @@ public enum Schedule: Codable, Sendable, Equatable {
         case .interval(let v): try c.encode("interval", forKey: .tag); try v.encode(to: encoder)
         case .cron(let v): try c.encode("cron", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
+        }
+    }
+}
+
+/// One step of a routine after its own prompt. A route (`next`, `onError`) names a later step's id, or for `next`
+/// `end`; none goes on to the step after it.
+public struct RoutineStep: Codable, Sendable, Equatable {
+    public var id: String
+    public var kind: StepKind
+    /// An agent step's instruction.
+    public var prompt: String?
+    /// The bot an agent step asks; none is the routine's own.
+    public var bot: String?
+    /// A notify step's words.
+    public var text: String?
+    /// Whether a notify step adds what the step before gave.
+    public var withBefore: Bool?
+    public var when: StepWhen?
+    /// Where the run goes after the step ends well.
+    public var next: String?
+    /// Where the run goes when an agent step fails ("olmazsa"); none ends the run failed.
+    public var onError: String?
+
+    public init(id: String, kind: StepKind, prompt: String? = nil, bot: String? = nil, text: String? = nil, withBefore: Bool? = nil, when: StepWhen? = nil, next: String? = nil, onError: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.prompt = prompt
+        self.bot = bot
+        self.text = text
+        self.withBefore = withBefore
+        self.when = when
+        self.next = next
+        self.onError = onError
+    }
+}
+
+/// What a step of a routine is.
+public enum StepKind: Codable, Sendable, Equatable {
+    case agent
+    case notify
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "agent": self = .agent
+        case "notify": self = .notify
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .agent: try c.encode("agent")
+        case .notify: try c.encode("notify")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// A step runs only when what reached it has (or, with `absent`, lacks) these words; read without a bot.
+public struct StepWhen: Codable, Sendable, Equatable {
+    public var contains: String
+    public var absent: Bool?
+    public var otherwise: Otherwise?
+
+    public init(contains: String, absent: Bool? = nil, otherwise: Otherwise? = nil) {
+        self.contains = contains
+        self.absent = absent
+        self.otherwise = otherwise
+    }
+}
+
+/// What a step's condition does when it does not hold.
+public enum Otherwise: Codable, Sendable, Equatable {
+    case skip
+    case end
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "skip": self = .skip
+        case "end": self = .end
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .skip: try c.encode("skip")
+        case .end: try c.encode("end")
+        case .unknown(let s): try c.encode(s)
         }
     }
 }
@@ -1742,13 +1842,15 @@ public struct NewRoutine: Codable, Sendable, Equatable {
     public var schedule: Schedule
     public var timezone: String
     public var enabled: Bool?
+    public var steps: [RoutineStep]?
 
-    public init(name: String, prompt: String, schedule: Schedule, timezone: String, enabled: Bool? = nil) {
+    public init(name: String, prompt: String, schedule: Schedule, timezone: String, enabled: Bool? = nil, steps: [RoutineStep]? = nil) {
         self.name = name
         self.prompt = prompt
         self.schedule = schedule
         self.timezone = timezone
         self.enabled = enabled
+        self.steps = steps
     }
 }
 
@@ -1759,13 +1861,15 @@ public struct EditRoutine: Codable, Sendable, Equatable {
     public var schedule: Schedule?
     public var timezone: String?
     public var enabled: Bool?
+    public var steps: [RoutineStep]?
 
-    public init(name: String? = nil, prompt: String? = nil, schedule: Schedule? = nil, timezone: String? = nil, enabled: Bool? = nil) {
+    public init(name: String? = nil, prompt: String? = nil, schedule: Schedule? = nil, timezone: String? = nil, enabled: Bool? = nil, steps: [RoutineStep]? = nil) {
         self.name = name
         self.prompt = prompt
         self.schedule = schedule
         self.timezone = timezone
         self.enabled = enabled
+        self.steps = steps
     }
 }
 
@@ -1790,8 +1894,12 @@ public struct RoutineRun: Codable, Sendable, Equatable {
     public var reason: String?
     /// The bot's message the run wrote.
     public var message: String?
+    /// How an ended run went; none while it runs and for one skipped.
+    public var outcome: RunOutcome?
+    /// Its steps that started, its own prompt first.
+    public var steps: [StepRun]?
 
-    public init(id: String, routine: String, slot: Int64? = nil, startedAt: Int64, endedAt: Int64? = nil, status: RunStatus, reason: String? = nil, message: String? = nil) {
+    public init(id: String, routine: String, slot: Int64? = nil, startedAt: Int64, endedAt: Int64? = nil, status: RunStatus, reason: String? = nil, message: String? = nil, outcome: RunOutcome? = nil, steps: [StepRun]? = nil) {
         self.id = id
         self.routine = routine
         self.slot = slot
@@ -1800,10 +1908,98 @@ public struct RoutineRun: Codable, Sendable, Equatable {
         self.status = status
         self.reason = reason
         self.message = message
+        self.outcome = outcome
+        self.steps = steps
     }
 }
 
 public enum RunStatus: Codable, Sendable, Equatable {
+    case running
+    case done
+    case failed
+    case stopped
+    case skipped
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "running": self = .running
+        case "done": self = .done
+        case "failed": self = .failed
+        case "stopped": self = .stopped
+        case "skipped": self = .skipped
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .running: try c.encode("running")
+        case .done: try c.encode("done")
+        case .failed: try c.encode("failed")
+        case .stopped: try c.encode("stopped")
+        case .skipped: try c.encode("skipped")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+public enum RunOutcome: Codable, Sendable, Equatable {
+    case failed
+    case ok
+    case quiet
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "failed": self = .failed
+        case "ok": self = .ok
+        case "quiet": self = .quiet
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .failed: try c.encode("failed")
+        case .ok: try c.encode("ok")
+        case .quiet: try c.encode("quiet")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// How one step of a run went.
+public struct StepRun: Codable, Sendable, Equatable {
+    /// 0 is the routine's own prompt; 1 its first step.
+    public var position: UInt32
+    /// The step's id; none for the routine's own prompt.
+    public var step: String?
+    public var status: StepStatus
+    /// What it gave, cut short; its chat has all of it.
+    public var output: String?
+    public var reason: String?
+    public var startedAt: Int64
+    public var endedAt: Int64?
+
+    public init(position: UInt32, step: String? = nil, status: StepStatus, output: String? = nil, reason: String? = nil, startedAt: Int64, endedAt: Int64? = nil) {
+        self.position = position
+        self.step = step
+        self.status = status
+        self.output = output
+        self.reason = reason
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+    }
+}
+
+public enum StepStatus: Codable, Sendable, Equatable {
     case running
     case done
     case failed
