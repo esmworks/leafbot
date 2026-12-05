@@ -239,6 +239,8 @@ pub fn notes(s: &Host) -> Vec<El> {
                 .label(t!("routine_flow_note"))
                 .color(ink)
                 .placeholder(t!("routine_flow_note_placeholder"), ink.alpha(0.45))
+                // What the server keeps of a note: typing stops there rather than the rest being cut when it is saved.
+                .max_len(NOTE_TEXT_MAX)
                 .on_edit(note_edit(note.id.clone()));
             let bar = row()
                 .key(format!("note-{}-bar", note.id))

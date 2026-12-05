@@ -1589,6 +1589,22 @@ async fn routine_hook(
     if !same(kept.as_bytes(), token.as_bytes()) {
         return Err(gone());
     }
+    // From outside a routine runs only when it would run at its time: switched on, of a bot not archived, and of a
+    // person still on the server.
+    let removed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM people WHERE id = ? AND removed_at IS NOT NULL)")
+        .bind(&owner)
+        .fetch_one(&app.hub.read)
+        .await
+        .map_err(anyhow::Error::from)?;
+    if removed {
+        return Err(gone());
+    }
+    if !routine.enabled {
+        return Err(Failure(StatusCode::CONFLICT, ErrorCode::Conflict, Key::RoutineOff.into()));
+    }
+    if matches!(app.hub.bot(&routine.bot).await?, Some((_, b)) if b.archived == Some(true)) {
+        return Err(Failure(StatusCode::CONFLICT, ErrorCode::Conflict, Key::BotArchived.into()));
+    }
     let limit = crate::routines::GIVEN_MAX * 4;
     let bytes = axum::body::to_bytes(body, limit)
         .await

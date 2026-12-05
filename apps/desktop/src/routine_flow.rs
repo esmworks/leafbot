@@ -23,8 +23,6 @@ const EDGE: f32 = 24.0;
 const ROW: f32 = 340.0;
 /// The room right of the boxes for the + after the last one.
 const AFTER: f32 = 16.0;
-/// What a notice above the canvas takes of the page, with the gap under it.
-const SAID_H: f32 = 60.0;
 /// The zoom steps either side of 100%, each 1.2 times the last: 25% to 200%.
 pub const ZOOM_OUT: i32 = -7;
 pub const ZOOM_IN: i32 = 3;
@@ -568,10 +566,8 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
     let (cw, ch) = canvas_size(&spots);
     let notes_w = f.notes.iter().map(|n| (n.note.x + n.note.w) as f32 + EDGE).fold(0.0, f32::max);
     let notes_h = f.notes.iter().map(|n| (n.note.y + n.note.h) as f32 + EDGE).fold(0.0, f32::max);
-    // On the whole window the canvas takes at least the room there is, less a notice shown above it, so its
-    // toolbar stays on screen.
-    let said = if s.said.is_some() { SAID_H } else { 0.0 };
-    let least = if f.full { ((s.flow_room.get().1 - shell::TOP_ROW - 96.0 - said) / zoom).max(0.0) } else { 0.0 };
+    // On the whole window the canvas takes at least the room there is.
+    let least = if f.full { ((s.flow_room.get().1 - shell::TOP_ROW - 96.0) / zoom).max(0.0) } else { 0.0 };
     let cw = (cw + AFTER).max(notes_w);
     let ch = ch.max(notes_h).max(least);
     let taken = taken(steps, &parts);

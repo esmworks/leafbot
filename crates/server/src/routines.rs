@@ -65,6 +65,8 @@ const WAIT_DAYS_MAX: u32 = 30;
 const QUESTION_MAX: usize = 2000;
 /// How much of a watched page a run is given.
 const WATCHED_SHOWN: usize = 4000;
+/// How long the scheduler waits for a watched page.
+const WATCH_READ: Duration = Duration::from_secs(20);
 
 const COLUMNS: &str = "id, bot, chat, name, prompt, schedule, timezone, enabled, next_run_at, last_run_at, owner, steps, settings, webhook, layout, notes";
 /// Routines of people removed from the server wait; their runs come again if the person does.
@@ -1567,20 +1569,46 @@ enum Watched {
     Unread(String),
 }
 
-/// Reads the routine's watched page and keeps its fingerprint.
-async fn look_at_page(app: &App, owner: &str, routine: &str, url: &str) -> anyhow::Result<Watched> {
+/// Reads the watched pages of the routines due now, all at once and each for so long at most, so a slow page holds
+/// up neither the other routines nor the runs that wait. Gives what each read, by routine.
+async fn read_watched(app: &App, now: i64, due: &[(String, Routine)]) -> std::collections::HashMap<String, Result<String, String>> {
+    let reads = due
+        .iter()
+        .filter(|(_, r)| r.next_run_at.is_none_or(|slot| now - slot <= LATE_GRACE || r.settings.missed == Missed::Run))
+        .filter_map(|(owner, r)| r.settings.watch_url.as_deref().map(|url| (owner, r.id.clone(), url)))
+        .map(|(owner, id, url)| async move {
+            let read = match tokio::time::timeout(WATCH_READ, crate::fetch::read(app, owner, url)).await {
+                Ok(read) => read,
+                Err(_) => Err(format!("The page did not answer within {} seconds.", WATCH_READ.as_secs())),
+            };
+            (id, read)
+        });
+    futures_util::future::join_all(reads).await.into_iter().collect()
+}
+
+/// What the watched page that was `read` says against the routine's last look, and the fingerprint to keep once a
+/// run that is given the change starts. Only the first look is kept at once: there is no run to wait for.
+async fn look_at_page(app: &App, routine: &str, read: Result<String, String>) -> anyhow::Result<(Watched, Option<String>)> {
     use sha2::Digest;
-    let text = match crate::fetch::read(app, owner, url).await {
+    let text = match read {
         Ok(text) => text,
-        Err(why) => return Ok(Watched::Unread(why)),
+        Err(why) => return Ok((Watched::Unread(why), None)),
     };
     let hash = format!("{:x}", sha2::Sha256::digest(text.as_bytes()));
     let before: Option<String> = sqlx::query_scalar("SELECT watch_hash FROM routines WHERE id = ?").bind(routine).fetch_one(&app.hub.read).await?;
     if before.as_deref() == Some(hash.as_str()) {
-        return Ok(Watched::Same);
+        return Ok((Watched::Same, None));
     }
-    sqlx::query("UPDATE routines SET watch_hash = ? WHERE id = ?").bind(&hash).bind(routine).execute(&mut *app.hub.writer().await).await?;
-    Ok(if before.is_none() { Watched::First } else { Watched::Changed(text.chars().take(WATCHED_SHOWN).collect()) })
+    if before.is_none() {
+        keep_watch_hash(app, routine, &hash).await?;
+        return Ok((Watched::First, None));
+    }
+    Ok((Watched::Changed(text.chars().take(WATCHED_SHOWN).collect()), Some(hash)))
+}
+
+async fn keep_watch_hash(app: &App, routine: &str, hash: &str) -> anyhow::Result<()> {
+    sqlx::query("UPDATE routines SET watch_hash = ? WHERE id = ?").bind(hash).bind(routine).execute(&mut *app.hub.writer().await).await?;
+    Ok(())
 }
 
 /// Tells the routine's owner it changed, so a page showing its runs reads them again.
@@ -1642,8 +1670,9 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
         .bind(now)
         .fetch_all(&app.hub.read)
         .await?;
-    for row in &due {
-        let (owner, mut routine) = from_row(row)?;
+    let due = due.iter().map(from_row).collect::<anyhow::Result<Vec<_>>>()?;
+    let mut watched_pages = read_watched(app, now, &due).await;
+    for (owner, mut routine) in due {
         let slot = routine.next_run_at.unwrap_or(now);
         let bot = app.hub.bot(&routine.bot).await?.map(|(_, b)| b);
         let outcome = if bot.as_ref().is_some_and(|b| b.archived == Some(true)) {
@@ -1654,11 +1683,13 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
             record_skip(app, &routine.id, slot, "The server was off at that time.").await.map(|_| false)
         } else {
             let mut with = Start::at(&routine, Some(slot));
-            let watched = match routine.settings.watch_url.as_deref() {
+            let watched = match watched_pages.remove(&routine.id) {
                 None => None,
-                Some(url) => Some(look_at_page(app, &owner, &routine.id, url).await?),
+                Some(read) => Some(look_at_page(app, &routine.id, read).await.unwrap_or_else(|e| (Watched::Unread(format!("{e:#}")), None))),
             };
-            let held_back = match watched {
+            // The change counts as seen only once a run that is told of it starts; a slot skipped tells it later.
+            let seen = watched.as_ref().and_then(|(_, hash)| hash.clone());
+            let held_back = match watched.map(|(w, _)| w) {
                 Some(Watched::Changed(text)) => {
                     let url = routine.settings.watch_url.as_deref().unwrap_or("");
                     with.given = Some(format!("The page {url} changed since the last look. It now reads:\n{text}"));
@@ -1673,7 +1704,14 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
                 record_skip(app, &routine.id, slot, &why).await.map(|_| false)
             } else {
             match start(app, &owner, &routine, with).await {
-                Ok(Started::Run(_)) => Ok(true),
+                Ok(Started::Run(_)) => {
+                    if let Some(hash) = &seen
+                        && let Err(e) = keep_watch_hash(app, &routine.id, hash).await
+                    {
+                        tracing::error!(routine = routine.id, "cannot keep what the watched page read: {e:#}");
+                    }
+                    Ok(true)
+                }
                 Ok(Started::Busy) => record_skip(app, &routine.id, slot, "The previous run was still going or waiting.").await.map(|_| false),
                 Ok(Started::Taken) => Ok(false),
                 Err(e) => {

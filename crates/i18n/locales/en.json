@@ -269,5 +269,6 @@
   "routine_flow_layout": "The flow view's boxes must sit on its canvas.",
   "routine_flow_notes": "A flow view holds at most {max} notes.",
   "routine_flow_note": "A note must sit on the canvas, be between 160 and 480 points wide and 96 and 480 high, and say at most 2000 characters.",
-  "routine_nothing_waiting": "No run of this routine is waiting."
+  "routine_nothing_waiting": "No run of this routine is waiting.",
+  "routine_off": "The routine is switched off; switch it on to start it from outside."
 }

@@ -429,6 +429,10 @@ async fn inputs_fill_a_run_and_a_run_by_hand_or_by_call_brings_its_own_words() {
     until_ended(&s, &r.id, &called.id).await;
     let said = output(&s, &called.id, 0).await;
     assert!(said.contains("<given>\nSipariş 42 geldi\n</given>"), "{said}");
+    // Switched off, the routine takes no run from outside either.
+    let (status, _) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(r#"{"enabled":false}"#), &[]).await;
+    assert_eq!(status, 200);
+    assert_eq!(s.http("POST", &hook(&token), Some("x"), &[("Authorization", "")]).await.0, 409);
     // Taken away, the address stops working.
     let (status, body) = s.http("DELETE", &format!("/api/routines/{}/webhook", r.id), None, &[]).await;
     assert!(status == 200 && serde_json::from_str::<Routine>(&body).unwrap().webhook.is_none(), "{body}");
@@ -676,6 +680,22 @@ async fn a_routine_that_watches_a_page_runs_at_its_time_only_when_the_page_chang
     let same = look(2000).await;
     assert!(same.status == RunStatus::Skipped && same.reason.as_deref().unwrap().contains("did not change"), "{same:?}");
     version.store(2, Ordering::SeqCst);
+    // A change seen while a run still waits is not used up: the next time that can run is told of it.
+    let held = async |status: Option<&str>| {
+        use sqlx::Connection;
+        let mut conn = sqlx::SqliteConnection::connect(&format!("sqlite://{}", dir.path().join("openrustbot.sqlite").display())).await.unwrap();
+        match status {
+            Some(st) => sqlx::query("INSERT INTO routine_runs (id, routine, started_at, status, steps) VALUES ('held', ?, 0, ?, '[]')").bind(&r.id).bind(st),
+            None => sqlx::query("DELETE FROM routine_runs WHERE id = 'held'"),
+        }
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    };
+    held(Some("waiting")).await;
+    let busy = look(1500).await;
+    assert!(busy.status == RunStatus::Skipped && busy.reason.as_deref().unwrap().contains("still going"), "{busy:?}");
+    held(None).await;
     let ran = look(1000).await;
     assert_ne!(ran.status, RunStatus::Skipped, "{ran:?}");
     let ended = until_ended(&s, &r.id, &ran.id).await;
@@ -788,9 +808,12 @@ async fn a_rehearsal_writes_down_what_it_would_change_and_advice_comes_from_the_
     assert_ne!(t.chat, r.chat);
     assert_eq!(t.steps, [TrialStep { tool: "Edit".into(), summary: t.steps[0].summary.clone(), done: false }]);
     assert!(t.answer.as_deref().unwrap_or_default().contains("permit: refused: This is a rehearsal"), "{t:?}");
-    // Words not yet saved are tried instead of the routine's own.
+    // Words not yet saved are tried instead of the routine's own, by a bot that starts afresh in the same chat.
+    let session = async |chat: &str| s.app.hub.chat(chat).await.unwrap().unwrap().session_id;
+    let before = session(&t.chat).await;
     let t = start_trial(&s, &r.id, json!({ "kind": "rehearsal", "prompt": "say \"taslak\"" })).await;
     assert_eq!(t.answer.as_deref(), Some("taslak"), "{t:?}");
+    assert_ne!(session(&t.chat).await, before, "each trial has a session of its own");
     // Advice reads the runs and proposes the whole of new instructions. (Another routine: the script would act on
     // the `permit` in the first one's runs, which it reads.)
     let (plain, _) = run_with(&s, &bot, "Look", json!([])).await;

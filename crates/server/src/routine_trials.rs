@@ -144,6 +144,18 @@ pub async fn start_trial(app: &App, owner: &str, routine: &Routine, start: &prot
     let chat = trial_chat(app, owner, routine).await?;
     let id = new_id();
     {
+        // Refused before the chat's session is touched: a trial that runs keeps its own.
+        let running: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM routine_trials WHERE routine = ? AND status = 'running'").bind(&routine.id).fetch_optional(&app.hub.read).await?;
+        if running.is_some() {
+            return Err(Error::Refused(Key::RoutineTrialRunning.into()));
+        }
+    }
+    // Each trial starts its bot afresh, so what an earlier rehearsal or advice said does not lean on this one.
+    app.hub.fresh_session(&chat.id).await?;
+    let chat = app.hub.chat(&chat.id).await?.ok_or_else(|| anyhow::anyhow!("the trial's chat is gone"))?;
+    app.runners.reload(&chat).await;
+    {
         let mut conn = app.hub.writer().await;
         let mut tx = sqlx::Connection::begin(&mut *conn).await?;
         let running: Option<i64> =

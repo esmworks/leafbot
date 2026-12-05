@@ -1409,6 +1409,18 @@ impl Hub {
         .await?)
     }
 
+    /// Starts the chat's agent session again with nothing of what was said before it, not even told: its next turn
+    /// stands on its own. The messages stay in the chat.
+    pub async fn fresh_session(&self, chat: &str) -> anyhow::Result<()> {
+        let mut inner = self.inner.lock().await;
+        sqlx::query("UPDATE chats SET session_id = ?, session_started = 0, handoff = 0 WHERE id = ?")
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(chat)
+            .execute(&mut inner.conn)
+            .await?;
+        Ok(())
+    }
+
     /// Takes back the person's message `id` and everything after it, and starts the chat's agent session again,
     /// since the session would otherwise still remember what was taken back. Its next turn is told what is left.
     pub async fn rewind(&self, chat: &str, id: &str) -> anyhow::Result<()> {

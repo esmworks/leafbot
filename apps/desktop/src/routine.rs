@@ -752,6 +752,18 @@ pub fn view(s: &Host, p: &Pal, width: f32, leading: f32) -> El {
                 ),
         )
         .child(spacer())
+        // On the whole window there is no room above the canvas: what was said last shows here, on one line.
+        .children(s.said.as_deref().filter(|_| f.full && f.view == View::Flow).map(|w| {
+            el().key("said")
+                .shrink()
+                .min_w(0.0)
+                .max_w(520.0)
+                .px(12.0)
+                .py(6.0)
+                .radius(10.0)
+                .fill(shell::soft(p))
+                .child(text(w.to_owned()).font(TextStyle::new(13.0, 400.0)).color(p.text).truncate())
+        }))
         .child(views)
         .children(f.saved.is_some().then(|| {
             row()
@@ -778,7 +790,8 @@ pub fn view(s: &Host, p: &Pal, width: f32, leading: f32) -> El {
         let room = (width - 48.0 - 2.0).max(flow::BOX_W + 48.0);
         dialog(s, p);
         settings::sheet(s, p, |popups| when(s, p, popups));
-        return frame(s, p, header, width, vec![flow::view(s, p, room)]);
+        // What was said last is in the header, so the canvas keeps the window's height and its toolbar stays on screen.
+        return framed(s, p, header, width, vec![flow::view(s, p, room)], false);
     }
     let bot = s.store.bots().iter().find(|b| b.id == f.bot).map(|b| b.name.clone()).unwrap_or_default();
     let about = panels::faint(p, t!("routine_about", bot = bot, zone = zone(f)));
@@ -855,9 +868,14 @@ pub fn view(s: &Host, p: &Pal, width: f32, leading: f32) -> El {
 
 /// The page under its header, `max` points wide at most, scrolling.
 fn frame(s: &Host, p: &Pal, header: El, max: f32, sections: Vec<El>) -> El {
+    framed(s, p, header, max, sections, true)
+}
+
+/// The page, with what was said last above its sections when `said`.
+fn framed(s: &Host, p: &Pal, header: El, max: f32, sections: Vec<El>, said: bool) -> El {
     let mut body = col().key("routine-page-body").w_full().max_w(max).px(24.0).py(24.0).gap(20.0);
-    if let Some(said) = &s.said {
-        body = body.child(crate::botpage::note(p, "said", said));
+    if let Some(words) = s.said.as_ref().filter(|_| said) {
+        body = body.child(crate::botpage::note(p, "said", words));
     }
     col().key("stage").grow(1.0).min_w(0.0).h_full().fill(p.bg_base).child(header).child(
         col().key("routine-page-scroll")

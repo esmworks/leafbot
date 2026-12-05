@@ -111,7 +111,8 @@ fn entities(text: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let Some(semi) = rest[..rest.len().min(12)].find(';') else {
+        // An entity's name is short; looked for by characters, as a cut by bytes may fall inside one.
+        let Some(semi) = rest.char_indices().take(12).find(|(_, c)| *c == ';').map(|(i, _)| i) else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -208,6 +209,11 @@ mod tests {
         let html = "<html><head><title>T</title><style>p{color:red}</style></head><body><h1>Fiyat</h1><script>var x='<p>';</script>\
                     <p>Bugün &amp; yarın: <b>42&nbsp;TL</b></p><!-- not this --><ul><li>a</li><li>b</li></ul></body></html>";
         assert_eq!(page_text(html), "Fiyat\nBugün & yarın: 42 TL\na\nb");
+    }
+
+    #[test]
+    fn letters_of_more_than_one_byte_after_an_ampersand_are_kept() {
+        assert_eq!(page_text("<p>Ali & Ayşe Çiçekçi &amp; çğüşöı; &#231;</p>"), "Ali & Ayşe Çiçekçi & çğüşöı; ç");
     }
 
     #[test]
