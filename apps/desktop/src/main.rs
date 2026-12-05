@@ -378,6 +378,7 @@ impl Host {
             size: f.bytes.len() as u64,
         }));
         let nonce = client::nonce();
+        let reply = actions::take_reply(self, &chat);
         self.store.add_pending(ChatMessage {
             id: format!("pending-{nonce}"),
             chat: chat.clone(),
@@ -388,7 +389,10 @@ impl Host {
             client_nonce: Some(nonce.clone()),
             status: MessageStatus::Done,
             error: None,
+            reaction: None,
+            reply_to: reply.as_ref().map(|r| protocol::Quoted { id: r.message.clone(), text: r.text.clone() }),
         });
+        let reply_to = reply.map(|r| r.message);
         self.sent_nonce = Some(nonce.clone());
         let api = self.api.clone();
         self.spawn(async move {
@@ -400,11 +404,20 @@ impl Host {
                     Err(e) => return Some(Incoming::SendFailed { nonce, error: format!("{}: {e:#}", f.name) }),
                 }
             }
-            match api.send_with_files(&chat, &nonce, &typed, ids).await {
+            match api.send_with_files(&chat, &nonce, &typed, ids, reply_to).await {
                 Ok(_) => None,
                 Err(e) => Some(Incoming::SendFailed { nonce, error: format!("{e:#}") }),
             }
         });
+        self.rebuild();
+    }
+
+    /// The words of a message taken back return to the composer of its chat, to write again.
+    pub(crate) fn rewound(&mut self, chat: &str, words: String) {
+        if self.chat.as_deref() == Some(chat) && !words.is_empty() {
+            self.edit.replace_text(words);
+            self.edit.focused = true;
+        }
         self.rebuild();
     }
 
@@ -675,6 +688,10 @@ impl Host {
                     };
                     // The day shown changes with what bots ask and finish, and with routines' runs.
                     let day_moved = matches!(event, ServerMsg::Card { .. } | ServerMsg::Message { .. } | ServerMsg::Routine { .. });
+                    // A message's emoji, a pin or a deletion changes what a message's buttons show.
+                    if matches!(event, ServerMsg::Message { .. } | ServerMsg::MessagesDeleted { .. } | ServerMsg::Chat { .. }) {
+                        self.actions.version += 1;
+                    }
                     self.store.apply(event);
                     if day_moved && self.screen == panels::Screen::Tool(today::Tool::Today) {
                         self.ask_today();
@@ -1120,6 +1137,12 @@ impl TimelineHost for Host {
     }
     fn user_actions(&self, p: &Pal, session: &str, id: &str, body: &str) -> Vec<El> {
         actions::own_buttons(self, p, session, id, body)
+    }
+    fn reply_badges(&self, p: &Pal, session: &str, message: &str) -> Vec<El> {
+        actions::reply_badges(self, p, session, message)
+    }
+    fn user_quote(&self, p: &Pal, session: &str, id: &str) -> Option<El> {
+        actions::user_quote(self, p, session, id)
     }
     fn user_actions_version(&self) -> u64 {
         self.actions.version
@@ -1671,7 +1694,16 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 s.with_transcript(&chat, |t| session_view::timeline_area(s, p, &chat, Some(t), Vec::new(), None))
                     .unwrap_or_else(|| session_view::timeline_area(s, p, &chat, None, Vec::new(), None))
             });
-            let column = col().key("chat").w_full().max_w(s.prefs.column().unwrap_or(f32::INFINITY)).h_full().child(body).children(shell::paused_bar(s, p)).child(composer_dock(s, p));
+            let column = col()
+                .key("chat")
+                .w_full()
+                .max_w(s.prefs.column().unwrap_or(f32::INFINITY))
+                .h_full()
+                .children(actions::pinned_bar(s, p))
+                .child(body)
+                .children(shell::paused_bar(s, p))
+                .children(actions::reply_bar(s, p))
+                .child(composer_dock(s, p));
             col()
                 .key("stage")
                 .grow(1.0)
@@ -1841,6 +1873,8 @@ mod tests {
             client_nonce: None,
             status,
             error: None,
+            reaction: None,
+            reply_to: None,
         }
     }
 

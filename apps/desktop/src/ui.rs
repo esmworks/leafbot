@@ -96,6 +96,10 @@ pub(crate) enum YesFor {
     DeleteTask(String),
     /// A saved server, by id: this app forgets it and its key.
     ForgetServer(String),
+    /// A message, by id.
+    DeleteMessage(String),
+    /// The person's message `.1` of chat `.0` and all after it; its words come back to the composer.
+    Rewind(String, String),
 }
 
 pub(crate) enum Ask {
@@ -330,6 +334,14 @@ impl Host {
             }),
             YesFor::DeleteTask(id) => self.task_deleted(id),
             YesFor::ForgetServer(id) => self.forget_server(&id),
+            YesFor::DeleteMessage(id) => self.act(async move {
+                api.delete_message(&id).await?;
+                Ok(Loaded::Done)
+            }),
+            YesFor::Rewind(chat, id) => self.act(async move {
+                let back = api.rewind(&id).await?;
+                Ok(Loaded::Rewound(chat, back.text))
+            }),
         }
     }
 }

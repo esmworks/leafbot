@@ -175,6 +175,10 @@ public final class ChatStore {
                 live = nil
                 cards = [:]
             }
+        case .messagesDeleted(let d):
+            lastRev = max(lastRev ?? 0, d.rev)
+            guard d.chat == chat else { return }
+            messages.removeAll { d.ids.contains($0.id) }
         case .thought:
             // The phone does not show what a bot thinks yet; its answer follows as text.
             break

@@ -490,7 +490,12 @@ pub trait TimelineHost: Sized + 'static {
     fn reply_actions(&self, _p: &palette::Pal, _session: &str, _message: &str) -> Vec<El> {
         Vec::new()
     }
-    /// Memo stamp for [`Self::reply_actions`] and [`Self::reply_raw`]: it moves whenever what they return does.
+    /// What stays in view on a finished reply's footer, before its Copy, hovered or not: what the person put on it.
+    fn reply_badges(&self, _p: &palette::Pal, _session: &str, _message: &str) -> Vec<El> {
+        Vec::new()
+    }
+    /// Memo stamp for [`Self::reply_actions`], [`Self::reply_badges`] and [`Self::reply_raw`]: it moves whenever what
+    /// they return does.
     fn reply_actions_version(&self) -> u64 {
         0
     }
@@ -502,7 +507,11 @@ pub trait TimelineHost: Sized + 'static {
     fn user_actions(&self, _p: &palette::Pal, _session: &str, _id: &str, _body: &str) -> Vec<El> {
         Vec::new()
     }
-    /// Memo stamp for [`Self::user_actions`].
+    /// A line at the top of the person's prompt `id`, inside its bubble: what the prompt answers.
+    fn user_quote(&self, _p: &palette::Pal, _session: &str, _id: &str) -> Option<El> {
+        None
+    }
+    /// Memo stamp for [`Self::user_actions`] and [`Self::user_quote`].
     fn user_actions_version(&self) -> u64 {
         0
     }

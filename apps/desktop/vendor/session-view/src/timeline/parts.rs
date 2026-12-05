@@ -166,6 +166,9 @@ pub fn user_bubble<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, bod
                 .opacity_motion(INSTANT),
         );
     }
+    if let Some(quote) = s.user_quote(p, session, id) {
+        bubble = bubble.child(quote);
+    }
     let ink = if pending {
         p.muted
     } else if tint.is_some() {
