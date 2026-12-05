@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use protocol::{CatalogSkill, SkillText};
 use rune::tok::type_;
-use rune::{Color, El, TextEdit, TextStyle, col, el, icon, row, spacer, text};
+use rune::{Color, El, TextEdit, TextStyle, col, el, icon, row, spacer, text, text_input};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
@@ -281,6 +281,28 @@ fn page(s: &Host, p: &Pal, name: &str) -> Vec<El> {
     out
 }
 
+/// The steps of a new skill: several lines, so the box is tall from the start and grows with them.
+fn body_field(p: &Pal, value: &TextEdit) -> El {
+    let label = t!("discover_skill_body");
+    col()
+        .key("new-skill-body")
+        .w_full()
+        .gap(4.0)
+        .child(text(label).font(type_::LABEL).color(p.muted))
+        .child(
+            el().key("new-skill-body-box").w_full().min_h(220.0).px(10.0).py(8.0).radius(6.0).fill(p.layer2).border(1.0, p.border_muted).child(
+                text_input(value, type_::BODY)
+                    .key("new-skill-body-input")
+                    .label(label)
+                    .w_full()
+                    .min_w(0.0)
+                    .color(p.text)
+                    .placeholder(label, p.faint)
+                    .on_edit(|s: &mut Host| &mut s.discover.skills.body),
+            ),
+        )
+}
+
 fn writing(s: &Host, p: &Pal) -> Vec<El> {
     let k = &s.discover.skills;
     let mut chips = row().key("new-skill-bots").w_full().gap(6.0).flex_wrap();
@@ -324,7 +346,7 @@ fn writing(s: &Host, p: &Pal) -> Vec<El> {
         panels::field(p, "new-skill-name", t!("discover_skill_name"), &k.name, false, |s| &mut s.discover.skills.name),
         text(t!("discover_skill_name_hint")).font(type_::LABEL).color(p.muted).wrap(),
         panels::field(p, "new-skill-description", t!("discover_skill_description"), &k.description, false, |s| &mut s.discover.skills.description),
-        panels::field(p, "new-skill-body", t!("discover_skill_body"), &k.body, true, |s| &mut s.discover.skills.body),
+        body_field(p, &k.body),
         col().key("new-skill-to").w_full().gap(8.0).child(text(t!("discover_which_bot")).font(type_::LABEL).color(p.muted)).child(chips),
         row()
             .key("new-skill-actions")

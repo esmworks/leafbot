@@ -317,7 +317,7 @@ pub(crate) fn reading(p: &Pal) -> El {
 }
 
 /// For a headless check: `connections`, `bots` or `skills` opens that part; after it `:service:<id>`, `:custom`,
-/// `:bot:<id>`, `:skill:<name>` or `:skill-new` opens that page of it.
+/// `:manage:<connection id>`, `:bot:<id>`, `:skill:<name>` or `:skill-new` opens that page of it.
 pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
     let mut words = what.splitn(3, ':');
     let part = match words.next() {
@@ -330,6 +330,7 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
     match (words.next(), words.next()) {
         (Some("service"), Some(id)) => s.open_service(id),
         (Some("custom"), _) => s.open_custom(),
+        (Some("manage"), Some(id)) => s.discover.apps.view = crate::discover_apps::View::Manage(id.to_owned()),
         (Some("bot"), Some(id)) => s.discover.bots.open = Some(id.to_owned()),
         (Some("skill"), Some(name)) => s.open_skill(name),
         (Some("skill-new"), _) => s.write_skill(),
