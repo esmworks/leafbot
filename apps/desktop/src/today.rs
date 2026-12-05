@@ -345,6 +345,7 @@ fn bots(s: &Host, p: &Pal, d: &Today) -> El {
 fn status_words(r: &RoutineRun) -> &'static str {
     match r.status {
         RunStatus::Running => t!("today_status_running"),
+        RunStatus::Waiting => t!("routine_steps_status_waiting"),
         RunStatus::Done => t!("today_status_done"),
         RunStatus::Failed => t!("today_status_failed"),
         RunStatus::Stopped => t!("today_status_stopped"),

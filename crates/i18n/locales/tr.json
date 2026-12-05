@@ -254,5 +254,11 @@
   "routine_missed": "Sunucu kapalıyken geçen saat için bu seçimi bu sunucu bilmiyor.",
   "routine_model_length": "Model adı en çok {max} karakterdir.",
   "routine_run_body": "Çalıştırmanın gövdesi, her biri \"name\" ve \"value\" taşıyan bir \"inputs\" listesi olan JSON olmalı: {why}",
-  "hook_too_long": "Çağrıyla gelen metin {max} karakterden uzun."
+  "hook_too_long": "Çağrıyla gelen metin {max} karakterden uzun.",
+  "routine_step_url": "{step}. adımın adresi bir sunucusu olan http ya da https adresi olmalı; içine yazılan değerler ancak sunucudan sonra gelebilir.",
+  "routine_step_fields": "{step}. adım bir ile yirmi arası ad=yol satırı ister; her ad bir kez.",
+  "routine_step_minutes": "{step}. adım 1 dakika ile {max} gün arası bekler.",
+  "routine_step_days": "{step}. adım bir cevap için 1 ile {max} gün arası bekler.",
+  "routine_watch_url": "İzlenen sayfa bir http ya da https adresi olmalı.",
+  "routine_nothing_waiting": "Bu rutinin bekleyen bir çalışması yok."
 }

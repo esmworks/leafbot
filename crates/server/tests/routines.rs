@@ -344,7 +344,7 @@ async fn steps_that_cannot_run_are_not_saved() {
         (json!([{ "id": "a", "kind": "agent", "prompt": "x", "bot": "nope" }]), "not one of yours"),
         (json!([{ "id": "a", "kind": "notify", "text": "x" }, { "id": "b", "kind": "notify", "text": "y", "next": "a" }]), "Step 2 goes on to a step"),
         (json!([{ "id": "a", "kind": "agent", "prompt": "x", "onError": "end" }]), "Step 1 goes on to a step"),
-        (json!([{ "id": "a", "kind": "approval" }]), "Step 1 is of a kind"),
+        (json!([{ "id": "a", "kind": "teleport" }]), "Step 1 is of a kind"),
         (json!([{ "id": "a", "kind": "notify", "text": "x", "when": { "contains": " " } }]), "condition has no words"),
     ] {
         let (status, body) = s.http("POST", &path, Some(&make(steps)), &[]).await;
@@ -510,5 +510,176 @@ async fn a_routine_that_asks_for_it_runs_once_as_the_server_starts() {
     }
     assert_eq!(runs(&s, &ids[0]).await.len(), 1);
     assert!(runs(&s, &ids[1]).await.is_empty());
+    s.shutdown().await;
+}
+
+/// A small site for the steps that read addresses: JSON, a redirect to it, and a page whose words `version` sets.
+async fn site() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use axum::{Router, response::Redirect, routing::get};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let version = std::sync::Arc::new(AtomicUsize::new(1));
+    let v = version.clone();
+    let app = Router::new()
+        .route("/data.json", get(|| async { ([("content-type", "application/json")], r#"{"items":[{"price":42.5}],"city":"İzmir"}"#) }))
+        .route("/moved", get(|| async { Redirect::to("/data.json") }))
+        .route("/missing", get(|| async { (axum::http::StatusCode::NOT_FOUND, "no") }))
+        .route(
+            "/page",
+            get(move || {
+                let v = v.clone();
+                async move { ([("content-type", "text/html")], format!("<html><body><p>Sürüm {}</p><script>x()</script></body></html>", v.load(Ordering::SeqCst))) }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{addr}"), version)
+}
+
+#[tokio::test]
+async fn a_fetch_step_reads_an_address_and_an_extract_step_names_its_values_for_the_steps_after() {
+    use protocol::StepStatus::*;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let (base, _) = site().await;
+
+    let steps = json!([
+        { "id": "read", "kind": "fetch", "url": format!("{base}/moved") },
+        { "id": "take", "kind": "extract", "fields": "price=items.0.price\ncity=city" },
+        { "id": "say", "kind": "notify", "text": "{{city}}: {{price}} TL" },
+    ]);
+    let (_, run) = run_with(&s, &bot, "Başla.", steps).await;
+    assert_eq!(statuses(&run), [(0, Done), (1, Done), (2, Done), (3, Done)], "{run:?}");
+    assert!(output(&s, &run.id, 1).await.contains("42.5"));
+    assert_eq!(output(&s, &run.id, 3).await, "İzmir: 42.5 TL");
+
+    // An address that fails, or JSON without the value, goes the step's other way.
+    let steps = json!([
+        { "id": "read", "kind": "fetch", "url": format!("{base}/missing"), "onError": "said" },
+        { "id": "take", "kind": "extract", "fields": "x=nope" },
+        { "id": "said", "kind": "notify", "text": "olmadı", "withBefore": true },
+    ]);
+    let (_, run) = run_with(&s, &bot, "Başla.", steps).await;
+    assert_eq!(statuses(&run), [(0, Done), (1, Failed), (2, Skipped), (3, Done)], "{run:?}");
+    assert!(output(&s, &run.id, 3).await.contains("404"));
+
+    for (bad, why) in [
+        (json!({ "id": "a", "kind": "fetch", "url": "https://{{host}}/x" }), "address"),
+        (json!({ "id": "a", "kind": "extract", "fields": "1=a" }), "name=path"),
+        (json!({ "id": "a", "kind": "wait", "minutes": 0 }), "waits 1 minute"),
+        (json!({ "id": "a", "kind": "approval", "question": "" }), "nothing to do"),
+    ] {
+        let body = json!({ "name": "x", "prompt": "y", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC", "steps": [bad] });
+        let (status, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+        assert!(status == 400 && body.contains(why), "{body}");
+    }
+    s.shutdown().await;
+}
+
+/// Puts a waiting run's end in the past, as time that went by does; through a connection of its own.
+async fn wait_over(dir: &std::path::Path, run: &str) {
+    use sqlx::Connection;
+    let mut conn = sqlx::SqliteConnection::connect(&format!("sqlite://{}", dir.join("openrustbot.sqlite").display())).await.unwrap();
+    sqlx::query("UPDATE routine_runs SET resume_at = 1 WHERE id = ?").bind(run).execute(&mut conn).await.unwrap();
+}
+
+async fn until_status(s: &Server, routine: &str, run: &str, status: RunStatus) -> RoutineRun {
+    for _ in 0..1000 {
+        if let Some(r) = runs(s, routine).await.into_iter().find(|r| r.id == run && r.status == status) {
+            return r;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the run did not come to {status:?}: {:?}", runs(s, routine).await);
+}
+
+#[tokio::test]
+async fn a_run_waits_for_its_time_or_the_persons_answer_and_holds_back_the_next_one() {
+    use protocol::StepStatus::*;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+
+    // A wait: it holds the run, a second run is refused meanwhile, and the scheduler goes on once it is over.
+    let (r, run) = run_with(&s, &bot, "Başla.", json!([{ "id": "w", "kind": "wait", "minutes": 30 }, { "id": "n", "kind": "notify", "text": "bitti" }])).await;
+    assert_eq!(run.status, RunStatus::Waiting, "{run:?}");
+    assert!(run.resume_at.unwrap() > server::now_ms() + 29 * 60_000);
+    assert_eq!(statuses(&run), [(0, Done), (1, Waiting)]);
+    let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), None, &[]).await;
+    assert!(status == 400 && body.contains("still going"), "{body}");
+    wait_over(dir.path(), &run.id).await;
+    server::routines::tick(&s.app, server::now_ms()).await.unwrap();
+    let done = until_status(&s, &r.id, &run.id, RunStatus::Done).await;
+    assert_eq!(statuses(&done), [(0, Done), (1, Done), (2, Done)], "{done:?}");
+
+    // An approval: the question shows in the chat; a "no" goes the way it names, and a "yes" goes on.
+    let steps = json!([
+        { "id": "ask", "kind": "approval", "question": "Gönderilsin mi?", "days": 2, "onReject": "no" },
+        { "id": "yes", "kind": "notify", "text": "gönderildi", "next": "end" },
+        { "id": "no", "kind": "notify", "text": "vazgeçildi" },
+    ]);
+    let (r, run) = run_with(&s, &bot, "Taslak yaz.", steps).await;
+    assert_eq!(run.status, RunStatus::Waiting, "{run:?}");
+    assert_eq!(run.steps[1].reason.as_deref(), Some("Gönderilsin mi?"));
+    assert!(chat_texts(&s, &r.chat).await.iter().any(|t| t.starts_with("Gönderilsin mi?") && t.contains("You wrote")));
+    let (status, _) = s.http("POST", &format!("/api/routines/{}/waiting", r.id), Some(r#"{"yes":false}"#), &[]).await;
+    assert_eq!(status, 204);
+    let done = until_status(&s, &r.id, &run.id, RunStatus::Done).await;
+    assert_eq!(statuses(&done), [(0, Done), (1, Stopped), (2, Skipped), (3, Done)], "{done:?}");
+    assert_eq!(s.http("POST", &format!("/api/routines/{}/waiting", r.id), Some(r#"{"yes":true}"#), &[]).await.0, 400);
+
+    let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let again: RoutineRun = serde_json::from_str(&body).unwrap();
+    until_status(&s, &r.id, &again.id, RunStatus::Waiting).await;
+    assert_eq!(s.http("POST", &format!("/api/routines/{}/waiting", r.id), Some(r#"{"yes":true}"#), &[]).await.0, 204);
+    let done = until_status(&s, &r.id, &again.id, RunStatus::Done).await;
+    assert_eq!(statuses(&done), [(0, Done), (1, Done), (2, Done), (3, Skipped)], "{done:?}");
+
+    // Nobody answers: the run stops when its days are over.
+    let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let left: RoutineRun = serde_json::from_str(&body).unwrap();
+    until_status(&s, &r.id, &left.id, RunStatus::Waiting).await;
+    wait_over(dir.path(), &left.id).await;
+    server::routines::tick(&s.app, server::now_ms()).await.unwrap();
+    let stopped = until_status(&s, &r.id, &left.id, RunStatus::Stopped).await;
+    assert!(stopped.reason.as_deref().unwrap().contains("within 2 days"), "{stopped:?}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_routine_that_watches_a_page_runs_at_its_time_only_when_the_page_changed() {
+    use std::sync::atomic::Ordering;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let (base, version) = site().await;
+    let body = json!({ "name": "Göz", "prompt": "Ne değişti?", "schedule": { "type": "interval", "minutes": 30 }, "timezone": "UTC",
+                       "settings": { "watchUrl": format!("{base}/page") } });
+    let (status, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let r: Routine = serde_json::from_str(&body).unwrap();
+
+    let look = async |ago: i64| {
+        let now = server::now_ms();
+        set_next(dir.path(), &r.id, now - ago).await;
+        server::routines::tick(&s.app, now).await.unwrap();
+        runs(&s, &r.id).await.into_iter().next().unwrap()
+    };
+    let first = look(3000).await;
+    assert!(first.status == RunStatus::Skipped && first.reason.as_deref().unwrap().contains("first time"), "{first:?}");
+    let same = look(2000).await;
+    assert!(same.status == RunStatus::Skipped && same.reason.as_deref().unwrap().contains("did not change"), "{same:?}");
+    version.store(2, Ordering::SeqCst);
+    let ran = look(1000).await;
+    assert_ne!(ran.status, RunStatus::Skipped, "{ran:?}");
+    let ended = until_ended(&s, &r.id, &ran.id).await;
+    let said = output(&s, &ended.id, 0).await;
+    assert!(said.contains("changed since the last look") && said.contains("Sürüm 2") && !said.contains("x()"), "{said}");
     s.shutdown().await;
 }

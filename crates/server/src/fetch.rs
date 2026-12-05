@@ -1,0 +1,232 @@
+//! What a routine reads without a bot: an address's text for a fetch step and a watched page, and the named values
+//! an extract step takes out of JSON.
+//!
+//! Requests go through [`Outbound`]: only the server's owner reaches private addresses, and every hop of a redirect
+//! is checked again, as the client itself follows none. Only text is read, and only so much of it.
+
+use protocol::RoutineInput;
+
+use crate::App;
+use crate::outbound::{self, Outbound};
+
+/// The most bytes of a body read.
+const BODY_MAX: usize = 2_000_000;
+/// The most characters of text given on.
+pub const TEXT_MAX: usize = 50_000;
+/// The most redirects followed.
+const HOPS: usize = 5;
+
+/// The text at `url`, read for `owner`; a page's words without its markup. Gives why there is none.
+pub async fn read(app: &App, owner: &str, url: &str) -> Result<String, String> {
+    let private = crate::connections::private_allowed(app, owner);
+    let client = app.connections.outbound.client(private);
+    let mut url = reqwest::Url::parse(url.trim()).map_err(|_| "The address is not one that can be read.".to_owned())?;
+    for _ in 0..=HOPS {
+        Outbound::check(&url, private).map_err(|why| format!("The address cannot be read: {why}."))?;
+        let mut resp = client.get(url.clone()).send().await.map_err(outbound::why)?;
+        let status = resp.status();
+        if status.is_redirection() {
+            let to = resp.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()).ok_or("The address sent the request on without saying where.")?;
+            url = url.join(to).map_err(|_| "The address sent the request on to an address that cannot be read.".to_owned())?;
+            continue;
+        }
+        if !status.is_success() {
+            return Err(format!("The address answered {}.", status.as_u16()));
+        }
+        let kind = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+        if !(kind.is_empty() || kind.starts_with("text/") || kind.contains("json") || kind.contains("xml")) {
+            return Err(format!("The address gave {kind}, not text."));
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(outbound::why)? {
+            body.extend_from_slice(&chunk);
+            if body.len() >= BODY_MAX {
+                body.truncate(BODY_MAX);
+                break;
+            }
+        }
+        let text = String::from_utf8_lossy(&body).into_owned();
+        let html = kind.contains("html") || (kind.is_empty() && text.trim_start().starts_with('<'));
+        let text = if html { page_text(&text) } else { text };
+        return Ok(text.chars().take(TEXT_MAX).collect());
+    }
+    Err("The address sent the request on too many times.".to_owned())
+}
+
+/// A page's words: scripts, styles and markup left out, a line for each block, entities written out.
+pub fn page_text(html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::with_capacity(html.len() / 2);
+    let mut i = 0;
+    let bytes = html.as_bytes();
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            let next = html[i..].find('<').map_or(html.len(), |n| i + n);
+            out.push_str(&html[i..next]);
+            i = next;
+            continue;
+        }
+        if lower[i..].starts_with("<!--") {
+            i = lower[i..].find("-->").map_or(html.len(), |n| i + n + 3);
+            continue;
+        }
+        let end = lower[i..].find('>').map_or(html.len(), |n| i + n + 1);
+        let tag = lower[i + 1..end.saturating_sub(1).max(i + 1)].trim_start_matches('/');
+        let name: String = tag.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+        // What is inside these is not words of the page.
+        if !lower[i..].starts_with("</") && matches!(name.as_str(), "script" | "style" | "noscript" | "svg" | "template" | "head") {
+            let close = format!("</{name}");
+            i = lower[end..].find(&close).map_or(html.len(), |n| end + n);
+            i = lower[i..].find('>').map_or(html.len(), |n| i + n + 1);
+            continue;
+        }
+        if matches!(
+            name.as_str(),
+            "p" | "div" | "br" | "li" | "tr" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "section" | "article" | "header" | "footer" | "table" | "ul" | "ol" | "blockquote" | "pre" | "hr" | "title"
+        ) {
+            out.push('\n');
+        } else if matches!(name.as_str(), "td" | "th") {
+            out.push(' ');
+        }
+        i = end;
+    }
+    let decoded = entities(&out);
+    let mut lines: Vec<String> = Vec::new();
+    for line in decoded.lines() {
+        let words = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !words.is_empty() {
+            lines.push(words);
+        }
+    }
+    lines.join("\n")
+}
+
+/// The entities a page commonly has, written out.
+fn entities(text: &str) -> String {
+    if !text.contains('&') {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let Some(semi) = rest[..rest.len().min(12)].find(';') else {
+            out.push('&');
+            rest = &rest[1..];
+            continue;
+        };
+        let name = &rest[1..semi];
+        let ch = match name {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some(' '),
+            _ if name.starts_with("#x") || name.starts_with("#X") => u32::from_str_radix(&name[2..], 16).ok().and_then(char::from_u32),
+            _ if name.starts_with('#') => name[1..].parse::<u32>().ok().and_then(char::from_u32),
+            _ => None,
+        };
+        match ch {
+            Some(c) => {
+                out.push(c);
+                rest = &rest[semi + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// An extract step's lines, one `name=path` each (blank lines and `#` notes left out), the path split at its dots;
+/// none when a line is not of that form or a name comes twice.
+pub fn fields(text: &str) -> Option<Vec<(String, Vec<String>)>> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (name, path) = line.split_once('=')?;
+        let (name, path) = (name.trim(), path.trim());
+        let mut chars = name.chars();
+        let name_ok = chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.all(|c| c.is_ascii_alphanumeric() || c == '_') && name.len() <= 40;
+        let keys: Vec<String> = path.split('.').filter(|k| !k.is_empty()).map(str::to_owned).collect();
+        if !name_ok || keys.is_empty() || path.contains(char::is_whitespace) || path.contains('=') || out.iter().any(|(n, _)| n == name) {
+            return None;
+        }
+        out.push((name.to_owned(), keys));
+    }
+    Some(out)
+}
+
+/// The values `lines` name in the JSON `input`, or why one is not there.
+pub fn extract(input: &str, lines: &str) -> Result<Vec<RoutineInput>, String> {
+    let wanted = fields(lines).ok_or("The step's lines are not each name=path.")?;
+    let json: serde_json::Value = serde_json::from_str(input.trim()).map_err(|_| "What reached the step is not JSON.".to_owned())?;
+    let mut out = Vec::with_capacity(wanted.len());
+    for (name, path) in wanted {
+        let mut at = &json;
+        for key in &path {
+            let next = match at {
+                serde_json::Value::Object(map) => map.get(key),
+                serde_json::Value::Array(list) => key.parse::<usize>().ok().and_then(|i| list.get(i)),
+                _ => None,
+            };
+            at = next.ok_or_else(|| format!("What reached the step has no {}.", path.join(".")))?;
+        }
+        let value = match at {
+            serde_json::Value::Null => return Err(format!("{} is empty in what reached the step.", path.join("."))),
+            serde_json::Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        out.push(RoutineInput { name, value: value.chars().take(crate::routines::INPUT_VALUE_MAX).collect() });
+    }
+    Ok(out)
+}
+
+/// Whether a fetch step's address is one it may read: http or https with a host, and `{{name}}` only after the
+/// host, so a value that came from outside never picks the server the request goes to.
+pub fn url_ok(url: &str) -> bool {
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
+    let Some(rest) = rest else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    !host.is_empty() && !host.contains(['{', '}']) && !url.contains(char::is_whitespace) && url.len() <= 2000
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{extract, fields, page_text, url_ok};
+
+    #[test]
+    fn a_page_gives_its_words_without_its_markup() {
+        let html = "<html><head><title>T</title><style>p{color:red}</style></head><body><h1>Fiyat</h1><script>var x='<p>';</script>\
+                    <p>Bugün &amp; yarın: <b>42&nbsp;TL</b></p><!-- not this --><ul><li>a</li><li>b</li></ul></body></html>";
+        assert_eq!(page_text(html), "Fiyat\nBugün & yarın: 42 TL\na\nb");
+    }
+
+    #[test]
+    fn values_are_taken_by_their_path_and_a_missing_one_is_said() {
+        let json = r#"{"items":[{"price":42.5,"name":"çay"}],"ok":true}"#;
+        let got = extract(json, "price=items.0.price\n# a note\nname = items.0.name\nok=ok").unwrap();
+        let pairs: Vec<(String, String)> = got.into_iter().map(|i| (i.name, i.value)).collect();
+        assert_eq!(pairs, [("price".into(), "42.5".into()), ("name".into(), "çay".into()), ("ok".into(), "true".into())]);
+        assert!(extract(json, "x=items.3.price").unwrap_err().contains("items.3.price"));
+        assert!(extract("not json", "x=a").is_err());
+        assert!(fields("x=a\nx=b").is_none());
+        assert!(fields("1x=a").is_none());
+    }
+
+    #[test]
+    fn a_value_never_picks_the_host() {
+        assert!(url_ok("https://example.com/q?city={{sehir}}"));
+        assert!(!url_ok("https://{{host}}/q"));
+        assert!(!url_ok("ftp://example.com"));
+        assert!(!url_ok("https:///path"));
+    }
+}

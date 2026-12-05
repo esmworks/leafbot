@@ -254,5 +254,11 @@
   "routine_missed": "This server does not know that choice for a time the server was off.",
   "routine_model_length": "A model's name is at most {max} characters.",
   "routine_run_body": "A run's body is JSON with an \"inputs\" list, each item a \"name\" and a \"value\": {why}",
-  "hook_too_long": "What came with the call is longer than {max} characters."
+  "hook_too_long": "What came with the call is longer than {max} characters.",
+  "routine_step_url": "Step {step}'s address must be http or https with a host; values written into it may come only after the host.",
+  "routine_step_fields": "Step {step} needs one to twenty lines of name=path, each name once.",
+  "routine_step_minutes": "Step {step} waits 1 minute to {max} days.",
+  "routine_step_days": "Step {step} waits 1 to {max} days for an answer.",
+  "routine_watch_url": "The watched page must be an http or https address.",
+  "routine_nothing_waiting": "No run of this routine is waiting."
 }

@@ -12,6 +12,7 @@ pub mod connections;
 pub mod dashboards;
 pub mod db;
 pub mod files;
+pub mod fetch;
 pub mod followups;
 pub mod gmail;
 pub mod hosted;

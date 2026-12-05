@@ -9,7 +9,7 @@ use rune_kit::{Menu, MenuItem};
 use session_view::palette::Pal;
 
 use crate::routine::{FlowMenu, Target};
-use crate::text::t;
+use crate::text::{plural, t};
 use crate::{Host, shell, ui};
 
 /// How wide each box is.
@@ -168,6 +168,7 @@ fn arrow(points: &[Pt]) -> Vec<Pt> {
 pub enum Shown {
     Pending,
     Running,
+    Waiting,
     Done,
     Failed,
     Stopped,
@@ -177,6 +178,7 @@ pub enum Shown {
 pub fn shown_of(s: StepStatus) -> Shown {
     match s {
         StepStatus::Running => Shown::Running,
+        StepStatus::Waiting => Shown::Waiting,
         StepStatus::Done => Shown::Done,
         StepStatus::Stopped => Shown::Stopped,
         StepStatus::Skipped => Shown::Skipped,
@@ -187,6 +189,7 @@ pub fn shown_of(s: StepStatus) -> Shown {
 pub fn run_shown(r: &RoutineRun) -> Shown {
     match r.status {
         RunStatus::Running => Shown::Running,
+        RunStatus::Waiting => Shown::Waiting,
         RunStatus::Done => Shown::Done,
         RunStatus::Stopped => Shown::Stopped,
         RunStatus::Skipped => Shown::Skipped,
@@ -198,6 +201,7 @@ pub fn shown_words(s: Shown) -> &'static str {
     match s {
         Shown::Pending => t!("routine_flow_shown_pending"),
         Shown::Running => t!("routine_flow_shown_running"),
+        Shown::Waiting => t!("routine_steps_status_waiting"),
         Shown::Done => t!("routine_flow_shown_done"),
         Shown::Failed => t!("routine_flow_shown_failed"),
         Shown::Stopped => t!("routine_flow_shown_stopped"),
@@ -207,7 +211,7 @@ pub fn shown_words(s: Shown) -> &'static str {
 
 fn shown_color(p: &Pal, s: Shown) -> Color {
     match s {
-        Shown::Running => p.accent,
+        Shown::Running | Shown::Waiting => p.accent,
         Shown::Done => p.success,
         Shown::Failed | Shown::Stopped => p.danger,
         Shown::Pending | Shown::Skipped => p.muted,
@@ -233,7 +237,7 @@ pub fn parts(run: Option<&RoutineRun>, steps: &[RoutineStep]) -> Vec<Option<Part
             reason: s.reason.clone(),
         })
     };
-    let pending = (run.status == RunStatus::Running).then_some(Part { shown: Shown::Pending, output: None, reason: None });
+    let pending = matches!(run.status, RunStatus::Running | RunStatus::Waiting).then_some(Part { shown: Shown::Pending, output: None, reason: None });
     let mut out = vec![part(None).or_else(|| pending.clone())];
     for s in steps {
         out.push(part(Some(&s.id)).or_else(|| pending.clone()));
@@ -257,6 +261,7 @@ pub fn taken(steps: &[RoutineStep], parts: &[Option<Part>]) -> Vec<(usize, usize
             },
             Some(Shown::Skipped) => step.and_then(|s| s.when.as_ref()).filter(|w| w.otherwise == protocol::Otherwise::Skip).map(|_| at + 1),
             Some(Shown::Failed) => step.and_then(|s| s.on_error.as_deref()).and_then(index_of),
+            Some(Shown::Stopped) => step.and_then(|s| s.on_reject.as_deref()).and_then(index_of),
             _ => None,
         };
         let Some(to) = to.filter(|t| *t < parts.len()) else { break };
@@ -277,6 +282,10 @@ pub fn mark(p: &Pal, kind: Option<StepKind>, start: bool) -> (&'static Icon, Col
     match kind {
         None => (&shell::SCROLL_TEXT, shell::soft(p), p.text),
         Some(StepKind::Notify) => (&shell::BELL, shell::hex("#14b8a6").alpha(0.15), shell::hex(if p.dark { "#2dd4bf" } else { "#0d9488" })),
+        Some(StepKind::Fetch) => (&shell::LINK, shell::hex("#3b82f6").alpha(0.15), shell::hex(if p.dark { "#60a5fa" } else { "#2563eb" })),
+        Some(StepKind::Extract) => (&shell::BRACES, shell::hex("#f59e0b").alpha(0.15), shell::hex(if p.dark { "#fbbf24" } else { "#d97706" })),
+        Some(StepKind::Wait) => (&shell::CLOCK, shell::hex("#64748b").alpha(0.15), shell::hex(if p.dark { "#94a3b8" } else { "#475569" })),
+        Some(StepKind::Approval) => (&shell::SHIELD_CHECK, shell::hex("#f97316").alpha(0.15), shell::hex(if p.dark { "#fb923c" } else { "#ea580c" })),
         Some(_) => (&shell::BOT, shell::hex("#8b5cf6").alpha(0.15), shell::hex(if p.dark { "#a78bfa" } else { "#7c3aed" })),
     }
 }
@@ -292,6 +301,10 @@ pub fn step_title(s: &Host, step: &RoutineStep) -> String {
             None => t!("routine_flow_bot_step").into(),
         },
         StepKind::Notify => t!("routine_flow_notify_step").into(),
+        StepKind::Fetch => t!("routine_steps_fetch").into(),
+        StepKind::Extract => t!("routine_steps_extract").into(),
+        StepKind::Wait => t!("routine_steps_wait").into(),
+        StepKind::Approval => t!("routine_steps_approval").into(),
         StepKind::Unknown => t!("routine_flow_unknown_step").into(),
     }
 }
@@ -300,7 +313,11 @@ pub fn step_title(s: &Host, step: &RoutineStep) -> String {
 pub fn step_summary(step: &RoutineStep) -> String {
     match step.kind {
         StepKind::Agent => step.prompt.clone(),
-        _ => step.text.clone(),
+        StepKind::Fetch => step.url.clone(),
+        StepKind::Extract => step.fields.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect::<Vec<_>>().join(", "),
+        StepKind::Wait => plural!("routine_steps_wait_for", step.minutes.unwrap_or(60)),
+        StepKind::Approval => step.question.clone(),
+        StepKind::Notify | StepKind::Unknown => step.text.clone(),
     }
 }
 
@@ -322,6 +339,9 @@ pub fn step_tags(steps: &[RoutineStep], i: usize) -> Vec<String> {
     }
     if let Some(id) = step.on_error.as_deref() {
         tags.push(t!("routine_flow_tag_error", step = name_of(id)));
+    }
+    if let Some(id) = step.on_reject.as_deref() {
+        tags.push(t!("routine_steps_tag_reject", step = name_of(id)));
     }
     tags
 }
@@ -439,6 +459,10 @@ fn part_below(p: &Pal, part: Option<&Part>) -> Option<El> {
             Some(text(why).font(TextStyle::new(12.0, 400.0)).color(p.danger).wrap().max_lines(3))
         }
         Shown::Skipped => part.reason.clone().map(|why| text(why).font(TextStyle::new(12.0, 400.0)).color(p.muted).wrap().max_lines(3)),
+        Shown::Waiting => {
+            let why = part.reason.clone().unwrap_or_else(|| shown_words(part.shown).to_owned());
+            Some(text(why).font(TextStyle::new(12.0, 500.0)).color(p.accent).wrap().max_lines(3))
+        }
         _ => None,
     }
 }
@@ -499,7 +523,11 @@ fn add_button(s: &Host, p: &Pal, at: usize, spot: Pt) -> El {
         .min_width(200.0)
         .on_close(|s: &mut Host| s.routine_page.menu = None)
         .item(MenuItem::new(t!("routine_flow_bot_step")).icon(&shell::BOT).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Agent)))
-        .item(MenuItem::new(t!("routine_flow_notify_step")).icon(&shell::BELL).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Notify)));
+        .item(MenuItem::new(t!("routine_flow_notify_step")).icon(&shell::BELL).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Notify)))
+        .item(MenuItem::new(t!("routine_steps_fetch")).icon(&shell::LINK).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Fetch)))
+        .item(MenuItem::new(t!("routine_steps_extract")).icon(&shell::BRACES).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Extract)))
+        .item(MenuItem::new(t!("routine_steps_wait")).icon(&shell::CLOCK).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Wait)))
+        .item(MenuItem::new(t!("routine_steps_approval")).icon(&shell::SHIELD_CHECK).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Approval)));
     let mut built = None;
     ui::mount(p, |k, layer| built = Some(m.build(k, layer)));
     el().key(format!("add-at-{at}")).absolute(spot[0] - 12.0, spot[1] - 12.0).child(built.unwrap_or_else(el))
@@ -550,6 +578,9 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
         }
         if let Some(id) = step.on_error.as_deref() {
             ways.push((id, "olmazsa", t!("routine_flow_way_error"), p.danger));
+        }
+        if let Some(id) = step.on_reject.as_deref() {
+            ways.push((id, "reddedilirse", t!("routine_steps_way_reject"), p.danger));
         }
         for (id, words, label, color) in ways {
             let Some(to) = steps.iter().position(|s| s.id == id).map(|j| j + 2) else { continue };

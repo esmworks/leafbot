@@ -412,6 +412,12 @@ impl Api {
         self.call(self.http.post(self.url(&format!("/api/routines/{routine}/webhook")))).await
     }
 
+    /// Answers the routine's run that waits: an approval goes on or is turned down, a wait goes on now or stops.
+    pub async fn answer_routine(&self, routine: &str, yes: bool) -> anyhow::Result<()> {
+        let body = protocol::AnswerRun { yes };
+        self.call_empty(self.http.post(self.url(&format!("/api/routines/{routine}/waiting"))).json(&body)).await
+    }
+
     pub async fn drop_routine_webhook(&self, routine: &str) -> anyhow::Result<protocol::Routine> {
         self.call(self.http.delete(self.url(&format!("/api/routines/{routine}/webhook")))).await
     }

@@ -37,6 +37,7 @@ pub struct Draft {
     pub carry_report: bool,
     pub on_startup: bool,
     pub model: TextEdit,
+    pub watch: TextEdit,
     /// What an edit of a row that is gone writes into, so a late keystroke has somewhere to go.
     spare: TextEdit,
 }
@@ -51,6 +52,7 @@ impl Draft {
             carry_report: s.carry_report,
             on_startup: s.on_startup,
             model: TextEdit::new(s.model.as_deref().unwrap_or("")),
+            watch: TextEdit::new(s.watch_url.as_deref().unwrap_or("")),
             ..Default::default()
         }
     }
@@ -81,6 +83,10 @@ impl Draft {
             inputs.push(RoutineInput { name: name.to_owned(), value: r.value.text.clone() });
         }
         let model = Some(self.model.text.trim().to_owned()).filter(|m| !m.is_empty());
+        let watch_url = Some(self.watch.text.trim().to_owned()).filter(|u| !u.is_empty());
+        if watch_url.as_deref().is_some_and(|u| !(u.starts_with("https://") || u.starts_with("http://")) || u.contains(char::is_whitespace)) {
+            return Err(t!("routine_steps_watch_format").into());
+        }
         Ok(RoutineSettings {
             ends_on,
             inputs,
@@ -88,6 +94,7 @@ impl Draft {
             carry_report: self.carry_report,
             on_startup: self.on_startup,
             model,
+            watch_url,
         })
     }
 }
@@ -347,6 +354,10 @@ pub fn fields(s: &Host, p: &Pal, interval: bool, popups: &mut Vec<El>) -> El {
         labelled(p, "set-model", t!("routine_settings_model"), Some(t!("routine_settings_model_hint")))
             .child(input(p, "set-model", t!("routine_settings_model"), &placeholder, &d.model, false, |s| &mut s.routine_page.set.model)),
     );
+    out = out.child(
+        labelled(p, "set-watch", t!("routine_steps_watch"), Some(t!("routine_steps_watch_hint")))
+            .child(input(p, "set-watch", t!("routine_steps_watch"), "https://", &d.watch, false, |s| &mut s.routine_page.set.watch)),
+    );
     out
 }
 
@@ -548,6 +559,7 @@ mod tests {
             carry_report: true,
             on_startup: false,
             model: Some("gpt-5".into()),
+            watch_url: Some("https://example.com/fiyat".into()),
         };
         assert_eq!(Draft::of(&kept).settings().unwrap(), kept);
         assert_eq!(Draft::of(&RoutineSettings::default()).settings().unwrap(), RoutineSettings::default());

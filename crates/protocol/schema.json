@@ -1334,7 +1334,8 @@
             "missed": "run",
             "carryReport": false,
             "onStartup": false,
-            "model": null
+            "model": null,
+            "watchUrl": null
           }
         },
         "webhook": {
@@ -1558,7 +1559,50 @@
             "string",
             "null"
           ],
-          "description": "Where the run goes when an agent step fails (\"olmazsa\"); none ends the run failed.",
+          "description": "Where the run goes when an agent, fetch or extract step fails (\"olmazsa\"); none ends the run failed.",
+          "default": null
+        },
+        "url": {
+          "type": "string",
+          "description": "A fetch step's address: https, with `{{name}}` only after the host.",
+          "default": ""
+        },
+        "fields": {
+          "type": "string",
+          "description": "An extract step's values, one `name=path` a line; the path's keys and list places are joined by dots.",
+          "default": ""
+        },
+        "minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How long a wait step waits.",
+          "default": null
+        },
+        "question": {
+          "type": "string",
+          "description": "What an approval step asks.",
+          "default": ""
+        },
+        "days": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many days an approval step waits for an answer before the run stops.",
+          "default": null
+        },
+        "onReject": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where the run goes when an approval is turned down; none stops the run.",
           "default": null
         }
       },
@@ -1579,6 +1623,26 @@
           "type": "string",
           "const": "notify",
           "description": "Words written to the routine's chat without a bot, with what the step before gave when asked."
+        },
+        {
+          "type": "string",
+          "const": "fetch",
+          "description": "Reads an address and gives its text, without a bot."
+        },
+        {
+          "type": "string",
+          "const": "extract",
+          "description": "Takes named values out of the JSON the step before gave, for the steps after it to use as `{{name}}`."
+        },
+        {
+          "type": "string",
+          "const": "wait",
+          "description": "The run waits a number of minutes, then goes on."
+        },
+        {
+          "type": "string",
+          "const": "approval",
+          "description": "The run waits until the person approves or turns it down."
         }
       ],
       "description": "What a step of a routine is."
@@ -1660,6 +1724,14 @@
             "null"
           ],
           "description": "The model its runs use; none is the bot's.",
+          "default": null
+        },
+        "watchUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A page whose change is what a run at its time waits for: an unchanged page skips the run.",
           "default": null
         }
       },
@@ -3358,6 +3430,15 @@
           },
           "description": "Its steps that started, its own prompt first.",
           "default": []
+        },
+        "resumeAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "While it waits: when a wait ends, or when an approval stops waiting for an answer.",
+          "default": null
         }
       },
       "required": [
@@ -3378,6 +3459,11 @@
             "failed",
             "stopped"
           ]
+        },
+        {
+          "type": "string",
+          "const": "waiting",
+          "description": "It waits at a wait or approval step."
         },
         {
           "type": "string",
@@ -3471,6 +3557,11 @@
             "failed",
             "stopped"
           ]
+        },
+        {
+          "type": "string",
+          "const": "waiting",
+          "description": "A wait or approval step that has not ended."
         },
         {
           "type": "string",

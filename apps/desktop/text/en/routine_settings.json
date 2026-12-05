@@ -1,6 +1,5 @@
 {
   "routine_settings_title": "Triggers and settings",
-  "routine_settings_when_title": "When",
   "routine_settings_ends": "Stop after a last day",
   "routine_settings_ends_hint": "It does not run after the day you set.",
   "routine_settings_ends_on": "Last day",

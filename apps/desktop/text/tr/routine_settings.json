@@ -1,6 +1,5 @@
 {
   "routine_settings_title": "Tetikleyiciler ve ayarlar",
-  "routine_settings_when_title": "Ne zaman",
   "routine_settings_ends": "Bir son günden sonra dursun",
   "routine_settings_ends_hint": "Yazdığın günden sonra çalışmaz.",
   "routine_settings_ends_on": "Son gün",

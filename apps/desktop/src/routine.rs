@@ -65,7 +65,16 @@ pub struct StepDraft {
     pub when_end: bool,
     pub next: Option<String>,
     pub on_error: Option<String>,
+    pub url: TextEdit,
+    pub fields: TextEdit,
+    pub minutes: TextEdit,
+    pub question: TextEdit,
+    pub days: TextEdit,
+    pub on_reject: Option<String>,
 }
+
+/// The longest a wait waits, and an approval waits for its answer, as the server takes it.
+const WAIT_DAYS_MAX: u32 = 30;
 
 /// The window open over the page.
 #[derive(Default)]
@@ -308,6 +317,12 @@ impl RoutinePage {
             when_end: step.when.as_ref().is_some_and(|w| w.otherwise == protocol::Otherwise::End),
             next: step.next.clone(),
             on_error: step.on_error.clone(),
+            url: TextEdit::new(&step.url),
+            fields: TextEdit::new(&step.fields),
+            minutes: TextEdit::new(&step.minutes.unwrap_or(60).to_string()),
+            question: TextEdit::new(&step.question),
+            days: TextEdit::new(&step.days.unwrap_or(7).to_string()),
+            on_reject: step.on_reject.clone(),
         }
     }
 
@@ -323,13 +338,43 @@ impl RoutinePage {
                 step.bot = d.bot.clone();
                 step.on_error = d.on_error.clone();
             }
-            _ => {
+            StepKind::Notify => {
                 step.text = d.text.text.trim().to_owned();
                 step.with_before = d.with_before;
                 if step.text.is_empty() && !step.with_before {
                     return Err(t!("routine_notify_needs_text").into());
                 }
             }
+            StepKind::Fetch => {
+                step.url = d.url.text.trim().to_owned();
+                let host = step.url.split_once("://").map_or("", |(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or(""));
+                if !(step.url.starts_with("https://") || step.url.starts_with("http://")) || host.is_empty() || host.contains(['{', '}']) {
+                    return Err(t!("routine_steps_fetch_needs_url").into());
+                }
+                step.on_error = d.on_error.clone();
+            }
+            StepKind::Extract => {
+                step.fields = d.fields.text.trim().to_owned();
+                let ok = step.fields.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).all(|l| l.split_once('=').is_some_and(|(n, p)| !n.trim().is_empty() && !p.trim().is_empty()));
+                if step.fields.is_empty() || !ok {
+                    return Err(t!("routine_steps_extract_needs_fields").into());
+                }
+                step.on_error = d.on_error.clone();
+            }
+            StepKind::Wait => {
+                let minutes = d.minutes.text.trim().parse::<u32>().ok().filter(|m| (1..=WAIT_DAYS_MAX * 24 * 60).contains(m));
+                step.minutes = Some(minutes.ok_or_else(|| t!("routine_steps_wait_range", max = WAIT_DAYS_MAX))?);
+            }
+            StepKind::Approval => {
+                step.question = d.question.text.trim().to_owned();
+                if step.question.is_empty() {
+                    return Err(t!("routine_steps_approval_needs_question").into());
+                }
+                let days = d.days.text.trim().parse::<u32>().ok().filter(|n| (1..=WAIT_DAYS_MAX).contains(n));
+                step.days = Some(days.ok_or_else(|| t!("routine_steps_days_range", max = WAIT_DAYS_MAX))?);
+                step.on_reject = d.on_reject.clone();
+            }
+            StepKind::Unknown => return Err(t!("routine_steps_unknown").into()),
         }
         if d.when_on {
             let contains = d.when.text.trim().to_owned();
@@ -420,6 +465,16 @@ impl Host {
     /// Starts a run now; its steps show on the page as the server tells they move.
     pub(crate) fn run_routine_now(&mut self, id: String) {
         self.routine(id, "run");
+    }
+
+    /// Answers the run that waits; its steps move on the page as the server tells.
+    fn answer_waiting(&mut self, yes: bool) {
+        let Some(id) = self.routine_page.saved.as_ref().map(|r| r.id.clone()) else { return };
+        let api = self.api.clone();
+        self.act(async move {
+            api.answer_routine(&id, yes).await?;
+            Ok(Loaded::Told(if yes { t!("routine_steps_answered_yes") } else { t!("routine_steps_answered_no") }.into()))
+        });
     }
 
     /// Opens a box's window.
@@ -722,12 +777,15 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
             sections.push(section_title(p, "t-steps", t!("routine_steps")));
             sections.push(step_list(s, p));
             let mut popups = Vec::new();
-            sections.push(section_title(p, "t-when", t!("routine_settings_when_title")));
             sections.push(when(s, p, &mut popups));
             sections.push(settings::fields(s, p, f.kind == Some(5), &mut popups));
             sections.extend(settings::outside(s, p));
             ui::mount(p, |_, layer| layer.extend(popups));
         }
+    }
+    // Right under what the page is about, where it is seen before the steps.
+    if let Some(card) = waiting(s, p) {
+        sections.insert(1.min(sections.len()), card);
     }
     if f.saved.is_some() {
         sections.push(section_title(p, "t-health", t!("routine_health")));
@@ -803,8 +861,69 @@ fn step_list(s: &Host, p: &Pal) -> El {
             .gap(8.0)
             .child(button(p, "step-add-agent", t!("routine_add_agent"), Variant::Neutral, None, !full).on_press(move |s: &mut Host| s.add_step(at, StepKind::Agent)))
             .child(button(p, "step-add-notify", t!("routine_add_notify"), Variant::Neutral, None, !full).on_press(move |s: &mut Host| s.add_step(at, StepKind::Notify)))
-            .child(spacer()),
+            .child(button(p, "step-add-fetch", t!("routine_steps_fetch"), Variant::Neutral, None, !full).on_press(move |s: &mut Host| s.add_step(at, StepKind::Fetch))),
     )
+    .child(
+        row()
+            .key("step-add-row-2")
+            .w_full()
+            .gap(8.0)
+            .child(button(p, "step-add-extract", t!("routine_steps_extract"), Variant::Neutral, None, !full).on_press(move |s: &mut Host| s.add_step(at, StepKind::Extract)))
+            .child(button(p, "step-add-wait", t!("routine_steps_wait"), Variant::Neutral, None, !full).on_press(move |s: &mut Host| s.add_step(at, StepKind::Wait)))
+            .child(button(p, "step-add-approval", t!("routine_steps_approval"), Variant::Neutral, None, !full).on_press(move |s: &mut Host| s.add_step(at, StepKind::Approval))),
+    )
+}
+
+/// The run that waits, with the answers it takes: an approval is approved or turned down, a wait goes on now or
+/// stops.
+fn waiting(s: &Host, p: &Pal) -> Option<El> {
+    let f = &s.routine_page;
+    let run = f.runs.as_ref()?.first().filter(|r| r.status == RunStatus::Waiting)?;
+    let at = run.steps.iter().rev().find(|x| x.status == protocol::StepStatus::Waiting);
+    let step = at.and_then(|x| x.step.as_deref()).and_then(|id| f.saved.as_ref()?.steps.iter().find(|st| st.id == id));
+    let approval = step.is_some_and(|st| st.kind == StepKind::Approval) || at.is_some_and(|x| x.reason.is_some());
+    let until = run.resume_at.map(when_words).unwrap_or_default();
+    let (title, words, yes, no) = if approval {
+        (
+            t!("routine_steps_waiting_approval").to_owned(),
+            at.and_then(|x| x.reason.clone()).unwrap_or_default(),
+            t!("routine_steps_approve"),
+            t!("routine_steps_reject"),
+        )
+    } else {
+        (t!("routine_steps_waiting_time", until = until.clone()), String::new(), t!("routine_steps_go_on_now"), t!("routine_steps_stop"))
+    };
+    let mut card = col()
+        .key("routine-waiting")
+        .w_full()
+        .px(16.0)
+        .py(12.0)
+        .gap(8.0)
+        .radius(16.0)
+        .border(1.0, p.accent.alpha(0.5))
+        .fill(p.accent.alpha(0.08))
+        .child(
+            row()
+                .key("waiting-head")
+                .gap(8.0)
+                .center_y()
+                .child(icon(if approval { &shell::SHIELD_CHECK } else { &shell::CLOCK }, 16.0).color(p.accent))
+                .child(text(title).font(TextStyle::new(14.0, 600.0)).color(p.text)),
+        );
+    if !words.trim().is_empty() {
+        card = card.child(text(words).font(TextStyle::new(14.0, 400.0)).color(p.text).wrap());
+    }
+    if approval && !until.is_empty() {
+        card = card.child(text(t!("routine_steps_answer_by", until = until)).font(type_::LABEL).color(p.muted).wrap());
+    }
+    Some(card.child(
+        row()
+            .key("waiting-buttons")
+            .gap(8.0)
+            .child(button(p, "waiting-yes", yes, Variant::Submit, None, true).on_press(|s: &mut Host| s.answer_waiting(true)))
+            .child(button(p, "waiting-no", no, Variant::Neutral, None, true).on_press(|s: &mut Host| s.answer_waiting(false)))
+            .child(spacer()),
+    ))
 }
 
 /// How the last 30 days went, as the server counts them.
@@ -994,7 +1113,38 @@ fn step_fields(s: &Host, p: &Pal, i: usize, d: &StepDraft, popups: &mut Vec<El>)
             }
             out = out.child(choice(s, "bot", t!("routine_doer"), labels, values, &d.bot, |d, v| d.bot = v, popups, p));
         }
-        _ => {
+        StepKind::Fetch => {
+            out = out.child(
+                labelled(p, "step-url", t!("routine_steps_url"), Some(&t!("routine_steps_url_hint", example = "{{ad}}")))
+                    .child(input(p, "step-url", t!("routine_steps_url"), "https://", &d.url, false, |s| &mut draft(s).url)),
+            );
+        }
+        StepKind::Extract => {
+            out = out.child(
+                labelled(p, "step-fields", t!("routine_steps_fields"), Some(&t!("routine_steps_fields_hint", example = "{{fiyat}}")))
+                    .child(input(p, "step-fields", t!("routine_steps_fields"), "fiyat=items.0.price", &d.fields, true, |s| &mut draft(s).fields)),
+            );
+        }
+        StepKind::Wait => {
+            out = out.child(
+                labelled(p, "step-minutes", t!("routine_steps_minutes"), Some(&t!("routine_steps_wait_range", max = WAIT_DAYS_MAX)))
+                    .w(240.0)
+                    .child(input(p, "step-minutes", t!("routine_steps_minutes"), "60", &d.minutes, false, |s| &mut draft(s).minutes)),
+            );
+        }
+        StepKind::Approval => {
+            out = out
+                .child(
+                    labelled(p, "step-question", t!("routine_steps_question"), Some(t!("routine_steps_question_hint")))
+                        .child(input(p, "step-question", t!("routine_steps_question"), t!("routine_steps_question_example"), &d.question, true, |s| &mut draft(s).question)),
+                )
+                .child(
+                    labelled(p, "step-days", t!("routine_steps_days"), Some(&t!("routine_steps_days_range", max = WAIT_DAYS_MAX)))
+                        .w(240.0)
+                        .child(input(p, "step-days", t!("routine_steps_days"), "7", &d.days, false, |s| &mut draft(s).days)),
+                );
+        }
+        StepKind::Notify | StepKind::Unknown => {
             out = out
                 .child(labelled(p, "step-text", t!("routine_say"), Some(t!("routine_say_hint"))).child(input(
                     p,
@@ -1043,7 +1193,16 @@ fn step_fields(s: &Host, p: &Pal, i: usize, d: &StepDraft, popups: &mut Vec<El>)
         values.push(Some(id.clone()));
     }
     out = out.child(choice(s, "next", t!("routine_after"), labels, values, &d.next, |d, v| d.next = v, popups, p));
-    if d.kind == StepKind::Agent {
+    if d.kind == StepKind::Approval {
+        let mut labels = vec![t!("routine_stop_run").to_owned()];
+        let mut values = vec![None];
+        for (id, name) in &later {
+            labels.push(name.clone());
+            values.push(Some(id.clone()));
+        }
+        out = out.child(choice(s, "reject", t!("routine_steps_on_reject"), labels, values, &d.on_reject, |d, v| d.on_reject = v, popups, p));
+    }
+    if matches!(d.kind, StepKind::Agent | StepKind::Fetch | StepKind::Extract) {
         let mut labels = vec![t!("routine_stop_run").to_owned()];
         let mut values = vec![None];
         for (id, name) in &later {
@@ -1172,6 +1331,7 @@ fn days(p: &Pal, f: &RoutinePage) -> El {
 fn status_words(r: &RoutineRun) -> &'static str {
     match r.status {
         RunStatus::Running => t!("routine_status_running"),
+        RunStatus::Waiting => t!("routine_steps_status_waiting"),
         RunStatus::Done => t!("routine_status_done"),
         RunStatus::Failed => t!("routine_status_failed"),
         RunStatus::Stopped => t!("routine_status_stopped"),

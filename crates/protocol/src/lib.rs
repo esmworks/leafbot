@@ -1441,6 +1441,17 @@ pub struct RoutineSettings {
     /// The model its runs use; none is the bot's.
     #[serde(default)]
     pub model: Option<String>,
+    /// A page whose change is what a run at its time waits for: an unchanged page skips the run.
+    #[serde(default)]
+    pub watch_url: Option<String>,
+}
+
+/// `POST /api/routines/{routine}/waiting`: the answer to the run that waits. An approval goes on or is turned
+/// down; a wait goes on now or the run stops.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerRun {
+    pub yes: bool,
 }
 
 /// `POST /api/routines/{routine}/run`: values for `{{name}}` that this run uses instead of the routine's own.
@@ -1481,6 +1492,14 @@ pub enum StepKind {
     Agent,
     /// Words written to the routine's chat without a bot, with what the step before gave when asked.
     Notify,
+    /// Reads an address and gives its text, without a bot.
+    Fetch,
+    /// Takes named values out of the JSON the step before gave, for the steps after it to use as `{{name}}`.
+    Extract,
+    /// The run waits a number of minutes, then goes on.
+    Wait,
+    /// The run waits until the person approves or turns it down.
+    Approval,
     /// A kind this version does not know (from a newer server). A run stops there.
     #[serde(other)]
     #[schemars(skip)]
@@ -1539,9 +1558,27 @@ pub struct RoutineStep {
     /// Where the run goes after the step ends well.
     #[serde(default)]
     pub next: Option<String>,
-    /// Where the run goes when an agent step fails ("olmazsa"); none ends the run failed.
+    /// Where the run goes when an agent, fetch or extract step fails ("olmazsa"); none ends the run failed.
     #[serde(default)]
     pub on_error: Option<String>,
+    /// A fetch step's address: https, with `{{name}}` only after the host.
+    #[serde(default)]
+    pub url: String,
+    /// An extract step's values, one `name=path` a line; the path's keys and list places are joined by dots.
+    #[serde(default)]
+    pub fields: String,
+    /// How long a wait step waits.
+    #[serde(default)]
+    pub minutes: Option<u32>,
+    /// What an approval step asks.
+    #[serde(default)]
+    pub question: String,
+    /// How many days an approval step waits for an answer before the run stops.
+    #[serde(default)]
+    pub days: Option<u32>,
+    /// Where the run goes when an approval is turned down; none stops the run.
+    #[serde(default)]
+    pub on_reject: Option<String>,
 }
 
 /// `POST /api/bots/{bot}/routines`.
@@ -1585,6 +1622,8 @@ pub struct EditRoutine {
 #[serde(rename_all = "lowercase")]
 pub enum RunStatus {
     Running,
+    /// It waits at a wait or approval step.
+    Waiting,
     Done,
     Failed,
     Stopped,
@@ -1620,6 +1659,9 @@ pub struct RoutineRun {
     /// Its steps that started, its own prompt first.
     #[serde(default)]
     pub steps: Vec<StepRun>,
+    /// While it waits: when a wait ends, or when an approval stops waiting for an answer.
+    #[serde(default)]
+    pub resume_at: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
@@ -1639,6 +1681,8 @@ pub enum RunOutcome {
 #[serde(rename_all = "lowercase")]
 pub enum StepStatus {
     Running,
+    /// A wait or approval step that has not ended.
+    Waiting,
     Done,
     Failed,
     Stopped,

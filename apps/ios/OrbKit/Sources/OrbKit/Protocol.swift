@@ -1012,10 +1012,22 @@ public struct RoutineStep: Codable, Sendable, Equatable {
     public var when: StepWhen?
     /// Where the run goes after the step ends well.
     public var next: String?
-    /// Where the run goes when an agent step fails ("olmazsa"); none ends the run failed.
+    /// Where the run goes when an agent, fetch or extract step fails ("olmazsa"); none ends the run failed.
     public var onError: String?
+    /// A fetch step's address: https, with `{{name}}` only after the host.
+    public var url: String?
+    /// An extract step's values, one `name=path` a line; the path's keys and list places are joined by dots.
+    public var fields: String?
+    /// How long a wait step waits.
+    public var minutes: UInt32?
+    /// What an approval step asks.
+    public var question: String?
+    /// How many days an approval step waits for an answer before the run stops.
+    public var days: UInt32?
+    /// Where the run goes when an approval is turned down; none stops the run.
+    public var onReject: String?
 
-    public init(id: String, kind: StepKind, prompt: String? = nil, bot: String? = nil, text: String? = nil, withBefore: Bool? = nil, when: StepWhen? = nil, next: String? = nil, onError: String? = nil) {
+    public init(id: String, kind: StepKind, prompt: String? = nil, bot: String? = nil, text: String? = nil, withBefore: Bool? = nil, when: StepWhen? = nil, next: String? = nil, onError: String? = nil, url: String? = nil, fields: String? = nil, minutes: UInt32? = nil, question: String? = nil, days: UInt32? = nil, onReject: String? = nil) {
         self.id = id
         self.kind = kind
         self.prompt = prompt
@@ -1025,6 +1037,12 @@ public struct RoutineStep: Codable, Sendable, Equatable {
         self.when = when
         self.next = next
         self.onError = onError
+        self.url = url
+        self.fields = fields
+        self.minutes = minutes
+        self.question = question
+        self.days = days
+        self.onReject = onReject
     }
 }
 
@@ -1032,6 +1050,10 @@ public struct RoutineStep: Codable, Sendable, Equatable {
 public enum StepKind: Codable, Sendable, Equatable {
     case agent
     case notify
+    case fetch
+    case extract
+    case wait
+    case approval
     /// A value this app does not know yet.
     case unknown(String)
 
@@ -1040,6 +1062,10 @@ public enum StepKind: Codable, Sendable, Equatable {
         switch s {
         case "agent": self = .agent
         case "notify": self = .notify
+        case "fetch": self = .fetch
+        case "extract": self = .extract
+        case "wait": self = .wait
+        case "approval": self = .approval
         default: self = .unknown(s)
         }
     }
@@ -1049,6 +1075,10 @@ public enum StepKind: Codable, Sendable, Equatable {
         switch self {
         case .agent: try c.encode("agent")
         case .notify: try c.encode("notify")
+        case .fetch: try c.encode("fetch")
+        case .extract: try c.encode("extract")
+        case .wait: try c.encode("wait")
+        case .approval: try c.encode("approval")
         case .unknown(let s): try c.encode(s)
         }
     }
@@ -1105,14 +1135,17 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     public var onStartup: Bool?
     /// The model its runs use; none is the bot's.
     public var model: String?
+    /// A page whose change is what a run at its time waits for: an unchanged page skips the run.
+    public var watchUrl: String?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
         self.carryReport = carryReport
         self.onStartup = onStartup
         self.model = model
+        self.watchUrl = watchUrl
     }
 }
 
@@ -2201,8 +2234,10 @@ public struct RoutineRun: Codable, Sendable, Equatable {
     public var outcome: RunOutcome?
     /// Its steps that started, its own prompt first.
     public var steps: [StepRun]?
+    /// While it waits: when a wait ends, or when an approval stops waiting for an answer.
+    public var resumeAt: Int64?
 
-    public init(id: String, routine: String, slot: Int64? = nil, startedAt: Int64, endedAt: Int64? = nil, status: RunStatus, reason: String? = nil, message: String? = nil, outcome: RunOutcome? = nil, steps: [StepRun]? = nil) {
+    public init(id: String, routine: String, slot: Int64? = nil, startedAt: Int64, endedAt: Int64? = nil, status: RunStatus, reason: String? = nil, message: String? = nil, outcome: RunOutcome? = nil, steps: [StepRun]? = nil, resumeAt: Int64? = nil) {
         self.id = id
         self.routine = routine
         self.slot = slot
@@ -2213,6 +2248,7 @@ public struct RoutineRun: Codable, Sendable, Equatable {
         self.message = message
         self.outcome = outcome
         self.steps = steps
+        self.resumeAt = resumeAt
     }
 }
 
@@ -2221,6 +2257,7 @@ public enum RunStatus: Codable, Sendable, Equatable {
     case done
     case failed
     case stopped
+    case waiting
     case skipped
     /// A value this app does not know yet.
     case unknown(String)
@@ -2232,6 +2269,7 @@ public enum RunStatus: Codable, Sendable, Equatable {
         case "done": self = .done
         case "failed": self = .failed
         case "stopped": self = .stopped
+        case "waiting": self = .waiting
         case "skipped": self = .skipped
         default: self = .unknown(s)
         }
@@ -2244,6 +2282,7 @@ public enum RunStatus: Codable, Sendable, Equatable {
         case .done: try c.encode("done")
         case .failed: try c.encode("failed")
         case .stopped: try c.encode("stopped")
+        case .waiting: try c.encode("waiting")
         case .skipped: try c.encode("skipped")
         case .unknown(let s): try c.encode(s)
         }
@@ -2307,6 +2346,7 @@ public enum StepStatus: Codable, Sendable, Equatable {
     case done
     case failed
     case stopped
+    case waiting
     case skipped
     /// A value this app does not know yet.
     case unknown(String)
@@ -2318,6 +2358,7 @@ public enum StepStatus: Codable, Sendable, Equatable {
         case "done": self = .done
         case "failed": self = .failed
         case "stopped": self = .stopped
+        case "waiting": self = .waiting
         case "skipped": self = .skipped
         default: self = .unknown(s)
         }
@@ -2330,6 +2371,7 @@ public enum StepStatus: Codable, Sendable, Equatable {
         case .done: try c.encode("done")
         case .failed: try c.encode("failed")
         case .stopped: try c.encode("stopped")
+        case .waiting: try c.encode("waiting")
         case .skipped: try c.encode("skipped")
         case .unknown(let s): try c.encode(s)
         }

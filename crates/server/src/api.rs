@@ -54,6 +54,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/routines/{routine}/runs", get(routine_runs))
         .route("/api/routines/{routine}/health", get(routine_health))
         .route("/api/routines/{routine}/versions", get(routine_versions))
+        .route("/api/routines/{routine}/waiting", post(answer_routine))
         .route("/api/routines/{routine}/webhook", post(new_routine_webhook).delete(drop_routine_webhook))
         .route("/api/meetings", get(list_meetings).post(new_meeting))
         .route("/api/meetings/{id}", get(get_meeting).delete(delete_meeting))
@@ -1522,6 +1523,18 @@ async fn routine_versions(
 ) -> Result<Json<protocol::RoutineVersions>, Failure> {
     own_routine(&app, &me, &id).await?;
     Ok(Json(protocol::RoutineVersions { versions: crate::routines::versions(&app, &id).await? }))
+}
+
+/// The answer to the routine's run that waits at a wait or approval step.
+async fn answer_routine(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+    Json(body): Json<protocol::AnswerRun>,
+) -> Result<StatusCode, Failure> {
+    let routine = own_routine(&app, &me, &id).await?;
+    crate::routines::answer(&app, &routine, body.yes).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn new_routine_webhook(
