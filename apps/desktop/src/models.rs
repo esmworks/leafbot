@@ -16,10 +16,15 @@ pub const CLAUDE: &str = "claude";
 /// The connection rows' id for Codex.
 pub const CODEX: &str = "codex";
 
+/// Whether the connection is one of the other coding agents (OpenCode, Gemini CLI, …), whose id is its engine's.
+fn is_agent(source: &str) -> bool {
+    protocol::agent_name(source).is_some()
+}
+
 /// Whether the source's models are named as they are on the server and its default (no model) is a choice of its
-/// own: Claude and Codex. A provider's models are written `provider/model`.
+/// own: Claude, Codex and the other coding agents. A provider's models are written `provider/model`.
 fn own_models(source: &str) -> bool {
-    source == CLAUDE || source == CODEX
+    source == CLAUDE || source == CODEX || is_agent(source)
 }
 
 /// The menu while it is open: whose model, and which connection's models show.
@@ -41,11 +46,12 @@ fn style(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight)
 }
 
-/// The connection a bot runs on: Claude, Codex, or its model's provider.
+/// The connection a bot runs on: Claude, Codex, another coding agent, or its model's provider.
 pub fn connection_of(bot: &Bot) -> String {
     match bot.engine.as_deref() {
         Some("codezal") => bot.model.as_deref().and_then(|m| m.split_once('/')).map_or_else(String::new, |(p, _)| p.to_owned()),
         Some("codex") => CODEX.to_owned(),
+        Some(agent) if is_agent(agent) => agent.to_owned(),
         _ => CLAUDE.to_owned(),
     }
 }
@@ -58,6 +64,7 @@ pub fn label(s: &Host, bot: &Bot) -> String {
     let (source, id) = match (bot.engine.as_deref(), model.split_once('/')) {
         (Some("codezal"), Some((provider, id))) => (provider, id),
         (Some("codex"), _) => (CODEX, model),
+        (Some(agent), _) if is_agent(agent) => (agent, model),
         _ => (CLAUDE, model),
     };
     s.model_lists
@@ -75,11 +82,20 @@ impl Host {
         self.model_lists.clear();
         let viewed = connection_of(bot);
         self.model_menu = Some(ModelMenu { bot: bot.id.clone(), viewed: viewed.clone(), effort_open: false });
+        self.read_agents();
         if self.settings.providers.is_none() {
             let api = self.api.clone();
             self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });
         }
         self.read_models(&viewed);
+    }
+
+    /// Reads which of the other coding agents the server has, once.
+    pub(crate) fn read_agents(&mut self) {
+        if self.settings.agents.is_none() {
+            let api = self.api.clone();
+            self.job(async move { Ok(Loaded::Agents(api.agents().await?)) });
+        }
     }
 
     pub(crate) fn view_connection(&mut self, id: String) {
@@ -101,6 +117,7 @@ impl Host {
             let list = match source.as_str() {
                 CLAUDE => api.claude_models().await,
                 CODEX => api.codex_models().await,
+                agent if is_agent(agent) => api.agent_models(agent).await,
                 _ => api.provider_models(&source).await,
             };
             let list = list.unwrap_or_else(|e| ModelList { models: vec![], error: Some(format!("Liste okunamadı: {e:#}")) });
@@ -157,6 +174,7 @@ fn change_for(bot: &Bot, source: &str, model: &str, takes: Option<&[String]>) ->
     let (engine, model) = match source {
         CLAUDE => ("claude", model.to_owned()),
         CODEX => ("codex", model.to_owned()),
+        agent if is_agent(agent) => (agent, model.to_owned()),
         _ => ("codezal", format!("{source}/{model}")),
     };
     let same_engine = bot.engine.as_deref().unwrap_or("claude") == engine;
@@ -247,8 +265,13 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
     let menu = s.model_menu.as_ref()?;
     let bot = s.store.bots().iter().find(|b| b.id == menu.bot)?;
     let current = connection_of(bot);
-    // Claude, Codex, the providers with a key, and the bot's own provider even without one, so its model shows.
+    // Claude, Codex, the other coding agents (marked when the server does not have one), the providers with a
+    // key, and the bot's own provider even without one, so its model shows.
     let mut rail: Vec<(String, String)> = vec![(CLAUDE.into(), "Claude".into()), (CODEX.into(), "Codex".into())];
+    for agent in s.settings.agents.iter().flatten() {
+        let name = if agent.installed { agent.name.clone() } else { format!("{} (kurulu değil)", agent.name) };
+        rail.push((agent.id.clone(), name));
+    }
     for provider in s.settings.providers.iter().flatten() {
         if provider.set || provider.id == current {
             rail.push((provider.id.clone(), rail_name(provider)));
@@ -509,6 +532,22 @@ mod tests {
         assert_eq!((back.model.as_deref(), back.engine), (Some(""), None));
         let list = ModelList { models: vec![ModelChoice { id: String::new(), name: "Default".into(), efforts: None }, ModelChoice { id: "gpt-6-luna".into(), name: "GPT-6-Luna".into(), efforts: None }], error: None };
         assert_eq!(shown(CODEX, Some(&list), "").into_iter().map(|(id, _)| id).collect::<Vec<_>>(), ["", "gpt-6-luna"]);
+    }
+
+    #[test]
+    fn another_coding_agents_models_keep_their_names_and_picking_one_moves_the_bot_to_that_agent() {
+        let on_claude = bot("claude", "opus");
+        let to_agent = change_for(&on_claude, "opencode", "opencode-go/kimi-k3", None).unwrap();
+        assert_eq!((to_agent.model.as_deref(), to_agent.engine.as_deref()), (Some("opencode-go/kimi-k3"), Some("opencode")));
+        let on_agent = bot("opencode", "opencode-go/kimi-k3");
+        // The slash in the model's name is the agent's own provider, not a connection of ours.
+        assert_eq!(connection_of(&on_agent), "opencode");
+        assert!(own_models("opencode") && !own_models("openrouter"));
+        assert!(chosen(&on_agent, "opencode", "opencode-go/kimi-k3") && !chosen(&on_agent, CLAUDE, "opencode-go/kimi-k3"));
+        let back = change_for(&on_agent, "opencode", "", None).unwrap();
+        assert_eq!((back.model.as_deref(), back.engine), (Some(""), None));
+        // Every agent the protocol names is one the menu can show.
+        assert!(protocol::AGENT_ENGINES.iter().all(|(id, _)| is_agent(id)) && !is_agent("codex") && !is_agent("claude"));
     }
 
     #[test]

@@ -97,6 +97,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/providers/{provider}/models", get(provider_models))
         .route("/api/models/claude", get(claude_models))
         .route("/api/models/codex", get(codex_models))
+        .route("/api/models/{agent}", get(agent_models))
+        .route("/api/agents", get(list_agents))
         .route("/api/people", get(list_people))
         .route("/api/bots/{bot}/skills", get(list_skills))
         .route("/api/bots/{bot}/skills/{name}", get(get_skill).put(put_skill).delete(delete_skill))
@@ -311,6 +313,8 @@ async fn make_bot(app: &AppState, me: &Person, mut new: CreateBot) -> Result<pro
     let engine = match new.engine.as_deref() {
         None | Some("") => default_engine,
         Some(e @ ("claude" | "codezal" | "codex" | "script")) => e,
+        // Another coding agent. The creator is the bot's owner, who alone may choose such an engine.
+        Some(e) if engine::agents::spec(e).is_some() => e,
         // The engine API-key bots ran on before codezal; an app that still sends it gets the engine that replaced it.
         Some("pi") => "codezal",
         Some(other) => return Err(bad(Text::with(Key::UnknownEngine, [("engine", other.to_owned())]))),
@@ -385,6 +389,13 @@ async fn update_bot(
         None => None,
         Some("pi") => Some("codezal".into()),
         Some(e @ ("claude" | "codezal" | "codex" | "script")) => Some(e.into()),
+        // These agents run commands as the server's user without a sandbox, so only the owner puts a bot on one.
+        Some(e) if engine::agents::spec(e).is_some() => {
+            if current.owner.as_deref() != Some(me.id.as_str()) {
+                return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::AgentOwnerOnly.into()));
+            }
+            Some(e.into())
+        }
         Some(other) => return Err(bad(Text::with(Key::UnknownEngine, [("engine", other.to_owned())]))),
     };
     let engine = change.engine.clone().or_else(|| current.engine.clone()).unwrap_or_default();
@@ -1122,6 +1133,24 @@ async fn claude_models(State(app): State<AppState>, headers: HeaderMap) -> Json<
 /// `GET /api/models/codex`: the models a Codex bot can be given.
 async fn codex_models(State(app): State<AppState>, headers: HeaderMap) -> Json<protocol::ModelList> {
     Json(crate::models::codex(&app, locale_of(&headers)).await)
+}
+
+/// `GET /api/models/{agent}`: the models of one of the other coding agents, as the agent lists them.
+async fn agent_models(State(app): State<AppState>, headers: HeaderMap, Path(agent): Path<String>) -> Result<Json<protocol::ModelList>, Failure> {
+    let Some(spec) = engine::agents::spec(&agent) else {
+        return Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Text::with(Key::UnknownEngine, [("engine", agent)])));
+    };
+    Ok(Json(crate::models::agent(&app, spec, locale_of(&headers)).await))
+}
+
+/// `GET /api/agents`: the other coding agents this server can run, and which of them are installed on it.
+async fn list_agents(State(app): State<AppState>) -> Json<Vec<protocol::AgentInfo>> {
+    Json(
+        engine::agents::AGENTS
+            .iter()
+            .map(|a| protocol::AgentInfo { id: a.id.into(), name: a.name.into(), installed: app.config.agents.installed(a) })
+            .collect(),
+    )
 }
 
 /// `GET /api/providers/{provider}/models`: the models the person's key for the provider can use.

@@ -1821,7 +1821,7 @@ public struct ModelList: Codable, Sendable, Equatable {
     }
 }
 
-/// A model a bot can be given, in `GET /api/models/claude`, `GET /api/models/codex` and `GET /api/providers/{provider}/models`.
+/// A model a bot can be given, in `GET /api/models/claude`, `GET /api/models/codex`, `GET /api/models/{agent}` and `GET /api/providers/{provider}/models`.
 public struct ModelChoice: Codable, Sendable, Equatable {
     /// What the bot's model is set to: `opus` for Claude, the provider's own id (`moonshotai/kimi-k2`) for a
     /// provider, whose bots name it as `provider/id`.
@@ -1835,6 +1835,21 @@ public struct ModelChoice: Codable, Sendable, Equatable {
         self.id = id
         self.name = name
         self.efforts = efforts
+    }
+}
+
+/// One of the other coding agents a server can run (OpenCode, Gemini CLI, …), in `GET /api/agents`. The `id` is the
+/// engine's name; its models are at `GET /api/models/{id}`.
+public struct AgentInfo: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    /// Whether the agent is on the server; the server never installs one.
+    public var installed: Bool
+
+    public init(id: String, name: String, installed: Bool) {
+        self.id = id
+        self.name = name
+        self.installed = installed
     }
 }
 

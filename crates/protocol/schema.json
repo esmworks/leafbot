@@ -2681,7 +2681,28 @@
         "id",
         "name"
       ],
-      "description": "A model a bot can be given, in `GET /api/models/claude`, `GET /api/models/codex` and `GET /api/providers/{provider}/models`."
+      "description": "A model a bot can be given, in `GET /api/models/claude`, `GET /api/models/codex`, `GET /api/models/{agent}` and `GET /api/providers/{provider}/models`."
+    },
+    "AgentInfo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "installed": {
+          "type": "boolean",
+          "description": "Whether the agent is on the server; the server never installs one."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "installed"
+      ],
+      "description": "One of the other coding agents a server can run (OpenCode, Gemini CLI, …), in `GET /api/agents`. The `id` is the\nengine's name; its models are at `GET /api/models/{id}`."
     },
     "Note": {
       "type": "object",

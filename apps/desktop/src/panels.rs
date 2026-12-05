@@ -127,6 +127,8 @@ pub struct Settings {
     /// The name of a group being added.
     pub group_name: TextEdit,
     pub providers: Option<Vec<protocol::Provider>>,
+    /// The other coding agents the server can run, and which are installed on it.
+    pub agents: Option<Vec<protocol::AgentInfo>>,
     /// The provider whose key is being written.
     pub provider: Option<String>,
     pub key: TextEdit,
@@ -154,6 +156,7 @@ pub struct Settings {
 pub enum Loaded {
     Notes(Option<String>, protocol::Notes),
     Providers(Vec<protocol::Provider>),
+    Agents(Vec<protocol::AgentInfo>),
     Connections(protocol::Connections),
     /// The list after a connection was added: the form closes.
     ConnectionAdded(protocol::Connections),
@@ -278,6 +281,7 @@ impl Host {
                 }
             }
             Loaded::Providers(list) => self.settings.providers = Some(list),
+            Loaded::Agents(list) => self.settings.agents = Some(list),
             Loaded::Connections(list) => self.settings.connect.list = Some(list),
             Loaded::ConnectionAdded(list) => {
                 let f = &mut self.settings.connect;

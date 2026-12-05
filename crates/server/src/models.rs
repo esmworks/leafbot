@@ -106,6 +106,41 @@ pub async fn codex(app: &App, locale: Locale) -> ModelList {
     ModelList { models, error: error.map(|e| e.render(locale)) }
 }
 
+/// The models of one of the other coding agents, from the model option of a session opened with it. The bot
+/// without a model of its own is listed with an empty id and runs on the agent's default. An agent that is not
+/// installed, is not signed in or lists none is listed with no models and says why.
+pub async fn agent(app: &App, spec: &'static engine::agents::AgentSpec, locale: Locale) -> ModelList {
+    let key = format!("agent:{}", spec.id);
+    let (models, error) = match app.models.get(&key).await {
+        Some(kept) => kept,
+        None if !app.config.agents.installed(spec) => (vec![], Some(Text::with(Key::AgentNotInstalled, [("agent", spec.name.to_owned())]))),
+        None => {
+            let scratch = app.config.data_dir.join("private").join(format!("models-{}", uuid::Uuid::new_v4()));
+            let read = engine::agents::models(&app.config.agents, spec, &scratch).await;
+            let _ = tokio::fs::remove_dir_all(&scratch).await;
+            match read {
+                Ok(list) if !list.models.is_empty() => {
+                    let mut models = vec![ModelChoice { id: String::new(), name: "Default".into(), efforts: None }];
+                    models.extend(list.models.into_iter().map(|(id, name)| ModelChoice { id, name, efforts: None }));
+                    app.models.put(key, models.clone(), None).await;
+                    (models, None)
+                }
+                other => {
+                    let why = match other {
+                        Ok(_) => "it listed none".to_owned(),
+                        Err(e) => {
+                            tracing::warn!("cannot read {}'s models: {e:#}", spec.name);
+                            format!("{e:#}")
+                        }
+                    };
+                    (vec![], Some(Text::with(Key::AgentModelsFailed, [("agent", spec.name.to_owned()), ("why", why)])))
+                }
+            }
+        }
+    };
+    ModelList { models, error: error.map(|e| e.render(locale)) }
+}
+
 /// A provider's models, with the person's key for it.
 pub async fn provider(app: &App, person: &str, provider: &str, name: &str, locale: Locale) -> ModelList {
     let key = format!("{person}/{provider}");

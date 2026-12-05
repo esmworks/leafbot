@@ -70,6 +70,8 @@ pub struct Config {
     pub codezal: engine::codezal::CodezalConfig,
     /// How bots on the `codex` engine are started.
     pub codex: engine::codex::CodexConfig,
+    /// How bots on the other coding agents (OpenCode, Gemini CLI, …) are started.
+    pub agents: engine::agents::AgentsConfig,
     /// The key provider keys are sealed with (32 bytes, base64); read from or written to `<data_dir>/secret-key`
     /// when not given.
     pub secret_key: Option<String>,

@@ -29,7 +29,7 @@ fn engine_name(engine: Option<&str>) -> &str {
         Some("codezal") => "Codezal",
         Some("codex") => "Codex",
         Some("script") => "Betik",
-        Some(other) => other,
+        Some(other) => protocol::agent_name(other).unwrap_or(other),
     }
 }
 
@@ -106,6 +106,7 @@ impl Host {
         self.bot_panel =
             BotPanel { face: Some("circle".into()), color: Some(shell::COLORS[0].into()), ..Default::default() };
         self.screen = Screen::NewBot;
+        self.read_agents();
         self.account_menu = false;
         self.chats_menu = false;
         self.model_menu = None;
@@ -385,7 +386,7 @@ pub fn view(s: &Host, p: &Pal) -> El {
         true,
         |s| &mut s.bot_panel.instructions,
     )));
-    sections.push(engine_and_model(p, f, creating));
+    sections.push(engine_and_model(p, f, creating, s.settings.agents.as_deref().unwrap_or_default()));
     if mine && !creating {
         sections.push(shares(s, p));
     }
@@ -683,7 +684,7 @@ fn place(s: &Host, p: &Pal, f: &BotPanel) -> El {
 }
 
 /// What runs the bot, chosen when it is made, and its model.
-fn engine_and_model(p: &Pal, f: &BotPanel, creating: bool) -> El {
+fn engine_and_model(p: &Pal, f: &BotPanel, creating: bool, agents: &[protocol::AgentInfo]) -> El {
     let engine = if creating {
         let mut pills = row().key("engines").w_full().flex_wrap().gaps(6.0, 6.0);
         for (label, id) in ENGINES {
@@ -691,6 +692,13 @@ fn engine_and_model(p: &Pal, f: &BotPanel, creating: bool) -> El {
                 panels::choice(p, &format!("engine-{label}"), label, f.engine.as_deref() == id)
                     .on_press(move |s: &mut Host| s.bot_panel.engine = id.map(str::to_owned)),
             );
+        }
+        // The other coding agents, each marked when the server does not have it; one it lacks cannot be picked.
+        for agent in agents {
+            let id = agent.id.clone();
+            let label = if agent.installed { agent.name.clone() } else { format!("{} (kurulu değil)", agent.name) };
+            let pill = panels::choice(p, &format!("engine-{}", agent.id), &label, f.engine.as_deref() == Some(agent.id.as_str()));
+            pills = pills.child(if agent.installed { pill.on_press(move |s: &mut Host| s.bot_panel.engine = Some(id.clone())) } else { pill });
         }
         labelled(p, "engine", "Bağlantı", None).child(pills)
     } else {

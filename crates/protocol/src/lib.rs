@@ -674,7 +674,28 @@ pub struct Provider {
     pub base_url: Option<String>,
 }
 
-/// A model a bot can be given, in `GET /api/models/claude`, `GET /api/models/codex` and `GET /api/providers/{provider}/models`.
+/// The engines of the other coding agents, by id and name, as the server's catalog lists them (a server test keeps the
+/// two equal). A client that knows the ids can tell such a bot's engine from the others without asking the server.
+pub const AGENT_ENGINES: [(&str, &str); 5] =
+    [("opencode", "OpenCode"), ("gemini", "Gemini CLI"), ("kimi", "Kimi Code"), ("cursor", "Cursor"), ("copilot", "GitHub Copilot")];
+
+/// The name of one of the other coding agents by its engine's id.
+pub fn agent_name(engine: &str) -> Option<&'static str> {
+    AGENT_ENGINES.iter().find(|(id, _)| *id == engine).map(|(_, name)| *name)
+}
+
+/// One of the other coding agents a server can run (OpenCode, Gemini CLI, …), in `GET /api/agents`. The `id` is the
+/// engine's name; its models are at `GET /api/models/{id}`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentInfo {
+    pub id: String,
+    pub name: String,
+    /// Whether the agent is on the server; the server never installs one.
+    pub installed: bool,
+}
+
+/// A model a bot can be given, in `GET /api/models/claude`, `GET /api/models/codex`, `GET /api/models/{agent}` and `GET /api/providers/{provider}/models`.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelChoice {
@@ -1057,6 +1078,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<Provider>();
     generator.subschema_for::<SetProvider>();
     generator.subschema_for::<ModelList>();
+    generator.subschema_for::<AgentInfo>();
     generator.subschema_for::<Note>();
     generator.subschema_for::<Notes>();
     generator.subschema_for::<NewNote>();

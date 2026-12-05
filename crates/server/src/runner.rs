@@ -9,8 +9,13 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Weak};
 use tokio::sync::{Mutex, mpsc, oneshot};
 
-/// The engines a turn can run on.
-pub const RUNNABLE_ENGINES: &[&str] = &["claude", "codezal", "codex", "script"];
+/// The engines a turn can run on besides the coding agents of `engine::agents`.
+const OWN_ENGINES: &[&str] = &["claude", "codezal", "codex", "script"];
+
+/// Whether this server has a driver for `engine`.
+pub fn runnable(engine: &str) -> bool {
+    OWN_ENGINES.contains(&engine) || engine::agents::spec(engine).is_some()
+}
 
 /// What a turn started by "Continue" tells the agent.
 const CONTINUE_PROMPT: &str = "The previous turn was cut off before it finished. Continue from where it stopped.";
@@ -294,6 +299,10 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             let person = matches!(from, Origin::Person) && text != CONTINUE_PROMPT;
             answering = from;
             let text = if chat.handoff { with_handoff(&app, &chat.id, person, &text).await } else { text };
+            // An agent that cannot open the chat's session again starts a new one that has to be told the chat.
+            if matches!(driver, Driver::Agent(_)) && !driver.is_open() {
+                driver.set_recap(recap(&app, &chat.id, person, HANDOFF_MESSAGES).await);
+            }
             match start(&app, &chat, &mut driver, &text).await {
                 Ok(()) => {
                     running = true;
@@ -372,27 +381,30 @@ const HANDOFF_MESSAGES: i64 = 40;
 /// earlier message, or copied from another): the new session remembers nothing of it. `person` says the newest
 /// saved message is the one being sent now, so it is not told twice.
 async fn with_handoff(app: &App, chat: &str, person: bool, text: &str) -> String {
-    let mut lines = match app.hub.handoff_lines(chat, HANDOFF_MESSAGES + 1).await {
+    match recap(app, chat, person, HANDOFF_MESSAGES).await {
+        Some(said) => engine::handoff_text(&said, text),
+        None => text.to_owned(),
+    }
+}
+
+/// The chat's last `limit` messages, oldest first, for a session that remembers none of it; `None` when there are
+/// none. `person` is as for [`with_handoff`].
+async fn recap(app: &App, chat: &str, person: bool, limit: i64) -> Option<String> {
+    let mut lines = match app.hub.handoff_lines(chat, limit + 1).await {
         Ok(lines) => lines,
         Err(e) => {
             tracing::error!(chat, "cannot read the chat for a new session: {e:#}");
-            return text.to_owned();
+            return None;
         }
     };
     if person && lines.last().is_some_and(|(bot, _)| !bot) {
         lines.pop();
     }
-    if lines.len() as i64 > HANDOFF_MESSAGES {
+    if lines.len() as i64 > limit {
         lines.remove(0);
     }
-    if lines.is_empty() {
-        return text.to_owned();
-    }
     let said: Vec<String> = lines.iter().map(|(bot, words)| format!("{}: {}", if *bot { "You" } else { "Person" }, crate::hub::excerpt(words, 2000))).collect();
-    format!(
-        "This chat continues in a new session, which has none of it. What was said so far, oldest first:\n\n{}\n\nThe person now writes:\n{text}",
-        said.join("\n\n")
-    )
+    (!said.is_empty()).then(|| said.join("\n\n"))
 }
 
 async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey<'a>>) {
@@ -403,6 +415,7 @@ async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey
         Script,
         Claude(engine::claude::ClaudeConfig),
         Codex,
+        Acp(&'static engine::agents::AgentSpec),
         Codezal(engine::codezal::Provider),
     }
     let agent = match chat.engine.as_str() {
@@ -416,7 +429,12 @@ async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey
             EngineChoice::Script => Agent::Script,
         },
         "script" => Agent::Script,
-        other => return (Driver::Unavailable(unrunnable(other)), None),
+        other => match engine::agents::spec(other) {
+            // Never installed by the server: an agent that is not there fails every turn with the reason.
+            Some(spec) if app.config.agents.installed(spec) => Agent::Acp(spec),
+            Some(spec) => return (Driver::Unavailable(format!("{} is not installed on the server", spec.name)), None),
+            None => return (Driver::Unavailable(unrunnable(other)), None),
+        },
     };
     if matches!(agent, Agent::Script) {
         return (Driver::Script(engine::script::Script::new()), None);
@@ -441,6 +459,7 @@ async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey
         Agent::Codezal(provider) => Driver::Codezal(Box::new(engine::codezal::Codezal::new(app.config.codezal.clone(), setup, provider))),
         Agent::Claude(config) => Driver::Claude(Box::new(engine::claude::Claude::new(config, setup))),
         Agent::Codex => Driver::Codex(Box::new(engine::codex::Codex::new(app.config.codex.clone(), setup))),
+        Agent::Acp(spec) => Driver::Agent(Box::new(engine::agents::Agent::new(app.config.agents.clone(), spec, setup))),
         Agent::Script => unreachable!("answered above"),
     };
     (driver, key.map(|(_, k)| k))
@@ -528,7 +547,7 @@ async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: &str) -> Re
         Err(e) => tracing::error!(chat = chat.id, "cannot check the spending limits: {e:#}"),
     }
     // A bot brought over from elsewhere may use an engine this server does not run (yet).
-    if !RUNNABLE_ENGINES.contains(&chat.engine.as_str()) {
+    if !runnable(&chat.engine) {
         let why = unrunnable(&chat.engine);
         return Err(app.hub.end_turn(&chat.id, &End::Failed(why)).await.ok().flatten());
     }

@@ -6,6 +6,16 @@ use clap::{Parser, Subcommand, ValueEnum};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+/// `agent=path` for `--agent-bin`: the agent must be one the server runs.
+fn agent_bin(text: &str) -> Result<(String, PathBuf), String> {
+    let (agent, path) = text.split_once('=').ok_or("write it as agent=path")?;
+    if engine::agents::spec(agent).is_none() {
+        let known: Vec<_> = engine::agents::AGENTS.iter().map(|a| a.id).collect();
+        return Err(format!("unknown agent {agent}; one of {}", known.join(", ")));
+    }
+    Ok((agent.to_owned(), PathBuf::from(path)))
+}
+
 #[derive(Parser)]
 #[command(version, about = "The openrustbot server", args_conflicts_with_subcommands = true)]
 struct Cli {
@@ -138,6 +148,11 @@ struct Args {
     /// not run in it: only the login is taken from it.
     #[arg(long, env = "OPENRUSTBOT_CODEX_HOME")]
     codex_home: Option<PathBuf>,
+    /// The executable of another coding agent (OpenCode, Gemini CLI, Kimi Code, Cursor, GitHub Copilot) as
+    /// `agent=path`, repeatable. Never installed by the server: without one the agent is looked up on the PATH, and
+    /// is reported as not installed when it is not there.
+    #[arg(long = "agent-bin", env = "OPENRUSTBOT_AGENT_BINS", value_name = "AGENT=PATH", value_delimiter = ',', value_parser = agent_bin)]
+    agent_bins: Vec<(String, PathBuf)>,
     /// The key provider keys are sealed with (32 bytes, base64). Without it, `<data-dir>/secret-key`, made on first
     /// start.
     #[arg(long, env = "OPENRUSTBOT_SECRET_KEY", hide_env_values = true)]
@@ -203,6 +218,7 @@ async fn main() -> anyhow::Result<()> {
                 access_key: None,
                 codezal: Default::default(),
                 codex: Default::default(),
+                agents: Default::default(),
                 secret_key: std::env::var("OPENRUSTBOT_SECRET_KEY").ok(),
                 public_url: None,
                 access_poll: std::time::Duration::from_secs(60),
@@ -322,6 +338,7 @@ async fn serve(args: Args) -> anyhow::Result<()> {
         access_key: None,
         codezal: engine::codezal::CodezalConfig { bin: codezal_bin, transcript: None },
         codex: engine::codex::CodexConfig { bin: args.codex_bin.unwrap_or_else(|| "codex".into()), login_home: args.codex_home, transcript: None },
+        agents: engine::agents::AgentsConfig { bins: args.agent_bins.into_iter().collect(), ..Default::default() },
         secret_key: args.secret_key,
         public_url: args.public_url,
         access_poll: std::time::Duration::from_secs(60),

@@ -1,0 +1,142 @@
+//! Bots on the other coding agents (here `opencode`): made and moved to through the API, answered by a script that
+//! speaks the Agent Client Protocol in place of the agent, and their models listed from its session options.
+//! The server runs the script engine for `claude` bots; these engines do not depend on that choice.
+
+mod common;
+
+use common::*;
+use protocol::MessageStatus;
+use serde_json::json;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+const FAKE: &str = r#"#!/bin/sh
+out() { printf '%s\n' "$1"; }
+id_of() { printf '%s' "$1" | sed -n 's/^{"jsonrpc":"2.0","id":\([0-9]*\),.*/\1/p'; }
+OPTIONS='[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"p/a","options":[{"value":"p/a","name":"P A"},{"value":"p/b","name":"P B"}]}]'
+while IFS= read -r line; do
+  id=$(id_of "$line")
+  case "$line" in
+    *'"method":"initialize"'*)
+      out '{"jsonrpc":"2.0","id":'$id',"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"mcpCapabilities":{"http":true},"sessionCapabilities":{"resume":{}}}}}' ;;
+    *'"method":"session/new"'*)
+      out '{"jsonrpc":"2.0","id":'$id',"result":{"sessionId":"s1","configOptions":'"$OPTIONS"'}}' ;;
+    *'"method":"session/set_config_option"'*)
+      out '{"jsonrpc":"2.0","id":'$id',"result":{"configOptions":'"$OPTIONS"'}}' ;;
+    *'"method":"session/prompt"'*)
+      out '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"merhaba"}}}}'
+      out '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn","usage":{"inputTokens":1000,"outputTokens":5,"cachedReadTokens":600}}}' ;;
+  esac
+done
+"#;
+
+/// An `opencode` script in `dir`, as the server's configuration of the agent.
+fn fake(dir: &Path) -> engine::agents::AgentsConfig {
+    let bin = dir.join("opencode");
+    std::fs::write(&bin, FAKE).unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut config = engine::agents::AgentsConfig::default();
+    config.bins.insert("opencode".into(), bin);
+    config
+}
+
+async fn agent_bot(s: &Server, model: Option<&str>) -> protocol::Created {
+    let body = json!({ "name": "Kodcu", "engine": "opencode", "model": model }).to_string();
+    let (status, body) = s.http("POST", "/api/bots", Some(&body), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+#[tokio::test]
+async fn an_agent_bot_answers_through_acp_and_its_usage_is_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let config = fake(scratch.path());
+    let s = Server::start_with(dir.path(), |c| c.agents = config).await;
+    let created = agent_bot(&s, Some("p/b")).await;
+    assert_eq!(created.bot.engine.as_deref(), Some("opencode"));
+    let mut feed = s.connect(None).await;
+    s.send(&created.chat.id, "n1", "selam").await;
+    let said = loop {
+        let (_, m) = feed.until_bot_message().await;
+        if m.chat == created.chat.id && m.turn.is_some() {
+            assert_eq!(m.status, MessageStatus::Done, "{:?}", m.error);
+            break text_of(&m);
+        }
+    };
+    assert_eq!(said, "merhaba");
+    let (status, body) = s.http("GET", "/api/usage?days=7", None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let r: protocol::UsageReport = serde_json::from_str(&body).unwrap();
+    assert_eq!((r.total.tokens.input, r.total.tokens.output, r.total.tokens.cache_read), (400, 5, 600), "{body}");
+    assert_eq!((r.models[0].engine.as_str(), r.models[0].model.as_str()), ("opencode", "p/b"));
+
+    // The bot moves to the agent and back like it moves between the other engines.
+    let (status, body) = s.http("POST", "/api/bots", Some(&json!({ "name": "Gezgin", "engine": "claude" }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let other: protocol::Created = serde_json::from_str(&body).unwrap();
+    let (status, body) = s.http("PATCH", &format!("/api/bots/{}", other.bot.id), Some(&json!({ "engine": "opencode", "model": "" }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(serde_json::from_str::<protocol::Bot>(&body).unwrap().engine.as_deref(), Some("opencode"));
+    let (status, _) = s.http("PATCH", &format!("/api/bots/{}", other.bot.id), Some(&json!({ "engine": "nope" }).to_string()), &[]).await;
+    assert_eq!(status, 400);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_agents_and_their_models_are_listed_with_what_is_installed() {
+    let dir = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let config = fake(scratch.path());
+    let s = Server::start_with(dir.path(), |c| c.agents = config).await;
+    let (status, body) = s.http("GET", "/api/agents", None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let list: Vec<protocol::AgentInfo> = serde_json::from_str(&body).unwrap();
+    let installed: Vec<_> = list.iter().map(|a| (a.id.as_str(), a.installed)).collect();
+    // Only the one given a path is installed; the others are looked up on the PATH of the test, where none is.
+    assert!(installed.contains(&("opencode", true)), "{installed:?}");
+    // The clients know the same agents by the protocol's list.
+    let catalog: Vec<_> = engine::agents::AGENTS.iter().map(|a| (a.id, a.name)).collect();
+    assert_eq!(catalog, protocol::AGENT_ENGINES);
+    assert_eq!(list.iter().map(|a| (a.id.as_str(), a.name.as_str())).collect::<Vec<_>>(), catalog);
+
+    let (status, body) = s.http("GET", "/api/models/opencode", None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let models: protocol::ModelList = serde_json::from_str(&body).unwrap();
+    assert_eq!(models.error, None);
+    let got: Vec<_> = models.models.iter().map(|m| (m.id.as_str(), m.name.as_str())).collect();
+    assert_eq!(got, [("", "Default"), ("p/a", "P A"), ("p/b", "P B")]);
+
+    // The static lists are not shadowed by the agents' route, and an unknown agent is not found.
+    let (status, _) = s.http("GET", "/api/models/claude", None, &[]).await;
+    assert_eq!(status, 200);
+    let (status, _) = s.http("GET", "/api/models/nope", None, &[]).await;
+    assert_eq!(status, 404);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_agent_that_is_not_installed_says_so_in_its_models_and_its_turns() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = engine::agents::AgentsConfig::default();
+    config.bins.insert("gemini".into(), "/nonexistent/gemini".into());
+    let s = Server::start_with(dir.path(), |c| c.agents = config).await;
+    let (_, body) = s.http("GET", "/api/models/gemini", None, &[]).await;
+    let list: protocol::ModelList = serde_json::from_str(&body).unwrap();
+    assert!(list.models.is_empty() && list.error.as_deref().is_some_and(|e| e.contains("Gemini CLI is not installed")), "{body}");
+    let body = json!({ "name": "Ikizler", "engine": "gemini" }).to_string();
+    let (status, body) = s.http("POST", "/api/bots", Some(&body), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let created: protocol::Created = serde_json::from_str(&body).unwrap();
+    let mut feed = s.connect(None).await;
+    s.send(&created.chat.id, "n1", "selam").await;
+    loop {
+        let (_, m) = feed.until_bot_message().await;
+        if m.chat == created.chat.id && m.turn.is_some() {
+            assert_eq!(m.status, MessageStatus::Failed);
+            assert!(m.error.unwrap().contains("Gemini CLI is not installed on the server"));
+            break;
+        }
+    }
+    s.shutdown().await;
+}

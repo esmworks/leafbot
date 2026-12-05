@@ -390,6 +390,16 @@ impl Api {
         self.call(self.http.get(self.url("/api/models/codex"))).await
     }
 
+    /// The other coding agents the server can run, and which are installed on it.
+    pub async fn agents(&self) -> anyhow::Result<Vec<protocol::AgentInfo>> {
+        self.call(self.http.get(self.url("/api/agents"))).await
+    }
+
+    /// The models one of those agents lists for a bot.
+    pub async fn agent_models(&self, agent: &str) -> anyhow::Result<protocol::ModelList> {
+        self.call(self.http.get(self.url(&format!("/api/models/{agent}")))).await
+    }
+
     /// The models the person's key for `provider` can use.
     pub async fn provider_models(&self, provider: &str) -> anyhow::Result<protocol::ModelList> {
         self.call(self.http.get(self.url(&format!("/api/providers/{provider}/models")))).await

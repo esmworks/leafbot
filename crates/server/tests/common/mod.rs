@@ -35,6 +35,7 @@ impl Server {
             access_key: Some(KEY.into()),
             codezal: engine::codezal::CodezalConfig { bin: "/nonexistent/codezal".into(), transcript: None },
             codex: engine::codex::CodexConfig { bin: "/nonexistent/codex".into(), login_home: None, transcript: None },
+            agents: engine::agents::AgentsConfig::default(),
             secret_key: None,
             public_url: None,
             access_poll: Duration::from_secs(60),
