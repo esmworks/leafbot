@@ -23,7 +23,8 @@
 //! its effort's choices open. `--servers <file>` gives the list of servers (a headless run has none without it);
 //! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one;
 //! `--open connection-add:gmail`, `connection-add:<address>` and `key-add` open those forms; `--open tool:meetings`,
-//! `meeting:<title>` and `meeting-new` show the meetings page, one meeting and the form for a new one.
+//! `meeting:<title>` and `meeting-new` show the meetings page, one meeting and the form for a new one; `--table <name>`
+//! with `--open bot:<name>` opens that table of the bot, and `--open tool:boards` shows the dashboards.
 
 mod connect;
 mod notices;
@@ -31,6 +32,7 @@ mod actions;
 mod board;
 mod botpage;
 mod cards;
+mod dashboards;
 mod discover;
 mod doing;
 mod find;
@@ -39,6 +41,7 @@ mod models;
 mod panels;
 mod places;
 mod settings;
+mod tables;
 mod palette;
 mod prefs;
 mod routine;
@@ -211,6 +214,7 @@ struct Host {
     discover: discover::Discover,
     board: board::Board,
     meetings: meetings::Meetings,
+    dashboards: dashboards::Dashboards,
     /// The box asking for a name or a yes.
     asking: Option<ui::Ask>,
     /// The note at the bottom of the window, with its undo.
@@ -346,6 +350,7 @@ impl Host {
             discover: Default::default(),
             board: Default::default(),
             meetings: Default::default(),
+            dashboards: Default::default(),
             asking: None,
             toast: None,
             marked_unread: Default::default(),
@@ -893,7 +898,7 @@ impl Host {
         let pairing = arg("--open").as_deref() == Some("pair");
         let read = match self.screen {
             panels::Screen::Chat => true,
-            panels::Screen::Bot(_) => self.bot_panel.notes.is_some() && self.bot_panel.follow_ups.is_some(),
+            panels::Screen::Bot(_) => self.bot_panel.notes.is_some() && self.bot_panel.follow_ups.is_some() && self.bot_panel.tables.is_some() && self.bot_panel.table_open.as_ref().is_none_or(|o| o.rows.is_some()),
             panels::Screen::NewBot => true,
             panels::Screen::Routine => routine::read(self),
             panels::Screen::Tool(_) => today::read(self),

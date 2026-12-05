@@ -74,6 +74,10 @@ impl Host {
                 self.meetings.read = false;
                 self.ask_meetings();
             }
+            Tool::Boards => {
+                self.dashboards.read = false;
+                self.ask_dashboards();
+            }
             _ => {}
         }
         self.rebuild();
@@ -99,6 +103,7 @@ pub(crate) fn read(s: &Host) -> bool {
         Screen::Tool(Tool::Discover) => s.discover.catalog.is_some(),
         Screen::Tool(Tool::Tasks) => s.board.read,
         Screen::Tool(Tool::Meetings) => crate::meetings::read(s),
+        Screen::Tool(Tool::Boards) => s.dashboards.read,
         _ => true,
     }
 }
@@ -121,10 +126,12 @@ pub fn view(s: &Host, p: &Pal, tool: Tool) -> El {
     if tool == Tool::Meetings {
         return crate::meetings::view(s, p, header);
     }
+    if tool == Tool::Boards {
+        return crate::dashboards::view(s, p, header);
+    }
     let sections = match tool {
         Tool::Today => day(s, p),
-        Tool::Tasks | Tool::Meetings => vec![],
-        Tool::Boards => missing(p, "Panolar bu sunucuda henüz yok.", "Botların tuttuğu sayıları kutucuklarla gösteren panolar burada olacak. Şimdilik bir bottan özeti sohbette isteyebilirsin."),
+        Tool::Tasks | Tool::Meetings | Tool::Boards => vec![],
         Tool::Apps => missing(p, "Uygulamalar bu sunucuda henüz yok.", "Botların yaptığı küçük uygulamaları kaydedip buradan açmak için önce sunucunun onları saklayıp gösterebilmesi gerekiyor."),
         Tool::Discover => crate::discover::view(s, p),
     };

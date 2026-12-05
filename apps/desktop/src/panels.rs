@@ -58,6 +58,9 @@ pub struct BotPanel {
     pub computer_status: Option<protocol::ComputerStatus>,
     /// What the bot keeps for itself to come back to.
     pub follow_ups: Option<Vec<protocol::FollowUp>>,
+    /// The tables the bot keeps its data in, and the one open under them.
+    pub tables: Option<Vec<protocol::BotTable>>,
+    pub table_open: Option<crate::tables::TableOpen>,
     /// The advanced settings are unfolded.
     pub advanced: bool,
     /// Which way of giving the bot a face is shown: 0 the drawn faces, 1 a picture, 2 a description.
@@ -222,6 +225,11 @@ pub enum Loaded {
     MeetingsPoll,
     /// A bot's open follow-ups.
     FollowUps(String, Vec<protocol::FollowUp>),
+    /// A bot's tables.
+    BotTables(String, Vec<protocol::BotTable>),
+    /// A page of an open table's rows.
+    TableOpened(protocol::TableRows),
+    Dashboards(Vec<protocol::Dashboard>),
     TaskSaved(protocol::Task),
     TaskGone(String),
     /// A server that answered with the key it was given, and the name it knows the person by.
@@ -370,6 +378,9 @@ impl Host {
                     self.bot_panel.follow_ups = Some(list);
                 }
             }
+            Loaded::BotTables(bot, list) => self.tables_loaded(bot, list),
+            Loaded::TableOpened(rows) => self.table_opened(rows),
+            Loaded::Dashboards(list) => self.dashboards_loaded(list),
             Loaded::TaskSaved(task) => self.task_saved(task),
             Loaded::TaskGone(id) => self.task_gone(id),
             Loaded::ServerAdded(remote, me) => self.server_added(remote, me),
@@ -411,6 +422,7 @@ impl Host {
         self.load_browser_status(id.to_owned());
         self.load_computer_status(id.to_owned());
         self.load_follow_ups(id.to_owned());
+        self.load_tables(id.to_owned());
         for app in crate::chatapps::App::ALL {
             self.load_chat_app(id.to_owned(), app);
         }

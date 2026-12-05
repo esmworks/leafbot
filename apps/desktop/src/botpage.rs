@@ -412,6 +412,9 @@ pub fn view(s: &Host, p: &Pal) -> El {
         if let Some(list) = &f.follow_ups {
             sections.push(follow_ups(p, list));
         }
+        if let Some(list) = &f.tables {
+            sections.push(crate::tables::section(p, f, list));
+        }
         sections.push(section_title(p, "t-notes", "Hafıza"));
         sections.extend(panels::notes(s, p, Some(&f.bot)));
     }
