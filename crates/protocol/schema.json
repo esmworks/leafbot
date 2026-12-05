@@ -3132,6 +3132,307 @@
       ],
       "description": "Something a bot keeps for itself to come back to: at `due_at` it is woken once in the chat it was set in. It is\nnot a routine and does not show among them."
     },
+    "BotTables": {
+      "type": "object",
+      "properties": {
+        "tables": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BotTable"
+          }
+        }
+      },
+      "required": [
+        "tables"
+      ],
+      "description": "`GET /api/bots/{bot}/tables`: the bot's tables, by name."
+    },
+    "BotTable": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableColumn"
+          }
+        },
+        "rows": {
+          "type": "integer",
+          "format": "int64",
+          "description": "How many rows it has."
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "updatedAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "bot",
+        "name",
+        "columns",
+        "rows",
+        "createdAt",
+        "updatedAt"
+      ],
+      "description": "A table a bot keeps its own data in."
+    },
+    "TableColumn": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ColumnKind"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The choices of a `choice` column; empty for the others.",
+          "default": []
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ]
+    },
+    "ColumnKind": {
+      "type": "string",
+      "enum": [
+        "text",
+        "number",
+        "date",
+        "checkbox",
+        "choice"
+      ],
+      "description": "What a table column holds. A `choice` takes one of the column's `options`; a `date` is `YYYY-MM-DD`."
+    },
+    "TableRows": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/$defs/BotTable"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableRow"
+          }
+        }
+      },
+      "required": [
+        "table",
+        "rows"
+      ],
+      "description": "`GET /api/tables/{id}/rows?offset=&limit=`: a page of a table's rows, the newest first."
+    },
+    "TableRow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "cells"
+      ],
+      "description": "One row, written for showing: a cell for each of the table's columns in their order. A number is written\nplainly, a checkbox is `true` or `false`, an empty cell is empty."
+    },
+    "Dashboards": {
+      "type": "object",
+      "properties": {
+        "dashboards": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Dashboard"
+          }
+        }
+      },
+      "required": [
+        "dashboards"
+      ],
+      "description": "`GET /api/dashboards`: the person's dashboards with their tiles worked out now, by bot and name."
+    },
+    "Dashboard": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "tiles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Tile"
+          }
+        },
+        "updatedAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "bot",
+        "name",
+        "tiles",
+        "updatedAt"
+      ]
+    },
+    "Tile": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "show": {
+          "$ref": "#/$defs/TileShow"
+        },
+        "table": {
+          "type": "string",
+          "description": "The table it reads."
+        },
+        "aggregate": {
+          "$ref": "#/$defs/Aggregate"
+        },
+        "column": {
+          "type": "string",
+          "description": "The column that is added up or averaged; empty for a count.",
+          "default": ""
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "The number of a `number` tile; empty when there is nothing to average.",
+          "default": null
+        },
+        "goal": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "bars": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TileBar"
+          },
+          "default": []
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The columns of a `rows` tile, and its rows as cells in their order.",
+          "default": []
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default": []
+        },
+        "missing": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "title",
+        "show",
+        "table",
+        "aggregate"
+      ],
+      "description": "A tile with the values the server worked out; the app only draws it. Of `value`, `bars` and `rows` the one\nthe `show` names is filled; `missing` is set when its table (or a column of it) is gone and there is nothing to show."
+    },
+    "TileShow": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": []
+        },
+        {
+          "type": "string",
+          "const": "number",
+          "description": "One number, with a goal when it has one."
+        },
+        {
+          "type": "string",
+          "const": "bar",
+          "description": "Bars, one for each group."
+        },
+        {
+          "type": "string",
+          "const": "rows",
+          "description": "A short list of rows."
+        }
+      ],
+      "description": "What a dashboard tile shows."
+    },
+    "Aggregate": {
+      "type": "string",
+      "enum": [
+        "count",
+        "sum",
+        "avg"
+      ],
+      "description": "How a tile's number is made of the rows."
+    },
+    "TileBar": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ]
+    },
     "Meeting": {
       "type": "object",
       "properties": {

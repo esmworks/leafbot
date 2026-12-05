@@ -57,6 +57,11 @@ pub fn router(app: AppState) -> Router {
         .route("/api/meetings/{id}/tasks", post(meeting_tasks))
         .route("/api/bots/{bot}/followups", get(bot_followups))
         .route("/api/followups/{id}", axum::routing::delete(drop_followup))
+        .route("/api/bots/{bot}/tables", get(bot_tables))
+        .route("/api/tables/{id}/rows", get(table_rows))
+        .route("/api/tables/{id}", axum::routing::delete(delete_table))
+        .route("/api/dashboards", get(dashboards))
+        .route("/api/dashboards/{id}", axum::routing::delete(delete_dashboard))
         .route("/api/today", get(today))
         .route("/api/usage", get(usage_report))
         .route("/api/settings", get(server_settings).patch(edit_server_settings))
@@ -1442,6 +1447,54 @@ async fn drop_followup(State(app): State<AppState>, axum::Extension(me): axum::E
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchFollowup.into()))
+    }
+}
+
+/// `GET /api/bots/{bot}/tables`: the tables the person's bot keeps its data in.
+async fn bot_tables(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(bot): Path<String>) -> Result<Json<protocol::BotTables>, Failure> {
+    own_bot(&app, &me, &bot).await?;
+    Ok(Json(protocol::BotTables { tables: crate::tables::list(&app, &me.id, &bot).await? }))
+}
+
+#[derive(serde::Deserialize)]
+struct RowsPage {
+    offset: Option<usize>,
+    limit: Option<usize>,
+}
+
+/// `GET /api/tables/{id}/rows?offset=&limit=`: a page of a table's rows (200 at most), the newest first.
+async fn table_rows(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+    axum::extract::Query(page): axum::extract::Query<RowsPage>,
+) -> Result<Json<protocol::TableRows>, Failure> {
+    let table = crate::tables::get(&app, &me.id, &id).await?.ok_or(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchTable.into()))?;
+    let limit = page.limit.unwrap_or(crate::tables::PAGE).clamp(1, crate::tables::PAGE);
+    let rows = crate::tables::page(&app, &table.id, page.offset.unwrap_or(0), limit, &table.columns).await?;
+    Ok(Json(protocol::TableRows { table, rows }))
+}
+
+/// `DELETE /api/tables/{id}`: the person drops a table with its rows; a bot cannot. Tiles that read it show nothing.
+async fn delete_table(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    if crate::tables::delete(&app, &me.id, &id).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchTable.into()))
+    }
+}
+
+/// `GET /api/dashboards`: the person's dashboards with their tiles worked out now.
+async fn dashboards(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::Dashboards>, Failure> {
+    Ok(Json(protocol::Dashboards { dashboards: crate::dashboards::list(&app, &me.id).await? }))
+}
+
+/// `DELETE /api/dashboards/{id}`: the dashboard goes, the tables it showed stay.
+async fn delete_dashboard(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    if crate::dashboards::delete(&app, &me.id, &id).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchDashboard.into()))
     }
 }
 

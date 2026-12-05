@@ -1065,6 +1065,9 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<EditRoutine>();
     generator.subschema_for::<RoutineRuns>();
     generator.subschema_for::<FollowUps>();
+    generator.subschema_for::<BotTables>();
+    generator.subschema_for::<TableRows>();
+    generator.subschema_for::<Dashboards>();
     generator.subschema_for::<Meeting>();
     generator.subschema_for::<Meetings>();
     generator.subschema_for::<NewMeeting>();
@@ -1584,6 +1587,148 @@ pub struct NewMeeting {
 pub struct MeetingTasks {
     #[serde(default)]
     pub actions: Vec<u32>,
+}
+
+/// What a table column holds. A `choice` takes one of the column's `options`; a `date` is `YYYY-MM-DD`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ColumnKind {
+    Text,
+    Number,
+    Date,
+    Checkbox,
+    Choice,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TableColumn {
+    pub name: String,
+    pub kind: ColumnKind,
+    /// The choices of a `choice` column; empty for the others.
+    #[serde(default)]
+    pub options: Vec<String>,
+}
+
+/// A table a bot keeps its own data in.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BotTable {
+    pub id: String,
+    pub bot: String,
+    pub name: String,
+    pub columns: Vec<TableColumn>,
+    /// How many rows it has.
+    pub rows: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// `GET /api/bots/{bot}/tables`: the bot's tables, by name.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BotTables {
+    pub tables: Vec<BotTable>,
+}
+
+/// One row, written for showing: a cell for each of the table's columns in their order. A number is written
+/// plainly, a checkbox is `true` or `false`, an empty cell is empty.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TableRow {
+    pub id: String,
+    pub cells: Vec<String>,
+}
+
+/// `GET /api/tables/{id}/rows?offset=&limit=`: a page of a table's rows, the newest first.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TableRows {
+    pub table: BotTable,
+    pub rows: Vec<TableRow>,
+}
+
+/// What a dashboard tile shows.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TileShow {
+    /// One number, with a goal when it has one.
+    Number,
+    /// Bars, one for each group.
+    Bar,
+    /// A short list of rows.
+    Rows,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// How a tile's number is made of the rows.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Aggregate {
+    Count,
+    Sum,
+    Avg,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TileBar {
+    pub label: String,
+    pub value: f64,
+}
+
+/// A tile with the values the server worked out; the app only draws it. Of `value`, `bars` and `rows` the one
+/// the `show` names is filled; `missing` is set when its table (or a column of it) is gone and there is nothing to show.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Tile {
+    pub title: String,
+    pub show: TileShow,
+    /// The table it reads.
+    pub table: String,
+    pub aggregate: Aggregate,
+    /// The column that is added up or averaged; empty for a count.
+    #[serde(default)]
+    pub column: String,
+    /// The number of a `number` tile; empty when there is nothing to average.
+    #[serde(default)]
+    pub value: Option<f64>,
+    #[serde(default)]
+    pub goal: Option<f64>,
+    #[serde(default)]
+    pub bars: Vec<TileBar>,
+    /// The columns of a `rows` tile, and its rows as cells in their order.
+    #[serde(default)]
+    pub columns: Vec<String>,
+    #[serde(default)]
+    pub rows: Vec<Vec<String>>,
+    #[serde(default)]
+    pub missing: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Dashboard {
+    pub id: String,
+    pub bot: String,
+    pub name: String,
+    pub tiles: Vec<Tile>,
+    pub updated_at: i64,
+}
+
+/// `GET /api/dashboards`: the person's dashboards with their tiles worked out now, by bot and name.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Dashboards {
+    pub dashboards: Vec<Dashboard>,
 }
 
 /// `GET /api/today?since=…`: the person's day, from a time the app chooses (its own midnight, since the server may

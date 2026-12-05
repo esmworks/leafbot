@@ -2123,6 +2123,235 @@ public struct FollowUp: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET /api/bots/{bot}/tables`: the bot's tables, by name.
+public struct BotTables: Codable, Sendable, Equatable {
+    public var tables: [BotTable]
+
+    public init(tables: [BotTable]) {
+        self.tables = tables
+    }
+}
+
+/// A table a bot keeps its own data in.
+public struct BotTable: Codable, Sendable, Equatable {
+    public var id: String
+    public var bot: String
+    public var name: String
+    public var columns: [TableColumn]
+    /// How many rows it has.
+    public var rows: Int64
+    public var createdAt: Int64
+    public var updatedAt: Int64
+
+    public init(id: String, bot: String, name: String, columns: [TableColumn], rows: Int64, createdAt: Int64, updatedAt: Int64) {
+        self.id = id
+        self.bot = bot
+        self.name = name
+        self.columns = columns
+        self.rows = rows
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct TableColumn: Codable, Sendable, Equatable {
+    public var name: String
+    public var kind: ColumnKind
+    /// The choices of a `choice` column; empty for the others.
+    public var options: [String]?
+
+    public init(name: String, kind: ColumnKind, options: [String]? = nil) {
+        self.name = name
+        self.kind = kind
+        self.options = options
+    }
+}
+
+/// What a table column holds. A `choice` takes one of the column's `options`; a `date` is `YYYY-MM-DD`.
+public enum ColumnKind: Codable, Sendable, Equatable {
+    case text
+    case number
+    case date
+    case checkbox
+    case choice
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "text": self = .text
+        case "number": self = .number
+        case "date": self = .date
+        case "checkbox": self = .checkbox
+        case "choice": self = .choice
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .text: try c.encode("text")
+        case .number: try c.encode("number")
+        case .date: try c.encode("date")
+        case .checkbox: try c.encode("checkbox")
+        case .choice: try c.encode("choice")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// `GET /api/tables/{id}/rows?offset=&limit=`: a page of a table's rows, the newest first.
+public struct TableRows: Codable, Sendable, Equatable {
+    public var table: BotTable
+    public var rows: [TableRow]
+
+    public init(table: BotTable, rows: [TableRow]) {
+        self.table = table
+        self.rows = rows
+    }
+}
+
+/// One row, written for showing: a cell for each of the table's columns in their order. A number is written
+/// plainly, a checkbox is `true` or `false`, an empty cell is empty.
+public struct TableRow: Codable, Sendable, Equatable {
+    public var id: String
+    public var cells: [String]
+
+    public init(id: String, cells: [String]) {
+        self.id = id
+        self.cells = cells
+    }
+}
+
+/// `GET /api/dashboards`: the person's dashboards with their tiles worked out now, by bot and name.
+public struct Dashboards: Codable, Sendable, Equatable {
+    public var dashboards: [Dashboard]
+
+    public init(dashboards: [Dashboard]) {
+        self.dashboards = dashboards
+    }
+}
+
+public struct Dashboard: Codable, Sendable, Equatable {
+    public var id: String
+    public var bot: String
+    public var name: String
+    public var tiles: [Tile]
+    public var updatedAt: Int64
+
+    public init(id: String, bot: String, name: String, tiles: [Tile], updatedAt: Int64) {
+        self.id = id
+        self.bot = bot
+        self.name = name
+        self.tiles = tiles
+        self.updatedAt = updatedAt
+    }
+}
+
+/// A tile with the values the server worked out; the app only draws it. Of `value`, `bars` and `rows` the one
+/// the `show` names is filled; `missing` is set when its table (or a column of it) is gone and there is nothing to show.
+public struct Tile: Codable, Sendable, Equatable {
+    public var title: String
+    public var show: TileShow
+    /// The table it reads.
+    public var table: String
+    public var aggregate: Aggregate
+    /// The column that is added up or averaged; empty for a count.
+    public var column: String?
+    /// The number of a `number` tile; empty when there is nothing to average.
+    public var value: Double?
+    public var goal: Double?
+    public var bars: [TileBar]?
+    /// The columns of a `rows` tile, and its rows as cells in their order.
+    public var columns: [String]?
+    public var rows: [[String]]?
+    public var missing: Bool?
+
+    public init(title: String, show: TileShow, table: String, aggregate: Aggregate, column: String? = nil, value: Double? = nil, goal: Double? = nil, bars: [TileBar]? = nil, columns: [String]? = nil, rows: [[String]]? = nil, missing: Bool? = nil) {
+        self.title = title
+        self.show = show
+        self.table = table
+        self.aggregate = aggregate
+        self.column = column
+        self.value = value
+        self.goal = goal
+        self.bars = bars
+        self.columns = columns
+        self.rows = rows
+        self.missing = missing
+    }
+}
+
+/// What a dashboard tile shows.
+public enum TileShow: Codable, Sendable, Equatable {
+    case number
+    case bar
+    case rows
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "number": self = .number
+        case "bar": self = .bar
+        case "rows": self = .rows
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .number: try c.encode("number")
+        case .bar: try c.encode("bar")
+        case .rows: try c.encode("rows")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// How a tile's number is made of the rows.
+public enum Aggregate: Codable, Sendable, Equatable {
+    case count
+    case sum
+    case avg
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "count": self = .count
+        case "sum": self = .sum
+        case "avg": self = .avg
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .count: try c.encode("count")
+        case .sum: try c.encode("sum")
+        case .avg: try c.encode("avg")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+public struct TileBar: Codable, Sendable, Equatable {
+    public var label: String
+    public var value: Double
+
+    public init(label: String, value: Double) {
+        self.label = label
+        self.value = value
+    }
+}
+
 /// A meeting the person gave a transcript of, and the minutes its bot wrote.
 public struct Meeting: Codable, Sendable, Equatable {
     public var id: String

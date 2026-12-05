@@ -219,5 +219,7 @@
   "meeting_bot": "This bot cannot write minutes: it is archived or not one you can talk to.",
   "meeting_no_bot": "There is no bot of yours that can write the minutes; make or resume one first.",
   "meeting_writing": "The minutes are being written.",
-  "meeting_no_minutes": "The minutes are not written yet."
+  "meeting_no_minutes": "The minutes are not written yet.",
+  "no_such_table": "No such table.",
+  "no_such_dashboard": "No such dashboard."
 }

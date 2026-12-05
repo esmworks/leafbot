@@ -310,6 +310,29 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/followups/{id}")))).await
     }
 
+    /// The tables a bot keeps its data in.
+    pub async fn bot_tables(&self, bot: &str) -> anyhow::Result<protocol::BotTables> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/tables")))).await
+    }
+
+    /// A page of a table's rows, the newest first.
+    pub async fn table_rows(&self, table: &str, offset: usize, limit: usize) -> anyhow::Result<protocol::TableRows> {
+        self.call(self.http.get(self.url(&format!("/api/tables/{table}/rows?offset={offset}&limit={limit}")))).await
+    }
+
+    pub async fn delete_table(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/tables/{id}")))).await
+    }
+
+    /// The person's dashboards with their tiles worked out.
+    pub async fn dashboards(&self) -> anyhow::Result<protocol::Dashboards> {
+        self.call(self.http.get(self.url("/api/dashboards"))).await
+    }
+
+    pub async fn delete_dashboard(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/dashboards/{id}")))).await
+    }
+
     /// The person's tasks, the newest first.
     pub async fn tasks(&self) -> anyhow::Result<protocol::Tasks> {
         self.call(self.http.get(self.url("/api/tasks"))).await

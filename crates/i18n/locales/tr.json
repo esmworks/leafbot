@@ -219,5 +219,7 @@
   "meeting_bot": "Bu bot tutanak yazamaz: arşivlenmiş ya da konuşabildiğin bir bot değil.",
   "meeting_no_bot": "Tutanağı yazabilecek bir botun yok; önce bir bot yap ya da devam ettir.",
   "meeting_writing": "Tutanak yazılıyor.",
-  "meeting_no_minutes": "Tutanak henüz yazılmadı."
+  "meeting_no_minutes": "Tutanak henüz yazılmadı.",
+  "no_such_table": "Böyle bir tablo yok.",
+  "no_such_dashboard": "Böyle bir pano yok."
 }
