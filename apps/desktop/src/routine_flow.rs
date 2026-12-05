@@ -81,7 +81,9 @@ pub fn link(from: Pt, to: Pt) -> (Vec<Pt>, Pt) {
         cubic(a, [a[0] + bend, a[1]], [b[0] - bend, b[1]], b, &mut out);
         return (out, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]);
     }
-    let lane = to[1] - GAP / 2.0;
+    // A box moved by hand may sit level with or above the one before it: the line then runs over both, kept far
+    // enough inside the canvas that its + button is not cut off.
+    let lane = if to[1] >= from[1] + ROW / 2.0 { to[1] - GAP / 2.0 } else { (from[1].min(to[1]) - GAP / 2.0).max(14.0) };
     let into = (b[0] - 4.0).clamp(8.0, 32.0);
     cubic(a, [a[0] + 32.0, a[1]], [a[0] + 32.0, lane], [a[0], lane], &mut out);
     out.push([b[0], lane]);
@@ -361,7 +363,10 @@ fn card(
     note: Option<String>,
     tags: Vec<String>,
     below: Option<El>,
+    (spot, at): (String, Pt),
 ) -> El {
+    // The box moves from anywhere on it, its title and words too: they take the press first, so they drag it as well.
+    let drag = move |spot: String| move |s: &mut Host, d: &mut rune::Drag, _: &mut rune::Tx| s.drag_box(&spot, at, d);
     let status = shown.map(|st| {
         let color = shown_color(p, st);
         row()
@@ -387,7 +392,8 @@ fn card(
                 .grow(1.0)
                 .min_w(0.0)
                 .child(text(title.clone()).font(TextStyle::new(14.0, 500.0)).color(p.text).truncate())
-                .on_press(move |s: &mut Host| s.open_box(target)),
+                .on_press(move |s: &mut Host| s.open_box(target))
+                .on_drag(drag(spot.clone())),
         )
         .children(status)
         .children(menu);
@@ -406,7 +412,8 @@ fn card(
         } else {
             text(words).font(TextStyle::new(13.0, 400.0)).color(p.text).wrap().max_lines(3)
         })
-        .on_press(move |s: &mut Host| s.open_box(target));
+        .on_press(move |s: &mut Host| s.open_box(target))
+        .on_drag(drag(spot.clone()));
     if let Some(note) = note {
         body = body.child(text(note).font(type_::LABEL).color(p.muted).truncate());
     }
@@ -429,6 +436,7 @@ fn card(
         .fill(p.layer1)
         .border(if running { 2.0 } else { 1.0 }, if running { p.accent } else if failed { p.danger } else { p.border })
         .shadow(1.0, 2.0, Color::BLACK.alpha(0.05))
+        .on_drag(drag(spot))
         .child(head)
         .child(body)
         .children(below.map(|b| col().key("below").w_full().px(12.0).py(10.0).gap(8.0).border_sides([1.0, 0.0, 0.0, 0.0], p.border_muted).child(b)));
@@ -552,10 +560,16 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
     let steps = &f.steps;
     let run = f.runs.as_ref().and_then(|r| r.first());
     let parts = parts(run, steps);
-    // Room is kept right of the boxes for the + after the last one.
-    let spots = place(steps.len() + 2, (width / zoom - AFTER).max(BOX_W + 2.0 * EDGE));
+    // Room is kept right of the boxes for the + after the last one. A box that was dragged sits where it was left.
+    let auto = place(steps.len() + 2, (width / zoom - AFTER).max(BOX_W + 2.0 * EDGE));
+    let spots = crate::routine_canvas::spots(&auto, &f.layout, steps);
     let (cw, ch) = canvas_size(&spots);
-    let cw = cw + AFTER;
+    let notes_w = f.notes.iter().map(|n| (n.note.x + n.note.w) as f32 + EDGE).fold(0.0, f32::max);
+    let notes_h = f.notes.iter().map(|n| (n.note.y + n.note.h) as f32 + EDGE).fold(0.0, f32::max);
+    // On the whole window the canvas takes at least the room there is.
+    let least = if f.full { ((s.flow_room.get().1 - shell::TOP_ROW - 96.0) / zoom).max(0.0) } else { 0.0 };
+    let cw = (cw + AFTER).max(notes_w);
+    let ch = ch.max(notes_h).max(least);
     let taken = taken(steps, &parts);
     let went = |a: usize, b: usize| taken.contains(&(a, b));
 
@@ -651,6 +665,7 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
         Some(next),
         Vec::new(),
         start_below,
+        ("start".to_owned(), spots[0]),
     )
     .absolute(spots[0][0], spots[0][1])];
     let prompt_part = parts[0].as_ref();
@@ -668,15 +683,19 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
             None,
             Vec::new(),
             part_below(p, prompt_part),
+            ("prompt".to_owned(), spots[1]),
         )
         .absolute(spots[1][0], spots[1][1]),
     );
+    let mut keys = vec![("box-start".to_owned(), spots[0]), ("box-prompt".to_owned(), spots[1])];
     for (i, step) in steps.iter().enumerate() {
         let part = parts[i + 1].as_ref();
+        let key = format!("box-{}-{}", step.id, part.map_or("none", |x| shown_words(x.shown)));
+        keys.push((key.clone(), spots[i + 2]));
         boxes.push(
             card(
                 p,
-                format!("box-{}-{}", step.id, part.map_or("none", |x| shown_words(x.shown))),
+                key,
                 Target::Step(i),
                 mark(p, Some(step.kind), false),
                 step_title(s, step),
@@ -687,6 +706,7 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
                 None,
                 step_tags(steps, i),
                 part_below(p, part),
+                (step.id.clone(), spots[i + 2]),
             )
             .absolute(spots[i + 2][0], spots[i + 2][1]),
         );
@@ -710,8 +730,22 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
         .child(lines)
         .children(labels)
         .children(boxes)
-        .children(adds);
+        .children(adds)
+        .children(crate::routine_canvas::notes(s));
     let viewport = el().key("flow-viewport").w(cw * zoom).h(ch * zoom).clip_soft(0.0).child(inner);
+    let written: Vec<protocol::FlowNote> = f.notes.iter().map(|n| n.note.clone()).collect();
+    let overview = f.overview.then(|| {
+        row()
+            .key("flow-overview-row")
+            .w_full()
+            .px(8.0)
+            .pb(8.0)
+            .gap(8.0)
+            .center_y()
+            .child(spacer())
+            .child(crate::routine_canvas::overview_hint(p))
+            .child(crate::routine_canvas::overview(p, &keys, &written, (cw, ch)))
+    });
     col()
         .key("flow")
         .w_full()
@@ -719,7 +753,8 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
         .border(1.0, p.border_muted)
         .fill(p.bg_deep)
         .child(viewport)
-        .child(toolbar(s, p))
+        .children(overview)
+        .child(toolbar(s, p, ch))
 }
 
 fn capitalized(words: &str) -> String {
@@ -728,7 +763,7 @@ fn capitalized(words: &str) -> String {
 }
 
 /// The canvas's corner bar: zoom out, back to 100%, zoom in, and fit every box on screen.
-fn toolbar(s: &Host, p: &Pal) -> El {
+fn toolbar(s: &Host, p: &Pal, bottom: f32) -> El {
     let f = &s.routine_page;
     let b = |key: &str, label: &str, what: &'static Icon, live: bool| {
         el().key(key.to_owned())
@@ -773,7 +808,27 @@ fn toolbar(s: &Host, p: &Pal) -> El {
                 .child(b("zoom-in", t!("routine_flow_zoom_in"), &shell::PLUS, f.zoom < ZOOM_IN).on_press(|s: &mut Host| {
                     s.routine_page.zoom = (s.routine_page.zoom + 1).min(ZOOM_IN);
                 }))
-                .child(b("zoom-fit", t!("routine_flow_fit"), &shell::SCAN, true).on_press(|s: &mut Host| s.fit_flow())),
+                .child(b("zoom-fit", t!("routine_flow_fit"), &shell::SCAN, true).on_press(|s: &mut Host| s.fit_flow()))
+                .child(b("flow-arrange", t!("routine_flow_arrange"), &shell::NETWORK, true).on_press(|s: &mut Host| s.arrange_flow()))
+                .child(
+                    b("flow-note", t!("routine_flow_add_note"), &shell::STICKY_NOTE, f.notes.len() < crate::routine_canvas::NOTES_MAX).on_press_tx(
+                        move |s: &mut Host, tx: &mut rune::Tx| {
+                            if let Some(id) = s.add_flow_note(bottom) {
+                                tx.focus(format!("note-{id}-input"), false);
+                            }
+                        },
+                    ),
+                )
+                .child(b("flow-map", t!("routine_flow_overview"), &shell::MAP, true).on_press(|s: &mut Host| s.routine_page.overview = !s.routine_page.overview))
+                .child(
+                    b(
+                        "flow-full",
+                        if f.full { t!("routine_flow_exit_full") } else { t!("routine_flow_full") },
+                        if f.full { &shell::MINIMIZE } else { &shell::MAXIMIZE },
+                        true,
+                    )
+                    .on_press(|s: &mut Host| s.routine_page.full = !s.routine_page.full),
+                ),
         )
         .child(spacer())
         .child(

@@ -66,7 +66,7 @@ const QUESTION_MAX: usize = 2000;
 /// How much of a watched page a run is given.
 const WATCHED_SHOWN: usize = 4000;
 
-const COLUMNS: &str = "id, bot, chat, name, prompt, schedule, timezone, enabled, next_run_at, last_run_at, owner, steps, settings, webhook";
+const COLUMNS: &str = "id, bot, chat, name, prompt, schedule, timezone, enabled, next_run_at, last_run_at, owner, steps, settings, webhook, layout, notes";
 /// Routines of people removed from the server wait; their runs come again if the person does.
 const RUNNABLE: &str = "owner NOT IN (SELECT id FROM people WHERE removed_at IS NOT NULL)";
 
@@ -87,6 +87,8 @@ fn from_row(r: &sqlx::sqlite::SqliteRow) -> anyhow::Result<(String, Routine)> {
         steps: serde_json::from_str(r.get::<&str, _>(11)).unwrap_or_default(),
         settings: serde_json::from_str(r.get::<&str, _>(12)).unwrap_or_default(),
         webhook: r.get(13),
+        layout: serde_json::from_str(r.get::<&str, _>(14)).unwrap_or_default(),
+        notes: serde_json::from_str(r.get::<&str, _>(15)).unwrap_or_default(),
     };
     Ok((r.get(10), routine))
 }
@@ -283,6 +285,49 @@ fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, Error> {
     })
 }
 
+/// The furthest right or down a box or note of the flow view may sit, and the most boxes it places.
+const FLOW_MAX: i32 = 20_000;
+const LAYOUT_MAX: usize = 64;
+/// The most notes a flow view holds, what each says, and how big one may be.
+const NOTES_MAX: usize = 30;
+const NOTE_TEXT_MAX: usize = 2000;
+const NOTE_W: (i32, i32) = (160, 480);
+const NOTE_H: (i32, i32) = (96, 480);
+const FLOW_ID_MAX: usize = 64;
+
+/// Where the flow view's boxes sit: a box's spot is kept on the canvas, and so many boxes at most.
+fn checked_layout(layout: std::collections::BTreeMap<String, protocol::FlowPoint>) -> Result<std::collections::BTreeMap<String, protocol::FlowPoint>, Error> {
+    let bad = layout.len() > LAYOUT_MAX
+        || layout.iter().any(|(k, p)| k.is_empty() || k.chars().count() > FLOW_ID_MAX || !(0..=FLOW_MAX).contains(&p.x) || !(0..=FLOW_MAX).contains(&p.y));
+    if bad {
+        return Err(Error::Refused(Key::RoutineFlowLayout.into()));
+    }
+    Ok(layout)
+}
+
+/// The flow view's notes: each with its own id, on the canvas, of a size a note can be, and not too long.
+fn checked_notes(notes: Vec<protocol::FlowNote>) -> Result<Vec<protocol::FlowNote>, Error> {
+    if notes.len() > NOTES_MAX {
+        return Err(Error::Refused(Text::with(Key::RoutineFlowNotes, [("max", NOTES_MAX.to_string())])));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for n in &notes {
+        let bad = n.id.is_empty()
+            || n.id.chars().count() > FLOW_ID_MAX
+            || !seen.insert(n.id.as_str())
+            || !(0..=FLOW_MAX).contains(&n.x)
+            || !(0..=FLOW_MAX).contains(&n.y)
+            || !(NOTE_W.0..=NOTE_W.1).contains(&n.w)
+            || !(NOTE_H.0..=NOTE_H.1).contains(&n.h)
+            || n.text.chars().count() > NOTE_TEXT_MAX;
+        if bad {
+            return Err(Error::Refused(Key::RoutineFlowNote.into()));
+        }
+    }
+    // A colour this version does not know is kept as the one it shows.
+    Ok(notes.into_iter().map(|n| protocol::FlowNote { color: if n.color == protocol::NoteColor::Unknown { protocol::NoteColor::Yellow } else { n.color }, ..n }).collect())
+}
+
 /// Whether a routine that only looks can be held to it: its bot's engine asks before each step, and no step asks
 /// another bot, whose turn would not be held.
 fn checked_look(bot: &protocol::Bot, settings: &RoutineSettings, steps: &[RoutineStep]) -> Result<(), Error> {
@@ -421,6 +466,8 @@ pub async fn create(app: &App, owner: &str, bot: &protocol::Bot, new: &NewRoutin
     let steps = checked_steps(app, owner, &bot.id, new.steps.as_deref().unwrap_or_default()).await?;
     let settings = checked_settings(&new.settings.clone().unwrap_or_default())?;
     checked_look(bot, &settings, &steps)?;
+    let layout = checked_layout(new.layout.clone().unwrap_or_default())?;
+    let notes = checked_notes(new.notes.clone().unwrap_or_default())?;
     let enabled = new.enabled.unwrap_or(true);
     let next = plan(&new.schedule, &new.timezone, None, settings.ends_on.as_deref())?;
     let id = new_id();
@@ -440,13 +487,15 @@ pub async fn create(app: &App, owner: &str, bot: &protocol::Bot, new: &NewRoutin
         steps,
         settings,
         webhook: None,
+        layout,
+        notes,
     };
     let now = now_ms();
     let mut conn = app.hub.writer().await;
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
     sqlx::query(
-        "INSERT INTO routines (id, owner, bot, chat, name, prompt, schedule, timezone, enabled, next_run_at, created_at, updated_at, steps, settings)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO routines (id, owner, bot, chat, name, prompt, schedule, timezone, enabled, next_run_at, created_at, updated_at, steps, settings, layout, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&routine.id)
     .bind(owner)
@@ -462,6 +511,8 @@ pub async fn create(app: &App, owner: &str, bot: &protocol::Bot, new: &NewRoutin
     .bind(now)
     .bind(serde_json::to_string(&routine.steps).map_err(anyhow::Error::from)?)
     .bind(serde_json::to_string(&routine.settings).map_err(anyhow::Error::from)?)
+    .bind(serde_json::to_string(&routine.layout).map_err(anyhow::Error::from)?)
+    .bind(serde_json::to_string(&routine.notes).map_err(anyhow::Error::from)?)
     .execute(&mut *tx)
     .await?;
     keep_version(&mut tx, &routine).await?;
@@ -502,6 +553,12 @@ pub async fn edit(app: &App, owner: &str, mut routine: Routine, change: &EditRou
     if let Some(enabled) = change.enabled {
         routine.enabled = enabled;
     }
+    if let Some(layout) = &change.layout {
+        routine.layout = checked_layout(layout.clone())?;
+    }
+    if let Some(notes) = &change.notes {
+        routine.notes = checked_notes(notes.clone())?;
+    }
     if change.settings.is_some() || change.steps.is_some() {
         let Some((_, bot)) = app.hub.bot(&routine.bot).await? else { return Err(Error::Other(anyhow::anyhow!("the routine's bot is gone"))) };
         checked_look(&bot, &routine.settings, &routine.steps)?;
@@ -515,7 +572,7 @@ pub async fn edit(app: &App, owner: &str, mut routine: Routine, change: &EditRou
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
     sqlx::query(
         "UPDATE routines SET name = ?, prompt = ?, schedule = ?, timezone = ?, enabled = ?, next_run_at = ?, updated_at = ?,
-         steps = ?, settings = ? WHERE id = ?",
+         steps = ?, settings = ?, layout = ?, notes = ? WHERE id = ?",
     )
     .bind(&routine.name)
     .bind(&routine.prompt)
@@ -526,6 +583,8 @@ pub async fn edit(app: &App, owner: &str, mut routine: Routine, change: &EditRou
     .bind(now_ms())
     .bind(serde_json::to_string(&routine.steps).map_err(anyhow::Error::from)?)
     .bind(serde_json::to_string(&routine.settings).map_err(anyhow::Error::from)?)
+    .bind(serde_json::to_string(&routine.layout).map_err(anyhow::Error::from)?)
+    .bind(serde_json::to_string(&routine.notes).map_err(anyhow::Error::from)?)
     .bind(&routine.id)
     .execute(&mut *tx)
     .await?;

@@ -39,5 +39,16 @@
   "routine_flow_zoom_in": "Zoom in",
   "routine_flow_zoom_out": "Zoom out",
   "routine_flow_zoom_percent": "{{percent}}%",
-  "routine_flow_zoom_reset": "Set zoom to 100%"
+  "routine_flow_zoom_reset": "Set zoom to 100%",
+  "routine_flow_arrange": "Arrange the boxes",
+  "routine_flow_add_note": "Add a note",
+  "routine_flow_overview": "Overview",
+  "routine_flow_overview_hint": "Press a spot to bring its box into view",
+  "routine_flow_full": "Full screen",
+  "routine_flow_exit_full": "Leave full screen",
+  "routine_flow_note": "Note",
+  "routine_flow_note_placeholder": "Write a note for people; the bot does not read it",
+  "routine_flow_note_color": "Change the note's colour",
+  "routine_flow_note_remove": "Remove the note",
+  "routine_flow_note_size": "Drag to size the note"
 }

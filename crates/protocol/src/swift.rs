@@ -183,6 +183,8 @@ fn swift_type(s: &Value) -> (String, bool) {
         }
         .to_owned(),
         "array" => format!("[{}]", swift_type(&s["items"]).0),
+        // A map keyed by strings, such as where each box of a routine's flow sits.
+        "object" if s["additionalProperties"].is_object() => format!("[String: {}]", swift_type(&s["additionalProperties"]).0),
         other => panic!("swiftgen: unsupported type {other}"),
     };
     (t, nullable)

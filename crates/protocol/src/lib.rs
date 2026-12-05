@@ -1396,6 +1396,52 @@ pub struct Routine {
     /// none when it has no such address. Only its owner is sent it.
     #[serde(default)]
     pub webhook: Option<String>,
+    /// Where its boxes sit on the flow view, by box: `start`, `prompt` and each step's id. Only the view reads it;
+    /// a box missing from it is placed after the one before.
+    #[serde(default)]
+    pub layout: std::collections::BTreeMap<String, FlowPoint>,
+    /// Notes written on its flow view for people; its bot and runs never read them.
+    #[serde(default)]
+    pub notes: Vec<FlowNote>,
+}
+
+/// A spot on a routine's flow view, in points from its top left.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowPoint {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum NoteColor {
+    #[default]
+    Yellow,
+    Orange,
+    Pink,
+    Blue,
+    Green,
+    Purple,
+    /// A colour this version does not know shows as yellow.
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// A note on a routine's flow view, to say what the routine is for or how its parts fit.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowNote {
+    pub id: String,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub color: NoteColor,
 }
 
 /// What a routine does when its time came while the server was off.
@@ -1684,6 +1730,10 @@ pub struct NewRoutine {
     pub steps: Option<Vec<RoutineStep>>,
     #[serde(default)]
     pub settings: Option<RoutineSettings>,
+    #[serde(default)]
+    pub layout: Option<std::collections::BTreeMap<String, FlowPoint>>,
+    #[serde(default)]
+    pub notes: Option<Vec<FlowNote>>,
 }
 
 /// `PATCH /api/routines/{routine}`: the fields given change.
@@ -1705,6 +1755,12 @@ pub struct EditRoutine {
     /// All of them at once.
     #[serde(default)]
     pub settings: Option<RoutineSettings>,
+    /// Where the flow view's boxes sit, all at once.
+    #[serde(default)]
+    pub layout: Option<std::collections::BTreeMap<String, FlowPoint>>,
+    /// The flow view's notes, all at once.
+    #[serde(default)]
+    pub notes: Option<Vec<FlowNote>>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]

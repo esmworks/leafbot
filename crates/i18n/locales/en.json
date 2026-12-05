@@ -266,5 +266,8 @@
   "routine_trial_kind": "This kind of trial is not known.",
   "routine_trial_chat": "Trials of {name}",
   "routine_advice_asked": "Suggest better instructions for this routine.",
+  "routine_flow_layout": "The flow view's boxes must sit on its canvas.",
+  "routine_flow_notes": "A flow view holds at most {max} notes.",
+  "routine_flow_note": "A note must sit on the canvas, be between 160 and 480 points wide and 96 and 480 high, and say at most 2000 characters.",
   "routine_nothing_waiting": "No run of this routine is waiting."
 }

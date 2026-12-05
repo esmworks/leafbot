@@ -697,6 +697,8 @@ async fn routine_create(app: &App, caller: &Caller, args: &Value) -> anyhow::Res
         enabled: Some(true),
         steps: None,
         settings: None,
+        layout: None,
+        notes: None,
     };
     let (_, bot) = app.hub.bot(&caller.bot).await?.context("this bot is gone")?;
     let routine = crate::routines::create(app, &caller.person, &bot, &new).await?;

@@ -12,6 +12,7 @@ use session_view::palette::Pal;
 use crate::botpage::{input, labelled, round, section_title};
 use crate::panels::{self, Loaded, Screen};
 use crate::text::{plural, t};
+use crate::routine_canvas as canvas;
 use crate::routine_flow as flow;
 use crate::routine_settings::{self as settings, Draft, Sheet};
 use crate::ui::{self, Ask, YesFor};
@@ -150,6 +151,14 @@ pub struct RoutinePage {
     /// The routine's latest rehearsal or advice, and the one put away.
     pub trial: Option<protocol::RoutineTrial>,
     pub trial_hidden: Option<String>,
+    /// Where the flow view's boxes sit once dragged, and its notes, as they are being changed.
+    pub layout: std::collections::BTreeMap<String, protocol::FlowPoint>,
+    pub notes: Vec<canvas::NoteDraft>,
+    pub note_spare: TextEdit,
+    pub dragging: canvas::Dragging,
+    /// The flow view shows its overview, or takes the whole window.
+    pub overview: bool,
+    pub full: bool,
 }
 
 impl RoutinePage {
@@ -207,6 +216,8 @@ impl RoutinePage {
         };
         f.steps = r.steps.clone();
         f.set = Draft::of(&r.settings);
+        f.layout = r.layout.clone();
+        f.notes = r.notes.iter().map(canvas::NoteDraft::of).collect();
         f.saved = Some(r.clone());
         f
     }
@@ -268,6 +279,8 @@ impl RoutinePage {
             schedule: schedule.filter(|x| saved.is_none_or(|r| r.schedule != *x)),
             steps: Some(self.steps.clone()).filter(|x| saved.map_or(!x.is_empty(), |r| r.steps != *x)),
             settings: Some(set).filter(|x| saved.map_or(*x != protocol::RoutineSettings::default(), |r| r.settings != *x)),
+            layout: Some(canvas::kept_layout(&self.layout, &self.steps)).filter(|x| saved.map_or(!x.is_empty(), |r| r.layout != *x)),
+            notes: Some(self.notes.iter().map(canvas::NoteDraft::written).collect::<Vec<_>>()).filter(|x| saved.map_or(!x.is_empty(), |r| r.notes != *x)),
             ..Default::default()
         })
     }
@@ -278,11 +291,14 @@ impl RoutinePage {
                 !self.name.text.trim().is_empty()
                     || !self.prompt.text.trim().is_empty()
                     || !self.steps.is_empty()
+                    || !self.notes.is_empty()
                     || self.set.settings().map_or(true, |x| x != protocol::RoutineSettings::default())
             }
             Some(_) => self
                 .change()
-                .map_or(true, |c| c.name.is_some() || c.prompt.is_some() || c.schedule.is_some() || c.steps.is_some() || c.settings.is_some()),
+                .map_or(true, |c| {
+                    c.name.is_some() || c.prompt.is_some() || c.schedule.is_some() || c.steps.is_some() || c.settings.is_some() || c.layout.is_some() || c.notes.is_some()
+                }),
         }
     }
 
@@ -629,6 +645,8 @@ impl Host {
                     enabled: None,
                     steps: change.steps,
                     settings: change.settings,
+                    layout: change.layout,
+                    notes: change.notes,
                 };
                 let bot = self.routine_page.bot.clone();
                 self.job(async move { Ok(Loaded::RoutineSaved(api.new_routine(&bot, &new).await?)) });
@@ -647,6 +665,8 @@ impl Host {
         self.routine_page.trial_hidden = old.trial_hidden;
         self.routine_page.view = old.view;
         self.routine_page.zoom = old.zoom;
+        self.routine_page.overview = old.overview;
+        self.routine_page.full = old.full;
         if let Some(Sheet::Versions(_)) = old.sheet {
             // What was saved is a new version: read them again.
             self.open_sheet(Sheet::Versions(None));
@@ -677,7 +697,8 @@ impl Host {
     }
 }
 
-pub fn view(s: &Host, p: &Pal, width: f32) -> El {
+/// `leading` is the room the window's own buttons take at the left, when the page covers the whole window.
+pub fn view(s: &Host, p: &Pal, width: f32, leading: f32) -> El {
     let f = &s.routine_page;
     let gone = f.saved.as_ref().is_some_and(|r| !s.store.routines().iter().any(|x| x.id == r.id));
     let name = f.name.text.trim();
@@ -707,6 +728,7 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], p.border_muted)
         .window_drag()
+        .children((leading > 0.0).then(|| el().w(leading)))
         .child(round(p, "routine-back", &shell::CHEVRON_LEFT, t!("routine_back")).on_press(|s: &mut Host| s.leave_routine()))
         .child(
             row()
@@ -750,6 +772,13 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
         );
     if gone {
         return frame(s, p, header, COLUMN_W, vec![panels::faint(p, t!("routine_gone"))]);
+    }
+    // On the whole window only the canvas shows, as wide as the window.
+    if f.full && f.view == View::Flow {
+        let room = (width - 48.0 - 2.0).max(flow::BOX_W + 48.0);
+        dialog(s, p);
+        settings::sheet(s, p, |popups| when(s, p, popups));
+        return frame(s, p, header, width, vec![flow::view(s, p, room)]);
     }
     let bot = s.store.bots().iter().find(|b| b.id == f.bot).map(|b| b.name.clone()).unwrap_or_default();
     let about = panels::faint(p, t!("routine_about", bot = bot, zone = zone(f)));
@@ -1468,6 +1497,8 @@ mod tests {
             steps: Vec::new(),
             settings: Default::default(),
             webhook: None,
+            layout: Default::default(),
+            notes: Vec::new(),
         }
     }
 

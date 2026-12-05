@@ -870,8 +870,13 @@ public struct Routine: Codable, Sendable, Equatable {
     /// The secret part of the address that starts a run from outside (`POST /api/hooks/routines/{id}/{token}`);
     /// none when it has no such address. Only its owner is sent it.
     public var webhook: String?
+    /// Where its boxes sit on the flow view, by box: `start`, `prompt` and each step's id. Only the view reads it;
+    /// a box missing from it is placed after the one before.
+    public var layout: [String: FlowPoint]?
+    /// Notes written on its flow view for people; its bot and runs never read them.
+    public var notes: [FlowNote]?
 
-    public init(id: String, bot: String, chat: String, name: String, prompt: String, schedule: Schedule, timezone: String, enabled: Bool, nextRunAt: Int64? = nil, lastRunAt: Int64? = nil, steps: [RoutineStep]? = nil, settings: RoutineSettings? = nil, webhook: String? = nil) {
+    public init(id: String, bot: String, chat: String, name: String, prompt: String, schedule: Schedule, timezone: String, enabled: Bool, nextRunAt: Int64? = nil, lastRunAt: Int64? = nil, steps: [RoutineStep]? = nil, settings: RoutineSettings? = nil, webhook: String? = nil, layout: [String: FlowPoint]? = nil, notes: [FlowNote]? = nil) {
         self.id = id
         self.bot = bot
         self.chat = chat
@@ -885,6 +890,8 @@ public struct Routine: Codable, Sendable, Equatable {
         self.steps = steps
         self.settings = settings
         self.webhook = webhook
+        self.layout = layout
+        self.notes = notes
     }
 }
 
@@ -1184,6 +1191,75 @@ public enum Missed: Codable, Sendable, Equatable {
         switch self {
         case .run: try c.encode("run")
         case .skip: try c.encode("skip")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// A spot on a routine's flow view, in points from its top left.
+public struct FlowPoint: Codable, Sendable, Equatable {
+    public var x: Int32
+    public var y: Int32
+
+    public init(x: Int32, y: Int32) {
+        self.x = x
+        self.y = y
+    }
+}
+
+/// A note on a routine's flow view, to say what the routine is for or how its parts fit.
+public struct FlowNote: Codable, Sendable, Equatable {
+    public var id: String
+    public var x: Int32
+    public var y: Int32
+    public var w: Int32
+    public var h: Int32
+    public var text: String?
+    public var color: NoteColor?
+
+    public init(id: String, x: Int32, y: Int32, w: Int32, h: Int32, text: String? = nil, color: NoteColor? = nil) {
+        self.id = id
+        self.x = x
+        self.y = y
+        self.w = w
+        self.h = h
+        self.text = text
+        self.color = color
+    }
+}
+
+public enum NoteColor: Codable, Sendable, Equatable {
+    case yellow
+    case orange
+    case pink
+    case blue
+    case green
+    case purple
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "yellow": self = .yellow
+        case "orange": self = .orange
+        case "pink": self = .pink
+        case "blue": self = .blue
+        case "green": self = .green
+        case "purple": self = .purple
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .yellow: try c.encode("yellow")
+        case .orange: try c.encode("orange")
+        case .pink: try c.encode("pink")
+        case .blue: try c.encode("blue")
+        case .green: try c.encode("green")
+        case .purple: try c.encode("purple")
         case .unknown(let s): try c.encode(s)
         }
     }
@@ -2178,8 +2254,10 @@ public struct NewRoutine: Codable, Sendable, Equatable {
     public var enabled: Bool?
     public var steps: [RoutineStep]?
     public var settings: RoutineSettings?
+    public var layout: [String: FlowPoint]?
+    public var notes: [FlowNote]?
 
-    public init(name: String, prompt: String, schedule: Schedule, timezone: String, enabled: Bool? = nil, steps: [RoutineStep]? = nil, settings: RoutineSettings? = nil) {
+    public init(name: String, prompt: String, schedule: Schedule, timezone: String, enabled: Bool? = nil, steps: [RoutineStep]? = nil, settings: RoutineSettings? = nil, layout: [String: FlowPoint]? = nil, notes: [FlowNote]? = nil) {
         self.name = name
         self.prompt = prompt
         self.schedule = schedule
@@ -2187,6 +2265,8 @@ public struct NewRoutine: Codable, Sendable, Equatable {
         self.enabled = enabled
         self.steps = steps
         self.settings = settings
+        self.layout = layout
+        self.notes = notes
     }
 }
 
@@ -2200,8 +2280,12 @@ public struct EditRoutine: Codable, Sendable, Equatable {
     public var steps: [RoutineStep]?
     /// All of them at once.
     public var settings: RoutineSettings?
+    /// Where the flow view's boxes sit, all at once.
+    public var layout: [String: FlowPoint]?
+    /// The flow view's notes, all at once.
+    public var notes: [FlowNote]?
 
-    public init(name: String? = nil, prompt: String? = nil, schedule: Schedule? = nil, timezone: String? = nil, enabled: Bool? = nil, steps: [RoutineStep]? = nil, settings: RoutineSettings? = nil) {
+    public init(name: String? = nil, prompt: String? = nil, schedule: Schedule? = nil, timezone: String? = nil, enabled: Bool? = nil, steps: [RoutineStep]? = nil, settings: RoutineSettings? = nil, layout: [String: FlowPoint]? = nil, notes: [FlowNote]? = nil) {
         self.name = name
         self.prompt = prompt
         self.schedule = schedule
@@ -2209,6 +2293,8 @@ public struct EditRoutine: Codable, Sendable, Equatable {
         self.enabled = enabled
         self.steps = steps
         self.settings = settings
+        self.layout = layout
+        self.notes = notes
     }
 }
 

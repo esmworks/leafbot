@@ -1346,6 +1346,22 @@
           ],
           "description": "The secret part of the address that starts a run from outside (`POST /api/hooks/routines/{id}/{token}`);\nnone when it has no such address. Only its owner is sent it.",
           "default": null
+        },
+        "layout": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/FlowPoint"
+          },
+          "description": "Where its boxes sit on the flow view, by box: `start`, `prompt` and each step's id. Only the view reads it;\na box missing from it is placed after the one before.",
+          "default": {}
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FlowNote"
+          },
+          "description": "Notes written on its flow view for people; its bot and runs never read them.",
+          "default": []
         }
       },
       "required": [
@@ -1777,6 +1793,79 @@
         }
       ],
       "description": "What a routine does when its time came while the server was off."
+    },
+    "FlowPoint": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "y": {
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "description": "A spot on a routine's flow view, in points from its top left."
+    },
+    "FlowNote": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "x": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "y": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "w": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "h": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "text": {
+          "type": "string",
+          "default": ""
+        },
+        "color": {
+          "$ref": "#/$defs/NoteColor",
+          "default": "yellow"
+        }
+      },
+      "required": [
+        "id",
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "description": "A note on a routine's flow view, to say what the routine is for or how its parts fit."
+    },
+    "NoteColor": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "yellow",
+            "orange",
+            "pink",
+            "blue",
+            "green",
+            "purple"
+          ]
+        }
+      ]
     },
     "Card": {
       "type": "object",
@@ -3277,6 +3366,26 @@
             }
           ],
           "default": null
+        },
+        "layout": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/FlowPoint"
+          },
+          "default": null
+        },
+        "notes": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/FlowNote"
+          },
+          "default": null
         }
       },
       "required": [
@@ -3349,6 +3458,28 @@
             }
           ],
           "description": "All of them at once.",
+          "default": null
+        },
+        "layout": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/FlowPoint"
+          },
+          "description": "Where the flow view's boxes sit, all at once.",
+          "default": null
+        },
+        "notes": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/FlowNote"
+          },
+          "description": "The flow view's notes, all at once.",
           "default": null
         }
       },

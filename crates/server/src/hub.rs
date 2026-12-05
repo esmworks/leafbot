@@ -1087,6 +1087,8 @@ impl Hub {
                 // As the table keeps a routine saved without settings.
                 settings: protocol::RoutineSettings { missed: protocol::Missed::Skip, ..Default::default() },
                 webhook: None,
+                layout: Default::default(),
+                notes: Vec::new(),
             };
             events.push(write_event(&mut tx, None, Some(owner), |rev| ServerMsg::Routine { rev, routine: Box::new(routine) }).await?);
             written.routines += 1;

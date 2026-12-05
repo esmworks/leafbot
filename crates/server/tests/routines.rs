@@ -805,3 +805,33 @@ async fn a_rehearsal_writes_down_what_it_would_change_and_advice_comes_from_the_
     let (status, body) = s.http("POST", &format!("/api/routines/{}/trials", r.id), Some(r#"{"kind":"teleport"}"#), &[]).await;
     assert_eq!(status, 400, "{body}");
 }
+
+#[tokio::test]
+async fn a_flow_views_boxes_and_notes_are_kept_and_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let body = json!({ "name": "Düzen", "prompt": "Bak", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+                       "layout": { "start": { "x": 10, "y": 20 } } });
+    let (status, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    assert_eq!(r.layout["start"], protocol::FlowPoint { x: 10, y: 20 });
+    let note = json!({ "id": "n1", "x": 40, "y": 400, "w": 240, "h": 160, "text": "Sabah raporu", "color": "teal" });
+    let change = json!({ "layout": { "prompt": { "x": 400, "y": 20 } }, "notes": [note] });
+    let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(&change.to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let r = routine(&s, &r.id).await;
+    assert_eq!(r.layout.len(), 1, "the layout is given whole");
+    assert_eq!(r.notes[0].text, "Sabah raporu");
+    assert_eq!(r.notes[0].color, protocol::NoteColor::Yellow, "an unknown colour is kept as the one shown");
+    for bad in [
+        json!({ "notes": [{ "id": "n1", "x": 0, "y": 0, "w": 20, "h": 160 }] }),
+        json!({ "notes": [{ "id": "n1", "x": 0, "y": 0, "w": 200, "h": 160 }, { "id": "n1", "x": 0, "y": 0, "w": 200, "h": 160 }] }),
+        json!({ "layout": { "start": { "x": -5, "y": 0 } } }),
+    ] {
+        let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(&bad.to_string()), &[]).await;
+        assert_eq!(status, 400, "{body}");
+    }
+}

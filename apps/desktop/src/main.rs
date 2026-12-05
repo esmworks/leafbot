@@ -51,6 +51,7 @@ mod prefs;
 mod text;
 mod routine;
 mod routine_flow;
+mod routine_canvas;
 mod routine_settings;
 mod routine_trial;
 mod servers;
@@ -1706,6 +1707,7 @@ impl Host {
             || self.routine_page.editing.is_some()
             || self.routine_page.set.missed_open
             || self.routine_page.sheet.is_some()
+            || self.routine_page.full
             || self.model_menu.is_some();
         self.asking = None;
         self.model_menu = None;
@@ -1731,6 +1733,9 @@ impl Host {
             self.drop_edit();
         } else if self.routine_page.sheet.is_some() && !menu_was_open {
             self.routine_page.sheet = None;
+        } else if self.routine_page.full && !menu_was_open {
+            // Last, the canvas over the whole window goes back to the page.
+            self.routine_page.full = false;
         }
         open
     }
@@ -1892,6 +1897,19 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
             .children(session_view::overlays(s, p, cx))
             .children(ui::top(s, p));
     }
+    if s.screen == panels::Screen::Routine && s.routine_page.full && s.routine_page.view == routine::View::Flow {
+        // The flow canvas over the whole window, until its button or Escape puts it back on the page.
+        let (w, h) = (cx.window_size().0 / s.prefs.zoom.max(0.5), cx.window_size().1 / s.prefs.zoom.max(0.5));
+        s.flow_room.set((w, h));
+        return el()
+            .key("root")
+            .w_full()
+            .h_full()
+            .child(routine::view(s, p, w, leading))
+            .children(palette::view(s, p, cx.window_size().1))
+            .children(session_view::overlays(s, p, cx))
+            .children(ui::top(s, p));
+    }
     let stage = match &s.screen {
         panels::Screen::Bot(_) | panels::Screen::NewBot => botpage::view(s, p),
         panels::Screen::Group(_) => group::view(s, p),
@@ -1899,7 +1917,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         panels::Screen::Routine => {
             let (w, h) = (cx.window_size().0 / s.prefs.zoom.max(0.5) - s.prefs.sidebar - 2.0, cx.window_size().1 / s.prefs.zoom.max(0.5));
             s.flow_room.set((w, h));
-            routine::view(s, p, w)
+            routine::view(s, p, w, 0.0)
         }
         panels::Screen::Tool(tool) => today::view(s, p, *tool),
         panels::Screen::Chat => {

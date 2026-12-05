@@ -266,5 +266,8 @@
   "routine_trial_kind": "Bu deneme türü bilinmiyor.",
   "routine_trial_chat": "{name} denemeleri",
   "routine_advice_asked": "Bu rutin için daha iyi bir talimat öner.",
+  "routine_flow_layout": "Akış görünümündeki kutular kanvasın içinde olmalı.",
+  "routine_flow_notes": "Bir akış görünümünde en çok {max} not olabilir.",
+  "routine_flow_note": "Bir not kanvasın içinde, 160 ile 480 nokta arası geniş, 96 ile 480 arası yüksek olmalı ve en çok 2000 karakter içermeli.",
   "routine_nothing_waiting": "Bu rutinin bekleyen bir çalışması yok."
 }

@@ -377,7 +377,7 @@ async fn add_starter(
     }
     let timezone = given.timezone.filter(|t| crate::schedule::time_zone(t).is_ok()).unwrap_or_else(|| "UTC".into());
     for r in starter.routines {
-        let new = protocol::NewRoutine { name: r.name, prompt: r.prompt, schedule: r.schedule, timezone: timezone.clone(), enabled: Some(false), steps: None, settings: None };
+        let new = protocol::NewRoutine { name: r.name, prompt: r.prompt, schedule: r.schedule, timezone: timezone.clone(), enabled: Some(false), steps: None, settings: None, layout: None, notes: None };
         crate::routines::create(&app, &me.id, &made.bot, &new).await?;
     }
     Ok(Json(made))

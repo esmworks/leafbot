@@ -39,5 +39,16 @@
   "routine_flow_zoom_in": "Yakınlaştır",
   "routine_flow_zoom_out": "Uzaklaştır",
   "routine_flow_zoom_percent": "%{{percent}}",
-  "routine_flow_zoom_reset": "Yakınlığı %100 yap"
+  "routine_flow_zoom_reset": "Yakınlığı %100 yap",
+  "routine_flow_arrange": "Kutuları düzenle",
+  "routine_flow_add_note": "Not ekle",
+  "routine_flow_overview": "Genel bakış",
+  "routine_flow_overview_hint": "Kutusunu göstermek için bir yere bas",
+  "routine_flow_full": "Tam ekran",
+  "routine_flow_exit_full": "Tam ekrandan çık",
+  "routine_flow_note": "Not",
+  "routine_flow_note_placeholder": "İnsanlar için bir not yaz; bot bunu okumaz",
+  "routine_flow_note_color": "Notun rengini değiştir",
+  "routine_flow_note_remove": "Notu kaldır",
+  "routine_flow_note_size": "Notu boyutlandırmak için sürükle"
 }
