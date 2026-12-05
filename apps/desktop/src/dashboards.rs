@@ -55,7 +55,8 @@ impl Host {
 
 /// A number the way Turkish writes it: 1.234,5, at most two decimals.
 pub(crate) fn number(v: f64) -> String {
-    let fixed = format!("{:.2}", v.abs());
+    // `{:.2}` rounds an exact half to even (42.125 to 42.12); a person reads a half as rounding up.
+    let fixed = format!("{:.2}", (v.abs() * 100.0).round() / 100.0);
     let (whole, frac) = fixed.split_once('.').unwrap_or((&fixed, "00"));
     let mut grouped = String::new();
     for (i, ch) in whole.chars().enumerate() {

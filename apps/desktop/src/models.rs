@@ -443,6 +443,9 @@ mod tests {
             paused: None,
             owner: None,
             shares: vec![],
+            browser: None,
+            computer: None,
+            computer_image: None,
         }
     }
 
