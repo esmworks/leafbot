@@ -17,6 +17,9 @@ const MAX_CUT: usize = 1 << 20;
 pub enum Refused {
     Unknown(u8),
     TooLarge,
+    /// A handshake other than version 3.8 with no password: its length differs, and every message after it would be
+    /// read out of step.
+    Handshake,
 }
 
 impl std::fmt::Display for Refused {
@@ -24,12 +27,16 @@ impl std::fmt::Display for Refused {
         match self {
             Refused::Unknown(t) => write!(f, "unknown message type {t}"),
             Refused::TooLarge => f.write_str("message too large"),
+            Refused::Handshake => f.write_str("only RFB 3.8 with security None is taken"),
         }
     }
 }
 
+/// What a viewer's handshake must be: version 3.8, then security type 1 (None); its ClientInit byte follows.
+const HANDSHAKE: &[u8; 13] = b"RFB 003.008\n\x01";
+
 pub struct RfbFilter {
-    /// Handshake bytes still to pass untouched: version (12), security type (1), ClientInit (1).
+    /// Handshake bytes still to pass: version (12), security type (1), ClientInit (1).
     handshake: usize,
     buf: Vec<u8>,
 }
@@ -46,6 +53,12 @@ impl RfbFilter {
         let mut out = Vec::with_capacity(data.len());
         if self.handshake > 0 {
             let n = self.handshake.min(data.len());
+            let seen = 14 - self.handshake;
+            for (i, b) in data[..n].iter().enumerate() {
+                if HANDSHAKE.get(seen + i).is_some_and(|want| want != b) {
+                    return Err(Refused::Handshake);
+                }
+            }
             out.extend_from_slice(&data[..n]);
             self.handshake -= n;
             data = &data[n..];
@@ -110,8 +123,16 @@ mod tests {
 
     fn past_handshake() -> RfbFilter {
         let mut f = RfbFilter::default();
-        assert_eq!(f.push(&[1; 14], false).unwrap(), vec![1; 14]);
+        let hello = b"RFB 003.008\n\x01\x01";
+        assert_eq!(f.push(&hello[..5], false).unwrap(), hello[..5].to_vec());
+        assert_eq!(f.push(&hello[5..], false).unwrap(), hello[5..].to_vec());
         f
+    }
+
+    #[test]
+    fn only_the_handshake_the_screen_speaks_is_taken() {
+        assert_eq!(RfbFilter::default().push(b"RFB 003.003\n", false), Err(Refused::Handshake));
+        assert_eq!(RfbFilter::default().push(b"RFB 003.008\n\x02", false), Err(Refused::Handshake));
     }
 
     #[test]

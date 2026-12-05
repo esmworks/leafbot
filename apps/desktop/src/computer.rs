@@ -85,6 +85,8 @@ pub struct Desk {
     wheel: (f32, f32),
     /// The screen's drawn size, for the wheel, which says where it is but not how large the screen is.
     drawn: Cell<(f32, f32)>,
+    /// The card was drawn in the last view: a window too narrow for the panel keeps no screen open for it.
+    pub card_shown: Cell<bool>,
 }
 
 impl Default for Desk {
@@ -99,6 +101,7 @@ impl Default for Desk {
             buttons: 0,
             wheel: (0.0, 0.0),
             drawn: Cell::new((SCREEN_W, SCREEN_H)),
+            card_shown: Cell::new(false),
         }
     }
 }
@@ -219,7 +222,8 @@ impl Host {
             return Some(bot.clone());
         }
         let bot = self.open_bot_id()?;
-        (self.panel_open && self.screen == crate::panels::Screen::Chat && self.store.bots().iter().any(|b| b.id == bot && b.computer == Some(true)))
+        (self.desk.card_shown.get()
+            && self.panel_open && self.screen == crate::panels::Screen::Chat && self.store.bots().iter().any(|b| b.id == bot && b.computer == Some(true)))
             .then(|| bot.to_owned())
     }
 
@@ -306,6 +310,7 @@ pub fn card(s: &Host, p: &Pal, bot: &Bot) -> Option<El> {
     if bot.computer != Some(true) {
         return None;
     }
+    s.desk.card_shown.set(true);
     s.watch_screen(&bot.id);
     let c = state_of(s, &bot.id);
     let ph = phase(&c, &s.desk.viewer);
@@ -426,16 +431,35 @@ pub fn full_screen(s: &Host, p: &Pal, window: (f32, f32)) -> Option<El> {
     )
 }
 
+/// The longest paste typed out key by key, for text the computer's clipboard cannot carry.
+const TYPED_MAX: usize = 5000;
+
 /// A paste while the computer fills the window (rune hears pastes on the root only): with control, ⌘V puts this Mac's
-/// clipboard on the computer's and pastes it there.
+/// clipboard on the computer's and pastes it there. RFB's clipboard is Latin-1, so text with other letters (ş, ğ, ı)
+/// is typed instead, each character as its own key.
 pub fn paste(s: &mut Host, words: &str, tx: &mut Tx) {
-    if s.in_control() {
+    if !s.in_control() {
+        return;
+    }
+    if words.chars().all(|c| (c as u32) < 256) {
         s.send_input(rfb::clipboard(words));
         for bytes in press(&[CONTROL], keysym('v')) {
             s.send_input(bytes);
         }
-        tx.live_only();
+    } else {
+        for c in words.chars().take(TYPED_MAX) {
+            let key = match c {
+                '\n' => 0xff0d,
+                '\t' => 0xff09,
+                c if c.is_control() => continue,
+                c => keysym(c),
+            };
+            for bytes in press(&[], key) {
+                s.send_input(bytes);
+            }
+        }
     }
+    tx.live_only();
 }
 
 fn screen_stage(s: &Host, p: &Pal, bot: &str, c: &ComputerState, mine: bool, window: (f32, f32)) -> El {

@@ -18,7 +18,8 @@ if up; then
 fi
 
 profile=/root/.config/orb-chrome
-mkdir -p "$profile"
+# Downloads: where the server asks the browser to keep the files the bot downloads.
+mkdir -p "$profile" /root/Downloads
 orb-chrome-prep "$profile"
 case "${LANG:-}" in
   tr*) lang="--lang=tr --accept-lang=tr-TR,tr,en-US,en" ;;

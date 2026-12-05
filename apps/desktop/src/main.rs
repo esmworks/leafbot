@@ -1900,7 +1900,10 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     let leading = cx.chrome_insets().leading;
     // The panel needs room beside the list and a readable chat; a narrower window shows it again once widened.
     let wide = cx.window_size().0 >= s.prefs.sidebar + shell::PANEL_W + 520.0;
-    if let Some(full) = computer::full_screen(s, p, (cx.window_size().0 / s.prefs.zoom.max(0.5), cx.window_size().1 / s.prefs.zoom.max(0.5))) {
+    // A panel too narrow to show keeps no screen open for its hidden card.
+    s.desk.card_shown.set(false);
+    // Always dark, like a screen: the computer's own colours read best on black, and its buttons with them.
+    if let Some(full) = computer::full_screen(s, pal(true), (cx.window_size().0 / s.prefs.zoom.max(0.5), cx.window_size().1 / s.prefs.zoom.max(0.5))) {
         // The bot's computer over the whole window, until Collapse or Escape puts it back in its card.
         return el().key("root").w_full().h_full().on_paste(computer::paste).child(full).children(session_view::overlays(s, p, cx)).children(ui::top(s, p));
     }
@@ -1979,7 +1982,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         .h_full()
         .child(shell::sidebar(s, p, leading))
         .child(stage)
-        .children(shell::right_panel(s, p).filter(|_| wide));
+        .children(wide.then(|| shell::right_panel(s, p)).flatten());
     el().key("root")
         .w_full()
         .h_full()

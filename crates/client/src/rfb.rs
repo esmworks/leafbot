@@ -9,6 +9,16 @@ const ZRLE: i32 = 16;
 const COPY_RECT: i32 = 1;
 const RAW: i32 = 0;
 const DESKTOP_SIZE: i32 = -223;
+/// The largest screen side taken. The bytes come from a computer the bot runs, so a size is checked before the frame
+/// is made: 65535 by 65535 would ask for 17 GB.
+const MAX_SIDE: u32 = 8192;
+
+fn check_size(width: u32, height: u32) -> anyhow::Result<()> {
+    if width > MAX_SIDE || height > MAX_SIDE {
+        bail!("the screen is said to be {width}x{height}, larger than a screen can be");
+    }
+    Ok(())
+}
 
 /// The screen as the viewer knows it, in RGBA bytes, row after row.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -193,6 +203,7 @@ impl Viewer {
             return Ok(None);
         }
         let (width, height) = (u16_at(&self.buf, 0) as u32, u16_at(&self.buf, 2) as u32);
+        check_size(width, height)?;
         let name = String::from_utf8_lossy(&self.buf[24..24 + name_len]).into_owned();
         self.frame.resize(width, height);
         out.extend_from_slice(&set_pixel_format());
@@ -258,7 +269,7 @@ impl Viewer {
                 at += 12;
                 match encoding {
                     RAW => {
-                        let n = (w * h * 4) as usize;
+                        let n = w as usize * h as usize * 4;
                         for (i, px) in data[at..at + n].chunks_exact(4).enumerate() {
                             let i = i as u32;
                             self.frame.put(x + i % w, y + i / w, [px[2], px[1], px[0]]);
@@ -275,6 +286,7 @@ impl Viewer {
                         at += 4 + n;
                     }
                     DESKTOP_SIZE => {
+                        check_size(w, h)?;
                         self.frame.resize(w, h);
                         events.push(Event::Resized { width: w, height: h });
                     }
@@ -302,6 +314,7 @@ impl Viewer {
                 return Ok(None);
             }
             let (w, h) = (u16_at(b, at + 4) as usize, u16_at(b, at + 6) as usize);
+            check_size(w as u32, h as u32)?;
             let encoding = i32_at(b, at + 8);
             at += 12;
             at += match encoding {
@@ -330,9 +343,14 @@ impl Viewer {
     /// ZRLE: one zlib stream for the whole connection; 64x64 tiles, each raw, solid, packed with a palette, or
     /// run-length coded. Pixels are three bytes (blue, green, red) in this pixel format.
     fn zrle(&mut self, compressed: &[u8], x: u32, y: u32, w: u32, h: u32) -> anyhow::Result<()> {
-        let mut plain = Vec::with_capacity(compressed.len() * 4 + 1024);
+        // Unpacked, a rectangle is never larger than its raw pixels plus a byte a tile; more is a stream gone wrong.
+        let most = w as usize * h as usize * 4 + (1 << 20);
+        let mut plain = Vec::with_capacity((compressed.len() * 4 + 1024).min(most));
         let mut input = compressed;
         loop {
+            if plain.len() > most {
+                bail!("a picture of the screen unpacked to more than it can hold");
+            }
             if plain.capacity() - plain.len() < 64 * 1024 {
                 plain.reserve(256 * 1024);
             }
@@ -543,6 +561,18 @@ mod tests {
     fn rgb_at(v: &Viewer, x: u32, y: u32) -> [u8; 3] {
         let at = ((y * v.frame.width + x) * 4) as usize;
         [v.frame.rgba[at], v.frame.rgba[at + 1], v.frame.rgba[at + 2]]
+    }
+
+    #[test]
+    fn a_screen_said_to_be_huge_is_refused_before_its_frame_is_made() {
+        let mut v = ready(4, 2);
+        let mut msg = vec![0, 0, 0, 1];
+        msg.extend(rect(0, 0, 65535, 65535, DESKTOP_SIZE));
+        assert!(v.push(&msg).is_err());
+        let mut v = ready(4, 2);
+        let mut msg = vec![0, 0, 0, 1];
+        msg.extend(rect(0, 0, 60000, 60000, RAW));
+        assert!(v.push(&msg).is_err(), "nor is a rectangle waited for that no screen could hold");
     }
 
     #[test]

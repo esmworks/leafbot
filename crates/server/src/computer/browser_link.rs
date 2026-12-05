@@ -7,37 +7,71 @@ use super::pipe::{Part, Pipe};
 use super::*;
 use serde_json::Value;
 
-/// Whether the bot's `browser_*` tools drive the Chrome on its computer's desktop.
+/// Whether the bot's `browser_*` tools drive the Chrome on its computer's desktop. Where Docker is gone from this
+/// server they fall back to a browser on the server, so a bot that browsed before is not left without one.
 pub async fn on_desktop(app: &App, bot: &str) -> bool {
-    app.hub
-        .bot(bot)
-        .await
-        .ok()
-        .flatten()
-        .is_some_and(|(_, b)| b.computer == Some(true) && screen_tools::desktop_wanted(&b))
+    app.computers.bin().is_ok()
+        && app
+            .hub
+            .bot(bot)
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|(_, b)| b.computer == Some(true) && screen_tools::desktop_wanted(&b))
         && app.computers.with_desk(bot, |d| d.desktop != Some(false))
 }
 
 /// Starts the desktop's Chrome unless it runs, and opens a pipe to its DevTools port with the address of the page to
 /// drive: the tab the person sees, when there is one.
 pub async fn open(app: &App, bot: &str) -> anyhow::Result<(String, Pipe)> {
-    let started = app.computers.in_container(app, bot, |bin, c| Run::new(bin, &["exec", c, "orb-browser"], QUICK)).await?;
+    let started = app
+        .computers
+        .in_container(app, bot, |bin, c| {
+            Run::new(bin, &["exec", c, "orb-browser"], QUICK)
+        })
+        .await?;
     if !started.ok() {
         if app.computers.with_desk(bot, |d| d.desktop == Some(false)) {
-            bail!("Your computer has no desktop browser: it is made from an image of the owner's choosing.");
+            bail!(
+                "Your computer has no desktop browser: it is made from an image of the owner's choosing."
+            );
         }
-        bail!("The browser on your computer did not start: {}", brief(&started.stderr.text()));
+        bail!(
+            "The browser on your computer did not start: {}",
+            brief(&started.stderr.text())
+        );
     }
     let listed = app
         .computers
-        .in_container(app, bot, |bin, c| Run::new(bin, &["exec", c, "curl", "-fsS", "-m", "5", "http://127.0.0.1:9222/json/list"], QUICK))
+        .in_container(app, bot, |bin, c| {
+            Run::new(
+                bin,
+                &[
+                    "exec",
+                    c,
+                    "curl",
+                    "-fsS",
+                    "-m",
+                    "5",
+                    "http://127.0.0.1:9222/json/list",
+                ],
+                QUICK,
+            )
+        })
         .await?;
     if !listed.ok() {
-        bail!("The browser on your computer did not answer: {}", brief(&listed.stderr.text()));
+        bail!(
+            "The browser on your computer did not answer: {}",
+            brief(&listed.stderr.text())
+        );
     }
-    let targets: Value = serde_json::from_slice(&listed.stdout.bytes).context("The browser's list of pages could not be read.")?;
+    let targets: Value = serde_json::from_slice(&listed.stdout.bytes)
+        .context("The browser's list of pages could not be read.")?;
     let url = page_of(&targets).context("The browser on your computer has no page open.")?;
-    Ok((url, Pipe::open(&app.computers.bin()?, &container_name(bot)?, Part::Browser)?))
+    Ok((
+        url,
+        Pipe::open(&app.computers.bin()?, &container_name(bot)?, Part::Browser)?,
+    ))
 }
 
 /// The DevTools address of the page to drive: the first ordinary tab (Chrome lists the one used last first).
