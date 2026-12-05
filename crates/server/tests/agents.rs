@@ -24,7 +24,10 @@ while IFS= read -r line; do
     *'"method":"session/set_config_option"'*)
       out '{"jsonrpc":"2.0","id":'$id',"result":{"configOptions":'"$OPTIONS"'}}' ;;
     *'"method":"session/prompt"'*)
-      out '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"merhaba"}}}}'
+      reply=merhaba
+      # A prompt asking to echo is answered with what the agent was sent.
+      case "$line" in *echo*) reply=$(printf '%s' "$line" | sed 's/.*"text":"\(.*\)"}\]}}$/\1/') ;; esac
+      out '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"'"$reply"'"}}}}'
       out '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn","usage":{"inputTokens":1000,"outputTokens":5,"cachedReadTokens":600}}}' ;;
   esac
 done
@@ -32,8 +35,12 @@ done
 
 /// An `opencode` script in `dir`, as the server's configuration of the agent.
 fn fake(dir: &Path) -> engine::agents::AgentsConfig {
+    fake_with(dir, FAKE)
+}
+
+fn fake_with(dir: &Path, script: &str) -> engine::agents::AgentsConfig {
     let bin = dir.join("opencode");
-    std::fs::write(&bin, FAKE).unwrap();
+    std::fs::write(&bin, script).unwrap();
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut config = engine::agents::AgentsConfig::default();
     config.bins.insert("opencode".into(), bin);
@@ -138,5 +145,36 @@ async fn an_agent_that_is_not_installed_says_so_in_its_models_and_its_turns() {
             break;
         }
     }
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_agent_that_cannot_open_a_session_again_is_told_the_chat_by_the_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    // It can neither load nor resume a session, and the server closes an idle agent at once.
+    let config = fake_with(scratch.path(), &FAKE.replace(r#""loadSession":true"#, r#""loadSession":false"#).replace(r#","sessionCapabilities":{"resume":{}}"#, ""));
+    let s = Server::start_with(dir.path(), |c| {
+        c.agents = config;
+        c.idle_close = std::time::Duration::from_millis(200);
+    })
+    .await;
+    let created = agent_bot(&s, None).await;
+    let mut feed = s.connect(None).await;
+    let mut answer = async |nonce: &str, text: &str| loop {
+        s.send(&created.chat.id, nonce, text).await;
+        loop {
+            let (_, m) = feed.until_bot_message().await;
+            if m.chat == created.chat.id && m.turn.is_some() {
+                assert_eq!(m.status, MessageStatus::Done, "{:?}", m.error);
+                return text_of(&m);
+            }
+        }
+    };
+    let first = answer("n1", "echo first").await;
+    assert!(first.ends_with("echo first") && !first.contains("This chat continues"), "{first}");
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    let second = answer("n2", "echo second").await;
+    assert!(second.contains("This chat continues in a new session") && second.contains("Person: echo first") && second.ends_with("echo second"), "{second}");
     s.shutdown().await;
 }

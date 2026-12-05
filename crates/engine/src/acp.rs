@@ -281,7 +281,12 @@ impl Stream {
             }
             "tool_call" => {
                 self.separate_next = true;
-                queue.push_back(Event::ToolStarted { id: u["toolCallId"].as_str().unwrap_or_default().into(), name: tool_name(u) });
+                let id: String = u["toolCallId"].as_str().unwrap_or_default().into();
+                queue.push_back(Event::ToolStarted { id: id.clone(), name: tool_name(u) });
+                // Some agents tell of a step only once it is over, with no update that ends it.
+                if let Some(status @ ("completed" | "failed")) = u["status"].as_str() {
+                    queue.push_back(Event::ToolEnded { id, failed: status == "failed" });
+                }
             }
             "tool_call_update" => {
                 if let Some(status @ ("completed" | "failed")) = u["status"].as_str() {
@@ -450,6 +455,14 @@ mod tests {
             events,
             [Event::Thought("The person greets.".into()), Event::Text("Merhaba".into()), Event::Thought(" Done.".into()), Event::Text("!".into())]
         );
+    }
+
+    #[test]
+    fn a_step_told_only_when_it_is_over_is_started_and_ended() {
+        let (mut stream, mut queue) = (Stream::default(), VecDeque::new());
+        stream.update(&json!({ "sessionUpdate": "tool_call", "toolCallId": "t", "kind": "read", "title": "Read", "status": "failed" }), &mut queue);
+        let events: Vec<_> = queue.drain(..).collect();
+        assert_eq!(events, [Event::ToolStarted { id: "t".into(), name: "read".into() }, Event::ToolEnded { id: "t".into(), failed: true }]);
     }
 
     #[test]

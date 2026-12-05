@@ -49,13 +49,17 @@ pub struct AgentSpec {
     pub login: &'static str,
 }
 
-/// The agents, with their commands. Only OpenCode was run when this was written (`opencode acp`, version 2.4.4); the
-/// others are from each project's documentation and were not run, so their commands and variables are unverified.
+/// The agents, with their commands. Only OpenCode was run when this was written (`opencode acp`, 2.4.4). The others
+/// were not run (they are not installed where this was written): their commands, variables and sign-in commands
+/// are taken from each tool's published documentation as an index of it returned them, and are unverified.
 pub const AGENTS: &[AgentSpec] = &[
     AgentSpec { id: "opencode", name: "OpenCode", bin: "opencode", args: &["acp"], env: &[("OPENCODE_DISABLE_AUTOUPDATE", "1")], login: "opencode auth login" },
-    // Unverified: `--acp` is Gemini CLI's switch for the protocol (older releases: `--experimental-acp`).
+    // Unverified: `--acp` is Gemini CLI's switch for the protocol (older releases: `--experimental-acp`). Its sign-in
+    // has no command of its own that was documented; it asks on the first interactive start, so `gemini` is the
+    // login given, which is a guess.
     AgentSpec { id: "gemini", name: "Gemini CLI", bin: "gemini", args: &["--acp"], env: &[], login: "gemini" },
-    // Unverified. Kimi Code reads the first variable, the earlier Python Kimi CLI the second.
+    // Unverified. Kimi Code documents `kimi acp` and `kimi login`; it reads the first variable, the earlier Python
+    // Kimi CLI the second.
     AgentSpec {
         id: "kimi",
         name: "Kimi Code",
@@ -64,10 +68,11 @@ pub const AGENTS: &[AgentSpec] = &[
         env: &[("KIMI_CODE_NO_AUTO_UPDATE", "1"), ("KIMI_CLI_NO_AUTO_UPDATE", "1")],
         login: "kimi login",
     },
-    // Unverified: Cursor's command-line agent (`agent` is the same program under a shorter name).
+    // Unverified: Cursor documents `agent acp` and `agent login`; `cursor-agent` is the same program under a name that
+    // other tools do not use, and `--agent-bin cursor=<path>` points the server at either.
     AgentSpec { id: "cursor", name: "Cursor", bin: "cursor-agent", args: &["acp"], env: &[], login: "cursor-agent login" },
-    // Unverified: Copilot's command-line tool in its protocol mode over standard input and output.
-    AgentSpec { id: "copilot", name: "GitHub Copilot", bin: "copilot", args: &["--acp", "--stdio"], env: &[], login: "copilot login" },
+    // Unverified: Copilot documents `copilot --acp` (a server for the protocol) and `copilot login`.
+    AgentSpec { id: "copilot", name: "GitHub Copilot", bin: "copilot", args: &["--acp"], env: &[], login: "copilot login" },
 ];
 
 pub fn spec(id: &str) -> Option<&'static AgentSpec> {
@@ -118,21 +123,23 @@ fn agent_env(spec: &AgentSpec) -> Vec<(&'static str, OsString)> {
         // OpenCode lets every step through unless its settings say to ask. What reaches outside the bot's folder
         // is made to ask, so the check in `allowed` sees it and refuses it; a person's own settings that allow it
         // do not apply when OpenCode is started with these. (OpenCode 2 reads `permissions`, 1 reads `permission`;
-        // each ignores the other's spelling.) Applies when this process starts OpenCode's background service; one
-        // that already runs keeps its own settings.
+        // each ignores the other's spelling.) OpenCode 2 runs one background service for every client, and these
+        // settings reach it only when this process is the one that starts it (and then they apply to the person's
+        // own OpenCode as well); a service that already runs keeps the settings it has.
         let rules = json!({
             "permission": { "external_directory": "ask" },
             "permissions": [{ "action": "external_directory", "resource": "*", "effect": "ask" }],
         });
         env.push(("OPENCODE_CONFIG_CONTENT", rules.to_string().into()));
-        // The person's own Claude Code instructions and skills are not the bot's.
-        env.push(("OPENCODE_DISABLE_CLAUDE_CODE", "1".into()));
     }
     env
 }
 
 /// How long a new process may take to start, connect the server's tools and open its session.
 const SETUP_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long an agent that was asked to authenticate has to do it.
+const AUTHENTICATE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The JSON-RPC error code of an agent that needs its own login.
 const AUTH_REQUIRED: i64 = -32000;
@@ -310,6 +317,7 @@ impl Agent {
                         self.close_process().await;
                         self.queue.push_back(Event::Ended(End::Stopped));
                     }
+                    _ if matches!(self.phase, Phase::Authenticate(_)) => self.login_missing("it did not sign in").await,
                     _ => self.fail_setup(&format!("{} did not get ready in time.", self.spec.name)).await,
                 },
                 Recv::Closed => {
@@ -368,6 +376,8 @@ impl Agent {
                     tracing::info!(agent = self.spec.id, "needs its login; asking it to authenticate");
                     let id = self.request("authenticate", json!({ "methodId": method }));
                     self.phase = Phase::Authenticate(id);
+                    // It may wait for a person at a browser, which nobody here is: it is not waited on for long.
+                    self.deadline = Some((Instant::now() + AUTHENTICATE_TIMEOUT, Deadline::Setup));
                 }
                 _ => self.login_missing(&acp::error_text(e)).await,
             };
@@ -712,19 +722,28 @@ impl Agent {
     }
 }
 
-/// Whether a permission request is for a step inside the bot's working folder: every path it names is, and it is
-/// not a request to change the agent's mode. A request that names no path is a command or a tool of the agent's,
-/// which runs in the working folder.
+/// Whether a permission request is for a step inside the bot's working folder. It is refused when any path it names
+/// is outside the folder, when it is a request to change the agent's mode, and when it is the agent's own
+/// outside-the-folder question (`external_directory`) with no path to show it is not. A request that names no path
+/// is a command or a tool of the agent's, which runs in the working folder: the one thing this cannot see is a
+/// command that names a path inside its own text.
 pub fn allowed(workdir: &Path, params: &Value) -> bool {
     let call = &params["toolCall"];
     if call["kind"].as_str() == Some("switch_mode") {
         return false;
     }
-    request_paths(call).iter().all(|p| inside(workdir, p))
+    let paths = request_paths(params);
+    if paths.is_empty() && params.to_string().contains("external_directory") {
+        return false;
+    }
+    paths.iter().all(|p| inside(workdir, p))
 }
 
-/// The paths a tool call names: its locations, and the path-like fields of its input.
-fn request_paths(call: &Value) -> Vec<String> {
+/// The paths a permission request names: the tool call's locations, the path-like fields of its input, and any
+/// string anywhere in the request that is written as an absolute, home or parent path (an agent may put the paths it
+/// asks about in a pattern or a list).
+fn request_paths(params: &Value) -> Vec<String> {
+    let call = &params["toolCall"];
     let mut out = vec![];
     for l in call["locations"].as_array().into_iter().flatten() {
         out.extend(l["path"].as_str().map(str::to_owned));
@@ -733,9 +752,20 @@ fn request_paths(call: &Value) -> Vec<String> {
     for key in ["path", "filePath", "file_path", "filepath", "directory", "dir", "cwd", "workdir", "workingDirectory", "parentDir"] {
         out.extend(input[key].as_str().filter(|p| !p.is_empty()).map(str::to_owned));
     }
-    for key in ["paths", "files", "filePaths"] {
-        out.extend(input[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+    fn leaves(v: &Value, depth: usize, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) if s.starts_with('/') || s.starts_with('~') || s.starts_with("../") || s == ".." => out.push(s.clone()),
+            Value::Array(a) if depth < 8 => a.iter().for_each(|x| leaves(x, depth + 1, out)),
+            Value::Object(m) if depth < 8 => m.values().for_each(|x| leaves(x, depth + 1, out)),
+            _ => {}
+        }
     }
+    leaves(input, 0, &mut out);
+    for key in ["patterns", "paths", "metadata"] {
+        leaves(&params[key], 0, &mut out);
+    }
+    out.sort();
+    out.dedup();
     out
 }
 
@@ -743,8 +773,15 @@ fn request_paths(call: &Value) -> Vec<String> {
 /// `..` and links resolved as far as the path exists.
 fn inside(workdir: &Path, path: &str) -> bool {
     let base = resolve(workdir);
-    let p = Path::new(path);
-    let full = if p.is_absolute() { p.to_path_buf() } else { workdir.join(p) };
+    let home = || std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let p = match path.strip_prefix('~') {
+        Some("") => home(),
+        Some(rest) if rest.starts_with('/') => home().join(&rest[1..]),
+        // `~name` is another user's home: not the folder.
+        Some(_) => return false,
+        None => PathBuf::from(path),
+    };
+    let full = if p.is_absolute() { p } else { workdir.join(p) };
     resolve(&full).starts_with(base)
 }
 
@@ -883,6 +920,15 @@ mod tests {
         assert!(!allowed(&work, &call(json!({ "paths": ["notes", "/etc/passwd"] }), json!([]))));
         assert!(!allowed(&work, &call(json!({ "path": "link/secret" }), json!([]))));
         assert!(!allowed(&work, &json!({ "toolCall": { "kind": "switch_mode" } })));
+        // Paths may be anywhere in the request, written as an absolute, home or parent path.
+        assert!(!allowed(&work, &json!({ "toolCall": { "kind": "other", "rawInput": { "patterns": ["/etc/*"] } } })));
+        assert!(!allowed(&work, &json!({ "toolCall": { "kind": "other", "rawInput": { "args": { "target": "~/.ssh/id_rsa" } } } })));
+        assert!(!allowed(&work, &json!({ "toolCall": { "kind": "other", "rawInput": { "list": ["notes", "../x"] } } })));
+        assert!(!allowed(&work, &json!({ "toolCall": { "kind": "other" }, "patterns": ["/var/log/*"] })));
+        assert!(!allowed(&work, &call(json!({ "path": "~root/x" }), json!([]))));
+        // An outside-the-folder question with nothing to show where it is stays refused; with a path inside, not.
+        assert!(!allowed(&work, &json!({ "toolCall": { "kind": "other", "title": "external_directory" } })));
+        assert!(allowed(&work, &json!({ "toolCall": { "kind": "other", "title": "external_directory", "rawInput": { "path": "notes" } } })));
     }
 
     #[test]
