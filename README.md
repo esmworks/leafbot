@@ -24,6 +24,24 @@ In the image, Claude Code does not strip login secrets from the environment of a
 run, and Claude Code does not start without it. The container is the boundary, and the server passes the CLI no
 secrets in its environment. On a Linux host without Docker, install bubblewrap instead.
 
+### On a Dokploy server
+
+1. Add a Compose service from this repository and set its Compose Path to `./docker/compose.dokploy.yaml`. That file
+   binds no host port: the proxy brings the domain to the server, and the server's plain HTTP stays off the internet.
+2. In Environment, set `OPENRUSTBOT_PUBLIC_URL=https://bots.example.com`, the address people will use. The server
+   takes requests for that name only.
+3. In Domains, add that name for the service `openrustbot`, port `7420`, with HTTPS, and point its DNS record at the
+   server.
+4. Deploy. The image is built on the server, so the first deploy takes a while; then the server downloads the agent
+   CLIs, which needs the internet.
+5. In the service's container terminal, `cat /data/access-key` gives the key the desktop app asks for (Settings ›
+   Bağlantı). For Claude Code, run its login there once the log says `installed cli=claude`:
+   `DISABLE_AUTOUPDATER=1 CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0 "$(ls -d /data/runtimes/claude/*/package/claude | tail -n 1)"`,
+   then type `/login`.
+
+Everything the server keeps is in the `openrustbot-data` volume; back it up with Dokploy's volume backups or with
+`openrustbot-server backup` (below).
+
 ## The desktop app and its local server
 
 Started without `OPENRUSTBOT_URL`, the desktop app runs the server on this computer: it joins the server already

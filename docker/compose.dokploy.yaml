@@ -1,0 +1,24 @@
+# For a Dokploy compose service with "Compose Path" set to ./docker/compose.dokploy.yaml.
+# Dokploy's proxy brings the domain to port 7420 and holds its certificate, so no host port is bound: a bound port
+# would put the server's plain HTTP on the internet beside the proxy and could clash with another app's.
+# Set OPENRUSTBOT_PUBLIC_URL in the service's Environment tab to the domain's address (https://bots.example.com);
+# the server takes requests for that name only, and phones pair through it.
+services:
+  openrustbot:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    environment:
+      OPENRUSTBOT_PUBLIC_URL: ${OPENRUSTBOT_PUBLIC_URL:?set it to the domain's address, as https://bots.example.com}
+      OPENRUSTBOT_ALLOW_HOSTS: ${OPENRUSTBOT_ALLOW_HOSTS:-}
+    expose:
+      - "7420"
+    volumes:
+      - openrustbot-data:/data
+
+volumes:
+  openrustbot-data:
