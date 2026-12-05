@@ -154,7 +154,8 @@ pub struct Codezal {
     wrote: bool,
     separate_next: bool,
     /// The session's cost so far as codezal last said it (US dollars), and what it was when the running turn was
-    /// sent: codezal reports the session's total, so a turn's cost is the difference. `None` until it names one.
+    /// sent: codezal reports the session's total, so a turn's cost is the difference. Zero for a new session, `None`
+    /// for a resumed one until codezal names it.
     spent: Option<f64>,
     spent_at_prompt: Option<f64>,
 }
@@ -378,6 +379,8 @@ impl Codezal {
                         return self.fail_setup("Codezal opened a session without an id.").await;
                     };
                     self.session = Some(session.to_owned());
+                    // A new session has cost nothing yet; a resumed one is known only once codezal names its total.
+                    self.spent = Some(0.0);
                     if let Err(e) = self.keep_session(session) {
                         tracing::warn!("cannot keep the codezal session's id: {e}");
                     }
@@ -508,9 +511,11 @@ impl Codezal {
     fn usage(&self, u: &Value) -> Option<Usage> {
         let n = |k: &str| u[k].as_u64().unwrap_or(0);
         let (cache_read, cache_write) = (n("cachedReadTokens"), n("cachedWriteTokens"));
+        // Without the total at the prompt (a resumed session codezal had not reported yet) the difference would
+        // charge the turn with the whole session's past; the cost is then left to the price list.
         let cost_usd = match (self.spent, self.spent_at_prompt) {
-            (Some(now), before) => Some((now - before.unwrap_or(0.0)).max(0.0)),
-            (None, _) => None,
+            (Some(now), Some(before)) => Some((now - before).max(0.0)),
+            _ => None,
         };
         let m = ModelUsage {
             model: self.setup.model.clone().unwrap_or_default(),
@@ -756,6 +761,12 @@ mod tests {
         assert!((m.cost_usd.unwrap() - 0.5).abs() < 1e-9);
         // Without prices only the tokens are known.
         c.forget_session();
+        let m = &c.usage(&tokens).unwrap().models[0];
+        assert_eq!(m.cost_usd, None);
+        // A resumed session that named its total only after the prompt: the turn is not charged with its past.
+        c.session = Some("s".into());
+        c.send_prompt("again");
+        c.update(&total(4.0, "USD"));
         let m = &c.usage(&tokens).unwrap().models[0];
         assert_eq!(m.cost_usd, None);
     }
