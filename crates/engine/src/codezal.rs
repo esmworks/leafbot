@@ -11,16 +11,12 @@
 //! Codezal names a session itself. The chat keeps that name in its private folder and resumes the session with it
 //! in the next process; a session that is gone is started again.
 
-use crate::{ChatSetup, End, Event, ModelUsage, PASSED_ENV, Usage, write_private};
+use crate::acp::{self, Launch, Link, Msg, Recv, Spend, Stream};
+use crate::{ChatSetup, End, Event, ModelUsage, Usage, write_private};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::process::Stdio;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
-use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 /// How the server starts `codezal`. Shared by every chat.
@@ -139,34 +135,19 @@ pub struct Codezal {
     config: CodezalConfig,
     setup: ChatSetup,
     provider: Provider,
-    process: Option<Process>,
+    link: Option<Link>,
     phase: Phase,
     deadline: Option<Instant>,
     /// Codezal's id of the chat's session, once it is open.
     session: Option<String>,
-    next_id: u64,
     queue: VecDeque<Event>,
     running: bool,
     stop_requested: bool,
     /// The turn's text while the process gets ready for it.
     waiting: Option<String>,
-    /// Whether the turn wrote text, and whether the next text follows a tool and so starts a paragraph.
-    wrote: bool,
-    separate_next: bool,
-    /// The session's cost so far as codezal last said it (US dollars), and what it was when the running turn was
-    /// sent: codezal reports the session's total, so a turn's cost is the difference. `None` until it names one.
-    spent: Option<f64>,
-    spent_at_prompt: Option<f64>,
-    /// Whether the session was opened new by this process: its total before the first report is then zero, while
-    /// a resumed session's is known only once codezal names it.
-    fresh: bool,
-}
-
-struct Process {
-    child: Child,
-    to_cli: mpsc::UnboundedSender<String>,
-    lines: mpsc::Receiver<String>,
-    stderr: Arc<Mutex<VecDeque<String>>>,
+    stream: Stream,
+    /// The session's cost as codezal reports it: its total, so a turn's cost is the difference.
+    spend: Spend,
 }
 
 impl Codezal {
@@ -175,29 +156,25 @@ impl Codezal {
             config,
             setup,
             provider,
-            process: None,
+            link: None,
             phase: Phase::Ready { prompt: None },
             deadline: None,
             session: None,
-            next_id: 0,
             queue: VecDeque::new(),
             running: false,
             stop_requested: false,
             waiting: None,
-            wrote: false,
-            separate_next: false,
-            spent: None,
-            spent_at_prompt: None,
-            fresh: false,
+            stream: Stream::default(),
+            spend: Spend::default(),
         }
     }
 
     pub fn is_open(&self) -> bool {
-        self.process.is_some()
+        self.link.is_some()
     }
 
     pub fn pid(&self) -> Option<u32> {
-        self.process.as_ref().and_then(|p| p.child.id())
+        self.link.as_ref().and_then(Link::pid)
     }
 
     pub async fn start_turn(&mut self, text: &str) -> anyhow::Result<()> {
@@ -209,11 +186,10 @@ impl Codezal {
         let (provider, _) = split_model(&model).expect("checked");
         anyhow::ensure!(provider == self.provider.id, "The model's provider is {provider}, but the key given is for {}.", self.provider.id);
         self.stop_requested = false;
-        self.wrote = false;
-        self.separate_next = false;
+        self.stream.reset();
         self.forget_exited();
-        if self.process.is_none() {
-            self.process = Some(self.spawn()?);
+        if self.link.is_none() {
+            self.link = Some(self.spawn()?);
             self.deadline = Some(Instant::now() + SETUP_TIMEOUT);
             // No file system or terminal of the client's: codezal uses its own tools.
             let id = self.request("initialize", json!({ "protocolVersion": 1, "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false } }));
@@ -238,33 +214,18 @@ impl Codezal {
             if !self.running {
                 return std::future::pending().await;
             }
-            let Some(process) = self.process.as_mut() else {
+            let Some(link) = self.link.as_mut() else {
                 self.queue.push_back(Event::Ended(End::Failed("The agent is not running.".into())));
                 continue;
             };
-            let line = match self.deadline {
-                Some(at) => match tokio::time::timeout_at(at, process.lines.recv()).await {
-                    Ok(line) => line,
-                    Err(_) => {
-                        self.fail_setup("Codezal did not get ready in time.").await;
-                        continue;
-                    }
-                },
-                None => process.lines.recv().await,
-            };
-            match line {
-                Some(line) => self.feed(&line).await,
-                None => {
-                    let mut process = self.process.take().unwrap();
+            match link.recv(self.deadline).await {
+                Recv::Line(line) => self.feed(&line).await,
+                Recv::Timeout => self.fail_setup("Codezal did not get ready in time.").await,
+                Recv::Closed => {
+                    let exit = self.link.take().unwrap().exited().await;
                     self.phase = Phase::Ready { prompt: None };
-                    let status = tokio::time::timeout(Duration::from_secs(5), process.child.wait()).await;
-                    let tail: Vec<String> = process.stderr.lock().unwrap().iter().cloned().collect();
-                    tracing::warn!(?status, stderr = %tail.join("\n"), "codezal exited during a turn");
-                    let reason = match tail.iter().rev().find(|l| !l.trim().is_empty()) {
-                        Some(last) => format!("The agent stopped unexpectedly: {last}"),
-                        None => "The agent stopped unexpectedly.".into(),
-                    };
-                    self.queue.push_back(Event::Ended(End::Failed(reason)));
+                    tracing::warn!(status = %exit.status, stderr = %exit.stderr.join("\n"), "codezal exited during a turn");
+                    self.queue.push_back(Event::Ended(End::Failed(exit.reason())));
                 }
             }
         }
@@ -272,39 +233,27 @@ impl Codezal {
 
     /// One line of output, in whatever phase the process is.
     async fn feed(&mut self, line: &str) {
-        let Ok(v) = serde_json::from_str::<Value>(line) else {
-            tracing::debug!(line, "codezal printed a line that is not JSON");
-            return;
-        };
-        match (v.get("method").and_then(Value::as_str), v.get("id")) {
-            (Some(method), Some(id)) => self.answer(method, id.clone(), &v["params"]),
-            (Some("session/update"), None) => {
-                let ours = v["params"]["sessionId"].as_str() == self.session.as_deref();
+        match Msg::parse(line) {
+            Some(Msg::Request { method, id, params }) => self.answer(&method, id, &params),
+            Some(Msg::Notification { method, params }) if method == "session/update" => {
+                let ours = params["sessionId"].as_str() == self.session.as_deref();
                 if ours && matches!(self.phase, Phase::Ready { prompt: Some(_) }) {
-                    self.update(&v["params"]["update"]);
+                    self.update(&params["update"]);
                 }
             }
-            (Some(_), None) => {}
-            (None, Some(id)) => {
-                let id = id.as_u64().unwrap_or(u64::MAX);
-                self.response(id, &v).await;
-            }
-            (None, None) => {}
+            Some(Msg::Response { id, value }) => self.response(id, &value).await,
+            Some(Msg::Notification { .. }) => {}
+            None => tracing::debug!(line, "codezal printed a line that is not JSON-RPC"),
         }
     }
 
     /// A request of the agent's. Nobody is there to answer a question, so what codezal asks about is refused.
     fn answer(&mut self, method: &str, id: Value, params: &Value) {
         let reply = if method == "session/request_permission" {
-            let options = params["options"].as_array().cloned().unwrap_or_default();
-            let reject = options.iter().find(|o| o["kind"].as_str().is_some_and(|k| k.starts_with("reject")));
             tracing::info!(title = %params["toolCall"]["title"], "codezal asked for permission; refused");
-            match reject.and_then(|o| o["optionId"].as_str()) {
-                Some(option) => json!({ "jsonrpc": "2.0", "id": id, "result": { "outcome": { "outcome": "selected", "optionId": option } } }),
-                None => json!({ "jsonrpc": "2.0", "id": id, "result": { "outcome": { "outcome": "cancelled" } } }),
-            }
+            acp::permission_answer(id, acp::pick_option(params, "reject"))
         } else {
-            json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("method not found: {method}") } })
+            acp::method_not_found(id, method)
         };
         self.send(reply);
     }
@@ -312,48 +261,18 @@ impl Codezal {
     /// What the running turn reports.
     fn update(&mut self, u: &Value) {
         match u["sessionUpdate"].as_str().unwrap_or("") {
-            "agent_message_chunk" => {
-                let Some(text) = u["content"]["text"].as_str().filter(|t| !t.is_empty()) else { return };
-                let text = if self.separate_next && self.wrote { format!("\n\n{text}") } else { text.to_owned() };
-                self.separate_next = false;
-                self.wrote = true;
-                self.queue.push_back(Event::Text(text));
-            }
-            // Thoughts are not the answer: they leave `wrote` and `separate_next` as the answer's text set them.
-            "agent_thought_chunk" => {
-                let Some(text) = u["content"]["text"].as_str().filter(|t| !t.is_empty()) else { return };
-                self.queue.push_back(Event::Thought(text.to_owned()));
-            }
-            "tool_call" => {
-                self.separate_next = true;
-                self.queue.push_back(Event::ToolStarted {
-                    id: u["toolCallId"].as_str().unwrap_or_default().into(),
-                    name: tool_name(u),
-                });
-            }
             // The session's total, also sent when a session is opened again, so it is known before a turn starts.
-            "usage_update" => {
-                if let Some(cost) = u["cost"].as_object().filter(|c| c.get("currency").and_then(Value::as_str) == Some("USD")) {
-                    self.spent = cost.get("amount").and_then(Value::as_f64);
-                }
-            }
-            "tool_call_update" => match u["status"].as_str() {
-                Some(status @ ("completed" | "failed")) => self.queue.push_back(Event::ToolEnded {
-                    id: u["toolCallId"].as_str().unwrap_or_default().into(),
-                    failed: status == "failed",
-                }),
-                _ => {}
-            },
-            _ => {}
+            "usage_update" => self.spend.update(u),
+            _ => self.stream.update(u, &mut self.queue),
         }
     }
 
     async fn response(&mut self, id: u64, v: &Value) {
-        let error = v.get("error").filter(|e| !e.is_null());
+        let error = acp::error_of(v);
         match self.phase {
             Phase::Initialize(want) if want == id => {
                 if let Some(e) = error {
-                    return self.fail_setup(&format!("Codezal did not start: {}", error_text(e))).await;
+                    return self.fail_setup(&format!("Codezal did not start: {}", acp::error_text(e))).await;
                 }
                 let params = self.provider_params();
                 let next = self.request("providers/set", params);
@@ -361,7 +280,7 @@ impl Codezal {
             }
             Phase::Provider(want) if want == id => {
                 if let Some(e) = error {
-                    return self.fail_setup(&format!("Codezal refused the model provider: {}", error_text(e))).await;
+                    return self.fail_setup(&format!("Codezal refused the model provider: {}", acp::error_text(e))).await;
                 }
                 self.open_session();
             }
@@ -374,7 +293,7 @@ impl Codezal {
                         self.open_session();
                         return;
                     }
-                    Some(e) => return self.fail_setup(&format!("Codezal could not open the chat's session: {}", error_text(e))).await,
+                    Some(e) => return self.fail_setup(&format!("Codezal could not open the chat's session: {}", acp::error_text(e))).await,
                     None => {}
                 }
                 if !resuming {
@@ -382,7 +301,7 @@ impl Codezal {
                         return self.fail_setup("Codezal opened a session without an id.").await;
                     };
                     self.session = Some(session.to_owned());
-                    self.fresh = true;
+                    self.spend.opened(true);
                     if let Err(e) = self.keep_session(session) {
                         tracing::warn!("cannot keep the codezal session's id: {e}");
                     }
@@ -401,19 +320,13 @@ impl Codezal {
             Phase::Thinking(want) if want == id => {
                 // The turn still runs, at the model's own effort.
                 if let Some(e) = error {
-                    tracing::warn!("codezal did not take the bot's effort: {}", error_text(e));
+                    tracing::warn!("codezal did not take the bot's effort: {}", acp::error_text(e));
                 }
                 self.ready();
             }
             Phase::Ready { prompt: Some(want) } if want == id => {
                 self.phase = Phase::Ready { prompt: None };
-                let end = match (error, v["result"]["stopReason"].as_str()) {
-                    (Some(e), _) => End::Failed(error_text(e)),
-                    (None, Some("cancelled")) => End::Stopped,
-                    (None, Some("refusal")) => End::Failed("The model refused to answer.".into()),
-                    (None, _) if self.stop_requested => End::Stopped,
-                    (None, _) => End::Done,
-                };
+                let end = acp::end_of(error, v["result"]["stopReason"].as_str(), self.stop_requested);
                 if let Some(usage) = self.usage(&v["result"]["usage"]) {
                     self.queue.push_back(Event::Usage(usage));
                 }
@@ -454,7 +367,7 @@ impl Codezal {
         match kept {
             Some(session) => {
                 self.session = Some(session.clone());
-                self.fresh = false;
+                self.spend.opened(false);
                 let id = self.request("session/resume", json!({ "sessionId": session, "cwd": cwd, "mcpServers": mcp, "_meta": meta }));
                 self.phase = Phase::Session { id, resuming: true };
             }
@@ -483,8 +396,7 @@ impl Codezal {
 
     fn forget_session(&mut self) {
         self.session = None;
-        self.spent = None;
-        self.fresh = false;
+        self.spend.forget();
         let _ = std::fs::remove_file(self.session_file());
     }
 
@@ -517,12 +429,7 @@ impl Codezal {
     fn usage(&self, u: &Value) -> Option<Usage> {
         let n = |k: &str| u[k].as_u64().unwrap_or(0);
         let (cache_read, cache_write) = (n("cachedReadTokens"), n("cachedWriteTokens"));
-        // Without the total at the prompt (a resumed session codezal had not reported yet) the difference would
-        // charge the turn with the whole session's past; the cost is then left to the price list.
-        let cost_usd = match (self.spent, self.spent_at_prompt) {
-            (Some(now), Some(before)) => Some((now - before).max(0.0)),
-            _ => None,
-        };
+        let cost_usd = self.spend.turn();
         let m = ModelUsage {
             model: self.setup.model.clone().unwrap_or_default(),
             input_tokens: n("inputTokens").saturating_sub(cache_read + cache_write),
@@ -535,11 +442,10 @@ impl Codezal {
     }
 
     fn forget_exited(&mut self) {
-        let Some(process) = self.process.as_mut() else { return };
-        let Ok(Some(status)) = process.child.try_wait() else { return };
-        let tail: Vec<String> = process.stderr.lock().unwrap().iter().cloned().collect();
-        tracing::warn!(?status, stderr = %tail.join("\n"), "codezal exited between turns; starting it again");
-        self.process = None;
+        let Some(link) = self.link.as_mut() else { return };
+        let Some(exit) = link.try_exited() else { return };
+        tracing::warn!(status = %exit.status, stderr = %exit.stderr.join("\n"), "codezal exited between turns; starting it again");
+        self.link = None;
         self.phase = Phase::Ready { prompt: None };
     }
 
@@ -576,16 +482,8 @@ impl Codezal {
     async fn close_process(&mut self) {
         self.phase = Phase::Ready { prompt: None };
         self.deadline = None;
-        let Some(mut process) = self.process.take() else { return };
-        drop(process.to_cli);
-        if tokio::time::timeout(Duration::from_secs(3), process.child.wait()).await.is_err() {
-            if let Some(pid) = process.child.id() {
-                // Codezal leads its own process group; this ends it and the commands it started.
-                unsafe { libc::killpg(pid as i32, libc::SIGTERM) };
-            }
-            if tokio::time::timeout(Duration::from_secs(2), process.child.wait()).await.is_err() {
-                let _ = process.child.kill().await;
-            }
+        if let Some(link) = self.link.take() {
+            link.close().await;
         }
     }
 
@@ -594,159 +492,44 @@ impl Codezal {
             self.queue.push_back(Event::Ended(End::Failed("The agent has no session.".into())));
             return;
         };
-        self.spent_at_prompt = self.spent.or(self.fresh.then_some(0.0));
+        self.spend.prompt();
         let id = self.request("session/prompt", json!({ "sessionId": session, "prompt": [{ "type": "text", "text": text }] }));
         self.phase = Phase::Ready { prompt: Some(id) };
     }
 
     fn request(&mut self, method: &str, params: Value) -> u64 {
-        self.next_id += 1;
-        let id = self.next_id;
-        self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
-        id
+        self.link.as_mut().map_or(0, |l| l.request(method, params))
     }
 
     fn send(&mut self, value: Value) {
-        if let Some(p) = &self.process {
-            let _ = p.to_cli.send(value.to_string() + "\n");
+        if let Some(l) = &self.link {
+            l.send(value);
         }
     }
 
-    fn spawn(&self) -> anyhow::Result<Process> {
+    fn spawn(&self) -> anyhow::Result<Link> {
         let private = &self.setup.private_dir;
         let home = private.join("codezal-home");
         // Found before the person's own `~/.claude/CLAUDE.md`, and empty, so no global instructions apply.
         write_private(&home.join("AGENTS.md"), "")?;
         std::fs::create_dir_all(&self.setup.workdir)?;
-        let mut cmd = Command::new(&self.config.bin);
-        cmd.env_clear();
-        for key in PASSED_ENV {
-            if let Some(v) = std::env::var_os(key) {
-                cmd.env(key, v);
-            }
-        }
-        cmd.env("CODEZAL_HOME", &home);
-        cmd.arg("acp")
-            .current_dir(&self.setup.workdir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .kill_on_drop(true);
-        let mut child = cmd.spawn().map_err(|e| crate::cannot_start(&self.config.bin, e))?;
-        tracing::info!(pid = child.id(), "codezal started");
-
-        let record = Recorder::open(self.config.transcript.as_deref());
-        let mut stdin = child.stdin.take().unwrap();
-        let (to_cli, mut from_driver) = mpsc::unbounded_channel::<String>();
-        let rec = record.clone();
-        tokio::spawn(async move {
-            while let Some(line) = from_driver.recv().await {
-                // The provider's line carries the key; only its shape is recorded.
-                if line.contains(r#""method":"providers/set""#) {
-                    rec.write("in", r#"{"method":"providers/set","params":"<not recorded>"}"#);
-                } else {
-                    rec.write("in", line.trim_end());
-                }
-                if stdin.write_all(line.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
-                    break;
-                }
-            }
-        });
-        let (line_tx, lines) = mpsc::channel(1024);
-        let stdout = child.stdout.take().unwrap();
-        tokio::spawn(async move {
-            let mut reader = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
-                record.write("out", &line);
-                if line_tx.send(line).await.is_err() {
-                    break;
-                }
-            }
-        });
-        let stderr = Arc::new(Mutex::new(VecDeque::new()));
-        let tail = stderr.clone();
-        let err = child.stderr.take().unwrap();
-        tokio::spawn(async move {
-            let mut reader = BufReader::new(err).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
-                let mut t = tail.lock().unwrap();
-                if t.len() == 20 {
-                    t.pop_front();
-                }
-                t.push_back(line);
-            }
-        });
-        Ok(Process { child, to_cli, lines, stderr })
-    }
-}
-
-/// A tool call's name as the chat shows it: codezal's own tools by their kind, the server's as `mcp__server__tool`
-/// (codezal titles them `server: tool`), anything else by its title.
-fn tool_name(u: &Value) -> String {
-    let title = u["title"].as_str().unwrap_or_default();
-    match u["kind"].as_str().unwrap_or("") {
-        "execute" => "bash".into(),
-        "read" => "read".into(),
-        "edit" | "delete" | "move" => "edit".into(),
-        // One kind covers several tools; the title's first word tells them apart, so a listing is not shown as
-        // a search.
-        "search" => match title.split_once(' ').map_or(title, |(w, _)| w) {
-            "List" => "list".into(),
-            "Find" => "glob".into(),
-            _ => "grep".into(),
-        },
-        "fetch" if title.starts_with("Search the web") => "websearch".into(),
-        "fetch" => "webfetch".into(),
-        _ => match title.split_once(": ") {
-            Some((server, tool)) if !server.contains(' ') && !tool.contains(' ') => format!("mcp__{server}__{tool}"),
-            _ => title.to_owned(),
-        },
-    }
-}
-
-/// A JSON-RPC error in words: its details when codezal gives them.
-fn error_text(e: &Value) -> String {
-    let message = e["message"].as_str().unwrap_or("error");
-    match e["data"]["details"].as_str() {
-        Some(details) => format!("{message}: {details}"),
-        None => message.to_owned(),
-    }
-}
-
-/// Appends the lines of an agent conversation to a file, for fixtures.
-#[derive(Clone)]
-struct Recorder(Option<Arc<Mutex<std::fs::File>>>);
-
-impl Recorder {
-    fn open(path: Option<&std::path::Path>) -> Self {
-        let file = path.and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok());
-        Recorder(file.map(|f| Arc::new(Mutex::new(f))))
-    }
-
-    fn write(&self, dir: &str, line: &str) {
-        if let Some(f) = &self.0 {
-            let entry = json!({ "dir": dir, "line": serde_json::from_str::<Value>(line).unwrap_or_else(|_| Value::String(line.into())) });
-            let _ = std::io::Write::write_all(&mut *f.lock().unwrap(), format!("{entry}\n").as_bytes());
-        }
+        let link = Link::spawn(Launch {
+            bin: &self.config.bin,
+            args: &["acp"],
+            cwd: &self.setup.workdir,
+            env: &[("CODEZAL_HOME", home.into_os_string())],
+            transcript: self.config.transcript.as_deref(),
+            // The provider's line carries the key; only its shape is recorded.
+            hide: Some("providers/set"),
+        })?;
+        tracing::info!(pid = link.pid(), "codezal started");
+        Ok(link)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn tools_are_named_by_kind_and_the_servers_tools_as_mcp_names() {
-        assert_eq!(tool_name(&json!({ "kind": "execute", "title": "echo hi" })), "bash");
-        assert_eq!(tool_name(&json!({ "kind": "other", "title": "openrustbot: ask_user" })), "mcp__openrustbot__ask_user");
-        assert_eq!(tool_name(&json!({ "kind": "other", "title": "Plan the work" })), "Plan the work");
-        assert_eq!(tool_name(&json!({ "kind": "search", "title": "List ." })), "list");
-        assert_eq!(tool_name(&json!({ "kind": "search", "title": "Find *.rs in src" })), "glob");
-        assert_eq!(tool_name(&json!({ "kind": "search", "title": "Grep fn in src" })), "grep");
-        assert_eq!(tool_name(&json!({ "kind": "fetch", "title": "Search the web: news" })), "websearch");
-        assert_eq!(tool_name(&json!({ "kind": "fetch", "title": "Fetch https://example.com" })), "webfetch");
-    }
 
     #[test]
     fn a_turn_costs_what_the_session_total_rose_by() {
@@ -778,7 +561,7 @@ mod tests {
         // A new session starts from zero, and one that never names a cost leaves it to the price list.
         c.forget_session();
         c.session = Some("n".into());
-        c.fresh = true;
+        c.spend.opened(true);
         c.send_prompt("new");
         assert_eq!(c.usage(&tokens).unwrap().models[0].cost_usd, None);
         c.update(&total(0.3, "USD"));

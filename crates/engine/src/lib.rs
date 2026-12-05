@@ -2,6 +2,7 @@
 //! turns its output into [`Event`]s. Drivers are an enum rather than trait objects: there are few of them
 //! and their methods are async.
 
+pub mod acp;
 pub mod claude;
 pub mod codex;
 pub mod codezal;

@@ -1,0 +1,479 @@
+//! The generic half of an Agent Client Protocol client: the process an agent runs in, the JSON-RPC lines to and
+//! from it, what a turn's `session/update`s mean for the chat, and how a permission request is answered. What
+//! differs between agents (how a session is opened, what is set up before a turn, what the agent charges for)
+//! stays with the driver of each: [`crate::codezal`] for our own agent, [`crate::agents`] for the others.
+
+use crate::{End, Event, MCP_SERVER_NAME, PASSED_ENV};
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::path::Path;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, Command};
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+
+/// What an agent is started with.
+pub struct Launch<'a> {
+    pub bin: &'a Path,
+    pub args: &'a [&'a str],
+    /// The agent's working folder, which is also where its process starts.
+    pub cwd: &'a Path,
+    /// Added to the few variables of the server's environment that agents get ([`PASSED_ENV`]).
+    pub env: &'a [(&'a str, OsString)],
+    /// When set, the lines read from and written to the agent are appended here as JSON, for fixtures.
+    pub transcript: Option<&'a Path>,
+    /// A method whose request carries a secret: only its shape is recorded.
+    pub hide: Option<&'static str>,
+}
+
+/// One agent process with the lines to and from it.
+pub struct Link {
+    child: Child,
+    to_cli: mpsc::UnboundedSender<String>,
+    lines: mpsc::Receiver<String>,
+    stderr: Arc<Mutex<VecDeque<String>>>,
+    next_id: u64,
+}
+
+/// What one wait for the agent's output came to.
+pub enum Recv {
+    Line(String),
+    /// The agent closed its output.
+    Closed,
+    Timeout,
+}
+
+/// How an agent process ended: its status and the last lines it wrote to its error output.
+pub struct Exit {
+    pub status: String,
+    pub stderr: Vec<String>,
+}
+
+impl Exit {
+    /// What the person is told: the agent's own last words when it had any.
+    pub fn reason(&self) -> String {
+        match self.stderr.iter().rev().find(|l| !l.trim().is_empty()) {
+            Some(last) => format!("The agent stopped unexpectedly: {last}"),
+            None => "The agent stopped unexpectedly.".into(),
+        }
+    }
+}
+
+impl Link {
+    pub fn spawn(l: Launch<'_>) -> anyhow::Result<Link> {
+        let mut cmd = Command::new(l.bin);
+        cmd.env_clear();
+        for key in PASSED_ENV {
+            if let Some(v) = std::env::var_os(key) {
+                cmd.env(key, v);
+            }
+        }
+        for (k, v) in l.env {
+            cmd.env(k, v);
+        }
+        cmd.args(l.args)
+            .current_dir(l.cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .kill_on_drop(true);
+        let mut child = cmd.spawn().map_err(|e| crate::cannot_start(l.bin, e))?;
+
+        let record = Recorder::open(l.transcript);
+        let mut stdin = child.stdin.take().unwrap();
+        let (to_cli, mut from_driver) = mpsc::unbounded_channel::<String>();
+        let rec = record.clone();
+        let hide = l.hide;
+        let needle = l.hide.map(|m| format!(r#""method":"{m}""#));
+        tokio::spawn(async move {
+            while let Some(line) = from_driver.recv().await {
+                match (&needle, hide) {
+                    (Some(n), Some(method)) if line.contains(n.as_str()) => rec.write("in", &json!({ "method": method, "params": "<not recorded>" }).to_string()),
+                    _ => rec.write("in", line.trim_end()),
+                }
+                if stdin.write_all(line.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+                    break;
+                }
+            }
+        });
+        let (line_tx, lines) = mpsc::channel(1024);
+        let stdout = child.stdout.take().unwrap();
+        tokio::spawn(async move {
+            let mut reader = BufReader::new(stdout).lines();
+            while let Ok(Some(line)) = reader.next_line().await {
+                record.write("out", &line);
+                if line_tx.send(line).await.is_err() {
+                    break;
+                }
+            }
+        });
+        let stderr = Arc::new(Mutex::new(VecDeque::new()));
+        let tail = stderr.clone();
+        let err = child.stderr.take().unwrap();
+        tokio::spawn(async move {
+            let mut reader = BufReader::new(err).lines();
+            while let Ok(Some(line)) = reader.next_line().await {
+                let mut t = tail.lock().unwrap();
+                if t.len() == 20 {
+                    t.pop_front();
+                }
+                t.push_back(line);
+            }
+        });
+        Ok(Link { child, to_cli, lines, stderr, next_id: 0 })
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.child.id()
+    }
+
+    /// Sends a request and returns the id its answer will carry.
+    pub fn request(&mut self, method: &str, params: Value) -> u64 {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+        id
+    }
+
+    pub fn notify(&self, method: &str, params: Value) {
+        self.send(json!({ "jsonrpc": "2.0", "method": method, "params": params }));
+    }
+
+    pub fn send(&self, value: Value) {
+        let _ = self.to_cli.send(value.to_string() + "\n");
+    }
+
+    /// The next line the agent wrote, until `deadline` if one is given. Cancel-safe.
+    pub async fn recv(&mut self, deadline: Option<Instant>) -> Recv {
+        let got = match deadline {
+            Some(at) => match tokio::time::timeout_at(at, self.lines.recv()).await {
+                Ok(line) => line,
+                Err(_) => return Recv::Timeout,
+            },
+            None => self.lines.recv().await,
+        };
+        match got {
+            Some(line) => Recv::Line(line),
+            None => Recv::Closed,
+        }
+    }
+
+    /// Whether the process has ended; nothing reads its output while no turn runs, so its end is seen only here.
+    pub fn try_exited(&mut self) -> Option<Exit> {
+        let status = self.child.try_wait().ok().flatten()?;
+        Some(Exit { status: format!("{status:?}"), stderr: self.stderr.lock().unwrap().iter().cloned().collect() })
+    }
+
+    /// The process closed its output: waits briefly for its status.
+    pub async fn exited(mut self) -> Exit {
+        let status = tokio::time::timeout(Duration::from_secs(5), self.child.wait()).await;
+        Exit { status: format!("{status:?}"), stderr: self.stderr.lock().unwrap().iter().cloned().collect() }
+    }
+
+    /// Ends the process: closing its input first, then its process group (it leads one, so this ends the commands
+    /// it started too), then the process itself.
+    pub async fn close(mut self) {
+        drop(self.to_cli);
+        if tokio::time::timeout(Duration::from_secs(3), self.child.wait()).await.is_err() {
+            if let Some(pid) = self.child.id() {
+                unsafe { libc::killpg(pid as i32, libc::SIGTERM) };
+            }
+            if tokio::time::timeout(Duration::from_secs(2), self.child.wait()).await.is_err() {
+                let _ = self.child.kill().await;
+            }
+        }
+    }
+}
+
+/// One line the agent wrote.
+pub enum Msg {
+    Request { method: String, id: Value, params: Value },
+    Notification { method: String, params: Value },
+    Response { id: u64, value: Value },
+}
+
+impl Msg {
+    /// `None` for what is not JSON-RPC at all.
+    pub fn parse(line: &str) -> Option<Msg> {
+        let v = serde_json::from_str::<Value>(line).ok()?;
+        let method = v.get("method").and_then(Value::as_str).map(str::to_owned);
+        match (method, v.get("id")) {
+            (Some(method), Some(id)) => Some(Msg::Request { method, id: id.clone(), params: v["params"].clone() }),
+            (Some(method), None) => Some(Msg::Notification { method, params: v["params"].clone() }),
+            (None, Some(id)) => Some(Msg::Response { id: id.as_u64().unwrap_or(u64::MAX), value: v }),
+            (None, None) => None,
+        }
+    }
+}
+
+/// A response's error, when it has one.
+pub fn error_of(v: &Value) -> Option<&Value> {
+    v.get("error").filter(|e| !e.is_null())
+}
+
+/// A JSON-RPC error in words: its details when the agent gives them.
+pub fn error_text(e: &Value) -> String {
+    let message = e["message"].as_str().unwrap_or("error");
+    match e["data"]["details"].as_str() {
+        Some(details) => format!("{message}: {details}"),
+        None => message.to_owned(),
+    }
+}
+
+/// The answer to a request the client does not implement.
+pub fn method_not_found(id: Value, method: &str) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("method not found: {method}") } })
+}
+
+/// The id of an option of a permission request of the wanted kind (`allow` or `reject`), the once-only one first:
+/// a rule an agent keeps ("always allow") would outlive the step it was given for.
+pub fn pick_option(params: &Value, kind: &str) -> Option<String> {
+    let options = params["options"].as_array()?;
+    let of_kind = |suffix: &str| options.iter().find(|o| o["kind"].as_str() == Some(&format!("{kind}_{suffix}")));
+    of_kind("once")
+        .or_else(|| of_kind("always"))
+        .or_else(|| options.iter().find(|o| o["kind"].as_str().is_some_and(|k| k.starts_with(kind))))
+        .and_then(|o| o["optionId"].as_str())
+        .map(str::to_owned)
+}
+
+/// The answer to a permission request: the option chosen, or a cancellation when there is none to choose.
+pub fn permission_answer(id: Value, option: Option<String>) -> Value {
+    match option {
+        Some(option) => json!({ "jsonrpc": "2.0", "id": id, "result": { "outcome": { "outcome": "selected", "optionId": option } } }),
+        None => json!({ "jsonrpc": "2.0", "id": id, "result": { "outcome": { "outcome": "cancelled" } } }),
+    }
+}
+
+/// What a turn has written so far, which decides whether the next text starts a paragraph.
+#[derive(Default)]
+pub struct Stream {
+    /// Whether the turn wrote text, and whether the next text follows a tool and so starts a paragraph.
+    wrote: bool,
+    separate_next: bool,
+}
+
+impl Stream {
+    pub fn reset(&mut self) {
+        *self = Stream::default();
+    }
+
+    /// What a `session/update` of the running turn says, as events. Updates that are about neither text nor tools
+    /// (the session's total cost, a plan) are the driver's to read.
+    pub fn update(&mut self, u: &Value, queue: &mut VecDeque<Event>) {
+        match u["sessionUpdate"].as_str().unwrap_or("") {
+            "agent_message_chunk" => {
+                let Some(text) = u["content"]["text"].as_str().filter(|t| !t.is_empty()) else { return };
+                let text = if self.separate_next && self.wrote { format!("\n\n{text}") } else { text.to_owned() };
+                self.separate_next = false;
+                self.wrote = true;
+                queue.push_back(Event::Text(text));
+            }
+            // Thoughts are not the answer: they leave `wrote` and `separate_next` as the answer's text set them.
+            "agent_thought_chunk" => {
+                let Some(text) = u["content"]["text"].as_str().filter(|t| !t.is_empty()) else { return };
+                queue.push_back(Event::Thought(text.to_owned()));
+            }
+            "tool_call" => {
+                self.separate_next = true;
+                queue.push_back(Event::ToolStarted { id: u["toolCallId"].as_str().unwrap_or_default().into(), name: tool_name(u) });
+            }
+            "tool_call_update" => {
+                if let Some(status @ ("completed" | "failed")) = u["status"].as_str() {
+                    queue.push_back(Event::ToolEnded { id: u["toolCallId"].as_str().unwrap_or_default().into(), failed: status == "failed" });
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A tool call's name as the chat shows it: the agent's own tools by their kind, the server's as
+/// `mcp__server__tool` (agents title them `server: tool` or `server_tool`), anything else by its title.
+pub fn tool_name(u: &Value) -> String {
+    let title = u["title"].as_str().unwrap_or_default();
+    match u["kind"].as_str().unwrap_or("") {
+        "execute" => "bash".into(),
+        "read" => "read".into(),
+        "edit" | "delete" | "move" => "edit".into(),
+        // One kind covers several tools; the title's first word tells them apart, so a listing is not shown as
+        // a search.
+        "search" => match title.split_once(' ').map_or(title, |(w, _)| w) {
+            "List" => "list".into(),
+            "Find" => "glob".into(),
+            _ => "grep".into(),
+        },
+        "fetch" if title.starts_with("Search the web") => "websearch".into(),
+        "fetch" => "webfetch".into(),
+        _ => match title.split_once(": ") {
+            Some((server, tool)) if !server.contains(' ') && !tool.contains(' ') => format!("mcp__{server}__{tool}"),
+            _ => match title.strip_prefix(&format!("{MCP_SERVER_NAME}_")) {
+                Some(tool) if !tool.contains(' ') => format!("mcp__{MCP_SERVER_NAME}__{tool}"),
+                _ => title.to_owned(),
+            },
+        },
+    }
+}
+
+/// The cost of a session as an agent reports it. An agent says the session's total, so a turn costs the difference
+/// between the totals at its end and at its start.
+#[derive(Default)]
+pub struct Spend {
+    /// The session's cost so far as the agent last said it (US dollars); `None` until it names one.
+    spent: Option<f64>,
+    at_prompt: Option<f64>,
+    /// Whether the session was opened new by this process: its total before the first report is then zero, while
+    /// a resumed session's is known only once the agent names it.
+    fresh: bool,
+}
+
+impl Spend {
+    /// A `usage_update` of the session: its total, also sent when a session is opened again.
+    pub fn update(&mut self, u: &Value) {
+        if let Some(cost) = u["cost"].as_object().filter(|c| c.get("currency").and_then(Value::as_str) == Some("USD")) {
+            self.spent = cost.get("amount").and_then(Value::as_f64);
+        }
+    }
+
+    pub fn opened(&mut self, fresh: bool) {
+        self.fresh = fresh;
+    }
+
+    pub fn forget(&mut self) {
+        *self = Spend::default();
+    }
+
+    /// A prompt is sent: the total to compare with at its end.
+    pub fn prompt(&mut self) {
+        self.at_prompt = self.spent.or(self.fresh.then_some(0.0));
+    }
+
+    /// What the turn cost. Without the total at the prompt (a resumed session the agent had not reported yet) the
+    /// difference would charge the turn with the whole session's past; the cost is then left to the price list.
+    pub fn turn(&self) -> Option<f64> {
+        match (self.spent, self.at_prompt) {
+            (Some(now), Some(before)) => Some((now - before).max(0.0)),
+            _ => None,
+        }
+    }
+}
+
+/// How a turn that ended is told: the agent's stop reason, and whether the person asked to stop.
+pub fn end_of(error: Option<&Value>, stop_reason: Option<&str>, stop_requested: bool) -> End {
+    match (error, stop_reason) {
+        (Some(e), _) => End::Failed(error_text(e)),
+        (None, Some("cancelled")) => End::Stopped,
+        (None, Some("refusal")) => End::Failed("The model refused to answer.".into()),
+        (None, _) if stop_requested => End::Stopped,
+        (None, _) => End::Done,
+    }
+}
+
+/// Appends the lines of an agent conversation to a file, for fixtures.
+#[derive(Clone)]
+struct Recorder(Option<Arc<Mutex<std::fs::File>>>);
+
+impl Recorder {
+    fn open(path: Option<&Path>) -> Self {
+        let file = path.and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok());
+        Recorder(file.map(|f| Arc::new(Mutex::new(f))))
+    }
+
+    fn write(&self, dir: &str, line: &str) {
+        if let Some(f) = &self.0 {
+            let entry = json!({ "dir": dir, "line": serde_json::from_str::<Value>(line).unwrap_or_else(|_| Value::String(line.into())) });
+            let _ = std::io::Write::write_all(&mut *f.lock().unwrap(), format!("{entry}\n").as_bytes());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tools_are_named_by_kind_and_the_servers_tools_as_mcp_names() {
+        assert_eq!(tool_name(&json!({ "kind": "execute", "title": "echo hi" })), "bash");
+        assert_eq!(tool_name(&json!({ "kind": "other", "title": "openrustbot: ask_user" })), "mcp__openrustbot__ask_user");
+        assert_eq!(tool_name(&json!({ "kind": "other", "title": "openrustbot_ask_user" })), "mcp__openrustbot__ask_user");
+        assert_eq!(tool_name(&json!({ "kind": "other", "title": "Plan the work" })), "Plan the work");
+        assert_eq!(tool_name(&json!({ "kind": "search", "title": "List ." })), "list");
+        assert_eq!(tool_name(&json!({ "kind": "search", "title": "Find *.rs in src" })), "glob");
+        assert_eq!(tool_name(&json!({ "kind": "search", "title": "Grep fn in src" })), "grep");
+        assert_eq!(tool_name(&json!({ "kind": "fetch", "title": "Search the web: news" })), "websearch");
+        assert_eq!(tool_name(&json!({ "kind": "fetch", "title": "Fetch https://example.com" })), "webfetch");
+    }
+
+    #[test]
+    fn a_turn_costs_what_the_session_total_rose_by() {
+        let total = |amount: f64, currency: &str| json!({ "sessionUpdate": "usage_update", "used": 1, "size": 2, "cost": { "amount": amount, "currency": currency } });
+        let mut s = Spend::default();
+        // A session opened again says what it cost before.
+        s.update(&total(1.25, "USD"));
+        s.opened(false);
+        s.prompt();
+        s.update(&total(1.5, "USD"));
+        s.update(&total(9.0, "EUR"));
+        s.update(&total(1.75, "USD"));
+        assert!((s.turn().unwrap() - 0.5).abs() < 1e-9);
+        // A resumed session that named its total only after the prompt: the turn is not charged with its past.
+        s.forget();
+        s.opened(false);
+        s.prompt();
+        s.update(&total(4.0, "USD"));
+        assert_eq!(s.turn(), None);
+        // A new session starts from zero, and one that never names a cost leaves it to the price list.
+        s.forget();
+        s.opened(true);
+        s.prompt();
+        assert_eq!(s.turn(), None);
+        s.update(&total(0.3, "USD"));
+        assert!((s.turn().unwrap() - 0.3).abs() < 1e-9);
+    }
+
+    #[test]
+    fn thoughts_come_apart_from_the_answer_and_do_not_separate_it() {
+        let (mut stream, mut queue) = (Stream::default(), VecDeque::new());
+        let chunk = |kind: &str, text: &str| json!({ "sessionUpdate": kind, "content": { "type": "text", "text": text } });
+        stream.update(&chunk("agent_thought_chunk", "The person greets."), &mut queue);
+        stream.update(&chunk("agent_thought_chunk", ""), &mut queue);
+        stream.update(&chunk("agent_message_chunk", "Merhaba"), &mut queue);
+        stream.update(&chunk("agent_thought_chunk", " Done."), &mut queue);
+        stream.update(&chunk("agent_message_chunk", "!"), &mut queue);
+        let events: Vec<_> = queue.drain(..).collect();
+        assert_eq!(
+            events,
+            [Event::Thought("The person greets.".into()), Event::Text("Merhaba".into()), Event::Thought(" Done.".into()), Event::Text("!".into())]
+        );
+    }
+
+    #[test]
+    fn text_after_a_tool_starts_a_paragraph() {
+        let (mut stream, mut queue) = (Stream::default(), VecDeque::new());
+        stream.update(&json!({ "sessionUpdate": "agent_message_chunk", "content": { "text": "one" } }), &mut queue);
+        stream.update(&json!({ "sessionUpdate": "tool_call", "toolCallId": "t", "kind": "execute", "title": "ls" }), &mut queue);
+        stream.update(&json!({ "sessionUpdate": "agent_message_chunk", "content": { "text": "two" } }), &mut queue);
+        let events: Vec<_> = queue.drain(..).collect();
+        assert_eq!(events[2], Event::Text("\n\ntwo".into()));
+    }
+
+    #[test]
+    fn a_permission_is_answered_with_the_once_only_option_of_the_wanted_kind() {
+        let params = json!({ "options": [
+            { "optionId": "always", "kind": "allow_always" },
+            { "optionId": "once", "kind": "allow_once" },
+            { "optionId": "no", "kind": "reject_once" },
+        ] });
+        assert_eq!(pick_option(&params, "allow").as_deref(), Some("once"));
+        assert_eq!(pick_option(&params, "reject").as_deref(), Some("no"));
+        let only_always = json!({ "options": [{ "optionId": "a", "kind": "allow_always" }] });
+        assert_eq!(pick_option(&only_always, "allow").as_deref(), Some("a"));
+        assert_eq!(pick_option(&only_always, "reject"), None);
+        assert_eq!(permission_answer(json!(1), None)["result"]["outcome"]["outcome"], "cancelled");
+    }
+}
