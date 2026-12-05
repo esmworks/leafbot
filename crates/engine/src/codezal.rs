@@ -154,10 +154,12 @@ pub struct Codezal {
     wrote: bool,
     separate_next: bool,
     /// The session's cost so far as codezal last said it (US dollars), and what it was when the running turn was
-    /// sent: codezal reports the session's total, so a turn's cost is the difference. Zero for a new session, `None`
-    /// for a resumed one until codezal names it.
+    /// sent: codezal reports the session's total, so a turn's cost is the difference. `None` until it names one.
     spent: Option<f64>,
     spent_at_prompt: Option<f64>,
+    /// Whether the session was opened new by this process: its total before the first report is then zero, while
+    /// a resumed session's is known only once codezal names it.
+    fresh: bool,
 }
 
 struct Process {
@@ -186,6 +188,7 @@ impl Codezal {
             separate_next: false,
             spent: None,
             spent_at_prompt: None,
+            fresh: false,
         }
     }
 
@@ -379,8 +382,7 @@ impl Codezal {
                         return self.fail_setup("Codezal opened a session without an id.").await;
                     };
                     self.session = Some(session.to_owned());
-                    // A new session has cost nothing yet; a resumed one is known only once codezal names its total.
-                    self.spent = Some(0.0);
+                    self.fresh = true;
                     if let Err(e) = self.keep_session(session) {
                         tracing::warn!("cannot keep the codezal session's id: {e}");
                     }
@@ -450,6 +452,7 @@ impl Codezal {
         match kept {
             Some(session) => {
                 self.session = Some(session.clone());
+                self.fresh = false;
                 let id = self.request("session/resume", json!({ "sessionId": session, "cwd": cwd, "mcpServers": mcp, "_meta": meta }));
                 self.phase = Phase::Session { id, resuming: true };
             }
@@ -479,6 +482,7 @@ impl Codezal {
     fn forget_session(&mut self) {
         self.session = None;
         self.spent = None;
+        self.fresh = false;
         let _ = std::fs::remove_file(self.session_file());
     }
 
@@ -588,7 +592,7 @@ impl Codezal {
             self.queue.push_back(Event::Ended(End::Failed("The agent has no session.".into())));
             return;
         };
-        self.spent_at_prompt = self.spent;
+        self.spent_at_prompt = self.spent.or(self.fresh.then_some(0.0));
         let id = self.request("session/prompt", json!({ "sessionId": session, "prompt": [{ "type": "text", "text": text }] }));
         self.phase = Phase::Ready { prompt: Some(id) };
     }
@@ -769,6 +773,14 @@ mod tests {
         c.update(&total(4.0, "USD"));
         let m = &c.usage(&tokens).unwrap().models[0];
         assert_eq!(m.cost_usd, None);
+        // A new session starts from zero, and one that never names a cost leaves it to the price list.
+        c.forget_session();
+        c.session = Some("n".into());
+        c.fresh = true;
+        c.send_prompt("new");
+        assert_eq!(c.usage(&tokens).unwrap().models[0].cost_usd, None);
+        c.update(&total(0.3, "USD"));
+        assert!((c.usage(&tokens).unwrap().models[0].cost_usd.unwrap() - 0.3).abs() < 1e-9);
     }
 
     #[test]
