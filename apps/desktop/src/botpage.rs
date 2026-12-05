@@ -21,12 +21,13 @@ const GROUP_MAX: usize = 60;
 const DESCRIPTION_MAX: usize = 500;
 
 /// The engines a new bot can be made on; none is the server's default.
-const ENGINES: [(&str, Option<&str>); 3] = [("Varsayılan", None), ("Claude", Some("claude")), ("Codezal", Some("codezal"))];
+const ENGINES: [(&str, Option<&str>); 4] = [("Varsayılan", None), ("Claude", Some("claude")), ("Codex", Some("codex")), ("Codezal", Some("codezal"))];
 
 fn engine_name(engine: Option<&str>) -> &str {
     match engine {
         Some("claude") | None => "Claude",
         Some("codezal") => "Codezal",
+        Some("codex") => "Codex",
         Some("script") => "Betik",
         Some(other) => other,
     }

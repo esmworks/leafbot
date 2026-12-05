@@ -13,6 +13,14 @@ use session_view::palette::Pal;
 
 /// The connection rows' id for Claude; a provider's row is its id.
 pub const CLAUDE: &str = "claude";
+/// The connection rows' id for Codex.
+pub const CODEX: &str = "codex";
+
+/// Whether the source's models are named as they are on the server and its default (no model) is a choice of its
+/// own: Claude and Codex. A provider's models are written `provider/model`.
+fn own_models(source: &str) -> bool {
+    source == CLAUDE || source == CODEX
+}
 
 /// The menu while it is open: whose model, and which connection's models show.
 pub struct ModelMenu {
@@ -33,10 +41,11 @@ fn style(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight)
 }
 
-/// The connection a bot runs on: Claude, or its model's provider.
+/// The connection a bot runs on: Claude, Codex, or its model's provider.
 pub fn connection_of(bot: &Bot) -> String {
     match bot.engine.as_deref() {
         Some("codezal") => bot.model.as_deref().and_then(|m| m.split_once('/')).map_or_else(String::new, |(p, _)| p.to_owned()),
+        Some("codex") => CODEX.to_owned(),
         _ => CLAUDE.to_owned(),
     }
 }
@@ -48,6 +57,7 @@ pub fn label(s: &Host, bot: &Bot) -> String {
     let Some(model) = model else { return "Varsayılan model".into() };
     let (source, id) = match (bot.engine.as_deref(), model.split_once('/')) {
         (Some("codezal"), Some((provider, id))) => (provider, id),
+        (Some("codex"), _) => (CODEX, model),
         _ => (CLAUDE, model),
     };
     s.model_lists
@@ -88,7 +98,11 @@ impl Host {
         let api = self.api.clone();
         let source = source.to_owned();
         self.spawn(async move {
-            let list = if source == CLAUDE { api.claude_models().await } else { api.provider_models(&source).await };
+            let list = match source.as_str() {
+                CLAUDE => api.claude_models().await,
+                CODEX => api.codex_models().await,
+                _ => api.provider_models(&source).await,
+            };
             let list = list.unwrap_or_else(|e| ModelList { models: vec![], error: Some(format!("Liste okunamadı: {e:#}")) });
             Some(crate::Incoming::Panel(Loaded::Models(source, list)))
         });
@@ -127,7 +141,7 @@ impl Host {
 fn shown(source: &str, list: Option<&ModelList>, wanted: &str) -> Vec<(String, String)> {
     let finds = |m: &ModelChoice| wanted.is_empty() || m.id.to_lowercase().contains(wanted) || m.name.to_lowercase().contains(wanted);
     let mut rows: Vec<(String, String)> = vec![];
-    if source == CLAUDE && (wanted.is_empty() || "varsayılan".contains(wanted)) {
+    if own_models(source) && (wanted.is_empty() || "varsayılan".contains(wanted)) {
         rows.push((String::new(), "Varsayılan".into()));
     }
     // Claude's default is listed with an empty id, for its efforts; the row above stands for it.
@@ -140,7 +154,11 @@ fn shown(source: &str, list: Option<&ModelList>, wanted: &str) -> Vec<(String, S
 /// sent when the bot already has that model. An effort the new model does not take (`takes`, when known) is left
 /// to the model.
 fn change_for(bot: &Bot, source: &str, model: &str, takes: Option<&[String]>) -> Option<UpdateBot> {
-    let (engine, model) = if source == CLAUDE { ("claude", model.to_owned()) } else { ("codezal", format!("{source}/{model}")) };
+    let (engine, model) = match source {
+        CLAUDE => ("claude", model.to_owned()),
+        CODEX => ("codex", model.to_owned()),
+        _ => ("codezal", format!("{source}/{model}")),
+    };
     let same_engine = bot.engine.as_deref().unwrap_or("claude") == engine;
     if same_engine && bot.model.as_deref().unwrap_or("") == model {
         return None;
@@ -163,7 +181,7 @@ fn chosen(bot: &Bot, source: &str, id: &str) -> bool {
 fn efforts_of(s: &Host, bot: &Bot) -> Vec<String> {
     let source = connection_of(bot);
     let model = bot.model.as_deref().unwrap_or("");
-    let id = if source == CLAUDE { model } else { model.split_once('/').map_or("", |(_, id)| id) };
+    let id = if own_models(&source) { model } else { model.split_once('/').map_or("", |(_, id)| id) };
     s.model_lists
         .get(&source)
         .and_then(|l| l.as_ref())
@@ -229,8 +247,8 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
     let menu = s.model_menu.as_ref()?;
     let bot = s.store.bots().iter().find(|b| b.id == menu.bot)?;
     let current = connection_of(bot);
-    // Claude, the providers with a key, and the bot's own provider even without one, so its model shows.
-    let mut rail: Vec<(String, String)> = vec![(CLAUDE.into(), "Claude".into())];
+    // Claude, Codex, the providers with a key, and the bot's own provider even without one, so its model shows.
+    let mut rail: Vec<(String, String)> = vec![(CLAUDE.into(), "Claude".into()), (CODEX.into(), "Codex".into())];
     for provider in s.settings.providers.iter().flatten() {
         if provider.set || provider.id == current {
             rail.push((provider.id.clone(), rail_name(provider)));
@@ -269,7 +287,7 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
     let list = s.model_lists.get(&viewed).cloned().flatten();
     let rows = shown(&viewed, list.as_ref(), &wanted);
     // A model the list lacks (a new release, an endpoint that lists none) is written by hand.
-    let typed = (viewed != CLAUDE && !query.is_empty() && !list.as_ref().is_some_and(|l| l.models.iter().any(|m| m.id == query)))
+    let typed = (!own_models(&viewed) && !query.is_empty() && !list.as_ref().is_some_and(|l| l.models.iter().any(|m| m.id == query)))
         .then(|| query.clone());
 
     let mut models = col().key("model-list").w_full().padding(6.0).gap(2.0);
@@ -316,7 +334,7 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
                 .on_press(move |s: &mut Host| s.pick_model(&source, &value)),
         );
     }
-    if list.as_ref().is_some_and(|l| l.error.is_none() && !l.models.iter().any(&matches)) && typed.is_none() && viewed != CLAUDE {
+    if list.as_ref().is_some_and(|l| l.error.is_none() && !l.models.iter().any(&matches)) && typed.is_none() && !own_models(&viewed) {
         models = models.child(faint(p, "model-none", "Listelenen model yok"));
     }
 
@@ -343,7 +361,7 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
                     let typed = s.model_query.text.trim().to_owned();
                     match &first_match {
                         Some(id) => s.pick_model(&submit_source.clone(), &id.clone()),
-                        None if submit_source != CLAUDE && !typed.is_empty() => s.pick_model(&submit_source.clone(), &typed),
+                        None if !own_models(&submit_source) && !typed.is_empty() => s.pick_model(&submit_source.clone(), &typed),
                         None => {}
                     }
                 })
@@ -476,6 +494,21 @@ mod tests {
         assert_eq!((typed.model.as_deref(), typed.engine), (Some("openrouter/z-ai/glm-5"), None));
         assert!(chosen(&on_router, "openrouter", "moonshotai/kimi-k2"));
         assert!(!chosen(&on_router, "custom", "moonshotai/kimi-k2") && !chosen(&on_router, CLAUDE, "moonshotai/kimi-k2"));
+    }
+
+    #[test]
+    fn a_codex_models_name_is_kept_as_it_is_and_picking_one_moves_the_bot_to_codex() {
+        let on_claude = bot("claude", "opus");
+        let to_codex = change_for(&on_claude, CODEX, "gpt-5.6-luna", None).unwrap();
+        assert_eq!((to_codex.model.as_deref(), to_codex.engine.as_deref()), (Some("gpt-5.6-luna"), Some("codex")));
+        let on_codex = bot("codex", "gpt-5.6-luna");
+        assert_eq!(connection_of(&on_codex), CODEX);
+        assert!(chosen(&on_codex, CODEX, "gpt-5.6-luna") && !chosen(&on_codex, CLAUDE, "gpt-5.6-luna"));
+        // Its default is a row of its own, as Claude's is.
+        let back = change_for(&on_codex, CODEX, "", None).unwrap();
+        assert_eq!((back.model.as_deref(), back.engine), (Some(""), None));
+        let list = ModelList { models: vec![ModelChoice { id: String::new(), name: "Default".into(), efforts: None }, ModelChoice { id: "gpt-6-luna".into(), name: "GPT-6-Luna".into(), efforts: None }], error: None };
+        assert_eq!(shown(CODEX, Some(&list), "").into_iter().map(|(id, _)| id).collect::<Vec<_>>(), ["", "gpt-6-luna"]);
     }
 
     #[test]
