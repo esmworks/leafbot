@@ -1,0 +1,748 @@
+//! Telegram: a bot's owner gives it the token of a Telegram bot (made with BotFather) and pairs their own Telegram
+//! account by opening a single-use link; from then on what that account writes to the Telegram bot in a private chat
+//! becomes the owner's message in one chat of the bot, and the bot's finished answers go back.
+//!
+//! The server asks Telegram for updates (long polling) rather than taking a webhook: a server at home has no public
+//! address for Telegram to call. One task polls per connected bot; one more follows the hub's events and sends the
+//! answers, the "typing" sign while a turn runs, and a note when the bot waits on a card.
+//!
+//! A message from Telegram takes the same path as one from the app (`api::deliver`): the same checks, and its
+//! Telegram ids as the nonce, so an update read twice starts no second turn. The chat is the link's own; answers
+//! written there from the app go to Telegram too, so both show the same conversation. An answer is sent once: the
+//! link keeps the time of the last one sent, which also carries over a restart.
+//!
+//! The token is part of every request's address, so no request error is logged or kept with its address.
+
+use crate::App;
+use crate::api::{Failure, bad};
+use anyhow::Context;
+use base64::Engine;
+use i18n::{Key, Locale, Text};
+use protocol::{Author, CardSpec, CardState, ChatMessage, MessageStatus, Part, Person, ServerMsg, TelegramLink};
+use serde_json::{Value, json};
+use sqlx::Row;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
+use tokio::task::AbortHandle;
+
+/// Telegram's Bot API; `OPENRUSTBOT_TELEGRAM_API` names another (a local Bot API server).
+pub const API: &str = "https://api.telegram.org";
+/// How long a pairing link stays valid.
+const PAIR_FOR_MS: i64 = 15 * 60 * 1000;
+/// How long Telegram holds a `getUpdates` request open while nothing comes.
+const POLL_SECS: u64 = 50;
+/// Telegram takes 4096 UTF-16 units a message; this many characters leaves room.
+const CHUNK: usize = 3500;
+/// The "typing" sign lasts five seconds; it is sent again before it fades, for as long as a turn could run.
+const TYPING_EVERY: Duration = Duration::from_millis(4500);
+const TYPING_FOR: Duration = Duration::from_secs(15 * 60);
+
+/// The polling tasks and the "typing" signs running now.
+#[derive(Default)]
+pub struct Telegram {
+    api: RwLock<Option<String>>,
+    pollers: Mutex<HashMap<String, AbortHandle>>,
+    typing: Mutex<HashMap<String, AbortHandle>>,
+}
+
+impl Telegram {
+    /// Another Bot API address, for tests.
+    pub fn set_api(&self, base: &str) {
+        *self.api.write().unwrap() = Some(base.trim_end_matches('/').to_owned());
+    }
+
+    fn base(&self) -> String {
+        if let Some(base) = self.api.read().unwrap().clone() {
+            return base;
+        }
+        std::env::var("OPENRUSTBOT_TELEGRAM_API").map(|b| b.trim_end_matches('/').to_owned()).unwrap_or_else(|_| API.to_owned())
+    }
+
+    fn stop_typing(&self, chat: &str) {
+        if let Some(task) = self.typing.lock().unwrap().remove(chat) {
+            task.abort();
+        }
+    }
+}
+
+/// One Telegram bot, by its token.
+struct Client {
+    http: reqwest::Client,
+    url: String,
+}
+
+#[derive(Debug)]
+enum CallError {
+    /// The token is wrong or revoked: no use asking again.
+    Gone(String),
+    /// Too many requests: try again after this many seconds.
+    Wait(u64),
+    /// Something else reads this bot's updates (a webhook, another server).
+    Conflict(String),
+    Other(String),
+}
+
+impl std::fmt::Display for CallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CallError::Gone(why) | CallError::Conflict(why) | CallError::Other(why) => f.write_str(why),
+            CallError::Wait(s) => write!(f, "too many requests; retry after {s} s"),
+        }
+    }
+}
+
+impl Client {
+    fn new(app: &App, token: &str) -> Client {
+        Client { http: app.http.clone(), url: format!("{}/bot{token}", app.telegram.base()) }
+    }
+
+    async fn call(&self, method: &str, body: Value, timeout: Duration) -> Result<Value, CallError> {
+        // `without_url`: the address holds the token.
+        let response = self
+            .http
+            .post(format!("{}/{method}", self.url))
+            .timeout(timeout)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| CallError::Other(e.without_url().to_string()))?;
+        let status = response.status().as_u16();
+        let v: Value = response.json().await.map_err(|e| CallError::Other(e.without_url().to_string()))?;
+        if v["ok"].as_bool() == Some(true) {
+            return Ok(v["result"].clone());
+        }
+        let why = v["description"].as_str().unwrap_or("Telegram gave no reason").to_owned();
+        Err(match v["error_code"].as_u64().unwrap_or(status as u64) {
+            401 | 404 => CallError::Gone(why),
+            409 => CallError::Conflict(why),
+            429 => CallError::Wait(v["parameters"]["retry_after"].as_u64().unwrap_or(5).clamp(1, 60)),
+            _ => CallError::Other(why),
+        })
+    }
+
+    /// A call that waits out "too many requests" up to three times.
+    async fn send(&self, method: &str, body: Value) -> Result<Value, CallError> {
+        let mut tries = 0;
+        loop {
+            match self.call(method, body.clone(), Duration::from_secs(20)).await {
+                Err(CallError::Wait(s)) if tries < 3 => {
+                    tries += 1;
+                    tokio::time::sleep(Duration::from_secs(s)).await;
+                }
+                other => return other,
+            }
+        }
+    }
+
+    /// Words to a chat, in pieces Telegram takes.
+    async fn say(&self, chat: i64, text: &str) -> Result<(), CallError> {
+        for piece in pieces(text, CHUNK) {
+            self.send("sendMessage", json!({ "chat_id": chat, "text": piece })).await?;
+        }
+        Ok(())
+    }
+}
+
+struct Link {
+    bot: String,
+    token: String,
+    username: String,
+    name: String,
+    person: String,
+    paired_user: Option<i64>,
+    paired_name: Option<String>,
+    language: Option<String>,
+    pair_code: Option<String>,
+    pair_until: Option<i64>,
+    chat: Option<String>,
+    tg_chat: Option<i64>,
+    cursor: i64,
+    delivered_at: i64,
+    error: Option<String>,
+}
+
+impl Link {
+    fn locale(&self) -> Locale {
+        Locale::from_accept_language(self.language.as_deref().unwrap_or(""))
+    }
+
+    fn view(&self) -> TelegramLink {
+        let open = self.pair_until.is_some_and(|until| until > crate::now_ms());
+        let code = self.pair_code.as_deref().filter(|_| open);
+        TelegramLink {
+            username: self.username.clone(),
+            name: self.name.clone(),
+            pair_link: code.map(|c| format!("https://t.me/{}?start={c}", self.username)),
+            pair_until: code.and(self.pair_until),
+            paired: self.paired_user.map(|_| self.paired_name.clone().unwrap_or_default()),
+            chat: self.chat.clone(),
+            error: self.error.clone(),
+        }
+    }
+}
+
+fn bound(bot: &str) -> Vec<u8> {
+    format!("telegram:{bot}").into_bytes()
+}
+
+async fn load(app: &App, bot: &str) -> anyhow::Result<Option<Link>> {
+    let row = sqlx::query(
+        "SELECT bot, token, username, name, person, paired_user, paired_name, language, pair_code, pair_until, chat,
+                tg_chat, cursor, delivered_at, error
+         FROM telegram_links WHERE bot = ?",
+    )
+    .bind(bot)
+    .fetch_optional(&app.hub.read)
+    .await?;
+    let Some(r) = row else { return Ok(None) };
+    let sealed: Vec<u8> = r.get("token");
+    let token = app.secrets.open(&sealed, &bound(bot)).context("the Telegram token cannot be opened with this server's secret key")?;
+    Ok(Some(Link {
+        bot: r.get("bot"),
+        token,
+        username: r.get("username"),
+        name: r.get("name"),
+        person: r.get("person"),
+        paired_user: r.get("paired_user"),
+        paired_name: r.get("paired_name"),
+        language: r.get("language"),
+        pair_code: r.get("pair_code"),
+        pair_until: r.get("pair_until"),
+        chat: r.get("chat"),
+        tg_chat: r.get("tg_chat"),
+        cursor: r.get("cursor"),
+        delivered_at: r.get("delivered_at"),
+        error: r.get("error"),
+    }))
+}
+
+/// The token in what was pasted: `<digits>:<at least 30 of A-Z a-z 0-9 _ ->`.
+pub fn find_token(given: &str) -> Option<String> {
+    given
+        .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | '>' | ',' | ';'))
+        .find(|w| match w.split_once(':') {
+            Some((id, key)) => {
+                id.len() >= 5
+                    && id.bytes().all(|b| b.is_ascii_digit())
+                    && key.len() >= 30
+                    && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            }
+            None => false,
+        })
+        .map(str::to_owned)
+}
+
+fn new_code() -> String {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(rand::random::<[u8; 18]>())
+}
+
+/// Compares in the same time whatever matches, so a guess learns nothing from how long the answer takes.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// What follows `/name` (or `/name@thisbot`) when the text is that command.
+fn command<'a>(text: &'a str, name: &str, username: &str) -> Option<&'a str> {
+    let rest = text.strip_prefix('/')?.strip_prefix(name)?;
+    let rest = match rest.strip_prefix('@') {
+        Some(after) => after.strip_prefix(username)?,
+        None => rest,
+    };
+    match rest.chars().next() {
+        None => Some(""),
+        Some(c) if c.is_whitespace() => Some(rest.trim()),
+        _ => None,
+    }
+}
+
+/// Text cut into pieces of at most `max` characters, at a line break where one is near.
+fn pieces(text: &str, max: usize) -> Vec<String> {
+    let mut out = vec![];
+    let mut rest = text.trim();
+    while !rest.is_empty() {
+        if rest.chars().count() <= max {
+            out.push(rest.to_owned());
+            break;
+        }
+        let end = rest.char_indices().nth(max).map(|(i, _)| i).unwrap_or(rest.len());
+        let cut = rest[..end].rfind('\n').filter(|&i| i > end / 2).unwrap_or(end);
+        out.push(rest[..cut].trim_end().to_owned());
+        rest = rest[cut..].trim_start();
+    }
+    out
+}
+
+pub async fn get(app: &App, bot: &str) -> Result<Option<TelegramLink>, Failure> {
+    Ok(load(app, bot).await?.map(|l| l.view()))
+}
+
+/// Connects `bot` to the Telegram bot of the token in `given`, for `me`, with a new pairing link; it replaces
+/// what the bot had. The same Telegram bot again keeps its pairing.
+pub async fn connect(app: &Arc<App>, me: &Person, bot: &str, given: &str) -> Result<TelegramLink, Failure> {
+    let token = find_token(given).ok_or_else(|| bad(Key::TelegramTokenInvalid))?;
+    let client = Client::new(app, &token);
+    let account = client
+        .call("getMe", json!({}), Duration::from_secs(20))
+        .await
+        .map_err(|e| bad(Text::with(Key::TelegramTokenRefused, [("why", e.to_string())])))?;
+    let id = account["id"].as_i64().ok_or_else(|| bad(Text::with(Key::TelegramTokenRefused, [("why", "no id".to_owned())])))?;
+    let username = account["username"].as_str().unwrap_or_default().to_owned();
+    let name = account["first_name"].as_str().unwrap_or(&username).to_owned();
+    let taken: Option<String> = sqlx::query_scalar("SELECT bot FROM telegram_links WHERE account_id = ? AND bot <> ?")
+        .bind(id)
+        .bind(bot)
+        .fetch_optional(&app.hub.read)
+        .await
+        .map_err(anyhow::Error::from)?;
+    if taken.is_some() {
+        return Err(bad(Key::TelegramTokenTaken));
+    }
+    // Updates come by polling, which Telegram refuses while a webhook is set.
+    if let Err(e) = client.send("deleteWebhook", json!({})).await {
+        tracing::warn!(bot, "cannot remove the Telegram bot's webhook: {e}");
+    }
+    let commands = json!({ "commands": [
+        { "command": "new", "description": "Start a new chat" },
+        { "command": "stop", "description": "Stop the bot's work" },
+    ] });
+    if let Err(e) = client.send("setMyCommands", commands).await {
+        tracing::warn!(bot, "cannot set the Telegram bot's commands: {e}");
+    }
+    let now = crate::now_ms();
+    {
+        let mut w = app.hub.writer().await;
+        sqlx::query(
+            "INSERT INTO telegram_links (bot, token, account_id, username, name, person, pair_code, pair_until,
+                                         delivered_at, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
+             ON CONFLICT(bot) DO UPDATE SET
+                 token = excluded.token, username = excluded.username, name = excluded.name,
+                 person = excluded.person, pair_code = excluded.pair_code, pair_until = excluded.pair_until,
+                 error = NULL,
+                 paired_user = CASE WHEN account_id = excluded.account_id THEN paired_user END,
+                 paired_name = CASE WHEN account_id = excluded.account_id THEN paired_name END,
+                 tg_chat = CASE WHEN account_id = excluded.account_id THEN tg_chat END,
+                 cursor = CASE WHEN account_id = excluded.account_id THEN cursor ELSE 0 END,
+                 account_id = excluded.account_id",
+        )
+        .bind(bot)
+        .bind(app.secrets.seal(&token, &bound(bot)))
+        .bind(id)
+        .bind(&username)
+        .bind(&name)
+        .bind(&me.id)
+        .bind(new_code())
+        .bind(now + PAIR_FOR_MS)
+        .bind(now)
+        .execute(&mut *w)
+        .await
+        .map_err(anyhow::Error::from)?;
+    }
+    start(app, bot);
+    Ok(load(app, bot).await?.context("the link just saved is gone")?.view())
+}
+
+/// A new pairing link; the account paired before stays until another opens it.
+pub async fn pair(app: &Arc<App>, bot: &str) -> Result<TelegramLink, Failure> {
+    let done = {
+        let mut w = app.hub.writer().await;
+        sqlx::query("UPDATE telegram_links SET pair_code = ?, pair_until = ? WHERE bot = ?")
+            .bind(new_code())
+            .bind(crate::now_ms() + PAIR_FOR_MS)
+            .bind(bot)
+            .execute(&mut *w)
+            .await
+            .map_err(anyhow::Error::from)?
+    };
+    if done.rows_affected() == 0 {
+        return Err(Failure(axum::http::StatusCode::NOT_FOUND, protocol::ErrorCode::NotFound, Key::TelegramNotLinked.into()));
+    }
+    Ok(load(app, bot).await?.context("the link is gone")?.view())
+}
+
+pub async fn disconnect(app: &App, bot: &str) -> anyhow::Result<()> {
+    if let Some(task) = app.telegram.pollers.lock().unwrap().remove(bot) {
+        task.abort();
+    }
+    let chat: Option<Option<String>> = sqlx::query_scalar("SELECT chat FROM telegram_links WHERE bot = ?").bind(bot).fetch_optional(&app.hub.read).await?;
+    if let Some(Some(chat)) = chat {
+        app.telegram.stop_typing(&chat);
+    }
+    let mut w = app.hub.writer().await;
+    sqlx::query("DELETE FROM telegram_links WHERE bot = ?").bind(bot).execute(&mut *w).await?;
+    Ok(())
+}
+
+/// Starts polling for `bot`, in place of a poller it had.
+fn start(app: &Arc<App>, bot: &str) {
+    let task = tokio::spawn(poll(app.clone(), bot.to_owned()));
+    if let Some(old) = app.telegram.pollers.lock().unwrap().insert(bot.to_owned(), task.abort_handle()) {
+        old.abort();
+    }
+}
+
+async fn set(app: &App, bot: &str, column: &str, value: Option<&str>) {
+    let mut w = app.hub.writer().await;
+    let sql = format!("UPDATE telegram_links SET {column} = ? WHERE bot = ?");
+    if let Err(e) = sqlx::query(&sql).bind(value).bind(bot).execute(&mut *w).await {
+        tracing::warn!(bot, "cannot keep the Telegram link's {column}: {e}");
+    }
+}
+
+async fn poll(app: Arc<App>, bot: String) {
+    let mut stopping = app.stopping.subscribe();
+    let mut backoff = 1;
+    loop {
+        if *stopping.borrow() {
+            return;
+        }
+        let link = match load(&app, &bot).await {
+            Ok(Some(link)) => link,
+            // Disconnected, or the bot deleted.
+            Ok(None) => return,
+            Err(e) => {
+                tracing::warn!(bot, "cannot read the Telegram link: {e:#}");
+                set(&app, &bot, "error", Some(&format!("{e:#}"))).await;
+                return;
+            }
+        };
+        let client = Client::new(&app, &link.token);
+        let asked = json!({ "offset": link.cursor, "timeout": POLL_SECS, "allowed_updates": ["message"] });
+        let got = tokio::select! {
+            got = client.call("getUpdates", asked, Duration::from_secs(POLL_SECS + 15)) => got,
+            _ = stopping.changed() => return,
+        };
+        let wait = match got {
+            Ok(updates) => {
+                backoff = 1;
+                if link.error.is_some() {
+                    set(&app, &bot, "error", None).await;
+                }
+                for update in updates.as_array().into_iter().flatten() {
+                    let Some(id) = update["update_id"].as_i64() else { continue };
+                    if let Err(e) = handle(&app, &bot, &client, update).await {
+                        tracing::warn!(bot, "cannot take a Telegram message: {e:#}");
+                    }
+                    // Kept once handled: an update cut short by a stop is read again, and its nonce keeps it from
+                    // starting a second turn.
+                    let mut w = app.hub.writer().await;
+                    let _ = sqlx::query("UPDATE telegram_links SET cursor = MAX(cursor, ?) WHERE bot = ?").bind(id + 1).bind(&bot).execute(&mut *w).await;
+                }
+                continue;
+            }
+            Err(CallError::Gone(why)) => {
+                tracing::warn!(bot, "Telegram refused the bot's token: {why}");
+                set(&app, &bot, "error", Some(&format!("Telegram refused the token: {why}"))).await;
+                return;
+            }
+            Err(CallError::Wait(s)) => s,
+            Err(CallError::Conflict(why)) => {
+                set(&app, &bot, "error", Some(&format!("Another program reads this Telegram bot's messages: {why}"))).await;
+                30
+            }
+            Err(CallError::Other(why)) => {
+                tracing::debug!(bot, "cannot reach Telegram: {why}");
+                backoff = (backoff * 2).min(60);
+                backoff
+            }
+        };
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(wait)) => {}
+            _ = stopping.changed() => return,
+        }
+    }
+}
+
+/// One update: a pairing, a command, or words for the bot. Only private chats are read, and after pairing only
+/// the paired account's.
+async fn handle(app: &Arc<App>, bot: &str, client: &Client, update: &Value) -> anyhow::Result<()> {
+    let m = &update["message"];
+    if m["chat"]["type"].as_str() != Some("private") {
+        return Ok(());
+    }
+    let (Some(from), Some(tg_chat), Some(id)) = (m["from"]["id"].as_i64(), m["chat"]["id"].as_i64(), m["message_id"].as_i64()) else {
+        return Ok(());
+    };
+    let Some(link) = load(app, bot).await? else { return Ok(()) };
+    let text = m["text"].as_str().or_else(|| m["caption"].as_str()).unwrap_or("").trim();
+    let paired = link.paired_user == Some(from);
+    let say = |key: Text, locale: Locale| async move {
+        if let Err(e) = client.say(tg_chat, &key.render(locale)).await {
+            tracing::warn!(bot, "cannot write to Telegram: {e}");
+        }
+    };
+
+    if let Some(code) = command(text, "start", &link.username) {
+        let asked = Locale::from_accept_language(m["from"]["language_code"].as_str().unwrap_or(""));
+        let valid = !code.is_empty()
+            && link.pair_code.as_deref().is_some_and(|c| same(c, code))
+            && link.pair_until.is_some_and(|until| until > crate::now_ms());
+        if valid {
+            let first = m["from"]["first_name"].as_str().unwrap_or_default();
+            let name = match m["from"]["last_name"].as_str() {
+                Some(last) => format!("{first} {last}"),
+                None => first.to_owned(),
+            };
+            {
+                let mut w = app.hub.writer().await;
+                sqlx::query(
+                    "UPDATE telegram_links SET paired_user = ?, paired_name = ?, language = ?, tg_chat = ?, pair_code = NULL,
+                         pair_until = NULL WHERE bot = ?",
+                )
+                .bind(from)
+                .bind(name)
+                .bind(m["from"]["language_code"].as_str())
+                .bind(tg_chat)
+                .bind(bot)
+                .execute(&mut *w)
+                .await?;
+            }
+            let bot_name = app.hub.bot(bot).await?.map(|(_, b)| b.name).unwrap_or_default();
+            say(Text::with(Key::TelegramPaired, [("bot", bot_name)]), asked).await;
+        } else if !code.is_empty() || !paired {
+            say(Key::TelegramPairInvalid.into(), asked).await;
+        }
+        return Ok(());
+    }
+    if !paired {
+        return Ok(());
+    }
+    let locale = link.locale();
+    if command(text, "stop", &link.username).is_some() {
+        if let Some(chat) = &link.chat {
+            app.runners.stop(chat).await;
+        }
+        say(Key::TelegramStopped.into(), locale).await;
+        return Ok(());
+    }
+    if command(text, "new", &link.username).is_some() {
+        new_chat(app, &link).await?;
+        say(Key::TelegramNewChat.into(), locale).await;
+        return Ok(());
+    }
+    let has_media = ["photo", "document", "audio", "voice", "video", "video_note", "animation", "sticker"].iter().any(|k| !m[*k].is_null());
+    if text.is_empty() {
+        say(Key::TelegramTextOnly.into(), locale).await;
+        return Ok(());
+    }
+    let person = app.hub.person(&link.person).await?.context("the link's person is gone")?;
+    let chat = match &link.chat {
+        Some(chat) => match app.hub.chat(chat).await? {
+            Some(row) if row.owner == link.person => row,
+            _ => new_chat(app, &link).await?,
+        },
+        None => new_chat(app, &link).await?,
+    };
+    if app.hub.use_of(&person.id, &chat.bot.id).is_none() {
+        say(Key::NoLongerShared.into(), locale).await;
+        return Ok(());
+    }
+    let nonce = format!("telegram:{tg_chat}:{id}");
+    if let Err(Failure(_, _, why)) = crate::api::deliver(app, &person, &chat, &nonce, text, vec![], None).await {
+        say(why, locale).await;
+    }
+    if has_media {
+        say(Key::TelegramTextOnly.into(), locale).await;
+    }
+    Ok(())
+}
+
+/// A new chat of the bot for the link's person, which the paired account writes into from now on.
+async fn new_chat(app: &App, link: &Link) -> anyhow::Result<crate::hub::ChatRow> {
+    let made = app.hub.create_chat(&link.person, &link.bot, "Telegram").await?;
+    {
+        let mut w = app.hub.writer().await;
+        sqlx::query("UPDATE telegram_links SET chat = ?, delivered_at = MAX(delivered_at, ?) WHERE bot = ?")
+            .bind(&made.id)
+            .bind(crate::now_ms())
+            .bind(&link.bot)
+            .execute(&mut *w)
+            .await?;
+    }
+    app.hub.chat(&made.id).await?.context("the chat just made is gone")
+}
+
+/// Starts the pollers of the connected bots and follows the hub's events for the answers, until the server stops.
+pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let bots: Vec<String> = match sqlx::query_scalar("SELECT bot FROM telegram_links").fetch_all(&app.hub.read).await {
+            Ok(bots) => bots,
+            Err(e) => {
+                tracing::error!("cannot read the Telegram links: {e:#}");
+                return;
+            }
+        };
+        for bot in &bots {
+            start(&app, bot);
+        }
+        let mut feed = match app.hub.subscribe(None).await {
+            Ok((_, feed)) => feed,
+            Err(e) => {
+                tracing::error!("cannot follow the hub for Telegram: {e:#}");
+                return;
+            }
+        };
+        let mut stopping = app.stopping.subscribe();
+        catch_up(&app).await;
+        loop {
+            tokio::select! {
+                got = feed.recv() => match got {
+                    Ok(msg) => on_event(&app, &msg).await,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => catch_up(&app).await,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                },
+                _ = stopping.changed() => break,
+            }
+        }
+        let typing: Vec<AbortHandle> = app.telegram.typing.lock().unwrap().drain().map(|(_, t)| t).collect();
+        typing.iter().for_each(AbortHandle::abort);
+    })
+}
+
+/// The paired link writing into `chat`, if one does.
+async fn link_of(app: &App, chat: &str) -> Option<Link> {
+    let bot: Option<String> = sqlx::query_scalar("SELECT bot FROM telegram_links WHERE chat = ? AND paired_user IS NOT NULL AND tg_chat IS NOT NULL")
+        .bind(chat)
+        .fetch_optional(&app.hub.read)
+        .await
+        .ok()
+        .flatten();
+    load(app, &bot?).await.ok().flatten()
+}
+
+async fn on_event(app: &App, msg: &ServerMsg) {
+    match msg {
+        ServerMsg::Message { message, .. } if matches!(message.author, Author::Bot { .. }) => {
+            if let Some(link) = link_of(app, &message.chat).await {
+                app.telegram.stop_typing(&message.chat);
+                deliver_answer(app, &link, message).await;
+            }
+        }
+        ServerMsg::TurnStarted { chat, .. } => {
+            if let Some(link) = link_of(app, chat).await {
+                typing(app, &link, chat);
+            }
+        }
+        ServerMsg::Card { card, .. } if card.state == CardState::Pending => {
+            let question = match &card.spec {
+                CardSpec::Question { questions } => questions.iter().map(|q| q.question.as_str()).collect::<Vec<_>>().join(" "),
+                CardSpec::Form { title, .. } => title.clone(),
+                _ => return,
+            };
+            if let Some(link) = link_of(app, &card.chat).await {
+                let bot = app.hub.bot(&card.bot).await.ok().flatten().map(|(_, b)| b.name).unwrap_or_default();
+                let words = Text::with(Key::TelegramCardWaiting, [("bot", bot), ("question", question)]).render(link.locale());
+                let client = Client::new(app, &link.token);
+                if let Err(e) = client.say(link.tg_chat.unwrap_or_default(), &words).await {
+                    tracing::warn!(bot = link.bot, "cannot tell Telegram of a card: {e}");
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Sends the "typing" sign to the link's chat until the turn's answer comes (or a while passes).
+fn typing(app: &App, link: &Link, chat: &str) {
+    let client = Client::new(app, &link.token);
+    let tg_chat = link.tg_chat.unwrap_or_default();
+    let task = tokio::spawn(async move {
+        let until = tokio::time::Instant::now() + TYPING_FOR;
+        while tokio::time::Instant::now() < until {
+            if client.call("sendChatAction", json!({ "chat_id": tg_chat, "action": "typing" }), Duration::from_secs(10)).await.is_err() {
+                return;
+            }
+            tokio::time::sleep(TYPING_EVERY).await;
+        }
+    });
+    if let Some(old) = app.telegram.typing.lock().unwrap().insert(chat.to_owned(), task.abort_handle()) {
+        old.abort();
+    }
+}
+
+/// A finished bot message of the link's chat, unless it went already.
+async fn deliver_answer(app: &App, link: &Link, m: &ChatMessage) {
+    if m.created_at <= link.delivered_at {
+        return;
+    }
+    let words: Vec<&str> = m
+        .parts
+        .iter()
+        .filter_map(|p| match p {
+            Part::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut text = words.join("\n\n").trim().to_owned();
+    if m.status == MessageStatus::Failed {
+        let why = Text::with(Key::TelegramFailed, [("why", m.error.clone().unwrap_or_default())]).render(link.locale());
+        text = if text.is_empty() { why } else { format!("{text}\n\n{why}") };
+    }
+    if !text.is_empty() {
+        let client = Client::new(app, &link.token);
+        if let Err(e) = client.say(link.tg_chat.unwrap_or_default(), &text).await {
+            // Not marked sent: the next catch-up tries again.
+            tracing::warn!(bot = link.bot, "cannot send an answer to Telegram: {e}");
+            return;
+        }
+    }
+    let mut w = app.hub.writer().await;
+    let _ = sqlx::query("UPDATE telegram_links SET delivered_at = MAX(delivered_at, ?) WHERE bot = ?").bind(m.created_at).bind(&link.bot).execute(&mut *w).await;
+}
+
+/// The answers not sent yet, read from the database: after a restart, or when the event stream ran ahead.
+async fn catch_up(app: &App) {
+    let links: Vec<String> = sqlx::query_scalar("SELECT bot FROM telegram_links WHERE chat IS NOT NULL AND paired_user IS NOT NULL AND tg_chat IS NOT NULL")
+        .fetch_all(&app.hub.read)
+        .await
+        .unwrap_or_default();
+    for bot in links {
+        let Ok(Some(link)) = load(app, &bot).await else { continue };
+        let Some(chat) = &link.chat else { continue };
+        let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM messages WHERE chat = ? AND author_kind = 'bot' AND created_at > ? ORDER BY created_at")
+            .bind(chat)
+            .bind(link.delivered_at)
+            .fetch_all(&app.hub.read)
+            .await
+            .unwrap_or_default();
+        for id in ids {
+            let Ok(Some(m)) = app.hub.message(&id).await else { continue };
+            let Ok(Some(link)) = load(app, &bot).await else { break };
+            deliver_answer(app, &link, &m).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_token_is_found_in_what_was_pasted() {
+        let t = "123456789:AAH-abcdefghijklmnopqrstuvwxyz_0123";
+        assert_eq!(find_token(t).as_deref(), Some(t));
+        assert_eq!(find_token(&format!("Use this token to access the HTTP API:\n{t}\nKeep it secure")).as_deref(), Some(t));
+        assert_eq!(find_token("123:short"), None);
+        assert_eq!(find_token("hello world"), None);
+    }
+
+    #[test]
+    fn commands_are_told_from_words() {
+        assert_eq!(command("/start abc", "start", "leafbot"), Some("abc"));
+        assert_eq!(command("/start", "start", "leafbot"), Some(""));
+        assert_eq!(command("/new@leafbot", "new", "leafbot"), Some(""));
+        assert_eq!(command("/new@otherbot", "new", "leafbot"), None);
+        assert_eq!(command("/newer", "new", "leafbot"), None);
+        assert_eq!(command("start", "start", "leafbot"), None);
+    }
+
+    #[test]
+    fn long_text_is_cut_at_line_breaks() {
+        let text = format!("{}\n{}", "a".repeat(30), "b".repeat(30));
+        assert_eq!(pieces(&text, 40), vec!["a".repeat(30), "b".repeat(30)]);
+        assert_eq!(pieces(&"ç".repeat(25), 10).len(), 3);
+        assert!(pieces("  ", 10).is_empty());
+        assert!(same("abc", "abc") && !same("abc", "abd") && !same("abc", "ab"));
+    }
+}

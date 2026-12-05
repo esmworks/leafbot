@@ -140,5 +140,16 @@
   "limit_range": "Sınır 0 ile 1.000.000 ABD doları arasında olur; 0 sınır yok demektir.",
   "owner_has_no_limit": "Sunucunun sahibine harcama sınırı konmaz.",
   "settings_managers_only": "Sunucunun ayarlarını ve kişilerin sınırlarını yalnızca sahip ve yöneticiler değiştirir.",
-  "usage_days": "Kullanım 7, 30 ya da 90 gün için gösterilir."
+  "usage_days": "Kullanım 7, 30 ya da 90 gün için gösterilir.",
+  "telegram_token_invalid": "Bu bir Telegram bot jetonu değil. @BotFather'dan /newbot ile alıp buraya yapıştırın.",
+  "telegram_token_refused": "Telegram jetonu kabul etmedi: {why}",
+  "telegram_token_taken": "Bu Telegram botu burada zaten başka bir bota bağlı.",
+  "telegram_not_linked": "Bu bot Telegram'a bağlı değil.",
+  "telegram_paired": "Eşlendi: buraya yazdıklarınız {bot} botuna gider. /new yeni sohbet açar, /stop botun işini durdurur.",
+  "telegram_pair_invalid": "Bu eşleme bağlantısı artık geçerli değil. Uygulamada botun sayfasından yenisini açın.",
+  "telegram_stopped": "Durduruldu.",
+  "telegram_new_chat": "Yeni bir sohbet başladı.",
+  "telegram_text_only": "Burada şimdilik yalnız yazı okunuyor; dosyaları uygulamadan gönderin.",
+  "telegram_card_waiting": "{bot} cevabınızı bekliyor: {question} Buraya yazın ya da uygulamadan yanıtlayın.",
+  "telegram_failed": "Bot işi bitiremedi: {why}"
 }

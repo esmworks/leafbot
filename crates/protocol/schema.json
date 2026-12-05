@@ -3426,6 +3426,73 @@
       },
       "description": "`PUT /api/bots/{bot}/limits` and `PUT /api/people/{person}/limits`: both limits at once; none or 0 is no limit."
     },
+    "TelegramLink": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "description": "The Telegram bot's user name, without `@`."
+        },
+        "name": {
+          "type": "string",
+          "description": "The Telegram bot's display name."
+        },
+        "pairLink": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Opening this in Telegram and pressing Start pairs the account that does it; single-use, until `pair_until`."
+        },
+        "pairUntil": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Unix milliseconds."
+        },
+        "paired": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The paired Telegram account's name; none until one is paired."
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The chat the paired account writes into."
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why the link stopped listening, in English; none while it works."
+        }
+      },
+      "required": [
+        "username",
+        "name"
+      ],
+      "description": "`GET`, `PUT` and `POST .../pair` on `/api/bots/{bot}/telegram`: the Telegram bot a bot answers through. The token\nis never sent back."
+    },
+    "ConnectTelegram": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "The token, or text holding it."
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "description": "`PUT /api/bots/{bot}/telegram`: connects the bot to the Telegram bot of this token (BotFather's), replacing any."
+    },
     "Catalog": {
       "type": "object",
       "properties": {

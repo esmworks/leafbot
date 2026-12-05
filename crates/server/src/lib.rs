@@ -23,6 +23,7 @@ pub mod tasks;
 pub mod today;
 pub mod usage;
 pub mod prices;
+pub mod telegram;
 pub mod tools;
 
 use std::net::SocketAddr;
@@ -92,6 +93,8 @@ pub struct App {
     pub models: models::Kept,
     /// What models cost, for turns their engine did not price.
     pub prices: prices::Prices,
+    /// The Telegram pollers and "typing" signs running now.
+    pub telegram: telegram::Telegram,
 }
 
 /// Opens the data folder and the database, closes turns a previous run left open, and returns the app.
@@ -135,6 +138,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         port: Default::default(),
         models: Default::default(),
         prices,
+        telegram: Default::default(),
     });
     access::load(&app).await?;
     Ok(app)
@@ -159,6 +163,7 @@ pub async fn serve_on(
     let router = api::router(app.clone());
     let scheduler = routines::spawn_scheduler(app.clone());
     let poller = access::spawn_poller(app.clone());
+    let telegram = telegram::spawn(app.clone());
     let flag = app.clone();
     let stop = async move {
         stop.await;
@@ -173,6 +178,7 @@ pub async fn serve_on(
     }
     let _ = scheduler.await;
     let _ = poller.await;
+    let _ = telegram.await;
     app.runners.close_all().await;
     Ok(())
 }

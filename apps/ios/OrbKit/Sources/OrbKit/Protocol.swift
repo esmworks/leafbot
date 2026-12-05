@@ -2273,6 +2273,45 @@ public struct SetLimits: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET`, `PUT` and `POST .../pair` on `/api/bots/{bot}/telegram`: the Telegram bot a bot answers through. The token
+/// is never sent back.
+public struct TelegramLink: Codable, Sendable, Equatable {
+    /// The Telegram bot's user name, without `@`.
+    public var username: String
+    /// The Telegram bot's display name.
+    public var name: String
+    /// Opening this in Telegram and pressing Start pairs the account that does it; single-use, until `pair_until`.
+    public var pairLink: String?
+    /// Unix milliseconds.
+    public var pairUntil: Int64?
+    /// The paired Telegram account's name; none until one is paired.
+    public var paired: String?
+    /// The chat the paired account writes into.
+    public var chat: String?
+    /// Why the link stopped listening, in English; none while it works.
+    public var error: String?
+
+    public init(username: String, name: String, pairLink: String? = nil, pairUntil: Int64? = nil, paired: String? = nil, chat: String? = nil, error: String? = nil) {
+        self.username = username
+        self.name = name
+        self.pairLink = pairLink
+        self.pairUntil = pairUntil
+        self.paired = paired
+        self.chat = chat
+        self.error = error
+    }
+}
+
+/// `PUT /api/bots/{bot}/telegram`: connects the bot to the Telegram bot of this token (BotFather's), replacing any.
+public struct ConnectTelegram: Codable, Sendable, Equatable {
+    /// The token, or text holding it.
+    public var token: String
+
+    public init(token: String) {
+        self.token = token
+    }
+}
+
 /// `GET /api/catalog`: the ready-made bots and the skills any bot can take, in the language the app asks in.
 public struct Catalog: Codable, Sendable, Equatable {
     /// The ready-made bots shown first.

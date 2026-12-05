@@ -55,6 +55,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/usage", get(usage_report))
         .route("/api/settings", get(server_settings).patch(edit_server_settings))
         .route("/api/bots/{bot}/limits", get(bot_limits).put(set_bot_limits))
+        .route("/api/bots/{bot}/telegram", get(telegram_link).put(connect_telegram).delete(disconnect_telegram))
+        .route("/api/bots/{bot}/telegram/pair", post(pair_telegram))
         .route("/api/people/{person}/limits", get(person_limits).put(set_person_limits))
         .route("/api/tasks", get(list_tasks).post(new_task))
         .route("/api/tasks/{task}", axum::routing::patch(edit_task).delete(delete_task))
@@ -1408,6 +1410,37 @@ async fn set_bot_limits(
     let limits = body(b)?;
     limited_bot(&app, &caller, &bot).await?;
     Ok(Json(crate::usage::set_bot(&app, &bot, limits).await?))
+}
+
+/// A bot's Telegram link; only the bot's owner connects it, since the messages from there are theirs.
+async fn telegram_link(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(bot): Path<String>) -> Result<Json<Option<protocol::TelegramLink>>, Failure> {
+    own_bot(&app, &me, &bot).await?;
+    Ok(Json(crate::telegram::get(&app, &bot).await?))
+}
+
+async fn connect_telegram(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(bot): Path<String>,
+    b: Body<protocol::ConnectTelegram>,
+) -> Result<Json<protocol::TelegramLink>, Failure> {
+    let given = body(b)?;
+    let found = own_bot(&app, &me, &bot).await?;
+    if found.archived == Some(true) {
+        return Err(bad(Key::BotArchived));
+    }
+    Ok(Json(crate::telegram::connect(&app, &me, &bot, &given.token).await?))
+}
+
+async fn pair_telegram(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(bot): Path<String>) -> Result<Json<protocol::TelegramLink>, Failure> {
+    own_bot(&app, &me, &bot).await?;
+    Ok(Json(crate::telegram::pair(&app, &bot).await?))
+}
+
+async fn disconnect_telegram(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(bot): Path<String>) -> Result<StatusCode, Failure> {
+    own_bot(&app, &me, &bot).await?;
+    crate::telegram::disconnect(&app, &bot).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// A person sees their own limit; the owner and the admins see and set everyone's.

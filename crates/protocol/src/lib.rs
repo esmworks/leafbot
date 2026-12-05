@@ -1002,6 +1002,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<EditServerSettings>();
     generator.subschema_for::<Limits>();
     generator.subschema_for::<SetLimits>();
+    generator.subschema_for::<TelegramLink>();
+    generator.subschema_for::<ConnectTelegram>();
     generator.subschema_for::<Catalog>();
     generator.subschema_for::<Tasks>();
     generator.subschema_for::<NewTask>();
@@ -1797,4 +1799,38 @@ pub struct SetLimits {
     pub daily_limit_usd: Option<f64>,
     #[serde(default)]
     pub monthly_limit_usd: Option<f64>,
+}
+
+/// `GET`, `PUT` and `POST .../pair` on `/api/bots/{bot}/telegram`: the Telegram bot a bot answers through. The token
+/// is never sent back.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TelegramLink {
+    /// The Telegram bot's user name, without `@`.
+    pub username: String,
+    /// The Telegram bot's display name.
+    pub name: String,
+    /// Opening this in Telegram and pressing Start pairs the account that does it; single-use, until `pair_until`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pair_link: Option<String>,
+    /// Unix milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pair_until: Option<i64>,
+    /// The paired Telegram account's name; none until one is paired.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paired: Option<String>,
+    /// The chat the paired account writes into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// Why the link stopped listening, in English; none while it works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// `PUT /api/bots/{bot}/telegram`: connects the bot to the Telegram bot of this token (BotFather's), replacing any.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectTelegram {
+    /// The token, or text holding it.
+    pub token: String,
 }
