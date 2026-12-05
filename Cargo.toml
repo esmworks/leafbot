@@ -34,6 +34,11 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 clap = { version = "4", features = ["derive", "env"] }
 tempfile = "3"
 
+# Line tables keep file and line numbers in panics and backtraces; full debug info made every test binary several times
+# larger, and a worktree's build folder grew to tens of gigabytes.
+[profile.dev]
+debug = "line-tables-only"
+
 # The backup's key derivation (scrypt, 128 MiB) takes minutes without optimisation; tests and debug builds use it.
 [profile.dev.package.scrypt]
 opt-level = 3
