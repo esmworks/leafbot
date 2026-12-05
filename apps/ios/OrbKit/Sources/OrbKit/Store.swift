@@ -46,8 +46,15 @@ public final class ChatStore {
     }
 
     /// A bot's chats, newest first as the server keeps them in order of making.
+    /// A meeting's chat lives on the meetings page and a thread's as a line in the chat it came from, so neither is listed.
     public func chats(of bot: String) -> [Chat] {
-        chats.filter { $0.bot == bot }.reversed()
+        chats.filter { $0.bot == bot && $0.meeting == nil && $0.threadOf == nil }.reversed()
+    }
+
+    /// The threads a bot opened from `chat`, the ones working first, then the newest.
+    public func threads(of chat: String) -> [Chat] {
+        let all = chats.filter { $0.threadOf == chat }.reversed() as [Chat]
+        return all.filter { $0.runningTurn != nil } + all.filter { $0.runningTurn == nil }
     }
 
     public func setCatalog(bots: [Bot], groups: [Group], chats: [Chat], routines: [Routine] = []) {

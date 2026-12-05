@@ -245,7 +245,7 @@ struct MainView: View {
                             switch route {
                             case .bot(let id): BotView(store: store, api: api, me: me, people: people, bot: id) { path.append(.chat($0)) }
                             case .chat(let id):
-                                ChatView(store: store, api: api, me: me)
+                                ChatView(store: store, api: api, me: me) { path.append(.chat($0)) }
                                     .onAppear {
                                         open(chat: id)
                                         Notices.shared.visibleChat = id
@@ -569,6 +569,8 @@ struct ChatView: View {
     let store: ChatStore
     let api: Api
     let me: Person
+    /// Opens another chat, such as a thread, on top of this one; back returns here.
+    let openChat: (String) -> Void
     @State private var draft = ""
     @State private var error: String?
     @State private var files: [Picked] = []
@@ -613,6 +615,7 @@ struct ChatView: View {
                 .onChange(of: store.messages.count + store.pending.count) { proxy.scrollTo("end", anchor: .bottom) }
                 .onChange(of: store.live) { proxy.scrollTo("end", anchor: .bottom) }
             }
+            threadLines
             Divider()
             composer
         }
@@ -623,6 +626,39 @@ struct ChatView: View {
                 Button(showAll ? "Yalnızca cevaplar" : "Her şeyi göster", systemImage: showAll ? "text.bubble" : "list.bullet.rectangle") {
                     showAll.toggle()
                 }
+            }
+        }
+    }
+
+    /// A line for each thread the bot opened from this chat: how it stands, a tap opens it, a running one can be stopped.
+    @ViewBuilder var threadLines: some View {
+        if let chat = store.chat {
+            let threads = Array(store.threads(of: chat).prefix(4))
+            if !threads.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(threads, id: \.id) { t in
+                        HStack {
+                            Button { openChat(t.id) } label: {
+                                Label("İş parçacığı: \(t.title) — \(t.runningTurn != nil ? "çalışıyor" : "bitti")", systemImage: "arrow.triangle.branch")
+                                    .font(.footnote)
+                                    .lineLimit(1)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .tint(.primary)
+                            if t.runningTurn != nil {
+                                Button("Durdur", systemImage: "stop.fill") { run { try await api.stop(chat: t.id) } }
+                                    .labelStyle(.iconOnly)
+                                    .buttonStyle(.bordered)
+                                    .buttonBorderShape(.roundedRectangle)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
             }
         }
     }

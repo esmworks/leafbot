@@ -1085,6 +1085,13 @@
           ],
           "description": "Set for the chat a meeting's minutes are written in: the meeting. Clients keep such a chat apart from the\nperson's own."
         },
+        "threadOf": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Set for a thread's chat: the chat its bot opened the thread from. Clients keep such a chat out of the\nperson's own and show it as a line in that chat; a thread has a running turn while its work goes on."
+        },
         "pinned": {
           "anyOf": [
             {
@@ -3152,6 +3159,88 @@
         "createdAt"
       ],
       "description": "Something a bot keeps for itself to come back to: at `due_at` it is woken once in the chat it was set in. It is\nnot a routine and does not show among them."
+    },
+    "Thread": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "parent": {
+          "type": "string",
+          "description": "The chat the thread was opened from, where its report goes."
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The thread's own chat, which the person may open; none once it was deleted."
+        },
+        "title": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ThreadStatus"
+        },
+        "report": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The final answer of a finished thread, or why it ended without one."
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "updatedAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "bot",
+        "parent",
+        "title",
+        "task",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ],
+      "description": "Long work a bot handed to a chat of its own (`thread_start`)."
+    },
+    "ThreadStatus": {
+      "type": "string",
+      "enum": [
+        "running",
+        "done",
+        "failed",
+        "stopped"
+      ],
+      "description": "How a thread stands: `running` while its turn works, then `done` with its answer, `failed` with the reason, or\n`stopped` when the person stopped it."
+    },
+    "Threads": {
+      "type": "object",
+      "properties": {
+        "threads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Thread"
+          }
+        }
+      },
+      "required": [
+        "threads"
+      ],
+      "description": "`GET /api/chats/{chat}/threads`: the threads opened from the chat, the oldest first."
     },
     "BotTables": {
       "type": "object",

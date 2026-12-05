@@ -756,6 +756,10 @@ pub struct Chat {
     /// person's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting: Option<String>,
+    /// Set for a thread's chat: the chat its bot opened the thread from. Clients keep such a chat out of the
+    /// person's own and show it as a line in that chat; a thread has a running turn while its work goes on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_of: Option<String>,
     /// The message pinned over the chat, one at most.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned: Option<Quoted>,
@@ -1087,6 +1091,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<EditRoutine>();
     generator.subschema_for::<RoutineRuns>();
     generator.subschema_for::<FollowUps>();
+    generator.subschema_for::<Thread>();
+    generator.subschema_for::<Threads>();
     generator.subschema_for::<BotTables>();
     generator.subschema_for::<TableRows>();
     generator.subschema_for::<Dashboards>();
@@ -1508,6 +1514,47 @@ pub struct FollowUp {
 #[serde(rename_all = "camelCase")]
 pub struct FollowUps {
     pub follow_ups: Vec<FollowUp>,
+}
+
+/// How a thread stands: `running` while its turn works, then `done` with its answer, `failed` with the reason, or
+/// `stopped` when the person stopped it.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadStatus {
+    Running,
+    Done,
+    Failed,
+    Stopped,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// Long work a bot handed to a chat of its own (`thread_start`).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Thread {
+    pub id: String,
+    pub bot: String,
+    /// The chat the thread was opened from, where its report goes.
+    pub parent: String,
+    /// The thread's own chat, which the person may open; none once it was deleted.
+    pub chat: Option<String>,
+    pub title: String,
+    pub task: String,
+    pub status: ThreadStatus,
+    /// The final answer of a finished thread, or why it ended without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// `GET /api/chats/{chat}/threads`: the threads opened from the chat, the oldest first.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Threads {
+    pub threads: Vec<Thread>,
 }
 
 /// Where a meeting's minutes are: `writing` while its bot writes them, `ready` once written, `failed` when they

@@ -649,8 +649,9 @@ fn preview<'a>(messages: impl IntoIterator<Item = &'a ChatMessage>) -> Option<St
 impl Host {
     /// The bot's chats, the one with the latest word first.
     pub(crate) fn chats_of(&self, bot: &str) -> Vec<&Chat> {
-        // A meeting's chat is where the bot wrote its minutes; it lives on the meetings page, not in the bot's row.
-        let mut chats: Vec<&Chat> = self.store.chats().iter().filter(|c| c.bot == bot && c.meeting.is_none()).collect();
+        // A meeting's chat is where the bot wrote its minutes; it lives on the meetings page, not in the bot's row. A
+        // thread's chat is shown as a line in the chat it came from.
+        let mut chats: Vec<&Chat> = self.store.chats().iter().filter(|c| c.bot == bot && c.meeting.is_none() && c.thread_of.is_none()).collect();
         let at = |c: &Chat| self.store.messages(&c.id).last().map_or(0, |m| m.created_at);
         chats.sort_by_key(|c| std::cmp::Reverse(at(c)));
         chats
@@ -661,7 +662,7 @@ impl Host {
         self.store
             .chats()
             .iter()
-            .filter(|c| c.bot == bot && c.meeting.is_none())
+            .filter(|c| c.bot == bot && c.meeting.is_none() && c.thread_of.is_none())
             .filter_map(|c| self.store.messages(&c.id).last())
             .max_by_key(|m| m.created_at)
     }
@@ -1259,6 +1260,76 @@ pub(crate) fn paused_bar(s: &Host, p: &Pal) -> Option<El> {
             )
             .children(resume),
     )
+}
+
+/// The lines over the composer for the threads of the open chat: one per thread a bot opened from it, with how it
+/// stands and a press to open it; the running ones can be stopped. In a thread's own chat, a line leads back to the
+/// chat it came from.
+pub(crate) fn threads_bar(s: &Host, p: &Pal) -> Vec<El> {
+    let Some(chat) = s.store.chats().iter().find(|c| Some(&c.id) == s.chat.as_ref()) else { return Vec::new() };
+    let line = |key: String, mark: &'static Icon, words: String, open: String, stop: Option<String>| {
+        let opens = open.clone();
+        let stopping = stop.map(|id| {
+            row()
+                .key(format!("thread-stop-{id}"))
+                .role("button")
+                .label("İş parçacığını durdur")
+                .h(24.0)
+                .px(8.0)
+                .gap(4.0)
+                .radius(6.0)
+                .center_y()
+                .fill(p.layer3)
+                .hover(p.layer2)
+                .child(icon(&SQUARE, 12.0).color(p.text))
+                .child(text("Durdur").font(style(12.0, 500.0)).color(p.text))
+                .on_press(move |s: &mut Host| s.stop_thread(id.clone()))
+        });
+        row()
+            .key(key)
+            .mx(16.0)
+            .mb(6.0)
+            .px(12.0)
+            .py(6.0)
+            .gap(8.0)
+            .radius(10.0)
+            .fill(p.layer1)
+            .border(1.0, p.border)
+            .center_y()
+            .child(icon(mark, 14.0).color(p.muted))
+            .child(
+                row()
+                    .key(format!("{}-open", open))
+                    .role("button")
+                    .label(words.clone())
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .center_y()
+                    .child(text(words).font(style(13.0, 400.0)).color(p.text).truncate())
+                    .on_press(move |s: &mut Host| s.select(&opens)),
+            )
+            .children(stopping)
+    };
+    if let Some(parent) = &chat.thread_of {
+        let state = if chat.running_turn.is_some() { "çalışıyor" } else { "bitti" };
+        let stop = chat.running_turn.is_some().then(|| chat.id.clone());
+        let words = format!("İş parçacığı: {} — {state}. Ana sohbete dön", chat.title);
+        return vec![line(format!("thread-of-{}", chat.id), &CHEVRON_LEFT, words, parent.clone(), stop)];
+    }
+    let mut threads: Vec<&Chat> = s.store.chats().iter().filter(|c| c.thread_of.as_deref() == Some(chat.id.as_str())).collect();
+    // The ones working first, then the newest; only the last few show.
+    threads.reverse();
+    threads.sort_by_key(|c| c.running_turn.is_none());
+    threads.truncate(4);
+    threads
+        .into_iter()
+        .map(|t| {
+            let running = t.running_turn.is_some();
+            let words = format!("İş parçacığı: {} — {}", t.title, if running { "çalışıyor" } else { "bitti" });
+            let stop = running.then(|| t.id.clone());
+            line(format!("thread-{}", t.id), &GIT_BRANCH, words, t.id.clone(), stop)
+        })
+        .collect()
 }
 
 /// The mark of a paused bot, on the lower left of its face.

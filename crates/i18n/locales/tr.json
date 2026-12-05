@@ -217,6 +217,7 @@
   "follow_up_far": "Bu zaman çok uzakta.",
   "follow_ups_full": "Zaten {max} açık takip var; önce bazılarını kaldır.",
   "no_such_meeting": "Böyle bir toplantı yok.",
+  "no_such_thread": "Böyle bir iş parçacığı yok.",
   "meeting_title": "Toplantının en çok {max} karakterlik bir başlığı olmalı.",
   "meeting_no_transcript": "Tutanak yazılacak bir döküm gerekli.",
   "meeting_transcript_long": "Döküm en çok {max} karakter olabilir.",

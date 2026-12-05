@@ -177,6 +177,27 @@ fn always() -> Vec<Tool> {
         }),
     },
     Tool {
+        name: "thread_start",
+        description: "Hand long work to a thread: a chat of your own, with its own session, that works on the task while \
+                      this chat goes on answering the person. When the thread ends, its final answer comes back to \
+                      you in this chat and you tell the person. Use it for work that takes minutes (research, a long \
+                      batch, a big edit), not for a quick answer. The thread cannot see this chat, so write the task \
+                      so it stands on its own. A thread cannot open another thread, and only a few may work at once.",
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "title": { "type": "string", "description": "A few words naming the work, at most 120 characters; the person sees it." },
+                "task": { "type": "string", "description": "What the thread is to do and what its final answer should hold, at most 8000 characters." }
+            },
+            "required": ["title", "task"]
+        }),
+    },
+    Tool {
+        name: "thread_list",
+        description: "List your threads, the ones working first, with how each stands.",
+        input_schema: json!({ "type": "object", "properties": {} }),
+    },
+    Tool {
         name: "followup_list",
         description: "List your open follow-ups, the soonest first.",
         input_schema: json!({ "type": "object", "properties": {} }),
@@ -357,6 +378,8 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         "routine_delete" => routine_delete(app, caller, &args).await,
         "meetings_search" => meetings_search(app, caller, &args).await,
         "followup_add" => followup_add(app, caller, &args).await,
+        "thread_start" => thread_start(app, caller, &args).await,
+        "thread_list" => thread_list(app, caller).await,
         "followup_list" => followup_list(app, caller).await,
         "followup_drop" => followup_drop(app, caller, &args).await,
         "tasks_list" => tasks_list(app, caller, &args).await,
@@ -709,6 +732,35 @@ async fn followup_add(app: &App, caller: &Caller, args: &Value) -> anyhow::Resul
     let due = crate::followups::parse_when(when, crate::now_ms(), &tz).map_err(|e| anyhow::anyhow!("{e}"))?;
     let made = crate::followups::add(app, &caller.person, &caller.bot, &caller.chat, note, due).await.map_err(|e| anyhow::anyhow!("{e}"))?;
     Ok(format!("Kept follow-up {}: you will be woken in this chat at {} (read in {zone}).", made.id, iso(made.due_at)))
+}
+
+async fn thread_start(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let title = args["title"].as_str().context("title is needed")?;
+    let task = args["task"].as_str().context("task is needed")?;
+    let (_, bot) = app.hub.bot(&caller.bot).await?.context("your bot is gone")?;
+    let made = crate::threads::start(app, &caller.person, &bot, &caller.chat, title, task).await?;
+    Ok(format!(
+        "Started thread {} \"{}\". It works on its own; when it ends, its answer comes back to you in this chat. Go on with the person meanwhile.",
+        made.id, made.title
+    ))
+}
+
+async fn thread_list(app: &App, caller: &Caller) -> anyhow::Result<String> {
+    let lines: Vec<String> = crate::threads::of_bot(app, &caller.person, &caller.bot)
+        .await?
+        .into_iter()
+        .map(|t| {
+            let how = match t.status {
+                protocol::ThreadStatus::Running => "working",
+                protocol::ThreadStatus::Done => "done",
+                protocol::ThreadStatus::Failed => "failed",
+                protocol::ThreadStatus::Stopped => "stopped",
+                protocol::ThreadStatus::Unknown => "unknown",
+            };
+            format!("- {} (id {}, started {}): {how}", t.title, t.id, iso(t.created_at))
+        })
+        .collect();
+    Ok(if lines.is_empty() { "You have no threads.".into() } else { lines.join("\n") })
 }
 
 async fn followup_list(app: &App, caller: &Caller) -> anyhow::Result<String> {

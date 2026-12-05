@@ -18,6 +18,7 @@ pub mod hub;
 pub mod leafbot;
 pub mod mcp;
 pub mod meetings;
+pub mod threads;
 pub mod mcp_client;
 pub mod models;
 pub mod notes;
@@ -161,6 +162,10 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
     let meetings = meetings::close_leftover(&hub).await?;
     if meetings > 0 {
         tracing::info!(meetings, "marked meetings left being written as failed");
+    }
+    let threads = threads::close_leftover(&hub).await?;
+    if threads > 0 {
+        tracing::info!(threads, "marked threads left working as failed");
     }
     let prices = prices::Prices::load(&config.data_dir);
     let connections = connections::Connections::new()?;

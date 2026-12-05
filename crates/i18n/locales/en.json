@@ -217,6 +217,7 @@
   "follow_up_far": "That time is too far ahead.",
   "follow_ups_full": "There are {max} open follow-ups already; drop some first.",
   "no_such_meeting": "No such meeting.",
+  "no_such_thread": "No such thread.",
   "meeting_title": "A meeting needs a title of at most {max} characters.",
   "meeting_no_transcript": "A meeting needs a transcript to write minutes from.",
   "meeting_transcript_long": "A transcript is at most {max} characters.",

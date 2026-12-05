@@ -573,6 +573,12 @@ impl Host {
         self.edit.set_secure(secret);
     }
 
+    /// Stops the turn of a thread's chat, which ends the thread as stopped; its bot is not woken for it.
+    pub(crate) fn stop_thread(&self, chat: String) {
+        let api = self.api.clone();
+        self.spawn(async move { api.stop(&chat).await.err().map(|e| Incoming::Failed(format!("{e:#}"))) });
+    }
+
     fn command(&self, what: &'static str) {
         let Some(chat) = self.chat.clone() else { return };
         let api = self.api.clone();
@@ -1846,6 +1852,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 .children(actions::pinned_bar(s, p))
                 .child(body)
                 .children(shell::paused_bar(s, p))
+                .children(shell::threads_bar(s, p))
                 .children(actions::reply_bar(s, p))
                 .child(composer_dock(s, p));
             col()
@@ -1995,7 +2002,7 @@ fn latest_chat(store: &ChatStore) -> Option<String> {
     let bots = store.bots();
     let live = |c: &&protocol::Chat| bots.iter().any(|b| b.id == c.bot && b.archived != Some(true));
     let chats: Vec<&protocol::Chat> = store.chats().iter().filter(live).collect();
-    let own: Vec<&protocol::Chat> = chats.iter().copied().filter(|c| c.routine.is_none() && c.task.is_none()).collect();
+    let own: Vec<&protocol::Chat> = chats.iter().copied().filter(|c| c.routine.is_none() && c.task.is_none() && c.thread_of.is_none() && c.meeting.is_none()).collect();
     let pool = if own.is_empty() { chats } else { own };
     let last = |c: &&protocol::Chat| store.messages(&c.id).last().map_or(0, |m| m.created_at);
     // The first of equals, so a fresh server opens its first chat.

@@ -57,6 +57,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/meetings/{id}/tasks", post(meeting_tasks))
         .route("/api/bots/{bot}/followups", get(bot_followups))
         .route("/api/followups/{id}", axum::routing::delete(drop_followup))
+        .route("/api/chats/{chat}/threads", get(chat_threads))
+        .route("/api/threads/{id}/stop", post(stop_thread))
         .route("/api/bots/{bot}/tables", get(bot_tables))
         .route("/api/tables/{id}/rows", get(table_rows))
         .route("/api/tables/{id}", axum::routing::delete(delete_table))
@@ -486,6 +488,13 @@ async fn delete_other_chats(
 /// Deletes a person's chats whose runners are closed, with what only they had on the disk: the agent's private
 /// folder and the bytes of their files.
 pub(crate) async fn remove_chats(app: &crate::App, person: &str, chats: &[String]) -> anyhow::Result<()> {
+    // The threads opened from a chat go with it: their chats are kept out of sight, so nothing else would delete them.
+    let mut chats = chats.to_vec();
+    for thread in app.hub.thread_chats_of(&chats).await? {
+        app.runners.close(&thread).await;
+        chats.push(thread);
+    }
+    let chats = &chats[..];
     let hashes = app.hub.delete_chats(person, chats).await?;
     for chat in chats {
         let dir = app.config.data_dir.join("private").join(chat);
@@ -1482,6 +1491,21 @@ async fn drop_followup(State(app): State<AppState>, axum::Extension(me): axum::E
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchFollowup.into()))
+    }
+}
+
+/// `GET /api/chats/{chat}/threads`: the threads the person's bot opened from the chat.
+async fn chat_threads(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(chat): Path<String>) -> Result<Json<protocol::Threads>, Failure> {
+    visible_chat(&app, &me, &chat).await?;
+    Ok(Json(protocol::Threads { threads: crate::threads::of_chat(&app, &chat).await? }))
+}
+
+/// `POST /api/threads/{id}/stop`: the person stops a thread that works; it ends as stopped and reports nothing.
+async fn stop_thread(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    if crate::threads::stop(&app, &me.id, &id).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchThread.into()))
     }
 }
 

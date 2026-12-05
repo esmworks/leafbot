@@ -714,10 +714,13 @@ public struct Chat: Codable, Sendable, Equatable {
     /// Set for the chat a meeting's minutes are written in: the meeting. Clients keep such a chat apart from the
     /// person's own.
     public var meeting: String?
+    /// Set for a thread's chat: the chat its bot opened the thread from. Clients keep such a chat out of the
+    /// person's own and show it as a line in that chat; a thread has a running turn while its work goes on.
+    public var threadOf: String?
     /// The message pinned over the chat, one at most.
     public var pinned: Quoted?
 
-    public init(id: String, title: String, bot: String, runningTurn: String? = nil, fromBot: String? = nil, routine: String? = nil, task: String? = nil, meeting: String? = nil, pinned: Quoted? = nil) {
+    public init(id: String, title: String, bot: String, runningTurn: String? = nil, fromBot: String? = nil, routine: String? = nil, task: String? = nil, meeting: String? = nil, threadOf: String? = nil, pinned: Quoted? = nil) {
         self.id = id
         self.title = title
         self.bot = bot
@@ -726,6 +729,7 @@ public struct Chat: Codable, Sendable, Equatable {
         self.routine = routine
         self.task = task
         self.meeting = meeting
+        self.threadOf = threadOf
         self.pinned = pinned
     }
 }
@@ -2135,6 +2139,78 @@ public struct FollowUp: Codable, Sendable, Equatable {
         self.note = note
         self.dueAt = dueAt
         self.createdAt = createdAt
+    }
+}
+
+/// Long work a bot handed to a chat of its own (`thread_start`).
+public struct Thread: Codable, Sendable, Equatable {
+    public var id: String
+    public var bot: String
+    /// The chat the thread was opened from, where its report goes.
+    public var parent: String
+    /// The thread's own chat, which the person may open; none once it was deleted.
+    public var chat: String?
+    public var title: String
+    public var task: String
+    public var status: ThreadStatus
+    /// The final answer of a finished thread, or why it ended without one.
+    public var report: String?
+    public var createdAt: Int64
+    public var updatedAt: Int64
+
+    public init(id: String, bot: String, parent: String, chat: String? = nil, title: String, task: String, status: ThreadStatus, report: String? = nil, createdAt: Int64, updatedAt: Int64) {
+        self.id = id
+        self.bot = bot
+        self.parent = parent
+        self.chat = chat
+        self.title = title
+        self.task = task
+        self.status = status
+        self.report = report
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+/// How a thread stands: `running` while its turn works, then `done` with its answer, `failed` with the reason, or
+/// `stopped` when the person stopped it.
+public enum ThreadStatus: Codable, Sendable, Equatable {
+    case running
+    case done
+    case failed
+    case stopped
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "running": self = .running
+        case "done": self = .done
+        case "failed": self = .failed
+        case "stopped": self = .stopped
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .running: try c.encode("running")
+        case .done: try c.encode("done")
+        case .failed: try c.encode("failed")
+        case .stopped: try c.encode("stopped")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// `GET /api/chats/{chat}/threads`: the threads opened from the chat, the oldest first.
+public struct Threads: Codable, Sendable, Equatable {
+    public var threads: [Thread]
+
+    public init(threads: [Thread]) {
+        self.threads = threads
     }
 }
 
