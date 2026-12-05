@@ -135,7 +135,7 @@ pub fn is_public(ip: IpAddr) -> bool {
                 || (s[0] & 0xffc0) == 0xfe80
                 // Documentation.
                 || (s[0] == 0x2001 && s[1] == 0x0db8)
-                // IPv4-compatible and NAT64 forms of an IPv4 address are judged by it.
+                // The NAT64 form of an IPv4 address is judged by it (the mapped form is above).
                 || (s[0] == 0x0064 && s[1] == 0xff9b && !is_public(IpAddr::V4(std::net::Ipv4Addr::new(
                     (s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8)))))
         }

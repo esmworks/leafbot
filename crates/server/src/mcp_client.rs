@@ -172,9 +172,8 @@ async fn read_json(mut resp: reqwest::Response) -> Result<Value, Failure> {
 
 /// Reads events until the one answering `id`; the server may send its own requests and notifications first.
 async fn read_stream(mut resp: reqwest::Response, id: u64) -> Result<Value, Failure> {
-    let mut buf = String::new();
+    let mut events = Events::default();
     let mut read = 0usize;
-    let mut data = String::new();
     loop {
         let Some(chunk) = resp.chunk().await.map_err(|e| Failure::Other(outbound::why(e)))? else {
             return Err(Failure::Other("the server's event stream ended before its answer".into()));
@@ -183,28 +182,47 @@ async fn read_stream(mut resp: reqwest::Response, id: u64) -> Result<Value, Fail
         if read > ANSWER_MAX {
             return Err(Failure::Other("the server's answer is too long".into()));
         }
-        buf.push_str(&String::from_utf8_lossy(&chunk));
-        while let Some(end) = buf.find('\n') {
-            let line: String = buf.drain(..=end).collect();
+        if let Some(v) = events.feed(&chunk, id) {
+            return Ok(v);
+        }
+    }
+}
+
+/// An event stream read piece by piece. The bytes are kept until a whole line is in, so a letter whose bytes are
+/// split between two pieces is read as that letter.
+#[derive(Default)]
+struct Events {
+    buf: Vec<u8>,
+    data: String,
+}
+
+impl Events {
+    /// Takes one piece; the answer to `id` once its event is complete.
+    fn feed(&mut self, chunk: &[u8], id: u64) -> Option<Value> {
+        self.buf.extend_from_slice(chunk);
+        while let Some(end) = self.buf.iter().position(|b| *b == b'\n') {
+            let line: Vec<u8> = self.buf.drain(..=end).collect();
+            let line = String::from_utf8_lossy(&line);
             let line = line.trim_end_matches(['\r', '\n']);
             if line.is_empty() {
                 // The event is complete.
-                if !data.is_empty() {
-                    if let Ok(v) = serde_json::from_str::<Value>(&data)
+                if !self.data.is_empty() {
+                    if let Ok(v) = serde_json::from_str::<Value>(&self.data)
                         && v.get("id").and_then(Value::as_u64) == Some(id)
                         && (v.get("result").is_some() || v.get("error").is_some())
                     {
-                        return Ok(v);
+                        return Some(v);
                     }
-                    data.clear();
+                    self.data.clear();
                 }
             } else if let Some(d) = line.strip_prefix("data:") {
-                if !data.is_empty() {
-                    data.push('\n');
+                if !self.data.is_empty() {
+                    self.data.push('\n');
                 }
-                data.push_str(d.strip_prefix(' ').unwrap_or(d));
+                self.data.push_str(d.strip_prefix(' ').unwrap_or(d));
             }
         }
+        None
     }
 }
 
@@ -266,5 +284,15 @@ mod tests {
         assert_eq!(p[1], ("scope".into(), "files:read files:write".into()));
         assert_eq!(p[2], ("error".into(), "insufficient_scope".into()));
         assert!(auth_params("").is_empty());
+    }
+
+    #[test]
+    fn a_letter_split_between_two_pieces_of_a_stream_is_kept() {
+        let event = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"text\":\"araçlar\"}}\n\n".as_bytes();
+        let cut = event.iter().position(|b| *b == 0xc3).unwrap() + 1;
+        let mut events = Events::default();
+        assert!(events.feed(&event[..cut], 7).is_none());
+        let v = events.feed(&event[cut..], 7).expect("the answer");
+        assert_eq!(v["result"]["text"], "araçlar");
     }
 }
