@@ -1311,7 +1311,7 @@ pub(crate) fn threads_bar(s: &Host, p: &Pal) -> Vec<El> {
             .children(stopping)
     };
     if let Some(parent) = &chat.thread_of {
-        let state = if chat.running_turn.is_some() { "çalışıyor" } else { "bitti" };
+        let state = thread_state(chat);
         let stop = chat.running_turn.is_some().then(|| chat.id.clone());
         let words = format!("İş parçacığı: {} — {state}. Ana sohbete dön", chat.title);
         return vec![line(format!("thread-of-{}", chat.id), &CHEVRON_LEFT, words, parent.clone(), stop)];
@@ -1325,11 +1325,21 @@ pub(crate) fn threads_bar(s: &Host, p: &Pal) -> Vec<El> {
         .into_iter()
         .map(|t| {
             let running = t.running_turn.is_some();
-            let words = format!("İş parçacığı: {} — {}", t.title, if running { "çalışıyor" } else { "bitti" });
+            let words = format!("İş parçacığı: {} — {}", t.title, thread_state(t));
             let stop = running.then(|| t.id.clone());
             line(format!("thread-{}", t.id), &GIT_BRANCH, words, t.id.clone(), stop)
         })
         .collect()
+}
+
+/// How a thread stands, in words: a failed or stopped one is not shown as done.
+fn thread_state(chat: &Chat) -> &'static str {
+    match (chat.running_turn.is_some(), chat.thread_status) {
+        (true, _) => "çalışıyor",
+        (false, Some(protocol::ThreadStatus::Failed)) => "başarısız",
+        (false, Some(protocol::ThreadStatus::Stopped)) => "durduruldu",
+        _ => "bitti",
+    }
 }
 
 /// The mark of a paused bot, on the lower left of its face.

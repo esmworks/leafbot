@@ -760,6 +760,9 @@ pub struct Chat {
     /// person's own and show it as a line in that chat; a thread has a running turn while its work goes on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_of: Option<String>,
+    /// For a thread's chat: how the thread stands, so a failed or stopped one is not shown as done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_status: Option<ThreadStatus>,
     /// The message pinned over the chat, one at most.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned: Option<Quoted>,

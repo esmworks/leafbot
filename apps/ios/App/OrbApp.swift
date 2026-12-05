@@ -630,6 +630,16 @@ struct ChatView: View {
         }
     }
 
+    /// How a thread stands, in words: a failed or stopped one is not shown as done.
+    func threadState(_ t: Chat) -> String {
+        if t.runningTurn != nil { return "çalışıyor" }
+        switch t.threadStatus {
+        case .failed: return "başarısız"
+        case .stopped: return "durduruldu"
+        default: return "bitti"
+        }
+    }
+
     /// A line for each thread the bot opened from this chat: how it stands, a tap opens it, a running one can be stopped.
     @ViewBuilder var threadLines: some View {
         if let chat = store.chat {
@@ -639,7 +649,7 @@ struct ChatView: View {
                     ForEach(threads, id: \.id) { t in
                         HStack {
                             Button { openChat(t.id) } label: {
-                                Label("İş parçacığı: \(t.title) — \(t.runningTurn != nil ? "çalışıyor" : "bitti")", systemImage: "arrow.triangle.branch")
+                                Label("İş parçacığı: \(t.title) — \(threadState(t))", systemImage: "arrow.triangle.branch")
                                     .font(.footnote)
                                     .lineLimit(1)
                                     .frame(maxWidth: .infinity, alignment: .leading)

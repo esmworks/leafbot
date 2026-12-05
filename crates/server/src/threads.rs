@@ -25,7 +25,7 @@ const STOPPED: &str = "The server stopped while the thread was working.";
 
 const COLUMNS: &str = "id, bot, parent, chat, title, task, status, report, created_at, updated_at";
 
-fn status_of(s: &str) -> ThreadStatus {
+pub(crate) fn status_of(s: &str) -> ThreadStatus {
     match s {
         "running" => ThreadStatus::Running,
         "done" => ThreadStatus::Done,
@@ -155,7 +155,17 @@ pub async fn finished(app: &App, id: &str, message: Option<&protocol::ChatMessag
         Some(m) => (ThreadStatus::Failed, format!("The thread's turn failed: {}", m.error.clone().unwrap_or_else(|| "no reason given".into()))),
         None => (ThreadStatus::Failed, "The thread's answer could not be saved.".to_owned()),
     };
-    match set_end(app, id, status, &report).await {
+    let ended = set_end(app, id, status, &report).await;
+    // The thread's chat tells clients how the thread stands; its turn ended before this was written.
+    if matches!(ended, Ok(true)) {
+        let chat: Option<String> = sqlx::query_scalar("SELECT chat FROM threads WHERE id = ?").bind(id).fetch_optional(&app.hub.read).await.ok().flatten().flatten();
+        if let Some(chat) = chat
+            && let Err(e) = app.hub.chat_touched(&chat).await
+        {
+            tracing::warn!(thread = id, "cannot tell clients how a thread ended: {e:#}");
+        }
+    }
+    match ended {
         Ok(true) if status != ThreadStatus::Stopped => {
             if let Err(e) = report_back(app, id, status, &report).await {
                 tracing::error!(thread = id, "cannot report a thread back: {e:#}");

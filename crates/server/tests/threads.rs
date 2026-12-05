@@ -112,6 +112,11 @@ async fn a_thread_that_fails_reports_the_failure() {
     let t = threads_of(&s, &parent).await.threads.remove(0);
     assert_eq!(t.status, ThreadStatus::Failed);
     assert!(t.report.unwrap().contains("failed"));
+    // Clients read how it ended from the thread's chat, so it is not shown as done.
+    let (_, body) = s.http("GET", "/api/state", None, &[]).await;
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    let chat = state.chats.iter().find(|c| Some(&c.id) == t.chat.as_ref()).expect("the thread's chat");
+    assert_eq!(chat.thread_status, Some(ThreadStatus::Failed));
     s.shutdown().await;
 }
 

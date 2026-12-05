@@ -1092,6 +1092,17 @@
           ],
           "description": "Set for a thread's chat: the chat its bot opened the thread from. Clients keep such a chat out of the\nperson's own and show it as a line in that chat; a thread has a running turn while its work goes on."
         },
+        "threadStatus": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ThreadStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For a thread's chat: how the thread stands, so a failed or stopped one is not shown as done."
+        },
         "pinned": {
           "anyOf": [
             {
@@ -1109,6 +1120,16 @@
         "title",
         "bot"
       ]
+    },
+    "ThreadStatus": {
+      "type": "string",
+      "enum": [
+        "running",
+        "done",
+        "failed",
+        "stopped"
+      ],
+      "description": "How a thread stands: `running` while its turn works, then `done` with its answer, `failed` with the reason, or\n`stopped` when the person stopped it."
     },
     "Routine": {
       "type": "object",
@@ -3216,16 +3237,6 @@
         "updatedAt"
       ],
       "description": "Long work a bot handed to a chat of its own (`thread_start`)."
-    },
-    "ThreadStatus": {
-      "type": "string",
-      "enum": [
-        "running",
-        "done",
-        "failed",
-        "stopped"
-      ],
-      "description": "How a thread stands: `running` while its turn works, then `done` with its answer, `failed` with the reason, or\n`stopped` when the person stopped it."
     },
     "Threads": {
       "type": "object",
