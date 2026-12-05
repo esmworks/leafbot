@@ -28,6 +28,8 @@ pub enum Command {
     /// A bot's own follow-up came due: the bot is woken in the chat it set it in. Nobody is waiting on the turn, so
     /// it may not ask the person anything, and nobody learns how it ended.
     Wake { prompt: String },
+    /// The minutes of a meeting are written; the meeting learns how the turn ended.
+    Meeting { prompt: String, meeting: String },
     Stop,
     Continue,
     /// The bot changed (instructions, model): the agent is started again with them once no turn runs.
@@ -48,6 +50,8 @@ enum Origin {
     Task(String),
     /// A follow-up waking its bot: nothing to tell.
     Wake,
+    /// The id of the meeting.
+    Meeting(String),
 }
 
 impl Origin {
@@ -314,6 +318,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 Some(Command::Routine { prompt, run }) => queue.push_back((prompt, Origin::Routine(run))),
                 Some(Command::Task { prompt, task }) => queue.push_back((prompt, Origin::Task(task))),
                 Some(Command::Wake { prompt }) => queue.push_back((prompt, Origin::Wake)),
+                Some(Command::Meeting { prompt, meeting }) => queue.push_back((prompt, Origin::Meeting(meeting))),
                 // A second tap while the first continue waits or runs would ask the agent twice.
                 Some(Command::Continue) => {
                     if !running && queue.is_empty() {
@@ -532,6 +537,7 @@ async fn ended(app: &App, chat: &ChatRow, origin: Origin, message: Option<protoc
         }
         Origin::Routine(run) => crate::routines::finished(app, &run, message.as_ref()).await,
         Origin::Task(task) => crate::tasks::finished(app, &task, message.as_ref()).await,
+        Origin::Meeting(meeting) => crate::meetings::finished(app, &meeting, message.as_ref()).await,
     }
 }
 

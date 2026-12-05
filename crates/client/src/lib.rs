@@ -273,6 +273,34 @@ impl Api {
         self.call(self.http.put(self.url(&format!("/api/people/{person}/limits"))).json(limits)).await
     }
 
+    /// The person's meetings, the latest first, without transcripts.
+    pub async fn meetings(&self) -> anyhow::Result<protocol::Meetings> {
+        self.call(self.http.get(self.url("/api/meetings"))).await
+    }
+
+    /// One meeting with its transcript.
+    pub async fn meeting(&self, id: &str) -> anyhow::Result<protocol::Meeting> {
+        self.call(self.http.get(self.url(&format!("/api/meetings/{id}")))).await
+    }
+
+    pub async fn new_meeting(&self, new: &protocol::NewMeeting) -> anyhow::Result<protocol::Meeting> {
+        self.call(self.http.post(self.url("/api/meetings")).json(new)).await
+    }
+
+    pub async fn delete_meeting(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/meetings/{id}")))).await
+    }
+
+    /// Has the meeting's bot write the minutes again.
+    pub async fn rewrite_minutes(&self, id: &str) -> anyhow::Result<protocol::Meeting> {
+        self.call(self.http.post(self.url(&format!("/api/meetings/{id}/minutes")))).await
+    }
+
+    /// Puts action items on the board; none given means all that are not tasks yet.
+    pub async fn meeting_tasks(&self, id: &str, actions: Vec<u32>) -> anyhow::Result<protocol::Meeting> {
+        self.call(self.http.post(self.url(&format!("/api/meetings/{id}/tasks"))).json(&protocol::MeetingTasks { actions })).await
+    }
+
     /// The follow-ups a bot keeps for itself, the soonest first.
     pub async fn followups(&self, bot: &str) -> anyhow::Result<protocol::FollowUps> {
         self.call(self.http.get(self.url(&format!("/api/bots/{bot}/followups")))).await

@@ -2,7 +2,8 @@
 //! The server and both clients are tested with it, so no real turn is spent on them.
 //!
 //! Text with the word `think` starts with a thought, `blank` with one without words, as Claude Code gives them; `tool` adds one tool call; `fail` ends the turn failed; `hush` answers only `NO_REPLY`, as a
-//! routine's bot with nothing to report; `slow` writes slowly, `slowest` takes minutes. A turn that ends reports one
+//! routine's bot with nothing to report; a request for a meeting's minutes (it asks for "only a JSON object") is answered with
+//! fixed minutes, unless it holds `[plain]`, which is answered as any text is, so the fallback for an answer without JSON can be tried; `slow` writes slowly, `slowest` takes minutes. A turn that ends reports one
 //! token per character and costs a cent, or what follows `spend ` (`spend 2.5`).
 
 use crate::{End, Event, ModelUsage, Usage};
@@ -31,7 +32,13 @@ impl Script {
         } else {
             Duration::from_millis(30)
         };
-        let answer = if text.contains("hush") { "NO_REPLY".to_owned() } else { format!("You wrote: {text}") };
+        let answer = if text.contains("hush") {
+            "NO_REPLY".to_owned()
+        } else if text.contains("Answer with only a JSON object") && !text.contains("[plain]") {
+            MINUTES.to_owned()
+        } else {
+            format!("You wrote: {text}")
+        };
         let chars: Vec<char> = answer.chars().collect();
         let (first, rest) = chars.split_at(chars.len() / 2);
         if text.contains("blank") {
@@ -90,6 +97,9 @@ impl Script {
 
     pub async fn close(&mut self) {}
 }
+
+/// The minutes the script writes when asked for them.
+const MINUTES: &str = r#"{"title":"Script minutes","summary":"The team met and agreed to ship on Friday.","decisions":["Ship on Friday"],"actions":[{"text":"Send the offer","owner":"Ayşe","due":"2026-12-10"},{"text":"Book the room","owner":"","due":null}],"questions":["Who pays for the trip?"]}"#;
 
 /// The amount after `spend ` in the text.
 fn spend(text: &str) -> Option<f64> {

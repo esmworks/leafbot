@@ -211,5 +211,13 @@
   "follow_up_note_long": "Takip notu en çok {max} karakter olabilir.",
   "follow_up_past": "Bu zaman geçmişte; takip ileri bir zamana kurulmalı.",
   "follow_up_far": "Bu zaman çok uzakta.",
-  "follow_ups_full": "Zaten {max} açık takip var; önce bazılarını kaldır."
+  "follow_ups_full": "Zaten {max} açık takip var; önce bazılarını kaldır.",
+  "no_such_meeting": "Böyle bir toplantı yok.",
+  "meeting_title": "Toplantının en çok {max} karakterlik bir başlığı olmalı.",
+  "meeting_no_transcript": "Tutanak yazılacak bir döküm gerekli.",
+  "meeting_transcript_long": "Döküm en çok {max} karakter olabilir.",
+  "meeting_bot": "Bu bot tutanak yazamaz: arşivlenmiş ya da konuşabildiğin bir bot değil.",
+  "meeting_no_bot": "Tutanağı yazabilecek bir botun yok; önce bir bot yap ya da devam ettir.",
+  "meeting_writing": "Tutanak yazılıyor.",
+  "meeting_no_minutes": "Tutanak henüz yazılmadı."
 }

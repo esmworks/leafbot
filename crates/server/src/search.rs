@@ -28,7 +28,7 @@ pub struct Hit {
 }
 
 /// The FTS5 query for every word of `query`, each quoted; none when it holds no word.
-fn match_terms(query: &str) -> Option<String> {
+pub(crate) fn match_terms(query: &str) -> Option<String> {
     let terms: Vec<String> = fold(query)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())

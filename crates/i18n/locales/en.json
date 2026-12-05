@@ -211,5 +211,13 @@
   "follow_up_note_long": "A follow-up note is at most {max} characters.",
   "follow_up_past": "That time is in the past; a follow-up must be ahead.",
   "follow_up_far": "That time is too far ahead.",
-  "follow_ups_full": "There are {max} open follow-ups already; drop some first."
+  "follow_ups_full": "There are {max} open follow-ups already; drop some first.",
+  "no_such_meeting": "No such meeting.",
+  "meeting_title": "A meeting needs a title of at most {max} characters.",
+  "meeting_no_transcript": "A meeting needs a transcript to write minutes from.",
+  "meeting_transcript_long": "A transcript is at most {max} characters.",
+  "meeting_bot": "This bot cannot write minutes: it is archived or not one you can talk to.",
+  "meeting_no_bot": "There is no bot of yours that can write the minutes; make or resume one first.",
+  "meeting_writing": "The minutes are being written.",
+  "meeting_no_minutes": "The minutes are not written yet."
 }

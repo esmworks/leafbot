@@ -147,6 +147,20 @@ fn always() -> Vec<Tool> {
         }),
     },
     Tool {
+        name: "meetings_search",
+        description: "Search the meetings the person gave you the transcripts of: their titles, minutes and what was \
+                      said. Every word must appear; Turkish letters match their plain forms. Returns the best \
+                      matches, each with its minutes and the line of the transcript that matched.",
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "query": { "type": "string", "description": "Words to find." },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 10, "description": "At most this many (5)." }
+            },
+            "required": ["query"]
+        }),
+    },
+    Tool {
         name: "followup_add",
         description: "Keep a follow-up for yourself: at the time you give, you are woken once in this chat with your \
                       note, to check where a thing stands and tell the person. Not a routine: it runs once. Write the \
@@ -340,6 +354,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         "routines_list" => routines_list(app, caller).await,
         "routine_create" => routine_create(app, caller, &args).await,
         "routine_delete" => routine_delete(app, caller, &args).await,
+        "meetings_search" => meetings_search(app, caller, &args).await,
         "followup_add" => followup_add(app, caller, &args).await,
         "followup_list" => followup_list(app, caller).await,
         "followup_drop" => followup_drop(app, caller, &args).await,
@@ -643,6 +658,42 @@ async fn routine_delete(app: &App, caller: &Caller, args: &Value) -> anyhow::Res
     };
     crate::routines::delete(app, &caller.person, &routine.id).await?;
     Ok(format!("Deleted the routine {}.", routine.name))
+}
+
+async fn meetings_search(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let query = args["query"].as_str().context("query is needed")?;
+    let limit = args["limit"].as_i64().unwrap_or(5).clamp(1, 10);
+    let hits = crate::meetings::search(app, &caller.person, query, limit).await?;
+    if hits.is_empty() {
+        return Ok("No meetings match.".into());
+    }
+    let mut out = Vec::new();
+    for h in hits {
+        let mut text = format!("[{} · {} · meeting {}]", h.title, iso(h.held_at), h.id);
+        if let Some(m) = &h.minutes {
+            text.push_str(&format!("\nSummary: {}", m.summary));
+            if !m.decisions.is_empty() {
+                text.push_str(&format!("\nDecisions: {}", m.decisions.join("; ")));
+            }
+            if !m.actions.is_empty() {
+                let items: Vec<String> = m
+                    .actions
+                    .iter()
+                    .map(|a| {
+                        let who = if a.owner.is_empty() { String::new() } else { format!(" ({})", a.owner) };
+                        let due = a.due.as_ref().map(|d| format!(", due {d}")).unwrap_or_default();
+                        format!("{}{who}{due}", a.text)
+                    })
+                    .collect();
+                text.push_str(&format!("\nAction items: {}", items.join("; ")));
+            }
+        }
+        if let Some(line) = &h.excerpt {
+            text.push_str(&format!("\nSaid: {line}"));
+        }
+        out.push(text);
+    }
+    Ok(out.join("\n\n"))
 }
 
 async fn followup_add(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {

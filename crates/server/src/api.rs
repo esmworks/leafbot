@@ -51,6 +51,10 @@ pub fn router(app: AppState) -> Router {
         .route("/api/routines/{routine}/run", post(run_routine))
         .route("/api/routines/{routine}/runs", get(routine_runs))
         .route("/api/routines/{routine}/health", get(routine_health))
+        .route("/api/meetings", get(list_meetings).post(new_meeting))
+        .route("/api/meetings/{id}", get(get_meeting).delete(delete_meeting))
+        .route("/api/meetings/{id}/minutes", post(rewrite_meeting))
+        .route("/api/meetings/{id}/tasks", post(meeting_tasks))
         .route("/api/bots/{bot}/followups", get(bot_followups))
         .route("/api/followups/{id}", axum::routing::delete(drop_followup))
         .route("/api/today", get(today))
@@ -1375,6 +1379,51 @@ async fn routine_health(
 ) -> Result<Json<protocol::RoutineHealth>, Failure> {
     own_routine(&app, &me, &id).await?;
     Ok(Json(crate::routines::health(&app, &id).await?))
+}
+
+async fn own_meeting(app: &App, me: &Person, id: &str) -> Result<protocol::Meeting, Failure> {
+    crate::meetings::get(app, &me.id, id).await?.ok_or(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchMeeting.into()))
+}
+
+/// `GET /api/meetings`: the person's meetings, the latest first, without their transcripts.
+async fn list_meetings(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::Meetings>, Failure> {
+    Ok(Json(protocol::Meetings { meetings: crate::meetings::list(&app, &me.id).await? }))
+}
+
+/// `POST /api/meetings`: saves the meeting and has its bot write the minutes.
+async fn new_meeting(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<protocol::NewMeeting>) -> Result<Json<protocol::Meeting>, Failure> {
+    let new = body(b)?;
+    Ok(Json(crate::meetings::create(&app, &me.id, &new).await?))
+}
+
+async fn get_meeting(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<Json<protocol::Meeting>, Failure> {
+    Ok(Json(own_meeting(&app, &me, &id).await?))
+}
+
+async fn delete_meeting(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    if crate::meetings::remove(&app, &me.id, &id).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchMeeting.into()))
+    }
+}
+
+/// `POST /api/meetings/{id}/minutes`: has the bot write the minutes again.
+async fn rewrite_meeting(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<Json<protocol::Meeting>, Failure> {
+    own_meeting(&app, &me, &id).await?;
+    Ok(Json(crate::meetings::rewrite(&app, &me.id, &id).await?))
+}
+
+/// `POST /api/meetings/{id}/tasks`: puts action items of the minutes on the person's board.
+async fn meeting_tasks(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+    b: Body<protocol::MeetingTasks>,
+) -> Result<Json<protocol::Meeting>, Failure> {
+    let which = body(b)?;
+    own_meeting(&app, &me, &id).await?;
+    Ok(Json(crate::meetings::make_tasks(&app, &me.id, &id, &which.actions).await?))
 }
 
 /// `GET /api/bots/{bot}/followups`: what the person's bot keeps for itself to come back to.

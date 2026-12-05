@@ -1078,6 +1078,13 @@
           ],
           "description": "Set for the chat a task is worked on in: the task. Like a routine's, it is not among the person's own chats."
         },
+        "meeting": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Set for the chat a meeting's minutes are written in: the meeting. Clients keep such a chat apart from the\nperson's own."
+        },
         "pinned": {
           "anyOf": [
             {
@@ -3124,6 +3131,229 @@
         "createdAt"
       ],
       "description": "Something a bot keeps for itself to come back to: at `due_at` it is woken once in the chat it was set in. It is\nnot a routine and does not show among them."
+    },
+    "Meeting": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "heldAt": {
+          "type": "integer",
+          "format": "int64",
+          "description": "When it took place (Unix ms)."
+        },
+        "bot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The bot that writes the minutes; none once that bot is gone.",
+          "default": null
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The chat the minutes are written in.",
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/MeetingStatus"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "minutes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MeetingMinutes"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "transcript": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What was said. Left out of lists: only `GET /api/meetings/{id}` carries it."
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "updatedAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "heldAt",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ],
+      "description": "A meeting the person gave a transcript of, and the minutes its bot wrote."
+    },
+    "MeetingStatus": {
+      "type": "string",
+      "enum": [
+        "writing",
+        "ready",
+        "failed"
+      ],
+      "description": "Where a meeting's minutes are: `writing` while its bot writes them, `ready` once written, `failed` when they\ncould not be (the reason is in `error`; they can be written again)."
+    },
+    "MeetingMinutes": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ActionItem"
+          },
+          "default": []
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What was left open for the next time.",
+          "default": []
+        }
+      },
+      "required": [
+        "summary"
+      ]
+    },
+    "ActionItem": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string",
+          "description": "Who took it on, as the meeting named them; empty when no one did.",
+          "default": ""
+        },
+        "due": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The day it is due, `YYYY-MM-DD`, when the meeting gave one.",
+          "default": null
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The task on the person's board made from it, once there is one."
+        },
+        "taskNumber": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "That task's number on the board."
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "description": "Something to do after a meeting, as the minutes name it."
+    },
+    "Meetings": {
+      "type": "object",
+      "properties": {
+        "meetings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Meeting"
+          }
+        }
+      },
+      "required": [
+        "meetings"
+      ],
+      "description": "`GET /api/meetings`: the person's meetings, the latest first, without their transcripts."
+    },
+    "NewMeeting": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "heldAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "When it took place (Unix ms); now when left out.",
+          "default": null
+        },
+        "bot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The bot that writes the minutes; the person's first usable bot when left out.",
+          "default": null
+        },
+        "transcript": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "transcript"
+      ],
+      "description": "`POST /api/meetings`: the transcript is plain text, or a WebVTT or SRT file's text (its cues are stripped)."
+    },
+    "MeetingTasks": {
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "default": []
+        }
+      },
+      "description": "`POST /api/meetings/{id}/tasks`: puts action items of the minutes on the person's board, by their place in\nthe list. None given: every one that is not a task yet."
     },
     "Today": {
       "type": "object",

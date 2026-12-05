@@ -303,7 +303,7 @@ impl Hub {
 
     /// The chats a person may see. Every record has an owner; for now only the owner sees a chat.
     pub async fn chats(&self, person: &str) -> anyhow::Result<Vec<protocol::Chat>> {
-        let rows = sqlx::query("SELECT id, title, bot, from_bot, routine, task, pinned FROM chats WHERE owner = ? ORDER BY created_at")
+        let rows = sqlx::query("SELECT id, title, bot, from_bot, routine, task, pinned, meeting FROM chats WHERE owner = ? ORDER BY created_at")
             .bind(person)
             .fetch_all(&self.read)
             .await?;
@@ -313,7 +313,7 @@ impl Hub {
             .map(|r| {
                 let id: String = r.get(0);
                 let running_turn = inner.live.get(&id).map(|l| l.turn.clone());
-                protocol::Chat { id, title: r.get(1), bot: r.get(2), running_turn, from_bot: r.get(3), routine: r.get(4), task: r.get(5), pinned: pinned_of(r.get(6)) }
+                protocol::Chat { id, title: r.get(1), bot: r.get(2), running_turn, from_bot: r.get(3), routine: r.get(4), task: r.get(5), pinned: pinned_of(r.get(6)), meeting: r.get(7) }
             })
             .collect())
     }
@@ -480,7 +480,7 @@ impl Hub {
     /// chat of their own with it to keep.
     pub async fn other_chats(&self, person: &str, bot: &str) -> anyhow::Result<Vec<String>> {
         let kept: Option<String> = sqlx::query_scalar(
-            "SELECT c.id FROM chats c WHERE c.owner = ? AND c.bot = ? AND c.routine IS NULL AND c.task IS NULL AND c.from_bot IS NULL
+            "SELECT c.id FROM chats c WHERE c.owner = ? AND c.bot = ? AND c.routine IS NULL AND c.task IS NULL AND c.meeting IS NULL AND c.from_bot IS NULL
                AND c.id NOT IN (SELECT chat FROM routines)
              ORDER BY c.created_at, c.rowid
              LIMIT 1",
@@ -491,7 +491,7 @@ impl Hub {
         .await?;
         let Some(kept) = kept else { return Ok(vec![]) };
         Ok(sqlx::query_scalar(
-            "SELECT id FROM chats WHERE owner = ? AND bot = ? AND id != ? AND routine IS NULL AND task IS NULL
+            "SELECT id FROM chats WHERE owner = ? AND bot = ? AND id != ? AND routine IS NULL AND task IS NULL AND meeting IS NULL
                AND id NOT IN (SELECT chat FROM routines) ORDER BY created_at",
         )
         .bind(person)
@@ -1787,7 +1787,7 @@ pub(crate) async fn write_event(
 }
 
 async fn insert_chat(tx: &mut SqliteConnection, owner: &str, chat: &protocol::Chat, now: i64) -> anyhow::Result<()> {
-    sqlx::query("INSERT INTO chats (id, owner, bot, title, session_id, created_at, from_bot, routine, task) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    sqlx::query("INSERT INTO chats (id, owner, bot, title, session_id, created_at, from_bot, routine, task, meeting) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(&chat.id)
         .bind(owner)
         .bind(&chat.bot)
@@ -1797,6 +1797,7 @@ async fn insert_chat(tx: &mut SqliteConnection, owner: &str, chat: &protocol::Ch
         .bind(&chat.from_bot)
         .bind(&chat.routine)
         .bind(&chat.task)
+        .bind(&chat.meeting)
         .execute(&mut *tx)
         .await?;
     Ok(())
@@ -1805,8 +1806,8 @@ async fn insert_chat(tx: &mut SqliteConnection, owner: &str, chat: &protocol::Ch
 /// The chat as clients get it, read again after a change, and its change-log entry. The caller commits and
 /// broadcasts.
 async fn chat_changed(tx: &mut SqliteConnection, id: &str, running_turn: Option<String>) -> anyhow::Result<(protocol::Chat, ServerMsg)> {
-    let r = sqlx::query("SELECT id, title, bot, owner, from_bot, routine, task, pinned FROM chats WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
-    let chat = protocol::Chat { id: r.get(0), title: r.get(1), bot: r.get(2), running_turn, from_bot: r.get(4), routine: r.get(5), task: r.get(6), pinned: pinned_of(r.get(7)) };
+    let r = sqlx::query("SELECT id, title, bot, owner, from_bot, routine, task, pinned, meeting FROM chats WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
+    let chat = protocol::Chat { id: r.get(0), title: r.get(1), bot: r.get(2), running_turn, from_bot: r.get(4), routine: r.get(5), task: r.get(6), pinned: pinned_of(r.get(7)), meeting: r.get(8) };
     let owner: String = r.get(3);
     let event = write_event(tx, Some(id), Some(&owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?;
     Ok((chat, event))

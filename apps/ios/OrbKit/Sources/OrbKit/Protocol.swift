@@ -711,10 +711,13 @@ public struct Chat: Codable, Sendable, Equatable {
     public var routine: String?
     /// Set for the chat a task is worked on in: the task. Like a routine's, it is not among the person's own chats.
     public var task: String?
+    /// Set for the chat a meeting's minutes are written in: the meeting. Clients keep such a chat apart from the
+    /// person's own.
+    public var meeting: String?
     /// The message pinned over the chat, one at most.
     public var pinned: Quoted?
 
-    public init(id: String, title: String, bot: String, runningTurn: String? = nil, fromBot: String? = nil, routine: String? = nil, task: String? = nil, pinned: Quoted? = nil) {
+    public init(id: String, title: String, bot: String, runningTurn: String? = nil, fromBot: String? = nil, routine: String? = nil, task: String? = nil, meeting: String? = nil, pinned: Quoted? = nil) {
         self.id = id
         self.title = title
         self.bot = bot
@@ -722,6 +725,7 @@ public struct Chat: Codable, Sendable, Equatable {
         self.fromBot = fromBot
         self.routine = routine
         self.task = task
+        self.meeting = meeting
         self.pinned = pinned
     }
 }
@@ -2116,6 +2120,141 @@ public struct FollowUp: Codable, Sendable, Equatable {
         self.note = note
         self.dueAt = dueAt
         self.createdAt = createdAt
+    }
+}
+
+/// A meeting the person gave a transcript of, and the minutes its bot wrote.
+public struct Meeting: Codable, Sendable, Equatable {
+    public var id: String
+    public var title: String
+    /// When it took place (Unix ms).
+    public var heldAt: Int64
+    /// The bot that writes the minutes; none once that bot is gone.
+    public var bot: String?
+    /// The chat the minutes are written in.
+    public var chat: String?
+    public var status: MeetingStatus
+    public var error: String?
+    public var minutes: MeetingMinutes?
+    /// What was said. Left out of lists: only `GET /api/meetings/{id}` carries it.
+    public var transcript: String?
+    public var createdAt: Int64
+    public var updatedAt: Int64
+
+    public init(id: String, title: String, heldAt: Int64, bot: String? = nil, chat: String? = nil, status: MeetingStatus, error: String? = nil, minutes: MeetingMinutes? = nil, transcript: String? = nil, createdAt: Int64, updatedAt: Int64) {
+        self.id = id
+        self.title = title
+        self.heldAt = heldAt
+        self.bot = bot
+        self.chat = chat
+        self.status = status
+        self.error = error
+        self.minutes = minutes
+        self.transcript = transcript
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+/// Where a meeting's minutes are: `writing` while its bot writes them, `ready` once written, `failed` when they
+/// could not be (the reason is in `error`; they can be written again).
+public enum MeetingStatus: Codable, Sendable, Equatable {
+    case writing
+    case ready
+    case failed
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "writing": self = .writing
+        case "ready": self = .ready
+        case "failed": self = .failed
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .writing: try c.encode("writing")
+        case .ready: try c.encode("ready")
+        case .failed: try c.encode("failed")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+public struct MeetingMinutes: Codable, Sendable, Equatable {
+    public var summary: String
+    public var decisions: [String]?
+    public var actions: [ActionItem]?
+    /// What was left open for the next time.
+    public var questions: [String]?
+
+    public init(summary: String, decisions: [String]? = nil, actions: [ActionItem]? = nil, questions: [String]? = nil) {
+        self.summary = summary
+        self.decisions = decisions
+        self.actions = actions
+        self.questions = questions
+    }
+}
+
+/// Something to do after a meeting, as the minutes name it.
+public struct ActionItem: Codable, Sendable, Equatable {
+    public var text: String
+    /// Who took it on, as the meeting named them; empty when no one did.
+    public var owner: String?
+    /// The day it is due, `YYYY-MM-DD`, when the meeting gave one.
+    public var due: String?
+    /// The task on the person's board made from it, once there is one.
+    public var task: String?
+    /// That task's number on the board.
+    public var taskNumber: UInt32?
+
+    public init(text: String, owner: String? = nil, due: String? = nil, task: String? = nil, taskNumber: UInt32? = nil) {
+        self.text = text
+        self.owner = owner
+        self.due = due
+        self.task = task
+        self.taskNumber = taskNumber
+    }
+}
+
+/// `GET /api/meetings`: the person's meetings, the latest first, without their transcripts.
+public struct Meetings: Codable, Sendable, Equatable {
+    public var meetings: [Meeting]
+
+    public init(meetings: [Meeting]) {
+        self.meetings = meetings
+    }
+}
+
+/// `POST /api/meetings`: the transcript is plain text, or a WebVTT or SRT file's text (its cues are stripped).
+public struct NewMeeting: Codable, Sendable, Equatable {
+    public var title: String
+    /// When it took place (Unix ms); now when left out.
+    public var heldAt: Int64?
+    /// The bot that writes the minutes; the person's first usable bot when left out.
+    public var bot: String?
+    public var transcript: String
+
+    public init(title: String, heldAt: Int64? = nil, bot: String? = nil, transcript: String) {
+        self.title = title
+        self.heldAt = heldAt
+        self.bot = bot
+        self.transcript = transcript
+    }
+}
+
+/// `POST /api/meetings/{id}/tasks`: puts action items of the minutes on the person's board, by their place in
+/// the list. None given: every one that is not a task yet.
+public struct MeetingTasks: Codable, Sendable, Equatable {
+    public var actions: [UInt32]?
+
+    public init(actions: [UInt32]? = nil) {
+        self.actions = actions
     }
 }
 
