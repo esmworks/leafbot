@@ -617,12 +617,16 @@ public struct Bot: Codable, Sendable, Equatable {
     public var paused: Bool?
     /// The bot has a browser of its own to open pages with, driven by the server.
     public var browser: Bool?
+    /// The bot has a computer of its own to run commands in, a container the server keeps for it.
+    public var computer: Bool?
+    /// The image its computer is made from, when the owner chose one other than the server's default.
+    public var computerImage: String?
     /// The person whose bot it is; someone else's for a bot shared with the person.
     public var owner: String?
     /// Who else may use it, besides the owner.
     public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -637,6 +641,8 @@ public struct Bot: Codable, Sendable, Equatable {
         self.manager = manager
         self.paused = paused
         self.browser = browser
+        self.computer = computer
+        self.computerImage = computerImage
         self.owner = owner
         self.shares = shares
     }
@@ -1682,8 +1688,12 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     public var paused: Bool?
     /// Gives the bot a browser (true) or takes it away (false); the owner's alone.
     public var browser: Bool?
+    /// Gives the bot a computer (true) or takes it away (false); the owner's alone.
+    public var computer: Bool?
+    /// The image its computer is made from; empty for the server's default. The owner's alone.
+    public var computerImage: String?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -1697,6 +1707,8 @@ public struct UpdateBot: Codable, Sendable, Equatable {
         self.manager = manager
         self.paused = paused
         self.browser = browser
+        self.computer = computer
+        self.computerImage = computerImage
     }
 }
 
@@ -1712,6 +1724,24 @@ public struct BrowserStatus: Codable, Sendable, Equatable {
         self.available = available
         self.binary = binary
         self.reason = reason
+    }
+}
+
+/// `GET /api/computer`: whether this server can run the computers bots are given, and which Docker it would use.
+public struct ComputerStatus: Codable, Sendable, Equatable {
+    public var available: Bool
+    /// The Docker program that would run, when one was found.
+    public var binary: String?
+    /// Why computers cannot run, in the language asked for.
+    public var reason: String?
+    /// The image a computer is made from unless its bot's owner chose another.
+    public var defaultImage: String
+
+    public init(available: Bool, binary: String? = nil, reason: String? = nil, defaultImage: String) {
+        self.available = available
+        self.binary = binary
+        self.reason = reason
+        self.defaultImage = defaultImage
     }
 }
 

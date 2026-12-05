@@ -55,6 +55,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/usage", get(usage_report))
         .route("/api/settings", get(server_settings).patch(edit_server_settings))
         .route("/api/browser", get(browser_status))
+        .route("/api/computer", get(computer_status))
+        .route("/api/bots/{bot}/computer/reset", post(reset_computer))
         .route("/api/bots/{bot}/limits", get(bot_limits).put(set_bot_limits))
         .route("/api/bots/{bot}/telegram", get(telegram_link).put(connect_telegram).delete(disconnect_telegram))
         .route("/api/bots/{bot}/telegram/pair", post(pair_telegram))
@@ -362,7 +364,7 @@ async fn update_bot(
     let current = usable_bot(&app, &me, &bot, Use::Edit).await?;
     // The group is the owner's sidebar; archiving and the manager's reach change the bot for everyone. Anyone who
     // may edit it may pause it.
-    let for_everyone = change.archived.is_some() || change.manager.is_some() || change.browser.is_some();
+    let for_everyone = change.archived.is_some() || change.manager.is_some() || change.browser.is_some() || change.computer.is_some() || change.computer_image.is_some();
     if current.owner.as_deref() != Some(me.id.as_str()) && (change.group.is_some() || for_everyone) {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
     }
@@ -386,6 +388,9 @@ async fn update_bot(
     if let Some(n) = &change.name {
         change.name = Some(name(n, Key::BotNameLength, 80)?);
     }
+    if let Some(image) = change.computer_image.as_deref().map(str::trim).filter(|i| !i.is_empty()).filter(|i| !crate::computer::valid_image(i)) {
+        return Err(bad(Text::with(Key::ComputerBadImage, [("image", image.to_owned())])));
+    }
     check_bot_fields(&change.avatar, &change.color, &change.description, &change.instructions, &change.model)?;
     own_group(&app, &me, &change.group)?;
     let paused_at = app.hub.paused_at(&bot).await?;
@@ -393,9 +398,16 @@ async fn update_bot(
     // A running agent keeps the instructions and model it started with until it is started again. Paused, the
     // running turns stop and what is written waits; resumed, it starts.
     let paused = change.paused.filter(|p| Some(*p) != current.paused.or(Some(false)));
-    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some() || change.browser.is_some();
+    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some() || change.browser.is_some() || change.computer.is_some();
     if change.browser == Some(false) {
         app.browsers.close(&bot).await;
+    }
+    // Taking the computer away removes it (its files stay unless the owner resets it); archiving only stops it.
+    if change.computer == Some(false) && let Err(e) = app.computers.remove(&bot, false).await {
+        tracing::warn!(bot, "cannot remove a bot's computer: {e}");
+    }
+    if change.archived == Some(true) {
+        app.computers.stop(&bot).await;
     }
     if restarts || change.name.is_some() || paused.is_some() {
         for chat in app.hub.bot_chats(&bot).await? {
@@ -1443,6 +1455,18 @@ async fn set_bot_limits(
 /// Whether this server can run the browsers bots are given.
 async fn browser_status(headers: HeaderMap) -> Json<protocol::BrowserStatus> {
     Json(crate::browser::status(locale_of(&headers)))
+}
+
+/// Whether this server can run the computers bots are given.
+async fn computer_status(State(app): State<AppState>, headers: HeaderMap) -> Json<protocol::ComputerStatus> {
+    Json(app.computers.status(locale_of(&headers)).await)
+}
+
+/// Removes the bot's computer together with the files in it; the owner's alone.
+async fn reset_computer(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(bot): Path<String>) -> Result<StatusCode, Failure> {
+    own_bot(&app, &me, &bot).await?;
+    app.computers.remove(&bot, true).await.map_err(|e| bad(Text::with(Key::ComputerResetFailed, [("why", e.to_string())])))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// A bot's Telegram link; only the bot's owner connects it, since the messages from there are theirs.

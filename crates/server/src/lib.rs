@@ -5,6 +5,7 @@ pub mod api;
 pub mod backup;
 pub mod browser;
 pub mod catalog;
+pub mod computer;
 pub mod cards;
 pub mod connections;
 pub mod db;
@@ -117,6 +118,8 @@ pub struct App {
     pub push: push::Push,
     /// The browsers bots have been given, running now.
     pub browsers: browser::Browsers,
+    /// The computers bots have been given, as far as this server knows them.
+    pub computers: computer::Computers,
 }
 
 impl App {
@@ -174,6 +177,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         locales: Default::default(),
         push: Default::default(),
         browsers: Default::default(),
+        computers: Default::default(),
     });
     access::load(&app).await?;
     Ok(app)
@@ -202,6 +206,7 @@ pub async fn serve_on(
     let chatapps = chatapp::spawn(app.clone());
     let notices = push::spawn(app.clone());
     let reaper = browser::spawn_reaper(app.clone());
+    let computer_reaper = computer::spawn_reaper(app.clone());
     let flag = app.clone();
     let stop = async move {
         stop.await;
@@ -220,8 +225,10 @@ pub async fn serve_on(
     let _ = chatapps.await;
     let _ = notices.await;
     let _ = reaper.await;
+    let _ = computer_reaper.await;
     app.runners.close_all().await;
     app.browsers.close_all().await;
+    app.computers.stop_all().await;
     Ok(())
 }
 

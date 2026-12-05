@@ -226,6 +226,16 @@ impl Api {
         self.call(self.http.get(self.url("/api/browser"))).await
     }
 
+    /// Whether the server can run the computers bots are given, and which docker it would use.
+    pub async fn computer_status(&self) -> anyhow::Result<protocol::ComputerStatus> {
+        self.call(self.http.get(self.url("/api/computer"))).await
+    }
+
+    /// Removes the bot's computer and the files in it.
+    pub async fn reset_computer(&self, bot: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.post(self.url(&format!("/api/bots/{bot}/computer/reset")))).await
+    }
+
     pub async fn telegram(&self, bot: &str) -> anyhow::Result<Option<protocol::TelegramLink>> {
         self.call(self.http.get(self.url(&format!("/api/bots/{bot}/telegram")))).await
     }

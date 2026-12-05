@@ -407,6 +407,12 @@ pub struct Bot {
     /// The bot has a browser of its own to open pages with, driven by the server.
     #[serde(default)]
     pub browser: Option<bool>,
+    /// The bot has a computer of its own to run commands in, a container the server keeps for it.
+    #[serde(default)]
+    pub computer: Option<bool>,
+    /// The image its computer is made from, when the owner chose one other than the server's default.
+    #[serde(default)]
+    pub computer_image: Option<String>,
     /// The person whose bot it is; someone else's for a bot shared with the person.
     #[serde(default)]
     pub owner: Option<String>,
@@ -559,6 +565,12 @@ pub struct UpdateBot {
     /// Gives the bot a browser (true) or takes it away (false); the owner's alone.
     #[serde(default)]
     pub browser: Option<bool>,
+    /// Gives the bot a computer (true) or takes it away (false); the owner's alone.
+    #[serde(default)]
+    pub computer: Option<bool>,
+    /// The image its computer is made from; empty for the server's default. The owner's alone.
+    #[serde(default)]
+    pub computer_image: Option<String>,
 }
 
 /// `GET /api/browser`: whether this server can run the browsers bots are given, and which program it would use.
@@ -572,6 +584,21 @@ pub struct BrowserStatus {
     /// Why there is none, in the language asked for.
     #[serde(default)]
     pub reason: Option<String>,
+}
+
+/// `GET /api/computer`: whether this server can run the computers bots are given, and which Docker it would use.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerStatus {
+    pub available: bool,
+    /// The Docker program that would run, when one was found.
+    #[serde(default)]
+    pub binary: Option<String>,
+    /// Why computers cannot run, in the language asked for.
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// The image a computer is made from unless its bot's owner chose another.
+    pub default_image: String,
 }
 
 /// `POST /api/groups` and `PATCH /api/groups/{group}`.
@@ -1019,6 +1046,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<DeletedChats>();
     generator.subschema_for::<UpdateBot>();
     generator.subschema_for::<BrowserStatus>();
+    generator.subschema_for::<ComputerStatus>();
     generator.subschema_for::<EditGroup>();
     generator.subschema_for::<SetPlaces>();
     generator.subschema_for::<EditChat>();

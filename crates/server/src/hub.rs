@@ -177,9 +177,9 @@ pub struct Written {
 
 const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at, b.manager, b.owner,
     (SELECT json_group_array(json_object('person', NULLIF(s.person, '*'), 'level', s.level)) FROM bot_shares s WHERE s.bot = b.id),
-    b.color, b.description, b.paused_at, b.effort, b.browser";
+    b.color, b.description, b.paused_at, b.effort, b.browser, b.computer, b.computer_image";
 
-/// A bot from the sixteen columns of [`BOT_COLUMNS`], starting at `at`.
+/// A bot from the eighteen columns of [`BOT_COLUMNS`], starting at `at`.
 fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
     protocol::Bot {
         id: r.get(at),
@@ -198,6 +198,8 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
         paused: r.get::<Option<i64>, _>(at + 13).map(|_| true),
         effort: r.get(at + 14),
         browser: (r.get::<i64, _>(at + 15) != 0).then_some(true),
+        computer: (r.get::<i64, _>(at + 16) != 0).then_some(true),
+        computer_image: r.get::<Option<String>, _>(at + 17).filter(|i| !i.is_empty()),
     }
 }
 
@@ -673,6 +675,12 @@ impl Hub {
         }
         if let Some(browser) = change.browser {
             sqlx::query("UPDATE bots SET browser = ? WHERE id = ?").bind(browser).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(computer) = change.computer {
+            sqlx::query("UPDATE bots SET computer = ? WHERE id = ?").bind(computer).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(image) = &change.computer_image {
+            sqlx::query("UPDATE bots SET computer_image = ? WHERE id = ?").bind(image.trim()).bind(id).execute(&mut *tx).await?;
         }
         if let Some(paused) = change.paused {
             // Paused again, it keeps when it was first paused.

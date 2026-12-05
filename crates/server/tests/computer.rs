@@ -1,0 +1,678 @@
+//! A bot's own computer: the tools exist only while its owner has turned it on, the container is made once with
+//! limits and nothing of the host in it, commands are killed when they overrun, files go in and out, and the
+//! container is stopped when idle or when the server stops and removed when the computer is taken away. Docker is
+//! never run: a script that plays it stands in, and writes down what it was asked.
+
+mod common;
+
+use common::*;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+async fn rpc(s: &Server, key: &str, method: &str, params: Value) -> Value {
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+    let auth = format!("Bearer {key}");
+    let (status, text) = s
+        .http(
+            "POST",
+            "/mcp",
+            Some(&body.to_string()),
+            &[("Authorization", &auth)],
+        )
+        .await;
+    assert_eq!(status, 200, "{text}");
+    serde_json::from_str(&text).unwrap()
+}
+
+async fn call(s: &Server, key: &str, tool: &str, args: Value) -> (bool, String) {
+    let r = rpc(
+        s,
+        key,
+        "tools/call",
+        json!({ "name": tool, "arguments": args }),
+    )
+    .await;
+    (
+        r["result"]["isError"] == true,
+        r["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+    )
+}
+
+async fn tool_names(s: &Server, key: &str) -> Vec<String> {
+    let r = rpc(s, key, "tools/list", json!({})).await;
+    r["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+async fn caller(s: &Server) -> (String, String, String, String) {
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller {
+        chat: chat.clone(),
+        bot: row.bot.id.clone(),
+        person: row.owner.clone(),
+    });
+    (key, chat, row.bot.id.clone(), row.owner.clone())
+}
+
+async fn patch(s: &Server, bot: &str, change: Value) -> (u16, String) {
+    s.http(
+        "PATCH",
+        &format!("/api/bots/{bot}"),
+        Some(&change.to_string()),
+        &[],
+    )
+    .await
+}
+
+async fn turn_computer(s: &Server, bot: &str, on: bool) -> protocol::Bot {
+    let (status, body) = patch(s, bot, json!({ "computer": on })).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+/// A docker that keeps its state in the folder it lives in: which container exists and whether it runs, the files
+/// written into it, and a `log` of every command line it was given.
+struct Fake {
+    dir: PathBuf,
+}
+
+const SCRIPT: &str = r#"#!/bin/sh
+D="$(dirname "$0")"
+echo "$*" >> "$D/log"
+cmd="$1"; shift
+case "$cmd" in
+  version)
+    if [ -f "$D/down" ]; then echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2; exit 1; fi
+    echo 27.0.0 ;;
+  inspect)
+    if [ -f "$D/container" ]; then echo "$(cat "$D/running") $(cat "$D/image")"; else echo "Error response from daemon: No such container: x" >&2; exit 1; fi ;;
+  run)
+    if [ -f "$D/pullfail" ]; then echo "Unable to find image 'nope:latest' locally" >&2; echo "docker: Error response from daemon: pull access denied for nope" >&2; exit 125; fi
+    prev=""; for a in "$@"; do if [ "$a" = sleep ]; then echo "$prev" > "$D/image"; fi; prev="$a"; done
+    touch "$D/container"; echo true > "$D/running"; echo 0123456789abcdef ;;
+  start) echo true > "$D/running" ;;
+  stop) echo false > "$D/running" ;;
+  rm) rm -f "$D/container"; echo gone ;;
+  volume) touch "$D/volume_removed" ;;
+  cp)
+    src="${1#*:}"; cp "$D/fs$src" "$2" ;;
+  exec)
+    while :; do case "$1" in -i) shift ;; -w|-e) shift 2 ;; *) break ;; esac; done
+    shift # the container
+    if [ "$(cat "$D/running")" != true ]; then echo "Error response from daemon: Container x is not running" >&2; exit 1; fi
+    if [ "$1" = cat ]; then
+      if [ -f "$D/fs$3" ]; then cat "$D/fs$3"; else echo "cat: $3: No such file or directory" >&2; exit 1; fi
+    elif [ "$1" = sh ] && [ "$2" = -lc ]; then
+      exec sh -c "$3"
+    else
+      case "$3" in
+        *mkdir*) mkdir -p "$D/fs$(dirname "$5")"; cat > "$D/fs$5" ;;
+        *"wc -c"*) if [ -f "$D/fs$5" ]; then wc -c < "$D/fs$5"; else exit 3; fi ;;
+        */proc/*) touch "$D/killed" ;;
+      esac
+    fi ;;
+esac
+"#;
+
+impl Fake {
+    fn new(dir: &Path) -> Fake {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join("docker");
+        std::fs::write(&script, SCRIPT).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Fake {
+            dir: dir.to_owned(),
+        }
+    }
+
+    fn program(&self) -> PathBuf {
+        self.dir.join("docker")
+    }
+
+    fn log(&self) -> Vec<String> {
+        std::fs::read_to_string(self.dir.join("log"))
+            .map(|l| l.lines().map(str::to_owned).collect())
+            .unwrap_or_default()
+    }
+
+    fn count(&self, start: &str) -> usize {
+        self.log().iter().filter(|l| l.starts_with(start)).count()
+    }
+
+    fn exists(&self, what: &str) -> bool {
+        self.dir.join(what).exists()
+    }
+
+    fn set(&self, what: &str, value: &str) {
+        std::fs::write(self.dir.join(what), value).unwrap();
+    }
+}
+
+async fn setup(dir: &Path) -> (Server, Fake, String, String, String, String) {
+    let fake_dir = dir.join("fake");
+    std::fs::create_dir_all(&fake_dir).unwrap();
+    let fake = Fake::new(&fake_dir);
+    let s = Server::start(&dir.join("data")).await;
+    s.app.computers.use_docker(fake.program());
+    let (key, chat, bot, owner) = caller(&s).await;
+    (s, fake, key, chat, bot, owner)
+}
+
+#[tokio::test]
+async fn the_tools_come_only_with_the_setting_and_docker_is_not_touched_without_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, fake, key, _, bot, _) = setup(dir.path()).await;
+
+    let names = tool_names(&s, &key).await;
+    assert!(
+        names.contains(&"memory_search".to_owned())
+            && !names.iter().any(|n| n.starts_with("computer_")),
+        "{names:?}"
+    );
+    let (failed, said) = call(&s, &key, "computer_run", json!({ "command": "echo hi" })).await;
+    assert!(failed && said.contains("no computer"), "{said}");
+
+    assert_eq!(turn_computer(&s, &bot, true).await.computer, Some(true));
+    let names = tool_names(&s, &key).await;
+    for n in [
+        "computer_run",
+        "computer_write_file",
+        "computer_read_file",
+        "computer_send_file",
+    ] {
+        assert!(names.contains(&n.to_owned()), "{n} in {names:?}");
+    }
+    assert!(
+        fake.log().is_empty(),
+        "turning it on makes nothing: {:?}",
+        fake.log()
+    );
+
+    assert_eq!(turn_computer(&s, &bot, false).await.computer, None);
+    assert!(
+        !tool_names(&s, &key)
+            .await
+            .iter()
+            .any(|n| n.starts_with("computer_"))
+    );
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_container_is_made_once_with_limits_and_nothing_of_the_host_and_commands_report_what_happened()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, fake, key, _, bot, _) = setup(dir.path()).await;
+    turn_computer(&s, &bot, true).await;
+
+    let (failed, said) = call(&s, &key, "computer_run", json!({ "command": "echo hi" })).await;
+    assert!(!failed, "{said}");
+    assert_eq!(said, "exit code: 0\nstdout:\nhi\nstderr:\n(empty)");
+    let made: Vec<String> = fake
+        .log()
+        .into_iter()
+        .filter(|l| l.starts_with("run "))
+        .collect();
+    assert_eq!(made.len(), 1, "{:?}", fake.log());
+    assert_eq!(
+        made[0],
+        format!(
+            "run -d --name openrustbot-{bot} --label openrustbot.bot={bot} --init --memory 1g --cpus 1 --pids-limit 256 --network bridge -v openrustbot-{bot}-home:/root debian:stable-slim sleep infinity"
+        )
+    );
+    for never in [
+        "--privileged",
+        "docker.sock",
+        "--cap-add",
+        "--pid=",
+        "--net=host",
+        "--network host",
+        "--device",
+    ] {
+        assert!(!made[0].contains(never), "{never}");
+    }
+    assert_eq!(
+        made[0].matches(" -v ").count(),
+        1,
+        "the bot's own volume is the only mount"
+    );
+
+    // Later calls only exec: no other container is made and docker is not asked what exists.
+    let (_, again) = call(&s, &key, "computer_run", json!({ "command": "echo again" })).await;
+    assert!(again.contains("again"));
+    assert_eq!(
+        (
+            fake.count("run "),
+            fake.count("inspect "),
+            fake.count("exec ")
+        ),
+        (1, 1, 2),
+        "{:?}",
+        fake.log()
+    );
+    assert!(
+        fake.log()
+            .last()
+            .unwrap()
+            .starts_with(&format!("exec -w /root -e ORB_RUN=")),
+        "{:?}",
+        fake.log()
+    );
+    assert!(
+        fake.log()
+            .last()
+            .unwrap()
+            .ends_with(&format!("openrustbot-{bot} sh -lc echo again"))
+    );
+
+    // A failing command is an answer, with what it said on both streams.
+    let (failed, said) = call(
+        &s,
+        &key,
+        "computer_run",
+        json!({ "command": "echo out; echo err >&2; exit 3" }),
+    )
+    .await;
+    assert!(!failed);
+    assert_eq!(said, "exit code: 3\nstdout:\nout\nstderr:\nerr");
+
+    // Long output keeps its end and says what is missing.
+    let (_, long) = call(
+        &s,
+        &key,
+        "computer_run",
+        json!({ "command": "yes abcdefghij | head -c 50000; echo THE-END" }),
+    )
+    .await;
+    assert!(
+        long.contains("THE-END")
+            && long.contains("stdout: the first ")
+            && long.contains("bytes are not shown"),
+        "{}",
+        &long[long.len().saturating_sub(300)..]
+    );
+    assert!(long.len() < 13_000, "{}", long.len());
+
+    // The timeout is the agent's to give, up to a limit.
+    let (failed, _) = call(&s, &key, "computer_run", json!({})).await;
+    assert!(failed);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_command_that_overruns_is_killed_in_the_container() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, fake, key, _, bot, _) = setup(dir.path()).await;
+    turn_computer(&s, &bot, true).await;
+    let started = std::time::Instant::now();
+    let (failed, said) = call(
+        &s,
+        &key,
+        "computer_run",
+        json!({ "command": "echo started; sleep 5", "timeout_s": 1 }),
+    )
+    .await;
+    assert!(!failed, "{said}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(4),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(
+        said.starts_with("The command did not finish in 1 seconds and was killed.")
+            && said.contains("started"),
+        "{said}"
+    );
+    assert!(
+        fake.exists("killed"),
+        "the command in the container was looked for and killed: {:?}",
+        fake.log()
+    );
+    // The computer works afterwards.
+    let (_, ok) = call(&s, &key, "computer_run", json!({ "command": "echo fine" })).await;
+    assert!(ok.contains("fine"));
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn files_are_written_read_and_sent_to_the_chat() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, _fake, key, chat, bot, owner) = setup(dir.path()).await;
+    turn_computer(&s, &bot, true).await;
+
+    let (failed, said) = call(
+        &s,
+        &key,
+        "computer_write_file",
+        json!({ "path": "notes/a.txt", "content": "line one\nçok güzel\n" }),
+    )
+    .await;
+    assert!(!failed, "{said}");
+    assert!(said.contains("/root/notes/a.txt"), "{said}");
+    let (failed, read) = call(
+        &s,
+        &key,
+        "computer_read_file",
+        json!({ "path": "/root/notes/a.txt" }),
+    )
+    .await;
+    assert!(!failed && read == "line one\nçok güzel\n", "{read:?}");
+    let (failed, missing) = call(
+        &s,
+        &key,
+        "computer_read_file",
+        json!({ "path": "nope.txt" }),
+    )
+    .await;
+    assert!(failed && missing.contains("No such file"), "{missing}");
+    for bad in ["a\u{0}b"] {
+        let (failed, said) = call(
+            &s,
+            &key,
+            "computer_write_file",
+            json!({ "path": bad, "content": "x" }),
+        )
+        .await;
+        assert!(failed && said.contains("NUL"), "{said}");
+        let (failed, _) = call(&s, &key, "computer_read_file", json!({ "path": bad })).await;
+        assert!(failed);
+    }
+    let (_, big) = call(
+        &s,
+        &key,
+        "computer_write_file",
+        json!({ "path": "big.txt", "content": "x".repeat(250_000) }),
+    )
+    .await;
+    let (_, cut) = call(&s, &key, "computer_read_file", json!({ "path": "big.txt" })).await;
+    assert!(
+        big.contains("250000") && cut.contains("[cut: only the first 200000 bytes"),
+        "{big} / {}",
+        &cut[cut.len() - 80..]
+    );
+
+    let (failed, sent) = call(
+        &s,
+        &key,
+        "computer_send_file",
+        json!({ "path": "notes/a.txt" }),
+    )
+    .await;
+    assert!(
+        !failed && sent.contains("a.txt") && sent.contains("to the chat"),
+        "{sent}"
+    );
+    let parts: Vec<String> =
+        sqlx::query_scalar("SELECT parts FROM messages WHERE chat = ? AND author_id = ?")
+            .bind(&chat)
+            .bind(&bot)
+            .fetch_all(&s.app.hub.read)
+            .await
+            .unwrap();
+    let file: Value = parts
+        .iter()
+        .filter_map(|p| serde_json::from_str::<Vec<Value>>(p).ok())
+        .flatten()
+        .find(|p| p["kind"] == "file")
+        .expect("a file part");
+    assert_eq!(file["name"], "a.txt");
+    let (_, path) = server::files::get(&s.app, &owner, file["id"].as_str().unwrap())
+        .await
+        .unwrap()
+        .expect("the file is the person's");
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        "line one\nçok güzel\n"
+    );
+    let (failed, said) = call(
+        &s,
+        &key,
+        "computer_send_file",
+        json!({ "path": "absent.bin" }),
+    )
+    .await;
+    assert!(failed && said.contains("not a file"), "{said}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_stopped_container_starts_again_and_the_computer_is_stopped_when_idle_and_when_the_server_stops()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, fake, key, _, bot, _) = setup(dir.path()).await;
+    turn_computer(&s, &bot, true).await;
+    call(&s, &key, "computer_run", json!({ "command": "echo 1" })).await;
+
+    // Stopped behind our back: docker says it is not running, and the call starts it and goes on.
+    fake.set("running", "false");
+    let (failed, said) = call(&s, &key, "computer_run", json!({ "command": "echo two" })).await;
+    assert!(!failed && said.contains("two"), "{said}");
+    assert_eq!(
+        (fake.count("start "), fake.count("run ")),
+        (1, 1),
+        "{:?}",
+        fake.log()
+    );
+
+    // Nobody used it for a while: it is stopped, not removed, and the next call starts it.
+    s.app
+        .computers
+        .stop_idle(std::time::Duration::from_secs(3600))
+        .await;
+    assert_eq!(fake.count("stop "), 0, "not idle yet");
+    s.app.computers.stop_idle(std::time::Duration::ZERO).await;
+    assert_eq!(fake.count("stop "), 1);
+    assert!(fake.exists("container") && fake.count("rm ") == 0);
+    let (_, said) = call(&s, &key, "computer_run", json!({ "command": "echo three" })).await;
+    assert!(said.contains("three"));
+    assert_eq!(
+        (fake.count("start "), fake.count("run ")),
+        (2, 1),
+        "{:?}",
+        fake.log()
+    );
+
+    s.shutdown().await;
+    let stops: Vec<String> = fake
+        .log()
+        .into_iter()
+        .filter(|l| l.starts_with("stop "))
+        .collect();
+    assert_eq!(stops.len(), 2, "the server stopping stops it: {stops:?}");
+    assert!(stops[1].ends_with(&format!("openrustbot-{bot}")));
+    assert_eq!(
+        std::fs::read_to_string(fake.dir.join("running"))
+            .unwrap()
+            .trim(),
+        "false"
+    );
+    assert!(fake.exists("container") && !fake.exists("volume_removed"));
+}
+
+#[tokio::test]
+async fn taking_the_computer_away_removes_the_container_and_a_reset_removes_the_files_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, fake, key, _, bot, _) = setup(dir.path()).await;
+    turn_computer(&s, &bot, true).await;
+    call(&s, &key, "computer_run", json!({ "command": "echo 1" })).await;
+    assert!(fake.exists("container"));
+
+    turn_computer(&s, &bot, false).await;
+    assert!(
+        !fake.exists("container") && !fake.exists("volume_removed"),
+        "the files stay"
+    );
+    assert!(
+        fake.log()
+            .iter()
+            .any(|l| l == &format!("rm --force openrustbot-{bot}")),
+        "{:?}",
+        fake.log()
+    );
+
+    turn_computer(&s, &bot, true).await;
+    call(&s, &key, "computer_run", json!({ "command": "echo 2" })).await;
+    assert_eq!(fake.count("run "), 2);
+    let (status, body) = s
+        .http(
+            "POST",
+            &format!("/api/bots/{bot}/computer/reset"),
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(status, 204, "{body}");
+    assert!(!fake.exists("container") && fake.exists("volume_removed"));
+    assert!(
+        fake.log()
+            .iter()
+            .any(|l| l == &format!("volume rm --force openrustbot-{bot}-home")),
+        "{:?}",
+        fake.log()
+    );
+    // Reset still leaves the setting on, and the next use makes a fresh one.
+    let (failed, _) = call(&s, &key, "computer_run", json!({ "command": "echo 3" })).await;
+    assert!(!failed);
+    assert_eq!(fake.count("run "), 3);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_image_is_the_owners_choice_and_nothing_that_docker_would_read_as_an_option() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, fake, key, _, bot, _) = setup(dir.path()).await;
+    for bad in ["--privileged", "-v /:/host", "a b", "x;y"] {
+        let (status, body) = patch(&s, &bot, json!({ "computerImage": bad })).await;
+        assert_eq!(status, 400, "{bad}: {body}");
+    }
+    let (status, body) = patch(
+        &s,
+        &bot,
+        json!({ "computer": true, "computerImage": "alpine:3.20" }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let bot_now: protocol::Bot = serde_json::from_str(&body).unwrap();
+    assert_eq!(bot_now.computer_image.as_deref(), Some("alpine:3.20"));
+    call(&s, &key, "computer_run", json!({ "command": "echo 1" })).await;
+    assert!(
+        fake.log()
+            .iter()
+            .any(|l| l.starts_with("run ") && l.contains(" alpine:3.20 sleep infinity"))
+    );
+
+    // Another image: the container is made again from it, the volume (the files) is not touched.
+    let (_, body) = patch(&s, &bot, json!({ "computerImage": "ubuntu:24.04" })).await;
+    assert_eq!(
+        serde_json::from_str::<protocol::Bot>(&body)
+            .unwrap()
+            .computer_image
+            .as_deref(),
+        Some("ubuntu:24.04")
+    );
+    s.app.computers.stop(&bot).await;
+    let (failed, said) = call(&s, &key, "computer_run", json!({ "command": "echo 2" })).await;
+    assert!(!failed, "{said}");
+    assert_eq!(fake.count("rm "), 1);
+    assert!(
+        fake.log()
+            .iter()
+            .filter(|l| l.starts_with("run "))
+            .last()
+            .unwrap()
+            .contains(" ubuntu:24.04 sleep infinity")
+    );
+    assert!(!fake.exists("volume_removed"));
+
+    // Empty goes back to the server's default.
+    let (_, body) = patch(&s, &bot, json!({ "computerImage": "" })).await;
+    assert_eq!(
+        serde_json::from_str::<protocol::Bot>(&body)
+            .unwrap()
+            .computer_image,
+        None
+    );
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_missing_stopped_or_unable_docker_gives_a_clear_message_and_the_status_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, fake, key, _, bot, _) = setup(dir.path()).await;
+    turn_computer(&s, &bot, true).await;
+
+    let status = || async {
+        let (code, body) = s.http("GET", "/api/computer", None, &[]).await;
+        assert_eq!(code, 200, "{body}");
+        serde_json::from_str::<protocol::ComputerStatus>(&body).unwrap()
+    };
+    let st = status().await;
+    assert!(
+        st.available
+            && st.reason.is_none()
+            && st.binary.as_deref() == Some(fake.program().to_str().unwrap()),
+        "{st:?}"
+    );
+    assert_eq!(st.default_image, "debian:stable-slim");
+
+    // The daemon is not running.
+    fake.set("down", "");
+    fake.set("running", "false");
+    std::fs::remove_file(fake.dir.join("container")).ok();
+    let st = status().await;
+    assert!(
+        !st.available
+            && st
+                .reason
+                .as_deref()
+                .unwrap()
+                .contains("Cannot connect to the Docker daemon"),
+        "{st:?}"
+    );
+
+    // The image cannot be pulled: the reason is told, nothing panics, and the next try is a fresh one.
+    fake.set("pullfail", "");
+    let (failed, said) = call(&s, &key, "computer_run", json!({ "command": "echo hi" })).await;
+    assert!(
+        failed
+            && said.contains("could not be made from debian:stable-slim")
+            && said.contains("pull access denied"),
+        "{said}"
+    );
+    std::fs::remove_file(fake.dir.join("pullfail")).unwrap();
+    std::fs::remove_file(fake.dir.join("down")).unwrap();
+    let (failed, said) = call(&s, &key, "computer_run", json!({ "command": "echo hi" })).await;
+    assert!(!failed && said.contains("hi"), "{said}");
+
+    // No docker program at all.
+    s.app.computers.use_docker("/nonexistent/docker".into());
+    s.app.computers.stop_all().await;
+    let (failed, said) = call(&s, &key, "computer_run", json!({ "command": "echo hi" })).await;
+    assert!(
+        failed
+            && said
+                .contains("OPENRUSTBOT_DOCKER points at /nonexistent/docker, which is not a file"),
+        "{said}"
+    );
+    let (failed, said) = call(
+        &s,
+        &key,
+        "computer_write_file",
+        json!({ "path": "a", "content": "b" }),
+    )
+    .await;
+    assert!(failed && said.contains("not a file"), "{said}");
+    let st = status().await;
+    assert!(!st.available && st.binary.is_none() && st.reason.unwrap().contains("not a file"));
+    // Turning the setting off without docker is no failure.
+    turn_computer(&s, &bot, false).await;
+    s.shutdown().await;
+}

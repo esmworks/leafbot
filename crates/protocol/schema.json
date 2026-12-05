@@ -937,6 +937,22 @@
           "description": "The bot has a browser of its own to open pages with, driven by the server.",
           "default": null
         },
+        "computer": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "The bot has a computer of its own to run commands in, a container the server keeps for it.",
+          "default": null
+        },
+        "computerImage": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The image its computer is made from, when the owner chose one other than the server's default.",
+          "default": null
+        },
         "owner": {
           "type": [
             "string",
@@ -2428,6 +2444,22 @@
           ],
           "description": "Gives the bot a browser (true) or takes it away (false); the owner's alone.",
           "default": null
+        },
+        "computer": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Gives the bot a computer (true) or takes it away (false); the owner's alone.",
+          "default": null
+        },
+        "computerImage": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The image its computer is made from; empty for the server's default. The owner's alone.",
+          "default": null
         }
       },
       "description": "`PATCH /api/bots/{bot}`: only the fields given change. An empty string clears `group`, `avatar`, `color`,\n`description`, `instructions` and `model`."
@@ -2459,6 +2491,39 @@
         "available"
       ],
       "description": "`GET /api/browser`: whether this server can run the browsers bots are given, and which program it would use."
+    },
+    "ComputerStatus": {
+      "type": "object",
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "binary": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The Docker program that would run, when one was found.",
+          "default": null
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why computers cannot run, in the language asked for.",
+          "default": null
+        },
+        "defaultImage": {
+          "type": "string",
+          "description": "The image a computer is made from unless its bot's owner chose another."
+        }
+      },
+      "required": [
+        "available",
+        "defaultImage"
+      ],
+      "description": "`GET /api/computer`: whether this server can run the computers bots are given, and which Docker it would use."
     },
     "EditGroup": {
       "type": "object",

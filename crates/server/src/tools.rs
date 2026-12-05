@@ -7,11 +7,14 @@ use crate::notes::{self, Scope};
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
 
-/// The tools offered to `caller`: the browser's only when its bot has one.
+/// The tools offered to `caller`: the browser's and the computer's only when its bot has one.
 pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
     let mut tools = always();
     if crate::browser::enabled(app, &caller.bot).await {
         tools.extend(crate::browser::tools());
+    }
+    if crate::computer::enabled(app, &caller.bot).await {
+        tools.extend(crate::computer::tools());
     }
     tools
 }
@@ -323,6 +326,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
             Ok(json!({ "card": card.id }).to_string())
         }
         other if crate::browser::is_tool(other) => crate::browser::call(app, caller, other, &args).await,
+        other if crate::computer::is_tool(other) => crate::computer::call(app, caller, other, &args).await,
         other => match crate::vault::call(app, caller, other, &args).await {
             Some(result) => result,
             None => bail!("unknown tool {other}"),
