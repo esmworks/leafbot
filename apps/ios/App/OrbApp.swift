@@ -1067,7 +1067,8 @@ struct CardView: View {
         if !options.isEmpty {
             ForEach(options, id: \.id) { o in
                 let on = waiting ? chosen[q.id, default: []].contains(o.id) : given.contains(o.id)
-                Button {
+                // An approval's refusal reads as one (its options are allow, deny and always).
+                Button(role: q.id == "approval" && o.id == "deny" ? .destructive : nil) {
                     if alone && q.multiple != true {
                         answer([CardValue(id: q.id, values: [o.id])])
                     } else if q.multiple == true {
