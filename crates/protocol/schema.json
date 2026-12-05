@@ -903,7 +903,7 @@
             "string",
             "null"
           ],
-          "description": "`claude`, `codezal` or `script`.",
+          "description": "`claude`, `codezal`, `codex` or `script`.",
           "default": null
         },
         "archived": {
@@ -2411,7 +2411,7 @@
             "string",
             "null"
           ],
-          "description": "`claude` or `codezal`; given with `model` when the bot moves to a model the other engine runs. The bot's\nchats then start new sessions, since one engine cannot resume the other's.",
+          "description": "`claude`, `codezal` or `codex`; given with `model` when the bot moves to a model the other engine runs. The bot's\nchats then start new sessions, since one engine cannot resume the other's.",
           "default": null
         },
         "effort": {
@@ -2681,7 +2681,7 @@
         "id",
         "name"
       ],
-      "description": "A model a bot can be given, in `GET /api/models/claude` and `GET /api/providers/{provider}/models`."
+      "description": "A model a bot can be given, in `GET /api/models/claude`, `GET /api/models/codex` and `GET /api/providers/{provider}/models`."
     },
     "Note": {
       "type": "object",

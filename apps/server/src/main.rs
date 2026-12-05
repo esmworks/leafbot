@@ -130,6 +130,14 @@ struct Args {
     /// installs the version it was tested with into the data folder.
     #[arg(long, env = "OPENRUSTBOT_CODEZAL_BIN")]
     codezal_bin: Option<PathBuf>,
+    /// The `codex` executable for bots on the Codex engine. Not installed by the server: without it `codex` is
+    /// looked up on the PATH, and a turn says so when it is not there.
+    #[arg(long, env = "OPENRUSTBOT_CODEX_BIN")]
+    codex_bin: Option<PathBuf>,
+    /// The folder holding Codex's login (`auth.json`); the server user's own `~/.codex` when not given. Bots do
+    /// not run in it: only the login is taken from it.
+    #[arg(long, env = "OPENRUSTBOT_CODEX_HOME")]
+    codex_home: Option<PathBuf>,
     /// The key provider keys are sealed with (32 bytes, base64). Without it, `<data-dir>/secret-key`, made on first
     /// start.
     #[arg(long, env = "OPENRUSTBOT_SECRET_KEY", hide_env_values = true)]
@@ -194,6 +202,7 @@ async fn main() -> anyhow::Result<()> {
                 idle_close: std::time::Duration::from_secs(1),
                 access_key: None,
                 codezal: Default::default(),
+                codex: Default::default(),
                 secret_key: std::env::var("OPENRUSTBOT_SECRET_KEY").ok(),
                 public_url: None,
                 access_poll: std::time::Duration::from_secs(60),
@@ -312,6 +321,7 @@ async fn serve(args: Args) -> anyhow::Result<()> {
         idle_close: std::time::Duration::from_secs(args.idle_secs),
         access_key: None,
         codezal: engine::codezal::CodezalConfig { bin: codezal_bin, transcript: None },
+        codex: engine::codex::CodexConfig { bin: args.codex_bin.unwrap_or_else(|| "codex".into()), login_home: args.codex_home, transcript: None },
         secret_key: args.secret_key,
         public_url: args.public_url,
         access_poll: std::time::Duration::from_secs(60),

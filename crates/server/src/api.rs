@@ -96,6 +96,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/providers/{provider}", axum::routing::put(set_provider).delete(delete_provider))
         .route("/api/providers/{provider}/models", get(provider_models))
         .route("/api/models/claude", get(claude_models))
+        .route("/api/models/codex", get(codex_models))
         .route("/api/people", get(list_people))
         .route("/api/bots/{bot}/skills", get(list_skills))
         .route("/api/bots/{bot}/skills/{name}", get(get_skill).put(put_skill).delete(delete_skill))
@@ -309,7 +310,7 @@ async fn make_bot(app: &AppState, me: &Person, mut new: CreateBot) -> Result<pro
     };
     let engine = match new.engine.as_deref() {
         None | Some("") => default_engine,
-        Some(e @ ("claude" | "codezal" | "script")) => e,
+        Some(e @ ("claude" | "codezal" | "codex" | "script")) => e,
         // The engine API-key bots ran on before codezal; an app that still sends it gets the engine that replaced it.
         Some("pi") => "codezal",
         Some(other) => return Err(bad(Text::with(Key::UnknownEngine, [("engine", other.to_owned())]))),
@@ -383,7 +384,7 @@ async fn update_bot(
     change.engine = match change.engine.as_deref() {
         None => None,
         Some("pi") => Some("codezal".into()),
-        Some(e @ ("claude" | "codezal" | "script")) => Some(e.into()),
+        Some(e @ ("claude" | "codezal" | "codex" | "script")) => Some(e.into()),
         Some(other) => return Err(bad(Text::with(Key::UnknownEngine, [("engine", other.to_owned())]))),
     };
     let engine = change.engine.clone().or_else(|| current.engine.clone()).unwrap_or_default();
@@ -1116,6 +1117,11 @@ async fn list_providers(State(app): State<AppState>, axum::Extension(me): axum::
 /// `GET /api/models/claude`: the models a Claude bot can be given.
 async fn claude_models(State(app): State<AppState>, headers: HeaderMap) -> Json<protocol::ModelList> {
     Json(crate::models::claude(&app, locale_of(&headers)).await)
+}
+
+/// `GET /api/models/codex`: the models a Codex bot can be given.
+async fn codex_models(State(app): State<AppState>, headers: HeaderMap) -> Json<protocol::ModelList> {
+    Json(crate::models::codex(&app, locale_of(&headers)).await)
 }
 
 /// `GET /api/providers/{provider}/models`: the models the person's key for the provider can use.

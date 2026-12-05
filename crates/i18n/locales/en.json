@@ -100,6 +100,7 @@
   "models_not_listed": "{provider} gives no list of models; write the model's id.",
   "models_unreachable": "{provider} could not be reached; write the model's id or try again.",
   "claude_models_failed": "Claude's models could not be read, so the usual ones are listed.",
+  "codex_models_failed": "Codex's models could not be read: {why}",
   "message_unanswered": "The bot is still working on this message.",
   "chat_busy": "Wait until the bot has finished.",
   "one_emoji": "A reaction is one emoji.",

@@ -393,7 +393,7 @@ pub struct Bot {
     /// How hard the model thinks, one of [`EFFORTS`]; the model's own default when none.
     #[serde(default)]
     pub effort: Option<String>,
-    /// `claude`, `codezal` or `script`.
+    /// `claude`, `codezal`, `codex` or `script`.
     #[serde(default)]
     pub engine: Option<String>,
     #[serde(default)]
@@ -548,7 +548,7 @@ pub struct UpdateBot {
     pub instructions: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
-    /// `claude` or `codezal`; given with `model` when the bot moves to a model the other engine runs. The bot's
+    /// `claude`, `codezal` or `codex`; given with `model` when the bot moves to a model the other engine runs. The bot's
     /// chats then start new sessions, since one engine cannot resume the other's.
     #[serde(default)]
     pub engine: Option<String>,
@@ -674,7 +674,7 @@ pub struct Provider {
     pub base_url: Option<String>,
 }
 
-/// A model a bot can be given, in `GET /api/models/claude` and `GET /api/providers/{provider}/models`.
+/// A model a bot can be given, in `GET /api/models/claude`, `GET /api/models/codex` and `GET /api/providers/{provider}/models`.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelChoice {

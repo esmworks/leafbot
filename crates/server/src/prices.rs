@@ -180,12 +180,14 @@ impl Prices {
     }
 
     /// What `m` cost when the model's price is known. `engine` says how the model is named: a Claude bot's model
-    /// is Anthropic's id, a codezal bot's is `provider/model`. A model named without a provider takes the price
+    /// is Anthropic's id, a codex bot's is OpenAI's, a codezal bot's is `provider/model`. A model named without a provider takes the price
     /// the kept providers list it at, in their order.
     pub fn cost(&self, engine: &str, m: &engine::ModelUsage) -> Option<f64> {
         let lists = self.lists.read().unwrap();
         let (provider, model) = match engine {
             "claude" => (Some("anthropic"), m.model.as_str()),
+            // Codex runs OpenAI's models, named without a provider.
+            "codex" => (Some("openai"), m.model.as_str()),
             _ => match m.model.split_once('/') {
                 Some((p, rest)) => (Some(p), rest),
                 None => (None, m.model.as_str()),

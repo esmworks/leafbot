@@ -10,7 +10,7 @@ use std::sync::{Arc, Weak};
 use tokio::sync::{Mutex, mpsc, oneshot};
 
 /// The engines a turn can run on.
-pub const RUNNABLE_ENGINES: &[&str] = &["claude", "codezal", "script"];
+pub const RUNNABLE_ENGINES: &[&str] = &["claude", "codezal", "codex", "script"];
 
 /// What a turn started by "Continue" tells the agent.
 const CONTINUE_PROMPT: &str = "The previous turn was cut off before it finished. Continue from where it stopped.";
@@ -396,19 +396,29 @@ async fn with_handoff(app: &App, chat: &str, person: bool, text: &str) -> String
 }
 
 async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey<'a>>) {
-    let codezal = if chat.engine == "codezal" {
-        match codezal_provider(app, chat).await {
-            Ok(p) => Some(p),
+    // Which agent runs the chat. The script engine answers for the claude engine only (it is for trying the server
+    // out); an engine the server cannot run at all fails every turn with the reason, instead of being answered by
+    // a script that would hide it.
+    enum Agent {
+        Script,
+        Claude(engine::claude::ClaudeConfig),
+        Codex,
+        Codezal(engine::codezal::Provider),
+    }
+    let agent = match chat.engine.as_str() {
+        "codezal" => match codezal_provider(app, chat).await {
+            Ok(p) => Agent::Codezal(p),
             Err(why) => return (Driver::Unavailable(why), None),
-        }
-    } else {
-        None
+        },
+        "codex" => Agent::Codex,
+        "claude" => match &app.config.engine {
+            EngineChoice::Claude(config) => Agent::Claude(config.clone()),
+            EngineChoice::Script => Agent::Script,
+        },
+        "script" => Agent::Script,
+        other => return (Driver::Unavailable(unrunnable(other)), None),
     };
-    let claude = match (&app.config.engine, chat.engine.as_str()) {
-        (EngineChoice::Claude(config), "claude") => Some(config.clone()),
-        _ => None,
-    };
-    if codezal.is_none() && claude.is_none() {
+    if matches!(agent, Agent::Script) {
         return (Driver::Script(engine::script::Script::new()), None);
     }
     let data = &app.config.data_dir;
@@ -427,10 +437,11 @@ async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey
         instructions: instructions(app, chat).await,
         mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone(), connections }),
     };
-    let driver = match (codezal, claude) {
-        (Some(provider), _) => Driver::Codezal(Box::new(engine::codezal::Codezal::new(app.config.codezal.clone(), setup, provider))),
-        (None, Some(config)) => Driver::Claude(Box::new(engine::claude::Claude::new(config, setup))),
-        (None, None) => unreachable!(),
+    let driver = match agent {
+        Agent::Codezal(provider) => Driver::Codezal(Box::new(engine::codezal::Codezal::new(app.config.codezal.clone(), setup, provider))),
+        Agent::Claude(config) => Driver::Claude(Box::new(engine::claude::Claude::new(config, setup))),
+        Agent::Codex => Driver::Codex(Box::new(engine::codex::Codex::new(app.config.codex.clone(), setup))),
+        Agent::Script => unreachable!("answered above"),
     };
     (driver, key.map(|(_, k)| k))
 }
@@ -465,6 +476,11 @@ fn preamble(bot: &protocol::Bot) -> String {
          with them.",
         name = bot.name.trim(),
     )
+}
+
+/// Why a bot on an engine this server does not run cannot answer.
+fn unrunnable(engine: &str) -> String {
+    format!("This bot uses the {engine} engine, which this server cannot run yet.")
 }
 
 /// The provider and key a codezal bot's model needs, or why the bot cannot run, in words for the person.
@@ -513,7 +529,7 @@ async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: &str) -> Re
     }
     // A bot brought over from elsewhere may use an engine this server does not run (yet).
     if !RUNNABLE_ENGINES.contains(&chat.engine.as_str()) {
-        let why = format!("This bot uses the {} engine, which this server cannot run yet.", chat.engine);
+        let why = unrunnable(&chat.engine);
         return Err(app.hub.end_turn(&chat.id, &End::Failed(why)).await.ok().flatten());
     }
     match driver.start_turn(text).await {

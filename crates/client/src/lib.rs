@@ -385,6 +385,11 @@ impl Api {
         self.call(self.http.get(self.url("/api/models/claude"))).await
     }
 
+    /// The models a Codex bot can be given.
+    pub async fn codex_models(&self) -> anyhow::Result<protocol::ModelList> {
+        self.call(self.http.get(self.url("/api/models/codex"))).await
+    }
+
     /// The models the person's key for `provider` can use.
     pub async fn provider_models(&self, provider: &str) -> anyhow::Result<protocol::ModelList> {
         self.call(self.http.get(self.url(&format!("/api/providers/{provider}/models")))).await

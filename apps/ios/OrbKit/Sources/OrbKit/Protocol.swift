@@ -608,7 +608,7 @@ public struct Bot: Codable, Sendable, Equatable {
     public var model: String?
     /// How hard the model thinks, one of [`EFFORTS`]; the model's own default when none.
     public var effort: String?
-    /// `claude`, `codezal` or `script`.
+    /// `claude`, `codezal`, `codex` or `script`.
     public var engine: String?
     public var archived: Bool?
     /// A manager reads the chats of its person's other bots.
@@ -1681,7 +1681,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     public var description: String?
     public var instructions: String?
     public var model: String?
-    /// `claude` or `codezal`; given with `model` when the bot moves to a model the other engine runs. The bot's
+    /// `claude`, `codezal` or `codex`; given with `model` when the bot moves to a model the other engine runs. The bot's
     /// chats then start new sessions, since one engine cannot resume the other's.
     public var engine: String?
     /// One of [`EFFORTS`], or empty to leave it to the model.
@@ -1821,7 +1821,7 @@ public struct ModelList: Codable, Sendable, Equatable {
     }
 }
 
-/// A model a bot can be given, in `GET /api/models/claude` and `GET /api/providers/{provider}/models`.
+/// A model a bot can be given, in `GET /api/models/claude`, `GET /api/models/codex` and `GET /api/providers/{provider}/models`.
 public struct ModelChoice: Codable, Sendable, Equatable {
     /// What the bot's model is set to: `opus` for Claude, the provider's own id (`moonshotai/kimi-k2`) for a
     /// provider, whose bots name it as `provider/id`.

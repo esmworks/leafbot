@@ -68,6 +68,8 @@ pub struct Config {
     pub access_key: Option<String>,
     /// How bots on the `codezal` engine are started.
     pub codezal: engine::codezal::CodezalConfig,
+    /// How bots on the `codex` engine are started.
+    pub codex: engine::codex::CodexConfig,
     /// The key provider keys are sealed with (32 bytes, base64); read from or written to `<data_dir>/secret-key`
     /// when not given.
     pub secret_key: Option<String>,

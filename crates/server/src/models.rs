@@ -71,6 +71,41 @@ pub async fn claude(app: &App, locale: Locale) -> ModelList {
     ModelList { models, error: error.map(|e| e.render(locale)) }
 }
 
+/// Codex's models, from its own `model/list` for the login the server has. Not listed (and said why) when Codex
+/// cannot be asked, as a sign-in may be fixed meanwhile.
+pub async fn codex(app: &App, locale: Locale) -> ModelList {
+    let (models, error) = match app.models.get("codex").await {
+        Some(kept) => kept,
+        None => {
+            let scratch = app.config.data_dir.join("private").join(format!("models-{}", uuid::Uuid::new_v4()));
+            let read = engine::codex::models(&app.config.codex, &scratch).await;
+            let _ = tokio::fs::remove_dir_all(&scratch).await;
+            match read {
+                Ok(list) if !list.is_empty() => {
+                    let efforts = |m: &engine::codex::Model| m.efforts.iter().filter(|e| protocol::EFFORTS.contains(&e.as_str())).cloned().collect::<Vec<_>>();
+                    // The bot without a model of its own is listed with an empty id, for the efforts its default takes.
+                    let default = list.iter().find(|m| m.is_default).or(list.first()).map(|m| efforts(m));
+                    let mut models = vec![ModelChoice { id: String::new(), name: "Default".into(), efforts: default }];
+                    models.extend(list.iter().map(|m| ModelChoice { id: m.id.clone(), name: m.name.clone(), efforts: Some(efforts(m)) }));
+                    app.models.put("codex".into(), models.clone(), None).await;
+                    (models, None)
+                }
+                other => {
+                    let why = match other {
+                        Ok(_) => "it listed none".to_owned(),
+                        Err(e) => {
+                            tracing::warn!("cannot read Codex's models: {e:#}");
+                            format!("{e:#}")
+                        }
+                    };
+                    (vec![], Some(Text::with(Key::CodexModelsFailed, [("why", why)])))
+                }
+            }
+        }
+    };
+    ModelList { models, error: error.map(|e| e.render(locale)) }
+}
+
 /// A provider's models, with the person's key for it.
 pub async fn provider(app: &App, person: &str, provider: &str, name: &str, locale: Locale) -> ModelList {
     let key = format!("{person}/{provider}");
