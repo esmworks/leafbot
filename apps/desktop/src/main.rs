@@ -48,11 +48,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use client::{Api, ChatStore, Endpoint, Update};
-use opencode_kit::model::{Assistant, Attachment, Message, Notice, NoticeKind, Part, ToolStatus, Transcript, set_user_created};
+use opencode_kit::model::{Assistant, Attachment, Message, Notice, NoticeKind, Part, Transcript, set_user_created};
 use protocol::{Author, ChatMessage, MessageStatus, ServerMsg};
 use rune::{App, AppSpec, Cx, El, Key, KeyEvent, Mods, TextEdit, Tx, Waker, col, el, row};
 use rune_knobs::Knobs;
-use serde_json::json;
 use session_view::composer::{ComposerHost, dock as composer_dock};
 use session_view::dock::{Dock, DockHost};
 use session_view::palette::{Pal, pal};
@@ -976,28 +975,16 @@ fn parts(parts: &[protocol::Part], store: &ChatStore, ended: Option<i64>) -> Vec
         .enumerate()
         .filter_map(|(i, p)| match p {
             protocol::Part::Text { text } => Some(Part::Text { text: text.clone() }),
-            // Only the running turn's last thought is still being written; any other one ended, even if no end
-            // time reached this app, or it would read as thinking forever.
-            // One without words only says the bot is thinking: shown while it is the last, then gone.
-            protocol::Part::Thought { text, .. } if text.trim().is_empty() && (ended.is_some() || i < last) => None,
-            protocol::Part::Thought { text, started_at, ended_at } => Some(Part::Reasoning {
-                text: text.clone(),
-                started: *started_at,
-                completed: ended_at.or(ended).or((i < last).then_some(*started_at)),
-            }),
-            protocol::Part::Tool { id, name, status } => Some(Part::Tool {
-                id: id.clone(),
-                name: name.clone(),
-                status: match status {
-                    protocol::ToolStatus::Completed => ToolStatus::Completed,
-                    protocol::ToolStatus::Failed => ToolStatus::Error,
-                    _ => ToolStatus::Running,
-                },
-                title: name.clone(),
-                input: json!({}),
-                files: Vec::new(),
-                metadata: json!({}),
-            }),
+            // What the model thinks is its own working, not part of what the bot says, so its words stay out of the
+            // chat. While the running turn is thinking, a thought without words says so, as a status that goes once
+            // the next part arrives; only the running turn's last thought can still be going.
+            protocol::Part::Thought { started_at, ended_at: None, .. } if ended.is_none() && i == last => {
+                Some(Part::Reasoning { text: String::new(), started: *started_at, completed: None })
+            }
+            protocol::Part::Thought { .. } => None,
+            // The commands and tools a bot runs are how it works, not what it says: the chat shows only its answer,
+            // and a running turn says it is working on the status line under it.
+            protocol::Part::Tool { .. } => None,
             // Until the timeline draws files, a line naming each.
             // Drawn as cards of their own (`cards::part`); their lines are what a copy of the reply takes.
             protocol::Part::File { id, name, size, .. } => Some(Part::Text { text: cards::file_body(id, name, *size) }),
@@ -1310,7 +1297,7 @@ impl DockHost for Host {
 
 /// Starts the network thread: the first screen's state, then the live feed.
 fn setup(s: &mut Host, waker: Waker) {
-    let headless = std::env::args().any(|a| a == "--snap");
+    let headless = rune::is_headless();
     s.view.setup(waker.clone(), headless);
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("runtime");
     s.runtime = Some(runtime);
@@ -1463,7 +1450,7 @@ fn local_data_dir() -> std::path::PathBuf {
 
 /// Local mode: joins the server on the data folder or starts one. A headless check only joins.
 fn local_server(data: &std::path::Path, notes: &mut Vec<String>) -> Endpoint {
-    let headless = std::env::args().any(|a| a == "--snap");
+    let headless = rune::is_headless();
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
     let found = rt.block_on(async {
         if headless {
@@ -1487,7 +1474,7 @@ fn local_server(data: &std::path::Path, notes: &mut Vec<String>) -> Endpoint {
 /// Stops the server the desktop app started; one started by hand goes on. A headless check leaves it running: it only
 /// joins the server the person's own app may be using, and must not cut that app off when it quits.
 fn stop_started_server() {
-    if std::env::args().any(|a| a == "--snap") {
+    if rune::is_headless() {
         return;
     }
     if let Some(pid) = *STARTED.lock().unwrap() {
@@ -1591,7 +1578,7 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     {
         static DOCK_ICON: std::sync::Once = std::sync::Once::new();
         DOCK_ICON.call_once(|| {
-            if !std::env::args().any(|a| a == "--snap") {
+            if !rune::is_headless() {
                 set_dock_icon();
             }
         });
@@ -1782,7 +1769,7 @@ fn set_dock_icon() {
 }
 
 fn main() {
-    let headless = std::env::args().any(|a| a == "--snap");
+    let headless = rune::is_headless();
     let spec = AppSpec {
         fonts: rune_theme_opencode::FONTS,
         families: ("Inter", "OpenMono"),
@@ -1844,6 +1831,42 @@ fn latest_chat(store: &ChatStore) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_model_thinks_never_shows_and_only_a_running_thought_says_it_is_thinking() {
+        let store = ChatStore::default();
+        let thought = |ended_at| protocol::Part::Thought { text: "The person asks…".into(), started_at: 1, ended_at };
+        let answer = protocol::Part::Text { text: "Merhaba".into() };
+        let words =
+            |parts: &[Part]| parts.iter().any(|p| matches!(p, Part::Reasoning { text, .. } if !text.is_empty()));
+
+        // Saved: the thought is gone, the answer stays.
+        let saved = parts(&[thought(Some(2)), answer.clone()], &store, Some(3));
+        assert!(matches!(saved.as_slice(), [Part::Text { .. }]));
+
+        // Running, still thinking: a thought with no words, so the chat says it is thinking and nothing more.
+        let thinking = parts(&[thought(None)], &store, None);
+        assert!(matches!(thinking.as_slice(), [Part::Reasoning { completed: None, .. }]) && !words(&thinking));
+
+        // Running, the thought over or followed by the answer: nothing of it is left.
+        assert!(parts(&[thought(Some(2))], &store, None).is_empty());
+        assert!(matches!(parts(&[thought(None), answer], &store, None).as_slice(), [Part::Text { .. }]));
+    }
+
+    #[test]
+    fn the_commands_a_bot_runs_stay_out_of_the_chat_and_only_its_answer_shows() {
+        let store = ChatStore::default();
+        let tool = |status| protocol::Part::Tool { id: "t".into(), name: "bash".into(), status };
+        let answer = protocol::Part::Text { text: "Disk %96 dolu".into() };
+
+        // Saved: only the answer is left of a turn that ran a command first.
+        let saved = parts(&[tool(protocol::ToolStatus::Completed), answer], &store, Some(3));
+        assert!(matches!(saved.as_slice(), [Part::Text { text }] if text == "Disk %96 dolu"));
+
+        // Running a command, or one that failed: nothing of it shows.
+        assert!(parts(&[tool(protocol::ToolStatus::Running)], &store, None).is_empty());
+        assert!(parts(&[tool(protocol::ToolStatus::Failed)], &store, Some(3)).is_empty());
+    }
 
     fn said(id: &str, author: Author, status: MessageStatus) -> protocol::ChatMessage {
         protocol::ChatMessage {
