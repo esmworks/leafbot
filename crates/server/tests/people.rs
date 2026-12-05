@@ -28,6 +28,7 @@ impl Accounts {
             issuer: "https://account.example.com".into(),
             mailer: mail.clone(),
             clock: openrustbot_account::system_clock(),
+            apns: None,
         })
         .await
         .unwrap();
