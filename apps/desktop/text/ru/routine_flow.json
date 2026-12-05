@@ -1,0 +1,19 @@
+{
+  "routine_flow_add_here": "Добавить шаг здесь",
+  "routine_flow_bot_step": "Шаг бота",
+  "routine_flow_move_down": "Вниз",
+  "routine_flow_move_up": "Вверх",
+  "routine_flow_no_next_run": "Повторный запуск не настроен",
+  "routine_flow_notify_step": "Шаг уведомления",
+  "routine_flow_remove": "Убрать шаг",
+  "routine_flow_result": "Результат",
+  "routine_flow_run_now": "Запустить сейчас",
+  "routine_flow_save_first": "Сохраните изменения перед запуском.",
+  "routine_flow_shown_done": "готово",
+  "routine_flow_shown_failed": "не удалось",
+  "routine_flow_shown_pending": "не начат",
+  "routine_flow_shown_skipped": "пропущен",
+  "routine_flow_start": "С",
+  "routine_flow_step_options": "Параметры шага",
+  "routine_flow_what": "Что она должна делать?"
+}

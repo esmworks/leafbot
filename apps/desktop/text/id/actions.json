@@ -1,0 +1,15 @@
+{
+  "actions_close": "Tutup",
+  "actions_copy": "Salin",
+  "actions_delete": "Hapus",
+  "actions_delete_words": "Hapus pesan ini dari obrolan? Apa yang sudah dibaca bot tetap ada di bot.",
+  "actions_fork": "Buat obrolan baru dari sini",
+  "actions_pin": "Sematkan di atas obrolan",
+  "actions_react": "Tambah reaksi",
+  "actions_read_aloud": "Bacakan",
+  "actions_reply": "Balas",
+  "actions_show_formatted": "Lihat terformat",
+  "actions_show_markdown": "Lihat sebagai Markdown",
+  "actions_stop_reading": "Hentikan bacaan",
+  "actions_unpin": "Lepas sematan"
+}

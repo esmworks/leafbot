@@ -1,0 +1,14 @@
+{
+  "slash_author_bot": "Bot",
+  "slash_author_me": "Anda",
+  "slash_cmd_export": "Simpan obrolan sebagai berkas Markdown",
+  "slash_cmd_find": "Cari di obrolan ini",
+  "slash_cmd_memory": "Buka memori",
+  "slash_cmd_new": "Obrolan baru",
+  "slash_cmd_panel": "Tampilkan atau sembunyikan panel bot",
+  "slash_cmd_routine": "Rutin baru untuk bot ini",
+  "slash_cmd_settings": "Pengaturan bot",
+  "slash_cmd_shortcuts": "Pintasan papan ketik",
+  "slash_cmd_stop": "Hentikan balasan",
+  "slash_skill_label": "Keterampilan"
+}

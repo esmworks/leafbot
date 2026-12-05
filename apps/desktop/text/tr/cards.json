@@ -1,0 +1,14 @@
+{
+  "cards_choose": "Seçin",
+  "cards_date_placeholder": "GG.AA.YYYY",
+  "cards_expired": "Cevap gelmeden kapandı.",
+  "cards_open_file": "{{name}} dosyasını aç",
+  "cards_other": "Başka bir cevap yaz",
+  "cards_save_file": "{{name}} dosyasını indir",
+  "cards_secret_given": "Gizli cevap verildi",
+  "cards_secret_pending": "Cevabı aşağıdaki alana yazın; mesaj olarak kaydedilmez.",
+  "cards_send": "Gönder",
+  "cards_skip": "Geç",
+  "cards_skipped": "Geçildi.",
+  "cards_unknown": "Bu uygulamanın gösteremediği bir kart."
+}

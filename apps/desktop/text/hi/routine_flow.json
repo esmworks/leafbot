@@ -1,0 +1,19 @@
+{
+  "routine_flow_add_here": "यहाँ चरण जोड़ें",
+  "routine_flow_bot_step": "बॉट चरण",
+  "routine_flow_move_down": "नीचे ले जाएँ",
+  "routine_flow_move_up": "ऊपर ले जाएँ",
+  "routine_flow_no_next_run": "दोबारा चलने के लिए सेट नहीं",
+  "routine_flow_notify_step": "सूचना चरण",
+  "routine_flow_remove": "चरण हटाएँ",
+  "routine_flow_result": "परिणाम",
+  "routine_flow_run_now": "अभी चलाएँ",
+  "routine_flow_save_first": "इसे चलाने से पहले अपने बदलाव सहेजें।",
+  "routine_flow_shown_done": "पूर्ण",
+  "routine_flow_shown_failed": "विफल",
+  "routine_flow_shown_pending": "शुरू नहीं हुआ",
+  "routine_flow_shown_skipped": "छोड़ा गया",
+  "routine_flow_start": "से",
+  "routine_flow_step_options": "चरण के विकल्प",
+  "routine_flow_what": "इसे क्या करना चाहिए?"
+}

@@ -1,0 +1,18 @@
+{
+  "today_answer": "जवाब दें",
+  "today_back": "वापस",
+  "today_bots": "बॉट ने क्या किया",
+  "today_bots_none": "आज किसी बॉट ने अभी काम नहीं किया।",
+  "today_deleted_bot": "हटाया गया बॉट",
+  "today_open_chat": "बातचीत में खोलें",
+  "today_routines": "रूटीन",
+  "today_runs_none": "आज कोई रूटीन नहीं चला।",
+  "today_status_done": "पूरा हुआ",
+  "today_status_failed": "विफल",
+  "today_status_skipped": "छोड़ा गया",
+  "today_tool_apps": "ऐप",
+  "today_tool_tasks": "कार्य",
+  "today_tool_today": "आज",
+  "today_waiting": "आपका इंतज़ार",
+  "today_waiting_none": "आपका कोई इंतज़ार नहीं है।"
+}

@@ -8,6 +8,7 @@
 //! `THIRD_PARTY_NOTICES.md`. Faces are drawn flat: an outline in a 100 by 100 box with two pill eyes.
 
 use crate::places::{DropAt, Dragged, PRIVATE, Spot};
+use crate::text::t;
 use crate::{Host, group, panels, ui};
 use protocol::{Author, Bot, Chat, ChatMessage};
 use rune::tok::type_;
@@ -569,7 +570,7 @@ pub fn short_time(ms: i64, now: i64) -> String {
     }
     if now - ms < 6 * 86_400_000 && now >= ms {
         let days = (ms / 1000 + t.offset as i64).div_euclid(86_400);
-        return ["Per", "Cum", "Cmt", "Paz", "Pzt", "Sal", "Çar"][days.rem_euclid(7) as usize].to_owned();
+        return [t!("shell_weekday_short_0"), t!("shell_weekday_short_1"), t!("shell_weekday_short_2"), t!("shell_weekday_short_3"), t!("shell_weekday_short_4"), t!("shell_weekday_short_5"), t!("shell_weekday_short_6")][days.rem_euclid(7) as usize].to_owned();
     }
     format!("{:02}.{:02}", t.day, t.month)
 }
@@ -581,16 +582,16 @@ pub fn day_label(ms: i64, now: i64) -> String {
     let clock = format!("{:02}:{:02}", t.hour, t.minute);
     let day = |at: i64, offset: i32| (at / 1000 + offset as i64).div_euclid(86_400);
     let (when, today) = (day(ms, t.offset), day(now, n.offset));
-    const WEEKDAYS: [&str; 7] = ["Perşembe", "Cuma", "Cumartesi", "Pazar", "Pazartesi", "Salı", "Çarşamba"];
-    const MONTHS: [&str; 12] =
-        ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
-    let month = MONTHS[(t.month as usize).clamp(1, 12) - 1];
+    let weekdays: [&str; 7] = [t!("shell_weekday_0"), t!("shell_weekday_1"), t!("shell_weekday_2"), t!("shell_weekday_3"), t!("shell_weekday_4"), t!("shell_weekday_5"), t!("shell_weekday_6")];
+    let months: [&str; 12] =
+        [t!("shell_month_0"), t!("shell_month_1"), t!("shell_month_2"), t!("shell_month_3"), t!("shell_month_4"), t!("shell_month_5"), t!("shell_month_6"), t!("shell_month_7"), t!("shell_month_8"), t!("shell_month_9"), t!("shell_month_10"), t!("shell_month_11")];
+    let month = months[(t.month as usize).clamp(1, 12) - 1];
     match today - when {
-        0 => format!("Bugün {clock}"),
-        1 => format!("Dün {clock}"),
-        2..=6 => format!("{} {clock}", WEEKDAYS[when.rem_euclid(7) as usize]),
-        _ if t.year == n.year => format!("{} {month} {clock}", t.day),
-        _ => format!("{} {month} {} {clock}", t.day, t.year),
+        0 => t!("shell_day_today", clock = clock),
+        1 => t!("shell_day_yesterday", clock = clock),
+        2..=6 => t!("shell_day_weekday", day = weekdays[when.rem_euclid(7) as usize], clock = clock),
+        _ if t.year == n.year => t!("shell_day_date", day = t.day, month = month, clock = clock),
+        _ => t!("shell_day_date_year", day = t.day, month = month, year = t.year, clock = clock),
     }
 }
 
@@ -600,14 +601,14 @@ pub fn next_when(ms: i64, now: i64) -> String {
     let clock = format!("{:02}:{:02}", t.hour, t.minute);
     let day = |at: i64, offset: i32| (at / 1000 + offset as i64).div_euclid(86_400);
     let (when, today) = (day(ms, t.offset), day(now, n.offset));
-    const WEEKDAYS: [&str; 7] = ["Perşembe", "Cuma", "Cumartesi", "Pazar", "Pazartesi", "Salı", "Çarşamba"];
-    const MONTHS: [&str; 12] =
-        ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+    let weekdays: [&str; 7] = [t!("shell_weekday_0"), t!("shell_weekday_1"), t!("shell_weekday_2"), t!("shell_weekday_3"), t!("shell_weekday_4"), t!("shell_weekday_5"), t!("shell_weekday_6")];
+    let months: [&str; 12] =
+        [t!("shell_month_0"), t!("shell_month_1"), t!("shell_month_2"), t!("shell_month_3"), t!("shell_month_4"), t!("shell_month_5"), t!("shell_month_6"), t!("shell_month_7"), t!("shell_month_8"), t!("shell_month_9"), t!("shell_month_10"), t!("shell_month_11")];
     match when - today {
-        0 => format!("bugün {clock}"),
-        1 => format!("yarın {clock}"),
-        2..=6 => format!("{} {clock}", WEEKDAYS[when.rem_euclid(7) as usize]),
-        _ => format!("{} {} {clock}", t.day, MONTHS[(t.month as usize).clamp(1, 12) - 1]),
+        0 => t!("shell_next_today", clock = clock),
+        1 => t!("shell_next_tomorrow", clock = clock),
+        2..=6 => t!("shell_next_weekday", day = weekdays[when.rem_euclid(7) as usize], clock = clock),
+        _ => t!("shell_next_date", day = t.day, month = months[(t.month as usize).clamp(1, 12) - 1], clock = clock),
     }
 }
 
@@ -617,8 +618,8 @@ fn routine_line(r: &protocol::Routine, now: i64) -> String {
     let mut chars = words.chars();
     let words = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or(words);
     match (r.enabled, r.next_run_at) {
-        (false, _) => format!("Duraklatıldı · {words}"),
-        (true, Some(at)) => format!("{words} · sıradaki {}", next_when(at, now)),
+        (false, _) => t!("shell_routine_paused", words = words),
+        (true, Some(at)) => t!("shell_routine_next", words = words, when = next_when(at, now)),
         (true, None) => words,
     }
 }
@@ -629,10 +630,10 @@ fn one_line(m: &ChatMessage) -> String {
     let words = if !words.trim().is_empty() {
         words
     } else if m.parts.iter().any(|p| matches!(p, protocol::Part::Card { .. })) {
-        "Bir soru sordu".to_owned()
+        t!("shell_asked_question").to_owned()
     } else if let Some(why) = m.error.as_deref().filter(|e| !e.trim().is_empty()) {
         // A turn that failed before it wrote anything still tells the person why.
-        format!("Hata: {why}")
+        t!("shell_error_line", why = why)
     } else {
         words
     };
@@ -738,7 +739,7 @@ pub(crate) fn sections(s: &Host) -> Vec<(String, String, Vec<&Bot>)> {
     let placed = |b: &&Bot| live(b) && !waits(b) && !s.is_pinned(&b.id);
     sections.push((
         "waiting".into(),
-        "Seni bekleyenler".into(),
+        t!("shell_section_waiting").into(),
         s.store.bots().iter().filter(live).filter(|b| waits(b)).collect(),
     ));
     for g in groups {
@@ -755,8 +756,8 @@ pub(crate) fn sections(s: &Host) -> Vec<(String, String, Vec<&Bot>)> {
     let loose = s.in_order(s.store.bots().iter().filter(placed).filter(mine).filter(|b| grouped(b).is_none()).collect());
     let shared = s.in_order(s.store.bots().iter().filter(placed).filter(|b| !mine(b)).collect());
     let alone = sections.iter().all(|(_, _, b)| b.is_empty()) && shared.is_empty();
-    sections.push((PRIVATE.into(), if alone { String::new() } else { "Özel".into() }, loose));
-    sections.push(("shared".into(), "Benimle paylaşılanlar".into(), shared));
+    sections.push((PRIVATE.into(), if alone { String::new() } else { t!("shell_section_private").into() }, loose));
+    sections.push(("shared".into(), t!("shell_section_shared").into(), shared));
     sections
 }
 
@@ -844,7 +845,7 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
         }
         if let Some(spot) = &spot {
             if ids.is_empty() {
-                let words = if dragging { "Buraya bırak" } else { "Botları buraya sürükle" };
+                let words = if dragging { t!("shell_drop_here") } else { t!("shell_drag_here") };
                 rows = rows.child(drop_hint(p, &key, words));
             }
             let whole = s.drop_at.as_ref() == Some(&DropAt { spot: spot.clone(), before: None, whole: true });
@@ -874,8 +875,8 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
                 .radius(16.0)
                 .border(1.0, p.border)
                 .center()
-                .child(text("Henüz bot yok.").color(p.muted))
-                .child(button(p, "first-bot", "İlk botu oluştur", Variant::Neutral, None, true).on_press_tx(
+                .child(text(t!("shell_no_bots")).color(p.muted))
+                .child(button(p, "first-bot", t!("shell_first_bot"), Variant::Neutral, None, true).on_press_tx(
                     |s: &mut Host, tx: &mut Tx| {
                         s.open_new_bot();
                         tx.focus("bot-name-input", false);
@@ -883,9 +884,9 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
                 )),
         );
     } else if s.only_unread && !s.store.bots().iter().filter(live).any(|_| true) {
-        list = list.child(empty_line(p, "Okunmamış bir şey yok."));
+        list = list.child(empty_line(p, t!("shell_no_unread")));
     } else if wanted.is_some() && !s.store.bots().iter().filter(live).any(|_| true) {
-        list = list.child(empty_line(p, "Bu adla bir bot yok."));
+        list = list.child(empty_line(p, t!("shell_no_bot_named")));
     }
     col()
         .key("sidebar")
@@ -958,7 +959,7 @@ fn sidebar_edge() -> El {
         .pin(None, Some(0.0), Some(0.0), Some(0.0))
         .w(6.0)
         .cursor(rune::Cursor::ResizeColumn)
-        .help("Genişliği değiştirmek için sürükle; çift tıkla eski hâline gelir")
+        .help(t!("shell_sidebar_resize"))
         .on_drag(|s: &mut Host, d: &mut rune::Drag, tx: &mut Tx| {
             tx.instant();
             match d.phase {
@@ -986,12 +987,12 @@ fn strip(s: &Host, p: &Pal, leading: f32) -> El {
     if let Some(edit) = &s.bot_search {
         let field = text_input(edit, type_::BODY)
             .key("bot-search-input")
-            .label("Bot ara")
+            .label(t!("shell_bot_search"))
             .single_line()
             .grow(1.0)
             .min_w(0.0)
             .color(p.text)
-            .placeholder("Bot ara", p.faint)
+            .placeholder(t!("shell_bot_search"), p.faint)
             .on_edit(|s: &mut Host| s.bot_search.as_mut().expect("the search field is open while it is edited"))
             .on_input_key(|s: &mut Host, ev: &rune::KeyEvent, _: &mut Tx| {
                 if ev.key != rune::Key::Escape {
@@ -1013,7 +1014,7 @@ fn strip(s: &Host, p: &Pal, leading: f32) -> El {
             .center_y()
             .child(field)
             .child(
-                icon_button(p, "bot-search-close", &X, "Aramayı kapat", false)
+                icon_button(p, "bot-search-close", &X, t!("shell_search_close"), false)
                     .on_press(|s: &mut Host| s.bot_search = None),
             );
         return top.child(pill);
@@ -1022,8 +1023,8 @@ fn strip(s: &Host, p: &Pal, leading: f32) -> El {
         .window_drag()
         .child(spacer());
     let (unread_on, unread_label) =
-        if s.only_unread { (true, "Bütün botları göster") } else { (false, "Yalnızca okunmamışları göster") };
-    top.child(icon_button(p, "bot-search-open", &SEARCH, "Ara", false).on_press_tx(|s: &mut Host, tx: &mut Tx| {
+        if s.only_unread { (true, t!("shell_unread_all")) } else { (false, t!("shell_unread_only")) };
+    top.child(icon_button(p, "bot-search-open", &SEARCH, t!("shell_search"), false).on_press_tx(|s: &mut Host, tx: &mut Tx| {
         s.bot_search = Some(TextEdit::new(""));
         tx.focus("bot-search-input", false);
     }))
@@ -1031,7 +1032,7 @@ fn strip(s: &Host, p: &Pal, leading: f32) -> El {
         icon_button(p, "only-unread", &CIRCLE_DOT, unread_label, unread_on)
             .on_press(|s: &mut Host| s.only_unread = !s.only_unread),
     )
-    .child(icon_button(p, "new-bot", &PLUS, "Yeni bot", s.screen == panels::Screen::NewBot).on_press_tx(
+    .child(icon_button(p, "new-bot", &PLUS, t!("shell_new_bot"), s.screen == panels::Screen::NewBot).on_press_tx(
         |s: &mut Host, tx: &mut Tx| {
             s.open_new_bot();
             tx.focus("bot-name-input", false);
@@ -1059,7 +1060,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot, spot: Option<Spot>, next: Option<String
     if bot.manager == Some(true) {
         face = face.child(
             el().key("manager")
-                .label("Yönetici")
+                .label(t!("shell_manager"))
                 .pin(None, Some(-3.0), Some(-3.0), None)
                 .w(16.0)
                 .h(16.0)
@@ -1104,7 +1105,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot, spot: Option<Spot>, next: Option<String
                 .key("preview")
                 .w_full()
                 .gap(4.0)
-                .child(text("Cevapla:").font(style(14.0, 600.0)).color(hex("#f59e0b")))
+                .child(text(t!("shell_reply")).font(style(14.0, 600.0)).color(hex("#f59e0b")))
                 .child(text(card_line(card)).font(style(14.0, 400.0)).color(p.muted).truncate().shrink().min_w(0.0)),
         ),
         None => {
@@ -1113,7 +1114,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot, spot: Option<Spot>, next: Option<String
                     let about = bot.description.clone().filter(|d| !d.trim().is_empty()).or(bot.instructions.clone());
                     about.map(|i| i.split_whitespace().collect::<Vec<_>>().join(" "))
                 })
-                .unwrap_or_else(|| "Henüz mesaj yok".into());
+                .unwrap_or_else(|| t!("shell_no_messages").into());
             let mut line = row().key("preview").w_full().gap(8.0).center_y().child(
                 text(words)
                     .font(style(14.0, if unread { 500.0 } else { 400.0 }))
@@ -1239,7 +1240,7 @@ pub(crate) fn paused_bar(s: &Host, p: &Pal) -> Option<El> {
             .fill(p.layer3)
             .hover(p.layer2)
             .child(icon(&PLAY, 14.0).color(p.text))
-            .child(text("Sürdür").font(style(13.0, 500.0)).color(p.text))
+            .child(text(t!("shell_resume")).font(style(13.0, 500.0)).color(p.text))
             .on_press(move |s: &mut Host| s.pause_from_list(id.clone(), false))
     });
     Some(
@@ -1256,7 +1257,7 @@ pub(crate) fn paused_bar(s: &Host, p: &Pal) -> Option<El> {
             .center_y()
             .child(icon(&PAUSE, 16.0).color(p.muted))
             .child(
-                text(format!("{} duraklatıldı. Yazdıkların, onu sürdürene kadar bekler.", bot.name))
+                text(t!("shell_paused_note", bot = bot.name))
                     .font(style(13.0, 400.0))
                     .color(p.muted)
                     .grow(1.0)
@@ -1277,7 +1278,7 @@ pub(crate) fn threads_bar(s: &Host, p: &Pal) -> Vec<El> {
             row()
                 .key(format!("thread-stop-{id}"))
                 .role("button")
-                .label("İş parçacığını durdur")
+                .label(t!("shell_thread_stop_label"))
                 .h(24.0)
                 .px(8.0)
                 .gap(4.0)
@@ -1286,7 +1287,7 @@ pub(crate) fn threads_bar(s: &Host, p: &Pal) -> Vec<El> {
                 .fill(p.layer3)
                 .hover(p.layer2)
                 .child(icon(&SQUARE, 12.0).color(p.text))
-                .child(text("Durdur").font(style(12.0, 500.0)).color(p.text))
+                .child(text(t!("shell_stop")).font(style(12.0, 500.0)).color(p.text))
                 .on_press(move |s: &mut Host| s.stop_thread(id.clone()))
         });
         row()
@@ -1317,7 +1318,7 @@ pub(crate) fn threads_bar(s: &Host, p: &Pal) -> Vec<El> {
     if let Some(parent) = &chat.thread_of {
         let state = thread_state(chat);
         let stop = chat.running_turn.is_some().then(|| chat.id.clone());
-        let words = format!("İş parçacığı: {} — {state}. Ana sohbete dön", chat.title);
+        let words = t!("shell_thread_back", title = chat.title, state = state);
         return vec![line(format!("thread-of-{}", chat.id), &CHEVRON_LEFT, words, parent.clone(), stop)];
     }
     let mut threads: Vec<&Chat> = s.store.chats().iter().filter(|c| c.thread_of.as_deref() == Some(chat.id.as_str())).collect();
@@ -1329,7 +1330,7 @@ pub(crate) fn threads_bar(s: &Host, p: &Pal) -> Vec<El> {
         .into_iter()
         .map(|t| {
             let running = t.running_turn.is_some();
-            let words = format!("İş parçacığı: {} — {}", t.title, thread_state(t));
+            let words = t!("shell_thread_line", title = t.title, state = thread_state(t));
             let stop = running.then(|| t.id.clone());
             line(format!("thread-{}", t.id), &GIT_BRANCH, words, t.id.clone(), stop)
         })
@@ -1339,17 +1340,17 @@ pub(crate) fn threads_bar(s: &Host, p: &Pal) -> Vec<El> {
 /// How a thread stands, in words: a failed or stopped one is not shown as done.
 fn thread_state(chat: &Chat) -> &'static str {
     match (chat.running_turn.is_some(), chat.thread_status) {
-        (true, _) => "çalışıyor",
-        (false, Some(protocol::ThreadStatus::Failed)) => "başarısız",
-        (false, Some(protocol::ThreadStatus::Stopped)) => "durduruldu",
-        _ => "bitti",
+        (true, _) => t!("shell_thread_running"),
+        (false, Some(protocol::ThreadStatus::Failed)) => t!("shell_thread_failed"),
+        (false, Some(protocol::ThreadStatus::Stopped)) => t!("shell_thread_stopped"),
+        _ => t!("shell_thread_done"),
     }
 }
 
 /// The mark of a paused bot, on the lower left of its face.
 fn paused_badge(p: &Pal, side: f32) -> El {
     el().key("paused")
-        .label("Duraklatıldı")
+        .label(t!("shell_paused"))
         .w(side)
         .h(side)
         .radius(side / 2.0)
@@ -1409,7 +1410,7 @@ fn pinned_area(s: &Host, p: &Pal) -> El {
     }
     let mut area = col().key("pinned").w_full().py(4.0).px(8.0).gap(4.0);
     if bots.is_empty() {
-        area = area.child(drop_hint(p, "pinned", "Üste sabitlemek için buraya bırak"));
+        area = area.child(drop_hint(p, "pinned", t!("shell_pin_here")));
     } else {
         area = area.center_y();
     }
@@ -1450,7 +1451,7 @@ fn pinned_tile(s: &Host, p: &Pal, bot: &Bot, next: Option<String>) -> El {
     if unread {
         face = face.child(
             el().key("unread")
-                .label("Okunmamış yanıt var")
+                .label(t!("shell_unread_reply"))
                 .pin(Some(-2.0), Some(-2.0), None, None)
                 .w(10.0)
                 .h(10.0)
@@ -1462,7 +1463,7 @@ fn pinned_tile(s: &Host, p: &Pal, bot: &Bot, next: Option<String>) -> El {
     if bot.manager == Some(true) {
         face = face.child(
             el().key("manager")
-                .label("Yönetici")
+                .label(t!("shell_manager"))
                 .pin(None, Some(-4.0), Some(-4.0), None)
                 .w(20.0)
                 .h(20.0)
@@ -1541,21 +1542,21 @@ fn person(s: &Host, p: &Pal) -> El {
             let initials: String =
                 me.name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase();
             let role = s.people.iter().find(|x| x.id == me.id).map(|x| match x.role {
-                protocol::account::Role::Owner => "Sahibi",
-                protocol::account::Role::Admin => "Yönetici",
-                _ => "Üye",
+                protocol::account::Role::Owner => t!("shell_role_owner"),
+                protocol::account::Role::Admin => t!("shell_role_admin"),
+                _ => t!("shell_role_member"),
             });
             // Until the server answers, the line under the name says so instead of the role; on another
             // computer's server it names that server too.
             let under = match (s.connected, role) {
-                (false, _) => Some("Bağlanıyor…".to_owned()),
-                (true, Some(role)) if !here => Some(format!("{role} · {}", s.server_name(&s.open))),
+                (false, _) => Some(t!("shell_connecting").to_owned()),
+                (true, Some(role)) if !here => Some(t!("shell_role_server", role = role, server = s.server_name(&s.open))),
                 (true, None) if !here => Some(s.server_name(&s.open)),
                 (true, role) => role.map(str::to_owned),
             };
             (me.name.clone(), initials, under)
         }
-        None => (s.server_name(&s.open), "…".to_owned(), Some("Bağlanıyor…".to_owned())),
+        None => (s.server_name(&s.open), "…".to_owned(), Some(t!("shell_connecting").to_owned())),
     };
     let face = el()
         .key("initials")
@@ -1578,7 +1579,7 @@ fn person(s: &Host, p: &Pal) -> El {
         row()
             .key("person")
             .role("button")
-            .label("Hesap")
+            .label(t!("shell_account"))
             .w_full()
             .px(6.0)
             .py(6.0)
@@ -1662,9 +1663,9 @@ pub fn account_menu(s: &Host, p: &Pal) -> Option<El> {
                 .px(10.0)
                 .pt(4.0)
                 .pb(2.0)
-                .child(text(if s.switching { "Sunucu açılıyor…" } else { "Sunucular" }).font(style(12.0, 500.0)).color(p.muted)),
+                .child(text(if s.switching { t!("shell_server_opening") } else { t!("shell_servers") }).font(style(12.0, 500.0)).color(p.muted)),
         )
-        .child(server(Open::Here, &MONITOR, "Bu bilgisayar".into()));
+        .child(server(Open::Here, &MONITOR, t!("shell_this_computer").into()));
     if s.open == Open::Given {
         menu = menu.child(server(Open::Given, &SERVER, s.server_name(&Open::Given)));
     }
@@ -1672,19 +1673,19 @@ pub fn account_menu(s: &Host, p: &Pal) -> Option<El> {
         menu = menu.child(server(Open::Remote(r.id.clone()), &SERVER, r.name.clone()));
     }
     let menu = menu
-        .child(item("account-server-add", &PLUS, "Sunucu ekle…", None).on_press(|s: &mut Host| {
+        .child(item("account-server-add", &PLUS, t!("shell_server_add"), None).on_press(|s: &mut Host| {
             s.account_menu = false;
             s.open_settings();
             s.open_tab(panels::Tab::Connection);
             s.open_server_form();
         }))
         .child(el().key("account-rule").w_full().h(1.0).my(4.0).fill(p.border_muted))
-        .child(item("account-profile", &USER_ROUND, "Profil", None).on_press(|s: &mut Host| {
+        .child(item("account-profile", &USER_ROUND, t!("shell_profile"), None).on_press(|s: &mut Host| {
             s.account_menu = false;
             s.open_settings();
             s.open_tab(panels::Tab::Profile);
         }))
-        .child(item("account-settings", &SETTINGS, "Ayarlar", Some("⌘,")).on_press(|s: &mut Host| {
+        .child(item("account-settings", &SETTINGS, t!("shell_settings"), Some("⌘,")).on_press(|s: &mut Host| {
             s.account_menu = false;
             s.open_settings();
         }))
@@ -1705,7 +1706,7 @@ pub fn header(s: &Host, p: &Pal) -> El {
     // Three columns: the two sides share what is left equally, so the bot's chip stays in the middle.
     let mut left = row().key("head-left").grow(1.0).w(0.0).min_w(0.0).gap(8.0).center_y();
     if !s.connected {
-        left = left.child(text("Bağlanıyor…").font(style(13.0, 400.0)).color(p.muted));
+        left = left.child(text(t!("shell_connecting")).font(style(13.0, 400.0)).color(p.muted));
     }
     let mut middle = row().key("head-middle").min_w(0.0).shrink().center_y();
     let group = group::open(s);
@@ -1719,7 +1720,7 @@ pub fn header(s: &Host, p: &Pal) -> El {
             row()
                 .key("bot-chip")
                 .role("button")
-                .label(format!("{} sohbetleri", bot.name))
+                .label(t!("shell_bot_chats", bot = bot.name))
                 .h(40.0)
                 .min_w(0.0)
                 .shrink()
@@ -1755,7 +1756,7 @@ pub fn header(s: &Host, p: &Pal) -> El {
             row()
                 .key("model")
                 .role("button")
-                .label("Modeli değiştir")
+                .label(t!("shell_change_model"))
                 .h(36.0)
                 .min_w(0.0)
                 .shrink()
@@ -1779,12 +1780,12 @@ pub fn header(s: &Host, p: &Pal) -> El {
     }
     if !finding {
         right = right.child(
-            icon_button(p, "find-toggle", &SEARCH, "Sohbette bul", false)
+            icon_button(p, "find-toggle", &SEARCH, t!("shell_find_in_chat"), false)
                 .on_press_tx(|s: &mut Host, tx: &mut Tx| opencode_feature_find::open(s, tx)),
         );
     }
     right = right.child(
-        icon_button(p, "panel-toggle", &PANEL_RIGHT, "Bot paneli", s.panel_open)
+        icon_button(p, "panel-toggle", &PANEL_RIGHT, t!("shell_bot_panel"), s.panel_open)
             .on_press(|s: &mut Host| s.panel_open = !s.panel_open),
     );
     row()
@@ -1813,7 +1814,7 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
         row()
             .key("chats-new")
             .role("button")
-            .label("Yeni sohbet")
+            .label(t!("shell_new_chat"))
             .h(36.0)
             .px(10.0)
             .gap(10.0)
@@ -1821,7 +1822,7 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
             .center_y()
             .hover(p.layer3)
             .child(icon(&SQUARE_PEN, 16.0).color(p.text))
-            .child(text("Yeni sohbet").font(style(14.0, 500.0)).color(p.text))
+            .child(text(t!("shell_new_chat")).font(style(14.0, 500.0)).color(p.text))
             .on_press(move |s: &mut Host| {
                 s.chats_menu = false;
                 s.open_chat(new_bot.clone());
@@ -1842,7 +1843,7 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
             0
         }
     };
-    for (n, label) in ["Sohbetler", "Rutin sohbetleri", "Botlarla", "Görev sohbetleri"].into_iter().enumerate() {
+    for (n, label) in [t!("shell_chats_kind_chats"), t!("shell_chats_kind_routine"), t!("shell_chats_kind_bots"), t!("shell_chats_kind_tasks")].into_iter().enumerate() {
         let these: Vec<&&Chat> = chats.iter().filter(|c| kind(c) == n).collect();
         if these.is_empty() {
             continue;
@@ -1917,7 +1918,7 @@ fn rename_item(s: &Host, p: &Pal, chat: &Chat) -> El {
         return row()
             .key("chats-rename")
             .role("button")
-            .label("Sohbeti yeniden adlandır")
+            .label(t!("shell_rename_chat"))
             .h(36.0)
             .px(10.0)
             .gap(10.0)
@@ -1925,7 +1926,7 @@ fn rename_item(s: &Host, p: &Pal, chat: &Chat) -> El {
             .center_y()
             .hover(p.layer3)
             .child(icon(&PENCIL, 16.0).color(p.text))
-            .child(text("Sohbeti yeniden adlandır").font(style(14.0, 500.0)).color(p.text))
+            .child(text(t!("shell_rename_chat")).font(style(14.0, 500.0)).color(p.text))
             .on_press_tx(move |s: &mut Host, tx: &mut Tx| {
                 s.renaming = Some(TextEdit::new(&title));
                 tx.focus("chats-rename-input", false);
@@ -1933,10 +1934,10 @@ fn rename_item(s: &Host, p: &Pal, chat: &Chat) -> El {
     };
     let input = text_input(edit, type_::BODY)
         .key("chats-rename-input")
-        .label("Sohbetin yeni adı")
+        .label(t!("shell_rename_label"))
         .single_line()
         .color(p.text)
-        .placeholder("Sohbetin adı", p.faint)
+        .placeholder(t!("shell_rename_placeholder"), p.faint)
         .on_edit(|s: &mut Host| s.renaming.get_or_insert_with(|| TextEdit::new("")))
         .on_submit(|s: &mut Host, _| s.rename_chat())
         .grow(1.0);
@@ -1963,11 +1964,11 @@ fn rename_item(s: &Host, p: &Pal, chat: &Chat) -> El {
                 .gap(6.0)
                 .child(spacer())
                 .child(
-                    button(p, "chats-rename-cancel", "Vazgeç", Variant::Ghost, None, true)
+                    button(p, "chats-rename-cancel", t!("shell_cancel"), Variant::Ghost, None, true)
                         .on_press(|s: &mut Host| s.renaming = None),
                 )
                 .child(
-                    button(p, "chats-rename-save", "Kaydet", Variant::Submit, None, ready)
+                    button(p, "chats-rename-save", t!("shell_save"), Variant::Submit, None, ready)
                         .on_press(|s: &mut Host| s.rename_chat()),
                 ),
         )
@@ -1988,7 +1989,7 @@ pub fn empty_chat(s: &Host, p: &Pal, chat: &str) -> Option<El> {
         .description
         .clone()
         .filter(|d| !d.trim().is_empty())
-        .unwrap_or_else(|| "Bir mesaj yazarak başlayın.".into());
+        .unwrap_or_else(|| t!("shell_empty_start").into());
     Some(
         col()
             .key("empty-chat")
@@ -2020,7 +2021,7 @@ pub fn drop_overlay(p: &Pal) -> El {
         .border(2.0, p.accent.alpha(0.5))
         .fill(p.bg_base.alpha(0.85))
         .center()
-        .child(text("Dosyaları buraya bırakın").font(style(16.0, 500.0)).color(p.text))
+        .child(text(t!("shell_drop_files")).font(style(16.0, 500.0)).color(p.text))
 }
 
 pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
@@ -2042,7 +2043,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
     let face = el()
         .key("panel-face")
         .role("button")
-        .label("Botu düzenle")
+        .label(t!("shell_edit_bot"))
         .hover_group()
         .w(96.0)
         .h(96.0)
@@ -2081,13 +2082,13 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
             .key("routines-head")
             .w_full()
             .center_y()
-            .child(text("Yaklaşanlar").font(style(14.0, 600.0)).color(p.text))
+            .child(text(t!("shell_upcoming")).font(style(14.0, 600.0)).color(p.text))
             .child(spacer())
             .child(
                 row()
                     .key("routine-add")
                     .role("button")
-                    .label("Rutin ekle")
+                    .label(t!("shell_routine_add"))
                     .h(32.0)
                     .px(10.0)
                     .gap(6.0)
@@ -2095,14 +2096,14 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
                     .center_y()
                     .hover(p.layer2)
                     .child(icon(&PLUS, 16.0).color(p.text))
-                    .child(text("Rutin").font(style(14.0, 500.0)).color(p.text))
+                    .child(text(t!("shell_routine")).font(style(14.0, 500.0)).color(p.text))
                     .on_press(move |s: &mut Host| s.open_routine(None, &add_id)),
             ),
     );
     if routines.is_empty() {
         sections = sections.child(
             col().key("routines-none").w_full().px(16.0).py(12.0).radius(16.0).fill(soft(p)).child(
-                text("Zamanlanmış iş yok. Rutin ekleyince bot o saatte kendi başına çalışır.")
+                text(t!("shell_routines_none"))
                     .font(style(14.0, 400.0))
                     .color(p.muted)
                     .wrap(),
@@ -2130,13 +2131,13 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
                         .child(text(r.name.clone()).font(style(14.0, 500.0)).color(p.text).truncate())
                         .child(text(routine_line(r, s.now_ms)).font(style(13.0, 400.0)).color(p.muted).truncate())
                         .role("button")
-                        .label(format!("{} rutinini aç", r.name))
+                        .label(t!("shell_routine_open", name = r.name))
                         .on_press(move |s: &mut Host| s.open_routine(Some(&open), &bot_id)),
                 )
                 .child(
                     el().key("routine-run")
                         .role("button")
-                        .label("Şimdi çalıştır")
+                        .label(t!("shell_routine_run"))
                         .w(28.0)
                         .h(28.0)
                         .radius(14.0)
@@ -2154,11 +2155,11 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
     sections = sections.children(crate::skills::section(s, p, bot)).children(crate::skills::facts(s, p, bot));
     // Notes the bot keeps about its work here.
     sections =
-        sections.child(el().key("notes-gap").h(8.0)).child(text("Hafıza").font(style(14.0, 600.0)).color(p.text));
+        sections.child(el().key("notes-gap").h(8.0)).child(text(t!("shell_memory")).font(style(14.0, 600.0)).color(p.text));
     match s.panel_notes.as_ref().filter(|(b, _)| *b == bot.id).map(|(_, n)| n) {
-        None => sections = sections.child(text("Okunuyor…").font(style(14.0, 400.0)).color(p.muted)),
+        None => sections = sections.child(text(t!("shell_reading")).font(style(14.0, 400.0)).color(p.muted)),
         Some(n) if n.notes.is_empty() => {
-            sections = sections.child(text("Bu botun notu yok.").font(style(14.0, 400.0)).color(p.muted))
+            sections = sections.child(text(t!("shell_notes_none")).font(style(14.0, 400.0)).color(p.muted))
         }
         Some(n) => {
             for note in n.notes.iter().take(4) {
@@ -2177,9 +2178,9 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
                 sections = sections.child(
                     el().key("notes-all")
                         .role("button")
-                        .label("Tüm notlar")
+                        .label(t!("shell_notes_all_label"))
                         .child(
-                            text(format!("Tümü ({})", n.notes.len())).font(style(14.0, 500.0)).color(p.accent_text()),
+                            text(t!("shell_notes_all", count = n.notes.len())).font(style(14.0, 500.0)).color(p.accent_text()),
                         )
                         .on_press(move |s: &mut Host| s.open_bot(&id)),
                 );
@@ -2190,12 +2191,12 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
     if !bot.shares.is_empty() {
         sections = sections
             .child(el().key("shares-gap").h(8.0))
-            .child(text("Paylaşım").font(style(14.0, 600.0)).color(p.text));
+            .child(text(t!("shell_sharing")).font(style(14.0, 600.0)).color(p.text));
         for share in &bot.shares {
-            let who = share.person.as_deref().map_or("Herkes".to_owned(), |id| {
-                s.people.iter().find(|x| x.id == id).map_or("Biri".into(), |x| x.name.clone())
+            let who = share.person.as_deref().map_or(t!("shell_share_everyone").to_owned(), |id| {
+                s.people.iter().find(|x| x.id == id).map_or(t!("shell_share_someone").into(), |x| x.name.clone())
             });
-            let level = if share.level == protocol::ShareLevel::Edit { "Konuşur ve değiştirir" } else { "Konuşur" };
+            let level = if share.level == protocol::ShareLevel::Edit { t!("shell_share_edit") } else { t!("shell_share_talk") };
             sections = sections.child(
                 row()
                     .key(format!("share-{who}"))
@@ -2252,9 +2253,9 @@ pub fn divider(p: &Pal, body: &str) -> Option<El> {
             .gap(12.0)
             .center_y()
             .role("separator")
-            .label("Yeni mesajlar")
+            .label(t!("shell_new_messages"))
             .child(rule("rule-before"))
-            .child(text("Yeni mesajlar").font(style(12.0, 500.0)).color(sky))
+            .child(text(t!("shell_new_messages")).font(style(12.0, 500.0)).color(sky))
             .child(rule("rule-after")),
     )
 }
@@ -2271,7 +2272,7 @@ pub(crate) fn switch(p: &Pal, key: &str, on: bool) -> El {
     let track = row()
         .key(key.to_owned())
         .role("switch")
-        .label(if on { "Açık" } else { "Kapalı" })
+        .label(if on { t!("shell_on") } else { t!("shell_off") })
         .w(32.0)
         .h(18.0)
         .px(1.0)
@@ -2314,6 +2315,7 @@ mod tests {
 
     #[test]
     fn a_row_says_why_the_last_turn_failed_or_the_last_words_before_an_empty_answer() {
+        crate::text::for_tests();
         let asked = message(1, "Merhaba", MessageStatus::Done, None);
         let failed = message(2, "", MessageStatus::Failed, Some("Not logged in\n· Please run /login"));
         assert_eq!(preview([&asked, &failed]).as_deref(), Some("Hata: Not logged in · Please run /login"));
@@ -2324,6 +2326,7 @@ mod tests {
 
     #[test]
     fn a_row_shows_the_hour_today_the_weekday_this_week_and_the_date_before() {
+        crate::text::for_tests();
         // 2026-12-04 12:00 UTC is a Friday.
         let now = 1_796_385_600_000;
         let t = rune::LocalTime::at(now - 3_600_000);
@@ -2335,6 +2338,7 @@ mod tests {
 
     #[test]
     fn a_coming_run_says_today_tomorrow_the_weekday_or_the_date() {
+        crate::text::for_tests();
         // 2026-12-04 12:00 UTC is a Friday, and half an hour later still the same day, from UTC−12 to UTC+11.
         let now = 1_796_385_600_000;
         let clock = |ms: i64| {
@@ -2352,6 +2356,7 @@ mod tests {
 
     #[test]
     fn a_message_is_dated_by_how_long_ago_it_came() {
+        crate::text::for_tests();
         let now = 1_796_000_000_000; // 2026-11-29, a Sunday
         let t = rune::LocalTime::at(now);
         let clock = format!("{:02}:{:02}", t.hour, t.minute);

@@ -1,0 +1,23 @@
+{
+  "tables_close": "Kapat",
+  "tables_delete": "Sil",
+  "tables_delete_title": "Tabloyu sil",
+  "tables_delete_words.one": "\"{{name}}\" tablosu ve içindeki {{count}} satır silinsin mi? Bu tabloyu gösteren pano kutuları boş kalır. Geri alınamaz.",
+  "tables_delete_words.other": "\"{{name}}\" tablosu ve içindeki {{count}} satır silinsin mi? Bu tabloyu gösteren pano kutuları boş kalır. Geri alınamaz.",
+  "tables_head.one": "{{count}} satır · {{columns}}",
+  "tables_head.other": "{{count}} satır · {{columns}}",
+  "tables_hint": "Botun düzenli tuttuğu veriler burada tablo olarak durur. Satırları botun kendisi ekler ve değiştirir; bir tabloyu tümüyle silmek yalnızca senin elinde.",
+  "tables_kind_checkbox": "onay kutusu",
+  "tables_kind_choice": "seçenek",
+  "tables_kind_date": "tarih",
+  "tables_kind_number": "sayı",
+  "tables_kind_text": "metin",
+  "tables_no": "Hayır",
+  "tables_no_rows": "Tabloda satır yok.",
+  "tables_none": "Henüz tablo yok.",
+  "tables_open": "Aç",
+  "tables_partial": "İlk {{shown}} satır gösteriliyor; tabloda {{total}} satır var.",
+  "tables_reading": "Okunuyor…",
+  "tables_title": "Tablolar",
+  "tables_yes": "Evet"
+}

@@ -1,0 +1,13 @@
+{
+  "palette_find_label": "Cerca",
+  "palette_find_none": "Nessun risultato.",
+  "palette_find_placeholder": "Cerca o scrivi cosa fare",
+  "palette_key_beside": "Il bot precedente o successivo nell’elenco",
+  "palette_key_list": "Mostra questo elenco",
+  "palette_key_newline": "Nuova riga",
+  "palette_key_nth": "Apri il bot in quella posizione nell’elenco",
+  "palette_key_send": "Invia il messaggio",
+  "palette_key_settings": "Apri le impostazioni",
+  "palette_new_bot": "Nuovo bot",
+  "palette_shortcuts": "Scorciatoie da tastiera"
+}

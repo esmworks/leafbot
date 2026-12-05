@@ -1,0 +1,18 @@
+{
+  "today_answer": "رد",
+  "today_back": "رجوع",
+  "today_bots": "ما فعلته البوتات",
+  "today_bots_none": "لم يعمل أي بوت اليوم بعد.",
+  "today_deleted_bot": "بوت محذوف",
+  "today_open_chat": "فتح في المحادثة",
+  "today_routines": "الروتينات",
+  "today_runs_none": "لم يعمل أي روتين اليوم.",
+  "today_status_done": "منتهٍ",
+  "today_status_failed": "فشل",
+  "today_status_skipped": "مُتجاوَز",
+  "today_tool_apps": "التطبيقات",
+  "today_tool_tasks": "المهام",
+  "today_tool_today": "اليوم",
+  "today_waiting": "ينتظرك",
+  "today_waiting_none": "لا شيء بانتظارك."
+}

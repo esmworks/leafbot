@@ -1,0 +1,15 @@
+{
+  "actions_close": "Schließen",
+  "actions_copy": "Kopieren",
+  "actions_delete": "Löschen",
+  "actions_delete_words": "Diese Nachricht aus dem Chat löschen? Was der Bot davon schon gelesen hat, bleibt beim Bot.",
+  "actions_fork": "Ab hier einen neuen Chat abzweigen",
+  "actions_pin": "Über dem Chat anheften",
+  "actions_react": "Reaktion hinzufügen",
+  "actions_read_aloud": "Vorlesen",
+  "actions_reply": "Antworten",
+  "actions_show_formatted": "Formatiert anzeigen",
+  "actions_show_markdown": "Als Markdown anzeigen",
+  "actions_stop_reading": "Vorlesen beenden",
+  "actions_unpin": "Lösen"
+}

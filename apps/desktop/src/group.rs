@@ -4,6 +4,7 @@
 
 use crate::panels::{self, Loaded, Screen};
 use crate::shell::{self, hex};
+use crate::text::{plural, t};
 use crate::{Host, Incoming};
 use protocol::{Chat, GroupBot};
 use rune::tok::type_;
@@ -81,7 +82,7 @@ fn person_face(p: &Pal, name: &str, side: f32) -> El {
 /// "2 kişi, 3 bot".
 fn count_line(chat: &Chat) -> String {
     let g = chat.group.as_ref().expect("a group chat");
-    format!("{} kişi, {} bot", g.people.len() + 1, g.bots.len())
+    plural!("group_count", g.people.len() + 1, bots = plural!("group_bots", g.bots.len()))
 }
 
 /// The list's section of group chats, over the bots: a row for each, and a line to make a new one.
@@ -95,12 +96,12 @@ pub(crate) fn section(s: &Host, p: &Pal) -> El {
             .pb(4.0)
             .gap(6.0)
             .center_y()
-            .child(text("Grup sohbetleri").font(style(13.0, 600.0)).color(p.muted).truncate().shrink().min_w(0.0))
+            .child(text(t!("group_section_title")).font(style(13.0, 600.0)).color(p.muted).truncate().shrink().min_w(0.0))
             .child(spacer())
             .child(
                 el().key("new-group")
                     .role("button")
-                    .label("Yeni grup sohbeti")
+                    .label(t!("group_new"))
                     .w(24.0)
                     .h(24.0)
                     .radius(12.0)
@@ -204,7 +205,7 @@ pub(crate) fn chip(s: &Host, p: &Pal, chat: &Chat) -> El {
     row()
         .key("group-chip")
         .role("button")
-        .label(format!("{} üyeleri", chat.title))
+        .label(t!("group_members_label", title = chat.title))
         .h(40.0)
         .min_w(0.0)
         .shrink()
@@ -229,7 +230,7 @@ pub(crate) fn panel(s: &Host, p: &Pal) -> Option<El> {
     let mine = owns(s, chat);
     let title = |key: &str, words: &str| el().key(key.to_owned()).pt(12.0).pb(4.0).child(text(words.to_owned()).font(style(13.0, 600.0)).color(p.muted));
     let mut list = col().key("group-panel-list").w_full().px(16.0).pb(16.0).gap(2.0);
-    list = list.child(title("t-people", "Kişiler"));
+    list = list.child(title("t-people", t!("group_people")));
     let line = |key: String, lead: El, name: &str, note: Option<&str>| {
         row()
             .key(key)
@@ -241,17 +242,17 @@ pub(crate) fn panel(s: &Host, p: &Pal) -> Option<El> {
             .child(text(name.to_owned()).font(style(14.0, 500.0)).color(p.text).truncate().shrink().min_w(0.0))
             .children(note.map(|n| text(n.to_owned()).font(style(13.0, 400.0)).color(p.muted)))
     };
-    list = list.child(line(format!("member-{}", info.owner.id), person_face(p, &info.owner.name, 28.0), &info.owner.name, Some("sahibi")));
+    list = list.child(line(format!("member-{}", info.owner.id), person_face(p, &info.owner.name, 28.0), &info.owner.name, Some(t!("group_owner"))));
     for person in &info.people {
         list = list.child(line(format!("member-{}", person.id), person_face(p, &person.name, 28.0), &person.name, None));
     }
-    list = list.child(title("t-bots", "Botlar"));
+    list = list.child(title("t-bots", t!("group_bots_title")));
     for bot in &info.bots {
         list = list.child(line(format!("bot-{}", bot.id), face(bot, 28.0), &bot.name, None));
     }
     list = list.child(
         el().key("group-hint").w_full().pt(12.0).child(
-            text("Bir mesajda @Ad yazarak hangi botun cevaplayacağını seçin. Kimseyi anmayan mesajı, sohbette tek bot yoksa kimse cevaplamaz.")
+            text(t!("group_panel_hint"))
                 .font(type_::LABEL)
                 .color(p.muted)
                 .wrap(),
@@ -262,13 +263,13 @@ pub(crate) fn panel(s: &Host, p: &Pal) -> Option<El> {
     if mine {
         let edit = id.clone();
         actions = actions
-            .child(button(p, "group-edit", "Üyeleri düzenle", Variant::Neutral, None, true).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
+            .child(button(p, "group-edit", t!("group_edit_members"), Variant::Neutral, None, true).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
                 s.open_group_form(Some(edit.clone()));
                 tx.focus("group-title-input", false);
             }))
-            .child(button(p, "group-delete", "Sohbeti sil", Variant::Neutral, None, true).on_press(move |s: &mut Host| s.ask_leave_group(&id, true)));
+            .child(button(p, "group-delete", t!("group_delete"), Variant::Neutral, None, true).on_press(move |s: &mut Host| s.ask_leave_group(&id, true)));
     } else {
-        actions = actions.child(button(p, "group-leave", "Sohbetten ayrıl", Variant::Neutral, None, true).on_press(move |s: &mut Host| s.ask_leave_group(&id, false)));
+        actions = actions.child(button(p, "group-leave", t!("group_leave"), Variant::Neutral, None, true).on_press(move |s: &mut Host| s.ask_leave_group(&id, false)));
     }
     Some(
         col()
@@ -334,11 +335,11 @@ impl Host {
         }
         let title = f.title.text.trim().to_owned();
         if f.chat.is_none() && title.is_empty() {
-            self.group.error = Some("Sohbete bir ad verin.".into());
+            self.group.error = Some(t!("group_need_title").into());
             return;
         }
         if f.bots.is_empty() {
-            self.group.error = Some("En az bir bot seçin.".into());
+            self.group.error = Some(t!("group_need_bot").into());
             return;
         }
         let (bots, people, chat, api) = (f.bots.clone(), f.people.clone(), f.chat.clone(), self.api.clone());
@@ -372,9 +373,9 @@ impl Host {
     /// Asks before the owner deletes the group chat for everyone, or a member leaves it.
     pub(crate) fn ask_leave_group(&mut self, chat: &str, delete: bool) {
         let (title, words, yes) = if delete {
-            ("Grup sohbetini sil", "Sohbet ve bütün mesajları herkes için silinsin mi? Bu geri alınamaz.", "Sil")
+            (t!("group_delete_title"), t!("group_delete_words"), t!("group_delete_yes"))
         } else {
-            ("Sohbetten ayrıl", "Bu grup sohbetinden ayrılırsanız onu artık göremezsiniz. Sahibi sizi yeniden ekleyebilir.", "Ayrıl")
+            (t!("group_leave"), t!("group_leave_words"), t!("group_leave_yes"))
         };
         self.asking = Some(crate::ui::Ask::Yes { title: title.into(), words: words.into(), yes, then: crate::ui::YesFor::LeaveGroupChat(chat.to_owned()) });
     }
@@ -408,17 +409,17 @@ pub(crate) fn view(s: &Host, p: &Pal) -> El {
     };
     let mut sections = vec![];
     if !mine {
-        sections.push(crate::botpage::note(p, "note-readonly", "Üyeleri yalnızca sohbeti kuran kişi değiştirir."));
+        sections.push(crate::botpage::note(p, "note-readonly", t!("group_readonly")));
     }
     if let Some(why) = &f.error {
         sections.push(crate::botpage::note(p, "group-error", why));
     }
     sections.push(
-        crate::botpage::labelled(p, "title", "Ad", None).child(crate::botpage::input(p, "group-title", "Ad", "Örn. Ürün ekibi", &f.title, false, |s| &mut s.group.title)),
+        crate::botpage::labelled(p, "title", t!("group_name"), None).child(crate::botpage::input(p, "group-title", t!("group_name"), t!("group_name_placeholder"), &f.title, false, |s| &mut s.group.title)),
     );
-    sections.push(crate::botpage::section_title(p, "t-bots", "Botlar"));
+    sections.push(crate::botpage::section_title(p, "t-bots", t!("group_bots_title")));
     sections.push(
-        text("Cevap veren botlar. Her biri kendi modeliyle ve kendi yönergeleriyle çalışır; mesajda @Ad ile seçilir. Sohbette, sizin botunuzun araçları, hafızası ve hesapları kullanılmaz.")
+        text(t!("group_bots_hint"))
             .font(type_::LABEL)
             .color(p.muted)
             .wrap(),
@@ -435,11 +436,11 @@ pub(crate) fn view(s: &Host, p: &Pal) -> El {
         list = list.child(toggle_row(format!("gbot-{}", bot.id), lead, bot.name.clone(), on, flip));
     }
     sections.push(list);
-    sections.push(crate::botpage::section_title(p, "t-people", "Kişiler"));
+    sections.push(crate::botpage::section_title(p, "t-people", t!("group_people")));
     if people.is_empty() {
-        sections.push(panels::faint(p, "Sunucuda başka kişi yok; Ayarlar > Kişiler bölümünden kişi eklenebilir. Tek başınıza da botlarla grup kurabilirsiniz."));
+        sections.push(panels::faint(p, t!("group_no_people")));
     } else {
-        sections.push(text("Sohbeti görür ve içine yazarlar; bot ekleyip çıkaramazlar.").font(type_::LABEL).color(p.muted).wrap());
+        sections.push(text(t!("group_people_hint")).font(type_::LABEL).color(p.muted).wrap());
         let mut list = col().key("group-people").w_full().radius(16.0).border(1.0, p.border);
         for (i, x) in people.iter().enumerate() {
             if i > 0 {
@@ -452,8 +453,8 @@ pub(crate) fn view(s: &Host, p: &Pal) -> El {
         }
         sections.push(list);
     }
-    let save = mine.then(|| button(p, "group-save", if editing { "Kaydet" } else { "Oluştur" }, Variant::Submit, None, !f.busy).on_press(|s: &mut Host| s.save_group()));
-    let heading = if editing { "Grup sohbeti üyeleri" } else { "Yeni grup sohbeti" };
+    let save = mine.then(|| button(p, "group-save", if editing { t!("group_save") } else { t!("group_create") }, Variant::Submit, None, !f.busy).on_press(|s: &mut Host| s.save_group()));
+    let heading = if editing { t!("group_heading_edit") } else { t!("group_new") };
     let header = row()
         .key("bot-page-header")
         .w_full()
@@ -463,7 +464,7 @@ pub(crate) fn view(s: &Host, p: &Pal) -> El {
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], p.border_muted)
         .window_drag()
-        .child(crate::botpage::round(p, "group-back", &shell::CHEVRON_LEFT, "Geri").on_press(|s: &mut Host| s.leave_group_form()))
+        .child(crate::botpage::round(p, "group-back", &shell::CHEVRON_LEFT, t!("group_back")).on_press(|s: &mut Host| s.leave_group_form()))
         .child(text(heading).font(style(16.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0).grow(1.0))
         .children(save);
     crate::botpage::page(s, p, header, sections)

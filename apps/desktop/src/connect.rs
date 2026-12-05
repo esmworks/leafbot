@@ -3,6 +3,7 @@
 
 use crate::panels::{self, Loaded};
 use crate::settings::{card, empty, item, tag};
+use crate::text::{plural, t};
 use crate::ui::{Ask, YesFor};
 use crate::Host;
 use protocol::{ConnectionAuth, ConnectionStatus, KeyPlacement};
@@ -45,9 +46,9 @@ pub struct Connect {
 
 fn status_words(c: &protocol::Connection) -> String {
     let state = match c.status {
-        ConnectionStatus::Connected => format!("Bağlı · {} araç", c.tools.iter().filter(|t| t.enabled).count()),
-        ConnectionStatus::Error => "Hata".into(),
-        _ => "Giriş bekliyor".into(),
+        ConnectionStatus::Connected => plural!("connect_status_connected", c.tools.iter().filter(|t| t.enabled).count()),
+        ConnectionStatus::Error => t!("connect_status_error").into(),
+        _ => t!("connect_status_waiting").into(),
     };
     match &c.error {
         Some(e) if c.status != ConnectionStatus::Connected => format!("{state} · {e}"),
@@ -57,23 +58,19 @@ fn status_words(c: &protocol::Connection) -> String {
 
 pub fn connections(s: &Host, p: &Pal) -> Vec<El> {
     let f = &s.settings.connect;
-    let Some(list) = &f.list else { return vec![panels::faint(p, "Okunuyor…")] };
+    let Some(list) = &f.list else { return vec![panels::faint(p, t!("connect_loading"))] };
     let mut rows: Vec<El> = Vec::new();
     for c in &list.connections {
         rows.push(connection(s, p, c));
     }
     if rows.is_empty() {
-        rows.push(empty(p, "conn-none", "Henüz bağlantı yok."));
+        rows.push(empty(p, "conn-none", t!("connect_none")));
     }
     let mut out = vec![card(
         p,
         "conn-list",
-        Some("Bağlantılar"),
-        Some(
-            "Botların kullanabildiği uzak MCP sunucuları. Jeton ve girişler sunucuda mühürlü durur; bot onları hiç görmez, \
-             araçlara sunucu üzerinden ulaşır. Bağlantı yalnız senin sohbetlerinde görünür."
-                .into(),
-        ),
+        Some(t!("connect_title")),
+        Some(t!("connect_hint").into()),
         rows,
     )];
     let add = |key: &str, label: &str, what: Adding| {
@@ -93,9 +90,9 @@ pub fn connections(s: &Host, p: &Pal) -> Vec<El> {
             p,
             "conn-add",
             None,
-            "Yeni bağlantı",
-            Some("Gmail ya da adresini bildiğin bir MCP sunucusu.".into()),
-            vec![add("conn-add-gmail", "Gmail", Adding::Gmail), add("conn-add-url", "Adresle ekle", Adding::Address)],
+            t!("connect_new"),
+            Some(t!("connect_new_hint").into()),
+            vec![add("conn-add-gmail", "Gmail", Adding::Gmail), add("conn-add-url", t!("connect_add_by_address"), Adding::Address)],
         ),
         Adding::Gmail => gmail_form(p, f, &list.redirect_url),
         Adding::Address => address_form(p, f),
@@ -109,21 +106,21 @@ fn connection(s: &Host, p: &Pal, c: &protocol::Connection) -> El {
     let mut controls = Vec::new();
     if c.auth == ConnectionAuth::Oauth && c.status != ConnectionStatus::Connected {
         let id = c.id.clone();
-        controls.push(button(p, &format!("conn-signin-{}", c.id), "Giriş yap", Variant::Submit, None, true).on_press(move |s: &mut Host| s.connection_sign_in(id.clone())));
+        controls.push(button(p, &format!("conn-signin-{}", c.id), t!("connect_sign_in"), Variant::Submit, None, true).on_press(move |s: &mut Host| s.connection_sign_in(id.clone())));
     }
     let id = c.id.clone();
     controls.push(
-        button(p, &format!("conn-tools-{}", c.id), if open { "Kapat" } else { "Araçlar" }, Variant::Ghost, None, true).on_press(move |s: &mut Host| {
+        button(p, &format!("conn-tools-{}", c.id), if open { t!("connect_close") } else { t!("connect_tools") }, Variant::Ghost, None, true).on_press(move |s: &mut Host| {
             let f = &mut s.settings.connect;
             f.open = if f.open.as_deref() == Some(id.as_str()) { None } else { Some(id.clone()) };
         }),
     );
     let (id, name) = (c.id.clone(), c.name.clone());
-    controls.push(button(p, &format!("conn-del-{}", c.id), "Kaldır", Variant::GhostMuted, None, true).on_press(move |s: &mut Host| {
+    controls.push(button(p, &format!("conn-del-{}", c.id), t!("connect_remove"), Variant::GhostMuted, None, true).on_press(move |s: &mut Host| {
         s.asking = Some(Ask::Yes {
-            title: "Bağlantıyı kaldır".into(),
-            words: format!("{name} kaldırılsın mı? Botlar araçlarını kullanamaz; giriş varsa servisten de geri alınır."),
-            yes: "Kaldır",
+            title: t!("connect_remove_title").into(),
+            words: t!("connect_remove_words", name = name),
+            yes: t!("connect_remove"),
             then: YesFor::DeleteConnection(id.clone()),
         });
     }));
@@ -134,13 +131,13 @@ fn connection(s: &Host, p: &Pal, c: &protocol::Connection) -> El {
     }
     let mut tools = col().key("conn-tools").w_full().px(16.0).pb(12.0).gap(4.0);
     if c.tools.is_empty() {
-        tools = tools.child(text("Araç listesi yok. Bağlandıktan sonra Yenile.").font(type_::LABEL).color(p.muted));
+        tools = tools.child(text(t!("connect_no_tools")).font(type_::LABEL).color(p.muted));
     }
     for t in &c.tools {
         let (cid, tname, on) = (c.id.clone(), t.name.clone(), t.enabled);
         let mut words = t.description.clone().unwrap_or_default();
         if t.here {
-            words = format!("Bu sunucuda çalışır, göndermeden önce sorar. {words}");
+            words = t!("connect_tool_here", description = words);
         }
         tools = tools.child(item(
             p,
@@ -148,14 +145,14 @@ fn connection(s: &Host, p: &Pal, c: &protocol::Connection) -> El {
             None,
             t.title.clone().unwrap_or_else(|| t.name.clone()),
             Some(words.chars().take(160).collect()),
-            vec![button(p, &format!("tool-switch-{}", t.name), if on { "Açık" } else { "Kapalı" }, if on { Variant::Neutral } else { Variant::GhostMuted }, None, true)
+            vec![button(p, &format!("tool-switch-{}", t.name), if on { t!("connect_on") } else { t!("connect_off") }, if on { Variant::Neutral } else { Variant::GhostMuted }, None, true)
                 .on_press(move |s: &mut Host| s.switch_tool(cid.clone(), tname.clone(), !on))],
         ));
     }
     let cid = c.id.clone();
     tools = tools.child(
         row().key("conn-tools-actions").w_full().child(spacer()).child(
-            button(p, "conn-refresh", "Yenile", Variant::Ghost, None, true).on_press(move |s: &mut Host| s.refresh_connection(cid.clone())),
+            button(p, "conn-refresh", t!("connect_refresh"), Variant::Ghost, None, true).on_press(move |s: &mut Host| s.refresh_connection(cid.clone())),
         ),
     );
     col().key(format!("conn-open-{}", c.id)).w_full().child(head).child(tools)
@@ -167,7 +164,7 @@ fn actions(p: &Pal, key: &str, save: &str, then: fn(&mut Host), cancel: fn(&mut 
         .w_full()
         .gap(8.0)
         .child(spacer())
-        .child(button(p, &format!("{key}-cancel"), "Vazgeç", Variant::Ghost, None, true).on_press(cancel))
+        .child(button(p, &format!("{key}-cancel"), t!("connect_cancel"), Variant::Ghost, None, true).on_press(cancel))
         .child(button(p, &format!("{key}-save"), save, Variant::Submit, None, true).on_press(then))
 }
 
@@ -178,17 +175,14 @@ fn gmail_form(p: &Pal, f: &Connect, redirect: &str) -> El {
         .px(16.0).py(16.0)
         .gap(8.0)
         .child(
-            text(format!(
-                "Gmail için kendi Google Cloud uygulaman gerekir: console.cloud.google.com › API'ler ve Hizmetler › Kimlik bilgileri'nde \
-                 Gmail API'yi aç, bir OAuth istemcisi oluştur ve yönlendirme adresi olarak şunu ekle: {redirect}"
-            ))
+            text(t!("connect_gmail_hint", redirect = redirect))
             .font(type_::LABEL)
             .color(p.muted)
             .wrap(),
         )
-        .child(panels::field(p, "conn-client-id", "İstemci kimliği (client ID)", &f.client_id, false, |s| &mut s.settings.connect.client_id))
-        .child(panels::field(p, "conn-client-secret", "İstemci sırrı (client secret)", &f.client_secret, false, |s| &mut s.settings.connect.client_secret))
-        .child(actions(p, "conn-gmail-actions", "Ekle ve giriş yap", Host::add_connection, |s| s.settings.connect.adding = Adding::Nothing))
+        .child(panels::field(p, "conn-client-id", t!("connect_client_id"), &f.client_id, false, |s| &mut s.settings.connect.client_id))
+        .child(panels::field(p, "conn-client-secret", t!("connect_client_secret"), &f.client_secret, false, |s| &mut s.settings.connect.client_secret))
+        .child(actions(p, "conn-gmail-actions", t!("connect_add_and_sign_in"), Host::add_connection, |s| s.settings.connect.adding = Adding::Nothing))
 }
 
 fn address_form(p: &Pal, f: &Connect) -> El {
@@ -201,45 +195,45 @@ fn address_form(p: &Pal, f: &Connect) -> El {
         .w_full()
         .px(16.0).py(16.0)
         .gap(8.0)
-        .child(panels::field(p, "conn-url", "Sunucunun adresi (Streamable HTTP)", &f.url, false, |s| &mut s.settings.connect.url))
-        .child(panels::field(p, "conn-name", "Ad (isteğe bağlı)", &f.name, false, |s| &mut s.settings.connect.name))
+        .child(panels::field(p, "conn-url", t!("connect_url"), &f.url, false, |s| &mut s.settings.connect.url))
+        .child(panels::field(p, "conn-name", t!("connect_name_optional"), &f.name, false, |s| &mut s.settings.connect.name))
         .child(
             row()
                 .key("conn-auth")
                 .gap(8.0)
-                .child(choice("conn-auth-none", "Giriş yok", ConnectionAuth::None))
-                .child(choice("conn-auth-token", "Jeton", ConnectionAuth::Token))
-                .child(choice("conn-auth-oauth", "Tarayıcıda giriş", ConnectionAuth::Oauth)),
+                .child(choice("conn-auth-none", t!("connect_auth_none"), ConnectionAuth::None))
+                .child(choice("conn-auth-token", t!("connect_token"), ConnectionAuth::Token))
+                .child(choice("conn-auth-oauth", t!("connect_auth_browser"), ConnectionAuth::Oauth)),
         );
     match f.auth {
-        ConnectionAuth::Token => form = form.child(panels::field(p, "conn-token", "Jeton", &f.token, false, |s| &mut s.settings.connect.token)),
+        ConnectionAuth::Token => form = form.child(panels::field(p, "conn-token", t!("connect_token"), &f.token, false, |s| &mut s.settings.connect.token)),
         ConnectionAuth::Oauth => {
             form = form.child(
-                text("Sunucu izin verirse uygulama kendini kaydeder; vermezse kendi OAuth uygulamanın kimliğini gir.")
+                text(t!("connect_oauth_hint"))
                     .font(type_::LABEL)
                     .color(p.muted)
                     .wrap(),
             );
             form = form
-                .child(panels::field(p, "conn-client-id", "İstemci kimliği (isteğe bağlı)", &f.client_id, false, |s| &mut s.settings.connect.client_id))
-                .child(panels::field(p, "conn-client-secret", "İstemci sırrı (isteğe bağlı)", &f.client_secret, false, |s| &mut s.settings.connect.client_secret));
+                .child(panels::field(p, "conn-client-id", t!("connect_client_id_optional"), &f.client_id, false, |s| &mut s.settings.connect.client_id))
+                .child(panels::field(p, "conn-client-secret", t!("connect_client_secret_optional"), &f.client_secret, false, |s| &mut s.settings.connect.client_secret));
         }
         _ => {}
     }
-    form.child(actions(p, "conn-address-actions", "Ekle", Host::add_connection, |s| s.settings.connect.adding = Adding::Nothing))
+    form.child(actions(p, "conn-address-actions", t!("connect_add"), Host::add_connection, |s| s.settings.connect.adding = Adding::Nothing))
 }
 
 pub fn vault(s: &Host, p: &Pal) -> Vec<El> {
     let f = &s.settings.connect;
-    let Some(keys) = &f.keys else { return vec![panels::faint(p, "Okunuyor…")] };
+    let Some(keys) = &f.keys else { return vec![panels::faint(p, t!("connect_loading"))] };
     let mut rows: Vec<El> = keys
         .keys
         .iter()
         .map(|k| {
             let (id, name) = (k.id.clone(), k.name.clone());
             let place = match k.placement {
-                KeyPlacement::Header => format!("başlık {}", k.param.clone().unwrap_or_default()),
-                KeyPlacement::Query => format!("sorgu ?{}=", k.param.clone().unwrap_or_default()),
+                KeyPlacement::Header => t!("connect_place_header", param = k.param.clone().unwrap_or_default()),
+                KeyPlacement::Query => t!("connect_place_query", param = k.param.clone().unwrap_or_default()),
                 _ => "Bearer".into(),
             };
             let mut hint = format!("{} · {place}", k.origin);
@@ -252,11 +246,11 @@ pub fn vault(s: &Host, p: &Pal) -> Vec<El> {
                 None,
                 k.name.clone(),
                 Some(hint),
-                vec![button(p, &format!("key-del-{}", k.id), "Kaldır", Variant::GhostMuted, None, true).on_press(move |s: &mut Host| {
+                vec![button(p, &format!("key-del-{}", k.id), t!("connect_remove"), Variant::GhostMuted, None, true).on_press(move |s: &mut Host| {
                     s.asking = Some(Ask::Yes {
-                        title: "Anahtarı kaldır".into(),
-                        words: format!("“{name}” kasadan silinsin mi? Onu kullanan botlar bir dahaki istekte yeniden sorar."),
-                        yes: "Kaldır",
+                        title: t!("connect_key_remove_title").into(),
+                        words: t!("connect_key_remove_words", name = name),
+                        yes: t!("connect_remove"),
                         then: YesFor::DeleteVaultKey(id.clone()),
                     });
                 })],
@@ -264,17 +258,13 @@ pub fn vault(s: &Host, p: &Pal) -> Vec<El> {
         })
         .collect();
     if rows.is_empty() {
-        rows.push(empty(p, "keys-none", "Kasada anahtar yok. Bir bot bir API'ye ihtiyaç duyduğunda sohbette ister."));
+        rows.push(empty(p, "keys-none", t!("connect_keys_none")));
     }
     let mut out = vec![card(
         p,
         "keys",
-        Some("API anahtarları"),
-        Some(
-            "Botlar anahtarı görmez: isteği sunucuya yaptırır, sunucu anahtarı yalnız onun adresine koyar ve cevaptan çıkarır. \
-             Bir şeyi değiştirebilecek istekler (GET dışındakiler) önce sana sorulur."
-                .into(),
-        ),
+        Some(t!("connect_keys_title")),
+        Some(t!("connect_keys_hint").into()),
         rows,
     )];
     let form = if f.key_form {
@@ -287,30 +277,30 @@ pub fn vault(s: &Host, p: &Pal) -> Vec<El> {
             .w_full()
             .px(16.0).py(16.0)
             .gap(8.0)
-            .child(panels::field(p, "key-name", "Ad (botlar bununla çağırır, ör. github)", &f.key_name, false, |s| &mut s.settings.connect.key_name))
-            .child(panels::field(p, "key-origin", "Adres (ör. https://api.github.com)", &f.key_origin, false, |s| &mut s.settings.connect.key_origin))
+            .child(panels::field(p, "key-name", t!("connect_key_name"), &f.key_name, false, |s| &mut s.settings.connect.key_name))
+            .child(panels::field(p, "key-origin", t!("connect_key_origin"), &f.key_origin, false, |s| &mut s.settings.connect.key_origin))
             .child(
                 row()
                     .key("key-place")
                     .gap(8.0)
                     .child(choice("key-place-bearer", "Bearer", KeyPlacement::Bearer))
-                    .child(choice("key-place-header", "Başlıkta", KeyPlacement::Header))
-                    .child(choice("key-place-query", "Sorguda", KeyPlacement::Query)),
+                    .child(choice("key-place-header", t!("connect_key_in_header"), KeyPlacement::Header))
+                    .child(choice("key-place-query", t!("connect_key_in_query"), KeyPlacement::Query)),
             );
         if f.key_placement != KeyPlacement::Bearer {
-            form = form.child(panels::field(p, "key-param", "Başlığın ya da parametrenin adı", &f.key_param, false, |s| &mut s.settings.connect.key_param));
+            form = form.child(panels::field(p, "key-param", t!("connect_key_param"), &f.key_param, false, |s| &mut s.settings.connect.key_param));
         }
-        form.child(panels::field(p, "key-secret", "Anahtar", &f.key_secret, false, |s| &mut s.settings.connect.key_secret))
-            .child(panels::field(p, "key-note", "Not (isteğe bağlı)", &f.key_note, false, |s| &mut s.settings.connect.key_note))
-            .child(actions(p, "key-actions", "Kaydet", Host::add_vault_key, |s| s.settings.connect.key_form = false))
+        form.child(panels::field(p, "key-secret", t!("connect_key_secret"), &f.key_secret, false, |s| &mut s.settings.connect.key_secret))
+            .child(panels::field(p, "key-note", t!("connect_key_note"), &f.key_note, false, |s| &mut s.settings.connect.key_note))
+            .child(actions(p, "key-actions", t!("connect_save"), Host::add_vault_key, |s| s.settings.connect.key_form = false))
     } else {
         item(
             p,
             "key-add",
             None,
-            "Yeni anahtar",
+            t!("connect_key_new"),
             None,
-            vec![button(p, "key-add-open", "Anahtar ekle", Variant::Neutral, None, true).on_press(|s: &mut Host| {
+            vec![button(p, "key-add-open", t!("connect_key_add"), Variant::Neutral, None, true).on_press(|s: &mut Host| {
                 let f = &mut s.settings.connect;
                 f.key_form = true;
                 f.key_placement = KeyPlacement::Bearer;
@@ -377,7 +367,7 @@ impl Host {
         self.job(async move {
             let url = api.connection_sign_in(&id).await?.url;
             open_in_browser(&url)?;
-            Ok(Loaded::Said("Girişi tarayıcıda bitir, sonra Araçlar › Yenile.".into()))
+            Ok(Loaded::Said(t!("connect_finish_sign_in").into()))
         });
     }
 

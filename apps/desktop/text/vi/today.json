@@ -1,0 +1,18 @@
+{
+  "today_answer": "Trả lời",
+  "today_back": "Quay lại",
+  "today_bots": "Những gì các bot đã làm",
+  "today_bots_none": "Hôm nay chưa bot nào làm việc.",
+  "today_deleted_bot": "Bot đã xóa",
+  "today_open_chat": "Mở trong cuộc trò chuyện",
+  "today_routines": "Quy trình",
+  "today_runs_none": "Hôm nay chưa quy trình nào chạy.",
+  "today_status_done": "xong",
+  "today_status_failed": "thất bại",
+  "today_status_skipped": "bỏ qua",
+  "today_tool_apps": "Ứng dụng",
+  "today_tool_tasks": "Nhiệm vụ",
+  "today_tool_today": "Hôm nay",
+  "today_waiting": "Đang chờ bạn",
+  "today_waiting_none": "Không có gì đang chờ bạn."
+}

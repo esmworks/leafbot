@@ -1,0 +1,15 @@
+{
+  "skills_accept": "Accepter",
+  "skills_bot": "Bot",
+  "skills_cancel": "Annuler",
+  "skills_delete_yes": "Supprimer",
+  "skills_edit": "Modifier",
+  "skills_name_placeholder": "weekly-report",
+  "skills_new": "Nouvelle compétence",
+  "skills_none": "Aucune compétence pour l’instant.",
+  "skills_none_hint": "Aucune compétence pour l’instant. Les compétences apprennent à un bot à faire un type de tâche.",
+  "skills_place": "Groupe",
+  "skills_save": "Enregistrer",
+  "skills_title": "Compétences",
+  "skills_when": "Quand elle est utilisée"
+}

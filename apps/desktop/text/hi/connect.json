@@ -1,0 +1,15 @@
+{
+  "connect_add": "जोड़ें",
+  "connect_cancel": "रद्द करें",
+  "connect_client_id": "क्लाइंट ID",
+  "connect_client_secret": "क्लाइंट सीक्रेट",
+  "connect_close": "बंद करें",
+  "connect_key_new": "नया सीक्रेट",
+  "connect_keys_title": "API कुंजियाँ",
+  "connect_off": "बंद",
+  "connect_on": "चालू",
+  "connect_refresh": "फिर लोड करें",
+  "connect_remove": "निकालें",
+  "connect_save": "सहेजें",
+  "connect_status_error": "त्रुटि"
+}

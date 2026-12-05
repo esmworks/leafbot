@@ -13,6 +13,7 @@ use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
 use crate::panels::{Loaded, Screen};
+use crate::text::{plural, t};
 use crate::{Host, shell};
 
 thread_local! {
@@ -145,7 +146,7 @@ impl Host {
         self.spawn(async move {
             Some(crate::Incoming::Panel(match work.await {
                 Ok(loaded) => loaded,
-                Err(e) => Loaded::Failed(format!("Olmadı: {e:#}")),
+                Err(e) => Loaded::Failed(t!("ui_failed", error = format!("{e:#}"))),
             }))
         });
     }
@@ -171,7 +172,7 @@ impl Host {
         if open {
             self.open_bot_chat(&bot);
         }
-        self.say(if count == 0 { "Silinecek başka sohbet yok".to_owned() } else { format!("{count} sohbet silindi") }, None);
+        self.say(if count == 0 { t!("ui_no_other_chats").to_owned() } else { plural!("ui_chats_deleted", count) }, None);
     }
 
     /// A bot paused or resumed: the list shows it, and a note says what that means.
@@ -179,9 +180,9 @@ impl Host {
         let (name, paused) = (bot.name.clone(), bot.paused == Some(true));
         self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
         let (words, detail) = if paused {
-            (format!("{name} duraklatıldı"), Some("Süren işi durdu, rutinleri atlanır; yazdıkların sürdürünce başlar.".to_owned()))
+            (t!("ui_paused", name = name), Some(t!("ui_paused_detail").to_owned()))
         } else {
-            (format!("{name} sürdürüldü"), None)
+            (t!("ui_resumed", name = name), None)
         };
         self.toast = Some(Note { words, detail, undo: None, until: self.now_ms + TOAST_MS });
     }
@@ -225,7 +226,7 @@ impl Host {
                 self.screen = Screen::Chat;
             }
         }
-        self.say(format!("{name} arşivlendi"), Some(Undo::Unarchive(id)));
+        self.say(t!("ui_archived", name = name), Some(Undo::Unarchive(id)));
     }
 
     fn undo(&mut self, undo: Undo) {
@@ -356,7 +357,7 @@ impl Host {
             YesFor::ResetComputer(bot) => {
                 self.act(async move {
                     api.reset_computer(&bot).await?;
-                    Ok(Loaded::Said("Bilgisayar sıfırlandı.".into()))
+                    Ok(Loaded::Said(t!("ui_computer_reset").into()))
                 });
             }
             YesFor::ForgetServer(id) => self.forget_server(&id),
@@ -401,16 +402,16 @@ fn bot_menu(s: &Host, m: Menu, bot: &Bot, sub: bool) -> Menu {
     let mut m = m.label(bot.name.clone());
     let i = id.clone();
     m = if s.is_pinned(&id) {
-        m.item(item("Sabitlemeyi kaldır", &shell::PIN_OFF).on_select(move |s: &mut Host| s.toggle_pin(i.clone())))
+        m.item(item(t!("ui_unpin"), &shell::PIN_OFF).on_select(move |s: &mut Host| s.toggle_pin(i.clone())))
     } else {
-        m.item(item("Sabitle", &shell::PIN).on_select(move |s: &mut Host| s.toggle_pin(i.clone())))
+        m.item(item(t!("ui_pin"), &shell::PIN).on_select(move |s: &mut Host| s.toggle_pin(i.clone())))
     };
     if mine {
         let here = bot.group.clone().filter(|g| s.store.groups().iter().any(|x| &x.id == g));
         let mut places = Vec::new();
         let i = id.clone();
         places.push(MenuEntry::item(
-            MenuItem::new("Özel")
+            MenuItem::new(t!("ui_private"))
                 .checked(here.is_none())
                 .disabled(here.is_none())
                 .on_select(move |s: &mut Host| s.move_to(i.clone(), None)),
@@ -428,11 +429,11 @@ fn bot_menu(s: &Host, m: Menu, bot: &Bot, sub: bool) -> Menu {
         }
         places.push(MenuEntry::Separator);
         let i = id.clone();
-        places.push(MenuEntry::item(item("Yeni klasör…", &shell::FOLDER_PLUS).on_select_tx(
-            move |s: &mut Host, tx: &mut Tx| s.ask_name("Yeni klasör", "", NameFor::NewFolder(Some(i.clone())), tx),
+        places.push(MenuEntry::item(item(t!("ui_new_folder_ellipsis"), &shell::FOLDER_PLUS).on_select_tx(
+            move |s: &mut Host, tx: &mut Tx| s.ask_name(t!("ui_new_folder"), "", NameFor::NewFolder(Some(i.clone())), tx),
         )));
         m = m
-            .item(item("Şuraya taşı", &shell::FOLDER_INPUT).submenu(places, sub).on_submenu(
+            .item(item(t!("ui_move_to"), &shell::FOLDER_INPUT).submenu(places, sub).on_submenu(
                 |s: &mut Host, open: bool| {
                     if let Some(m) = &mut s.menu {
                         m.sub = open;
@@ -442,61 +443,61 @@ fn bot_menu(s: &Host, m: Menu, bot: &Bot, sub: bool) -> Menu {
     }
     m = m.separator();
     let i = id.clone();
-    m = m.item(item("Yeni sohbet", &shell::MESSAGE_SQUARE_PLUS).on_select(move |s: &mut Host| {
+    m = m.item(item(t!("ui_new_chat"), &shell::MESSAGE_SQUARE_PLUS).on_select(move |s: &mut Host| {
         s.menu = None;
         s.open_chat(i.clone());
     }));
     if mine {
         let (i, name) = (id.clone(), bot.name.clone());
-        m = m.item(item("Botu yeniden adlandır", &shell::PENCIL).on_select_tx(move |s: &mut Host, tx: &mut Tx| {
-            s.ask_name("Botu yeniden adlandır", &name, NameFor::RenameBot(i.clone()), tx)
+        m = m.item(item(t!("ui_rename_bot"), &shell::PENCIL).on_select_tx(move |s: &mut Host, tx: &mut Tx| {
+            s.ask_name(t!("ui_rename_bot"), &name, NameFor::RenameBot(i.clone()), tx)
         }));
     }
     let (i, name) = (id.clone(), bot.name.clone());
-    m = m.item(item("Diğer sohbetleri sil…", &shell::TRASH).on_select(move |s: &mut Host| {
+    m = m.item(item(t!("ui_delete_other_chats_ellipsis"), &shell::TRASH).on_select(move |s: &mut Host| {
         s.menu = None;
         s.asking = Some(Ask::Yes {
-            title: "Diğer sohbetleri sil".into(),
-            words: format!("{name} botunun ana sohbet dışındaki bütün sohbetleri dosyalarıyla silinsin mi? Geri alınamaz."),
-            yes: "Sil",
+            title: t!("ui_delete_other_chats").into(),
+            words: t!("ui_delete_other_chats_words", name = name),
+            yes: t!("ui_delete"),
             then: YesFor::DeleteOtherChats(i.clone()),
         });
     }));
     let i = id.clone();
     m = if s.unread_chats(&id).is_empty() {
-        m.item(item("Okunmadı olarak işaretle", &shell::CIRCLE_DOT).on_select(move |s: &mut Host| s.mark_unread(&i)))
+        m.item(item(t!("ui_mark_unread"), &shell::CIRCLE_DOT).on_select(move |s: &mut Host| s.mark_unread(&i)))
     } else {
         m.item(
-            item("Okundu olarak işaretle", &shell::MAIL_OPEN).on_select(move |s: &mut Host| s.mark_read(&[i.clone()])),
+            item(t!("ui_mark_read"), &shell::MAIL_OPEN).on_select(move |s: &mut Host| s.mark_read(&[i.clone()])),
         )
     };
     let i = id.clone();
     m = if s.is_muted(&id) {
-        m.item(item("Sesini aç", &shell::BELL).on_select(move |s: &mut Host| {
+        m.item(item(t!("ui_unmute"), &shell::BELL).on_select(move |s: &mut Host| {
             s.menu = None;
             s.set_mute(i.clone(), false);
         }))
     } else {
-        m.item(item("Sessize al", &shell::BELL_OFF).on_select(move |s: &mut Host| {
+        m.item(item(t!("ui_mute"), &shell::BELL_OFF).on_select(move |s: &mut Host| {
             s.menu = None;
             s.set_mute(i.clone(), true);
         }))
     };
     let i = id.clone();
-    m = m.item(item("Bot ayarları", &shell::SETTINGS_2).on_select(move |s: &mut Host| {
+    m = m.item(item(t!("ui_bot_settings"), &shell::SETTINGS_2).on_select(move |s: &mut Host| {
         s.menu = None;
         s.open_bot(&i);
     }));
     if mine {
         let i = id.clone();
         m = if bot.paused == Some(true) {
-            m.item(item("Sürdür", &shell::PLAY).on_select(move |s: &mut Host| s.pause_from_list(i.clone(), false)))
+            m.item(item(t!("ui_resume"), &shell::PLAY).on_select(move |s: &mut Host| s.pause_from_list(i.clone(), false)))
         } else {
-            m.item(item("Duraklat", &shell::PAUSE).on_select(move |s: &mut Host| s.pause_from_list(i.clone(), true)))
+            m.item(item(t!("ui_pause"), &shell::PAUSE).on_select(move |s: &mut Host| s.pause_from_list(i.clone(), true)))
         };
         let i = id.clone();
         m = m.separator().item(
-            item("Arşivle", &shell::ARCHIVE).danger(true).on_select(move |s: &mut Host| s.archive_from_list(i.clone())),
+            item(t!("ui_archive"), &shell::ARCHIVE).danger(true).on_select(move |s: &mut Host| s.archive_from_list(i.clone())),
         );
     }
     m
@@ -509,32 +510,32 @@ fn group_menu(s: &Host, m: Menu, at: usize) -> Menu {
     let bots = s.bots_in(Some(&id));
     let unread = bots.iter().any(|b| !s.unread_chats(b).is_empty());
     let (i, n) = (id.clone(), name.clone());
-    let mut m = m.label(name.clone()).item(item("Yeniden adlandır", &shell::PENCIL).on_select_tx(
-        move |s: &mut Host, tx: &mut Tx| s.ask_name("Grubu yeniden adlandır", &n, NameFor::RenameGroup(i.clone()), tx),
+    let mut m = m.label(name.clone()).item(item(t!("ui_rename"), &shell::PENCIL).on_select_tx(
+        move |s: &mut Host, tx: &mut Tx| s.ask_name(t!("ui_rename_group"), &n, NameFor::RenameGroup(i.clone()), tx),
     ));
     m = m.item(
-        item("Gruptakileri okundu işaretle", &shell::MAIL_OPEN)
+        item(t!("ui_mark_group_read"), &shell::MAIL_OPEN)
             .disabled(!unread)
             .on_select(move |s: &mut Host| s.mark_read(&bots)),
     );
     let (up, down) = (id.clone(), id.clone());
     m = m
         .item(
-            item("Yukarı taşı", &shell::ARROW_UP)
+            item(t!("ui_move_up"), &shell::ARROW_UP)
                 .disabled(at == 0)
                 .on_select(move |s: &mut Host| s.move_group(up.clone(), -1)),
         )
         .item(
-            item("Aşağı taşı", &shell::ARROW_DOWN)
+            item(t!("ui_move_down"), &shell::ARROW_DOWN)
                 .disabled(at + 1 >= groups.len())
                 .on_select(move |s: &mut Host| s.move_group(down.clone(), 1)),
         );
-    m.separator().item(item("Sil", &shell::TRASH).danger(true).on_select(move |s: &mut Host| {
+    m.separator().item(item(t!("ui_delete"), &shell::TRASH).danger(true).on_select(move |s: &mut Host| {
         s.menu = None;
         s.asking = Some(Ask::Yes {
-            title: "Klasörü sil".into(),
-            words: format!("\"{name}\" klasörü silinsin mi? İçindeki botlar Özel’e döner."),
-            yes: "Sil",
+            title: t!("ui_delete_folder").into(),
+            words: t!("ui_delete_folder_words", name = name),
+            yes: t!("ui_delete"),
             then: YesFor::DeleteGroup(id.clone()),
         });
     }))
@@ -543,18 +544,18 @@ fn group_menu(s: &Host, m: Menu, at: usize) -> Menu {
 fn list_menu(s: &Host, m: Menu) -> Menu {
     let bots: Vec<String> = s.store.bots().iter().filter(|b| b.archived != Some(true)).map(|b| b.id.clone()).collect();
     let unread = bots.iter().any(|b| !s.unread_chats(b).is_empty());
-    m.item(item("Yeni bot", &shell::PLUS).on_select_tx(|s: &mut Host, tx: &mut Tx| {
+    m.item(item(t!("ui_new_bot"), &shell::PLUS).on_select_tx(|s: &mut Host, tx: &mut Tx| {
         s.menu = None;
         s.open_new_bot();
         tx.focus("bot-name-input", false);
     }))
     .item(
-        item("Yeni klasör", &shell::FOLDER_PLUS)
-            .on_select_tx(|s: &mut Host, tx: &mut Tx| s.ask_name("Yeni klasör", "", NameFor::NewFolder(None), tx)),
+        item(t!("ui_new_folder"), &shell::FOLDER_PLUS)
+            .on_select_tx(|s: &mut Host, tx: &mut Tx| s.ask_name(t!("ui_new_folder"), "", NameFor::NewFolder(None), tx)),
     )
     .separator()
     .item(
-        item("Tümünü okundu işaretle", &shell::MAIL_OPEN)
+        item(t!("ui_mark_all_read"), &shell::MAIL_OPEN)
             .disabled(!unread)
             .on_select(move |s: &mut Host| s.mark_read(&bots)),
     )
@@ -574,7 +575,7 @@ fn asking(s: &Host, p: &Pal) {
                 .label((*title).to_owned())
                 .single_line()
                 .color(p.text)
-                .placeholder("Ad", p.faint)
+                .placeholder(t!("ui_name"), p.faint)
                 .max_len(60)
                 .on_edit(|s: &mut Host| match &mut s.asking {
                     Some(Ask::Name { edit, .. }) => edit,
@@ -596,9 +597,9 @@ fn asking(s: &Host, p: &Pal) {
                 .w_full()
                 .gap(8.0)
                 .child(spacer())
-                .child(button(p, "name-dialog-cancel", "Vazgeç", Variant::Ghost, None, true).on_press(close))
+                .child(button(p, "name-dialog-cancel", t!("ui_cancel"), Variant::Ghost, None, true).on_press(close))
                 .child(
-                    button(p, "name-dialog-save", "Kaydet", Variant::Submit, None, ready)
+                    button(p, "name-dialog-save", t!("ui_save"), Variant::Submit, None, ready)
                         .on_press(|s: &mut Host| s.name_given()),
                 );
             Dialog::new("name-dialog", *title)
@@ -615,7 +616,7 @@ fn asking(s: &Host, p: &Pal) {
                 .w_full()
                 .gap(8.0)
                 .child(spacer())
-                .child(button(p, "yes-dialog-cancel", "Vazgeç", Variant::Ghost, None, true).on_press(close))
+                .child(button(p, "yes-dialog-cancel", t!("ui_cancel"), Variant::Ghost, None, true).on_press(close))
                 .child(
                     button(p, "yes-dialog-yes", yes, Variant::Submit, None, true)
                         .on_press(|s: &mut Host| s.yes_given()),
@@ -644,7 +645,7 @@ fn toast(s: &Host, p: &Pal) -> Option<El> {
         t = t.description(detail.clone());
     }
     if let Some(undo) = note.undo.clone() {
-        t = t.action(k, "Geri al", true, move |s: &mut Host, _: &mut Tx| s.undo(undo.clone()));
+        t = t.action(k, t!("ui_undo"), true, move |s: &mut Host, _: &mut Tx| s.undo(undo.clone()));
     }
     Some(ToastRegion::new().toast(t.build(k)).build(k))
 }
@@ -716,7 +717,7 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
         "name" => {
             if let Some(id) = bot(s, arg) {
                 s.asking = Some(Ask::Name {
-                    title: "Botu yeniden adlandır",
+                    title: t!("ui_rename_bot"),
                     edit: TextEdit::new(arg),
                     then: NameFor::RenameBot(id),
                 });
@@ -725,16 +726,16 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
         "delete" => {
             if let Some(id) = group(s, arg) {
                 s.asking = Some(Ask::Yes {
-                    title: "Klasörü sil".into(),
-                    words: format!("\"{arg}\" klasörü silinsin mi? İçindeki botlar Özel’e döner."),
-                    yes: "Sil",
+                    title: t!("ui_delete_folder").into(),
+                    words: t!("ui_delete_folder_words", name = arg),
+                    yes: t!("ui_delete"),
                     then: YesFor::DeleteGroup(id),
                 });
             }
         }
         "toast" => {
             if let Some(id) = bot(s, arg) {
-                s.say(format!("{arg} arşivlendi"), Some(Undo::Unarchive(id)));
+                s.say(t!("ui_archived", name = arg), Some(Undo::Unarchive(id)));
             }
         }
         _ => {}

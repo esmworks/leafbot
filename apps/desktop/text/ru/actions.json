@@ -1,0 +1,15 @@
+{
+  "actions_close": "Закрыть",
+  "actions_copy": "Копировать",
+  "actions_delete": "Удалить",
+  "actions_delete_words": "Удалить это сообщение из чата? То, что бот уже прочитал из него, останется у бота.",
+  "actions_fork": "Создать новый чат отсюда",
+  "actions_pin": "Закрепить над чатом",
+  "actions_react": "Добавить реакцию",
+  "actions_read_aloud": "Прочитать вслух",
+  "actions_reply": "Ответить",
+  "actions_show_formatted": "Показать с разметкой",
+  "actions_show_markdown": "Показать как Markdown",
+  "actions_stop_reading": "Остановить чтение",
+  "actions_unpin": "Открепить"
+}

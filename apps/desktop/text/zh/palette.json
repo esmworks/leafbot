@@ -1,0 +1,13 @@
+{
+  "palette_find_label": "搜索",
+  "palette_find_none": "没有找到。",
+  "palette_find_placeholder": "搜索，或写下要做什么",
+  "palette_key_beside": "列表中上一个或下一个机器人",
+  "palette_key_list": "显示此列表",
+  "palette_key_newline": "换行",
+  "palette_key_nth": "打开列表中对应位置的机器人",
+  "palette_key_send": "发送消息",
+  "palette_key_settings": "打开设置",
+  "palette_new_bot": "新建机器人",
+  "palette_shortcuts": "键盘快捷键"
+}

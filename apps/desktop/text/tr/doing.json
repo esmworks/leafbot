@@ -1,0 +1,10 @@
+{
+  "doing_agent": "Yardımcı bir ajan çalışıyor",
+  "doing_bash": "Komut çalıştırıyor",
+  "doing_elapsed_mins": "{{mins}} dk {{secs}} sn",
+  "doing_elapsed_secs": "{{secs}} sn",
+  "doing_read": "Dosyalara bakıyor",
+  "doing_uses_server": "{{server}} kullanıyor",
+  "doing_web": "Web'de arıyor",
+  "doing_write": "Dosya yazıyor"
+}

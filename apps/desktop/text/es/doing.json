@@ -1,0 +1,6 @@
+{
+  "doing_agent": "Un agente auxiliar está trabajando",
+  "doing_bash": "Ejecutando un comando",
+  "doing_read": "Revisando archivos",
+  "doing_write": "Escribiendo un archivo"
+}

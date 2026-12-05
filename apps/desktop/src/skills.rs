@@ -10,6 +10,7 @@ use session_view::palette::Pal;
 
 use crate::botpage::{input, labelled};
 use crate::panels::Loaded;
+use crate::text::{plural, t};
 use crate::ui::{self, Ask, YesFor};
 use crate::{Host, shell};
 
@@ -139,12 +140,12 @@ impl Host {
 pub(crate) fn section(s: &Host, p: &Pal, bot: &Bot) -> Vec<El> {
     let list = s.panel_skills_of(&bot.id);
     let none = list.is_some_and(<[Skill]>::is_empty);
-    let action = if none { "Yeni beceri" } else { "Yönet" };
+    let action = if none { t!("skills_new") } else { t!("skills_manage") };
     let head = row()
         .key("skills-head")
         .w_full()
         .center_y()
-        .child(text("Beceriler").font(TextStyle::new(14.0, 600.0)).color(p.text))
+        .child(text(t!("skills_title")).font(TextStyle::new(14.0, 600.0)).color(p.text))
         .child(spacer())
         .child(
             row()
@@ -168,9 +169,9 @@ pub(crate) fn section(s: &Host, p: &Pal, bot: &Bot) -> Vec<El> {
                 }),
         );
     let body = match list {
-        None => text("Okunuyor…").font(TextStyle::new(14.0, 400.0)).color(p.muted),
+        None => text(t!("skills_reading")).font(TextStyle::new(14.0, 400.0)).color(p.muted),
         Some([]) => card(p, "skills-none").child(
-            text("Henüz beceri yok. Beceriler bota bir iş türünü nasıl yapacağını öğretir.")
+            text(t!("skills_none_hint"))
                 .font(TextStyle::new(14.0, 400.0))
                 .color(p.muted)
                 .wrap(),
@@ -179,7 +180,7 @@ pub(crate) fn section(s: &Host, p: &Pal, bot: &Bot) -> Vec<El> {
             let names = list.iter().map(|x| x.name.as_str()).collect::<Vec<_>>().join(", ");
             card(p, "skills-summary")
                 .role("button")
-                .label("Becerileri aç")
+                .label(t!("skills_open"))
                 .hover(p.layer2)
                 .child(
                     row()
@@ -194,7 +195,7 @@ pub(crate) fn section(s: &Host, p: &Pal, bot: &Bot) -> Vec<El> {
                                 .grow(1.0)
                                 .min_w(0.0)
                                 .child(
-                                    text(format!("{} beceri", list.len()))
+                                    text(plural!("skills_count", list.len()))
                                         .font(TextStyle::new(14.0, 500.0))
                                         .color(p.text),
                                 )
@@ -210,7 +211,7 @@ pub(crate) fn section(s: &Host, p: &Pal, bot: &Bot) -> Vec<El> {
         out.push(
             card(p, "skills-proposed")
                 .role("button")
-                .label("Önerilen becerileri aç")
+                .label(t!("skills_open_proposed"))
                 .hover(p.layer2)
                 .child(
                     row()
@@ -220,7 +221,7 @@ pub(crate) fn section(s: &Host, p: &Pal, bot: &Bot) -> Vec<El> {
                         .center_y()
                         .child(icon(&shell::SPARKLES, 16.0).color(p.text))
                         .child(
-                            text(format!("{waiting} beceri önerisi senin kararını bekliyor"))
+                            text(plural!("skills_waiting", waiting))
                                 .font(TextStyle::new(14.0, 500.0))
                                 .color(p.text)
                                 .grow(1.0)
@@ -244,7 +245,7 @@ pub(crate) fn dialog(s: &Host, p: &Pal) {
     }
     let Some(bot) = s.open_bot_id().and_then(|id| s.store.bots().iter().find(|b| b.id == id)) else { return };
     let mut body = col().key("skills-body").w_full().px(20.0).pb(20.0).gap(12.0).child(
-        text("Bot bir işe girişirken bu becerilerin açıklamalarına bakar; uyanı kullanır.")
+        text(t!("skills_dialog_hint"))
             .font(type_::LABEL)
             .color(p.muted)
             .wrap(),
@@ -253,8 +254,8 @@ pub(crate) fn dialog(s: &Host, p: &Pal) {
         body = body.child(suggestion(s, p, found));
     }
     match s.panel_skills_of(&bot.id) {
-        None => body = body.child(text("Okunuyor…").color(p.muted)),
-        Some([]) if s.skill_form.is_none() => body = body.child(text("Henüz beceri yok.").color(p.muted)),
+        None => body = body.child(text(t!("skills_reading")).color(p.muted)),
+        Some([]) if s.skill_form.is_none() => body = body.child(text(t!("skills_none")).color(p.muted)),
         Some(list) => {
             for skill in list {
                 let (bot_id, name) = (bot.id.clone(), skill.name.clone());
@@ -291,7 +292,7 @@ pub(crate) fn dialog(s: &Host, p: &Pal) {
                         .child(
                             el().key("skill-delete")
                                 .role("button")
-                                .label("Beceriyi sil")
+                                .label(t!("skills_delete"))
                                 .w(32.0)
                                 .h(32.0)
                                 .radius(16.0)
@@ -300,9 +301,9 @@ pub(crate) fn dialog(s: &Host, p: &Pal) {
                                 .child(icon(&shell::TRASH, 16.0).color(p.muted))
                                 .on_press(move |s: &mut Host| {
                                     s.asking = Some(Ask::Yes {
-                                        title: "Beceriyi sil".into(),
-                                        words: format!("\"{name}\" becerisi botun klasöründen silinsin mi?"),
-                                        yes: "Sil",
+                                        title: t!("skills_delete").into(),
+                                        words: t!("skills_delete_words", name = name),
+                                        yes: t!("skills_delete_yes"),
                                         then: YesFor::DeleteSkill(bot_id.clone(), name.clone()),
                                     });
                                 }),
@@ -314,7 +315,7 @@ pub(crate) fn dialog(s: &Host, p: &Pal) {
     body = match &s.skill_form {
         Some(f) => body.child(form(p, f)),
         None => body.child(row().key("skill-new-row").w_full().child(spacer()).child(
-            button(p, "skill-new", "Yeni beceri", Variant::Neutral, None, true).on_press_tx(
+            button(p, "skill-new", t!("skills_new"), Variant::Neutral, None, true).on_press_tx(
                 |s: &mut Host, tx: &mut Tx| {
                     s.skill_form = Some(SkillForm::default());
                     tx.focus("skill-name-input", false);
@@ -322,7 +323,7 @@ pub(crate) fn dialog(s: &Host, p: &Pal) {
             ),
         )),
     };
-    let dialog = Dialog::new("skills", format!("{} becerileri", bot.name))
+    let dialog = Dialog::new("skills", t!("skills_dialog_title", name = bot.name))
         .open(true)
         .fit()
         .width(512.0)
@@ -346,7 +347,7 @@ fn suggestion(s: &Host, p: &Pal, found: &SkillSuggestion) -> El {
         .gap(10.0)
         .radius(16.0)
         .border(1.0, p.border_muted)
-        .child(text("Bot bu beceriyi öneriyor").font(type_::LABEL).color(p.muted));
+        .child(text(t!("skills_proposed_by_bot")).font(type_::LABEL).color(p.muted));
     match s.suggestion_form.as_ref().filter(|f| f.id == found.id) {
         Some(edit) => c = c.child(proposal_form(p, found, edit)),
         None => {
@@ -375,18 +376,18 @@ fn suggestion(s: &Host, p: &Pal, found: &SkillSuggestion) -> El {
                         .gap(8.0)
                         .child(spacer())
                         .child(
-                            button(p, &key("dismiss"), "Yoksay", Variant::Ghost, None, true)
+                            button(p, &key("dismiss"), t!("skills_dismiss"), Variant::Ghost, None, true)
                                 .on_press(move |s: &mut Host| s.dismiss_suggestion(dismiss.clone())),
                         )
                         .child(
-                            button(p, &key("edit"), "Düzenle", Variant::Neutral, None, true)
+                            button(p, &key("edit"), t!("skills_edit"), Variant::Neutral, None, true)
                                 .on_press_tx(move |s: &mut Host, tx: &mut Tx| {
                                     s.change_suggestion(&change);
                                     tx.focus("proposal-name-input", false);
                                 }),
                         )
                         .child(
-                            button(p, &key("accept"), "Kabul et", Variant::Submit, None, true)
+                            button(p, &key("accept"), t!("skills_accept"), Variant::Submit, None, true)
                                 .on_press(move |s: &mut Host| s.accept_suggestion(&accept, None)),
                         ),
                 );
@@ -404,27 +405,27 @@ fn proposal_form(p: &Pal, found: &SkillSuggestion, edit: &SuggestionForm) -> El 
     let f = &edit.form;
     let name = f.name.text.trim();
     let ready = valid_name(name) && !f.description.text.trim().is_empty() && !f.body.text.trim().is_empty();
-    let hint = (!name.is_empty() && !valid_name(name)).then_some("Küçük harf, rakam ve tire; ör. haftalik-rapor");
+    let hint = (!name.is_empty() && !valid_name(name)).then_some(t!("skills_name_hint"));
     let id = found.id.clone();
     col()
         .key("proposal-form")
         .w_full()
         .gap(12.0)
-        .child(labelled(p, "proposal-name", "Ad", hint).child(input(p, "proposal-name", "Ad", "haftalik-rapor", &f.name, false, |s| &mut proposal_fields(s).name)))
-        .child(labelled(p, "proposal-description", "Ne zaman kullanılır", None).child(input(
+        .child(labelled(p, "proposal-name", t!("skills_name"), hint).child(input(p, "proposal-name", t!("skills_name"), t!("skills_name_placeholder"), &f.name, false, |s| &mut proposal_fields(s).name)))
+        .child(labelled(p, "proposal-description", t!("skills_when"), None).child(input(
             p,
             "proposal-description",
-            "Ne zaman kullanılır",
-            "Haftalık rapor istendiğinde",
+            t!("skills_when"),
+            t!("skills_when_placeholder"),
             &f.description,
             false,
             |s| &mut proposal_fields(s).description,
         )))
-        .child(labelled(p, "proposal-body", "Nasıl yapılır", None).child(input(
+        .child(labelled(p, "proposal-body", t!("skills_how"), None).child(input(
             p,
             "proposal-body",
-            "Nasıl yapılır",
-            "Adım adım ne yapacağını yazın.",
+            t!("skills_how"),
+            t!("skills_how_placeholder"),
             &f.body,
             true,
             |s| &mut proposal_fields(s).body,
@@ -435,9 +436,9 @@ fn proposal_form(p: &Pal, found: &SkillSuggestion, edit: &SuggestionForm) -> El 
                 .w_full()
                 .gap(8.0)
                 .child(spacer())
-                .child(button(p, "proposal-cancel", "Vazgeç", Variant::Ghost, None, true).on_press(|s: &mut Host| s.suggestion_form = None))
+                .child(button(p, "proposal-cancel", t!("skills_cancel"), Variant::Ghost, None, true).on_press(|s: &mut Host| s.suggestion_form = None))
                 .child(
-                    button(p, &format!("proposal-save-{id}"), "Kaydet ve ekle", Variant::Submit, None, ready)
+                    button(p, &format!("proposal-save-{id}"), t!("skills_save_add"), Variant::Submit, None, ready)
                         .on_press(|s: &mut Host| s.save_suggestion()),
                 ),
         )
@@ -446,36 +447,36 @@ fn proposal_form(p: &Pal, found: &SkillSuggestion, edit: &SuggestionForm) -> El 
 fn form(p: &Pal, f: &SkillForm) -> El {
     let name = f.name.text.trim();
     let ready = valid_name(name) && !f.description.text.trim().is_empty() && !f.body.text.trim().is_empty();
-    let hint = (!name.is_empty() && !valid_name(name)).then_some("Küçük harf, rakam ve tire; ör. haftalik-rapor");
+    let hint = (!name.is_empty() && !valid_name(name)).then_some(t!("skills_name_hint"));
     col()
         .key("skill-form")
         .w_full()
         .gap(12.0)
         .pt(8.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], p.border_muted)
-        .child(labelled(p, "skill-name", "Ad", hint).child(input(
+        .child(labelled(p, "skill-name", t!("skills_name"), hint).child(input(
             p,
             "skill-name",
-            "Ad",
-            "haftalik-rapor",
+            t!("skills_name"),
+            t!("skills_name_placeholder"),
             &f.name,
             false,
             |s| &mut s.skill_form.get_or_insert_with(Default::default).name,
         )))
-        .child(labelled(p, "skill-description", "Ne zaman kullanılır", None).child(input(
+        .child(labelled(p, "skill-description", t!("skills_when"), None).child(input(
             p,
             "skill-description",
-            "Ne zaman kullanılır",
-            "Haftalık rapor istendiğinde",
+            t!("skills_when"),
+            t!("skills_when_placeholder"),
             &f.description,
             false,
             |s| &mut s.skill_form.get_or_insert_with(Default::default).description,
         )))
-        .child(labelled(p, "skill-body", "Nasıl yapılır", None).child(input(
+        .child(labelled(p, "skill-body", t!("skills_how"), None).child(input(
             p,
             "skill-body",
-            "Nasıl yapılır",
-            "Adım adım ne yapacağını yazın.",
+            t!("skills_how"),
+            t!("skills_how_placeholder"),
             &f.body,
             true,
             |s| &mut s.skill_form.get_or_insert_with(Default::default).body,
@@ -487,11 +488,11 @@ fn form(p: &Pal, f: &SkillForm) -> El {
                 .gap(8.0)
                 .child(spacer())
                 .child(
-                    button(p, "skill-cancel", "Vazgeç", Variant::Ghost, None, true)
+                    button(p, "skill-cancel", t!("skills_cancel"), Variant::Ghost, None, true)
                         .on_press(|s: &mut Host| s.skill_form = None),
                 )
                 .child(
-                    button(p, "skill-save", "Kaydet", Variant::Submit, None, ready)
+                    button(p, "skill-save", t!("skills_save"), Variant::Submit, None, ready)
                         .on_press(|s: &mut Host| s.save_skill()),
                 ),
         )
@@ -504,13 +505,13 @@ pub(crate) fn facts(s: &Host, p: &Pal, bot: &Bot) -> Vec<El> {
         return Vec::new();
     }
     let groups = s.store.groups();
-    let mut options = vec!["Özel".to_owned()];
+    let mut options = vec![t!("skills_private").to_owned()];
     options.extend(groups.iter().map(|g| g.name.clone()));
     let current =
-        bot.group.as_deref().and_then(|g| groups.iter().find(|x| x.id == g)).map_or("Özel", |g| g.name.as_str());
+        bot.group.as_deref().and_then(|g| groups.iter().find(|x| x.id == g)).map_or(t!("skills_private"), |g| g.name.as_str());
     let id = bot.id.clone();
     let select = Select::new("panel-place", &options)
-        .label("Yer")
+        .label(t!("skills_place"))
         .current(Some(current))
         .appearance(SelectAppearance::Field)
         .width(180.0)
@@ -527,7 +528,7 @@ pub(crate) fn facts(s: &Host, p: &Pal, bot: &Bot) -> Vec<El> {
     ui::mount(p, |k, layer| trigger = Some(select.build(k, layer)));
     vec![
         el().key("facts-gap").h(8.0),
-        text("Bot").font(TextStyle::new(14.0, 600.0)).color(p.text),
+        text(t!("skills_bot")).font(TextStyle::new(14.0, 600.0)).color(p.text),
         row()
             .key("fact-place")
             .w_full()
@@ -535,7 +536,7 @@ pub(crate) fn facts(s: &Host, p: &Pal, bot: &Bot) -> Vec<El> {
             .gap(10.0)
             .center_y()
             .child(icon(&shell::MAP_PIN, 16.0).color(p.muted))
-            .child(text("Yer").font(TextStyle::new(14.0, 400.0)).color(p.text).grow(1.0))
+            .child(text(t!("skills_place")).font(TextStyle::new(14.0, 400.0)).color(p.text).grow(1.0))
             .children(trigger),
     ]
 }

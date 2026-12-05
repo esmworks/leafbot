@@ -1,0 +1,12 @@
+{
+  "meetings_close": "Schließen",
+  "meetings_decisions": "Beschlüsse",
+  "meetings_delete": "Löschen",
+  "meetings_failed": "Das Protokoll konnte nicht geschrieben werden",
+  "meetings_questions": "Offene Fragen",
+  "meetings_remove": "Entfernen",
+  "meetings_retry": "Erneut versuchen",
+  "meetings_summary": "Zusammenfassung",
+  "meetings_title": "Titel",
+  "meetings_writing": "Protokoll wird geschrieben…"
+}

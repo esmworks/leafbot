@@ -1,0 +1,21 @@
+{
+  "palette_chat_of": "{{bot}} chat",
+  "palette_find_hint": "Find a bot, routine or chat by name, or type what to do: new bot, theme, settings.",
+  "palette_find_label": "Search",
+  "palette_find_none": "Nothing found.",
+  "palette_find_placeholder": "Search or type what to do",
+  "palette_key_beside": "Previous or next bot in the list",
+  "palette_key_close": "Close the menu or window",
+  "palette_key_list": "Show this list",
+  "palette_key_newline": "New line",
+  "palette_key_nth": "Open the bot at that place in the list",
+  "palette_key_search": "Search bots and chats",
+  "palette_key_send": "Send the message",
+  "palette_key_settings": "Open settings",
+  "palette_new_bot": "New bot",
+  "palette_routine_of": "{{bot}} routine",
+  "palette_settings": "Settings: {{name}}",
+  "palette_shortcuts": "Keyboard shortcuts",
+  "palette_theme_dark": "Theme: Dark",
+  "palette_theme_light": "Theme: Light"
+}

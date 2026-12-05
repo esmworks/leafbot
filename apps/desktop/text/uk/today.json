@@ -1,0 +1,18 @@
+{
+  "today_answer": "Відповісти",
+  "today_back": "Назад",
+  "today_bots": "Що робили боти",
+  "today_bots_none": "Сьогодні жоден бот ще не працював.",
+  "today_deleted_bot": "Видалений бот",
+  "today_open_chat": "Відкрити в чаті",
+  "today_routines": "Рутини",
+  "today_runs_none": "Сьогодні жодна рутина не запускалася.",
+  "today_status_done": "виконано",
+  "today_status_failed": "не вдалося",
+  "today_status_skipped": "пропущено",
+  "today_tool_apps": "Застосунки",
+  "today_tool_tasks": "Завдання",
+  "today_tool_today": "Сьогодні",
+  "today_waiting": "Чекає на вас",
+  "today_waiting_none": "На вас нічого не чекає."
+}

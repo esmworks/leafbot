@@ -1,0 +1,19 @@
+{
+  "routine_flow_add_here": "Adicionar uma etapa aqui",
+  "routine_flow_bot_step": "Etapa do bot",
+  "routine_flow_move_down": "Mover para baixo",
+  "routine_flow_move_up": "Mover para cima",
+  "routine_flow_no_next_run": "Sem nova execução programada",
+  "routine_flow_notify_step": "Etapa de notificação",
+  "routine_flow_remove": "Remover etapa",
+  "routine_flow_result": "Resultado",
+  "routine_flow_run_now": "Executar agora",
+  "routine_flow_save_first": "Salve as alterações antes de executá-la.",
+  "routine_flow_shown_done": "concluído",
+  "routine_flow_shown_failed": "falhou",
+  "routine_flow_shown_pending": "não iniciada",
+  "routine_flow_shown_skipped": "pulada",
+  "routine_flow_start": "De",
+  "routine_flow_step_options": "Opções da etapa",
+  "routine_flow_what": "O que ela deve fazer?"
+}

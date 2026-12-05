@@ -1,0 +1,15 @@
+{
+  "skills_accept": "قبول",
+  "skills_bot": "بوت",
+  "skills_cancel": "إلغاء",
+  "skills_delete_yes": "حذف",
+  "skills_edit": "تعديل",
+  "skills_name_placeholder": "weekly-report",
+  "skills_new": "مهارة جديدة",
+  "skills_none": "لا توجد مهارات بعد.",
+  "skills_none_hint": "لا توجد مهارات بعد. المهارات تعلّم البوت كيف ينجز نوعًا واحدًا من المهام.",
+  "skills_place": "المجموعة",
+  "skills_save": "حفظ",
+  "skills_title": "المهارات",
+  "skills_when": "متى تُستخدم"
+}

@@ -1,0 +1,15 @@
+{
+  "connect_add": "Thêm",
+  "connect_cancel": "Hủy",
+  "connect_client_id": "ID ứng dụng",
+  "connect_client_secret": "Mã bí mật ứng dụng",
+  "connect_close": "Đóng",
+  "connect_key_new": "Bí mật mới",
+  "connect_keys_title": "Khóa API",
+  "connect_off": "Tắt",
+  "connect_on": "Bật",
+  "connect_refresh": "Tải lại",
+  "connect_remove": "Gỡ bỏ",
+  "connect_save": "Lưu",
+  "connect_status_error": "Lỗi"
+}

@@ -11,11 +11,14 @@ use session_view::palette::Pal;
 
 use crate::botpage::{input, labelled, round};
 use crate::panels::Loaded;
+use crate::text::{plural, t};
 use crate::ui::{self, Ask, YesFor};
 use crate::{Host, shell};
 
 /// The bot that is chosen when none is: the first the server finds usable.
-const AUTO_BOT: &str = "İlk uygun bot";
+fn auto_bot() -> &'static str {
+    t!("meetings_auto_bot")
+}
 /// How long the page waits before it reads meetings being written again.
 const POLL_MS: u64 = 2_000;
 /// What of a transcript the page shows; the bot has all of it.
@@ -96,7 +99,7 @@ impl Host {
         if self.meetings.open.as_deref() == Some(id.as_str()) {
             self.close_meeting();
         }
-        self.say("Toplantı silindi", None);
+        self.say(t!("meetings_deleted"), None);
     }
 
     /// While minutes are being written the page reads again every few seconds, so they show up when done.
@@ -162,12 +165,12 @@ impl Host {
         let m = &self.meetings;
         let title = m.title.text.trim().to_owned();
         if title.is_empty() {
-            self.say("Toplantının başlığını yazın.", None);
+            self.say(t!("meetings_need_title"), None);
             return;
         }
         let transcript = m.file.as_ref().map_or_else(|| m.transcript.text.clone(), |(_, t)| t.clone());
         if transcript.trim().is_empty() {
-            self.say("Toplantının dökümünü yazın ya da bir dosyadan okutun.", None);
+            self.say(t!("meetings_need_transcript"), None);
             return;
         }
         let when = m.when.text.trim().to_owned();
@@ -177,7 +180,7 @@ impl Host {
             match parse_local(&when) {
                 Some(ms) => Some(ms),
                 None => {
-                    self.say("Zamanı GG.AA.YYYY SS:DD olarak yazın, örneğin 05.12.2026 14:30.", None);
+                    self.say(t!("meetings_bad_time"), None);
                     return;
                 }
             }
@@ -203,9 +206,9 @@ impl Host {
     fn ask_delete_meeting(&mut self, id: &str) {
         let Some(m) = self.meetings.list.iter().find(|m| m.id == id) else { return };
         self.asking = Some(Ask::Yes {
-            title: "Toplantıyı sil".into(),
-            words: format!("\"{}\" toplantısı, tutanağı ve dökümü silinsin mi? Görevlere çevrilen işler panoda kalır.", m.title),
-            yes: "Sil",
+            title: t!("meetings_delete_title").into(),
+            words: t!("meetings_delete_words", title = m.title),
+            yes: t!("meetings_delete"),
             then: YesFor::DeleteMeeting(m.id.clone()),
         });
     }
@@ -228,7 +231,7 @@ impl Host {
                     }
                 }
                 Ok(None) => {}
-                Err(e) => s.say(format!("Dosya seçilemedi: {e}"), None),
+                Err(e) => s.say(t!("meetings_file_pick_failed", error = e), None),
             }
             tx.instant();
         });
@@ -237,8 +240,8 @@ impl Host {
     fn read_transcript(&mut self, path: &std::path::Path) {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         match std::fs::metadata(path) {
-            Ok(meta) if meta.len() > FILE_MAX => return self.say("Dosya 4 MB'tan büyük; bir döküm bu kadar büyük olmaz.", None),
-            Err(e) => return self.say(format!("Dosya okunamadı: {e}"), None),
+            Ok(meta) if meta.len() > FILE_MAX => return self.say(t!("meetings_file_too_big"), None),
+            Err(e) => return self.say(t!("meetings_file_read_failed", error = e), None),
             Ok(_) => {}
         }
         match std::fs::read(path) {
@@ -250,7 +253,7 @@ impl Host {
                 }
                 self.meetings.file = Some((name, text));
             }
-            Err(e) => self.say(format!("Dosya okunamadı: {e}"), None),
+            Err(e) => self.say(t!("meetings_file_read_failed", error = e), None),
         }
     }
 }
@@ -295,10 +298,10 @@ fn day(iso: &str) -> String {
 }
 
 pub fn view(s: &Host, p: &Pal, header: El) -> El {
-    let header = header.child(button(p, "meeting-new", "Yeni toplantı", Variant::Submit, None, true).on_press(|s: &mut Host| s.new_meeting_form()));
+    let header = header.child(button(p, "meeting-new", t!("meetings_new"), Variant::Submit, None, true).on_press(|s: &mut Host| s.new_meeting_form()));
     let m = &s.meetings;
     let body = if !m.read {
-        el().key("meetings-reading").px(24.0).py(24.0).child(crate::panels::faint(p, "Okunuyor…"))
+        el().key("meetings-reading").px(24.0).py(24.0).child(crate::panels::faint(p, t!("meetings_reading")))
     } else if m.list.is_empty() {
         col()
             .key("meetings-empty")
@@ -307,9 +310,9 @@ pub fn view(s: &Host, p: &Pal, header: El) -> El {
             .px(24.0)
             .py(24.0)
             .gap(6.0)
-            .child(text("Henüz toplantı yok.").font(TextStyle::new(15.0, 600.0)).color(p.text))
+            .child(text(t!("meetings_none")).font(TextStyle::new(15.0, 600.0)).color(p.text))
             .child(
-                text("Bir toplantının dökümünü yapıştır ya da bir .txt, .vtt veya .srt dosyasından oku; botun tutanağı yazsın: özet, kararlar ve yapılacak işler.")
+                text(t!("meetings_none_hint"))
                     .color(p.muted)
                     .wrap(),
             )
@@ -334,8 +337,8 @@ pub fn view(s: &Host, p: &Pal, header: El) -> El {
 
 fn status_words(m: &Meeting) -> Option<(&'static str, bool)> {
     match m.status {
-        MeetingStatus::Writing => Some(("Tutanak yazılıyor…", false)),
-        MeetingStatus::Failed => Some(("Tutanak yazılamadı", true)),
+        MeetingStatus::Writing => Some((t!("meetings_writing"), false)),
+        MeetingStatus::Failed => Some((t!("meetings_failed"), true)),
         _ => None,
     }
 }
@@ -352,7 +355,7 @@ fn card(s: &Host, p: &Pal, m: &Meeting) -> El {
         foot = foot.child(text(words).font(type_::LABEL).color(if bad { shell::hex("#ef4444") } else { p.muted }));
     }
     if let Some(a) = m.minutes.as_ref().map(|x| x.actions.len()).filter(|n| *n > 0) {
-        foot = foot.child(text(format!("{a} iş")).font(type_::LABEL).color(p.faint));
+        foot = foot.child(text(plural!("meetings_actions_count", a)).font(type_::LABEL).color(p.faint));
     }
     foot = foot.child(spacer());
     if let Some(bot) = bot {
@@ -398,14 +401,14 @@ fn link(p: &Pal, key: String, words: &str, color: rune::Color) -> El {
 
 fn side(s: &Host, p: &Pal) -> El {
     let m = &s.meetings;
-    let title = m.detail.as_ref().map_or("Yeni toplantı", |d| d.title.as_str()).to_owned();
+    let title = m.detail.as_ref().map_or(t!("meetings_new"), |d| d.title.as_str()).to_owned();
     let head = row()
         .key("meeting-side-head")
         .w_full()
         .gap(8.0)
         .center_y()
         .child(text(title).font(TextStyle::new(15.0, 600.0)).color(p.text).wrap().grow(1.0).min_w(0.0))
-        .child(round(p, "meeting-close", &shell::X, "Kapat").on_press(|s: &mut Host| s.close_meeting()));
+        .child(round(p, "meeting-close", &shell::X, t!("meetings_close")).on_press(|s: &mut Host| s.close_meeting()));
     let c = col().key("meeting-side-body").w_full().gap(16.0).px(20.0).py(20.0).child(head);
     let c = match &m.detail {
         Some(d) => detail(s, p, c, d),
@@ -422,12 +425,12 @@ fn side(s: &Host, p: &Pal) -> El {
 fn form(s: &Host, p: &Pal, mut c: El) -> El {
     let m = &s.meetings;
     c = c
-        .child(labelled(p, "meeting-title", "Başlık", None).child(input(p, "meeting-title", "Başlık", "Haftalık ekip toplantısı", &m.title, false, |s| &mut s.meetings.title)))
+        .child(labelled(p, "meeting-title", t!("meetings_title"), None).child(input(p, "meeting-title", t!("meetings_title"), t!("meetings_title_example"), &m.title, false, |s| &mut s.meetings.title)))
         .child(
-            labelled(p, "meeting-when", "Zaman", Some("GG.AA.YYYY SS:DD. Boş bırakırsan şimdi."))
-                .child(input(p, "meeting-when", "Zaman", "05.12.2026 14:30", &m.when, false, |s| &mut s.meetings.when)),
+            labelled(p, "meeting-when", t!("meetings_time"), Some(t!("meetings_time_hint")))
+                .child(input(p, "meeting-when", t!("meetings_time"), "05.12.2026 14:30", &m.when, false, |s| &mut s.meetings.when)),
         );
-    let mut names: Vec<(Option<String>, String)> = vec![(None, AUTO_BOT.to_owned())];
+    let mut names: Vec<(Option<String>, String)> = vec![(None, auto_bot().to_owned())];
     let me = s.me.as_ref().map(|x| x.id.clone());
     for b in s.store.bots() {
         if b.archived != Some(true) && b.paused != Some(true) && (b.owner == me || b.owner.is_none()) {
@@ -435,10 +438,10 @@ fn form(s: &Host, p: &Pal, mut c: El) -> El {
         }
     }
     let labels: Vec<&str> = names.iter().map(|(_, n)| n.as_str()).collect();
-    let current = names.iter().find(|(id, _)| *id == m.bot).map_or(AUTO_BOT, |(_, n)| n.as_str());
+    let current = names.iter().find(|(id, _)| *id == m.bot).map_or(auto_bot(), |(_, n)| n.as_str());
     let pick = names.clone();
     let select = Select::new("meeting-bot", &labels)
-        .label("Tutanağı yazacak bot".to_owned())
+        .label(t!("meetings_bot").to_owned())
         .current(Some(current))
         .appearance(SelectAppearance::Field)
         .width(260.0)
@@ -452,7 +455,7 @@ fn form(s: &Host, p: &Pal, mut c: El) -> El {
         });
     let mut trigger = None;
     ui::mount(p, |k, layer| trigger = Some(select.build(k, layer)));
-    c = c.child(labelled(p, "meeting-bot-field", "Tutanağı yazacak bot", None).children(trigger));
+    c = c.child(labelled(p, "meeting-bot-field", t!("meetings_bot"), None).children(trigger));
     let transcript = match &m.file {
         Some((name, text_)) => row()
             .key("meeting-file")
@@ -464,19 +467,19 @@ fn form(s: &Host, p: &Pal, mut c: El) -> El {
             .radius(12.0)
             .border(1.0, p.border_muted)
             .child(text(format!("{name} · {} KB", text_.len().div_ceil(1024))).color(p.text).truncate().grow(1.0).min_w(0.0))
-            .child(link(p, "meeting-file-remove".into(), "Kaldır", p.muted).on_press(|s: &mut Host| s.meetings.file = None)),
-        None => input(p, "meeting-transcript", "Döküm", "Konuşmayı buraya yapıştır", &m.transcript, true, |s| &mut s.meetings.transcript).h(200.0),
+            .child(link(p, "meeting-file-remove".into(), t!("meetings_remove"), p.muted).on_press(|s: &mut Host| s.meetings.file = None)),
+        None => input(p, "meeting-transcript", t!("meetings_transcript"), t!("meetings_transcript_placeholder"), &m.transcript, true, |s| &mut s.meetings.transcript).h(200.0),
     };
-    c = c.child(labelled(p, "meeting-transcript-field", "Döküm", Some("Yapıştırılmış metin ya da bir .txt, .vtt, .srt dosyası. Ses kaydı alma henüz yok.")).child(transcript));
+    c = c.child(labelled(p, "meeting-transcript-field", t!("meetings_transcript"), Some(t!("meetings_transcript_hint"))).child(transcript));
     c.child(
         row()
             .key("meeting-make-row")
             .w_full()
             .gap(8.0)
             .center_y()
-            .child(button(p, "meeting-file-pick", "Dosyadan oku", Variant::Neutral, None, !m.busy).on_press_tx(|s: &mut Host, tx: &mut Tx| s.pick_transcript(tx)))
+            .child(button(p, "meeting-file-pick", t!("meetings_from_file"), Variant::Neutral, None, !m.busy).on_press_tx(|s: &mut Host, tx: &mut Tx| s.pick_transcript(tx)))
             .child(spacer())
-            .child(button(p, "meeting-make", if m.busy { "Gönderiliyor…" } else { "Tutanağı yaz" }, Variant::Submit, None, !m.busy).on_press(|s: &mut Host| s.create_meeting())),
+            .child(button(p, "meeting-make", if m.busy { t!("meetings_sending") } else { t!("meetings_write") }, Variant::Submit, None, !m.busy).on_press(|s: &mut Host| s.create_meeting())),
     )
 }
 
@@ -484,44 +487,44 @@ fn detail(s: &Host, p: &Pal, mut c: El, d: &Meeting) -> El {
     let m = &s.meetings;
     let mut meta = row().key("meeting-meta").w_full().gap(8.0).center_y().flex_wrap().child(text(when(d.held_at)).font(type_::LABEL).color(p.muted));
     if let Some(name) = bot_name(s, d.bot.as_deref()) {
-        meta = meta.child(text(format!("· {name} yazdı")).font(type_::LABEL).color(p.muted));
+        meta = meta.child(text(t!("meetings_written_by", name = name)).font(type_::LABEL).color(p.muted));
     }
     c = c.child(meta);
     match d.status {
-        MeetingStatus::Writing => c = c.child(crate::panels::faint(p, "Tutanak yazılıyor… Bitince burada görünür.")),
+        MeetingStatus::Writing => c = c.child(crate::panels::faint(p, t!("meetings_writing_long"))),
         MeetingStatus::Failed => {
             let id = d.id.clone();
             c = c
-                .child(text(format!("Tutanak yazılamadı: {}", d.error.clone().unwrap_or_default())).color(shell::hex("#ef4444")).wrap())
-                .child(button(p, "meeting-retry", "Yeniden dene", Variant::Neutral, None, !m.busy).on_press(move |s: &mut Host| s.rewrite_minutes(&id)));
+                .child(text(t!("meetings_failed_why", error = d.error.clone().unwrap_or_default())).color(shell::hex("#ef4444")).wrap())
+                .child(button(p, "meeting-retry", t!("meetings_retry"), Variant::Neutral, None, !m.busy).on_press(move |s: &mut Host| s.rewrite_minutes(&id)));
         }
         _ => {}
     }
     if let Some(min) = &d.minutes {
         if !min.summary.is_empty() {
-            c = c.child(col().key("meeting-summary").w_full().gap(6.0).child(heading(p, "Özet")).child(text(min.summary.clone()).color(p.text).wrap()));
+            c = c.child(col().key("meeting-summary").w_full().gap(6.0).child(heading(p, t!("meetings_summary"))).child(text(min.summary.clone()).color(p.text).wrap()));
         }
-        c = c.child(lines(p, "meeting-decisions", "Kararlar", &min.decisions));
+        c = c.child(lines(p, "meeting-decisions", t!("meetings_decisions"), &min.decisions));
         c = c.child(actions(s, p, d, &min.actions));
-        c = c.child(lines(p, "meeting-questions", "Açık sorular", &min.questions));
+        c = c.child(lines(p, "meeting-questions", t!("meetings_questions"), &min.questions));
     }
     let mut foot = row().key("meeting-foot-row").w_full().gap(4.0).center_y().flex_wrap();
     if d.status == MeetingStatus::Ready {
         let id = d.id.clone();
-        foot = foot.child(link(p, "meeting-rewrite".into(), "Tutanağı yeniden yazdır", p.text).on_press(move |s: &mut Host| s.rewrite_minutes(&id)));
+        foot = foot.child(link(p, "meeting-rewrite".into(), t!("meetings_rewrite"), p.text).on_press(move |s: &mut Host| s.rewrite_minutes(&id)));
     }
     if let Some(chat) = d.chat.clone() {
-        foot = foot.child(link(p, "meeting-chat".into(), "Yazıldığı sohbeti aç", p.text).on_press(move |s: &mut Host| s.select(&chat)));
+        foot = foot.child(link(p, "meeting-chat".into(), t!("meetings_open_chat"), p.text).on_press(move |s: &mut Host| s.select(&chat)));
     }
     let gone = d.id.clone();
-    foot = foot.child(link(p, "meeting-delete".into(), "Toplantıyı sil", shell::hex("#ef4444")).on_press(move |s: &mut Host| s.ask_delete_meeting(&gone)));
+    foot = foot.child(link(p, "meeting-delete".into(), t!("meetings_delete_title"), shell::hex("#ef4444")).on_press(move |s: &mut Host| s.ask_delete_meeting(&gone)));
     c = c.child(foot);
     if let Some(t) = &d.transcript {
-        let more = if m.show_transcript { "Dökümü gizle" } else { "Dökümü göster" };
+        let more = if m.show_transcript { t!("meetings_hide_transcript") } else { t!("meetings_show_transcript") };
         c = c.child(link(p, "meeting-transcript-toggle".into(), more, p.text).on_press(|s: &mut Host| s.meetings.show_transcript = !s.meetings.show_transcript));
         if m.show_transcript {
             let shown: String = t.chars().take(SHOWN_CHARS).collect();
-            let cut = if t.chars().count() > SHOWN_CHARS { format!("{shown}\n… (devamı burada gösterilmiyor; bot hepsini okudu)") } else { shown };
+            let cut = if t.chars().count() > SHOWN_CHARS { t!("meetings_transcript_cut", shown = shown) } else { shown };
             c = c.child(el().key("meeting-transcript").w_full().px(12.0).py(10.0).radius(12.0).border(1.0, p.border_muted).child(text(cut).color(p.muted).wrap()));
         }
     }
@@ -531,7 +534,7 @@ fn detail(s: &Host, p: &Pal, mut c: El, d: &Meeting) -> El {
 fn lines(p: &Pal, key: &str, title: &str, items: &[String]) -> El {
     let mut c = col().key(key.to_owned()).w_full().gap(6.0).child(heading(p, title));
     if items.is_empty() {
-        return c.child(crate::panels::faint(p, "Yok."));
+        return c.child(crate::panels::faint(p, t!("meetings_none_item")));
     }
     for (i, item) in items.iter().enumerate() {
         c = c.child(
@@ -548,9 +551,9 @@ fn lines(p: &Pal, key: &str, title: &str, items: &[String]) -> El {
 
 fn actions(s: &Host, p: &Pal, d: &Meeting, items: &[ActionItem]) -> El {
     let busy = s.meetings.busy;
-    let mut c = col().key("meeting-actions").w_full().gap(8.0).child(heading(p, "Yapılacak işler"));
+    let mut c = col().key("meeting-actions").w_full().gap(8.0).child(heading(p, t!("meetings_actions")));
     if items.is_empty() {
-        return c.child(crate::panels::faint(p, "Yok."));
+        return c.child(crate::panels::faint(p, t!("meetings_none_item")));
     }
     for (i, a) in items.iter().enumerate() {
         let mut who = Vec::new();
@@ -558,17 +561,17 @@ fn actions(s: &Host, p: &Pal, d: &Meeting, items: &[ActionItem]) -> El {
             who.push(a.owner.clone());
         }
         if let Some(due) = &a.due {
-            who.push(format!("son gün {}", day(due)));
+            who.push(t!("meetings_due", date = day(due)));
         }
         let mut words = col().key(format!("action-words-{i}")).grow(1.0).min_w(0.0).gap(2.0).child(text(a.text.clone()).color(p.text).wrap());
         if !who.is_empty() {
             words = words.child(text(who.join(" · ")).font(type_::LABEL).color(p.muted));
         }
         let end = match (&a.task, a.task_number) {
-            (Some(_), Some(n)) => text(format!("Görev #{n}")).font(type_::LABEL).color(p.muted),
+            (Some(_), Some(n)) => text(t!("meetings_task_number", n = n)).font(type_::LABEL).color(p.muted),
             _ => {
                 let id = d.id.clone();
-                button(p, &format!("action-task-{i}"), "Göreve çevir", Variant::Neutral, None, !busy).on_press(move |s: &mut Host| s.make_tasks(&id, vec![i as u32]))
+                button(p, &format!("action-task-{i}"), t!("meetings_make_task"), Variant::Neutral, None, !busy).on_press(move |s: &mut Host| s.make_tasks(&id, vec![i as u32]))
             }
         };
         c = c.child(
@@ -589,7 +592,7 @@ fn actions(s: &Host, p: &Pal, d: &Meeting, items: &[ActionItem]) -> El {
         let id = d.id.clone();
         c = c.child(
             row().key("action-all-row").w_full().child(spacer()).child(
-                button(p, "action-all", "Hepsini göreve çevir", Variant::Neutral, None, !busy).on_press(move |s: &mut Host| s.make_tasks(&id, vec![])),
+                button(p, "action-all", t!("meetings_make_all"), Variant::Neutral, None, !busy).on_press(move |s: &mut Host| s.make_tasks(&id, vec![])),
             ),
         );
     }

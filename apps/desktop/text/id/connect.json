@@ -1,0 +1,15 @@
+{
+  "connect_add": "Tambah",
+  "connect_cancel": "Batal",
+  "connect_client_id": "ID klien",
+  "connect_client_secret": "Rahasia klien",
+  "connect_close": "Tutup",
+  "connect_key_new": "Rahasia baru",
+  "connect_keys_title": "Kunci API",
+  "connect_off": "Nonaktif",
+  "connect_on": "Aktif",
+  "connect_refresh": "Muat ulang",
+  "connect_remove": "Lepas",
+  "connect_save": "Simpan",
+  "connect_status_error": "Galat"
+}

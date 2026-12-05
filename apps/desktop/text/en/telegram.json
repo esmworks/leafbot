@@ -1,0 +1,18 @@
+{
+  "telegram_connect": "Connect",
+  "telegram_connected": "@{{name}} connected",
+  "telegram_disconnect": "Disconnect",
+  "telegram_disconnected": "Telegram disconnected.",
+  "telegram_intro": "Talk to the bot from Telegram: message /newbot to @BotFather on Telegram and paste the token it gives you here.",
+  "telegram_link_expired": "The pairing link has expired; get a new one.",
+  "telegram_new_link": "New link",
+  "telegram_not_listening": "Not listening: {{reason}}",
+  "telegram_open_failed": "Could not open the link: {{error}}",
+  "telegram_open_link": "Open link",
+  "telegram_pair_other": "Pair another account",
+  "telegram_paired": "Paired account: {{who}}. What you write to it reaches this bot; /new starts a new chat, /stop stops the work.",
+  "telegram_paste_token_first": "Paste the token BotFather gave you first.",
+  "telegram_scan": "Scan the QR code with your phone or open the link, then press Start in Telegram. The link is valid for 15 minutes and works once.",
+  "telegram_title": "Telegram",
+  "telegram_token_label": "Token"
+}

@@ -1,0 +1,15 @@
+{
+  "connect_add": "Añadir",
+  "connect_cancel": "Cancelar",
+  "connect_client_id": "Client ID",
+  "connect_client_secret": "Client secret",
+  "connect_close": "Cerrar",
+  "connect_key_new": "Nuevo secreto",
+  "connect_keys_title": "Claves de API",
+  "connect_off": "Desactivado",
+  "connect_on": "Activado",
+  "connect_refresh": "Recargar",
+  "connect_remove": "Quitar",
+  "connect_save": "Guardar",
+  "connect_status_error": "Error"
+}

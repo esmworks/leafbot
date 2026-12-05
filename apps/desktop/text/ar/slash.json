@@ -1,0 +1,14 @@
+{
+  "slash_author_bot": "بوت",
+  "slash_author_me": "أنت",
+  "slash_cmd_export": "حفظ المحادثة في ملف Markdown",
+  "slash_cmd_find": "بحث في هذه المحادثة",
+  "slash_cmd_memory": "فتح الذاكرة",
+  "slash_cmd_new": "محادثة جديدة",
+  "slash_cmd_panel": "إظهار لوحة البوت أو إخفاؤها",
+  "slash_cmd_routine": "روتين جديد لهذا البوت",
+  "slash_cmd_settings": "إعدادات البوت",
+  "slash_cmd_shortcuts": "اختصارات لوحة المفاتيح",
+  "slash_cmd_stop": "إيقاف الرد",
+  "slash_skill_label": "مهارة"
+}

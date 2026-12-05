@@ -2,7 +2,7 @@
 //! the right the section picked. A long single page made each part hard to find; a list of named sections lets the
 //! person go straight to one and keeps each page short.
 
-use crate::text::t;
+use crate::text::{plural, t};
 use crate::panels::{self, Screen, Tab};
 use crate::ui::{self, Ask, YesFor};
 use crate::{Host, shell};
@@ -24,87 +24,41 @@ pub(crate) struct Section {
     words: &'static str,
 }
 
-pub(crate) const SECTIONS: &[Section] = &[
-    Section { tab: Tab::Profile, name: "Profil", group: "", icon: &shell::USER_ROUND, words: "ad isim rol hesap" },
-    Section {
-        tab: Tab::General,
-        name: "Genel",
-        group: "",
-        icon: &shell::SLIDERS,
-        words: "tema koyu açık sistem görünüm",
-    },
-    Section {
-        tab: Tab::Providers,
-        name: "Sağlayıcılar",
-        group: "Yapay zekâ",
-        icon: &shell::CPU,
-        words: "codezal model anahtar api openai anthropic openrouter",
-    },
-    Section {
-        tab: Tab::Memory,
-        name: "Hafıza",
-        group: "Yapay zekâ",
-        icon: &shell::BRAIN,
-        words: "not hakkımda bağlam",
-    },
-    Section {
-        tab: Tab::Connections,
-        name: "Bağlantılar",
-        group: "Yapay zekâ",
-        icon: &shell::PLUG,
-        words: "mcp gmail e-posta posta sunucu araç oauth giriş jeton entegrasyon",
-    },
-    Section {
-        tab: Tab::Vault,
-        name: "Kasa",
-        group: "Yapay zekâ",
-        icon: &shell::KEY_ROUND,
-        words: "anahtar api sır şifre parola gizli",
-    },
-    Section {
-        tab: Tab::Routines,
-        name: "Rutinler",
-        group: "Botlar",
-        icon: &shell::CLOCK,
-        words: "zamanlama saat her gün",
-    },
-    Section {
-        tab: Tab::Groups,
-        name: "Alanlar ve klasörler",
-        group: "Botlar",
-        icon: &shell::FOLDER,
-        words: "klasör alan grup arşiv düzen",
-    },
-    Section {
-        tab: Tab::People,
-        name: "Kişiler",
-        group: "Kişiler ve erişim",
-        icon: &shell::USERS,
-        words: "davet üye rol",
-    },
-    Section {
-        tab: Tab::Notices,
-        name: "Bildirimler",
-        group: "Kişiler ve erişim",
-        icon: &shell::BELL,
-        words: "bildirim telefon iphone sessize al canlı etkinlik push",
-    },
-    Section {
-        tab: Tab::Usage,
-        name: "Kullanım",
-        group: "Sunucu",
-        icon: &shell::CHART,
-        words: "harcama maliyet fiyat dolar sınır limit token model fatura saat dilimi",
-    },
-    Section {
-        tab: Tab::Connection,
-        name: "Bağlantı",
-        group: "Sunucu",
-        icon: &shell::LINK,
-        words: "telefon qr eşle cihaz oturum adres sunucular uzak sunucu ekle bu bilgisayar",
-    },
-    Section { tab: Tab::About, name: "Hakkında", group: "Sunucu", icon: &shell::INFO, words: "sürüm lisans" },
-];
+/// The sections in the order Settings lists them, named in the language now shown. A value of its own rather than a
+/// `const` array, because a text is looked up when it is drawn.
+pub(crate) struct Sections;
+
+pub(crate) const SECTIONS: Sections = Sections;
+
+impl Sections {
+    pub(crate) fn iter(&self) -> std::vec::IntoIter<Section> {
+        let ai = t!("settings_group_ai");
+        let bots = t!("settings_group_bots");
+        let people = t!("settings_group_people");
+        let server = t!("settings_group_server");
+        vec![
+            Section { tab: Tab::Profile, name: t!("settings_section_profile"), group: "", icon: &shell::USER_ROUND, words: t!("settings_words_profile") },
+            Section { tab: Tab::General, name: t!("settings_section_general"), group: "", icon: &shell::SLIDERS, words: t!("settings_words_general") },
+            Section { tab: Tab::Providers, name: t!("settings_section_providers"), group: ai, icon: &shell::CPU, words: t!("settings_words_providers") },
+            Section { tab: Tab::Memory, name: t!("settings_section_memory"), group: ai, icon: &shell::BRAIN, words: t!("settings_words_memory") },
+            Section { tab: Tab::Connections, name: t!("settings_section_connections"), group: ai, icon: &shell::PLUG, words: t!("settings_words_connections") },
+            Section { tab: Tab::Vault, name: t!("settings_section_vault"), group: ai, icon: &shell::KEY_ROUND, words: t!("settings_words_vault") },
+            Section { tab: Tab::Routines, name: t!("settings_section_routines"), group: bots, icon: &shell::CLOCK, words: t!("settings_words_routines") },
+            Section { tab: Tab::Groups, name: t!("settings_section_groups"), group: bots, icon: &shell::FOLDER, words: t!("settings_words_groups") },
+            Section { tab: Tab::People, name: t!("settings_section_people"), group: people, icon: &shell::USERS, words: t!("settings_words_people") },
+            Section { tab: Tab::Notices, name: t!("settings_section_notices"), group: people, icon: &shell::BELL, words: t!("settings_words_notices") },
+            Section { tab: Tab::Usage, name: t!("settings_section_usage"), group: server, icon: &shell::CHART, words: t!("settings_words_usage") },
+            Section { tab: Tab::Connection, name: t!("settings_section_connection"), group: server, icon: &shell::LINK, words: t!("settings_words_connection") },
+            Section { tab: Tab::About, name: t!("settings_section_about"), group: server, icon: &shell::INFO, words: t!("settings_words_about") },
+        ]
+        .into_iter()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.iter().len()
+    }
+}
 
 /// The section of that name, for opening one from the command line.
 pub fn tab_named(name: &str) -> Option<Tab> {
@@ -129,7 +83,7 @@ fn nav(s: &Host, p: &Pal, leading: f32) -> El {
     let back = row()
         .key("settings-close")
         .role("button")
-        .label("Uygulamaya dön")
+        .label(t!("settings_back"))
         .h(36.0)
         .pl(8.0)
         .pr(12.0)
@@ -138,7 +92,7 @@ fn nav(s: &Host, p: &Pal, leading: f32) -> El {
         .center_y()
         .hover(p.layer2)
         .child(icon(&shell::CHEVRON_LEFT, 20.0).color(p.text))
-        .child(text("Ayarlar").font(TextStyle::new(16.0, 600.0)).color(p.text))
+        .child(text(t!("settings_title")).font(TextStyle::new(16.0, 600.0)).color(p.text))
         .on_press(|s: &mut Host| s.screen = Screen::Chat);
     let search = el()
         .key("settings-find")
@@ -152,11 +106,11 @@ fn nav(s: &Host, p: &Pal, leading: f32) -> El {
         .child(
             text_input(&f.find, type_::BODY)
                 .key("settings-find-input")
-                .label("Ayarlarda ara")
+                .label(t!("settings_find"))
                 .single_line()
                 .grow(1.0)
                 .color(p.text)
-                .placeholder("Ayarlarda ara", p.faint)
+                .placeholder(t!("settings_find"), p.faint)
                 .on_edit(|s: &mut Host| &mut s.settings.find)
                 .on_submit(|s: &mut Host, _| {
                     let find = s.settings.find.text.clone();
@@ -208,8 +162,8 @@ fn nav(s: &Host, p: &Pal, leading: f32) -> El {
                 .on_press(move |s: &mut Host| s.open_tab(tab)),
         );
     }
-    if !SECTIONS.iter().any(|x| matches(x, find)) {
-        list = list.child(el().key("settings-none").px(12.0).pt(8.0).child(text("Eşleşen ayar yok.").color(p.muted)));
+    if !SECTIONS.iter().any(|x| matches(&x, find)) {
+        list = list.child(el().key("settings-none").px(12.0).pt(8.0).child(text(t!("settings_no_match")).color(p.muted)));
     }
     col()
         .key("settings-nav")
@@ -377,14 +331,14 @@ fn inline_field(
 
 fn role_words(role: &protocol::account::Role) -> &'static str {
     match role {
-        protocol::account::Role::Owner => "Sahibi",
-        protocol::account::Role::Admin => "Yönetici",
-        _ => "Üye",
+        protocol::account::Role::Owner => t!("settings_role_owner"),
+        protocol::account::Role::Admin => t!("settings_role_admin"),
+        _ => t!("settings_role_member"),
     }
 }
 
 fn profile(s: &Host, p: &Pal) -> Vec<El> {
-    let Some(me) = &s.me else { return vec![panels::faint(p, "Bağlanıyor…")] };
+    let Some(me) = &s.me else { return vec![panels::faint(p, t!("settings_connecting"))] };
     let role = s.people.iter().find(|x| x.id == me.id).map_or("", |x| role_words(&x.role));
     let mine = s.store.bots().iter().filter(|b| b.owner.as_deref().is_none_or(|o| o == me.id)).count();
     let photo = el()
@@ -398,37 +352,37 @@ fn profile(s: &Host, p: &Pal) -> Vec<El> {
     vec![card(
         p,
         "profile-you",
-        Some("Siz"),
+        Some(t!("settings_profile_you")),
         None,
         vec![
             item(
                 p,
                 "profile-photo",
                 None,
-                "Fotoğraf",
-                Some("Bu sunucudaki diğer kişilere adınızın yanında görünür.".into()),
+                t!("settings_profile_photo"),
+                Some(t!("settings_profile_photo_hint").into()),
                 vec![photo],
             ),
             item(
                 p,
                 "profile-name",
                 None,
-                "Adınız ve soyadınız",
-                Some("Sol altta görünür, botlar da bilir.".into()),
+                t!("settings_profile_name"),
+                Some(t!("settings_profile_name_hint").into()),
                 vec![value(p, me.name.clone())],
             ),
-            item(p, "profile-role", None, "Rol", None, vec![value(p, role)]),
-            item(p, "profile-bots", None, "Botlarınız", None, vec![value(p, format!("{mine} bot"))]),
+            item(p, "profile-role", None, t!("settings_profile_role"), None, vec![value(p, role)]),
+            item(p, "profile-bots", None, t!("settings_profile_bots"), None, vec![value(p, plural!("settings_bots_count", mine))]),
         ],
     )]
 }
 
 fn general(s: &Host, p: &Pal) -> Vec<El> {
     use crate::prefs::{ChatWidth, Density, SendKey, ZOOMS};
-    const THEMES: [&str; 3] = ["Sistemi izle", "Açık", "Koyu"];
-    const WIDTHS: [&str; 3] = ["Okuma genişliği", "Geniş", "Bütün pencere"];
-    const DENSITIES: [&str; 2] = ["Son mesajla", "Sıkışık"];
-    const SEND_KEYS: [&str; 2] = ["Enter ile", "⌘ / Ctrl + Enter ile"];
+    let themes = [t!("settings_theme_system"), t!("settings_theme_light"), t!("settings_theme_dark")];
+    let widths = [t!("settings_width_reading"), t!("settings_width_wide"), t!("settings_width_full")];
+    let densities = [t!("settings_density_last"), t!("settings_density_compact")];
+    let send_keys = [t!("settings_send_enter"), t!("settings_send_mod")];
     let theme = if s.follow_system {
         0
     } else if s.dark {
@@ -437,33 +391,39 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
         1
     };
     let prefs = s.prefs;
-    let zooms: Vec<String> = ZOOMS.iter().map(|z| format!("%{}", (z * 100.0).round())).collect();
+    let zooms: Vec<String> = ZOOMS.iter().map(|z| t!("settings_zoom_percent", value = (z * 100.0).round())).collect();
     let zoom = ZOOMS.iter().position(|z| (z - prefs.zoom).abs() < 0.001).unwrap_or(3);
-    let theme = choose(s, p, "theme", "Tema", &THEMES, THEMES[theme], |s, chosen| match chosen {
-        "Sistemi izle" => s.follow_system_theme(),
-        "Açık" => s.set_theme(false),
-        _ => s.set_theme(true),
+    let theme = choose(s, p, "theme", t!("settings_theme"), &themes, themes[theme], |s, chosen| {
+        if chosen == t!("settings_theme_system") {
+            s.follow_system_theme()
+        } else if chosen == t!("settings_theme_light") {
+            s.set_theme(false)
+        } else {
+            s.set_theme(true)
+        }
     });
-    let width = choose(s, p, "chat-width", "Sohbet genişliği", &WIDTHS, WIDTHS[prefs.width as usize], |s, chosen| {
-        s.prefs.width = match chosen {
-            "Geniş" => ChatWidth::Wide,
-            "Bütün pencere" => ChatWidth::Full,
-            _ => ChatWidth::Normal,
+    let width = choose(s, p, "chat-width", t!("settings_chat_width"), &widths, widths[prefs.width as usize], |s, chosen| {
+        s.prefs.width = if chosen == t!("settings_width_wide") {
+            ChatWidth::Wide
+        } else if chosen == t!("settings_width_full") {
+            ChatWidth::Full
+        } else {
+            ChatWidth::Normal
         };
         s.save_prefs();
     });
     let density =
-        choose(s, p, "density", "Kenar çubuğu", &DENSITIES, DENSITIES[prefs.density as usize], |s, chosen| {
-            s.prefs.density = if chosen == "Sıkışık" { Density::Compact } else { Density::Comfortable };
+        choose(s, p, "density", t!("settings_sidebar"), &densities, densities[prefs.density as usize], |s, chosen| {
+            s.prefs.density = if chosen == t!("settings_density_compact") { Density::Compact } else { Density::Comfortable };
             s.save_prefs();
         });
-    let zoom = choose(s, p, "zoom", "Arayüz boyutu", &zooms, &zooms[zoom], |s, chosen| {
-        let percent = chosen.trim_start_matches('%').parse::<f32>().unwrap_or(100.0);
+    let zoom = choose(s, p, "zoom", t!("settings_zoom"), &zooms, &zooms[zoom], |s, chosen| {
+        let percent = chosen.trim_matches(|c: char| !c.is_ascii_digit()).parse::<f32>().unwrap_or(100.0);
         s.prefs.zoom = ZOOMS.iter().copied().find(|z| (z * 100.0).round() == percent).unwrap_or(1.0);
         s.save_prefs();
     });
-    let send = choose(s, p, "send-key", "Mesajı gönder", &SEND_KEYS, SEND_KEYS[prefs.send as usize], |s, chosen| {
-        s.prefs.send = if chosen == SEND_KEYS[1] { SendKey::Mod } else { SendKey::Enter };
+    let send = choose(s, p, "send-key", t!("settings_send"), &send_keys, send_keys[prefs.send as usize], |s, chosen| {
+        s.prefs.send = if chosen == t!("settings_send_mod") { SendKey::Mod } else { SendKey::Enter };
         s.save_prefs();
     });
     // The first choice follows the computer; the others are each language in its own name, so a person who cannot read
@@ -478,9 +438,9 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
         let picked = crate::text::languages().iter().find(|l| l.label() == chosen).map(|l| l.id());
         s.set_language(picked);
     });
-    const TURNS: [&str; 2] = ["Yalnızca cevap", "Her şeyi göster"];
-    let turns = choose(s, p, "turns", "Bot çalışırken", &TURNS, TURNS[prefs.all as usize], |s, chosen| {
-        s.prefs.all = chosen == TURNS[1];
+    let turn_views = [t!("settings_turns_answer"), t!("settings_turns_all")];
+    let turns = choose(s, p, "turns", t!("settings_turns_while"), &turn_views, turn_views[prefs.all as usize], |s, chosen| {
+        s.prefs.all = chosen == t!("settings_turns_all");
         s.save_prefs();
         s.rebuild();
     });
@@ -488,47 +448,41 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
         card(
             p,
             "general-look",
-            Some("Görünüm"),
+            Some(t!("settings_look")),
             None,
             vec![
                 item(p, "language", None, t!("settings_language"), Some(t!("settings_language_hint").into()), vec![language]),
-                item(p, "theme", None, "Tema", None, vec![theme]),
+                item(p, "theme", None, t!("settings_theme"), None, vec![theme]),
                 item(
                     p,
                     "chat-width",
                     None,
-                    "Sohbet genişliği",
-                    Some("Geniş görünüm uzun tabloları ve kodu satır kırmadan gösterir. Bu cihazda.".into()),
+                    t!("settings_chat_width"),
+                    Some(t!("settings_chat_width_hint").into()),
                     vec![width],
                 ),
                 item(
                     p,
                     "density",
                     None,
-                    "Kenar çubuğu",
-                    Some(
-                        "Sıkışık görünüm daha çok bot gösterir: her biri son mesajsız tek kısa satır. Bu cihazda."
-                            .into(),
-                    ),
+                    t!("settings_sidebar"),
+                    Some(t!("settings_sidebar_hint").into()),
                     vec![density],
                 ),
                 item(
                     p,
                     "zoom",
                     None,
-                    "Arayüz boyutu",
-                    Some("Bu cihazda tüm uygulamayı büyütür ya da küçültür.".into()),
+                    t!("settings_zoom"),
+                    Some(t!("settings_zoom_hint").into()),
                     vec![zoom],
                 ),
                 item(
                     p,
                     "turns",
                     None,
-                    "Botun çalışması",
-                    Some(
-                        "Her cevabın altındaki Tüm konuşma, komutları, düşünceyi ve aradaki sözleri açar. Burada hepsi her zaman açık olur. Bu cihazda."
-                            .into(),
-                    ),
+                    t!("settings_turns"),
+                    Some(t!("settings_turns_hint").into()),
                     vec![turns],
                 ),
             ],
@@ -536,14 +490,14 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
         card(
             p,
             "general-typing",
-            Some("Yazma"),
+            Some(t!("settings_typing")),
             None,
             vec![item(
                 p,
                 "send-key",
                 None,
-                "Mesajı gönder",
-                Some("Diğeri satırı kırar. Bu cihazda saklanır.".into()),
+                t!("settings_send"),
+                Some(t!("settings_send_hint").into()),
                 vec![send],
             )],
         ),
@@ -582,28 +536,24 @@ fn choose<O: AsRef<str>>(
 
 /// The model providers codezal bots use: those with a key, then those that can be given one.
 fn providers(s: &Host, p: &Pal) -> Vec<El> {
-    let Some(list) = &s.settings.providers else { return vec![panels::faint(p, "Okunuyor…")] };
+    let Some(list) = &s.settings.providers else { return vec![panels::faint(p, t!("settings_loading"))] };
     let (on, off): (Vec<&protocol::Provider>, Vec<&protocol::Provider>) = list.iter().partition(|x| x.set);
     let mut rows: Vec<El> = on.iter().map(|x| provider(s, p, x)).collect();
     if rows.is_empty() {
-        rows.push(empty(p, "providers-none", "Henüz bağlı sağlayıcı yok."));
+        rows.push(empty(p, "providers-none", t!("settings_providers_none")));
     }
     let mut out = vec![card(
         p,
         "providers-on",
-        Some("Bağlı"),
-        Some(
-            "Codezal ile çalışan botlar modeli buradan bağlanan sağlayıcının anahtarıyla kullanır. Anahtar sunucuda \
-             mühürlü saklanır."
-                .into(),
-        ),
+        Some(t!("settings_providers_on")),
+        Some(t!("settings_providers_hint").into()),
         rows,
     )];
     if !off.is_empty() {
         out.push(card(
             p,
             "providers-off",
-            Some("Bağlanabilecekler"),
+            Some(t!("settings_providers_off")),
             None,
             off.iter().map(|x| provider(s, p, x)).collect(),
         ));
@@ -624,16 +574,16 @@ fn provider(s: &Host, p: &Pal, pr: &protocol::Provider) -> El {
         .center()
         .child(text(letter).font(TextStyle::new(15.0, 600.0)).color(p.text));
     let detail = match (pr.set, &pr.base_url) {
-        (true, Some(url)) => format!("Bağlı · {url}"),
-        (true, None) => "Bağlı · anahtar kaydedildi".into(),
-        _ => "Bağlı değil".into(),
+        (true, Some(url)) => t!("settings_provider_url", url = url),
+        (true, None) => t!("settings_provider_saved").into(),
+        _ => t!("settings_provider_not").into(),
     };
     let set = pr.id.clone();
     let mut controls = vec![
         button(
             p,
             &format!("provider-set-{}", pr.id),
-            if pr.set { "Değiştir" } else { "Anahtar ekle" },
+            if pr.set { t!("settings_provider_change") } else { t!("settings_provider_add_key") },
             Variant::Neutral,
             None,
             true,
@@ -647,14 +597,12 @@ fn provider(s: &Host, p: &Pal, pr: &protocol::Provider) -> El {
     if pr.set {
         let (id, name) = (pr.id.clone(), pr.name.clone());
         controls.push(
-            button(p, &format!("provider-del-{}", pr.id), "Kaldır", Variant::GhostMuted, None, true).on_press(
+            button(p, &format!("provider-del-{}", pr.id), t!("settings_remove"), Variant::GhostMuted, None, true).on_press(
                 move |s: &mut Host| {
                     s.asking = Some(Ask::Yes {
-                        title: "Sağlayıcıyı kaldır".into(),
-                        words: format!(
-                            "{name} kaldırılsın mı? Onu kullanan botlar başka bir sağlayıcıya geçene kadar çalışmaz."
-                        ),
-                        yes: "Kaldır",
+                        title: t!("settings_provider_remove_title").into(),
+                        words: t!("settings_provider_remove_words", name = name),
+                        yes: t!("settings_remove"),
                         then: YesFor::DeleteProvider(id.clone()),
                     });
                 },
@@ -667,22 +615,22 @@ fn provider(s: &Host, p: &Pal, pr: &protocol::Provider) -> El {
     }
     let mut form = col().key("provider-form").w_full().px(16.0).pb(16.0).gap(8.0);
     if pr.id == "custom" {
-        form = form.child(panels::field(p, "provider-url", "Adres (OpenAI uyumlu, …/v1)", &f.base_url, false, |s| {
+        form = form.child(panels::field(p, "provider-url", t!("settings_provider_url_label"), &f.base_url, false, |s| {
             &mut s.settings.base_url
         }));
     }
-    form = form.child(panels::field(p, "provider-key", "API anahtarı", &f.key, false, |s| &mut s.settings.key)).child(
+    form = form.child(panels::field(p, "provider-key", t!("settings_provider_key"), &f.key, false, |s| &mut s.settings.key)).child(
         row()
             .key("provider-actions")
             .w_full()
             .gap(8.0)
             .child(spacer())
             .child(
-                button(p, "provider-cancel", "Vazgeç", Variant::Ghost, None, true)
+                button(p, "provider-cancel", t!("settings_cancel"), Variant::Ghost, None, true)
                     .on_press(|s: &mut Host| s.settings.provider = None),
             )
             .child(
-                button(p, "provider-save", "Kaydet", Variant::Submit, None, true)
+                button(p, "provider-save", t!("settings_save"), Variant::Submit, None, true)
                     .on_press(|s: &mut Host| s.save_provider()),
             ),
     );
@@ -705,19 +653,15 @@ fn icon_press(p: &Pal, key: &str, what: &'static Icon, label: &str) -> El {
 fn memory(s: &Host, p: &Pal) -> Vec<El> {
     let f = &s.settings;
     let mut rows = Vec::new();
-    let mut hint = "Sabitlenen notlar her konuşmada bota mutlaka verilir.".to_owned();
+    let mut hint = t!("settings_memory_hint").to_owned();
     match &f.notes {
-        None => rows.push(empty(p, "notes-wait", "Okunuyor…")),
+        None => rows.push(empty(p, "notes-wait", t!("settings_loading"))),
         Some(n) => {
-            hint = format!(
-                "Sabitlenen notlar her konuşmada bota mutlaka verilir ({} / {} bayt dolu); diğerlerini bot ararken \
-                 bulur.",
-                n.essential_bytes, n.essential_budget
-            );
+            hint = t!("settings_memory_budget", used = n.essential_bytes, budget = n.essential_budget);
             for note in &n.notes {
                 let (id, id2, pinned) = (note.id.clone(), note.id.clone(), note.essential);
-                let by = if note.origin == "bot" { "Bot yazdı" } else { "Siz yazdınız" };
-                let pin_label = if pinned { "Sabitlemeyi kaldır" } else { "Sabitle" };
+                let by = if note.origin == "bot" { t!("settings_note_by_bot") } else { t!("settings_note_by_you") };
+                let pin_label = if pinned { t!("settings_unpin") } else { t!("settings_pin") };
                 let mut pin = icon_press(p, &format!("pin-{}", note.id), &shell::PIN, pin_label)
                     .on_press(move |s: &mut Host| s.note_essential(None, id.clone(), !pinned));
                 if pinned {
@@ -731,13 +675,13 @@ fn memory(s: &Host, p: &Pal) -> Vec<El> {
                     Some(by.into()),
                     vec![
                         pin,
-                        icon_press(p, &format!("forget-{}", note.id), &shell::TRASH, "Sil")
+                        icon_press(p, &format!("forget-{}", note.id), &shell::TRASH, t!("settings_delete"))
                             .on_press(move |s: &mut Host| s.forget_note(None, id2.clone())),
                     ],
                 ));
             }
             if n.notes.is_empty() {
-                rows.push(empty(p, "notes-none", "Henüz kayıt yok."));
+                rows.push(empty(p, "notes-none", t!("settings_notes_none")));
             }
         }
     }
@@ -752,16 +696,16 @@ fn memory(s: &Host, p: &Pal) -> Vec<El> {
             .child(inline_field(
                 p,
                 "note-field",
-                "Kendiniz hakkında botların bilmesi gereken bir şey ekleyin",
+                t!("settings_note_placeholder"),
                 &f.note,
                 |s| &mut s.settings.note,
                 |s| s.add_note(None),
             ))
             .child(
-                button(p, "note-add", "Ekle", Variant::Neutral, None, true).on_press(|s: &mut Host| s.add_note(None)),
+                button(p, "note-add", t!("settings_add"), Variant::Neutral, None, true).on_press(|s: &mut Host| s.add_note(None)),
             ),
     );
-    let mut out = vec![card(p, "notes-you", Some("Sizin hakkınızda"), Some(hint), rows)];
+    let mut out = vec![card(p, "notes-you", Some(t!("settings_notes_you")), Some(hint), rows)];
     let bots: Vec<&protocol::Bot> = s.store.bots().iter().filter(|b| b.archived != Some(true)).collect();
     if !bots.is_empty() {
         let rows = bots
@@ -777,7 +721,7 @@ fn memory(s: &Host, p: &Pal) -> Vec<El> {
                     vec![icon(&shell::CHEVRON_RIGHT, 16.0).color(p.muted)],
                 )
                 .role("button")
-                .label(format!("{} botunun notları", b.name))
+                .label(t!("settings_bot_notes_label", name = b.name))
                 .hover(p.layer2)
                 .on_press(move |s: &mut Host| s.open_bot(&id))
             })
@@ -785,8 +729,8 @@ fn memory(s: &Host, p: &Pal) -> Vec<El> {
         out.push(card(
             p,
             "notes-bots",
-            Some("Botların kendi notları"),
-            Some("Her botun kendi tuttuğu notlar, botun sayfasındaki Hafıza bölümündedir.".into()),
+            Some(t!("settings_notes_bots")),
+            Some(t!("settings_notes_bots_hint").into()),
             rows,
         ));
     }
@@ -805,7 +749,7 @@ fn routines(s: &Host, p: &Pal) -> Vec<El> {
             "routines",
             None,
             None,
-            vec![empty(p, "routines-none", "Rutin yok. Bir botun sağ panelinden ekleyebilirsiniz.")],
+            vec![empty(p, "routines-none", t!("settings_routines_none"))],
         )];
     }
     let rows = list
@@ -830,7 +774,7 @@ fn routines(s: &Host, p: &Pal) -> Vec<El> {
                 ],
             )
             .role("button")
-            .label(format!("{} rutinini aç", r.name))
+            .label(t!("settings_routine_open", name = r.name))
             .hover(p.layer2)
             .on_press(move |s: &mut Host| s.open_routine(Some(&page), &bot_id))
         })
@@ -853,13 +797,13 @@ fn groups(s: &Host, p: &Pal) -> Vec<El> {
             .child(inline_field(
                 p,
                 "group-name",
-                "Yeni klasör adı",
+                t!("settings_group_name"),
                 &s.settings.group_name,
                 |s| &mut s.settings.group_name,
                 |s| s.add_group(),
             ))
             .child(
-                button(p, "group-add", "Klasör ekle", Variant::Neutral, None, true)
+                button(p, "group-add", t!("settings_group_add"), Variant::Neutral, None, true)
                     .on_press(|s: &mut Host| s.add_group()),
             ),
     ];
@@ -876,13 +820,13 @@ fn groups(s: &Host, p: &Pal) -> Vec<El> {
             &format!("group-{}", g.id),
             Some(icon(&shell::FOLDER, 16.0).color(p.muted)),
             g.name.clone(),
-            Some(format!("{n} bot")),
-            vec![button(p, &format!("group-del-{}", g.id), "Sil", Variant::GhostMuted, None, true).on_press(
+            Some(plural!("settings_bots_count", n)),
+            vec![button(p, &format!("group-del-{}", g.id), t!("settings_delete"), Variant::GhostMuted, None, true).on_press(
                 move |s: &mut Host| {
                     s.asking = Some(Ask::Yes {
-                        title: "Klasörü sil".into(),
-                        words: format!("\"{name}\" klasörü silinsin mi? İçindeki botlar Özel’e döner."),
-                        yes: "Sil",
+                        title: t!("settings_group_delete_title").into(),
+                        words: t!("settings_group_delete_words", name = name),
+                        yes: t!("settings_delete"),
                         then: YesFor::DeleteGroup(id.clone()),
                     });
                 },
@@ -890,7 +834,7 @@ fn groups(s: &Host, p: &Pal) -> Vec<El> {
         ));
     }
     if s.store.groups().is_empty() {
-        rows.push(empty(p, "groups-none", "Klasörün yok."));
+        rows.push(empty(p, "groups-none", t!("settings_groups_none")));
     }
     // An archived bot is out of the list but keeps everything; here it comes back.
     let archived: Vec<&protocol::Bot> =
@@ -905,23 +849,23 @@ fn groups(s: &Host, p: &Pal) -> Vec<El> {
             b.name.clone(),
             None,
             vec![
-                button(p, &format!("restore-{}", b.id), "Geri getir", Variant::Neutral, None, true)
+                button(p, &format!("restore-{}", b.id), t!("settings_restore"), Variant::Neutral, None, true)
                     .on_press(move |s: &mut Host| s.restore_bot(id.clone())),
             ],
         ));
     }
     if gone.is_empty() {
-        gone.push(empty(p, "archived-none", "Arşivlenen bot yok. Kenar çubuğundan arşivlenen bot burada bekler."));
+        gone.push(empty(p, "archived-none", t!("settings_archived_none")));
     }
     vec![
         card(
             p,
             "groups",
-            Some("Klasörlerin"),
-            Some("Klasörler bot listeni bölümlere ayırır. Bir klasör silinince içindeki botlar Özel’e döner.".into()),
+            Some(t!("settings_groups_title")),
+            Some(t!("settings_groups_hint").into()),
             rows,
         ),
-        card(p, "archived", Some("Arşivlenen botlar"), None, gone),
+        card(p, "archived", Some(t!("settings_archived_title")), None, gone),
     ]
 }
 
@@ -942,16 +886,16 @@ fn people(s: &Host, p: &Pal) -> Vec<El> {
                 .child(text(initials(&x.name)).font(TextStyle::new(13.0, 600.0)).color(p.text));
             let mut controls = Vec::new();
             if Some(x.id.as_str()) == me {
-                controls.push(tag(p, "you", "siz"));
+                controls.push(tag(p, "you", t!("settings_you_tag")));
             }
             item(p, &format!("person-{}", x.id), Some(tile), x.name.clone(), Some(role_words(&x.role).into()), controls)
         })
         .collect();
     vec![
-        card(p, "people", None, Some("Bu sunucuyu kullanan kişiler. Herkesin sohbetleri kendine aittir.".into()), rows),
+        card(p, "people", None, Some(t!("settings_people_hint").into()), rows),
         panels::faint(
             p,
-            "Yeni kişileri openrustbot.com hesabınızdan davet edersiniz; sunucu bağlıyken listeye kendiliğinden gelirler.",
+            t!("settings_people_invite"),
         ),
     ]
 }
@@ -966,19 +910,19 @@ fn server_list(s: &Host, p: &Pal) -> El {
     };
     let control = |which: Open, key: String| {
         if which == s.open {
-            tag(p, &key, "Açık")
+            tag(p, &key, t!("settings_server_open_tag"))
         } else if s.switching {
             value(p, "")
         } else {
-            button(p, &key, "Aç", Variant::Neutral, None, true).on_press(move |s: &mut Host| s.open_server(which.clone()))
+            button(p, &key, t!("settings_server_open_button"), Variant::Neutral, None, true).on_press(move |s: &mut Host| s.open_server(which.clone()))
         }
     };
     let mut rows = vec![item(
         p,
         "server-here",
         Some(lead(&shell::MONITOR)),
-        "Bu bilgisayar",
-        Some("Bu bilgisayarda çalışır; anahtar ve internet gerekmez.".into()),
+        t!("servers_this_computer"),
+        Some(t!("settings_server_here_hint").into()),
         vec![control(Open::Here, "server-open-here".into())],
     )];
     if s.open == Open::Given {
@@ -987,8 +931,8 @@ fn server_list(s: &Host, p: &Pal) -> El {
             "server-given",
             Some(lead(&shell::SERVER)),
             crate::servers::name_of(&s.endpoint.base),
-            Some("Açılışta OPENRUSTBOT_URL ile verildi; listede tutulmaz.".into()),
-            vec![tag(p, "server-open-given", "Açık")],
+            Some(t!("settings_server_given_hint").into()),
+            vec![tag(p, "server-open-given", t!("settings_server_open_tag"))],
         ));
     }
     for r in &s.servers.remotes {
@@ -997,16 +941,12 @@ fn server_list(s: &Host, p: &Pal) -> El {
         if which != s.open {
             let (id, name) = (r.id.clone(), r.name.clone());
             controls.push(
-                button(p, &format!("server-forget-{}", r.id), "Kaldır", Variant::GhostMuted, None, true).on_press(
+                button(p, &format!("server-forget-{}", r.id), t!("settings_remove"), Variant::GhostMuted, None, true).on_press(
                     move |s: &mut Host| {
                         s.asking = Some(Ask::Yes {
-                            title: "Sunucuyu kaldır".into(),
-                            words: format!(
-                                "{name} bu bilgisayarın listesinden ve anahtarıyla birlikte çıkarılsın mı? Sunucunun \
-                                 kendisi ve oradaki botlar değişmez; eşleştirmeyle eklendiyse oturumu sunucunun \
-                                 Bağlantı sayfasından kapatabilirsiniz."
-                            ),
-                            yes: "Kaldır",
+                            title: t!("settings_server_remove_title").into(),
+                            words: t!("settings_server_remove_words", name = name),
+                            yes: t!("settings_remove"),
                             then: YesFor::ForgetServer(id.clone()),
                         });
                     },
@@ -1025,10 +965,10 @@ fn server_list(s: &Host, p: &Pal) -> El {
                 .pb(16.0)
                 .pt(8.0)
                 .gap(8.0)
-                .child(panels::field(p, "server-address", "Adres ya da eşleştirme bağlantısı", &f.server_address, false, |s| {
+                .child(panels::field(p, "server-address", t!("settings_server_address_field"), &f.server_address, false, |s| {
                     &mut s.settings.server_address
                 }))
-                .child(panels::field(p, "server-key", "Erişim anahtarı (eşleştirme bağlantısıyla gerekmez)", &f.server_key, false, |s| {
+                .child(panels::field(p, "server-key", t!("settings_server_key_field"), &f.server_key, false, |s| {
                     &mut s.settings.server_key
                 }))
                 .child(
@@ -1037,14 +977,14 @@ fn server_list(s: &Host, p: &Pal) -> El {
                         .w_full()
                         .gap(8.0)
                         .center_y()
-                        .children(busy.then(|| panels::faint(p, "Sunucuya soruluyor…")))
+                        .children(busy.then(|| panels::faint(p, t!("settings_server_asking"))))
                         .child(spacer())
                         .child(
-                            button(p, "server-cancel", "Vazgeç", Variant::Ghost, None, !busy)
+                            button(p, "server-cancel", t!("settings_cancel"), Variant::Ghost, None, !busy)
                                 .on_press(|s: &mut Host| s.settings.server_form = false),
                         )
                         .child(
-                            button(p, "server-add", "Ekle", Variant::Submit, None, !busy)
+                            button(p, "server-add", t!("settings_add"), Variant::Submit, None, !busy)
                                 .on_press(|s: &mut Host| s.add_server()),
                         ),
                 ),
@@ -1052,7 +992,7 @@ fn server_list(s: &Host, p: &Pal) -> El {
     } else {
         rows.push(
             row().key("server-more").w_full().px(16.0).py(12.0).child(
-                button(p, "server-new", "Sunucu ekle", Variant::Neutral, None, true)
+                button(p, "server-new", t!("settings_server_new"), Variant::Neutral, None, true)
                     .on_press(|s: &mut Host| s.open_server_form()),
             ),
         );
@@ -1060,13 +1000,8 @@ fn server_list(s: &Host, p: &Pal) -> El {
     card(
         p,
         "servers",
-        Some("Sunucular"),
-        Some(
-            "Pencere bir seferde bir sunucuyu gösterir. Başka bir sunucu, adresi ve erişim anahtarıyla ya da o sunucunun \
-             bu sayfada gösterdiği eşleştirme bağlantısıyla eklenir. Bu bilgisayarın sunucusu, başka birine geçince de \
-             çalışmaya devam eder."
-                .into(),
-        ),
+        Some(t!("settings_servers_title")),
+        Some(t!("settings_servers_hint").into()),
         rows,
     )
 }
@@ -1078,17 +1013,17 @@ fn connection(s: &Host, p: &Pal) -> Vec<El> {
     let server = card(
         p,
         "server",
-        Some("Açık sunucu"),
+        Some(t!("settings_open_server")),
         None,
         vec![
-            item(p, "server-address", None, "Adres", None, vec![value(p, s.endpoint.base.clone())]),
+            item(p, "server-address", None, t!("settings_address"), None, vec![value(p, s.endpoint.base.clone())]),
             item(
                 p,
                 "server-state",
                 None,
-                "Durum",
+                t!("settings_state"),
                 None,
-                vec![value(p, if s.connected { "Bağlı" } else { "Bağlanıyor…" })],
+                vec![value(p, if s.connected { t!("settings_state_connected") } else { t!("settings_connecting") })],
             ),
         ],
     );
@@ -1097,10 +1032,10 @@ fn connection(s: &Host, p: &Pal) -> Vec<El> {
             p,
             "pair",
             None,
-            "QR kodu",
-            Some("iPhone uygulamasıyla okutulur; 2 dakika geçerlidir.".into()),
+            t!("settings_qr"),
+            Some(t!("settings_qr_hint").into()),
             vec![
-                button(p, "pair-show", "QR kodu göster", Variant::Neutral, None, true)
+                button(p, "pair-show", t!("settings_qr_show"), Variant::Neutral, None, true)
                     .on_press(|s: &mut Host| s.pair()),
             ],
         ),
@@ -1112,33 +1047,32 @@ fn connection(s: &Host, p: &Pal) -> Vec<El> {
             .child(row().key("pair-qr").w_full().child(spacer()).child(panels::qr(*width, dark)).child(spacer()))
             .child(panels::faint(
                 p,
-                "Telefonun kamerasıyla ya da uygulamadaki \"QR ile eşle\" ile okutun. Okutulamazsa bu bağlantıyı \
-                 telefonda açın:",
+                t!("settings_qr_scan"),
             ))
             .child(text(link.clone()).font(type_::LABEL).color(p.muted).wrap_anywhere())
             .child(row().key("pair-again").w_full().child(spacer()).child(
-                button(p, "pair-new", "Yeni kod", Variant::Ghost, None, true).on_press(|s: &mut Host| s.pair()),
+                button(p, "pair-new", t!("settings_qr_new"), Variant::Ghost, None, true).on_press(|s: &mut Host| s.pair()),
             )),
     };
     let pair = card(
         p,
         "pair",
-        Some("Başka bir cihaz bağla"),
-        Some("Telefon uygulamasında bu sunucuya oturum açmak için.".into()),
+        Some(t!("settings_pair_title")),
+        Some(t!("settings_pair_hint").into()),
         vec![pair],
     );
     let now = crate::now_ms();
     let devices = match &f.sessions {
-        None => vec![empty(p, "sessions-wait", "Okunuyor…")],
-        Some(list) if list.is_empty() => vec![empty(p, "sessions-none", "Eşlenmiş cihaz yok.")],
+        None => vec![empty(p, "sessions-wait", t!("settings_loading"))],
+        Some(list) if list.is_empty() => vec![empty(p, "sessions-none", t!("settings_sessions_none"))],
         Some(list) => list
             .iter()
             .map(|x| {
                 let id = x.id.clone();
                 let control = if x.current {
-                    tag(p, "this", "Bu cihaz")
+                    tag(p, "this", t!("settings_this_device"))
                 } else {
-                    button(p, &format!("session-end-{}", x.id), "Oturumu kapat", Variant::GhostMuted, None, true)
+                    button(p, &format!("session-end-{}", x.id), t!("settings_session_end"), Variant::GhostMuted, None, true)
                         .on_press(move |s: &mut Host| s.end_session(id.clone()))
                 };
                 item(
@@ -1146,13 +1080,13 @@ fn connection(s: &Host, p: &Pal) -> Vec<El> {
                     &format!("session-{}", x.id),
                     None,
                     x.device.clone(),
-                    Some(format!("Son kullanım {}", shell::short_time(x.last_seen_at, now))),
+                    Some(t!("settings_last_used", time = shell::short_time(x.last_seen_at, now))),
                     vec![control],
                 )
             })
             .collect(),
     };
-    vec![servers, server, pair, card(p, "sessions", Some("Oturum açık cihazlar"), None, devices)]
+    vec![servers, server, pair, card(p, "sessions", Some(t!("settings_sessions_title")), None, devices)]
 }
 
 fn about(_s: &Host, p: &Pal) -> Vec<El> {
@@ -1167,12 +1101,12 @@ fn about(_s: &Host, p: &Pal) -> Vec<El> {
                 .key("about-words")
                 .gap(2.0)
                 .child(text("openrustbot").font(TextStyle::new(20.0, 600.0)).color(p.text))
-                .child(text(format!("Sürüm {}", env!("CARGO_PKG_VERSION"))).color(p.muted)),
+                .child(text(t!("settings_version", version = env!("CARGO_PKG_VERSION"))).color(p.muted)),
         ),
         card(
             p,
             "license",
-            Some("Lisans"),
+            Some(t!("settings_license")),
             None,
             vec![
                 item(
@@ -1180,22 +1114,15 @@ fn about(_s: &Host, p: &Pal) -> Vec<El> {
                     "license-own",
                     None,
                     "openrustbot",
-                    Some(
-                        "PolyForm Noncommercial 1.0.0 lisansıyla dağıtılır; ticari olmayan her kullanım serbesttir."
-                            .into(),
-                    ),
+                    Some(t!("settings_license_own").into()),
                     vec![],
                 ),
                 item(
                     p,
                     "license-others",
                     None,
-                    "Üçüncü taraf bildirimleri",
-                    Some(
-                        "Simgeler Lucide'dan (ISC ve MIT), bot yüzleri open-bot-avatar'dan (MIT); lisans metinleri \
-                         depodaki THIRD_PARTY_NOTICES.md dosyasında."
-                            .into(),
-                    ),
+                    t!("settings_third_party"),
+                    Some(t!("settings_third_party_hint").into()),
                     vec![],
                 ),
             ],
@@ -1240,7 +1167,7 @@ impl Host {
 
     pub(crate) fn save_prefs(&mut self) {
         if let Err(e) = self.prefs.save() {
-            self.said = Some(format!("Ayar kaydedilemedi, bir sonraki açılışta eskisine döner: {e}"));
+            self.said = Some(t!("settings_pref_unsaved", error = e));
         }
     }
 
@@ -1248,7 +1175,7 @@ impl Host {
         let file = theme_file();
         let saved = file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&file, theme));
         if let Err(e) = saved {
-            self.said = Some(format!("Görünüm kaydedilemedi, bir sonraki açılışta eskisine döner: {e}"));
+            self.said = Some(t!("settings_theme_unsaved", error = e));
         }
     }
 
@@ -1267,14 +1194,14 @@ impl Host {
     fn add_group(&mut self) {
         let name = self.settings.group_name.text.trim().to_owned();
         if name.is_empty() {
-            self.said = Some("Klasörün bir adı olmalı.".into());
+            self.said = Some(t!("settings_group_needs_name").into());
             return;
         }
         self.settings.group_name = TextEdit::new("");
         let api = self.api.clone();
         self.job(async move {
             api.new_group(&name).await?;
-            Ok(panels::Loaded::Said(format!("\"{name}\" klasörü eklendi.")))
+            Ok(panels::Loaded::Said(t!("settings_group_added", name = name)))
         });
     }
 }
@@ -1285,6 +1212,7 @@ mod tests {
 
     #[test]
     fn the_search_finds_a_section_by_its_name_or_words_whatever_the_dots() {
+        crate::text::for_tests();
         let found = |find: &str| SECTIONS.iter().filter(|x| matches(x, find)).map(|x| x.name).collect::<Vec<_>>();
         assert_eq!(found("KİŞİ"), ["Kişiler"]);
         assert_eq!(found("qr"), ["Bağlantı"]);

@@ -1,0 +1,18 @@
+{
+  "today_answer": "Rispondi",
+  "today_back": "Indietro",
+  "today_bots": "Cosa hanno fatto i bot",
+  "today_bots_none": "Nessun bot ha ancora lavorato oggi.",
+  "today_deleted_bot": "Bot eliminato",
+  "today_open_chat": "Apri nella conversazione",
+  "today_routines": "Routine",
+  "today_runs_none": "Nessuna routine è stata eseguita oggi.",
+  "today_status_done": "completata",
+  "today_status_failed": "non riuscito",
+  "today_status_skipped": "saltato",
+  "today_tool_apps": "App",
+  "today_tool_tasks": "Compiti",
+  "today_tool_today": "Oggi",
+  "today_waiting": "Ti aspetta",
+  "today_waiting_none": "Non c’è niente in attesa di te."
+}

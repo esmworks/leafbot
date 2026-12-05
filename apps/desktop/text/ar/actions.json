@@ -1,0 +1,15 @@
+{
+  "actions_close": "إغلاق",
+  "actions_copy": "نسخ",
+  "actions_delete": "حذف",
+  "actions_delete_words": "حذف هذه الرسالة من المحادثة؟ ما قرأه البوت منها يبقى مع البوت.",
+  "actions_fork": "إنشاء محادثة جديدة من هنا",
+  "actions_pin": "تثبيت فوق المحادثة",
+  "actions_react": "إضافة تفاعل",
+  "actions_read_aloud": "قراءة بصوت مسموع",
+  "actions_reply": "رد",
+  "actions_show_formatted": "عرض منسّقًا",
+  "actions_show_markdown": "عرض كـ Markdown",
+  "actions_stop_reading": "إيقاف القراءة",
+  "actions_unpin": "إلغاء التثبيت"
+}

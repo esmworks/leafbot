@@ -1,0 +1,15 @@
+{
+  "skills_accept": "Accetta",
+  "skills_bot": "Bot",
+  "skills_cancel": "Annulla",
+  "skills_delete_yes": "Elimina",
+  "skills_edit": "Modifica",
+  "skills_name_placeholder": "weekly-report",
+  "skills_new": "Nuova competenza",
+  "skills_none": "Ancora nessuna competenza.",
+  "skills_none_hint": "Ancora nessuna competenza. Le competenze insegnano a un bot come svolgere un tipo di attività.",
+  "skills_place": "Gruppo",
+  "skills_save": "Salva",
+  "skills_title": "Competenze",
+  "skills_when": "Quando viene usata"
+}

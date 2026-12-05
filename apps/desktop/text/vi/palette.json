@@ -1,0 +1,13 @@
+{
+  "palette_find_label": "Tìm kiếm",
+  "palette_find_none": "Không tìm thấy gì.",
+  "palette_find_placeholder": "Tìm hoặc viết việc cần làm",
+  "palette_key_beside": "Bot trước hoặc sau trong danh sách",
+  "palette_key_list": "Hiện danh sách này",
+  "palette_key_newline": "Xuống dòng",
+  "palette_key_nth": "Mở bot ở vị trí đó trong danh sách",
+  "palette_key_send": "Gửi tin nhắn",
+  "palette_key_settings": "Mở cài đặt",
+  "palette_new_bot": "Bot mới",
+  "palette_shortcuts": "Phím tắt"
+}

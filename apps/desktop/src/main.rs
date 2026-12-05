@@ -75,6 +75,7 @@ use session_view::composer::{ComposerHost, dock as composer_dock};
 use session_view::dock::{Dock, DockHost};
 use session_view::palette::{Pal, pal};
 use session_view::{TimelineHost, ViewState};
+use crate::text::{plural, t};
 
 /// What the network thread passes to the window.
 enum Incoming {
@@ -255,6 +256,8 @@ struct Host {
 
 impl Host {
     fn from_args() -> Self {
+        // The language first: the notes below are written in it.
+        text::choose(arg("--locale").as_deref().or(prefs::Prefs::load().language));
         let mut notes = vec![];
         let servers = servers::Servers::load();
         // A server given at start wins over the one remembered; the list still offers the others.
@@ -273,7 +276,7 @@ impl Host {
                     std::fs::read_to_string(std::path::Path::new(&dir).join("access-key")).ok().map(|k| k.trim().to_owned())
                 });
                 if key.is_none() {
-                    notes.push("Erişim anahtarı bulunamadı: OPENRUSTBOT_ACCESS_KEY ya da OPENRUSTBOT_DATA_DIR verin.".into());
+                    notes.push(t!("main_no_access_key").into());
                 }
                 Endpoint { base: base.trim_end_matches('/').to_owned(), key: key.unwrap_or_default() }
             }
@@ -400,7 +403,7 @@ impl Host {
 
     fn send(&mut self, typed: String) {
         let (Some(chat), Some(me)) = (self.chat.clone(), self.me.clone()) else {
-            self.notes.push("Sunucuya bağlanmadan mesaj gönderilemez.".into());
+            self.notes.push(t!("main_send_offline").into());
             self.rebuild();
             return;
         };
@@ -528,7 +531,7 @@ impl Host {
         self.spawn(async move {
             match api.new_chat(&bot, None).await {
                 Ok(chat) => Some(Incoming::Opened(chat)),
-                Err(e) => Some(Incoming::Failed(format!("Sohbet açılamadı: {e:#}"))),
+                Err(e) => Some(Incoming::Failed(t!("main_chat_open_failed", why = format!("{e:#}")))),
             }
         });
     }
@@ -545,7 +548,7 @@ impl Host {
         self.spawn(async move {
             match api.rename_chat(&chat, &title).await {
                 Ok(chat) => Some(Incoming::Opened(chat)),
-                Err(e) => Some(Incoming::Failed(format!("Sohbetin adı değişmedi: {e:#}"))),
+                Err(e) => Some(Incoming::Failed(t!("main_chat_rename_failed", why = format!("{e:#}")))),
             }
         });
     }
@@ -557,9 +560,9 @@ impl Host {
             let name = name_of(path);
             let read = std::fs::metadata(path).map_err(|e| e.to_string()).and_then(|m| {
                 if m.is_dir() {
-                    Err("bu bir klasör".to_owned())
+                    Err(t!("main_attach_dir").to_owned())
                 } else if m.len() > MAX_FILE {
-                    Err(format!("{} MB'tan büyük", MAX_FILE >> 20))
+                    Err(t!("main_attach_big", mb = MAX_FILE >> 20))
                 } else {
                     std::fs::read(path).map_err(|e| e.to_string())
                 }
@@ -569,7 +572,7 @@ impl Host {
                     let mime = mime_for(path, &bytes[..bytes.len().min(4096)]);
                     push_unique(&mut self.files, Attachment { mime: mime.into(), name, bytes: bytes.into(), media: None });
                 }
-                Err(e) => self.notes.push(format!("{name} eklenemedi: {e}")),
+                Err(e) => self.notes.push(t!("main_attach_failed", name = name, why = e)),
             }
         }
         self.rebuild();
@@ -730,7 +733,7 @@ impl Host {
                 }
                 Incoming::Update(Update::Connected) => {
                     self.connected = true;
-                    self.notes.retain(|n| !n.starts_with("Bağlantı koptu"));
+                    self.notes.retain(|n| !n.starts_with(t!("main_disconnected_start")));
                 }
                 Incoming::Update(Update::Moved(endpoint)) => {
                     self.api.set_endpoint(endpoint.clone());
@@ -738,8 +741,8 @@ impl Host {
                 }
                 Incoming::Update(Update::Disconnected(why)) => {
                     if self.connected || self.notes.is_empty() {
-                        self.notes.retain(|n| !n.starts_with("Bağlantı koptu"));
-                        self.notes.push(format!("Bağlantı koptu, yeniden deneniyor ({why})."));
+                        self.notes.retain(|n| !n.starts_with(t!("main_disconnected_start")));
+                        self.notes.push(t!("main_disconnected", why = why));
                     }
                     self.connected = false;
                 }
@@ -798,7 +801,7 @@ impl Host {
                 Incoming::Failed(e) => self.notes.push(e),
                 Incoming::SendFailed { nonce, error } => {
                     self.store.drop_pending(&nonce);
-                    self.notes.push(format!("Mesaj gönderilemedi: {error}"));
+                    self.notes.push(t!("main_send_failed", why = error));
                 }
             }
         }
@@ -867,8 +870,8 @@ impl Host {
             return None;
         }
         match last.status {
-            MessageStatus::Interrupted | MessageStatus::Stopped => Some("Devam ettir"),
-            MessageStatus::Failed => Some("Yeniden dene"),
+            MessageStatus::Interrupted | MessageStatus::Stopped => Some(t!("main_continue")),
+            MessageStatus::Failed => Some(t!("main_retry")),
             _ => None,
         }
     }
@@ -884,7 +887,7 @@ impl Host {
         let api = self.api.clone();
         self.spawn(async move {
             let run = async {
-                let at = cards::file_place(&id, &name, save).ok_or_else(|| anyhow::anyhow!("{name} için bir yer bulunamadı"))?;
+                let at = cards::file_place(&id, &name, save).ok_or_else(|| anyhow::anyhow!(t!("main_file_no_place", name = name)))?;
                 // Opened once already: the copy fetched then is the same file.
                 if save || !at.exists() {
                     let bytes = api.download(&id).await?;
@@ -900,7 +903,7 @@ impl Host {
                 open.arg(&at).spawn()?;
                 anyhow::Ok(())
             };
-            run.await.err().map(|e| Incoming::Failed(format!("Dosya açılamadı: {e:#}")))
+            run.await.err().map(|e| Incoming::Failed(t!("main_file_open_failed", why = format!("{e:#}"))))
         });
     }
 
@@ -1002,8 +1005,8 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>,
         if many || after.is_some() {
             let words = match after {
                 _ if many => name.to_owned(),
-                Some(MessageStatus::Interrupted) => "Devamı".to_owned(),
-                _ => "Yeni cevap".to_owned(),
+                Some(MessageStatus::Interrupted) => t!("main_notice_continued").to_owned(),
+                _ => t!("main_notice_new_reply").to_owned(),
             };
             messages.push(Message::Notice(Notice { id: format!("from-{id}"), kind: NoticeKind::Text(words) }));
         }
@@ -1027,9 +1030,9 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>,
         match &m.author {
             Author::Bot { name, .. } => {
                 let (error, completed) = match m.status {
-                    MessageStatus::Interrupted => (Some("Tur kesildi: sunucu yeniden başladı.".to_owned()), Some(m.created_at)),
-                    MessageStatus::Failed => (Some(m.error.clone().unwrap_or_else(|| "Tur başarısız oldu.".into())), Some(m.created_at)),
-                    MessageStatus::Stopped => (Some("Durduruldu.".to_owned()), Some(m.created_at)),
+                    MessageStatus::Interrupted => (Some(t!("main_turn_cut").to_owned()), Some(m.created_at)),
+                    MessageStatus::Failed => (Some(m.error.clone().unwrap_or_else(|| t!("main_turn_failed").into())), Some(m.created_at)),
+                    MessageStatus::Stopped => (Some(t!("main_turn_stopped").to_owned()), Some(m.created_at)),
                     _ => (None, Some(m.created_at)),
                 };
                 let id = m.turn.clone().unwrap_or_else(|| m.id.clone());
@@ -1170,7 +1173,7 @@ fn card_lines(card: &protocol::Card) -> String {
             out.push(format!("{mark} {title}"));
             out.extend(text.clone());
         }
-        CardSpec::Unknown => out.push("(Bu uygulamanın gösteremediği bir kart.)".into()),
+        CardSpec::Unknown => out.push(t!("main_card_unknown").into()),
     }
     // A blank line, so the timeline's markdown does not run what follows into the last option.
     out.push(String::new());
@@ -1178,11 +1181,11 @@ fn card_lines(card: &protocol::Card) -> String {
         out.push(format!("→ “{t}”"));
     }
     match card.state {
-        CardState::Pending if is_secret(card) => out.push("Gizli soru: yazdığınız mesaj olarak kaydedilmez, yalnızca bota gider.".into()),
-        CardState::Pending if cards::pressable(card) => out.push("Bir seçeneğe basın ya da yanıtınızı yazın.".into()),
-        CardState::Pending => out.push("Yanıtınızı yazın; seçenek numarası da olur.".into()),
-        CardState::Skipped => out.push("(Atlandı.)".into()),
-        CardState::Expired => out.push("(Yanıt gelmeden kapandı.)".into()),
+        CardState::Pending if is_secret(card) => out.push(t!("main_card_secret").into()),
+        CardState::Pending if cards::pressable(card) => out.push(t!("main_card_press").into()),
+        CardState::Pending => out.push(t!("main_card_type").into()),
+        CardState::Skipped => out.push(t!("main_card_skipped").into()),
+        CardState::Expired => out.push(t!("main_card_expired").into()),
         _ => {}
     }
     out.join("\n").trim_end().to_owned()
@@ -1338,7 +1341,7 @@ impl TimelineHost for Host {
                 s.command("continue");
                 tx.instant();
             }),
-            button(p, "copy-error", "Ayrıntıları kopyala", Variant::GhostMuted, None, true)
+            button(p, "copy-error", t!("main_copy_error"), Variant::GhostMuted, None, true)
                 .on_press_tx(move |_: &mut Host, tx: &mut Tx| tx.copy(details.clone())),
         ]
     }
@@ -1346,7 +1349,7 @@ impl TimelineHost for Host {
     fn jump_label(&self, session: &str) -> Option<String> {
         let (chat, since) = self.away.as_ref().filter(|(c, _)| c == session)?;
         let n = self.store.messages(chat).iter().filter(|m| matches!(m.author, Author::Bot { .. }) && m.created_at > *since).count();
-        (n > 0).then(|| format!("{n} yeni mesaj"))
+        (n > 0).then(|| plural!("main_new_messages", n))
     }
     fn host_part(&self, p: &Pal, body: &str) -> Option<El> {
         shell::divider(p, body).or_else(|| cards::part(self, p, body))
@@ -1413,7 +1416,7 @@ impl ComposerHost for Host {
                 Ok(Some(paths)) => s.attach(&paths),
                 Ok(None) => {}
                 Err(e) => {
-                    s.notes.push(format!("Dosya seçilemedi: {e}"));
+                    s.notes.push(t!("main_file_pick_failed", why = e));
                     s.rebuild();
                 }
             }
@@ -1425,12 +1428,12 @@ impl ComposerHost for Host {
     }
     fn composer_placeholder(&self) -> String {
         if self.edit.is_secure() {
-            "Gizli yanıtı yazın: kaydedilmez, yalnızca bota gider.".into()
+            t!("main_message_secret").into()
         } else {
             match self.open_bot_id().and_then(|id| self.store.bots().iter().find(|b| b.id == id)) {
-                Some(bot) => format!("{} için mesaj yazın", bot.name),
-                None if group::open(self).is_some() => "Mesaj yazın · @ ile bir bot seçin".into(),
-                None => "Mesaj yazın".into(),
+                Some(bot) => t!("main_message_placeholder", bot = bot.name),
+                None if group::open(self).is_some() => t!("main_message_group").into(),
+                None => t!("main_message_plain").into(),
             }
         }
     }
@@ -1578,9 +1581,9 @@ async fn watch_local_server(data: std::path::PathBuf, (inbox, waker): (Inbox, Wa
         match client::local::replace(&data, pid, &client::local::server_bin(), &[]).await {
             Ok(local) => {
                 *STARTED.lock().unwrap() = local.stop_on_quit;
-                note("Sunucu yanıt vermiyordu; durdurulup yeniden başlatıldı.".into());
+                note(t!("main_server_restarted_silent").into());
             }
-            Err(e) => note(format!("Sunucu yanıt vermiyor ve yeniden başlatılamadı: {e:#}")),
+            Err(e) => note(t!("main_server_restart_failed", why = format!("{e:#}"))),
         }
     }
 }
@@ -1603,7 +1606,7 @@ async fn find_local_server(data: &std::path::Path, headless: bool, (inbox, waker
             Err(e) => {
                 let tries = FAILED_RESTARTS.fetch_add(1, Ordering::Relaxed) + 1;
                 if tries >= RESTART_TRIES {
-                    note(format!("Sunucu çöktü ve {tries} denemede yeniden başlatılamadı: {e:#}"));
+                    note(t!("main_server_crashed", tries = tries, why = format!("{e:#}")));
                 }
                 return None;
             }
@@ -1613,7 +1616,7 @@ async fn find_local_server(data: &std::path::Path, headless: bool, (inbox, waker
         Found::Running(local) => local,
         Found::Restarted(local) => {
             FAILED_RESTARTS.store(0, Ordering::Relaxed);
-            note("Sunucu beklenmedik biçimde durmuştu; yeniden başlatıldı.".into());
+            note(t!("main_server_restarted").into());
             local
         }
         Found::Stopped => return None,
@@ -1648,7 +1651,7 @@ fn local_server(data: &std::path::Path, notes: &mut Vec<String>) -> Endpoint {
             local.endpoint
         }
         Err(e) => {
-            notes.push(format!("Yerel sunucu açılamadı ({}): {e}", data.display()));
+            notes.push(t!("main_local_server_failed", dir = data.display(), why = e));
             Endpoint { base: "http://127.0.0.1:7420".into(), key: String::new() }
         }
     }
@@ -2018,7 +2021,7 @@ fn main() {
         let handle = app.handle();
         let spec = rune::TraySpec::new("openrustbot", "openrustbot", tray_icon())
             .tooltip("openrustbot")
-            .menu(vec![rune::TrayItem::action("open", "Pencereyi aç"), rune::TrayItem::action("quit", "Çık")]);
+            .menu(vec![rune::TrayItem::action("open", t!("main_tray_open")), rune::TrayItem::action("quit", t!("main_tray_quit"))]);
         match rune::Tray::new(spec, move |ev| match ev {
             rune::TrayEvent::Activate { .. } => handle.open(),
             rune::TrayEvent::Menu(id) if id == "open" => handle.open(),
@@ -2166,6 +2169,7 @@ mod tests {
 
     #[test]
     fn a_bot_message_after_another_starts_a_line_so_the_first_ones_error_shows() {
+        crate::text::for_tests();
         let mut store = ChatStore::default();
         for m in [
             said("ask", person("me", "Ben"), MessageStatus::Done),
@@ -2181,6 +2185,7 @@ mod tests {
 
     #[test]
     fn a_chat_with_two_bots_names_each_and_someone_elses_message_names_them() {
+        crate::text::for_tests();
         let mut store = ChatStore::default();
         for m in [
             said("hi", person("ada", "Ada"), MessageStatus::Done),
@@ -2196,6 +2201,7 @@ mod tests {
 
     #[test]
     fn the_chat_dates_its_first_message_and_any_after_an_hour_and_marks_the_first_new_one() {
+        crate::text::for_tests();
         let mut store = ChatStore::default();
         let at = |m: ChatMessage, created_at: i64| ChatMessage { created_at, ..m };
         for m in [

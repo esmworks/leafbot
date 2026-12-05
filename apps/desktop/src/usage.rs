@@ -9,6 +9,7 @@ use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
 use crate::panels::{self, Loaded};
+use crate::text::{plural, t};
 use crate::{Host, shell};
 
 const RANGES: [u32; 3] = [7, 30, 90];
@@ -45,7 +46,7 @@ fn parse_limit(text: &str) -> Result<f64, String> {
     if t.is_empty() {
         return Ok(0.0);
     }
-    t.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| format!("\"{}\" bir tutar değil.", text.trim()))
+    t.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| t!("usage_not_an_amount", value = text.trim()))
 }
 
 fn limit_text(limit: Option<f64>) -> TextEdit {
@@ -90,7 +91,7 @@ impl Host {
             api.edit_server_settings(&edit).await?;
             Ok(Loaded::Usage(api.usage(days, None).await?, api.server_settings().await?))
         });
-        self.said = Some("Kaydedildi.".into());
+        self.said = Some(t!("usage_saved").into());
     }
 
     fn save_person_limit(&mut self) {
@@ -115,7 +116,7 @@ impl Host {
 pub fn section(s: &Host, p: &Pal) -> Vec<El> {
     let u = &s.settings.usage;
     let Some(r) = &u.report else {
-        return vec![panels::faint(p, "Okunuyor…")];
+        return vec![panels::faint(p, t!("usage_loading"))];
     };
     let mut out = vec![ranges(p, u.days()), total(p, r), chart(p, r)];
     out.push(limits(s, p, r));
@@ -135,26 +136,26 @@ fn ranges(p: &Pal, days: u32) -> El {
     let mut r = row().key("usage-ranges").gap(6.0);
     for d in RANGES {
         let variant = if d == days { Variant::Neutral } else { Variant::Ghost };
-        r = r.child(button(p, &format!("usage-range-{d}"), &format!("Son {d} gün"), variant, None, true).on_press(move |s: &mut Host| s.usage_days(d)));
+        r = r.child(button(p, &format!("usage-range-{d}"), &plural!("usage_range", d), variant, None, true).on_press(move |s: &mut Host| s.usage_days(d)));
     }
     r
 }
 
 fn total(p: &Pal, r: &UsageReport) -> El {
-    let mut words = format!("{} iş", r.total.turns);
+    let mut words = plural!("usage_turns", r.total.turns);
     if r.total.unpriced > 0 {
-        words.push_str(&format!(" · {} tanesinin maliyeti bilinmiyor", r.total.unpriced));
+        words.push_str(&format!(" · {}", plural!("usage_unpriced_of", r.total.unpriced)));
     }
-    let who = if r.everyone { "Bütün sunucu" } else { "Sizin için çalışan işler" };
+    let scope = if r.everyone { plural!("usage_scope_server", r.days) } else { plural!("usage_scope_yours", r.days) };
     col()
         .key("usage-total")
         .w_full()
         .gap(4.0)
-        .child(text(format!("{who} · son {} gün", r.days)).font(type_::LABEL).color(p.muted))
+        .child(text(scope).font(type_::LABEL).color(p.muted))
         .child(text(dollars(r.total.cost_usd)).font(TextStyle::new(28.0, 600.0)).color(p.text))
         .child(text(words).color(p.muted))
         .child(
-            text("Tutarlar motorun bildirdiği maliyettir; bildirmediğinde models.dev fiyat listesinden hesaplanır. Claude aboneliğinde bu, API fiyatlarıyla yapılmış bir tahmindir; fatura değildir.")
+            text(t!("usage_cost_note"))
                 .font(type_::LABEL)
                 .color(p.faint)
                 .wrap(),
@@ -174,7 +175,7 @@ fn chart(p: &Pal, r: &UsageReport) -> El {
                 .h(h)
                 .radius(3.0)
                 .fill(if d.cost_usd > 0.0 { p.accent } else { p.layer3 })
-                .label(format!("{}: {} · {} iş", d.date, dollars(d.cost_usd), d.turns)),
+                .label(plural!("usage_bar_label", d.turns, date = d.date, cost = dollars(d.cost_usd))),
         );
     }
     let first = r.daily.first().map(|d| d.date.clone()).unwrap_or_default();
@@ -188,7 +189,7 @@ fn chart(p: &Pal, r: &UsageReport) -> El {
         .radius(16.0)
         .fill(p.layer1)
         .border(1.0, p.border)
-        .child(text(format!("En yüksek gün: {}", dollars(max))).font(type_::LABEL).color(p.muted))
+        .child(text(t!("usage_peak_day", cost = dollars(max))).font(type_::LABEL).color(p.muted))
         .child(bars)
         .child(row().key("usage-chart-dates").w_full().child(text(first).font(type_::LABEL).color(p.faint)).child(spacer()).child(text(last).font(type_::LABEL).color(p.faint)))
 }
@@ -196,8 +197,8 @@ fn chart(p: &Pal, r: &UsageReport) -> El {
 /// What was spent against a limit, with a bar that turns amber at 80% and red at the limit.
 fn spent_row(p: &Pal, key: &str, label: &str, spend: &Spend) -> El {
     let hint = match spend.limit_usd {
-        Some(limit) => format!("{} sınırın {}'i harcandı", dollars(limit), dollars(spend.cost_usd)),
-        None => format!("{} harcandı · sınır yok", dollars(spend.cost_usd)),
+        Some(limit) => t!("usage_spent_of_limit", limit = dollars(limit), spent = dollars(spend.cost_usd)),
+        None => t!("usage_spent_no_limit", spent = dollars(spend.cost_usd)),
     };
     let mut c = col().key(key.to_owned()).w_full().px(16.0).py(12.0).gap(6.0).child(text(label.to_owned()).color(p.text)).child(text(hint).font(type_::LABEL).color(p.muted));
     if let Some(limit) = spend.limit_usd {
@@ -212,11 +213,11 @@ fn spent_row(p: &Pal, key: &str, label: &str, spend: &Spend) -> El {
 
 fn limits(s: &Host, p: &Pal, r: &UsageReport) -> El {
     let u = &s.settings.usage;
-    let mut rows = vec![spent_row(p, "usage-month", "Bu ay", &r.month), spent_row(p, "usage-today", "Bugün", &r.today)];
+    let mut rows = vec![spent_row(p, "usage-month", t!("usage_this_month"), &r.month), spent_row(p, "usage-today", t!("usage_today"), &r.today)];
     let hint = if r.everyone {
-        "Sınıra ulaşılınca yeni işler başlamaz; süren iş biter. Ay ve gün, sunucunun saat diliminde gece yarısı başlar. Boş ya da 0 sınır yok demektir."
+        t!("usage_limits_hint_admin")
     } else {
-        "Aylık sınırınızı sunucunun sahibi ya da bir yönetici belirler."
+        t!("usage_limits_hint_member")
     };
     if r.everyone {
         let form = col()
@@ -230,14 +231,14 @@ fn limits(s: &Host, p: &Pal, r: &UsageReport) -> El {
                     .key("usage-limit-fields")
                     .w_full()
                     .gap(8.0)
-                    .child(el().key("usage-monthly").grow(1.0).child(panels::field(p, "usage-monthly", "Aylık sınır ($)", &u.monthly, false, |s| &mut s.settings.usage.monthly)))
-                    .child(el().key("usage-daily").grow(1.0).child(panels::field(p, "usage-daily", "Günlük sınır ($)", &u.daily, false, |s| &mut s.settings.usage.daily))),
+                    .child(el().key("usage-monthly").grow(1.0).child(panels::field(p, "usage-monthly", t!("usage_monthly_limit"), &u.monthly, false, |s| &mut s.settings.usage.monthly)))
+                    .child(el().key("usage-daily").grow(1.0).child(panels::field(p, "usage-daily", t!("usage_daily_limit"), &u.daily, false, |s| &mut s.settings.usage.daily))),
             )
-            .child(panels::field(p, "usage-zone", "Saat dilimi (ör. Europe/Istanbul)", &u.zone, false, |s| &mut s.settings.usage.zone))
-            .child(row().key("usage-limit-actions").w_full().child(spacer()).child(button(p, "usage-limit-save", "Kaydet", Variant::Submit, None, true).on_press(|s: &mut Host| s.save_server_limits())));
+            .child(panels::field(p, "usage-zone", t!("usage_zone"), &u.zone, false, |s| &mut s.settings.usage.zone))
+            .child(row().key("usage-limit-actions").w_full().child(spacer()).child(button(p, "usage-limit-save", t!("usage_save"), Variant::Submit, None, true).on_press(|s: &mut Host| s.save_server_limits())));
         rows.push(form);
     }
-    card(p, "usage-limits", "Harcama sınırı", Some(hint), rows)
+    card(p, "usage-limits", t!("usage_limits_title"), Some(hint), rows)
 }
 
 fn card(p: &Pal, key: &str, title: &str, hint: Option<&str>, rows: Vec<El>) -> El {
@@ -288,22 +289,22 @@ fn by_bot(s: &Host, p: &Pal, r: &UsageReport) -> El {
         .iter()
         .map(|b| {
             let bot = s.store.bots().iter().find(|x| x.id == b.bot);
-            let name = bot.map(|x| x.name.clone()).unwrap_or_else(|| "Başkasının ya da silinmiş bot".into());
-            let mut detail = format!("{} iş", b.turns);
+            let name = bot.map(|x| x.name.clone()).unwrap_or_else(|| t!("usage_other_bot").into());
+            let mut detail = plural!("usage_turns", b.turns);
             if b.unpriced > 0 {
-                detail.push_str(&format!(" · {} maliyetsiz", b.unpriced));
+                detail.push_str(&format!(" · {}", plural!("usage_unpriced", b.unpriced)));
             }
             share_row(p, format!("usage-bot-{}", b.bot), bot.map(|x| shell::avatar(x, 28.0)), name, detail, b.cost_usd, share(b.cost_usd, r.total.cost_usd))
         })
         .collect();
-    card(p, "usage-bots", "Botlara göre", None, rows)
+    card(p, "usage-bots", t!("usage_by_bot"), None, rows)
 }
 
 /// Tokens in thousands or millions.
 fn tokens(n: u64) -> String {
     match n {
-        n if n >= 1_000_000 => format!("{:.1} M", n as f64 / 1e6),
-        n if n >= 1_000 => format!("{:.1} B", n as f64 / 1e3),
+        n if n >= 1_000_000 => t!("usage_tokens_million", n = format!("{:.1}", n as f64 / 1e6)),
+        n if n >= 1_000 => t!("usage_tokens_thousand", n = format!("{:.1}", n as f64 / 1e3)),
         n => n.to_string(),
     }
 }
@@ -314,21 +315,21 @@ fn by_model(p: &Pal, r: &UsageReport) -> El {
         .iter()
         .map(|m| {
             let t = &m.tokens;
-            let mut detail = format!(
-                "{} · {} iş · {} girdi, {} çıktı, {} önbellekten",
-                m.engine,
+            let mut detail = plural!(
+                "usage_model_detail",
                 m.turns,
-                tokens(t.input + t.cache_write),
-                tokens(t.output),
-                tokens(t.cache_read)
+                engine = m.engine,
+                input = tokens(t.input + t.cache_write),
+                output = tokens(t.output),
+                cached = tokens(t.cache_read)
             );
             if m.unpriced > 0 {
-                detail.push_str(" · fiyatı bilinmiyor");
+                detail.push_str(&format!(" · {}", t!("usage_price_unknown")));
             }
             share_row(p, format!("usage-model-{}-{}", m.engine, m.model), None, m.model.clone(), detail, m.cost_usd, share(m.cost_usd, r.total.cost_usd))
         })
         .collect();
-    card(p, "usage-models", "Modellere göre", None, rows)
+    card(p, "usage-models", t!("usage_by_model"), None, rows)
 }
 
 fn people(s: &Host, p: &Pal, r: &UsageReport) -> El {
@@ -338,12 +339,12 @@ fn people(s: &Host, p: &Pal, r: &UsageReport) -> El {
         .iter()
         .map(|x| {
             let info = s.people.iter().find(|i| i.id == x.person);
-            let name = info.map(|i| i.name.clone()).unwrap_or_else(|| "Biri".into());
+            let name = info.map(|i| i.name.clone()).unwrap_or_else(|| t!("usage_someone").into());
             let owner = info.is_some_and(|i| i.role == protocol::account::Role::Owner);
             let hint = match (owner, x.monthly_limit_usd) {
-                (true, _) => format!("Bu ay {} · sahibe sınır konmaz", dollars(x.month_usd)),
-                (false, Some(l)) => format!("Bu ay {} · aylık sınır {}", dollars(x.month_usd), dollars(l)),
-                (false, None) => format!("Bu ay {} · sınır yok", dollars(x.month_usd)),
+                (true, _) => t!("usage_person_owner", spent = dollars(x.month_usd)),
+                (false, Some(l)) => t!("usage_person_limited", spent = dollars(x.month_usd), limit = dollars(l)),
+                (false, None) => t!("usage_person_unlimited", spent = dollars(x.month_usd)),
             };
             let key = format!("usage-person-{}", x.person);
             let words = col().key("words").grow(1.0).min_w(0.0).gap(2.0).child(text(name).color(p.text).truncate()).child(text(hint).font(type_::LABEL).color(p.muted).truncate());
@@ -351,16 +352,16 @@ fn people(s: &Host, p: &Pal, r: &UsageReport) -> El {
             match editing {
                 Some((id, written)) if id == &x.person => {
                     line = line
-                        .child(el().key("person-limit").w(140.0).child(panels::field(p, "person-limit", "Aylık sınır ($)", written, false, |s| {
+                        .child(el().key("person-limit").w(140.0).child(panels::field(p, "person-limit", t!("usage_monthly_limit"), written, false, |s| {
                             &mut s.settings.usage.person.as_mut().expect("open while edited").1
                         })))
-                        .child(button(p, "person-limit-save", "Kaydet", Variant::Submit, None, true).on_press(|s: &mut Host| s.save_person_limit()))
-                        .child(button(p, "person-limit-cancel", "Vazgeç", Variant::Ghost, None, true).on_press(|s: &mut Host| s.settings.usage.person = None));
+                        .child(button(p, "person-limit-save", t!("usage_save"), Variant::Submit, None, true).on_press(|s: &mut Host| s.save_person_limit()))
+                        .child(button(p, "person-limit-cancel", t!("usage_cancel"), Variant::Ghost, None, true).on_press(|s: &mut Host| s.settings.usage.person = None));
                 }
                 _ if !owner => {
                     let (id, limit) = (x.person.clone(), x.monthly_limit_usd);
                     line = line.child(
-                        button(p, &format!("{key}-edit"), "Sınır", Variant::Neutral, None, true)
+                        button(p, &format!("{key}-edit"), t!("usage_limit_button"), Variant::Neutral, None, true)
                             .on_press(move |s: &mut Host| s.settings.usage.person = Some((id.clone(), limit_text(limit)))),
                     );
                 }
@@ -369,7 +370,7 @@ fn people(s: &Host, p: &Pal, r: &UsageReport) -> El {
             line
         })
         .collect();
-    card(p, "usage-people", "Kişilere göre (bu ay)", Some("Bir kişinin sohbetlerindeki bütün işler ona sayılır; rutinler ve başka botların istekleri de."), rows)
+    card(p, "usage-people", t!("usage_by_person"), Some(t!("usage_by_person_hint")), rows)
 }
 
 #[cfg(test)]
@@ -378,6 +379,7 @@ mod tests {
 
     #[test]
     fn a_limit_is_read_with_a_comma_or_a_dot_and_empty_is_none() {
+        crate::text::for_tests();
         assert_eq!(parse_limit("12,50"), Ok(12.5));
         assert_eq!(parse_limit(" $3.2 "), Ok(3.2));
         assert_eq!(parse_limit(""), Ok(0.0));

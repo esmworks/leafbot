@@ -1,0 +1,19 @@
+{
+  "models_all_settings": "Tüm ayarlar",
+  "models_default": "Varsayılan",
+  "models_default_model": "Varsayılan model",
+  "models_effort": "Efor",
+  "models_effort_default": "Modelin kendi varsayılanı",
+  "models_effort_high": "Yüksek",
+  "models_effort_low": "Düşük",
+  "models_effort_max": "En yüksek",
+  "models_effort_medium": "Orta",
+  "models_effort_xhigh": "Çok yüksek",
+  "models_list_failed": "Liste okunamadı: {{error}}",
+  "models_none": "Listelenen model yok",
+  "models_not_installed": "{{name}} (kurulu değil)",
+  "models_note": "Botun modeli; bu botun tüm konuşmalarında kullanılır.",
+  "models_reading": "Modeller okunuyor…",
+  "models_search": "Modellerde ara",
+  "models_use": "“{{model}}” kullan"
+}

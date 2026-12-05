@@ -11,6 +11,7 @@ use session_view::palette::Pal;
 use crate::Host;
 use crate::botpage::section_title;
 use crate::panels::{self, BotPanel, ChatAppPanel, Loaded};
+use crate::text::t;
 
 /// Which app a section is for.
 #[derive(Clone, Copy, PartialEq)]
@@ -92,9 +93,9 @@ impl Host {
         let (app_id, tenant) = (panel.app_id.text.trim().to_owned(), panel.tenant.text.trim().to_owned());
         if token.is_empty() || (app == App::Slack && app_token.is_empty()) || (app == App::Teams && app_id.is_empty()) {
             self.said = Some(match app {
-                App::Slack => "Önce Slack uygulamasının iki jetonunu da yapıştırın.".into(),
-                App::Discord => "Önce Discord botunun jetonunu yapıştırın.".into(),
-                App::Teams => "Önce Azure botunun Uygulama Kimliğini ve istemci gizli anahtarını yazın.".into(),
+                App::Slack => t!("chatapps_slack_tokens_first").into(),
+                App::Discord => t!("chatapps_discord_token_first").into(),
+                App::Teams => t!("chatapps_teams_credentials_first").into(),
             });
             return;
         }
@@ -122,7 +123,7 @@ impl Host {
             api.disconnect_chat_app(&bot, app.key()).await?;
             Ok(Loaded::ChatApp(bot, app, None))
         });
-        self.said = Some(format!("{} bağlantısı kesildi.", app.label()));
+        self.said = Some(t!("chatapps_disconnected", app = app.label()));
     }
 }
 
@@ -140,77 +141,75 @@ pub fn section(p: &Pal, f: &BotPanel, app: App, link: Option<&ChatAppLink>) -> E
     let mut c = col().key(key).w_full().gap(6.0).child(section_title(p, &format!("t-{key}"), app.label()));
     let Some(link) = link else {
         let intro = match app {
-            App::Slack => "Botla Slack'ten konuşun: api.slack.com/apps'te uygulama açın, Socket Mode'u açın, Bot User OAuth Token'ı (xoxb-) ve connections:write izinli App-Level Token'ı (xapp-) buraya yapıştırın.",
-            App::Discord => "Botla Discord'dan konuşun: discord.com/developers'ta bir bot açın, Bot sayfasında MESSAGE CONTENT INTENT'i açın ve bot jetonunu buraya yapıştırın.",
-            App::Teams => "Botla Teams'ten konuşun: Azure'da bir Azure Bot kaynağı açın (Microsoft Teams kanalını etkinleştirin), uygulamanın Uygulama Kimliğini ve Certificates & secrets sayfasındaki istemci gizli anahtarının değerini buraya yazın. Tek kiracılı bot için Kiracı Kimliğini de yazın; çok kiracılı botta boş bırakın.",
+            App::Slack => t!("chatapps_slack_intro"),
+            App::Discord => t!("chatapps_discord_intro"),
+            App::Teams => t!("chatapps_teams_intro"),
         };
         let panel = f.app(app);
         let label = match app {
-            App::Slack => "Bot jetonu (xoxb-)",
-            App::Teams => "İstemci gizli anahtarı",
-            App::Discord => "Jeton",
+            App::Slack => t!("chatapps_slack_token_label"),
+            App::Teams => t!("chatapps_teams_secret_label"),
+            App::Discord => t!("chatapps_discord_token_label"),
         };
         if app == App::Teams {
-            c = c.child(hint(intro)).child(panels::field(p, "teams-app-id", "Uygulama Kimliği (Microsoft App ID)", &panel.app_id, false, |s| &mut s.bot_panel.teams.app_id));
+            c = c.child(hint(intro)).child(panels::field(p, "teams-app-id", t!("chatapps_teams_app_id_label"), &panel.app_id, false, |s| &mut s.bot_panel.teams.app_id));
         } else {
             c = c.child(hint(intro));
         }
         c = c.child(panels::field(p, &format!("{key}-token"), label, &panel.token, false, token_field(app)));
         if app == App::Slack {
-            c = c.child(panels::field(p, "slack-app-token", "Uygulama jetonu (xapp-)", &panel.app_token, false, |s| &mut s.bot_panel.slack.app_token));
+            c = c.child(panels::field(p, "slack-app-token", t!("chatapps_slack_app_token_label"), &panel.app_token, false, |s| &mut s.bot_panel.slack.app_token));
         }
         if app == App::Teams {
-            c = c.child(panels::field(p, "teams-tenant", "Kiracı Kimliği (isteğe bağlı)", &panel.tenant, false, |s| &mut s.bot_panel.teams.tenant));
+            c = c.child(panels::field(p, "teams-tenant", t!("chatapps_teams_tenant_label"), &panel.tenant, false, |s| &mut s.bot_panel.teams.tenant));
         }
         return c.child(
             row()
                 .key(format!("{key}-connect"))
                 .w_full()
-                .child(button(p, &format!("{key}-connect-btn"), "Bağla", Variant::Neutral, None, !f.busy).on_press(move |s: &mut Host| s.connect_chat_app(app))),
+                .child(button(p, &format!("{key}-connect-btn"), t!("chatapps_connect"), Variant::Neutral, None, !f.busy).on_press(move |s: &mut Host| s.connect_chat_app(app))),
         );
     };
-    c = c.child(text(if app == App::Teams { format!("Azure botu {} bağlı", link.name) } else { format!("{} bağlı", link.name) }).color(p.text));
+    c = c.child(text(if app == App::Teams { t!("chatapps_teams_connected", name = link.name) } else { t!("chatapps_connected", name = link.name) }).color(p.text));
     if let Some(why) = &link.error {
-        let lead = if app == App::Teams { "Sorun" } else { "Dinlemiyor" };
-        c = c.child(text(format!("{lead}: {why}")).font(type_::LABEL).color(p.danger).wrap());
+        let shown = if app == App::Teams { t!("chatapps_teams_problem", reason = why) } else { t!("chatapps_not_listening", reason = why) };
+        c = c.child(text(shown).font(type_::LABEL).color(p.danger).wrap());
     }
     if let Some(endpoint) = &link.endpoint {
         // Teams only calls a public HTTPS address; a server that does not know its own gives the path alone.
         let whole = !endpoint.starts_with('/');
         c = c
             .child(hint(
-                "Azure Bot kaynağının Configuration sayfasında Messaging endpoint alanına şu adresi yapıştırın. Teams botu yalnızca herkese açık bir HTTPS adresinden çağırabilir: sunucunuz barındırılıyorsa ya da bir tünelin arkasındaysa çalışır, yalnızca bu bilgisayarda çalışırsa çalışmaz.",
+                t!("chatapps_endpoint_hint"),
             ))
             .child(text(endpoint.clone()).font(type_::LABEL).color(p.text).wrap());
         if !whole {
-            c = c.child(hint("Sunucu herkese açık adresini bilmiyor: bu yolun önüne sunucunun herkese açık adresini (https://…) ekleyin."));
+            c = c.child(hint(t!("chatapps_endpoint_path_hint")));
         }
     }
     match (&link.paired, &link.pair_code) {
         (Some(who), _) => {
-            c = c.child(hint(&format!(
-                "Eşlenen hesap: {who}. Uygulamaya özel mesajla (Teams'te birebir sohbette) yazdıklarınız bu bota gider; !new yeni sohbet açar, !stop işi durdurur."
-            )));
+            c = c.child(hint(&t!("chatapps_paired", who = who)));
         }
         (None, Some(code)) => {
             c = c
-                .child(hint(&format!(
-                    "{} içinde {} şunu yazın. Kod 15 dakika geçerli ve bir kez kullanılır.",
-                    app.label(),
-                    if app == App::Teams { "botla birebir sohbette" } else { "uygulamaya özel mesajla" }
-                )))
+                .child(hint(&if app == App::Teams {
+                    t!("chatapps_pair_code_teams", app = app.label())
+                } else {
+                    t!("chatapps_pair_code", app = app.label())
+                }))
                 .child(text(format!("pair {code}")).font(type_::TITLE).color(p.text));
         }
         (None, None) => {
-            c = c.child(hint("Eşleme kodunun süresi doldu; yenisini alın."));
+            c = c.child(hint(t!("chatapps_code_expired")));
         }
     }
-    let renew = if link.paired.is_some() { "Başka hesap eşle" } else { "Yeni kod" };
+    let renew = if link.paired.is_some() { t!("chatapps_pair_other") } else { t!("chatapps_new_code") };
     c.child(
         row()
             .key(format!("{key}-actions"))
             .gap(8.0)
             .child(button(p, &format!("{key}-pair"), renew, Variant::Neutral, None, true).on_press(move |s: &mut Host| s.pair_chat_app(app)))
-            .child(button(p, &format!("{key}-disconnect"), "Bağlantıyı kes", Variant::Neutral, None, true).on_press(move |s: &mut Host| s.disconnect_chat_app(app))),
+            .child(button(p, &format!("{key}-disconnect"), t!("chatapps_disconnect"), Variant::Neutral, None, true).on_press(move |s: &mut Host| s.disconnect_chat_app(app))),
     )
 }

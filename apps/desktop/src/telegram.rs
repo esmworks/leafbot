@@ -11,6 +11,7 @@ use session_view::palette::Pal;
 use crate::Host;
 use crate::botpage::section_title;
 use crate::panels::{self, BotPanel, Loaded};
+use crate::text::t;
 
 /// A pairing link's QR code: its width and which boxes are dark.
 pub type Qr = (usize, Vec<bool>);
@@ -48,7 +49,7 @@ impl Host {
     pub(crate) fn connect_telegram(&mut self) {
         let token = self.bot_panel.telegram_token.text.trim().to_owned();
         if token.is_empty() {
-            self.said = Some("Önce BotFather'ın verdiği jetonu yapıştırın.".into());
+            self.said = Some(t!("telegram_paste_token_first").into());
             return;
         }
         let (api, bot) = (self.api.clone(), self.bot_panel.bot.clone());
@@ -67,7 +68,7 @@ impl Host {
             api.disconnect_telegram(&bot).await?;
             Ok(Loaded::Telegram(bot, None))
         });
-        self.said = Some("Telegram bağlantısı kesildi.".into());
+        self.said = Some(t!("telegram_disconnected").into());
     }
 
     fn open_pair_link(&mut self) {
@@ -75,17 +76,17 @@ impl Host {
             && let Some(url) = &link.pair_link
             && let Err(e) = std::process::Command::new("open").arg(url).spawn()
         {
-            self.said = Some(format!("Bağlantı açılamadı: {e}"));
+            self.said = Some(t!("telegram_open_failed", error = e));
         }
     }
 }
 
 pub fn section(p: &Pal, f: &BotPanel, link: Option<&TelegramLink>) -> El {
     let hint = |words: &str| text(words.to_owned()).font(type_::LABEL).color(p.muted).wrap();
-    let mut c = col().key("telegram").w_full().gap(6.0).child(section_title(p, "t-telegram", "Telegram"));
+    let mut c = col().key("telegram").w_full().gap(6.0).child(section_title(p, "t-telegram", t!("telegram_title")));
     let Some(link) = link else {
         return c
-            .child(hint("Botla Telegram'dan konuşun: Telegram'da @BotFather'a /newbot yazın, verdiği jetonu buraya yapıştırın."))
+            .child(hint(t!("telegram_intro")))
             .child(
                 row()
                     .key("telegram-connect")
@@ -94,44 +95,42 @@ pub fn section(p: &Pal, f: &BotPanel, link: Option<&TelegramLink>) -> El {
                     .child(rune::el().key("telegram-token").grow(1.0).child(panels::field(
                         p,
                         "telegram-token",
-                        "Jeton",
+                        t!("telegram_token_label"),
                         &f.telegram_token,
                         false,
                         |s| &mut s.bot_panel.telegram_token,
                     )))
                     .child(
                         rune::el().key("telegram-connect-btn").self_end().child(
-                            button(p, "telegram-connect", "Bağla", Variant::Neutral, None, !f.busy).on_press(|s: &mut Host| s.connect_telegram()),
+                            button(p, "telegram-connect", t!("telegram_connect"), Variant::Neutral, None, !f.busy).on_press(|s: &mut Host| s.connect_telegram()),
                         ),
                     ),
             );
     };
-    c = c.child(text(format!("@{} bağlı", link.username)).color(p.text));
+    c = c.child(text(t!("telegram_connected", name = link.username)).color(p.text));
     if let Some(why) = &link.error {
-        c = c.child(text(format!("Dinlemiyor: {why}")).font(type_::LABEL).color(p.danger).wrap());
+        c = c.child(text(t!("telegram_not_listening", reason = why)).font(type_::LABEL).color(p.danger).wrap());
     }
     match (&link.paired, &f.telegram_qr) {
         (Some(who), _) => {
-            c = c.child(hint(&format!(
-                "Eşlenen hesap: {who}. Ona yazdıklarınız bu bota gider; /new yeni sohbet açar, /stop işi durdurur."
-            )));
+            c = c.child(hint(&t!("telegram_paired", who = who)));
         }
         (None, Some((width, dark))) => {
             c = c
-                .child(hint("Telefonla QR'ı okutun ya da bağlantıyı açın, Telegram'da Başlat'a basın. Bağlantı 15 dakika geçerli ve bir kez kullanılır."))
+                .child(hint(t!("telegram_scan")))
                 .child(rune::el().key("telegram-qr").child(panels::qr(*width, dark)));
         }
         (None, None) => {
-            c = c.child(hint("Eşleme bağlantısının süresi doldu; yenisini alın."));
+            c = c.child(hint(t!("telegram_link_expired")));
         }
     }
     let mut actions = row().key("telegram-actions").gap(8.0);
     if link.paired.is_none() && link.pair_link.is_some() {
-        actions = actions.child(button(p, "telegram-open", "Bağlantıyı aç", Variant::Neutral, None, true).on_press(|s: &mut Host| s.open_pair_link()));
+        actions = actions.child(button(p, "telegram-open", t!("telegram_open_link"), Variant::Neutral, None, true).on_press(|s: &mut Host| s.open_pair_link()));
     }
-    let renew = if link.paired.is_some() { "Başka hesap eşle" } else { "Yeni bağlantı" };
+    let renew = if link.paired.is_some() { t!("telegram_pair_other") } else { t!("telegram_new_link") };
     actions = actions
         .child(button(p, "telegram-pair", renew, Variant::Neutral, None, true).on_press(|s: &mut Host| s.pair_telegram()))
-        .child(button(p, "telegram-disconnect", "Bağlantıyı kes", Variant::Neutral, None, true).on_press(|s: &mut Host| s.disconnect_telegram()));
+        .child(button(p, "telegram-disconnect", t!("telegram_disconnect"), Variant::Neutral, None, true).on_press(|s: &mut Host| s.disconnect_telegram()));
     c.child(actions)
 }

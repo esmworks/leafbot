@@ -1,0 +1,9 @@
+{
+  "models_default_model": "Model bawaan",
+  "models_effort_default": "Bawaan model itu sendiri",
+  "models_effort_high": "Tinggi",
+  "models_effort_low": "Rendah",
+  "models_effort_max": "Maksimum",
+  "models_effort_medium": "Sedang",
+  "models_effort_xhigh": "Sangat tinggi"
+}

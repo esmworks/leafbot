@@ -9,6 +9,7 @@ use rune_kit::{Menu, MenuItem};
 use session_view::palette::Pal;
 
 use crate::routine::{FlowMenu, Target};
+use crate::text::t;
 use crate::{Host, shell, ui};
 
 /// How wide each box is.
@@ -195,12 +196,12 @@ pub fn run_shown(r: &RoutineRun) -> Shown {
 
 pub fn shown_words(s: Shown) -> &'static str {
     match s {
-        Shown::Pending => "sırada",
-        Shown::Running => "çalışıyor",
-        Shown::Done => "bitti",
-        Shown::Failed => "başarısız",
-        Shown::Stopped => "durduruldu",
-        Shown::Skipped => "atlandı",
+        Shown::Pending => t!("routine_flow_shown_pending"),
+        Shown::Running => t!("routine_flow_shown_running"),
+        Shown::Done => t!("routine_flow_shown_done"),
+        Shown::Failed => t!("routine_flow_shown_failed"),
+        Shown::Stopped => t!("routine_flow_shown_stopped"),
+        Shown::Skipped => t!("routine_flow_shown_skipped"),
     }
 }
 
@@ -285,13 +286,13 @@ pub fn step_title(s: &Host, step: &RoutineStep) -> String {
     match step.kind {
         StepKind::Agent => match &step.bot {
             Some(id) => {
-                let name = s.store.bots().iter().find(|b| &b.id == id).map_or("silinmiş bot", |b| b.name.as_str());
-                format!("Bot adımı: {name}")
+                let name = s.store.bots().iter().find(|b| &b.id == id).map_or(t!("routine_flow_deleted_bot"), |b| b.name.as_str());
+                t!("routine_flow_bot_step_named", name = name)
             }
-            None => "Bot adımı".into(),
+            None => t!("routine_flow_bot_step").into(),
         },
-        StepKind::Notify => "Bildirim adımı".into(),
-        StepKind::Unknown => "Bilinmeyen adım".into(),
+        StepKind::Notify => t!("routine_flow_notify_step").into(),
+        StepKind::Unknown => t!("routine_flow_unknown_step").into(),
     }
 }
 
@@ -306,21 +307,21 @@ pub fn step_summary(step: &RoutineStep) -> String {
 /// The few facts about a step worth seeing without opening it.
 pub fn step_tags(steps: &[RoutineStep], i: usize) -> Vec<String> {
     let step = &steps[i];
-    let name_of = |id: &str| steps.iter().position(|s| s.id == id).map(|at| format!("{}. adım", at + 1)).unwrap_or_default();
+    let name_of = |id: &str| steps.iter().position(|s| s.id == id).map(|at| t!("routine_flow_step_n", n = at + 1)).unwrap_or_default();
     let mut tags = Vec::new();
     if step.when.is_some() {
-        tags.push("Koşullu".to_owned());
+        tags.push(t!("routine_flow_tag_when").to_owned());
     }
     if step.kind == StepKind::Notify && step.with_before {
-        tags.push("Önceki sonuçla".to_owned());
+        tags.push(t!("routine_flow_tag_before").to_owned());
     }
     match step.next.as_deref() {
-        Some(STEP_END) => tags.push("Sonra: bitir".to_owned()),
-        Some(id) => tags.push(format!("Sonra: {}", name_of(id))),
+        Some(STEP_END) => tags.push(t!("routine_flow_tag_end").to_owned()),
+        Some(id) => tags.push(t!("routine_flow_tag_next", step = name_of(id))),
         None => {}
     }
     if let Some(id) = step.on_error.as_deref() {
-        tags.push(format!("Olmazsa: {}", name_of(id)));
+        tags.push(t!("routine_flow_tag_error", step = name_of(id)));
     }
     tags
 }
@@ -362,7 +363,7 @@ fn card(
         .child(
             el().key("title-press")
                 .role("button")
-                .label(format!("{title}. Düzenlemek için aç"))
+                .label(t!("routine_flow_open", title = title))
                 .grow(1.0)
                 .min_w(0.0)
                 .child(text(title.clone()).font(TextStyle::new(14.0, 500.0)).color(p.text).truncate())
@@ -374,7 +375,7 @@ fn card(
     let mut body = col()
         .key("body")
         .role("button")
-        .label(format!("{title}. Düzenlemek için aç"))
+        .label(t!("routine_flow_open", title = title))
         .w_full()
         .px(12.0)
         .pt(2.0)
@@ -430,7 +431,7 @@ fn part_below(p: &Pal, part: Option<&Part>) -> Option<El> {
                 .gap(2.0)
                 .radius(10.0)
                 .fill(shell::soft(p))
-                .child(text("Sonuç").font(TextStyle::new(11.0, 600.0)).color(p.muted))
+                .child(text(t!("routine_flow_result")).font(TextStyle::new(11.0, 600.0)).color(p.muted))
                 .child(text(o.trim().to_owned()).font(TextStyle::new(12.0, 400.0)).color(p.text).wrap().max_lines(4))
         }),
         Shown::Failed | Shown::Stopped => {
@@ -448,7 +449,7 @@ fn step_menu(s: &Host, p: &Pal, i: usize, count: usize) -> El {
     let trigger = el()
         .key(format!("step-menu-{i}"))
         .role("button")
-        .label("Adım seçenekleri")
+        .label(t!("routine_flow_step_options"))
         .w(28.0)
         .h(28.0)
         .radius(14.0)
@@ -459,14 +460,14 @@ fn step_menu(s: &Host, p: &Pal, i: usize, count: usize) -> El {
             s.routine_page.menu = if s.routine_page.menu == Some(FlowMenu::Step(i)) { None } else { Some(FlowMenu::Step(i)) };
         });
     let m = Menu::new(format!("step-menu-{i}-list"))
-        .label("Adım seçenekleri")
+        .label(t!("routine_flow_step_options"))
         .trigger(trigger)
         .open(open)
         .min_width(180.0)
         .on_close(|s: &mut Host| s.routine_page.menu = None)
-        .item(MenuItem::new("Yukarı taşı").icon(&shell::ARROW_UP).disabled(i == 0).on_select(move |s: &mut Host| s.move_step(i, i - 1)))
-        .item(MenuItem::new("Aşağı taşı").icon(&shell::ARROW_DOWN).disabled(i + 1 >= count).on_select(move |s: &mut Host| s.move_step(i, i + 1)))
-        .item(MenuItem::new("Adımı sil").icon(&shell::TRASH).danger(true).on_select(move |s: &mut Host| s.remove_step(i)));
+        .item(MenuItem::new(t!("routine_flow_move_up")).icon(&shell::ARROW_UP).disabled(i == 0).on_select(move |s: &mut Host| s.move_step(i, i - 1)))
+        .item(MenuItem::new(t!("routine_flow_move_down")).icon(&shell::ARROW_DOWN).disabled(i + 1 >= count).on_select(move |s: &mut Host| s.move_step(i, i + 1)))
+        .item(MenuItem::new(t!("routine_flow_remove")).icon(&shell::TRASH).danger(true).on_select(move |s: &mut Host| s.remove_step(i)));
     let mut built = None;
     ui::mount(p, |k, layer| built = Some(m.build(k, layer)));
     built.unwrap_or_else(el)
@@ -478,7 +479,7 @@ fn add_button(s: &Host, p: &Pal, at: usize, spot: Pt) -> El {
     let trigger = el()
         .key(format!("add-{at}"))
         .role("button")
-        .label("Buraya adım ekle")
+        .label(t!("routine_flow_add_here"))
         .w(24.0)
         .h(24.0)
         .radius(12.0)
@@ -492,13 +493,13 @@ fn add_button(s: &Host, p: &Pal, at: usize, spot: Pt) -> El {
         });
     let full = s.routine_page.steps.len() >= crate::routine::STEPS_MAX;
     let m = Menu::new(format!("add-{at}-list"))
-        .label("Buraya adım ekle")
+        .label(t!("routine_flow_add_here"))
         .trigger(trigger)
         .open(open)
         .min_width(200.0)
         .on_close(|s: &mut Host| s.routine_page.menu = None)
-        .item(MenuItem::new("Bot adımı").icon(&shell::BOT).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Agent)))
-        .item(MenuItem::new("Bildirim adımı").icon(&shell::BELL).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Notify)));
+        .item(MenuItem::new(t!("routine_flow_bot_step")).icon(&shell::BOT).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Agent)))
+        .item(MenuItem::new(t!("routine_flow_notify_step")).icon(&shell::BELL).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Notify)));
     let mut built = None;
     ui::mount(p, |k, layer| built = Some(m.build(k, layer)));
     el().key(format!("add-at-{at}")).absolute(spot[0] - 12.0, spot[1] - 12.0).child(built.unwrap_or_else(el))
@@ -543,14 +544,14 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
     let mut lane = 0.0;
     for (i, step) in steps.iter().enumerate() {
         let from = i + 2;
-        let mut ways: Vec<(&str, &str, Color)> = Vec::new();
+        let mut ways: Vec<(&str, &str, &str, Color)> = Vec::new();
         if let Some(id) = step.next.as_deref().filter(|n| *n != STEP_END) {
-            ways.push((id, "sonra", p.muted));
+            ways.push((id, "sonra", t!("routine_flow_way_next"), p.muted));
         }
         if let Some(id) = step.on_error.as_deref() {
-            ways.push((id, "olmazsa", p.danger));
+            ways.push((id, "olmazsa", t!("routine_flow_way_error"), p.danger));
         }
-        for (id, words, color) in ways {
+        for (id, words, label, color) in ways {
             let Some(to) = steps.iter().position(|s| s.id == id).map(|j| j + 2) else { continue };
             if to == from + 1 && words == "sonra" {
                 continue;
@@ -563,7 +564,7 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
                 shape = shape.stroke(dash, 1.5, color);
             }
             shape = shape.fill(arrow(&points), color);
-            labels.push(way_label(p, format!("way-{i}-{words}"), words, color, mid));
+            labels.push(way_label(p, format!("way-{i}-{words}"), label, color, mid));
         }
     }
     let lines = canvas(shape).key("lines").absolute(0.0, 0.0).w(cw).h(ch);
@@ -572,9 +573,9 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
     let dirty = f.dirty();
     let schedule = f.saved.as_ref().map_or_else(|| crate::panels::schedule_words(&f.schedule().ok().flatten().unwrap_or(protocol::Schedule::Daily { time: f.time.text.clone() })), |r| crate::panels::schedule_words(&r.schedule));
     let next = match f.saved.as_ref() {
-        Some(r) if r.enabled => r.next_run_at.map_or_else(|| "Yeniden çalışması ayarlı değil".to_owned(), |at| format!("Sıradaki çalışma {}", crate::routine::when_words(at))),
-        Some(_) => "Rutin kapalı; zamanı gelince çalışmaz".to_owned(),
-        None => "Kaydedince zamanı gelince çalışır".to_owned(),
+        Some(r) if r.enabled => r.next_run_at.map_or_else(|| t!("routine_flow_no_next_run").to_owned(), |at| t!("routine_flow_next_run", when = crate::routine::when_words(at))),
+        Some(_) => t!("routine_flow_off").to_owned(),
+        None => t!("routine_flow_unsaved").to_owned(),
     };
     let running = run.is_some_and(|r| r.status == RunStatus::Running);
     let start_below = f.saved.as_ref().map(|r| {
@@ -584,7 +585,7 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
             row()
                 .key("run-now")
                 .role("button")
-                .label("Şimdi çalıştır")
+                .label(t!("routine_flow_run_now"))
                 .w_full()
                 .h(32.0)
                 .radius(10.0)
@@ -594,7 +595,7 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
                 .opacity(if live { 1.0 } else { 0.5 })
                 .hover(if live { p.layer2 } else { shell::soft(p) })
                 .child(icon(&shell::PLAY, 14.0).color(p.text))
-                .child(text("Şimdi çalıştır").font(TextStyle::new(13.0, 500.0)).color(p.text))
+                .child(text(t!("routine_flow_run_now")).font(TextStyle::new(13.0, 500.0)).color(p.text))
                 .on_press(move |s: &mut Host| {
                     if live {
                         s.run_routine_now(id.clone());
@@ -602,7 +603,7 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
                 }),
         );
         if dirty {
-            c = c.child(text("Çalıştırmadan önce değişiklikleri kaydet.").font(type_::LABEL).color(p.muted).wrap());
+            c = c.child(text(t!("routine_flow_save_first")).font(type_::LABEL).color(p.muted).wrap());
         }
         c
     });
@@ -611,7 +612,7 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
         "box-start".into(),
         Target::Start,
         mark(p, None, true),
-        "Başlangıç".into(),
+        t!("routine_flow_start").into(),
         run.map(run_shown),
         None,
         capitalized(&schedule),
@@ -628,11 +629,11 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
             "box-prompt".into(),
             Target::Prompt,
             mark(p, None, false),
-            "Ne yapsın?".into(),
+            t!("routine_flow_what").into(),
             prompt_part.map(|x| x.shown),
             None,
             f.prompt.text.clone(),
-            "Rutinin ne yapacağını yaz",
+            t!("routine_flow_what_blank"),
             None,
             Vec::new(),
             part_below(p, prompt_part),
@@ -651,7 +652,7 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
                 part.map(|x| x.shown),
                 Some(step_menu(s, p, i, steps.len())),
                 step_summary(step),
-                "Henüz bir şey yazılmadı",
+                t!("routine_flow_step_blank"),
                 None,
                 step_tags(steps, i),
                 part_below(p, part),
@@ -723,25 +724,25 @@ fn toolbar(s: &Host, p: &Pal) -> El {
                 .center_y()
                 .fill(p.layer1)
                 .border(1.0, p.border_muted)
-                .child(b("zoom-out", "Uzaklaştır", &shell::MINUS, f.zoom > ZOOM_OUT).on_press(|s: &mut Host| {
+                .child(b("zoom-out", t!("routine_flow_zoom_out"), &shell::MINUS, f.zoom > ZOOM_OUT).on_press(|s: &mut Host| {
                     s.routine_page.zoom = (s.routine_page.zoom - 1).max(ZOOM_OUT);
                 }))
                 .child(
                     el().key("zoom-reset")
                         .role("button")
-                        .label("Yakınlığı %100 yap")
+                        .label(t!("routine_flow_zoom_reset"))
                         .h(28.0)
                         .px(6.0)
                         .radius(8.0)
                         .center()
                         .hover(shell::soft(p))
-                        .child(text(format!("%{}", (zoom_of(f.zoom) * 100.0).round())).font(TextStyle::new(12.0, 500.0)).color(p.text))
+                        .child(text(t!("routine_flow_zoom_percent", percent = (zoom_of(f.zoom) * 100.0).round())).font(TextStyle::new(12.0, 500.0)).color(p.text))
                         .on_press(|s: &mut Host| s.routine_page.zoom = 0),
                 )
-                .child(b("zoom-in", "Yakınlaştır", &shell::PLUS, f.zoom < ZOOM_IN).on_press(|s: &mut Host| {
+                .child(b("zoom-in", t!("routine_flow_zoom_in"), &shell::PLUS, f.zoom < ZOOM_IN).on_press(|s: &mut Host| {
                     s.routine_page.zoom = (s.routine_page.zoom + 1).min(ZOOM_IN);
                 }))
-                .child(b("zoom-fit", "Bütün kutuları ekrana sığdır", &shell::SCAN, true).on_press(|s: &mut Host| s.fit_flow())),
+                .child(b("zoom-fit", t!("routine_flow_fit"), &shell::SCAN, true).on_press(|s: &mut Host| s.fit_flow())),
         )
         .child(spacer())
 }

@@ -6,6 +6,7 @@
 //! faces are glad for a few seconds.
 
 use crate::Host;
+use crate::text::t;
 use protocol::{ChatMessage, MessageStatus, Part, ToolStatus};
 use rune::Tx;
 use std::collections::HashMap;
@@ -115,7 +116,7 @@ impl Doings {
 
 /// "12 sn", "1 dk 5 sn".
 fn elapsed(secs: u64) -> String {
-    if secs < 60 { format!("{secs} sn") } else { format!("{} dk {} sn", secs / 60, secs % 60) }
+    if secs < 60 { t!("doing_elapsed_secs", secs = secs) } else { t!("doing_elapsed_mins", mins = secs / 60, secs = secs % 60) }
 }
 
 /// The tool call a running turn is at (its id, title and name): the one it started last, while it runs and until the
@@ -158,14 +159,14 @@ fn tool_words(name: &str) -> Option<&'static str> {
         if server == "openrustbot" {
             return None;
         }
-        return kept(format!("{server} kullanıyor"));
+        return kept(t!("doing_uses_server", server = server));
     }
     Some(match name {
-        "Bash" | "bash" => "Komut çalıştırıyor",
-        "Read" | "Grep" | "Glob" | "LS" | "NotebookRead" | "read" | "grep" | "glob" | "list" => "Dosyalara bakıyor",
-        "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "edit" => "Dosya yazıyor",
-        "WebFetch" | "WebSearch" | "webfetch" | "websearch" => "Web'de arıyor",
-        "Task" | "Agent" => "Yardımcı bir ajan çalışıyor",
+        "Bash" | "bash" => t!("doing_bash"),
+        "Read" | "Grep" | "Glob" | "LS" | "NotebookRead" | "read" | "grep" | "glob" | "list" => t!("doing_read"),
+        "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "edit" => t!("doing_write"),
+        "WebFetch" | "WebSearch" | "webfetch" | "websearch" => t!("doing_web"),
+        "Task" | "Agent" => t!("doing_agent"),
         _ => return None,
     })
 }
@@ -266,6 +267,7 @@ mod tests {
 
     #[test]
     fn the_line_says_the_step_the_bot_is_at_until_it_answers() {
+        crate::text::for_tests();
         let running = |name| tool("t", name, ToolStatus::Running);
         assert_eq!(step_words(&[running("Bash")]), Some("Komut çalıştırıyor"));
         assert_eq!(step_words(&[running("read")]), Some("Dosyalara bakıyor"));
@@ -285,6 +287,7 @@ mod tests {
 
     #[test]
     fn the_bots_own_words_for_a_step_come_first_and_stay_short() {
+        crate::text::for_tests();
         let titled = |title: &str| Part::Tool {
             id: "t".into(),
             name: "Bash".into(),
@@ -300,6 +303,7 @@ mod tests {
 
     #[test]
     fn a_connected_app_is_named_and_the_apps_own_tools_say_nothing_more() {
+        crate::text::for_tests();
         let running = |name| tool("t", name, ToolStatus::Running);
         assert_eq!(step_words(&[running("mcp__notion__search")]), Some("notion kullanıyor"));
         assert_eq!(step_words(&[running("mcp__openrustbot__ask_user")]), None);
@@ -308,12 +312,14 @@ mod tests {
 
     #[test]
     fn how_long_reads_in_seconds_then_minutes() {
+        crate::text::for_tests();
         assert_eq!(elapsed(12), "12 sn");
         assert_eq!(elapsed(65), "1 dk 5 sn");
     }
 
     #[test]
     fn a_step_counts_from_its_own_call_wherever_the_person_looks() {
+        crate::text::for_tests();
         let mut d = Doings::default();
         d.step_at("c", Some(("t1", None, "Bash")), 0.0);
         // Looking at another chat for a while leaves the count running.

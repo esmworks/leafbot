@@ -1,0 +1,12 @@
+{
+  "meetings_close": "关闭",
+  "meetings_decisions": "决定",
+  "meetings_delete": "删除",
+  "meetings_failed": "纪要生成失败",
+  "meetings_questions": "待定问题",
+  "meetings_remove": "移除",
+  "meetings_retry": "重试",
+  "meetings_summary": "摘要",
+  "meetings_title": "标题",
+  "meetings_writing": "正在撰写纪要…"
+}

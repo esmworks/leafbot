@@ -1,0 +1,15 @@
+{
+  "actions_close": "关闭",
+  "actions_copy": "复制",
+  "actions_delete": "删除",
+  "actions_delete_words": "从会话中删除这条消息？机器人已经读到的内容仍会保留。",
+  "actions_fork": "从这里新建会话",
+  "actions_pin": "固定在会话上方",
+  "actions_react": "添加回应",
+  "actions_read_aloud": "朗读",
+  "actions_reply": "回复",
+  "actions_show_formatted": "查看排版效果",
+  "actions_show_markdown": "以 Markdown 查看",
+  "actions_stop_reading": "停止朗读",
+  "actions_unpin": "取消固定"
+}

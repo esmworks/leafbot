@@ -1,0 +1,19 @@
+{
+  "routine_flow_add_here": "Додати крок сюди",
+  "routine_flow_bot_step": "Крок бота",
+  "routine_flow_move_down": "Вниз",
+  "routine_flow_move_up": "Вгору",
+  "routine_flow_no_next_run": "Більше не запускатиметься",
+  "routine_flow_notify_step": "Крок сповіщення",
+  "routine_flow_remove": "Прибрати крок",
+  "routine_flow_result": "Результат",
+  "routine_flow_run_now": "Запустити зараз",
+  "routine_flow_save_first": "Збережіть зміни, перш ніж запускати.",
+  "routine_flow_shown_done": "готово",
+  "routine_flow_shown_failed": "не вдалося",
+  "routine_flow_shown_pending": "не почато",
+  "routine_flow_shown_skipped": "пропущено",
+  "routine_flow_start": "З",
+  "routine_flow_step_options": "Параметри кроку",
+  "routine_flow_what": "Що вона має робити?"
+}

@@ -1,0 +1,9 @@
+{
+  "models_default_model": "Modello predefinito",
+  "models_effort_default": "Il valore predefinito del modello",
+  "models_effort_high": "Alta",
+  "models_effort_low": "Bassa",
+  "models_effort_max": "Massimo",
+  "models_effort_medium": "Medio",
+  "models_effort_xhigh": "Molto alto"
+}

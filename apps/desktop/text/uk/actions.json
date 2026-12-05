@@ -1,0 +1,15 @@
+{
+  "actions_close": "Закрити",
+  "actions_copy": "Копіювати",
+  "actions_delete": "Видалити",
+  "actions_delete_words": "Видалити це повідомлення з чату? Те, що бот уже прочитав із нього, залишиться в бота.",
+  "actions_fork": "Створити новий чат звідси",
+  "actions_pin": "Закріпити над чатом",
+  "actions_react": "Додати реакцію",
+  "actions_read_aloud": "Прочитати вголос",
+  "actions_reply": "Відповісти",
+  "actions_show_formatted": "Показати з розміткою",
+  "actions_show_markdown": "Показати як Markdown",
+  "actions_stop_reading": "Зупинити читання",
+  "actions_unpin": "Відкріпити"
+}

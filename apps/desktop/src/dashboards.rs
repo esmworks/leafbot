@@ -9,6 +9,7 @@ use session_view::palette::Pal;
 
 use crate::botpage::{page, section_title};
 use crate::panels::{self, Loaded};
+use crate::text::t;
 use crate::ui::{Ask, YesFor};
 use crate::{Host, shell};
 
@@ -37,9 +38,9 @@ impl Host {
     fn ask_delete_dashboard(&mut self, id: &str) {
         let Some(d) = self.dashboards.list.iter().find(|d| d.id == id) else { return };
         self.asking = Some(Ask::Yes {
-            title: "Panoyu sil".into(),
-            words: format!("\"{}\" panosu silinsin mi? Gösterdiği tablolar kalır; bot isterse panoyu yeniden kurar.", d.name),
-            yes: "Sil",
+            title: t!("dashboards_delete_title").into(),
+            words: t!("dashboards_delete_words", name = d.name),
+            yes: t!("dashboards_delete"),
             then: YesFor::DeleteDashboard(d.id.clone()),
         });
     }
@@ -73,7 +74,7 @@ pub(crate) fn number(v: f64) -> String {
 /// What a bar's label says: a day as `10.12.2026`, a month as `12.2026`, an empty group as "(boş)".
 fn bar_label(label: &str) -> String {
     if label.is_empty() {
-        return "(boş)".into();
+        return t!("dashboards_blank_group").into();
     }
     match label.split('-').collect::<Vec<_>>().as_slice() {
         [y, m] if y.len() == 4 && m.len() == 2 => format!("{m}.{y}"),
@@ -84,9 +85,9 @@ fn bar_label(label: &str) -> String {
 /// What a tile counts: rows, or a sum or an average of a column.
 fn what(t: &Tile) -> String {
     match t.aggregate {
-        Aggregate::Sum => format!("Toplam · {}", t.column),
-        Aggregate::Avg => format!("Ortalama · {}", t.column),
-        _ => "Satır sayısı".into(),
+        Aggregate::Sum => t!("dashboards_sum", column = t.column),
+        Aggregate::Avg => t!("dashboards_avg", column = t.column),
+        _ => t!("dashboards_count").into(),
     }
 }
 
@@ -94,7 +95,7 @@ pub fn view(s: &Host, p: &Pal, header: El) -> El {
     let d = &s.dashboards;
     let mut sections: Vec<El> = Vec::new();
     if !d.read {
-        sections.push(panels::faint(p, "Okunuyor…"));
+        sections.push(panels::faint(p, t!("dashboards_reading")));
     } else if d.list.is_empty() {
         sections.push(
             col()
@@ -105,9 +106,9 @@ pub fn view(s: &Host, p: &Pal, header: El) -> El {
                 .gap(6.0)
                 .radius(16.0)
                 .border(1.0, p.border_muted)
-                .child(text("Henüz pano yok.").font(TextStyle::new(15.0, 600.0)).color(p.text))
+                .child(text(t!("dashboards_none")).font(TextStyle::new(15.0, 600.0)).color(p.text))
                 .child(
-                    text("Botlar tuttukları tablolardan sayılar, grafikler ve kısa listeler içeren panolar kurabilir. Bir bottan, tuttuğu verilerin panosunu yapmasını isteyebilirsin.")
+                    text(t!("dashboards_none_hint"))
                         .color(p.muted)
                         .wrap(),
                 ),
@@ -120,7 +121,7 @@ pub fn view(s: &Host, p: &Pal, header: El) -> El {
 }
 
 fn dashboard(s: &Host, p: &Pal, d: &Dashboard) -> El {
-    let bot = s.store.bots().iter().find(|b| b.id == d.bot).map(|b| b.name.clone()).unwrap_or_else(|| "Silinmiş bot".into());
+    let bot = s.store.bots().iter().find(|b| b.id == d.bot).map(|b| b.name.clone()).unwrap_or_else(|| t!("dashboards_deleted_bot").into());
     let id = d.id.clone();
     let head = row()
         .key(format!("board-head-{}", d.id))
@@ -135,10 +136,10 @@ fn dashboard(s: &Host, p: &Pal, d: &Dashboard) -> El {
                 .child(section_title(p, &format!("board-name-{}", d.id), &d.name))
                 .child(text(bot).font(type_::LABEL).color(p.muted).truncate()),
         )
-        .child(button(p, &format!("board-delete-{}", d.id), "Panoyu sil", Variant::Neutral, None, true).on_press(move |s: &mut Host| s.ask_delete_dashboard(&id)));
+        .child(button(p, &format!("board-delete-{}", d.id), t!("dashboards_delete_title"), Variant::Neutral, None, true).on_press(move |s: &mut Host| s.ask_delete_dashboard(&id)));
     let mut tiles = row().key(format!("board-tiles-{}", d.id)).w_full().gap(12.0).flex_wrap();
     if d.tiles.is_empty() {
-        tiles = tiles.child(panels::faint(p, "Bu panoda henüz kutu yok."));
+        tiles = tiles.child(panels::faint(p, t!("dashboards_no_tiles")));
     }
     for (i, t) in d.tiles.iter().enumerate() {
         tiles = tiles.child(tile(p, &format!("{}-{i}", d.id), t));
@@ -155,13 +156,13 @@ fn frame(p: &Pal, key: &str, t: &Tile) -> El {
 fn tile(p: &Pal, key: &str, t: &Tile) -> El {
     let c = frame(p, key, t);
     if t.missing {
-        return c.child(text("Bu kutunun tablosu ya da sütunu artık yok.").font(type_::LABEL).color(p.muted).wrap());
+        return c.child(text(t!("dashboards_tile_missing")).font(type_::LABEL).color(p.muted).wrap());
     }
     match t.show {
         TileShow::Number => number_tile(p, key, t, c),
         TileShow::Bar => bar_tile(p, key, t, c),
         TileShow::Rows => rows_tile(p, key, t, c),
-        TileShow::Unknown => c.child(text("Bu kutu bu uygulama sürümüyle gösterilemiyor.").font(type_::LABEL).color(p.muted).wrap()),
+        TileShow::Unknown => c.child(text(t!("dashboards_tile_unknown")).font(type_::LABEL).color(p.muted).wrap()),
     }
 }
 
@@ -172,14 +173,14 @@ fn number_tile(p: &Pal, key: &str, t: &Tile, c: El) -> El {
         let share = (v / goal).clamp(0.0, 1.0) as f32;
         c = c
             .child(row().key(format!("goal-{key}")).w_full().h(6.0).radius(3.0).fill(p.layer3).child(el().key(format!("goal-fill-{key}")).h(6.0).radius(3.0).fill(p.accent).w_frac(share)))
-            .child(text(format!("Hedef {} · %{}", number(goal), number((v / goal * 100.0).round()))).font(type_::LABEL).color(p.muted));
+            .child(text(t!("dashboards_goal", goal = number(goal), percent = number((v / goal * 100.0).round()))).font(type_::LABEL).color(p.muted));
     }
     c
 }
 
 fn bar_tile(p: &Pal, key: &str, t: &Tile, c: El) -> El {
     if t.bars.is_empty() {
-        return c.child(panels::faint(p, "Gösterilecek veri yok."));
+        return c.child(panels::faint(p, t!("dashboards_no_data")));
     }
     let max = t.bars.iter().map(|b| b.value).fold(0.0_f64, f64::max);
     let mut list = col().key(format!("bars-{key}")).w_full().gap(6.0);
@@ -211,7 +212,7 @@ fn bar_tile(p: &Pal, key: &str, t: &Tile, c: El) -> El {
 
 fn rows_tile(p: &Pal, key: &str, t: &Tile, c: El) -> El {
     if t.rows.is_empty() {
-        return c.child(panels::faint(p, "Gösterilecek satır yok."));
+        return c.child(panels::faint(p, t!("dashboards_no_rows")));
     }
     let cell = |k: String, words: &str, head: bool| {
         el().key(k).grow(1.0).min_w(0.0).px(6.0).py(5.0).child(text(words.to_owned()).font(if head { TextStyle::new(12.0, 600.0) } else { type_::LABEL }).color(if head { p.muted } else { p.text }).truncate())
@@ -247,6 +248,7 @@ mod tests {
 
     #[test]
     fn bar_labels_read_as_days_and_months() {
+        crate::text::for_tests();
         assert_eq!(bar_label("2026-12-10"), "10.12.2026");
         assert_eq!(bar_label("2026-12"), "12.2026");
         assert_eq!(bar_label("Fındık"), "Fındık");

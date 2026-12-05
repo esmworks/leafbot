@@ -1,0 +1,12 @@
+{
+  "meetings_close": "Закрити",
+  "meetings_decisions": "Рішення",
+  "meetings_delete": "Видалити",
+  "meetings_failed": "Не вдалося записати протокол",
+  "meetings_questions": "Відкриті питання",
+  "meetings_remove": "Прибрати",
+  "meetings_retry": "Спробувати ще раз",
+  "meetings_summary": "Підсумок",
+  "meetings_title": "Заголовок",
+  "meetings_writing": "Записуємо протокол…"
+}

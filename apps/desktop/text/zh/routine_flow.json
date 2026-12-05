@@ -1,0 +1,19 @@
+{
+  "routine_flow_add_here": "在此添加步骤",
+  "routine_flow_bot_step": "机器人步骤",
+  "routine_flow_move_down": "下移",
+  "routine_flow_move_up": "上移",
+  "routine_flow_no_next_run": "未设置再次运行",
+  "routine_flow_notify_step": "通知步骤",
+  "routine_flow_remove": "删除步骤",
+  "routine_flow_result": "结果",
+  "routine_flow_run_now": "立即运行",
+  "routine_flow_save_first": "请先保存更改再运行。",
+  "routine_flow_shown_done": "已完成",
+  "routine_flow_shown_failed": "失败",
+  "routine_flow_shown_pending": "未开始",
+  "routine_flow_shown_skipped": "已跳过",
+  "routine_flow_start": "从",
+  "routine_flow_step_options": "步骤选项",
+  "routine_flow_what": "它应该做什么？"
+}

@@ -1,0 +1,15 @@
+{
+  "skills_accept": "स्वीकारें",
+  "skills_bot": "बॉट",
+  "skills_cancel": "रद्द करें",
+  "skills_delete_yes": "हटाएँ",
+  "skills_edit": "संपादित करें",
+  "skills_name_placeholder": "साप्ताहिक-रिपोर्ट",
+  "skills_new": "नया कौशल",
+  "skills_none": "अभी कोई कौशल नहीं।",
+  "skills_none_hint": "अभी कोई कौशल नहीं। कौशल बॉट को एक तरह का कार्य करना सिखाते हैं।",
+  "skills_place": "समूह",
+  "skills_save": "सहेजें",
+  "skills_title": "कौशल",
+  "skills_when": "यह कब इस्तेमाल होता है"
+}

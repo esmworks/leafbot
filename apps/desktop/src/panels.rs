@@ -5,6 +5,7 @@
 //! again after the change (notes, providers, devices).
 
 use super::{Host, Incoming};
+use crate::text::{plural, t};
 use protocol::{BotShare, ShareLevel};
 use rune::tok::type_;
 use rune::{Color, El, TextEdit, col, el, row, text, text_input};
@@ -275,7 +276,7 @@ impl Host {
         self.spawn(async move {
             Some(Incoming::Panel(match work.await {
                 Ok(loaded) => loaded,
-                Err(e) => Loaded::Said(format!("Olmadı: {e:#}")),
+                Err(e) => Loaded::Said(t!("panels_failed", error = format!("{e:#}"))),
             }))
         });
     }
@@ -317,7 +318,7 @@ impl Host {
                         let dark = qr.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect();
                         self.settings.pair = Some((link, qr.width(), dark));
                     }
-                    Err(e) => self.said = Some(format!("QR kodu çizilemedi: {e}")),
+                    Err(e) => self.said = Some(t!("panels_qr_failed", error = e)),
                 }
             }
             Loaded::Said(line) => self.said = Some(line),
@@ -329,7 +330,7 @@ impl Host {
             Loaded::EngineMoved(bot) => {
                 let name = crate::models::label(self, &bot);
                 self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
-                self.say(format!("Bot artık {name} ile çalışıyor; sonraki mesaj yeni bir oturum açar."), None);
+                self.say(t!("panels_engine_moved", model = name), None);
             }
             Loaded::Models(source, list) => {
                 self.model_lists.insert(source, Some(list));
@@ -469,7 +470,7 @@ impl Host {
             if v.is_empty() {
                 return Ok(0.0);
             }
-            v.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| format!("\"{}\" bir tutar değil.", t.text.trim()))
+            v.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| t!("panels_not_an_amount", value = t.text.trim()))
         };
         let (daily, monthly) = match (read(&f.limit_day), read(&f.limit_month)) {
             (Ok(d), Ok(m)) => (d, m),
@@ -483,7 +484,7 @@ impl Host {
             let l = api.set_bot_limits(&bot, &protocol::SetLimits { daily_limit_usd: Some(daily), monthly_limit_usd: Some(monthly) }).await?;
             Ok(Loaded::BotLimits(bot, l))
         });
-        self.said = Some("Sınır kaydedildi.".into());
+        self.said = Some(t!("panels_limit_saved").into());
     }
 
     pub(crate) fn open_settings(&mut self) {
@@ -525,7 +526,7 @@ impl Host {
         let (api, bot) = (self.api.clone(), self.bot_panel.bot.clone());
         self.job(async move {
             api.set_bot_shares(&bot, &body).await?;
-            Ok(Loaded::Said("Paylaşım kaydedildi.".into()))
+            Ok(Loaded::Said(t!("panels_share_saved").into()))
         });
     }
 
@@ -564,10 +565,10 @@ impl Host {
         let enabled = self.store.routines().iter().find(|r| r.id == id).is_some_and(|r| r.enabled);
         self.act(async move {
             let said = match what {
-                "run" => api.run_routine(&id).await.map(|_| "Rutin başlatıldı"),
+                "run" => api.run_routine(&id).await.map(|_| t!("panels_routine_started")),
                 _ => {
                     let change = protocol::EditRoutine { enabled: Some(!enabled), ..Default::default() };
-                    api.edit_routine(&id, &change).await.map(|_| if enabled { "Rutin kapatıldı" } else { "Rutin açıldı" })
+                    api.edit_routine(&id, &change).await.map(|_| if enabled { t!("panels_routine_off") } else { t!("panels_routine_on") })
                 }
             }?;
             Ok(Loaded::Told(said.into()))
@@ -600,9 +601,7 @@ impl Host {
             match api.pair_code().await {
                 Ok(code) => Ok(Loaded::Pair(code)),
                 // A server only on this computer has no address a phone can reach.
-                Err(e) => Ok(Loaded::Said(format!(
-                    "Telefon bu sunucuya ulaşamıyor: sunucu bir genel adresle (--public-url) çalışmalı. Sunucunun cevabı: {e:#}"
-                ))),
+                Err(e) => Ok(Loaded::Said(t!("panels_phone_unreachable", error = format!("{e:#}")))),
             }
         });
     }
@@ -663,22 +662,22 @@ pub(crate) fn notes(s: &Host, p: &Pal, bot: Option<&str>) -> Vec<El> {
     };
     let mut out = Vec::new();
     let Some(n) = loaded else {
-        out.push(faint(p, "Okunuyor…"));
+        out.push(faint(p, t!("panels_reading")));
         return out;
     };
-    out.push(faint(p, format!("Hep bağlamda olanlar: {} / {} bayt. Diğerlerini bot ararken bulur.", n.essential_bytes, n.essential_budget)));
+    out.push(faint(p, t!("panels_essential_budget", used = n.essential_bytes, budget = n.essential_budget)));
     if n.notes.is_empty() {
-        out.push(faint(p, "Not yok."));
+        out.push(faint(p, t!("panels_no_notes")));
     }
     for note in &n.notes {
         let (id, id2, b1, b2) = (note.id.clone(), note.id.clone(), bot.map(str::to_owned), bot.map(str::to_owned));
         let essential = note.essential;
-        let by = if note.origin == "bot" { "bot yazdı" } else { "siz yazdınız" };
+        let by = if note.origin == "bot" { t!("panels_note_by_bot") } else { t!("panels_note_by_you") };
         out.push(
             line(format!("note-{}", note.id))
                 .child(col().key("note-text").grow(1.0).gap(2.0).child(text(note.text.clone()).color(p.text)).child(text(by).font(type_::LABEL).color(p.faint)))
-                .child(choice(p, &format!("ess-{}", note.id), "Hep bağlamda", essential).on_press(move |s: &mut Host| s.note_essential(b1.clone(), id.clone(), !essential)))
-                .child(button(p, &format!("forget-{}", note.id), "Unut", Variant::GhostMuted, None, true).on_press(move |s: &mut Host| s.forget_note(b2.clone(), id2.clone()))),
+                .child(choice(p, &format!("ess-{}", note.id), t!("panels_note_essential"), essential).on_press(move |s: &mut Host| s.note_essential(b1.clone(), id.clone(), !essential)))
+                .child(button(p, &format!("forget-{}", note.id), t!("panels_forget"), Variant::GhostMuted, None, true).on_press(move |s: &mut Host| s.forget_note(b2.clone(), id2.clone()))),
         );
     }
     let b = bot.map(str::to_owned);
@@ -688,8 +687,8 @@ pub(crate) fn notes(s: &Host, p: &Pal, bot: Option<&str>) -> Vec<El> {
             .w_full()
             .gap(8.0)
             .items_end()
-            .child(el().key("note-new-field").grow(1.0).child(field(p, "note-field", "Yeni not", field_value, true, get)))
-            .child(button(p, "note-add", "Ekle", Variant::Neutral, None, true).on_press(move |s: &mut Host| s.add_note(b.clone()))),
+            .child(el().key("note-new-field").grow(1.0).child(field(p, "note-field", t!("panels_new_note"), field_value, true, get)))
+            .child(button(p, "note-add", t!("panels_add"), Variant::Neutral, None, true).on_press(move |s: &mut Host| s.add_note(b.clone()))),
     );
     out
 }
@@ -697,14 +696,14 @@ pub(crate) fn notes(s: &Host, p: &Pal, bot: Option<&str>) -> Vec<El> {
 pub(crate) fn schedule_words(schedule: &protocol::Schedule) -> String {
     use protocol::Schedule::*;
     match schedule {
-        Hourly { minute } => format!("her saat :{minute:02}"),
-        Daily { time } => format!("her gün {time}"),
-        Weekdays { time } => format!("hafta içi {time}"),
-        Weekly { days, time } => format!("haftada {} gün, {time}", days.len()),
-        Monthly { day, time } => format!("her ayın {day}. günü {time}"),
-        Interval { minutes } => format!("{minutes} dakikada bir"),
-        Cron { expr } => format!("cron {expr}"),
-        _ => "bilinmeyen zamanlama".into(),
+        Hourly { minute } => t!("panels_hourly", minute = format!("{minute:02}")),
+        Daily { time } => t!("panels_daily", time = time),
+        Weekdays { time } => t!("panels_weekdays", time = time),
+        Weekly { days, time } => plural!("panels_weekly", days.len(), time = time),
+        Monthly { day, time } => t!("panels_monthly", day = day, time = time),
+        Interval { minutes } => plural!("panels_interval", *minutes),
+        Cron { expr } => t!("panels_cron", expr = expr),
+        _ => t!("panels_unknown_schedule").into(),
     }
 }
 

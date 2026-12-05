@@ -1,0 +1,19 @@
+{
+  "models_all_settings": "All settings",
+  "models_default": "Default",
+  "models_default_model": "Default model",
+  "models_effort": "Effort",
+  "models_effort_default": "The model's own default",
+  "models_effort_high": "High",
+  "models_effort_low": "Low",
+  "models_effort_max": "Max",
+  "models_effort_medium": "Medium",
+  "models_effort_xhigh": "Extra high",
+  "models_list_failed": "Could not read the list: {{error}}",
+  "models_none": "No models listed",
+  "models_not_installed": "{{name}} (not installed)",
+  "models_note": "The bot's model; it is used in all of this bot's conversations.",
+  "models_reading": "Reading models…",
+  "models_search": "Search models",
+  "models_use": "Use “{{model}}”"
+}

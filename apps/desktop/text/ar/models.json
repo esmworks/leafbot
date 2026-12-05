@@ -1,0 +1,9 @@
+{
+  "models_default_model": "النموذج الافتراضي",
+  "models_effort_default": "الافتراضي الخاص بالنموذج",
+  "models_effort_high": "مرتفعة",
+  "models_effort_low": "منخفضة",
+  "models_effort_max": "الأقصى",
+  "models_effort_medium": "متوسط",
+  "models_effort_xhigh": "عالٍ جدًا"
+}

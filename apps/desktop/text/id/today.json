@@ -1,0 +1,18 @@
+{
+  "today_answer": "Balas",
+  "today_back": "Kembali",
+  "today_bots": "Apa yang dilakukan bot",
+  "today_bots_none": "Belum ada bot yang bekerja hari ini.",
+  "today_deleted_bot": "Bot yang dihapus",
+  "today_open_chat": "Buka di obrolan",
+  "today_routines": "Rutin",
+  "today_runs_none": "Belum ada rutin yang berjalan hari ini.",
+  "today_status_done": "selesai",
+  "today_status_failed": "gagal",
+  "today_status_skipped": "dilewati",
+  "today_tool_apps": "Aplikasi",
+  "today_tool_tasks": "Tugas",
+  "today_tool_today": "Hari ini",
+  "today_waiting": "Menunggu Anda",
+  "today_waiting_none": "Tidak ada yang menunggu Anda."
+}

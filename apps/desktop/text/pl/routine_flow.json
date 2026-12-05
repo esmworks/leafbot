@@ -1,0 +1,19 @@
+{
+  "routine_flow_add_here": "Dodaj tu krok",
+  "routine_flow_bot_step": "Krok bota",
+  "routine_flow_move_down": "W dół",
+  "routine_flow_move_up": "W górę",
+  "routine_flow_no_next_run": "Nie zaplanowano kolejnego uruchomienia",
+  "routine_flow_notify_step": "Krok powiadomienia",
+  "routine_flow_remove": "Usuń krok",
+  "routine_flow_result": "Wynik",
+  "routine_flow_run_now": "Uruchom teraz",
+  "routine_flow_save_first": "Zapisz zmiany, zanim ją uruchomisz.",
+  "routine_flow_shown_done": "gotowe",
+  "routine_flow_shown_failed": "nie udało się",
+  "routine_flow_shown_pending": "nie rozpoczęto",
+  "routine_flow_shown_skipped": "pominięto",
+  "routine_flow_start": "Od",
+  "routine_flow_step_options": "Opcje kroku",
+  "routine_flow_what": "Co ma robić?"
+}

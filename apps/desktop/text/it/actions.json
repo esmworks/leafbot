@@ -1,0 +1,15 @@
+{
+  "actions_close": "Chiudi",
+  "actions_copy": "Copia",
+  "actions_delete": "Elimina",
+  "actions_delete_words": "Eliminare questo messaggio dalla conversazione? Quello che il bot ne ha già letto resta al bot.",
+  "actions_fork": "Crea una nuova conversazione da qui",
+  "actions_pin": "Fissa sopra la conversazione",
+  "actions_react": "Aggiungi una reazione",
+  "actions_read_aloud": "Leggi ad alta voce",
+  "actions_reply": "Rispondi",
+  "actions_show_formatted": "Vedi formattato",
+  "actions_show_markdown": "Vedi come Markdown",
+  "actions_stop_reading": "Ferma la lettura",
+  "actions_unpin": "Non fissare più"
+}

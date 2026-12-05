@@ -1,0 +1,15 @@
+{
+  "actions_close": "बंद करें",
+  "actions_copy": "कॉपी करें",
+  "actions_delete": "हटाएँ",
+  "actions_delete_words": "यह संदेश बातचीत से हटाएँ? बॉट ने इससे जो पहले पढ़ लिया, वह बॉट के पास रहेगा।",
+  "actions_fork": "यहाँ से नई बातचीत बनाएँ",
+  "actions_pin": "बातचीत के ऊपर पिन करें",
+  "actions_react": "प्रतिक्रिया जोड़ें",
+  "actions_read_aloud": "ज़ोर से पढ़ें",
+  "actions_reply": "जवाब दें",
+  "actions_show_formatted": "स्वरूपित देखें",
+  "actions_show_markdown": "Markdown के रूप में देखें",
+  "actions_stop_reading": "पढ़ना रोकें",
+  "actions_unpin": "पिन हटाएँ"
+}

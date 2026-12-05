@@ -1,0 +1,15 @@
+{
+  "connect_add": "إضافة",
+  "connect_cancel": "إلغاء",
+  "connect_client_id": "معرّف العميل",
+  "connect_client_secret": "سرّ العميل",
+  "connect_close": "إغلاق",
+  "connect_key_new": "سر جديد",
+  "connect_keys_title": "مفاتيح API",
+  "connect_off": "إيقاف",
+  "connect_on": "تشغيل",
+  "connect_refresh": "إعادة التحميل",
+  "connect_remove": "إزالة",
+  "connect_save": "حفظ",
+  "connect_status_error": "خطأ"
+}

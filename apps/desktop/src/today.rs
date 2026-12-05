@@ -8,6 +8,7 @@ use session_view::palette::Pal;
 
 use crate::botpage::{page, round, section_title};
 use crate::panels::{self, Loaded, Screen};
+use crate::text::{plural, t};
 use crate::{Host, shell};
 
 /// The pages of the bottom bar.
@@ -26,12 +27,12 @@ impl Tool {
 
     pub fn name(self) -> &'static str {
         match self {
-            Tool::Today => "Bugün",
-            Tool::Tasks => "Görevler",
-            Tool::Meetings => "Toplantılar",
-            Tool::Boards => "Panolar",
-            Tool::Apps => "Uygulamalar",
-            Tool::Discover => "Keşfet",
+            Tool::Today => t!("today_tool_today"),
+            Tool::Tasks => t!("today_tool_tasks"),
+            Tool::Meetings => t!("today_tool_meetings"),
+            Tool::Boards => t!("today_tool_boards"),
+            Tool::Apps => t!("today_tool_apps"),
+            Tool::Discover => t!("today_tool_discover"),
         }
     }
 
@@ -118,7 +119,7 @@ pub fn view(s: &Host, p: &Pal, tool: Tool) -> El {
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], p.border_muted)
         .window_drag()
-        .child(round(p, "tool-back", &shell::CHEVRON_LEFT, "Geri").on_press(|s: &mut Host| s.leave_tool()))
+        .child(round(p, "tool-back", &shell::CHEVRON_LEFT, t!("today_back")).on_press(|s: &mut Host| s.leave_tool()))
         .child(text(tool.name()).font(TextStyle::new(16.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0).grow(1.0));
     if tool == Tool::Tasks {
         return crate::board::view(s, p, header);
@@ -132,7 +133,7 @@ pub fn view(s: &Host, p: &Pal, tool: Tool) -> El {
     let sections = match tool {
         Tool::Today => day(s, p),
         Tool::Tasks | Tool::Meetings | Tool::Boards => vec![],
-        Tool::Apps => missing(p, "Uygulamalar bu sunucuda henüz yok.", "Botların yaptığı küçük uygulamaları kaydedip buradan açmak için önce sunucunun onları saklayıp gösterebilmesi gerekiyor."),
+        Tool::Apps => missing(p, t!("today_apps_missing"), t!("today_apps_missing_words")),
         Tool::Discover => crate::discover::view(s, p),
     };
     page(s, p, header, sections)
@@ -155,17 +156,17 @@ fn missing(p: &Pal, title: &str, words: &str) -> Vec<El> {
 
 fn day(s: &Host, p: &Pal) -> Vec<El> {
     let Some(d) = &s.today else {
-        return vec![panels::faint(p, "Okunuyor…")];
+        return vec![panels::faint(p, t!("today_reading"))];
     };
     let mut out = vec![summary(s, p, d)];
-    out.push(section_title(p, "today-waiting-title", "Seni bekleyenler"));
+    out.push(section_title(p, "today-waiting-title", t!("today_waiting")));
     out.push(waiting(s, p, d));
-    out.push(section_title(p, "today-bots-title", "Botların yaptıkları"));
+    out.push(section_title(p, "today-bots-title", t!("today_bots")));
     out.push(bots(s, p, d));
-    out.push(section_title(p, "today-runs-title", "Rutinler"));
+    out.push(section_title(p, "today-runs-title", t!("today_routines")));
     out.push(runs(s, p, d));
     if let Some(week) = week(p, d) {
-        out.push(section_title(p, "today-week-title", "Son 7 gün"));
+        out.push(section_title(p, "today-week-title", t!("today_week")));
         out.push(week);
     }
     out
@@ -176,16 +177,16 @@ fn week(p: &Pal, d: &Today) -> Option<El> {
     let w = &d.week;
     let mut lines: Vec<(String, String, Option<crate::panels::Tab>)> = vec![];
     if w.turns > 0 {
-        lines.push(("week-turns".into(), format!("Botların {} kez çalıştı", w.turns), None));
+        lines.push(("week-turns".into(), plural!("today_week_turns", w.turns), None));
     }
     if w.runs_done > 0 {
-        lines.push(("week-runs-done".into(), format!("{} rutin çalışması tamamlandı", w.runs_done), Some(crate::panels::Tab::Routines)));
+        lines.push(("week-runs-done".into(), plural!("today_week_runs_done", w.runs_done), Some(crate::panels::Tab::Routines)));
     }
     if w.runs_failed > 0 {
-        lines.push(("week-runs-failed".into(), format!("{} rutin çalışması başarısız oldu", w.runs_failed), Some(crate::panels::Tab::Routines)));
+        lines.push(("week-runs-failed".into(), plural!("today_week_runs_failed", w.runs_failed), Some(crate::panels::Tab::Routines)));
     }
     if w.cost_usd > 0.0 {
-        lines.push(("week-cost".into(), format!("{} harcandı", crate::usage::dollars(w.cost_usd)), Some(crate::panels::Tab::Usage)));
+        lines.push(("week-cost".into(), t!("today_spent", cost = crate::usage::dollars(w.cost_usd)), Some(crate::panels::Tab::Usage)));
     }
     if lines.is_empty() {
         return None;
@@ -194,7 +195,7 @@ fn week(p: &Pal, d: &Today) -> Option<El> {
     for (key, words, tab) in lines {
         let mut line = panels::line(key).child(text(words).color(p.text)).child(spacer());
         if let Some(tab) = tab {
-            line = line.role("button").label("Ayarlarda aç").radius(12.0).hover(p.layer2).on_press(move |s: &mut Host| {
+            line = line.role("button").label(t!("today_open_settings")).radius(12.0).hover(p.layer2).on_press(move |s: &mut Host| {
                 s.open_settings();
                 s.open_tab(tab);
             });
@@ -208,25 +209,38 @@ fn summary(s: &Host, p: &Pal, d: &Today) -> El {
     let turns: u32 = d.bots.iter().map(|b| b.turns).sum();
     let mut parts = vec![];
     if !d.waiting.is_empty() {
-        parts.push(format!("{} soru seni bekliyor", d.waiting.len()));
+        parts.push(plural!("today_sum_waiting", d.waiting.len()));
     }
     if turns > 0 {
-        parts.push(format!("botların {turns} kez çalıştı"));
+        parts.push(plural!("today_sum_turns", turns));
     }
     if !d.runs.is_empty() {
-        parts.push(format!("{} rutin çalıştı", d.runs.len()));
+        parts.push(plural!("today_sum_runs", d.runs.len()));
     }
     if d.cost_usd > 0.0 {
-        parts.push(format!("{} harcandı", crate::usage::dollars(d.cost_usd)));
+        parts.push(t!("today_spent", cost = crate::usage::dollars(d.cost_usd)));
     }
-    let words = if parts.is_empty() { "Bugün henüz bir şey olmadı.".to_owned() } else { format!("Bugün {}.", parts.join(", ")) };
+    let words = if parts.is_empty() { t!("today_nothing").to_owned() } else { t!("today_summary", parts = parts.join(", ")) };
     let t = rune::LocalTime::at(s.now_ms);
-    const MONTHS: [&str; 12] = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+    let months: [&str; 12] = [
+        t!("today_month_1"),
+        t!("today_month_2"),
+        t!("today_month_3"),
+        t!("today_month_4"),
+        t!("today_month_5"),
+        t!("today_month_6"),
+        t!("today_month_7"),
+        t!("today_month_8"),
+        t!("today_month_9"),
+        t!("today_month_10"),
+        t!("today_month_11"),
+        t!("today_month_12"),
+    ];
     col()
         .key("today-summary")
         .w_full()
         .gap(4.0)
-        .child(text(format!("{} {}", t.day, MONTHS[(t.month as usize).clamp(1, 12) - 1])).font(type_::LABEL).color(p.muted))
+        .child(text(t!("today_date", day = t.day, month = months[(t.month as usize).clamp(1, 12) - 1])).font(type_::LABEL).color(p.muted))
         .child(text(words).font(TextStyle::new(15.0, 500.0)).color(p.text).wrap())
 }
 
@@ -239,7 +253,7 @@ fn empty(p: &Pal, key: &str, words: &str) -> El {
 }
 
 fn bot_name(s: &Host, bot: &str) -> String {
-    s.store.bots().iter().find(|b| b.id == bot).map(|b| b.name.clone()).unwrap_or_else(|| "Silinmiş bot".into())
+    s.store.bots().iter().find(|b| b.id == bot).map(|b| b.name.clone()).unwrap_or_else(|| t!("today_deleted_bot").into())
 }
 
 /// What a card asks, in one line.
@@ -255,7 +269,7 @@ fn asks(spec: &CardSpec) -> String {
 fn opens(key: String, chat: String, p: &Pal) -> El {
     panels::line(key)
         .role("button")
-        .label("Sohbette aç")
+        .label(t!("today_open_chat"))
         .radius(12.0)
         .hover(p.layer2)
         .on_press_tx(move |s: &mut Host, _: &mut Tx| s.select(&chat))
@@ -276,7 +290,7 @@ fn waiting(s: &Host, p: &Pal, d: &Today) -> El {
     let routines = s.store.routines();
     let failing: Vec<_> = d.failing.iter().filter_map(|id| routines.iter().find(|r| &r.id == id)).collect();
     if d.waiting.is_empty() && failing.is_empty() {
-        return b.child(empty(p, "waiting-none", "Seni bekleyen bir şey yok."));
+        return b.child(empty(p, "waiting-none", t!("today_waiting_none")));
     }
     for card in &d.waiting {
         let face = s.store.bots().iter().find(|x| x.id == card.bot).map(|bot| shell::avatar(bot, 28.0));
@@ -284,8 +298,8 @@ fn waiting(s: &Host, p: &Pal, d: &Today) -> El {
         b = b.child(
             opens(format!("waiting-{}", card.id), card.chat.clone(), p)
                 .children(face)
-                .child(words(p, format!("{} soruyor", bot_name(s, &card.bot)), Some(asked).filter(|a| !a.is_empty()), false))
-                .child(text("Yanıtla").font(type_::LABEL).color(p.muted)),
+                .child(words(p, t!("today_asking", name = bot_name(s, &card.bot)), Some(asked).filter(|a| !a.is_empty()), false))
+                .child(text(t!("today_answer")).font(type_::LABEL).color(p.muted)),
         );
     }
     for r in failing {
@@ -293,10 +307,10 @@ fn waiting(s: &Host, p: &Pal, d: &Today) -> El {
         b = b.child(
             panels::line(format!("failing-{}", r.id))
                 .role("button")
-                .label("Rutini aç")
+                .label(t!("today_open_routine"))
                 .radius(12.0)
                 .hover(p.layer2)
-                .child(words(p, format!("{} son çalışmasında başarısız oldu", r.name), Some(bot_name(s, &r.bot)), true))
+                .child(words(p, t!("today_failed_last", name = r.name), Some(bot_name(s, &r.bot)), true))
                 .child(spacer())
                 .on_press(move |s: &mut Host| s.open_routine(Some(&id), &bot)),
         );
@@ -307,21 +321,21 @@ fn waiting(s: &Host, p: &Pal, d: &Today) -> El {
 fn bots(s: &Host, p: &Pal, d: &Today) -> El {
     let mut b = boxed("today-bots", p);
     if d.bots.is_empty() {
-        return b.child(empty(p, "bots-none", "Bugün henüz hiçbir bot çalışmadı."));
+        return b.child(empty(p, "bots-none", t!("today_bots_none")));
     }
     for day in &d.bots {
         let face = s.store.bots().iter().find(|x| x.id == day.bot).map(|bot| shell::avatar(bot, 28.0));
-        let detail = (day.failed > 0).then(|| format!("{} tanesi hatayla bitti", day.failed));
+        let detail = (day.failed > 0).then(|| plural!("today_ended_error", day.failed));
         let bot = day.bot.clone();
         b = b.child(
             panels::line(format!("bot-day-{}", day.bot))
                 .role("button")
-                .label("Botun sohbetini aç")
+                .label(t!("today_open_bot_chat"))
                 .radius(12.0)
                 .hover(p.layer2)
                 .children(face)
                 .child(words(p, bot_name(s, &day.bot), detail, false))
-                .child(text(if day.cost_usd > 0.0 { format!("{} iş · {}", day.turns, crate::usage::dollars(day.cost_usd)) } else { format!("{} iş", day.turns) }).font(type_::LABEL).color(p.muted))
+                .child(text(if day.cost_usd > 0.0 { plural!("today_jobs_cost", day.turns, cost = crate::usage::dollars(day.cost_usd)) } else { plural!("today_jobs", day.turns) }).font(type_::LABEL).color(p.muted))
                 .on_press(move |s: &mut Host| s.open_bot_chat(&bot)),
         );
     }
@@ -330,19 +344,19 @@ fn bots(s: &Host, p: &Pal, d: &Today) -> El {
 
 fn status_words(r: &RoutineRun) -> &'static str {
     match r.status {
-        RunStatus::Running => "çalışıyor",
-        RunStatus::Done => "tamamlandı",
-        RunStatus::Failed => "başarısız",
-        RunStatus::Stopped => "durduruldu",
-        RunStatus::Skipped => "atlandı",
-        RunStatus::Unknown => "bilinmiyor",
+        RunStatus::Running => t!("today_status_running"),
+        RunStatus::Done => t!("today_status_done"),
+        RunStatus::Failed => t!("today_status_failed"),
+        RunStatus::Stopped => t!("today_status_stopped"),
+        RunStatus::Skipped => t!("today_status_skipped"),
+        RunStatus::Unknown => t!("today_status_unknown"),
     }
 }
 
 fn runs(s: &Host, p: &Pal, d: &Today) -> El {
     let mut b = boxed("today-runs", p);
     if d.runs.is_empty() {
-        return b.child(empty(p, "runs-none", "Bugün hiçbir rutin çalışmadı."));
+        return b.child(empty(p, "runs-none", t!("today_runs_none")));
     }
     let routines = s.store.routines();
     for run in &d.runs {

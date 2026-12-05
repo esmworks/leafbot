@@ -1,0 +1,19 @@
+{
+  "routine_flow_add_here": "أضف خطوة هنا",
+  "routine_flow_bot_step": "خطوة بوت",
+  "routine_flow_move_down": "أسفل",
+  "routine_flow_move_up": "أعلى",
+  "routine_flow_no_next_run": "غير مضبوط ليعمل مرة أخرى",
+  "routine_flow_notify_step": "خطوة إشعار",
+  "routine_flow_remove": "إزالة الخطوة",
+  "routine_flow_result": "النتيجة",
+  "routine_flow_run_now": "تشغيل الآن",
+  "routine_flow_save_first": "احفظ تغييراتك قبل تشغيله.",
+  "routine_flow_shown_done": "انتهى",
+  "routine_flow_shown_failed": "فشل",
+  "routine_flow_shown_pending": "لم تبدأ",
+  "routine_flow_shown_skipped": "مُتجاوَز",
+  "routine_flow_start": "من",
+  "routine_flow_step_options": "خيارات الخطوة",
+  "routine_flow_what": "ماذا يجب أن يفعل؟"
+}

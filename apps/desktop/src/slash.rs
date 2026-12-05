@@ -5,6 +5,7 @@
 //! of what was typed.
 
 use crate::Host;
+use crate::text::t;
 use crate::shell::SPARKLES;
 use protocol::{Author, ChatMessage, Part};
 use rune::{Color, El, Key, KeyEvent, TextEdit, TextStyle, Tx, col, icon, row, text};
@@ -27,18 +28,20 @@ pub(crate) enum Command {
 }
 
 /// Each command with the name typed after `/` and what it does.
-const COMMANDS: [(Command, &str, &str); 10] = [
-    (Command::New, "new", "Yeni sohbet"),
-    (Command::Find, "find", "Bu sohbette bul"),
-    (Command::Stop, "stop", "Yanıtı durdur"),
-    (Command::Routine, "routine", "Bu bota yeni rutin"),
-    (Command::Memory, "memory", "Hafızayı aç"),
-    (Command::Settings, "settings", "Bot ayarları"),
-    (Command::Panel, "panel", "Bot panelini göster ya da gizle"),
-    (Command::Export, "export", "Sohbeti Markdown dosyası olarak kaydet"),
-    (Command::Shortcuts, "shortcuts", "Klavye kısayolları"),
-    (Command::Skill, "skill", "Bu sohbetten beceri öner"),
-];
+fn commands() -> [(Command, &'static str, &'static str); 10] {
+    [
+        (Command::New, "new", t!("slash_cmd_new")),
+        (Command::Find, "find", t!("slash_cmd_find")),
+        (Command::Stop, "stop", t!("slash_cmd_stop")),
+        (Command::Routine, "routine", t!("slash_cmd_routine")),
+        (Command::Memory, "memory", t!("slash_cmd_memory")),
+        (Command::Settings, "settings", t!("slash_cmd_settings")),
+        (Command::Panel, "panel", t!("slash_cmd_panel")),
+        (Command::Export, "export", t!("slash_cmd_export")),
+        (Command::Shortcuts, "shortcuts", t!("slash_cmd_shortcuts")),
+        (Command::Skill, "skill", t!("slash_cmd_skill")),
+    ]
+}
 
 /// What the bot is asked when the person wants a skill out of the conversation.
 const SKILL_REQUEST: &str = "Bu sohbetten yeniden kullanabileceğin bir beceri çıkar ve skill_propose aracıyla bana öner. \
@@ -183,8 +186,11 @@ pub(crate) fn emoji_matches(q: &str) -> Vec<&'static emojis::Emoji> {
     named
 }
 
-/// Lower case as Turkish writes it, so `I` meets `ı` and `İ` meets `i`.
+/// Lower case as the language writes it: in Turkish `I` meets `ı` and `İ` meets `i`.
 fn lower(s: &str) -> String {
+    if crate::text::current().id() != "tr" {
+        return s.to_lowercase();
+    }
     s.chars()
         .flat_map(|c| match c {
             'I' => vec!['ı'],
@@ -202,17 +208,17 @@ pub(crate) fn query(text: &str) -> Option<String> {
 
 /// The commands matching `q` by their name or the words of their label; those whose name starts with it come first.
 pub(crate) fn matches(q: &str, available: impl Fn(Command) -> bool) -> Vec<Command> {
-    let mut found: Vec<(Command, &str)> = COMMANDS
-        .iter()
+    let mut found: Vec<(Command, &str)> = commands()
+        .into_iter()
         .filter(|(c, name, label)| available(*c) && (name.starts_with(q) || lower(label).contains(q)))
-        .map(|(c, name, _)| (*c, *name))
+        .map(|(c, name, _)| (c, name))
         .collect();
     found.sort_by_key(|(_, name)| !name.starts_with(q));
     found.into_iter().map(|(c, _)| c).collect()
 }
 
 fn named(c: Command) -> (&'static str, &'static str) {
-    COMMANDS.iter().find(|(x, ..)| *x == c).map_or(("", ""), |(_, name, label)| (*name, *label))
+    commands().into_iter().find(|(x, ..)| *x == c).map_or(("", ""), |(_, name, label)| (name, label))
 }
 
 impl Host {
@@ -378,11 +384,11 @@ impl Host {
         let now = rune::LocalTime::at(self.now_ms);
         let file = file_name(&title, &format!("{:04}-{:02}-{:02}", now.year, now.month, now.day));
         let saved = crate::cards::file_place("", &file, true)
-            .ok_or_else(|| std::io::Error::other("İndirilenler klasörü bulunamadı"))
+            .ok_or_else(|| std::io::Error::other(t!("slash_no_downloads")))
             .and_then(|at| std::fs::write(&at, md).map(|_| at))
             .and_then(|at| std::process::Command::new("open").arg("-R").arg(at).spawn().map(|_| ()));
         if let Err(e) = saved {
-            self.notes.push(format!("Sohbet kaydedilemedi: {e}"));
+            self.notes.push(t!("slash_export_failed", error = e));
             self.rebuild();
         }
     }
@@ -434,10 +440,22 @@ impl Host {
 
 /// A date and time for the file: `4 Aralık 2026 13:01`.
 fn when(ms: i64) -> String {
-    const MONTHS: [&str; 12] =
-        ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+    let months: [&str; 12] = [
+        t!("slash_month_1"),
+        t!("slash_month_2"),
+        t!("slash_month_3"),
+        t!("slash_month_4"),
+        t!("slash_month_5"),
+        t!("slash_month_6"),
+        t!("slash_month_7"),
+        t!("slash_month_8"),
+        t!("slash_month_9"),
+        t!("slash_month_10"),
+        t!("slash_month_11"),
+        t!("slash_month_12"),
+    ];
     let t = rune::LocalTime::at(ms);
-    format!("{} {} {} {:02}:{:02}", t.day, MONTHS[(t.month as usize).clamp(1, 12) - 1], t.year, t.hour, t.minute)
+    t!("slash_date", day = t.day, month = months[(t.month as usize).clamp(1, 12) - 1], year = t.year, clock = format!("{:02}:{:02}", t.hour, t.minute))
 }
 
 /// A chat as a Markdown document: a heading with its name, then each message under its author and time. Cards,
@@ -467,10 +485,10 @@ pub(crate) fn conversation_markdown(title: &str, messages: &[ChatMessage], time:
         }
         let author = match &m.author {
             Author::Person { name, .. } if !name.is_empty() => name.as_str(),
-            Author::Person { .. } => "Ben",
+            Author::Person { .. } => t!("slash_author_me"),
             Author::Bot { name, .. } => name.as_str(),
-            Author::System => "Sistem",
-            Author::Unknown => "Bot",
+            Author::System => t!("slash_author_system"),
+            Author::Unknown => t!("slash_author_bot"),
         };
         out.push(format!("## {author} · {}", time(m.created_at)));
         out.push(String::new());
@@ -490,7 +508,7 @@ pub(crate) fn conversation_markdown(title: &str, messages: &[ChatMessage], time:
 pub(crate) fn file_name(title: &str, day: &str) -> String {
     let clean: String = title.chars().map(|c| if c < ' ' || "\\/:*?\"<>|".contains(c) { ' ' } else { c }).collect();
     let base: String = clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
-    let base = if base.is_empty() { "Sohbet".to_owned() } else { base.trim_end().to_owned() };
+    let base = if base.is_empty() { t!("slash_chat_file").to_owned() } else { base.trim_end().to_owned() };
     format!("{base} {day}.md")
 }
 
@@ -522,7 +540,7 @@ pub(crate) fn menu(s: &Host, p: &Pal) -> Option<El> {
                         .gap(4.0)
                         .center_y()
                         .child(icon(&SPARKLES, 12.0).color(p.muted))
-                        .child(text("Beceri").font(TextStyle::new(12.0, 400.0)).color(p.muted)),
+                        .child(text(t!("slash_skill_label")).font(TextStyle::new(12.0, 400.0)).color(p.muted)),
                     text(line).font(TextStyle::new(14.0, 400.0)).color(p.text).truncate().shrink().min_w(0.0),
                 )
             }
@@ -583,6 +601,7 @@ mod tests {
 
     #[test]
     fn only_a_slash_and_letters_is_a_command() {
+        crate::text::for_tests();
         assert_eq!(query("/"), Some(String::new()));
         assert_eq!(query("/Yeni"), Some("yeni".into()));
         assert_eq!(query("/İ"), Some("i".into()));
@@ -593,6 +612,7 @@ mod tests {
 
     #[test]
     fn names_that_start_with_the_query_come_first() {
+        crate::text::for_tests();
         assert_eq!(matches("s", |_| true)[..3], [Command::Stop, Command::Settings, Command::Shortcuts]);
         assert!(matches("s", |_| true).contains(&Command::New), "Yeni sohbet has an s word");
         assert_eq!(matches("st", |c| c != Command::Stop), vec![Command::Panel], "göster has st");
@@ -631,6 +651,7 @@ mod tests {
 
     #[test]
     fn file_names_drop_what_file_systems_refuse() {
+        crate::text::for_tests();
         assert_eq!(file_name("a/b: c?", "2026-12-04"), "a b c 2026-12-04.md");
         assert_eq!(file_name("  ", "2026-12-04"), "Sohbet 2026-12-04.md");
     }

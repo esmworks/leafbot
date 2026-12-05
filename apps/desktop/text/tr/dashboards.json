@@ -1,0 +1,19 @@
+{
+  "dashboards_avg": "Ortalama · {{column}}",
+  "dashboards_blank_group": "(boş)",
+  "dashboards_count": "Satır sayısı",
+  "dashboards_delete": "Sil",
+  "dashboards_delete_title": "Panoyu sil",
+  "dashboards_delete_words": "\"{{name}}\" panosu silinsin mi? Gösterdiği tablolar kalır; bot isterse panoyu yeniden kurar.",
+  "dashboards_deleted_bot": "Silinmiş bot",
+  "dashboards_goal": "Hedef {{goal}} · %{{percent}}",
+  "dashboards_no_data": "Gösterilecek veri yok.",
+  "dashboards_no_rows": "Gösterilecek satır yok.",
+  "dashboards_no_tiles": "Bu panoda henüz kutu yok.",
+  "dashboards_none": "Henüz pano yok.",
+  "dashboards_none_hint": "Botlar tuttukları tablolardan sayılar, grafikler ve kısa listeler içeren panolar kurabilir. Bir bottan, tuttuğu verilerin panosunu yapmasını isteyebilirsin.",
+  "dashboards_reading": "Okunuyor…",
+  "dashboards_sum": "Toplam · {{column}}",
+  "dashboards_tile_missing": "Bu kutunun tablosu ya da sütunu artık yok.",
+  "dashboards_tile_unknown": "Bu kutu bu uygulama sürümüyle gösterilemiyor."
+}

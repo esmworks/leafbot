@@ -1,0 +1,14 @@
+{
+  "slash_author_bot": "机器人",
+  "slash_author_me": "你",
+  "slash_cmd_export": "将会话保存为 Markdown 文件",
+  "slash_cmd_find": "在此会话中查找",
+  "slash_cmd_memory": "打开记忆",
+  "slash_cmd_new": "新建会话",
+  "slash_cmd_panel": "显示或隐藏机器人面板",
+  "slash_cmd_routine": "为此机器人新建例程",
+  "slash_cmd_settings": "机器人设置",
+  "slash_cmd_shortcuts": "键盘快捷键",
+  "slash_cmd_stop": "停止回复",
+  "slash_skill_label": "技能"
+}

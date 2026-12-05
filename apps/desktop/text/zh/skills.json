@@ -1,0 +1,15 @@
+{
+  "skills_accept": "接受",
+  "skills_bot": "机器人",
+  "skills_cancel": "取消",
+  "skills_delete_yes": "删除",
+  "skills_edit": "编辑",
+  "skills_name_placeholder": "weekly-report",
+  "skills_new": "新建技能",
+  "skills_none": "尚无技能。",
+  "skills_none_hint": "尚无技能。技能教机器人如何完成某类任务。",
+  "skills_place": "分组",
+  "skills_save": "保存",
+  "skills_title": "技能",
+  "skills_when": "使用场景"
+}

@@ -1,0 +1,12 @@
+{
+  "meetings_close": "Cerrar",
+  "meetings_decisions": "Decisiones",
+  "meetings_delete": "Eliminar",
+  "meetings_failed": "No se pudo escribir el acta",
+  "meetings_questions": "Preguntas abiertas",
+  "meetings_remove": "Quitar",
+  "meetings_retry": "Reintentar",
+  "meetings_summary": "Resumen",
+  "meetings_title": "Título",
+  "meetings_writing": "Escribiendo el acta…"
+}

@@ -7,6 +7,7 @@ use rune_kit::Dialog;
 use session_view::palette::Pal;
 
 use crate::panels::Tab;
+use crate::text::t;
 use crate::{Host, settings, shell, ui};
 
 /// What the field can do by name.
@@ -41,12 +42,12 @@ fn fold(s: &str) -> String {
 
 fn commands() -> Vec<(Command, String)> {
     let mut out = vec![
-        (Command::NewBot, "Yeni bot".to_owned()),
-        (Command::Shortcuts, "Klavye kısayolları".to_owned()),
-        (Command::Light, "Tema: Açık".to_owned()),
-        (Command::Dark, "Tema: Koyu".to_owned()),
+        (Command::NewBot, t!("palette_new_bot").to_owned()),
+        (Command::Shortcuts, t!("palette_shortcuts").to_owned()),
+        (Command::Light, t!("palette_theme_light").to_owned()),
+        (Command::Dark, t!("palette_theme_dark").to_owned()),
     ];
-    out.extend(settings::SECTIONS.iter().map(|x| (Command::Settings(x.tab), format!("Ayarlar: {}", x.name))));
+    out.extend(settings::SECTIONS.iter().map(|x| (Command::Settings(x.tab), t!("palette_settings", name = x.name))));
     out
 }
 
@@ -77,7 +78,7 @@ impl Host {
             Some(Found {
                 hit: Hit::Routine(r.id.clone()),
                 title: r.name.clone(),
-                under: Some(format!("{} rutini", bot.name)),
+                under: Some(t!("palette_routine_of", bot = bot.name)),
             })
         }));
         // A bot's main chat carries its name, which the bot's own row already finds.
@@ -91,7 +92,7 @@ impl Host {
                     (c.title != bot.name).then(|| Found {
                         hit: Hit::Chat(c.id.clone()),
                         title: c.title.clone(),
-                        under: Some(format!("{} sohbeti", bot.name)),
+                        under: Some(t!("palette_chat_of", bot = bot.name)),
                     })
                 })
                 .take(6),
@@ -185,12 +186,12 @@ pub(crate) fn view(s: &Host, p: &Pal, height: f32) -> Option<El> {
     let found = s.found();
     let field = text_input(&s.finder, type_::BODY)
         .key("finder-query")
-        .label("Ara")
+        .label(t!("palette_find_label"))
         .single_line()
         .grow(1.0)
         .autofocus()
         .color(p.text)
-        .placeholder("Ara ya da ne yapılacağını yaz", p.faint)
+        .placeholder(t!("palette_find_placeholder"), p.faint)
         .on_edit(|s: &mut Host| &mut s.finder)
         .on_input_key(|s: &mut Host, ev: &KeyEvent, tx: &mut Tx| {
             let n = s.found().len();
@@ -243,9 +244,9 @@ pub(crate) fn view(s: &Host, p: &Pal, height: f32) -> Option<El> {
     }
     if found.is_empty() {
         let words = if s.finder.text.trim().is_empty() {
-            "Bir botu, rutini ya da sohbeti adıyla bul; ya da ne yapılacağını yaz: yeni bot, tema, ayarlar."
+            t!("palette_find_hint")
         } else {
-            "Bir şey bulunamadı."
+            t!("palette_find_none")
         };
         list = list.child(
             el().key("found-none")
@@ -281,16 +282,26 @@ pub(crate) fn view(s: &Host, p: &Pal, height: f32) -> Option<El> {
     Some(scrim.child(panel).on_press(|s: &mut Host| s.finder_open = false))
 }
 
-const SHORTCUTS: &[(&str, &[&str])] = &[
-    ("Botlarda ve sohbetlerde ara", &["⌘", "K"]),
-    ("Listede o sıradaki botu aç", &["⌘", "1–9"]),
-    ("Listede önceki ya da sonraki bot", &["⌘", "⇧", "[ ]"]),
-    ("Ayarları aç", &["⌘", ","]),
-    ("Bu listeyi göster", &["⌘", "/"]),
-    ("Mesajı gönder", &["↵"]),
-    ("Yeni satır", &["⇧", "↵"]),
-    ("Menüyü ya da pencereyi kapat", &["Esc"]),
-];
+/// The text of a shortcut's line, its keys, and whether it is one of the two the send choice swaps.
+#[derive(Clone, Copy, PartialEq)]
+enum Swap {
+    No,
+    Send,
+    NewLine,
+}
+
+fn shortcut_lines() -> [(&'static str, &'static [&'static str], Swap); 8] {
+    [
+        (t!("palette_key_search"), &["⌘", "K"], Swap::No),
+        (t!("palette_key_nth"), &["⌘", "1–9"], Swap::No),
+        (t!("palette_key_beside"), &["⌘", "⇧", "[ ]"], Swap::No),
+        (t!("palette_key_settings"), &["⌘", ","], Swap::No),
+        (t!("palette_key_list"), &["⌘", "/"], Swap::No),
+        (t!("palette_key_send"), &["↵"], Swap::Send),
+        (t!("palette_key_newline"), &["⇧", "↵"], Swap::NewLine),
+        (t!("palette_key_close"), &["Esc"], Swap::No),
+    ]
+}
 
 /// ⌘/: the keys the app answers to.
 pub(crate) fn shortcuts(s: &Host, p: &Pal) {
@@ -300,10 +311,10 @@ pub(crate) fn shortcuts(s: &Host, p: &Pal) {
     let mut rows = col().key("shortcuts-list").w_full().px(20.0).pb(16.0);
     // The sending press follows the choice in the General settings; the other one breaks the line.
     let by_mod = s.prefs.send == crate::prefs::SendKey::Mod;
-    for (i, (label, keys)) in SHORTCUTS.iter().enumerate() {
-        let keys: &[&str] = match *label {
-            "Mesajı gönder" if by_mod => &["⌘", "↵"],
-            "Yeni satır" if by_mod => &["↵"],
+    for (i, (label, keys, swap)) in shortcut_lines().into_iter().enumerate() {
+        let keys: &[&str] = match swap {
+            Swap::Send if by_mod => &["⌘", "↵"],
+            Swap::NewLine if by_mod => &["↵"],
             _ => keys,
         };
         let mut chips = row().key("keys").gap(4.0);
@@ -333,7 +344,7 @@ pub(crate) fn shortcuts(s: &Host, p: &Pal) {
         }
         rows = rows.child(line);
     }
-    let dialog = Dialog::new("shortcuts", "Klavye kısayolları")
+    let dialog = Dialog::new("shortcuts", t!("palette_shortcuts"))
         .open(true)
         .fit()
         .width(448.0)

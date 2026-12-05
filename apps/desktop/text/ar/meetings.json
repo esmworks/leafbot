@@ -1,0 +1,12 @@
+{
+  "meetings_close": "إغلاق",
+  "meetings_decisions": "القرارات",
+  "meetings_delete": "حذف",
+  "meetings_failed": "تعذّرت كتابة المحضر",
+  "meetings_questions": "أسئلة مفتوحة",
+  "meetings_remove": "إزالة",
+  "meetings_retry": "أعد المحاولة",
+  "meetings_summary": "الملخص",
+  "meetings_title": "العنوان",
+  "meetings_writing": "جارٍ كتابة المحضر…"
+}

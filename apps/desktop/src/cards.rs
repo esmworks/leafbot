@@ -3,6 +3,7 @@
 //! text. The part's text still carries those lines, so copying the reply copies them.
 
 use crate::Host;
+use crate::text::t;
 use crate::shell::{CHECK, DOWNLOAD, FILE, KEY_ROUND, PEN_LINE, bot_color, hex};
 use protocol::{Card, CardQuestion, CardSpec, CardState, CardValue, FieldKind, FormField, StatusProgress};
 use rune::{Color, El, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
@@ -122,25 +123,25 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
             );
             body = body.children(words.clone().map(|w| text(w).font(style(14.0, 400.0)).color(p.muted).wrap()));
         }
-        CardSpec::Unknown => body = body.child(hint(p, "Bu uygulamanın gösteremediği bir kart.")),
+        CardSpec::Unknown => body = body.child(hint(p, t!("cards_unknown"))),
     }
     if let Some(words) = card.answer.as_ref().and_then(|a| a.text.clone()).filter(|_| !is_secret(card)) {
         body = body.child(answer_row(p, "answer-text", badge_pen(p), &words));
     }
     match card.state {
-        CardState::Skipped => body = body.child(hint(p, "Geçildi.")),
-        CardState::Expired => body = body.child(hint(p, "Cevap gelmeden kapandı.")),
+        CardState::Skipped => body = body.child(hint(p, t!("cards_skipped"))),
+        CardState::Expired => body = body.child(hint(p, t!("cards_expired"))),
         CardState::Pending if !matches!(card.spec, CardSpec::Status { .. }) => {
             let id = card.id.clone();
             let mut foot = row().key("card-foot").w_full().mt(-8.0).gap(8.0).center_y().child(spacer()).child(
-                button(p, &format!("card-skip-{}", card.id), "Geç", Variant::GhostMuted, None, true)
+                button(p, &format!("card-skip-{}", card.id), t!("cards_skip"), Variant::GhostMuted, None, true)
                     .on_press(move |s: &mut Host| s.skip_card(id.clone())),
             );
             if let Some(ready) = sendable(s, card) {
                 let id = card.id.clone();
                 let label = match &card.spec {
                     CardSpec::Form { submit: Some(words), .. } if !words.trim().is_empty() => words.as_str(),
-                    _ => "Gönder",
+                    _ => t!("cards_send"),
                 };
                 let send = button(p, &format!("card-send-{}", card.id), label, Variant::Submit, None, ready);
                 foot = foot.child(if ready { send.on_press(move |s: &mut Host| send_picks(s, &id)) } else { send });
@@ -168,8 +169,8 @@ fn question(s: &Host, p: &Pal, card: &Card, q: &CardQuestion, n: usize, color: C
     if q.secret {
         // A secret is never shown back; only that one was given.
         let words = match card.state {
-            CardState::Answered => "Gizli cevap verildi",
-            CardState::Pending => "Cevabı aşağıdaki alana yazın; mesaj olarak kaydedilmez.",
+            CardState::Answered => t!("cards_secret_given"),
+            CardState::Pending => t!("cards_secret_pending"),
             _ => "",
         };
         if !words.is_empty() {
@@ -237,7 +238,7 @@ fn question(s: &Host, p: &Pal, card: &Card, q: &CardQuestion, n: usize, color: C
             row()
                 .key("other")
                 .role("button")
-                .label("Başka bir cevap yaz")
+                .label(t!("cards_other"))
                 .w_full()
                 .px(8.0)
                 .py(6.0)
@@ -246,7 +247,7 @@ fn question(s: &Host, p: &Pal, card: &Card, q: &CardQuestion, n: usize, color: C
                 .center_y()
                 .hover(p.hover)
                 .child(badge_pen(p))
-                .child(text("Başka bir cevap yaz").font(style(15.0, 400.0)).color(p.muted))
+                .child(text(t!("cards_other")).font(style(15.0, 400.0)).color(p.muted))
                 .on_press_tx(|_: &mut Host, tx: &mut Tx| tx.focus("prompt", false)),
         );
     }
@@ -327,7 +328,7 @@ fn form_input(s: &Host, p: &Pal, card: &Card, f: &FormField) -> El {
     let placeholder = f
         .placeholder
         .clone()
-        .unwrap_or_else(|| if f.kind == FieldKind::Date { "GG.AA.YYYY".into() } else { String::new() });
+        .unwrap_or_else(|| if f.kind == FieldKind::Date { t!("cards_date_placeholder").into() } else { String::new() });
     let fresh;
     let value = match s.form_edits.get(&at) {
         Some(edit) => edit,
@@ -361,7 +362,7 @@ fn form_select(s: &Host, card: &str, f: &FormField) -> Select {
     let (toggle_at, card_id, field) = (at.clone(), card.to_owned(), f.id.clone());
     Select::new(format!("form-{card}-{}", f.id), &f.options)
         .label(f.label.clone())
-        .placeholder(f.placeholder.clone().unwrap_or_else(|| "Seçin".into()))
+        .placeholder(f.placeholder.clone().unwrap_or_else(|| t!("cards_choose").into()))
         .current((!current.is_empty()).then_some(current.as_str()))
         .appearance(SelectAppearance::Field)
         .width(320.0)
@@ -493,7 +494,7 @@ fn file(p: &Pal, id: &str, name: &str, size: u64) -> El {
             row()
                 .key("file-open")
                 .role("button")
-                .label(format!("{name} dosyasını aç"))
+                .label(t!("cards_open_file", name = name))
                 .grow(1.0)
                 .min_w(0.0)
                 .pl(12.0)
@@ -516,7 +517,7 @@ fn file(p: &Pal, id: &str, name: &str, size: u64) -> El {
         .child(
             el().key("file-save")
                 .role("button")
-                .label(format!("{name} dosyasını indir"))
+                .label(t!("cards_save_file", name = name))
                 .w(32.0)
                 .h(32.0)
                 .mx(8.0)

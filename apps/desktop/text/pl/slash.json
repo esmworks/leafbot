@@ -1,0 +1,14 @@
+{
+  "slash_author_bot": "Bot",
+  "slash_author_me": "Ty",
+  "slash_cmd_export": "Zapisz rozmowę jako plik Markdown",
+  "slash_cmd_find": "Znajdź w tej rozmowie",
+  "slash_cmd_memory": "Otwórz pamięć",
+  "slash_cmd_new": "Nowa rozmowa",
+  "slash_cmd_panel": "Pokaż lub ukryj panel bota",
+  "slash_cmd_routine": "Nowa rutyna dla tego bota",
+  "slash_cmd_settings": "Ustawienia bota",
+  "slash_cmd_shortcuts": "Skróty klawiszowe",
+  "slash_cmd_stop": "Zatrzymaj odpowiedź",
+  "slash_skill_label": "Umiejętność"
+}

@@ -1,0 +1,10 @@
+{
+  "doing_agent": "A helper agent is working",
+  "doing_bash": "Running a command",
+  "doing_elapsed_mins": "{{mins}} min {{secs}} s",
+  "doing_elapsed_secs": "{{secs}} s",
+  "doing_read": "Looking at files",
+  "doing_uses_server": "Using {{server}}",
+  "doing_web": "Searching the web",
+  "doing_write": "Writing a file"
+}

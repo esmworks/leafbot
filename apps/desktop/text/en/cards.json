@@ -1,0 +1,14 @@
+{
+  "cards_choose": "Choose",
+  "cards_date_placeholder": "DD.MM.YYYY",
+  "cards_expired": "Closed before an answer came.",
+  "cards_open_file": "Open {{name}}",
+  "cards_other": "Write another answer",
+  "cards_save_file": "Download {{name}}",
+  "cards_secret_given": "A secret answer was given",
+  "cards_secret_pending": "Write the answer in the field below; it is not saved as a message.",
+  "cards_send": "Send",
+  "cards_skip": "Skip",
+  "cards_skipped": "Skipped.",
+  "cards_unknown": "A card this app cannot show."
+}

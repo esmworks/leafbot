@@ -1,0 +1,15 @@
+{
+  "connect_add": "Додати",
+  "connect_cancel": "Скасувати",
+  "connect_client_id": "Ідентифікатор клієнта",
+  "connect_client_secret": "Секрет клієнта",
+  "connect_close": "Закрити",
+  "connect_key_new": "Новий секрет",
+  "connect_keys_title": "Ключі API",
+  "connect_off": "Вимкнено",
+  "connect_on": "Увімкнено",
+  "connect_refresh": "Перезавантажити",
+  "connect_remove": "Прибрати",
+  "connect_save": "Зберегти",
+  "connect_status_error": "Помилка"
+}

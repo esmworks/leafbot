@@ -1,0 +1,15 @@
+{
+  "connect_add": "添加",
+  "connect_cancel": "取消",
+  "connect_client_id": "Client ID",
+  "connect_client_secret": "Client secret",
+  "connect_close": "关闭",
+  "connect_key_new": "新密钥",
+  "connect_keys_title": "API 密钥",
+  "connect_off": "关闭",
+  "connect_on": "开启",
+  "connect_refresh": "重新加载",
+  "connect_remove": "移除",
+  "connect_save": "保存",
+  "connect_status_error": "错误"
+}

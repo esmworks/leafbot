@@ -1,0 +1,18 @@
+{
+  "today_answer": "Répondre",
+  "today_back": "Retour",
+  "today_bots": "Ce que les bots ont fait",
+  "today_bots_none": "Aucun bot n’a encore travaillé aujourd’hui.",
+  "today_deleted_bot": "Bot supprimé",
+  "today_open_chat": "Ouvrir dans la conversation",
+  "today_routines": "Routines",
+  "today_runs_none": "Aucune routine ne s’est exécutée aujourd’hui.",
+  "today_status_done": "terminée",
+  "today_status_failed": "échec",
+  "today_status_skipped": "ignorée",
+  "today_tool_apps": "Applications",
+  "today_tool_tasks": "Tâches",
+  "today_tool_today": "Aujourd’hui",
+  "today_waiting": "Vous attend",
+  "today_waiting_none": "Rien ne vous attend."
+}

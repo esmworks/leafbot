@@ -4,6 +4,7 @@
 
 use crate::panels::{self, BotPanel, Loaded, Screen};
 use crate::ui::{self, Ask, YesFor};
+use crate::text::t;
 use crate::{Host, Incoming, shell};
 use protocol::{Bot, ShareLevel};
 use rune::tok::type_;
@@ -21,14 +22,16 @@ const GROUP_MAX: usize = 60;
 const DESCRIPTION_MAX: usize = 500;
 
 /// The engines a new bot can be made on; none is the server's default.
-const ENGINES: [(&str, Option<&str>); 4] = [("Varsayılan", None), ("Claude", Some("claude")), ("Codex", Some("codex")), ("Codezal", Some("codezal"))];
+fn engines() -> [(&'static str, Option<&'static str>); 4] {
+    [(t!("botpage_engine_default"), None), ("Claude", Some("claude")), ("Codex", Some("codex")), ("Codezal", Some("codezal"))]
+}
 
 fn engine_name(engine: Option<&str>) -> &str {
     match engine {
         Some("claude") | None => "Claude",
         Some("codezal") => "Codezal",
         Some("codex") => "Codex",
-        Some("script") => "Betik",
+        Some("script") => t!("botpage_engine_script"),
         Some(other) => protocol::agent_name(other).unwrap_or(other),
     }
 }
@@ -49,18 +52,18 @@ fn filled(text: &str) -> Option<String> {
 /// Why the page cannot be sent as it is, in the words shown to the person.
 fn check(f: &BotPanel) -> Result<(), String> {
     if filled(&f.name.text).is_none() {
-        return Err("Botun bir adı olmalı.".into());
+        return Err(t!("botpage_name_required").into());
     }
     let avatar = avatar_value(f);
     let max = if avatar.starts_with("object:") { FACE_MAX } else { AVATAR_MAX };
     if avatar.chars().count() > max {
-        return Err(format!("Simge en çok {max} karakter olabilir."));
+        return Err(t!("botpage_avatar_too_long", max = max));
     }
     if f.description.text.trim().chars().count() > DESCRIPTION_MAX {
-        return Err(format!("Kısa açıklama en çok {DESCRIPTION_MAX} karakter olabilir."));
+        return Err(t!("botpage_description_too_long", max = DESCRIPTION_MAX));
     }
     if f.new_group.text.trim().chars().count() > GROUP_MAX {
-        return Err(format!("Klasör adı en çok {GROUP_MAX} karakter olabilir."));
+        return Err(t!("botpage_group_too_long", max = GROUP_MAX));
     }
     Ok(())
 }
@@ -134,9 +137,9 @@ impl Host {
     pub(crate) fn leave_page(&mut self) {
         if self.page_dirty() {
             self.asking = Some(Ask::Yes {
-                title: "Değişiklikler kaydedilmedi".into(),
-                words: "Kaydedilmemiş değişiklikler silinsin mi?".into(),
-                yes: "Sil",
+                title: t!("botpage_unsaved_title").into(),
+                words: t!("botpage_unsaved_words").into(),
+                yes: t!("botpage_discard"),
                 then: YesFor::LeaveBot,
             });
             return;
@@ -184,7 +187,7 @@ impl Host {
                     match api.new_group(&name).await {
                         Ok(g) => folder = Some(g.id),
                         Err(e) => {
-                            return Some(Incoming::Panel(Loaded::Refused(format!("Klasör açılamadı: {e:#}"), None)));
+                            return Some(Incoming::Panel(Loaded::Refused(t!("botpage_folder_failed", error = format!("{e:#}")).into(), None)));
                         }
                     }
                     new.group = folder.clone();
@@ -192,7 +195,7 @@ impl Host {
                 let mut made = match api.create_bot(&new).await {
                     Ok(made) => made,
                     Err(e) => {
-                        return Some(Incoming::Panel(Loaded::Refused(format!("Bot oluşturulamadı: {e:#}"), folder)));
+                        return Some(Incoming::Panel(Loaded::Refused(t!("botpage_create_failed", error = format!("{e:#}")), folder)));
                     }
                 };
                 // A bot is made without the manager mark; it is given right after.
@@ -201,7 +204,7 @@ impl Host {
                     let change = protocol::UpdateBot { manager: Some(true), ..Default::default() };
                     match api.update_bot(&made.bot.id, &change).await {
                         Ok(bot) => made.bot = bot,
-                        Err(e) => warning = Some(format!("Bot oluşturuldu, ama yönetici yapılamadı: {e:#}")),
+                        Err(e) => warning = Some(t!("botpage_manager_failed", error = format!("{e:#}"))),
                     }
                 }
                 Some(Incoming::Made(made, warning))
@@ -215,7 +218,7 @@ impl Host {
         let mut change = update_for(f, bot, mine);
         let new_group = new_group.filter(|_| mine);
         if change == protocol::UpdateBot::default() && new_group.is_none() {
-            self.said = Some("Değişen bir şey yok.".into());
+            self.said = Some(t!("botpage_nothing_changed").into());
             return;
         }
         let id = bot.id.clone();
@@ -225,13 +228,13 @@ impl Host {
             if let Some(name) = new_group {
                 match api.new_group(&name).await {
                     Ok(g) => folder = Some(g.id),
-                    Err(e) => return Some(Incoming::Panel(Loaded::Refused(format!("Klasör açılamadı: {e:#}"), None))),
+                    Err(e) => return Some(Incoming::Panel(Loaded::Refused(t!("botpage_folder_failed", error = format!("{e:#}")), None))),
                 }
                 change.group = folder.clone();
             }
             Some(Incoming::Panel(match api.update_bot(&id, &change).await {
                 Ok(bot) => Loaded::Saved(bot),
-                Err(e) => Loaded::Refused(format!("Kaydedilmedi: {e:#}"), folder),
+                Err(e) => Loaded::Refused(t!("botpage_not_saved", error = format!("{e:#}")), folder),
             }))
         });
     }
@@ -259,7 +262,7 @@ impl Host {
             self.bot_panel.computer_image = TextEdit::new(bot.computer_image.as_deref().unwrap_or(""));
         }
         self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
-        self.said = Some("Kaydedildi.".into());
+        self.said = Some(t!("botpage_saved").into());
     }
 
     fn archive_bot(&self) {
@@ -275,7 +278,7 @@ impl Host {
         if self.screen == Screen::Bot(id) {
             self.left_page();
         }
-        self.notes.push(format!("{name} arşivlendi. Ayarlar → Alanlar ve klasörler bölümünden geri getirilir."));
+        self.notes.push(t!("botpage_archived_note", name = name));
     }
 
     /// Brings an archived bot back into the list.
@@ -284,7 +287,7 @@ impl Host {
         let change = protocol::UpdateBot { archived: Some(false), ..Default::default() };
         self.job(async move {
             let bot = api.update_bot(&id, &change).await?;
-            Ok(Loaded::Said(format!("{} geri getirildi.", bot.name)))
+            Ok(Loaded::Said(t!("botpage_restored", name = bot.name)))
         });
     }
 }
@@ -297,7 +300,7 @@ pub fn view(s: &Host, p: &Pal) -> El {
     let creating = s.screen == Screen::NewBot;
     let bot = s.store.bots().iter().find(|b| b.id == f.bot);
     if !creating && bot.is_none() {
-        return page(s, p, header(p, "Bot".into(), None, None), vec![panels::faint(p, "Bu bot artık yok.")]);
+        return page(s, p, header(p, t!("botpage_bot").into(), None, None), vec![panels::faint(p, t!("botpage_bot_gone"))]);
     }
     let me = s.me.as_ref().map(|m| m.id.as_str());
     let mine = bot.is_none_or(|b| b.owner.as_deref().is_none_or(|o| Some(o) == me));
@@ -309,11 +312,11 @@ pub fn view(s: &Host, p: &Pal) -> El {
         });
 
     let heading = match bot {
-        Some(b) if !creating => format!("{} ayarları", b.name),
-        _ => filled(&f.name.text).unwrap_or_else(|| "Yeni bot".into()),
+        Some(b) if !creating => t!("botpage_settings_title", name = b.name),
+        _ => filled(&f.name.text).unwrap_or_else(|| t!("botpage_new_bot").into()),
     };
     let is_archived = bot.is_some_and(|b| b.archived == Some(true));
-    let archive_label = if is_archived { "Geri getir" } else { "Arşivle" };
+    let archive_label = if is_archived { t!("botpage_restore") } else { t!("botpage_archive") };
     let archive = (!creating && mine).then(|| {
         row()
             .key("bot-archive")
@@ -336,7 +339,7 @@ pub fn view(s: &Host, p: &Pal) -> El {
             })
     });
     let save = editable.then(|| {
-        button(p, "bot-save", if creating { "Oluştur" } else { "Kaydet" }, Variant::Submit, None, !f.busy)
+        button(p, "bot-save", if creating { t!("botpage_create") } else { t!("botpage_save") }, Variant::Submit, None, !f.busy)
             .on_press(|s: &mut Host| s.save_page())
     });
 
@@ -345,8 +348,7 @@ pub fn view(s: &Host, p: &Pal) -> El {
         sections.push(note(
             p,
             "note-readonly",
-            "Bu botla konuşabilirsiniz ama ayarlarını değiştiremezsiniz. Değişiklik için botun sahibine ya da \
-             sunucuyu yönetenlere başvurun.",
+            t!("botpage_readonly"),
         ));
     }
     sections.push(face_card(p, f));
@@ -357,31 +359,31 @@ pub fn view(s: &Host, p: &Pal) -> El {
             .w_full()
             .gap(16.0)
             .items_start()
-            .child(labelled(p, "name", "Ad", None).w(0.0).grow(1.0).min_w(0.0).child(input(
+            .child(labelled(p, "name", t!("botpage_name"), None).w(0.0).grow(1.0).min_w(0.0).child(input(
                 p,
                 "bot-name",
-                "Ad",
-                "Örn. Kâtip",
+                t!("botpage_name"),
+                t!("botpage_name_placeholder"),
                 &f.name,
                 false,
                 |s| &mut s.bot_panel.name,
             )))
             .children(place),
     );
-    sections.push(labelled(p, "description", "Kısa açıklama", None).child(input(
+    sections.push(labelled(p, "description", t!("botpage_description"), None).child(input(
         p,
         "bot-description",
-        "Kısa açıklama",
-        "Ne iş yapar?",
+        t!("botpage_description"),
+        t!("botpage_description_placeholder"),
         &f.description,
         false,
         |s| &mut s.bot_panel.description,
     )));
-    sections.push(labelled(p, "instructions", "Talimatlar", None).child(input(
+    sections.push(labelled(p, "instructions", t!("botpage_instructions"), None).child(input(
         p,
         "bot-instructions",
-        "Talimatlar",
-        "Botun nasıl davranacağını, neye dikkat edeceğini yazın.",
+        t!("botpage_instructions"),
+        t!("botpage_instructions_placeholder"),
         &f.instructions,
         true,
         |s| &mut s.bot_panel.instructions,
@@ -412,7 +414,7 @@ pub fn view(s: &Host, p: &Pal) -> El {
         }
     }
     if !creating {
-        sections.push(section_title(p, "t-routines", "Rutinler"));
+        sections.push(section_title(p, "t-routines", t!("botpage_routines")));
         sections.extend(routines(s, p));
         if let Some(list) = &f.follow_ups {
             sections.push(follow_ups(p, list));
@@ -420,7 +422,7 @@ pub fn view(s: &Host, p: &Pal) -> El {
         if let Some(list) = &f.tables {
             sections.push(crate::tables::section(p, f, list));
         }
-        sections.push(section_title(p, "t-notes", "Hafıza"));
+        sections.push(section_title(p, "t-notes", t!("botpage_memory")));
         sections.extend(panels::notes(s, p, Some(&f.bot)));
     }
     page(s, p, header(p, heading, archive, save), sections)
@@ -436,7 +438,7 @@ fn header(p: &Pal, heading: String, archive: Option<El>, save: Option<El>) -> El
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], p.border_muted)
         .window_drag()
-        .child(round(p, "bot-back", &shell::CHEVRON_LEFT, "Geri").on_press(|s: &mut Host| s.leave_page()))
+        .child(round(p, "bot-back", &shell::CHEVRON_LEFT, t!("botpage_back")).on_press(|s: &mut Host| s.leave_page()))
         .child(text(heading).font(TextStyle::new(16.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0).grow(1.0))
         .children(archive)
         .children(save)
@@ -488,32 +490,36 @@ pub(crate) fn section_title(p: &Pal, key: &str, words: &str) -> El {
 /// The bot's daily and monthly spending limits, with what it spent today and this month, in all its chats. A
 /// section of its own, titled like the routines and the notes under it.
 fn limits(p: &Pal, f: &BotPanel, l: &protocol::Limits) -> El {
-    let spent = |label: &str, s: &protocol::Spend| match s.limit_usd {
-        Some(limit) => format!("{label} {} / {}", crate::usage::dollars(s.cost_usd), crate::usage::dollars(limit)),
-        None => format!("{label} {}", crate::usage::dollars(s.cost_usd)),
+    let today = match l.today.limit_usd {
+        Some(limit) => t!("botpage_spent_today_limit", spent = crate::usage::dollars(l.today.cost_usd), limit = crate::usage::dollars(limit)),
+        None => t!("botpage_spent_today", spent = crate::usage::dollars(l.today.cost_usd)),
+    };
+    let month = match l.month.limit_usd {
+        Some(limit) => t!("botpage_spent_month_limit", spent = crate::usage::dollars(l.month.cost_usd), limit = crate::usage::dollars(limit)),
+        None => t!("botpage_spent_month", spent = crate::usage::dollars(l.month.cost_usd)),
     };
     col()
     .key("limits")
     .w_full()
     .gap(6.0)
-    .child(section_title(p, "t-limits", "Harcama sınırı"))
+    .child(section_title(p, "t-limits", t!("botpage_limits")))
     .child(
-        text("Sınıra ulaşınca bot yeni iş başlatmaz; süren iş biter. Boş ya da 0 sınır yok demektir.")
+        text(t!("botpage_limits_hint"))
             .font(type_::LABEL)
             .color(p.muted)
             .wrap(),
     )
-    .child(text(format!("{} · {}", spent("Bugün", &l.today), spent("bu ay", &l.month))).font(type_::LABEL).color(p.muted))
+    .child(text(format!("{today} · {month}")).font(type_::LABEL).color(p.muted))
     .child(
         row()
             .key("limit-fields")
             .w_full()
             .gap(8.0)
-            .child(el().key("limit-day").grow(1.0).child(panels::field(p, "limit-day", "Günlük ($)", &f.limit_day, false, |s| &mut s.bot_panel.limit_day)))
-            .child(el().key("limit-month").grow(1.0).child(panels::field(p, "limit-month", "Aylık ($)", &f.limit_month, false, |s| &mut s.bot_panel.limit_month)))
+            .child(el().key("limit-day").grow(1.0).child(panels::field(p, "limit-day", t!("botpage_limit_day"), &f.limit_day, false, |s| &mut s.bot_panel.limit_day)))
+            .child(el().key("limit-month").grow(1.0).child(panels::field(p, "limit-month", t!("botpage_limit_month"), &f.limit_month, false, |s| &mut s.bot_panel.limit_month)))
             .child(
                 el().key("limit-save").self_end().child(
-                    session_view::dock::button(p, "limit-save", "Kaydet", session_view::dock::Variant::Neutral, None, true)
+                    session_view::dock::button(p, "limit-save", t!("botpage_save"), session_view::dock::Variant::Neutral, None, true)
                         .on_press(|s: &mut Host| s.save_bot_limits()),
                 ),
             ),
@@ -572,8 +578,8 @@ fn face_card(p: &Pal, f: &BotPanel) -> El {
     let preview =
         Bot { id: f.bot.clone(), avatar: filled(&avatar_value(f)), color: f.color.clone(), ..Default::default() };
     let color = shell::bot_color(&preview);
-    let tabs = SegmentedControl::new(&["Avatar", "Karşıya yükle", "Anlat"], Some(f.avatar_tab))
-        .label("Avatar")
+    let tabs = SegmentedControl::new(&[t!("botpage_tab_avatar"), t!("botpage_tab_upload"), t!("botpage_tab_describe")], Some(f.avatar_tab))
+        .label(t!("botpage_tab_avatar"))
         .as_tabs()
         .fit()
         .on_pick(|s: &mut Host, i, _: &mut Tx| s.bot_panel.avatar_tab = i)
@@ -585,13 +591,13 @@ fn face_card(p: &Pal, f: &BotPanel) -> El {
             .key("upload")
             .w_full()
             .gap(8.0)
-            .child(text("Görsel 256×256 boyutuna küçültülür.").font(type_::LABEL).color(p.muted).wrap())
-            .child(panels::faint(p, "Bu sunucu henüz bot görseli saklamıyor; şimdilik bir şekil seçin.")),
+            .child(text(t!("botpage_image_resized")).font(type_::LABEL).color(p.muted).wrap())
+            .child(panels::faint(p, t!("botpage_no_images"))),
         _ => col()
             .key("describe")
             .w_full()
             .gap(8.0)
-            .child(panels::faint(p, "Bu sunucu henüz bot görseli saklamıyor; şimdilik bir şekil seçin.")),
+            .child(panels::faint(p, t!("botpage_no_images"))),
     };
     row()
         .key("face-card")
@@ -617,7 +623,7 @@ fn faces(p: &Pal, f: &BotPanel, color: Color) -> El {
             line = line.child(
                 el().key(format!("face-{id}"))
                     .role("button")
-                    .label(format!("Şekil: {id}"))
+                    .label(t!("botpage_shape", id = id))
                     .w(TILE)
                     .h(TILE)
                     .radius(12.0)
@@ -656,12 +662,12 @@ fn faces(p: &Pal, f: &BotPanel, color: Color) -> El {
 /// Where the bot sits in the list: a group or none, picked from a list, or a new one written under it.
 fn place(s: &Host, p: &Pal, f: &BotPanel) -> El {
     let groups = s.store.groups();
-    let mut options = vec!["Özel".to_owned()];
+    let mut options = vec![t!("botpage_place_private").to_owned()];
     options.extend(groups.iter().map(|g| g.name.clone()));
     let current =
-        f.group.as_deref().and_then(|g| groups.iter().find(|x| x.id == g)).map_or("Özel", |g| g.name.as_str());
+        f.group.as_deref().and_then(|g| groups.iter().find(|x| x.id == g)).map_or(t!("botpage_place_private"), |g| g.name.as_str());
     let select = Select::new("bot-place", &options)
-        .label("Yer")
+        .label(t!("botpage_place"))
         .current(Some(current))
         .appearance(SelectAppearance::Field)
         .width(304.0)
@@ -675,11 +681,11 @@ fn place(s: &Host, p: &Pal, f: &BotPanel) -> El {
         });
     let mut trigger = el();
     ui::mount(p, |k, layer| trigger = select.build(k, layer));
-    labelled(p, "place", "Yer", None).w(0.0).grow(1.0).min_w(0.0).child(trigger).child(input(
+    labelled(p, "place", t!("botpage_place"), None).w(0.0).grow(1.0).min_w(0.0).child(trigger).child(input(
         p,
         "bot-folder",
-        "Yeni klasör",
-        "ya da yeni klasör adı",
+        t!("botpage_new_folder"),
+        t!("botpage_new_folder_placeholder"),
         &f.new_group,
         false,
         |s| &mut s.bot_panel.new_group,
@@ -690,7 +696,7 @@ fn place(s: &Host, p: &Pal, f: &BotPanel) -> El {
 fn engine_and_model(p: &Pal, f: &BotPanel, creating: bool, agents: &[protocol::AgentInfo]) -> El {
     let engine = if creating {
         let mut pills = row().key("engines").w_full().flex_wrap().gaps(6.0, 6.0);
-        for (label, id) in ENGINES {
+        for (label, id) in engines() {
             pills = pills.child(
                 panels::choice(p, &format!("engine-{label}"), label, f.engine.as_deref() == id)
                     .on_press(move |s: &mut Host| s.bot_panel.engine = id.map(str::to_owned)),
@@ -699,13 +705,13 @@ fn engine_and_model(p: &Pal, f: &BotPanel, creating: bool, agents: &[protocol::A
         // The other coding agents, each marked when the server does not have it; one it lacks cannot be picked.
         for agent in agents {
             let id = agent.id.clone();
-            let label = if agent.installed { agent.name.clone() } else { format!("{} (kurulu değil)", agent.name) };
+            let label = if agent.installed { agent.name.clone() } else { t!("botpage_engine_not_installed", name = agent.name) };
             let pill = panels::choice(p, &format!("engine-{}", agent.id), &label, f.engine.as_deref() == Some(agent.id.as_str()));
             pills = pills.child(if agent.installed { pill.on_press(move |s: &mut Host| s.bot_panel.engine = Some(id.clone())) } else { pill });
         }
-        labelled(p, "engine", "Bağlantı", None).child(pills)
+        labelled(p, "engine", t!("botpage_engine"), None).child(pills)
     } else {
-        labelled(p, "engine", "Bağlantı", None).child(
+        labelled(p, "engine", t!("botpage_engine"), None).child(
             el().key("engine-box")
                 .w_full()
                 .px(12.0)
@@ -716,12 +722,12 @@ fn engine_and_model(p: &Pal, f: &BotPanel, creating: bool, agents: &[protocol::A
         )
     };
     let hint = if f.engine.as_deref() == Some("codezal") {
-        "Sağlayıcısıyla birlikte: openrouter/moonshotai/kimi-k2"
+        t!("botpage_model_hint_codezal")
     } else {
-        "Boşsa bağlantının varsayılanı"
+        t!("botpage_model_hint")
     };
-    let model = labelled(p, "model", "Model", None)
-        .child(input(p, "bot-model", "Model", "Varsayılan", &f.model, false, |s| &mut s.bot_panel.model))
+    let model = labelled(p, "model", t!("botpage_model"), None)
+        .child(input(p, "bot-model", t!("botpage_model"), t!("botpage_engine_default"), &f.model, false, |s| &mut s.bot_panel.model))
         .child(text(hint).font(type_::LABEL).color(p.muted));
     row()
         .key("engine-model")
@@ -746,7 +752,7 @@ fn shares(s: &Host, p: &Pal) -> El {
         .unwrap_or_default();
     let others: Vec<&protocol::PersonInfo> = s.people.iter().filter(|x| Some(x.id.as_str()) != me).collect();
     let mut list = col().key("shares").w_full().radius(16.0).border(1.0, p.border);
-    list = list.child(share_row(s, p, None, "Herkes", None));
+    list = list.child(share_row(s, p, None, t!("botpage_everyone"), None));
     for x in &others {
         list = list.child(el().key(format!("share-rule-{}", x.id)).w_full().h(1.0).fill(p.border));
         list = list.child(share_row(s, p, Some(x.id.clone()), &x.name, Some(person_face(p, &x.name))));
@@ -755,12 +761,9 @@ fn shares(s: &Host, p: &Pal) -> El {
         .key("sharing")
         .w_full()
         .gap(8.0)
-        .child(text("Paylaşım").font(TextStyle::new(16.0, 600.0)).color(p.text))
+        .child(text(t!("botpage_sharing")).font(TextStyle::new(16.0, 600.0)).color(p.text))
         .child(
-            text(format!(
-                "Botun sahibi: {owner}. Konuşabilen herkesin sohbetleri kendine aittir; değiştirebilenler \
-                 ayarlarına, notlarına ve işlerine de erişir."
-            ))
+            text(t!("botpage_sharing_hint", owner = owner))
             .font(type_::LABEL)
             .color(p.muted)
             .wrap(),
@@ -768,7 +771,7 @@ fn shares(s: &Host, p: &Pal) -> El {
         .child(list);
     if others.is_empty() {
         out =
-            out.child(panels::faint(p, "Paylaşılacak başka kişi yok; Ayarlar > Kişiler bölümünden kişi eklenebilir."));
+            out.child(panels::faint(p, t!("botpage_no_people")));
     }
     out
 }
@@ -777,9 +780,9 @@ fn shares(s: &Host, p: &Pal) -> El {
 fn share_row(s: &Host, p: &Pal, person: Option<String>, name: &str, face: Option<El>) -> El {
     let key = person.clone().unwrap_or_else(|| "all".into());
     let levels: [(&str, Option<ShareLevel>); 3] = if person.is_none() {
-        [("Göremez", None), ("Konuşabilir", Some(ShareLevel::Talk)), ("Değiştirebilir", Some(ShareLevel::Edit))]
+        [(t!("botpage_level_none"), None), (t!("botpage_level_talk"), Some(ShareLevel::Talk)), (t!("botpage_level_edit"), Some(ShareLevel::Edit))]
     } else {
-        [("Herkesle aynı", None), ("Konuşabilir", Some(ShareLevel::Talk)), ("Değiştirebilir", Some(ShareLevel::Edit))]
+        [(t!("botpage_level_same"), None), (t!("botpage_level_talk"), Some(ShareLevel::Talk)), (t!("botpage_level_edit"), Some(ShareLevel::Edit))]
     };
     let level = s.share_level(person.as_deref());
     let current = levels.iter().find(|(_, l)| *l == level).map_or(levels[0].0, |(w, _)| *w);
@@ -787,7 +790,7 @@ fn share_row(s: &Host, p: &Pal, person: Option<String>, name: &str, face: Option
     let open = s.bot_panel.share_open.as_deref() == Some(key.as_str());
     let (toggle_key, who) = (key.clone(), person.clone());
     let select = Select::new(format!("share-{key}"), &options)
-        .label(format!("{name}: paylaşım"))
+        .label(t!("botpage_share_label", name = name))
         .current(Some(current))
         .width(176.0)
         .menu_width(176.0)
@@ -835,7 +838,7 @@ fn advanced(p: &Pal, f: &BotPanel) -> El {
     let toggle = row()
         .key("advanced-toggle")
         .role("button")
-        .label("Gelişmiş ayarlar")
+        .label(t!("botpage_advanced"))
         .w_full()
         .py(4.0)
         .gap(12.0)
@@ -846,8 +849,8 @@ fn advanced(p: &Pal, f: &BotPanel) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(2.0)
-                .child(text("Gelişmiş ayarlar").font(TextStyle::new(14.0, 500.0)).color(p.text))
-                .child(text("Yönetici bot").font(type_::LABEL).color(p.muted)),
+                .child(text(t!("botpage_advanced")).font(TextStyle::new(14.0, 500.0)).color(p.text))
+                .child(text(t!("botpage_manager")).font(type_::LABEL).color(p.muted)),
         )
         .child(icon(&shell::CHEVRON_DOWN, 16.0).color(p.muted).rotate(if f.advanced {
             std::f32::consts::PI
@@ -861,7 +864,7 @@ fn advanced(p: &Pal, f: &BotPanel) -> El {
             row()
                 .key("manager")
                 .role("switch")
-                .label("Yönetici bot")
+                .label(t!("botpage_manager"))
                 .w_full()
                 .px(16.0)
                 .py(12.0)
@@ -875,9 +878,9 @@ fn advanced(p: &Pal, f: &BotPanel) -> El {
                         .grow(1.0)
                         .min_w(0.0)
                         .gap(2.0)
-                        .child(text("Yönetici bot").font(TextStyle::new(14.0, 500.0)).color(p.text))
+                        .child(text(t!("botpage_manager")).font(TextStyle::new(14.0, 500.0)).color(p.text))
                         .child(
-                            text("Öbür botlarınızla yaptığınız sohbetleri okuyabilir.")
+                            text(t!("botpage_manager_hint"))
                                 .font(type_::LABEL)
                                 .color(p.muted)
                                 .wrap(),
@@ -894,17 +897,17 @@ fn advanced(p: &Pal, f: &BotPanel) -> El {
 fn browser_section(p: &Pal, f: &BotPanel) -> El {
     let (line, color) = match &f.browser_status {
         None => (String::new(), p.muted),
-        Some(st) if st.available => (format!("Kullanılacak program: {}", st.binary.as_deref().unwrap_or("")), p.muted),
-        Some(st) => (format!("Tarayıcı kullanılamıyor: {}", st.reason.as_deref().unwrap_or("")), p.danger),
+        Some(st) if st.available => (t!("botpage_program_used", program = st.binary.as_deref().unwrap_or("")), p.muted),
+        Some(st) => (t!("botpage_browser_unavailable", reason = st.reason.as_deref().unwrap_or("")), p.danger),
     };
     let mut words = col()
         .key("browser-words")
         .grow(1.0)
         .min_w(0.0)
         .gap(2.0)
-        .child(text("Bot kendi tarayıcısını kullansın").font(TextStyle::new(14.0, 500.0)).color(p.text))
+        .child(text(t!("botpage_browser_use")).font(TextStyle::new(14.0, 500.0)).color(p.text))
         .child(
-            text("Bot sayfaları açar, okur, tıklar ve yazar; girişleri bu bota özel kalır. Başsız çalışır, ekranda pencere açmaz.")
+            text(t!("botpage_browser_hint"))
                 .font(type_::LABEL)
                 .color(p.muted)
                 .wrap(),
@@ -912,11 +915,11 @@ fn browser_section(p: &Pal, f: &BotPanel) -> El {
     if !line.is_empty() {
         words = words.child(text(line).key("browser-status").font(type_::LABEL).color(color).wrap());
     }
-    col().key("browser").w_full().gap(6.0).child(section_title(p, "t-browser", "Tarayıcı")).child(
+    col().key("browser").w_full().gap(6.0).child(section_title(p, "t-browser", t!("botpage_browser"))).child(
         row()
             .key("browser-row")
             .role("switch")
-            .label("Tarayıcı")
+            .label(t!("botpage_browser"))
             .w_full()
             .px(16.0)
             .py(12.0)
@@ -965,18 +968,18 @@ fn approvals_section(p: &Pal, f: &BotPanel, bot: &Bot) -> El {
         .grow(1.0)
         .min_w(0.0)
         .gap(2.0)
-        .child(text("Önce sor").font(TextStyle::new(14.0, 500.0)).color(p.text))
+        .child(text(t!("botpage_ask_first")).font(TextStyle::new(14.0, 500.0)).color(p.text))
         .child(
-            text("Bot bir adım atmadan önce sohbette bir onay kartı gösterir ve siz izin verene kadar bekler. Değişiklik hemen uygulanır.")
+            text(t!("botpage_ask_first_hint"))
                 .font(type_::LABEL)
                 .color(p.muted)
                 .wrap(),
         );
-    let mut out = col().key("approvals").w_full().gap(6.0).child(section_title(p, "t-approvals", "Onaylar")).child(
+    let mut out = col().key("approvals").w_full().gap(6.0).child(section_title(p, "t-approvals", t!("botpage_approvals"))).child(
         row()
             .key("approval-row")
             .role("switch")
-            .label("Önce sor")
+            .label(t!("botpage_ask_first"))
             .w_full()
             .px(16.0)
             .py(12.0)
@@ -993,8 +996,8 @@ fn approvals_section(p: &Pal, f: &BotPanel, bot: &Bot) -> El {
             .child(rule_list(
                 p,
                 "allow",
-                "Sormadan izin ver",
-                "Araç adı ya da Bash(komut) olarak yazılır: Bash(git status) yalnızca o komuttur, Bash(git status *) onunla başlayan her komuttur. Örn. Edit, Bash(ls *). Birden çok komut içeren satırlara bu kurallar uymaz.",
+                t!("botpage_allow_title"),
+                t!("botpage_allow_hint"),
                 &bot.allow_rules,
                 &f.allow_rule,
                 |s| &mut s.bot_panel.allow_rule,
@@ -1003,8 +1006,8 @@ fn approvals_section(p: &Pal, f: &BotPanel, bot: &Bot) -> El {
             .child(rule_list(
                 p,
                 "ask",
-                "Her zaman sor",
-                "Daha geniş bir izin kuralı olsa bile bu kurallara uyan adım için kart gösterilir. Bash yazarsanız her komut sorulur.",
+                t!("botpage_ask_title"),
+                t!("botpage_ask_hint"),
                 &bot.ask_rules,
                 &f.ask_rule,
                 |s| &mut s.bot_panel.ask_rule,
@@ -1030,14 +1033,14 @@ fn rule_list(p: &Pal, key: &str, title: &str, hint: &str, rules: &[String], edit
                 .center_y()
                 .child(text(rule.clone()).color(p.text).truncate().grow(1.0).min_w(0.0))
                 .child(
-                    button(p, &format!("rule-{key}-drop-{i}"), "Kaldır", Variant::Neutral, None, true)
+                    button(p, &format!("rule-{key}-drop-{i}"), t!("botpage_rule_remove"), Variant::Neutral, None, true)
                         .on_press(move |s: &mut Host| s.change_rules(which, gone.clone(), false)),
                 ),
         );
     }
     if rules.is_empty() {
         list = list.child(
-            row().key(format!("rules-{key}-empty")).w_full().px(16.0).py(12.0).child(text("Kural yok").font(type_::LABEL).color(p.muted)),
+            row().key(format!("rules-{key}-empty")).w_full().px(16.0).py(12.0).child(text(t!("botpage_no_rules")).font(type_::LABEL).color(p.muted)),
         );
     }
     let adding = row()
@@ -1045,8 +1048,8 @@ fn rule_list(p: &Pal, key: &str, title: &str, hint: &str, rules: &[String], edit
         .w_full()
         .gap(8.0)
         .items_start()
-        .child(input(p, &format!("rule-{key}"), title, "Araç adı ya da Bash(komut)", edit, false, get).w(0.0).grow(1.0).min_w(0.0))
-        .child(button(p, &format!("rule-{key}-add-button"), "Ekle", Variant::Neutral, None, true).on_press(move |s: &mut Host| {
+        .child(input(p, &format!("rule-{key}"), title, t!("botpage_rule_placeholder"), edit, false, get).w(0.0).grow(1.0).min_w(0.0))
+        .child(button(p, &format!("rule-{key}-add-button"), t!("botpage_rule_add"), Variant::Neutral, None, true).on_press(move |s: &mut Host| {
             let edit = match which {
                 Rules::Allow => &mut s.bot_panel.allow_rule,
                 Rules::Ask => &mut s.bot_panel.ask_rule,
@@ -1098,17 +1101,17 @@ fn computer_section(p: &Pal, f: &BotPanel) -> El {
     let default_image = f.computer_status.as_ref().map(|st| st.default_image.clone()).unwrap_or_else(|| "debian:stable-slim".into());
     let (line, color) = match &f.computer_status {
         None => (String::new(), p.muted),
-        Some(st) if st.available => (format!("Kullanılacak program: {}", st.binary.as_deref().unwrap_or("")), p.muted),
-        Some(st) => (format!("Bilgisayar kullanılamıyor: {}", st.reason.as_deref().unwrap_or("")), p.danger),
+        Some(st) if st.available => (t!("botpage_program_used", program = st.binary.as_deref().unwrap_or("")), p.muted),
+        Some(st) => (t!("botpage_computer_unavailable", reason = st.reason.as_deref().unwrap_or("")), p.danger),
     };
     let mut words = col()
         .key("computer-words")
         .grow(1.0)
         .min_w(0.0)
         .gap(2.0)
-        .child(text("Bot kendi bilgisayarını kullansın").font(TextStyle::new(14.0, 500.0)).color(p.text))
+        .child(text(t!("botpage_computer_use")).font(TextStyle::new(14.0, 500.0)).color(p.text))
         .child(
-            text("Bot, Docker içinde ona ayrılmış bir Linux kapsayıcısında komut çalıştırır; ana bilgisayarınızın dosyalarına dokunamaz. Dosyaları bu bota özel kalır, 30 dakika kullanılmazsa durdurulur.")
+            text(t!("botpage_computer_hint"))
                 .font(type_::LABEL)
                 .color(p.muted)
                 .wrap(),
@@ -1116,11 +1119,11 @@ fn computer_section(p: &Pal, f: &BotPanel) -> El {
     if !line.is_empty() {
         words = words.child(text(line).key("computer-status").font(type_::LABEL).color(color).wrap());
     }
-    let mut out = col().key("computer").w_full().gap(6.0).child(section_title(p, "t-computer", "Bilgisayar")).child(
+    let mut out = col().key("computer").w_full().gap(6.0).child(section_title(p, "t-computer", t!("botpage_computer"))).child(
         row()
             .key("computer-row")
             .role("switch")
-            .label("Bilgisayar")
+            .label(t!("botpage_computer"))
             .w_full()
             .px(16.0)
             .py(12.0)
@@ -1134,10 +1137,10 @@ fn computer_section(p: &Pal, f: &BotPanel) -> El {
     );
     if f.computer {
         out = out
-            .child(labelled(p, "computer-image", "İmaj", Some("Boş bırakırsanız sunucunun varsayılanı kullanılır; değişirse kapsayıcı yeni imajdan yeniden yapılır, dosyalar kalır.")).child(input(
+            .child(labelled(p, "computer-image", t!("botpage_image"), Some(t!("botpage_image_hint"))).child(input(
                 p,
                 "computer-image",
-                "İmaj",
+                t!("botpage_image"),
                 &default_image,
                 &f.computer_image,
                 false,
@@ -1145,7 +1148,7 @@ fn computer_section(p: &Pal, f: &BotPanel) -> El {
             )))
             .child(
                 row().key("computer-reset-row").w_full().child(
-                    button(p, "computer-reset", "Bilgisayarı sıfırla", Variant::Neutral, None, !f.busy).on_press(|s: &mut Host| s.ask_reset_computer()),
+                    button(p, "computer-reset", t!("botpage_computer_reset"), Variant::Neutral, None, !f.busy).on_press(|s: &mut Host| s.ask_reset_computer()),
                 ),
             );
     }
@@ -1167,9 +1170,9 @@ impl Host {
     /// Removing the computer takes its files with it, so the owner is asked first.
     pub(crate) fn ask_reset_computer(&mut self) {
         self.asking = Some(Ask::Yes {
-            title: "Bilgisayarı sıfırla".into(),
-            words: "Botun bilgisayarı ve içindeki bütün dosyalar silinecek. Bir sonraki kullanımda boş bir bilgisayar yapılır. Geri alınamaz.".into(),
-            yes: "Sıfırla",
+            title: t!("botpage_computer_reset").into(),
+            words: t!("botpage_computer_reset_words").into(),
+            yes: t!("botpage_reset"),
             then: YesFor::ResetComputer(self.bot_panel.bot.clone()),
         });
     }
@@ -1181,7 +1184,7 @@ fn routines(s: &Host, p: &Pal) -> Vec<El> {
     let list: Vec<&protocol::Routine> = s.store.routines().iter().filter(|r| r.bot == f.bot).collect();
     let mut card = col().key("routines").w_full().px(16.0).py(8.0).radius(16.0).fill(shell::soft(p));
     if list.is_empty() {
-        card = card.child(panels::line("routines-none".into()).child(panels::faint(p, "Rutin yok.")));
+        card = card.child(panels::line("routines-none".into()).child(panels::faint(p, t!("botpage_no_routines"))));
     }
     for r in list {
         let (a, b, open, bot) = (r.id.clone(), r.id.clone(), r.id.clone(), r.bot.clone());
@@ -1192,7 +1195,7 @@ fn routines(s: &Host, p: &Pal) -> Vec<El> {
                     col()
                         .key("routine-text")
                         .role("button")
-                        .label(format!("{} rutinini aç", r.name))
+                        .label(t!("botpage_open_routine", name = r.name))
                         .grow(1.0)
                         .min_w(0.0)
                         .gap(2.0)
@@ -1201,7 +1204,7 @@ fn routines(s: &Host, p: &Pal) -> Vec<El> {
                         .on_press(move |s: &mut Host| s.open_routine(Some(&open), &bot)),
                 )
                 .child(
-                    button(p, &format!("routine-run-{}", r.id), "Şimdi çalıştır", Variant::Neutral, None, true)
+                    button(p, &format!("routine-run-{}", r.id), t!("botpage_run_now"), Variant::Neutral, None, true)
                         .on_press(move |s: &mut Host| s.routine(b.clone(), "run")),
                 )
                 .child(
@@ -1214,7 +1217,7 @@ fn routines(s: &Host, p: &Pal) -> Vec<El> {
     vec![
         card,
         row().key("routine-new").w_full().child(spacer()).child(
-            button(p, "routine-add", "Yeni rutin", Variant::Neutral, None, true)
+            button(p, "routine-add", t!("botpage_new_routine"), Variant::Neutral, None, true)
                 .on_press(move |s: &mut Host| s.open_routine(None, &bot)),
         ),
     ]
@@ -1345,15 +1348,15 @@ fn follow_ups(p: &Pal, list: &[protocol::FollowUp]) -> El {
         .key("follow-ups")
         .w_full()
         .gap(8.0)
-        .child(section_title(p, "t-follow-ups", "Takipler"))
+        .child(section_title(p, "t-follow-ups", t!("botpage_follow_ups")))
         .child(
-            text("Her biri botun kendisi için tuttuğu bir takiptir, rutin değildir; rutinler arasında görünmez. Zamanı gelince bot kendi notuyla bir kez uyanır. Botuna neleri takip ettiğini sorabilir ya da birini bırakmasını söyleyebilirsin.")
+            text(t!("botpage_follow_ups_hint"))
                 .font(type_::LABEL)
                 .color(p.muted)
                 .wrap(),
         );
     if list.is_empty() {
-        return c.child(panels::faint(p, "Açık takip yok."));
+        return c.child(panels::faint(p, t!("botpage_no_follow_ups")));
     }
     for f in list {
         let id = f.id.clone();
@@ -1377,7 +1380,7 @@ fn follow_ups(p: &Pal, list: &[protocol::FollowUp]) -> El {
                         .child(text(follow_up_time(f.due_at)).font(type_::LABEL).color(p.muted)),
                 )
                 .child(
-                    button(p, &format!("follow-up-drop-{}", f.id), "Bırak", Variant::Neutral, None, true)
+                    button(p, &format!("follow-up-drop-{}", f.id), t!("botpage_drop"), Variant::Neutral, None, true)
                         .on_press(move |s: &mut Host| s.drop_follow_up(id.clone())),
                 ),
         );

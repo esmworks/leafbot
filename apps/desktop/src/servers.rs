@@ -18,6 +18,7 @@ use rune::TextEdit;
 use serde_json::{Value, json};
 
 use crate::panels::{Loaded, Screen};
+use crate::text::{plural, t};
 use crate::{Host, Incoming};
 
 /// How long a server has to answer before it counts as not reached.
@@ -51,7 +52,7 @@ impl Host {
                             *crate::STARTED.lock().unwrap() = local.stop_on_quit;
                             Incoming::Switch { endpoint: local.endpoint, open: Open::Here, local_data: Some(data) }
                         }
-                        Err(e) => Incoming::Panel(Loaded::ServerRefused(format!("Bu bilgisayarın sunucusu açılamadı: {e:#}"))),
+                        Err(e) => Incoming::Panel(Loaded::ServerRefused(t!("servers_here_failed", error = format!("{e:#}")))),
                     })
                 });
             }
@@ -62,7 +63,7 @@ impl Host {
                     let endpoint = Endpoint { base: remote.base.clone(), key: remote.key.clone() };
                     Some(match reach(&endpoint).await {
                         Ok(_) => Incoming::Switch { endpoint, open: Open::Remote(id), local_data: None },
-                        Err(why) => Incoming::Panel(Loaded::ServerRefused(format!("{} açılamadı: {why}.", remote.name))),
+                        Err(why) => Incoming::Panel(Loaded::ServerRefused(t!("servers_open_failed", name = remote.name, why = why))),
                     })
                 });
             }
@@ -94,16 +95,16 @@ impl Host {
         crate::setup(self, waker);
         let name = self.server_name(&open);
         match saved {
-            Ok(()) => self.say(format!("{name} açıldı."), None),
-            Err(e) => self.say(format!("{name} açıldı; seçim kaydedilemedi, bir sonraki açılışta hatırlanmaz: {e}"), None),
+            Ok(()) => self.say(t!("servers_opened", name = name), None),
+            Err(e) => self.say(t!("servers_opened_unsaved", name = name, error = e), None),
         }
     }
 
     /// A server as the lists name it.
     pub(crate) fn server_name(&self, which: &Open) -> String {
         match which {
-            Open::Here => "Bu bilgisayar".into(),
-            Open::Remote(id) => self.servers.remotes.iter().find(|r| &r.id == id).map_or_else(|| "Sunucu".into(), |r| r.name.clone()),
+            Open::Here => t!("servers_this_computer").into(),
+            Open::Remote(id) => self.servers.remotes.iter().find(|r| &r.id == id).map_or_else(|| t!("servers_server").into(), |r| r.name.clone()),
             Open::Given => name_of(&self.endpoint.base),
         }
     }
@@ -144,8 +145,8 @@ impl Host {
         self.settings.server_address = TextEdit::new("");
         self.settings.server_key = TextEdit::new("").secure();
         self.said = Some(match self.servers.save() {
-            Ok(()) => format!("{name} eklendi; orada {me} olarak açılır."),
-            Err(e) => format!("{name} eklendi ama kaydedilemedi; uygulama kapanınca unutulur: {e}"),
+            Ok(()) => t!("servers_added", name = name, me = me),
+            Err(e) => t!("servers_added_unsaved", name = name, error = e),
         });
     }
 
@@ -166,8 +167,8 @@ impl Host {
             return;
         }
         self.said = Some(match self.servers.save() {
-            Ok(()) => format!("{name} listeden çıkarıldı."),
-            Err(e) => format!("{name} listeden çıkarıldı ama kaydedilemedi: {e}"),
+            Ok(()) => t!("servers_forgotten", name = name),
+            Err(e) => t!("servers_forgotten_unsaved", name = name, error = e),
         });
     }
 }
@@ -177,35 +178,31 @@ async fn add(given: Given) -> Result<(Remote, String), String> {
     let (base, key) = match given {
         Given::Key { base, key } => (base, key),
         Given::Pair { base, code } => {
-            let api = Api::new(Endpoint { base: base.clone(), key: String::new() }).with_language("tr");
+            let api = Api::new(Endpoint { base: base.clone(), key: String::new() }).with_language(crate::text::current().id());
             match tokio::time::timeout(ANSWER_WITHIN, api.pair_device(&code, &device_name())).await {
                 Ok(Ok(token)) => (base, token.token),
                 Ok(Err(e)) if refused(&e) => {
-                    return Err(format!(
-                        "{} eşleştirme kodunu kabul etmedi: kod iki dakika geçerlidir ve bir kez kullanılır; sunucunun \
-                         Bağlantı sayfasından yenisini alın. ({e:#})",
-                        name_of(&base)
-                    ));
+                    return Err(t!("servers_pair_refused", name = name_of(&base), error = format!("{e:#}")));
                 }
-                Ok(Err(e)) => return Err(format!("{}: {}.", name_of(&base), why(&e))),
-                Err(_) => return Err(format!("{} {} saniyede yanıt vermedi.", name_of(&base), ANSWER_WITHIN.as_secs())),
+                Ok(Err(e)) => return Err(t!("servers_failed_because", name = name_of(&base), why = why(&e))),
+                Err(_) => return Err(plural!("servers_no_answer", ANSWER_WITHIN.as_secs(), name = name_of(&base))),
             }
         }
     };
     let me = reach(&Endpoint { base: base.clone(), key: key.clone() })
         .await
-        .map_err(|why| format!("{} eklenmedi: {why}.", name_of(&base)))?;
+        .map_err(|why| t!("servers_not_added", name = name_of(&base), why = why))?;
     let id = format!("s{:x}", crate::now_ms());
     Ok((Remote { id, name: name_of(&base), base, key }, me))
 }
 
 /// The name the server knows the key's person by, or why it gave none, in words for the person.
 async fn reach(endpoint: &Endpoint) -> Result<String, String> {
-    let api = Api::new(endpoint.clone()).with_language("tr");
+    let api = Api::new(endpoint.clone()).with_language(crate::text::current().id());
     match tokio::time::timeout(ANSWER_WITHIN, api.state()).await {
         Ok(Ok(state)) => Ok(state.me.name),
         Ok(Err(e)) => Err(why(&e)),
-        Err(_) => Err(format!("sunucu {} saniyede yanıt vermedi", ANSWER_WITHIN.as_secs())),
+        Err(_) => Err(plural!("servers_reach_timeout", ANSWER_WITHIN.as_secs())),
     }
 }
 
@@ -218,11 +215,11 @@ fn refused(e: &anyhow::Error) -> bool {
 fn why(e: &anyhow::Error) -> String {
     let text = format!("{e:#}");
     if refused(e) {
-        format!("sunucu anahtarı kabul etmedi ({text})")
+        t!("servers_why_refused", detail = text)
     } else if answered(&text) {
-        format!("sunucu bir hata verdi ({text})")
+        t!("servers_why_error", detail = text)
     } else {
-        format!("sunucuya ulaşılamadı ({text})")
+        t!("servers_why_unreachable", detail = text)
     }
 }
 
@@ -379,19 +376,15 @@ pub fn read_given(address: &str, key: &str) -> Result<Given, String> {
         return Ok(Given::Pair { base: normal_base(&pair.url)?, code: pair.code });
     }
     if address.starts_with("openrustbot://") {
-        return Err("Eşleştirme bağlantısı okunamadı; sunucunun Bağlantı sayfasından yeniden kopyalayın.".into());
+        return Err(t!("servers_pair_link_unreadable").into());
     }
     if address.is_empty() {
-        return Err("Sunucunun adresini ya da eşleştirme bağlantısını yazın.".into());
+        return Err(t!("servers_address_needed").into());
     }
     let base = normal_base(address)?;
     let key = key.trim();
     if key.is_empty() {
-        return Err(
-            "Bu adres için erişim anahtarı gerekir. Anahtar yoksa sunucunun Bağlantı sayfasındaki eşleştirme \
-             bağlantısını yapıştırın."
-                .into(),
-        );
+        return Err(t!("servers_key_needed").into());
     }
     Ok(Given::Key { base, key: key.to_owned() })
 }
@@ -405,7 +398,7 @@ pub fn normal_base(address: &str) -> Result<String, String> {
         Some((s, rest)) if s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https") => {
             (s.to_ascii_lowercase(), rest)
         }
-        Some((s, _)) => return Err(format!("\"{s}://\" ile başlayan bir adres açılamaz; http ya da https olmalı.")),
+        Some((s, _)) => return Err(t!("servers_bad_scheme", scheme = s)),
         None => {
             let host = host_of(address);
             let local = host == "localhost"
@@ -417,7 +410,7 @@ pub fn normal_base(address: &str) -> Result<String, String> {
     };
     let authority = rest.split('/').next().unwrap_or_default();
     if authority.is_empty() || authority.contains(char::is_whitespace) {
-        return Err("Bu bir sunucu adresine benzemiyor.".into());
+        return Err(t!("servers_not_an_address").into());
     }
     Ok(format!("{scheme}://{authority}"))
 }
@@ -456,6 +449,7 @@ mod tests {
 
     #[test]
     fn saved_servers_come_back_as_they_were_written() {
+        crate::text::for_tests();
         let servers =
             Servers { remotes: vec![remote("a", "https://bot.example.com"), remote("b", "http://192.168.1.5:7420")], open: Some("b".into()) };
         assert_eq!(Servers::parse(&servers.render()), servers);
@@ -499,6 +493,7 @@ mod tests {
 
     #[test]
     fn a_refused_key_is_told_apart_from_a_failing_server_and_one_not_reached() {
+        crate::text::for_tests();
         assert!(why(&anyhow::anyhow!("invalid key (401 Unauthorized)")).starts_with("sunucu anahtarı kabul etmedi"));
         assert!(why(&anyhow::anyhow!("boom (500 Internal Server Error)")).starts_with("sunucu bir hata verdi"));
         assert!(why(&anyhow::anyhow!("error sending request for url (https://x.example/api/state)")).starts_with("sunucuya ulaşılamadı"));

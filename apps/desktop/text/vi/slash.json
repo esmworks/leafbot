@@ -1,0 +1,14 @@
+{
+  "slash_author_bot": "Bot",
+  "slash_author_me": "Bạn",
+  "slash_cmd_export": "Lưu cuộc trò chuyện thành tệp Markdown",
+  "slash_cmd_find": "Tìm trong cuộc trò chuyện này",
+  "slash_cmd_memory": "Mở bộ nhớ",
+  "slash_cmd_new": "Cuộc trò chuyện mới",
+  "slash_cmd_panel": "Hiện hoặc ẩn bảng của bot",
+  "slash_cmd_routine": "Quy trình mới cho bot này",
+  "slash_cmd_settings": "Cài đặt bot",
+  "slash_cmd_shortcuts": "Phím tắt",
+  "slash_cmd_stop": "Dừng câu trả lời",
+  "slash_skill_label": "Kỹ năng"
+}

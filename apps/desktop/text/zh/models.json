@@ -1,0 +1,9 @@
+{
+  "models_default_model": "默认模型",
+  "models_effort_default": "模型默认值",
+  "models_effort_high": "高",
+  "models_effort_low": "低",
+  "models_effort_max": "最高",
+  "models_effort_medium": "中",
+  "models_effort_xhigh": "非常高"
+}

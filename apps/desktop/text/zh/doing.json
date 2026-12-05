@@ -1,0 +1,6 @@
+{
+  "doing_agent": "辅助代理正在工作",
+  "doing_bash": "正在运行命令",
+  "doing_read": "正在查看文件",
+  "doing_write": "正在写入文件"
+}

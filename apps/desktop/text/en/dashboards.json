@@ -1,0 +1,19 @@
+{
+  "dashboards_avg": "Average · {{column}}",
+  "dashboards_blank_group": "(empty)",
+  "dashboards_count": "Row count",
+  "dashboards_delete": "Delete",
+  "dashboards_delete_title": "Delete dashboard",
+  "dashboards_delete_words": "Delete the dashboard \"{{name}}\"? The tables it shows stay; the bot can set it up again if it wants.",
+  "dashboards_deleted_bot": "Deleted bot",
+  "dashboards_goal": "Goal {{goal}} · {{percent}}%",
+  "dashboards_no_data": "No data to show.",
+  "dashboards_no_rows": "No rows to show.",
+  "dashboards_no_tiles": "This dashboard has no tiles yet.",
+  "dashboards_none": "No dashboards yet.",
+  "dashboards_none_hint": "Bots can build dashboards with numbers, charts and short lists from the tables they keep. You can ask a bot to make a dashboard of the data it keeps.",
+  "dashboards_reading": "Loading…",
+  "dashboards_sum": "Total · {{column}}",
+  "dashboards_tile_missing": "This tile's table or column no longer exists.",
+  "dashboards_tile_unknown": "This tile cannot be shown by this version of the app."
+}

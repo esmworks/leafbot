@@ -11,6 +11,7 @@ use protocol::{Author, ChatMessage};
 use rune::{El, TextStyle, Tx, icon, row, text};
 use session_view::palette::Pal;
 
+use crate::text::t;
 use crate::ui::{Ask, YesFor};
 use crate::{Host, Incoming, panels::Loaded, shell};
 
@@ -97,7 +98,7 @@ impl Actions {
             return Ok(());
         }
         let voice = self.voice.get_or_insert_with(voice_for_locale).clone();
-        let child = speak(&spoken(words), voice.as_deref()).map_err(|e| format!("Sesli okunamadı: {e}"))?;
+        let child = speak(&spoken(words), voice.as_deref()).map_err(|e| t!("actions_speech_failed", error = e))?;
         self.speaking = Some((id.to_owned(), child));
         self.version += 1;
         Ok(())
@@ -156,8 +157,8 @@ pub fn reply_buttons(s: &Host, p: &Pal, _session: &str, id: &str) -> Vec<El> {
     if turn_hides(s, id) {
         let open = s.actions.whole(id) || s.prefs.all;
         let key = id.to_owned();
-        let label = if open { "Yalnızca cevap" } else { "Tüm konuşma" };
-        let help = if open { "Komutları, düşünceyi ve aradaki sözleri gizle" } else { "Komutları, düşünceyi ve aradaki sözleri göster" };
+        let label = if open { t!("actions_only_reply") } else { t!("actions_whole") };
+        let help = if open { t!("actions_hide_steps") } else { t!("actions_show_steps") };
         // With the preference on, every turn is open and the button has nothing to close.
         if !s.prefs.all {
             out.push(
@@ -186,13 +187,13 @@ pub fn reply_buttons(s: &Host, p: &Pal, _session: &str, id: &str) -> Vec<El> {
         let raw = s.actions.raw(id);
         let key = id.to_owned();
         out.push(
-            button(p, format!("raw-{id}"), if raw { "Biçimli göster" } else { "Markdown olarak göster" }, &shell::FILE_CODE).on_press(move |s: &mut Host| s.actions.toggle_raw(&key)),
+            button(p, format!("raw-{id}"), if raw { t!("actions_show_formatted") } else { t!("actions_show_markdown") }, &shell::FILE_CODE).on_press(move |s: &mut Host| s.actions.toggle_raw(&key)),
         );
         if speech_available() {
             let speaking = s.actions.speaking(id);
             let (key, words) = (id.to_owned(), words.clone());
             out.push(
-                button(p, format!("speak-{id}"), if speaking { "Okumayı durdur" } else { "Sesli oku" }, if speaking { &shell::SQUARE } else { &shell::VOLUME }).on_press_tx(
+                button(p, format!("speak-{id}"), if speaking { t!("actions_stop_reading") } else { t!("actions_read_aloud") }, if speaking { &shell::SQUARE } else { &shell::VOLUME }).on_press_tx(
                     move |s: &mut Host, tx: &mut Tx| {
                         if let Err(e) = s.actions.toggle_speech(&key, &words) {
                             s.say(e, None);
@@ -207,15 +208,15 @@ pub fn reply_buttons(s: &Host, p: &Pal, _session: &str, id: &str) -> Vec<El> {
     let (Some(chat), Some(saved)) = (s.chat.clone(), stored(s, id)) else { return out };
     let message = saved.id.clone();
     let m = message.clone();
-    out.push(button(p, format!("delete-{id}"), "Sil", &shell::TRASH).on_press(move |s: &mut Host| ask_delete(s, m.clone())));
+    out.push(button(p, format!("delete-{id}"), t!("actions_delete"), &shell::TRASH).on_press(move |s: &mut Host| ask_delete(s, m.clone())));
     if let Some(words) = words {
         let key = id.to_owned();
-        out.push(button(p, format!("react-{id}"), "Tepki ekle", &shell::SMILE_PLUS).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
+        out.push(button(p, format!("react-{id}"), t!("actions_react"), &shell::SMILE_PLUS).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
             s.actions.toggle_picker(&key);
             tx.instant();
         }));
         let (m, chat) = (message.clone(), chat.clone());
-        out.push(button(p, format!("reply-{id}"), "Yanıtla", &shell::REPLY).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
+        out.push(button(p, format!("reply-{id}"), t!("actions_reply"), &shell::REPLY).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
             s.actions.replying = Some(Replying { chat: chat.clone(), message: m.clone(), text: excerpt(&words, 160) });
             s.actions.version += 1;
             s.edit.focused = true;
@@ -225,11 +226,11 @@ pub fn reply_buttons(s: &Host, p: &Pal, _session: &str, id: &str) -> Vec<El> {
     let archived = s.store.chats().iter().find(|c| c.id == chat).and_then(|c| s.store.bots().iter().find(|b| b.id == c.bot)).is_some_and(|b| b.archived == Some(true));
     if !archived {
         let m = message.clone();
-        out.push(button(p, format!("fork-{id}"), "Buradan yeni bir sohbet dalı aç", &shell::GIT_BRANCH).on_press(move |s: &mut Host| fork(s, m.clone())));
+        out.push(button(p, format!("fork-{id}"), t!("actions_fork"), &shell::GIT_BRANCH).on_press(move |s: &mut Host| fork(s, m.clone())));
     }
     let pinned = s.store.chats().iter().find(|c| c.id == chat).and_then(|c| c.pinned.as_ref()).is_some_and(|q| q.id == message);
     let m = message;
-    out.push(button(p, format!("pin-{id}"), if pinned { "Sabitlemeyi kaldır" } else { "Sohbetin üstüne sabitle" }, &shell::PIN).on_press(move |s: &mut Host| {
+    out.push(button(p, format!("pin-{id}"), if pinned { t!("actions_unpin") } else { t!("actions_pin") }, &shell::PIN).on_press(move |s: &mut Host| {
         set_pin(s, chat.clone(), (!pinned).then(|| m.clone()));
     }));
     out
@@ -246,7 +247,7 @@ pub fn reply_badges(s: &Host, p: &Pal, _session: &str, id: &str) -> Vec<El> {
             .map(|&emoji| {
                 let chosen = current.as_deref() == Some(emoji);
                 let m = message.clone();
-                let label = if chosen { "Tepkiyi kaldır".to_owned() } else { format!("Tepki: {emoji}") };
+                let label = if chosen { t!("actions_remove_reaction").to_owned() } else { t!("actions_reaction", emoji = emoji) };
                 let glyph = text(emoji).font(TextStyle::new(13.0, 400.0));
                 let b = button_with(p, format!("emoji-{id}-{emoji}"), &label, glyph);
                 let b = if chosen { b.fill(p.layer3) } else { b };
@@ -257,7 +258,7 @@ pub fn reply_badges(s: &Host, p: &Pal, _session: &str, id: &str) -> Vec<El> {
                 })
             })
             .collect();
-        out.push(button(p, format!("emoji-close-{id}"), "Kapat", &shell::X).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
+        out.push(button(p, format!("emoji-close-{id}"), t!("actions_close"), &shell::X).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
             s.actions.close_picker();
             tx.instant();
         }));
@@ -267,8 +268,8 @@ pub fn reply_badges(s: &Host, p: &Pal, _session: &str, id: &str) -> Vec<El> {
     let chip = row()
         .key(format!("reaction-{id}"))
         .role("button")
-        .label(format!("Tepki: {emoji}. Kaldırmak için bas."))
-        .help("Tepkiyi kaldır".to_owned())
+        .label(t!("actions_reaction_chip", emoji = emoji))
+        .help(t!("actions_remove_reaction").to_owned())
         .help_above()
         .h(20.0)
         .px(6.0)
@@ -289,7 +290,7 @@ pub fn own_buttons(s: &Host, p: &Pal, _session: &str, id: &str, body: &str) -> V
         let key = format!("copy-u-{id}");
         let words = session_view::without_host_lines(body);
         let glyph = session_view::copied::glyph(s, &key, 14.0, p.icon_muted);
-        out.push(button_with(p, format!("copy-{id}"), "Kopyala", glyph).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
+        out.push(button_with(p, format!("copy-{id}"), t!("actions_copy"), glyph).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
             tx.copy(words.clone());
             session_view::copied::mark_copied(s, key.clone(), tx);
         }));
@@ -302,11 +303,11 @@ pub fn own_buttons(s: &Host, p: &Pal, _session: &str, id: &str, body: &str) -> V
     // The server keeps a prompt the running turn still answers, and takes back nothing while a turn runs.
     if own && !running {
         let (m, chat) = (id.to_owned(), chat.clone());
-        out.push(button(p, format!("rewind-{id}"), "Buraya geri sar", &shell::HISTORY).on_press(move |s: &mut Host| {
+        out.push(button(p, format!("rewind-{id}"), t!("actions_rewind"), &shell::HISTORY).on_press(move |s: &mut Host| {
             s.asking = Some(Ask::Yes {
-                title: "Buraya geri sar".into(),
-                words: "Sohbet bu mesajın öncesine geri sarılsın mı? Bu mesaj ve sonrasındaki her şey sohbetten çıkar, bot da onları unutur. Mesajın metni yazma kutusuna geri gelir. Bot, son mesajları okuyarak yeni bir oturumla devam eder.".into(),
-                yes: "Geri sar",
+                title: t!("actions_rewind").into(),
+                words: t!("actions_rewind_words").into(),
+                yes: t!("actions_rewind_yes"),
                 then: YesFor::Rewind(chat.clone(), m.clone()),
             });
         }));
@@ -314,7 +315,7 @@ pub fn own_buttons(s: &Host, p: &Pal, _session: &str, id: &str, body: &str) -> V
     let answered = messages[at + 1..].iter().any(|m| matches!(m.author, Author::Bot { .. }));
     if !running || answered {
         let m = id.to_owned();
-        out.push(button(p, format!("delete-{id}"), "Sil", &shell::TRASH).on_press(move |s: &mut Host| ask_delete(s, m.clone())));
+        out.push(button(p, format!("delete-{id}"), t!("actions_delete"), &shell::TRASH).on_press(move |s: &mut Host| ask_delete(s, m.clone())));
     }
     out
 }
@@ -332,7 +333,7 @@ pub fn user_quote(s: &Host, p: &Pal, _session: &str, id: &str) -> Option<El> {
             .mb(6.0)
             .gap(6.0)
             .center_y()
-            .label(format!("Yanıtlanan: {}", plain(&quoted.text)))
+            .label(t!("actions_replied", text = plain(&quoted.text)))
             .child(icon(&shell::REPLY, 12.0).color(ink))
             .child(text(plain(&quoted.text)).font(TextStyle::new(12.0, 400.0)).color(ink).truncate()),
     )
@@ -363,7 +364,7 @@ pub fn pinned_bar(s: &Host, p: &Pal) -> Option<El> {
                 row()
                     .key("pinned-show")
                     .role("button")
-                    .label(format!("Sabitlenen mesaja git: {}", plain(&pin.text)))
+                    .label(t!("actions_go_pinned", text = plain(&pin.text)))
                     .grow(1.0)
                     .min_w(0.0)
                     .h_full()
@@ -371,7 +372,7 @@ pub fn pinned_bar(s: &Host, p: &Pal) -> Option<El> {
                     .child(text(plain(&pin.text)).font(TextStyle::new(13.0, 400.0)).color(p.text).truncate())
                     .on_press_tx(move |s: &mut Host, tx: &mut Tx| show_message(s, &chat_id, &message, tx)),
             )
-            .child(button(p, "pinned-unpin".into(), "Sabitlemeyi kaldır", &shell::X).on_press(move |s: &mut Host| set_pin(s, unpin.clone(), None))),
+            .child(button(p, "pinned-unpin".into(), t!("actions_unpin"), &shell::X).on_press(move |s: &mut Host| set_pin(s, unpin.clone(), None))),
     )
 }
 
@@ -392,8 +393,8 @@ pub fn reply_bar(s: &Host, p: &Pal) -> Option<El> {
             .border(1.0, p.border)
             .center_y()
             .child(icon(&shell::REPLY, 14.0).color(p.muted))
-            .child(text(format!("Yanıtlanan: {}", plain(&replying.text))).font(TextStyle::new(13.0, 400.0)).color(p.muted).grow(1.0).min_w(0.0).truncate())
-            .child(button(p, "reply-cancel".into(), "Yanıtlamaktan vazgeç", &shell::X).on_press_tx(|s: &mut Host, tx: &mut Tx| {
+            .child(text(t!("actions_replied", text = plain(&replying.text))).font(TextStyle::new(13.0, 400.0)).color(p.muted).grow(1.0).min_w(0.0).truncate())
+            .child(button(p, "reply-cancel".into(), t!("actions_cancel_reply"), &shell::X).on_press_tx(|s: &mut Host, tx: &mut Tx| {
                 s.actions.replying = None;
                 tx.instant();
             })),
@@ -423,9 +424,9 @@ fn stored<'a>(s: &'a Host, id: &str) -> Option<&'a ChatMessage> {
 
 fn ask_delete(s: &mut Host, message: String) {
     s.asking = Some(Ask::Yes {
-        title: "Mesajı sil".into(),
-        words: "Bu mesaj sohbetten silinsin mi? Botun daha önce okuduğu kısmı botta kalır.".into(),
-        yes: "Sil",
+        title: t!("actions_delete_title").into(),
+        words: t!("actions_delete_words").into(),
+        yes: t!("actions_delete"),
         then: YesFor::DeleteMessage(message),
     });
 }
@@ -452,7 +453,7 @@ fn fork(s: &mut Host, message: String) {
     s.spawn(async move {
         Some(match api.fork(&message).await {
             Ok(chat) => Incoming::Opened(chat),
-            Err(e) => Incoming::Panel(Loaded::Failed(format!("Olmadı: {e:#}"))),
+            Err(e) => Incoming::Panel(Loaded::Failed(t!("actions_failed", error = format!("{e:#}")))),
         })
     });
 }

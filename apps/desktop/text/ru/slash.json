@@ -1,0 +1,14 @@
+{
+  "slash_author_bot": "Бот",
+  "slash_author_me": "Вы",
+  "slash_cmd_export": "Сохранить чат как файл Markdown",
+  "slash_cmd_find": "Искать в этом чате",
+  "slash_cmd_memory": "Открыть память",
+  "slash_cmd_new": "Новый чат",
+  "slash_cmd_panel": "Показать или скрыть панель бота",
+  "slash_cmd_routine": "Новая рутина для этого бота",
+  "slash_cmd_settings": "Настройки бота",
+  "slash_cmd_shortcuts": "Сочетания клавиш",
+  "slash_cmd_stop": "Остановить ответ",
+  "slash_skill_label": "Навык"
+}

@@ -1,0 +1,18 @@
+{
+  "telegram_connect": "Bağla",
+  "telegram_connected": "@{{name}} bağlı",
+  "telegram_disconnect": "Bağlantıyı kes",
+  "telegram_disconnected": "Telegram bağlantısı kesildi.",
+  "telegram_intro": "Botla Telegram'dan konuşun: Telegram'da @BotFather'a /newbot yazın, verdiği jetonu buraya yapıştırın.",
+  "telegram_link_expired": "Eşleme bağlantısının süresi doldu; yenisini alın.",
+  "telegram_new_link": "Yeni bağlantı",
+  "telegram_not_listening": "Dinlemiyor: {{reason}}",
+  "telegram_open_failed": "Bağlantı açılamadı: {{error}}",
+  "telegram_open_link": "Bağlantıyı aç",
+  "telegram_pair_other": "Başka hesap eşle",
+  "telegram_paired": "Eşlenen hesap: {{who}}. Ona yazdıklarınız bu bota gider; /new yeni sohbet açar, /stop işi durdurur.",
+  "telegram_paste_token_first": "Önce BotFather'ın verdiği jetonu yapıştırın.",
+  "telegram_scan": "Telefonla QR'ı okutun ya da bağlantıyı açın, Telegram'da Başlat'a basın. Bağlantı 15 dakika geçerli ve bir kez kullanılır.",
+  "telegram_title": "Telegram",
+  "telegram_token_label": "Jeton"
+}

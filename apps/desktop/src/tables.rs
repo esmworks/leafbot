@@ -9,6 +9,7 @@ use session_view::palette::Pal;
 
 use crate::botpage::section_title;
 use crate::panels::{self, BotPanel, Loaded};
+use crate::text::{plural, t};
 use crate::ui::{Ask, YesFor};
 use crate::{Host, shell};
 
@@ -72,9 +73,9 @@ impl Host {
     fn ask_delete_table(&mut self, id: &str) {
         let Some(t) = self.bot_panel.tables.as_ref().and_then(|l| l.iter().find(|t| t.id == id)) else { return };
         self.asking = Some(Ask::Yes {
-            title: "Tabloyu sil".into(),
-            words: format!("\"{}\" tablosu ve içindeki {} satır silinsin mi? Bu tabloyu gösteren pano kutuları boş kalır. Geri alınamaz.", t.name, t.rows),
-            yes: "Sil",
+            title: t!("tables_delete_title").into(),
+            words: plural!("tables_delete_words", t.rows, name = t.name),
+            yes: t!("tables_delete"),
             then: YesFor::DeleteTable(t.id.clone()),
         });
     }
@@ -90,11 +91,11 @@ impl Host {
 
 fn kind_words(k: ColumnKind) -> &'static str {
     match k {
-        ColumnKind::Text => "metin",
-        ColumnKind::Number => "sayı",
-        ColumnKind::Date => "tarih",
-        ColumnKind::Checkbox => "onay kutusu",
-        ColumnKind::Choice => "seçenek",
+        ColumnKind::Text => t!("tables_kind_text"),
+        ColumnKind::Number => t!("tables_kind_number"),
+        ColumnKind::Date => t!("tables_kind_date"),
+        ColumnKind::Checkbox => t!("tables_kind_checkbox"),
+        ColumnKind::Choice => t!("tables_kind_choice"),
         ColumnKind::Unknown => "?",
     }
 }
@@ -110,8 +111,8 @@ pub(crate) fn day(iso: &str) -> String {
 /// A cell as it is shown: a checkbox as a tick or a dash, a date the way the app writes dates.
 fn shown(kind: ColumnKind, cell: &str) -> String {
     match (kind, cell) {
-        (ColumnKind::Checkbox, "true") => "Evet".into(),
-        (ColumnKind::Checkbox, "false") => "Hayır".into(),
+        (ColumnKind::Checkbox, "true") => t!("tables_yes").into(),
+        (ColumnKind::Checkbox, "false") => t!("tables_no").into(),
         (ColumnKind::Date, c) => day(c),
         (ColumnKind::Number, c) => c.parse::<f64>().map_or_else(|_| c.to_owned(), crate::dashboards::number),
         (_, c) => c.to_owned(),
@@ -119,14 +120,14 @@ fn shown(kind: ColumnKind, cell: &str) -> String {
 }
 
 pub(crate) fn section(p: &Pal, f: &BotPanel, list: &[BotTable]) -> El {
-    let mut c = col().key("tables").w_full().gap(8.0).child(section_title(p, "t-tables", "Tablolar")).child(
-        text("Botun düzenli tuttuğu veriler burada tablo olarak durur. Satırları botun kendisi ekler ve değiştirir; bir tabloyu tümüyle silmek yalnızca senin elinde.")
+    let mut c = col().key("tables").w_full().gap(8.0).child(section_title(p, "t-tables", t!("tables_title"))).child(
+        text(t!("tables_hint"))
             .font(type_::LABEL)
             .color(p.muted)
             .wrap(),
     );
     if list.is_empty() {
-        return c.child(panels::faint(p, "Henüz tablo yok."));
+        return c.child(panels::faint(p, t!("tables_none")));
     }
     for t in list {
         let open = f.table_open.as_ref().filter(|o| o.id == t.id);
@@ -156,9 +157,9 @@ pub(crate) fn section(p: &Pal, f: &BotPanel, list: &[BotTable]) -> El {
                                 .min_w(0.0)
                                 .gap(2.0)
                                 .child(text(t.name.clone()).font(TextStyle::new(14.0, 600.0)).color(p.text).truncate())
-                                .child(text(format!("{} satır · {}", t.rows, columns.join(", "))).font(type_::LABEL).color(p.muted).truncate()),
+                                .child(text(plural!("tables_head", t.rows, columns = columns.join(", "))).font(type_::LABEL).color(p.muted).truncate()),
                         )
-                        .child(text(if open.is_some() { "Kapat" } else { "Aç" }).font(type_::LABEL).color(p.muted))
+                        .child(text(if open.is_some() { t!("tables_close") } else { t!("tables_open") }).font(type_::LABEL).color(p.muted))
                         .on_press(move |s: &mut Host| s.toggle_table(&id)),
                 )
                 .children(open.map(|o| grid(p, t, o))),
@@ -169,7 +170,7 @@ pub(crate) fn section(p: &Pal, f: &BotPanel, list: &[BotTable]) -> El {
 
 fn grid(p: &Pal, t: &BotTable, open: &TableOpen) -> El {
     let Some(page) = &open.rows else {
-        return panels::faint(p, "Okunuyor…");
+        return panels::faint(p, t!("tables_reading"));
     };
     let cell = |key: String, words: String, head: bool| {
         el().key(key)
@@ -185,7 +186,7 @@ fn grid(p: &Pal, t: &BotTable, open: &TableOpen) -> El {
     }
     let mut body = col().key(format!("grid-body-{}", t.id)).w_full().child(head);
     if page.rows.is_empty() {
-        body = body.child(el().key(format!("grid-empty-{}", t.id)).px(8.0).py(10.0).child(panels::faint(p, "Tabloda satır yok.")));
+        body = body.child(el().key(format!("grid-empty-{}", t.id)).px(8.0).py(10.0).child(panels::faint(p, t!("tables_no_rows"))));
     }
     for r in &page.rows {
         let mut line = row().key(format!("grid-row-{}", r.id)).w_full().border_sides([0.0, 0.0, 1.0, 0.0], p.border_muted);
@@ -196,7 +197,7 @@ fn grid(p: &Pal, t: &BotTable, open: &TableOpen) -> El {
     }
     let mut out = col().key(format!("grid-{}", t.id)).w_full().gap(8.0).child(col().key(format!("grid-scroll-{}", t.id)).w_full().max_h(GRID_H).scroll(ScrollSpec { stick_bottom: false }).child(body));
     if t.rows as usize > page.rows.len() {
-        out = out.child(text(format!("İlk {} satır gösteriliyor; tabloda {} satır var.", page.rows.len(), t.rows)).font(type_::LABEL).color(p.faint));
+        out = out.child(text(t!("tables_partial", shown = page.rows.len(), total = t.rows)).font(type_::LABEL).color(p.faint));
     }
     let id = t.id.clone();
     out.child(
@@ -204,6 +205,6 @@ fn grid(p: &Pal, t: &BotTable, open: &TableOpen) -> El {
             .key(format!("grid-actions-{}", t.id))
             .w_full()
             .child(spacer())
-            .child(button(p, &format!("table-delete-{}", t.id), "Tabloyu sil", Variant::Neutral, None, true).on_press(move |s: &mut Host| s.ask_delete_table(&id))),
+            .child(button(p, &format!("table-delete-{}", t.id), t!("tables_delete_title"), Variant::Neutral, None, true).on_press(move |s: &mut Host| s.ask_delete_table(&id))),
     )
 }

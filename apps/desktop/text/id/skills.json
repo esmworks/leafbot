@@ -1,0 +1,15 @@
+{
+  "skills_accept": "Terima",
+  "skills_bot": "Bot",
+  "skills_cancel": "Batal",
+  "skills_delete_yes": "Hapus",
+  "skills_edit": "Ubah",
+  "skills_name_placeholder": "weekly-report",
+  "skills_new": "Keterampilan baru",
+  "skills_none": "Belum ada keterampilan.",
+  "skills_none_hint": "Belum ada keterampilan. Keterampilan mengajari bot cara mengerjakan satu jenis tugas.",
+  "skills_place": "Grup",
+  "skills_save": "Simpan",
+  "skills_title": "Keterampilan",
+  "skills_when": "Kapan dipakai"
+}

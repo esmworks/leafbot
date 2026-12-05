@@ -1,0 +1,13 @@
+{
+  "palette_find_label": "Пошук",
+  "palette_find_none": "Нічого не знайдено.",
+  "palette_find_placeholder": "Шукати або написати, що зробити",
+  "palette_key_beside": "Попередній або наступний бот у списку",
+  "palette_key_list": "Показати цей список",
+  "palette_key_newline": "Новий рядок",
+  "palette_key_nth": "Відкрити бота на цьому місці в списку",
+  "palette_key_send": "Надіслати повідомлення",
+  "palette_key_settings": "Відкрити налаштування",
+  "palette_new_bot": "Новий бот",
+  "palette_shortcuts": "Клавіатурні скорочення"
+}

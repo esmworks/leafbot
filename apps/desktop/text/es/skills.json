@@ -1,0 +1,15 @@
+{
+  "skills_accept": "Aceptar",
+  "skills_bot": "Bot",
+  "skills_cancel": "Cancelar",
+  "skills_delete_yes": "Eliminar",
+  "skills_edit": "Editar",
+  "skills_name_placeholder": "informe-semanal",
+  "skills_new": "Nueva habilidad",
+  "skills_none": "Aún no hay habilidades.",
+  "skills_none_hint": "Aún no hay habilidades. Las habilidades enseñan a un bot a hacer un tipo de tarea.",
+  "skills_place": "Grupo",
+  "skills_save": "Guardar",
+  "skills_title": "Habilidades",
+  "skills_when": "Cuándo se usa"
+}

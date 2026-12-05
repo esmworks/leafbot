@@ -1,0 +1,15 @@
+{
+  "actions_close": "Đóng",
+  "actions_copy": "Sao chép",
+  "actions_delete": "Xóa",
+  "actions_delete_words": "Xóa tin nhắn này khỏi cuộc trò chuyện? Những gì bot đã đọc được vẫn ở lại với bot.",
+  "actions_fork": "Tạo cuộc trò chuyện mới từ đây",
+  "actions_pin": "Ghim trên cuộc trò chuyện",
+  "actions_react": "Thêm cảm xúc",
+  "actions_read_aloud": "Đọc thành tiếng",
+  "actions_reply": "Trả lời",
+  "actions_show_formatted": "Xem bản định dạng",
+  "actions_show_markdown": "Xem dạng Markdown",
+  "actions_stop_reading": "Dừng đọc",
+  "actions_unpin": "Bỏ ghim"
+}

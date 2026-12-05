@@ -1,0 +1,9 @@
+{
+  "models_default_model": "Mô hình mặc định",
+  "models_effort_default": "Mặc định của riêng mô hình",
+  "models_effort_high": "Cao",
+  "models_effort_low": "Thấp",
+  "models_effort_max": "Tối đa",
+  "models_effort_medium": "Trung bình",
+  "models_effort_xhigh": "Rất cao"
+}

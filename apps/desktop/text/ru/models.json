@@ -1,0 +1,9 @@
+{
+  "models_default_model": "Модель по умолчанию",
+  "models_effort_default": "Своё значение модели по умолчанию",
+  "models_effort_high": "Высокий",
+  "models_effort_low": "Низкий",
+  "models_effort_max": "Максимальный",
+  "models_effort_medium": "Средний",
+  "models_effort_xhigh": "Очень высокий"
+}

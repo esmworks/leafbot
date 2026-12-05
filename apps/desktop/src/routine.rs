@@ -11,6 +11,7 @@ use session_view::palette::Pal;
 
 use crate::botpage::{input, labelled, round, section_title};
 use crate::panels::{self, Loaded, Screen};
+use crate::text::{plural, t};
 use crate::routine_flow as flow;
 use crate::ui::{self, Ask, YesFor};
 use crate::{Host, shell};
@@ -79,11 +80,30 @@ pub struct Editing {
 }
 
 /// The schedules the server runs, in the order the menu lists them.
-const KINDS: [&str; 7] =
-    ["Her gün", "Hafta içi", "Haftanın günleri", "Her ay", "Her saat", "Belirli aralıkla", "Cron ifadesi"];
+fn kinds() -> [&'static str; 7] {
+    [
+        t!("routine_kind_daily"),
+        t!("routine_kind_weekdays"),
+        t!("routine_kind_weekly"),
+        t!("routine_kind_monthly"),
+        t!("routine_kind_hourly"),
+        t!("routine_kind_interval"),
+        t!("routine_kind_cron"),
+    ]
+}
 
 /// Monday first, as a week is read here; the number is cron's (0 is Sunday), as the server keeps it.
-const DAYS: [(&str, u8); 7] = [("Pzt", 1), ("Sal", 2), ("Çar", 3), ("Per", 4), ("Cum", 5), ("Cmt", 6), ("Paz", 0)];
+fn week_days() -> [(&'static str, u8); 7] {
+    [
+        (t!("routine_day_mon"), 1),
+        (t!("routine_day_tue"), 2),
+        (t!("routine_day_wed"), 3),
+        (t!("routine_day_thu"), 4),
+        (t!("routine_day_fri"), 5),
+        (t!("routine_day_sat"), 6),
+        (t!("routine_day_sun"), 0),
+    ]
+}
 
 /// The page as it is being written.
 #[derive(Default)]
@@ -185,7 +205,7 @@ impl RoutinePage {
                     && h.parse::<u8>().is_ok_and(|h| h < 24)
                     && m.parse::<u8>().is_ok_and(|m| m < 60)
             });
-            if ok { Ok(t.to_owned()) } else { Err("Saati SS:DD biçiminde yazın, örneğin 09:00.".into()) }
+            if ok { Ok(t.to_owned()) } else { Err(t!("routine_time_format").into()) }
         };
         let number = |e: &TextEdit, range: std::ops::RangeInclusive<u32>, why: &str| -> Result<u32, String> {
             e.text.trim().parse::<u32>().ok().filter(|n| range.contains(n)).ok_or_else(|| why.to_owned())
@@ -195,24 +215,24 @@ impl RoutinePage {
             1 => Schedule::Weekdays { time: time()? },
             2 => {
                 if self.days.is_empty() {
-                    return Err("En az bir gün seçin.".into());
+                    return Err(t!("routine_pick_day").into());
                 }
                 let mut days = self.days.clone();
                 days.sort_unstable();
                 Schedule::Weekly { days, time: time()? }
             }
             3 => Schedule::Monthly {
-                day: number(&self.month_day, 1..=31, "Ayın günü 1 ile 31 arasında olmalı.")? as u8,
+                day: number(&self.month_day, 1..=31, t!("routine_month_day_range"))? as u8,
                 time: time()?,
             },
-            4 => Schedule::Hourly { minute: number(&self.minute, 0..=59, "Dakika 0 ile 59 arasında olmalı.")? as u8 },
+            4 => Schedule::Hourly { minute: number(&self.minute, 0..=59, t!("routine_minute_range"))? as u8 },
             5 => Schedule::Interval {
-                minutes: number(&self.every, 5..=7 * 24 * 60, "Aralık 5 dakika ile 7 gün arasında olmalı.")?,
+                minutes: number(&self.every, 5..=7 * 24 * 60, t!("routine_interval_range"))?,
             },
             _ => {
                 let expr = self.expr.text.split_whitespace().collect::<Vec<_>>().join(" ");
                 if expr.split(' ').count() != 5 {
-                    return Err("Cron ifadesi beş alandan oluşur: dakika saat gün ay haftagünü.".into());
+                    return Err(t!("routine_cron_fields").into());
                 }
                 Schedule::Cron { expr }
             }
@@ -284,7 +304,7 @@ impl RoutinePage {
             StepKind::Agent => {
                 step.prompt = d.prompt.text.trim().to_owned();
                 if step.prompt.is_empty() {
-                    return Err("Bu adımda botun ne yapacağını yazın.".into());
+                    return Err(t!("routine_agent_needs_prompt").into());
                 }
                 step.bot = d.bot.clone();
                 step.on_error = d.on_error.clone();
@@ -293,14 +313,14 @@ impl RoutinePage {
                 step.text = d.text.text.trim().to_owned();
                 step.with_before = d.with_before;
                 if step.text.is_empty() && !step.with_before {
-                    return Err("Bildirimde ne söyleneceğini yazın ya da önceki sonucu ekleyin.".into());
+                    return Err(t!("routine_notify_needs_text").into());
                 }
             }
         }
         if d.when_on {
             let contains = d.when.text.trim().to_owned();
             if contains.is_empty() {
-                return Err("Koşulda aranacak kelimeyi yazın.".into());
+                return Err(t!("routine_when_needs_word").into());
             }
             let otherwise = if d.when_end { protocol::Otherwise::End } else { protocol::Otherwise::Skip };
             step.when = Some(StepWhen { contains, absent: d.absent, otherwise });
@@ -311,18 +331,31 @@ impl RoutinePage {
 
 /// A time to come, as a person reads it: "bugün 09:30", "yarın 09:30", "7 Aralık 09:30".
 pub(crate) fn when_words(ms: i64) -> String {
-    const MONTHS: [&str; 12] = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+    let months: [&str; 12] = [
+        t!("routine_month_1"),
+        t!("routine_month_2"),
+        t!("routine_month_3"),
+        t!("routine_month_4"),
+        t!("routine_month_5"),
+        t!("routine_month_6"),
+        t!("routine_month_7"),
+        t!("routine_month_8"),
+        t!("routine_month_9"),
+        t!("routine_month_10"),
+        t!("routine_month_11"),
+        t!("routine_month_12"),
+    ];
     let t = rune::LocalTime::at(ms);
     let now = rune::LocalTime::at(crate::now_ms());
     let tomorrow = rune::LocalTime::at(crate::now_ms() + 86_400_000);
     let day = |x: &rune::LocalTime| (x.year, x.month, x.day);
     let clock = format!("{:02}:{:02}", t.hour, t.minute);
     if day(&t) == day(&now) {
-        format!("bugün {clock}")
+        t!("routine_today_at", clock = clock)
     } else if day(&t) == day(&tomorrow) {
-        format!("yarın {clock}")
+        t!("routine_tomorrow_at", clock = clock)
     } else {
-        format!("{} {} {clock}", t.day, MONTHS[(t.month as usize).clamp(1, 12) - 1])
+        t!("routine_date_at", day = t.day, month = months[(t.month as usize).clamp(1, 12) - 1], clock = clock)
     }
 }
 
@@ -472,9 +505,9 @@ impl Host {
     pub(crate) fn leave_routine(&mut self) {
         if self.routine_page.dirty() {
             self.asking = Some(Ask::Yes {
-                title: "Değişiklikler kaydedilmedi".into(),
-                words: "Kaydedilmemiş değişiklikler kaybolacak. Yine de çıkılsın mı?".into(),
-                yes: "Çık",
+                title: t!("routine_unsaved_title").into(),
+                words: t!("routine_unsaved_words").into(),
+                yes: t!("routine_leave"),
                 then: YesFor::LeaveRoutine,
             });
             return;
@@ -493,7 +526,7 @@ impl Host {
     fn save_routine(&mut self) {
         let f = &self.routine_page;
         if f.name.text.trim().is_empty() || f.prompt.text.trim().is_empty() {
-            self.said = Some("Rutinin adını ve ne yapacağını yazın.".into());
+            self.said = Some(t!("routine_need_name_prompt").into());
             return;
         }
         let change = match f.change() {
@@ -534,15 +567,15 @@ impl Host {
         if fresh {
             self.ask_runs(&r.id);
         }
-        self.said = Some("Kaydedildi.".into());
+        self.said = Some(t!("routine_saved").into());
     }
 
     fn delete_routine(&mut self) {
         let Some(r) = &self.routine_page.saved else { return };
         self.asking = Some(Ask::Yes {
-            title: "Rutini sil".into(),
-            words: format!("\"{}\" rutini silinsin mi? Sohbeti kalır.", r.name),
-            yes: "Sil",
+            title: t!("routine_delete_title").into(),
+            words: t!("routine_delete_words", name = r.name),
+            yes: t!("routine_delete"),
             then: YesFor::DeleteRoutine(r.id.clone()),
         });
     }
@@ -553,7 +586,7 @@ impl Host {
         self.routine_page.name = TextEdit::new("");
         self.routine_page.prompt = TextEdit::new("");
         self.left_routine();
-        self.say("Rutin silindi", None);
+        self.say(t!("routine_deleted"), None);
     }
 }
 
@@ -563,14 +596,14 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
     let name = f.name.text.trim();
     let heading = if name.is_empty() {
         match &f.saved {
-            Some(_) => "Rutini düzenle".to_owned(),
-            None => "Yeni rutin".to_owned(),
+            Some(_) => t!("routine_edit_title").to_owned(),
+            None => t!("routine_new_title").to_owned(),
         }
     } else {
         name.to_owned()
     };
-    let views = SegmentedControl::new(&["Liste", "Akış"], Some(if f.view == View::List { 0 } else { 1 }))
-        .label("Görünüm")
+    let views = SegmentedControl::new(&[t!("routine_view_list"), t!("routine_view_flow")], Some(if f.view == View::List { 0 } else { 1 }))
+        .label(t!("routine_view_label"))
         .icons(&[Some(&shell::LIST), Some(&shell::WORKFLOW)])
         .fit()
         .on_pick(|s: &mut Host, i, _: &mut Tx| {
@@ -587,7 +620,7 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], p.border_muted)
         .window_drag()
-        .child(round(p, "routine-back", &shell::CHEVRON_LEFT, "Geri").on_press(|s: &mut Host| s.leave_routine()))
+        .child(round(p, "routine-back", &shell::CHEVRON_LEFT, t!("routine_back")).on_press(|s: &mut Host| s.leave_routine()))
         .child(
             row()
                 .key("routine-title")
@@ -599,7 +632,7 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
                 .child(
                     el().key("routine-rename")
                         .role("button")
-                        .label("Adı değiştir")
+                        .label(t!("routine_rename"))
                         .w(28.0)
                         .h(28.0)
                         .radius(14.0)
@@ -615,24 +648,24 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
             row()
                 .key("routine-delete")
                 .role("button")
-                .label("Sil")
+                .label(t!("routine_delete"))
                 .h(36.0)
                 .px(12.0)
                 .radius(18.0)
                 .center_y()
                 .hover(shell::soft(p))
-                .child(text("Sil").font(TextStyle::new(14.0, 500.0)).color(p.danger))
+                .child(text(t!("routine_delete")).font(TextStyle::new(14.0, 500.0)).color(p.danger))
                 .on_press(|s: &mut Host| s.delete_routine())
         }))
         .child(
-            button(p, "routine-save", "Kaydet", Variant::Submit, None, !f.busy && !gone)
+            button(p, "routine-save", t!("routine_save"), Variant::Submit, None, !f.busy && !gone)
                 .on_press(|s: &mut Host| s.save_routine()),
         );
     if gone {
-        return frame(s, p, header, COLUMN_W, vec![panels::faint(p, "Bu rutin artık yok.")]);
+        return frame(s, p, header, COLUMN_W, vec![panels::faint(p, t!("routine_gone"))]);
     }
     let bot = s.store.bots().iter().find(|b| b.id == f.bot).map(|b| b.name.clone()).unwrap_or_default();
-    let about = panels::faint(p, format!("{bot} botunun rutini; saatleri {} saatine göre.", zone(f)));
+    let about = panels::faint(p, t!("routine_about", bot = bot, zone = zone(f)));
     let mut sections = Vec::new();
     match f.view {
         View::Flow => {
@@ -642,18 +675,17 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
             sections.push(flow::view(s, p, room));
             sections.push(panels::faint(
                 p,
-                "Bir kutuya basınca açılır. İki kutu arasındaki + ile adım eklenir; her adım bir önceki bot adımının sonucunu okur. \
-                 Kesik kırmızı çizgi, adım başarısız olursa çalışmanın gittiği yoldur.",
+                t!("routine_flow_hint"),
             ));
         }
         View::List => {
             sections.push(about);
-            sections.push(labelled(p, "routine-name", "Ad", None).child(input(p, "routine-name", "Ad", "Sabah özeti", &f.name, false, |s| &mut s.routine_page.name)));
-            sections.push(labelled(p, "routine-prompt", "Ne yapsın?", None).child(input(
+            sections.push(labelled(p, "routine-name", t!("routine_name"), None).child(input(p, "routine-name", t!("routine_name"), t!("routine_name_example"), &f.name, false, |s| &mut s.routine_page.name)));
+            sections.push(labelled(p, "routine-prompt", t!("routine_what"), None).child(input(
                 p,
                 "routine-prompt",
-                "Ne yapsın?",
-                "Günün takvimini ve önemli e-postaları özetle",
+                t!("routine_what"),
+                t!("routine_what_example"),
                 &f.prompt,
                 true,
                 |s| &mut s.routine_page.prompt,
@@ -661,14 +693,14 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
             let mut popups = Vec::new();
             sections.push(when(s, p, &mut popups));
             ui::mount(p, |_, layer| layer.extend(popups));
-            sections.push(section_title(p, "t-steps", "Adımlar"));
+            sections.push(section_title(p, "t-steps", t!("routine_steps")));
             sections.push(step_list(s, p));
         }
     }
     if f.saved.is_some() {
-        sections.push(section_title(p, "t-health", "Sağlık"));
+        sections.push(section_title(p, "t-health", t!("routine_health")));
         sections.push(health(s, p));
-        sections.push(section_title(p, "t-runs", "Son çalışmalar"));
+        sections.push(section_title(p, "t-runs", t!("routine_runs")));
         sections.push(runs(s, p));
     }
     dialog(s, p);
@@ -696,7 +728,7 @@ fn step_list(s: &Host, p: &Pal) -> El {
     let f = &s.routine_page;
     let mut card = col().key("routine-steps").w_full().gap(8.0);
     if f.steps.is_empty() {
-        card = card.child(panels::faint(p, "Rutin yalnız istemini çalıştırır. Bir adım eklerseniz istemin sonucuyla devam eder."));
+        card = card.child(panels::faint(p, t!("routine_steps_empty")));
     }
     for (i, step) in f.steps.iter().enumerate() {
         let (mark, tint, ink) = flow::mark(p, Some(step.kind), false);
@@ -706,7 +738,7 @@ fn step_list(s: &Host, p: &Pal) -> El {
             row()
                 .key(format!("step-line-{}", step.id))
                 .role("button")
-                .label(format!("{}. adım. Düzenlemek için aç", i + 1))
+                .label(t!("routine_step_open", n = i + 1))
                 .w_full()
                 .px(12.0)
                 .py(10.0)
@@ -723,7 +755,7 @@ fn step_list(s: &Host, p: &Pal) -> El {
                         .min_w(0.0)
                         .gap(2.0)
                         .child(text(format!("{}. {}", i + 1, flow::step_title(s, step))).font(TextStyle::new(14.0, 500.0)).color(p.text).truncate())
-                        .child(text(if summary.trim().is_empty() { "Henüz bir şey yazılmadı".to_owned() } else { summary }).font(TextStyle::new(13.0, 400.0)).color(p.muted).truncate())
+                        .child(text(if summary.trim().is_empty() { t!("routine_step_blank").to_owned() } else { summary }).font(TextStyle::new(13.0, 400.0)).color(p.muted).truncate())
                         .children((!tags.is_empty()).then(|| text(tags).font(type_::LABEL).color(p.muted).truncate())),
                 )
                 .on_press(move |s: &mut Host| s.open_box(Target::Step(i))),
@@ -736,8 +768,8 @@ fn step_list(s: &Host, p: &Pal) -> El {
             .key("step-add-row")
             .w_full()
             .gap(8.0)
-            .child(button(p, "step-add-agent", "Bot adımı ekle", Variant::Neutral, None, !full).on_press(move |s: &mut Host| s.add_step(at, StepKind::Agent)))
-            .child(button(p, "step-add-notify", "Bildirim adımı ekle", Variant::Neutral, None, !full).on_press(move |s: &mut Host| s.add_step(at, StepKind::Notify)))
+            .child(button(p, "step-add-agent", t!("routine_add_agent"), Variant::Neutral, None, !full).on_press(move |s: &mut Host| s.add_step(at, StepKind::Agent)))
+            .child(button(p, "step-add-notify", t!("routine_add_notify"), Variant::Neutral, None, !full).on_press(move |s: &mut Host| s.add_step(at, StepKind::Notify)))
             .child(spacer()),
     )
 }
@@ -745,14 +777,14 @@ fn step_list(s: &Host, p: &Pal) -> El {
 /// How the last 30 days went, as the server counts them.
 fn health(s: &Host, p: &Pal) -> El {
     let card = col().key("routine-health").w_full().px(16.0).py(12.0).gap(6.0).radius(16.0).fill(shell::soft(p));
-    let Some(h) = &s.routine_page.health else { return card.child(panels::faint(p, "Okunuyor…")) };
+    let Some(h) = &s.routine_page.health else { return card.child(panels::faint(p, t!("routine_reading"))) };
     let measured = h.ok + h.quiet + h.failed;
     let (status, color) = if measured < 3 {
-        ("Henüz az veri", p.muted)
+        (t!("routine_health_few"), p.muted)
     } else if h.failed >= 3 && h.failed * 2 >= measured {
-        ("Sorunlu", p.danger)
+        (t!("routine_health_bad"), p.danger)
     } else {
-        ("İyi", p.success)
+        (t!("routine_health_good"), p.success)
     };
     let line = |key: &str, words: String| text(words).key(key.to_owned()).font(TextStyle::new(13.0, 400.0)).color(p.text).wrap();
     let mut card = card.child(
@@ -760,34 +792,34 @@ fn health(s: &Host, p: &Pal) -> El {
             .key("health-head")
             .gap(8.0)
             .center_y()
-            .child(text("Son 30 gün").font(TextStyle::new(13.0, 500.0)).color(p.muted))
+            .child(text(t!("routine_last_30")).font(TextStyle::new(13.0, 500.0)).color(p.muted))
             .child(spacer())
             .child(el().key("health-dot").w(8.0).h(8.0).radius(4.0).fill(color))
             .child(text(status).font(TextStyle::new(13.0, 500.0)).color(color)),
     );
-    card = card.child(line("health-runs", format!("Çalışma: {} · tamam {} · sessiz {} · başarısız {}", h.total, h.ok, h.quiet, h.failed)));
+    card = card.child(line("health-runs", t!("routine_health_runs", total = h.total, ok = h.ok, quiet = h.quiet, failed = h.failed)));
     let open = h.total.saturating_sub(measured);
     if open > 0 {
-        card = card.child(line("health-open", format!("Sonucu ölçülmeyen {open}")));
+        card = card.child(line("health-open", plural!("routine_health_open", open)));
     }
     if h.skipped > 0 {
-        card = card.child(line("health-skipped", format!("Zamanında çalışamadığı için atlanan {}", h.skipped)));
+        card = card.child(line("health-skipped", plural!("routine_health_skipped", h.skipped)));
     }
     if let Some(ms) = h.avg_ms {
-        card = card.child(line("health-avg", format!("Çalışma başına ortalama {}", duration_words(ms))));
+        card = card.child(line("health-avg", t!("routine_health_avg", time = duration_words(ms))));
     }
     card.child(match h.since {
-        Some(at) => line("health-since", format!("Ölçüm başlangıcı: {}", shell::short_time(at, s.now_ms))),
-        None => line("health-since", "Henüz ölçülen çalışma yok.".to_owned()),
+        Some(at) => line("health-since", t!("routine_health_since", time = shell::short_time(at, s.now_ms))),
+        None => line("health-since", t!("routine_health_none").to_owned()),
     })
 }
 
 fn duration_words(ms: i64) -> String {
     let secs = (ms + 500) / 1000;
     match secs {
-        0..60 => format!("{secs} sn"),
-        60..3600 => format!("{} dk {} sn", secs / 60, secs % 60),
-        _ => format!("{} sa {} dk", secs / 3600, secs % 3600 / 60),
+        0..60 => t!("routine_secs", secs = secs),
+        60..3600 => t!("routine_min_sec", min = secs / 60, sec = secs % 60),
+        _ => t!("routine_hour_min", hour = secs / 3600, min = secs % 3600 / 60),
     }
 }
 
@@ -798,24 +830,24 @@ fn dialog(s: &Host, p: &Pal) {
     let mut popups = Vec::new();
     let (title, body) = match e.target {
         Target::Start => (
-            "Başlangıç".to_owned(),
+            t!("routine_start").to_owned(),
             col()
                 .key("start-fields")
                 .w_full()
                 .gap(12.0)
-                .child(labelled(p, "routine-name", "Ad", None).child(input(p, "routine-name", "Ad", "Sabah özeti", &f.name, false, |s| &mut s.routine_page.name)))
+                .child(labelled(p, "routine-name", t!("routine_name"), None).child(input(p, "routine-name", t!("routine_name"), t!("routine_name_example"), &f.name, false, |s| &mut s.routine_page.name)))
                 .child(when(s, p, &mut popups)),
         ),
         Target::Prompt => (
-            "Ne yapsın?".to_owned(),
+            t!("routine_what").to_owned(),
             col().key("prompt-fields").w_full().gap(12.0).child(
-                labelled(p, "routine-prompt", "Ne yapsın?", Some("Rutin her çalıştığında bot önce bunu yapar."))
-                    .child(input(p, "routine-prompt", "Ne yapsın?", "Günün takvimini ve önemli e-postaları özetle", &f.prompt, true, |s| &mut s.routine_page.prompt)),
+                labelled(p, "routine-prompt", t!("routine_what"), Some(t!("routine_what_hint")))
+                    .child(input(p, "routine-prompt", t!("routine_what"), t!("routine_what_example"), &f.prompt, true, |s| &mut s.routine_page.prompt)),
             ),
         ),
         Target::Step(i) => {
             let Some(step) = f.steps.get(i) else { return };
-            (format!("{}. adım: {}", i + 1, flow::step_title(s, step)), step_fields(s, p, i, &e.draft, &mut popups))
+            (t!("routine_step_titled", n = i + 1, title = flow::step_title(s, step)), step_fields(s, p, i, &e.draft, &mut popups))
         }
     };
     let mut body = col().key("box-window").w_full().px(20.0).pb(20.0).gap(16.0).child(body);
@@ -828,8 +860,8 @@ fn dialog(s: &Host, p: &Pal) {
             .w_full()
             .gap(8.0)
             .child(spacer())
-            .child(button(p, "box-cancel", "Vazgeç", Variant::Ghost, None, true).on_press(|s: &mut Host| s.drop_edit()))
-            .child(button(p, "box-ok", "Tamam", Variant::Submit, None, true).on_press(|s: &mut Host| s.take_edit())),
+            .child(button(p, "box-cancel", t!("routine_cancel"), Variant::Ghost, None, true).on_press(|s: &mut Host| s.drop_edit()))
+            .child(button(p, "box-ok", t!("routine_ok"), Variant::Submit, None, true).on_press(|s: &mut Host| s.take_edit())),
     );
     let window = Dialog::new("box-dialog", title).open(true).fit().width(560.0).on_close(|s: &mut Host| s.drop_edit()).child(body);
     ui::mount(p, |k, layer| window.build(k, layer));
@@ -907,44 +939,44 @@ fn step_fields(s: &Host, p: &Pal, i: usize, d: &StepDraft, popups: &mut Vec<El>)
     let mut out = col().key("step-fields").w_full().gap(12.0);
     // The steps after this one, by place and kind, where a route may lead.
     let later: Vec<(String, String)> =
-        f.steps.iter().enumerate().skip(i + 1).map(|(j, st)| (st.id.clone(), format!("{}. adım: {}", j + 1, flow::step_title(s, st)))).collect();
+        f.steps.iter().enumerate().skip(i + 1).map(|(j, st)| (st.id.clone(), t!("routine_step_titled", n = j + 1, title = flow::step_title(s, st)))).collect();
     match d.kind {
         StepKind::Agent => {
-            out = out.child(labelled(p, "step-prompt", "Ne yapsın?", None).child(input(
+            out = out.child(labelled(p, "step-prompt", t!("routine_what"), None).child(input(
                 p,
                 "step-prompt",
-                "Ne yapsın?",
-                "Bir önceki adımın sonucuyla ne yapsın?",
+                t!("routine_what"),
+                t!("routine_step_prompt_example"),
                 &d.prompt,
                 true,
                 |s| &mut draft(s).prompt,
             )));
             let routine_bot = f.bot.clone();
             let others: Vec<&protocol::Bot> = s.store.bots().iter().filter(|b| b.id != routine_bot && b.archived != Some(true) && s.can_change(b)).collect();
-            let mut labels = vec!["Rutinin botu".to_owned()];
+            let mut labels = vec![t!("routine_own_bot").to_owned()];
             let mut values = vec![None];
             for b in others {
                 labels.push(b.name.clone());
                 values.push(Some(b.id.clone()));
             }
-            out = out.child(choice(s, "bot", "Yapan", labels, values, &d.bot, |d, v| d.bot = v, popups, p));
+            out = out.child(choice(s, "bot", t!("routine_doer"), labels, values, &d.bot, |d, v| d.bot = v, popups, p));
         }
         _ => {
             out = out
-                .child(labelled(p, "step-text", "Ne söylesin?", Some("Bot olmadan rutinin sohbetine yazılır.")).child(input(
+                .child(labelled(p, "step-text", t!("routine_say"), Some(t!("routine_say_hint"))).child(input(
                     p,
                     "step-text",
-                    "Ne söylesin?",
-                    "Haftalık özet hazır",
+                    t!("routine_say"),
+                    t!("routine_say_example"),
                     &d.text,
                     true,
                     |s| &mut draft(s).text,
                 )))
-                .child(check(p, "step-with-before", "Önceki adımın sonucunu ekle", d.with_before, |d| d.with_before = !d.with_before));
+                .child(check(p, "step-with-before", t!("routine_with_before"), d.with_before, |d| d.with_before = !d.with_before));
         }
     }
     // The condition.
-    out = out.child(check(p, "step-when-on", "Bu adım yalnız şu durumda çalışsın…", d.when_on, |d| d.when_on = !d.when_on));
+    out = out.child(check(p, "step-when-on", t!("routine_when_on"), d.when_on, |d| d.when_on = !d.when_on));
     if d.when_on {
         out = out.child(
             col()
@@ -956,36 +988,36 @@ fn step_fields(s: &Host, p: &Pal, i: usize, d: &StepDraft, popups: &mut Vec<El>)
                     row()
                         .key("step-when-kind")
                         .gap(16.0)
-                        .child(check(p, "step-when-has", "İçinde varsa", !d.absent, |d| d.absent = false))
-                        .child(check(p, "step-when-lacks", "İçinde yoksa", d.absent, |d| d.absent = true)),
+                        .child(check(p, "step-when-has", t!("routine_when_has"), !d.absent, |d| d.absent = false))
+                        .child(check(p, "step-when-lacks", t!("routine_when_lacks"), d.absent, |d| d.absent = true)),
                 )
-                .child(input(p, "step-when", "Aranacak kelime", "ör. acil", &d.when, false, |s| &mut draft(s).when))
+                .child(input(p, "step-when", t!("routine_when_word"), t!("routine_when_word_example"), &d.when, false, |s| &mut draft(s).when))
                 .child(
                     row()
                         .key("step-when-else")
                         .gap(16.0)
-                        .child(text("Tutmazsa").font(TextStyle::new(13.0, 500.0)).color(p.muted))
-                        .child(check(p, "step-when-skip", "Adımı atla", !d.when_end, |d| d.when_end = false))
-                        .child(check(p, "step-when-end", "Çalışmayı bitir", d.when_end, |d| d.when_end = true)),
+                        .child(text(t!("routine_otherwise")).font(TextStyle::new(13.0, 500.0)).color(p.muted))
+                        .child(check(p, "step-when-skip", t!("routine_skip_step"), !d.when_end, |d| d.when_end = false))
+                        .child(check(p, "step-when-end", t!("routine_end_run"), d.when_end, |d| d.when_end = true)),
                 ),
         );
     }
     // The routes.
-    let mut labels = vec!["Sıradaki adıma geç".to_owned(), "Çalışmayı burada bitir".to_owned()];
+    let mut labels = vec![t!("routine_next_step").to_owned(), t!("routine_end_here").to_owned()];
     let mut values = vec![None, Some(STEP_END.to_owned())];
     for (id, name) in &later {
         labels.push(name.clone());
         values.push(Some(id.clone()));
     }
-    out = out.child(choice(s, "next", "Sonra", labels, values, &d.next, |d, v| d.next = v, popups, p));
+    out = out.child(choice(s, "next", t!("routine_after"), labels, values, &d.next, |d, v| d.next = v, popups, p));
     if d.kind == StepKind::Agent {
-        let mut labels = vec!["Çalışmayı durdur".to_owned()];
+        let mut labels = vec![t!("routine_stop_run").to_owned()];
         let mut values = vec![None];
         for (id, name) in &later {
             labels.push(name.clone());
             values.push(Some(id.clone()));
         }
-        out = out.child(choice(s, "error", "Başarısız olursa (olmazsa)", labels, values, &d.on_error, |d, v| d.on_error = v, popups, p));
+        out = out.child(choice(s, "error", t!("routine_on_error"), labels, values, &d.on_error, |d, v| d.on_error = v, popups, p));
     }
     out
 }
@@ -998,11 +1030,12 @@ fn zone(f: &RoutinePage) -> String {
 /// to put where it opens over what it should.
 fn when(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
     let f = &s.routine_page;
-    let current = f.kind.map(|k| KINDS[k]);
-    let select = Select::new("routine-kind", &KINDS)
-        .label("Ne zaman")
+    let names = kinds();
+    let current = f.kind.map(|k| names[k]);
+    let select = Select::new("routine-kind", &names)
+        .label(t!("routine_when"))
         .current(current)
-        .placeholder("Bu uygulamanın yazamadığı bir zamanlama")
+        .placeholder(t!("routine_unwritable"))
         .appearance(SelectAppearance::Field)
         .width(280.0)
         .menu_width(280.0)
@@ -1010,17 +1043,17 @@ fn when(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
         .on_toggle(|s: &mut Host| s.routine_page.kind_open = !s.routine_page.kind_open)
         .on_close(|s: &mut Host| s.routine_page.kind_open = false)
         .on_choose(|s: &mut Host, chosen: &str, _: &mut Tx| {
-            s.routine_page.kind = KINDS.iter().position(|k| *k == chosen);
+            s.routine_page.kind = kinds().iter().position(|k| *k == chosen);
             s.routine_page.kind_open = false;
         });
     let trigger = select.build(ui::kit(p), popups);
-    let mut out = labelled(p, "routine-when", "Ne zaman", None).child(trigger);
+    let mut out = labelled(p, "routine-when", t!("routine_when"), None).child(trigger);
     let time = || {
-        labelled(p, "routine-time", "Saat", None).w(140.0).child(input(
+        labelled(p, "routine-time", t!("routine_time"), None).w(140.0).child(input(
             p,
             "routine-time",
-            "Saat",
-            "SS:DD",
+            t!("routine_time"),
+            t!("routine_time_placeholder"),
             &f.time,
             false,
             |s| &mut s.routine_page.time,
@@ -1030,7 +1063,7 @@ fn when(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
         match f.kind {
             None => vec![panels::faint(
                 p,
-                "Bu rutin bu uygulamanın yazamadığı bir zamanlamayla çalışıyor; kaydetmek onu değiştirmez.",
+                t!("routine_unwritable_note"),
             )],
             Some(0 | 1) => vec![time()],
             Some(2) => vec![days(p, f), time()],
@@ -1039,10 +1072,10 @@ fn when(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
                     .key("month-and-time")
                     .gap(16.0)
                     .items_start()
-                    .child(labelled(p, "routine-month-day", "Ayın günü", None).w(140.0).child(input(
+                    .child(labelled(p, "routine-month-day", t!("routine_month_day"), None).w(140.0).child(input(
                         p,
                         "routine-month-day",
-                        "Ayın günü",
+                        t!("routine_month_day"),
                         "1",
                         &f.month_day,
                         false,
@@ -1051,14 +1084,14 @@ fn when(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
                     .child(time()),
             ],
             Some(4) => vec![
-                labelled(p, "routine-minute", "Dakika", Some("Her saatin bu dakikasında çalışır."))
+                labelled(p, "routine-minute", t!("routine_minute"), Some(t!("routine_minute_hint")))
                     .w(200.0)
-                    .child(input(p, "routine-minute", "Dakika", "0", &f.minute, false, |s| &mut s.routine_page.minute)),
+                    .child(input(p, "routine-minute", t!("routine_minute"), "0", &f.minute, false, |s| &mut s.routine_page.minute)),
             ],
             Some(5) => vec![
-                labelled(p, "routine-every", "Kaç dakikada bir", Some("Son çalışmadan bu kadar sonra; en az 5."))
+                labelled(p, "routine-every", t!("routine_every"), Some(t!("routine_every_hint")))
                     .w(240.0)
-                    .child(input(p, "routine-every", "Kaç dakikada bir", "60", &f.every, false, |s| {
+                    .child(input(p, "routine-every", t!("routine_every"), "60", &f.every, false, |s| {
                         &mut s.routine_page.every
                     })),
             ],
@@ -1066,10 +1099,10 @@ fn when(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
                 labelled(
                     p,
                     "routine-expr",
-                    "İfade",
-                    Some("dakika saat gün ay haftagünü; ör. 0 9 * * 1-5 hafta içi her sabah 9'da."),
+                    t!("routine_expr"),
+                    Some(t!("routine_expr_hint")),
                 )
-                .child(input(p, "routine-expr", "İfade", "0 9 * * 1-5", &f.expr, false, |s| &mut s.routine_page.expr)),
+                .child(input(p, "routine-expr", t!("routine_expr"), "0 9 * * 1-5", &f.expr, false, |s| &mut s.routine_page.expr)),
             ],
         };
     out = out.children(fields);
@@ -1078,7 +1111,7 @@ fn when(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
 
 fn days(p: &Pal, f: &RoutinePage) -> El {
     let mut chips = row().key("routine-days").gap(6.0).wrap();
-    for (label, n) in DAYS {
+    for (label, n) in week_days() {
         let on = f.days.contains(&n);
         chips = chips.child(
             el().key(format!("day-{n}"))
@@ -1100,17 +1133,17 @@ fn days(p: &Pal, f: &RoutinePage) -> El {
                 }),
         );
     }
-    labelled(p, "routine-weekdays", "Günler", None).child(chips)
+    labelled(p, "routine-weekdays", t!("routine_days"), None).child(chips)
 }
 
 fn status_words(r: &RoutineRun) -> &'static str {
     match r.status {
-        RunStatus::Running => "çalışıyor",
-        RunStatus::Done => "tamamlandı",
-        RunStatus::Failed => "başarısız",
-        RunStatus::Stopped => "durduruldu",
-        RunStatus::Skipped => "atlandı",
-        RunStatus::Unknown => "bilinmiyor",
+        RunStatus::Running => t!("routine_status_running"),
+        RunStatus::Done => t!("routine_status_done"),
+        RunStatus::Failed => t!("routine_status_failed"),
+        RunStatus::Stopped => t!("routine_status_stopped"),
+        RunStatus::Skipped => t!("routine_status_skipped"),
+        RunStatus::Unknown => t!("routine_status_unknown"),
     }
 }
 
@@ -1119,9 +1152,9 @@ fn runs(s: &Host, p: &Pal) -> El {
     let f = &s.routine_page;
     let mut card = col().key("routine-runs").w_full().px(16.0).py(8.0).radius(16.0).fill(shell::soft(p));
     match &f.runs {
-        None => return card.child(panels::line("runs-loading".into()).child(panels::faint(p, "Okunuyor…"))),
+        None => return card.child(panels::line("runs-loading".into()).child(panels::faint(p, t!("routine_reading")))),
         Some(list) if list.is_empty() => {
-            return card.child(panels::line("runs-none".into()).child(panels::faint(p, "Henüz çalışmadı.")));
+            return card.child(panels::line("runs-none".into()).child(panels::faint(p, t!("routine_not_run"))));
         }
         Some(_) => {}
     }
@@ -1140,7 +1173,7 @@ fn runs(s: &Host, p: &Pal) -> El {
         card = card.child(
             panels::line(format!("run-{}", r.id))
                 .role("button")
-                .label("Sohbette aç")
+                .label(t!("routine_open_chat"))
                 .radius(12.0)
                 .hover(p.layer2)
                 .child(words)

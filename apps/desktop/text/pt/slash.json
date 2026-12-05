@@ -1,0 +1,14 @@
+{
+  "slash_author_bot": "Bot",
+  "slash_author_me": "Você",
+  "slash_cmd_export": "Salvar a conversa como um arquivo Markdown",
+  "slash_cmd_find": "Buscar nesta conversa",
+  "slash_cmd_memory": "Abrir a memória",
+  "slash_cmd_new": "Nova conversa",
+  "slash_cmd_panel": "Mostrar ou ocultar o painel do bot",
+  "slash_cmd_routine": "Nova rotina para este bot",
+  "slash_cmd_settings": "Configurações do bot",
+  "slash_cmd_shortcuts": "Atalhos de teclado",
+  "slash_cmd_stop": "Parar a resposta",
+  "slash_skill_label": "Habilidade"
+}

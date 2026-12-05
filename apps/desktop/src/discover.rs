@@ -9,6 +9,7 @@ use session_view::palette::Pal;
 
 use crate::botpage::section_title;
 use crate::panels::{self, Loaded};
+use crate::text::{plural, t};
 use crate::{Host, shell};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -51,7 +52,7 @@ impl Host {
         self.job(async move {
             Ok(match api.add_starter(&id, None, &zone).await {
                 Ok(made) => Loaded::StarterAdded(made),
-                Err(e) => Loaded::DiscoverFailed(format!("Bot eklenemedi: {e:#}")),
+                Err(e) => Loaded::DiscoverFailed(t!("discover_starter_failed", error = format!("{e:#}"))),
             })
         });
     }
@@ -62,7 +63,7 @@ impl Host {
         self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot: made.bot });
         self.store.apply(protocol::ServerMsg::Chat { rev: 0, chat: made.chat });
         self.select(&chat);
-        self.say(format!("{name} eklendi"), None);
+        self.say(t!("discover_starter_added", name = name), None);
     }
 
     fn give_skill(&mut self, skill: &CatalogSkill, bot: &protocol::Bot) {
@@ -75,8 +76,8 @@ impl Host {
         let (name, description, body) = (skill.name.clone(), skill.description.clone(), skill.body.clone());
         self.job(async move {
             Ok(match api.put_skill(&id, &name, &description, &body).await {
-                Ok(_) => Loaded::SkillGiven(format!("{title} becerisi {bot_name} botuna eklendi"), id.clone()),
-                Err(e) => Loaded::DiscoverFailed(format!("Beceri eklenemedi: {e:#}")),
+                Ok(_) => Loaded::SkillGiven(t!("discover_skill_given", title = title, bot = bot_name), id.clone()),
+                Err(e) => Loaded::DiscoverFailed(t!("discover_skill_failed", error = format!("{e:#}"))),
             })
         });
     }
@@ -114,15 +115,15 @@ pub fn view(s: &Host, p: &Pal) -> Vec<El> {
     let tabs = row()
         .key("discover-tabs")
         .gap(8.0)
-        .child(panels::choice(p, "discover-starters", "Hazır botlar", d.tab == Tab::Starters).on_press(|s: &mut Host| s.discover.tab = Tab::Starters))
-        .child(panels::choice(p, "discover-skills", "Beceriler", d.tab == Tab::Skills).on_press(|s: &mut Host| s.discover.tab = Tab::Skills));
+        .child(panels::choice(p, "discover-starters", t!("discover_tab_starters"), d.tab == Tab::Starters).on_press(|s: &mut Host| s.discover.tab = Tab::Starters))
+        .child(panels::choice(p, "discover-skills", t!("discover_tab_skills"), d.tab == Tab::Skills).on_press(|s: &mut Host| s.discover.tab = Tab::Skills));
     let Some(c) = &d.catalog else {
-        return vec![tabs, panels::faint(p, "Okunuyor…")];
+        return vec![tabs, panels::faint(p, t!("discover_reading"))];
     };
     let mut out = vec![tabs];
     match d.tab {
         Tab::Starters => {
-            out.push(panels::faint(p, "Bir işe hazır botlar. Eklediğin bot talimatlarıyla ve becerileriyle gelir; rutinleri kapalı gelir, sen açana kadar çalışmaz."));
+            out.push(panels::faint(p, t!("discover_starters_hint")));
             for g in &c.starter_groups {
                 out.push(section_title(p, &format!("starter-group-{}", g.key), &g.name));
                 let mut list = col().key(format!("starters-{}", g.key)).w_full().gap(8.0);
@@ -135,7 +136,7 @@ pub fn view(s: &Host, p: &Pal) -> Vec<El> {
             }
         }
         Tab::Skills => {
-            out.push(panels::faint(p, "Bir bota ekleyince beceri o botun klasörüne yazılır; bot o işi istendiğinde bu adımlarla yapar."));
+            out.push(panels::faint(p, t!("discover_skills_hint")));
             for g in &c.skill_groups {
                 out.push(section_title(p, &format!("skill-group-{}", g.key), &g.name));
                 let mut list = col().key(format!("skills-{}", g.key)).w_full().gap(8.0);
@@ -159,13 +160,13 @@ fn starter_row(s: &Host, p: &Pal, starter: &Starter) -> El {
     let busy = s.discover.busy.as_deref() == Some(starter.id.as_str());
     let mut brings = vec![];
     if !starter.skills.is_empty() {
-        brings.push(format!("{} beceri", starter.skills.len()));
+        brings.push(plural!("discover_brings_skills", starter.skills.len()));
     }
     if !starter.routines.is_empty() {
-        brings.push(format!("{} rutin", starter.routines.len()));
+        brings.push(plural!("discover_brings_routines", starter.routines.len()));
     }
     if starter.manager {
-        brings.push("diğer botlarını yönetir".to_owned());
+        brings.push(t!("discover_manages").to_owned());
     }
     let initial: String = starter.name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
     let taken = starter.clone();
@@ -187,7 +188,7 @@ fn starter_row(s: &Host, p: &Pal, starter: &Starter) -> El {
                     .children((!brings.is_empty()).then(|| text(brings.join(" · ")).font(type_::LABEL).color(p.faint))),
             )
             .child(
-                button(p, &format!("add-starter-{}", starter.id), if busy { "Ekleniyor…" } else { "Ekle" }, Variant::Neutral, None, s.discover.busy.is_none())
+                button(p, &format!("add-starter-{}", starter.id), if busy { t!("discover_adding") } else { t!("discover_add") }, Variant::Neutral, None, s.discover.busy.is_none())
                     .on_press(move |s: &mut Host| s.add_starter(&taken)),
             ),
     )
@@ -212,7 +213,7 @@ fn skill_row(s: &Host, p: &Pal, skill: &CatalogSkill) -> El {
                     .child(text(skill.description.clone()).font(TextStyle::new(13.0, 400.0)).color(p.muted).wrap()),
             )
             .child(
-                button(p, &format!("give-skill-{}", skill.name), if open { "Vazgeç" } else { "Ekle" }, Variant::Neutral, None, s.discover.busy.is_none())
+                button(p, &format!("give-skill-{}", skill.name), if open { t!("discover_cancel") } else { t!("discover_add") }, Variant::Neutral, None, s.discover.busy.is_none())
                     .on_press(move |s: &mut Host| s.toggle_giving(&name)),
             ),
     );
@@ -221,7 +222,7 @@ fn skill_row(s: &Host, p: &Pal, skill: &CatalogSkill) -> El {
         let bots: Vec<&protocol::Bot> = s.store.bots().iter().filter(|b| b.archived != Some(true) && b.owner.as_deref() == me).collect();
         let mut chips = row().key("skill-bots").w_full().gap(6.0).flex_wrap();
         if bots.is_empty() {
-            chips = chips.child(panels::faint(p, "Önce bir bot ekle."));
+            chips = chips.child(panels::faint(p, t!("discover_first_add_bot")));
         }
         for bot in bots {
             let (taken, b) = (skill.clone(), bot.clone());
@@ -229,11 +230,10 @@ fn skill_row(s: &Host, p: &Pal, skill: &CatalogSkill) -> El {
             // Read first: until then the bot may have it, and giving it would write over its own copy.
             let has = known.is_some_and(|have| have.contains(&skill.name));
             if has || known.is_none() {
-                let words = if has { "zaten var" } else { "okunuyor…" };
                 chips = chips.child(
                     row()
                         .key(format!("has-{}-{}", skill.name, bot.id))
-                        .label(format!("{} botunda {words}", bot.name))
+                        .label(if has { t!("discover_has_label", bot = bot.name) } else { t!("discover_reading_label", bot = bot.name) })
                         .h(32.0)
                         .pl(4.0)
                         .pr(10.0)
@@ -242,7 +242,7 @@ fn skill_row(s: &Host, p: &Pal, skill: &CatalogSkill) -> El {
                         .center_y()
                         .border(1.0, p.border_muted)
                         .child(shell::avatar(bot, 24.0))
-                        .child(text(format!("{} · {words}", bot.name)).font(type_::LABEL).color(p.faint)),
+                        .child(text(if has { t!("discover_has_text", bot = bot.name) } else { t!("discover_reading_text", bot = bot.name) }).font(type_::LABEL).color(p.faint)),
                 );
                 continue;
             }
@@ -250,7 +250,7 @@ fn skill_row(s: &Host, p: &Pal, skill: &CatalogSkill) -> El {
                 row()
                     .key(format!("give-{}-{}", skill.name, bot.id))
                     .role("button")
-                    .label(format!("{} botuna ekle", bot.name))
+                    .label(t!("discover_add_to", bot = bot.name))
                     .h(32.0)
                     .pl(4.0)
                     .pr(10.0)
@@ -264,7 +264,7 @@ fn skill_row(s: &Host, p: &Pal, skill: &CatalogSkill) -> El {
                     .on_press(move |s: &mut Host| s.give_skill(&taken, &b)),
             );
         }
-        c = c.child(text("Hangi bota eklensin?").font(type_::LABEL).color(p.muted)).child(chips).child(spacer());
+        c = c.child(text(t!("discover_which_bot")).font(type_::LABEL).color(p.muted)).child(chips).child(spacer());
     }
     c
 }

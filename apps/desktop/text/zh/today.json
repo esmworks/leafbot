@@ -1,0 +1,18 @@
+{
+  "today_answer": "回复",
+  "today_back": "返回",
+  "today_bots": "机器人的工作",
+  "today_bots_none": "今天还没有机器人工作。",
+  "today_deleted_bot": "已删除的机器人",
+  "today_open_chat": "在聊天中打开",
+  "today_routines": "例程",
+  "today_runs_none": "今天没有例程运行。",
+  "today_status_done": "已完成",
+  "today_status_failed": "失败",
+  "today_status_skipped": "已跳过",
+  "today_tool_apps": "应用",
+  "today_tool_tasks": "任务",
+  "today_tool_today": "今天",
+  "today_waiting": "等待你处理",
+  "today_waiting_none": "没有等你处理的事项。"
+}

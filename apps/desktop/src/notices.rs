@@ -2,6 +2,7 @@
 //! are muted. Phones are added from the phone itself; here they are tuned and removed.
 
 use crate::panels::{self, Loaded};
+use crate::text::t;
 use crate::settings::{card, empty, item};
 use crate::ui::{Ask, YesFor};
 use crate::Host;
@@ -11,11 +12,11 @@ use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
 pub fn section(s: &Host, p: &Pal) -> Vec<El> {
-    let Some(push) = &s.settings.push else { return vec![panels::faint(p, "Okunuyor…")] };
+    let Some(push) = &s.settings.push else { return vec![panels::faint(p, t!("notices_reading"))] };
     let mut out = Vec::new();
     if !push.available {
-        let why = push.reason.clone().unwrap_or_else(|| "Sunucu şu an bildirim gönderemiyor.".into());
-        out.push(card(p, "push-off", Some("Bildirimler kapalı"), Some(why), vec![]));
+        let why = push.reason.clone().unwrap_or_else(|| t!("notices_push_unavailable").into());
+        out.push(card(p, "push-off", Some(t!("notices_off_title")), Some(why), vec![]));
     }
     let mut phones: Vec<El> = push
         .devices
@@ -27,22 +28,22 @@ pub fn section(s: &Host, p: &Pal) -> Vec<El> {
                 button(p, &key, label, if on { Variant::Neutral } else { Variant::Ghost }, None, true)
                     .on_press(move |s: &mut Host| s.set_push_level(id.clone(), level))
             };
-            let (id, name) = (d.id.clone(), d.name.clone().unwrap_or_else(|| "Telefon".into()));
+            let (id, name) = (d.id.clone(), d.name.clone().unwrap_or_else(|| t!("notices_phone_default").into()));
             item(
                 p,
                 &format!("phone-{}", d.id),
                 None,
                 name.clone(),
-                Some(format!("Eklendi: {}", crate::shell::day_label(d.created_at, s.now_ms))),
+                Some(t!("notices_added", when = crate::shell::day_label(d.created_at, s.now_ms))),
                 vec![
-                    choice(format!("phone-all-{}", d.id), "Hepsi", PushLevel::All),
-                    choice(format!("phone-needs-{}", d.id), "Beni bekleyenler", PushLevel::NeedsYou),
-                    choice(format!("phone-off-{}", d.id), "Kapalı", PushLevel::Off),
-                    button(p, &format!("phone-del-{}", d.id), "Kaldır", Variant::GhostMuted, None, true).on_press(move |s: &mut Host| {
+                    choice(format!("phone-all-{}", d.id), t!("notices_level_all"), PushLevel::All),
+                    choice(format!("phone-needs-{}", d.id), t!("notices_level_needs"), PushLevel::NeedsYou),
+                    choice(format!("phone-off-{}", d.id), t!("notices_level_off"), PushLevel::Off),
+                    button(p, &format!("phone-del-{}", d.id), t!("notices_remove"), Variant::GhostMuted, None, true).on_press(move |s: &mut Host| {
                         s.asking = Some(Ask::Yes {
-                            title: "Telefonu kaldır".into(),
-                            words: format!("“{name}” artık bildirim almasın mı? Telefonda bildirimleri yeniden açınca geri gelir."),
-                            yes: "Kaldır",
+                            title: t!("notices_remove_title").into(),
+                            words: t!("notices_remove_words", name = name),
+                            yes: t!("notices_remove"),
                             then: YesFor::RemovePhone(id.clone()),
                         });
                     }),
@@ -51,20 +52,16 @@ pub fn section(s: &Host, p: &Pal) -> Vec<El> {
         })
         .collect();
     if phones.is_empty() {
-        phones.push(empty(p, "phones-none", "Bildirim alan telefon yok. iPhone uygulamasında bildirimlere izin verince burada görünür."));
+        phones.push(empty(p, "phones-none", t!("notices_phones_none")));
     }
-    let test = button(p, "push-test", "Deneme bildirimi gönder", Variant::Neutral, None, push.available && !push.devices.is_empty())
+    let test = button(p, "push-test", t!("notices_test_send"), Variant::Neutral, None, push.available && !push.devices.is_empty())
         .on_press(|s: &mut Host| s.push_test());
-    phones.push(item(p, "push-test-row", None, "Deneme", Some("Telefonlarına bir deneme bildirimi gider.".into()), vec![test]));
+    phones.push(item(p, "push-test-row", None, t!("notices_test_row"), Some(t!("notices_test_hint").into()), vec![test]));
     out.push(card(
         p,
         "phones",
-        Some("Telefonlar"),
-        Some(
-            "Bildirimin metni telefonun bu sunucu için ürettiği anahtarla mühürlenir; onu Apple'a taşıyan aktarıcı okuyamaz. \
-             “Beni bekleyenler” yalnız sorular ve yarıda kalan işler içindir."
-                .into(),
-        ),
+        Some(t!("notices_phones_title")),
+        Some(t!("notices_phones_hint").into()),
         phones,
     ));
     let mut muted: Vec<El> = push
@@ -73,21 +70,21 @@ pub fn section(s: &Host, p: &Pal) -> Vec<El> {
         .map(|m| {
             let name = s.store.bots().iter().find(|b| b.id == m.bot).map(|b| b.name.clone()).unwrap_or_else(|| m.bot.clone());
             let bot = m.bot.clone();
-            let hint = m.until.map(|u| format!("{} kadar", crate::shell::day_label(u, s.now_ms))).unwrap_or_else(|| "Sen açana kadar".into());
+            let hint = m.until.map(|u| t!("notices_until", when = crate::shell::day_label(u, s.now_ms))).unwrap_or_else(|| t!("notices_until_unmuted").into());
             item(
                 p,
                 &format!("mute-{}", m.bot),
                 None,
                 name,
                 Some(hint),
-                vec![button(p, &format!("unmute-{}", m.bot), "Sesini aç", Variant::Ghost, None, true).on_press(move |s: &mut Host| s.set_mute(bot.clone(), false))],
+                vec![button(p, &format!("unmute-{}", m.bot), t!("notices_unmute"), Variant::Ghost, None, true).on_press(move |s: &mut Host| s.set_mute(bot.clone(), false))],
             )
         })
         .collect();
     if muted.is_empty() {
-        muted.push(empty(p, "mutes-none", "Sessize alınan bot yok. Kenar çubuğunda botun menüsünden sessize alabilirsin."));
+        muted.push(empty(p, "mutes-none", t!("notices_mutes_none")));
     }
-    out.push(card(p, "mutes", Some("Sessize alınan botlar"), Some("Bu botların cevapları bildirim göndermez; soruları yine gelir.".into()), muted));
+    out.push(card(p, "mutes", Some(t!("notices_mutes_title")), Some(t!("notices_mutes_hint").into()), muted));
     out
 }
 
@@ -131,9 +128,9 @@ impl Host {
         self.job(async move {
             let sent = api.push_test().await?;
             Ok(Loaded::Said(match sent {
-                0 => "Deneme bildirimi hiçbir telefona gitmedi.".into(),
-                1 => "Deneme bildirimi gönderildi.".into(),
-                n => format!("Deneme bildirimi {n} telefona gönderildi."),
+                0 => t!("notices_test_none").into(),
+                1 => t!("notices_test_one").into(),
+                n => t!("notices_test_many", n = n),
             }))
         });
     }

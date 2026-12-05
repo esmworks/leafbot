@@ -1,0 +1,19 @@
+{
+  "routine_flow_add_here": "Thêm bước ở đây",
+  "routine_flow_bot_step": "Bước của bot",
+  "routine_flow_move_down": "Xuống dưới",
+  "routine_flow_move_up": "Lên trên",
+  "routine_flow_no_next_run": "Không đặt chạy lại",
+  "routine_flow_notify_step": "Bước thông báo",
+  "routine_flow_remove": "Gỡ bước",
+  "routine_flow_result": "Kết quả",
+  "routine_flow_run_now": "Chạy ngay",
+  "routine_flow_save_first": "Lưu thay đổi trước khi chạy.",
+  "routine_flow_shown_done": "xong",
+  "routine_flow_shown_failed": "thất bại",
+  "routine_flow_shown_pending": "chưa bắt đầu",
+  "routine_flow_shown_skipped": "bỏ qua",
+  "routine_flow_start": "Từ",
+  "routine_flow_step_options": "Tùy chọn bước",
+  "routine_flow_what": "Nó nên làm gì?"
+}

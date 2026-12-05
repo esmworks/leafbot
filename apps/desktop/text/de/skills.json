@@ -1,0 +1,15 @@
+{
+  "skills_accept": "Annehmen",
+  "skills_bot": "Bot",
+  "skills_cancel": "Abbrechen",
+  "skills_delete_yes": "Löschen",
+  "skills_edit": "Bearbeiten",
+  "skills_name_placeholder": "weekly-report",
+  "skills_new": "Neuer Skill",
+  "skills_none": "Noch keine Skills.",
+  "skills_none_hint": "Noch keine Skills. Skills bringen einem Bot bei, wie er eine Art von Aufgabe erledigt.",
+  "skills_place": "Gruppe",
+  "skills_save": "Speichern",
+  "skills_title": "Skills",
+  "skills_when": "Wann er verwendet wird"
+}
