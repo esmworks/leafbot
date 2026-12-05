@@ -1,0 +1,236 @@
+//! Approvals: a bot that asks first shows a card for a step its engine wants leave for, waits for the answer, keeps
+//! what "always allow" says, refuses what nobody answers or a stop closes, and a bot with full access is never asked.
+//! The script engine raises the requests (`permit Bash "git status"`), so no real agent runs.
+
+mod common;
+
+use common::*;
+use protocol::{Bot, Card, CardSpec, CardState, ChatMessage, MessageStatus, ServerMsg};
+use serde_json::json;
+use sha2::Digest;
+use std::time::Duration;
+
+async fn patch_bot(s: &Server, bot: &str, change: serde_json::Value) -> (u16, String) {
+    s.http("PATCH", &format!("/api/bots/{bot}"), Some(&change.to_string()), &[]).await
+}
+
+/// The first chat and its bot, the bot asking first.
+async fn asking(s: &Server) -> (String, String) {
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let (status, body) = patch_bot(s, &bot, json!({ "approval": "ask" })).await;
+    assert_eq!(status, 200, "{body}");
+    (chat, bot)
+}
+
+async fn current(s: &Server, bot: &str) -> Bot {
+    s.app.hub.bot(bot).await.unwrap().unwrap().1
+}
+
+/// The next card that waits, past changes of earlier ones.
+async fn pending(feed: &mut Feed) -> Card {
+    loop {
+        if let ServerMsg::Card { card, .. } = feed.next().await
+            && card.state == CardState::Pending
+        {
+            return *card;
+        }
+    }
+}
+
+async fn answer_with(s: &Server, card: &Card, choice: &str) -> (u16, String) {
+    let body = json!({ "values": [{ "id": "approval", "values": [choice] }] }).to_string();
+    s.http("POST", &format!("/api/cards/{}/answer", card.id), Some(&body), &[]).await
+}
+
+fn question(card: &Card) -> &protocol::CardQuestion {
+    match &card.spec {
+        CardSpec::Question { questions } => &questions[0],
+        other => panic!("not a question: {other:?}"),
+    }
+}
+
+async fn bot_message(feed: &mut Feed) -> ChatMessage {
+    feed.until_bot_message().await.1
+}
+
+#[tokio::test]
+async fn a_card_is_answered_allow_deny_or_always_and_always_is_remembered() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, bot) = asking(&s).await;
+    let mut feed = s.connect(None).await;
+
+    s.send(&chat, "n1", "run permit Bash \"git status -s\"").await;
+    let card = pending(&mut feed).await;
+    let q = question(&card);
+    assert_eq!(q.id, "approval");
+    assert!(q.question.contains("Bash: git status -s"), "{}", q.question);
+    assert_eq!(q.options.iter().map(|o| (o.id.as_str(), o.label.as_str())).collect::<Vec<_>>(), [("allow", "Allow"), ("deny", "Deny"), ("always", "Always allow")]);
+    assert_eq!(q.options[2].description.as_deref(), Some("Remembered as Bash(git status)"));
+    assert_eq!(answer_with(&s, &card, "allow").await.0, 200);
+    let said = text_of(&bot_message(&mut feed).await);
+    assert!(said.contains("permit: allowed"), "{said}");
+    assert!(current(&s, &bot).await.allow_rules.is_empty(), "allowing once keeps nothing");
+
+    s.send(&chat, "n2", "again permit Bash \"git status -s\"").await;
+    let card = pending(&mut feed).await;
+    assert_eq!(answer_with(&s, &card, "deny").await.0, 200);
+    let said = text_of(&bot_message(&mut feed).await);
+    assert!(said.contains("permit: refused: The person did not allow it."), "{said}");
+
+    s.send(&chat, "n3", "once more permit Bash \"git status -s\"").await;
+    let card = pending(&mut feed).await;
+    assert_eq!(answer_with(&s, &card, "always").await.0, 200);
+    assert!(text_of(&bot_message(&mut feed).await).contains("permit: allowed"));
+    assert_eq!(current(&s, &bot).await.allow_rules, ["Bash(git status)"]);
+
+    // The rule now allows the command without a card, but not a longer line that adds one.
+    s.send(&chat, "n4", "now permit Bash \"git status\"").await;
+    let said = text_of(&bot_message(&mut feed).await);
+    assert!(said.contains("permit: allowed"), "{said}");
+    s.send(&chat, "n5", "and permit Bash \"git status && rm -rf x\"").await;
+    let card = pending(&mut feed).await;
+    assert_eq!(question(&card).options.len(), 2, "a compound command cannot be remembered");
+    assert_eq!(answer_with(&s, &card, "always").await.0, 400, "so \"always\" is not an answer to it");
+    assert_eq!(answer_with(&s, &card, "deny").await.0, 200);
+    bot_message(&mut feed).await;
+
+    // The always-ask list wins over the allow rule.
+    let (status, body) = patch_bot(&s, &bot, json!({ "askRules": ["Bash(git status)"] })).await;
+    assert_eq!(status, 200, "{body}");
+    s.send(&chat, "n6", "ask permit Bash \"git status\"").await;
+    let card = pending(&mut feed).await;
+    assert_eq!(answer_with(&s, &card, "allow").await.0, 200);
+    bot_message(&mut feed).await;
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn full_access_is_never_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "n1", "run permit Bash \"rm -rf /tmp/x\"").await;
+    let (seen, message) = feed.until_bot_message().await;
+    assert!(text_of(&message).contains("permit: allowed"));
+    assert!(!seen.iter().any(|m| matches!(m, ServerMsg::Card { .. })), "no card for a bot with full access");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_card_nobody_answers_is_refused_and_the_bot_is_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let waits = server::cards::Waits { approval: Duration::from_millis(400), ..Default::default() };
+    let s = Server::start_with(dir.path(), |c| c.card_waits = waits).await;
+    let (chat, _) = asking(&s).await;
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "n1", "run permit Edit \"src/a.rs\"").await;
+    let card = pending(&mut feed).await;
+    let said = text_of(&bot_message(&mut feed).await);
+    assert!(said.contains("permit: refused: Nobody answered the approval card within 1 second"), "{said}");
+    let saved = s.app.hub.card(&card.id).await.unwrap().unwrap();
+    assert_eq!(saved.state, CardState::Expired);
+    assert_eq!(answer_with(&s, &card, "allow").await.0, 409, "too late to answer");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn stop_refuses_the_cards_that_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, _) = asking(&s).await;
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "n1", "run permit Bash \"make deploy\"").await;
+    let card = pending(&mut feed).await;
+    assert_eq!(s.http("POST", &format!("/api/chats/{chat}/stop"), None, &[]).await.0, 204);
+    let message = bot_message(&mut feed).await;
+    assert_eq!(message.status, MessageStatus::Stopped);
+    assert_eq!(s.app.hub.card(&card.id).await.unwrap().unwrap().state, CardState::Skipped);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn words_written_in_the_chat_are_not_a_yes() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, _) = asking(&s).await;
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "n1", "run permit Bash \"make deploy\"").await;
+    pending(&mut feed).await;
+    s.send(&chat, "n2", "yes go ahead").await;
+    let said = text_of(&bot_message(&mut feed).await);
+    assert!(said.contains("permit: refused: The person did not allow it and wrote instead"), "{said}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn rules_are_checked_and_only_the_owner_sets_the_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (_, bot) = asking(&s).await;
+    let (status, body) = patch_bot(&s, &bot, json!({ "allowRules": ["Bash(sh -c)"] })).await;
+    assert_eq!(status, 400, "{body}");
+    let (status, _) = patch_bot(&s, &bot, json!({ "allowRules": ["Bash"] })).await;
+    assert_eq!(status, 400, "the whole shell cannot be allowed");
+    let (status, _) = patch_bot(&s, &bot, json!({ "approval": "sometimes" })).await;
+    assert_eq!(status, 400);
+    let (status, body) = patch_bot(&s, &bot, json!({ "allowRules": ["Bash( git  status )", "Edit", "Edit"], "askRules": ["Bash"] })).await;
+    assert_eq!(status, 200, "{body}");
+    let updated: Bot = serde_json::from_str(&body).unwrap();
+    assert_eq!((updated.allow_rules, updated.ask_rules, updated.approval.as_deref()), (vec!["Bash(git status)".to_owned(), "Edit".to_owned()], vec!["Bash".to_owned()], Some("ask")));
+    let (_, body) = patch_bot(&s, &bot, json!({ "approval": "full" })).await;
+    assert_eq!(serde_json::from_str::<Bot>(&body).unwrap().approval, None);
+    s.shutdown().await;
+}
+
+const ADA: &str = "Bearer d-ada.ada-secret";
+
+#[tokio::test]
+async fn a_group_member_cannot_answer_a_card_that_goes_to_the_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(dir.path().join("openrustbot.sqlite"));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    s.app.hub.add_imported_person("p-ada", "Ada", 0, None).await.unwrap();
+    let hash: String = sha2::Sha256::digest(b"ada-secret").iter().map(|b| format!("{b:02x}")).collect();
+    sqlx::query("INSERT INTO device_sessions (id, person, secret_hash, device, created_at, last_seen_at) VALUES ('d-ada', 'p-ada', ?, 'Mac', 0, 0)")
+        .bind(hash)
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    let (_, state) = s.http("GET", "/api/state", None, &[]).await;
+    let owner = serde_json::from_str::<protocol::ServerState>(&state).unwrap().me.id;
+    let bot = s.app.hub.create_bot(&owner, &protocol::CreateBot { name: "Kodcu".into(), ..Default::default() }, "script").await.unwrap().bot.id;
+    s.app.hub.update_bot(&bot, &protocol::UpdateBot { approval: Some("ask".into()), ..Default::default() }).await.unwrap();
+    s.app.hub.set_shares(&bot, &[("p-ada".into(), protocol::ShareLevel::Talk)]).await.unwrap();
+    let new = protocol::CreateGroupChat { title: "Ekip".into(), bots: vec![bot], people: vec!["p-ada".into()] };
+    let (status, body) = s.http("POST", "/api/group-chats", Some(&serde_json::to_string(&new).unwrap()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let chat: protocol::Chat = serde_json::from_str(&body).unwrap();
+    let mut owner_feed = s.connect(None).await;
+
+    // Ada writes to the bot; the card is for the owner. Ada neither answers it with the card nor with words.
+    let say = |auth: &'static str, nonce: &'static str, text: &'static str| {
+        let (s, chat) = (&s, chat.id.clone());
+        async move { s.http("POST", &format!("/api/chats/{chat}/messages"), Some(&json!({ "clientNonce": nonce, "text": text }).to_string()), &[("Authorization", auth)]).await }
+    };
+    assert_eq!(say(ADA, "a1", "@Kodcu permit Bash \"ls\"").await.0, 200);
+    let card = pending(&mut owner_feed).await;
+    let (status, _) = s.http("POST", &format!("/api/cards/{}/answer", card.id), Some(&json!({ "values": [{ "id": "approval", "values": ["allow"] }] }).to_string()), &[("Authorization", ADA)]).await;
+    assert_eq!(status, 403);
+    let (status, _) = s.http("POST", &format!("/api/cards/{}/skip", card.id), None, &[("Authorization", ADA)]).await;
+    assert_eq!(status, 403);
+    say(ADA, "a2", "yes please").await;
+    assert_eq!(s.app.hub.card(&card.id).await.unwrap().unwrap().state, CardState::Pending, "a member's words do not answer it");
+    assert_eq!(answer_with(&s, &card, "allow").await.0, 200, "the owner answers");
+    let said = loop {
+        let (_, m) = owner_feed.until_bot_message().await;
+        if text_of(&m).contains("permit:") {
+            break text_of(&m);
+        }
+    };
+    assert!(said.contains("permit: allowed"), "{said}");
+    s.shutdown().await;
+}

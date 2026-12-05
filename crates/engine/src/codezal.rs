@@ -250,6 +250,10 @@ impl Codezal {
     /// A request of the agent's. Nobody is there to answer a question, so what codezal asks about is refused.
     fn answer(&mut self, method: &str, id: Value, params: &Value) {
         let reply = if method == "session/request_permission" {
+            if let (Some(gate), Some(link)) = (&self.setup.permissions, &self.link) {
+                acp::ask_gate(gate, link.sender(), id, params);
+                return;
+            }
             tracing::info!(title = %params["toolCall"]["title"], "codezal asked for permission; refused");
             acp::permission_answer(id, acp::pick_option(params, "reject"))
         } else {

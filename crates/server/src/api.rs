@@ -384,7 +384,8 @@ async fn update_bot(
     let current = usable_bot(&app, &me, &bot, Use::Edit).await?;
     // The group is the owner's sidebar; archiving and the manager's reach change the bot for everyone. Anyone who
     // may edit it may pause it.
-    let for_everyone = change.archived.is_some() || change.manager.is_some() || change.browser.is_some() || change.computer.is_some() || change.computer_image.is_some();
+    let for_everyone = change.archived.is_some() || change.manager.is_some() || change.browser.is_some() || change.computer.is_some() || change.computer_image.is_some()
+        || change.approval.is_some() || change.allow_rules.is_some() || change.ask_rules.is_some();
     if current.owner.as_deref() != Some(me.id.as_str()) && (change.group.is_some() || for_everyone) {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
     }
@@ -420,12 +421,23 @@ async fn update_bot(
     }
     check_bot_fields(&change.avatar, &change.color, &change.description, &change.instructions, &change.model)?;
     own_group(&app, &me, &change.group)?;
+    if let Some(mode) = change.approval.as_deref() {
+        if !matches!(mode, "full" | "ask") {
+            return Err(bad(Key::ApprovalBadMode));
+        }
+    }
+    if let Some(rules) = &change.allow_rules {
+        change.allow_rules = Some(crate::approvals::clean_rules(rules, true).map_err(bad)?);
+    }
+    if let Some(rules) = &change.ask_rules {
+        change.ask_rules = Some(crate::approvals::clean_rules(rules, false).map_err(bad)?);
+    }
     let paused_at = app.hub.paused_at(&bot).await?;
     let updated = app.hub.update_bot(&bot, &change).await?;
     // A running agent keeps the instructions and model it started with until it is started again. Paused, the
     // running turns stop and what is written waits; resumed, it starts.
     let paused = change.paused.filter(|p| Some(*p) != current.paused.or(Some(false)));
-    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some() || change.browser.is_some() || change.computer.is_some();
+    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some() || change.browser.is_some() || change.computer.is_some() || change.approval.is_some();
     if change.browser == Some(false) {
         app.browsers.close(&bot).await;
     }
@@ -778,7 +790,8 @@ pub(crate) async fn deliver(
     if waiting.as_ref().is_some_and(crate::cards::is_secret) {
         return Err(bad(Key::CardSecret));
     }
-    let waiting = waiting.filter(|_| infos.is_empty());
+    // Words never answer an approval for someone else: a member of a group chat writes to the chat, not to the card.
+    let waiting = waiting.filter(|c| infos.is_empty() && (!crate::cards::is_approval(c) || chat.owner == me.id));
     // Said at once, rather than as a failed turn after the message; the runner checks again for every turn.
     if waiting.is_none() && chat.bot.paused != Some(true) && let Some(why) = crate::usage::reached(app, &chat).await? {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, why));
@@ -956,6 +969,7 @@ fn card_settled(r: Result<protocol::Card, crate::cards::Refused>) -> Result<Json
         Ok(card) => Ok(Json(card)),
         Err(Refused::NotFound) => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchCard.into())),
         Err(Refused::Closed) => Err(Failure(StatusCode::CONFLICT, ErrorCode::Conflict, Key::CardClosed.into())),
+        Err(Refused::NotYours) => Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::ApprovalOwnerOnly.into())),
         Err(Refused::Invalid(why)) => Err(bad(why)),
     }
 }

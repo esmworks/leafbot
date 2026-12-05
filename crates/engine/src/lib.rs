@@ -65,9 +65,66 @@ pub enum End {
     Failed(String),
 }
 
+/// A step an agent asks leave for, as the engine reports it. What an engine carries differs, so every part but the
+/// tool's name may be empty.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PermissionRequest {
+    /// The tool, as one name across engines: `Bash` for any command, otherwise the tool's own name
+    /// (`Edit`, `mcp__server__tool`).
+    pub tool: String,
+    /// The command line when the step runs one.
+    pub command: Option<String>,
+    /// What the engine gave as the tool's input (a file path, a pattern, a url), as it came.
+    pub input: serde_json::Value,
+    /// What the engine says in words about the step (a title, a reason), for an engine that gives no input.
+    pub summary: Option<String>,
+}
+
+/// The answer to a [`PermissionRequest`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Decision {
+    Allow,
+    /// Refused, with the reason the agent is told.
+    Deny(String),
+}
+
+pub type DecisionFuture = std::pin::Pin<Box<dyn std::future::Future<Output = Decision> + Send>>;
+
+/// Decides the permission requests of an agent, possibly after asking a person. Its future may take long; the driver
+/// never waits on it inside `next_event`, so a stop is never held up by it.
+pub trait PermissionGate: Send + Sync {
+    fn decide(&self, request: PermissionRequest) -> DecisionFuture;
+}
+
+/// A gate a chat's agent asks. Without one the agent has full access, as every request is answered yes.
+#[derive(Clone)]
+pub struct Gate(pub std::sync::Arc<dyn PermissionGate>);
+
+impl std::fmt::Debug for Gate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Gate")
+    }
+}
+
+/// Decides `request` on a task of its own and writes `reply(decision)` to the agent when it is decided.
+pub(crate) fn answer_later(
+    gate: &Gate,
+    request: PermissionRequest,
+    to_cli: tokio::sync::mpsc::UnboundedSender<String>,
+    reply: impl FnOnce(Decision) -> serde_json::Value + Send + 'static,
+) {
+    let decide = gate.0.decide(request);
+    tokio::spawn(async move {
+        let decision = decide.await;
+        let _ = to_cli.send(reply(decision).to_string() + "\n");
+    });
+}
+
 /// Where and how a chat's agent runs.
 #[derive(Debug, Clone, Default)]
 pub struct ChatSetup {
+    /// Asked for every step the agent wants leave for; none is full access.
+    pub permissions: Option<Gate>,
     /// The agent's working folder.
     pub workdir: PathBuf,
     /// A folder only the server reads, for files the agent is started with (mode 0700).

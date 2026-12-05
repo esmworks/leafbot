@@ -361,6 +361,11 @@ impl Agent {
         let reply = if method == "session/request_permission" {
             let allow = allowed(&self.setup.workdir, params);
             tracing::info!(agent = self.spec.id, title = %params["toolCall"]["title"], allow, "asked for permission");
+            // Outside the folder stays refused. What is inside is the gate's to decide when the chat has one.
+            if allow && let (Some(gate), Some(link)) = (&self.setup.permissions, &self.link) {
+                acp::ask_gate(gate, link.sender(), id, params);
+                return;
+            }
             acp::permission_answer(id, acp::pick_option(params, if allow { "allow" } else { "reject" }))
         } else {
             acp::method_not_found(id, method)

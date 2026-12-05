@@ -5,7 +5,7 @@
 //! fails, `die` exits.
 
 use engine::codex::{Codex, CodexConfig};
-use engine::{ChatSetup, End, Event, McpEndpoint};
+use engine::{ChatSetup, Decision, DecisionFuture, End, Event, Gate, McpEndpoint, PermissionGate, PermissionRequest};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
@@ -69,7 +69,7 @@ while IFS= read -r line; do
           out '{"id":900,"method":"item/commandExecution/requestApproval","params":{"threadId":"th-1","turnId":"'$t'","itemId":"c1","command":"rm -rf /"}}'
           IFS= read -r answer
           printf '%s\n' "$answer" >> "$LOG"
-          case "$answer" in *'"decision":"decline"'*) said=declined ;; *) said=other ;; esac
+          case "$answer" in *'"decision":"decline"'*) said=declined ;; *'"decision":"accept"'*) said=accepted ;; *) said=other ;; esac
           out '{"method":"item/completed","params":{"threadId":"th-1","turnId":"'$t'","item":{"type":"commandExecution","id":"c1","command":"rm -rf /","status":"declined"}}}'
           out '{"method":"item/agentMessage/delta","params":{"threadId":"th-1","turnId":"'$t'","itemId":"m1","delta":"'$said'"}}'
           out '{"method":"turn/completed","params":{"threadId":"th-1","turn":{"id":"'$t'","status":"completed","items":[]}}}' ;;
@@ -301,4 +301,55 @@ async fn a_login_codex_renewed_in_the_bots_home_is_moved_back_before_the_link_is
     assert!(std::fs::symlink_metadata(home.join("auth.json")).unwrap().file_type().is_symlink());
     assert!(Path::new(&login).exists());
     drop(rig.dir);
+}
+
+/// A gate that answers what it was told to and keeps what it was asked.
+struct Answers {
+    decision: Decision,
+    asked: std::sync::Mutex<Vec<PermissionRequest>>,
+}
+
+impl PermissionGate for Answers {
+    fn decide(&self, request: PermissionRequest) -> DecisionFuture {
+        self.asked.lock().unwrap().push(request);
+        let decision = self.decision.clone();
+        Box::pin(async move {
+            // Later than the line is read, as a person's answer is.
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            decision
+        })
+    }
+}
+
+#[tokio::test]
+async fn with_a_gate_codex_asks_and_what_the_gate_decides_is_answered() {
+    for (decision, want, wire) in [(Decision::Allow, "accepted", "accept"), (Decision::Deny("no".into()), "declined", "decline")] {
+        let mut rig = rig();
+        let gate = std::sync::Arc::new(Answers { decision, asked: Default::default() });
+        rig.setup.permissions = Some(Gate(gate.clone()));
+        let mut codex = rig.driver();
+        let events = turn(&mut codex, "approve please").await;
+        assert_eq!(said(&events), want);
+        let asked = gate.asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1);
+        assert_eq!((asked[0].tool.as_str(), asked[0].command.as_deref()), ("Bash", Some("rm -rf /")));
+        let answer = rig.log().lines().find(|l| l.contains(r#""id":900"#)).expect("the request was answered").to_owned();
+        assert!(answer.contains(&format!(r#""decision":"{wire}""#)), "{answer}");
+        // Codex is told to ask about everything that is not known to be harmless, and to ask for the person's
+        // connections' tools, not the server's own.
+        let started = rig.log().lines().find(|l| l.contains(r#""method":"thread/start""#)).expect("thread started").to_owned();
+        assert!(started.contains(r#""approvalPolicy":"untrusted""#), "{started}");
+        assert!(started.contains(r#""default_tools_approval_mode":"prompt""#) && started.contains(r#""default_tools_approval_mode":"approve""#), "{started}");
+        codex.close().await;
+    }
+}
+
+#[tokio::test]
+async fn without_a_gate_codex_keeps_its_policy_of_never_asking() {
+    let rig = rig();
+    let mut codex = rig.driver();
+    turn(&mut codex, "hello").await;
+    let started = rig.log().lines().find(|l| l.contains(r#""method":"thread/start""#)).expect("thread started").to_owned();
+    assert!(started.contains(r#""approvalPolicy":"never""#) && !started.contains("prompt"), "{started}");
+    codex.close().await;
 }

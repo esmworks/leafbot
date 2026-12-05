@@ -252,6 +252,7 @@ async fn run(app: Arc<App>, room: ChatRow, mut rx: mpsc::UnboundedReceiver<Comma
                 Some(Command::Stop) => {
                     // What is stopped is not followed by the turns it would have started.
                     queue.clear();
+                    crate::cards::skip_approvals(&app, &room.id).await;
                     if let Some(r) = &running && let Some(o) = open.get_mut(&r.bot) && let Err(e) = o.driver.stop().await {
                         tracing::warn!(chat = room.id, "stop failed: {e:#}");
                     }

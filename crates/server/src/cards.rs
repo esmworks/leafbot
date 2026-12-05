@@ -22,11 +22,13 @@ pub struct Waits {
     pub each: Duration,
     /// The card, before it closes as expired.
     pub in_all: Duration,
+    /// An approval card, before it is refused as unanswered.
+    pub approval: Duration,
 }
 
 impl Default for Waits {
     fn default() -> Self {
-        Waits { each: Duration::from_secs(120), in_all: Duration::from_secs(60 * 60) }
+        Waits { each: Duration::from_secs(120), in_all: Duration::from_secs(60 * 60), approval: Duration::from_secs(10 * 60) }
     }
 }
 /// The longest answer to a question or a field.
@@ -318,6 +320,15 @@ pub fn check(spec: &CardSpec, given: &[CardValue]) -> Result<CardAnswer, Text> {
     Ok(CardAnswer { values: out, text: None })
 }
 
+/// The card of a permission request an engine made (see `approvals`): one question with the id `approval`, whose
+/// options are `allow`, `deny` and `always`.
+pub fn is_approval(card: &protocol::Card) -> bool {
+    matches!(&card.spec, CardSpec::Question { questions } if questions.len() == 1 && questions[0].id == APPROVAL)
+}
+
+/// The id of an approval card's one question.
+pub const APPROVAL: &str = "approval";
+
 /// A card asking a secret: one question, answered on the card only.
 pub fn is_secret(card: &protocol::Card) -> bool {
     matches!(&card.spec, CardSpec::Question { questions } if questions.iter().any(|q| q.secret))
@@ -336,6 +347,8 @@ pub fn kept(spec: &CardSpec, answer: &CardAnswer) -> CardAnswer {
 
 pub enum Refused {
     NotFound,
+    /// An approval is answered by the person the chat belongs to alone.
+    NotYours,
     Closed,
     Invalid(Text),
 }
@@ -348,6 +361,10 @@ pub async fn settle(app: &App, person: &str, id: &str, values: Option<&[CardValu
     }
     if card.state != CardState::Pending {
         return Ok(Err(Refused::Closed));
+    }
+    // What a bot may do is the owner's to allow: a member of a group chat sees the card but cannot answer it.
+    if is_approval(&card) && app.hub.chat(&card.chat).await?.is_none_or(|c| c.owner != person) {
+        return Ok(Err(Refused::NotYours));
     }
     let (state, outcome) = match values {
         None => (CardState::Skipped, Outcome::Skipped),
@@ -509,6 +526,37 @@ pub async fn ask_secret(app: &App, caller: &Caller, question: &str, detail: &str
         Outcome::Answered(a) => a.values.into_iter().find(|v| v.id == "secret").and_then(|v| v.values.into_iter().next()).filter(|s| !s.trim().is_empty()),
         _ => None,
     })
+}
+
+/// Waits for an approval card to be answered, at most [`Waits::approval`]; a card not answered by then is closed as
+/// expired. Its outcome goes to the caller here only.
+pub async fn wait_approval(app: &App, card: &protocol::Card) -> anyhow::Result<Outcome> {
+    let Some(mut rx) = app.hub.cards.subscribe(&card.id, &card.chat) else { return Ok(Outcome::Expired) };
+    let got = tokio::time::timeout(app.config.card_waits.approval, rx.wait_for(Option::is_some)).await.map(|r| r.map(|v| v.clone()));
+    let outcome = match got {
+        Ok(Ok(Some(outcome))) => outcome,
+        Ok(_) => Outcome::Expired,
+        Err(_) => match app.hub.settle_card(&card.id, CardState::Expired, None).await? {
+            Some(_) => Outcome::Expired,
+            // The answer came just now.
+            None => rx.borrow().clone().unwrap_or(Outcome::Expired),
+        },
+    };
+    app.hub.cards.forget(&card.id);
+    Ok(outcome)
+}
+
+/// Closes the approval cards that wait in the chat as refused, for a stopped turn: the agent is told no.
+pub async fn skip_approvals(app: &App, chat: &str) {
+    let waiting = match app.hub.waiting_cards(chat).await {
+        Ok(w) => w,
+        Err(e) => return tracing::error!(chat, "cannot list the approvals that wait: {e:#}"),
+    };
+    for card in waiting.iter().filter(|c| is_approval(c)) {
+        if let Err(e) = finish(app, card, CardState::Skipped, Outcome::Skipped).await {
+            tracing::error!(card = card.id, "cannot refuse an approval: {e:#}");
+        }
+    }
 }
 
 /// The outcome of a card no call waits on, from what was saved.

@@ -966,6 +966,28 @@
           "description": "The image its computer is made from, when the owner chose one other than the server's default.",
           "default": null
         },
+        "approval": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`ask` when the bot asks its person before a step (an approval card); none when it has full access.",
+          "default": null
+        },
+        "allowRules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What the bot does without asking in `ask` mode: tool names, and `Bash(command words)` for a command."
+        },
+        "askRules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What the bot always asks about in `ask` mode, even when an allow rule is broader; it wins."
+        },
         "owner": {
           "type": [
             "string",
@@ -2575,6 +2597,36 @@
             "null"
           ],
           "description": "The image its computer is made from; empty for the server's default. The owner's alone.",
+          "default": null
+        },
+        "approval": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`full` (the default) or `ask`: whether a step the agent wants leave for waits for its person's answer on a\ncard. The owner's alone.",
+          "default": null
+        },
+        "allowRules": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Replaces the bot's allow rules. The owner's alone.",
+          "default": null
+        },
+        "askRules": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Replaces the bot's always-ask rules. The owner's alone.",
           "default": null
         }
       },

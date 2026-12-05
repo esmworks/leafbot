@@ -7,7 +7,7 @@
 //! logged next to it for the tests to read.
 
 use engine::agents::{self, Agent, AgentsConfig};
-use engine::{ChatSetup, End, Event, McpEndpoint};
+use engine::{ChatSetup, Decision, DecisionFuture, End, Event, Gate, McpEndpoint, PermissionGate, PermissionRequest};
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
@@ -40,9 +40,11 @@ while IFS= read -r line; do
     *'"method":"session/prompt"'*)
       case "$line" in
         *login*) out '{"jsonrpc":"2.0","id":'$id',"error":{"code":-32000,"message":"Authentication required"}}' ;;
-        *perm-in*|*perm-out*)
+        *perm-in*|*perm-out*|*perm-cmd*)
           case "$line" in *perm-in*) file=notes/a.md ;; *) file=/etc/passwd ;; esac
-          out '{"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"sessionId":"fake-ses","toolCall":{"toolCallId":"t1","kind":"edit","title":"edit","rawInput":{"filePath":"'$file'"}},"options":[{"optionId":"always","name":"Always","kind":"allow_always"},{"optionId":"once","name":"Once","kind":"allow_once"},{"optionId":"no","name":"No","kind":"reject_once"}]}}'
+          call='{"toolCallId":"t1","kind":"edit","title":"edit","rawInput":{"filePath":"'$file'"}}'
+          case "$line" in *perm-cmd*) call='{"toolCallId":"t1","kind":"execute","title":"Show the status","rawInput":{"command":"git status"}}' ;; esac
+          out '{"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"sessionId":"fake-ses","toolCall":'"$call"',"options":[{"optionId":"always","name":"Always","kind":"allow_always"},{"optionId":"once","name":"Once","kind":"allow_once"},{"optionId":"no","name":"No","kind":"reject_once"}]}}'
           IFS= read -r answer
           printf '%s\n' "$answer" >> "$LOG"
           case "$answer" in *'"optionId":"once"'*) chunk allowed ;; *'"optionId":"no"'*) chunk refused ;; *) chunk other ;; esac
@@ -332,4 +334,41 @@ async fn a_model_the_agent_does_not_list_fails_the_turn_instead_of_running_on_an
     let why = failure(&turn(&mut agent, "hello").await);
     assert!(why.contains("OpenCode has no model m/zzz"), "{why}");
     agent.close().await;
+}
+
+struct Answers {
+    decision: Decision,
+    asked: std::sync::Mutex<Vec<PermissionRequest>>,
+}
+
+impl PermissionGate for Answers {
+    fn decide(&self, request: PermissionRequest) -> DecisionFuture {
+        self.asked.lock().unwrap().push(request);
+        let decision = self.decision.clone();
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            decision
+        })
+    }
+}
+
+#[tokio::test]
+async fn with_a_gate_a_permission_inside_the_folder_is_decided_by_it_and_outside_stays_refused() {
+    for (decision, want, option) in [(Decision::Allow, "allowed", "once"), (Decision::Deny("no".into()), "refused", "no")] {
+        let mut rig = rig(true, true, true, false);
+        let gate = std::sync::Arc::new(Answers { decision, asked: Default::default() });
+        rig.setup.permissions = Some(Gate(gate.clone()));
+        let mut agent = rig.driver();
+        assert_eq!(said(&turn(&mut agent, "perm-cmd").await), want);
+        {
+            let asked = gate.asked.lock().unwrap();
+            assert_eq!(asked.len(), 1);
+            assert_eq!((asked[0].tool.as_str(), asked[0].command.as_deref(), asked[0].summary.as_deref()), ("Bash", Some("git status"), Some("Show the status")));
+        }
+        assert!(rig.log().contains(&format!(r#""optionId":"{option}""#)), "the once-only option is chosen, never the kept rule: {}", rig.log());
+        // A file outside the folder is refused before the gate hears of it.
+        assert_eq!(said(&turn(&mut agent, "perm-out").await), "refused");
+        assert_eq!(gate.asked.lock().unwrap().len(), 1);
+        agent.close().await;
+    }
 }

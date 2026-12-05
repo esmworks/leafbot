@@ -234,5 +234,16 @@
   "meeting_writing": "The minutes are being written.",
   "meeting_no_minutes": "The minutes are not written yet.",
   "no_such_table": "No such table.",
-  "no_such_dashboard": "No such dashboard."
+  "no_such_dashboard": "No such dashboard.",
+  "approval_ask": "{bot} wants to: {what}",
+  "approval_allow": "Allow",
+  "approval_deny": "Deny",
+  "approval_always": "Always allow",
+  "approval_bad_rule": "“{rule}” cannot be a rule: {why}",
+  "approval_owner_only": "Only the person this chat belongs to answers an approval.",
+  "approval_bad_mode": "The approval mode is full or ask.",
+  "approval_rule_shell": "allow a command by its first words, like Bash(git status); a whole shell cannot be allowed",
+  "approval_rule_empty": "a rule is a tool name, or Bash(command words)",
+  "approval_rule_compound": "a command with ; & | ` $( < > or a new line cannot be allowed by a prefix",
+  "approval_remembered": "Remembered as {rule}"
 }

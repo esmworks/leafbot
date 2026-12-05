@@ -3,7 +3,7 @@
 //! differs between agents (how a session is opened, what is set up before a turn, what the agent charges for)
 //! stays with the driver of each: [`crate::codezal`] for our own agent, [`crate::agents`] for the others.
 
-use crate::{End, Event, MCP_SERVER_NAME, PASSED_ENV};
+use crate::{Decision, End, Event, Gate, MCP_SERVER_NAME, PASSED_ENV, PermissionRequest, answer_later};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -148,6 +148,11 @@ impl Link {
         let _ = self.to_cli.send(value.to_string() + "\n");
     }
 
+    /// A way to write to the agent from a task of its own, for an answer that is not ready yet.
+    pub fn sender(&self) -> mpsc::UnboundedSender<String> {
+        self.to_cli.clone()
+    }
+
     /// The next line the agent wrote, until `deadline` if one is given. Cancel-safe.
     pub async fn recv(&mut self, deadline: Option<Instant>) -> Recv {
         let got = match deadline {
@@ -240,6 +245,38 @@ pub fn pick_option(params: &Value, kind: &str) -> Option<String> {
         .or_else(|| options.iter().find(|o| o["kind"].as_str().is_some_and(|k| k.starts_with(kind))))
         .and_then(|o| o["optionId"].as_str())
         .map(str::to_owned)
+}
+
+/// What a permission request asks, in the terms of a [`PermissionRequest`]: the tool by one name across engines,
+/// the command when it runs one, and the agent's own title as the summary.
+pub fn permission_request(params: &Value) -> PermissionRequest {
+    let call = &params["toolCall"];
+    let input = call["rawInput"].clone();
+    let tool = match tool_name(call).as_str() {
+        "" => call["kind"].as_str().unwrap_or("tool").to_owned(),
+        "bash" => "Bash".to_owned(),
+        "edit" => "Edit".to_owned(),
+        "read" => "Read".to_owned(),
+        other => other.to_owned(),
+    };
+    let command = (tool == "Bash")
+        .then(|| match &input["command"] {
+            Value::String(c) => Some(c.clone()),
+            Value::Array(a) => Some(a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")),
+            _ => None,
+        })
+        .flatten();
+    PermissionRequest { tool, command, input, summary: call["title"].as_str().map(str::to_owned) }
+}
+
+/// Has the gate decide a permission request; the agent is answered with its once-only allow or reject option when it
+/// is decided. A rule a person keeps is the server's, so the agent is never told to keep one.
+pub fn ask_gate(gate: &Gate, to_agent: mpsc::UnboundedSender<String>, id: Value, params: &Value) {
+    let params = params.clone();
+    answer_later(gate, permission_request(&params), to_agent, move |decision| {
+        let kind = if decision == Decision::Allow { "allow" } else { "reject" };
+        permission_answer(id, pick_option(&params, kind))
+    });
 }
 
 /// The answer to a permission request: the option chosen, or a cancellation when there is none to choose.

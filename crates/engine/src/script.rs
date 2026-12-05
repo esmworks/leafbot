@@ -6,9 +6,11 @@
 //! Text with the word `think` starts with a thought, `blank` with one without words, as Claude Code gives them; `tool` adds one tool call; `fail` ends the turn failed; `hush` answers only `NO_REPLY`, as a
 //! routine's bot with nothing to report; a request for a meeting's minutes (it asks for "only a JSON object") is answered with
 //! fixed minutes, unless it holds `[plain]`, which is answered as any text is, so the fallback for an answer without JSON can be tried; `slow` writes slowly, `slowest` takes minutes. A turn that ends reports one
-//! token per character and costs a cent, or what follows `spend ` (`spend 2.5`).
+//! token per character and costs a cent, or what follows `spend ` (`spend 2.5`). `permit Bash "git status"` (or `permit Edit
+//! "src/a.rs"`) asks the chat's permission gate for that step mid-turn and writes back what it decided; without a gate
+//! the step is allowed, as an agent with full access would have it.
 
-use crate::{End, Event, ModelUsage, Usage};
+use crate::{Decision, End, Event, Gate, ModelUsage, PermissionRequest, Usage};
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -17,11 +19,36 @@ pub struct Script {
     queue: VecDeque<Event>,
     step: Duration,
     running: bool,
+    gate: Option<Gate>,
+    /// A permission request that is not decided yet, and what the turn goes on with when it is.
+    held: Option<Held>,
+}
+
+struct Held {
+    decision: tokio::sync::oneshot::Receiver<Decision>,
+    tail: VecDeque<Event>,
+}
+
+/// The step `permit Tool "arg"` names.
+fn permit(text: &str) -> Option<PermissionRequest> {
+    let rest = text.split_once("permit ")?.1;
+    let (tool, rest) = rest.split_once(' ')?;
+    let arg = rest.strip_prefix('"')?.split_once('"')?.0.to_owned();
+    Some(if tool == "Bash" {
+        PermissionRequest { tool: tool.into(), command: Some(arg.clone()), input: serde_json::json!({ "command": arg }), summary: None }
+    } else {
+        PermissionRequest { tool: tool.into(), command: None, input: serde_json::json!({ "file_path": arg }), summary: None }
+    })
 }
 
 impl Script {
     pub fn new() -> Self {
         Script::default()
+    }
+
+    /// A script whose steps that ask leave go to `gate`.
+    pub fn with_gate(gate: Option<Gate>) -> Self {
+        Script { gate, ..Script::default() }
     }
 
     pub async fn start_turn(&mut self, text: &str) -> anyhow::Result<()> {
@@ -62,6 +89,12 @@ impl Script {
         for chunk in first.chunks(4) {
             self.queue.push_back(Event::Text(chunk.iter().collect()));
         }
+        let step = permit(asked);
+        let mark = step.is_some().then(|| {
+            let name = step.as_ref().map(|r| r.tool.clone()).unwrap_or_default();
+            self.queue.push_back(Event::ToolStarted { id: "permit-1".into(), name });
+            self.queue.len()
+        });
         if text.contains("tool") {
             self.queue.push_back(Event::ToolStarted { id: "tool-1".into(), name: "Bash".into() });
             self.queue.push_back(Event::ToolTitled { id: "tool-1".into(), title: "Running the script's command".into() });
@@ -82,6 +115,22 @@ impl Script {
         }));
         let end = if text.contains("fail") { End::Failed("The script was asked to fail.".into()) } else { End::Done };
         self.queue.push_back(Event::Ended(end));
+        if let (Some(mark), Some(request)) = (mark, step) {
+            let tail = self.queue.split_off(mark);
+            let (tx, decision) = tokio::sync::oneshot::channel();
+            match &self.gate {
+                Some(gate) => {
+                    let decide = gate.0.decide(request);
+                    tokio::spawn(async move {
+                        let _ = tx.send(decide.await);
+                    });
+                }
+                None => {
+                    let _ = tx.send(Decision::Allow);
+                }
+            }
+            self.held = Some(Held { decision, tail });
+        }
         Ok(())
     }
 
@@ -90,6 +139,20 @@ impl Script {
             return std::future::pending().await;
         }
         tokio::time::sleep(self.step).await;
+        if self.queue.is_empty()
+            && let Some(held) = &mut self.held
+        {
+            // Cancel-safe: a stop while the request waits leaves it here, and `stop` drops it.
+            let decision = (&mut held.decision).await.unwrap_or(Decision::Deny("The request was dropped.".into()));
+            let tail = self.held.take().map(|h| h.tail).unwrap_or_default();
+            let (said, failed) = match decision {
+                Decision::Allow => ("\n\npermit: allowed\n\n".to_owned(), false),
+                Decision::Deny(why) => (format!("\n\npermit: refused: {why}\n\n"), true),
+            };
+            self.queue.push_back(Event::ToolEnded { id: "permit-1".into(), failed });
+            self.queue.push_back(Event::Text(said));
+            self.queue.extend(tail);
+        }
         let event = self.queue.pop_front()?;
         if matches!(event, Event::Ended(_)) {
             self.running = false;
@@ -99,6 +162,7 @@ impl Script {
 
     pub async fn stop(&mut self) -> anyhow::Result<()> {
         if self.running {
+            self.held = None;
             self.queue.clear();
             self.queue.push_back(Event::Ended(End::Stopped));
         }

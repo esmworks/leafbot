@@ -2,6 +2,7 @@
 
 pub mod access;
 pub mod api;
+pub mod approvals;
 pub mod backup;
 pub mod browser;
 pub mod catalog;

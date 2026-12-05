@@ -1,10 +1,11 @@
 //! The `claude` CLI in stream-json mode, one process per chat.
 //!
 //! Full access without prompts: the CLI runs in `default` permission mode with `--permission-prompt-tool
-//! stdio` and asks over stdout (`control_request` `can_use_tool`); the driver allows every request. A
+//! stdio` and asks over stdout (`control_request` `can_use_tool`); the driver allows every request, unless the chat
+//! has a permission gate: then each request goes to the gate and is answered when it decides. A
 //! person's stop is a `control_request` `interrupt`; the CLI ends the turn and stays ready for the next.
 
-use crate::{ChatSetup, End, Event, ModelUsage, PASSED_ENV, Usage, write_private};
+use crate::{ChatSetup, Decision, End, Event, ModelUsage, PASSED_ENV, PermissionRequest, Usage, answer_later, write_private};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -60,11 +61,12 @@ pub struct ClaudeModel {
 
 impl Claude {
     pub fn new(config: ClaudeConfig, setup: ChatSetup) -> Self {
+        let gated = setup.permissions.is_some();
         Claude {
             config,
             setup,
             process: None,
-            parser: Parser::default(),
+            parser: Parser { gated, ..Parser::default() },
             queue: VecDeque::new(),
             running: false,
             turn_text: String::new(),
@@ -128,6 +130,7 @@ impl Claude {
                         match out {
                             Output::Event(e) => self.queue.push_back(e),
                             Output::Reply(v) => self.send(v),
+                            Output::Ask { id, request } => self.ask_gate(id, request),
                         }
                     }
                 }
@@ -253,6 +256,13 @@ impl Claude {
         if let Some(p) = &self.process {
             let _ = p.to_cli.send(value.to_string() + "\n");
         }
+    }
+
+    /// Has the chat's gate decide a request; the CLI waits for its answer while the turn goes on being read.
+    fn ask_gate(&mut self, id: Value, request: PermissionRequest) {
+        let (Some(gate), Some(p)) = (&self.setup.permissions, &self.process) else { return };
+        let input = request.input.clone();
+        answer_later(gate, request, p.to_cli.clone(), move |decision| reply(&id, &input, &decision));
     }
 
     fn spawn(&self) -> anyhow::Result<Process> {
@@ -413,11 +423,15 @@ pub enum Output {
     Event(Event),
     /// A line to write back to the CLI.
     Reply(Value),
+    /// A permission request for the chat's gate to decide; the answer goes back under `id`.
+    Ask { id: Value, request: PermissionRequest },
 }
 
 /// Turns CLI output lines into events. Kept apart from the process so the recorded output can drive it.
 #[derive(Default)]
 pub struct Parser {
+    /// Permission requests are asked of a gate rather than allowed.
+    pub gated: bool,
     pub stop_requested: bool,
     /// The CLI said which session it runs (its `system` `init` line), so the session exists.
     pub session_reported: bool,
@@ -448,6 +462,7 @@ impl Parser {
             "stream_event" if top_level => self.stream_event(&v["event"]),
             "user" if top_level => tool_results(&v),
             "assistant" if top_level => tool_titles(&v),
+            "control_request" if self.gated => ask(&v).into_iter().collect(),
             "control_request" => allow(&v).into_iter().collect(),
             "system" if v["subtype"] == "init" => {
                 self.session_reported = true;
@@ -601,14 +616,33 @@ fn allow(v: &Value) -> Option<Output> {
     if v["request"]["subtype"] != "can_use_tool" {
         return None;
     }
-    Some(Output::Reply(json!({
-        "type": "control_response",
-        "response": {
-            "subtype": "success",
-            "request_id": v["request_id"],
-            "response": { "behavior": "allow", "updatedInput": v["request"]["input"] }
-        }
-    })))
+    Some(Output::Reply(reply(&v["request_id"], &v["request"]["input"], &Decision::Allow)))
+}
+
+/// The line that answers a `can_use_tool` request: allowed with its input as asked, or refused with the reason.
+fn reply(request_id: &Value, input: &Value, decision: &Decision) -> Value {
+    let response = match decision {
+        Decision::Allow => json!({ "behavior": "allow", "updatedInput": input }),
+        Decision::Deny(why) => json!({ "behavior": "deny", "message": why }),
+    };
+    json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id, "response": response } })
+}
+
+/// A tool request of the CLI, for a gate to decide.
+fn ask(v: &Value) -> Option<Output> {
+    let r = &v["request"];
+    if r["subtype"] != "can_use_tool" {
+        return None;
+    }
+    let tool = r["tool_name"].as_str().unwrap_or_default().to_owned();
+    let input = r["input"].clone();
+    let command = (tool == "Bash").then(|| input["command"].as_str().map(str::to_owned)).flatten();
+    // A shell command says what it is for in its own input; other requests may carry a title of the CLI's.
+    let summary = ["description", "title", "display_name"]
+        .iter()
+        .find_map(|k| r[*k].as_str().or_else(|| input[*k].as_str()).filter(|s| !s.is_empty()))
+        .map(str::to_owned);
+    Some(Output::Ask { id: v["request_id"].clone(), request: PermissionRequest { tool, command, input, summary } })
 }
 
 #[cfg(test)]

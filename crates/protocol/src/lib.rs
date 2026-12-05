@@ -416,6 +416,15 @@ pub struct Bot {
     /// The image its computer is made from, when the owner chose one other than the server's default.
     #[serde(default)]
     pub computer_image: Option<String>,
+    /// `ask` when the bot asks its person before a step (an approval card); none when it has full access.
+    #[serde(default)]
+    pub approval: Option<String>,
+    /// What the bot does without asking in `ask` mode: tool names, and `Bash(command words)` for a command.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow_rules: Vec<String>,
+    /// What the bot always asks about in `ask` mode, even when an allow rule is broader; it wins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ask_rules: Vec<String>,
     /// The person whose bot it is; someone else's for a bot shared with the person.
     #[serde(default)]
     pub owner: Option<String>,
@@ -574,6 +583,16 @@ pub struct UpdateBot {
     /// The image its computer is made from; empty for the server's default. The owner's alone.
     #[serde(default)]
     pub computer_image: Option<String>,
+    /// `full` (the default) or `ask`: whether a step the agent wants leave for waits for its person's answer on a
+    /// card. The owner's alone.
+    #[serde(default)]
+    pub approval: Option<String>,
+    /// Replaces the bot's allow rules. The owner's alone.
+    #[serde(default)]
+    pub allow_rules: Option<Vec<String>>,
+    /// Replaces the bot's always-ask rules. The owner's alone.
+    #[serde(default)]
+    pub ask_rules: Option<Vec<String>>,
 }
 
 /// `GET /api/browser`: whether this server can run the browsers bots are given, and which program it would use.

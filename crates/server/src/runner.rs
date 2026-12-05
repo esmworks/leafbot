@@ -344,6 +344,8 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 }
                 Some(Command::Reload(changed)) => reload = Some(changed),
                 Some(Command::Stop) => {
+                    // The agent is refused what it waits to be allowed, so it is not left waiting on a card.
+                    crate::cards::skip_approvals(&app, &chat.id).await;
                     if running && let Err(e) = driver.stop().await {
                         tracing::warn!(chat = chat.id, "stop failed: {e:#}");
                     }
@@ -444,8 +446,15 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
             None => return (Driver::Unavailable(unrunnable(other)), None),
         },
     };
+    // A bot that asks first has its agent's permission requests decided on cards; full access has no gate.
+    let gate = |secrets: Vec<String>| {
+        (chat.bot.approval.as_deref() == Some("ask")).then(|| {
+            let app = app.runners.app().map(|a| Arc::downgrade(&a)).unwrap_or_default();
+            crate::approvals::Gate::new(app, &chat.id, &chat.bot.id, &chat.owner, secrets)
+        })
+    };
     if matches!(agent, Agent::Script) {
-        return (Driver::Script(engine::script::Script::new()), None);
+        return (Driver::Script(engine::script::Script::with_gate(gate(vec![]))), None);
     }
     let data = &app.config.data_dir;
     // A group chat's agents get none of the server's tools and none of the owner's connections (the other people in
@@ -462,6 +471,7 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
         (data.join("workspaces").join(&chat.bot.id), data.join("private").join(&chat.id))
     };
     let setup = ChatSetup {
+        permissions: gate(key.iter().map(|(_, k)| k.1.clone()).collect()),
         workdir,
         private_dir,
         session_id: chat.session_id.clone(),

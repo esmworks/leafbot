@@ -1,0 +1,570 @@
+//! Approvals: a bot in "ask" mode may do nothing its engine asks leave for until its person said yes. Every engine's
+//! permission request comes here, whatever its protocol, and is decided in one place:
+//!
+//! 1. a rule on the bot's always-ask list (it wins over every allow rule) shows a card;
+//! 2. the server's own tools and a rule on the allow list are allowed without one;
+//! 3. anything else shows a card.
+//!
+//! The card is a one-question card with three answers: allow, deny, and allow always (which keeps a rule for the bot).
+//! The engine's turn waits for it, at most [`crate::cards::Waits::approval`]; a card nobody answered is refused, and
+//! so is one a Stop or the end of the turn closes. A bot with full access never comes here.
+//!
+//! Rules are plain text: a tool name (`Edit`, `mcp__github__create_issue`), or `Bash(git status)` for a shell command
+//! by its first words. A command is matched on word boundaries and only when it is one simple command: any `;`, `&`,
+//! `|`, backtick, `$(`, redirection or new line makes it match no allow rule, so a prefix never lets a second command
+//! ride along. A whole shell (`sh`, `bash`, `env`, `sudo`…) cannot be allowed by its name, as it would run anything.
+
+use crate::App;
+use crate::cards::{self, APPROVAL, Outcome};
+use engine::{Decision, DecisionFuture, PermissionRequest};
+use i18n::{Key, Text};
+use protocol::{CardOption, CardQuestion, CardSpec, UpdateBot};
+use serde_json::Value;
+use std::sync::{Arc, Weak};
+
+/// The tool name every engine's shell command goes by.
+const SHELL: &str = "Bash";
+
+/// Programs that run whatever they are given next: allowing one by its name would allow every command.
+const RUNS_ANYTHING: &[&str] = &[
+    "sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh", "env", "sudo", "doas", "su", "xargs", "eval", "exec", "command", "nohup",
+    "nice", "time", "timeout", "stdbuf", "watch", "busybox", "ssh", "script", "setsid", "strace", "find",
+];
+
+/// Programs whose first argument is the thing being done, so a rule keeps both words (`git status`, not `git`).
+const WITH_SUBCOMMAND: &[&str] = &["git", "npm", "pnpm", "yarn", "cargo", "docker", "kubectl", "gh", "brew", "go", "pip", "uv", "rustup", "systemctl"];
+
+const RULE_MAX: usize = 200;
+const RULES_MAX: usize = 200;
+const WHAT_MAX: usize = 160;
+const DETAIL_MAX: usize = 900;
+
+// ---- Rules ----------------------------------------------------------------------------------------------------
+
+/// A rule, parsed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rule {
+    /// Every use of the tool.
+    Tool(String),
+    /// A shell command by its first words.
+    Command(String),
+}
+
+impl Rule {
+    /// The rule as written and kept.
+    pub fn text(&self) -> String {
+        match self {
+            Rule::Tool(t) => t.clone(),
+            Rule::Command(c) => format!("{SHELL}({c})"),
+        }
+    }
+}
+
+/// Why a text cannot be a rule.
+fn bad(key: Key) -> Text {
+    key.into()
+}
+
+/// Reads a rule. `allow` rules are stricter: the shell as a whole cannot be allowed.
+pub fn parse_rule(raw: &str, allow: bool) -> Result<Rule, Text> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.chars().count() > RULE_MAX {
+        return Err(bad(Key::ApprovalRuleEmpty));
+    }
+    let shell = |name: &str| name.eq_ignore_ascii_case(SHELL);
+    if let Some((name, rest)) = raw.split_once('(') {
+        let words = rest.strip_suffix(')').ok_or_else(|| bad(Key::ApprovalRuleEmpty))?;
+        if !shell(name.trim()) {
+            return Err(bad(Key::ApprovalRuleEmpty));
+        }
+        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        if words.is_empty() {
+            return Err(bad(Key::ApprovalRuleEmpty));
+        }
+        if !is_simple(&words) {
+            return Err(bad(Key::ApprovalRuleCompound));
+        }
+        let program = words.split(' ').next().unwrap_or_default();
+        if runs_anything(program) {
+            return Err(bad(Key::ApprovalRuleShell));
+        }
+        return Ok(Rule::Command(words));
+    }
+    if !raw.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '-')) {
+        return Err(bad(Key::ApprovalRuleEmpty));
+    }
+    if shell(raw) {
+        // Every command of the bot would pass: only "always ask" may name the shell.
+        return if allow { Err(bad(Key::ApprovalRuleShell)) } else { Ok(Rule::Tool(SHELL.into())) };
+    }
+    Ok(Rule::Tool(raw.into()))
+}
+
+/// The rules of a list as kept: each parsed, written one way, each once. The error names the rule that failed.
+pub fn clean_rules(list: &[String], allow: bool) -> Result<Vec<String>, Text> {
+    if list.len() > RULES_MAX {
+        return Err(bad(Key::ApprovalRuleEmpty));
+    }
+    let mut out: Vec<String> = vec![];
+    for raw in list {
+        let text = match parse_rule(raw, allow) {
+            Ok(r) => r.text(),
+            Err(why) => {
+                // The reason is a catalog text; the error carries it in English words of the rule's own language.
+                let why = why.render(i18n::Locale::En);
+                return Err(Text::with(Key::ApprovalBadRule, [("rule", raw.chars().take(RULE_MAX).collect()), ("why", why)]));
+            }
+        };
+        if !out.contains(&text) {
+            out.push(text);
+        }
+    }
+    Ok(out)
+}
+
+fn runs_anything(program: &str) -> bool {
+    let base = program.rsplit('/').next().unwrap_or(program);
+    RUNS_ANYTHING.contains(&base)
+}
+
+/// Whether a command is one plain command: nothing that starts another, redirects, or substitutes.
+pub fn is_simple(command: &str) -> bool {
+    !command.chars().any(|c| matches!(c, ';' | '&' | '|' | '`' | '<' | '>' | '\n' | '\r' | '\0' | '(' | ')'))
+        && !command.contains("$(")
+        && !command.contains("${")
+}
+
+fn words(command: &str) -> String {
+    command.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Whether `prefix` starts `command` at a word boundary.
+fn starts_with_words(command: &str, prefix: &str) -> bool {
+    command == prefix || command.strip_prefix(prefix).is_some_and(|rest| rest.starts_with(' '))
+}
+
+/// Whether the rule covers the request. For an allow rule (`allow`) a command must be one simple command; an ask
+/// rule also covers a command that has the prefix anywhere a command starts in a compound one, since it must ask.
+fn covers(rule: &Rule, request: &PermissionRequest, allow: bool) -> bool {
+    match rule {
+        Rule::Tool(t) => *t == request.tool,
+        Rule::Command(prefix) => {
+            if request.tool != SHELL {
+                return false;
+            }
+            let Some(command) = request.command.as_deref() else { return false };
+            if allow {
+                return is_simple(command) && starts_with_words(&words(command), prefix);
+            }
+            command
+                .split(|c: char| matches!(c, ';' | '&' | '|' | '`' | '\n' | '\r' | '(' | ')'))
+                .any(|part| starts_with_words(&words(part.trim_start_matches(['$', '{'])), prefix))
+        }
+    }
+}
+
+/// What the lists say about a request.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Verdict {
+    Allow,
+    Ask,
+}
+
+/// The decision of the lists: always-ask first, then allow, and anything else asks. `own_tool` is a tool of the
+/// server itself, which has its own confirmations and is allowed unless the owner listed it to ask.
+pub fn verdict(allow: &[String], ask: &[String], request: &PermissionRequest) -> Verdict {
+    let parsed = |list: &[String], allow| list.iter().filter_map(|r| parse_rule(r, allow).ok()).collect::<Vec<_>>();
+    if parsed(ask, false).iter().any(|r| covers(r, request, false)) {
+        return Verdict::Ask;
+    }
+    let own = request.tool.starts_with(&format!("mcp__{}__", engine::MCP_SERVER_NAME));
+    if own || parsed(allow, true).iter().any(|r| covers(r, request, true)) {
+        return Verdict::Allow;
+    }
+    Verdict::Ask
+}
+
+/// The rule "always allow" keeps for a request, when one can be kept: the tool's name, or the first words of one simple
+/// command. A compound command or a whole shell gets none, as it would never match again or match too much.
+pub fn remembered(request: &PermissionRequest) -> Option<String> {
+    if request.tool != SHELL {
+        return parse_rule(&request.tool, true).ok().map(|r| r.text());
+    }
+    let command = words(request.command.as_deref()?);
+    if !is_simple(&command) {
+        return None;
+    }
+    let mut it = command.split(' ');
+    let program = it.next()?;
+    let mut prefix = program.to_owned();
+    if WITH_SUBCOMMAND.contains(&program) {
+        // `git` alone would allow every git command, pushes included; without a subcommand to keep there is no rule.
+        let sub = it.next().filter(|w| !w.starts_with('-'))?;
+        prefix = format!("{program} {sub}");
+    }
+    parse_rule(&format!("{SHELL}({prefix})"), true).ok().map(|r| r.text())
+}
+
+// ---- What the card says ---------------------------------------------------------------------------------------
+
+/// Hides what looks like a secret in text shown on a card: the given secrets, a token after `Bearer`, the value of a
+/// `NAME=value` or `--name=value` whose name says it is one, well-known key shapes, and a password in a URL.
+pub fn redact(text: &str, secrets: &[String]) -> String {
+    const MASK: &str = "•••";
+    let mut text = text.to_owned();
+    for s in secrets.iter().filter(|s| s.len() >= 6) {
+        text = text.replace(s.as_str(), MASK);
+    }
+    let named = |name: &str| {
+        let n = name.trim_start_matches('-').to_uppercase();
+        ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "AUTH", "CREDENTIAL"].iter().any(|w| n.contains(w))
+    };
+    let shaped = |t: &str| ["sk-", "ghp_", "gho_", "github_pat_", "xoxb-", "xoxp-", "AKIA", "AIza"].iter().any(|p| t.starts_with(p));
+    let mut out = String::with_capacity(text.len());
+    let mut mask_next = false;
+    let mut rest = text.as_str();
+    while !rest.is_empty() {
+        let split = rest.find(|c: char| !c.is_whitespace()).unwrap_or(rest.len());
+        out.push_str(&rest[..split]);
+        rest = &rest[split..];
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let token = &rest[..end];
+        rest = &rest[end..];
+        if token.is_empty() {
+            continue;
+        }
+        let bare = token.trim_matches(|c| matches!(c, '"' | '\''));
+        let lower = bare.to_lowercase();
+        if mask_next {
+            // "Authorization: Bearer x": the scheme is kept and the token after it is the secret.
+            if matches!(lower.as_str(), "bearer" | "basic") {
+                out.push_str(token);
+                continue;
+            }
+            mask_next = false;
+            out.push_str(MASK);
+            continue;
+        }
+        if matches!(lower.as_str(), "bearer" | "basic" | "authorization:") {
+            mask_next = true;
+            out.push_str(token);
+            continue;
+        }
+        if let Some((name, _)) = bare.split_once('=').filter(|(n, v)| !v.is_empty() && named(n)) {
+            out.push_str(&format!("{name}={MASK}"));
+        } else if shaped(bare) {
+            out.push_str(MASK);
+        } else if let Some((scheme, after)) = token.split_once("://")
+            && let Some((user, host)) = after.split_once('@')
+            && let Some((name, _)) = user.split_once(':')
+        {
+            out.push_str(&format!("{scheme}://{name}:{MASK}@{host}"));
+        } else {
+            out.push_str(token);
+        }
+    }
+    out
+}
+
+fn cut(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= max { text.to_owned() } else { format!("{}…", text.chars().take(max - 1).collect::<String>()) }
+}
+
+/// One line about what a tool was given: its command, path, address or pattern; else its first few short values, those
+/// of fields that sound secret masked.
+fn input_summary(input: &Value) -> Option<String> {
+    let Value::Object(map) = input else { return input.as_str().map(str::to_owned) };
+    for key in ["command", "file_path", "filePath", "path", "url", "pattern", "query", "description"] {
+        if let Some(v) = map.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()) {
+            return Some(v.to_owned());
+        }
+    }
+    if let Some(paths) = map.get("paths").and_then(Value::as_array) {
+        let list: Vec<&str> = paths.iter().filter_map(Value::as_str).collect();
+        if !list.is_empty() {
+            return Some(list.join(", "));
+        }
+    }
+    let secretish = |k: &str| {
+        let k = k.to_uppercase();
+        ["KEY", "TOKEN", "SECRET", "PASSWORD", "AUTH", "CREDENTIAL"].iter().any(|w| k.contains(w))
+    };
+    let parts: Vec<String> = map
+        .iter()
+        .filter_map(|(k, v)| {
+            let value = match v {
+                Value::String(s) => cut(s, 60),
+                Value::Number(n) => n.to_string(),
+                Value::Bool(b) => b.to_string(),
+                _ => return None,
+            };
+            Some(format!("{k}: {}", if secretish(k) { "•••".to_owned() } else { value }))
+        })
+        .take(3)
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+/// What a request says about itself: a line for the card's question, and the longer text under it.
+pub fn describe(request: &PermissionRequest, secrets: &[String]) -> (String, Option<String>) {
+    let name = match request.tool.strip_prefix("mcp__").and_then(|t| t.split_once("__")) {
+        Some((server, tool)) => format!("{server} › {tool}"),
+        None if request.tool.is_empty() => "?".to_owned(),
+        None => request.tool.clone(),
+    };
+    let about = request.command.clone().or_else(|| input_summary(&request.input)).or_else(|| request.summary.clone());
+    let about = about.map(|a| redact(&a, secrets));
+    let first = about.as_deref().and_then(|a| a.lines().find(|l| !l.trim().is_empty())).map(|l| cut(l, WHAT_MAX));
+    let what = match &first {
+        Some(first) => format!("{name}: {first}"),
+        None => name,
+    };
+    // What the engine says in its own words, when the line above is not already that.
+    let said = request.summary.as_deref().map(|s| redact(s, secrets)).filter(|s| Some(s) != about.as_ref());
+    let detail = match (about.filter(|a| a.lines().count() > 1 || a.chars().count() > WHAT_MAX), said) {
+        (Some(a), Some(s)) => Some(format!("{a}\n\n{s}")),
+        (Some(a), None) => Some(a),
+        (None, Some(s)) => Some(s),
+        (None, None) => None,
+    };
+    (cut(&what, WHAT_MAX + 40), detail.map(|d| cut(&d, DETAIL_MAX)))
+}
+
+// ---- Deciding -------------------------------------------------------------------------------------------------
+
+/// The gate of one chat's agent. It holds the app weakly: the app owns the runners that own the agent.
+pub struct Gate {
+    app: Weak<App>,
+    chat: String,
+    bot: String,
+    /// The person the chat belongs to: the only one who answers its cards.
+    owner: String,
+    /// Texts to keep off the cards (the agent's own key).
+    secrets: Vec<String>,
+}
+
+impl Gate {
+    pub fn new(app: Weak<App>, chat: &str, bot: &str, owner: &str, secrets: Vec<String>) -> engine::Gate {
+        engine::Gate(Arc::new(Gate { app, chat: chat.into(), bot: bot.into(), owner: owner.into(), secrets }))
+    }
+}
+
+impl engine::PermissionGate for Gate {
+    fn decide(&self, request: PermissionRequest) -> DecisionFuture {
+        let (app, chat, bot, owner, secrets) = (self.app.clone(), self.chat.clone(), self.bot.clone(), self.owner.clone(), self.secrets.clone());
+        Box::pin(async move {
+            let Some(app) = app.upgrade() else { return Decision::Deny("The server is stopping.".into()) };
+            match decide(&app, &chat, &bot, &owner, &secrets, request).await {
+                Ok(d) => d,
+                Err(e) => {
+                    tracing::error!(chat, bot, "cannot decide a permission request: {e:#}");
+                    Decision::Deny("The server could not decide this request, so it was refused.".into())
+                }
+            }
+        })
+    }
+}
+
+async fn decide(app: &App, chat: &str, bot: &str, owner: &str, secrets: &[String], request: PermissionRequest) -> anyhow::Result<Decision> {
+    let Some((bot_owner, current)) = app.hub.bot(bot).await? else { return Ok(Decision::Deny("The bot is gone.".into())) };
+    // Switched to full access since the agent started: nothing is asked.
+    if current.approval.as_deref() != Some("ask") {
+        return Ok(Decision::Allow);
+    }
+    if verdict(&current.allow_rules, &current.ask_rules, &request) == Verdict::Allow {
+        return Ok(Decision::Allow);
+    }
+    let locale = app.locale_of(owner);
+    // A rule is the owner's to make: someone the bot is shared with answers for this chat only.
+    let keep = remembered(&request).filter(|_| bot_owner == owner);
+    let (what, detail) = describe(&request, secrets);
+    let mut options = vec![
+        CardOption { id: "allow".into(), label: Text::from(Key::ApprovalAllow).render(locale), description: None },
+        CardOption { id: "deny".into(), label: Text::from(Key::ApprovalDeny).render(locale), description: None },
+    ];
+    if let Some(rule) = &keep {
+        options.push(CardOption {
+            id: "always".into(),
+            label: Text::from(Key::ApprovalAlways).render(locale),
+            description: Some(Text::with(Key::ApprovalRemembered, [("rule", rule.clone())]).render(locale)),
+        });
+    }
+    let question = Text::with(Key::ApprovalAsk, [("bot", current.name.clone()), ("what", what)]).render(locale);
+    let spec = CardSpec::Question {
+        questions: vec![CardQuestion { id: APPROVAL.into(), question: cut(&question, 480), detail, options, multiple: false, secret: false }],
+    };
+    let card = match app.hub.add_approval_card(chat, spec).await {
+        Ok(c) => c,
+        Err(e) => return Ok(Decision::Deny(format!("Nobody could be asked: {e}"))),
+    };
+    Ok(match cards::wait_approval(app, &card).await? {
+        Outcome::Answered(a) => match a.text {
+            // Words are not a yes; the agent learns them, since they may say what to do instead.
+            Some(t) => Decision::Deny(format!("The person did not allow it and wrote instead: {t:?}")),
+            None => {
+                let chose = a.values.iter().find(|v| v.id == APPROVAL).and_then(|v| v.values.first().cloned()).unwrap_or_default();
+                match (chose.as_str(), keep) {
+                    ("allow", _) => Decision::Allow,
+                    ("always", Some(rule)) => {
+                        remember(app, bot, &rule).await?;
+                        Decision::Allow
+                    }
+                    _ => Decision::Deny("The person did not allow it.".into()),
+                }
+            }
+        },
+        Outcome::Skipped => Decision::Deny("The person stopped the turn or closed the card, so it was not allowed.".into()),
+        Outcome::Expired => {
+            let wait = app.config.card_waits.approval;
+            let within = if wait.as_secs() >= 60 {
+                format!("{} minutes", wait.as_secs() / 60)
+            } else {
+                format!("{} second{}", wait.as_secs().max(1), if wait.as_secs() > 1 { "s" } else { "" })
+            };
+            Decision::Deny(format!("Nobody answered the approval card within {within}, so it was not allowed."))
+        }
+    })
+}
+
+/// Adds `rule` to the bot's allow list, if it is not there, and tells the apps.
+async fn remember(app: &App, bot: &str, rule: &str) -> anyhow::Result<()> {
+    let Some((_, current)) = app.hub.bot(bot).await? else { return Ok(()) };
+    if current.allow_rules.iter().any(|r| r == rule) {
+        return Ok(());
+    }
+    let mut list = current.allow_rules;
+    list.push(rule.to_owned());
+    app.hub.update_bot(bot, &UpdateBot { allow_rules: Some(list), ..Default::default() }).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn bash(command: &str) -> PermissionRequest {
+        PermissionRequest { tool: "Bash".into(), command: Some(command.into()), input: json!({ "command": command }), summary: None }
+    }
+    fn tool(name: &str) -> PermissionRequest {
+        PermissionRequest { tool: name.into(), ..Default::default() }
+    }
+    fn list(rules: &[&str]) -> Vec<String> {
+        rules.iter().map(|r| r.to_string()).collect()
+    }
+
+    #[test]
+    fn a_command_prefix_allows_on_word_boundaries_only() {
+        let allow = list(&["Bash(git status)", "Bash(ls)"]);
+        let v = |c: &str| verdict(&allow, &[], &bash(c));
+        assert_eq!(v("git status"), Verdict::Allow);
+        assert_eq!(v("git   status  -s"), Verdict::Allow, "spaces do not matter");
+        assert_eq!(v("ls"), Verdict::Allow);
+        assert_eq!(v("ls -la src"), Verdict::Allow);
+        assert_eq!(v("lsof -i"), Verdict::Ask, "ls is not the first word of lsof");
+        assert_eq!(v("git statusx"), Verdict::Ask);
+        assert_eq!(v("git push"), Verdict::Ask);
+        assert_eq!(verdict(&allow, &[], &tool("Edit")), Verdict::Ask);
+    }
+
+    #[test]
+    fn a_compound_command_matches_no_allow_rule() {
+        let allow = list(&["Bash(git status)", "Bash(ls)"]);
+        for c in [
+            "ls; rm -rf /",
+            "ls && rm x",
+            "ls || rm x",
+            "ls | sh",
+            "ls `rm x`",
+            "ls $(rm x)",
+            "ls > /etc/passwd",
+            "ls < x",
+            "ls\nrm x",
+            "ls &",
+            "git status\r\nrm x",
+            "ls (rm x)",
+            "ls ${IFS}x",
+        ] {
+            assert_eq!(verdict(&allow, &[], &bash(c)), Verdict::Ask, "{c:?}");
+        }
+    }
+
+    #[test]
+    fn a_whole_shell_cannot_be_allowed() {
+        for r in ["Bash", "Bash(sh -c)", "Bash(sh)", "Bash(bash -lc)", "Bash(/bin/sh -c)", "Bash(env)", "Bash(sudo ls)", "Bash(xargs rm)", "Bash(ls; rm)", "Bash()", "Bash(", "Edit(x)", "", "a b"] {
+            assert!(parse_rule(r, true).is_err(), "{r:?} must not be an allow rule");
+        }
+        // The ask list may name the shell: every command then asks.
+        assert_eq!(parse_rule("Bash", false), Ok(Rule::Tool("Bash".into())));
+        assert_eq!(parse_rule("bash(git  status)", true), Ok(Rule::Command("git status".into())));
+        assert_eq!(clean_rules(&list(&["Edit", "Edit", "Bash( ls )"]), true).unwrap(), ["Edit", "Bash(ls)"]);
+        assert!(clean_rules(&list(&["Edit", "Bash(sh -c)"]), true).is_err());
+    }
+
+    #[test]
+    fn the_ask_list_wins_over_a_broader_allow_rule() {
+        let allow = list(&["Bash(git)", "Edit", "mcp__github__create_issue"]);
+        let ask = list(&["Bash(git push)", "mcp__github__create_issue"]);
+        assert_eq!(verdict(&allow, &ask, &bash("git status")), Verdict::Allow);
+        assert_eq!(verdict(&allow, &ask, &bash("git push origin main")), Verdict::Ask);
+        // It also asks when the pushing is one step of a longer line (which matches no allow rule either).
+        assert_eq!(verdict(&allow, &ask, &bash("git status && git push")), Verdict::Ask);
+        assert_eq!(verdict(&allow, &ask, &tool("mcp__github__create_issue")), Verdict::Ask);
+        assert_eq!(verdict(&allow, &ask, &tool("Edit")), Verdict::Allow);
+        // The bare shell on the ask list asks for every command.
+        assert_eq!(verdict(&allow, &list(&["Bash"]), &bash("git status")), Verdict::Ask);
+    }
+
+    #[test]
+    fn the_servers_own_tools_need_no_card_unless_listed() {
+        let own = tool("mcp__openrustbot__ask_user");
+        assert_eq!(verdict(&[], &[], &own), Verdict::Allow);
+        assert_eq!(verdict(&[], &list(&["mcp__openrustbot__ask_user"]), &own), Verdict::Ask);
+        assert_eq!(verdict(&[], &[], &tool("mcp__gmail__send")), Verdict::Ask);
+        assert_eq!(verdict(&[], &[], &tool("mcp__openrustbotx__a")), Verdict::Ask);
+    }
+
+    #[test]
+    fn always_allow_keeps_the_narrowest_rule_that_can_match_again() {
+        assert_eq!(remembered(&bash("git status -s")).as_deref(), Some("Bash(git status)"));
+        assert_eq!(remembered(&bash("git -C x status")), None, "no subcommand to keep: git as a whole is too much");
+        assert_eq!(remembered(&bash("ls -la")).as_deref(), Some("Bash(ls)"));
+        assert_eq!(remembered(&bash("cargo test -p x")).as_deref(), Some("Bash(cargo test)"));
+        assert_eq!(remembered(&bash("ls; rm x")), None, "a compound command is never remembered");
+        assert_eq!(remembered(&bash("sh -c 'ls'")), None, "a shell is never remembered");
+        assert_eq!(remembered(&bash("")), None);
+        assert_eq!(remembered(&tool("Edit")).as_deref(), Some("Edit"));
+        assert_eq!(remembered(&tool("mcp__a__b")).as_deref(), Some("mcp__a__b"));
+        assert_eq!(remembered(&tool("")), None);
+    }
+
+    #[test]
+    fn a_card_never_shows_a_secret() {
+        let key = "orbkey_0123456789abcdef".to_owned();
+        let out = redact(&format!("curl -H 'Authorization: Bearer abc.def' https://u:hunter2@h/x?k={key} API_TOKEN=zzz --password=p sk-abcdefghijklmnop ok"), &[key.clone()]);
+        for leak in ["abc.def", "hunter2", &key, "zzz", "=p ", "sk-abc"] {
+            assert!(!out.contains(leak), "{leak} leaked in {out}");
+        }
+        assert!(out.contains("curl") && out.contains("ok"), "{out}");
+        let (what, detail) = describe(
+            &PermissionRequest { tool: "mcp__srv__send".into(), command: None, input: json!({ "token": "t0psecret", "to": "a@b.c" }), summary: None },
+            &[],
+        );
+        assert_eq!(what, "srv › send: token: •••, to: a@b.c");
+        assert_eq!(detail, None);
+    }
+
+    #[test]
+    fn a_request_with_no_detail_shows_what_the_engine_gave() {
+        let (what, detail) = describe(&PermissionRequest { tool: "Edit".into(), summary: Some("Write access to /srv".into()), ..Default::default() }, &[]);
+        assert_eq!(what, "Edit: Write access to /srv");
+        assert_eq!(detail, None);
+        let (what, _) = describe(&PermissionRequest::default(), &[]);
+        assert_eq!(what, "?");
+        let long = "x".repeat(400);
+        let (what, detail) = describe(&bash(&format!("echo {long}\nsecond line")), &[]);
+        assert!(what.starts_with("Bash: echo xxx") && what.chars().count() <= WHAT_MAX + 40);
+        assert!(detail.unwrap().contains("second line"));
+    }
+}

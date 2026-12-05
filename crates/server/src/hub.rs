@@ -203,9 +203,11 @@ pub struct Written {
 
 const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at, b.manager, b.owner,
     (SELECT json_group_array(json_object('person', NULLIF(s.person, '*'), 'level', s.level)) FROM bot_shares s WHERE s.bot = b.id),
-    b.color, b.description, b.paused_at, b.effort, b.browser, b.computer, b.computer_image";
+    b.color, b.description, b.paused_at, b.effort, b.browser, b.computer, b.computer_image, b.approval,
+    (SELECT json_group_array(pattern) FROM (SELECT pattern FROM approval_rules WHERE bot = b.id AND kind = 'allow' ORDER BY position)),
+    (SELECT json_group_array(pattern) FROM (SELECT pattern FROM approval_rules WHERE bot = b.id AND kind = 'ask' ORDER BY position))";
 
-/// A bot from the eighteen columns of [`BOT_COLUMNS`], starting at `at`.
+/// A bot from the twenty-one columns of [`BOT_COLUMNS`], starting at `at`.
 fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
     protocol::Bot {
         id: r.get(at),
@@ -226,6 +228,9 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
         browser: (r.get::<i64, _>(at + 15) != 0).then_some(true),
         computer: (r.get::<i64, _>(at + 16) != 0).then_some(true),
         computer_image: r.get::<Option<String>, _>(at + 17).filter(|i| !i.is_empty()),
+        approval: Some(r.get::<String, _>(at + 18)).filter(|a| a == "ask"),
+        allow_rules: serde_json::from_str(r.get::<&str, _>(at + 19)).unwrap_or_default(),
+        ask_rules: serde_json::from_str(r.get::<&str, _>(at + 20)).unwrap_or_default(),
     }
 }
 
@@ -749,6 +754,22 @@ impl Hub {
         }
         if let Some(image) = &change.computer_image {
             sqlx::query("UPDATE bots SET computer_image = ? WHERE id = ?").bind(image.trim()).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(approval) = &change.approval {
+            sqlx::query("UPDATE bots SET approval = ? WHERE id = ?").bind(approval).bind(id).execute(&mut *tx).await?;
+        }
+        for (kind, rules) in [("allow", &change.allow_rules), ("ask", &change.ask_rules)] {
+            let Some(rules) = rules else { continue };
+            sqlx::query("DELETE FROM approval_rules WHERE bot = ? AND kind = ?").bind(id).bind(kind).execute(&mut *tx).await?;
+            for (position, rule) in rules.iter().enumerate() {
+                sqlx::query("INSERT OR IGNORE INTO approval_rules (bot, kind, pattern, position) VALUES (?, ?, ?, ?)")
+                    .bind(id)
+                    .bind(kind)
+                    .bind(rule)
+                    .bind(position as i64)
+                    .execute(&mut *tx)
+                    .await?;
+            }
         }
         if let Some(paused) = change.paused {
             // Paused again, it keeps when it was first paused.
@@ -1841,6 +1862,16 @@ impl Hub {
     /// Shows a card in the chat's running turn, where the turn's parts have reached. A card that waits for an
     /// answer is refused while another waits in the chat.
     pub async fn add_card(&self, chat: &str, spec: protocol::CardSpec) -> anyhow::Result<protocol::Card> {
+        self.add_card_in(chat, spec, false).await
+    }
+
+    /// Shows an approval card. Several may wait at once (an agent may ask about steps side by side), and each is the
+    /// agent's own request, so one waiting card does not refuse the next.
+    pub async fn add_approval_card(&self, chat: &str, spec: protocol::CardSpec) -> anyhow::Result<protocol::Card> {
+        self.add_card_in(chat, spec, true).await
+    }
+
+    async fn add_card_in(&self, chat: &str, spec: protocol::CardSpec, parallel: bool) -> anyhow::Result<protocol::Card> {
         use protocol::{CardSpec, CardState};
         let mut inner = self.inner.lock().await;
         let Inner { conn, live } = &mut *inner;
@@ -1848,7 +1879,7 @@ impl Hub {
             anyhow::bail!("This chat runs no turn now, so a card cannot show. Say it in your reply instead.");
         };
         let state = if matches!(spec, CardSpec::Status { .. }) { CardState::Shown } else { CardState::Pending };
-        if state == CardState::Pending {
+        if state == CardState::Pending && !parallel {
             let waiting: Option<String> = sqlx::query_scalar("SELECT id FROM cards WHERE chat = ? AND turn = ? AND state = 'pending'")
                 .bind(chat)
                 .bind(&l.turn)
@@ -1945,6 +1976,21 @@ impl Hub {
     pub async fn card(&self, id: &str) -> anyhow::Result<Option<protocol::Card>> {
         let mut conn = self.read.acquire().await?;
         load_card(&mut conn, id).await
+    }
+
+    /// Every card that waits for an answer in the chat's running turn.
+    pub async fn waiting_cards(&self, chat: &str) -> anyhow::Result<Vec<protocol::Card>> {
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT c.id FROM cards c JOIN turns t ON t.id = c.turn AND t.status = 'running' WHERE c.chat = ? AND c.state = 'pending'",
+        )
+        .bind(chat)
+        .fetch_all(&self.read)
+        .await?;
+        let mut out = vec![];
+        for id in ids {
+            out.extend(self.card(&id).await?);
+        }
+        Ok(out)
     }
 
     /// The card that waits for an answer in the chat's running turn, if one does. A card left pending by a turn

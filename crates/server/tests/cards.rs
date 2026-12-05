@@ -139,7 +139,7 @@ async fn a_secret_goes_to_the_bot_and_is_never_saved() {
 #[tokio::test]
 async fn a_long_wait_comes_back_until_the_card_is_answered_or_too_old() {
     let dir = tempfile::tempdir().unwrap();
-    let waits = server::cards::Waits { each: std::time::Duration::from_millis(150), in_all: std::time::Duration::from_millis(1200) };
+    let waits = server::cards::Waits { each: std::time::Duration::from_millis(150), in_all: std::time::Duration::from_millis(1200), ..Default::default() };
     let s = Server::start_with(dir.path(), |c| c.card_waits = waits).await;
     let (_, _, key) = running_turn(&s).await;
     let mut feed = s.connect(None).await;

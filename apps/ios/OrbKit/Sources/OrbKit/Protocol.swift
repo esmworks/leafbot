@@ -631,12 +631,18 @@ public struct Bot: Codable, Sendable, Equatable {
     public var computer: Bool?
     /// The image its computer is made from, when the owner chose one other than the server's default.
     public var computerImage: String?
+    /// `ask` when the bot asks its person before a step (an approval card); none when it has full access.
+    public var approval: String?
+    /// What the bot does without asking in `ask` mode: tool names, and `Bash(command words)` for a command.
+    public var allowRules: [String]?
+    /// What the bot always asks about in `ask` mode, even when an allow rule is broader; it wins.
+    public var askRules: [String]?
     /// The person whose bot it is; someone else's for a bot shared with the person.
     public var owner: String?
     /// Who else may use it, besides the owner.
     public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -653,6 +659,9 @@ public struct Bot: Codable, Sendable, Equatable {
         self.browser = browser
         self.computer = computer
         self.computerImage = computerImage
+        self.approval = approval
+        self.allowRules = allowRules
+        self.askRules = askRules
         self.owner = owner
         self.shares = shares
     }
@@ -1781,8 +1790,15 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     public var computer: Bool?
     /// The image its computer is made from; empty for the server's default. The owner's alone.
     public var computerImage: String?
+    /// `full` (the default) or `ask`: whether a step the agent wants leave for waits for its person's answer on a
+    /// card. The owner's alone.
+    public var approval: String?
+    /// Replaces the bot's allow rules. The owner's alone.
+    public var allowRules: [String]?
+    /// Replaces the bot's always-ask rules. The owner's alone.
+    public var askRules: [String]?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -1798,6 +1814,9 @@ public struct UpdateBot: Codable, Sendable, Equatable {
         self.browser = browser
         self.computer = computer
         self.computerImage = computerImage
+        self.approval = approval
+        self.allowRules = allowRules
+        self.askRules = askRules
     }
 }
 

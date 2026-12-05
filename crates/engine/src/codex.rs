@@ -27,7 +27,7 @@
 //! Codex names a thread itself. The chat keeps that name in its private folder and resumes the thread with it in
 //! the next process; a thread that is gone is started again.
 
-use crate::{ChatSetup, End, Event, MCP_TOOL_TIMEOUT, ModelUsage, PASSED_ENV, Usage, write_private};
+use crate::{ChatSetup, Decision, End, Event, MCP_TOOL_TIMEOUT, ModelUsage, PASSED_ENV, PermissionRequest, Usage, answer_later, write_private};
 use serde_json::{Value, json};
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -167,6 +167,8 @@ pub struct Codex {
     before: Option<Totals>,
     carried: Option<Totals>,
     failure: Option<String>,
+    /// The files a file change item names, by item, so its approval request can say which.
+    edits: std::collections::HashMap<String, Vec<String>>,
 }
 
 struct Process {
@@ -200,6 +202,7 @@ impl Codex {
             before: None,
             carried: None,
             failure: None,
+            edits: Default::default(),
         }
     }
 
@@ -315,6 +318,9 @@ impl Codex {
     /// A request of the agent's. Every one is answered, so no turn waits on it; what asks for leaving the sandbox
     /// or for a person is refused.
     fn answer(&mut self, method: &str, id: Value, params: &Value) {
+        if self.ask_gate(method, &id, params) {
+            return;
+        }
         let result = match method {
             "item/commandExecution/requestApproval" => {
                 tracing::info!(command = %params["command"], "codex asked to run a command outside its sandbox; refused");
@@ -346,6 +352,48 @@ impl Codex {
             Err(error) => json!({ "jsonrpc": "2.0", "id": id, "error": error }),
         };
         self.send(reply);
+    }
+
+    /// With a gate, the requests that ask whether a step may run are its to decide, whenever it decides; the rest
+    /// are answered below as without one. Whether this was one of them.
+    fn ask_gate(&mut self, method: &str, id: &Value, params: &Value) -> bool {
+        let (Some(gate), Some(process)) = (&self.setup.permissions, &self.process) else { return false };
+        let (request, accept): (PermissionRequest, fn(&Decision) -> Value) = match method {
+            "item/commandExecution/requestApproval" => (
+                PermissionRequest {
+                    tool: "Bash".into(),
+                    command: params["command"].as_str().map(str::to_owned),
+                    input: json!({ "cwd": params["cwd"] }),
+                    summary: params["reason"].as_str().map(str::to_owned),
+                },
+                |d| json!({ "decision": if *d == Decision::Allow { "accept" } else { "decline" } }),
+            ),
+            "item/fileChange/requestApproval" => {
+                let files = params["itemId"].as_str().and_then(|i| self.edits.get(i)).cloned().unwrap_or_default();
+                let summary = params["reason"].as_str().map(str::to_owned).or_else(|| params["grantRoot"].as_str().map(|r| format!("Write access to {r}")));
+                (
+                    PermissionRequest { tool: "Edit".into(), command: None, input: json!({ "paths": files }), summary },
+                    |d| json!({ "decision": if *d == Decision::Allow { "accept" } else { "decline" } }),
+                )
+            }
+            // One of the server's own tools is allowed as always; any other server's tool is the person's to allow.
+            "mcpServer/elicitation/request" if params["_meta"]["codex_approval_kind"].as_str() == Some("mcp_tool_call") => {
+                let server = params["serverName"].as_str().unwrap_or("mcp");
+                if self.server_names().iter().any(|n| n == server) && server == crate::MCP_SERVER_NAME {
+                    return false;
+                }
+                let tool = params["_meta"]["tool_name"].as_str().or_else(|| params["_meta"]["tool"].as_str()).unwrap_or("tool");
+                let summary = params["message"].as_str().or_else(|| params["_meta"]["tool_title"].as_str()).map(str::to_owned);
+                (
+                    PermissionRequest { tool: format!("mcp__{server}__{tool}"), command: None, input: params["_meta"]["tool_params"].clone(), summary },
+                    |d| json!({ "action": if *d == Decision::Allow { "accept" } else { "decline" } }),
+                )
+            }
+            _ => return false,
+        };
+        let id = id.clone();
+        answer_later(gate, request, process.to_cli.clone(), move |d| json!({ "jsonrpc": "2.0", "id": id, "result": accept(&d) }));
+        true
     }
 
     fn server_names(&self) -> Vec<String> {
@@ -420,6 +468,10 @@ impl Codex {
                 self.separate_next = true;
             }
             return;
+        }
+        if kind == "fileChange" && !done {
+            let files = item["changes"].as_array().into_iter().flatten().filter_map(|c| c["path"].as_str()).map(str::to_owned).collect();
+            self.edits.insert(id.clone(), files);
         }
         let name = match kind {
             "commandExecution" => "bash".to_owned(),
@@ -590,6 +642,7 @@ impl Codex {
         let cwd = self.setup.workdir.display().to_string();
         let mut mcp = serde_json::Map::new();
         for (name, url) in self.setup.mcp.iter().flat_map(|m| m.servers()) {
+            let own = name == crate::MCP_SERVER_NAME;
             mcp.insert(
                 name,
                 json!({
@@ -597,14 +650,17 @@ impl Codex {
                     "bearer_token_env_var": KEY_VAR,
                     "tool_timeout_sec": MCP_TOOL_TIMEOUT.as_secs(),
                     "startup_timeout_sec": 30,
-                    // The bot's own tools run without asking, as in the other engines.
-                    "default_tools_approval_mode": "approve",
+                    // The bot's own tools run without asking, as in the other engines; with a gate the tools of the
+                    // person's connections ask it.
+                    "default_tools_approval_mode": if self.setup.permissions.is_some() && !own { "prompt" } else { "approve" },
                 }),
             );
         }
         let mut params = json!({
             "cwd": cwd,
-            "approvalPolicy": "never",
+            // With a gate every step that is not known to be harmless is asked about (`untrusted`); without one nothing
+            // is, and what would need leaving the sandbox is refused.
+            "approvalPolicy": if self.setup.permissions.is_some() { "untrusted" } else { "never" },
             "sandbox": "workspace-write",
             "config": { "mcp_servers": mcp, "sandbox_workspace_write": { "network_access": true } },
         });

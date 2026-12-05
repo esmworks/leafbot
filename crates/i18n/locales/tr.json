@@ -234,5 +234,16 @@
   "meeting_writing": "Tutanak yazılıyor.",
   "meeting_no_minutes": "Tutanak henüz yazılmadı.",
   "no_such_table": "Böyle bir tablo yok.",
-  "no_such_dashboard": "Böyle bir pano yok."
+  "no_such_dashboard": "Böyle bir pano yok.",
+  "approval_ask": "{bot} şunu yapmak istiyor: {what}",
+  "approval_allow": "İzin ver",
+  "approval_deny": "Reddet",
+  "approval_always": "Her zaman izin ver",
+  "approval_bad_rule": "“{rule}” bir kural olamaz: {why}",
+  "approval_owner_only": "Bir onayı yalnızca bu sohbetin sahibi yanıtlar.",
+  "approval_bad_mode": "Onay kipi full ya da ask olur.",
+  "approval_rule_shell": "komut ilk sözcükleriyle, Bash(git status) gibi izin verilir; kabuğun kendisine izin verilemez",
+  "approval_rule_empty": "kural bir araç adı ya da Bash(komut sözcükleri) olur",
+  "approval_rule_compound": "; & | ` $( < > ya da yeni satır içeren komuta önekle izin verilemez",
+  "approval_remembered": "{rule} olarak hatırlanacak"
 }
