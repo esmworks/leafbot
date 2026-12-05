@@ -433,12 +433,15 @@ pub(crate) fn field(p: &Pal, key: &str, label: &str, value: &TextEdit, lines: bo
     if !lines {
         input = input.single_line();
     }
+    // The field takes the box's width, never its text's, so a long value (a pasted key) scrolls under the caret
+    // and is cut at the box's padding instead of running past the border.
+    let value = row().key(format!("{key}-value")).w_full().min_w(0.0).clip_rounded(0.0).child(input.grow(1.0).shrink().min_w(0.0));
     col()
         .key(key.to_owned())
         .w_full()
         .gap(4.0)
         .child(text(label.to_owned()).font(type_::LABEL).color(p.muted))
-        .child(el().key(format!("{key}-box")).w_full().px(10.0).py(8.0).radius(6.0).fill(p.layer2).border(1.0, p.border_muted).child(input.grow(1.0)))
+        .child(el().key(format!("{key}-box")).w_full().px(10.0).py(8.0).radius(6.0).fill(p.layer2).border(1.0, p.border_muted).child(value))
 }
 
 /// A choice that shows whether it is the one made.
