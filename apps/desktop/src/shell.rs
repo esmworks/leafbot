@@ -649,7 +649,8 @@ fn preview<'a>(messages: impl IntoIterator<Item = &'a ChatMessage>) -> Option<St
 impl Host {
     /// The bot's chats, the one with the latest word first.
     pub(crate) fn chats_of(&self, bot: &str) -> Vec<&Chat> {
-        let mut chats: Vec<&Chat> = self.store.chats().iter().filter(|c| c.bot == bot).collect();
+        // A meeting's chat is where the bot wrote its minutes; it lives on the meetings page, not in the bot's row.
+        let mut chats: Vec<&Chat> = self.store.chats().iter().filter(|c| c.bot == bot && c.meeting.is_none()).collect();
         let at = |c: &Chat| self.store.messages(&c.id).last().map_or(0, |m| m.created_at);
         chats.sort_by_key(|c| std::cmp::Reverse(at(c)));
         chats
@@ -660,7 +661,7 @@ impl Host {
         self.store
             .chats()
             .iter()
-            .filter(|c| c.bot == bot)
+            .filter(|c| c.bot == bot && c.meeting.is_none())
             .filter_map(|c| self.store.messages(&c.id).last())
             .max_by_key(|m| m.created_at)
     }
