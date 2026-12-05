@@ -68,6 +68,17 @@ pub struct BotPanel {
     pub telegram: Option<Option<protocol::TelegramLink>>,
     pub telegram_token: TextEdit,
     pub telegram_qr: Option<crate::telegram::Qr>,
+    /// The bot's Slack and Discord links, read the same way.
+    pub slack: ChatAppPanel,
+    pub discord: ChatAppPanel,
+}
+
+/// One chat app's link once read (`Some(None)`: not connected) and the tokens being typed.
+#[derive(Default)]
+pub struct ChatAppPanel {
+    pub link: Option<Option<protocol::ChatAppLink>>,
+    pub token: TextEdit,
+    pub app_token: TextEdit,
 }
 
 /// A section of the settings.
@@ -177,6 +188,7 @@ pub enum Loaded {
     Today(protocol::Today),
     BotLimits(String, protocol::Limits),
     Telegram(String, Option<protocol::TelegramLink>),
+    ChatApp(String, crate::chatapps::App, Option<protocol::ChatAppLink>),
     /// The usage report and the server's settings, for Settings › Kullanım.
     Usage(protocol::UsageReport, protocol::ServerSettings),
     Catalog(protocol::Catalog),
@@ -308,6 +320,7 @@ impl Host {
                 }
             }
             Loaded::Telegram(bot, link) => self.telegram_loaded(bot, link),
+            Loaded::ChatApp(bot, app, link) => self.chat_app_loaded(bot, app, link),
             Loaded::Catalog(c) => self.discover.catalog = Some(c),
             Loaded::StarterAdded(made) => self.starter_added(made),
             Loaded::SkillGiven(words) => self.skill_given(words),
@@ -348,6 +361,9 @@ impl Host {
         self.load_notes(Some(id.to_owned()));
         self.load_bot_limits(id.to_owned());
         self.load_telegram(id.to_owned());
+        for app in crate::chatapps::App::ALL {
+            self.load_chat_app(id.to_owned(), app);
+        }
     }
 
     /// Read quietly: a bot that is someone else's has none to show, which is not worth a line.

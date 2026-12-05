@@ -47,6 +47,7 @@ mod skills;
 mod slash;
 mod today;
 mod ui;
+mod chatapps;
 mod telegram;
 mod usage;
 
