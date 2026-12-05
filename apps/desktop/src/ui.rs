@@ -92,6 +92,7 @@ pub(crate) enum YesFor {
     DeleteProvider(String),
     DeleteConnection(String),
     DeleteVaultKey(String),
+    RemovePhone(String),
     DeleteSkill(String, String),
     /// A bot's chats but the one written in last.
     DeleteOtherChats(String),
@@ -331,6 +332,7 @@ impl Host {
             YesFor::DeleteProvider(id) => self.delete_provider(id),
             YesFor::DeleteConnection(id) => self.delete_connection(id),
             YesFor::DeleteVaultKey(id) => self.delete_vault_key(id),
+            YesFor::RemovePhone(id) => self.remove_phone(id),
             YesFor::DeleteSkill(bot, name) => self.delete_skill(bot, name),
             YesFor::DeleteOtherChats(bot) => self.act(async move {
                 let deleted = api.delete_other_chats(&bot).await?;
@@ -447,6 +449,18 @@ fn bot_menu(s: &Host, m: Menu, bot: &Bot, sub: bool) -> Menu {
         m.item(
             item("Okundu olarak işaretle", &shell::MAIL_OPEN).on_select(move |s: &mut Host| s.mark_read(&[i.clone()])),
         )
+    };
+    let i = id.clone();
+    m = if s.is_muted(&id) {
+        m.item(item("Sesini aç", &shell::BELL).on_select(move |s: &mut Host| {
+            s.menu = None;
+            s.set_mute(i.clone(), false);
+        }))
+    } else {
+        m.item(item("Sessize al", &shell::BELL_OFF).on_select(move |s: &mut Host| {
+            s.menu = None;
+            s.set_mute(i.clone(), true);
+        }))
     };
     let i = id.clone();
     m = m.item(item("Bot ayarları", &shell::SETTINGS_2).on_select(move |s: &mut Host| {

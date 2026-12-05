@@ -25,6 +25,7 @@
 //! `--open connection-add:gmail`, `connection-add:<address>` and `key-add` open those forms.
 
 mod connect;
+mod notices;
 mod actions;
 mod board;
 mod botpage;
@@ -605,6 +606,7 @@ impl Host {
                         self.chat_chosen = true;
                     }
                     self.me = Some(state.me);
+                    self.load_push();
                     match arg("--open").as_deref() {
                         Some("settings") => self.open_settings(),
                         Some(tab) if tab.starts_with("settings:") => {
@@ -895,6 +897,7 @@ impl Host {
                 let tab = match f.tab {
                     panels::Tab::Connections => f.connect.list.is_some(),
                     panels::Tab::Vault => f.connect.keys.is_some(),
+                    panels::Tab::Notices => f.push.is_some(),
                     _ => true,
                 };
                 f.providers.is_some() && f.notes.is_some() && f.sessions.is_some() && (!pairing || f.pair.is_some()) && tab

@@ -82,6 +82,13 @@ pub(crate) const SECTIONS: &[Section] = &[
         words: "davet üye rol",
     },
     Section {
+        tab: Tab::Notices,
+        name: "Bildirimler",
+        group: "Kişiler ve erişim",
+        icon: &shell::BELL,
+        words: "bildirim telefon iphone sessize al canlı etkinlik push",
+    },
+    Section {
         tab: Tab::Usage,
         name: "Kullanım",
         group: "Sunucu",
@@ -251,6 +258,7 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
         Tab::Memory => memory(s, p),
         Tab::Connections => crate::connect::connections(s, p),
         Tab::Vault => crate::connect::vault(s, p),
+        Tab::Notices => crate::notices::section(s, p),
         Tab::Routines => routines(s, p),
         Tab::Groups => groups(s, p),
         Tab::People => people(s, p),
@@ -1209,6 +1217,7 @@ impl Host {
             Tab::Usage => self.load_usage(),
             Tab::Connections => self.load_connections(),
             Tab::Vault => self.load_vault(),
+            Tab::Notices => self.load_push(),
             _ => {}
         }
     }

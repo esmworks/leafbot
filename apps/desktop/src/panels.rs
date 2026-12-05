@@ -80,6 +80,7 @@ pub enum Tab {
     Memory,
     Connections,
     Vault,
+    Notices,
     Routines,
     Groups,
     People,
@@ -106,6 +107,8 @@ pub struct Settings {
     /// The pairing link, the QR code's side in modules and its dark modules, row by row.
     pub pair: Option<(String, usize, Vec<bool>)>,
     pub sessions: Option<Vec<protocol::ServerSession>>,
+    /// The person's phones for notices and their muted bots.
+    pub push: Option<protocol::PushDevices>,
     /// Which of the General tab's lists is open, by its key.
     pub select_open: Option<&'static str>,
     /// The form adding a server, while open: its address or pairing link, its key, and whether it is being
@@ -126,6 +129,7 @@ pub enum Loaded {
     /// The list after a connection was added: the form closes.
     ConnectionAdded(protocol::Connections),
     Vault(protocol::VaultKeys),
+    Push(protocol::PushDevices),
     /// The keys after one was kept: the form closes.
     VaultKeyAdded(protocol::VaultKeys),
     Sessions(Vec<protocol::ServerSession>),
@@ -238,6 +242,7 @@ impl Host {
                 f.client_secret = TextEdit::new("").secure();
             }
             Loaded::Vault(keys) => self.settings.connect.keys = Some(keys),
+            Loaded::Push(push) => self.settings.push = Some(push),
             Loaded::VaultKeyAdded(keys) => {
                 let f = &mut self.settings.connect;
                 f.keys = Some(keys);
