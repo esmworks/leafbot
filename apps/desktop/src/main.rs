@@ -21,7 +21,8 @@
 //! presses ⌘K, `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen, `--open chats`
 //! the menu of the open bot's chats, `--open models` (or `models:<provider>`) the model menu, `models:effort` with
 //! its effort's choices open. `--servers <file>` gives the list of servers (a headless run has none without it);
-//! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one.
+//! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one;
+//! `--open connection-add:gmail`, `connection-add:<address>` and `key-add` open those forms.
 
 mod connect;
 mod actions;

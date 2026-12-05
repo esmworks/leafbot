@@ -650,6 +650,22 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
             s.settings.server_address = TextEdit::new(arg);
             s.add_server();
         }
+        // `connection-add:gmail`, `connection-add:<address>` or `key-add` opens that form, filled in where it can be.
+        "connection-add" => {
+            s.open_settings();
+            s.open_tab(crate::panels::Tab::Connections);
+            if arg == "gmail" {
+                s.settings.connect.adding = crate::connect::Adding::Gmail;
+            } else {
+                s.settings.connect.adding = crate::connect::Adding::Address;
+                s.settings.connect.url = TextEdit::new(arg);
+            }
+        }
+        "key-add" => {
+            s.open_settings();
+            s.open_tab(crate::panels::Tab::Vault);
+            s.settings.connect.key_form = true;
+        }
         "search" => s.bot_search = Some(TextEdit::new(arg)),
         "unread" => s.only_unread = true,
         "shortcuts" => s.shortcuts_open = true,
