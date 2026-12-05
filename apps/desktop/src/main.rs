@@ -958,15 +958,13 @@ fn parts(parts: &[protocol::Part], store: &ChatStore, ended: Option<i64>) -> Vec
         .enumerate()
         .filter_map(|(i, p)| match p {
             protocol::Part::Text { text } => Some(Part::Text { text: text.clone() }),
-            // Only the running turn's last thought is still being written; any other one ended, even if no end
-            // time reached this app, or it would read as thinking forever.
-            // One without words only says the bot is thinking: shown while it is the last, then gone.
-            protocol::Part::Thought { text, .. } if text.trim().is_empty() && (ended.is_some() || i < last) => None,
-            protocol::Part::Thought { text, started_at, ended_at } => Some(Part::Reasoning {
-                text: text.clone(),
-                started: *started_at,
-                completed: ended_at.or(ended).or((i < last).then_some(*started_at)),
-            }),
+            // What the model thinks is its own working, not part of what the bot says, so its words stay out of the
+            // chat. While the running turn is thinking, a thought without words says so, as a status that goes once
+            // the next part arrives; only the running turn's last thought can still be going.
+            protocol::Part::Thought { started_at, ended_at: None, .. } if ended.is_none() && i == last => {
+                Some(Part::Reasoning { text: String::new(), started: *started_at, completed: None })
+            }
+            protocol::Part::Thought { .. } => None,
             protocol::Part::Tool { id, name, status } => Some(Part::Tool {
                 id: id.clone(),
                 name: name.clone(),
@@ -1799,6 +1797,27 @@ fn latest_chat(store: &ChatStore) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_model_thinks_never_shows_and_only_a_running_thought_says_it_is_thinking() {
+        let store = ChatStore::default();
+        let thought = |ended_at| protocol::Part::Thought { text: "The person asks…".into(), started_at: 1, ended_at };
+        let answer = protocol::Part::Text { text: "Merhaba".into() };
+        let words =
+            |parts: &[Part]| parts.iter().any(|p| matches!(p, Part::Reasoning { text, .. } if !text.is_empty()));
+
+        // Saved: the thought is gone, the answer stays.
+        let saved = parts(&[thought(Some(2)), answer.clone()], &store, Some(3));
+        assert!(matches!(saved.as_slice(), [Part::Text { .. }]));
+
+        // Running, still thinking: a thought with no words, so the chat says it is thinking and nothing more.
+        let thinking = parts(&[thought(None)], &store, None);
+        assert!(matches!(thinking.as_slice(), [Part::Reasoning { completed: None, .. }]) && !words(&thinking));
+
+        // Running, the thought over or followed by the answer: nothing of it is left.
+        assert!(parts(&[thought(Some(2))], &store, None).is_empty());
+        assert!(matches!(parts(&[thought(None), answer], &store, None).as_slice(), [Part::Text { .. }]));
+    }
 
     fn said(id: &str, author: Author, status: MessageStatus) -> protocol::ChatMessage {
         protocol::ChatMessage {
