@@ -409,6 +409,9 @@ pub fn view(s: &Host, p: &Pal) -> El {
     if !creating {
         sections.push(section_title(p, "t-routines", "Rutinler"));
         sections.extend(routines(s, p));
+        if let Some(list) = &f.follow_ups {
+            sections.push(follow_ups(p, list));
+        }
         sections.push(section_title(p, "t-notes", "Hafıza"));
         sections.extend(panels::notes(s, p, Some(&f.bot)));
     }
@@ -1151,5 +1154,78 @@ mod tests {
         assert_eq!(avatar_value(&f), "🦊");
         f = BotPanel::default();
         assert_eq!(avatar_value(&f), "");
+    }
+}
+
+fn follow_up_time(ms: i64) -> String {
+    let t = rune::LocalTime::at(ms);
+    format!("{:02}.{:02}.{} {:02}:{:02}", t.day, t.month, t.year, t.hour, t.minute)
+}
+
+/// What the bot keeps for itself to come back to: each wakes it once, in the chat it was set in, at its time. The
+/// person can drop one. They are not routines and are not among them.
+fn follow_ups(p: &Pal, list: &[protocol::FollowUp]) -> El {
+    let mut c = col()
+        .key("follow-ups")
+        .w_full()
+        .gap(8.0)
+        .child(section_title(p, "t-follow-ups", "Takipler"))
+        .child(
+            text("Her biri botun kendisi için tuttuğu bir takiptir, rutin değildir; rutinler arasında görünmez. Zamanı gelince bot kendi notuyla bir kez uyanır. Botuna neleri takip ettiğini sorabilir ya da birini bırakmasını söyleyebilirsin.")
+                .font(type_::LABEL)
+                .color(p.muted)
+                .wrap(),
+        );
+    if list.is_empty() {
+        return c.child(panels::faint(p, "Açık takip yok."));
+    }
+    for f in list {
+        let id = f.id.clone();
+        c = c.child(
+            row()
+                .key(format!("follow-up-{}", f.id))
+                .w_full()
+                .gap(10.0)
+                .px(12.0)
+                .py(10.0)
+                .radius(12.0)
+                .border(1.0, p.border_muted)
+                .center_y()
+                .child(
+                    col()
+                        .key(format!("follow-up-words-{}", f.id))
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(text(f.note.clone()).color(p.text).wrap())
+                        .child(text(follow_up_time(f.due_at)).font(type_::LABEL).color(p.muted)),
+                )
+                .child(
+                    button(p, &format!("follow-up-drop-{}", f.id), "Bırak", Variant::Neutral, None, true)
+                        .on_press(move |s: &mut Host| s.drop_follow_up(id.clone())),
+                ),
+        );
+    }
+    c
+}
+
+impl Host {
+    /// Read quietly: a bot that is someone else's has none to show.
+    pub(crate) fn load_follow_ups(&self, bot: String) {
+        let api = self.api.clone();
+        self.job(async move {
+            Ok(match api.followups(&bot).await {
+                Ok(l) => Loaded::FollowUps(bot, l.follow_ups),
+                Err(_) => Loaded::FollowUps(bot, vec![]),
+            })
+        });
+    }
+
+    pub(crate) fn drop_follow_up(&mut self, id: String) {
+        let (api, bot) = (self.api.clone(), self.bot_panel.bot.clone());
+        self.act(async move {
+            api.drop_followup(&id).await?;
+            Ok(Loaded::FollowUps(bot.clone(), api.followups(&bot).await?.follow_ups))
+        });
     }
 }

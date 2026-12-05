@@ -56,6 +56,8 @@ pub struct BotPanel {
     pub computer_image: TextEdit,
     /// Whether the server can run a computer, once read.
     pub computer_status: Option<protocol::ComputerStatus>,
+    /// What the bot keeps for itself to come back to.
+    pub follow_ups: Option<Vec<protocol::FollowUp>>,
     /// The advanced settings are unfolded.
     pub advanced: bool,
     /// Which way of giving the bot a face is shown: 0 the drawn faces, 1 a picture, 2 a description.
@@ -212,6 +214,14 @@ pub enum Loaded {
     SkillGiven(String),
     DiscoverFailed(String),
     Tasks(Vec<protocol::Task>),
+    Meetings(Vec<protocol::Meeting>),
+    /// A meeting as the server has it now, with its transcript.
+    MeetingOpened(protocol::Meeting),
+    MeetingGone(String),
+    /// The meetings page reads again while minutes are being written.
+    MeetingsPoll,
+    /// A bot's open follow-ups.
+    FollowUps(String, Vec<protocol::FollowUp>),
     TaskSaved(protocol::Task),
     TaskGone(String),
     /// A server that answered with the key it was given, and the name it knows the person by.
@@ -351,6 +361,15 @@ impl Host {
             Loaded::SkillGiven(words) => self.skill_given(words),
             Loaded::DiscoverFailed(why) => self.discover_failed(why),
             Loaded::Tasks(list) => self.tasks_loaded(list),
+            Loaded::Meetings(list) => self.meetings_loaded(list),
+            Loaded::MeetingOpened(m) => self.meeting_opened(m),
+            Loaded::MeetingGone(id) => self.meeting_gone(id),
+            Loaded::MeetingsPoll => self.meetings_poll(),
+            Loaded::FollowUps(bot, list) => {
+                if self.bot_panel.bot == bot {
+                    self.bot_panel.follow_ups = Some(list);
+                }
+            }
             Loaded::TaskSaved(task) => self.task_saved(task),
             Loaded::TaskGone(id) => self.task_gone(id),
             Loaded::ServerAdded(remote, me) => self.server_added(remote, me),
@@ -391,6 +410,7 @@ impl Host {
         self.load_telegram(id.to_owned());
         self.load_browser_status(id.to_owned());
         self.load_computer_status(id.to_owned());
+        self.load_follow_ups(id.to_owned());
         for app in crate::chatapps::App::ALL {
             self.load_chat_app(id.to_owned(), app);
         }

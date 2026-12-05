@@ -15,18 +15,20 @@ use crate::{Host, shell};
 pub enum Tool {
     Today,
     Tasks,
+    Meetings,
     Boards,
     Apps,
     Discover,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 5] = [Tool::Today, Tool::Tasks, Tool::Boards, Tool::Apps, Tool::Discover];
+    pub const ALL: [Tool; 6] = [Tool::Today, Tool::Tasks, Tool::Meetings, Tool::Boards, Tool::Apps, Tool::Discover];
 
     pub fn name(self) -> &'static str {
         match self {
             Tool::Today => "Bugün",
             Tool::Tasks => "Görevler",
+            Tool::Meetings => "Toplantılar",
             Tool::Boards => "Panolar",
             Tool::Apps => "Uygulamalar",
             Tool::Discover => "Keşfet",
@@ -37,6 +39,7 @@ impl Tool {
         match self {
             Tool::Today => "today",
             Tool::Tasks => "tasks",
+            Tool::Meetings => "meetings",
             Tool::Boards => "boards",
             Tool::Apps => "apps",
             Tool::Discover => "discover",
@@ -67,6 +70,10 @@ impl Host {
                 self.board.read = false;
                 self.ask_tasks();
             }
+            Tool::Meetings => {
+                self.meetings.read = false;
+                self.ask_meetings();
+            }
             _ => {}
         }
         self.rebuild();
@@ -91,6 +98,7 @@ pub(crate) fn read(s: &Host) -> bool {
         Screen::Tool(Tool::Today) => s.today.is_some(),
         Screen::Tool(Tool::Discover) => s.discover.catalog.is_some(),
         Screen::Tool(Tool::Tasks) => s.board.read,
+        Screen::Tool(Tool::Meetings) => crate::meetings::read(s),
         _ => true,
     }
 }
@@ -110,9 +118,12 @@ pub fn view(s: &Host, p: &Pal, tool: Tool) -> El {
     if tool == Tool::Tasks {
         return crate::board::view(s, p, header);
     }
+    if tool == Tool::Meetings {
+        return crate::meetings::view(s, p, header);
+    }
     let sections = match tool {
         Tool::Today => day(s, p),
-        Tool::Tasks => vec![],
+        Tool::Tasks | Tool::Meetings => vec![],
         Tool::Boards => missing(p, "Panolar bu sunucuda henüz yok.", "Botların tuttuğu sayıları kutucuklarla gösteren panolar burada olacak. Şimdilik bir bottan özeti sohbette isteyebilirsin."),
         Tool::Apps => missing(p, "Uygulamalar bu sunucuda henüz yok.", "Botların yaptığı küçük uygulamaları kaydedip buradan açmak için önce sunucunun onları saklayıp gösterebilmesi gerekiyor."),
         Tool::Discover => crate::discover::view(s, p),

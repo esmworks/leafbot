@@ -97,6 +97,7 @@ pub(crate) enum YesFor {
     /// A bot's chats but the one written in last.
     DeleteOtherChats(String),
     DeleteTask(String),
+    DeleteMeeting(String),
     /// A bot's computer and the files in it, by the bot's id.
     ResetComputer(String),
     /// A saved server, by id: this app forgets it and its key.
@@ -341,6 +342,7 @@ impl Host {
                 Ok(Loaded::ChatsDeleted(bot, deleted.chats))
             }),
             YesFor::DeleteTask(id) => self.task_deleted(id),
+            YesFor::DeleteMeeting(id) => self.meeting_deleted(id),
             YesFor::ResetComputer(bot) => {
                 self.act(async move {
                     api.reset_computer(&bot).await?;

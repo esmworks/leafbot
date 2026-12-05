@@ -22,7 +22,8 @@
 //! the menu of the open bot's chats, `--open models` (or `models:<provider>`) the model menu, `models:effort` with
 //! its effort's choices open. `--servers <file>` gives the list of servers (a headless run has none without it);
 //! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one;
-//! `--open connection-add:gmail`, `connection-add:<address>` and `key-add` open those forms.
+//! `--open connection-add:gmail`, `connection-add:<address>` and `key-add` open those forms; `--open tool:meetings`,
+//! `meeting:<title>` and `meeting-new` show the meetings page, one meeting and the form for a new one.
 
 mod connect;
 mod notices;
@@ -33,6 +34,7 @@ mod cards;
 mod discover;
 mod doing;
 mod find;
+mod meetings;
 mod models;
 mod panels;
 mod places;
@@ -208,6 +210,7 @@ struct Host {
     today: Option<protocol::Today>,
     discover: discover::Discover,
     board: board::Board,
+    meetings: meetings::Meetings,
     /// The box asking for a name or a yes.
     asking: Option<ui::Ask>,
     /// The note at the bottom of the window, with its undo.
@@ -342,6 +345,7 @@ impl Host {
             today: None,
             discover: Default::default(),
             board: Default::default(),
+            meetings: Default::default(),
             asking: None,
             toast: None,
             marked_unread: Default::default(),
@@ -655,7 +659,7 @@ impl Host {
                         }
                         Some(what) => {
                             let (kind, name) = what.split_once(':').unwrap_or((what, ""));
-                            if !routine::open_for_snapshot(self, kind, name) {
+                            if !routine::open_for_snapshot(self, kind, name) && !meetings::open_for_snapshot(self, kind, name) {
                                 ui::open_for_snapshot(self, what);
                             }
                         }
@@ -889,7 +893,7 @@ impl Host {
         let pairing = arg("--open").as_deref() == Some("pair");
         let read = match self.screen {
             panels::Screen::Chat => true,
-            panels::Screen::Bot(_) => self.bot_panel.notes.is_some(),
+            panels::Screen::Bot(_) => self.bot_panel.notes.is_some() && self.bot_panel.follow_ups.is_some(),
             panels::Screen::NewBot => true,
             panels::Screen::Routine => routine::read(self),
             panels::Screen::Tool(_) => today::read(self),

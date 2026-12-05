@@ -916,6 +916,7 @@ fn toolbar(s: &Host, p: &Pal) -> El {
         let what: &'static Icon = match tool {
             Tool::Today => &SUN,
             Tool::Tasks => &LIST_TODO,
+            Tool::Meetings => &USERS,
             Tool::Boards => &CHART_COLUMN_BIG,
             Tool::Apps => &LAYOUT_GRID,
             Tool::Discover => &COMPASS,
