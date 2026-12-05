@@ -485,6 +485,27 @@ pub trait TimelineHost: Sized + 'static {
     fn message_footer_version(&self) -> u64 {
         0
     }
+    /// Buttons after a finished reply's Copy, on its footer's row, shown while the reply is hovered. `message` is the
+    /// reply's id.
+    fn reply_actions(&self, _p: &palette::Pal, _session: &str, _message: &str) -> Vec<El> {
+        Vec::new()
+    }
+    /// Memo stamp for [`Self::reply_actions`] and [`Self::reply_raw`]: it moves whenever what they return does.
+    fn reply_actions_version(&self) -> u64 {
+        0
+    }
+    /// Whether reply `message` shows its markdown as written instead of formatted.
+    fn reply_raw(&self, _message: &str) -> bool {
+        false
+    }
+    /// Buttons under the person's own prompt `id`, at its trailing edge, shown while the prompt is hovered.
+    fn user_actions(&self, _p: &palette::Pal, _session: &str, _id: &str, _body: &str) -> Vec<El> {
+        Vec::new()
+    }
+    /// Memo stamp for [`Self::user_actions`].
+    fn user_actions_version(&self) -> u64 {
+        0
+    }
     /// Row key briefly pulse-highlighted on `session` after a programmatic timeline jump.
     fn timeline_highlighted_row(&self, _session: &str) -> Option<&str> {
         None

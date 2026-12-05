@@ -23,6 +23,7 @@
 //! its effort's choices open. `--servers <file>` gives the list of servers (a headless run has none without it);
 //! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one.
 
+mod actions;
 mod board;
 mod botpage;
 mod cards;
@@ -208,6 +209,8 @@ struct Host {
     skill_form: Option<skills::SkillForm>,
     /// The panel's "Yer" list, while open.
     place_open: bool,
+    /// What the buttons under messages show between presses.
+    actions: actions::Actions,
 }
 
 impl Host {
@@ -330,6 +333,7 @@ impl Host {
             skills_open: false,
             skill_form: None,
             place_open: false,
+            actions: actions::Actions::default(),
         }
     }
 
@@ -1101,6 +1105,25 @@ impl TimelineHost for Host {
     fn knobs(&self) -> &Knobs {
         &self.knobs
     }
+    fn reply_actions(&self, p: &Pal, session: &str, message: &str) -> Vec<El> {
+        actions::reply_buttons(self, p, session, message)
+    }
+    fn reply_actions_version(&self) -> u64 {
+        self.actions.version
+    }
+    fn reply_raw(&self, message: &str) -> bool {
+        self.actions.raw(message)
+    }
+    // The prompt's buttons stand under it, so its corner holds none.
+    fn user_menu(&self, _p: &Pal, _session: &str, _id: &str, _body: &str, _pending: bool) -> Option<El> {
+        None
+    }
+    fn user_actions(&self, p: &Pal, session: &str, id: &str, body: &str) -> Vec<El> {
+        actions::own_buttons(self, p, session, id, body)
+    }
+    fn user_actions_version(&self) -> u64 {
+        self.actions.version
+    }
     fn clock(&self) -> f64 {
         self.clock
     }
@@ -1578,6 +1601,13 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     s.clock = now;
     s.now_ms = now_ms();
     let mut changed = s.drain();
+    // A reply read aloud to its end turns its button back; while one reads, look again shortly.
+    if s.actions.poll() {
+        changed = true;
+    }
+    if s.actions.reading() {
+        tx.wake_at(now + 0.5);
+    }
     if changed {
         tx.instant();
     }

@@ -272,10 +272,15 @@ pub fn user_bubble<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, bod
         .pt(over)
         .child(row().w_full().justify_end().child(row().w_frac(0.80).justify_end().child(face)));
     let _ = (below, steer);
-    match status {
-        Some(status) => c.child(row().key("actions").w_full().h(20.0).mt(8.0).justify_end().child(status)),
-        None => c,
+    // The host's buttons show while the prompt (its bubble or the row under it) is hovered; a receipt stays in view.
+    let buttons = if pending { Vec::new() } else { s.user_actions(p, session, id, body) };
+    let buttons = (!buttons.is_empty()).then(|| crate::style::hover_reveal(row().key("user-actions").h(20.0).gap(2.0).center_y().children(buttons)));
+    if status.is_none() && buttons.is_none() {
+        return c;
     }
+    c.hover_group_focus()
+        .hover_motion(INSTANT, INSTANT)
+        .child(row().key("actions").w_full().h(20.0).mt(8.0).gap(6.0).justify_end().center_y().children(buttons).children(status))
 }
 
 /// Dedicated right-aligned "Pending" row rendered once below all undelivered steers
