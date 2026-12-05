@@ -92,6 +92,8 @@ fn update_for(f: &BotPanel, bot: &Bot, mine: bool) -> protocol::UpdateBot {
         group: changed(f.group.as_deref().unwrap_or(""), bot.group.as_deref()).filter(|_| mine),
         manager: (f.manager != (bot.manager == Some(true)) && mine).then_some(f.manager),
         browser: (f.browser != (bot.browser == Some(true)) && mine).then_some(f.browser),
+        computer: (f.computer != (bot.computer == Some(true)) && mine).then_some(f.computer),
+        computer_image: changed(&f.computer_image.text, bot.computer_image.as_deref()).filter(|_| mine),
         ..Default::default()
     }
 }
@@ -251,6 +253,8 @@ impl Host {
             self.bot_panel.new_group = TextEdit::new("");
             self.bot_panel.manager = bot.manager == Some(true);
             self.bot_panel.browser = bot.browser == Some(true);
+            self.bot_panel.computer = bot.computer == Some(true);
+            self.bot_panel.computer_image = TextEdit::new(bot.computer_image.as_deref().unwrap_or(""));
         }
         self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
         self.said = Some("Kaydedildi.".into());
@@ -389,6 +393,7 @@ pub fn view(s: &Host, p: &Pal) -> El {
     }
     if mine && !creating {
         sections.push(browser_section(p, f));
+        sections.push(computer_section(p, f));
     }
     if !creating && let Some(l) = &f.limits {
         sections.push(limits(p, f, l));
@@ -916,6 +921,89 @@ impl Host {
                 Ok(status) => Loaded::BrowserStatus(bot, status),
                 Err(_) => Loaded::Done,
             })
+        });
+    }
+}
+
+/// The bot's own computer: the owner's switch, the image it is made from, whether this server can run one, and a
+/// reset that removes it together with its files.
+fn computer_section(p: &Pal, f: &BotPanel) -> El {
+    let default_image = f.computer_status.as_ref().map(|st| st.default_image.clone()).unwrap_or_else(|| "debian:stable-slim".into());
+    let (line, color) = match &f.computer_status {
+        None => (String::new(), p.muted),
+        Some(st) if st.available => (format!("Kullanılacak program: {}", st.binary.as_deref().unwrap_or("")), p.muted),
+        Some(st) => (format!("Bilgisayar kullanılamıyor: {}", st.reason.as_deref().unwrap_or("")), p.danger),
+    };
+    let mut words = col()
+        .key("computer-words")
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(2.0)
+        .child(text("Bot kendi bilgisayarını kullansın").font(TextStyle::new(14.0, 500.0)).color(p.text))
+        .child(
+            text("Bot, Docker içinde ona ayrılmış bir Linux kapsayıcısında komut çalıştırır; ana bilgisayarınızın dosyalarına dokunamaz. Dosyaları bu bota özel kalır, 30 dakika kullanılmazsa durdurulur.")
+                .font(type_::LABEL)
+                .color(p.muted)
+                .wrap(),
+        );
+    if !line.is_empty() {
+        words = words.child(text(line).key("computer-status").font(type_::LABEL).color(color).wrap());
+    }
+    let mut out = col().key("computer").w_full().gap(6.0).child(section_title(p, "t-computer", "Bilgisayar")).child(
+        row()
+            .key("computer-row")
+            .role("switch")
+            .label("Bilgisayar")
+            .w_full()
+            .px(16.0)
+            .py(12.0)
+            .gap(16.0)
+            .radius(16.0)
+            .center_y()
+            .fill(shell::soft(p))
+            .child(words)
+            .child(shell::switch(p, "computer-switch", f.computer))
+            .on_press(|s: &mut Host| s.bot_panel.computer = !s.bot_panel.computer),
+    );
+    if f.computer {
+        out = out
+            .child(labelled(p, "computer-image", "İmaj", Some("Boş bırakırsanız sunucunun varsayılanı kullanılır; değişirse kapsayıcı yeni imajdan yeniden yapılır, dosyalar kalır.")).child(input(
+                p,
+                "computer-image",
+                "İmaj",
+                &default_image,
+                &f.computer_image,
+                false,
+                |s| &mut s.bot_panel.computer_image,
+            )))
+            .child(
+                row().key("computer-reset-row").w_full().child(
+                    button(p, "computer-reset", "Bilgisayarı sıfırla", Variant::Neutral, None, !f.busy).on_press(|s: &mut Host| s.ask_reset_computer()),
+                ),
+            );
+    }
+    out
+}
+
+impl Host {
+    /// Read quietly: the answer is the same for every bot, and a server that does not know it has nothing to say.
+    pub(crate) fn load_computer_status(&self, bot: String) {
+        let api = self.api.clone();
+        self.job(async move {
+            Ok(match api.computer_status().await {
+                Ok(status) => Loaded::ComputerStatus(bot, status),
+                Err(_) => Loaded::Done,
+            })
+        });
+    }
+
+    /// Removing the computer takes its files with it, so the owner is asked first.
+    pub(crate) fn ask_reset_computer(&mut self) {
+        self.asking = Some(Ask::Yes {
+            title: "Bilgisayarı sıfırla".into(),
+            words: "Botun bilgisayarı ve içindeki bütün dosyalar silinecek. Bir sonraki kullanımda boş bir bilgisayar yapılır. Geri alınamaz.".into(),
+            yes: "Sıfırla",
+            then: YesFor::ResetComputer(self.bot_panel.bot.clone()),
         });
     }
 }

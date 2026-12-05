@@ -51,6 +51,11 @@ pub struct BotPanel {
     pub browser: bool,
     /// Whether the server can run a browser, once read.
     pub browser_status: Option<protocol::BrowserStatus>,
+    /// The bot has a computer of its own, and the image it is made from (empty: the server's default).
+    pub computer: bool,
+    pub computer_image: TextEdit,
+    /// Whether the server can run a computer, once read.
+    pub computer_status: Option<protocol::ComputerStatus>,
     /// The advanced settings are unfolded.
     pub advanced: bool,
     /// Which way of giving the bot a face is shown: 0 the drawn faces, 1 a picture, 2 a description.
@@ -197,6 +202,7 @@ pub enum Loaded {
     BotLimits(String, protocol::Limits),
     Telegram(String, Option<protocol::TelegramLink>),
     BrowserStatus(String, protocol::BrowserStatus),
+    ComputerStatus(String, protocol::ComputerStatus),
     ChatApp(String, crate::chatapps::App, Option<protocol::ChatAppLink>),
     /// The usage report and the server's settings, for Settings › Kullanım.
     Usage(protocol::UsageReport, protocol::ServerSettings),
@@ -334,6 +340,11 @@ impl Host {
                     self.bot_panel.browser_status = Some(status);
                 }
             }
+            Loaded::ComputerStatus(bot, status) => {
+                if self.bot_panel.bot == bot {
+                    self.bot_panel.computer_status = Some(status);
+                }
+            }
             Loaded::ChatApp(bot, app, link) => self.chat_app_loaded(bot, app, link),
             Loaded::Catalog(c) => self.discover.catalog = Some(c),
             Loaded::StarterAdded(made) => self.starter_added(made),
@@ -363,6 +374,8 @@ impl Host {
             engine: bot.engine.clone(),
             manager: bot.manager == Some(true),
             browser: bot.browser == Some(true),
+            computer: bot.computer == Some(true),
+            computer_image: edit(bot.computer_image.as_deref().unwrap_or("")),
             model: edit(bot.model.as_deref().unwrap_or("")),
             instructions: edit(bot.instructions.as_deref().unwrap_or("")),
             shares: bot.shares.clone(),
@@ -377,6 +390,7 @@ impl Host {
         self.load_bot_limits(id.to_owned());
         self.load_telegram(id.to_owned());
         self.load_browser_status(id.to_owned());
+        self.load_computer_status(id.to_owned());
         for app in crate::chatapps::App::ALL {
             self.load_chat_app(id.to_owned(), app);
         }
