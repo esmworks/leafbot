@@ -1,5 +1,26 @@
 {
   "discover_add": "जोड़ें",
+  "discover_add_to": "{{bot}} में जोड़ें",
+  "discover_adding": "जोड़ा जा रहा है…",
+  "discover_brings_routines.one": "{{count}} रूटीन",
+  "discover_brings_routines.other": "{{count}} रूटीन",
+  "discover_brings_skills.one": "{{count}} कौशल",
+  "discover_brings_skills.other": "{{count}} कौशल",
   "discover_cancel": "रद्द करें",
-  "discover_tab_skills": "कौशल"
+  "discover_first_add_bot": "पहले एक बॉट जोड़ें।",
+  "discover_has_label": "{{bot}} के पास यह पहले से है",
+  "discover_has_text": "{{bot}} · के पास पहले से है",
+  "discover_manages": "अपने दूसरे बॉट को सँभालता है",
+  "discover_reading": "पढ़ रहा है…",
+  "discover_reading_label": "{{bot}}: पढ़ रहा है…",
+  "discover_reading_text": "{{bot}} · पढ़ रहा है…",
+  "discover_skill_failed": "कौशल जोड़ा नहीं जा सका: {{error}}",
+  "discover_skill_given": "कौशल {{title}} को {{bot}} में जोड़ दिया गया",
+  "discover_skills_hint": "जब आप किसी बॉट में कौशल जोड़ते हैं, तो वह उस बॉट के फ़ोल्डर में लिखा जाता है; वह काम माँगे जाने पर बॉट इन्हीं चरणों से उसे करता है।",
+  "discover_starter_added": "{{name}} जोड़ा गया",
+  "discover_starter_failed": "बॉट जोड़ा नहीं जा सका: {{error}}",
+  "discover_starters_hint": "किसी काम के लिए तैयार बॉट। आपका जोड़ा हुआ बॉट अपने निर्देशों और कौशल के साथ आता है; उसके रूटीन बंद आते हैं और आपके चालू करने तक नहीं चलते।",
+  "discover_tab_skills": "कौशल",
+  "discover_tab_starters": "तैयार बॉट",
+  "discover_which_bot": "इसे कौन-सा बॉट पाए?"
 }

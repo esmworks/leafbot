@@ -1,4 +1,18 @@
 {
+  "telegram_connect": "连接",
+  "telegram_connected": "已连接 @{{name}}",
   "telegram_disconnect": "断开连接",
-  "telegram_title": "Telegram"
+  "telegram_disconnected": "已断开 Telegram。",
+  "telegram_intro": "在 Telegram 中与机器人对话：在 Telegram 里向 @BotFather 发送 /newbot，然后把它给你的 token 粘贴到这里。",
+  "telegram_link_expired": "配对链接已过期，请获取新的链接。",
+  "telegram_new_link": "新链接",
+  "telegram_not_listening": "未在监听：{{reason}}",
+  "telegram_open_failed": "无法打开链接：{{error}}",
+  "telegram_open_link": "打开链接",
+  "telegram_pair_other": "配对另一个账号",
+  "telegram_paired": "已配对账号：{{who}}。你发给它的内容会发送给这个机器人；/new 开始新会话，/stop 停止工作。",
+  "telegram_paste_token_first": "请先粘贴 BotFather 给你的 token。",
+  "telegram_scan": "用手机扫描二维码或打开链接，然后在 Telegram 中点按 Start。链接有效期为 15 分钟，只能使用一次。",
+  "telegram_title": "Telegram",
+  "telegram_token_label": "Token"
 }

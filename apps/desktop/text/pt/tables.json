@@ -2,9 +2,22 @@
   "tables_close": "Fechar",
   "tables_delete": "Excluir",
   "tables_delete_title": "Excluir tabela",
+  "tables_delete_words.one": "Excluir a tabela \"{{name}}\" e sua {{count}} linha? Os blocos do painel que mostram esta tabela ficarão vazios. Isso não pode ser desfeito.",
+  "tables_delete_words.other": "Excluir a tabela \"{{name}}\" e suas {{count}} linhas? Os blocos do painel que mostram esta tabela ficarão vazios. Isso não pode ser desfeito.",
+  "tables_head.one": "{{count}} linha · {{columns}}",
+  "tables_head.other": "{{count}} linhas · {{columns}}",
+  "tables_hint": "Os dados que o seu bot mantém em ordem ficam aqui como tabelas. O bot adiciona e altera as linhas sozinho; só você pode excluir uma tabela inteira.",
+  "tables_kind_checkbox": "caixa de seleção",
+  "tables_kind_choice": "escolha",
   "tables_kind_date": "data",
   "tables_kind_number": "número",
   "tables_kind_text": "texto",
   "tables_no": "Não",
-  "tables_title": "Tabelas"
+  "tables_no_rows": "A tabela não tem linhas.",
+  "tables_none": "Ainda não há tabelas.",
+  "tables_open": "Abrir",
+  "tables_partial": "Mostrando as primeiras {{shown}} linhas; a tabela tem {{total}} linhas.",
+  "tables_reading": "Carregando…",
+  "tables_title": "Tabelas",
+  "tables_yes": "Sim"
 }

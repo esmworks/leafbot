@@ -2,6 +2,8 @@
 name: OrbPhone
 options:
   bundleIdPrefix: com.openrustbot
+  # English is the language the code's words are written in; a language without a translation shows them.
+  developmentLanguage: en
   deploymentTarget:
     iOS: "18.0"
 # The extensions must carry the app's own version to be installed with it.

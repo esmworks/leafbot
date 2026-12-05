@@ -1,5 +1,26 @@
 {
   "discover_add": "Hinzufügen",
+  "discover_add_to": "Zu {{bot}} hinzufügen",
+  "discover_adding": "Wird hinzugefügt…",
+  "discover_brings_routines.one": "{{count}} Routine",
+  "discover_brings_routines.other": "{{count}} Routinen",
+  "discover_brings_skills.one": "{{count}} Skill",
+  "discover_brings_skills.other": "{{count}} Skills",
   "discover_cancel": "Abbrechen",
-  "discover_tab_skills": "Skills"
+  "discover_first_add_bot": "Füge zuerst einen Bot hinzu.",
+  "discover_has_label": "{{bot}} hat ihn schon",
+  "discover_has_text": "{{bot}} · hat ihn schon",
+  "discover_manages": "verwaltet seine anderen Bots",
+  "discover_reading": "Wird gelesen…",
+  "discover_reading_label": "{{bot}}: wird gelesen…",
+  "discover_reading_text": "{{bot}} · wird gelesen…",
+  "discover_skill_failed": "Der Skill konnte nicht hinzugefügt werden: {{error}}",
+  "discover_skill_given": "Der Skill {{title}} wurde zu {{bot}} hinzugefügt",
+  "discover_skills_hint": "Wenn du einem Bot einen Skill hinzufügst, wird er in den Ordner dieses Bots geschrieben; wird der Bot für diese Aufgabe gefragt, erledigt er sie mit diesen Schritten.",
+  "discover_starter_added": "{{name}} hinzugefügt",
+  "discover_starter_failed": "Der Bot konnte nicht hinzugefügt werden: {{error}}",
+  "discover_starters_hint": "Bots, die für eine Aufgabe bereitstehen. Ein Bot, den du hinzufügst, kommt mit seinen Anweisungen und Skills; seine Routinen sind ausgeschaltet und laufen erst, wenn du sie einschaltest.",
+  "discover_tab_skills": "Skills",
+  "discover_tab_starters": "Fertige Bots",
+  "discover_which_bot": "Welcher Bot soll ihn bekommen?"
 }

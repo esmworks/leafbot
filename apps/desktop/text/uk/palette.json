@@ -1,13 +1,21 @@
 {
+  "palette_chat_of": "Чат {{bot}}",
+  "palette_find_hint": "Знайдіть бота, рутину або чат за назвою чи введіть, що зробити: новий бот, тема, налаштування.",
   "palette_find_label": "Пошук",
   "palette_find_none": "Нічого не знайдено.",
   "palette_find_placeholder": "Шукати або написати, що зробити",
   "palette_key_beside": "Попередній або наступний бот у списку",
+  "palette_key_close": "Закрити меню або вікно",
   "palette_key_list": "Показати цей список",
   "palette_key_newline": "Новий рядок",
   "palette_key_nth": "Відкрити бота на цьому місці в списку",
+  "palette_key_search": "Пошук ботів і чатів",
   "palette_key_send": "Надіслати повідомлення",
   "palette_key_settings": "Відкрити налаштування",
   "palette_new_bot": "Новий бот",
-  "palette_shortcuts": "Клавіатурні скорочення"
+  "palette_routine_of": "Рутина {{bot}}",
+  "palette_settings": "Налаштування: {{name}}",
+  "palette_shortcuts": "Клавіатурні скорочення",
+  "palette_theme_dark": "Тема: темна",
+  "palette_theme_light": "Тема: світла"
 }

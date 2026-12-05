@@ -1,4 +1,18 @@
 {
+  "telegram_connect": "Collega",
+  "telegram_connected": "@{{name}} collegato",
   "telegram_disconnect": "Scollega",
-  "telegram_title": "Telegram"
+  "telegram_disconnected": "Telegram scollegato.",
+  "telegram_intro": "Parla con il bot da Telegram: scrivi /newbot a @BotFather su Telegram e incolla qui il token che ti dà.",
+  "telegram_link_expired": "Il link di abbinamento è scaduto; chiedine uno nuovo.",
+  "telegram_new_link": "Nuovo link",
+  "telegram_not_listening": "Non in ascolto: {{reason}}",
+  "telegram_open_failed": "Impossibile aprire il link: {{error}}",
+  "telegram_open_link": "Apri il link",
+  "telegram_pair_other": "Abbina un altro account",
+  "telegram_paired": "Account abbinato: {{who}}. Ciò che gli scrivi arriva a questo bot; /new avvia una nuova conversazione, /stop interrompe il lavoro.",
+  "telegram_paste_token_first": "Incolla prima il token che ti ha dato BotFather.",
+  "telegram_scan": "Scansiona il codice QR con il telefono o apri il link, poi premi Start in Telegram. Il link vale 15 minuti e funziona una sola volta.",
+  "telegram_title": "Telegram",
+  "telegram_token_label": "Token"
 }

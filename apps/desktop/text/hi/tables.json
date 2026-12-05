@@ -2,9 +2,22 @@
   "tables_close": "बंद करें",
   "tables_delete": "हटाएँ",
   "tables_delete_title": "तालिका हटाएँ",
+  "tables_delete_words.one": "तालिका “{{name}}” और उसकी {{count}} पंक्ति हटाएँ? इस तालिका को दिखाने वाली डैशबोर्ड टाइलें खाली रह जाएँगी। यह वापस नहीं हो सकता।",
+  "tables_delete_words.other": "तालिका “{{name}}” और उसकी {{count}} पंक्तियाँ हटाएँ? इस तालिका को दिखाने वाली डैशबोर्ड टाइलें खाली रह जाएँगी। यह वापस नहीं हो सकता।",
+  "tables_head.one": "{{count}} पंक्ति · {{columns}}",
+  "tables_head.other": "{{count}} पंक्तियाँ · {{columns}}",
+  "tables_hint": "आपका बॉट जो डेटा व्यवस्थित रखता है वह यहाँ तालिकाओं के रूप में रहता है। पंक्तियाँ बॉट खुद जोड़ता और बदलता है; पूरी तालिका सिर्फ़ आप हटा सकते हैं।",
+  "tables_kind_checkbox": "चेकबॉक्स",
+  "tables_kind_choice": "विकल्प",
   "tables_kind_date": "तारीख़",
   "tables_kind_number": "संख्या",
   "tables_kind_text": "पाठ",
   "tables_no": "नहीं",
-  "tables_title": "तालिकाएँ"
+  "tables_no_rows": "तालिका में कोई पंक्ति नहीं है।",
+  "tables_none": "अभी कोई तालिका नहीं।",
+  "tables_open": "खोलें",
+  "tables_partial": "पहली {{shown}} पंक्तियाँ दिखाई जा रही हैं; तालिका में {{total}} पंक्तियाँ हैं।",
+  "tables_reading": "लोड हो रहा है…",
+  "tables_title": "तालिकाएँ",
+  "tables_yes": "हाँ"
 }

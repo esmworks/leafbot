@@ -79,7 +79,7 @@
   "routine_not_run": "Has not run yet.",
   "routine_notify_needs_text": "Write what the notification says, or add the previous result.",
   "routine_ok": "Done",
-  "routine_on_error": "If it fails (if not)",
+  "routine_on_error": "If it fails (on error)",
   "routine_open_chat": "Open in chat",
   "routine_otherwise": "Otherwise",
   "routine_own_bot": "The routine's bot",

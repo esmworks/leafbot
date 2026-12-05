@@ -1,9 +1,19 @@
 {
+  "models_all_settings": "كل الإعدادات",
+  "models_default": "الافتراضي",
   "models_default_model": "النموذج الافتراضي",
+  "models_effort": "الجهد",
   "models_effort_default": "الافتراضي الخاص بالنموذج",
   "models_effort_high": "مرتفعة",
   "models_effort_low": "منخفضة",
   "models_effort_max": "الأقصى",
   "models_effort_medium": "متوسط",
-  "models_effort_xhigh": "عالٍ جدًا"
+  "models_effort_xhigh": "عالٍ جدًا",
+  "models_list_failed": "تعذّرت قراءة القائمة: {{error}}",
+  "models_none": "لا نماذج في القائمة",
+  "models_not_installed": "{{name}} (غير مثبّت)",
+  "models_note": "نموذج البوت؛ يُستخدم في كل محادثات هذا البوت.",
+  "models_reading": "جارٍ قراءة النماذج…",
+  "models_search": "بحث في النماذج",
+  "models_use": "استخدام «{{model}}»"
 }

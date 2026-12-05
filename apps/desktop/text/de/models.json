@@ -1,9 +1,19 @@
 {
+  "models_all_settings": "Alle Einstellungen",
+  "models_default": "Standard",
   "models_default_model": "Standardmodell",
+  "models_effort": "Aufwand",
   "models_effort_default": "Der eigene Standard des Modells",
   "models_effort_high": "Hoch",
   "models_effort_low": "Niedrig",
   "models_effort_max": "Maximal",
   "models_effort_medium": "Mittel",
-  "models_effort_xhigh": "Sehr hoch"
+  "models_effort_xhigh": "Sehr hoch",
+  "models_list_failed": "Die Liste konnte nicht gelesen werden: {{error}}",
+  "models_none": "Keine Modelle aufgeführt",
+  "models_not_installed": "{{name}} (nicht installiert)",
+  "models_note": "Das Modell des Bots; es wird in allen Unterhaltungen dieses Bots verwendet.",
+  "models_reading": "Modelle werden gelesen…",
+  "models_search": "Modelle suchen",
+  "models_use": "„{{model}}“ verwenden"
 }

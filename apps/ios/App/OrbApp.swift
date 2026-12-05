@@ -40,17 +40,17 @@ struct OrbApp: App {
                 }
             }
             .confirmationDialog(
-                "Bu telefon \(switching.flatMap { URL(string: $0.url)?.host() } ?? "başka bir sunucu") ile eşleşsin mi?",
+                "Pair this phone with \(switchingHost)?",
                 isPresented: Binding(get: { switching != nil }, set: { if !$0 { switching = nil } }),
                 titleVisibility: .visible
             ) {
-                Button("Eşleştir") {
+                Button("Pair") {
                     if let code = switching { Task { await pair(code) } }
                     switching = nil
                 }
-                Button("Vazgeç", role: .cancel) { switching = nil }
+                Button("Cancel", role: .cancel) { switching = nil }
             } message: {
-                Text("Şu anki sunucudaki oturum bu telefonda unutulur.")
+                Text("The session on the current server is forgotten on this phone.")
             }
             // A link opened while this phone is already paired fails out of sight of the pairing screen.
             .alert(
@@ -60,9 +60,14 @@ struct OrbApp: App {
                     set: { if !$0 { pairing = nil } }
                 )
             ) {
-                Button("Tamam", role: .cancel) {}
+                Button("OK", role: .cancel) {}
             }
         }
+    }
+
+    /// The server a waiting pair link points to, for the question asking whether to switch.
+    var switchingHost: String {
+        switching.flatMap { URL(string: $0.url)?.host() } ?? String(localized: "another server")
     }
 
     static func fromLaunchArguments() -> Credentials? {
@@ -76,7 +81,7 @@ struct OrbApp: App {
             let c = try await Api.pair(code, device: UIDevice.current.name)
             keep(c)
         } catch {
-            pairing = "Eşleşilemedi: \(error.localizedDescription)"
+            pairing = String(localized: "Could not pair: \(error.localizedDescription)")
         }
     }
 
@@ -108,7 +113,7 @@ struct OrbApp: App {
         CredentialStore.delete()
         Notices.shared.forget()
         credentials = nil
-        pairing = "Bu cihazın sunucudaki oturumu kapatıldı. Yeniden bağlanmak için yeni bir QR kodu tarayın."
+        pairing = String(localized: "This device's session on the server was closed. Scan a new QR code to connect again.")
     }
 }
 
@@ -126,8 +131,8 @@ struct PairView: View {
             VStack(spacing: 20) {
                 Spacer()
                 Image(systemName: "qrcode.viewfinder").font(.system(size: 64)).foregroundStyle(.tint)
-                Text("Sunucuya bağlan").font(.title2.bold())
-                Text("Masaüstünde Ayarlar > Telefon'daki QR kodunu tarayın. Kod iki dakika geçerlidir ve bir kez kullanılır.")
+                Text("Connect to the server").font(.title2.bold())
+                Text("On the desktop, scan the QR code in Settings > Phone. The code is valid for two minutes and works once.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                 if let message = note ?? problem {
@@ -136,13 +141,13 @@ struct PairView: View {
                 if busy { ProgressView() }
                 Spacer()
                 if QRScanner.available {
-                    Button("QR kodunu tara", systemImage: "camera") { scanning = true }
+                    Button("Scan the QR code", systemImage: "camera") { scanning = true }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                 }
-                Button("Bağlantıyı yapıştır", systemImage: "doc.on.clipboard") { pasteLink() }
+                Button("Paste the link", systemImage: "doc.on.clipboard") { pasteLink() }
                     .buttonStyle(.bordered)
-                Button("Adresi elle gir") { showManual = true }
+                Button("Enter the address by hand") { showManual = true }
                     .font(.footnote)
             }
             .padding(24)
@@ -161,7 +166,7 @@ struct PairView: View {
 
     func pasteLink() {
         guard let text = UIPasteboard.general.string else {
-            note = "Panoda bağlantı yok."
+            note = String(localized: "There is no link on the clipboard.")
             return
         }
         use(text)
@@ -169,7 +174,7 @@ struct PairView: View {
 
     func use(_ text: String) {
         guard let code = PairCode(link: text) else {
-            note = "Bu bir eşleşme bağlantısı değil."
+            note = String(localized: "This is not a pairing link.")
             return
         }
         note = nil
@@ -192,20 +197,20 @@ struct ManualView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Adres", text: $url)
+                    TextField("Address", text: $url)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
-                    SecureField("Erişim anahtarı", text: $key)
+                    SecureField("Access key", text: $key)
                 } footer: {
-                    Text("Erişim anahtarı sunucunun veri klasöründeki access-key dosyasındadır ve sahibe aittir.")
+                    Text("The access key is in the access-key file in the server's data folder and belongs to the owner.")
                 }
             }
-            .navigationTitle("Elle bağlan")
+            .navigationTitle("Connect by hand")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Bağlan") {
+                    Button("Connect") {
                         done(Credentials(url: url.trimmingCharacters(in: .whitespaces), token: key.trimmingCharacters(in: .whitespaces)))
                         dismiss()
                     }
@@ -257,27 +262,27 @@ struct MainView: View {
                         }
                 } else {
                     ContentUnavailableView {
-                        Label("Bağlanıyor", systemImage: "network")
+                        Label("Connecting", systemImage: "network")
                     } description: {
                         Text(store.problem ?? credentials.url)
                     }
                 }
             }
-            .navigationTitle("Botlar")
+            .navigationTitle("Bots")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSkills = true } label: {
                         // The count of skills bots proposed, which wait for the person's answer.
                         HStack(spacing: 4) {
                             Image(systemName: "sparkles")
-                            if !suggestions.isEmpty { Text("\(suggestions.count)").font(.footnote.bold()) }
+                            if !suggestions.isEmpty { Text(verbatim: "\(suggestions.count)").font(.footnote.bold()) }
                         }
                     }
-                    .accessibilityLabel(suggestions.isEmpty ? "Beceriler" : "Beceriler, \(suggestions.count) öneri bekliyor")
+                    .accessibilityLabel(suggestions.isEmpty ? Text("Skills") : Text("Skills, \(suggestions.count) suggestions waiting"))
                     .disabled(api == nil)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Ayarlar", systemImage: "gearshape") { showSettings = true }
+                    Button("Settings", systemImage: "gearshape") { showSettings = true }
                 }
             }
             .sheet(isPresented: $showSkills) {
@@ -305,7 +310,7 @@ struct MainView: View {
 
     func connect() async {
         guard let endpoint = credentials.endpoint else {
-            store.problem = "Adres okunamadı."
+            store.problem = String(localized: "The address could not be read.")
             return
         }
         let api = Api(endpoint: endpoint)
@@ -371,7 +376,7 @@ struct BotList: View {
     var body: some View {
         List {
             if !store.groupChats.isEmpty {
-                Section("Grup sohbetleri") {
+                Section("Group chats") {
                     ForEach(store.groupChats, id: \.id) { chat in
                         NavigationLink(value: MainView.Route.chat(chat.id)) {
                             HStack(spacing: 12) {
@@ -400,16 +405,20 @@ struct BotList: View {
             }
             let loose = mine.filter { b in b.group == nil || !store.groups.contains { $0.id == b.group } }
             if !loose.isEmpty {
-                Section(store.groups.isEmpty ? "" : "Diğer") { rows(loose) }
+                Section {
+                    rows(loose)
+                } header: {
+                    if !store.groups.isEmpty { Text("Other") }
+                }
             }
             let shared = store.bots.filter { !isMine($0) && $0.archived != true }
             if !shared.isEmpty {
-                Section("Seninle paylaşılan") { rows(shared) }
+                Section("Shared with you") { rows(shared) }
             }
         }
         .overlay {
             if store.bots.isEmpty && store.groupChats.isEmpty {
-                ContentUnavailableView("Bot yok", systemImage: "person.crop.circle.badge.questionmark", description: Text("Botları masaüstünde oluşturun."))
+                ContentUnavailableView("No bots", systemImage: "person.crop.circle.badge.questionmark", description: Text("Create bots on the desktop."))
             }
         }
     }
@@ -464,13 +473,13 @@ struct BotView: View {
                 .tint(.primary)
             }
         }
-        .navigationTitle(info?.name ?? "Bot")
+        .navigationTitle(info?.name ?? String(localized: "Bot"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Bilgi", systemImage: "info.circle") { showPanel = true }
+                Button("Info", systemImage: "info.circle") { showPanel = true }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Yeni sohbet", systemImage: "square.and.pencil") { newChat() }
+                Button("New chat", systemImage: "square.and.pencil") { newChat() }
                     .disabled(info == nil || info?.archived == true)
             }
         }
@@ -507,50 +516,51 @@ struct BotPanel: View {
         NavigationStack {
             List {
                 Section {
-                    LabeledContent("Motor", value: bot.engine ?? "claude")
-                    LabeledContent("Model", value: bot.model ?? "Varsayılan")
+                    LabeledContent("Engine", value: bot.engine ?? "claude")
+                    LabeledContent("Model", value: bot.model ?? String(localized: "Default"))
                     if let owner = bot.owner, owner != me.id {
-                        LabeledContent("Sahibi", value: name(owner))
+                        LabeledContent("Owner", value: name(owner))
                     }
-                    if bot.manager == true { Label("Yönetici bot: diğer botlarının sohbetlerini okur", systemImage: "person.2") }
+                    if bot.manager == true { Label("Manager bot: reads the chats of its other bots", systemImage: "person.2") }
                 }
                 if let instructions = bot.instructions, !instructions.isEmpty {
-                    Section("Talimat") { Text(instructions).font(.callout) }
+                    Section("Instructions") { Text(instructions).font(.callout) }
                 }
                 if let shares = bot.shares, !shares.isEmpty {
-                    Section("Paylaşıldığı kişiler") {
+                    Section("Shared with") {
                         ForEach(Array(shares.enumerated()), id: \.offset) { _, share in
-                            LabeledContent(share.person.map(name) ?? "Herkes", value: share.level == .edit ? "Konuşur ve değiştirir" : "Konuşur")
+                            LabeledContent(share.person.map(name) ?? String(localized: "Everyone"),
+                                           value: share.level == .edit ? String(localized: "Can chat and edit") : String(localized: "Can chat"))
                         }
                     }
                 }
                 if !routines.isEmpty {
-                    Section("Rutinler") {
+                    Section("Routines") {
                         ForEach(routines, id: \.id) { r in
                             VStack(alignment: .leading) {
                                 Text(r.name)
-                                Text(r.enabled ? "Açık" : "Kapalı").font(.caption).foregroundStyle(.secondary)
+                                Text(r.enabled ? String(localized: "On") : String(localized: "Off")).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
                 }
                 Section {
                     if notes.isEmpty {
-                        Text(problem ?? "Bu botla işine dair not yok.").foregroundStyle(.secondary)
+                        Text(problem ?? String(localized: "No notes about your work with this bot.")).foregroundStyle(.secondary)
                     }
                     ForEach(notes, id: \.id) { note in
                         Label(note.text, systemImage: note.essential ? "pin" : "note.text")
                     }
                 } header: {
-                    Text("Hafıza")
+                    Text("Memory")
                 } footer: {
-                    Text("Notlar yalnızca senin; bot başkasıyla paylaşılsa da onlar göremez.")
+                    Text("Notes are yours alone; people the bot is shared with cannot see them.")
                 }
             }
             .navigationTitle(bot.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Bitti") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .task {
                 do {
@@ -563,7 +573,7 @@ struct BotPanel: View {
     }
 
     func name(_ person: String) -> String {
-        people.first { $0.id == person }?.name ?? "Biri"
+        people.first { $0.id == person }?.name ?? String(localized: "Someone")
     }
 }
 
@@ -576,30 +586,30 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Sunucu") {
-                    LabeledContent("Adres", value: credentials.url)
-                    if let me { LabeledContent("Kişi", value: me.name) }
+                Section("Server") {
+                    LabeledContent("Address", value: credentials.url)
+                    if let me { LabeledContent("Person", value: me.name) }
                 }
                 if Notices.shared.refused {
                     Section {
-                        Button("Telefonun ayarlarını aç") {
+                        Button("Open the phone's settings") {
                             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                         }
                     } header: {
-                        Text("Bildirimler")
+                        Text("Notifications")
                     } footer: {
-                        Text("Bildirimlere izin verilmedi. Botlar cevap verince ya da seni bekleyince haber almak için izin ver.")
+                        Text("Notifications are not allowed. Allow them to hear when bots answer or are waiting for you.")
                     }
                 }
                 Section {
-                    Button("Bu cihazın oturumunu kapat", role: .destructive) { signOut() }
+                    Button("Sign out this device", role: .destructive) { signOut() }
                 } footer: {
-                    Text("Yeniden bağlanmak için masaüstünde yeni bir QR kodu gösterin.")
+                    Text("To connect again, show a new QR code on the desktop.")
                 }
             }
-            .navigationTitle("Ayarlar")
+            .navigationTitle("Settings")
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Bitti") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
     }
@@ -641,7 +651,7 @@ struct ChatView: View {
                         ForEach(store.messages + store.pending, id: \.id) { m in
                             MessageRow(message: m, me: me.id, group: store.openGroup != nil, store: store, api: api, opened: $opened, showAll: showAll)
                             if store.resumableTurn != nil, m.id == store.messages.last?.id {
-                                Button("Devam ettir") { run { try await api.continueTurn(chat: m.chat) } }
+                                Button("Continue") { run { try await api.continueTurn(chat: m.chat) } }
                                     .buttonStyle(.bordered)
                                     .buttonBorderShape(.roundedRectangle)
                             }
@@ -653,7 +663,7 @@ struct ChatView: View {
                             Text(error).font(.footnote).foregroundStyle(.red)
                         }
                         if !store.connected, let problem = store.problem {
-                            Text("Bağlantı koptu: \(problem)").font(.footnote).foregroundStyle(.secondary)
+                            Text("Connection lost: \(problem)").font(.footnote).foregroundStyle(.secondary)
                         }
                         Color.clear.frame(height: 1).id("end")
                     }
@@ -671,7 +681,8 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(showAll ? "Yalnızca cevaplar" : "Her şeyi göster", systemImage: showAll ? "text.bubble" : "list.bullet.rectangle") {
+                let title: LocalizedStringKey = showAll ? "Answers only" : "Show everything"
+                Button(title, systemImage: showAll ? "text.bubble" : "list.bullet.rectangle") {
                     showAll.toggle()
                 }
             }
@@ -680,11 +691,11 @@ struct ChatView: View {
 
     /// How a thread stands, in words: a failed or stopped one is not shown as done.
     func threadState(_ t: Chat) -> String {
-        if t.runningTurn != nil { return "çalışıyor" }
+        if t.runningTurn != nil { return String(localized: "running") }
         switch t.threadStatus {
-        case .failed: return "başarısız"
-        case .stopped: return "durduruldu"
-        default: return "bitti"
+        case .failed: return String(localized: "failed")
+        case .stopped: return String(localized: "stopped")
+        default: return String(localized: "done")
         }
     }
 
@@ -697,14 +708,14 @@ struct ChatView: View {
                     ForEach(threads, id: \.id) { t in
                         HStack {
                             Button { openChat(t.id) } label: {
-                                Label("İş parçacığı: \(t.title) — \(threadState(t))", systemImage: "arrow.triangle.branch")
+                                Label("Thread: \(t.title) — \(threadState(t))", systemImage: "arrow.triangle.branch")
                                     .font(.footnote)
                                     .lineLimit(1)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .tint(.primary)
                             if t.runningTurn != nil {
-                                Button("Durdur", systemImage: "stop.fill") { run { try await api.stop(chat: t.id) } }
+                                Button("Stop", systemImage: "stop.fill") { run { try await api.stop(chat: t.id) } }
                                     .labelStyle(.iconOnly)
                                     .buttonStyle(.bordered)
                                     .buttonBorderShape(.roundedRectangle)
@@ -755,7 +766,7 @@ struct ChatView: View {
                             HStack(spacing: 4) {
                                 Image(systemName: f.mime.hasPrefix("image/") ? "photo" : "doc")
                                 Text(f.name).lineLimit(1)
-                                Button("Çıkar", systemImage: "xmark.circle.fill") { files.removeAll { $0.id == f.id } }
+                                Button("Remove", systemImage: "xmark.circle.fill") { files.removeAll { $0.id == f.id } }
                                     .labelStyle(.iconOnly)
                                     .foregroundStyle(.secondary)
                             }
@@ -788,7 +799,7 @@ struct ChatView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls): urls.forEach(attach)
-            case .failure(let e): error = "Dosya seçilemedi: \(e.localizedDescription)"
+            case .failure(let e): error = String(localized: "Could not choose the file: \(e.localizedDescription)")
             }
         }
         .photosPicker(isPresented: $choosingPhotos, selection: $photos, matching: .images)
@@ -806,9 +817,9 @@ struct ChatView: View {
             // The server takes no files in a group chat, where a bot's tools are not the owner's.
             if store.openGroup == nil {
             Menu {
-                Button("Dosya", systemImage: "doc") { importing = true }
+                Button("File", systemImage: "doc") { importing = true }
                 // A picker inside a menu does not open; the menu's button opens it from the composer.
-                Button("Fotoğraf", systemImage: "photo") { choosingPhotos = true }
+                Button("Photo", systemImage: "photo") { choosingPhotos = true }
             } label: {
                 Image(systemName: "paperclip").padding(10)
             }
@@ -816,23 +827,24 @@ struct ChatView: View {
             }
             Group {
                 if secretQuestion != nil {
-                    SecureField("Gizli yanıt", text: $draft)
+                    SecureField("Secret answer", text: $draft)
                 } else {
-                    TextField(store.openGroup == nil ? "Mesaj" : "Mesaj · @ ile bir bot seçin", text: $draft, axis: .vertical)
+                    let prompt: LocalizedStringKey = store.openGroup == nil ? "Message" : "Message · choose a bot with @"
+                    TextField(prompt, text: $draft, axis: .vertical)
                         .lineLimit(1...6)
                 }
             }
                 .padding(10)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
             if store.live != nil {
-                Button("Durdur", systemImage: "stop.fill") {
+                Button("Stop", systemImage: "stop.fill") {
                     if let chat = store.chat { run { try await api.stop(chat: chat) } }
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.roundedRectangle)
             }
-            Button("Gönder", systemImage: "arrow.up") { send() }
+            Button("Send", systemImage: "arrow.up") { send() }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.roundedRectangle)
@@ -846,7 +858,7 @@ struct ChatView: View {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         guard size <= Self.maxFile else {
-            error = "\(url.lastPathComponent) 25 MB'tan büyük."
+            error = String(localized: "\(url.lastPathComponent) is larger than 25 MB.")
             return
         }
         do {
@@ -854,18 +866,18 @@ struct ChatView: View {
             let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
             files.append(Picked(name: url.lastPathComponent, mime: mime, data: data))
         } catch {
-            self.error = "\(url.lastPathComponent) okunamadı: \(error.localizedDescription)"
+            self.error = String(localized: "\(url.lastPathComponent) could not be read: \(error.localizedDescription)")
         }
     }
 
     func attach(_ item: PhotosPickerItem) async {
         let type = item.supportedContentTypes.first { $0.preferredMIMEType != nil } ?? .jpeg
         guard let data = try? await item.loadTransferable(type: Data.self) else {
-            error = "Fotoğraf okunamadı."
+            error = String(localized: "The photo could not be read.")
             return
         }
         guard data.count <= Self.maxFile else {
-            error = "Fotoğraf 25 MB'tan büyük."
+            error = String(localized: "The photo is larger than 25 MB.")
             return
         }
         let name = "foto-\(files.count + 1).\(type.preferredFilenameExtension ?? "jpg")"
@@ -904,10 +916,10 @@ struct ChatView: View {
                 let open = store.chats.first { $0.id == chat }
                 let bot = open.flatMap { c in store.bots.first { $0.id == c.bot } }
                 // A group has no single bot to name; its title says whose turn it is.
-                TurnActivity.start(chat: chat, bot: open?.group != nil ? open?.title ?? "Grup" : bot?.name ?? "Bot", api: api)
+                TurnActivity.start(chat: chat, bot: open?.group != nil ? open?.title ?? String(localized: "Group") : bot?.name ?? String(localized: "Bot"), api: api)
             } catch {
                 store.dropPending(nonce: nonce)
-                self.error = "Mesaj gönderilemedi: \(error.localizedDescription)"
+                self.error = String(localized: "Could not send the message: \(error.localizedDescription)")
             }
         }
     }
@@ -965,9 +977,9 @@ struct MessageRow: View {
                 }
                 PartsView(turn: message.turn ?? message.id, parts: message.parts, writing: false, store: store, api: api, opened: $opened, showAll: showAll)
                 switch message.status {
-                case .interrupted: note("Tur kesildi: sunucu yeniden başladı.")
-                case .stopped: note("Durduruldu.")
-                case .failed: note(message.error ?? "Tur başarısız oldu.")
+                case .interrupted: note(String(localized: "The reply was interrupted: the server restarted."))
+                case .stopped: note(String(localized: "Stopped."))
+                case .failed: note(message.error ?? String(localized: "The reply failed."))
                 default: EmptyView()
                 }
             }
@@ -994,7 +1006,8 @@ struct PartsView: View {
         let keep = Focus.kept(parts, running: writing)
         VStack(alignment: .leading, spacing: 6) {
             if !showAll, Focus.hides(parts, running: writing) {
-                Button(open ? "Yalnızca cevap" : "Tüm konuşma", systemImage: open ? "chevron.up" : "chevron.down") {
+                let title: LocalizedStringKey = open ? "Answer only" : "Whole conversation"
+                Button(title, systemImage: open ? "chevron.up" : "chevron.down") {
                     if open { opened.remove(turn) } else { opened.insert(turn) }
                 }
                 .font(.footnote)
@@ -1016,8 +1029,12 @@ struct PartsView: View {
                         Text(t.text).font(.footnote).foregroundStyle(.secondary)
                     }
                 case .file(let f):
-                    Label("\(f.name) (\(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file)))", systemImage: "paperclip")
-                        .font(.footnote)
+                    Label {
+                        Text(verbatim: "\(f.name) (\(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file)))")
+                    } icon: {
+                        Image(systemName: "paperclip")
+                    }
+                    .font(.footnote)
                 case .card(let c):
                     if let card = store.cards[c.id] {
                         CardView(card: card, api: api)
@@ -1031,7 +1048,7 @@ struct PartsView: View {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
                     if !open, let step = Focus.step(parts) {
-                        Text("Çalışıyor: \(step)").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                        Text("Working: \(step)").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
             }
@@ -1071,10 +1088,10 @@ struct CardView: View {
                     .font(.subheadline.weight(.semibold))
                 if let text = s.text { Text(text).font(.footnote).foregroundStyle(.secondary) }
             case .unknown:
-                Text("Bu uygulamanın gösteremediği bir kart.").font(.footnote).foregroundStyle(.secondary)
+                Text("A card this app cannot show.").font(.footnote).foregroundStyle(.secondary)
             }
             if let text = card.answer?.text {
-                Text("Sohbette yanıtlandı: \(text)").font(.footnote).foregroundStyle(.secondary)
+                Text("Answered in the chat: \(text)").font(.footnote).foregroundStyle(.secondary)
             }
             footer
         }
@@ -1115,12 +1132,12 @@ struct CardView: View {
             }
         } else if q.secret == true {
             if waiting {
-                Text("Gizli soru: yanıtı aşağıdaki alana yazın; mesaj olarak kaydedilmez.").font(.footnote).foregroundStyle(.secondary)
+                Text("Secret question: write the answer in the field below; it is not saved as a message.").font(.footnote).foregroundStyle(.secondary)
             } else if card.state == .answered {
-                Text("••••").foregroundStyle(.secondary)
+                Text(verbatim: "••••").foregroundStyle(.secondary)
             }
         } else if waiting {
-            TextField("Yanıt", text: binding(q.id), axis: .vertical)
+            TextField("Answer", text: binding(q.id), axis: .vertical)
                 .textFieldStyle(.roundedBorder)
         } else if let text = given.first {
             Text(text).foregroundStyle(.secondary)
@@ -1134,7 +1151,7 @@ struct CardView: View {
             LabeledContent(label, value: given ?? "—")
         } else if f.kind == .select {
             Picker(label, selection: binding(f.id)) {
-                Text("Seçin").tag("")
+                Text("Choose").tag("")
                 ForEach(f.options ?? [], id: \.self) { Text($0).tag($0) }
             }
         } else {
@@ -1161,16 +1178,16 @@ struct CardView: View {
                         .buttonStyle(.borderedProminent)
                         .buttonBorderShape(.roundedRectangle)
                 }
-                Button("Atla") { run { _ = try await api.skipCard(card.id) } }
+                Button("Skip") { run { _ = try await api.skipCard(card.id) } }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.roundedRectangle)
             }
             .disabled(busy)
             if let error { Text(error).font(.footnote).foregroundStyle(.red) }
         case .skipped:
-            Text("Atlandı.").font(.footnote).foregroundStyle(.secondary)
+            Text("Skipped.").font(.footnote).foregroundStyle(.secondary)
         case .expired:
-            Text("Yanıt gelmeden kapandı.").font(.footnote).foregroundStyle(.secondary)
+            Text("Closed before an answer came.").font(.footnote).foregroundStyle(.secondary)
         default:
             EmptyView()
         }
@@ -1178,7 +1195,7 @@ struct CardView: View {
 
     var submitLabel: String {
         if case .form(let f) = card.spec, let s = f.submit { return s }
-        return "Gönder"
+        return String(localized: "Send")
     }
 
     func binding(_ id: String) -> Binding<String> {

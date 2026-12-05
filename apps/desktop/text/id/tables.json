@@ -2,9 +2,20 @@
   "tables_close": "Tutup",
   "tables_delete": "Hapus",
   "tables_delete_title": "Hapus tabel",
+  "tables_delete_words.other": "Hapus tabel \"{{name}}\" dan {{count}} barisnya? Petak dasbor yang menampilkan tabel ini akan kosong. Tindakan ini tidak dapat dibatalkan.",
+  "tables_head.other": "{{count}} baris · {{columns}}",
+  "tables_hint": "Data yang disimpan bot Anda dengan rapi ada di sini sebagai tabel. Bot menambah dan mengubah barisnya sendiri; hanya Anda yang dapat menghapus seluruh tabel.",
+  "tables_kind_checkbox": "kotak centang",
+  "tables_kind_choice": "pilihan",
   "tables_kind_date": "tanggal",
   "tables_kind_number": "angka",
   "tables_kind_text": "teks",
   "tables_no": "Tidak",
-  "tables_title": "Tabel"
+  "tables_no_rows": "Tabel tidak memiliki baris.",
+  "tables_none": "Belum ada tabel.",
+  "tables_open": "Buka",
+  "tables_partial": "Menampilkan {{shown}} baris pertama; tabel memiliki {{total}} baris.",
+  "tables_reading": "Memuat…",
+  "tables_title": "Tabel",
+  "tables_yes": "Ya"
 }

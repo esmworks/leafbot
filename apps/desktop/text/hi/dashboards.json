@@ -1,5 +1,19 @@
 {
+  "dashboards_avg": "औसत · {{column}}",
   "dashboards_blank_group": "(खाली)",
+  "dashboards_count": "पंक्तियों की संख्या",
   "dashboards_delete": "हटाएँ",
-  "dashboards_deleted_bot": "हटाया गया बॉट"
+  "dashboards_delete_title": "डैशबोर्ड हटाएँ",
+  "dashboards_delete_words": "डैशबोर्ड “{{name}}” हटाएँ? जिन तालिकाओं को यह दिखाता है वे बनी रहेंगी; बॉट चाहे तो इसे दोबारा बना सकता है।",
+  "dashboards_deleted_bot": "हटाया गया बॉट",
+  "dashboards_goal": "लक्ष्य {{goal}} · {{percent}}%",
+  "dashboards_no_data": "दिखाने के लिए कोई डेटा नहीं।",
+  "dashboards_no_rows": "दिखाने के लिए कोई पंक्ति नहीं।",
+  "dashboards_no_tiles": "इस डैशबोर्ड में अभी कोई टाइल नहीं है।",
+  "dashboards_none": "अभी कोई डैशबोर्ड नहीं।",
+  "dashboards_none_hint": "बॉट अपनी रखी तालिकाओं से संख्याओं, चार्ट और छोटी सूचियों वाले डैशबोर्ड बना सकते हैं। आप किसी बॉट से कह सकते हैं कि वह अपने रखे डेटा का डैशबोर्ड बनाए।",
+  "dashboards_reading": "लोड हो रहा है…",
+  "dashboards_sum": "कुल · {{column}}",
+  "dashboards_tile_missing": "इस टाइल की तालिका या कॉलम अब मौजूद नहीं है।",
+  "dashboards_tile_unknown": "इस टाइल को ऐप का यह संस्करण नहीं दिखा सकता।"
 }

@@ -1,4 +1,18 @@
 {
+  "telegram_connect": "اتصال",
+  "telegram_connected": "تم الاتصال بـ @{{name}}",
   "telegram_disconnect": "قطع الاتصال",
-  "telegram_title": "Telegram"
+  "telegram_disconnected": "قُطع الاتصال بـ Telegram.",
+  "telegram_intro": "تحدّث مع البوت من Telegram: أرسل /newbot إلى @BotFather على Telegram والصق هنا الرمز الذي يعطيك إياه.",
+  "telegram_link_expired": "انتهت صلاحية رابط الاقتران؛ احصل على رابط جديد.",
+  "telegram_new_link": "رابط جديد",
+  "telegram_not_listening": "لا يستمع: {{reason}}",
+  "telegram_open_failed": "تعذّر فتح الرابط: {{error}}",
+  "telegram_open_link": "فتح الرابط",
+  "telegram_pair_other": "اقتران حساب آخر",
+  "telegram_paired": "الحساب المقترن: {{who}}. ما تكتبه إليه يصل إلى هذا البوت؛ /new يبدأ محادثة جديدة، و/stop يوقف العمل.",
+  "telegram_paste_token_first": "الصق أولًا الرمز الذي أعطاك إياه BotFather.",
+  "telegram_scan": "امسح رمز QR بهاتفك أو افتح الرابط، ثم اضغط Start في Telegram. الرابط صالح 15 دقيقة ويعمل مرة واحدة.",
+  "telegram_title": "Telegram",
+  "telegram_token_label": "الرمز"
 }

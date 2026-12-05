@@ -2,9 +2,22 @@
   "tables_close": "Fermer",
   "tables_delete": "Supprimer",
   "tables_delete_title": "Supprimer le tableau",
+  "tables_delete_words.one": "Supprimer le tableau « {{name}} » et sa {{count}} ligne ? Les vignettes de tableau de bord qui affichent ce tableau resteront vides. Cette action est irréversible.",
+  "tables_delete_words.other": "Supprimer le tableau « {{name}} » et ses {{count}} lignes ? Les vignettes de tableau de bord qui affichent ce tableau resteront vides. Cette action est irréversible.",
+  "tables_head.one": "{{count}} ligne · {{columns}}",
+  "tables_head.other": "{{count}} lignes · {{columns}}",
+  "tables_hint": "Les données que votre bot tient en ordre vivent ici sous forme de tableaux. Le bot ajoute et modifie lui-même les lignes ; vous seul pouvez supprimer un tableau entier.",
+  "tables_kind_checkbox": "case à cocher",
+  "tables_kind_choice": "choix",
   "tables_kind_date": "date",
   "tables_kind_number": "nombre",
   "tables_kind_text": "texte",
   "tables_no": "Non",
-  "tables_title": "Tableaux"
+  "tables_no_rows": "Le tableau n’a aucune ligne.",
+  "tables_none": "Aucun tableau pour l’instant.",
+  "tables_open": "Ouvrir",
+  "tables_partial": "Affichage des {{shown}} premières lignes ; le tableau compte {{total}} lignes.",
+  "tables_reading": "Chargement…",
+  "tables_title": "Tableaux",
+  "tables_yes": "Oui"
 }

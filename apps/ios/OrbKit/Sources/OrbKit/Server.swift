@@ -173,8 +173,15 @@ public struct Api: Sendable {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    /// The language of the app's screens; the server's refusals come in it too, whatever the phone is set to.
-    public static let language = "tr"
+    /// The language the app shows, as the primary subtag the server's texts are named by (`zh-Hans` is `zh`, `pt-BR`
+    /// is `pt`). The server's refusals are shown to the person as they come, so they must be in the language of the
+    /// screens around them, not in whatever the phone is set to when the app has no translation for it.
+    public static let language = languageCode(Bundle.main.preferredLocalizations.first ?? "en")
+
+    static func languageCode(_ localization: String) -> String {
+        let primary = localization.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map { $0.lowercased() }
+        return primary ?? "en"
+    }
 
     func raw(_ method: String, _ path: String, body: Data?, contentType: String = "application/json", query: [URLQueryItem] = []) async throws -> Data {
         var url = endpoint.base.appending(path: path)

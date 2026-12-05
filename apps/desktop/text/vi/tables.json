@@ -2,9 +2,20 @@
   "tables_close": "Đóng",
   "tables_delete": "Xóa",
   "tables_delete_title": "Xóa bảng",
+  "tables_delete_words.other": "Xóa bảng \"{{name}}\" và {{count}} hàng của nó? Các ô bảng điều khiển hiển thị bảng này sẽ để trống. Không thể hoàn tác.",
+  "tables_head.other": "{{count}} hàng · {{columns}}",
+  "tables_hint": "Dữ liệu bot giữ gọn gàng nằm ở đây dưới dạng bảng. Bot tự thêm và sửa các hàng; chỉ bạn mới xóa được cả một bảng.",
+  "tables_kind_checkbox": "hộp kiểm",
+  "tables_kind_choice": "lựa chọn",
   "tables_kind_date": "ngày",
   "tables_kind_number": "số",
   "tables_kind_text": "văn bản",
   "tables_no": "Không",
-  "tables_title": "Bảng"
+  "tables_no_rows": "Bảng không có hàng nào.",
+  "tables_none": "Chưa có bảng nào.",
+  "tables_open": "Mở",
+  "tables_partial": "Đang hiện {{shown}} hàng đầu tiên; bảng có {{total}} hàng.",
+  "tables_reading": "Đang tải…",
+  "tables_title": "Bảng",
+  "tables_yes": "Có"
 }

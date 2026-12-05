@@ -1,3 +1,27 @@
 {
-  "servers_this_computer": "Este computador"
+  "servers_added": "{{name}} adicionado; lá ele abre como {{me}}.",
+  "servers_added_unsaved": "{{name}} foi adicionado, mas não pôde ser salvo; será esquecido quando o app fechar: {{error}}",
+  "servers_address_needed": "Informe o endereço do servidor ou o link de pareamento.",
+  "servers_bad_scheme": "Um endereço que começa com \"{{scheme}}://\" não pode ser aberto; deve ser http ou https.",
+  "servers_failed_because": "{{name}}: {{why}}.",
+  "servers_forgotten": "{{name}} removido da lista.",
+  "servers_forgotten_unsaved": "{{name}} foi removido da lista, mas isso não pôde ser salvo: {{error}}",
+  "servers_here_failed": "Não foi possível abrir o servidor deste computador: {{error}}",
+  "servers_key_needed": "Este endereço precisa de uma chave de acesso. Sem chave, cole o link de pareamento da página Conexão do servidor.",
+  "servers_no_answer.one": "{{name}} não respondeu em {{count}} segundo.",
+  "servers_no_answer.other": "{{name}} não respondeu em {{count}} segundos.",
+  "servers_not_added": "{{name}} não foi adicionado: {{why}}.",
+  "servers_not_an_address": "Isto não parece um endereço de servidor.",
+  "servers_open_failed": "Não foi possível abrir {{name}}: {{why}}.",
+  "servers_opened": "{{name}} aberto.",
+  "servers_opened_unsaved": "{{name}} aberto; a escolha não pôde ser salva e não será lembrada na próxima inicialização: {{error}}",
+  "servers_pair_link_unreadable": "Não foi possível ler o link de pareamento; copie-o de novo da página Conexão do servidor.",
+  "servers_pair_refused": "{{name}} não aceitou o código de pareamento: um código vale por dois minutos e funciona uma vez; pegue um novo na página Conexão do servidor. ({{error}})",
+  "servers_reach_timeout.one": "o servidor não respondeu em {{count}} segundo",
+  "servers_reach_timeout.other": "o servidor não respondeu em {{count}} segundos",
+  "servers_server": "Servidor",
+  "servers_this_computer": "Este computador",
+  "servers_why_error": "o servidor retornou um erro ({{detail}})",
+  "servers_why_refused": "o servidor não aceitou a chave ({{detail}})",
+  "servers_why_unreachable": "não foi possível alcançar o servidor ({{detail}})"
 }

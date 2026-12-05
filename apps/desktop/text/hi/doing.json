@@ -1,6 +1,10 @@
 {
   "doing_agent": "सहायक एजेंट काम कर रहा है",
   "doing_bash": "कमांड चला रहा है",
+  "doing_elapsed_mins": "{{mins}} मिनट {{secs}} सेकंड",
+  "doing_elapsed_secs": "{{secs}} सेकंड",
   "doing_read": "फ़ाइलें देख रहा है",
+  "doing_uses_server": "{{server}} का उपयोग कर रहा है",
+  "doing_web": "वेब पर खोज रहा है",
   "doing_write": "फ़ाइल लिख रहा है"
 }

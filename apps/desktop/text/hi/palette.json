@@ -1,13 +1,21 @@
 {
+  "palette_chat_of": "{{bot}} की बातचीत",
+  "palette_find_hint": "नाम से कोई बॉट, रूटीन या बातचीत खोजें, या लिखें कि क्या करना है: नया बॉट, थीम, सेटिंग।",
   "palette_find_label": "खोजें",
   "palette_find_none": "कुछ नहीं मिला।",
   "palette_find_placeholder": "खोजें या लिखें कि क्या करना है",
   "palette_key_beside": "सूची में पिछला या अगला बॉट",
+  "palette_key_close": "मेनू या विंडो बंद करें",
   "palette_key_list": "यह सूची दिखाएँ",
   "palette_key_newline": "नई पंक्ति",
   "palette_key_nth": "सूची में उस जगह का बॉट खोलें",
+  "palette_key_search": "बॉट और बातचीत खोजें",
   "palette_key_send": "संदेश भेजें",
   "palette_key_settings": "सेटिंग्स खोलें",
   "palette_new_bot": "नया बॉट",
-  "palette_shortcuts": "कीबोर्ड शॉर्टकट"
+  "palette_routine_of": "{{bot}} का रूटीन",
+  "palette_settings": "सेटिंग: {{name}}",
+  "palette_shortcuts": "कीबोर्ड शॉर्टकट",
+  "palette_theme_dark": "थीम: डार्क",
+  "palette_theme_light": "थीम: लाइट"
 }

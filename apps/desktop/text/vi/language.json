@@ -1,4 +1,7 @@
 {
   "language_name": "Tiếng Việt",
-  "settings_language": "Ngôn ngữ"
+  "languages_offered.other": "{{count}} ngôn ngữ",
+  "settings_language": "Ngôn ngữ",
+  "settings_language_hint": "Ứng dụng và thông báo của máy chủ sẽ hiển thị bằng ngôn ngữ này. Chỉ trên thiết bị này.",
+  "settings_language_system": "Theo máy tính"
 }

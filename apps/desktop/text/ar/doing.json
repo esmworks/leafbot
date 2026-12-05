@@ -1,6 +1,10 @@
 {
   "doing_agent": "وكيل مساعد يعمل",
   "doing_bash": "تشغيل أمر",
+  "doing_elapsed_mins": "{{mins}} د {{secs}} ث",
+  "doing_elapsed_secs": "{{secs}} ث",
   "doing_read": "تصفّح الملفات",
+  "doing_uses_server": "يستخدم {{server}}",
+  "doing_web": "يبحث في الويب",
   "doing_write": "كتابة ملف"
 }

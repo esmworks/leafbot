@@ -1,13 +1,21 @@
 {
+  "palette_chat_of": "Conversation de {{bot}}",
+  "palette_find_hint": "Trouvez un bot, une routine ou une conversation par son nom, ou tapez ce qu’il faut faire : nouveau bot, thème, réglages.",
   "palette_find_label": "Rechercher",
   "palette_find_none": "Rien trouvé.",
   "palette_find_placeholder": "Rechercher ou décrire quoi faire",
   "palette_key_beside": "Le bot précédent ou suivant dans la liste",
+  "palette_key_close": "Fermer le menu ou la fenêtre",
   "palette_key_list": "Afficher cette liste",
   "palette_key_newline": "Nouvelle ligne",
   "palette_key_nth": "Ouvrir le bot à cette position dans la liste",
+  "palette_key_search": "Rechercher des bots et des conversations",
   "palette_key_send": "Envoyer le message",
   "palette_key_settings": "Ouvrir les réglages",
   "palette_new_bot": "Nouveau bot",
-  "palette_shortcuts": "Raccourcis clavier"
+  "palette_routine_of": "Routine de {{bot}}",
+  "palette_settings": "Réglages : {{name}}",
+  "palette_shortcuts": "Raccourcis clavier",
+  "palette_theme_dark": "Thème : sombre",
+  "palette_theme_light": "Thème : clair"
 }

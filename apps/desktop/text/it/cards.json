@@ -1,5 +1,14 @@
 {
+  "cards_choose": "Scegli",
+  "cards_date_placeholder": "GG.MM.AAAA",
+  "cards_expired": "Chiusa prima che arrivasse una risposta.",
+  "cards_open_file": "Apri {{name}}",
   "cards_other": "Scrivi una risposta diversa",
+  "cards_save_file": "Scarica {{name}}",
   "cards_secret_given": "Risposta segreta fornita",
-  "cards_skip": "Salta"
+  "cards_secret_pending": "Scrivi la risposta nel campo qui sotto; non viene salvata come messaggio.",
+  "cards_send": "Invia",
+  "cards_skip": "Salta",
+  "cards_skipped": "Saltata.",
+  "cards_unknown": "Una scheda che questa app non può mostrare."
 }

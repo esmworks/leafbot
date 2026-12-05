@@ -1,6 +1,10 @@
 {
   "doing_agent": "Un agente di supporto sta lavorando",
   "doing_bash": "Esecuzione di un comando",
+  "doing_elapsed_mins": "{{mins}} min {{secs}} s",
+  "doing_elapsed_secs": "{{secs}} s",
   "doing_read": "Ricerca tra i file",
+  "doing_uses_server": "Usa {{server}}",
+  "doing_web": "Ricerca sul web",
   "doing_write": "Scrittura di un file"
 }

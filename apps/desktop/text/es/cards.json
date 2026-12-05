@@ -1,5 +1,14 @@
 {
+  "cards_choose": "Elegir",
+  "cards_date_placeholder": "DD.MM.AAAA",
+  "cards_expired": "Se cerró antes de que llegara una respuesta.",
+  "cards_open_file": "Abrir {{name}}",
   "cards_other": "Escribe otra respuesta",
+  "cards_save_file": "Descargar {{name}}",
   "cards_secret_given": "Respuesta secreta dada",
-  "cards_skip": "Omitir"
+  "cards_secret_pending": "Escribe la respuesta en el campo de abajo; no se guarda como mensaje.",
+  "cards_send": "Enviar",
+  "cards_skip": "Omitir",
+  "cards_skipped": "Omitida.",
+  "cards_unknown": "Una tarjeta que esta aplicación no puede mostrar."
 }

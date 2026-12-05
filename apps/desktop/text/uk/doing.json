@@ -1,6 +1,10 @@
 {
   "doing_agent": "Працює допоміжний агент",
   "doing_bash": "Виконує команду",
+  "doing_elapsed_mins": "{{mins}} хв {{secs}} с",
+  "doing_elapsed_secs": "{{secs}} с",
   "doing_read": "Переглядає файли",
+  "doing_uses_server": "Використовує {{server}}",
+  "doing_web": "Пошук в інтернеті",
   "doing_write": "Записує файл"
 }

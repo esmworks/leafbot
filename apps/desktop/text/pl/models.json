@@ -1,9 +1,19 @@
 {
+  "models_all_settings": "Wszystkie ustawienia",
+  "models_default": "Domyślny",
   "models_default_model": "Domyślny model",
+  "models_effort": "Wysiłek",
   "models_effort_default": "Domyślne ustawienie modelu",
   "models_effort_high": "Wysoki",
   "models_effort_low": "Niski",
   "models_effort_max": "Maksymalny",
   "models_effort_medium": "Średni",
-  "models_effort_xhigh": "Bardzo wysoki"
+  "models_effort_xhigh": "Bardzo wysoki",
+  "models_list_failed": "Nie udało się odczytać listy: {{error}}",
+  "models_none": "Brak modeli na liście",
+  "models_not_installed": "{{name}} (niezainstalowany)",
+  "models_note": "Model bota; jest używany we wszystkich rozmowach tego bota.",
+  "models_reading": "Wczytywanie modeli…",
+  "models_search": "Szukaj modeli",
+  "models_use": "Użyj „{{model}}”"
 }

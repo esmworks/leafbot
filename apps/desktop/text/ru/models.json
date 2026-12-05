@@ -1,9 +1,19 @@
 {
+  "models_all_settings": "Все настройки",
+  "models_default": "По умолчанию",
   "models_default_model": "Модель по умолчанию",
+  "models_effort": "Усилие",
   "models_effort_default": "Своё значение модели по умолчанию",
   "models_effort_high": "Высокий",
   "models_effort_low": "Низкий",
   "models_effort_max": "Максимальный",
   "models_effort_medium": "Средний",
-  "models_effort_xhigh": "Очень высокий"
+  "models_effort_xhigh": "Очень высокий",
+  "models_list_failed": "Не удалось прочитать список: {{error}}",
+  "models_none": "Моделей в списке нет",
+  "models_not_installed": "{{name}} (не установлен)",
+  "models_note": "Модель бота; она используется во всех разговорах этого бота.",
+  "models_reading": "Чтение моделей…",
+  "models_search": "Поиск моделей",
+  "models_use": "Использовать «{{model}}»"
 }

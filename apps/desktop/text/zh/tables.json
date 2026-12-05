@@ -2,9 +2,20 @@
   "tables_close": "关闭",
   "tables_delete": "删除",
   "tables_delete_title": "删除表格",
+  "tables_delete_words.other": "删除表格“{{name}}”及其 {{count}} 行？显示此表格的仪表板磁贴会变为空。此操作无法撤销。",
+  "tables_head.other": "{{count}} 行 · {{columns}}",
+  "tables_hint": "机器人整理保存的数据以表格形式放在这里。行由机器人自己添加和修改；只有你能删除整个表格。",
+  "tables_kind_checkbox": "复选框",
+  "tables_kind_choice": "选项",
   "tables_kind_date": "日期",
   "tables_kind_number": "数字",
   "tables_kind_text": "文本",
   "tables_no": "否",
-  "tables_title": "表格"
+  "tables_no_rows": "表格没有行。",
+  "tables_none": "还没有表格。",
+  "tables_open": "打开",
+  "tables_partial": "显示前 {{shown}} 行；表格共有 {{total}} 行。",
+  "tables_reading": "正在加载…",
+  "tables_title": "表格",
+  "tables_yes": "是"
 }

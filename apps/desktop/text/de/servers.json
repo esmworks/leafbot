@@ -1,3 +1,27 @@
 {
-  "servers_this_computer": "Dieser Computer"
+  "servers_added": "{{name}} hinzugefügt; dort öffnet es sich als {{me}}.",
+  "servers_added_unsaved": "{{name}} hinzugefügt, konnte aber nicht gespeichert werden; es wird vergessen, wenn die App geschlossen wird: {{error}}",
+  "servers_address_needed": "Gib die Adresse des Servers oder den Kopplungslink ein.",
+  "servers_bad_scheme": "Eine Adresse, die mit „{{scheme}}://“ beginnt, lässt sich nicht öffnen; sie muss http oder https sein.",
+  "servers_failed_because": "{{name}}: {{why}}.",
+  "servers_forgotten": "{{name}} aus der Liste entfernt.",
+  "servers_forgotten_unsaved": "{{name}} aus der Liste entfernt, aber das konnte nicht gespeichert werden: {{error}}",
+  "servers_here_failed": "Der Server dieses Computers konnte nicht geöffnet werden: {{error}}",
+  "servers_key_needed": "Diese Adresse braucht einen Zugriffsschlüssel. Ohne Schlüssel füge den Kopplungslink von der Verbindungsseite des Servers ein.",
+  "servers_no_answer.one": "{{name}} hat nicht innerhalb von {{count}} Sekunde geantwortet.",
+  "servers_no_answer.other": "{{name}} hat nicht innerhalb von {{count}} Sekunden geantwortet.",
+  "servers_not_added": "{{name}} wurde nicht hinzugefügt: {{why}}.",
+  "servers_not_an_address": "Das sieht nicht wie eine Serveradresse aus.",
+  "servers_open_failed": "{{name}} konnte nicht geöffnet werden: {{why}}.",
+  "servers_opened": "{{name}} geöffnet.",
+  "servers_opened_unsaved": "{{name}} geöffnet; die Auswahl konnte nicht gespeichert werden und wird beim nächsten Start nicht gemerkt: {{error}}",
+  "servers_pair_link_unreadable": "Der Kopplungslink konnte nicht gelesen werden; kopiere ihn erneut von der Verbindungsseite des Servers.",
+  "servers_pair_refused": "{{name}} hat den Kopplungscode nicht angenommen: Ein Code ist zwei Minuten gültig und funktioniert nur einmal; hol dir einen neuen von der Verbindungsseite des Servers. ({{error}})",
+  "servers_reach_timeout.one": "der Server hat nicht innerhalb von {{count}} Sekunde geantwortet",
+  "servers_reach_timeout.other": "der Server hat nicht innerhalb von {{count}} Sekunden geantwortet",
+  "servers_server": "Server",
+  "servers_this_computer": "Dieser Computer",
+  "servers_why_error": "der Server hat einen Fehler zurückgegeben ({{detail}})",
+  "servers_why_refused": "der Server hat den Schlüssel nicht angenommen ({{detail}})",
+  "servers_why_unreachable": "der Server war nicht erreichbar ({{detail}})"
 }

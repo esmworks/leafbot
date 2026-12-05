@@ -1,5 +1,14 @@
 {
+  "cards_choose": "Вибрати",
+  "cards_date_placeholder": "ДД.ММ.РРРР",
+  "cards_expired": "Закрито до отримання відповіді.",
+  "cards_open_file": "Відкрити {{name}}",
   "cards_other": "Написати іншу відповідь",
+  "cards_save_file": "Завантажити {{name}}",
   "cards_secret_given": "Секретну відповідь надано",
-  "cards_skip": "Пропустити"
+  "cards_secret_pending": "Напишіть відповідь у полі нижче; вона не зберігається як повідомлення.",
+  "cards_send": "Надіслати",
+  "cards_skip": "Пропустити",
+  "cards_skipped": "Пропущено.",
+  "cards_unknown": "Картка, яку цей застосунок не може показати."
 }

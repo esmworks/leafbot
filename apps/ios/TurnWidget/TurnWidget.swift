@@ -64,11 +64,11 @@ struct TurnLiveActivity: Widget {
 
     func words(_ phase: String) -> String {
         switch phase {
-        case "working": "Çalışıyor"
-        case "waiting": "Seni bekliyor"
-        case "done": "Bitti"
-        case "failed": "Bitiremedi"
-        case "stopped": "Durduruldu"
+        case "working": String(localized: "Working")
+        case "waiting": String(localized: "Waiting for you")
+        case "done": String(localized: "Done")
+        case "failed": String(localized: "Could not finish")
+        case "stopped": String(localized: "Stopped")
         default: phase
         }
     }

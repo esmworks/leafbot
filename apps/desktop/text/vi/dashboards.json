@@ -1,5 +1,19 @@
 {
+  "dashboards_avg": "Trung bình · {{column}}",
   "dashboards_blank_group": "(trống)",
+  "dashboards_count": "Số hàng",
   "dashboards_delete": "Xóa",
-  "dashboards_deleted_bot": "Bot đã xóa"
+  "dashboards_delete_title": "Xóa bảng điều khiển",
+  "dashboards_delete_words": "Xóa bảng điều khiển \"{{name}}\"? Các bảng dữ liệu mà nó hiển thị vẫn còn; bot có thể thiết lập lại nếu muốn.",
+  "dashboards_deleted_bot": "Bot đã xóa",
+  "dashboards_goal": "Mục tiêu {{goal}} · {{percent}}%",
+  "dashboards_no_data": "Không có dữ liệu để hiển thị.",
+  "dashboards_no_rows": "Không có hàng để hiển thị.",
+  "dashboards_no_tiles": "Bảng điều khiển này chưa có ô nào.",
+  "dashboards_none": "Chưa có bảng điều khiển nào.",
+  "dashboards_none_hint": "Bot có thể dựng bảng điều khiển với số liệu, biểu đồ và danh sách ngắn từ các bảng dữ liệu nó giữ. Bạn có thể nhờ bot tạo bảng điều khiển cho dữ liệu nó đang giữ.",
+  "dashboards_reading": "Đang tải…",
+  "dashboards_sum": "Tổng · {{column}}",
+  "dashboards_tile_missing": "Bảng hoặc cột của ô này không còn tồn tại.",
+  "dashboards_tile_unknown": "Phiên bản ứng dụng này không thể hiển thị ô này."
 }

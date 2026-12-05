@@ -1,4 +1,7 @@
 {
   "language_name": "Bahasa Indonesia",
-  "settings_language": "Bahasa"
+  "languages_offered.other": "{{count}} bahasa",
+  "settings_language": "Bahasa",
+  "settings_language_hint": "Aplikasi dan pesan server tampil dalam bahasa ini. Di perangkat ini.",
+  "settings_language_system": "Sesuai komputer"
 }

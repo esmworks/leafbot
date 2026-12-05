@@ -1,13 +1,21 @@
 {
+  "palette_chat_of": "Rozmowa: {{bot}}",
+  "palette_find_hint": "Znajdź bota, rutynę lub rozmowę po nazwie albo wpisz, co zrobić: nowy bot, motyw, ustawienia.",
   "palette_find_label": "Szukaj",
   "palette_find_none": "Nic nie znaleziono.",
   "palette_find_placeholder": "Szukaj lub napisz, co zrobić",
   "palette_key_beside": "Poprzedni lub następny bot na liście",
+  "palette_key_close": "Zamknij menu lub okno",
   "palette_key_list": "Pokaż tę listę",
   "palette_key_newline": "Nowa linia",
   "palette_key_nth": "Otwórz bota na tym miejscu na liście",
+  "palette_key_search": "Szukaj botów i rozmów",
   "palette_key_send": "Wyślij wiadomość",
   "palette_key_settings": "Otwórz ustawienia",
   "palette_new_bot": "Nowy bot",
-  "palette_shortcuts": "Skróty klawiszowe"
+  "palette_routine_of": "Rutyna: {{bot}}",
+  "palette_settings": "Ustawienia: {{name}}",
+  "palette_shortcuts": "Skróty klawiszowe",
+  "palette_theme_dark": "Motyw: ciemny",
+  "palette_theme_light": "Motyw: jasny"
 }

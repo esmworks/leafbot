@@ -1,3 +1,27 @@
 {
-  "servers_this_computer": "Cet ordinateur"
+  "servers_added": "{{name}} ajouté ; il s’ouvre là-bas en tant que {{me}}.",
+  "servers_added_unsaved": "{{name}} ajouté mais n’a pas pu être enregistré ; il sera oublié à la fermeture de l’application : {{error}}",
+  "servers_address_needed": "Saisissez l’adresse du serveur ou le lien d’appairage.",
+  "servers_bad_scheme": "Une adresse commençant par « {{scheme}}:// » ne peut pas être ouverte ; elle doit être en http ou https.",
+  "servers_failed_because": "{{name}} : {{why}}.",
+  "servers_forgotten": "{{name}} retiré de la liste.",
+  "servers_forgotten_unsaved": "{{name}} retiré de la liste, mais cela n’a pas pu être enregistré : {{error}}",
+  "servers_here_failed": "Le serveur de cet ordinateur n’a pas pu être ouvert : {{error}}",
+  "servers_key_needed": "Cette adresse nécessite une clé d’accès. Sans clé, collez le lien d’appairage depuis la page Connexion du serveur.",
+  "servers_no_answer.one": "{{name}} n’a pas répondu en {{count}} seconde.",
+  "servers_no_answer.other": "{{name}} n’a pas répondu en {{count}} secondes.",
+  "servers_not_added": "{{name}} n’a pas été ajouté : {{why}}.",
+  "servers_not_an_address": "Cela ne ressemble pas à une adresse de serveur.",
+  "servers_open_failed": "{{name}} n’a pas pu être ouvert : {{why}}.",
+  "servers_opened": "{{name}} ouvert.",
+  "servers_opened_unsaved": "{{name}} ouvert ; le choix n’a pas pu être enregistré et ne sera pas mémorisé au prochain démarrage : {{error}}",
+  "servers_pair_link_unreadable": "Le lien d’appairage n’a pas pu être lu ; copiez-le de nouveau depuis la page Connexion du serveur.",
+  "servers_pair_refused": "{{name}} n’a pas accepté le code d’appairage : un code est valable deux minutes et ne fonctionne qu’une fois ; obtenez-en un nouveau depuis la page Connexion du serveur. ({{error}})",
+  "servers_reach_timeout.one": "le serveur n’a pas répondu en {{count}} seconde",
+  "servers_reach_timeout.other": "le serveur n’a pas répondu en {{count}} secondes",
+  "servers_server": "Serveur",
+  "servers_this_computer": "Cet ordinateur",
+  "servers_why_error": "le serveur a renvoyé une erreur ({{detail}})",
+  "servers_why_refused": "le serveur n’a pas accepté la clé ({{detail}})",
+  "servers_why_unreachable": "le serveur est injoignable ({{detail}})"
 }

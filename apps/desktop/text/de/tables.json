@@ -2,9 +2,22 @@
   "tables_close": "Schließen",
   "tables_delete": "Löschen",
   "tables_delete_title": "Tabelle löschen",
+  "tables_delete_words.one": "Die Tabelle „{{name}}“ und ihre {{count}} Zeile löschen? Dashboard-Kacheln, die diese Tabelle zeigen, bleiben leer. Das lässt sich nicht rückgängig machen.",
+  "tables_delete_words.other": "Die Tabelle „{{name}}“ und ihre {{count}} Zeilen löschen? Dashboard-Kacheln, die diese Tabelle zeigen, bleiben leer. Das lässt sich nicht rückgängig machen.",
+  "tables_head.one": "{{count}} Zeile · {{columns}}",
+  "tables_head.other": "{{count}} Zeilen · {{columns}}",
+  "tables_hint": "Die Daten, die dein Bot in Ordnung hält, liegen hier als Tabellen. Der Bot fügt die Zeilen selbst hinzu und ändert sie; nur du kannst eine ganze Tabelle löschen.",
+  "tables_kind_checkbox": "Kontrollkästchen",
+  "tables_kind_choice": "Auswahl",
   "tables_kind_date": "Datum",
   "tables_kind_number": "Zahl",
   "tables_kind_text": "Text",
   "tables_no": "Nein",
-  "tables_title": "Tabellen"
+  "tables_no_rows": "Die Tabelle hat keine Zeilen.",
+  "tables_none": "Noch keine Tabellen.",
+  "tables_open": "Öffnen",
+  "tables_partial": "Es werden die ersten {{shown}} Zeilen gezeigt; die Tabelle hat {{total}} Zeilen.",
+  "tables_reading": "Wird geladen…",
+  "tables_title": "Tabellen",
+  "tables_yes": "Ja"
 }

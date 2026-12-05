@@ -1,3 +1,27 @@
 {
-  "servers_this_computer": "Este ordenador"
+  "servers_added": "{{name}} añadido; allí se abre como {{me}}.",
+  "servers_added_unsaved": "{{name}} añadido, pero no se pudo guardar; se olvida al cerrar la aplicación: {{error}}",
+  "servers_address_needed": "Introduce la dirección del servidor o el enlace de vinculación.",
+  "servers_bad_scheme": "Una dirección que empieza por «{{scheme}}://» no se puede abrir; debe ser http o https.",
+  "servers_failed_because": "{{name}}: {{why}}.",
+  "servers_forgotten": "{{name}} se quitó de la lista.",
+  "servers_forgotten_unsaved": "{{name}} se quitó de la lista, pero no se pudo guardar: {{error}}",
+  "servers_here_failed": "No se pudo abrir el servidor de este ordenador: {{error}}",
+  "servers_key_needed": "Esta dirección necesita una clave de acceso. Sin clave, pega el enlace de vinculación de la página Conexión del servidor.",
+  "servers_no_answer.one": "{{name}} no respondió en {{count}} segundo.",
+  "servers_no_answer.other": "{{name}} no respondió en {{count}} segundos.",
+  "servers_not_added": "{{name}} no se añadió: {{why}}.",
+  "servers_not_an_address": "Esto no parece una dirección de servidor.",
+  "servers_open_failed": "No se pudo abrir {{name}}: {{why}}.",
+  "servers_opened": "{{name}} abierto.",
+  "servers_opened_unsaved": "{{name}} abierto; no se pudo guardar la elección y no se recordará en el próximo inicio: {{error}}",
+  "servers_pair_link_unreadable": "No se pudo leer el enlace de vinculación; vuelve a copiarlo de la página Conexión del servidor.",
+  "servers_pair_refused": "{{name}} no aceptó el código de vinculación: un código es válido durante dos minutos y sirve una sola vez; consigue uno nuevo en la página Conexión del servidor. ({{error}})",
+  "servers_reach_timeout.one": "el servidor no respondió en {{count}} segundo",
+  "servers_reach_timeout.other": "el servidor no respondió en {{count}} segundos",
+  "servers_server": "Servidor",
+  "servers_this_computer": "Este ordenador",
+  "servers_why_error": "el servidor devolvió un error ({{detail}})",
+  "servers_why_refused": "el servidor no aceptó la clave ({{detail}})",
+  "servers_why_unreachable": "no se pudo llegar al servidor ({{detail}})"
 }

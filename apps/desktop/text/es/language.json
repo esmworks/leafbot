@@ -1,4 +1,8 @@
 {
   "language_name": "Español",
-  "settings_language": "Idioma"
+  "languages_offered.one": "{{count}} idioma",
+  "languages_offered.other": "{{count}} idiomas",
+  "settings_language": "Idioma",
+  "settings_language_hint": "La aplicación y los mensajes del servidor aparecen en él. En este dispositivo.",
+  "settings_language_system": "Como el ordenador"
 }

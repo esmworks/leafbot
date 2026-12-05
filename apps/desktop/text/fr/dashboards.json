@@ -1,5 +1,19 @@
 {
+  "dashboards_avg": "Moyenne · {{column}}",
   "dashboards_blank_group": "(vide)",
+  "dashboards_count": "Nombre de lignes",
   "dashboards_delete": "Supprimer",
-  "dashboards_deleted_bot": "Bot supprimé"
+  "dashboards_delete_title": "Supprimer le tableau de bord",
+  "dashboards_delete_words": "Supprimer le tableau de bord « {{name}} » ? Les tableaux qu’il affiche restent ; le bot peut le recréer s’il le souhaite.",
+  "dashboards_deleted_bot": "Bot supprimé",
+  "dashboards_goal": "Objectif {{goal}} · {{percent}} %",
+  "dashboards_no_data": "Aucune donnée à afficher.",
+  "dashboards_no_rows": "Aucune ligne à afficher.",
+  "dashboards_no_tiles": "Ce tableau de bord n’a pas encore de vignettes.",
+  "dashboards_none": "Aucun tableau de bord pour l’instant.",
+  "dashboards_none_hint": "Les bots peuvent créer des tableaux de bord avec des chiffres, des graphiques et de courtes listes à partir des tableaux qu’ils tiennent. Vous pouvez demander à un bot de créer un tableau de bord des données qu’il conserve.",
+  "dashboards_reading": "Chargement…",
+  "dashboards_sum": "Total · {{column}}",
+  "dashboards_tile_missing": "Le tableau ou la colonne de cette vignette n’existe plus.",
+  "dashboards_tile_unknown": "Cette vignette ne peut pas être affichée par cette version de l’application."
 }

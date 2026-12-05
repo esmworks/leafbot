@@ -1,6 +1,10 @@
 {
   "doing_agent": "Một tác nhân phụ đang làm việc",
   "doing_bash": "Đang chạy lệnh",
+  "doing_elapsed_mins": "{{mins}} phút {{secs}} giây",
+  "doing_elapsed_secs": "{{secs}} giây",
   "doing_read": "Đang xem qua các tệp",
+  "doing_uses_server": "Đang dùng {{server}}",
+  "doing_web": "Đang tìm kiếm trên web",
   "doing_write": "Đang viết tệp"
 }

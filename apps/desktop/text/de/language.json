@@ -1,4 +1,8 @@
 {
   "language_name": "Deutsch",
-  "settings_language": "Sprache"
+  "languages_offered.one": "{{count}} Sprache",
+  "languages_offered.other": "{{count}} Sprachen",
+  "settings_language": "Sprache",
+  "settings_language_hint": "Die App und die Meldungen des Servers erscheinen darin. Auf diesem Gerät.",
+  "settings_language_system": "Wie der Computer"
 }

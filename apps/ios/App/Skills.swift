@@ -24,7 +24,7 @@ struct SkillsView: View {
     }
 
     func botName(_ id: String) -> String {
-        store.bots.first { $0.id == id }?.name ?? "Bot"
+        store.bots.first { $0.id == id }?.name ?? String(localized: "Bot")
     }
 
     var body: some View {
@@ -40,9 +40,9 @@ struct SkillsView: View {
                     Section {
                         ForEach(suggestions, id: \.id) { s in proposal(s) }
                     } header: {
-                        Text("Botların önerdiği beceriler")
+                        Text("Skills your bots proposed")
                     } footer: {
-                        Text("Sen kabul edene kadar botun klasörüne hiçbir şey yazılmaz. Kabul etmeden önce metni değiştirebilirsin.")
+                        Text("Nothing is written to the bot's folder until you accept. You can change the text before accepting.")
                     }
                 }
                 if let catalog {
@@ -57,10 +57,10 @@ struct SkillsView: View {
                     Section { ProgressView() }
                 }
             }
-            .navigationTitle("Beceriler")
+            .navigationTitle("Skills")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Bitti") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .task { await load() }
             .sheet(item: $editing) { s in
@@ -68,7 +68,7 @@ struct SkillsView: View {
                     _ = try await api.acceptSkillSuggestion(s.id, edit)
                     await reload()
                     await readSkills(of: s.bot)
-                    note = "\(edit.name ?? s.name) becerisi \(botName(s.bot)) botuna eklendi"
+                    note = String(localized: "Skill \(edit.name ?? s.name) was added to bot \(botName(s.bot))")
                 }
             }
         }
@@ -77,19 +77,19 @@ struct SkillsView: View {
     /// A skill a bot proposed, with all of its text.
     func proposal(_ s: SkillSuggestion) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("\(botName(s.bot)) öneriyor").font(.caption).foregroundStyle(.secondary)
+            Text("\(botName(s.bot)) suggests").font(.caption).foregroundStyle(.secondary)
             Text(s.name).font(.headline)
             Text(s.description).font(.subheadline).foregroundStyle(.secondary)
             Text(s.body).font(.callout).textSelection(.enabled)
             HStack {
-                Button("Yoksay", role: .destructive) { run(s.id) { try await api.dismissSkillSuggestion(s.id) } }
+                Button("Dismiss", role: .destructive) { run(s.id) { try await api.dismissSkillSuggestion(s.id) } }
                 Spacer()
-                Button("Düzenle") { editing = s }
-                Button("Kabul et") {
+                Button("Edit") { editing = s }
+                Button("Accept") {
                     run(s.id) {
                         _ = try await api.acceptSkillSuggestion(s.id)
                         await readSkills(of: s.bot)
-                        note = "\(s.name) becerisi \(botName(s.bot)) botuna eklendi"
+                        note = String(localized: "Skill \(s.name) was added to bot \(botName(s.bot))")
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -106,16 +106,16 @@ struct SkillsView: View {
             Text(skill.title).font(.headline)
             Text(skill.description).font(.subheadline).foregroundStyle(.secondary)
             if bots.isEmpty {
-                Text("Önce bir bot ekle.").font(.footnote).foregroundStyle(.secondary)
+                Text("Add a bot first.").font(.footnote).foregroundStyle(.secondary)
             } else {
                 Menu {
                     ForEach(bots, id: \.id) { bot in
                         let has = have[bot.id]?.contains(skill.name) == true
-                        Button(has ? "\(bot.name) · zaten var" : bot.name) { give(skill, to: bot) }
+                        Button(has ? String(localized: "\(bot.name) · already has it") : bot.name) { give(skill, to: bot) }
                             .disabled(has || have[bot.id] == nil)
                     }
                 } label: {
-                    Label("Bota ekle", systemImage: "plus")
+                    Label("Add to bot", systemImage: "plus")
                 }
                 .disabled(busy == skill.name)
             }
@@ -141,7 +141,7 @@ struct SkillsView: View {
         run(skill.name) {
             _ = try await api.putSkill(bot: bot.id, name: skill.name, description: skill.description, body: skill.body)
             await readSkills(of: bot.id)
-            note = "\(skill.title) becerisi \(bot.name) botuna eklendi"
+            note = String(localized: "Skill \(skill.title) was added to bot \(bot.name)")
         }
     }
 
@@ -197,27 +197,27 @@ struct SuggestionEditor: View {
                     Section { Text(problem).foregroundStyle(.red) }
                 }
                 Section {
-                    TextField("haftalik-rapor", text: $name)
+                    TextField("weekly-report", text: $name)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } header: {
-                    Text("Ad")
+                    Text("Name")
                 } footer: {
-                    Text("Küçük harf, rakam ve tire.")
+                    Text("Lowercase letters, digits and hyphens.")
                 }
-                Section("Ne zaman kullanılır") {
-                    TextField("Haftalık rapor istendiğinde", text: $description, axis: .vertical)
+                Section("When to use it") {
+                    TextField("When a weekly report is asked for", text: $description, axis: .vertical)
                 }
-                Section("Nasıl yapılır") {
+                Section("How to do it") {
                     TextEditor(text: $text).frame(minHeight: 220)
                 }
             }
-            .navigationTitle("\(botName) için beceri")
+            .navigationTitle("Skill for \(botName)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Kaydet ve ekle") { save() }.disabled(!ready || busy)
+                    Button("Save and add") { save() }.disabled(!ready || busy)
                 }
             }
         }

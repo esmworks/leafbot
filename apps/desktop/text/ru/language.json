@@ -1,4 +1,10 @@
 {
   "language_name": "Русский",
-  "settings_language": "Язык"
+  "languages_offered.few": "{{count}} языка",
+  "languages_offered.many": "{{count}} языков",
+  "languages_offered.one": "{{count}} язык",
+  "languages_offered.other": "{{count}} языка",
+  "settings_language": "Язык",
+  "settings_language_hint": "На нём отображаются приложение и сообщения сервера. Только на этом устройстве.",
+  "settings_language_system": "Как на компьютере"
 }

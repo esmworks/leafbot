@@ -1,4 +1,18 @@
 {
+  "telegram_connect": "Kết nối",
+  "telegram_connected": "Đã kết nối @{{name}}",
   "telegram_disconnect": "Ngắt kết nối",
-  "telegram_title": "Telegram"
+  "telegram_disconnected": "Đã ngắt kết nối Telegram.",
+  "telegram_intro": "Trò chuyện với bot từ Telegram: nhắn /newbot cho @BotFather trên Telegram và dán token mà nó đưa cho bạn vào đây.",
+  "telegram_link_expired": "Liên kết ghép nối đã hết hạn; hãy lấy liên kết mới.",
+  "telegram_new_link": "Liên kết mới",
+  "telegram_not_listening": "Không lắng nghe: {{reason}}",
+  "telegram_open_failed": "Không thể mở liên kết: {{error}}",
+  "telegram_open_link": "Mở liên kết",
+  "telegram_pair_other": "Ghép nối tài khoản khác",
+  "telegram_paired": "Tài khoản đã ghép nối: {{who}}. Những gì bạn viết cho nó sẽ đến bot này; /new bắt đầu cuộc trò chuyện mới, /stop dừng công việc.",
+  "telegram_paste_token_first": "Hãy dán token mà BotFather đưa cho bạn trước.",
+  "telegram_scan": "Quét mã QR bằng điện thoại hoặc mở liên kết, rồi nhấn Start trong Telegram. Liên kết có hiệu lực trong 15 phút và chỉ dùng được một lần.",
+  "telegram_title": "Telegram",
+  "telegram_token_label": "Token"
 }

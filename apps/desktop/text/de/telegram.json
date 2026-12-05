@@ -1,4 +1,18 @@
 {
+  "telegram_connect": "Verbinden",
+  "telegram_connected": "@{{name}} verbunden",
   "telegram_disconnect": "Trennen",
-  "telegram_title": "Telegram"
+  "telegram_disconnected": "Telegram getrennt.",
+  "telegram_intro": "Sprich mit dem Bot über Telegram: Schreibe in Telegram /newbot an @BotFather und füge das Token, das er dir gibt, hier ein.",
+  "telegram_link_expired": "Der Kopplungslink ist abgelaufen; hol dir einen neuen.",
+  "telegram_new_link": "Neuer Link",
+  "telegram_not_listening": "Hört nicht zu: {{reason}}",
+  "telegram_open_failed": "Der Link konnte nicht geöffnet werden: {{error}}",
+  "telegram_open_link": "Link öffnen",
+  "telegram_pair_other": "Weiteres Konto koppeln",
+  "telegram_paired": "Gekoppeltes Konto: {{who}}. Was du ihm schreibst, erreicht diesen Bot; /new startet einen neuen Chat, /stop stoppt die Arbeit.",
+  "telegram_paste_token_first": "Füge zuerst das Token ein, das dir BotFather gegeben hat.",
+  "telegram_scan": "Scanne den QR-Code mit deinem Handy oder öffne den Link und drücke dann in Telegram auf Start. Der Link ist 15 Minuten gültig und funktioniert nur einmal.",
+  "telegram_title": "Telegram",
+  "telegram_token_label": "Token"
 }

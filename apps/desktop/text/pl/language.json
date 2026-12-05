@@ -1,4 +1,10 @@
 {
   "language_name": "Polski",
-  "settings_language": "Język"
+  "languages_offered.few": "{{count}} języki",
+  "languages_offered.many": "{{count}} języków",
+  "languages_offered.one": "{{count}} język",
+  "languages_offered.other": "{{count}} języka",
+  "settings_language": "Język",
+  "settings_language_hint": "Aplikacja i komunikaty serwera pojawiają się w tym języku. Na tym urządzeniu.",
+  "settings_language_system": "Jak w komputerze"
 }

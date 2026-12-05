@@ -1,13 +1,21 @@
 {
+  "palette_chat_of": "{{bot}} 的会话",
+  "palette_find_hint": "按名称查找机器人、例程或会话，或输入要做的事：新机器人、主题、设置。",
   "palette_find_label": "搜索",
   "palette_find_none": "没有找到。",
   "palette_find_placeholder": "搜索，或写下要做什么",
   "palette_key_beside": "列表中上一个或下一个机器人",
+  "palette_key_close": "关闭菜单或窗口",
   "palette_key_list": "显示此列表",
   "palette_key_newline": "换行",
   "palette_key_nth": "打开列表中对应位置的机器人",
+  "palette_key_search": "搜索机器人和会话",
   "palette_key_send": "发送消息",
   "palette_key_settings": "打开设置",
   "palette_new_bot": "新建机器人",
-  "palette_shortcuts": "键盘快捷键"
+  "palette_routine_of": "{{bot}} 的例程",
+  "palette_settings": "设置：{{name}}",
+  "palette_shortcuts": "键盘快捷键",
+  "palette_theme_dark": "主题：深色",
+  "palette_theme_light": "主题：浅色"
 }

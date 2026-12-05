@@ -1,4 +1,10 @@
 {
   "language_name": "Українська",
-  "settings_language": "Мова"
+  "languages_offered.few": "{{count}} мови",
+  "languages_offered.many": "{{count}} мов",
+  "languages_offered.one": "{{count}} мова",
+  "languages_offered.other": "{{count}} мови",
+  "settings_language": "Мова",
+  "settings_language_hint": "Нею відображаються застосунок і повідомлення сервера. Лише на цьому пристрої.",
+  "settings_language_system": "Як на комп’ютері"
 }

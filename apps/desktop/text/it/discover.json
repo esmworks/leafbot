@@ -1,5 +1,26 @@
 {
   "discover_add": "Aggiungi",
+  "discover_add_to": "Aggiungi a {{bot}}",
+  "discover_adding": "Aggiunta…",
+  "discover_brings_routines.one": "{{count}} routine",
+  "discover_brings_routines.other": "{{count}} routine",
+  "discover_brings_skills.one": "{{count}} competenza",
+  "discover_brings_skills.other": "{{count}} competenze",
   "discover_cancel": "Annulla",
-  "discover_tab_skills": "Competenze"
+  "discover_first_add_bot": "Aggiungi prima un bot.",
+  "discover_has_label": "{{bot}} ce l’ha già",
+  "discover_has_text": "{{bot}} · ce l’ha già",
+  "discover_manages": "gestisce i suoi altri bot",
+  "discover_reading": "Lettura…",
+  "discover_reading_label": "{{bot}}: lettura…",
+  "discover_reading_text": "{{bot}} · lettura…",
+  "discover_skill_failed": "Impossibile aggiungere la competenza: {{error}}",
+  "discover_skill_given": "La competenza {{title}} è stata aggiunta a {{bot}}",
+  "discover_skills_hint": "Quando aggiungi una competenza a un bot, viene scritta nella cartella di quel bot; quando gli viene chiesto quel lavoro, il bot lo svolge seguendo questi passi.",
+  "discover_starter_added": "{{name}} aggiunto",
+  "discover_starter_failed": "Impossibile aggiungere il bot: {{error}}",
+  "discover_starters_hint": "Bot pronti per un lavoro. Un bot che aggiungi arriva con le sue istruzioni e competenze; le sue routine arrivano disattivate e non partono finché non le attivi.",
+  "discover_tab_skills": "Competenze",
+  "discover_tab_starters": "Bot già pronti",
+  "discover_which_bot": "A quale bot darla?"
 }

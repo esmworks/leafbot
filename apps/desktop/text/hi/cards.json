@@ -1,5 +1,14 @@
 {
+  "cards_choose": "चुनें",
+  "cards_date_placeholder": "DD.MM.YYYY",
+  "cards_expired": "जवाब आने से पहले बंद हो गया।",
+  "cards_open_file": "{{name}} खोलें",
   "cards_other": "दूसरा जवाब लिखें",
+  "cards_save_file": "{{name}} डाउनलोड करें",
   "cards_secret_given": "गुप्त जवाब दिया गया",
-  "cards_skip": "छोड़ें"
+  "cards_secret_pending": "जवाब नीचे के फ़ील्ड में लिखें; यह संदेश के रूप में सहेजा नहीं जाता।",
+  "cards_send": "भेजें",
+  "cards_skip": "छोड़ें",
+  "cards_skipped": "छोड़ दिया गया।",
+  "cards_unknown": "ऐसा कार्ड जिसे यह ऐप नहीं दिखा सकता।"
 }

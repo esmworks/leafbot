@@ -1,3 +1,27 @@
 {
-  "servers_this_computer": "Questo computer"
+  "servers_added": "{{name}} aggiunto; lì si apre come {{me}}.",
+  "servers_added_unsaved": "{{name}} è stato aggiunto ma non è stato possibile salvarlo; verrà dimenticato alla chiusura dell’app: {{error}}",
+  "servers_address_needed": "Inserisci l’indirizzo del server o il link di abbinamento.",
+  "servers_bad_scheme": "Un indirizzo che inizia con \"{{scheme}}://\" non può essere aperto; deve essere http o https.",
+  "servers_failed_because": "{{name}}: {{why}}.",
+  "servers_forgotten": "{{name}} rimosso dall’elenco.",
+  "servers_forgotten_unsaved": "{{name}} è stato rimosso dall’elenco ma non è stato possibile salvarlo: {{error}}",
+  "servers_here_failed": "Impossibile aprire il server di questo computer: {{error}}",
+  "servers_key_needed": "Questo indirizzo richiede una chiave di accesso. Senza chiave, incolla il link di abbinamento dalla pagina Connessione del server.",
+  "servers_no_answer.one": "{{name}} non ha risposto entro {{count}} secondo.",
+  "servers_no_answer.other": "{{name}} non ha risposto entro {{count}} secondi.",
+  "servers_not_added": "{{name}} non è stato aggiunto: {{why}}.",
+  "servers_not_an_address": "Questo non sembra un indirizzo di server.",
+  "servers_open_failed": "Impossibile aprire {{name}}: {{why}}.",
+  "servers_opened": "{{name}} aperto.",
+  "servers_opened_unsaved": "{{name}} aperto; non è stato possibile salvare la scelta e non verrà ricordata al prossimo avvio: {{error}}",
+  "servers_pair_link_unreadable": "Impossibile leggere il link di abbinamento; copialo di nuovo dalla pagina Connessione del server.",
+  "servers_pair_refused": "{{name}} non ha accettato il codice di abbinamento: un codice vale due minuti e funziona una sola volta; chiedine uno nuovo dalla pagina Connessione del server. ({{error}})",
+  "servers_reach_timeout.one": "il server non ha risposto entro {{count}} secondo",
+  "servers_reach_timeout.other": "il server non ha risposto entro {{count}} secondi",
+  "servers_server": "Server",
+  "servers_this_computer": "Questo computer",
+  "servers_why_error": "il server ha restituito un errore ({{detail}})",
+  "servers_why_refused": "il server non ha accettato la chiave ({{detail}})",
+  "servers_why_unreachable": "il server non è raggiungibile ({{detail}})"
 }

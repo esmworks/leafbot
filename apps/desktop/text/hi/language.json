@@ -1,4 +1,8 @@
 {
   "language_name": "हिन्दी",
-  "settings_language": "भाषा"
+  "languages_offered.one": "{{count}} भाषा",
+  "languages_offered.other": "{{count}} भाषाएँ",
+  "settings_language": "भाषा",
+  "settings_language_hint": "ऐप और सर्वर के संदेश इसी भाषा में आते हैं। इस डिवाइस पर।",
+  "settings_language_system": "कंप्यूटर के अनुसार"
 }

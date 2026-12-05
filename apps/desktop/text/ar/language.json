@@ -1,4 +1,12 @@
 {
   "language_name": "العربية",
-  "settings_language": "اللغة"
+  "languages_offered.few": "{{count}} لغات",
+  "languages_offered.many": "{{count}} لغةً",
+  "languages_offered.one": "{{count}} لغة",
+  "languages_offered.other": "{{count}} لغة",
+  "languages_offered.two": "{{count}} لغتان",
+  "languages_offered.zero": "{{count}} لغة",
+  "settings_language": "اللغة",
+  "settings_language_hint": "يظهر بها التطبيق ورسائل الخادم. على هذا الجهاز.",
+  "settings_language_system": "مثل الحاسوب"
 }

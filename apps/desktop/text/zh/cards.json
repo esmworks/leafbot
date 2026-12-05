@@ -1,5 +1,14 @@
 {
+  "cards_choose": "选择",
+  "cards_date_placeholder": "DD.MM.YYYY",
+  "cards_expired": "在收到回答前已关闭。",
+  "cards_open_file": "打开 {{name}}",
   "cards_other": "写下其他回答",
+  "cards_save_file": "下载 {{name}}",
   "cards_secret_given": "已提供机密回答",
-  "cards_skip": "跳过"
+  "cards_secret_pending": "请在下方的输入框中写下回答；它不会保存为消息。",
+  "cards_send": "发送",
+  "cards_skip": "跳过",
+  "cards_skipped": "已跳过。",
+  "cards_unknown": "此应用无法显示的卡片。"
 }

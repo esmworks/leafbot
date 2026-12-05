@@ -1,9 +1,19 @@
 {
+  "models_all_settings": "सभी सेटिंग",
+  "models_default": "डिफ़ॉल्ट",
   "models_default_model": "डिफ़ॉल्ट मॉडल",
+  "models_effort": "प्रयास",
   "models_effort_default": "मॉडल का अपना डिफ़ॉल्ट",
   "models_effort_high": "उच्च",
   "models_effort_low": "कम",
   "models_effort_max": "अधिकतम",
   "models_effort_medium": "मध्यम",
-  "models_effort_xhigh": "बहुत ज़्यादा"
+  "models_effort_xhigh": "बहुत ज़्यादा",
+  "models_list_failed": "सूची पढ़ी नहीं जा सकी: {{error}}",
+  "models_none": "कोई मॉडल सूचीबद्ध नहीं",
+  "models_not_installed": "{{name}} (इंस्टॉल नहीं है)",
+  "models_note": "बॉट का मॉडल; यह इस बॉट की सभी बातचीतों में इस्तेमाल होता है।",
+  "models_reading": "मॉडल पढ़े जा रहे हैं…",
+  "models_search": "मॉडल खोजें",
+  "models_use": "“{{model}}” इस्तेमाल करें"
 }

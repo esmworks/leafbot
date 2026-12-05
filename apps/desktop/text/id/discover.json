@@ -1,5 +1,24 @@
 {
   "discover_add": "Tambah",
+  "discover_add_to": "Tambahkan ke {{bot}}",
+  "discover_adding": "Menambahkan…",
+  "discover_brings_routines.other": "{{count}} rutin",
+  "discover_brings_skills.other": "{{count}} keterampilan",
   "discover_cancel": "Batal",
-  "discover_tab_skills": "Keterampilan"
+  "discover_first_add_bot": "Tambahkan bot terlebih dahulu.",
+  "discover_has_label": "{{bot}} sudah memilikinya",
+  "discover_has_text": "{{bot}} · sudah memilikinya",
+  "discover_manages": "mengelola bot lainnya",
+  "discover_reading": "Membaca…",
+  "discover_reading_label": "{{bot}}: membaca…",
+  "discover_reading_text": "{{bot}} · membaca…",
+  "discover_skill_failed": "Tidak bisa menambahkan keterampilan: {{error}}",
+  "discover_skill_given": "Keterampilan {{title}} ditambahkan ke {{bot}}",
+  "discover_skills_hint": "Saat Anda menambahkan keterampilan ke sebuah bot, keterampilan itu ditulis ke folder bot tersebut; ketika diminta tugas itu, bot mengerjakannya dengan langkah-langkah ini.",
+  "discover_starter_added": "{{name}} ditambahkan",
+  "discover_starter_failed": "Tidak bisa menambahkan bot: {{error}}",
+  "discover_starters_hint": "Bot yang siap untuk suatu tugas. Bot yang Anda tambahkan datang dengan instruksi dan keterampilannya; rutinnya dalam keadaan nonaktif dan tidak berjalan sampai Anda mengaktifkannya.",
+  "discover_tab_skills": "Keterampilan",
+  "discover_tab_starters": "Bot siap pakai",
+  "discover_which_bot": "Bot mana yang harus mendapatkannya?"
 }

@@ -1,4 +1,8 @@
 {
   "language_name": "Italiano",
-  "settings_language": "Lingua"
+  "languages_offered.one": "{{count}} lingua",
+  "languages_offered.other": "{{count}} lingue",
+  "settings_language": "Lingua",
+  "settings_language_hint": "L’app e i messaggi del server arrivano in questa lingua. Su questo dispositivo.",
+  "settings_language_system": "Come il computer"
 }

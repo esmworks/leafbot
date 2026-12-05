@@ -1,4 +1,18 @@
 {
+  "telegram_connect": "Conectar",
+  "telegram_connected": "@{{name}} conectado",
   "telegram_disconnect": "Desconectar",
-  "telegram_title": "Telegram"
+  "telegram_disconnected": "Telegram desconectado.",
+  "telegram_intro": "Converse com o bot pelo Telegram: envie /newbot para @BotFather no Telegram e cole aqui o token que ele der.",
+  "telegram_link_expired": "O link de pareamento expirou; peça um novo.",
+  "telegram_new_link": "Novo link",
+  "telegram_not_listening": "Não está ouvindo: {{reason}}",
+  "telegram_open_failed": "Não foi possível abrir o link: {{error}}",
+  "telegram_open_link": "Abrir link",
+  "telegram_pair_other": "Parear outra conta",
+  "telegram_paired": "Conta pareada: {{who}}. O que você escrever a ele chega a este bot; /new inicia uma nova conversa, /stop interrompe o trabalho.",
+  "telegram_paste_token_first": "Cole primeiro o token que o BotFather deu.",
+  "telegram_scan": "Leia o QR code com o celular ou abra o link e depois toque em Start no Telegram. O link vale por 15 minutos e funciona uma vez.",
+  "telegram_title": "Telegram",
+  "telegram_token_label": "Token"
 }

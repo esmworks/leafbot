@@ -1,5 +1,19 @@
 {
+  "dashboards_avg": "平均值 · {{column}}",
   "dashboards_blank_group": "（空）",
+  "dashboards_count": "行数",
   "dashboards_delete": "删除",
-  "dashboards_deleted_bot": "已删除的机器人"
+  "dashboards_delete_title": "删除仪表板",
+  "dashboards_delete_words": "删除仪表板“{{name}}”？它显示的表格会保留；机器人需要时可以重新设置。",
+  "dashboards_deleted_bot": "已删除的机器人",
+  "dashboards_goal": "目标 {{goal}} · {{percent}}%",
+  "dashboards_no_data": "没有可显示的数据。",
+  "dashboards_no_rows": "没有可显示的行。",
+  "dashboards_no_tiles": "这个仪表板还没有磁贴。",
+  "dashboards_none": "还没有仪表板。",
+  "dashboards_none_hint": "机器人可以用它保存的表格制作带有数字、图表和简短列表的仪表板。你可以让机器人为它保存的数据制作仪表板。",
+  "dashboards_reading": "正在加载…",
+  "dashboards_sum": "总计 · {{column}}",
+  "dashboards_tile_missing": "此磁贴的表格或列已不存在。",
+  "dashboards_tile_unknown": "此版本的应用无法显示这个磁贴。"
 }

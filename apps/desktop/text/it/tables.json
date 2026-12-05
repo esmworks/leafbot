@@ -2,9 +2,22 @@
   "tables_close": "Chiudi",
   "tables_delete": "Elimina",
   "tables_delete_title": "Elimina tabella",
+  "tables_delete_words.one": "Eliminare la tabella \"{{name}}\" e la sua {{count}} riga? I riquadri della dashboard che mostrano questa tabella resteranno vuoti. L’operazione non può essere annullata.",
+  "tables_delete_words.other": "Eliminare la tabella \"{{name}}\" e le sue {{count}} righe? I riquadri della dashboard che mostrano questa tabella resteranno vuoti. L’operazione non può essere annullata.",
+  "tables_head.one": "{{count}} riga · {{columns}}",
+  "tables_head.other": "{{count}} righe · {{columns}}",
+  "tables_hint": "I dati che il tuo bot tiene in ordine vivono qui come tabelle. Il bot aggiunge e modifica le righe da sé; solo tu puoi eliminare un’intera tabella.",
+  "tables_kind_checkbox": "casella",
+  "tables_kind_choice": "scelta",
   "tables_kind_date": "data",
   "tables_kind_number": "numero",
   "tables_kind_text": "testo",
   "tables_no": "No",
-  "tables_title": "Tabelle"
+  "tables_no_rows": "La tabella non ha righe.",
+  "tables_none": "Ancora nessuna tabella.",
+  "tables_open": "Apri",
+  "tables_partial": "Mostro le prime {{shown}} righe; la tabella ha {{total}} righe.",
+  "tables_reading": "Caricamento…",
+  "tables_title": "Tabelle",
+  "tables_yes": "Sì"
 }

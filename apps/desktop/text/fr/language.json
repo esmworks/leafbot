@@ -1,4 +1,8 @@
 {
   "language_name": "Français",
-  "settings_language": "Langue"
+  "languages_offered.one": "{{count}} langue",
+  "languages_offered.other": "{{count}} langues",
+  "settings_language": "Langue",
+  "settings_language_hint": "L’application et les messages du serveur s’affichent dans cette langue. Sur cet appareil.",
+  "settings_language_system": "Comme l’ordinateur"
 }

@@ -1,4 +1,18 @@
 {
+  "telegram_connect": "जोड़ें",
+  "telegram_connected": "@{{name}} जुड़ गया",
   "telegram_disconnect": "डिस्कनेक्ट करें",
-  "telegram_title": "Telegram"
+  "telegram_disconnected": "Telegram से कनेक्शन हट गया।",
+  "telegram_intro": "Telegram से बॉट से बात करें: Telegram पर @BotFather को /newbot भेजें और वह जो टोकन दे उसे यहाँ चिपकाएँ।",
+  "telegram_link_expired": "पेयरिंग लिंक की समय-सीमा खत्म हो गई; नया लिंक लें।",
+  "telegram_new_link": "नया लिंक",
+  "telegram_not_listening": "सुन नहीं रहा: {{reason}}",
+  "telegram_open_failed": "लिंक खोला नहीं जा सका: {{error}}",
+  "telegram_open_link": "लिंक खोलें",
+  "telegram_pair_other": "दूसरा खाता पेयर करें",
+  "telegram_paired": "पेयर किया गया खाता: {{who}}। आप उसे जो लिखते हैं वह इस बॉट तक पहुँचता है; /new नई बातचीत शुरू करता है, /stop काम रोक देता है।",
+  "telegram_paste_token_first": "पहले वह टोकन चिपकाएँ जो BotFather ने दिया।",
+  "telegram_scan": "QR कोड को अपने फ़ोन से स्कैन करें या लिंक खोलें, फिर Telegram में Start दबाएँ। लिंक 15 मिनट के लिए मान्य है और सिर्फ़ एक बार चलता है।",
+  "telegram_title": "Telegram",
+  "telegram_token_label": "टोकन"
 }

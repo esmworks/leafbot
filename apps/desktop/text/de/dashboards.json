@@ -1,5 +1,19 @@
 {
+  "dashboards_avg": "Durchschnitt · {{column}}",
   "dashboards_blank_group": "(leer)",
+  "dashboards_count": "Zeilenanzahl",
   "dashboards_delete": "Löschen",
-  "dashboards_deleted_bot": "Gelöschter Bot"
+  "dashboards_delete_title": "Dashboard löschen",
+  "dashboards_delete_words": "Das Dashboard „{{name}}“ löschen? Die Tabellen, die es zeigt, bleiben; der Bot kann es bei Bedarf neu einrichten.",
+  "dashboards_deleted_bot": "Gelöschter Bot",
+  "dashboards_goal": "Ziel {{goal}} · {{percent}} %",
+  "dashboards_no_data": "Keine Daten zum Anzeigen.",
+  "dashboards_no_rows": "Keine Zeilen zum Anzeigen.",
+  "dashboards_no_tiles": "Dieses Dashboard hat noch keine Kacheln.",
+  "dashboards_none": "Noch keine Dashboards.",
+  "dashboards_none_hint": "Bots können aus den Tabellen, die sie führen, Dashboards mit Zahlen, Diagrammen und kurzen Listen bauen. Du kannst einen Bot bitten, ein Dashboard aus den Daten zu erstellen, die er führt.",
+  "dashboards_reading": "Wird geladen…",
+  "dashboards_sum": "Summe · {{column}}",
+  "dashboards_tile_missing": "Die Tabelle oder Spalte dieser Kachel gibt es nicht mehr.",
+  "dashboards_tile_unknown": "Diese Kachel kann von dieser Version der App nicht angezeigt werden."
 }

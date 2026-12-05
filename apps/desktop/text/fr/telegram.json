@@ -1,4 +1,18 @@
 {
+  "telegram_connect": "Connecter",
+  "telegram_connected": "@{{name}} connecté",
   "telegram_disconnect": "Déconnecter",
-  "telegram_title": "Telegram"
+  "telegram_disconnected": "Telegram déconnecté.",
+  "telegram_intro": "Parlez au bot depuis Telegram : envoyez /newbot à @BotFather sur Telegram et collez ici le jeton qu’il vous donne.",
+  "telegram_link_expired": "Le lien d’appairage a expiré ; demandez-en un nouveau.",
+  "telegram_new_link": "Nouveau lien",
+  "telegram_not_listening": "N’écoute pas : {{reason}}",
+  "telegram_open_failed": "Impossible d’ouvrir le lien : {{error}}",
+  "telegram_open_link": "Ouvrir le lien",
+  "telegram_pair_other": "Appairer un autre compte",
+  "telegram_paired": "Compte appairé : {{who}}. Ce que vous lui écrivez parvient à ce bot ; /new démarre une nouvelle conversation, /stop arrête le travail.",
+  "telegram_paste_token_first": "Collez d’abord le jeton que BotFather vous a donné.",
+  "telegram_scan": "Scannez le code QR avec votre téléphone ou ouvrez le lien, puis appuyez sur Démarrer dans Telegram. Le lien est valable 15 minutes et ne fonctionne qu’une fois.",
+  "telegram_title": "Telegram",
+  "telegram_token_label": "Jeton"
 }

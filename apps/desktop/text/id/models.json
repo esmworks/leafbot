@@ -1,9 +1,19 @@
 {
+  "models_all_settings": "Semua pengaturan",
+  "models_default": "Bawaan",
   "models_default_model": "Model bawaan",
+  "models_effort": "Upaya",
   "models_effort_default": "Bawaan model itu sendiri",
   "models_effort_high": "Tinggi",
   "models_effort_low": "Rendah",
   "models_effort_max": "Maksimum",
   "models_effort_medium": "Sedang",
-  "models_effort_xhigh": "Sangat tinggi"
+  "models_effort_xhigh": "Sangat tinggi",
+  "models_list_failed": "Tidak bisa membaca daftar: {{error}}",
+  "models_none": "Tidak ada model yang terdaftar",
+  "models_not_installed": "{{name}} (belum terpasang)",
+  "models_note": "Model bot; digunakan di semua obrolan bot ini.",
+  "models_reading": "Membaca model…",
+  "models_search": "Cari model",
+  "models_use": "Gunakan \"{{model}}\""
 }

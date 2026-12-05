@@ -1,4 +1,7 @@
 {
   "language_name": "简体中文",
-  "settings_language": "语言"
+  "languages_offered.other": "{{count}} 种语言",
+  "settings_language": "语言",
+  "settings_language_hint": "应用和服务器的消息会使用该语言。仅限此设备。",
+  "settings_language_system": "跟随电脑"
 }

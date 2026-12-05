@@ -1,3 +1,25 @@
 {
-  "servers_this_computer": "此电脑"
+  "servers_added": "已添加 {{name}}；在那里以 {{me}} 的身份打开。",
+  "servers_added_unsaved": "已添加 {{name}}，但无法保存；应用关闭后它会被遗忘：{{error}}",
+  "servers_address_needed": "请输入服务器的地址或配对链接。",
+  "servers_bad_scheme": "无法打开以“{{scheme}}://”开头的地址；必须是 http 或 https。",
+  "servers_failed_because": "{{name}}：{{why}}。",
+  "servers_forgotten": "已将 {{name}} 从列表中移除。",
+  "servers_forgotten_unsaved": "已将 {{name}} 从列表中移除，但无法保存此更改：{{error}}",
+  "servers_here_failed": "无法打开这台电脑的服务器：{{error}}",
+  "servers_key_needed": "此地址需要访问密钥。如果没有密钥，请粘贴服务器连接页面中的配对链接。",
+  "servers_no_answer.other": "{{name}} 在 {{count}} 秒内没有响应。",
+  "servers_not_added": "未添加 {{name}}：{{why}}。",
+  "servers_not_an_address": "这看起来不像服务器地址。",
+  "servers_open_failed": "无法打开 {{name}}：{{why}}。",
+  "servers_opened": "已打开 {{name}}。",
+  "servers_opened_unsaved": "已打开 {{name}}；无法保存这个选择，下次启动时不会记住：{{error}}",
+  "servers_pair_link_unreadable": "无法读取配对链接；请从服务器的连接页面重新复制。",
+  "servers_pair_refused": "{{name}} 不接受该配对码：配对码有效期为两分钟，只能使用一次；请从服务器的连接页面获取新的配对码。（{{error}}）",
+  "servers_reach_timeout.other": "服务器在 {{count}} 秒内没有响应",
+  "servers_server": "服务器",
+  "servers_this_computer": "此电脑",
+  "servers_why_error": "服务器返回了错误（{{detail}}）",
+  "servers_why_refused": "服务器不接受该密钥（{{detail}}）",
+  "servers_why_unreachable": "无法连接到服务器（{{detail}}）"
 }

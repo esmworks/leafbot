@@ -1,5 +1,14 @@
 {
+  "cards_choose": "اختيار",
+  "cards_date_placeholder": "DD.MM.YYYY",
+  "cards_expired": "أُغلقت قبل وصول جواب.",
+  "cards_open_file": "فتح {{name}}",
   "cards_other": "اكتب جوابًا آخر",
+  "cards_save_file": "تنزيل {{name}}",
   "cards_secret_given": "أُعطي الجواب السري",
-  "cards_skip": "تخطي"
+  "cards_secret_pending": "اكتب الجواب في الحقل أدناه؛ ولا يُحفظ رسالةً.",
+  "cards_send": "إرسال",
+  "cards_skip": "تخطي",
+  "cards_skipped": "تُجوزت.",
+  "cards_unknown": "بطاقة لا يستطيع هذا التطبيق عرضها."
 }

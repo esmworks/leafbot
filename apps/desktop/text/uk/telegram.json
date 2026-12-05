@@ -1,4 +1,18 @@
 {
+  "telegram_connect": "Підключити",
+  "telegram_connected": "@{{name}} підключено",
   "telegram_disconnect": "Відключити",
-  "telegram_title": "Telegram"
+  "telegram_disconnected": "Telegram відключено.",
+  "telegram_intro": "Спілкуйтеся з ботом із Telegram: надішліть /newbot боту @BotFather у Telegram і вставте сюди отриманий токен.",
+  "telegram_link_expired": "Термін дії посилання для сполучення минув; отримайте нове.",
+  "telegram_new_link": "Нове посилання",
+  "telegram_not_listening": "Не слухає: {{reason}}",
+  "telegram_open_failed": "Не вдалося відкрити посилання: {{error}}",
+  "telegram_open_link": "Відкрити посилання",
+  "telegram_pair_other": "Зв’язати інший обліковий запис",
+  "telegram_paired": "Зв’язаний обліковий запис: {{who}}. Усе, що ви йому напишете, потрапляє до цього бота; /new починає новий чат, /stop зупиняє роботу.",
+  "telegram_paste_token_first": "Спершу вставте токен, який видав BotFather.",
+  "telegram_scan": "Відскануйте QR-код телефоном або відкрийте посилання, потім натисніть Start у Telegram. Посилання діє 15 хвилин і спрацьовує один раз.",
+  "telegram_title": "Telegram",
+  "telegram_token_label": "Токен"
 }

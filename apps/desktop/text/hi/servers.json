@@ -1,3 +1,27 @@
 {
-  "servers_this_computer": "यह कंप्यूटर"
+  "servers_added": "{{name}} जोड़ा गया; वह वहाँ {{me}} के रूप में खुलता है।",
+  "servers_added_unsaved": "{{name}} जोड़ा गया लेकिन सहेजा नहीं जा सका; ऐप बंद होने पर वह भुला दिया जाएगा: {{error}}",
+  "servers_address_needed": "सर्वर का पता या पेयरिंग लिंक दर्ज करें।",
+  "servers_bad_scheme": "“{{scheme}}://” से शुरू होने वाला पता नहीं खोला जा सकता; वह http या https होना चाहिए।",
+  "servers_failed_because": "{{name}}: {{why}}।",
+  "servers_forgotten": "{{name}} को सूची से हटा दिया गया।",
+  "servers_forgotten_unsaved": "{{name}} को सूची से हटा दिया गया, लेकिन यह सहेजा नहीं जा सका: {{error}}",
+  "servers_here_failed": "इस कंप्यूटर का सर्वर खोला नहीं जा सका: {{error}}",
+  "servers_key_needed": "इस पते के लिए एक्सेस की चाहिए। की न हो तो सर्वर के कनेक्शन पेज से पेयरिंग लिंक चिपकाएँ।",
+  "servers_no_answer.one": "{{name}} ने {{count}} सेकंड में जवाब नहीं दिया।",
+  "servers_no_answer.other": "{{name}} ने {{count}} सेकंड में जवाब नहीं दिया।",
+  "servers_not_added": "{{name}} जोड़ा नहीं गया: {{why}}।",
+  "servers_not_an_address": "यह सर्वर के पते जैसा नहीं लगता।",
+  "servers_open_failed": "{{name}} खोला नहीं जा सका: {{why}}।",
+  "servers_opened": "{{name}} खोला गया।",
+  "servers_opened_unsaved": "{{name}} खोला गया; यह चुनाव सहेजा नहीं जा सका और अगली शुरुआत पर याद नहीं रहेगा: {{error}}",
+  "servers_pair_link_unreadable": "पेयरिंग लिंक पढ़ा नहीं जा सका; उसे सर्वर के कनेक्शन पेज से दोबारा कॉपी करें।",
+  "servers_pair_refused": "{{name}} ने पेयरिंग कोड स्वीकार नहीं किया: कोड दो मिनट के लिए मान्य होता है और सिर्फ़ एक बार चलता है; सर्वर के कनेक्शन पेज से नया कोड लें। ({{error}})",
+  "servers_reach_timeout.one": "सर्वर ने {{count}} सेकंड में जवाब नहीं दिया",
+  "servers_reach_timeout.other": "सर्वर ने {{count}} सेकंड में जवाब नहीं दिया",
+  "servers_server": "सर्वर",
+  "servers_this_computer": "यह कंप्यूटर",
+  "servers_why_error": "सर्वर ने त्रुटि लौटाई ({{detail}})",
+  "servers_why_refused": "सर्वर ने की स्वीकार नहीं की ({{detail}})",
+  "servers_why_unreachable": "सर्वर तक पहुँचा नहीं जा सका ({{detail}})"
 }

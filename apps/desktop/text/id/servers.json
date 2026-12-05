@@ -1,3 +1,25 @@
 {
-  "servers_this_computer": "Komputer ini"
+  "servers_added": "{{name}} ditambahkan; dibuka di sana sebagai {{me}}.",
+  "servers_added_unsaved": "{{name}} ditambahkan tetapi tidak bisa disimpan; akan terlupakan saat aplikasi ditutup: {{error}}",
+  "servers_address_needed": "Masukkan alamat server atau tautan pemasangan.",
+  "servers_bad_scheme": "Alamat yang diawali \"{{scheme}}://\" tidak dapat dibuka; harus http atau https.",
+  "servers_failed_because": "{{name}}: {{why}}.",
+  "servers_forgotten": "{{name}} dihapus dari daftar.",
+  "servers_forgotten_unsaved": "{{name}} dihapus dari daftar, tetapi hal ini tidak bisa disimpan: {{error}}",
+  "servers_here_failed": "Server komputer ini tidak bisa dibuka: {{error}}",
+  "servers_key_needed": "Alamat ini memerlukan kunci akses. Tanpa kunci, tempelkan tautan pemasangan dari halaman Koneksi server.",
+  "servers_no_answer.other": "{{name}} tidak menjawab dalam {{count}} detik.",
+  "servers_not_added": "{{name}} tidak ditambahkan: {{why}}.",
+  "servers_not_an_address": "Ini tidak terlihat seperti alamat server.",
+  "servers_open_failed": "{{name}} tidak bisa dibuka: {{why}}.",
+  "servers_opened": "{{name}} dibuka.",
+  "servers_opened_unsaved": "{{name}} dibuka; pilihan ini tidak bisa disimpan dan tidak akan diingat saat mulai berikutnya: {{error}}",
+  "servers_pair_link_unreadable": "Tautan pemasangan tidak bisa dibaca; salin lagi dari halaman Koneksi server.",
+  "servers_pair_refused": "{{name}} tidak menerima kode pemasangan: kode berlaku dua menit dan hanya bisa dipakai sekali; dapatkan kode baru dari halaman Koneksi server. ({{error}})",
+  "servers_reach_timeout.other": "server tidak menjawab dalam {{count}} detik",
+  "servers_server": "Server",
+  "servers_this_computer": "Komputer ini",
+  "servers_why_error": "server mengembalikan galat ({{detail}})",
+  "servers_why_refused": "server tidak menerima kunci ({{detail}})",
+  "servers_why_unreachable": "server tidak dapat dijangkau ({{detail}})"
 }

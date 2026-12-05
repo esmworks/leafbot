@@ -1,5 +1,14 @@
 {
+  "cards_choose": "Выбрать",
+  "cards_date_placeholder": "ДД.ММ.ГГГГ",
+  "cards_expired": "Закрыто до получения ответа.",
+  "cards_open_file": "Открыть {{name}}",
   "cards_other": "Написать другой ответ",
+  "cards_save_file": "Скачать {{name}}",
   "cards_secret_given": "Секретный ответ дан",
-  "cards_skip": "Пропустить"
+  "cards_secret_pending": "Напишите ответ в поле ниже; он не сохраняется как сообщение.",
+  "cards_send": "Отправить",
+  "cards_skip": "Пропустить",
+  "cards_skipped": "Пропущено.",
+  "cards_unknown": "Карточка, которую это приложение не может показать."
 }

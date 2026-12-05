@@ -2,9 +2,22 @@
   "tables_close": "Cerrar",
   "tables_delete": "Eliminar",
   "tables_delete_title": "Eliminar tabla",
+  "tables_delete_words.one": "¿Eliminar la tabla «{{name}}» y su {{count}} fila? Los mosaicos del panel que muestran esta tabla quedarán vacíos. Esto no se puede deshacer.",
+  "tables_delete_words.other": "¿Eliminar la tabla «{{name}}» y sus {{count}} filas? Los mosaicos del panel que muestran esta tabla quedarán vacíos. Esto no se puede deshacer.",
+  "tables_head.one": "{{count}} fila · {{columns}}",
+  "tables_head.other": "{{count}} filas · {{columns}}",
+  "tables_hint": "Los datos que tu bot mantiene en orden viven aquí como tablas. El bot añade y cambia las filas por sí mismo; solo tú puedes eliminar una tabla entera.",
+  "tables_kind_checkbox": "casilla",
+  "tables_kind_choice": "opción",
   "tables_kind_date": "fecha",
   "tables_kind_number": "número",
   "tables_kind_text": "texto",
   "tables_no": "No",
-  "tables_title": "Tablas"
+  "tables_no_rows": "La tabla no tiene filas.",
+  "tables_none": "Aún no hay tablas.",
+  "tables_open": "Abrir",
+  "tables_partial": "Se muestran las primeras {{shown}} filas; la tabla tiene {{total}} filas.",
+  "tables_reading": "Cargando…",
+  "tables_title": "Tablas",
+  "tables_yes": "Sí"
 }

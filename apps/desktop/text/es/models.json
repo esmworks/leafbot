@@ -1,9 +1,19 @@
 {
+  "models_all_settings": "Todos los ajustes",
+  "models_default": "Predeterminado",
   "models_default_model": "Modelo predeterminado",
+  "models_effort": "Esfuerzo",
   "models_effort_default": "El valor predeterminado del modelo",
   "models_effort_high": "Alta",
   "models_effort_low": "Baja",
   "models_effort_max": "Máximo",
   "models_effort_medium": "Medio",
-  "models_effort_xhigh": "Muy alto"
+  "models_effort_xhigh": "Muy alto",
+  "models_list_failed": "No se pudo leer la lista: {{error}}",
+  "models_none": "No hay modelos en la lista",
+  "models_not_installed": "{{name}} (no instalado)",
+  "models_note": "El modelo del bot; se usa en todas las conversaciones de este bot.",
+  "models_reading": "Leyendo modelos…",
+  "models_search": "Buscar modelos",
+  "models_use": "Usar «{{model}}»"
 }
