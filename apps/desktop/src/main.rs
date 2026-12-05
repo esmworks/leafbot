@@ -48,11 +48,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use client::{Api, ChatStore, Endpoint, Update};
-use opencode_kit::model::{Assistant, Attachment, Message, Notice, NoticeKind, Part, ToolStatus, Transcript, set_user_created};
+use opencode_kit::model::{Assistant, Attachment, Message, Notice, NoticeKind, Part, Transcript, set_user_created};
 use protocol::{Author, ChatMessage, MessageStatus, ServerMsg};
 use rune::{App, AppSpec, Cx, El, Key, KeyEvent, Mods, TextEdit, Tx, Waker, col, el, row};
 use rune_knobs::Knobs;
-use serde_json::json;
 use session_view::composer::{ComposerHost, dock as composer_dock};
 use session_view::dock::{Dock, DockHost};
 use session_view::palette::{Pal, pal};
@@ -965,19 +964,9 @@ fn parts(parts: &[protocol::Part], store: &ChatStore, ended: Option<i64>) -> Vec
                 Some(Part::Reasoning { text: String::new(), started: *started_at, completed: None })
             }
             protocol::Part::Thought { .. } => None,
-            protocol::Part::Tool { id, name, status } => Some(Part::Tool {
-                id: id.clone(),
-                name: name.clone(),
-                status: match status {
-                    protocol::ToolStatus::Completed => ToolStatus::Completed,
-                    protocol::ToolStatus::Failed => ToolStatus::Error,
-                    _ => ToolStatus::Running,
-                },
-                title: name.clone(),
-                input: json!({}),
-                files: Vec::new(),
-                metadata: json!({}),
-            }),
+            // The commands and tools a bot runs are how it works, not what it says: the chat shows only its answer,
+            // and a running turn says it is working on the status line under it.
+            protocol::Part::Tool { .. } => None,
             // Until the timeline draws files, a line naming each.
             // Drawn as cards of their own (`cards::part`); their lines are what a copy of the reply takes.
             protocol::Part::File { id, name, size, .. } => Some(Part::Text { text: cards::file_body(id, name, *size) }),
@@ -1817,6 +1806,21 @@ mod tests {
         // Running, the thought over or followed by the answer: nothing of it is left.
         assert!(parts(&[thought(Some(2))], &store, None).is_empty());
         assert!(matches!(parts(&[thought(None), answer], &store, None).as_slice(), [Part::Text { .. }]));
+    }
+
+    #[test]
+    fn the_commands_a_bot_runs_stay_out_of_the_chat_and_only_its_answer_shows() {
+        let store = ChatStore::default();
+        let tool = |status| protocol::Part::Tool { id: "t".into(), name: "bash".into(), status };
+        let answer = protocol::Part::Text { text: "Disk %96 dolu".into() };
+
+        // Saved: only the answer is left of a turn that ran a command first.
+        let saved = parts(&[tool(protocol::ToolStatus::Completed), answer], &store, Some(3));
+        assert!(matches!(saved.as_slice(), [Part::Text { text }] if text == "Disk %96 dolu"));
+
+        // Running a command, or one that failed: nothing of it shows.
+        assert!(parts(&[tool(protocol::ToolStatus::Running)], &store, None).is_empty());
+        assert!(parts(&[tool(protocol::ToolStatus::Failed)], &store, Some(3)).is_empty());
     }
 
     fn said(id: &str, author: Author, status: MessageStatus) -> protocol::ChatMessage {
