@@ -99,6 +99,16 @@ async fn serve(app: Arc<App>, headers: HeaderMap, body: String, served: Served) 
     }
     let method = msg["method"].as_str().unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or(json!({}));
+    // A group chat's bots have no tools, the server's or a connection's: the other people in the chat would reach what
+    // the owner keeps privately through them. Whatever key a process holds, this is answered first.
+    if app.hub.is_group_chat(&caller.chat) && matches!(method, "tools/list" | "tools/call") {
+        let result = if method == "tools/list" {
+            json!({ "tools": [] })
+        } else {
+            json!({ "content": [{ "type": "text", "text": "A group chat's bots have no tools." }], "isError": true })
+        };
+        return Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response();
+    }
     let result = match (&served, method) {
         (_, "initialize") => {
             let (name, instructions) = match &served {

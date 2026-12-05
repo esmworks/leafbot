@@ -33,6 +33,8 @@ struct Owners {
     chats: HashMap<String, String>,
     bots: HashMap<String, String>,
     groups: HashMap<String, String>,
+    /// The people besides the owner who are in each group chat; every group chat has an entry, which may be empty.
+    members: HashMap<String, Vec<String>>,
     /// Who else may use a bot, by bot: a person's id or `*` for everyone, and how.
     shares: HashMap<String, Vec<(String, ShareLevel)>>,
 }
@@ -46,6 +48,11 @@ pub enum Use {
 }
 
 impl Owners {
+    /// Whether `person` owns the chat or is a member of the group chat. The one rule for who sees a chat.
+    fn sees(&self, person: &str, chat: &str) -> bool {
+        self.chats.get(chat).is_some_and(|o| o == person) || self.members.get(chat).is_some_and(|m| m.iter().any(|p| p == person))
+    }
+
     fn use_of(&self, person: &str, bot: &str) -> Option<Use> {
         if self.bots.get(bot).is_some_and(|o| o == person) {
             return Some(Use::Own);
@@ -88,6 +95,25 @@ pub struct ChatRow {
     pub archived: bool,
     /// The chat's session was started again: its next turn first tells it what was said so far.
     pub handoff: bool,
+    /// A group chat: its turns are run by `group_chats`, and `bot` is only the first bot added.
+    pub group: bool,
+}
+
+/// A bot's place in a group chat: its own agent session, and how much of the chat that session has been told.
+#[derive(Debug, Clone)]
+pub struct Seat {
+    pub bot: protocol::Bot,
+    pub session_id: String,
+    pub session_started: bool,
+    /// The change-log number of the newest message the session was told of.
+    pub read_upto: u64,
+}
+
+/// How many of a group chat's messages a person gets when they are added to it.
+const HISTORY_FOR_NEW_MEMBER: i64 = 300;
+
+fn inner_live_turn(live: &HashMap<String, Live>, chat: &str) -> Option<String> {
+    live.get(chat).map(|l| l.turn.clone())
 }
 
 /// The owner's name until they choose one.
@@ -222,6 +248,12 @@ impl Hub {
                 map.insert(r.get(0), r.get(1));
             }
         }
+        for r in sqlx::query("SELECT id FROM chats WHERE group_chat = 1").fetch_all(&self.read).await? {
+            owners.members.insert(r.get(0), vec![]);
+        }
+        for r in sqlx::query("SELECT chat, person FROM group_chat_members").fetch_all(&self.read).await? {
+            owners.members.entry(r.get(0)).or_default().push(r.get(1));
+        }
         for r in sqlx::query("SELECT bot, person, level FROM bot_shares").fetch_all(&self.read).await? {
             owners.shares.entry(r.get(0)).or_default().push((r.get(1), ShareLevel::parse(r.get(2))));
         }
@@ -234,15 +266,15 @@ impl Hub {
         let owners = self.owners.read().unwrap();
         let is = |map: &HashMap<String, String>, id: &str| map.get(id).is_some_and(|o| o == person);
         match msg {
-            ServerMsg::Message { message, .. } => is(&owners.chats, &message.chat),
+            ServerMsg::Message { message, .. } => owners.sees(person, &message.chat),
             ServerMsg::TurnStarted { chat, .. }
             | ServerMsg::Delta { chat, .. }
             | ServerMsg::Thought { chat, .. }
             | ServerMsg::Tool { chat, .. }
             | ServerMsg::TurnSnapshot { chat, .. }
-            | ServerMsg::MessagesDeleted { chat, .. } => is(&owners.chats, chat),
-            ServerMsg::Chat { chat, .. } => is(&owners.chats, &chat.id),
-            ServerMsg::Card { card, .. } => is(&owners.chats, &card.chat),
+            | ServerMsg::MessagesDeleted { chat, .. } => owners.sees(person, chat),
+            ServerMsg::Chat { chat, .. } => owners.sees(person, &chat.id),
+            ServerMsg::Card { card, .. } => owners.sees(person, &card.chat),
             ServerMsg::Places { person: whose, .. }
             | ServerMsg::ChatsDeleted { person: whose, .. }
             | ServerMsg::Task { person: whose, .. }
@@ -301,21 +333,27 @@ impl Hub {
         Ok(row.map(|r| Person { id: r.get(0), name: r.get(1) }))
     }
 
-    /// The chats a person may see. Every record has an owner; for now only the owner sees a chat.
+    /// The chats a person may see: their own, and the group chats they are in.
     pub async fn chats(&self, person: &str) -> anyhow::Result<Vec<protocol::Chat>> {
-        let rows = sqlx::query("SELECT id, title, bot, from_bot, routine, task, pinned, meeting, thread_of, (SELECT status FROM threads t WHERE t.chat = chats.id) FROM chats WHERE owner = ? ORDER BY created_at")
+        let rows = sqlx::query(&format!("SELECT {CHAT_COLUMNS} FROM chats WHERE owner = ? OR id IN (SELECT chat FROM group_chat_members WHERE person = ?) ORDER BY created_at, rowid"))
+            .bind(person)
             .bind(person)
             .fetch_all(&self.read)
             .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        let mut conn = self.read.acquire().await?;
+        for r in &rows {
+            let mut chat = chat_from(r, None);
+            if r.get::<i64, _>(10) != 0 {
+                chat.group = group_info(&mut conn, &chat.id).await?;
+            }
+            out.push(chat);
+        }
         let inner = self.inner.lock().await;
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                let id: String = r.get(0);
-                let running_turn = inner.live.get(&id).map(|l| l.turn.clone());
-                protocol::Chat { id, title: r.get(1), bot: r.get(2), running_turn, from_bot: r.get(3), routine: r.get(4), task: r.get(5), pinned: pinned_of(r.get(6)), meeting: r.get(7), thread_of: r.get(8), thread_status: r.get::<Option<String>, _>(9).map(|t| crate::threads::status_of(&t)) }
-            })
-            .collect())
+        for chat in &mut out {
+            chat.running_turn = inner.live.get(&chat.id).map(|l| l.turn.clone());
+        }
+        Ok(out)
     }
 
     /// The bots a person owns, archived ones included (clients hide them).
@@ -449,20 +487,21 @@ impl Hub {
 
     pub async fn chat(&self, id: &str) -> anyhow::Result<Option<ChatRow>> {
         let row = sqlx::query(&format!(
-            "SELECT c.id, c.owner, c.session_id, c.session_started, c.handoff, {BOT_COLUMNS}
+            "SELECT c.id, c.owner, c.session_id, c.session_started, c.handoff, c.group_chat, {BOT_COLUMNS}
              FROM chats c JOIN bots b ON b.id = c.bot WHERE c.id = ?"
         ))
         .bind(id)
         .fetch_optional(&self.read)
         .await?;
         Ok(row.map(|r| {
-            let bot = bot_from(&r, 5);
+            let bot = bot_from(&r, 6);
             ChatRow {
                 id: r.get(0),
                 owner: r.get(1),
                 session_id: r.get(2),
                 session_started: r.get::<i64, _>(3) != 0,
                 handoff: r.get::<i64, _>(4) != 0,
+                group: r.get::<i64, _>(5) != 0,
                 engine: bot.engine.clone().unwrap_or_default(),
                 archived: bot.archived == Some(true),
                 bot,
@@ -486,7 +525,7 @@ impl Hub {
     /// chat of their own with it to keep.
     pub async fn other_chats(&self, person: &str, bot: &str) -> anyhow::Result<Vec<String>> {
         let kept: Option<String> = sqlx::query_scalar(
-            "SELECT c.id FROM chats c WHERE c.owner = ? AND c.bot = ? AND c.routine IS NULL AND c.task IS NULL AND c.meeting IS NULL AND c.thread_of IS NULL AND c.from_bot IS NULL
+            "SELECT c.id FROM chats c WHERE c.owner = ? AND c.bot = ? AND c.routine IS NULL AND c.task IS NULL AND c.meeting IS NULL AND c.thread_of IS NULL AND c.from_bot IS NULL AND c.group_chat = 0
                AND c.id NOT IN (SELECT chat FROM routines)
              ORDER BY c.created_at, c.rowid
              LIMIT 1",
@@ -497,7 +536,7 @@ impl Hub {
         .await?;
         let Some(kept) = kept else { return Ok(vec![]) };
         Ok(sqlx::query_scalar(
-            "SELECT id FROM chats WHERE owner = ? AND bot = ? AND id != ? AND routine IS NULL AND task IS NULL AND meeting IS NULL AND thread_of IS NULL
+            "SELECT id FROM chats WHERE owner = ? AND bot = ? AND id != ? AND routine IS NULL AND task IS NULL AND meeting IS NULL AND thread_of IS NULL AND group_chat = 0
                AND id NOT IN (SELECT chat FROM routines) ORDER BY created_at",
         )
         .bind(person)
@@ -539,6 +578,8 @@ impl Hub {
             .bind(serde_json::to_string(&gone)?)
             .fetch_all(&mut *tx)
             .await?;
+        // The members of a group chat that goes lose it too.
+        let members: Vec<(String, String)> = sqlx::query_as(&format!("SELECT person, chat FROM group_chat_members WHERE chat IN {in_list}")).bind(&list).fetch_all(&mut *tx).await?;
         sqlx::query(&format!("DELETE FROM messages_fts WHERE message IN (SELECT id FROM messages WHERE chat IN {in_list})"))
             .bind(&list)
             .execute(&mut *tx)
@@ -548,7 +589,14 @@ impl Hub {
             let column = if table == "chats" { "id" } else { "chat" };
             sqlx::query(&format!("DELETE FROM {table} WHERE {column} IN {in_list}")).bind(&list).execute(&mut *tx).await?;
         }
-        let event = write_event(&mut tx, None, Some(person), |rev| ServerMsg::ChatsDeleted { rev, person: person.into(), chats: ids.clone() }).await?;
+        let mut events = vec![write_event(&mut tx, None, Some(person), |rev| ServerMsg::ChatsDeleted { rev, person: person.into(), chats: ids.clone() }).await?];
+        let mut told: Vec<&str> = members.iter().map(|(p, _)| p.as_str()).collect();
+        told.sort_unstable();
+        told.dedup();
+        for whose in told {
+            let gone: Vec<String> = members.iter().filter(|(p, _)| p == whose).map(|(_, c)| c.clone()).collect();
+            events.push(write_event(&mut tx, None, Some(whose), |rev| ServerMsg::ChatsDeleted { rev, person: whose.into(), chats: gone }).await?);
+        }
         tx.commit().await?;
         for id in &ids {
             inner.live.remove(id);
@@ -558,9 +606,12 @@ impl Hub {
             let mut owners = self.owners.write().unwrap();
             for id in &ids {
                 owners.chats.remove(id);
+                owners.members.remove(id);
             }
         }
-        let _ = self.tx.send(Arc::new(event));
+        for event in events {
+            let _ = self.tx.send(Arc::new(event));
+        }
         Ok(hashes)
     }
 
@@ -1041,6 +1092,182 @@ impl Hub {
         Ok(chat)
     }
 
+    /// Makes a group chat for `owner` with `bots` (at least one) and `people`, which the caller has checked. Each bot
+    /// gets a session of its own.
+    pub async fn create_group_chat(&self, owner: &str, title: &str, bots: &[String], people: &[String]) -> anyhow::Result<protocol::Chat> {
+        anyhow::ensure!(!bots.is_empty(), "a group chat needs a bot");
+        let mut inner = self.inner.lock().await;
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        let (id, now) = (new_id(), now_ms());
+        sqlx::query("INSERT INTO chats (id, owner, bot, title, session_id, created_at, group_chat) VALUES (?, ?, ?, ?, ?, ?, 1)")
+            .bind(&id)
+            .bind(owner)
+            .bind(&bots[0])
+            .bind(title)
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        for bot in bots {
+            sqlx::query("INSERT INTO group_chat_bots (chat, bot, session_id, added_at) VALUES (?, ?, ?, ?)")
+                .bind(&id)
+                .bind(bot)
+                .bind(uuid::Uuid::new_v4().to_string())
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for person in people {
+            sqlx::query("INSERT INTO group_chat_members (chat, person, added_at) VALUES (?, ?, ?)").bind(&id).bind(person).bind(now).execute(&mut *tx).await?;
+        }
+        let (chat, event) = chat_changed(&mut tx, &id, None).await?;
+        tx.commit().await?;
+        {
+            let mut owners = self.owners.write().unwrap();
+            owners.chats.insert(id.clone(), owner.into());
+            owners.members.insert(id, people.to_vec());
+        }
+        let _ = self.tx.send(Arc::new(event));
+        Ok(chat)
+    }
+
+    /// Sets who is in a group chat, which the caller has checked. A bot that stays keeps its session; one that is
+    /// added starts with a new one. A person added gets the chat's messages, as the feed only brings them what is
+    /// written after they come; a person removed is told the chat is gone.
+    pub async fn set_group_members(&self, chat: &str, bots: &[String], people: &[String]) -> anyhow::Result<protocol::Chat> {
+        let mut inner = self.inner.lock().await;
+        let running_turn = inner_live_turn(&inner.live, chat);
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        let now = now_ms();
+        let had_bots: Vec<String> = sqlx::query_scalar("SELECT bot FROM group_chat_bots WHERE chat = ?").bind(chat).fetch_all(&mut *tx).await?;
+        for bot in had_bots.iter().filter(|b| !bots.contains(b)) {
+            sqlx::query("DELETE FROM group_chat_bots WHERE chat = ? AND bot = ?").bind(chat).bind(bot).execute(&mut *tx).await?;
+        }
+        for bot in bots.iter().filter(|b| !had_bots.contains(b)) {
+            sqlx::query("INSERT INTO group_chat_bots (chat, bot, session_id, added_at) VALUES (?, ?, ?, ?)")
+                .bind(chat)
+                .bind(bot)
+                .bind(uuid::Uuid::new_v4().to_string())
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+        }
+        let had: Vec<String> = sqlx::query_scalar("SELECT person FROM group_chat_members WHERE chat = ?").bind(chat).fetch_all(&mut *tx).await?;
+        let removed: Vec<&String> = had.iter().filter(|p| !people.contains(p)).collect();
+        let added: Vec<&String> = people.iter().filter(|p| !had.contains(p)).collect();
+        for person in &removed {
+            sqlx::query("DELETE FROM group_chat_members WHERE chat = ? AND person = ?").bind(chat).bind(person).execute(&mut *tx).await?;
+        }
+        for person in &added {
+            sqlx::query("INSERT INTO group_chat_members (chat, person, added_at) VALUES (?, ?, ?)").bind(chat).bind(person).bind(now).execute(&mut *tx).await?;
+        }
+        let (made, event) = chat_changed(&mut tx, chat, running_turn).await?;
+        let mut events = vec![event];
+        if !added.is_empty() {
+            let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM (SELECT id, created_at, rowid FROM messages WHERE chat = ? ORDER BY created_at DESC, rowid DESC LIMIT ?) ORDER BY created_at, rowid")
+                .bind(chat)
+                .bind(HISTORY_FOR_NEW_MEMBER)
+                .fetch_all(&mut *tx)
+                .await?;
+            for id in ids {
+                let message = load_message(&mut tx, &id).await?;
+                events.push(write_event(&mut tx, Some(chat), None, |rev| ServerMsg::Message { rev, message }).await?);
+            }
+        }
+        for person in &removed {
+            let gone = vec![chat.to_owned()];
+            events.push(write_event(&mut tx, None, Some(person), |rev| ServerMsg::ChatsDeleted { rev, person: (*person).clone(), chats: gone }).await?);
+        }
+        tx.commit().await?;
+        self.owners.write().unwrap().members.insert(chat.to_owned(), people.to_vec());
+        for event in events {
+            let _ = self.tx.send(Arc::new(event));
+        }
+        Ok(made)
+    }
+
+    /// The bots of a group chat with each one's session, in the order they were added.
+    pub async fn group_seats(&self, chat: &str) -> anyhow::Result<Vec<Seat>> {
+        let rows = sqlx::query("SELECT bot, session_id, session_started, read_upto FROM group_chat_bots WHERE chat = ? ORDER BY added_at, rowid").bind(chat).fetch_all(&self.read).await?;
+        let mut seats = vec![];
+        for r in rows {
+            let id: String = r.get(0);
+            if let Some((_, bot)) = self.bot(&id).await? {
+                seats.push(Seat { bot, session_id: r.get(1), session_started: r.get::<i64, _>(2) != 0, read_upto: r.get::<i64, _>(3) as u64 });
+            }
+        }
+        Ok(seats)
+    }
+
+    /// The names of the people in a group chat, the owner first.
+    pub async fn group_people(&self, chat: &str) -> anyhow::Result<Vec<String>> {
+        let mut conn = self.read.acquire().await?;
+        let info = group_info(&mut conn, chat).await?.ok_or_else(|| anyhow::anyhow!("not a group chat"))?;
+        Ok(std::iter::once(info.owner).chain(info.people).map(|p| p.name).collect())
+    }
+
+    /// Notes that a bot's session in a group chat exists now, for the session `session` only.
+    pub async fn mark_seat_started(&self, chat: &str, bot: &str, session: &str) -> anyhow::Result<()> {
+        let mut inner = self.inner.lock().await;
+        sqlx::query("UPDATE group_chat_bots SET session_started = 1 WHERE chat = ? AND bot = ? AND session_id = ?").bind(chat).bind(bot).bind(session).execute(&mut inner.conn).await?;
+        Ok(())
+    }
+
+    /// Notes how far a bot's session in a group chat has been told the chat.
+    pub async fn set_seat_cursor(&self, chat: &str, bot: &str, upto: u64) -> anyhow::Result<()> {
+        let mut inner = self.inner.lock().await;
+        sqlx::query("UPDATE group_chat_bots SET read_upto = ? WHERE chat = ? AND bot = ?").bind(upto as i64).bind(chat).bind(bot).execute(&mut inner.conn).await?;
+        Ok(())
+    }
+
+    /// A group chat's messages after change-log number `after`, oldest first, up to `limit` of the newest: the number,
+    /// the message, and its words.
+    pub async fn group_messages_after(&self, chat: &str, after: u64, limit: i64) -> anyhow::Result<Vec<(u64, ChatMessage)>> {
+        let rows: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT * FROM (SELECT m.rev, e.payload FROM messages m JOIN events e ON e.rev = m.rev WHERE m.chat = ? AND m.rev > ? ORDER BY m.rev DESC LIMIT ?) ORDER BY 1",
+        )
+        .bind(chat)
+        .bind(after as i64)
+        .bind(limit)
+        .fetch_all(&self.read)
+        .await?;
+        let mut out = vec![];
+        for (rev, payload) in rows {
+            if let ServerMsg::Message { message, .. } = serde_json::from_str(&payload)? {
+                out.push((rev as u64, message));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Saves a note from the server in a group chat, such as why bots stopped handing work to each other.
+    pub async fn add_system_message(&self, chat: &str, text: &str) -> anyhow::Result<ChatMessage> {
+        let mut inner = self.inner.lock().await;
+        let message = ChatMessage {
+            id: new_id(),
+            chat: chat.into(),
+            author: Author::System,
+            parts: vec![Part::Text { text: text.into() }],
+            created_at: now_ms(),
+            turn: None,
+            client_nonce: None,
+            status: MessageStatus::Done,
+            error: None,
+            reaction: None,
+            reply_to: None,
+        };
+        self.commit_message(&mut inner, &message).await?;
+        Ok(message)
+    }
+
+    /// A member leaves a group chat: it is gone for them, as when the owner removes them.
+    pub async fn leave_group_chat(&self, chat: &str, person: &str) -> anyhow::Result<()> {
+        let people: Vec<String> = self.owners.read().unwrap().members.get(chat).cloned().unwrap_or_default().into_iter().filter(|p| p != person).collect();
+        let bots: Vec<String> = sqlx::query_scalar("SELECT bot FROM group_chat_bots WHERE chat = ?").bind(chat).fetch_all(&self.read).await?;
+        self.set_group_members(chat, &bots, &people).await?;
+        Ok(())
+    }
+
     /// Tells clients a chat again, after something it shows but does not keep itself changed (its thread ended).
     pub async fn chat_touched(&self, id: &str) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
@@ -1253,7 +1480,12 @@ impl Hub {
 
     /// Whether `person` may see what happens in `chat`. The one place the access rule lives.
     pub async fn can_see(&self, person: &str, chat: &str) -> bool {
-        matches!(self.chat(chat).await, Ok(Some(c)) if c.owner == person)
+        self.owners.read().unwrap().sees(person, chat)
+    }
+
+    /// Whether the chat is a group chat.
+    pub fn is_group_chat(&self, chat: &str) -> bool {
+        self.owners.read().unwrap().members.contains_key(chat)
     }
 
     /// `hello`, the saved changes after `since`, and the turns running now, followed by the live feed.
@@ -1756,6 +1988,7 @@ async fn write_message(tx: &mut SqliteConnection, message: &ChatMessage) -> anyh
     let (kind, author) = match &message.author {
         Author::Person { id, .. } => ("person", id.clone()),
         Author::Bot { id, .. } => ("bot", id.clone()),
+        Author::System => ("system", String::new()),
         Author::Unknown => anyhow::bail!("a message needs an author"),
     };
     sqlx::query(
@@ -1825,11 +2058,61 @@ async fn insert_chat(tx: &mut SqliteConnection, owner: &str, chat: &protocol::Ch
 /// The chat as clients get it, read again after a change, and its change-log entry. The caller commits and
 /// broadcasts.
 async fn chat_changed(tx: &mut SqliteConnection, id: &str, running_turn: Option<String>) -> anyhow::Result<(protocol::Chat, ServerMsg)> {
-    let r = sqlx::query("SELECT id, title, bot, owner, from_bot, routine, task, pinned, meeting, thread_of, (SELECT status FROM threads t WHERE t.chat = chats.id) FROM chats WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
-    let chat = protocol::Chat { id: r.get(0), title: r.get(1), bot: r.get(2), running_turn, from_bot: r.get(4), routine: r.get(5), task: r.get(6), pinned: pinned_of(r.get(7)), meeting: r.get(8), thread_of: r.get(9), thread_status: r.get::<Option<String>, _>(10).map(|t| crate::threads::status_of(&t)) };
-    let owner: String = r.get(3);
+    let r = sqlx::query(&format!("SELECT {CHAT_COLUMNS}, owner FROM chats WHERE id = ?")).bind(id).fetch_one(&mut *tx).await?;
+    let mut chat = chat_from(&r, running_turn);
+    if r.get::<i64, _>(10) != 0 {
+        chat.group = group_info(&mut *tx, id).await?;
+    }
+    let owner: String = r.get(11);
     let event = write_event(tx, Some(id), Some(&owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?;
     Ok((chat, event))
+}
+
+/// What the clients read of a chat, from the first ten columns of [`CHAT_COLUMNS`]; the group is added by the caller.
+const CHAT_COLUMNS: &str = "id, title, bot, from_bot, routine, task, pinned, meeting, thread_of, (SELECT status FROM threads t WHERE t.chat = chats.id), group_chat";
+
+fn chat_from(r: &sqlx::sqlite::SqliteRow, running_turn: Option<String>) -> protocol::Chat {
+    protocol::Chat {
+        id: r.get(0),
+        title: r.get(1),
+        bot: r.get(2),
+        running_turn,
+        from_bot: r.get(3),
+        routine: r.get(4),
+        task: r.get(5),
+        pinned: pinned_of(r.get(6)),
+        meeting: r.get(7),
+        thread_of: r.get(8),
+        thread_status: r.get::<Option<String>, _>(9).map(|t| crate::threads::status_of(&t)),
+        group: None,
+    }
+}
+
+/// Who is in a group chat, as its members see it; none for a chat that is not one.
+pub(crate) async fn group_info(conn: &mut SqliteConnection, chat: &str) -> anyhow::Result<Option<protocol::GroupInfo>> {
+    let Some(owner) = sqlx::query("SELECT p.id, p.name FROM chats c JOIN people p ON p.id = c.owner WHERE c.id = ? AND c.group_chat = 1")
+        .bind(chat)
+        .fetch_optional(&mut *conn)
+        .await?
+    else {
+        return Ok(None);
+    };
+    let owner = protocol::Person { id: owner.get(0), name: owner.get(1) };
+    let bots = sqlx::query("SELECT b.id, b.name, b.avatar, b.color FROM group_chat_bots g JOIN bots b ON b.id = g.bot WHERE g.chat = ? ORDER BY g.added_at, g.rowid")
+        .bind(chat)
+        .fetch_all(&mut *conn)
+        .await?
+        .iter()
+        .map(|r| protocol::GroupBot { id: r.get(0), name: r.get(1), avatar: r.get(2), color: r.get(3) })
+        .collect();
+    let people = sqlx::query("SELECT p.id, p.name FROM group_chat_members m JOIN people p ON p.id = m.person WHERE m.chat = ? AND p.removed_at IS NULL ORDER BY m.added_at, m.rowid")
+        .bind(chat)
+        .fetch_all(&mut *conn)
+        .await?
+        .iter()
+        .map(|r| protocol::Person { id: r.get(0), name: r.get(1) })
+        .collect();
+    Ok(Some(protocol::GroupInfo { owner, bots, people }))
 }
 
 /// Deletes messages `ids` of `chat` with their search rows and change-log entries, unpins the chat when its pin is

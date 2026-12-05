@@ -1,6 +1,8 @@
 //! A driver that answers without any agent: it writes back the person's text a few characters at a time.
 //! The server and both clients are tested with it, so no real turn is spent on them.
 //!
+//! In a group chat, `say "words"` in what is asked answers exactly those words, `(at)` read as `@` (so a test can make a bot name another), and `recall` answers everything the session was told.
+//!
 //! Text with the word `think` starts with a thought, `blank` with one without words, as Claude Code gives them; `tool` adds one tool call; `fail` ends the turn failed; `hush` answers only `NO_REPLY`, as a
 //! routine's bot with nothing to report; a request for a meeting's minutes (it asks for "only a JSON object") is answered with
 //! fixed minutes, unless it holds `[plain]`, which is answered as any text is, so the fallback for an answer without JSON can be tried; `slow` writes slowly, `slowest` takes minutes. A turn that ends reports one
@@ -32,7 +34,15 @@ impl Script {
         } else {
             Duration::from_millis(30)
         };
-        let answer = if text.contains("hush") {
+        // What a group chat's bot is asked is the last paragraph; the paragraphs before it are what it was told.
+        let asked = text.rsplit("\n\n").next().unwrap_or(text);
+        let answer = if let Some(said) = asked.split_once("say \"").and_then(|(_, rest)| rest.split_once('"')) {
+            // `(at)` stands for `@`, so what asks for the answer does not name the bot the answer names.
+            said.0.replace("(at)", "@")
+        } else if asked.contains("recall") {
+            // Everything the session was told, with the @ of a mention made harmless so it does not reach another bot.
+            text.replace('@', "(at)")
+        } else if text.contains("hush") {
             "NO_REPLY".to_owned()
         } else if text.contains("Answer with only a JSON object") && !text.contains("[plain]") {
             MINUTES.to_owned()

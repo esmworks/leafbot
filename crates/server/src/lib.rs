@@ -14,6 +14,7 @@ pub mod files;
 pub mod followups;
 pub mod gmail;
 pub mod hosted;
+pub mod group_chats;
 pub mod hub;
 pub mod leafbot;
 pub mod mcp;

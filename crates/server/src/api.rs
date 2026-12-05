@@ -29,7 +29,9 @@ pub fn router(app: AppState) -> Router {
         .route("/api/chats/{chat}/messages", post(send_message))
         .route("/api/chats/{chat}/stop", post(stop))
         .route("/api/chats/{chat}/continue", post(continue_turn))
-        .route("/api/chats/{chat}", axum::routing::patch(rename_chat))
+        .route("/api/chats/{chat}", axum::routing::patch(rename_chat).delete(delete_group_chat))
+        .route("/api/group-chats", post(create_group_chat))
+        .route("/api/chats/{chat}/members", axum::routing::put(set_group_members))
         .route("/api/chats/{chat}/pin", axum::routing::put(set_pin))
         .route("/api/messages/{message}", axum::routing::delete(delete_message))
         .route("/api/messages/{message}/reaction", axum::routing::put(set_reaction))
@@ -682,6 +684,46 @@ async fn visible_chat(app: &App, me: &Person, chat: &str) -> Result<crate::hub::
     }
 }
 
+/// A chat the person is in: their own, or a group chat they were added to. Most routes want `visible_chat`, the
+/// person's own; a group's members only write in it and stop its turn.
+async fn member_chat(app: &App, me: &Person, chat: &str) -> Result<crate::hub::ChatRow, Failure> {
+    match app.hub.chat(chat).await? {
+        Some(c) if app.hub.can_see(&me.id, &c.id).await => Ok(c),
+        _ => Err(not_found()),
+    }
+}
+
+/// `POST /api/group-chats`.
+async fn create_group_chat(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<protocol::CreateGroupChat>) -> Result<Json<protocol::Chat>, Failure> {
+    Ok(Json(crate::group_chats::create(&app, &me, body(b)?).await?))
+}
+
+/// `PUT /api/chats/{chat}/members`.
+async fn set_group_members(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(chat): Path<String>,
+    b: Body<protocol::SetGroupMembers>,
+) -> Result<Json<protocol::Chat>, Failure> {
+    let chat = member_chat(&app, &me, &chat).await?;
+    Ok(Json(crate::group_chats::set_members(&app, &me, &chat, body(b)?).await?))
+}
+
+/// `DELETE /api/chats/{chat}`, for a group chat: its owner deletes it for everyone, a member leaves it.
+async fn delete_group_chat(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(chat): Path<String>) -> Result<StatusCode, Failure> {
+    let chat = member_chat(&app, &me, &chat).await?;
+    if !chat.group {
+        return Err(bad(Key::NotAGroupChat));
+    }
+    if chat.owner == me.id {
+        app.runners.close(&chat.id).await;
+        remove_chats(&app, &me.id, &[chat.id.clone()]).await?;
+    } else {
+        app.hub.leave_group_chat(&chat.id, &me.id).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn send_message(
     State(app): State<AppState>,
     axum::Extension(me): axum::Extension<Person>,
@@ -696,7 +738,11 @@ async fn send_message(
     if body.files.len() > crate::files::MAX_PER_MESSAGE {
         return Err(bad(Text::with(Key::TooManyFiles, [("max", crate::files::MAX_PER_MESSAGE.to_string())])));
     }
-    let chat = writable_chat(&app, &me, &chat).await?;
+    let chat = member_chat(&app, &me, &chat).await?;
+    if chat.group {
+        return crate::group_chats::deliver(&app, &me, &chat, &body.client_nonce, text, !body.files.is_empty()).await.map(Json);
+    }
+    let chat = writable_chat(&app, &me, &chat.id).await?;
     // Only the sender's own files go with a message.
     let mut files = vec![];
     for id in &body.files {
@@ -851,6 +897,9 @@ async fn set_pin(
 /// bot's session starts over, told what is left of the chat.
 async fn rewind(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<Json<protocol::Rewound>, Failure> {
     let (message, chat) = visible_message(&app, &me, &id).await?;
+    if chat.group {
+        return Err(bad(Key::GroupChatNotForGroup));
+    }
     if !matches!(&message.author, Author::Person { id, .. } if *id == me.id) {
         return Err(bad(Key::OwnMessageOnly));
     }
@@ -872,6 +921,9 @@ async fn rewind(State(app): State<AppState>, axum::Extension(me): axum::Extensio
 /// was said.
 async fn fork(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<Json<protocol::Chat>, Failure> {
     let (_, chat) = visible_message(&app, &me, &id).await?;
+    if chat.group {
+        return Err(bad(Key::GroupChatNotForGroup));
+    }
     let chat = writable_chat(&app, &me, &chat.id).await?;
     if chat.archived {
         return Err(bad(Key::BotArchived));
@@ -1021,7 +1073,7 @@ async fn download_file(
 }
 
 async fn stop(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(chat): Path<String>) -> Result<StatusCode, Failure> {
-    let chat = visible_chat(&app, &me, &chat).await?;
+    let chat = member_chat(&app, &me, &chat).await?;
     app.runners.send(&chat, Command::Stop).await;
     Ok(StatusCode::NO_CONTENT)
 }

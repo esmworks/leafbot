@@ -9,6 +9,9 @@ use serde_json::{Value, json};
 
 /// The tools offered to `caller`: the browser's and the computer's only when its bot has one.
 pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
+    if app.hub.is_group_chat(&caller.chat) {
+        return vec![];
+    }
     let mut tools = always();
     if crate::browser::enabled(app, &caller.bot).await {
         tools.extend(crate::browser::tools());
@@ -364,6 +367,10 @@ fn always() -> Vec<Tool> {
 }
 
 pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow::Result<String> {
+    // Also refused here, for a caller that reaches this without `/mcp` (see `mcp::serve`).
+    if app.hub.is_group_chat(&caller.chat) {
+        bail!("A group chat's bots have no tools.");
+    }
     match name {
         "search_chats" => search_chats(app, caller, &args).await,
         "memory_search" => memory_search(app, caller, &args).await,

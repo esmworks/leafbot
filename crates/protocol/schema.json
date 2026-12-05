@@ -654,6 +654,19 @@
             "id",
             "name"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "system"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "The server itself, in a group chat: it says why bots stopped handing work to each other."
         }
       ],
       "description": "Who wrote a message."
@@ -1113,6 +1126,17 @@
             }
           ],
           "description": "The message pinned over the chat, one at most."
+        },
+        "group": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set for a group chat: who is in it. `bot` is then only the first bot added and means nothing else."
         }
       },
       "required": [
@@ -1130,6 +1154,78 @@
         "stopped"
       ],
       "description": "How a thread stands: `running` while its turn works, then `done` with its answer, `failed` with the reason, or\n`stopped` when the person stopped it."
+    },
+    "GroupInfo": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "$ref": "#/$defs/Person",
+          "description": "The person who made the chat; only they change who is in it."
+        },
+        "bots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GroupBot"
+          },
+          "description": "The bots that answer in it, in the order they were added. Writing `@Name` picks one."
+        },
+        "people": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Person"
+          },
+          "description": "The other people in it."
+        }
+      },
+      "required": [
+        "owner",
+        "bots",
+        "people"
+      ],
+      "description": "Who is in a group chat. Members may not be able to see the owner's bots otherwise, so the bots come with what a\nclient needs to draw them."
+    },
+    "Person": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "GroupBot": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "avatar": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "description": "A bot of a group chat, as much of it as the chat's members may see."
     },
     "Routine": {
       "type": "object",
@@ -2045,21 +2141,6 @@
         "serverVersion"
       ],
       "description": "`GET /api/state`: what a client needs to draw its first screen. Not called `State`, which SwiftUI uses."
-    },
-    "Person": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "name"
-      ]
     },
     "PersonInfo": {
       "type": "object",
@@ -3252,6 +3333,56 @@
         "threads"
       ],
       "description": "`GET /api/chats/{chat}/threads`: the threads opened from the chat, the oldest first."
+    },
+    "CreateGroupChat": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "bots": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "At least one; names within a chat must differ, since `@Name` picks one."
+        },
+        "people": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Ids of other people of the server; the owner is in the chat anyway.",
+          "default": []
+        }
+      },
+      "required": [
+        "title",
+        "bots"
+      ],
+      "description": "`POST /api/group-chats`: a group chat of bots the person may use and other people of the server."
+    },
+    "SetGroupMembers": {
+      "type": "object",
+      "properties": {
+        "bots": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "people": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "bots"
+      ],
+      "description": "`PUT /api/chats/{chat}/members` (the chat's owner): who is in the chat from now on. A bot or person left out is\nout; a removed person no longer sees the chat."
     },
     "BotTables": {
       "type": "object",

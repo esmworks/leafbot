@@ -394,10 +394,18 @@ public struct AuthorBot: Codable, Sendable, Equatable {
     }
 }
 
+public struct AuthorSystem: Codable, Sendable, Equatable {
+
+    public init() {
+    }
+}
+
 /// Who wrote a message.
 public enum Author: Codable, Sendable, Equatable {
     case person(AuthorPerson)
     case bot(AuthorBot)
+    /// The server itself, in a group chat: it says why bots stopped handing work to each other.
+    case system(AuthorSystem)
     /// A `kind` this app does not know yet.
     case unknown(String)
 
@@ -408,6 +416,7 @@ public enum Author: Codable, Sendable, Equatable {
         switch tag {
         case "person": self = .person(try AuthorPerson(from: decoder))
         case "bot": self = .bot(try AuthorBot(from: decoder))
+        case "system": self = .system(try AuthorSystem(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -417,6 +426,7 @@ public enum Author: Codable, Sendable, Equatable {
         switch self {
         case .person(let v): try c.encode("person", forKey: .tag); try v.encode(to: encoder)
         case .bot(let v): try c.encode("bot", forKey: .tag); try v.encode(to: encoder)
+        case .system(let v): try c.encode("system", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -721,8 +731,10 @@ public struct Chat: Codable, Sendable, Equatable {
     public var threadStatus: ThreadStatus?
     /// The message pinned over the chat, one at most.
     public var pinned: Quoted?
+    /// Set for a group chat: who is in it. `bot` is then only the first bot added and means nothing else.
+    public var group: GroupInfo?
 
-    public init(id: String, title: String, bot: String, runningTurn: String? = nil, fromBot: String? = nil, routine: String? = nil, task: String? = nil, meeting: String? = nil, threadOf: String? = nil, threadStatus: ThreadStatus? = nil, pinned: Quoted? = nil) {
+    public init(id: String, title: String, bot: String, runningTurn: String? = nil, fromBot: String? = nil, routine: String? = nil, task: String? = nil, meeting: String? = nil, threadOf: String? = nil, threadStatus: ThreadStatus? = nil, pinned: Quoted? = nil, group: GroupInfo? = nil) {
         self.id = id
         self.title = title
         self.bot = bot
@@ -734,6 +746,7 @@ public struct Chat: Codable, Sendable, Equatable {
         self.threadOf = threadOf
         self.threadStatus = threadStatus
         self.pinned = pinned
+        self.group = group
     }
 }
 
@@ -767,6 +780,48 @@ public enum ThreadStatus: Codable, Sendable, Equatable {
         case .stopped: try c.encode("stopped")
         case .unknown(let s): try c.encode(s)
         }
+    }
+}
+
+/// Who is in a group chat. Members may not be able to see the owner's bots otherwise, so the bots come with what a
+/// client needs to draw them.
+public struct GroupInfo: Codable, Sendable, Equatable {
+    /// The person who made the chat; only they change who is in it.
+    public var owner: Person
+    /// The bots that answer in it, in the order they were added. Writing `@Name` picks one.
+    public var bots: [GroupBot]
+    /// The other people in it.
+    public var people: [Person]
+
+    public init(owner: Person, bots: [GroupBot], people: [Person]) {
+        self.owner = owner
+        self.bots = bots
+        self.people = people
+    }
+}
+
+public struct Person: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+/// A bot of a group chat, as much of it as the chat's members may see.
+public struct GroupBot: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    public var avatar: String?
+    public var color: String?
+
+    public init(id: String, name: String, avatar: String? = nil, color: String? = nil) {
+        self.id = id
+        self.name = name
+        self.avatar = avatar
+        self.color = color
     }
 }
 
@@ -1469,16 +1524,6 @@ public struct ServerState: Codable, Sendable, Equatable {
         self.people = people
         self.places = places
         self.serverVersion = serverVersion
-    }
-}
-
-public struct Person: Codable, Sendable, Equatable {
-    public var id: String
-    public var name: String
-
-    public init(id: String, name: String) {
-        self.id = id
-        self.name = name
     }
 }
 
@@ -2214,6 +2259,33 @@ public struct Threads: Codable, Sendable, Equatable {
 
     public init(threads: [Thread]) {
         self.threads = threads
+    }
+}
+
+/// `POST /api/group-chats`: a group chat of bots the person may use and other people of the server.
+public struct CreateGroupChat: Codable, Sendable, Equatable {
+    public var title: String
+    /// At least one; names within a chat must differ, since `@Name` picks one.
+    public var bots: [String]
+    /// Ids of other people of the server; the owner is in the chat anyway.
+    public var people: [String]?
+
+    public init(title: String, bots: [String], people: [String]? = nil) {
+        self.title = title
+        self.bots = bots
+        self.people = people
+    }
+}
+
+/// `PUT /api/chats/{chat}/members` (the chat's owner): who is in the chat from now on. A bot or person left out is
+/// out; a removed person no longer sees the chat.
+public struct SetGroupMembers: Codable, Sendable, Equatable {
+    public var bots: [String]
+    public var people: [String]?
+
+    public init(bots: [String], people: [String]? = nil) {
+        self.bots = bots
+        self.people = people
     }
 }
 

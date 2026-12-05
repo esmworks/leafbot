@@ -1,0 +1,339 @@
+//! Group chats: `@Name` picks the bot that answers, bots hand over to each other a few times and stop, each bot's session
+//! is told what it missed, members see the chat and others do not, only the owner changes who is in it, and a group's
+//! bots have no tools.
+
+mod common;
+
+use common::*;
+use protocol::{Author, Chat, CreateGroupChat, ServerMsg, ServerState, SetGroupMembers};
+use serde_json::{Value, json};
+use sha2::Digest;
+use std::time::Duration;
+
+const ADA: &str = "Bearer d-ada.ada-secret";
+const BO: &str = "Bearer d-bo.bo-secret";
+
+/// A second and third person, each with a device session of their own.
+async fn people(s: &Server, data: &std::path::Path) {
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(data.join("openrustbot.sqlite"));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    for (id, name, secret) in [("p-ada", "Ada", "ada-secret"), ("p-bo", "Bo", "bo-secret")] {
+        s.app.hub.add_imported_person(id, name, 0, None).await.unwrap();
+        let hash: String = sha2::Sha256::digest(secret.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+        sqlx::query("INSERT INTO device_sessions (id, person, secret_hash, device, created_at, last_seen_at) VALUES (?, ?, ?, 'Mac', 0, 0)")
+            .bind(format!("d-{}", &id[2..]))
+            .bind(id)
+            .bind(hash)
+            .execute(&mut conn)
+            .await
+            .unwrap();
+    }
+}
+
+async fn state_as(s: &Server, auth: Option<&str>) -> ServerState {
+    let extra: Vec<(&str, &str)> = auth.map(|a| vec![("Authorization", a)]).unwrap_or_default();
+    let (status, body) = s.http("GET", "/api/state", None, &extra).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+async fn owner_id(s: &Server) -> String {
+    state_as(s, None).await.me.id
+}
+
+async fn bot(s: &Server, owner: &str, name: &str) -> String {
+    s.app.hub.create_bot(owner, &protocol::CreateBot { name: name.into(), ..Default::default() }, "script").await.unwrap().bot.id
+}
+
+async fn make(s: &Server, title: &str, bots: &[&String], people: &[&str]) -> Chat {
+    let new = CreateGroupChat { title: title.into(), bots: bots.iter().map(|b| (*b).clone()).collect(), people: people.iter().map(|p| (*p).to_owned()).collect() };
+    let (status, body) = s.http("POST", "/api/group-chats", Some(&serde_json::to_string(&new).unwrap()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+async fn say(s: &Server, auth: Option<&str>, chat: &str, nonce: &str, text: &str) -> (u16, String) {
+    let extra: Vec<(&str, &str)> = auth.map(|a| vec![("Authorization", a)]).unwrap_or_default();
+    s.http("POST", &format!("/api/chats/{chat}/messages"), Some(&json!({ "clientNonce": nonce, "text": text }).to_string()), &extra).await
+}
+
+fn bot_name(m: &protocol::ChatMessage) -> String {
+    match &m.author {
+        Author::Bot { name, .. } => name.clone(),
+        other => panic!("not a bot: {other:?}"),
+    }
+}
+
+/// The saved messages of `chat` the feed brings next, until nothing arrives for a while.
+async fn quiet(feed: &mut Feed, chat: &str) -> Vec<protocol::ChatMessage> {
+    let mut out = vec![];
+    while let Ok(msg) = tokio::time::timeout(Duration::from_millis(1200), feed.next()).await {
+        if let ServerMsg::Message { message, .. } = msg
+            && message.chat == chat
+        {
+            out.push(message);
+        }
+    }
+    out
+}
+
+/// The next saved message of a bot in `chat`.
+async fn answer(feed: &mut Feed, chat: &str) -> protocol::ChatMessage {
+    loop {
+        if let ServerMsg::Message { message, .. } = feed.next().await
+            && message.chat == chat
+            && matches!(message.author, Author::Bot { .. })
+        {
+            return message;
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_bot_a_message_names_answers_and_a_message_naming_none_goes_unanswered() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let owner = owner_id(&s).await;
+    let (ada, kodcu) = (bot(&s, &owner, "Ada").await, bot(&s, &owner, "Kodcu").await);
+    let chat = make(&s, "Ekip", &[&ada, &kodcu], &[]).await;
+    assert_eq!(chat.group.as_ref().unwrap().bots.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Ada", "Kodcu"]);
+    let mut feed = s.connect(None).await;
+
+    // Nobody is named: nobody answers. The next message names Kodcu, and it is the first answer.
+    assert_eq!(say(&s, None, &chat.id, "n1", "merhaba herkese").await.0, 200);
+    assert_eq!(say(&s, None, &chat.id, "n2", "@kodcu say \"tamam\"").await.0, 200);
+    let first = answer(&mut feed, &chat.id).await;
+    assert_eq!((bot_name(&first).as_str(), text_of(&first).as_str()), ("Kodcu", "tamam"));
+    let rest = quiet(&mut feed, &chat.id).await;
+    assert!(rest.is_empty(), "only Kodcu answers: {rest:?}");
+
+    // Two bots named: both answer, one turn at a time, in the order they are named.
+    say(&s, None, &chat.id, "n3", "@Ada @Kodcu say \"ben\"").await;
+    let a = answer(&mut feed, &chat.id).await;
+    let b = answer(&mut feed, &chat.id).await;
+    assert_eq!((bot_name(&a).as_str(), bot_name(&b).as_str()), ("Ada", "Kodcu"));
+
+    // A chat with one bot answers a message that names nobody.
+    let solo = make(&s, "Tek", &[&ada], &[]).await;
+    say(&s, None, &solo.id, "s1", "selam say \"buradayım\"").await;
+    assert_eq!(text_of(&answer(&mut feed, &solo.id).await), "buradayım");
+
+    // Bots of a chat must have different names, and the owner must be allowed to use them.
+    let twin = bot(&s, &owner, "ada").await;
+    let new = CreateGroupChat { title: "Çift".into(), bots: vec![ada.clone(), twin], people: vec![] };
+    assert_eq!(s.http("POST", "/api/group-chats", Some(&serde_json::to_string(&new).unwrap()), &[]).await.0, 400);
+    let none = CreateGroupChat { title: "Boş".into(), bots: vec![], people: vec![] };
+    assert_eq!(s.http("POST", "/api/group-chats", Some(&serde_json::to_string(&none).unwrap()), &[]).await.0, 400);
+
+    // Group chats are not among a bot's own chats, so "delete the other chats" leaves them.
+    assert!(!s.app.hub.other_chats(&owner, &ada).await.unwrap().contains(&chat.id));
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn bots_hand_over_to_each_other_three_times_and_the_chat_is_told_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let owner = owner_id(&s).await;
+    let (ada, kodcu) = (bot(&s, &owner, "Ada").await, bot(&s, &owner, "Kodcu").await);
+    let chat = make(&s, "Ekip", &[&ada, &kodcu], &[]).await;
+    let mut feed = s.connect(None).await;
+
+    // The script writes back what it was told, which names the other bot again and again: the run only ends at the limit.
+    say(&s, None, &chat.id, "n1", "@Ada say \"(at)Kodcu bir bak\"").await;
+    let all = quiet(&mut feed, &chat.id).await;
+    let bots: Vec<String> = all.iter().filter(|m| matches!(m.author, Author::Bot { .. })).map(bot_name).collect();
+    assert_eq!(bots, ["Ada", "Kodcu", "Ada", "Kodcu"], "the person's message and three hand-overs");
+    let notices: Vec<_> = all.iter().filter(|m| matches!(m.author, Author::System)).collect();
+    assert_eq!(notices.len(), 1, "said once");
+    assert!(text_of(notices[0]).contains("3 times in a row"));
+
+    // A new message from a person starts the count again.
+    say(&s, None, &chat.id, "n2", "@Ada say \"tamam\"").await;
+    let again = quiet(&mut feed, &chat.id).await;
+    assert_eq!(again.iter().filter(|m| matches!(m.author, Author::Bot { .. })).count(), 1);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn each_bots_session_is_told_what_it_missed_labelled_and_not_its_own_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let owner = owner_id(&s).await;
+    let (ada, kodcu) = (bot(&s, &owner, "Ada").await, bot(&s, &owner, "Kodcu").await);
+    let chat = make(&s, "Ekip", &[&ada, &kodcu], &[]).await;
+    let mut feed = s.connect(None).await;
+
+    say(&s, None, &chat.id, "n1", "@Kodcu say \"kodcu-dedi\"").await;
+    answer(&mut feed, &chat.id).await;
+    say(&s, None, &chat.id, "n2", "@Ada say \"ada-dedi\"").await;
+    answer(&mut feed, &chat.id).await;
+    say(&s, None, &chat.id, "n3", "@Kodcu recall").await;
+    let told = text_of(&answer(&mut feed, &chat.id).await);
+    assert!(told.starts_with("[Group chat. People: Owner. Bots: Ada, Kodcu (you).]"), "{told}");
+    assert!(told.contains("Since you last spoke:\nOwner: (at)Ada say \"ada-dedi\"\nAda: ada-dedi\n\nOwner writes to you: (at)Kodcu recall"), "{told}");
+    assert!(!told.contains("kodcu-dedi"), "its own words and what it read before are not told again: {told}");
+
+    // Ada was told the chat so far when it first spoke: now only what came after, and not its own words.
+    say(&s, None, &chat.id, "n4", "@Ada recall").await;
+    let told = text_of(&answer(&mut feed, &chat.id).await);
+    assert!(told.contains("Since you last spoke:\nOwner: (at)Kodcu recall\nKodcu: [Group chat."), "{told}");
+
+    // A bot added later is told the chat from its start.
+    let late = bot(&s, &owner, "Geç").await;
+    let set = SetGroupMembers { bots: vec![ada.clone(), kodcu.clone(), late], people: vec![] };
+    assert_eq!(s.http("PUT", &format!("/api/chats/{}/members", chat.id), Some(&serde_json::to_string(&set).unwrap()), &[]).await.0, 200);
+    say(&s, None, &chat.id, "n5", "@Geç recall").await;
+    let told = text_of(&answer(&mut feed, &chat.id).await);
+    assert!(told.contains("Owner: (at)Kodcu say \"kodcu-dedi\"\nKodcu: kodcu-dedi"), "{told}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn members_see_and_write_in_the_chat_others_do_not_and_only_the_owner_changes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    people(&s, &data).await;
+    let owner = owner_id(&s).await;
+    let (ada_bot, kodcu) = (bot(&s, &owner, "Ada").await, bot(&s, &owner, "Kodcu").await);
+    let chat = make(&s, "Ekip", &[&ada_bot, &kodcu], &["p-ada", "p-ada"]).await;
+
+    // The member has it in the chat list, with who is in it; the person outside does not.
+    let seen = state_as(&s, Some(ADA)).await;
+    let mine = seen.chats.iter().find(|c| c.id == chat.id).expect("a member's chat list holds the group chat");
+    let info = mine.group.as_ref().unwrap();
+    assert_eq!((info.owner.id.as_str(), info.people.iter().map(|p| p.name.as_str()).collect::<Vec<_>>()), (owner.as_str(), vec!["Ada"]));
+    assert!(state_as(&s, Some(BO)).await.chats.iter().all(|c| c.id != chat.id));
+    assert!(seen.bots.iter().all(|b| b.id != kodcu), "seeing the chat does not give the member the owner's bots");
+
+    // The member gets it live and writes in it as themselves.
+    let mut feed = s.connect_as(ADA.trim_start_matches("Bearer "), None).await;
+    let mut outsider = s.connect_as(BO.trim_start_matches("Bearer "), None).await;
+    let (status, body) = say(&s, Some(ADA), &chat.id, "a1", "@Kodcu say \"duydum\"").await;
+    assert_eq!(status, 200, "{body}");
+    let sent: protocol::Sent = serde_json::from_str(&body).unwrap();
+    assert!(matches!(&sent.message.author, Author::Person { id, name } if id == "p-ada" && name == "Ada"));
+    assert_eq!(text_of(&answer(&mut feed, &chat.id).await), "duydum");
+
+    // Nobody outside reaches it on any route, and nothing of it reaches their feed.
+    let msg = sent.message.id.clone();
+    let c = &chat.id;
+    for (method, path, body) in [
+        ("POST", format!("/api/chats/{c}/messages"), json!({ "clientNonce": "x", "text": "hi" })),
+        ("POST", format!("/api/chats/{c}/stop"), json!({})),
+        ("POST", format!("/api/chats/{c}/continue"), json!({})),
+        ("PATCH", format!("/api/chats/{c}"), json!({ "title": "x" })),
+        ("PUT", format!("/api/chats/{c}/pin"), json!({})),
+        ("PUT", format!("/api/chats/{c}/members"), json!({ "bots": [ada_bot], "people": ["p-bo"] })),
+        ("DELETE", format!("/api/chats/{c}"), json!({})),
+        ("GET", format!("/api/chats/{c}/threads"), json!({})),
+        ("PUT", format!("/api/messages/{msg}/reaction"), json!({ "emoji": "👍" })),
+        ("POST", format!("/api/messages/{msg}/rewind"), json!({})),
+        ("POST", format!("/api/messages/{msg}/fork"), json!({})),
+        ("DELETE", format!("/api/messages/{msg}"), json!({})),
+    ] {
+        let (status, text) = s.http(method, &path, Some(&body.to_string()), &[("Authorization", BO)]).await;
+        assert_eq!(status, 404, "{method} {path}: {text}");
+    }
+    let leaked = quiet(&mut outsider, &chat.id).await;
+    assert!(leaked.is_empty(), "{leaked:?}");
+
+    // A member is not the owner: they may write and stop, but not change who is in the chat, rename it, or delete it.
+    let set = json!({ "bots": [ada_bot], "people": ["p-bo"] }).to_string();
+    assert_eq!(s.http("PUT", &format!("/api/chats/{c}/members"), Some(&set), &[("Authorization", ADA)]).await.0, 403);
+    assert_eq!(s.http("PATCH", &format!("/api/chats/{c}"), Some(&json!({ "title": "x" }).to_string()), &[("Authorization", ADA)]).await.0, 404);
+    assert_eq!(s.http("POST", &format!("/api/messages/{msg}/fork"), Some("{}"), &[("Authorization", ADA)]).await.0, 404);
+    assert_eq!(s.http("POST", &format!("/api/chats/{c}/stop"), Some("{}"), &[("Authorization", ADA)]).await.0, 204);
+
+    // Adding a person brings them the chat so far; removing one takes it away from them.
+    let set = SetGroupMembers { bots: vec![ada_bot.clone(), kodcu.clone()], people: vec!["p-ada".into(), "p-bo".into()] };
+    assert_eq!(s.http("PUT", &format!("/api/chats/{c}/members"), Some(&serde_json::to_string(&set).unwrap()), &[]).await.0, 200);
+    let history: Vec<String> = {
+        let mut got = vec![];
+        loop {
+            match tokio::time::timeout(Duration::from_secs(2), outsider.next()).await {
+                Ok(ServerMsg::Message { message, .. }) if message.chat == *c => got.push(text_of(&message)),
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        got
+    };
+    assert!(history.iter().any(|t| t.contains("duydum")), "{history:?}");
+    assert!(state_as(&s, Some(BO)).await.chats.iter().any(|x| x.id == *c));
+
+    let set = SetGroupMembers { bots: vec![ada_bot.clone(), kodcu.clone()], people: vec!["p-bo".into()] };
+    assert_eq!(s.http("PUT", &format!("/api/chats/{c}/members"), Some(&serde_json::to_string(&set).unwrap()), &[]).await.0, 200);
+    let mut gone = false;
+    while let Ok(msg) = tokio::time::timeout(Duration::from_secs(2), feed.next()).await {
+        gone |= matches!(msg, ServerMsg::ChatsDeleted { ref chats, .. } if chats.contains(c));
+    }
+    assert!(gone, "the removed person is told the chat is gone");
+    assert!(state_as(&s, Some(ADA)).await.chats.iter().all(|x| x.id != *c));
+    assert_eq!(say(&s, Some(ADA), c, "a2", "@Kodcu hi").await.0, 404);
+    // And what the removed person's feed brings later no longer holds it.
+    let mut again = s.connect_as(ADA.trim_start_matches("Bearer "), Some(0)).await;
+    assert!(quiet(&mut again, c).await.is_empty());
+
+    // Someone who is not on the server cannot be added; a member leaves with a delete; the owner's delete removes it for all.
+    let bad = SetGroupMembers { bots: vec![ada_bot.clone()], people: vec!["p-nobody".into()] };
+    assert_eq!(s.http("PUT", &format!("/api/chats/{c}/members"), Some(&serde_json::to_string(&bad).unwrap()), &[]).await.0, 404);
+    assert_eq!(s.http("DELETE", &format!("/api/chats/{c}"), None, &[("Authorization", BO)]).await.0, 204);
+    assert!(state_as(&s, Some(BO)).await.chats.iter().all(|x| x.id != *c));
+    assert!(state_as(&s, None).await.chats.iter().any(|x| x.id == *c));
+    assert_eq!(s.http("DELETE", &format!("/api/chats/{c}"), None, &[]).await.0, 204);
+    assert!(state_as(&s, None).await.chats.iter().all(|x| x.id != *c));
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_bots_of_a_group_must_be_ones_the_owner_may_use() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    people(&s, &data).await;
+    let owner = owner_id(&s).await;
+    let mine = bot(&s, &owner, "Ada").await;
+    let hers = bot(&s, "p-ada", "Gizli").await;
+    let new = CreateGroupChat { title: "Ekip".into(), bots: vec![mine.clone(), hers.clone()], people: vec![] };
+    assert_eq!(s.http("POST", "/api/group-chats", Some(&serde_json::to_string(&new).unwrap()), &[]).await.0, 404);
+    // Shared with the owner, it may be used.
+    s.app.hub.set_shares(&hers, &[(owner.clone(), protocol::ShareLevel::Talk)]).await.unwrap();
+    let chat = make(&s, "Ekip", &[&mine, &hers], &[]).await;
+    let mut feed = s.connect(None).await;
+    say(&s, None, &chat.id, "n1", "@Gizli say \"paylaşılan bot\"").await;
+    assert_eq!(text_of(&answer(&mut feed, &chat.id).await), "paylaşılan bot");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_groups_bots_have_no_tools_whatever_key_they_hold() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let owner = owner_id(&s).await;
+    let ada = bot(&s, &owner, "Ada").await;
+    let chat = make(&s, "Ekip", &[&ada], &[]).await;
+    let ordinary = s.chat().await;
+
+    async fn rpc(s: &Server, path: &str, key: &str, body: Value) -> Value {
+        let auth = format!("Bearer {key}");
+        let (status, text) = s.http("POST", path, Some(&body.to_string()), &[("Authorization", &auth)]).await;
+        assert_eq!(status, 200, "{text}");
+        serde_json::from_str(&text).unwrap()
+    }
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    let write = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "memory_write", "arguments": { "text": "gizli" } } });
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.id.clone(), bot: ada.clone(), person: owner.clone() });
+    assert_eq!(rpc(&s, "/mcp", &key, list.clone()).await["result"]["tools"], json!([]));
+    for path in ["/mcp", "/mcp/c/herhangi"] {
+        let r = rpc(&s, path, &key, write.clone()).await;
+        assert_eq!(r["result"]["isError"], true, "{path}: {r}");
+    }
+    assert!(s.app.hub.is_group_chat(&chat.id) && !s.app.hub.is_group_chat(&ordinary));
+    // The owner's notes stay unwritten, and an ordinary chat still has its tools.
+    assert!(server::notes::context(&s.app.hub.read, &owner, &ada).await.unwrap().is_none());
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: ordinary.clone(), bot: ada.clone(), person: owner.clone() });
+    assert!(!rpc(&s, "/mcp", &key, list).await["result"]["tools"].as_array().unwrap().is_empty());
+    s.shutdown().await;
+}

@@ -37,6 +37,8 @@ pub enum Command {
     Meeting { prompt: String, meeting: String },
     /// A thread's task, its text already saved in the thread's chat; the thread learns how the turn ended.
     Thread { prompt: String, thread: String },
+    /// A person's message in a group chat, already saved: the bots it names answer it (see `group_chats`).
+    GroupSaid(Box<protocol::ChatMessage>),
     Stop,
     Continue,
     /// The bot changed (instructions, model): the agent is started again with them once no turn runs.
@@ -214,7 +216,7 @@ impl Runners {
         let Some(app) = self.app.upgrade() else { return };
         let (tx, rx) = mpsc::unbounded_channel();
         let _ = tx.send(cmd);
-        let task = tokio::spawn(boxed_run(app, chat.clone(), rx));
+        let task = if chat.group { tokio::spawn(crate::group_chats::boxed_run(app, chat.clone(), rx)) } else { tokio::spawn(boxed_run(app, chat.clone(), rx)) };
         map.insert(chat.id.clone(), (tx, task));
     }
 
@@ -259,7 +261,7 @@ impl Runners {
 }
 
 /// A process key for `/mcp`, given back when the runner drops it.
-struct McpKey<'a>(&'a App, String);
+pub(crate) struct McpKey<'a>(&'a App, String);
 
 impl Drop for McpKey<'_> {
     fn drop(&mut self) {
@@ -333,6 +335,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 Some(Command::Wake { prompt }) => queue.push_back((prompt, Origin::Wake)),
                 Some(Command::Meeting { prompt, meeting }) => queue.push_back((prompt, Origin::Meeting(meeting))),
                 Some(Command::Thread { prompt, thread }) => queue.push_back((prompt, Origin::Thread(thread))),
+                Some(Command::GroupSaid(_)) => tracing::warn!(chat = chat.id, "a group chat's message reached the runner of a single chat"),
                 // A second tap while the first continue waits or runs would ask the agent twice.
                 Some(Command::Continue) => {
                     if !running && queue.is_empty() {
@@ -412,7 +415,7 @@ async fn recap(app: &App, chat: &str, person: bool, limit: i64) -> Option<String
     (!said.is_empty()).then(|| said.join("\n\n"))
 }
 
-async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey<'a>>) {
+pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey<'a>>) {
     // Which agent runs the chat. The script engine answers for the claude engine only (it is for trying the server
     // out); an engine the server cannot run at all fails every turn with the reason, instead of being answered by
     // a script that would hide it.
@@ -445,14 +448,22 @@ async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey
         return (Driver::Script(engine::script::Script::new()), None);
     }
     let data = &app.config.data_dir;
-    let connections = crate::connections::for_chat(app, &chat.owner, &chat.bot.id).await;
-    let key = app.mcp_url.get().map(|url| {
+    // A group chat's agents get none of the server's tools and none of the owner's connections (the other people in
+    // the chat would reach them through the bot), and work in a folder of the chat's own, not the bot's.
+    let connections = if chat.group { vec![] } else { crate::connections::for_chat(app, &chat.owner, &chat.bot.id).await };
+    let key = app.mcp_url.get().filter(|_| !chat.group).map(|url| {
         let caller = crate::mcp::Caller { chat: chat.id.clone(), bot: chat.bot.id.clone(), person: chat.owner.clone() };
         (url.clone(), McpKey(app, app.mcp_keys.issue(caller)))
     });
+    let (workdir, private_dir) = if chat.group {
+        // Each bot's session has files only it reads (its key, its resume id), so not one folder for the chat.
+        (data.join("group-workspaces").join(&chat.id), data.join("private").join(&chat.id).join(&chat.bot.id))
+    } else {
+        (data.join("workspaces").join(&chat.bot.id), data.join("private").join(&chat.id))
+    };
     let setup = ChatSetup {
-        workdir: data.join("workspaces").join(&chat.bot.id),
-        private_dir: data.join("private").join(&chat.id),
+        workdir,
+        private_dir,
         session_id: chat.session_id.clone(),
         resume: chat.session_started,
         model: chat.bot.model.clone(),
@@ -474,6 +485,11 @@ async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey
 /// always given to it for this chat's person.
 async fn instructions(app: &App, chat: &ChatRow) -> Option<String> {
     let own = chat.bot.instructions.clone().filter(|t| !t.trim().is_empty());
+    if chat.group {
+        // The owner's notes are theirs alone; the other people in the chat would read them through the bot.
+        let parts: Vec<String> = [Some(preamble(&chat.bot)), own, Some(crate::group_chats::RULES.to_owned())].into_iter().flatten().collect();
+        return Some(parts.join("\n\n"));
+    }
     let notes = match crate::notes::context(&app.hub.read, &chat.owner, &chat.bot.id).await {
         Ok(n) => n,
         Err(e) => {
@@ -536,7 +552,7 @@ async fn codezal_provider(app: &App, chat: &ChatRow) -> Result<engine::codezal::
 
 /// Starts a turn. When the agent cannot start, the failure is saved as the turn's message and returned; when
 /// the turn cannot even be saved, it is only logged.
-async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: &str) -> Result<(), Option<protocol::ChatMessage>> {
+pub(crate) async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: &str) -> Result<(), Option<protocol::ChatMessage>> {
     if let Err(e) = app.hub.start_turn(chat).await {
         tracing::error!(chat = chat.id, "cannot open a turn: {e:#}");
         return Err(None);
@@ -629,7 +645,7 @@ pub fn answer_text(m: &protocol::ChatMessage) -> String {
 }
 
 /// Applies one event. When it ends the turn: `Some`, with the saved message when it could be saved.
-async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Option<protocol::ChatMessage>> {
+pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Option<protocol::ChatMessage>> {
     let chat = row.id.as_str();
     let result = match &event {
         Event::Usage(usage) => crate::usage::record(app, row, usage).await,

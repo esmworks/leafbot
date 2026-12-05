@@ -1,0 +1,484 @@
+//! Group chats: one chat with several bots and several people. Writing `@Name` picks the bot that answers; a message
+//! naming no bot is answered by nobody, unless the chat has exactly one bot. A bot's answer may `@` another bot of the
+//! chat, which then answers, up to [`MAX_HOPS`] bots in a row without a person's message in between.
+//!
+//! One runner serves the whole chat and runs one turn at a time, so the chat has one running turn like any chat (live
+//! text, stop, and the change log all keep working), while each bot has an agent session of its own in it. A session
+//! is told what happened since it last spoke, each message labelled with who wrote it, before the message it answers:
+//! a bot's own earlier answers are left out, its session has them already.
+//!
+//! The chat belongs to the person who made it, and every bot works for them: the bots must be ones they may use, and
+//! each runs on its own engine and model under its own instructions. The other people in the chat must not reach what
+//! the owner keeps privately through a bot, so a bot in a group chat has none of the server's tools (no notes or
+//! memory, no tables, vault, browser or computer, no other bots, tasks, routines or follow-ups, no cards) and none of
+//! the owner's connections, and its instructions leave out the owner's notes. It works in a folder of the chat's own.
+//! What it spends counts against the owner's limits. The engines' own file and shell tools are not confined to that
+//! folder (they are not for any chat); that is the one thing this does not close.
+
+use crate::api::{Failure, bad};
+use crate::hub::{ChatRow, Seat};
+use crate::runner::{Command, McpKey};
+use crate::{App, tools::MAX_DEPTH};
+use engine::Driver;
+use protocol::{Author, ChatMessage, MessageStatus, Part};
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+use tokio::sync::mpsc;
+
+/// Bots answering bots in a row, from one person's message.
+pub const MAX_HOPS: u32 = MAX_DEPTH;
+/// Bots a single answer may hand over to.
+const HANDOVERS_PER_ANSWER: usize = 2;
+/// How many messages a session is told at most when it has missed many.
+const CATCH_UP: i64 = 60;
+/// The longest a message is told in a catch-up, in characters.
+const TOLD_MAX: usize = 4_000;
+/// People and bots one group chat holds.
+pub const BOTS_MAX: usize = 8;
+pub const PEOPLE_MAX: usize = 50;
+
+/// What every bot of a group chat is told about it, after its own instructions.
+pub const RULES: &str = "You are in a group chat with several people and other bots; each message is labelled with who wrote it. \
+Answer when a message is written to you (it says so), and answer the person or bot who wrote it. To hand a question to \
+another bot of the chat, write its name with an @ in your answer, as @Name; that bot answers next. Hand over only when \
+it helps, since hand-overs stop after a few in a row. In this chat you have no memory or notes, no accounts and none of \
+the chat app's own tools; what you know of the people is only what is said here. Say so if someone asks for more.";
+
+/// The bots of `bots` (id and name) that `text` names with `@Name`, in the order named. A name matches without regard
+/// to case, also for Turkish letters (`@ışık` and `@Işık`), must be followed by something that cannot continue a name,
+/// and must not sit inside a word (an address is not a mention); of several bots whose names begin the same, the
+/// longest wins.
+pub fn mentioned(text: &str, bots: &[(String, String)]) -> Vec<String> {
+    fn fold(c: char) -> char {
+        match c {
+            'ı' | 'İ' | 'I' => 'i',
+            _ => c.to_lowercase().next().unwrap_or(c),
+        }
+    }
+    fn word(c: char) -> bool {
+        c.is_alphanumeric() || c == '_'
+    }
+    let chars: Vec<char> = text.chars().map(fold).collect();
+    let mut names: Vec<(Vec<char>, &str)> = bots.iter().map(|(id, name)| (name.trim().chars().map(fold).collect::<Vec<_>>(), id.as_str())).filter(|(n, _)| !n.is_empty()).collect();
+    names.sort_by_key(|(n, _)| std::cmp::Reverse(n.len()));
+    let mut found: Vec<String> = vec![];
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '@' && (i == 0 || !word(chars[i - 1])) {
+            let rest = &chars[i + 1..];
+            if let Some((name, id)) = names.iter().find(|(n, _)| rest.len() >= n.len() && rest[..n.len()] == n[..] && rest.get(n.len()).is_none_or(|c| !word(*c))) {
+                if !found.iter().any(|f| f == id) {
+                    found.push((*id).to_owned());
+                }
+                i += 1 + name.len();
+                continue;
+            }
+        }
+        i += 1;
+    }
+    found
+}
+
+/// Who answers a message of a person: the bots it names, or the one bot of a chat with only one.
+pub fn addressed(text: &str, bots: &[(String, String)]) -> Vec<String> {
+    let named = mentioned(text, bots);
+    if named.is_empty() && bots.len() == 1 { vec![bots[0].0.clone()] } else { named }
+}
+
+fn failure(status: axum::http::StatusCode, code: protocol::ErrorCode, why: impl Into<i18n::Text>) -> Failure {
+    Failure(status, code, why.into())
+}
+
+/// The bots and people a group chat is to hold, checked: the owner may use each bot and none is archived, the bots'
+/// names differ, and each person is on the server. The owner is in the chat anyway, so not among the people. Gives the
+/// ids, without repeats.
+async fn check(app: &App, owner: &str, bots: &[String], people: &[String]) -> Result<(Vec<String>, Vec<String>), Failure> {
+    use axum::http::StatusCode;
+    use i18n::{Key, Text};
+    let mut ids: Vec<String> = vec![];
+    for id in bots {
+        if !ids.contains(id) {
+            ids.push(id.clone());
+        }
+    }
+    if ids.is_empty() || ids.len() > BOTS_MAX {
+        return Err(bad(Text::with(Key::GroupChatBots, [("max", BOTS_MAX.to_string())])));
+    }
+    let mut names: Vec<String> = vec![];
+    for id in &ids {
+        let found = app.hub.bot(id).await?;
+        match (found, app.hub.use_of(owner, id)) {
+            (Some((_, b)), Some(_)) if b.archived != Some(true) => {
+                let name = b.name.trim().to_lowercase();
+                if names.contains(&name) {
+                    return Err(bad(Text::with(Key::GroupChatNameClash, [("name", b.name.trim().to_owned())])));
+                }
+                names.push(name);
+            }
+            _ => return Err(failure(StatusCode::NOT_FOUND, protocol::ErrorCode::NotFound, Key::NoSuchBot)),
+        }
+    }
+    let known: Vec<String> = crate::access::people(app).await?.into_iter().map(|p| p.id).collect();
+    let mut who: Vec<String> = vec![];
+    for id in people {
+        if id == owner || who.contains(id) {
+            continue;
+        }
+        if !known.contains(id) {
+            return Err(failure(StatusCode::NOT_FOUND, protocol::ErrorCode::NotFound, Key::NoSuchPersonHere));
+        }
+        who.push(id.clone());
+    }
+    if who.len() > PEOPLE_MAX {
+        return Err(bad(Text::with(Key::GroupChatPeople, [("max", PEOPLE_MAX.to_string())])));
+    }
+    Ok((ids, who))
+}
+
+/// `POST /api/group-chats`.
+pub async fn create(app: &App, me: &protocol::Person, new: protocol::CreateGroupChat) -> Result<protocol::Chat, Failure> {
+    let title = new.title.trim();
+    if title.is_empty() || title.chars().count() > 120 {
+        return Err(bad(i18n::Text::with(i18n::Key::ChatTitleLength, [("max", "120".to_owned())])));
+    }
+    let (bots, people) = check(app, &me.id, &new.bots, &new.people).await?;
+    Ok(app.hub.create_group_chat(&me.id, title, &bots, &people).await?)
+}
+
+/// `PUT /api/chats/{chat}/members`: only the chat's owner.
+pub async fn set_members(app: &App, me: &protocol::Person, chat: &ChatRow, set: protocol::SetGroupMembers) -> Result<protocol::Chat, Failure> {
+    if !chat.group {
+        return Err(bad(i18n::Key::NotAGroupChat));
+    }
+    if chat.owner != me.id {
+        return Err(failure(axum::http::StatusCode::FORBIDDEN, protocol::ErrorCode::Forbidden, i18n::Key::GroupChatOwnerOnly));
+    }
+    let (bots, people) = check(app, &me.id, &set.bots, &set.people).await?;
+    Ok(app.hub.set_group_members(&chat.id, &bots, &people).await?)
+}
+
+/// A person's message in a group chat, from the owner or a member: saved, and handed to the bots it names.
+pub async fn deliver(app: &App, me: &protocol::Person, chat: &ChatRow, nonce: &str, text: &str, files: bool) -> Result<protocol::Sent, Failure> {
+    if files {
+        return Err(bad(i18n::Key::GroupChatNoFiles));
+    }
+    let sent = app.hub.add_person_message(&chat.id, me, nonce, text).await?;
+    if sent.created {
+        app.runners.send(chat, Command::GroupSaid(Box::new(sent.message.clone()))).await;
+    }
+    Ok(sent)
+}
+
+/// A turn waiting to run: which bot answers which message, and how far into a run of bots answering bots it is.
+#[derive(Debug)]
+struct Turn {
+    bot: String,
+    /// The message the bot answers.
+    message: ChatMessage,
+    /// 0 for a person's message, one more for each bot that handed over since.
+    depth: u32,
+    /// The person's message the run of turns began with, so the limit is said once per run.
+    chain: String,
+}
+
+/// A bot's agent in the chat, kept between its turns.
+struct Open<'a> {
+    row: ChatRow,
+    driver: Driver,
+    _key: Option<McpKey<'a>>,
+    session_saved: bool,
+}
+
+struct Running {
+    bot: String,
+    depth: u32,
+    chain: String,
+}
+
+pub fn boxed_run(app: Arc<App>, chat: ChatRow, rx: mpsc::UnboundedReceiver<Command>) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+    Box::pin(run(app, chat, rx))
+}
+
+async fn run(app: Arc<App>, room: ChatRow, mut rx: mpsc::UnboundedReceiver<Command>) {
+    let mut open: HashMap<String, Open<'_>> = HashMap::new();
+    let mut queue: VecDeque<Turn> = VecDeque::new();
+    let mut running: Option<Running> = None;
+    let mut said_limit: Option<String> = None;
+    let idle = app.config.idle_close;
+    loop {
+        if running.is_none()
+            && let Some(turn) = queue.pop_front()
+        {
+            match begin(&app, &room, &mut open, &turn).await {
+                Ok(()) => running = Some(Running { bot: turn.bot, depth: turn.depth, chain: turn.chain }),
+                Err(why) => tracing::info!(chat = room.id, bot = turn.bot, "a bot does not answer in the group chat: {why}"),
+            }
+        }
+        tokio::select! {
+            cmd = rx.recv() => match cmd {
+                Some(Command::GroupSaid(message)) => {
+                    let bots = bots_of(&app, &room.id).await;
+                    let text = text_of(&message);
+                    for bot in addressed(&text, &bots) {
+                        queue.push_back(Turn { bot, chain: message.id.clone(), message: (*message).clone(), depth: 0 });
+                    }
+                }
+                Some(Command::Stop) => {
+                    // What is stopped is not followed by the turns it would have started.
+                    queue.clear();
+                    if let Some(r) = &running && let Some(o) = open.get_mut(&r.bot) && let Err(e) = o.driver.stop().await {
+                        tracing::warn!(chat = room.id, "stop failed: {e:#}");
+                    }
+                }
+                Some(Command::Close) | None => {
+                    for (_, mut o) in open.drain() {
+                        o.driver.close().await;
+                    }
+                    return;
+                }
+                // A group chat has no "continue", and its bots are read again at every turn.
+                Some(_) => {}
+            },
+            event = next_event(&mut open, running.as_ref()), if running.is_some() => {
+                let Some(r) = running.as_ref() else { continue };
+                let Some(o) = open.get_mut(&r.bot) else { running = None; continue };
+                if let Some(event) = event
+                    && let Some(message) = crate::runner::apply(&app, &o.row, event).await
+                {
+                    let done = running.take().expect("checked");
+                    if let Some(message) = message
+                        && message.status == MessageStatus::Done
+                    {
+                        hand_over(&app, &room, &done, &message, &mut queue, &mut said_limit).await;
+                    }
+                }
+                if !o.session_saved && o.driver.session_started() {
+                    match app.hub.mark_seat_started(&room.id, &o.row.bot.id, &o.row.session_id).await {
+                        Ok(()) => o.session_saved = true,
+                        Err(e) => tracing::error!(chat = room.id, "cannot save that a session started: {e:#}"),
+                    }
+                }
+            }
+            _ = tokio::time::sleep(idle), if running.is_none() && open.values().any(|o| o.driver.is_open()) => {
+                for o in open.values_mut() {
+                    o.driver.close().await;
+                }
+            }
+        }
+    }
+}
+
+/// The next event of the running turn's agent; never ready when nothing runs.
+async fn next_event(open: &mut HashMap<String, Open<'_>>, running: Option<&Running>) -> Option<engine::Event> {
+    match running.and_then(|r| open.get_mut(&r.bot)) {
+        Some(o) => o.driver.next_event().await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn bots_of(app: &App, chat: &str) -> Vec<(String, String)> {
+    match app.hub.group_seats(chat).await {
+        Ok(seats) => seats.into_iter().map(|s| (s.bot.id, s.bot.name)).collect(),
+        Err(e) => {
+            tracing::error!(chat, "cannot read the bots of a group chat: {e:#}");
+            vec![]
+        }
+    }
+}
+
+fn text_of(m: &ChatMessage) -> String {
+    m.parts
+        .iter()
+        .filter_map(|p| match p {
+            Part::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// After a bot's answer: the bots it names answer next, unless that is too many bots answering bots in a row.
+async fn hand_over(app: &App, room: &ChatRow, done: &Running, answer: &ChatMessage, queue: &mut VecDeque<Turn>, said_limit: &mut Option<String>) {
+    let bots = bots_of(app, &room.id).await;
+    let named: Vec<String> = mentioned(&text_of(answer), &bots).into_iter().filter(|b| *b != done.bot).take(HANDOVERS_PER_ANSWER).collect();
+    if named.is_empty() {
+        return;
+    }
+    if done.depth + 1 > MAX_HOPS {
+        if said_limit.as_deref() != Some(done.chain.as_str()) {
+            *said_limit = Some(done.chain.clone());
+            let note = format!("The bots handed the conversation to each other {MAX_HOPS} times in a row, so no bot answers now. Write a message to go on.");
+            if let Err(e) = app.hub.add_system_message(&room.id, &note).await {
+                tracing::error!(chat = room.id, "cannot say that the hand-overs stopped: {e:#}");
+            }
+        }
+        return;
+    }
+    for bot in named {
+        queue.push_back(Turn { bot, message: answer.clone(), depth: done.depth + 1, chain: done.chain.clone() });
+    }
+}
+
+/// Starts the turn: reads the bot again (it may have changed), opens its agent if it is not open, tells it what it
+/// missed. When it cannot answer the chat is told why, and `Err` says so.
+async fn begin<'a>(app: &'a App, room: &ChatRow, open: &mut HashMap<String, Open<'a>>, turn: &Turn) -> Result<(), String> {
+    let seats = app.hub.group_seats(&room.id).await.map_err(|e| format!("{e:#}"))?;
+    let Some(seat) = seats.iter().find(|s| s.bot.id == turn.bot) else { return Err("the bot is no longer in the chat".into()) };
+    let bot = &seat.bot;
+    // The owner may have lost the bot since it was added.
+    let why = if bot.archived == Some(true) {
+        Some("is archived")
+    } else if bot.paused == Some(true) {
+        Some("is paused")
+    } else if app.hub.use_of(&room.owner, &bot.id).is_none() {
+        Some("is no longer shared with the owner of this chat")
+    } else {
+        None
+    };
+    if let Some(why) = why {
+        let _ = app.hub.add_system_message(&room.id, &format!("{} {why}, so it does not answer.", bot.name)).await;
+        return Err(format!("the bot {why}"));
+    }
+    let row = ChatRow {
+        id: room.id.clone(),
+        owner: room.owner.clone(),
+        bot: bot.clone(),
+        engine: bot.engine.clone().unwrap_or_default(),
+        session_id: seat.session_id.clone(),
+        session_started: seat.session_started,
+        archived: false,
+        handoff: false,
+        group: true,
+    };
+    // The agent is made again when its bot or session changed since it was opened.
+    if open.get(&bot.id).is_some_and(|o| o.row.bot != row.bot || o.row.session_id != row.session_id) {
+        if let Some(mut old) = open.remove(&bot.id) {
+            old.driver.close().await;
+        }
+    }
+    if !open.contains_key(&bot.id) {
+        let (driver, key) = crate::runner::make_driver(app, &row).await;
+        open.insert(bot.id.clone(), Open { session_saved: row.session_started, row: row.clone(), driver, _key: key });
+    }
+    let o = open.get_mut(&bot.id).expect("just opened");
+    o.row = row;
+    let (prompt, upto) = prompt(app, room, seat, &seats, turn).await.map_err(|e| format!("{e:#}"))?;
+    // An agent that cannot open its session again starts a new one that has to be told the chat.
+    if matches!(o.driver, Driver::Agent(_)) && !o.driver.is_open() && seat.session_started {
+        o.driver.set_recap(recap(app, &room.id, &bot.id).await);
+    }
+    match crate::runner::start(app, &o.row, &mut o.driver, &prompt).await {
+        Ok(()) => {
+            if let Err(e) = app.hub.set_seat_cursor(&room.id, &bot.id, upto).await {
+                tracing::error!(chat = room.id, "cannot save what a session was told: {e:#}");
+            }
+            Ok(())
+        }
+        Err(_) => Err("the turn did not start".into()),
+    }
+}
+
+fn label(author: &Author) -> Option<String> {
+    match author {
+        Author::Person { name, .. } | Author::Bot { name, .. } => Some(name.clone()),
+        _ => None,
+    }
+}
+
+fn told(text: &str) -> String {
+    let text = text.trim();
+    if text.chars().count() <= TOLD_MAX { text.to_owned() } else { format!("{}…", text.chars().take(TOLD_MAX).collect::<String>()) }
+}
+
+/// What the bot's session is told: who is in the chat, what came since it last spoke (not its own words, which it has),
+/// and the message it answers. Also the number of the newest message it is told of.
+async fn prompt(app: &App, room: &ChatRow, seat: &Seat, seats: &[Seat], turn: &Turn) -> anyhow::Result<(String, u64)> {
+    let missed = app.hub.group_messages_after(&room.id, seat.read_upto, CATCH_UP + 1).await?;
+    let cut = missed.len() as i64 > CATCH_UP;
+    let upto = missed.last().map_or(seat.read_upto, |(rev, _)| *rev);
+    let mut lines: Vec<String> = vec![];
+    for (_, m) in missed.iter().skip(usize::from(cut)) {
+        if m.id == turn.message.id || matches!(&m.author, Author::Bot { id, .. } if *id == seat.bot.id) {
+            continue;
+        }
+        let (Some(who), text) = (label(&m.author), text_of(m)) else { continue };
+        if text.trim().is_empty() {
+            continue;
+        }
+        lines.push(format!("{who}: {}", told(&text)));
+    }
+    let people = app.hub.group_people(&room.id).await?;
+    let mut out = format!(
+        "[Group chat. People: {}. Bots: {}.]\n",
+        people.join(", "),
+        seats.iter().map(|s| if s.bot.id == seat.bot.id { format!("{} (you)", s.bot.name) } else { s.bot.name.clone() }).collect::<Vec<_>>().join(", ")
+    );
+    if !lines.is_empty() {
+        out.push_str(if cut { "Since you last spoke (earlier messages left out):\n" } else { "Since you last spoke:\n" });
+        out.push_str(&lines.join("\n"));
+        out.push_str("\n\n");
+    } else {
+        out.push('\n');
+    }
+    let from = label(&turn.message.author).unwrap_or_else(|| "Someone".into());
+    out.push_str(&format!("{from} writes to you: {}", told(&text_of(&turn.message))));
+    Ok((out, upto))
+}
+
+/// The chat as a session that remembers none of it is told, its own words marked.
+async fn recap(app: &App, chat: &str, bot: &str) -> Option<String> {
+    let said = app.hub.group_messages_after(chat, 0, 40).await.ok()?;
+    let lines: Vec<String> = said
+        .iter()
+        .filter_map(|(_, m)| {
+            let text = text_of(m);
+            let who = match &m.author {
+                Author::Bot { id, .. } if id == bot => "You".to_owned(),
+                other => label(other)?,
+            };
+            (!text.trim().is_empty()).then(|| format!("{who}: {}", told(&text)))
+        })
+        .collect();
+    (!lines.is_empty()).then(|| lines.join("\n\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bots(names: &[&str]) -> Vec<(String, String)> {
+        names.iter().enumerate().map(|(i, n)| (format!("b{i}"), (*n).to_owned())).collect()
+    }
+
+    #[test]
+    fn a_mention_names_the_bot_in_the_order_written() {
+        let b = bots(&["Ada", "Kodcu"]);
+        assert_eq!(mentioned("@Kodcu bak, sonra @Ada söylesin", &b), ["b1", "b0"]);
+        assert_eq!(mentioned("@ada @ADA @Ada", &b), ["b0"]);
+        assert_eq!(mentioned("merhaba", &b), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_name_is_not_a_mention_inside_a_word_or_an_address() {
+        let b = bots(&["Ada"]);
+        assert!(mentioned("@Adam geldi", &b).is_empty());
+        assert!(mentioned("yaz ada@example.com adresine", &b).is_empty());
+        assert_eq!(mentioned("(@Ada), bakar mısın?", &b), ["b0"]);
+        assert_eq!(mentioned("@Ada, @Ada.", &b), ["b0"]);
+    }
+
+    #[test]
+    fn names_with_spaces_and_turkish_letters_match_and_the_longest_wins() {
+        let b = bots(&["Ayşe Hanım", "Ayşe", "Işık"]);
+        assert_eq!(mentioned("@ayşe hanım nasılsın", &b), ["b0"]);
+        assert_eq!(mentioned("@Ayşe nasılsın", &b), ["b1"]);
+        assert_eq!(mentioned("@ışık ve @IŞIK", &b), ["b2"]);
+    }
+
+    #[test]
+    fn a_message_naming_no_bot_goes_to_a_chat_with_only_one() {
+        assert_eq!(addressed("selam", &bots(&["Ada"])), ["b0"]);
+        assert!(addressed("selam", &bots(&["Ada", "Kodcu"])).is_empty());
+        assert_eq!(addressed("@Kodcu selam", &bots(&["Ada", "Kodcu"])), ["b1"]);
+    }
+}

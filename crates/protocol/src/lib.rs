@@ -185,6 +185,9 @@ pub enum Author {
     Person { id: String, name: String },
     #[serde(rename = "bot")]
     Bot { id: String, name: String },
+    /// The server itself, in a group chat: it says why bots stopped handing work to each other.
+    #[serde(rename = "system")]
+    System,
     #[serde(other)]
     #[schemars(skip)]
     Unknown,
@@ -273,7 +276,7 @@ pub struct ServerState {
     pub server_version: String,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 pub struct Person {
     pub id: String,
     pub name: String,
@@ -766,6 +769,56 @@ pub struct Chat {
     /// The message pinned over the chat, one at most.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned: Option<Quoted>,
+    /// Set for a group chat: who is in it. `bot` is then only the first bot added and means nothing else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<GroupInfo>,
+}
+
+/// Who is in a group chat. Members may not be able to see the owner's bots otherwise, so the bots come with what a
+/// client needs to draw them.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupInfo {
+    /// The person who made the chat; only they change who is in it.
+    pub owner: Person,
+    /// The bots that answer in it, in the order they were added. Writing `@Name` picks one.
+    pub bots: Vec<GroupBot>,
+    /// The other people in it.
+    pub people: Vec<Person>,
+}
+
+/// A bot of a group chat, as much of it as the chat's members may see.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupBot {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+/// `POST /api/group-chats`: a group chat of bots the person may use and other people of the server.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateGroupChat {
+    pub title: String,
+    /// At least one; names within a chat must differ, since `@Name` picks one.
+    pub bots: Vec<String>,
+    /// Ids of other people of the server; the owner is in the chat anyway.
+    #[serde(default)]
+    pub people: Vec<String>,
+}
+
+/// `PUT /api/chats/{chat}/members` (the chat's owner): who is in the chat from now on. A bot or person left out is
+/// out; a removed person no longer sees the chat.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SetGroupMembers {
+    pub bots: Vec<String>,
+    #[serde(default)]
+    pub people: Vec<String>,
 }
 
 /// `POST /api/chats/{chat}/messages`.
@@ -1096,6 +1149,9 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<FollowUps>();
     generator.subschema_for::<Thread>();
     generator.subschema_for::<Threads>();
+    generator.subschema_for::<GroupInfo>();
+    generator.subschema_for::<CreateGroupChat>();
+    generator.subschema_for::<SetGroupMembers>();
     generator.subschema_for::<BotTables>();
     generator.subschema_for::<TableRows>();
     generator.subschema_for::<Dashboards>();
