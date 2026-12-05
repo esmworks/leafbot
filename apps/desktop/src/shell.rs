@@ -8,7 +8,7 @@
 //! `THIRD_PARTY_NOTICES.md`. Faces are drawn flat: an outline in a 100 by 100 box with two pill eyes.
 
 use crate::places::{DropAt, Dragged, PRIVATE, Spot};
-use crate::{Host, panels, ui};
+use crate::{Host, group, panels, ui};
 use protocol::{Author, Bot, Chat, ChatMessage};
 use rune::tok::type_;
 use rune::{
@@ -651,7 +651,7 @@ impl Host {
     pub(crate) fn chats_of(&self, bot: &str) -> Vec<&Chat> {
         // A meeting's chat is where the bot wrote its minutes; it lives on the meetings page, not in the bot's row. A
         // thread's chat is shown as a line in the chat it came from.
-        let mut chats: Vec<&Chat> = self.store.chats().iter().filter(|c| c.bot == bot && c.meeting.is_none() && c.thread_of.is_none()).collect();
+        let mut chats: Vec<&Chat> = self.store.chats().iter().filter(|c| c.bot == bot && c.meeting.is_none() && c.thread_of.is_none() && c.group.is_none()).collect();
         let at = |c: &Chat| self.store.messages(&c.id).last().map_or(0, |m| m.created_at);
         chats.sort_by_key(|c| std::cmp::Reverse(at(c)));
         chats
@@ -662,7 +662,7 @@ impl Host {
         self.store
             .chats()
             .iter()
-            .filter(|c| c.bot == bot && c.meeting.is_none() && c.thread_of.is_none())
+            .filter(|c| c.bot == bot && c.meeting.is_none() && c.thread_of.is_none() && c.group.is_none())
             .filter_map(|c| self.store.messages(&c.id).last())
             .max_by_key(|m| m.created_at)
     }
@@ -690,7 +690,8 @@ impl Host {
     /// The bot whose chat is open.
     pub(crate) fn open_bot_id(&self) -> Option<&str> {
         let chat = self.chat.as_deref()?;
-        self.store.chats().iter().find(|c| c.id == chat).map(|c| c.bot.as_str())
+        // A group chat is with no one bot; the bot on its row only keeps the row valid.
+        self.store.chats().iter().find(|c| c.id == chat && c.group.is_none()).map(|c| c.bot.as_str())
     }
 
     /// Opens the bot's latest chat that is not a routine's (its main one), or any it has, or a new one.
@@ -792,6 +793,9 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
     let groups = s.store.groups();
     let mut list = col().key("sidebar-list").w_full().px(8.0).pb(12.0);
     let sections = sections(s);
+    if wanted.is_none() && !s.only_unread && !group::chats(s).is_empty() {
+        list = list.child(group::section(s, p));
+    }
     let dragging = s.dragging.is_some();
     let narrowed = !s.drag_on();
     for (key, name, bots) in sections {
@@ -1041,7 +1045,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot, spot: Option<Spot>, next: Option<String
     let selected = match &s.screen {
         panels::Screen::Chat => s.open_bot_id() == Some(bot.id.as_str()),
         panels::Screen::Bot(id) => *id == bot.id,
-        panels::Screen::Settings | panels::Screen::NewBot | panels::Screen::Routine | panels::Screen::Tool(_) => false,
+        panels::Screen::Settings | panels::Screen::NewBot | panels::Screen::Group(_) | panels::Screen::Routine | panels::Screen::Tool(_) => false,
     };
     let chats = s.chats_of(&bot.id);
     let unread = chats.iter().any(|c| s.unread(&c.id));
@@ -1704,6 +1708,10 @@ pub fn header(s: &Host, p: &Pal) -> El {
         left = left.child(text("Bağlanıyor…").font(style(13.0, 400.0)).color(p.muted));
     }
     let mut middle = row().key("head-middle").min_w(0.0).shrink().center_y();
+    let group = group::open(s);
+    if let Some(chat) = group {
+        middle = middle.child(group::chip(s, p, chat));
+    }
     if let Some(bot) = bot {
         // A chat named apart from its bot shows that name beside the bot's, quieter.
         let title = chat.filter(|c| c.title != bot.name).map(|c| c.title.clone());
@@ -1737,7 +1745,7 @@ pub fn header(s: &Host, p: &Pal) -> El {
     // Find in the chat takes the model's place while it is open.
     let finding = s.find.is_open();
     right = right.children(opencode_feature_find::bar(s, p).map(|b| b.key("find-bar").w(300.0).shrink().min_w(0.0)));
-    if let Some(bot) = bot.filter(|_| !finding) {
+    if let Some(bot) = bot.filter(|_| !finding && group.is_none()) {
         // The model's own name, without its provider, so it fits beside the centred chip; pressed, it opens the
         // model menu.
         let model = crate::models::label(s, bot);
@@ -2018,6 +2026,9 @@ pub fn drop_overlay(p: &Pal) -> El {
 pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
     if !s.panel_open || s.screen != panels::Screen::Chat {
         return None;
+    }
+    if let Some(members) = group::panel(s, p) {
+        return Some(members);
     }
     let bot = s.store.bots().iter().find(|b| Some(b.id.as_str()) == s.open_bot_id())?;
     // What the bot says it does, if it says.

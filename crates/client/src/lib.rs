@@ -119,6 +119,21 @@ impl Api {
         self.call(self.http.patch(self.url(&format!("/api/chats/{chat}"))).json(&body)).await
     }
 
+    /// A group chat of bots the person may use and other people of the server.
+    pub async fn create_group_chat(&self, new: &protocol::CreateGroupChat) -> anyhow::Result<protocol::Chat> {
+        self.call(self.http.post(self.url("/api/group-chats")).json(new)).await
+    }
+
+    /// Sets who is in a group chat the person made: the bots and the other people, as the whole list.
+    pub async fn set_group_members(&self, chat: &str, set: &protocol::SetGroupMembers) -> anyhow::Result<protocol::Chat> {
+        self.call(self.http.put(self.url(&format!("/api/chats/{chat}/members"))).json(set)).await
+    }
+
+    /// Deletes a group chat the person made, or leaves one they were added to.
+    pub async fn delete_group_chat(&self, chat: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/chats/{chat}")))).await
+    }
+
     /// Changes the fields given of a bot the person owns or may edit.
     pub async fn update_bot(&self, bot: &str, change: &protocol::UpdateBot) -> anyhow::Result<protocol::Bot> {
         self.call(self.http.patch(self.url(&format!("/api/bots/{bot}"))).json(change)).await

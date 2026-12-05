@@ -19,6 +19,8 @@ pub enum Screen {
     Bot(String),
     /// The page that makes a bot: the bot's page with nothing written yet.
     NewBot,
+    /// The page that makes a group chat (none) or changes who is in one.
+    Group(Option<String>),
     Settings,
     /// A routine's page, or a new routine's (`Host::routine_page`).
     Routine,
@@ -170,6 +172,8 @@ pub enum Loaded {
     Said(String),
     /// A bot as its page saved it.
     Saved(protocol::Bot),
+    /// Why the group chat page was not saved.
+    GroupRefused(String),
     /// Why a bot's page was not saved, and a folder the save made before it failed.
     Refused(String, Option<String>),
     /// A bot as it was archived.
@@ -311,6 +315,7 @@ impl Host {
             }
             Loaded::Said(line) => self.said = Some(line),
             Loaded::Refused(why, folder) => self.refused(why, folder),
+            Loaded::GroupRefused(why) => self.group_refused(why),
             Loaded::Saved(bot) => self.saved(bot),
             Loaded::Archived(bot) => self.archived(bot),
             Loaded::Bot(bot) => self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot }),

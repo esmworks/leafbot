@@ -50,6 +50,11 @@ pub(crate) enum Choice {
         name: String,
         description: String,
     },
+    /// A bot of the group chat for the `@name` typed at the caret, which starts at `at`.
+    Mention {
+        at: usize,
+        name: String,
+    },
     /// An emoji for the `:name` typed at the caret, which starts at `at`.
     Emoji {
         at: usize,
@@ -65,6 +70,16 @@ pub(crate) fn skill_query(text: &str, caret: usize) -> Option<(usize, String)> {
     let word = &before[at + 1..];
     let opens = before[..at].chars().next_back().is_none_or(|c| c.is_whitespace() || c == '(');
     (opens && word.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')).then(|| (at, word.to_owned()))
+}
+
+/// The `@name` being typed just before the caret: where its `@` is and the letters after it, which may hold spaces, as
+/// bot names do. An `@` inside a word (an address) is not one.
+pub(crate) fn mention_query(text: &str, caret: usize) -> Option<(usize, String)> {
+    let before = text.get(..caret)?;
+    let at = before.rfind('@')?;
+    let word = &before[at + 1..];
+    let opens = before[..at].chars().next_back().is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+    (opens && word.chars().count() <= 40 && word.chars().all(|c| c.is_alphanumeric() || " _-".contains(c))).then(|| (at, word.to_owned()))
 }
 
 /// Inside a `code` span: an odd number of backticks before `at`.
@@ -231,6 +246,14 @@ impl Host {
         if self.edit.anchor != caret {
             return Vec::new();
         }
+        // In a group chat `@` offers the bots whose names fit what is typed after it.
+        if let Some((at, q)) = mention_query(text, caret)
+            && let bots = crate::group::bot_names(self)
+            && !bots.is_empty()
+        {
+            let q = lower(q.trim_start());
+            return bots.into_iter().filter(|b| lower(&b.name).starts_with(&q)).take(8).map(|b| Choice::Mention { at, name: b.name }).collect();
+        }
         if let Some((at, q)) = skill_query(text, caret) {
             let q = lower(&q);
             let skills = self.open_bot_id().and_then(|b| self.panel_skills_of(b)).unwrap_or(&[]);
@@ -264,6 +287,14 @@ impl Host {
                 // A space after the name, unless one follows already, and the caret past it.
                 let spaced = self.edit.text[self.edit.focus..].starts_with(' ');
                 self.put_at_caret(at, &format!("${name}{}", if spaced { "" } else { " " }), tx);
+                if spaced {
+                    self.edit.set_caret(self.edit.focus + 1);
+                }
+                return;
+            }
+            Choice::Mention { at, name } => {
+                let spaced = self.edit.text[self.edit.focus..].starts_with(' ');
+                self.put_at_caret(at, &format!("@{name}{}", if spaced { "" } else { " " }), tx);
                 if spaced {
                     self.edit.set_caret(self.edit.focus + 1);
                 }
@@ -426,6 +457,7 @@ pub(crate) fn conversation_markdown(title: &str, messages: &[ChatMessage], time:
             Author::Person { name, .. } if !name.is_empty() => name.as_str(),
             Author::Person { .. } => "Ben",
             Author::Bot { name, .. } => name.as_str(),
+            Author::System => "Sistem",
             Author::Unknown => "Bot",
         };
         out.push(format!("## {author} · {}", time(m.created_at)));
@@ -493,6 +525,11 @@ pub(crate) fn menu(s: &Host, p: &Pal) -> Option<El> {
                         text(description.clone()).font(TextStyle::new(12.0, 400.0)).color(p.muted).truncate()
                     })),
             ),
+            Choice::Mention { name, .. } => (
+                format!("mention-{i}"),
+                icon(&crate::shell::USERS, 16.0).color(p.muted),
+                text(format!("@{name}")).font(TextStyle::new(14.0, 500.0)).color(p.text).truncate().shrink().min_w(0.0),
+            ),
             Choice::Emoji { emoji, name, .. } => (
                 format!("emoji-{i}"),
                 text(*emoji).font(TextStyle::new(18.0, 400.0)).w(24.0),
@@ -523,6 +560,14 @@ pub(crate) fn menu(s: &Host, p: &Pal) -> Option<El> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_at_sign_at_the_start_of_a_word_opens_the_bot_menu() {
+        assert_eq!(mention_query("@Ay", 3), Some((0, "Ay".into())));
+        assert_eq!(mention_query("bak @Ayşe H", "bak @Ayşe H".len()), Some((4, "Ayşe H".into())));
+        assert_eq!(mention_query("ada@example", 11), None);
+        assert_eq!(mention_query("@Ayşe, bak", 10), None);
+    }
 
     #[test]
     fn only_a_slash_and_letters_is_a_command() {

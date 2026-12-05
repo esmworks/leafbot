@@ -83,6 +83,8 @@ pub(crate) enum NameFor {
 /// What a yes in the box does.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum YesFor {
+    /// Delete a group chat for everyone (its owner), or leave it (a member).
+    LeaveGroupChat(String),
     DeleteGroup(String),
     DeleteRoutine(String),
     /// Leave the routine page without saving.
@@ -331,6 +333,10 @@ impl Host {
             YesFor::DeleteRoutine(id) => self.act(async move {
                 api.delete_routine(&id).await?;
                 Ok(Loaded::RoutineGone(id))
+            }),
+            YesFor::LeaveGroupChat(chat) => self.act(async move {
+                api.delete_group_chat(&chat).await?;
+                Ok(Loaded::Done)
             }),
             YesFor::LeaveRoutine => self.left_routine(),
             YesFor::LeaveBot => self.left_page(),

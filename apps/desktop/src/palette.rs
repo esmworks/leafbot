@@ -85,7 +85,7 @@ impl Host {
             self.store
                 .chats()
                 .iter()
-                .filter(|c| c.routine.is_none() && c.task.is_none() && hits(&c.title))
+                .filter(|c| c.routine.is_none() && c.task.is_none() && c.group.is_none() && hits(&c.title))
                 .filter_map(|c| {
                     let bot = live(&c.bot)?;
                     (c.title != bot.name).then(|| Found {

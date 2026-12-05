@@ -21,6 +21,8 @@
 //! presses ⌘K, `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen, `--open chats`
 //! the menu of the open bot's chats, `--open models` (or `models:<provider>`) the model menu, `models:effort` with
 //! its effort's choices open. `--servers <file>` gives the list of servers (a headless run has none without it);
+//! `--open group-new`, `group-edit` and `group-members` show the page that makes a group chat, the one that changes
+//! who is in the open one, and its members beside it;
 //! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one;
 //! `--open connection-add:gmail`, `connection-add:<address>` and `key-add` open those forms; `--open tool:meetings`,
 //! `meeting:<title>` and `meeting-new` show the meetings page, one meeting and the form for a new one; `--table <name>`
@@ -36,6 +38,7 @@ mod dashboards;
 mod discover;
 mod doing;
 mod find;
+mod group;
 mod meetings;
 mod models;
 mod panels;
@@ -229,6 +232,8 @@ struct Host {
     flow_room: std::cell::Cell<(f32, f32)>,
     /// ⌘/: the list of keys.
     shortcuts_open: bool,
+    /// The page that makes a group chat or changes who is in one.
+    group: group::Form,
     /// The `/` menu's highlighted line, and whether Escape closed it until the text changes.
     slash_pick: usize,
     slash_closed: bool,
@@ -360,6 +365,7 @@ impl Host {
             routine_page: Default::default(),
             flow_room: Default::default(),
             shortcuts_open: false,
+            group: Default::default(),
             slash_pick: 0,
             slash_closed: false,
             panel_skills: None,
@@ -648,6 +654,12 @@ impl Host {
                         }
                         Some("account") => self.account_menu = true,
                         Some("new-bot") => self.open_new_bot(),
+                        Some("group-new") => self.open_group_form(None),
+                        Some("group-edit") => {
+                            let chat = group::open(self).map(|c| c.id.clone());
+                            self.open_group_form(chat);
+                        }
+                        Some("group-members") => self.panel_open = true,
                         Some("rename") => {
                             self.chats_menu = true;
                             let title = self.chat.as_deref().and_then(|c| self.store.chats().iter().find(|x| x.id == c)).map(|c| c.title.clone());
@@ -907,7 +919,7 @@ impl Host {
         let read = match self.screen {
             panels::Screen::Chat => true,
             panels::Screen::Bot(_) => self.bot_panel.notes.is_some() && self.bot_panel.follow_ups.is_some() && self.bot_panel.tables.is_some() && self.bot_panel.table_open.as_ref().is_none_or(|o| o.rows.is_some()),
-            panels::Screen::NewBot => true,
+            panels::Screen::NewBot | panels::Screen::Group(_) => true,
             panels::Screen::Routine => routine::read(self),
             panels::Screen::Tool(_) => today::read(self),
             panels::Screen::Settings => {
@@ -967,7 +979,8 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>,
     bots.extend(live.map(|l| l.bot.as_str()));
     bots.sort_unstable();
     bots.dedup();
-    let many = bots.len() > 1;
+    // In a group chat every bot message names its bot, whoever has spoken so far.
+    let many = bots.len() > 1 || store.chats().iter().any(|c| c.id == chat && c.group.is_some());
     let label = |messages: &mut Vec<Message>, id: &str, name: &str, after: Option<MessageStatus>| {
         if many || after.is_some() {
             let words = match after {
@@ -1014,6 +1027,11 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>,
                     ..Default::default()
                 }));
                 after = Some(m.status);
+            }
+            // The server speaking in a group chat, such as that the bots stopped handing over to each other.
+            Author::System => {
+                messages.push(Message::Notice(Notice { id: format!("system-{}", m.id), kind: NoticeKind::Text(bubble_text(&m.parts)) }));
+                after = None;
             }
             author => {
                 set_user_created(&m.id, m.created_at);
@@ -1394,6 +1412,7 @@ impl ComposerHost for Host {
         } else {
             match self.open_bot_id().and_then(|id| self.store.bots().iter().find(|b| b.id == id)) {
                 Some(bot) => format!("{} için mesaj yazın", bot.name),
+                None if group::open(self).is_some() => "Mesaj yazın · @ ile bir bot seçin".into(),
                 None => "Mesaj yazın".into(),
             }
         }
@@ -1720,6 +1739,8 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
         s.leave_routine();
     } else if matches!(s.screen, panels::Screen::Bot(_) | panels::Screen::NewBot) && ev.key == Key::Escape {
         s.leave_page();
+    } else if matches!(s.screen, panels::Screen::Group(_)) && ev.key == Key::Escape {
+        s.leave_group_form();
     } else if s.screen != panels::Screen::Chat && ev.key == Key::Escape {
         s.screen = panels::Screen::Chat;
     } else {
@@ -1830,6 +1851,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     }
     let stage = match &s.screen {
         panels::Screen::Bot(_) | panels::Screen::NewBot => botpage::view(s, p),
+        panels::Screen::Group(_) => group::view(s, p),
         panels::Screen::Settings => el(),
         panels::Screen::Routine => {
             let (w, h) = (cx.window_size().0 / s.prefs.zoom.max(0.5) - s.prefs.sidebar - 2.0, cx.window_size().1 / s.prefs.zoom.max(0.5));
@@ -2000,7 +2022,7 @@ fn main() {
 /// chat talked in last; a routine's chat only when there is no other, and the first one when none has words yet.
 fn latest_chat(store: &ChatStore) -> Option<String> {
     let bots = store.bots();
-    let live = |c: &&protocol::Chat| bots.iter().any(|b| b.id == c.bot && b.archived != Some(true));
+    let live = |c: &&protocol::Chat| c.group.is_none() && bots.iter().any(|b| b.id == c.bot && b.archived != Some(true));
     let chats: Vec<&protocol::Chat> = store.chats().iter().filter(live).collect();
     let own: Vec<&protocol::Chat> = chats.iter().copied().filter(|c| c.routine.is_none() && c.task.is_none() && c.thread_of.is_none() && c.meeting.is_none()).collect();
     let pool = if own.is_empty() { chats } else { own };
