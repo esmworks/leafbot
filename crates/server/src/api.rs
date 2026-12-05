@@ -64,6 +64,12 @@ pub fn router(app: AppState) -> Router {
         .route("/api/connections/{connection}/signout", post(connection_sign_out))
         .route("/api/vault/keys", get(vault_keys).post(new_vault_key))
         .route("/api/vault/keys/{key}", axum::routing::delete(delete_vault_key))
+        .route("/api/push", get(push_list))
+        .route("/api/push/device", axum::routing::put(push_register))
+        .route("/api/push/devices/{device}", axum::routing::patch(push_level).delete(push_remove))
+        .route("/api/push/mutes/{bot}", axum::routing::put(push_mute).delete(push_unmute))
+        .route("/api/push/test", post(push_test))
+        .route("/api/chats/{chat}/activity", axum::routing::put(start_activity))
         .route("/api/people/{person}/limits", get(person_limits).put(set_person_limits))
         .route("/api/tasks", get(list_tasks).post(new_task))
         .route("/api/tasks/{task}", axum::routing::patch(edit_task).delete(delete_task))
@@ -1686,4 +1692,58 @@ async fn new_vault_key(State(app): State<AppState>, axum::Extension(me): axum::E
 async fn delete_vault_key(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
     crate::vault::delete(&app, &me, &id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn push_list(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>) -> Result<Json<protocol::PushDevices>, Failure> {
+    Ok(Json(crate::push::list(&app, &caller).await?))
+}
+
+async fn push_register(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, b: Body<protocol::PushRegister>) -> Result<Json<protocol::PushDevice>, Failure> {
+    Ok(Json(crate::push::register(&app, &caller, body(b)?).await?))
+}
+
+async fn push_level(
+    State(app): State<AppState>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    Path(device): Path<String>,
+    b: Body<protocol::EditPushDevice>,
+) -> Result<StatusCode, Failure> {
+    crate::push::set_level(&app, &caller, &device, body(b)?.level).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn push_remove(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, Path(device): Path<String>) -> Result<StatusCode, Failure> {
+    crate::push::remove(&app, &caller, &device).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `PUT /api/push/mutes/{bot}` with `{"until": ms}`, or no body to mute for good.
+async fn push_mute(
+    State(app): State<AppState>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    Path(bot): Path<String>,
+    b: Option<Json<protocol::PushMute>>,
+) -> Result<StatusCode, Failure> {
+    let until = b.and_then(|Json(m)| m.until);
+    crate::push::mute(&app, &caller, &bot, Some(until)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn push_unmute(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, Path(bot): Path<String>) -> Result<StatusCode, Failure> {
+    crate::push::mute(&app, &caller, &bot, None).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn push_test(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>) -> Result<Json<serde_json::Value>, Failure> {
+    let sent = crate::push::test(&app, &caller).await?;
+    Ok(Json(serde_json::json!({ "sent": sent })))
+}
+
+async fn start_activity(
+    State(app): State<AppState>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    Path(chat): Path<String>,
+    b: Body<protocol::ActivityStart>,
+) -> Result<Json<protocol::ActivityStarted>, Failure> {
+    Ok(Json(crate::push::start_activity(&app, &caller, &chat, body(b)?).await?))
 }

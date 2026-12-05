@@ -2730,6 +2730,7 @@ dependencies = [
  "jiff",
  "lettre",
  "openrustbot-account",
+ "p256",
  "protocol",
  "rand 0.9.5",
  "reqwest",

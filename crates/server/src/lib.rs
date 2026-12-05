@@ -18,6 +18,7 @@ pub mod models;
 pub mod notes;
 pub mod oauth;
 pub mod outbound;
+pub mod push;
 pub mod routines;
 pub mod runner;
 pub mod schedule;
@@ -105,6 +106,15 @@ pub struct App {
     pub connections: connections::Connections,
     /// The language each person's app last asked for, in memory.
     pub locales: std::sync::Mutex<std::collections::HashMap<String, i18n::Locale>>,
+    /// Notices told already and the Live Activities followed.
+    pub push: push::Push,
+}
+
+impl App {
+    /// The language a person's app last asked for.
+    pub fn locale_of(&self, person: &str) -> i18n::Locale {
+        self.locales.lock().unwrap().get(person).copied().unwrap_or_default()
+    }
 }
 
 /// Opens the data folder and the database, closes turns a previous run left open, and returns the app.
@@ -152,6 +162,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         telegram: Default::default(),
         connections,
         locales: Default::default(),
+        push: Default::default(),
     });
     access::load(&app).await?;
     Ok(app)
@@ -177,6 +188,7 @@ pub async fn serve_on(
     let scheduler = routines::spawn_scheduler(app.clone());
     let poller = access::spawn_poller(app.clone());
     let telegram = telegram::spawn(app.clone());
+    let notices = push::spawn(app.clone());
     let flag = app.clone();
     let stop = async move {
         stop.await;
@@ -192,6 +204,7 @@ pub async fn serve_on(
     let _ = scheduler.await;
     let _ = poller.await;
     let _ = telegram.await;
+    let _ = notices.await;
     app.runners.close_all().await;
     Ok(())
 }

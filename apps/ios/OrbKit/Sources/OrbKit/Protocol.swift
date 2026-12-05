@@ -2606,6 +2606,130 @@ public struct VaultKeys: Codable, Sendable, Equatable {
     }
 }
 
+/// `PUT /api/push/device`: this phone, for notices. `sealKey` is 32 random bytes (base64url) the phone made for
+/// this server: the server seals each notice's words with it, so the relay that carries them to Apple cannot read
+/// them, and the phone opens them.
+public struct PushRegister: Codable, Sendable, Equatable {
+    /// The APNs device token, hex.
+    public var token: String
+    public var sealKey: String
+    public var level: PushLevel?
+    /// The phone's name, to tell it from the person's other phones.
+    public var name: String?
+    /// The phone's language for the relay's own words (`tr`, `en`).
+    public var lang: String?
+
+    public init(token: String, sealKey: String, level: PushLevel? = nil, name: String? = nil, lang: String? = nil) {
+        self.token = token
+        self.sealKey = sealKey
+        self.level = level
+        self.name = name
+        self.lang = lang
+    }
+}
+
+/// Which notices a phone gets.
+public enum PushLevel: Codable, Sendable, Equatable {
+    case off
+    case all
+    case needsYou
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "off": self = .off
+        case "all": self = .all
+        case "needsYou": self = .needsYou
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .off: try c.encode("off")
+        case .all: try c.encode("all")
+        case .needsYou: try c.encode("needsYou")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// A phone that gets the person's notices.
+public struct PushDevice: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String?
+    public var level: PushLevel
+    public var createdAt: Int64
+
+    public init(id: String, name: String? = nil, level: PushLevel, createdAt: Int64) {
+        self.id = id
+        self.name = name
+        self.level = level
+        self.createdAt = createdAt
+    }
+}
+
+/// `GET /api/push`: the person's phones and muted bots, and whether the server can send at all (`available`:
+/// linked to an account service whose relay holds Apple's key; `reason` says why not).
+public struct PushDevices: Codable, Sendable, Equatable {
+    public var available: Bool
+    public var reason: String?
+    public var devices: [PushDevice]
+    public var mutes: [PushMute]?
+
+    public init(available: Bool, reason: String? = nil, devices: [PushDevice], mutes: [PushMute]? = nil) {
+        self.available = available
+        self.reason = reason
+        self.devices = devices
+        self.mutes = mutes
+    }
+}
+
+/// A bot whose answers send no notices, until `until` (unix milliseconds) or for good. Its cards still do.
+public struct PushMute: Codable, Sendable, Equatable {
+    public var bot: String
+    public var until: Int64?
+
+    public init(bot: String, until: Int64? = nil) {
+        self.bot = bot
+        self.until = until
+    }
+}
+
+/// `PATCH /api/push/devices/{id}`.
+public struct EditPushDevice: Codable, Sendable, Equatable {
+    public var level: PushLevel
+
+    public init(level: PushLevel) {
+        self.level = level
+    }
+}
+
+/// `PUT /api/chats/{chat}/activity`: the phone started a Live Activity for the chat's work and gives its push token,
+/// so the server moves it on while the phone is closed.
+public struct ActivityStart: Codable, Sendable, Equatable {
+    public var token: String
+    /// When the work began, unix milliseconds.
+    public var since: Int64
+
+    public init(token: String, since: Int64) {
+        self.token = token
+        self.since = since
+    }
+}
+
+/// `pushing` is false when the server cannot move the activity on (no relay); the phone ends it itself then.
+public struct ActivityStarted: Codable, Sendable, Equatable {
+    public var pushing: Bool
+
+    public init(pushing: Bool) {
+        self.pushing = pushing
+    }
+}
+
 /// `POST /api/vault/keys`: keeps a key, in place of one of the same name.
 public struct NewVaultKey: Codable, Sendable, Equatable {
     public var name: String

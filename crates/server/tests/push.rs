@@ -1,0 +1,216 @@
+//! Notices end to end: a server linked to its account service registers a phone there, and a bot's answer, a card
+//! and failed work reach a fake APNs through the relay, sealed so only the phone's key opens them; the phone's
+//! level and a muted bot hold notices back; a Live Activity ends with its turn.
+
+mod common;
+
+use common::{KEY, Server};
+use openrustbot_account::mail::Memory;
+use protocol::account::{LinkToken, SignedIn};
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[derive(Clone, Debug)]
+struct Delivered {
+    token: String,
+    push_type: String,
+    payload: Value,
+}
+
+/// Apple, played by one HTTP/2 server for both environments: every token is taken.
+async fn fake_apns() -> (String, Arc<Mutex<Vec<Delivered>>>) {
+    use axum::extract::{Path, State};
+    use axum::http::HeaderMap;
+    let seen: Arc<Mutex<Vec<Delivered>>> = Arc::default();
+    let app = axum::Router::new()
+        .route(
+            "/3/device/{token}",
+            axum::routing::post(
+                |State(seen): State<Arc<Mutex<Vec<Delivered>>>>, Path(token): Path<String>, headers: HeaderMap, axum::Json(payload): axum::Json<Value>| async move {
+                    let push_type = headers.get("apns-push-type").and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+                    seen.lock().unwrap().push(Delivered { token, push_type, payload });
+                    axum::Json(json!({}))
+                },
+            ),
+        )
+        .with_state(seen.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    (base, seen)
+}
+
+async fn account_service(apns: &str) -> (String, Arc<Memory>, tempfile::TempDir) {
+    use p256::pkcs8::EncodePrivateKey;
+    let dir = tempfile::tempdir().unwrap();
+    let key = p256::ecdsa::SigningKey::from_slice(&[5u8; 32]).unwrap();
+    let mail = Arc::new(Memory::default());
+    let app = openrustbot_account::open(openrustbot_account::Config {
+        data_dir: dir.path().to_owned(),
+        issuer: "https://account.example.com".into(),
+        mailer: mail.clone(),
+        clock: openrustbot_account::system_clock(),
+        apns: Some(openrustbot_account::push::ApnsConfig {
+            key_pem: key.to_pkcs8_pem(p256::pkcs8::LineEnding::LF).unwrap().to_string(),
+            key_id: "K".into(),
+            team_id: "T".into(),
+            topic: "com.openrustbot.phone".into(),
+            production: apns.into(),
+            sandbox: apns.into(),
+        }),
+    })
+    .await
+    .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(openrustbot_account::serve(app, listener, std::future::pending()));
+    (url, mail, dir)
+}
+
+async fn call(url: &str, method: &str, path: &str, token: Option<&str>, body: Option<Value>) -> (u16, String) {
+    let mut req = reqwest::Client::new().request(method.parse().unwrap(), format!("{url}{path}"));
+    if let Some(t) = token {
+        req = req.bearer_auth(t);
+    }
+    if let Some(b) = body {
+        req = req.json(&b);
+    }
+    let r = req.send().await.unwrap();
+    (r.status().as_u16(), r.text().await.unwrap())
+}
+
+async fn until<F: AsyncFnMut() -> bool>(what: &str, mut check: F) {
+    for _ in 0..200 {
+        if check().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("waited too long for {what}");
+}
+
+fn alerts(seen: &Mutex<Vec<Delivered>>) -> Vec<Delivered> {
+    seen.lock().unwrap().iter().filter(|d| d.push_type == "alert").cloned().collect()
+}
+
+#[tokio::test]
+async fn answers_cards_and_failures_reach_the_phone_sealed_for_it_alone() {
+    let (apns, seen) = fake_apns().await;
+    let (account, mail, _account_dir) = account_service(&apns).await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let base = format!("http://{}", s.addr);
+    let key = Some(KEY);
+
+    // Without a link the server says it cannot send.
+    let (_, text) = call(&base, "GET", "/api/push", key, None).await;
+    let state: protocol::PushDevices = serde_json::from_str(&text).unwrap();
+    assert!(!state.available && state.reason.is_some());
+
+    // The owner makes the server at the account service and links it.
+    link_server(&account, &mail, &base).await;
+    let (_, text) = call(&base, "GET", "/api/push", key, None).await;
+    let state: protocol::PushDevices = serde_json::from_str(&text).unwrap();
+    assert!(state.available, "{text}");
+
+    // The phone gives its APNs token and a key it made for this server.
+    let phone_key = [3u8; 32];
+    let seal_key = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, phone_key);
+    let (status, text) = call(&base, "PUT", "/api/push/device", key, Some(json!({ "token": "ab".repeat(32), "sealKey": "short" }))).await;
+    assert_eq!(status, 400, "{text}");
+    let (status, text) = call(&base, "PUT", "/api/push/device", key, Some(json!({ "token": "ab".repeat(32), "sealKey": seal_key, "name": "iPhone", "lang": "tr" }))).await;
+    assert_eq!(status, 200, "{text}");
+    let device: protocol::PushDevice = serde_json::from_str(&text).unwrap();
+    assert!(!device.id.contains(&"ab".repeat(32)), "the server keeps the relay's name for the phone, not its token");
+    let kept: Vec<u8> = sqlx::query_scalar("SELECT seal FROM push_devices").fetch_one(&s.app.hub.read).await.unwrap();
+    assert!(!String::from_utf8_lossy(&kept).contains(&seal_key), "the phone's key is sealed at rest");
+
+    // A test notice.
+    let (_, text) = call(&base, "POST", "/api/push/test", key, None).await;
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["sent"], 1, "{text}");
+
+    // A bot's answer: the relay's words in the alert, the bot's only in the sealed part.
+    let chat = s.chat().await;
+    s.send(&chat, "n-1", "merhaba").await;
+    until("the answer's notice", async || alerts(&seen).iter().any(|d| d.payload["kind"] == "reply")).await;
+    let reply = alerts(&seen).into_iter().find(|d| d.payload["kind"] == "reply").unwrap();
+    assert_eq!(reply.token, "ab".repeat(32));
+    assert_eq!(reply.payload["aps"]["alert"]["body"], "Yeni bir cevap var");
+    assert_eq!(reply.payload["chat"], chat.as_str());
+    assert!(!reply.payload.to_string().contains("You wrote"), "the relay never sees the bot's words");
+    let opened = server::push::open(&phone_key, reply.payload["sealed"].as_str().unwrap()).unwrap();
+    assert_eq!(opened["b"], "You wrote: merhaba");
+    assert_eq!(opened["c"], chat.as_str());
+    assert!(server::push::open(&[4u8; 32], reply.payload["sealed"].as_str().unwrap()).is_none());
+
+    // Failed work.
+    s.send(&chat, "n-2", "please fail").await;
+    until("the failure's notice", async || alerts(&seen).iter().any(|d| d.payload["kind"] == "error")).await;
+
+    // "Only what needs me": answers stop, cards still come.
+    let (status, _) = call(&base, "PATCH", &format!("/api/push/devices/{}", device.id), key, Some(json!({ "level": "needsYou" }))).await;
+    assert_eq!(status, 204);
+    let before = alerts(&seen).len();
+    s.send(&chat, "n-3", "bir daha").await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let mut feed = s.connect(None).await;
+    feed.until_bot_message().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(alerts(&seen).len(), before, "no notice for an answer at needsYou");
+
+    let turn = s.app.hub.start_turn(&row).await.unwrap();
+    let mcp_key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+    let url = format!("http://{}/mcp", s.addr);
+    let ask = tokio::spawn(async move {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "ask_user", "arguments": { "questions": [{ "question": "Hangi gün?" }] } } });
+        reqwest::Client::new().post(url).bearer_auth(mcp_key).json(&body).send().await.map(|_| ())
+    });
+    until("the card's notice", async || alerts(&seen).iter().any(|d| d.payload["kind"] == "needsYou")).await;
+    let card = alerts(&seen).into_iter().find(|d| d.payload["kind"] == "needsYou").unwrap();
+    let opened = server::push::open(&phone_key, card.payload["sealed"].as_str().unwrap()).unwrap();
+    assert_eq!(opened["b"], "Hangi gün?");
+    ask.abort();
+    let _ = turn;
+
+    // A muted bot sends no answers even at "all".
+    call(&base, "PATCH", &format!("/api/push/devices/{}", device.id), key, Some(json!({ "level": "all" }))).await;
+    let (status, _) = call(&base, "PUT", &format!("/api/push/mutes/{}", row.bot.id), key, None).await;
+    assert_eq!(status, 204);
+    s.app.runners.close_all().await;
+    let before = alerts(&seen).len();
+    s.send(&chat, "n-4", "sessiz").await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(alerts(&seen).len(), before, "a muted bot's answer sends nothing");
+    let (_, text) = call(&base, "GET", "/api/push", key, None).await;
+    assert_eq!(serde_json::from_str::<protocol::PushDevices>(&text).unwrap().mutes.len(), 1);
+    call(&base, "DELETE", &format!("/api/push/mutes/{}", row.bot.id), key, None).await;
+
+    // A Live Activity follows the next turn and ends with it.
+    let (_, text) = call(&base, "PUT", &format!("/api/chats/{chat}/activity"), key, Some(json!({ "token": "cd".repeat(32), "since": 1 }))).await;
+    assert_eq!(serde_json::from_str::<protocol::ActivityStarted>(&text).unwrap(), protocol::ActivityStarted { pushing: true });
+    s.send(&chat, "n-5", "son").await;
+    until("the activity's end", async || seen.lock().unwrap().iter().any(|d| d.push_type == "liveactivity" && d.payload["aps"]["event"] == "end")).await;
+    let end = seen.lock().unwrap().iter().find(|d| d.push_type == "liveactivity").cloned().unwrap();
+    assert_eq!((end.token.as_str(), end.payload["aps"]["content-state"]["phase"].as_str()), ("cd".repeat(32).as_str(), Some("done")));
+
+    // The phone is removed; the relay forgets it too.
+    let (status, _) = call(&base, "DELETE", &format!("/api/push/devices/{}", device.id), key, None).await;
+    assert_eq!(status, 204);
+    let (_, text) = call(&base, "POST", "/api/push/test", key, None).await;
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["sent"], 0);
+    s.shutdown().await;
+}
+
+/// Makes the server at the account service as its signed-in owner and links it with the owner's access key.
+async fn link_server(account: &str, mail: &Memory, server: &str) {
+    let (status, _) = call(account, "POST", "/v1/signin/start", None, Some(json!({ "email": "ada@example.com" }))).await;
+    assert_eq!(status, 204);
+    let code = mail.last_to("ada@example.com").unwrap().subject.split(' ').next().unwrap().to_owned();
+    let (_, text) = call(account, "POST", "/v1/signin/finish", None, Some(json!({ "email": "ada@example.com", "code": code, "device": "Mac" }))).await;
+    let ada: SignedIn = serde_json::from_str(&text).unwrap();
+    let (_, text) = call(account, "POST", "/v1/servers", Some(&ada.token), Some(json!({ "name": "Ev" }))).await;
+    let link: LinkToken = serde_json::from_str(&text).unwrap();
+    let (status, text) = call(server, "POST", "/api/link", Some(KEY), Some(json!({ "service": account, "token": link.token }))).await;
+    assert_eq!(status, 200, "{text}");
+}

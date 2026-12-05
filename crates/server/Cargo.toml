@@ -44,4 +44,7 @@ lettre = { version = "0.11", default-features = false, features = ["builder"] }
 tokio-tungstenite = "0.28"
 client = { path = "../client" }
 openrustbot-account = { path = "../../apps/account" }
+# The fake APNs in the notice tests speaks HTTP/2 without TLS, as the relay does to it.
+axum = { workspace = true, features = ["http2"] }
+p256 = { version = "0.14", features = ["ecdsa", "pkcs8", "pem"] }
 serde.workspace = true

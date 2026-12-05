@@ -1,0 +1,545 @@
+//! Notices to people's phones: a bot's finished answer, a card that waits for them, work that failed; and Live
+//! Activities that follow a chat's work while the phone is closed.
+//!
+//! Apple's key is not here: the account service the server is linked to relays every notice (`apps/account`,
+//! `push`). The server registers a phone's token there and keeps only the name the relay gives it, which works for
+//! this server alone. Each notice's words are sealed with a key the phone made for this server (AES-256-GCM), so the
+//! relay carries them to Apple without reading them; the phone opens them. Without a link to such a service the
+//! server says it cannot send, and nothing else changes.
+
+use crate::access::{Caller, Kind};
+use crate::api::{Failure, bad};
+use crate::{App, now_ms};
+use aes_gcm::aead::{Aead, KeyInit, Payload};
+use aes_gcm::{Aes256Gcm, Nonce};
+use axum::http::StatusCode;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
+use i18n::{Key, Text};
+use protocol::account::{ActivityPhase, HostActivity, HostActivityResult, HostPush, HostPushResult, PushDeviceMade, PushDeviceNew, PushKind};
+use protocol::{
+    ActivityStart, ActivityStarted, Author, CardSpec, CardState, ChatMessage, ErrorCode, MessageStatus, Part, PushDevice, PushDevices,
+    PushLevel, PushMute, PushRegister, ServerMsg,
+};
+use serde_json::json;
+use sqlx::Row;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex};
+
+/// The most words a notice carries; the phone shows a few lines.
+const TITLE_MAX: usize = 64;
+const BODY_MAX: usize = 240;
+/// The relay takes at most this much sealed text for one phone.
+const SEALED_MAX: usize = 1400;
+/// A message is told of once, and only while it is new: a later change (a reaction) sends nothing.
+const NEW_FOR_MS: i64 = 2 * 60_000;
+const REMEMBERED: usize = 2000;
+/// Live Activities a chat may have (a person's phones), and how long one is followed.
+const ACTIVITIES_PER_CHAT: usize = 5;
+const ACTIVITY_FOR_MS: i64 = 8 * 3_600_000;
+
+#[derive(Default)]
+pub struct Push {
+    told: Mutex<(HashSet<String>, VecDeque<String>)>,
+    activities: Mutex<HashMap<String, Vec<Activity>>>,
+}
+
+#[derive(Clone)]
+struct Activity {
+    person: String,
+    token: String,
+    since: i64,
+    phase: ActivityPhase,
+    started_at: i64,
+}
+
+impl Push {
+    /// True the first time `id` is seen.
+    fn first(&self, id: &str) -> bool {
+        let mut told = self.told.lock().unwrap();
+        if !told.0.insert(id.to_owned()) {
+            return false;
+        }
+        told.1.push_back(id.to_owned());
+        if told.1.len() > REMEMBERED
+            && let Some(old) = told.1.pop_front()
+        {
+            told.0.remove(&old);
+        }
+        true
+    }
+}
+
+fn level_name(level: PushLevel) -> &'static str {
+    match level {
+        PushLevel::All => "all",
+        PushLevel::NeedsYou => "needsYou",
+        PushLevel::Off => "off",
+    }
+}
+
+fn level_of(name: &str) -> PushLevel {
+    match name {
+        "needsYou" => PushLevel::NeedsYou,
+        "off" => PushLevel::Off,
+        _ => PushLevel::All,
+    }
+}
+
+fn bound(device: &str, person: &str) -> Vec<u8> {
+    format!("push-seal:{device}:{person}").into_bytes()
+}
+
+/// The relay's address and the server's bearer for it, when the server is linked to its own account service.
+async fn relay(app: &App) -> Result<(String, String), Text> {
+    let state = app.link.lock().await;
+    match &state.link {
+        Some(l) if l.kind == Kind::Own => Ok((l.service.trim_end_matches('/').to_owned(), l.secret.clone())),
+        Some(_) => Err(Key::PushNeedsOwnService.into()),
+        None => Err(Key::PushNotLinked.into()),
+    }
+}
+
+fn unreachable(e: impl std::fmt::Display) -> Failure {
+    Failure(StatusCode::BAD_GATEWAY, ErrorCode::Internal, Text::with(Key::PushRelayUnreachable, [("why", e.to_string())]))
+}
+
+/// Seals a notice's words for one phone: `0x01 ‖ nonce(12) ‖ ciphertext ‖ tag(16)`, base64url, the version byte as
+/// associated data. What is sealed is `{"t": title, "b": body, "c": chat}`.
+pub fn seal(key: &[u8; 32], title: &str, body: &str, chat: Option<&str>) -> String {
+    let cipher = Aes256Gcm::new(key.into());
+    let title: String = title.chars().take(TITLE_MAX).collect();
+    let mut body: String = body.chars().take(BODY_MAX).collect();
+    loop {
+        let plain = json!({ "t": title, "b": body, "c": chat }).to_string();
+        let nonce: [u8; 12] = rand::random();
+        let sealed = cipher.encrypt(&Nonce::from(nonce), Payload { msg: plain.as_bytes(), aad: &[1] }).expect("sealing in memory");
+        let mut out = vec![1u8];
+        out.extend_from_slice(&nonce);
+        out.extend_from_slice(&sealed);
+        let text = B64.encode(out);
+        if text.len() <= SEALED_MAX || body.is_empty() {
+            return text;
+        }
+        // Many-byte letters: give up words until it fits.
+        let keep = body.chars().count() * 3 / 4;
+        body = body.chars().take(keep).collect();
+    }
+}
+
+/// Opens [`seal`]'s output; the phone does the same.
+pub fn open(key: &[u8; 32], sealed: &str) -> Option<serde_json::Value> {
+    let bytes = B64.decode(sealed).ok()?;
+    if bytes.len() < 1 + 12 + 16 || bytes[0] != 1 {
+        return None;
+    }
+    let cipher = Aes256Gcm::new(key.into());
+    let nonce: [u8; 12] = bytes[1..13].try_into().ok()?;
+    let plain = cipher.decrypt(&Nonce::from(nonce), Payload { msg: &bytes[13..], aad: &[1] }).ok()?;
+    serde_json::from_slice(&plain).ok()
+}
+
+fn seal_key(text: &str) -> Result<[u8; 32], Failure> {
+    B64.decode(text.trim()).ok().and_then(|k| <[u8; 32]>::try_from(k).ok()).ok_or_else(|| bad(Key::PushBadSealKey))
+}
+
+/// `GET /api/push`.
+pub async fn list(app: &App, caller: &Caller) -> Result<PushDevices, Failure> {
+    let rows = sqlx::query("SELECT id, name, level, created_at FROM push_devices WHERE person = ? ORDER BY created_at")
+        .bind(&caller.person.id)
+        .fetch_all(&app.hub.read)
+        .await
+        .map_err(anyhow::Error::from)?;
+    let devices = rows
+        .iter()
+        .map(|r| PushDevice { id: r.get(0), name: r.get(1), level: level_of(&r.get::<String, _>(2)), created_at: r.get(3) })
+        .collect();
+    let mutes = sqlx::query("SELECT bot, until FROM push_mutes WHERE person = ? AND (until IS NULL OR until > ?)")
+        .bind(&caller.person.id)
+        .bind(now_ms())
+        .fetch_all(&app.hub.read)
+        .await
+        .map_err(anyhow::Error::from)?
+        .iter()
+        .map(|r| PushMute { bot: r.get(0), until: r.get(1) })
+        .collect();
+    let (available, reason) = match relay(app).await {
+        Ok(_) => (true, None),
+        Err(why) => (false, Some(why.render(app.locale_of(&caller.person.id)))),
+    };
+    Ok(PushDevices { available, reason, devices, mutes })
+}
+
+/// `PUT /api/push/device`: registers the phone with the relay and keeps the name it gives.
+pub async fn register(app: &App, caller: &Caller, given: PushRegister) -> Result<PushDevice, Failure> {
+    let key = seal_key(&given.seal_key)?;
+    let (service, secret) = relay(app).await.map_err(bad)?;
+    let name = given.name.map(|n| n.trim().chars().take(60).collect::<String>()).filter(|n| !n.is_empty());
+    let resp = app
+        .http
+        .put(format!("{service}/v1/host/push/devices"))
+        .bearer_auth(&secret)
+        .json(&PushDeviceNew { token: given.token, lang: given.lang })
+        .send()
+        .await
+        .map_err(|e| unreachable(e.without_url()))?;
+    if resp.status() == StatusCode::BAD_REQUEST {
+        return Err(bad(Key::PushBadToken));
+    }
+    if !resp.status().is_success() {
+        return Err(unreachable(resp.status()));
+    }
+    let made: PushDeviceMade = resp.json().await.map_err(|e| unreachable(e.without_url()))?;
+    let now = now_ms();
+    // A phone that changed hands on this server (paired anew as someone else) is the new person's now.
+    sqlx::query(
+        "INSERT INTO push_devices (id, person, session, level, seal, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET person = excluded.person, session = excluded.session, level = excluded.level,
+           seal = excluded.seal, name = excluded.name",
+    )
+    .bind(&made.device)
+    .bind(&caller.person.id)
+    .bind(&caller.session)
+    .bind(level_name(given.level))
+    .bind(app.secrets.seal(&B64.encode(key), &bound(&made.device, &caller.person.id)))
+    .bind(&name)
+    .bind(now)
+    .execute(&mut *app.hub.writer().await)
+    .await
+    .map_err(anyhow::Error::from)?;
+    Ok(PushDevice { id: made.device, name, level: given.level, created_at: now })
+}
+
+fn no_device() -> Failure {
+    Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::PushNoDevice.into())
+}
+
+/// `PATCH /api/push/devices/{id}`.
+pub async fn set_level(app: &App, caller: &Caller, id: &str, level: PushLevel) -> Result<(), Failure> {
+    let done = sqlx::query("UPDATE push_devices SET level = ? WHERE id = ? AND person = ?")
+        .bind(level_name(level))
+        .bind(id)
+        .bind(&caller.person.id)
+        .execute(&mut *app.hub.writer().await)
+        .await
+        .map_err(anyhow::Error::from)?;
+    if done.rows_affected() == 0 {
+        return Err(no_device());
+    }
+    Ok(())
+}
+
+/// `DELETE /api/push/devices/{id}`: the relay forgets the phone too, when it can be reached.
+pub async fn remove(app: &App, caller: &Caller, id: &str) -> Result<(), Failure> {
+    let done = sqlx::query("DELETE FROM push_devices WHERE id = ? AND person = ?").bind(id).bind(&caller.person.id).execute(&mut *app.hub.writer().await).await.map_err(anyhow::Error::from)?;
+    if done.rows_affected() == 0 {
+        return Err(no_device());
+    }
+    forget_at_relay(app, &[id.to_owned()]).await;
+    Ok(())
+}
+
+async fn forget_at_relay(app: &App, ids: &[String]) {
+    let Ok((service, secret)) = relay(app).await else { return };
+    for id in ids {
+        if let Err(e) = app.http.delete(format!("{service}/v1/host/push/devices/{id}")).bearer_auth(&secret).send().await {
+            tracing::warn!("the push relay did not forget a phone: {}", e.without_url());
+        }
+    }
+}
+
+/// `PUT /api/push/mutes/{bot}` and `DELETE`: `until` none mutes for good.
+pub async fn mute(app: &App, caller: &Caller, bot: &str, until: Option<Option<i64>>) -> Result<(), Failure> {
+    if app.hub.use_of(&caller.person.id, bot).is_none() {
+        return Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchBot.into()));
+    }
+    let q = match until {
+        Some(until) => sqlx::query("INSERT INTO push_mutes (person, bot, until) VALUES (?, ?, ?) ON CONFLICT (person, bot) DO UPDATE SET until = excluded.until")
+            .bind(&caller.person.id)
+            .bind(bot)
+            .bind(until),
+        None => sqlx::query("DELETE FROM push_mutes WHERE person = ? AND bot = ?").bind(&caller.person.id).bind(bot),
+    };
+    q.execute(&mut *app.hub.writer().await).await.map_err(anyhow::Error::from)?;
+    Ok(())
+}
+
+/// `POST /api/push/test`: a notice to the person's phones; how many took it.
+pub async fn test(app: &App, caller: &Caller) -> Result<u32, Failure> {
+    let words = Text::from(Key::PushTestBody).render(app.locale_of(&caller.person.id));
+    let sent = notify(app, &caller.person.id, PushKind::Test, None, None, "openrustbot", &words).await.map_err(|why| bad(Text::Raw(why)))?;
+    Ok(sent)
+}
+
+/// Sends one notice to a person's phones that want it; how many took it.
+async fn notify(app: &App, person: &str, kind: PushKind, chat: Option<&str>, bot: Option<&str>, title: &str, body: &str) -> Result<u32, String> {
+    let now = now_ms();
+    if let Some(bot) = bot
+        && matches!(kind, PushKind::Reply | PushKind::Error)
+    {
+        let muted: Option<i64> = sqlx::query_scalar("SELECT 1 FROM push_mutes WHERE person = ? AND bot = ? AND (until IS NULL OR until > ?)")
+            .bind(person)
+            .bind(bot)
+            .bind(now)
+            .fetch_optional(&app.hub.read)
+            .await
+            .map_err(|e| e.to_string())?;
+        if muted.is_some() {
+            return Ok(0);
+        }
+    }
+    let wanted = match kind {
+        PushKind::Reply => "('all')",
+        PushKind::NeedsYou | PushKind::Error => "('all', 'needsYou')",
+        PushKind::Test => "('all', 'needsYou', 'off')",
+    };
+    // A phone whose device session ended (signed out, removed) gets nothing and is forgotten.
+    let ended: Vec<String> = sqlx::query_scalar(
+        "SELECT p.id FROM push_devices p JOIN device_sessions s ON s.id = p.session WHERE p.person = ? AND s.ended_at IS NOT NULL",
+    )
+    .bind(person)
+    .fetch_all(&app.hub.read)
+    .await
+    .map_err(|e| e.to_string())?;
+    if !ended.is_empty() {
+        forget(app, &ended).await;
+    }
+    let rows = sqlx::query(&format!("SELECT id, seal FROM push_devices WHERE person = ? AND level IN {wanted}"))
+        .bind(person)
+        .fetch_all(&app.hub.read)
+        .await
+        .map_err(|e| e.to_string())?;
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    let mut devices = Vec::new();
+    let mut sealed = std::collections::BTreeMap::new();
+    for r in &rows {
+        let id: String = r.get(0);
+        let key = app.secrets.open(&r.get::<Vec<u8>, _>(1), &bound(&id, person)).and_then(|k| B64.decode(k).ok()).and_then(|k| <[u8; 32]>::try_from(k).ok());
+        if let Some(key) = key {
+            sealed.insert(id.clone(), seal(&key, title, body, chat));
+        }
+        devices.push(id);
+    }
+    let (service, secret) = relay(app).await.map_err(|t| t.render(i18n::Locale::En))?;
+    let resp = app
+        .http
+        .post(format!("{service}/v1/host/push"))
+        .bearer_auth(&secret)
+        .json(&HostPush { devices, kind, chat: chat.map(str::to_owned), sealed })
+        .send()
+        .await
+        .map_err(|e| e.without_url().to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("the push relay answered {}", resp.status()));
+    }
+    let result: HostPushResult = resp.json().await.map_err(|e| e.without_url().to_string())?;
+    if !result.configured {
+        return Err(Text::from(Key::PushRelayNotConfigured).render(i18n::Locale::En));
+    }
+    if !result.gone.is_empty() {
+        forget(app, &result.gone).await;
+    }
+    Ok(result.sent)
+}
+
+async fn forget(app: &App, ids: &[String]) {
+    for id in ids {
+        let _ = sqlx::query("DELETE FROM push_devices WHERE id = ?").bind(id).execute(&mut *app.hub.writer().await).await;
+    }
+    forget_at_relay(app, ids).await;
+}
+
+/// `PUT /api/chats/{chat}/activity`.
+pub async fn start_activity(app: &App, caller: &Caller, chat: &str, given: ActivityStart) -> Result<ActivityStarted, Failure> {
+    let row = app.hub.chat(chat).await?.filter(|c| c.owner == caller.person.id);
+    if row.is_none() {
+        return Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchChat.into()));
+    }
+    let token = given.token.trim().to_ascii_lowercase();
+    if token.len() < 32 || token.len() > 200 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(bad(Key::PushBadToken));
+    }
+    if relay(app).await.is_err() {
+        return Ok(ActivityStarted { pushing: false });
+    }
+    let now = now_ms();
+    let mut all = app.push.activities.lock().unwrap();
+    let list = all.entry(chat.to_owned()).or_default();
+    list.retain(|a| now - a.started_at < ACTIVITY_FOR_MS && a.token != token);
+    // The phone gives a new token for the same activity now and then; one per person and start.
+    list.retain(|a| !(a.person == caller.person.id && a.since == given.since));
+    if list.len() >= ACTIVITIES_PER_CHAT {
+        list.remove(0);
+    }
+    list.push(Activity { person: caller.person.id.clone(), token, since: given.since, phase: ActivityPhase::Working, started_at: now });
+    Ok(ActivityStarted { pushing: true })
+}
+
+/// Moves a chat's activities to `phase`, or ends them.
+async fn move_activities(app: &App, chat: &str, phase: ActivityPhase, end: bool) {
+    let due: Vec<Activity> = {
+        let mut all = app.push.activities.lock().unwrap();
+        let Some(list) = all.get_mut(chat) else { return };
+        let due: Vec<Activity> = list.iter().filter(|a| end || a.phase != phase).cloned().collect();
+        if end {
+            all.remove(chat);
+        } else {
+            list.iter_mut().for_each(|a| a.phase = phase);
+        }
+        due
+    };
+    if due.is_empty() {
+        return;
+    }
+    let Ok((service, secret)) = relay(app).await else { return };
+    for a in due {
+        let sent = app
+            .http
+            .post(format!("{service}/v1/host/push/activity"))
+            .bearer_auth(&secret)
+            .json(&HostActivity { token: a.token.clone(), phase, since: a.since, end })
+            .send()
+            .await;
+        let gone = match sent {
+            Ok(r) if r.status().is_success() => r.json::<HostActivityResult>().await.is_ok_and(|r| r.gone),
+            Ok(r) => {
+                tracing::warn!("the push relay refused an activity update: {}", r.status());
+                false
+            }
+            Err(e) => {
+                tracing::warn!("the push relay cannot be reached: {}", e.without_url());
+                false
+            }
+        };
+        if gone && let Some(list) = app.push.activities.lock().unwrap().get_mut(chat) {
+            list.retain(|x| x.token != a.token);
+        }
+    }
+}
+
+fn words(parts: &[Part]) -> String {
+    parts
+        .iter()
+        .filter_map(|p| match p {
+            Part::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_owned()
+}
+
+/// Follows the hub and tells people's phones; ends with the server.
+pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut feed = match app.hub.subscribe(None).await {
+            Ok((_, feed)) => feed,
+            Err(e) => {
+                tracing::error!("cannot follow the hub for notices: {e:#}");
+                return;
+            }
+        };
+        let mut stopping = app.stopping.subscribe();
+        loop {
+            tokio::select! {
+                got = feed.recv() => match got {
+                    Ok(msg) => {
+                        // A notice waits on the relay; the feed must not.
+                        let app = app.clone();
+                        tokio::spawn(async move { on_event(&app, &msg).await });
+                    }
+                    // Missed notices are not sent late: a notice an hour old helps nobody.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                },
+                _ = stopping.changed() => return,
+            }
+        }
+    })
+}
+
+async fn on_event(app: &App, msg: &ServerMsg) {
+    match msg {
+        ServerMsg::TurnStarted { chat, .. } => move_activities(app, chat, ActivityPhase::Working, false).await,
+        ServerMsg::Message { message, .. } => on_message(app, message).await,
+        ServerMsg::Card { card, .. } if card.state == CardState::Pending => {
+            move_activities(app, &card.chat, ActivityPhase::Waiting, false).await;
+            if !app.push.first(&format!("card:{}", card.id)) {
+                return;
+            }
+            let question = match &card.spec {
+                CardSpec::Question { questions } => questions.iter().map(|q| q.question.as_str()).collect::<Vec<_>>().join(" "),
+                CardSpec::Form { title, .. } => title.clone(),
+                _ => return,
+            };
+            let Ok(Some(chat)) = app.hub.chat(&card.chat).await else { return };
+            let title = Text::with(Key::PushNeedsYouTitle, [("bot", chat.bot.name.clone())]).render(app.locale_of(&chat.owner));
+            if let Err(e) = notify(app, &chat.owner, PushKind::NeedsYou, Some(&card.chat), Some(&card.bot), &title, &question).await {
+                tracing::debug!("a card's notice did not go: {e}");
+            }
+        }
+        _ => {}
+    }
+}
+
+async fn on_message(app: &App, m: &ChatMessage) {
+    let Author::Bot { id: bot, name } = &m.author else { return };
+    let (kind, phase) = match m.status {
+        MessageStatus::Done => (Some(PushKind::Reply), ActivityPhase::Done),
+        MessageStatus::Failed => (Some(PushKind::Error), ActivityPhase::Failed),
+        MessageStatus::Stopped | MessageStatus::Interrupted => (None, ActivityPhase::Stopped),
+        MessageStatus::Unknown => return,
+    };
+    if m.turn.is_some() {
+        move_activities(app, &m.chat, phase, true).await;
+    }
+    let Some(kind) = kind else { return };
+    if now_ms() - m.created_at > NEW_FOR_MS || !app.push.first(&format!("message:{}", m.id)) {
+        return;
+    }
+    let Ok(Some(chat)) = app.hub.chat(&m.chat).await else { return };
+    let locale = app.locale_of(&chat.owner);
+    let body = match kind {
+        PushKind::Error => Text::with(Key::PushFailedBody, [("why", m.error.clone().unwrap_or_default())]).render(locale),
+        _ => words(&m.parts),
+    };
+    if body.is_empty() {
+        return;
+    }
+    if let Err(e) = notify(app, &chat.owner, kind, Some(&m.chat), Some(bot), name, &body).await {
+        tracing::debug!("an answer's notice did not go: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sealed_notice_opens_only_with_its_key() {
+        let key = [9u8; 32];
+        let sealed = seal(&key, "Ada", "Bitti: 3 dosya güncellendi", Some("chat-1"));
+        assert!(sealed.len() <= SEALED_MAX);
+        let opened = open(&key, &sealed).unwrap();
+        assert_eq!(opened, json!({ "t": "Ada", "b": "Bitti: 3 dosya güncellendi", "c": "chat-1" }));
+        assert!(open(&[8u8; 32], &sealed).is_none());
+        let long = "ğ".repeat(2000);
+        let sealed = seal(&key, &long, &long, None);
+        assert!(sealed.len() <= SEALED_MAX);
+        assert_eq!(open(&key, &sealed).unwrap()["t"].as_str().unwrap().chars().count(), TITLE_MAX);
+    }
+
+    #[test]
+    fn a_message_is_told_of_once() {
+        let p = Push::default();
+        assert!(p.first("a"));
+        assert!(!p.first("a"));
+        for i in 0..REMEMBERED {
+            p.first(&i.to_string());
+        }
+        assert!(p.first("a"), "the oldest are forgotten");
+    }
+}

@@ -176,5 +176,15 @@
   "vault_ask": "{bot} asks for your “{name}” key for {origin}. It is kept in your vault; the bot never sees it.",
   "vault_confirm": "{bot} wants to send a {method} request with your “{key}” key.",
   "vault_allow": "Allow",
-  "vault_deny": "Don't allow"
+  "vault_deny": "Don't allow",
+  "push_not_linked": "Notifications need the server to be linked to an openrustbot account service.",
+  "push_needs_own_service": "Notifications go through an openrustbot account service; this server is linked to leafbot.app, which cannot reach this app.",
+  "push_relay_unreachable": "The notification relay cannot be reached: {why}",
+  "push_relay_not_configured": "The account service holds no notification key yet.",
+  "push_bad_seal_key": "The phone's notification key must be 32 bytes, base64url.",
+  "push_bad_token": "That is not a notification token from Apple.",
+  "push_no_device": "No such phone.",
+  "push_test_body": "Notifications work.",
+  "push_needs_you_title": "{bot} is waiting for you",
+  "push_failed_body": "Could not finish: {why}"
 }

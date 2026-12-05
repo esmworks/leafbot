@@ -3956,6 +3956,187 @@
         "keys"
       ]
     },
+    "PushRegister": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "The APNs device token, hex."
+        },
+        "sealKey": {
+          "type": "string"
+        },
+        "level": {
+          "$ref": "#/$defs/PushLevel",
+          "default": "all"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The phone's name, to tell it from the person's other phones.",
+          "default": null
+        },
+        "lang": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The phone's language for the relay's own words (`tr`, `en`).",
+          "default": null
+        }
+      },
+      "required": [
+        "token",
+        "sealKey"
+      ],
+      "description": "`PUT /api/push/device`: this phone, for notices. `sealKey` is 32 random bytes (base64url) the phone made for\nthis server: the server seals each notice's words with it, so the relay that carries them to Apple cannot read\nthem, and the phone opens them."
+    },
+    "PushLevel": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "off"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "all",
+          "description": "Answers, waiting cards and failed work."
+        },
+        {
+          "type": "string",
+          "const": "needsYou",
+          "description": "Only what waits for the person: cards, and work that failed."
+        }
+      ],
+      "description": "Which notices a phone gets."
+    },
+    "PushDevice": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "level": {
+          "$ref": "#/$defs/PushLevel"
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "level",
+        "createdAt"
+      ],
+      "description": "A phone that gets the person's notices."
+    },
+    "PushDevices": {
+      "type": "object",
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PushDevice"
+          }
+        },
+        "mutes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PushMute"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "available",
+        "devices"
+      ],
+      "description": "`GET /api/push`: the person's phones and muted bots, and whether the server can send at all (`available`:\nlinked to an account service whose relay holds Apple's key; `reason` says why not)."
+    },
+    "PushMute": {
+      "type": "object",
+      "properties": {
+        "bot": {
+          "type": "string"
+        },
+        "until": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "default": null
+        }
+      },
+      "required": [
+        "bot"
+      ],
+      "description": "A bot whose answers send no notices, until `until` (unix milliseconds) or for good. Its cards still do."
+    },
+    "EditPushDevice": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "$ref": "#/$defs/PushLevel"
+        }
+      },
+      "required": [
+        "level"
+      ],
+      "description": "`PATCH /api/push/devices/{id}`."
+    },
+    "ActivityStart": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "since": {
+          "type": "integer",
+          "format": "int64",
+          "description": "When the work began, unix milliseconds."
+        }
+      },
+      "required": [
+        "token",
+        "since"
+      ],
+      "description": "`PUT /api/chats/{chat}/activity`: the phone started a Live Activity for the chat's work and gives its push token,\nso the server moves it on while the phone is closed."
+    },
+    "ActivityStarted": {
+      "type": "object",
+      "properties": {
+        "pushing": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "pushing"
+      ],
+      "description": "`pushing` is false when the server cannot move the activity on (no relay); the phone ends it itself then."
+    },
     "NewVaultKey": {
       "type": "object",
       "properties": {

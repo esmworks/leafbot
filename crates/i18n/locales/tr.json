@@ -176,5 +176,15 @@
   "vault_ask": "{bot}, {origin} için “{name}” anahtarını istiyor. Anahtar kasanda saklanır; bot onu hiç görmez.",
   "vault_confirm": "{bot}, “{key}” anahtarınla bir {method} isteği göndermek istiyor.",
   "vault_allow": "İzin ver",
-  "vault_deny": "İzin verme"
+  "vault_deny": "İzin verme",
+  "push_not_linked": "Bildirimler için sunucunun bir openrustbot hesap servisine bağlı olması gerekir.",
+  "push_needs_own_service": "Bildirimler bir openrustbot hesap servisinden gider; bu sunucu leafbot.app'e bağlı, o bu uygulamaya ulaşamaz.",
+  "push_relay_unreachable": "Bildirim aktarıcısına ulaşılamıyor: {why}",
+  "push_relay_not_configured": "Hesap servisinde henüz bildirim anahtarı yok.",
+  "push_bad_seal_key": "Telefonun bildirim anahtarı 32 bayt, base64url olmalı.",
+  "push_bad_token": "Bu, Apple'ın verdiği bir bildirim jetonu değil.",
+  "push_no_device": "Böyle bir telefon yok.",
+  "push_test_body": "Bildirimler çalışıyor.",
+  "push_needs_you_title": "{bot} seni bekliyor",
+  "push_failed_body": "Bitiremedi: {why}"
 }

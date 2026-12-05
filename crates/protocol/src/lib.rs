@@ -1027,6 +1027,13 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<SignInUrl>();
     generator.subschema_for::<VaultKey>();
     generator.subschema_for::<VaultKeys>();
+    generator.subschema_for::<PushRegister>();
+    generator.subschema_for::<PushDevice>();
+    generator.subschema_for::<PushDevices>();
+    generator.subschema_for::<EditPushDevice>();
+    generator.subschema_for::<PushMute>();
+    generator.subschema_for::<ActivityStart>();
+    generator.subschema_for::<ActivityStarted>();
     generator.subschema_for::<NewVaultKey>();
     generator.subschema_for::<Catalog>();
     generator.subschema_for::<Tasks>();
@@ -2080,4 +2087,92 @@ pub struct NewVaultKey {
     pub secret: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+}
+
+/// Which notices a phone gets.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum PushLevel {
+    /// Answers, waiting cards and failed work.
+    #[default]
+    All,
+    /// Only what waits for the person: cards, and work that failed.
+    NeedsYou,
+    Off,
+}
+
+/// `PUT /api/push/device`: this phone, for notices. `sealKey` is 32 random bytes (base64url) the phone made for
+/// this server: the server seals each notice's words with it, so the relay that carries them to Apple cannot read
+/// them, and the phone opens them.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PushRegister {
+    /// The APNs device token, hex.
+    pub token: String,
+    pub seal_key: String,
+    #[serde(default)]
+    pub level: PushLevel,
+    /// The phone's name, to tell it from the person's other phones.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The phone's language for the relay's own words (`tr`, `en`).
+    #[serde(default)]
+    pub lang: Option<String>,
+}
+
+/// A phone that gets the person's notices.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PushDevice {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    pub level: PushLevel,
+    pub created_at: i64,
+}
+
+/// A bot whose answers send no notices, until `until` (unix milliseconds) or for good. Its cards still do.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PushMute {
+    pub bot: String,
+    #[serde(default)]
+    pub until: Option<i64>,
+}
+
+/// `GET /api/push`: the person's phones and muted bots, and whether the server can send at all (`available`:
+/// linked to an account service whose relay holds Apple's key; `reason` says why not).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PushDevices {
+    pub available: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+    pub devices: Vec<PushDevice>,
+    #[serde(default)]
+    pub mutes: Vec<PushMute>,
+}
+
+/// `PATCH /api/push/devices/{id}`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditPushDevice {
+    pub level: PushLevel,
+}
+
+/// `PUT /api/chats/{chat}/activity`: the phone started a Live Activity for the chat's work and gives its push token,
+/// so the server moves it on while the phone is closed.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityStart {
+    pub token: String,
+    /// When the work began, unix milliseconds.
+    pub since: i64,
+}
+
+/// `pushing` is false when the server cannot move the activity on (no relay); the phone ends it itself then.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityStarted {
+    pub pushing: bool,
 }
