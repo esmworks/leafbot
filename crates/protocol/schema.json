@@ -5229,7 +5229,8 @@
           "type": "string"
         },
         "description": {
-          "type": "string"
+          "type": "string",
+          "default": ""
         },
         "needsClient": {
           "type": "boolean",
@@ -5241,12 +5242,54 @@
             "null"
           ],
           "description": "Where to make that app."
+        },
+        "url": {
+          "type": "string",
+          "description": "The MCP server's address.",
+          "default": ""
+        },
+        "auth": {
+          "$ref": "#/$defs/ConnectionAuth",
+          "default": "none"
+        },
+        "category": {
+          "type": "string",
+          "description": "The kind of work it is for (`projects`, `docs`, `messaging`…), which the app groups it under.",
+          "default": ""
+        },
+        "featured": {
+          "type": "boolean",
+          "description": "Shown first, among the suggested."
+        },
+        "tokenHelp": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where to make the token, for a service signed in to with one."
+        },
+        "family": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Services of one provider that sign in through the same registered app (`google`): an app already given for\none is used for the others, so it is entered once."
+        },
+        "secretOptional": {
+          "type": "boolean",
+          "description": "The person's own app may have no secret."
+        },
+        "asks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "A few things to ask a bot once it is connected, in the app's language."
         }
       },
       "required": [
         "id",
         "name",
-        "description",
         "needsClient"
       ],
       "description": "A service a connection can be made to by name."
@@ -5800,6 +5843,31 @@
             "$ref": "#/$defs/StarterRoutine"
           },
           "default": []
+        },
+        "apps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The connection catalog's services it works best with, most useful first; never connected for the person,\nsince each asks for their own account.",
+          "default": []
+        },
+        "avatar": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The face (`object:<shape>`) and colour (`#rrggbb`) the bot made from it starts with."
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "browser": {
+          "type": "boolean",
+          "description": "The bot made from it has a browser of its own, for a job done on websites."
         }
       },
       "required": [

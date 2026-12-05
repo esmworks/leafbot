@@ -360,13 +360,16 @@ async fn add_starter(
     let new = CreateBot {
         name: starter.name.clone(),
         group: given.group,
+        avatar: starter.avatar.clone(),
+        color: starter.color.clone(),
         description: Some(starter.description.clone()),
         instructions: Some(starter.instructions.clone()),
         ..Default::default()
     };
     let mut made = make_bot(&app, &me, new).await?;
-    if starter.manager {
-        made.bot = app.hub.update_bot(&made.bot.id, &UpdateBot { manager: Some(true), ..Default::default() }).await?;
+    if starter.manager || starter.browser {
+        let change = UpdateBot { manager: starter.manager.then_some(true), browser: starter.browser.then_some(true), ..Default::default() };
+        made.bot = app.hub.update_bot(&made.bot.id, &change).await?;
     }
     for name in &starter.skills {
         let Some(skill) = crate::catalog::skill(name, locale) else { continue };
@@ -2084,8 +2087,12 @@ mod tests {
 
 // ---- Connections and the vault --------------------------------------------------------------------------------
 
-async fn list_connections(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::Connections>, Failure> {
-    Ok(Json(crate::connections::list(&app, &me).await?))
+async fn list_connections(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    headers: HeaderMap,
+) -> Result<Json<protocol::Connections>, Failure> {
+    Ok(Json(crate::connections::list(&app, &me, locale_of(&headers)).await?))
 }
 
 async fn new_connection(

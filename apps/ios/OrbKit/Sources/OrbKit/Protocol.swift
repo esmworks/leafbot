@@ -3392,18 +3392,42 @@ public struct Connections: Codable, Sendable, Equatable {
 public struct CatalogConnection: Codable, Sendable, Equatable {
     public var id: String
     public var name: String
-    public var description: String
+    public var description: String?
     /// The person gives their own OAuth app's client id and secret (the service registers none).
     public var needsClient: Bool
     /// Where to make that app.
     public var clientHelp: String?
+    /// The MCP server's address.
+    public var url: String?
+    public var auth: ConnectionAuth?
+    /// The kind of work it is for (`projects`, `docs`, `messaging`…), which the app groups it under.
+    public var category: String?
+    /// Shown first, among the suggested.
+    public var featured: Bool?
+    /// Where to make the token, for a service signed in to with one.
+    public var tokenHelp: String?
+    /// Services of one provider that sign in through the same registered app (`google`): an app already given for
+    /// one is used for the others, so it is entered once.
+    public var family: String?
+    /// The person's own app may have no secret.
+    public var secretOptional: Bool?
+    /// A few things to ask a bot once it is connected, in the app's language.
+    public var asks: [String]?
 
-    public init(id: String, name: String, description: String, needsClient: Bool, clientHelp: String? = nil) {
+    public init(id: String, name: String, description: String? = nil, needsClient: Bool, clientHelp: String? = nil, url: String? = nil, auth: ConnectionAuth? = nil, category: String? = nil, featured: Bool? = nil, tokenHelp: String? = nil, family: String? = nil, secretOptional: Bool? = nil, asks: [String]? = nil) {
         self.id = id
         self.name = name
         self.description = description
         self.needsClient = needsClient
         self.clientHelp = clientHelp
+        self.url = url
+        self.auth = auth
+        self.category = category
+        self.featured = featured
+        self.tokenHelp = tokenHelp
+        self.family = family
+        self.secretOptional = secretOptional
+        self.asks = asks
     }
 }
 
@@ -3729,8 +3753,16 @@ public struct Starter: Codable, Sendable, Equatable {
     public var manager: Bool?
     public var skills: [String]?
     public var routines: [StarterRoutine]?
+    /// The connection catalog's services it works best with, most useful first; never connected for the person,
+    /// since each asks for their own account.
+    public var apps: [String]?
+    /// The face (`object:<shape>`) and colour (`#rrggbb`) the bot made from it starts with.
+    public var avatar: String?
+    public var color: String?
+    /// The bot made from it has a browser of its own, for a job done on websites.
+    public var browser: Bool?
 
-    public init(id: String, name: String, description: String, instructions: String, manager: Bool? = nil, skills: [String]? = nil, routines: [StarterRoutine]? = nil) {
+    public init(id: String, name: String, description: String, instructions: String, manager: Bool? = nil, skills: [String]? = nil, routines: [StarterRoutine]? = nil, apps: [String]? = nil, avatar: String? = nil, color: String? = nil, browser: Bool? = nil) {
         self.id = id
         self.name = name
         self.description = description
@@ -3738,6 +3770,10 @@ public struct Starter: Codable, Sendable, Equatable {
         self.manager = manager
         self.skills = skills
         self.routines = routines
+        self.apps = apps
+        self.avatar = avatar
+        self.color = color
+        self.browser = browser
     }
 }
 

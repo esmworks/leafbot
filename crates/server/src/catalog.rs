@@ -1,7 +1,7 @@
 //! The ready-made bots and the skills any bot can take (`catalog.json`), each word in Turkish and English. A bot
 //! is made from one with its instructions, its catalog skills written into its folder, and its routines switched
-//! off. Only what works without anyone's sign-in is in it: a ready-made bot that needs pages served or an account
-//! connected is left out.
+//! off. A ready-made bot whose job needs what this server cannot do (serve the pages it makes) is left out; the
+//! apps one works best with are only named, and offered to connect, never connected for the person.
 
 use i18n::Locale;
 use protocol::{Catalog, CatalogGroup, CatalogSkill, Schedule, Starter, StarterRoutine};
@@ -51,6 +51,13 @@ struct FileStarter {
     manager: bool,
     skills: Vec<String>,
     routines: Vec<Brought>,
+    /// Ids in the connection catalog (`connections.json`).
+    #[serde(default)]
+    apps: Vec<String>,
+    avatar: String,
+    color: String,
+    #[serde(default)]
+    browser: bool,
 }
 
 #[derive(Deserialize)]
@@ -117,6 +124,10 @@ fn starter_in(s: &FileStarter, locale: Locale) -> Starter {
         manager: s.manager,
         skills: s.skills.clone(),
         routines,
+        apps: s.apps.clone(),
+        avatar: Some(s.avatar.clone()),
+        color: Some(s.color.clone()),
+        browser: s.browser,
     }
 }
 
@@ -133,6 +144,7 @@ mod tests {
     #[test]
     fn the_catalog_holds_together() {
         let f = file();
+        let services = crate::connections::catalog(Locale::En);
         for locale in [Locale::Tr, Locale::En] {
             let c = catalog(locale);
             for s in &c.skills {
@@ -147,6 +159,12 @@ mod tests {
                 }
                 for r in &s.routines {
                     crate::schedule::check(&r.schedule).unwrap_or_else(|e| panic!("{}: {e:?}", s.id));
+                }
+                let color = s.color.as_deref().unwrap_or_default();
+                assert!(s.avatar.as_deref().is_some_and(|a| a.starts_with("object:")), "{}", s.id);
+                assert!(color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit()), "{}", s.id);
+                for a in &s.apps {
+                    assert!(services.iter().any(|e| &e.id == a), "{} suggests {a}", s.id);
                 }
             }
             assert_eq!(c.starters.iter().map(|s| s.routines.len()).sum::<usize>(), f.starters.iter().map(|s| s.routines.len()).sum::<usize>());

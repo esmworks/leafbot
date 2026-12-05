@@ -108,32 +108,108 @@ pub const GMAIL: &str = "gmail";
 const GOOGLE_MAIL_SCOPES: &str =
     "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify";
 
-pub fn catalog() -> Vec<CatalogConnection> {
-    vec![CatalogConnection {
-        id: GMAIL.into(),
-        name: "Gmail".into(),
-        description: "Read, search and label mail; write drafts; send mail after you confirm it on a card.".into(),
-        needs_client: true,
-        client_help: Some("https://console.cloud.google.com/apis/credentials".into()),
-    }]
+/// The provider whose services all sign in through Google's own endpoints with one registered app.
+const GOOGLE: &str = "google";
+
+/// A service of the catalog (`connections.json`), as written there.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Entry {
+    id: String,
+    name: String,
+    url: String,
+    auth: ConnectionAuth,
+    category: String,
+    #[serde(default)]
+    featured: bool,
+    #[serde(default)]
+    token_help: Option<String>,
+    /// The service signs in only apps registered with it beforehand.
+    #[serde(default)]
+    client: Option<EntryClient>,
+    /// The scopes a sign-in asks for, when not all the service lists.
+    #[serde(default)]
+    scope: Option<String>,
+    /// What it is and what bots can do with it once connected, in Turkish and English.
+    about: Words,
+    /// A few things to ask a bot once it is connected.
+    asks: Asks,
+}
+
+#[derive(Deserialize)]
+struct Words {
+    tr: String,
+    en: String,
+}
+
+#[derive(Deserialize)]
+struct Asks {
+    tr: Vec<String>,
+    en: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EntryClient {
+    help: String,
+    #[serde(default)]
+    family: Option<String>,
+    #[serde(default)]
+    secret_optional: bool,
+}
+
+fn entries() -> &'static [Entry] {
+    static ENTRIES: std::sync::OnceLock<Vec<Entry>> = std::sync::OnceLock::new();
+    ENTRIES.get_or_init(|| serde_json::from_str(include_str!("../connections.json")).expect("connections.json is checked by its test"))
+}
+
+fn entry(id: &str) -> Option<&'static Entry> {
+    entries().iter().find(|e| e.id == id)
+}
+
+/// The family of a catalog entry's registered app, if it has one.
+fn family(catalog: Option<&str>) -> Option<&'static str> {
+    entry(catalog?)?.client.as_ref()?.family.as_deref()
+}
+
+/// The catalog with its words in `locale` (English for any language it has none in).
+pub fn catalog(locale: i18n::Locale) -> Vec<CatalogConnection> {
+    let tr = locale == i18n::Locale::Tr;
+    entries()
+        .iter()
+        .map(|e| CatalogConnection {
+            id: e.id.clone(),
+            name: e.name.clone(),
+            description: if tr { e.about.tr.clone() } else { e.about.en.clone() },
+            asks: if tr { e.asks.tr.clone() } else { e.asks.en.clone() },
+            needs_client: e.client.is_some(),
+            client_help: e.client.as_ref().map(|c| c.help.clone()),
+            url: e.url.clone(),
+            auth: e.auth,
+            category: e.category.clone(),
+            featured: e.featured,
+            token_help: e.token_help.clone(),
+            family: e.client.as_ref().and_then(|c| c.family.clone()),
+            secret_optional: e.client.as_ref().is_some_and(|c| c.secret_optional),
+        })
+        .collect()
 }
 
 /// What a catalog entry's sign-in is, known in advance.
 fn known(app: &App, catalog: Option<&str>) -> oauth::Known {
-    match catalog {
-        Some(GMAIL) => {
-            let g = app.connections.gmail();
-            oauth::Known {
-                authorization_endpoint: Some(g.authorize),
-                token_endpoint: Some(g.token),
-                revocation_endpoint: Some(g.revoke),
-                scope: Some(GOOGLE_MAIL_SCOPES.into()),
-                // A refresh token, and asked again so Google gives one also on a second sign-in.
-                extra: vec![("access_type".into(), "offline".into()), ("prompt".into(), "consent".into())],
-            }
-        }
-        _ => oauth::Known::default(),
+    let Some(e) = catalog.and_then(entry) else { return oauth::Known::default() };
+    if family(Some(&e.id)) == Some(GOOGLE) {
+        let g = app.connections.gmail();
+        return oauth::Known {
+            authorization_endpoint: Some(g.authorize),
+            token_endpoint: Some(g.token),
+            revocation_endpoint: Some(g.revoke),
+            scope: Some(if e.id == GMAIL { GOOGLE_MAIL_SCOPES.into() } else { e.scope.clone().unwrap_or_default() }),
+            // A refresh token, and asked again so Google gives one also on a second sign-in.
+            extra: vec![("access_type".into(), "offline".into()), ("prompt".into(), "consent".into())],
+        };
     }
+    oauth::Known { scope: e.scope.clone(), ..oauth::Known::default() }
 }
 
 // ---- Storage --------------------------------------------------------------------------------------------------
@@ -371,9 +447,9 @@ fn not_found() -> Failure {
     Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::ConnectionNotFound.into())
 }
 
-pub async fn list(app: &App, me: &Person) -> Result<protocol::Connections, Failure> {
+pub async fn list(app: &App, me: &Person, locale: i18n::Locale) -> Result<protocol::Connections, Failure> {
     let rows = of_person(app, &me.id).await?;
-    Ok(protocol::Connections { connections: rows.iter().map(Row::view).collect(), redirect_url: redirect_url(app), catalog: catalog() })
+    Ok(protocol::Connections { connections: rows.iter().map(Row::view).collect(), redirect_url: redirect_url(app), catalog: catalog(locale) })
 }
 
 async fn mine(app: &App, me: &Person, id: &str) -> Result<Row, Failure> {
@@ -440,8 +516,12 @@ fn check_headers(headers: &[protocol::RequestHeader]) -> Result<Vec<(String, Str
 
 pub async fn create(app: &Arc<App>, me: &Person, new: NewConnection) -> Result<Connection, Failure> {
     let (name, url, auth, catalog) = match new.catalog.as_deref() {
+        // Gmail's address can be moved for tests, with the rest of Google's.
         Some(GMAIL) => ("Gmail".to_owned(), app.connections.gmail().mcp, ConnectionAuth::Oauth, Some(GMAIL.to_owned())),
-        Some(_) => return Err(refuse(Key::ConnectionNoSuchCatalog)),
+        Some(id) => match entry(id) {
+            Some(e) => (e.name.clone(), e.url.clone(), e.auth, Some(e.id.clone())),
+            None => return Err(refuse(Key::ConnectionNoSuchCatalog)),
+        },
         None => {
             let url = new.url.clone().unwrap_or_default().trim().to_owned();
             let name = new.name.clone().map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| {
@@ -469,14 +549,20 @@ pub async fn create(app: &Arc<App>, me: &Person, new: NewConnection) -> Result<C
     if auth == ConnectionAuth::Token && token.as_ref().is_none_or(|t| t.len() > SECRET_MAX) {
         return Err(refuse(Key::ConnectionNeedsToken));
     }
-    let own_client = new.client_id.clone().map(|c| c.trim().to_owned()).filter(|c| !c.is_empty());
-    if catalog.as_deref() == Some(GMAIL) && own_client.is_none() {
+    let given = new.client_id.clone().map(|c| c.trim().to_owned()).filter(|c| !c.is_empty());
+    let mut own_client = given.map(|id| (id, new.client_secret.clone().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())));
+    let needs_client = catalog.as_deref().and_then(entry).is_some_and(|e| e.client.is_some());
+    if needs_client && own_client.is_none() {
+        // Another account of the service, or another service of its provider, lends the app it signs in through.
+        own_client = lent_client(app, &me.id, catalog.as_deref()).await?;
+    }
+    if needs_client && own_client.is_none() {
         return Err(refuse(Key::ConnectionNeedsClient));
     }
     let secrets = Secrets {
         token: token.filter(|_| auth == ConnectionAuth::Token),
         headers,
-        own_client: own_client.map(|id| (id, new.client_secret.clone().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()))),
+        own_client,
         oauth: None,
         redirect: None,
     };
@@ -509,6 +595,17 @@ pub async fn create(app: &Arc<App>, me: &Person, new: NewConnection) -> Result<C
         read_tools(app, &id).await?;
     }
     Ok(load(app, &id).await?.context("the connection just made is gone")?.view())
+}
+
+/// The own app a person already gave for the same catalog service, or for a service of the same provider.
+async fn lent_client(app: &App, owner: &str, catalog: Option<&str>) -> Result<Option<(String, Option<String>)>, Failure> {
+    let Some(catalog) = catalog else { return Ok(None) };
+    let fam = family(Some(catalog));
+    let rows = of_person(app, owner).await?;
+    Ok(rows
+        .into_iter()
+        .filter(|r| r.catalog.as_deref() == Some(catalog) || (fam.is_some() && family(r.catalog.as_deref()) == fam))
+        .find_map(|r| r.secrets.own_client))
 }
 
 pub async fn edit(app: &Arc<App>, me: &Person, id: &str, change: EditConnection) -> Result<Connection, Failure> {
@@ -933,7 +1030,33 @@ pub async fn call(app: &App, caller: &Caller, slug: &str, name: &str, args: Valu
 
 #[cfg(test)]
 mod tests {
-    use super::slug_base;
+    use super::{ConnectionAuth, GOOGLE, entries, slug_base};
+
+    /// Every service of the catalog can be connected to: one id each, a web address, a sign-in this server knows,
+    /// a kind of work the app groups by, and a place to make the app or token it asks for.
+    #[test]
+    fn the_connection_catalog_holds_together() {
+        const CATEGORIES: [&str; 16] = [
+            "projects", "docs", "messaging", "meetings", "design", "dev", "monitoring", "analytics", "sales", "support", "marketing", "finance", "hr",
+            "automation", "web", "media",
+        ];
+        let mut seen = std::collections::HashSet::new();
+        for e in entries() {
+            assert!(seen.insert(e.id.as_str()), "{} twice", e.id);
+            assert!(e.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'), "{}", e.id);
+            assert!(e.url.starts_with("https://") && e.url.parse::<reqwest::Url>().is_ok(), "{}", e.id);
+            assert!(!matches!(e.auth, ConnectionAuth::Unknown), "{}", e.id);
+            assert!(CATEGORIES.contains(&e.category.as_str()), "{}: {}", e.id, e.category);
+            assert!(!e.about.tr.trim().is_empty() && !e.about.en.trim().is_empty() && e.asks.tr.len() == e.asks.en.len(), "{}", e.id);
+            if let Some(c) = &e.client {
+                assert!(c.help.starts_with("https://") && e.auth == ConnectionAuth::Oauth, "{}", e.id);
+                if c.family.as_deref() == Some(GOOGLE) {
+                    assert!(e.scope.is_some() && e.url.contains(".googleapis.com/"), "{}", e.id);
+                }
+            }
+        }
+        assert!(entries().iter().any(|e| e.id == super::GMAIL));
+    }
 
     #[test]
     fn a_slug_keeps_the_base_of_turkish_letters() {

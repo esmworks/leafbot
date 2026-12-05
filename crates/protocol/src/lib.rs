@@ -2430,6 +2430,17 @@ pub struct Starter {
     pub skills: Vec<String>,
     #[serde(default)]
     pub routines: Vec<StarterRoutine>,
+    /// The connection catalog's services it works best with, most useful first; never connected for the person,
+    /// since each asks for their own account.
+    #[serde(default)]
+    pub apps: Vec<String>,    /// The face (`object:<shape>`) and colour (`#rrggbb`) the bot made from it starts with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// The bot made from it has a browser of its own, for a job done on websites.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub browser: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
@@ -2796,12 +2807,36 @@ pub struct Connections {
 pub struct CatalogConnection {
     pub id: String,
     pub name: String,
+    #[serde(default)]
     pub description: String,
     /// The person gives their own OAuth app's client id and secret (the service registers none).
     pub needs_client: bool,
     /// Where to make that app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_help: Option<String>,
+    /// The MCP server's address.
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub auth: ConnectionAuth,
+    /// The kind of work it is for (`projects`, `docs`, `messaging`…), which the app groups it under.
+    #[serde(default)]
+    pub category: String,
+    /// Shown first, among the suggested.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub featured: bool,
+    /// Where to make the token, for a service signed in to with one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_help: Option<String>,
+    /// Services of one provider that sign in through the same registered app (`google`): an app already given for
+    /// one is used for the others, so it is entered once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family: Option<String>,
+    /// The person's own app may have no secret.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret_optional: bool,    /// A few things to ask a bot once it is connected, in the app's language.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asks: Vec<String>,
 }
 
 /// A request header sent to a connection's server.
