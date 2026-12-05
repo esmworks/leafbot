@@ -1459,21 +1459,42 @@ impl Hub {
         let Some(l) = live.get_mut(chat) else { return Ok(()) };
         close_thought(&mut l.parts, now_ms());
         let existing = l.parts.iter_mut().find_map(|p| match p {
-            Part::Tool { id: i, name, status: s } if i == id => Some((name.clone(), s)),
+            Part::Tool { id: i, name, status: s, title } if i == id => Some((name.clone(), s, title.clone())),
             _ => None,
         });
-        let name = match existing {
-            Some((n, s)) => {
+        let (name, title) = match existing {
+            Some((n, s, title)) => {
                 *s = status;
-                n
+                (n, title)
             }
             None => {
                 let n = name.unwrap_or("tool").to_owned();
-                l.parts.push(Part::Tool { id: id.into(), name: n.clone(), status });
-                n
+                l.parts.push(Part::Tool { id: id.into(), name: n.clone(), status, title: None });
+                (n, None)
             }
         };
-        let _ = self.tx.send(Arc::new(ServerMsg::Tool { chat: chat.into(), turn: l.turn.clone(), id: id.into(), name, status }));
+        let msg = ServerMsg::Tool { chat: chat.into(), turn: l.turn.clone(), id: id.into(), name, status, title };
+        let _ = self.tx.send(Arc::new(msg));
+        save_parts(conn, l).await
+    }
+
+    /// Keeps what the bot said it does with the tool call `id` of the running turn, and tells the clients.
+    pub async fn tool_title(&self, chat: &str, id: &str, title: &str) -> anyhow::Result<()> {
+        let mut inner = self.inner.lock().await;
+        let Inner { conn, live } = &mut *inner;
+        let Some(l) = live.get_mut(chat) else { return Ok(()) };
+        let Some((name, status)) = l.parts.iter_mut().find_map(|p| match p {
+            Part::Tool { id: i, name, status, title: t } if i == id => {
+                *t = Some(title.to_owned());
+                Some((name.clone(), *status))
+            }
+            _ => None,
+        }) else {
+            return Ok(());
+        };
+        let title = Some(title.to_owned());
+        let msg = ServerMsg::Tool { chat: chat.into(), turn: l.turn.clone(), id: id.into(), name, status, title };
+        let _ = self.tx.send(Arc::new(msg));
         save_parts(conn, l).await
     }
 

@@ -47,6 +47,7 @@ impl Script {
         }
         if text.contains("tool") {
             self.queue.push_back(Event::ToolStarted { id: "tool-1".into(), name: "Bash".into() });
+            self.queue.push_back(Event::ToolTitled { id: "tool-1".into(), title: "Running the script's command".into() });
             self.queue.push_back(Event::ToolEnded { id: "tool-1".into(), failed: false });
             self.queue.push_back(Event::Text("\n\n".into()));
         }
@@ -110,7 +111,7 @@ mod tests {
             match s.next_event().await.unwrap() {
                 Event::Text(t) => text.push_str(&t),
                 Event::ToolStarted { .. } => tools += 1,
-                Event::ToolEnded { .. } | Event::Thought(_) => {}
+                Event::ToolEnded { .. } | Event::ToolTitled { .. } | Event::Thought(_) => {}
                 Event::Usage(u) => assert_eq!(u.models[0].cost_usd, Some(0.01)),
                 Event::Ended(end) => {
                     assert_eq!(end, End::Done);

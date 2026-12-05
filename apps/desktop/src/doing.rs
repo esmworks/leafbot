@@ -66,8 +66,26 @@ pub fn step_words(parts: &[Part]) -> Option<&'static str> {
         Part::Card { .. } | Part::File { .. } => true,
         _ => false,
     });
-    let Part::Tool { name, .. } = &parts[i] else { return None };
-    if answered { None } else { tool_words(name) }
+    let Part::Tool { name, title, .. } = &parts[i] else { return None };
+    if answered {
+        return None;
+    }
+    // The bot's own words for the step when it gave some, else what running that tool is.
+    match title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        Some(title) => Some(kept(short(title))),
+        None => tool_words(name),
+    }
+}
+
+/// The most of a bot's words for a step the line shows, so a long one stays on it.
+const LONGEST: usize = 60;
+
+fn short(words: &str) -> String {
+    if words.chars().count() <= LONGEST {
+        return words.to_owned();
+    }
+    let cut: String = words.chars().take(LONGEST - 1).collect();
+    format!("{}…", cut.trim_end())
 }
 
 /// What running the tool `name` is, in words, for the tools each engine names.
@@ -166,7 +184,7 @@ mod tests {
     use protocol::ToolStatus;
 
     fn tool(name: &str) -> Part {
-        Part::Tool { id: "t".into(), name: name.into(), status: ToolStatus::Running }
+        Part::Tool { id: "t".into(), name: name.into(), status: ToolStatus::Running, title: None }
     }
 
     #[test]
@@ -179,6 +197,21 @@ mod tests {
         // Once it writes its answer, the line no longer names a step.
         assert_eq!(step_words(&[tool("Bash"), Part::Text { text: "Disk".into() }]), None);
         assert_eq!(step_words(&[Part::Text { text: "Bakıyorum".into() }]), None);
+    }
+
+    #[test]
+    fn the_bots_own_words_for_a_step_come_first_and_stay_short() {
+        let titled = |title: &str| Part::Tool {
+            id: "t".into(),
+            name: "Bash".into(),
+            status: ToolStatus::Running,
+            title: Some(title.into()),
+        };
+        assert_eq!(step_words(&[titled("Checking the disk space")]), Some("Checking the disk space"));
+        assert_eq!(step_words(&[titled("  ")]), Some("Komut çalıştırıyor"));
+        let long = step_words(&[titled(&"a".repeat(80))]).unwrap();
+        assert_eq!(long.chars().count(), LONGEST);
+        assert!(long.ends_with('…'));
     }
 
     #[test]

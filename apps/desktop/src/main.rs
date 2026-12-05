@@ -1980,7 +1980,7 @@ mod tests {
     #[test]
     fn the_commands_a_bot_runs_stay_out_of_the_chat_and_only_its_answer_shows() {
         let store = ChatStore::default();
-        let tool = |status| protocol::Part::Tool { id: "t".into(), name: "bash".into(), status };
+        let tool = |status| protocol::Part::Tool { id: "t".into(), name: "bash".into(), status, title: None };
         let answer = protocol::Part::Text { text: "Disk %96 dolu".into() };
 
         // Saved: only the answer is left of a turn that ran a command first.

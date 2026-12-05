@@ -41,9 +41,18 @@ pub enum ServerMsg {
     /// closes it.
     #[serde(rename = "thought")]
     Thought { chat: String, turn: String, text: String, at: i64 },
-    /// A tool call of the turn started or ended; carries no `rev`.
+    /// A tool call of the turn started or ended, or the bot said what it does with it; carries no `rev`.
     #[serde(rename = "tool")]
-    Tool { chat: String, turn: String, id: String, name: String, status: ToolStatus },
+    Tool {
+        chat: String,
+        turn: String,
+        id: String,
+        name: String,
+        status: ToolStatus,
+        /// What the bot said it does with the call ("Checking the disk space"), once it has said so.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+    },
     /// To a client that connects while a turn runs: the parts written so far, in order.
     #[serde(rename = "turn.snapshot")]
     TurnSnapshot { chat: String, turn: String, bot: String, parts: Vec<Part> },
@@ -188,7 +197,14 @@ pub enum Part {
     #[serde(rename = "text")]
     Text { text: String },
     #[serde(rename = "tool")]
-    Tool { id: String, name: String, status: ToolStatus },
+    Tool {
+        id: String,
+        name: String,
+        status: ToolStatus,
+        /// What the bot said it does with the call, in its own words, when it said so.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+    },
     /// What the bot thought before it went on, kept apart from its answer: other bots and search read only the
     /// `text` parts. Times are milliseconds since the epoch; `endedAt` is missing while the bot still writes it.
     #[serde(rename = "thought")]
