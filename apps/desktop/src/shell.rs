@@ -423,9 +423,9 @@ fn doing(s: &Host, bot: &str, working: bool) -> Doing {
     }
 }
 
-/// The face leading the line under a running turn: small, at work.
-pub(crate) fn working_face(s: &Host, bot: &Bot) -> El {
-    moving_face(s, bot, 20.0, Doing::Working, "status")
+/// The face leading the line under a turn: small, at work while it runs, glad for a moment once it has answered.
+pub(crate) fn working_face(s: &Host, bot: &Bot, working: bool) -> El {
+    moving_face(s, bot, 20.0, doing(s, &bot.id, working), "status")
 }
 
 /// The object faces a bot can take, in the order the picker shows them.

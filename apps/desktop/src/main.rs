@@ -1226,11 +1226,19 @@ impl TimelineHost for Host {
     fn working_label_for(&self, session: &str) -> Option<&'static str> {
         self.doings.words(session)
     }
-    /// The bot at work leads the line under its turn, working.
+    /// The bot at work leads the line under its turn, working; as the line fades out once the turn has ended, the bot
+    /// that ran it stays on it, glad when it answered.
     fn working_lead(&self, _p: &Pal, session: &str) -> Option<El> {
-        let live = self.store.live(session)?;
-        let bot = self.store.bots().iter().find(|b| b.id == live.bot)?;
-        Some(shell::working_face(self, bot))
+        let live = self.store.live(session);
+        let id = match live {
+            Some(live) => live.bot.as_str(),
+            None => self.store.messages(session).iter().rev().find_map(|m| match &m.author {
+                Author::Bot { id, .. } => Some(id.as_str()),
+                _ => None,
+            })?,
+        };
+        let bot = self.store.bots().iter().find(|b| b.id == id)?;
+        Some(shell::working_face(self, bot, live.is_some()))
     }
     /// For how long the step has gone on, beside its words.
     fn turn_tail_extra(&self, p: &Pal, session: &str, _lane: bool) -> Option<El> {

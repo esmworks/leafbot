@@ -6,7 +6,7 @@
 //! faces are glad for a few seconds.
 
 use crate::Host;
-use protocol::{Author, MessageStatus, Part};
+use protocol::{ChatMessage, MessageStatus, Part, ToolStatus};
 use rune::Tx;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -17,22 +17,37 @@ const GLAD: f64 = 4.0;
 /// How long a step goes on before the line says for how long, in seconds: a quick step would only flash a count.
 const QUIET: f64 = 5.0;
 
+/// How long a step is kept once its turn is out of sight, in seconds: a reconnect brings the turn back at the same
+/// step, which goes on counting from when it began.
+const KEEP: f64 = 10.0;
+
 #[derive(Default)]
 pub struct Doings {
-    /// The chats whose turn runs, with the bot running it, as last seen.
-    running: HashMap<String, String>,
+    /// The chats whose turn runs, with the turn, as last seen.
+    running: HashMap<String, Running>,
     /// The bots that have just answered, until when they are glad (on the app clock).
     glad: HashMap<String, f64>,
-    /// What the open chat's running turn does now.
-    step: Option<Step>,
+    /// The step each chat's running turn is at.
+    steps: HashMap<String, Step>,
+}
+
+struct Running {
+    bot: String,
+    turn: String,
 }
 
 struct Step {
-    chat: String,
+    /// The tool call the step is: the next call is a new step, even when it reads the same.
+    tool: String,
+    /// The bot's own words for it as they came, which can come after the call has started.
+    title: Option<String>,
     words: &'static str,
     since: f64,
     /// The whole seconds the line shows, 0 while it shows none.
     shown: u64,
+    /// Whether the turn was at this step when last seen, and when that was.
+    current: bool,
+    seen: f64,
 }
 
 impl Doings {
@@ -41,14 +56,60 @@ impl Doings {
         self.glad.contains_key(bot)
     }
 
+    fn step(&self, chat: &str) -> Option<&Step> {
+        self.steps.get(chat).filter(|s| s.current)
+    }
+
     /// What the running turn in `chat` does now, in words, if more can be said than that it works.
     pub fn words(&self, chat: &str) -> Option<&'static str> {
-        self.step.as_ref().filter(|s| s.chat == chat).map(|s| s.words)
+        self.step(chat).map(|s| s.words)
     }
 
     /// For how long the step in `chat` has gone on, once that is worth saying.
     pub fn elapsed(&self, chat: &str) -> Option<String> {
-        self.step.as_ref().filter(|s| s.chat == chat && s.shown > 0).map(|s| elapsed(s.shown))
+        self.step(chat).filter(|s| s.shown > 0).map(|s| elapsed(s.shown))
+    }
+
+    /// Notes that the turn running in `chat` is at the open tool call `at` (its id, title and name), or at none.
+    fn step_at(&mut self, chat: &str, at: Option<(&str, Option<&str>, &str)>, now: f64) {
+        let Some((tool, title, name)) = at else {
+            self.steps.remove(chat);
+            return;
+        };
+        match self.steps.get_mut(chat) {
+            Some(step) if step.tool == tool => {
+                step.current = true;
+                step.seen = now;
+                // The bot's words for a call it has started read in place of the tool's, and it goes on counting.
+                if step.title.as_deref() != title {
+                    step.title = title.map(str::to_owned);
+                    step.words = words_for(title, name).unwrap_or(step.words);
+                }
+            }
+            _ => match words_for(title, name) {
+                Some(words) => {
+                    let title = title.map(str::to_owned);
+                    let step = Step { tool: tool.to_owned(), title, words, since: now, shown: 0, current: true, seen: now };
+                    self.steps.insert(chat.to_owned(), step);
+                }
+                None => {
+                    self.steps.remove(chat);
+                }
+            },
+        }
+    }
+
+    /// Brings the count of the open chat's step up to `now`; when the line next shows another count.
+    fn tick(&mut self, chat: Option<&str>, now: f64) -> Option<f64> {
+        let step = self.steps.get_mut(chat?).filter(|s| s.current)?;
+        let secs = (now - step.since).max(0.0);
+        step.shown = if secs >= QUIET { secs as u64 } else { 0 };
+        Some(if secs < QUIET { step.since + QUIET } else { step.since + secs.floor() + 1.0 })
+    }
+
+    /// What the line under `chat`'s turn shows of its step.
+    fn seen(&self, chat: Option<&str>) -> Option<(&'static str, u64)> {
+        self.step(chat?).map(|s| (s.words, s.shown))
     }
 }
 
@@ -57,24 +118,26 @@ fn elapsed(secs: u64) -> String {
     if secs < 60 { format!("{secs} sn") } else { format!("{} dk {} sn", secs / 60, secs % 60) }
 }
 
-/// The words for the step a running turn is at: the tool it started last, until it writes its answer or puts a
-/// card to the person after it. `None` says no more than that it works (or thinks).
-pub fn step_words(parts: &[Part]) -> Option<&'static str> {
+/// The tool call a running turn is at (its id, title and name): the one it started last, while it runs and until the
+/// bot writes its answer or puts a card to the person after it. Once the call has ended the bot thinks over what it
+/// gave, which says no more than that it works.
+fn open_tool(parts: &[Part]) -> Option<(&str, Option<&str>, &str)> {
     let i = parts.iter().rposition(|p| matches!(p, Part::Tool { .. }))?;
+    let Part::Tool { id, name, status, title } = &parts[i] else { return None };
+    if matches!(status, ToolStatus::Completed | ToolStatus::Failed) {
+        return None;
+    }
     let answered = parts[i + 1..].iter().any(|p| match p {
         Part::Text { text } => !text.trim().is_empty(),
         Part::Card { .. } | Part::File { .. } => true,
         _ => false,
     });
-    let Part::Tool { name, title, .. } = &parts[i] else { return None };
-    if answered {
-        return None;
-    }
-    // The bot's own words for the step when it gave some, else what running that tool is.
-    match title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-        Some(title) => Some(kept(short(title))),
-        None => tool_words(name),
-    }
+    (!answered).then_some((id.as_str(), title.as_deref(), name.as_str()))
+}
+
+/// The words for a step: the bot's own when it gave some, else what running that tool is.
+fn words_for(title: Option<&str>, name: &str) -> Option<&'static str> {
+    title.map(str::trim).filter(|t| !t.is_empty()).and_then(|t| kept(short(t))).or_else(|| tool_words(name))
 }
 
 /// The most of a bot's words for a step the line shows, so a long one stays on it.
@@ -95,7 +158,7 @@ fn tool_words(name: &str) -> Option<&'static str> {
         if server == "openrustbot" {
             return None;
         }
-        return Some(kept(format!("{server} kullanıyor")));
+        return kept(format!("{server} kullanıyor"));
     }
     Some(match name {
         "Bash" | "bash" => "Komut çalıştırıyor",
@@ -107,39 +170,58 @@ fn tool_words(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Words made once and kept for the run of the app, as the line under a turn takes words that last; there are only
-/// as many as the different steps bots say they are at.
-fn kept(words: String) -> &'static str {
+/// The most different words [`kept`] holds.
+const KEPT_MOST: usize = 512;
+
+/// Words made once and kept for the run of the app, as the line under a turn takes words that last. Bots name each
+/// step anew, so only the first [`KEPT_MOST`] different ones are kept, which holds what they take to well under a
+/// megabyte however long the app runs; past those, a step reads as its tool.
+fn kept(words: String) -> Option<&'static str> {
     static KEPT: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
     let mut kept = KEPT.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    kept.entry(words.clone()).or_insert_with(|| Box::leak(words.into_boxed_str()))
+    if let Some(&words) = kept.get(&words) {
+        return Some(words);
+    }
+    if kept.len() >= KEPT_MOST {
+        return None;
+    }
+    let leaked: &'static str = Box::leak(words.clone().into_boxed_str());
+    kept.insert(words, leaked);
+    Some(leaked)
 }
 
-/// Whether the turn that last ran in `chat` ended with an answer: saved as done, with no card waiting on the person.
-fn answered(s: &Host, chat: &str) -> bool {
-    let last = s.store.messages(chat).iter().rev().find(|m| matches!(m.author, Author::Bot { .. }));
-    last.is_some_and(|m| m.status == MessageStatus::Done) && s.store.waiting_card(chat).is_none()
+/// Whether `turn` ended with an answer: its message is saved as done. Any earlier turn's answer says nothing of it,
+/// as when a reconnect takes the running turn out of sight for a moment.
+fn answered(messages: &[ChatMessage], turn: &str) -> bool {
+    messages.iter().rev().find(|m| m.turn.as_deref() == Some(turn)).is_some_and(|m| m.status == MessageStatus::Done)
 }
 
 /// Brings what bots are doing up to date; true when the view shows something else for it.
 pub fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
-    let running: HashMap<String, String> =
-        s.store.chats().iter().filter_map(|c| s.store.live(&c.id).map(|l| (c.id.clone(), l.bot.clone()))).collect();
+    let running: HashMap<String, Running> = s
+        .store
+        .chats()
+        .iter()
+        .filter_map(|c| s.store.live(&c.id).map(|l| (c.id.clone(), Running { bot: l.bot.clone(), turn: l.turn.clone() })))
+        .collect();
+    // A turn that ended with an answer and no card waiting on the person.
     let answered: Vec<String> = s
         .doings
         .running
         .iter()
-        .filter(|(chat, _)| !running.contains_key(*chat) && answered(s, chat))
-        .map(|(_, bot)| bot.clone())
+        .filter(|(chat, r)| {
+            !running.contains_key(*chat) && answered(s.store.messages(chat), &r.turn) && s.store.waiting_card(chat).is_none()
+        })
+        .map(|(_, r)| r.bot.clone())
         .collect();
     for bot in answered {
         s.doings.glad.insert(bot, now + GLAD);
         changed = true;
     }
     // A bot that is at work again is no longer glad about the last turn.
-    for bot in running.values() {
-        changed |= s.doings.glad.remove(bot).is_some();
+    for r in running.values() {
+        changed |= s.doings.glad.remove(&r.bot).is_some();
     }
     s.doings.running = running;
     let before = s.doings.glad.len();
@@ -149,54 +231,56 @@ pub fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
         tx.wake_at(next);
     }
 
-    // A card waiting on the person says so on the line itself.
-    let step = s.chat.clone().and_then(|chat| {
-        let live = s.store.live(&chat).filter(|_| s.store.waiting_card(&chat).is_none())?;
-        step_words(&live.parts).map(|words| (chat, words))
-    });
-    match (step, &s.doings.step) {
-        (Some((chat, words)), Some(was)) if was.chat == chat && was.words == words => {}
-        (Some((chat, words)), _) => {
-            s.doings.step = Some(Step { chat, words, since: now, shown: 0 });
-            changed = true;
-        }
-        (None, Some(_)) => {
-            s.doings.step = None;
-            changed = true;
-        }
-        (None, None) => {}
+    let open = s.chat.clone();
+    let was = s.doings.seen(open.as_deref());
+    let (store, doings) = (&s.store, &mut s.doings);
+    for step in doings.steps.values_mut() {
+        step.current = false;
     }
-    if let Some(step) = &mut s.doings.step {
-        let secs = (now - step.since).max(0.0);
-        let shown = if secs >= QUIET { secs as u64 } else { 0 };
-        if shown != step.shown {
-            step.shown = shown;
-            changed = true;
-        }
-        tx.wake_at(if secs < QUIET { step.since + QUIET } else { step.since + secs.floor() + 1.0 });
+    for chat in store.chats() {
+        let Some(live) = store.live(&chat.id) else { continue };
+        // A card waiting on the person says so on the line itself.
+        let at = if store.waiting_card(&chat.id).is_some() { None } else { open_tool(&live.parts) };
+        doings.step_at(&chat.id, at, now);
     }
-    changed
+    // A step whose turn is out of sight waits a moment for it to come back.
+    doings.steps.retain(|_, step| step.current || now - step.seen < KEEP);
+    if let Some(next) = doings.tick(open.as_deref(), now) {
+        tx.wake_at(next);
+    }
+    changed || doings.seen(open.as_deref()) != was
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use protocol::ToolStatus;
 
-    fn tool(name: &str) -> Part {
-        Part::Tool { id: "t".into(), name: name.into(), status: ToolStatus::Running, title: None }
+    fn tool(id: &str, name: &str, status: ToolStatus) -> Part {
+        Part::Tool { id: id.into(), name: name.into(), status, title: None }
+    }
+
+    fn step_words(parts: &[Part]) -> Option<&'static str> {
+        let (_, title, name) = open_tool(parts)?;
+        words_for(title, name)
     }
 
     #[test]
     fn the_line_says_the_step_the_bot_is_at_until_it_answers() {
-        assert_eq!(step_words(&[tool("Bash")]), Some("Komut çalıştırıyor"));
-        assert_eq!(step_words(&[tool("read")]), Some("Dosyalara bakıyor"));
+        let running = |name| tool("t", name, ToolStatus::Running);
+        assert_eq!(step_words(&[running("Bash")]), Some("Komut çalıştırıyor"));
+        assert_eq!(step_words(&[running("read")]), Some("Dosyalara bakıyor"));
         // A thought after the step keeps it, so the line does not flap between them.
         let thought = Part::Thought { text: String::new(), started_at: 1, ended_at: None };
-        assert_eq!(step_words(&[tool("WebSearch"), thought]), Some("Web'de arıyor"));
+        assert_eq!(step_words(&[running("WebSearch"), thought]), Some("Web'de arıyor"));
         // Once it writes its answer, the line no longer names a step.
-        assert_eq!(step_words(&[tool("Bash"), Part::Text { text: "Disk".into() }]), None);
+        assert_eq!(step_words(&[running("Bash"), Part::Text { text: "Disk".into() }]), None);
         assert_eq!(step_words(&[Part::Text { text: "Bakıyorum".into() }]), None);
+    }
+
+    #[test]
+    fn a_step_that_has_ended_leaves_the_line_to_say_the_bot_works() {
+        assert_eq!(step_words(&[tool("t", "Bash", ToolStatus::Completed)]), None);
+        assert_eq!(step_words(&[tool("t", "Bash", ToolStatus::Failed)]), None);
     }
 
     #[test]
@@ -216,14 +300,56 @@ mod tests {
 
     #[test]
     fn a_connected_app_is_named_and_the_apps_own_tools_say_nothing_more() {
-        assert_eq!(step_words(&[tool("mcp__notion__search")]), Some("notion kullanıyor"));
-        assert_eq!(step_words(&[tool("mcp__openrustbot__ask_user")]), None);
-        assert_eq!(step_words(&[tool("TodoWrite")]), None);
+        let running = |name| tool("t", name, ToolStatus::Running);
+        assert_eq!(step_words(&[running("mcp__notion__search")]), Some("notion kullanıyor"));
+        assert_eq!(step_words(&[running("mcp__openrustbot__ask_user")]), None);
+        assert_eq!(step_words(&[running("TodoWrite")]), None);
     }
 
     #[test]
     fn how_long_reads_in_seconds_then_minutes() {
         assert_eq!(elapsed(12), "12 sn");
         assert_eq!(elapsed(65), "1 dk 5 sn");
+    }
+
+    #[test]
+    fn a_step_counts_from_its_own_call_wherever_the_person_looks() {
+        let mut d = Doings::default();
+        d.step_at("c", Some(("t1", None, "Bash")), 0.0);
+        // Looking at another chat for a while leaves the count running.
+        assert_eq!(d.tick(Some("other"), 7.0), None);
+        d.step_at("c", Some(("t1", None, "Bash")), 7.0);
+        d.tick(Some("c"), 7.0);
+        assert_eq!(d.elapsed("c").as_deref(), Some("7 sn"));
+        // The bot's own words for the call, coming after it started, take the line and the count goes on.
+        d.step_at("c", Some(("t1", Some("Checking the disk"), "Bash")), 8.0);
+        d.tick(Some("c"), 8.0);
+        assert_eq!((d.words("c"), d.elapsed("c").as_deref()), (Some("Checking the disk"), Some("8 sn")));
+        // The next call starts its own count, though it reads the same.
+        d.step_at("c", Some(("t2", Some("Checking the disk"), "Bash")), 9.0);
+        d.tick(Some("c"), 9.0);
+        assert_eq!((d.words("c"), d.elapsed("c")), (Some("Checking the disk"), None));
+    }
+
+    #[test]
+    fn only_the_turns_own_answer_makes_the_bot_glad() {
+        let reply = |turn: &str, status| ChatMessage {
+            id: format!("m-{turn}"),
+            chat: "c".into(),
+            author: protocol::Author::Bot { id: "b".into(), name: "B".into() },
+            parts: vec![Part::Text { text: "Tamam".into() }],
+            created_at: 1,
+            turn: Some(turn.into()),
+            client_nonce: None,
+            status,
+            error: None,
+            reaction: None,
+            reply_to: None,
+        };
+        let earlier = [reply("t1", MessageStatus::Done)];
+        // The turn running now has not answered, whatever the one before it did.
+        assert!(!answered(&earlier, "t2"));
+        assert!(answered(&[reply("t1", MessageStatus::Done), reply("t2", MessageStatus::Done)], "t2"));
+        assert!(!answered(&[reply("t2", MessageStatus::Failed)], "t2"));
     }
 }

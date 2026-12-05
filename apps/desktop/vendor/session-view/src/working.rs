@@ -61,6 +61,9 @@ pub struct Working {
     /// The active session's status words while it runs, as [`sync`] last saw them: when they
     /// change mid-run ("Working" to "Waiting for shell"), the sweep's pass finishes over them.
     shown: Option<(String, &'static str)>,
+    /// The words the active session's line last showed while its run went on, which the line keeps as it fades out
+    /// once the run has ended, rather than turning back to Working on its way out.
+    said: Option<(String, &'static str)>,
     /// Working's words and Interrupted fading on the active session's last lane.
     pub fades: Fades,
     /// "Waiting for shell" holding after its call returned.
@@ -140,7 +143,10 @@ pub enum Waiting {
 /// read as the model thinking while nothing in the session itself ran.
 pub fn status<S: TimelineHost>(s: &S, session: &str, run: SessionRunState) -> &'static str {
     if !run.is_running() {
-        return words_of(s, run);
+        return match &s.working_state().said {
+            Some((at, words)) if at == session => words,
+            _ => words_of(s, run),
+        };
     }
     match &s.working_state().hold {
         Hold::Holding { session: at, words, .. } if at == session => words,
@@ -360,6 +366,9 @@ pub fn sync<S: TimelineHost>(s: &mut S, tx: &mut rune::Tx) -> bool {
         working.last_activity = Some((sid.to_owned(), act));
     } else if matches!(next_handoff, Handoff::Idle | Handoff::Settled { .. }) {
         working.last_activity = None;
+    }
+    if let Some(shown) = &shown {
+        working.said = Some(shown.clone());
     }
     working.shown = shown;
     working.hold = hold;
