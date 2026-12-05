@@ -38,10 +38,10 @@ jiff = { version = "1", features = ["tzdb-bundle-always"] }
 ticket.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "form"] }
 url = "2"
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
 lettre = { version = "0.11", default-features = false, features = ["builder"] }
 
 [dev-dependencies]
-tokio-tungstenite = "0.28"
 client = { path = "../client" }
 openrustbot-account = { path = "../../apps/account" }
 # The fake APNs in the notice tests speaks HTTP/2 without TLS, as the relay does to it.

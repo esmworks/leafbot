@@ -57,6 +57,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/bots/{bot}/limits", get(bot_limits).put(set_bot_limits))
         .route("/api/bots/{bot}/telegram", get(telegram_link).put(connect_telegram).delete(disconnect_telegram))
         .route("/api/bots/{bot}/telegram/pair", post(pair_telegram))
+        .route("/api/bots/{bot}/chat-apps/{kind}", get(chat_app_link).put(connect_chat_app).delete(disconnect_chat_app))
+        .route("/api/bots/{bot}/chat-apps/{kind}/pair", post(pair_chat_app))
         .route("/api/connections", get(list_connections).post(new_connection))
         .route("/api/connections/{connection}", axum::routing::patch(edit_connection).delete(delete_connection))
         .route("/api/connections/{connection}/refresh", post(refresh_connection))
@@ -1460,6 +1462,45 @@ async fn pair_telegram(State(app): State<AppState>, axum::Extension(me): axum::E
 async fn disconnect_telegram(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(bot): Path<String>) -> Result<StatusCode, Failure> {
     own_bot(&app, &me, &bot).await?;
     crate::telegram::disconnect(&app, &bot).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A bot's Slack or Discord link; like Telegram's, only the bot's owner connects it.
+async fn chat_app_kind(kind: &str) -> Result<crate::chatapp::Kind, Failure> {
+    crate::chatapp::Kind::parse(kind).ok_or_else(|| Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Text::with(Key::ChatAppNotLinked, [("app", kind.to_owned())])))
+}
+
+async fn chat_app_link(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path((bot, kind)): Path<(String, String)>) -> Result<Json<Option<protocol::ChatAppLink>>, Failure> {
+    let kind = chat_app_kind(&kind).await?;
+    own_bot(&app, &me, &bot).await?;
+    Ok(Json(crate::chatapp::get(&app, &bot, kind).await?))
+}
+
+async fn connect_chat_app(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path((bot, kind)): Path<(String, String)>,
+    b: Body<protocol::ConnectChatApp>,
+) -> Result<Json<protocol::ChatAppLink>, Failure> {
+    let kind = chat_app_kind(&kind).await?;
+    let given = body(b)?;
+    let found = own_bot(&app, &me, &bot).await?;
+    if found.archived == Some(true) {
+        return Err(bad(Key::BotArchived));
+    }
+    Ok(Json(crate::chatapp::connect(&app, &me, &bot, kind, &given).await?))
+}
+
+async fn pair_chat_app(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path((bot, kind)): Path<(String, String)>) -> Result<Json<protocol::ChatAppLink>, Failure> {
+    let kind = chat_app_kind(&kind).await?;
+    own_bot(&app, &me, &bot).await?;
+    Ok(Json(crate::chatapp::pair(&app, &bot, kind).await?))
+}
+
+async fn disconnect_chat_app(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path((bot, kind)): Path<(String, String)>) -> Result<StatusCode, Failure> {
+    let kind = chat_app_kind(&kind).await?;
+    own_bot(&app, &me, &bot).await?;
+    crate::chatapp::disconnect(&app, &bot, kind).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

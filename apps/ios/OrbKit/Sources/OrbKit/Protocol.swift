@@ -2318,6 +2318,46 @@ public struct ConnectTelegram: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET`, `PUT` and `POST .../pair` on `/api/bots/{bot}/chat-apps/{kind}` (`slack` or `discord`): the Slack app or
+/// Discord bot a bot answers through. The tokens are never sent back.
+public struct ChatAppLink: Codable, Sendable, Equatable {
+    /// The app's bot user name.
+    public var name: String
+    /// Sending `pair <code>` to the app in a direct message pairs the account that does it; single-use, until
+    /// `pair_until`.
+    public var pairCode: String?
+    /// Unix milliseconds.
+    public var pairUntil: Int64?
+    /// The paired account's name; none until one is paired.
+    public var paired: String?
+    /// The chat the paired account writes into.
+    public var chat: String?
+    /// Why the link stopped listening, in English; none while it works.
+    public var error: String?
+
+    public init(name: String, pairCode: String? = nil, pairUntil: Int64? = nil, paired: String? = nil, chat: String? = nil, error: String? = nil) {
+        self.name = name
+        self.pairCode = pairCode
+        self.pairUntil = pairUntil
+        self.paired = paired
+        self.chat = chat
+        self.error = error
+    }
+}
+
+/// `PUT /api/bots/{bot}/chat-apps/{kind}`: connects the bot to the app of these tokens, replacing any.
+public struct ConnectChatApp: Codable, Sendable, Equatable {
+    /// Slack's bot token (`xoxb-`), or Discord's bot token; or text holding it.
+    public var token: String
+    /// Slack's app-level token (`xapp-`) that opens Socket Mode; not for Discord.
+    public var appToken: String?
+
+    public init(token: String, appToken: String? = nil) {
+        self.token = token
+        self.appToken = appToken
+    }
+}
+
 /// `GET /api/connections`: a person's connection to a remote MCP server. Its secrets are never sent back.
 public struct Connection: Codable, Sendable, Equatable {
     public var id: String

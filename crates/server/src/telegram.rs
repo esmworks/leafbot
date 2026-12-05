@@ -243,7 +243,7 @@ fn new_code() -> String {
 }
 
 /// Compares in the same time whatever matches, so a guess learns nothing from how long the answer takes.
-fn same(a: &str, b: &str) -> bool {
+pub(crate) fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
@@ -262,7 +262,7 @@ fn command<'a>(text: &'a str, name: &str, username: &str) -> Option<&'a str> {
 }
 
 /// Text cut into pieces of at most `max` characters, at a line break where one is near.
-fn pieces(text: &str, max: usize) -> Vec<String> {
+pub(crate) fn pieces(text: &str, max: usize) -> Vec<String> {
     let mut out = vec![];
     let mut rest = text.trim();
     while !rest.is_empty() {

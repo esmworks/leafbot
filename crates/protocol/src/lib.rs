@@ -1020,6 +1020,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<SetLimits>();
     generator.subschema_for::<TelegramLink>();
     generator.subschema_for::<ConnectTelegram>();
+    generator.subschema_for::<ChatAppLink>();
+    generator.subschema_for::<ConnectChatApp>();
     generator.subschema_for::<Connection>();
     generator.subschema_for::<Connections>();
     generator.subschema_for::<NewConnection>();
@@ -1864,6 +1866,42 @@ pub struct TelegramLink {
 pub struct ConnectTelegram {
     /// The token, or text holding it.
     pub token: String,
+}
+
+/// `GET`, `PUT` and `POST .../pair` on `/api/bots/{bot}/chat-apps/{kind}` (`slack` or `discord`): the Slack app or
+/// Discord bot a bot answers through. The tokens are never sent back.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatAppLink {
+    /// The app's bot user name.
+    pub name: String,
+    /// Sending `pair <code>` to the app in a direct message pairs the account that does it; single-use, until
+    /// `pair_until`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pair_code: Option<String>,
+    /// Unix milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pair_until: Option<i64>,
+    /// The paired account's name; none until one is paired.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paired: Option<String>,
+    /// The chat the paired account writes into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// Why the link stopped listening, in English; none while it works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// `PUT /api/bots/{bot}/chat-apps/{kind}`: connects the bot to the app of these tokens, replacing any.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectChatApp {
+    /// Slack's bot token (`xoxb-`), or Discord's bot token; or text holding it.
+    pub token: String,
+    /// Slack's app-level token (`xapp-`) that opens Socket Mode; not for Discord.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_token: Option<String>,
 }
 
 /// How a connection signs in to its server.

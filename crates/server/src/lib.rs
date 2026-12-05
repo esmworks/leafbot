@@ -31,6 +31,9 @@ pub mod usage;
 pub mod vault;
 pub mod prices;
 pub mod telegram;
+pub mod chatapp;
+mod discord;
+mod slack;
 pub mod tools;
 
 use std::net::SocketAddr;
@@ -102,6 +105,8 @@ pub struct App {
     pub prices: prices::Prices,
     /// The Telegram pollers and "typing" signs running now.
     pub telegram: telegram::Telegram,
+    /// The Slack and Discord listeners and "typing" signs running now.
+    pub chatapps: chatapp::ChatApps,
     /// The remote MCP connections' sessions and sign-ins under way.
     pub connections: connections::Connections,
     /// The language each person's app last asked for, in memory.
@@ -160,6 +165,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         models: Default::default(),
         prices,
         telegram: Default::default(),
+        chatapps: Default::default(),
         connections,
         locales: Default::default(),
         push: Default::default(),
@@ -188,6 +194,7 @@ pub async fn serve_on(
     let scheduler = routines::spawn_scheduler(app.clone());
     let poller = access::spawn_poller(app.clone());
     let telegram = telegram::spawn(app.clone());
+    let chatapps = chatapp::spawn(app.clone());
     let notices = push::spawn(app.clone());
     let flag = app.clone();
     let stop = async move {
@@ -204,6 +211,7 @@ pub async fn serve_on(
     let _ = scheduler.await;
     let _ = poller.await;
     let _ = telegram.await;
+    let _ = chatapps.await;
     let _ = notices.await;
     app.runners.close_all().await;
     Ok(())

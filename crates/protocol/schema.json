@@ -3507,6 +3507,75 @@
       ],
       "description": "`PUT /api/bots/{bot}/telegram`: connects the bot to the Telegram bot of this token (BotFather's), replacing any."
     },
+    "ChatAppLink": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The app's bot user name."
+        },
+        "pairCode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Sending `pair <code>` to the app in a direct message pairs the account that does it; single-use, until\n`pair_until`."
+        },
+        "pairUntil": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Unix milliseconds."
+        },
+        "paired": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The paired account's name; none until one is paired."
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The chat the paired account writes into."
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why the link stopped listening, in English; none while it works."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "description": "`GET`, `PUT` and `POST .../pair` on `/api/bots/{bot}/chat-apps/{kind}` (`slack` or `discord`): the Slack app or\nDiscord bot a bot answers through. The tokens are never sent back."
+    },
+    "ConnectChatApp": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "Slack's bot token (`xoxb-`), or Discord's bot token; or text holding it."
+        },
+        "appToken": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Slack's app-level token (`xapp-`) that opens Socket Mode; not for Discord."
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "description": "`PUT /api/bots/{bot}/chat-apps/{kind}`: connects the bot to the app of these tokens, replacing any."
+    },
     "Connection": {
       "type": "object",
       "properties": {

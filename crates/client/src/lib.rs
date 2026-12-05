@@ -238,6 +238,23 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/bots/{bot}/telegram")))).await
     }
 
+    pub async fn chat_app(&self, bot: &str, kind: &str) -> anyhow::Result<Option<protocol::ChatAppLink>> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/chat-apps/{kind}")))).await
+    }
+
+    pub async fn connect_chat_app(&self, bot: &str, kind: &str, token: &str, app_token: Option<&str>) -> anyhow::Result<protocol::ChatAppLink> {
+        let body = protocol::ConnectChatApp { token: token.to_owned(), app_token: app_token.map(str::to_owned) };
+        self.call(self.http.put(self.url(&format!("/api/bots/{bot}/chat-apps/{kind}"))).json(&body)).await
+    }
+
+    pub async fn pair_chat_app(&self, bot: &str, kind: &str) -> anyhow::Result<protocol::ChatAppLink> {
+        self.call(self.http.post(self.url(&format!("/api/bots/{bot}/chat-apps/{kind}/pair")))).await
+    }
+
+    pub async fn disconnect_chat_app(&self, bot: &str, kind: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/bots/{bot}/chat-apps/{kind}")))).await
+    }
+
     pub async fn set_person_limits(&self, person: &str, limits: &protocol::SetLimits) -> anyhow::Result<protocol::Limits> {
         self.call(self.http.put(self.url(&format!("/api/people/{person}/limits"))).json(limits)).await
     }

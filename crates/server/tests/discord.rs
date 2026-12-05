@@ -1,0 +1,359 @@
+//! Discord: a bot's owner connects a Discord bot by its token and pairs their account with a code sent in a direct
+//! message; that account's words reach the bot like the app's, the answers go back once, strangers are not read, a
+//! message Discord sends twice starts one turn, a dropped session is resumed, and a revoked token stops the listener.
+//! Discord is played by a small server: the REST API over HTTP and the Gateway over a WebSocket.
+
+mod common;
+
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use common::*;
+use protocol::ChatAppLink;
+use serde_json::{Value, json};
+use server::chatapp::Kind;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const TOKEN: &str = "MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.abcdefghijklmnopqrstuvwxyz0123456";
+const ME: &str = "7001";
+const MY_DM: &str = "9001";
+
+#[derive(Default)]
+struct Fake {
+    /// Events for the gateway to dispatch (`op` 0 with a sequence number), or other frames to send as they are.
+    queue: VecDeque<Value>,
+    /// What the app sent over the gateway: identify, resume and heartbeats.
+    received: Vec<Value>,
+    /// `POST /channels/{id}/messages`: the channel and the content.
+    posts: Vec<(String, Value)>,
+    typing: Vec<String>,
+    gateway_url: String,
+    seq: i64,
+    revoked: bool,
+    /// This many message posts fail before they work again.
+    failing_posts: u32,
+}
+
+type Shared = Arc<Mutex<Fake>>;
+
+fn authorized(fake: &Shared, headers: &HeaderMap) -> bool {
+    let sent = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    sent == format!("Bot {TOKEN}") && !fake.lock().unwrap().revoked
+}
+
+async fn me(State(fake): State<Shared>, headers: HeaderMap) -> impl IntoResponse {
+    if !authorized(&fake, &headers) {
+        return (StatusCode::UNAUTHORIZED, Json(json!({ "message": "401: Unauthorized", "code": 0 })));
+    }
+    (StatusCode::OK, Json(json!({ "id": "4242", "username": "leafbot" })))
+}
+
+async fn gateway_bot(State(fake): State<Shared>, headers: HeaderMap) -> impl IntoResponse {
+    if !authorized(&fake, &headers) {
+        return (StatusCode::UNAUTHORIZED, Json(json!({ "message": "401: Unauthorized", "code": 0 })));
+    }
+    (StatusCode::OK, Json(json!({ "url": fake.lock().unwrap().gateway_url })))
+}
+
+async fn post_message(State(fake): State<Shared>, headers: HeaderMap, Path(channel): Path<String>, Json(body): Json<Value>) -> impl IntoResponse {
+    if !authorized(&fake, &headers) {
+        return (StatusCode::UNAUTHORIZED, Json(json!({ "message": "401: Unauthorized" })));
+    }
+    let mut f = fake.lock().unwrap();
+    if f.failing_posts > 0 {
+        f.failing_posts -= 1;
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "message": "oops" })));
+    }
+    f.posts.push((channel, body));
+    (StatusCode::OK, Json(json!({ "id": "1" })))
+}
+
+async fn post_typing(State(fake): State<Shared>, Path(channel): Path<String>) -> StatusCode {
+    fake.lock().unwrap().typing.push(channel);
+    StatusCode::NO_CONTENT
+}
+
+async fn gateway(State(fake): State<Shared>, upgrade: WebSocketUpgrade) -> impl IntoResponse {
+    upgrade.on_upgrade(move |ws| serve_gateway(fake, ws))
+}
+
+async fn serve_gateway(fake: Shared, mut ws: WebSocket) {
+    let hello = json!({ "op": 10, "d": { "heartbeat_interval": 150 } });
+    let _ = ws.send(Message::Text(hello.to_string().into())).await;
+    let mut ready = false;
+    loop {
+        if ready {
+            let next = fake.lock().unwrap().queue.pop_front();
+            if let Some(mut frame) = next {
+                if frame["op"] == 0 {
+                    let mut f = fake.lock().unwrap();
+                    f.seq += 1;
+                    frame["s"] = json!(f.seq);
+                }
+                let closing = frame["op"] == 7;
+                if ws.send(Message::Text(frame.to_string().into())).await.is_err() || closing {
+                    return;
+                }
+                continue;
+            }
+        }
+        match tokio::time::timeout(Duration::from_millis(20), ws.recv()).await {
+            Ok(Some(Ok(Message::Text(t)))) => {
+                let v: Value = serde_json::from_str(&t).unwrap();
+                fake.lock().unwrap().received.push(v.clone());
+                match v["op"].as_i64() {
+                    Some(1) => {
+                        let _ = ws.send(Message::Text(json!({ "op": 11 }).to_string().into())).await;
+                    }
+                    Some(2 | 6) => {
+                        if v["d"]["token"] != TOKEN || fake.lock().unwrap().revoked {
+                            let _ = ws.send(Message::Close(Some(CloseFrame { code: 4004, reason: "Authentication failed.".into() }))).await;
+                            return;
+                        }
+                        ready = true;
+                        let url = fake.lock().unwrap().gateway_url.clone();
+                        if v["op"] == 2 {
+                            let d = json!({ "session_id": "sess-1", "resume_gateway_url": url, "user": { "id": "4242" } });
+                            let _ = ws.send(Message::Text(json!({ "op": 0, "t": "READY", "s": 1, "d": d }).to_string().into())).await;
+                            fake.lock().unwrap().seq = 1;
+                        } else {
+                            let _ = ws.send(Message::Text(json!({ "op": 0, "t": "RESUMED", "d": {} }).to_string().into())).await;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Some(Ok(_))) => {}
+            Ok(_) => return,
+            Err(_) => {}
+        }
+    }
+}
+
+async fn fake_discord() -> (String, Shared) {
+    let fake = Shared::default();
+    let router = Router::new()
+        .route("/users/@me", get(me))
+        .route("/gateway/bot", get(gateway_bot))
+        .route("/channels/{id}/messages", post(post_message))
+        .route("/channels/{id}/typing", post(post_typing))
+        .route("/gw/", get(gateway))
+        .with_state(fake.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    fake.lock().unwrap().gateway_url = format!("ws://{addr}/gw");
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (format!("http://{addr}"), fake)
+}
+
+fn dispatch(id: &str, author: &str, channel: &str, text: &str) -> Value {
+    json!({ "op": 0, "t": "MESSAGE_CREATE", "d": {
+        "id": id, "channel_id": channel, "content": text, "type": 0, "attachments": [],
+        "author": { "id": author, "username": "ada", "global_name": "Ada L" },
+    } })
+}
+
+fn said(fake: &Shared, channel: &str) -> Vec<String> {
+    fake.lock().unwrap().posts.iter().filter(|(c, _)| c == channel).map(|(_, b)| b["content"].as_str().unwrap().to_owned()).collect()
+}
+
+async fn until_said_n(fake: &Shared, channel: &str, words: &str, n: usize) {
+    for _ in 0..300 {
+        if said(fake, channel).iter().filter(|s| s.contains(words)).count() >= n {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("never said {words:?} {n} times to {channel}; said {:?}", said(fake, channel));
+}
+
+async fn until_said(fake: &Shared, channel: &str, words: &str) {
+    until_said_n(fake, channel, words, 1).await
+}
+
+async fn link(s: &Server, bot: &str) -> Option<ChatAppLink> {
+    let (status, body) = s.http("GET", &format!("/api/bots/{bot}/chat-apps/discord"), None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+/// Connects the first bot to the fake Discord; its id and the pairing code.
+async fn connected(s: &Server) -> (String, Shared, String) {
+    let (url, fake) = fake_discord().await;
+    s.app.chatapps.set_api(Kind::Discord, &url);
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let (status, body) = s.http("PUT", &format!("/api/bots/{bot}/chat-apps/discord"), Some(&json!({ "token": TOKEN }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let l: ChatAppLink = serde_json::from_str(&body).unwrap();
+    (bot, fake, l.pair_code.unwrap())
+}
+
+async fn paired(s: &Server) -> (String, Shared) {
+    let (bot, fake, code) = connected(s).await;
+    fake.lock().unwrap().queue.push_back(dispatch("100", ME, MY_DM, &format!("pair {code}")));
+    until_said(&fake, MY_DM, "Paired").await;
+    (bot, fake)
+}
+
+#[tokio::test]
+async fn the_paired_account_talks_to_the_bot_and_nobody_else_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (url, fake) = fake_discord().await;
+    s.app.chatapps.set_api(Kind::Discord, &url);
+    let first = s.chat().await;
+    let bot = s.app.hub.chat(&first).await.unwrap().unwrap().bot.id;
+
+    // A token among other words is found; a wrong one is refused before anything is kept.
+    let path = format!("/api/bots/{bot}/chat-apps/discord");
+    let put = |token: &str| json!({ "token": token }).to_string();
+    let (status, _) = s.http("PUT", &path, Some(&put("short")), &[]).await;
+    assert_eq!(status, 400);
+    let wrong = "MTIzNDU2Nzg5MDEyMzQ1Njc4.GzzzzZ.zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz";
+    let (status, body) = s.http("PUT", &path, Some(&put(wrong)), &[]).await;
+    assert_eq!(status, 400);
+    assert!(body.contains("Unauthorized") && !body.contains("zzzzzz"), "{body}");
+    let (status, body) = s.http("PUT", &path, Some(&put(&format!("Bot {TOKEN}"))), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(!body.contains("abcdefghij"), "the token is never sent back: {body}");
+    let l: ChatAppLink = serde_json::from_str(&body).unwrap();
+    assert_eq!((l.name.as_str(), l.paired.as_deref()), ("leafbot", None));
+    let code = l.pair_code.unwrap();
+    let stored: Vec<u8> = sqlx::query_scalar("SELECT token FROM chat_app_links WHERE bot = ?").bind(&bot).fetch_one(&s.app.hub.read).await.unwrap();
+    assert!(!String::from_utf8_lossy(&stored).contains("abcdefghij"), "the token is sealed at rest");
+
+    // The session identifies with the direct-message and message-content intents, and keeps its heartbeat.
+    for _ in 0..200 {
+        if fake.lock().unwrap().received.iter().any(|v| v["op"] == 1) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let received = fake.lock().unwrap().received.clone();
+    let identify = received.iter().find(|v| v["op"] == 2).expect("identified");
+    assert_eq!(identify["d"]["intents"], (1 << 12) | (1 << 15));
+    assert!(received.iter().any(|v| v["op"] == 1), "no heartbeat");
+
+    // A wrong code pairs nobody; a stranger's other words are not answered; the right code pairs its sender, once.
+    // A bot's own message and a server's message are not read.
+    {
+        let mut f = fake.lock().unwrap();
+        f.queue.push_back(dispatch("101", "7999", "9999", "hello?"));
+        f.queue.push_back(dispatch("102", "7999", "9999", "pair WRONGCODE"));
+        let mut server_message = dispatch("103", ME, "5555", "in a server");
+        server_message["d"]["guild_id"] = json!("1");
+        f.queue.push_back(server_message);
+    }
+    until_said(&fake, "9999", "not valid any more").await;
+    fake.lock().unwrap().queue.push_back(dispatch("104", ME, MY_DM, &format!("Pair {}", code.to_lowercase())));
+    until_said(&fake, MY_DM, "Paired").await;
+    let l = link(&s, &bot).await.unwrap();
+    assert_eq!((l.paired.as_deref(), l.pair_code), (Some("Ada L"), None));
+    fake.lock().unwrap().queue.push_back(dispatch("105", "7999", "9999", &format!("pair {code}")));
+    until_said_n(&fake, "9999", "not valid any more", 2).await;
+    assert_eq!(said(&fake, "9999").len(), 2, "{:?}", said(&fake, "9999"));
+    assert!(said(&fake, "5555").is_empty());
+
+    // The paired account's words reach the bot; the answer comes back to the direct message, with a typing sign
+    // while the turn ran and no mention allowed.
+    fake.lock().unwrap().queue.push_back(dispatch("200", ME, MY_DM, "hello"));
+    until_said(&fake, MY_DM, "You wrote: hello").await;
+    assert!(fake.lock().unwrap().typing.iter().any(|c| c == MY_DM));
+    assert!(fake.lock().unwrap().posts.iter().all(|(_, b)| b["allowed_mentions"]["parse"] == json!([])));
+    let chat = link(&s, &bot).await.unwrap().chat.unwrap();
+    assert_ne!(chat, first, "the link writes into a chat of its own");
+
+    // The same message dispatched again starts no second turn; a stranger is not read.
+    {
+        let mut f = fake.lock().unwrap();
+        f.queue.push_back(dispatch("200", ME, MY_DM, "hello"));
+        f.queue.push_back(dispatch("201", "7999", "9999", "let me in"));
+        f.queue.push_back(dispatch("202", ME, MY_DM, "again"));
+    }
+    until_said(&fake, MY_DM, "You wrote: again").await;
+    assert_eq!(said(&fake, MY_DM).iter().filter(|s| s.contains("You wrote: hello")).count(), 1);
+    let strangers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE text LIKE '%let me in%'").fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(strangers, 0);
+
+    // Discord asking for a reconnect resumes the session from the last event seen, and the talk goes on.
+    fake.lock().unwrap().queue.push_back(json!({ "op": 7, "d": null }));
+    fake.lock().unwrap().queue.push_back(dispatch("300", ME, MY_DM, "after the reconnect"));
+    until_said(&fake, MY_DM, "You wrote: after the reconnect").await;
+    let resume = fake.lock().unwrap().received.iter().find(|v| v["op"] == 6).cloned().expect("resumed");
+    assert_eq!(resume["d"]["session_id"], "sess-1");
+    assert!(resume["d"]["seq"].as_i64().unwrap() > 1);
+
+    // An answer written in the app to the link's chat goes to Discord too.
+    s.send(&chat, "app-1", "from the app").await;
+    until_said(&fake, MY_DM, "You wrote: from the app").await;
+
+    // `!new` moves the account to a new chat; `!stop` answers.
+    fake.lock().unwrap().queue.push_back(dispatch("400", ME, MY_DM, "!new"));
+    until_said(&fake, MY_DM, "A new chat started").await;
+    assert_ne!(link(&s, &bot).await.unwrap().chat.unwrap(), chat);
+    fake.lock().unwrap().queue.push_back(dispatch("401", ME, MY_DM, "!stop"));
+    until_said(&fake, MY_DM, "Stopped").await;
+
+    // Disconnected: nothing is kept.
+    let (status, _) = s.http("DELETE", &path, None, &[]).await;
+    assert_eq!(status, 204);
+    assert!(link(&s, &bot).await.is_none());
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_revoked_token_stops_the_session_and_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (bot, fake, _) = connected(&s).await;
+    for _ in 0..200 {
+        if fake.lock().unwrap().received.iter().any(|v| v["op"] == 2) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    {
+        let mut f = fake.lock().unwrap();
+        f.revoked = true;
+        f.queue.push_back(json!({ "op": 7, "d": null }));
+    }
+    for _ in 0..300 {
+        if let Some(error) = link(&s, &bot).await.unwrap().error {
+            assert!(error.contains("wrong or was reset") && !error.contains("abcdefghij"), "{error}");
+            // A new code is still given; the token must be connected again to listen.
+            let (status, _) = s.http("POST", &format!("/api/bots/{bot}/chat-apps/discord/pair"), None, &[]).await;
+            assert_eq!(status, 200);
+            s.shutdown().await;
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the link never said the token was refused");
+}
+
+#[tokio::test]
+async fn an_answer_discord_did_not_take_goes_before_the_next_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (_, fake) = paired(&s).await;
+    fake.lock().unwrap().failing_posts = 1;
+    fake.lock().unwrap().queue.push_back(dispatch("500", ME, MY_DM, "first"));
+    for _ in 0..300 {
+        if fake.lock().unwrap().failing_posts == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(!said(&fake, MY_DM).iter().any(|w| w.contains("first")));
+    fake.lock().unwrap().queue.push_back(dispatch("501", ME, MY_DM, "second"));
+    until_said(&fake, MY_DM, "You wrote: second").await;
+    let answers: Vec<String> = said(&fake, MY_DM).into_iter().filter(|w| w.starts_with("You wrote")).collect();
+    assert_eq!(answers, vec!["You wrote: first".to_owned(), "You wrote: second".to_owned()]);
+    s.shutdown().await;
+}
