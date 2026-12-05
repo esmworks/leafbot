@@ -18,7 +18,11 @@
 //! description over the agent's standard input, never on its command line. An agent that keeps its settings in a
 //! folder of its own that can be moved would get one per chat; none of these can be moved without losing its
 //! login or starting another background copy (OpenCode 2 talks to one shared background service), so the
-//! person's own settings for it can still apply to bots.
+//! person's own settings for it can still apply to bots. With OpenCode this weakens the check above: the rules the
+//! driver gives it reach the service only when its own process is the one that starts it, so a service the person
+//! started first lets steps outside the folder through without asking, and a service started for a bot keeps
+//! running after the chat and the server stop. Accepted, because such a bot already has the trust of a Claude bot
+//! (it runs shell commands, which name no path); the folder check is a guard against mistakes, not a sandbox.
 //!
 //! **Sessions.** The agent names a session; the chat keeps that name in its private folder and resumes the
 //! session in the next process (`session/resume`, else `session/load`). An agent that can do neither loses it:
@@ -785,33 +789,26 @@ fn inside(workdir: &Path, path: &str) -> bool {
     resolve(&full).starts_with(base)
 }
 
-/// The path with `.` and `..` taken out and the links of its existing part followed.
+/// The path with `.` and `..` taken out and its links followed, in order: a link is followed before a `..` after it
+/// is applied, so `link/../x` is read where the link really goes (`ln -s / link` makes it `/x`), not as `x` beside it.
 fn resolve(path: &Path) -> PathBuf {
-    let mut clean = PathBuf::new();
+    let mut real = PathBuf::new();
     for c in path.components() {
         match c {
             Component::ParentDir => {
-                clean.pop();
+                real.pop();
             }
             Component::CurDir => {}
-            other => clean.push(other),
-        }
-    }
-    // The longest existing part is canonical; the rest is appended as written.
-    let mut rest = vec![];
-    let mut head = clean.clone();
-    loop {
-        if let Ok(real) = head.canonicalize() {
-            return rest.iter().rev().fold(real, |acc, c: &std::ffi::OsString| acc.join(c));
-        }
-        match (head.file_name().map(|n| n.to_owned()), head.parent().map(Path::to_path_buf)) {
-            (Some(name), Some(parent)) => {
-                rest.push(name);
-                head = parent;
+            other => {
+                real.push(other);
+                // A part that does not exist is no link, and is kept as written.
+                if let Ok(r) = real.canonicalize() {
+                    real = r;
+                }
             }
-            _ => return clean,
         }
     }
+    real
 }
 
 /// The choices of a select option as (value, name), whether the agent lists them flat or in groups.
@@ -902,6 +899,19 @@ async fn call(link: &mut Link, spec: &AgentSpec, method: &str, params: Value, de
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_inside_the_folder_does_not_lead_out_through_dot_dot() {
+        let dir = std::env::temp_dir().join(format!("agents-link-{}", std::process::id()));
+        let work = dir.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        std::os::unix::fs::symlink("/", work.join("evil")).unwrap();
+        assert!(!inside(&work, "evil/../etc/x"), "the link goes to /, so this is /etc/x");
+        assert!(!inside(&work, "evil/etc/x"));
+        assert!(inside(&work, "sub/../notes.txt"));
+        assert!(inside(&work, "new/deeper/file.txt"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_step_is_allowed_inside_the_folder_and_refused_outside_it() {

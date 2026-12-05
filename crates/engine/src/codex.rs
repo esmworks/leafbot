@@ -752,11 +752,23 @@ fn prepare_home(config: &CodexConfig, home: &Path) -> anyhow::Result<()> {
     write_private(&home.join("config.toml"), HOME_CONFIG)?;
     // Found before anything of the person's, and empty, so no global instructions apply.
     write_private(&home.join("AGENTS.md"), "")?;
+    if keep_renewed_login(config, home)? {
+        return Ok(());
+    }
+    let link = home.join("auth.json");
+    std::os::unix::fs::symlink(&login, &link)?;
+    Ok(())
+}
+
+/// Puts the login back in place when Codex replaced the home's link to it with a file of its own, and leaves the
+/// home without one; whether the link is there and right.
+fn keep_renewed_login(config: &CodexConfig, home: &Path) -> anyhow::Result<bool> {
+    let login = config.login_home().join("auth.json");
     let link = home.join("auth.json");
     if let Ok(meta) = std::fs::symlink_metadata(&link) {
         if meta.file_type().is_symlink() {
             if std::fs::read_link(&link).ok().as_deref() == Some(login.as_path()) {
-                return Ok(());
+                return Ok(true);
             }
         } else if newer(&link, &login) {
             // Codex replaced the link with a file when it renewed the token: that file is the newest login. One left
@@ -772,8 +784,7 @@ fn prepare_home(config: &CodexConfig, home: &Path) -> anyhow::Result<()> {
         }
         std::fs::remove_file(&link)?;
     }
-    std::os::unix::fs::symlink(&login, &link)?;
-    Ok(())
+    Ok(false)
 }
 
 /// Whether `a` was written after `b`.
@@ -920,6 +931,10 @@ pub async fn models(config: &CodexConfig, scratch: &Path) -> anyhow::Result<Vec<
     })
     .await;
     end_process(&mut process).await;
+    // The caller removes this home; a login Codex renewed in it goes back first, or it would be lost with it.
+    if let Err(e) = keep_renewed_login(config, &scratch.join("codex-home")) {
+        tracing::warn!("cannot keep Codex's renewed login: {e:#}");
+    }
     read.map_err(|_| anyhow::anyhow!("Codex did not list its models in time"))?
 }
 
