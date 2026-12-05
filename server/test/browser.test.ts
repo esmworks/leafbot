@@ -525,6 +525,38 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
           <script>setTimeout(() => { document.getElementById('k').innerHTML = '<h2>Hazır içerik</h2>'; }, 1000);
             setTimeout(() => { document.getElementById('durum').remove(); }, 3000);</script>`);
       }
+      if (req.url === '/vitrin') {
+        return res.end('<title>Vitrin</title><h1>Vitrin</h1><a href="/gec-veri">Mavi çaydanlık</a>');
+      }
+      if (req.url === '/gec-veri') {
+        // The price comes from the page's own request, well after the page itself, with no grey
+        // box or busy mark while it loads.
+        return res.end(`<title>Ürün</title><h1>Mavi çaydanlık</h1><p id="fiyat"></p>
+          <script>fetch('/fiyat').then((r) => r.text()).then((t) => {
+            document.getElementById('fiyat').textContent = 'Fiyat ' + t; });</script>`);
+      }
+      if (req.url?.startsWith('/liste')) {
+        // A single-page app: a click fetches the price and moves the address on in the same page.
+        return res.end(`<title>Liste</title><h1>Çaydanlıklar</h1><button>Mavi çaydanlık</button><p id="fiyat"></p>
+          <script>document.querySelector('button').onclick = () => {
+            fetch('/fiyat').then((r) => r.text()).then((t) => {
+              document.getElementById('fiyat').textContent = 'Fiyat ' + t; });
+            history.pushState({}, '', '/liste?urun=mavi'); };</script>`);
+      }
+      if (req.url === '/fiyat') {
+        setTimeout(() => res.end('39 EUR'), 700);
+        return;
+      }
+      if (req.url === '/canli') {
+        // A page that keeps a request open for as long as it is shown, as live feeds do.
+        return res.end(`<title>Canlı</title><h1>Canlı skor</h1><script>fetch('/asili').catch(() => {});
+          setInterval(() => fetch('/sonuc?ad=nabiz').catch(() => {}), 150);</script>`);
+      }
+      if (req.url === '/asili') {
+        const timer = setTimeout(() => res.end('-'), 6_000);
+        res.on('close', () => clearTimeout(timer));
+        return;
+      }
       if (req.url === '/surukle') {
         return res.end(`<title>Sürükle</title><div id="a" draggable="true">Kart A</div>
           <div id="hedef" style="width:200px;height:100px;border:1px solid">Bitti listesi</div><p id="out">-</p>
@@ -1242,6 +1274,36 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
       ),
     );
     expect(await text('browser_wait', { url: 'gitti', seconds: 5 })).toContain('Merhaba gitti');
+  });
+
+  it('reads what a page loads by its own requests after a step, and does not wait on a request kept open', async () => {
+    const bot = await t.bot();
+    const thread = await main(bot.id);
+    await t.send(thread.id, `[araç:browser_open {"url":"${base}/gec-veri"}]`);
+    await t.services.turns.idle();
+    expect((await t.messages(thread.id)).at(-1)!.text).toContain('Fiyat 39 EUR');
+
+    const shop = await text('browser_open', { url: `${base}/vitrin` });
+    const after = await text('browser_click', {
+      ref: refOf(shop, 'link "Mavi çaydanlık"'),
+      element: 'Mavi çaydanlık',
+    });
+    expect(after).toContain('Fiyat 39 EUR');
+
+    const list = await text('browser_open', { url: `${base}/liste` });
+    const chosen = await text('browser_click', {
+      ref: refOf(list, 'button "Mavi çaydanlık"'),
+      element: 'Mavi çaydanlık',
+    });
+    expect(chosen).toContain('urun=mavi');
+    expect(chosen).toContain('Fiyat 39 EUR');
+
+    expect(await text('browser_tabs', { action: 'new', url: `${base}/gec-veri` })).toContain('Fiyat 39 EUR');
+
+    // A request that never ends and one sent every moment hold the step only up to a bound.
+    const started = Date.now();
+    expect(await text('browser_open', { url: `${base}/canli` })).toContain('Canlı skor');
+    expect(Date.now() - started).toBeLessThan(4_000);
   });
 
   it('drags an element onto another', async () => {
