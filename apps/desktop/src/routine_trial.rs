@@ -19,7 +19,9 @@ const ANSWER_SHOWN: usize = 600;
 
 impl Host {
     /// Rehearses what the page holds now: instructions not yet saved are tried as written.
+    /// Its card is drawn on the page, so a rehearsal started from the canvas on the whole window goes back there.
     pub(crate) fn rehearse(&mut self) {
+        self.routine_page.full = false;
         self.start_trial(TrialKind::Rehearsal);
     }
 
