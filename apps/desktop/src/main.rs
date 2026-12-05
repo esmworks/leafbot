@@ -43,6 +43,7 @@ mod skills;
 mod slash;
 mod today;
 mod ui;
+mod usage;
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};

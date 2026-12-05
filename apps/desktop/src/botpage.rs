@@ -385,6 +385,9 @@ pub fn view(s: &Host, p: &Pal) -> El {
     if mine {
         sections.push(advanced(p, f));
     }
+    if !creating && let Some(l) = &f.limits {
+        sections.push(limits(p, f, l));
+    }
     if !creating {
         sections.push(section_title(p, "t-routines", "Rutinler"));
         sections.extend(routines(s, p));
@@ -451,6 +454,41 @@ pub(crate) fn note(p: &Pal, key: &str, words: &str) -> El {
 
 pub(crate) fn section_title(p: &Pal, key: &str, words: &str) -> El {
     el().key(key.to_owned()).pt(8.0).child(text(words.to_owned()).font(TextStyle::new(16.0, 600.0)).color(p.text))
+}
+
+/// The bot's daily and monthly spending limits, with what it spent today and this month, in all its chats. A
+/// section of its own, titled like the routines and the notes under it.
+fn limits(p: &Pal, f: &BotPanel, l: &protocol::Limits) -> El {
+    let spent = |label: &str, s: &protocol::Spend| match s.limit_usd {
+        Some(limit) => format!("{label} {} / {}", crate::usage::dollars(s.cost_usd), crate::usage::dollars(limit)),
+        None => format!("{label} {}", crate::usage::dollars(s.cost_usd)),
+    };
+    col()
+    .key("limits")
+    .w_full()
+    .gap(6.0)
+    .child(section_title(p, "t-limits", "Harcama sınırı"))
+    .child(
+        text("Sınıra ulaşınca bot yeni iş başlatmaz; süren iş biter. Boş ya da 0 sınır yok demektir.")
+            .font(type_::LABEL)
+            .color(p.muted)
+            .wrap(),
+    )
+    .child(text(format!("{} · {}", spent("Bugün", &l.today), spent("bu ay", &l.month))).font(type_::LABEL).color(p.muted))
+    .child(
+        row()
+            .key("limit-fields")
+            .w_full()
+            .gap(8.0)
+            .child(el().key("limit-day").grow(1.0).child(panels::field(p, "limit-day", "Günlük ($)", &f.limit_day, false, |s| &mut s.bot_panel.limit_day)))
+            .child(el().key("limit-month").grow(1.0).child(panels::field(p, "limit-month", "Aylık ($)", &f.limit_month, false, |s| &mut s.bot_panel.limit_month)))
+            .child(
+                el().key("limit-save").self_end().child(
+                    session_view::dock::button(p, "limit-save", "Kaydet", session_view::dock::Variant::Neutral, None, true)
+                        .on_press(|s: &mut Host| s.save_bot_limits()),
+                ),
+            ),
+    )
 }
 
 /// A field's label, and under it whatever the field is.

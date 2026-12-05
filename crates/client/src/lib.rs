@@ -199,6 +199,32 @@ impl Api {
         self.call(self.http.get(self.url(&format!("/api/today?since={since}")))).await
     }
 
+    /// What turns used and cost over the last `days` days (7, 30 or 90), on one bot or all.
+    pub async fn usage(&self, days: u32, bot: Option<&str>) -> anyhow::Result<protocol::UsageReport> {
+        let bot = bot.map(|b| format!("&bot={b}")).unwrap_or_default();
+        self.call(self.http.get(self.url(&format!("/api/usage?days={days}{bot}")))).await
+    }
+
+    pub async fn server_settings(&self) -> anyhow::Result<protocol::ServerSettings> {
+        self.call(self.http.get(self.url("/api/settings"))).await
+    }
+
+    pub async fn edit_server_settings(&self, edit: &protocol::EditServerSettings) -> anyhow::Result<protocol::ServerSettings> {
+        self.call(self.http.patch(self.url("/api/settings")).json(edit)).await
+    }
+
+    pub async fn bot_limits(&self, bot: &str) -> anyhow::Result<protocol::Limits> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/limits")))).await
+    }
+
+    pub async fn set_bot_limits(&self, bot: &str, limits: &protocol::SetLimits) -> anyhow::Result<protocol::Limits> {
+        self.call(self.http.put(self.url(&format!("/api/bots/{bot}/limits"))).json(limits)).await
+    }
+
+    pub async fn set_person_limits(&self, person: &str, limits: &protocol::SetLimits) -> anyhow::Result<protocol::Limits> {
+        self.call(self.http.put(self.url(&format!("/api/people/{person}/limits"))).json(limits)).await
+    }
+
     /// The person's tasks, the newest first.
     pub async fn tasks(&self) -> anyhow::Result<protocol::Tasks> {
         self.call(self.http.get(self.url("/api/tasks"))).await

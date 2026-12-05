@@ -68,6 +68,13 @@ pub(crate) const SECTIONS: &[Section] = &[
         words: "davet üye rol",
     },
     Section {
+        tab: Tab::Usage,
+        name: "Kullanım",
+        group: "Sunucu",
+        icon: &shell::CHART,
+        words: "harcama maliyet fiyat dolar sınır limit token model fatura saat dilimi",
+    },
+    Section {
         tab: Tab::Connection,
         name: "Bağlantı",
         group: "Sunucu",
@@ -231,6 +238,7 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
         Tab::Routines => routines(s, p),
         Tab::Groups => groups(s, p),
         Tab::People => people(s, p),
+        Tab::Usage => crate::usage::section(s, p),
         Tab::Connection => connection(s, p),
         Tab::About => about(s, p),
     };
@@ -1181,6 +1189,9 @@ impl Host {
     pub(crate) fn open_tab(&mut self, tab: Tab) {
         self.settings.tab = tab;
         self.said = None;
+        if tab == Tab::Usage {
+            self.load_usage();
+        }
     }
 
     fn add_group(&mut self) {

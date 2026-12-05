@@ -146,7 +146,44 @@ fn day(s: &Host, p: &Pal) -> Vec<El> {
     out.push(bots(s, p, d));
     out.push(section_title(p, "today-runs-title", "Rutinler"));
     out.push(runs(s, p, d));
+    if let Some(week) = week(p, d) {
+        out.push(section_title(p, "today-week-title", "Son 7 gün"));
+        out.push(week);
+    }
     out
+}
+
+/// The last seven days, only what was not none; nothing at all when everything was.
+fn week(p: &Pal, d: &Today) -> Option<El> {
+    let w = &d.week;
+    let mut lines: Vec<(String, String, Option<crate::panels::Tab>)> = vec![];
+    if w.turns > 0 {
+        lines.push(("week-turns".into(), format!("Botların {} kez çalıştı", w.turns), None));
+    }
+    if w.runs_done > 0 {
+        lines.push(("week-runs-done".into(), format!("{} rutin çalışması tamamlandı", w.runs_done), Some(crate::panels::Tab::Routines)));
+    }
+    if w.runs_failed > 0 {
+        lines.push(("week-runs-failed".into(), format!("{} rutin çalışması başarısız oldu", w.runs_failed), Some(crate::panels::Tab::Routines)));
+    }
+    if w.cost_usd > 0.0 {
+        lines.push(("week-cost".into(), format!("{} harcandı", crate::usage::dollars(w.cost_usd)), Some(crate::panels::Tab::Usage)));
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    let mut b = boxed("today-week", p);
+    for (key, words, tab) in lines {
+        let mut line = panels::line(key).child(text(words).color(p.text)).child(spacer());
+        if let Some(tab) = tab {
+            line = line.role("button").label("Ayarlarda aç").radius(12.0).hover(p.layer2).on_press(move |s: &mut Host| {
+                s.open_settings();
+                s.open_tab(tab);
+            });
+        }
+        b = b.child(line);
+    }
+    Some(b)
 }
 
 fn summary(s: &Host, p: &Pal, d: &Today) -> El {
@@ -160,6 +197,9 @@ fn summary(s: &Host, p: &Pal, d: &Today) -> El {
     }
     if !d.runs.is_empty() {
         parts.push(format!("{} rutin çalıştı", d.runs.len()));
+    }
+    if d.cost_usd > 0.0 {
+        parts.push(format!("{} harcandı", crate::usage::dollars(d.cost_usd)));
     }
     let words = if parts.is_empty() { "Bugün henüz bir şey olmadı.".to_owned() } else { format!("Bugün {}.", parts.join(", ")) };
     let t = rune::LocalTime::at(s.now_ms);
@@ -263,7 +303,7 @@ fn bots(s: &Host, p: &Pal, d: &Today) -> El {
                 .hover(p.layer2)
                 .children(face)
                 .child(words(p, bot_name(s, &day.bot), detail, false))
-                .child(text(format!("{} iş", day.turns)).font(type_::LABEL).color(p.muted))
+                .child(text(if day.cost_usd > 0.0 { format!("{} iş · {}", day.turns, crate::usage::dollars(day.cost_usd)) } else { format!("{} iş", day.turns) }).font(type_::LABEL).color(p.muted))
                 .on_press(move |s: &mut Host| s.open_bot_chat(&bot)),
         );
     }

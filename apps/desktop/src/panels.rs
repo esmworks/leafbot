@@ -60,6 +60,10 @@ pub struct BotPanel {
     pub shares: Vec<BotShare>,
     pub notes: Option<protocol::Notes>,
     pub note: TextEdit,
+    /// The bot's spending limits and what it spent, once read; only its owner and the server's managers get them.
+    pub limits: Option<protocol::Limits>,
+    pub limit_day: TextEdit,
+    pub limit_month: TextEdit,
 }
 
 /// A section of the settings.
@@ -73,6 +77,7 @@ pub enum Tab {
     Routines,
     Groups,
     People,
+    Usage,
     Connection,
     About,
 }
@@ -103,6 +108,7 @@ pub struct Settings {
     pub server_address: TextEdit,
     pub server_key: TextEdit,
     pub server_busy: bool,
+    pub usage: crate::usage::Usage,
 }
 
 /// What a panel's request brought back.
@@ -152,6 +158,9 @@ pub enum Loaded {
     RoutineGone(String),
     Skills(String, Vec<protocol::Skill>),
     Today(protocol::Today),
+    BotLimits(String, protocol::Limits),
+    /// The usage report and the server's settings, for Settings › Kullanım.
+    Usage(protocol::UsageReport, protocol::ServerSettings),
     Catalog(protocol::Catalog),
     StarterAdded(protocol::Created),
     /// What giving a skill to a bot did, for the note at the bottom.
@@ -255,6 +264,15 @@ impl Host {
             Loaded::RoutineGone(id) => self.routine_gone(id),
             Loaded::Skills(bot, list) => self.skills_loaded(bot, list),
             Loaded::Today(day) => self.today = Some(day),
+            Loaded::Usage(report, settings) => self.usage_loaded(report, settings),
+            Loaded::BotLimits(bot, limits) => {
+                if self.bot_panel.bot == bot {
+                    let text = |v: Option<f64>| edit(&v.map(|v| format!("{v:.2}")).unwrap_or_default());
+                    self.bot_panel.limit_day = text(limits.today.limit_usd);
+                    self.bot_panel.limit_month = text(limits.month.limit_usd);
+                    self.bot_panel.limits = Some(limits);
+                }
+            }
             Loaded::Catalog(c) => self.discover.catalog = Some(c),
             Loaded::StarterAdded(made) => self.starter_added(made),
             Loaded::SkillGiven(words) => self.skill_given(words),
@@ -293,6 +311,42 @@ impl Host {
         self.model_menu = None;
         self.said = None;
         self.load_notes(Some(id.to_owned()));
+        self.load_bot_limits(id.to_owned());
+    }
+
+    /// Read quietly: a bot that is someone else's has none to show, which is not worth a line.
+    fn load_bot_limits(&self, bot: String) {
+        let api = self.api.clone();
+        self.job(async move {
+            Ok(match api.bot_limits(&bot).await {
+                Ok(l) => Loaded::BotLimits(bot, l),
+                Err(_) => Loaded::Done,
+            })
+        });
+    }
+
+    pub(crate) fn save_bot_limits(&mut self) {
+        let f = &self.bot_panel;
+        let read = |t: &TextEdit| -> Result<f64, String> {
+            let v = t.text.trim().trim_start_matches('$').replace(',', ".");
+            if v.is_empty() {
+                return Ok(0.0);
+            }
+            v.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| format!("\"{}\" bir tutar değil.", t.text.trim()))
+        };
+        let (daily, monthly) = match (read(&f.limit_day), read(&f.limit_month)) {
+            (Ok(d), Ok(m)) => (d, m),
+            (Err(e), _) | (_, Err(e)) => {
+                self.said = Some(e);
+                return;
+            }
+        };
+        let (api, bot) = (self.api.clone(), f.bot.clone());
+        self.job(async move {
+            let l = api.set_bot_limits(&bot, &protocol::SetLimits { daily_limit_usd: Some(daily), monthly_limit_usd: Some(monthly) }).await?;
+            Ok(Loaded::BotLimits(bot, l))
+        });
+        self.said = Some("Sınır kaydedildi.".into());
     }
 
     pub(crate) fn open_settings(&mut self) {
@@ -307,6 +361,7 @@ impl Host {
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });
         self.load_sessions();
+        self.load_usage();
     }
 
     pub(crate) fn load_notes(&self, bot: Option<String>) {
