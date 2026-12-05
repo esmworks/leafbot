@@ -23,6 +23,8 @@ struct Fake {
     /// Every call but `getUpdates`: the method and its body.
     calls: Vec<(String, Value)>,
     revoked: bool,
+    /// This many `sendMessage` calls fail before they work again.
+    failing_sends: u32,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -42,6 +44,13 @@ async fn bot_api(State(fake): State<Shared>, Path((bot, method)): Path<(String, 
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
         return Json(json!({ "ok": true, "result": [] }));
+    }
+    {
+        let mut f = fake.lock().unwrap();
+        if method == "sendMessage" && f.failing_sends > 0 {
+            f.failing_sends -= 1;
+            return Json(json!({ "ok": false, "error_code": 500, "description": "Internal Server Error" }));
+        }
     }
     fake.lock().unwrap().calls.push((method.clone(), body));
     let result = match method.as_str() {
@@ -194,4 +203,57 @@ async fn a_revoked_token_stops_the_polling_and_says_why() {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     panic!("the link never said the token was refused");
+}
+
+/// Connects and pairs the first bot; its id and the fake Telegram.
+async fn paired(s: &Server) -> (String, Shared) {
+    let (url, fake) = fake_telegram().await;
+    s.app.telegram.set_api(&url);
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let (status, body) = s.http("PUT", &format!("/api/bots/{bot}/telegram"), Some(&json!({ "token": TOKEN }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let l: TelegramLink = serde_json::from_str(&body).unwrap();
+    let code = l.pair_link.unwrap().rsplit('=').next().unwrap().to_owned();
+    fake.lock().unwrap().updates.push(message(1, 10, ME, MY_CHAT, &format!("/start {code}")));
+    until_said(&fake, MY_CHAT, "Eşlendi").await;
+    (bot, fake)
+}
+
+#[tokio::test]
+async fn an_answer_telegram_did_not_take_goes_before_the_next_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (_, fake) = paired(&s).await;
+    fake.lock().unwrap().failing_sends = 1;
+    fake.lock().unwrap().updates.push(message(2, 11, ME, MY_CHAT, "first"));
+    for _ in 0..200 {
+        if fake.lock().unwrap().failing_sends == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(!said(&fake, MY_CHAT).iter().any(|w| w.contains("first")));
+    fake.lock().unwrap().updates.push(message(3, 12, ME, MY_CHAT, "second"));
+    until_said(&fake, MY_CHAT, "You wrote: second").await;
+    let answers: Vec<String> = said(&fake, MY_CHAT).into_iter().filter(|w| w.starts_with("You wrote")).collect();
+    assert_eq!(answers, vec!["You wrote: first".to_owned(), "You wrote: second".to_owned()]);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_removed_persons_account_is_not_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (bot, fake) = paired(&s).await;
+    let person: String = sqlx::query_scalar("SELECT person FROM telegram_links WHERE bot = ?").bind(&bot).fetch_one(&s.app.hub.read).await.unwrap();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(dir.path().join("openrustbot.sqlite"));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    sqlx::query("UPDATE people SET removed_at = 1 WHERE id = ?").bind(&person).execute(&mut conn).await.unwrap();
+    fake.lock().unwrap().updates.push(message(2, 11, ME, MY_CHAT, "still here?"));
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let taken: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE text LIKE '%still here%'").fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(taken, 0);
+    assert!(!said(&fake, MY_CHAT).iter().any(|w| w.contains("still here")));
+    s.shutdown().await;
 }

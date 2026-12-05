@@ -37,6 +37,8 @@ const CHUNK: usize = 3500;
 /// The "typing" sign lasts five seconds; it is sent again before it fades, for as long as a turn could run.
 const TYPING_EVERY: Duration = Duration::from_millis(4500);
 const TYPING_FOR: Duration = Duration::from_secs(15 * 60);
+/// How often answers Telegram did not take are tried again.
+const RETRY_EVERY: Duration = Duration::from_secs(60);
 
 /// The polling tasks and the "typing" signs running now.
 #[derive(Default)]
@@ -186,11 +188,14 @@ fn bound(bot: &str) -> Vec<u8> {
     format!("telegram:{bot}").into_bytes()
 }
 
+/// A link, unless there is none or its person was removed from the server: a removed person's paired account is
+/// not read, gets no answers, and its poller ends.
 async fn load(app: &App, bot: &str) -> anyhow::Result<Option<Link>> {
     let row = sqlx::query(
         "SELECT bot, token, username, name, person, paired_user, paired_name, language, pair_code, pair_until, chat,
                 tg_chat, cursor, delivered_at, error
-         FROM telegram_links WHERE bot = ?",
+         FROM telegram_links
+         WHERE bot = ? AND person IN (SELECT id FROM people WHERE removed_at IS NULL)",
     )
     .bind(bot)
     .fetch_optional(&app.hub.read)
@@ -323,6 +328,8 @@ pub async fn connect(app: &Arc<App>, me: &Person, bot: &str, given: &str) -> Res
                  paired_user = CASE WHEN account_id = excluded.account_id THEN paired_user END,
                  paired_name = CASE WHEN account_id = excluded.account_id THEN paired_name END,
                  tg_chat = CASE WHEN account_id = excluded.account_id THEN tg_chat END,
+                 chat = CASE WHEN account_id = excluded.account_id THEN chat END,
+                 delivered_at = CASE WHEN account_id = excluded.account_id THEN delivered_at ELSE excluded.delivered_at END,
                  cursor = CASE WHEN account_id = excluded.account_id THEN cursor ELSE 0 END,
                  account_id = excluded.account_id",
         )
@@ -585,8 +592,11 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
         };
         let mut stopping = app.stopping.subscribe();
         catch_up(&app).await;
+        let mut retry = tokio::time::interval(RETRY_EVERY);
+        retry.tick().await;
         loop {
             tokio::select! {
+                _ = retry.tick() => catch_up(&app).await,
                 got = feed.recv() => match got {
                     Ok(msg) => on_event(&app, &msg).await,
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => catch_up(&app).await,
@@ -614,9 +624,10 @@ async fn link_of(app: &App, chat: &str) -> Option<Link> {
 async fn on_event(app: &App, msg: &ServerMsg) {
     match msg {
         ServerMsg::Message { message, .. } if matches!(message.author, Author::Bot { .. }) => {
+            // Also for a chat the link has left (`/new` during a turn).
+            app.telegram.stop_typing(&message.chat);
             if let Some(link) = link_of(app, &message.chat).await {
-                app.telegram.stop_typing(&message.chat);
-                deliver_answer(app, &link, message).await;
+                flush(app, &link.bot).await;
             }
         }
         ServerMsg::TurnStarted { chat, .. } => {
@@ -661,10 +672,10 @@ fn typing(app: &App, link: &Link, chat: &str) {
     }
 }
 
-/// A finished bot message of the link's chat, unless it went already.
-async fn deliver_answer(app: &App, link: &Link, m: &ChatMessage) {
+/// A finished bot message of the link's chat, unless it went already; false when Telegram did not take it.
+async fn deliver_answer(app: &App, link: &Link, m: &ChatMessage) -> bool {
     if m.created_at <= link.delivered_at {
-        return;
+        return true;
     }
     let words: Vec<&str> = m
         .parts
@@ -682,35 +693,45 @@ async fn deliver_answer(app: &App, link: &Link, m: &ChatMessage) {
     if !text.is_empty() {
         let client = Client::new(app, &link.token);
         if let Err(e) = client.say(link.tg_chat.unwrap_or_default(), &text).await {
-            // Not marked sent: the next catch-up tries again.
+            // Not marked sent: the next answer, or the next round of retries, sends it first.
             tracing::warn!(bot = link.bot, "cannot send an answer to Telegram: {e}");
-            return;
+            return false;
         }
     }
     let mut w = app.hub.writer().await;
     let _ = sqlx::query("UPDATE telegram_links SET delivered_at = MAX(delivered_at, ?) WHERE bot = ?").bind(m.created_at).bind(&link.bot).execute(&mut *w).await;
+    true
 }
 
-/// The answers not sent yet, read from the database: after a restart, or when the event stream ran ahead.
+/// The link's answers not sent yet, oldest first, read from the database; it stops at the first Telegram does not
+/// take, so a later answer never passes an earlier one and the mark stays before what is missing.
+async fn flush(app: &App, bot: &str) {
+    let Ok(Some(link)) = load(app, bot).await else { return };
+    let (Some(chat), Some(_), Some(_)) = (&link.chat, link.paired_user, link.tg_chat) else { return };
+    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM messages WHERE chat = ? AND author_kind = 'bot' AND created_at > ? ORDER BY created_at")
+        .bind(chat)
+        .bind(link.delivered_at)
+        .fetch_all(&app.hub.read)
+        .await
+        .unwrap_or_default();
+    for id in ids {
+        let Ok(Some(m)) = app.hub.message(&id).await else { continue };
+        let Ok(Some(link)) = load(app, bot).await else { return };
+        if !deliver_answer(app, &link, &m).await {
+            return;
+        }
+    }
+}
+
+/// Every link's answers not sent yet: after a restart, when the event stream ran ahead, and now and then for those
+/// Telegram did not take.
 async fn catch_up(app: &App) {
-    let links: Vec<String> = sqlx::query_scalar("SELECT bot FROM telegram_links WHERE chat IS NOT NULL AND paired_user IS NOT NULL AND tg_chat IS NOT NULL")
+    let links: Vec<String> = sqlx::query_scalar("SELECT bot FROM telegram_links WHERE chat IS NOT NULL AND paired_user IS NOT NULL")
         .fetch_all(&app.hub.read)
         .await
         .unwrap_or_default();
     for bot in links {
-        let Ok(Some(link)) = load(app, &bot).await else { continue };
-        let Some(chat) = &link.chat else { continue };
-        let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM messages WHERE chat = ? AND author_kind = 'bot' AND created_at > ? ORDER BY created_at")
-            .bind(chat)
-            .bind(link.delivered_at)
-            .fetch_all(&app.hub.read)
-            .await
-            .unwrap_or_default();
-        for id in ids {
-            let Ok(Some(m)) = app.hub.message(&id).await else { continue };
-            let Ok(Some(link)) = load(app, &bot).await else { break };
-            deliver_answer(app, &link, &m).await;
-        }
+        flush(app, &bot).await;
     }
 }
 
