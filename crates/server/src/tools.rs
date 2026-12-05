@@ -385,11 +385,11 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         bail!("A group chat's bots have no tools.");
     }
     // A chat that may only look is held here too: not every engine asks its gate before the server's own tools.
-    if let Some(look) = crate::routines::look_of_chat(app, &caller.chat).await?
+    if let Some(look) = crate::routine_trials::look_of_chat(app, &caller.chat).await?
         && !crate::approvals::look_allows_own(look, name)
     {
-        if look == crate::routines::Look::Trial {
-            crate::routines::note_trial_step(app, &caller.chat, name, &args.to_string(), false).await;
+        if look == crate::routine_trials::Look::Trial {
+            crate::routine_trials::note_trial_step(app, &caller.chat, name, &args.to_string(), false).await;
         }
         bail!("{}", crate::approvals::look_refusal(look));
     }

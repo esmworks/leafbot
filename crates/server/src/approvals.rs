@@ -19,7 +19,7 @@
 
 use crate::App;
 use crate::cards::{self, APPROVAL, Outcome};
-use crate::routines::Look;
+use crate::routine_trials::Look;
 use engine::{Decision, DecisionFuture, PermissionRequest};
 use i18n::{Key, Text};
 use protocol::{CardOption, CardQuestion, CardSpec, UpdateBot};
@@ -448,7 +448,7 @@ async fn look_decide(app: &App, chat: &str, look: Look, secrets: &[String], requ
     let allowed = look_allows(look, request);
     if look == Look::Trial {
         let (what, _) = describe(request, secrets);
-        crate::routines::note_trial_step(app, chat, &request.tool, &what, allowed).await;
+        crate::routine_trials::note_trial_step(app, chat, &request.tool, &what, allowed).await;
     }
     if allowed { Decision::Allow } else { Decision::Deny(look_refusal(look)) }
 }
@@ -491,7 +491,7 @@ impl engine::PermissionGate for Gate {
 async fn decide(app: &App, chat: &str, bot: &str, owner: &str, secrets: &[String], request: PermissionRequest) -> anyhow::Result<Decision> {
     // A chat that may only look is decided by that alone, whatever the bot's own mode; it is read at each request,
     // so a routine held to it since the agent started is held at once.
-    if let Some(look) = crate::routines::look_of_chat(app, chat).await? {
+    if let Some(look) = crate::routine_trials::look_of_chat(app, chat).await? {
         return Ok(look_decide(app, chat, look, secrets, &request).await);
     }
     let Some((bot_owner, current)) = app.hub.bot(bot).await? else { return Ok(Decision::Deny("The bot is gone.".into())) };

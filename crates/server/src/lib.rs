@@ -28,6 +28,7 @@ pub mod notes;
 pub mod oauth;
 pub mod outbound;
 pub mod push;
+pub mod routine_trials;
 pub mod routines;
 pub mod runner;
 pub mod schedule;
@@ -163,7 +164,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
     if runs > 0 {
         tracing::info!(runs, "closed routine runs of the previous run");
     }
-    let trials = routines::close_leftover_trials(&hub).await?;
+    let trials = routine_trials::close_leftover_trials(&hub).await?;
     if trials > 0 {
         tracing::info!(trials, "marked routine trials of the previous run as failed");
     }

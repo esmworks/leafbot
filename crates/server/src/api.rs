@@ -1532,7 +1532,7 @@ async fn routine_trials(
     Path(id): Path<String>,
 ) -> Result<Json<protocol::RoutineTrials>, Failure> {
     own_routine(&app, &me, &id).await?;
-    Ok(Json(protocol::RoutineTrials { trials: crate::routines::trials(&app, &id).await? }))
+    Ok(Json(protocol::RoutineTrials { trials: crate::routine_trials::trials(&app, &id).await? }))
 }
 
 /// Starts a rehearsal of the routine, or advice on it; the answer comes in the trial's chat and its row.
@@ -1543,7 +1543,7 @@ async fn start_routine_trial(
     Json(body): Json<protocol::StartTrial>,
 ) -> Result<Json<protocol::RoutineTrial>, Failure> {
     let routine = own_routine(&app, &me, &id).await?;
-    Ok(Json(crate::routines::start_trial(&app, &me.id, &routine, &body).await?))
+    Ok(Json(crate::routine_trials::start_trial(&app, &me.id, &routine, &body).await?))
 }
 
 /// The answer to the routine's run that waits at a wait or approval step.

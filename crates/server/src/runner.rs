@@ -464,7 +464,7 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
     }
     // A routine that only looks, or a routine's trial, is held to looking whatever the bot's mode; an engine that
     // cannot be held, or a chat whose hold cannot be read, does not run.
-    let look = match crate::routines::look_of_chat(app, &chat.id).await {
+    let look = match crate::routine_trials::look_of_chat(app, &chat.id).await {
         Ok(look) => look,
         Err(e) => {
             tracing::error!(chat = chat.id, "cannot read whether a chat may only look: {e:#}");
@@ -635,7 +635,7 @@ async fn ended(app: &App, chat: &ChatRow, origin: Origin, message: Option<protoc
         Origin::Routine(run) => crate::routines::finished(app, &run, message.as_ref()).await,
         Origin::Task(task) => crate::tasks::finished(app, &task, message.as_ref()).await,
         Origin::Meeting(meeting) => crate::meetings::finished(app, &meeting, message.as_ref()).await,
-        Origin::Trial(trial) => crate::routines::trial_finished(app, &trial, message.as_ref()).await,
+        Origin::Trial(trial) => crate::routine_trials::trial_finished(app, &trial, message.as_ref()).await,
         Origin::Thread(thread) => crate::threads::finished(app, &thread, message.as_ref()).await,
     }
 }
