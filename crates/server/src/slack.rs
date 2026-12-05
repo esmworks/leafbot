@@ -78,6 +78,11 @@ pub(crate) async fn user_name(app: &App, token: &str, user: &str) -> String {
     named.unwrap_or_else(|| user.to_owned())
 }
 
+/// A socket that stayed open this long counts as healthy.
+const HEALTHY: std::time::Duration = std::time::Duration::from_secs(60);
+/// The longest wait, in seconds, between sockets that keep closing soon after they open.
+const SHORT_LIVED_MAX: u64 = 300;
+
 pub(crate) async fn run(app: Arc<App>, bot: String) {
     let mut stopping = app.stopping.subscribe();
     let mut backoff = 1;
@@ -95,10 +100,19 @@ pub(crate) async fn run(app: Arc<App>, bot: String) {
                 return;
             }
         };
+        let began = std::time::Instant::now();
         let wait = match session(&app, &link, &mut stopping).await {
-            Ok(()) => {
+            // A socket that held for a while was healthy; one that closed soon after opening keeps being refused for
+            // a reason that will not pass in a second (another instance on the same app, sending too fast), so the
+            // waits grow instead of opening a socket every second.
+            Ok(()) if began.elapsed() >= HEALTHY => {
                 backoff = 1;
                 1
+            }
+            Ok(()) => {
+                let wait = backoff;
+                backoff = (backoff * 2).min(SHORT_LIVED_MAX);
+                wait
             }
             Err(CallError::Gone(why)) => {
                 tracing::warn!(bot, "Slack refused the app's token: {why}");
