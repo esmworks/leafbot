@@ -11,7 +11,8 @@ CREATE TABLE bot_tables (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
-CREATE UNIQUE INDEX bot_tables_by_name ON bot_tables(bot, lower(name));
+-- A bot shared with several people keeps each one's tables apart, names included.
+CREATE UNIQUE INDEX bot_tables_by_name ON bot_tables(owner, bot, lower(name));
 
 CREATE TABLE bot_table_rows (
     id TEXT PRIMARY KEY,
@@ -31,4 +32,4 @@ CREATE TABLE dashboards (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
-CREATE UNIQUE INDEX dashboards_by_name ON dashboards(bot, lower(name));
+CREATE UNIQUE INDEX dashboards_by_name ON dashboards(owner, bot, lower(name));

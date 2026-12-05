@@ -123,6 +123,9 @@ pub fn check(spec: &Spec, table: &Table) -> Result<(), String> {
         return Err("show is number, bar or rows; aggregate is count, sum or avg.".into());
     }
     tables::resolve_filters(table, &spec.filter)?;
+    if spec.columns.len() > tables::COLUMNS_MAX {
+        return Err(format!("A tile shows at most {} columns.", tables::COLUMNS_MAX));
+    }
     if let Some(p) = &spec.period {
         let c = tables::column(table, &p.column)?;
         if c.kind != ColumnKind::Date {
@@ -412,7 +415,7 @@ pub fn is_tool(name: &str) -> bool {
 }
 
 pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
-    if tables::count(app, &caller.bot).await == 0 {
+    if tables::count(app, &caller.person, &caller.bot).await == 0 {
         bail!("You have no table yet; make one with table_define, then show it here.");
     }
     match name {
@@ -442,7 +445,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
             let (id, name, mut specs) = match row.as_ref().map(stored) {
                 Some(d) => (d.id, d.name, d.specs),
                 None => {
-                    let have: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dashboards WHERE bot = ?").bind(&caller.bot).fetch_one(&mut *w).await?;
+                    let have: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dashboards WHERE owner = ? AND bot = ?").bind(&caller.person).bind(&caller.bot).fetch_one(&mut *w).await?;
                     if have >= DASHBOARDS_MAX {
                         bail!("You have {DASHBOARDS_MAX} dashboards already; put the tile on one of them.");
                     }

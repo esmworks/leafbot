@@ -16,7 +16,7 @@ pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
     if crate::computer::enabled(app, &caller.bot).await {
         tools.extend(crate::computer::tools());
     }
-    tools.extend(crate::tables::tools(crate::tables::count(app, &caller.bot).await > 0));
+    tools.extend(crate::tables::tools(crate::tables::count(app, &caller.person, &caller.bot).await > 0));
     tools
 }
 

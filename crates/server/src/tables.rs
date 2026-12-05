@@ -25,6 +25,12 @@ pub const PAGE: usize = 200;
 pub const BATCH: usize = 100;
 const NAME_MAX: usize = 60;
 const TEXT_MAX: usize = 2_000;
+/// The most one row takes as stored, and one table in all: every read and every dashboard parses the whole table, so
+/// what a bot writes there is kept to what stays quick to read.
+pub const ROW_BYTES_MAX: usize = 8 * 1024;
+pub const TABLE_BYTES_MAX: i64 = 2 * 1024 * 1024;
+/// Conditions in one filter, at most.
+pub const FILTERS_MAX: usize = 10;
 
 /// A table with its columns, as the server works with it.
 #[derive(Debug, Clone)]
@@ -48,9 +54,9 @@ fn table_of(r: &sqlx::sqlite::SqliteRow) -> anyhow::Result<Table> {
 
 const TABLE_COLS: &str = "id, bot, name, columns";
 
-/// How many tables a bot has.
-pub async fn count(app: &App, bot: &str) -> i64 {
-    sqlx::query_scalar("SELECT COUNT(*) FROM bot_tables WHERE bot = ?").bind(bot).fetch_one(&app.hub.read).await.unwrap_or(0)
+/// How many tables a bot keeps for one person.
+pub async fn count(app: &App, owner: &str, bot: &str) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM bot_tables WHERE owner = ? AND bot = ?").bind(owner).bind(bot).fetch_one(&app.hub.read).await.unwrap_or(0)
 }
 
 /// The bot's tables for the app, by name, with their row counts.
@@ -299,6 +305,9 @@ pub struct Filter {
 }
 
 pub fn resolve_filters(table: &Table, specs: &[FilterSpec]) -> Result<Vec<Filter>, String> {
+    if specs.len() > FILTERS_MAX {
+        return Err(format!("A filter has at most {FILTERS_MAX} conditions."));
+    }
     specs
         .iter()
         .map(|f| {
@@ -309,7 +318,11 @@ pub fn resolve_filters(table: &Table, specs: &[FilterSpec]) -> Result<Vec<Filter
                     if !matches!(col.kind, ColumnKind::Text | ColumnKind::Choice) {
                         return Err(format!("contains works on text and choice columns; {} is {}.", col.name, kind_words(col.kind)));
                     }
-                    Value::String(f.value.as_ref().and_then(Value::as_str).unwrap_or_default().to_lowercase())
+                    let words = f.value.as_ref().and_then(Value::as_str).unwrap_or_default();
+                    if words.chars().count() > TEXT_MAX {
+                        return Err(format!("A contains filter is at most {TEXT_MAX} characters."));
+                    }
+                    Value::String(words.to_lowercase())
                 }
                 Op::Gt | Op::Gte | Op::Lt | Op::Lte if col.kind == ColumnKind::Checkbox => {
                     return Err(format!("{} is a checkbox; only eq and ne compare it.", col.name));
@@ -379,7 +392,7 @@ async fn define(app: &App, caller: &Caller, name: &str, columns: Vec<TableColumn
         bail!("A table has 1 to {COLUMNS_MAX} columns.");
     }
     let mut w = app.hub.writer().await;
-    let row = sqlx::query(&format!("SELECT {TABLE_COLS} FROM bot_tables WHERE bot = ? AND lower(name) = lower(?)")).bind(&caller.bot).bind(name).fetch_optional(&mut *w).await?;
+    let row = sqlx::query(&format!("SELECT {TABLE_COLS} FROM bot_tables WHERE owner = ? AND bot = ? AND lower(name) = lower(?)")).bind(&caller.person).bind(&caller.bot).bind(name).fetch_optional(&mut *w).await?;
     let now = now_ms();
     match row {
         Some(row) => {
@@ -404,7 +417,7 @@ async fn define(app: &App, caller: &Caller, name: &str, columns: Vec<TableColumn
             Ok((table, false))
         }
         None => {
-            let have: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bot_tables WHERE bot = ?").bind(&caller.bot).fetch_one(&mut *w).await?;
+            let have: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bot_tables WHERE owner = ? AND bot = ?").bind(&caller.person).bind(&caller.bot).fetch_one(&mut *w).await?;
             if have >= TABLES_MAX {
                 bail!("You have {TABLES_MAX} tables already; the person can delete one in the app.");
             }
@@ -424,20 +437,42 @@ async fn define(app: &App, caller: &Caller, name: &str, columns: Vec<TableColumn
     }
 }
 
+fn row_fits(data: &str) -> anyhow::Result<()> {
+    if data.len() > ROW_BYTES_MAX {
+        bail!("A row takes at most {} KiB; this one takes {} KiB. Keep long text short.", ROW_BYTES_MAX / 1024, data.len().div_ceil(1024));
+    }
+    Ok(())
+}
+
+/// Whether `added` more bytes still fit in the table.
+async fn table_fits(conn: &mut sqlx::SqliteConnection, table: &Table, added: i64) -> anyhow::Result<()> {
+    let used: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(length(data)), 0) FROM bot_table_rows WHERE tbl = ?").bind(&table.id).fetch_one(&mut *conn).await?;
+    if used + added > TABLE_BYTES_MAX {
+        bail!("The table {} is full ({} MiB at most); delete old rows or keep less in each.", table.name, TABLE_BYTES_MAX / 1024 / 1024);
+    }
+    Ok(())
+}
+
 async fn add_rows(app: &App, table: &Table, rows: Vec<Map<String, Value>>) -> anyhow::Result<Vec<String>> {
     let mut w = app.hub.writer().await;
     let have: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bot_table_rows WHERE tbl = ?").bind(&table.id).fetch_one(&mut *w).await?;
     if have + rows.len() as i64 > ROWS_MAX {
         bail!("The table {} holds {have} rows and at most {ROWS_MAX} fit; delete old rows first.", table.name);
     }
+    let data: Vec<String> = rows.into_iter().map(|values| Value::Object(values).to_string()).collect();
+    for d in &data {
+        row_fits(d)?;
+    }
+    let added: i64 = data.iter().map(|d| d.len() as i64).sum();
+    table_fits(&mut *w, table, added).await?;
     let now = now_ms();
     let mut ids = Vec::new();
-    for values in rows {
+    for data in data {
         let id = new_id();
         sqlx::query("INSERT INTO bot_table_rows (id, tbl, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
             .bind(&id)
             .bind(&table.id)
-            .bind(Value::Object(values).to_string())
+            .bind(data)
             .bind(now)
             .bind(now)
             .execute(&mut *w)
@@ -566,7 +601,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
         let cols: Vec<String> = table.columns.iter().map(|c| format!("{} ({})", c.name, kind_words(c.kind))).collect();
         return Ok(format!("{} the table {}; columns: {}.", if made { "Made" } else { "Kept" }, table.name, cols.join(", ")));
     }
-    if count(app, &caller.bot).await == 0 {
+    if count(app, &caller.person, &caller.bot).await == 0 {
         bail!("You have no table yet; make one with table_define.");
     }
     if name == "table_rows" && args["table"].as_str().is_none_or(|t| t.trim().is_empty()) {
@@ -620,8 +655,11 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                     values.insert(k, v);
                 }
             }
+            let data = Value::Object(values).to_string();
+            row_fits(&data)?;
+            table_fits(&mut *w, &table, data.len() as i64 - old.len() as i64).await?;
             let now = now_ms();
-            sqlx::query("UPDATE bot_table_rows SET data = ?, updated_at = ? WHERE id = ?").bind(Value::Object(values).to_string()).bind(now).bind(id).execute(&mut *w).await?;
+            sqlx::query("UPDATE bot_table_rows SET data = ?, updated_at = ? WHERE id = ?").bind(data).bind(now).bind(id).execute(&mut *w).await?;
             sqlx::query("UPDATE bot_tables SET updated_at = ? WHERE id = ?").bind(now).bind(&table.id).execute(&mut *w).await?;
             Ok("Changed the row.".into())
         }

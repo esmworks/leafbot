@@ -94,8 +94,10 @@ async fn a_bot_keeps_a_follow_up_and_is_woken_once_in_the_same_chat() {
     let (status, body) = s.http("PATCH", &format!("/api/bots/{bot}"), Some(r#"{"paused":true}"#), &[]).await;
     assert_eq!(status, 200, "{body}");
     set_due(dir.path(), &id, server::now_ms() - 1_000).await;
-    server::followups::tick(&s.app, server::now_ms()).await.unwrap();
+    let now = server::now_ms();
+    let next = server::followups::tick(&s.app, now).await.unwrap();
     assert_eq!(open_ones(&s, &bot).await.follow_ups.len(), 1, "still open while the bot is paused");
+    assert!(next.is_none_or(|n| n > now), "a paused bot's follow-up does not keep the beat from sleeping: {next:?}");
     let (status, _) = s.http("PATCH", &format!("/api/bots/{bot}"), Some(r#"{"paused":false}"#), &[]).await;
     assert_eq!(status, 200);
 

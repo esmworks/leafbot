@@ -235,13 +235,17 @@ pub async fn rewrite(app: &App, owner: &str, id: &str) -> Result<Meeting, Error>
         (Err(_), Some(_)) => writer_bot(app, owner, None).await?,
         (bot, _) => bot?,
     };
-    sqlx::query("UPDATE meetings SET status = 'writing', error = NULL, bot = ?, updated_at = ? WHERE id = ? AND status != 'writing'")
+    let claimed = sqlx::query("UPDATE meetings SET status = 'writing', error = NULL, bot = ?, updated_at = ? WHERE id = ? AND status != 'writing'")
         .bind(&bot.id)
         .bind(now_ms())
         .bind(id)
         .execute(&mut *app.hub.writer().await)
         .await
         .map_err(anyhow::Error::from)?;
+    // Two taps at once: the one that did not take the meeting starts no second turn.
+    if claimed.rows_affected() == 0 {
+        return Err(Error::Refused(Key::MeetingWriting.into()));
+    }
     start(app, owner, id, &bot).await?;
     Ok(get(app, owner, id).await?.ok_or_else(|| anyhow::anyhow!("the meeting is gone"))?)
 }
@@ -344,6 +348,15 @@ async fn set_failed(app: &App, id: &str, reason: &str) -> anyhow::Result<()> {
 async fn set_minutes(app: &App, id: &str, minutes: &MeetingMinutes) -> anyhow::Result<()> {
     let mut conn = app.hub.writer().await;
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+    // Minutes written again keep the task of an action item they still have, word for word, so it is not made twice.
+    let mut minutes = minutes.clone();
+    let before: Option<String> = sqlx::query_scalar("SELECT minutes FROM meetings WHERE id = ?").bind(id).fetch_optional(&mut *tx).await?.flatten();
+    if let Some(before) = before.and_then(|b| serde_json::from_str::<MeetingMinutes>(&b).ok()) {
+        for action in minutes.actions.iter_mut().filter(|a| a.task.is_none()) {
+            action.task = before.actions.iter().find(|b| b.text == action.text).and_then(|b| b.task.clone());
+        }
+    }
+    let minutes = &minutes;
     let done = sqlx::query("UPDATE meetings SET status = 'ready', error = NULL, minutes = ?, updated_at = ? WHERE id = ? AND status = 'writing'")
         .bind(serde_json::to_string(minutes)?)
         .bind(now_ms())
@@ -423,7 +436,8 @@ pub async fn make_tasks(app: &App, owner: &str, id: &str, which: &[u32]) -> Resu
     let Some(meeting) = get(app, owner, id).await? else { return Err(Error::Refused(Key::NoSuchMeeting.into())) };
     let Some(mut minutes) = meeting.minutes.clone() else { return Err(Error::Refused(Key::MeetingNoMinutes.into())) };
     let day = crate::tools::iso(meeting.held_at);
-    for (i, action) in minutes.actions.iter_mut().enumerate() {
+    for i in 0..minutes.actions.len() {
+        let action = &minutes.actions[i];
         if (!which.is_empty() && !which.contains(&(i as u32))) || action.task.is_some() {
             continue;
         }
@@ -442,16 +456,17 @@ pub async fn make_tasks(app: &App, owner: &str, id: &str, which: &[u32]) -> Resu
             labels: vec!["meeting".into()],
         };
         let task = crate::tasks::create(app, owner, &new, None, false).await?;
-        action.task = Some(task.id);
+        minutes.actions[i].task = Some(task.id);
+        // Kept after each task, so one that fails further on (the task limit, a stop) leaves the ones made known and
+        // a second try does not make them again.
+        sqlx::query("UPDATE meetings SET minutes = ?, updated_at = ? WHERE id = ?")
+            .bind(serde_json::to_string(&minutes).map_err(anyhow::Error::from)?)
+            .bind(now_ms())
+            .bind(id)
+            .execute(&mut *app.hub.writer().await)
+            .await
+            .map_err(anyhow::Error::from)?;
     }
-    // The task ids are what is kept; their numbers are read when the meeting is.
-    sqlx::query("UPDATE meetings SET minutes = ?, updated_at = ? WHERE id = ?")
-        .bind(serde_json::to_string(&minutes).map_err(anyhow::Error::from)?)
-        .bind(now_ms())
-        .bind(id)
-        .execute(&mut *app.hub.writer().await)
-        .await
-        .map_err(anyhow::Error::from)?;
     Ok(get(app, owner, id).await?.ok_or_else(|| anyhow::anyhow!("the meeting is gone"))?)
 }
 

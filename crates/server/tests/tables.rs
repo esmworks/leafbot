@@ -222,3 +222,32 @@ async fn a_bot_reaches_only_its_own_tables_and_the_person_sees_and_drops_them() 
     assert!(!tool_names(&s, &b.key).await.iter().any(|n| n == "row_add"));
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_shared_bot_keeps_each_persons_tables_apart_and_a_row_stays_small() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let b = two_bots(&s).await;
+    ok(&s, &b.key, "table_define", json!({ "name": "Orders", "columns": [{ "name": "Item", "kind": "text" }] })).await;
+    // Someone else talking to the same bot makes a table of the same name of their own; the first one is untouched.
+    another_person(&s, dir.path()).await;
+    let chat = s.chat().await;
+    let ada = s.app.mcp_keys.issue(server::mcp::Caller { chat, bot: b.bot.clone(), person: "p-ada".into() });
+    let theirs = ok(&s, &ada, "table_define", json!({ "name": "orders", "columns": [{ "name": "Secret", "kind": "text" }] })).await;
+    assert!(theirs.starts_with("Made") && !theirs.contains("Item"), "{theirs}");
+    let columns: Vec<String> = sqlx::query_scalar("SELECT columns FROM bot_tables WHERE bot = ? ORDER BY owner").bind(&b.bot).fetch_all(&s.app.hub.read).await.unwrap();
+    assert_eq!(columns.len(), 2);
+    assert!(columns.iter().filter(|c| c.contains("Secret")).count() == 1 && columns.iter().filter(|c| c.contains("Item")).count() == 1, "{columns:?}");
+
+    // A row is kept small: every read parses the whole table.
+    ok(&s, &b.key, "table_define", json!({ "name": "Notes", "columns": [
+        { "name": "A", "kind": "text" }, { "name": "B", "kind": "text" }, { "name": "C", "kind": "text" },
+        { "name": "D", "kind": "text" }, { "name": "E", "kind": "text" } ] }))
+    .await;
+    let long = "x".repeat(2_000);
+    let why = refused(&s, &b.key, "row_add", json!({ "table": "Notes", "rows": [{ "A": long, "B": long, "C": long, "D": long, "E": long }] })).await;
+    assert!(why.contains("KiB"), "{why}");
+    let many: Vec<Value> = (0..11).map(|_| json!({ "column": "A", "op": "filled" })).collect();
+    refused(&s, &b.key, "table_rows", json!({ "table": "Notes", "filter": many })).await;
+    s.shutdown().await;
+}

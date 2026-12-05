@@ -106,13 +106,20 @@ pub async fn owner_of(app: &App, id: &str) -> anyhow::Result<Option<(String, Str
     Ok(sqlx::query_as("SELECT owner, bot FROM followups WHERE id = ? AND status = 'open'").bind(id).fetch_optional(&app.hub.read).await?)
 }
 
+/// The follow-ups that can be woken now: a paused bot's wait, open, for it to be resumed, and a removed person's are
+/// never woken. Both are left out of what is due and of when the next one is, or the beat would find them due on
+/// every turn and never sleep.
+const WAKEABLE: &str = "owner NOT IN (SELECT id FROM people WHERE removed_at IS NOT NULL)
+     AND bot NOT IN (SELECT id FROM bots WHERE paused_at IS NOT NULL)";
+/// How soon the beat looks again at a follow-up that is due but was not woken.
+const RETRY_MS: i64 = 5_000;
+
 /// Wakes the bots whose follow-ups are due at `now`, once each, and gives the time of the next one.
 pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
-    let due = sqlx::query(
+    let due = sqlx::query(&format!(
         "SELECT id, owner, bot, chat, note, due_at, created_at FROM followups
-         WHERE status = 'open' AND due_at <= ? AND owner NOT IN (SELECT id FROM people WHERE removed_at IS NOT NULL)
-         ORDER BY due_at LIMIT ?",
-    )
+         WHERE status = 'open' AND due_at <= ? AND {WAKEABLE} ORDER BY due_at LIMIT ?"
+    ))
     .bind(now)
     .bind(PER_TICK)
     .fetch_all(&app.hub.read)
@@ -128,7 +135,11 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
         .bind(now - KEEP_MS)
         .execute(&mut *app.hub.writer().await)
         .await?;
-    Ok(sqlx::query_scalar("SELECT MIN(due_at) FROM followups WHERE status = 'open'").fetch_one(&app.hub.read).await?)
+    let next: Option<i64> =
+        sqlx::query_scalar(&format!("SELECT MIN(due_at) FROM followups WHERE status = 'open' AND {WAKEABLE}")).fetch_one(&app.hub.read).await?;
+    // A follow-up whose waking failed is still open and already due; the beat waits a moment instead of asking again
+    // at once.
+    Ok(next.map(|n| n.max(now + RETRY_MS)))
 }
 
 #[allow(clippy::too_many_arguments)]
