@@ -68,9 +68,10 @@ pub struct BotPanel {
     pub telegram: Option<Option<protocol::TelegramLink>>,
     pub telegram_token: TextEdit,
     pub telegram_qr: Option<crate::telegram::Qr>,
-    /// The bot's Slack and Discord links, read the same way.
+    /// The bot's Slack, Discord and Teams links, read the same way.
     pub slack: ChatAppPanel,
     pub discord: ChatAppPanel,
+    pub teams: ChatAppPanel,
 }
 
 /// One chat app's link once read (`Some(None)`: not connected) and the tokens being typed.
@@ -79,6 +80,9 @@ pub struct ChatAppPanel {
     pub link: Option<Option<protocol::ChatAppLink>>,
     pub token: TextEdit,
     pub app_token: TextEdit,
+    /// Teams: the Azure bot's App ID and tenant.
+    pub app_id: TextEdit,
+    pub tenant: TextEdit,
 }
 
 /// A section of the settings.
