@@ -683,3 +683,125 @@ async fn a_routine_that_watches_a_page_runs_at_its_time_only_when_the_page_chang
     assert!(said.contains("changed since the last look") && said.contains("Sürüm 2") && !said.contains("x()"), "{said}");
     s.shutdown().await;
 }
+
+/// What the routine's own prompt gave in a run.
+fn first_output(run: &RoutineRun) -> String {
+    run.steps.iter().find(|s| s.position == 0).and_then(|s| s.output.clone()).unwrap_or_default()
+}
+
+async fn run_now(s: &Server, routine: &str) -> RoutineRun {
+    let (status, body) = s.http("POST", &format!("/api/routines/{routine}/run"), None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let run: RoutineRun = serde_json::from_str(&body).unwrap();
+    until_ended(s, routine, &run.id).await
+}
+
+async fn mcp_call(s: &Server, key: &str, tool: &str, args: Value) -> (bool, String) {
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
+    let auth = format!("Bearer {key}");
+    let (status, text) = s.http("POST", "/mcp", Some(&body.to_string()), &[("Authorization", &auth)]).await;
+    assert_eq!(status, 200, "{text}");
+    let r: Value = serde_json::from_str(&text).unwrap();
+    (r["result"]["isError"] == true, r["result"]["content"][0]["text"].as_str().unwrap_or_default().to_owned())
+}
+
+#[tokio::test]
+async fn a_routine_that_only_reports_is_refused_every_step_that_would_change_something() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let bot = row.bot.clone();
+    assert_ne!(bot.approval.as_deref(), Some("ask"), "the bot has full access, so only the routine holds it");
+    let path = format!("/api/bots/{}/routines", bot.id);
+    let make = |prompt: &str, settings: Value, steps: Value| {
+        json!({ "name": "Bakış", "prompt": prompt, "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC", "settings": settings, "steps": steps })
+            .to_string()
+    };
+    let (status, body) = s.http("POST", &path, Some(&make("Look permit Edit \"src/a.rs\"", json!({}), json!([]))), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    // Before it is held, the edit goes through; held since, the same agent (it ran already) is refused it.
+    assert!(first_output(&run_now(&s, &r.id).await).contains("permit: allowed"));
+    let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(&json!({ "settings": { "reportOnly": true } }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let held = first_output(&run_now(&s, &r.id).await);
+    assert!(held.contains("permit: refused: This routine only looks and reports"), "{held}");
+    // What only reads still runs.
+    let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(&json!({ "prompt": "Look permit Read \"notes.txt\"" }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(first_output(&run_now(&s, &r.id).await).contains("permit: allowed"));
+    // The server's own tools are held as well, whatever engine calls them.
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: r.chat.clone(), bot: bot.id.clone(), person: row.owner.clone() });
+    let (failed, text) = mcp_call(&s, &key, "task_create", json!({ "title": "Do it" })).await;
+    assert!(failed && text.contains("only looks"), "{text}");
+    let (failed, text) = mcp_call(&s, &key, "tasks_list", json!({})).await;
+    assert!(!failed, "{text}");
+    // A step that asks another bot would not be held, so it is not saved.
+    let other = new_bot(&s, "Öteki").await;
+    let steps = json!([{ "id": "s1", "kind": "agent", "prompt": "Bak", "bot": other.id }]);
+    let (status, body) = s.http("POST", &path, Some(&make("Bak", json!({ "reportOnly": true }), steps)), &[]).await;
+    assert_eq!(status, 400, "{body}");
+}
+
+async fn health(s: &Server, routine: &str) -> protocol::RoutineHealth {
+    let (status, body) = s.http("GET", &format!("/api/routines/{routine}/health"), None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+async fn trial_ended(s: &Server, routine: &str, id: &str) -> protocol::RoutineTrial {
+    for _ in 0..1000 {
+        let (status, body) = s.http("GET", &format!("/api/routines/{routine}/trials"), None, &[]).await;
+        assert_eq!(status, 200, "{body}");
+        let list: protocol::RoutineTrials = serde_json::from_str(&body).unwrap();
+        if let Some(t) = list.trials.into_iter().find(|t| t.id == id && t.status != protocol::TrialStatus::Running) {
+            return t;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the trial did not end");
+}
+
+async fn start_trial(s: &Server, routine: &str, body: Value) -> protocol::RoutineTrial {
+    let (status, text) = s.http("POST", &format!("/api/routines/{routine}/trials"), Some(&body.to_string()), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let t: protocol::RoutineTrial = serde_json::from_str(&text).unwrap();
+    trial_ended(s, routine, &t.id).await
+}
+
+#[tokio::test]
+async fn a_rehearsal_writes_down_what_it_would_change_and_advice_comes_from_the_runs_without_a_run_or_a_cost() {
+    use protocol::{TrialStatus, TrialStep};
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let (r, run) = run_with(&s, &bot, "Look spend 2.5 permit Edit \"src/a.rs\"", json!([])).await;
+    assert!(first_output(&run).contains("permit: allowed"));
+    let h = health(&s, &r.id).await;
+    assert!((h.cost_usd - 2.5).abs() < 1e-9 && !h.cost_unknown, "{h:?}");
+
+    // The rehearsal takes nothing that changes something, writes it down, and runs in a chat of its own.
+    let t = start_trial(&s, &r.id, json!({ "kind": "rehearsal" })).await;
+    assert_eq!(t.status, TrialStatus::Done, "{t:?}");
+    assert_ne!(t.chat, r.chat);
+    assert_eq!(t.steps, [TrialStep { tool: "Edit".into(), summary: t.steps[0].summary.clone(), done: false }]);
+    assert!(t.answer.as_deref().unwrap_or_default().contains("permit: refused: This is a rehearsal"), "{t:?}");
+    // Words not yet saved are tried instead of the routine's own.
+    let t = start_trial(&s, &r.id, json!({ "kind": "rehearsal", "prompt": "say \"taslak\"" })).await;
+    assert_eq!(t.answer.as_deref(), Some("taslak"), "{t:?}");
+    // Advice reads the runs and proposes the whole of new instructions. (Another routine: the script would act on
+    // the `permit` in the first one's runs, which it reads.)
+    let (plain, _) = run_with(&s, &bot, "Look", json!([])).await;
+    let t = start_trial(&s, &plain.id, json!({ "kind": "advice" })).await;
+    let advice = t.advice.clone().unwrap_or_else(|| panic!("{t:?}"));
+    assert_eq!(advice.prompt, "Report only what changed since the last run.");
+    assert!(!advice.why.is_empty());
+
+    // None of it is a run of the routine or counts in what its runs cost.
+    assert_eq!(runs(&s, &r.id).await.len(), 1);
+    assert!((health(&s, &r.id).await.cost_usd - 2.5).abs() < 1e-9);
+    let (status, body) = s.http("POST", &format!("/api/routines/{}/trials", r.id), Some(r#"{"kind":"teleport"}"#), &[]).await;
+    assert_eq!(status, 400, "{body}");
+}

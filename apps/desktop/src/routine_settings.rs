@@ -36,6 +36,7 @@ pub struct Draft {
     pub missed_open: bool,
     pub carry_report: bool,
     pub on_startup: bool,
+    pub report_only: bool,
     pub model: TextEdit,
     pub watch: TextEdit,
     /// What an edit of a row that is gone writes into, so a late keystroke has somewhere to go.
@@ -51,6 +52,7 @@ impl Draft {
             missed: s.missed,
             carry_report: s.carry_report,
             on_startup: s.on_startup,
+            report_only: s.report_only,
             model: TextEdit::new(s.model.as_deref().unwrap_or("")),
             watch: TextEdit::new(s.watch_url.as_deref().unwrap_or("")),
             ..Default::default()
@@ -95,6 +97,7 @@ impl Draft {
             on_startup: self.on_startup,
             model,
             watch_url,
+            report_only: self.report_only,
         })
     }
 }
@@ -342,6 +345,9 @@ pub fn fields(s: &Host, p: &Pal, interval: bool, popups: &mut Vec<El>) -> El {
     }
 
     out = out
+        .child(switch_card(p, "set-report-only", t!("routine_settings_report_only"), t!("routine_settings_report_only_hint"), d.report_only, |d| {
+            d.report_only = !d.report_only
+        }))
         .child(switch_card(p, "set-carry", t!("routine_settings_carry"), t!("routine_settings_carry_hint"), d.carry_report, |d| d.carry_report = !d.carry_report))
         .child(switch_card(p, "set-startup", t!("routine_settings_startup"), t!("routine_settings_startup_hint"), d.on_startup, |d| d.on_startup = !d.on_startup));
 
@@ -560,6 +566,7 @@ mod tests {
             on_startup: false,
             model: Some("gpt-5".into()),
             watch_url: Some("https://example.com/fiyat".into()),
+            report_only: true,
         };
         assert_eq!(Draft::of(&kept).settings().unwrap(), kept);
         assert_eq!(Draft::of(&RoutineSettings::default()).settings().unwrap(), RoutineSettings::default());

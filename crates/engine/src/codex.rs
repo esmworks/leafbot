@@ -661,7 +661,8 @@ impl Codex {
             // With a gate every step that is not known to be harmless is asked about (`untrusted`); without one nothing
             // is, and what would need leaving the sandbox is refused.
             "approvalPolicy": if self.setup.permissions.is_some() { "untrusted" } else { "never" },
-            "sandbox": "workspace-write",
+            // An agent that may only look cannot write even where the gate is not asked (a command Codex trusts).
+            "sandbox": if self.setup.read_only { "read-only" } else { "workspace-write" },
             "config": { "mcp_servers": mcp, "sandbox_workspace_write": { "network_access": true } },
         });
         if let Some(text) = self.setup.instructions.as_deref().filter(|t| !t.trim().is_empty()) {

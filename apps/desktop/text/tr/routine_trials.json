@@ -1,0 +1,22 @@
+{
+  "routine_settings_report_only": "Yalnız bana haber ver",
+  "routine_settings_report_only_hint": "Botu yalnız bakar ve rapor eder: bir şeyi değiştirecek adım reddedilir.",
+  "routine_health_cost": "Harcanan: {{cost}}",
+  "routine_health_cost_more": "Harcanan: en az {{cost}} (bir modelin fiyatı bilinmiyor)",
+  "routine_trial_rehearse": "Prova",
+  "routine_trial_advise": "İyileştirme öner",
+  "routine_trial_rehearsing": "Prova sürüyor…",
+  "routine_trial_advising": "Son çalışmalar okunuyor…",
+  "routine_trial_rehearsed": "Prova sonucu",
+  "routine_trial_advice": "Öneri",
+  "routine_trial_hint": "Talimat bir kez hiçbir şey yapılmadan çalıştı: bir şeyi değiştirecek her adım yalnız not edildi. Çalışma kaydedilmedi.",
+  "routine_trial_would": "Yapardı: {{what}}",
+  "routine_trial_looked": "Baktı: {{what}}",
+  "routine_trial_no_changes": "Hiçbir şeyi değiştirmezdi.",
+  "routine_trial_failed": "Deneme bitmedi: {{why}}",
+  "routine_trial_open_chat": "Sohbetini aç",
+  "routine_trial_close": "Kapat",
+  "routine_trial_take": "Bu talimatı kullan",
+  "routine_trial_keep": "Talimat olduğu gibi kalabilir.",
+  "routine_trial_taken": "Öneri talimata yazıldı; kalması için kaydet."
+}

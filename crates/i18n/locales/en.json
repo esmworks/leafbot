@@ -260,5 +260,11 @@
   "routine_step_minutes": "Step {step} waits 1 minute to {max} days.",
   "routine_step_days": "Step {step} waits 1 to {max} days for an answer.",
   "routine_watch_url": "The watched page must be an http or https address.",
+  "routine_report_only_engine": "A routine that only looks and reports needs a bot on Claude, Codex or the script engine; {engine} cannot be held to looking only.",
+  "routine_report_only_bot": "A routine that only looks and reports cannot have a step ask another bot: that bot would not be held to looking only.",
+  "routine_trial_running": "A trial of this routine is still going.",
+  "routine_trial_kind": "This kind of trial is not known.",
+  "routine_trial_chat": "Trials of {name}",
+  "routine_advice_asked": "Suggest better instructions for this routine.",
   "routine_nothing_waiting": "No run of this routine is waiting."
 }

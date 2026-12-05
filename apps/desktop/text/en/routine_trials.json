@@ -1,0 +1,22 @@
+{
+  "routine_settings_report_only": "Only tell me",
+  "routine_settings_report_only_hint": "Its bot only looks and reports: a step that would change something is refused.",
+  "routine_health_cost": "Spent: {{cost}}",
+  "routine_health_cost_more": "Spent: at least {{cost}} (a model's price is not known)",
+  "routine_trial_rehearse": "Rehearse",
+  "routine_trial_advise": "Suggest improvements",
+  "routine_trial_rehearsing": "Rehearsing…",
+  "routine_trial_advising": "Reading the last runs…",
+  "routine_trial_rehearsed": "Rehearsal",
+  "routine_trial_advice": "Suggestion",
+  "routine_trial_hint": "The instructions ran once without doing anything: each step that would change something was only written down. No run was recorded.",
+  "routine_trial_would": "Would: {{what}}",
+  "routine_trial_looked": "Looked: {{what}}",
+  "routine_trial_no_changes": "It would change nothing.",
+  "routine_trial_failed": "The trial did not finish: {{why}}",
+  "routine_trial_open_chat": "Open its chat",
+  "routine_trial_close": "Close",
+  "routine_trial_take": "Use these instructions",
+  "routine_trial_keep": "The instructions can stay as they are.",
+  "routine_trial_taken": "The suggestion is in the instructions; save to keep it."
+}

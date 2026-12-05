@@ -35,6 +35,8 @@ pub enum Command {
     Wake { prompt: String },
     /// The minutes of a meeting are written; the meeting learns how the turn ended.
     Meeting { prompt: String, meeting: String },
+    /// A trial of a routine (a rehearsal or advice), in the routine's trial chat.
+    Trial { prompt: String, trial: String },
     /// A thread's task, its text already saved in the thread's chat; the thread learns how the turn ended.
     Thread { prompt: String, thread: String },
     /// A person's message in a group chat, already saved: the bots it names answer it (see `group_chats`).
@@ -61,6 +63,8 @@ enum Origin {
     Wake,
     /// The id of the meeting.
     Meeting(String),
+    /// The id of the routine's trial.
+    Trial(String),
     /// The id of the thread.
     Thread(String),
 }
@@ -312,6 +316,12 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             match start(&app, &chat, &mut driver, &text).await {
                 Ok(()) => {
                     running = true;
+                    // What a routine's run costs is read from the turns it took.
+                    if let Origin::Routine(run) = &answering
+                        && let Some(turn) = app.hub.running_turn(&chat.id).await
+                    {
+                        crate::routines::turn_taken(&app, run, &turn).await;
+                    }
                     if chat.handoff {
                         chat.handoff = false;
                         if let Err(e) = app.hub.handed_off(&chat.id).await {
@@ -334,6 +344,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 Some(Command::Task { prompt, task }) => queue.push_back((prompt, Origin::Task(task))),
                 Some(Command::Wake { prompt }) => queue.push_back((prompt, Origin::Wake)),
                 Some(Command::Meeting { prompt, meeting }) => queue.push_back((prompt, Origin::Meeting(meeting))),
+                Some(Command::Trial { prompt, trial }) => queue.push_back((prompt, Origin::Trial(trial))),
                 Some(Command::Thread { prompt, thread }) => queue.push_back((prompt, Origin::Thread(thread))),
                 Some(Command::GroupSaid(_)) => tracing::warn!(chat = chat.id, "a group chat's message reached the runner of a single chat"),
                 // A second tap while the first continue waits or runs would ask the agent twice.
@@ -451,9 +462,22 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
     if chat.bot.approval.as_deref() == Some("ask") && !crate::approvals::can_ask(&chat.engine) {
         return (Driver::Unavailable(format!("This bot asks first, and {} cannot: switch it to Claude or Codex, or give it full access.", chat.engine)), None);
     }
-    // A bot that asks first has its agent's permission requests decided on cards; full access has no gate.
+    // A routine that only looks, or a routine's trial, is held to looking whatever the bot's mode; an engine that
+    // cannot be held, or a chat whose hold cannot be read, does not run.
+    let look = match crate::routines::look_of_chat(app, &chat.id).await {
+        Ok(look) => look,
+        Err(e) => {
+            tracing::error!(chat = chat.id, "cannot read whether a chat may only look: {e:#}");
+            return (Driver::Unavailable("Whether this chat may only look could not be read.".into()), None);
+        }
+    };
+    if look.is_some() && !crate::approvals::can_ask(&chat.engine) {
+        return (Driver::Unavailable(format!("This routine may only look, and {} cannot be held to that: switch its bot to Claude or Codex.", chat.engine)), None);
+    }
+    // A bot that asks first has its agent's permission requests decided on cards, and a chat that may only look by
+    // what reads; full access has no gate.
     let gate = |secrets: Vec<String>| {
-        (chat.bot.approval.as_deref() == Some("ask")).then(|| {
+        (chat.bot.approval.as_deref() == Some("ask") || look.is_some()).then(|| {
             let app = app.runners.app().map(|a| Arc::downgrade(&a)).unwrap_or_default();
             crate::approvals::Gate::new(app, &chat.id, &chat.bot.id, &chat.owner, secrets)
         })
@@ -486,6 +510,7 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
         effort: chat.bot.effort.clone(),
         instructions: instructions(app, chat).await,
         mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone(), connections }),
+        read_only: look.is_some(),
     };
     let driver = match agent {
         Agent::Codezal(provider) => Driver::Codezal(Box::new(engine::codezal::Codezal::new(app.config.codezal.clone(), setup, provider))),
@@ -610,6 +635,7 @@ async fn ended(app: &App, chat: &ChatRow, origin: Origin, message: Option<protoc
         Origin::Routine(run) => crate::routines::finished(app, &run, message.as_ref()).await,
         Origin::Task(task) => crate::tasks::finished(app, &task, message.as_ref()).await,
         Origin::Meeting(meeting) => crate::meetings::finished(app, &meeting, message.as_ref()).await,
+        Origin::Trial(trial) => crate::routines::trial_finished(app, &trial, message.as_ref()).await,
         Origin::Thread(thread) => crate::threads::finished(app, &thread, message.as_ref()).await,
     }
 }

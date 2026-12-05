@@ -1137,8 +1137,10 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     public var model: String?
     /// A page whose change is what a run at its time waits for: an unchanged page skips the run.
     public var watchUrl: String?
+    /// Its runs only look and report: every step of its bot that would change something is refused.
+    public var reportOnly: Bool?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, reportOnly: Bool? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
@@ -1146,6 +1148,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
         self.onStartup = onStartup
         self.model = model
         self.watchUrl = watchUrl
+        self.reportOnly = reportOnly
     }
 }
 

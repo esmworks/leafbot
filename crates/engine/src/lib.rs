@@ -141,6 +141,8 @@ pub struct ChatSetup {
     pub instructions: Option<String>,
     /// The server's tools for this process.
     pub mcp: Option<McpEndpoint>,
+    /// The agent may only look: an engine with a sandbox of its own keeps it from writing, besides the gate.
+    pub read_only: bool,
 }
 
 /// Where the agent reaches the server's MCP tools, and the key that names its chat.

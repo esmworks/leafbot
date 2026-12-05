@@ -529,6 +529,10 @@ async fn on_message(app: &App, m: &ChatMessage) {
     if now_ms() - m.created_at > NEW_FOR_MS || !app.push.first(&format!("message:{}", m.id)) {
         return;
     }
+    // A trial's answer is read on the routine's page; it is not news for the phone.
+    if crate::routines::is_trial_chat(app, &m.chat).await {
+        return;
+    }
     let Ok(Some(chat)) = app.hub.chat(&m.chat).await else { return };
     let locale = app.locale_of(&chat.owner);
     let body = match kind {

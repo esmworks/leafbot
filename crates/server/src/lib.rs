@@ -163,6 +163,10 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
     if runs > 0 {
         tracing::info!(runs, "closed routine runs of the previous run");
     }
+    let trials = routines::close_leftover_trials(&hub).await?;
+    if trials > 0 {
+        tracing::info!(trials, "marked routine trials of the previous run as failed");
+    }
     let meetings = meetings::close_leftover(&hub).await?;
     if meetings > 0 {
         tracing::info!(meetings, "marked meetings left being written as failed");

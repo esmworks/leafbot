@@ -13,9 +13,13 @@
 //! by its first words. A command is matched on word boundaries and only when it is one simple command: any `;`, `&`,
 //! `|`, backtick, `$(`, redirection or new line makes it match no allow rule, so a prefix never lets a second command
 //! ride along. A whole shell (`sh`, `bash`, `env`, `sudo`…) cannot be allowed by its name, as it would run anything.
+//!
+//! A chat that may only look (a routine that only reports, a routine's trial) is decided before all of this and
+//! without a card, whatever the bot's mode: what is known to only read runs, the rest is refused.
 
 use crate::App;
 use crate::cards::{self, APPROVAL, Outcome};
+use crate::routines::Look;
 use engine::{Decision, DecisionFuture, PermissionRequest};
 use i18n::{Key, Text};
 use protocol::{CardOption, CardQuestion, CardSpec, UpdateBot};
@@ -385,6 +389,70 @@ pub fn describe(request: &PermissionRequest, secrets: &[String]) -> (String, Opt
     (cut(&what, WHAT_MAX + 40), detail.map(|d| cut(&d, DETAIL_MAX)))
 }
 
+// ---- Looking only ---------------------------------------------------------------------------------------------
+
+/// The engines' own tools that only read. In a chat that may only look these alone run: a tool not known to only
+/// read is refused, so one added later is held back until it is listed here.
+const READING_TOOLS: &[&str] = &["Read", "Glob", "Grep", "LS", "NotebookRead", "WebFetch", "WebSearch", "TodoWrite", "TodoRead"];
+
+/// The server's own tools that only look, or show the person something in the chat.
+const READING_OWN: &[&str] = &[
+    "search_chats",
+    "memory_search",
+    "bots_list",
+    "bot_chats_read",
+    "routines_list",
+    "meetings_search",
+    "thread_list",
+    "followup_list",
+    "tasks_list",
+    "show_status",
+    "table_rows",
+    "browser_open",
+    "browser_read",
+    "browser_screenshot",
+    "browser_back",
+    "computer_read_file",
+    "api_keys_list",
+];
+
+/// What a routine that only reports may also do: its bot's own notes and reminders, which change nothing of the
+/// person's. A rehearsal only writes these down.
+const REPORT_BOOKKEEPING: &[&str] = &["memory_write", "memory_forget", "followup_add", "followup_drop"];
+
+/// Whether the server's own tool `name` runs in a chat held by `look`.
+pub fn look_allows_own(look: Look, name: &str) -> bool {
+    READING_OWN.contains(&name) || (look == Look::Report && REPORT_BOOKKEEPING.contains(&name))
+}
+
+/// Whether an engine's request runs in a chat held by `look`. The person's connections are refused too: whether
+/// one of their tools only reads is not known here.
+pub fn look_allows(look: Look, request: &PermissionRequest) -> bool {
+    match request.tool.strip_prefix(&format!("mcp__{}__", engine::MCP_SERVER_NAME)) {
+        Some(own) => look_allows_own(look, own),
+        None => READING_TOOLS.contains(&request.tool.as_str()),
+    }
+}
+
+/// Why a step was not taken in a chat held by `look`, for the bot.
+pub fn look_refusal(look: Look) -> String {
+    match look {
+        Look::Report => "This routine only looks and reports, so this step was not taken. Write in your report what you would have done.".into(),
+        Look::Trial => "This is a rehearsal: the step was not taken, only written down as one you would take. Go on as if it had been taken.".into(),
+    }
+}
+
+/// The decision for a chat held by `look`, with no card: what only reads runs, the rest is refused, and a trial
+/// writes each step down.
+async fn look_decide(app: &App, chat: &str, look: Look, secrets: &[String], request: &PermissionRequest) -> Decision {
+    let allowed = look_allows(look, request);
+    if look == Look::Trial {
+        let (what, _) = describe(request, secrets);
+        crate::routines::note_trial_step(app, chat, &request.tool, &what, allowed).await;
+    }
+    if allowed { Decision::Allow } else { Decision::Deny(look_refusal(look)) }
+}
+
 // ---- Deciding -------------------------------------------------------------------------------------------------
 
 /// The gate of one chat's agent. It holds the app weakly: the app owns the runners that own the agent.
@@ -421,6 +489,11 @@ impl engine::PermissionGate for Gate {
 }
 
 async fn decide(app: &App, chat: &str, bot: &str, owner: &str, secrets: &[String], request: PermissionRequest) -> anyhow::Result<Decision> {
+    // A chat that may only look is decided by that alone, whatever the bot's own mode; it is read at each request,
+    // so a routine held to it since the agent started is held at once.
+    if let Some(look) = crate::routines::look_of_chat(app, chat).await? {
+        return Ok(look_decide(app, chat, look, secrets, &request).await);
+    }
     let Some((bot_owner, current)) = app.hub.bot(bot).await? else { return Ok(Decision::Deny("The bot is gone.".into())) };
     // Switched to full access since the agent started: nothing is asked.
     if current.approval.as_deref() != Some("ask") {

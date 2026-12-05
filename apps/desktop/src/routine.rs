@@ -147,6 +147,9 @@ pub struct RoutinePage {
     /// Its settings besides what and when, as they are being written.
     pub set: Draft,
     pub sheet: Option<Sheet>,
+    /// The routine's latest rehearsal or advice, and the one put away.
+    pub trial: Option<protocol::RoutineTrial>,
+    pub trial_hidden: Option<String>,
 }
 
 impl RoutinePage {
@@ -444,7 +447,8 @@ impl Host {
         self.job(async move {
             let runs = api.routine_runs(&id).await?.runs;
             let health = api.routine_health(&id).await?;
-            Ok(Loaded::Runs(id.clone(), runs, health))
+            let trials = api.routine_trials(&id).await?.trials;
+            Ok(Loaded::Runs(id.clone(), runs, health, trials))
         });
     }
 
@@ -455,10 +459,17 @@ impl Host {
         }
     }
 
-    pub(crate) fn runs_loaded(&mut self, routine: String, runs: Vec<RoutineRun>, health: RoutineHealth) {
-        if self.routine_page.saved.as_ref().is_some_and(|r| r.id == routine) {
-            self.routine_page.runs = Some(runs);
-            self.routine_page.health = Some(health);
+    pub(crate) fn runs_loaded(&mut self, routine: String, runs: Vec<RoutineRun>, health: RoutineHealth, trials: Vec<protocol::RoutineTrial>) {
+        let now = self.now_ms;
+        let f = &mut self.routine_page;
+        if f.saved.as_ref().is_some_and(|r| r.id == routine) {
+            f.runs = Some(runs);
+            f.health = Some(health);
+            // The latest trial shows while it runs, while it is the one shown, or for an hour after it started.
+            let shown = f.trial.as_ref().map(|t| t.id.clone());
+            f.trial = trials.into_iter().next().filter(|t| {
+                t.status == protocol::TrialStatus::Running || shown.as_deref() == Some(&t.id) || now - t.started_at < 3_600_000
+            });
         }
     }
 
@@ -632,6 +643,8 @@ impl Host {
         self.routine_page = RoutinePage::of(&r, old.back);
         self.routine_page.runs = old.runs.or(Some(Vec::new()));
         self.routine_page.health = old.health;
+        self.routine_page.trial = old.trial;
+        self.routine_page.trial_hidden = old.trial_hidden;
         self.routine_page.view = old.view;
         self.routine_page.zoom = old.zoom;
         if let Some(Sheet::Versions(_)) = old.sheet {
@@ -757,7 +770,17 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
             sections.push(labelled(p, "routine-name", t!("routine_name"), None).child(input(p, "routine-name", t!("routine_name"), t!("routine_name_example"), &f.name, false, |s| &mut s.routine_page.name)));
             let mut head = row().key("routine-prompt-head").w_full().center_y().child(text(t!("routine_what")).font(TextStyle::new(13.0, 500.0)).color(p.text));
             if f.saved.is_some() {
-                head = head.child(spacer()).child(
+                head = head
+                    .child(spacer())
+                    .child(
+                        el().key("routine-rehearse")
+                            .role("button")
+                            .label(t!("routine_trial_rehearse"))
+                            .child(text(t!("routine_trial_rehearse")).font(TextStyle::new(13.0, 500.0)).color(p.muted))
+                            .on_press(|s: &mut Host| s.rehearse()),
+                    )
+                    .child(el().w(12.0))
+                    .child(
                         el().key("routine-versions")
                             .role("button")
                             .label(t!("routine_settings_versions"))
@@ -784,6 +807,9 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
         }
     }
     // Right under what the page is about, where it is seen before the steps.
+    if let Some(card) = crate::routine_trial::card(s, p) {
+        sections.insert(1.min(sections.len()), card);
+    }
     if let Some(card) = waiting(s, p) {
         sections.insert(1.min(sections.len()), card);
     }
@@ -960,10 +986,28 @@ fn health(s: &Host, p: &Pal) -> El {
     if let Some(ms) = h.avg_ms {
         card = card.child(line("health-avg", t!("routine_health_avg", time = duration_words(ms))));
     }
-    card.child(match h.since {
+    if h.cost_usd > 0.0 || h.cost_unknown {
+        let cost = cost_words(h.cost_usd);
+        card = card.child(line("health-cost", if h.cost_unknown { t!("routine_health_cost_more", cost = cost) } else { t!("routine_health_cost", cost = cost) }));
+    }
+    card = card.child(match h.since {
         Some(at) => line("health-since", t!("routine_health_since", time = shell::short_time(at, s.now_ms))),
         None => line("health-since", t!("routine_health_none").to_owned()),
-    })
+    });
+    // Advice is made from runs that ended, so there must be some.
+    if h.ok + h.quiet + h.failed > 0 {
+        card = card.child(
+            row().key("health-buttons").pt(4.0).child(
+                button(p, "health-advise", t!("routine_trial_advise"), Variant::Neutral, None, true).on_press(|s: &mut Host| s.ask_advice()),
+            ),
+        );
+    }
+    card
+}
+
+/// Dollars as the person reads them: cents, or less than a cent.
+fn cost_words(usd: f64) -> String {
+    if usd > 0.0 && usd < 0.01 { "<$0.01".to_owned() } else { format!("${usd:.2}") }
 }
 
 fn duration_words(ms: i64) -> String {

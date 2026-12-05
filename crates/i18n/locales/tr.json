@@ -260,5 +260,11 @@
   "routine_step_minutes": "{step}. adım 1 dakika ile {max} gün arası bekler.",
   "routine_step_days": "{step}. adım bir cevap için 1 ile {max} gün arası bekler.",
   "routine_watch_url": "İzlenen sayfa bir http ya da https adresi olmalı.",
+  "routine_report_only_engine": "Yalnız bakıp rapor eden bir rutin Claude, Codex ya da script motorundaki bir bot ister; {engine} yalnız bakmakla sınırlanamaz.",
+  "routine_report_only_bot": "Yalnız bakıp rapor eden bir rutinde bir adım başka bir bota soramaz: o bot yalnız bakmakla sınırlanmaz.",
+  "routine_trial_running": "Bu rutinin bir denemesi hâlâ sürüyor.",
+  "routine_trial_kind": "Bu deneme türü bilinmiyor.",
+  "routine_trial_chat": "{name} denemeleri",
+  "routine_advice_asked": "Bu rutin için daha iyi bir talimat öner.",
   "routine_nothing_waiting": "Bu rutinin bekleyen bir çalışması yok."
 }

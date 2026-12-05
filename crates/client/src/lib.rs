@@ -407,6 +407,17 @@ impl Api {
         self.call(self.http.get(self.url(&format!("/api/routines/{routine}/versions")))).await
     }
 
+    /// The routine's latest rehearsals and advice, newest first.
+    pub async fn routine_trials(&self, routine: &str) -> anyhow::Result<protocol::RoutineTrials> {
+        self.call(self.http.get(self.url(&format!("/api/routines/{routine}/trials")))).await
+    }
+
+    /// Starts a rehearsal of the routine (of `prompt` when given, not yet saved) or advice on it.
+    pub async fn start_routine_trial(&self, routine: &str, kind: protocol::TrialKind, prompt: Option<String>) -> anyhow::Result<protocol::RoutineTrial> {
+        let body = protocol::StartTrial { kind, prompt };
+        self.call(self.http.post(self.url(&format!("/api/routines/{routine}/trials"))).json(&body)).await
+    }
+
     /// Gives the routine a new address that starts a run from outside; the old one stops working.
     pub async fn new_routine_webhook(&self, routine: &str) -> anyhow::Result<protocol::Routine> {
         self.call(self.http.post(self.url(&format!("/api/routines/{routine}/webhook")))).await

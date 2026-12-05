@@ -5,7 +5,7 @@
 //!
 //! Text with the word `think` starts with a thought, `blank` with one without words, as Claude Code gives them; `tool` adds one tool call; `fail` ends the turn failed; `hush` answers only `NO_REPLY`, as a
 //! routine's bot with nothing to report; a request for a meeting's minutes (it asks for "only a JSON object") is answered with
-//! fixed minutes, unless it holds `[plain]`, which is answered as any text is, so the fallback for an answer without JSON can be tried; `slow` writes slowly, `slowest` takes minutes. A turn that ends reports one
+//! fixed minutes, and a request for advice on a routine (it asks for "one JSON object and nothing else") with fixed advice, unless it holds `[plain]`, which is answered as any text is, so the fallback for an answer without JSON can be tried; `slow` writes slowly, `slowest` takes minutes. A turn that ends reports one
 //! token per character and costs a cent, or what follows `spend ` (`spend 2.5`). `permit Bash "git status"` (or `permit Edit
 //! "src/a.rs"`) asks the chat's permission gate for that step mid-turn and writes back what it decided; without a gate
 //! the step is allowed, as an agent with full access would have it.
@@ -73,6 +73,8 @@ impl Script {
             "NO_REPLY".to_owned()
         } else if text.contains("Answer with only a JSON object") && !text.contains("[plain]") {
             MINUTES.to_owned()
+        } else if text.contains("Reply with one JSON object and nothing else") && !text.contains("[plain]") {
+            ADVICE.to_owned()
         } else {
             format!("You wrote: {text}")
         };
@@ -174,6 +176,8 @@ impl Script {
 
 /// The minutes the script writes when asked for them.
 const MINUTES: &str = r#"{"title":"Script minutes","summary":"The team met and agreed to ship on Friday.","decisions":["Ship on Friday"],"actions":[{"text":"Send the offer","owner":"Ayşe","due":"2026-12-10"},{"text":"Book the room","owner":"","due":null}],"questions":["Who pays for the trip?"]}"#;
+/// What a request for advice on a routine is answered with.
+const ADVICE: &str = r#"{"why":"The last runs reported the same thing each time.","prompt":"Report only what changed since the last run."}"#;
 
 /// The amount after `spend ` in the text.
 fn spend(text: &str) -> Option<f64> {

@@ -785,6 +785,7 @@ fn toolbar(s: &Host, p: &Pal) -> El {
                 .center_y()
                 .fill(p.layer1)
                 .border(1.0, p.border_muted)
+                .children(f.saved.is_some().then(|| b("flow-rehearse", t!("routine_trial_rehearse"), &shell::FLASK, true).on_press(|s: &mut Host| s.rehearse())))
                 .children(f.saved.is_some().then(|| {
                     b("flow-versions", t!("routine_settings_versions"), &shell::HISTORY, true)
                         .on_press(|s: &mut Host| s.open_sheet(crate::routine_settings::Sheet::Versions(None)))

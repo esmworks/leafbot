@@ -211,7 +211,9 @@ pub enum Loaded {
     /// What a routine button did, for the note at the bottom.
     Told(String),
     /// A routine's latest runs, and how its last 30 days went.
-    Runs(String, Vec<protocol::RoutineRun>, protocol::RoutineHealth),
+    Runs(String, Vec<protocol::RoutineRun>, protocol::RoutineHealth, Vec<protocol::RoutineTrial>),
+    /// A routine's trial, just started.
+    Trial(protocol::RoutineTrial),
     RoutineSaved(protocol::Routine),
     /// A routine whose outside address was made, made anew or taken away.
     Webhook(protocol::Routine),
@@ -359,7 +361,8 @@ impl Host {
             Loaded::Done => {}
             Loaded::Rewound(chat, words) => self.rewound(&chat, words),
             Loaded::Told(words) => self.say(words, None),
-            Loaded::Runs(routine, runs, health) => self.runs_loaded(routine, runs, health),
+            Loaded::Runs(routine, runs, health, trials) => self.runs_loaded(routine, runs, health, trials),
+            Loaded::Trial(trial) => self.trial_loaded(trial),
             Loaded::RoutineSaved(r) => self.routine_saved(r),
             Loaded::Webhook(r) => self.webhook_changed(r),
             Loaded::Versions(id, list) => self.versions_loaded(id, list),

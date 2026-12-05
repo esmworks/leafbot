@@ -1335,7 +1335,8 @@
             "carryReport": false,
             "onStartup": false,
             "model": null,
-            "watchUrl": null
+            "watchUrl": null,
+            "reportOnly": false
           }
         },
         "webhook": {
@@ -1733,6 +1734,11 @@
           ],
           "description": "A page whose change is what a run at its time waits for: an unchanged page skips the run.",
           "default": null
+        },
+        "reportOnly": {
+          "type": "boolean",
+          "description": "Its runs only look and report: every step of its bot that would change something is refused.",
+          "default": false
         }
       },
       "description": "How a routine runs, besides what and when."

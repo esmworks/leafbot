@@ -52,6 +52,7 @@ mod text;
 mod routine;
 mod routine_flow;
 mod routine_settings;
+mod routine_trial;
 mod servers;
 mod shell;
 mod skills;
@@ -776,6 +777,10 @@ impl Host {
                     // A routine's run moved on: the page open on it shows where.
                     if let ServerMsg::Routine { routine, .. } = &event {
                         self.routine_moved(&routine.id);
+                    }
+                    // A routine's trial answers in a chat of its own: its card shows how it ended.
+                    if let ServerMsg::Message { message, .. } = &event {
+                        self.trial_chat_moved(&message.chat);
                     }
                     // A message's emoji, a pin, a deletion or a turn starting changes what a message's buttons show.
                     if matches!(

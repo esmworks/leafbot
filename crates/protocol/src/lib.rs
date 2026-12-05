@@ -1444,6 +1444,9 @@ pub struct RoutineSettings {
     /// A page whose change is what a run at its time waits for: an unchanged page skips the run.
     #[serde(default)]
     pub watch_url: Option<String>,
+    /// Its runs only look and report: every step of its bot that would change something is refused.
+    #[serde(default)]
+    pub report_only: bool,
 }
 
 /// `POST /api/routines/{routine}/waiting`: the answer to the run that waits. An approval goes on or is turned
@@ -1474,6 +1477,92 @@ pub struct RoutineVersion {
     pub steps: Vec<RoutineStep>,
     #[serde(default)]
     pub model: Option<String>,
+}
+
+/// What a trial of a routine is: a rehearsal of its instructions, or a bot's advice on them.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum TrialKind {
+    /// The instructions run once without doing anything: each step that would change something is only written down.
+    #[default]
+    Rehearsal,
+    /// The bot reads the last runs and proposes better instructions.
+    Advice,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum TrialStatus {
+    #[default]
+    Running,
+    Done,
+    Failed,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// A step the bot took in a trial.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TrialStep {
+    pub tool: String,
+    pub summary: String,
+    /// It only read, so it was done; otherwise it was only written down as one the bot would take.
+    #[serde(default)]
+    pub done: bool,
+}
+
+/// Better instructions a bot proposed, and why.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineAdvice {
+    pub why: String,
+    pub prompt: String,
+}
+
+/// A trial of a routine. Nothing of the routine is touched by one: no run is recorded.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineTrial {
+    pub id: String,
+    pub routine: String,
+    pub kind: TrialKind,
+    pub status: TrialStatus,
+    /// The chat the trial's bot works in.
+    pub chat: String,
+    pub started_at: i64,
+    #[serde(default)]
+    pub ended_at: Option<i64>,
+    #[serde(default)]
+    pub steps: Vec<TrialStep>,
+    /// What the bot answered, cut short.
+    #[serde(default)]
+    pub answer: Option<String>,
+    #[serde(default)]
+    pub advice: Option<RoutineAdvice>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// `GET /api/routines/{routine}/trials`, newest first.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineTrials {
+    pub trials: Vec<RoutineTrial>,
+}
+
+/// `POST /api/routines/{routine}/trials`: starts a trial. A rehearsal may try `prompt` instead of the saved
+/// instructions.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct StartTrial {
+    pub kind: TrialKind,
+    #[serde(default)]
+    pub prompt: Option<String>,
 }
 
 /// `GET /api/routines/{routine}/versions`, newest first.
@@ -1730,6 +1819,12 @@ pub struct RoutineHealth {
     /// When the oldest ended run started.
     #[serde(default)]
     pub since: Option<i64>,
+    /// What the runs' turns cost, in US dollars, as far as it is known.
+    #[serde(default)]
+    pub cost_usd: f64,
+    /// A turn's cost was not known (its model is not on the price list), so the runs cost more than `cost_usd`.
+    #[serde(default)]
+    pub cost_unknown: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
