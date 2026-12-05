@@ -47,6 +47,20 @@ pub(crate) const SECTIONS: &[Section] = &[
         words: "not hakkımda bağlam",
     },
     Section {
+        tab: Tab::Connections,
+        name: "Bağlantılar",
+        group: "Yapay zekâ",
+        icon: &shell::PLUG,
+        words: "mcp gmail e-posta posta sunucu araç oauth giriş jeton entegrasyon",
+    },
+    Section {
+        tab: Tab::Vault,
+        name: "Kasa",
+        group: "Yapay zekâ",
+        icon: &shell::KEY_ROUND,
+        words: "anahtar api sır şifre parola gizli",
+    },
+    Section {
         tab: Tab::Routines,
         name: "Rutinler",
         group: "Botlar",
@@ -235,6 +249,8 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
         Tab::General => general(s, p),
         Tab::Providers => providers(s, p),
         Tab::Memory => memory(s, p),
+        Tab::Connections => crate::connect::connections(s, p),
+        Tab::Vault => crate::connect::vault(s, p),
         Tab::Routines => routines(s, p),
         Tab::Groups => groups(s, p),
         Tab::People => people(s, p),
@@ -259,7 +275,7 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
 }
 
 /// A part of a section: its title and a hint over a bordered box of rows, a line between each.
-fn card(p: &Pal, key: &str, title: Option<&str>, hint: Option<String>, rows: Vec<El>) -> El {
+pub(crate) fn card(p: &Pal, key: &str, title: Option<&str>, hint: Option<String>, rows: Vec<El>) -> El {
     let mut out = col().key(key.to_owned()).w_full().gap(6.0);
     if let Some(t) = title {
         out = out.child(text(t.to_owned()).font(TextStyle::new(14.0, 500.0)).color(p.text));
@@ -278,7 +294,7 @@ fn card(p: &Pal, key: &str, title: Option<&str>, hint: Option<String>, rows: Vec
 }
 
 /// A row of a card: what it is with a hint under it, and on the right what changes it.
-fn item(p: &Pal, key: &str, lead: Option<El>, label: impl Into<String>, hint: Option<String>, controls: Vec<El>) -> El {
+pub(crate) fn item(p: &Pal, key: &str, lead: Option<El>, label: impl Into<String>, hint: Option<String>, controls: Vec<El>) -> El {
     let mut words = col().key("words").grow(1.0).min_w(0.0).gap(2.0).child(text(label.into()).color(p.text).wrap());
     if let Some(h) = hint {
         words = words.child(text(h).font(type_::LABEL).color(p.muted).wrap());
@@ -297,7 +313,7 @@ fn item(p: &Pal, key: &str, lead: Option<El>, label: impl Into<String>, hint: Op
 }
 
 /// A card's only row when it has nothing to list.
-fn empty(p: &Pal, key: &str, words: &str) -> El {
+pub(crate) fn empty(p: &Pal, key: &str, words: &str) -> El {
     el().key(key.to_owned()).w_full().px(16.0).py(16.0).child(text(words.to_owned()).color(p.muted).wrap())
 }
 
@@ -307,7 +323,7 @@ fn value(p: &Pal, words: impl Into<String>) -> El {
 }
 
 /// A small word beside a name, such as "siz".
-fn tag(p: &Pal, key: &str, words: &str) -> El {
+pub(crate) fn tag(p: &Pal, key: &str, words: &str) -> El {
     el().key(key.to_owned())
         .px(8.0)
         .py(2.0)
@@ -1189,8 +1205,11 @@ impl Host {
     pub(crate) fn open_tab(&mut self, tab: Tab) {
         self.settings.tab = tab;
         self.said = None;
-        if tab == Tab::Usage {
-            self.load_usage();
+        match tab {
+            Tab::Usage => self.load_usage(),
+            Tab::Connections => self.load_connections(),
+            Tab::Vault => self.load_vault(),
+            _ => {}
         }
     }
 

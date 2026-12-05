@@ -23,6 +23,7 @@
 //! its effort's choices open. `--servers <file>` gives the list of servers (a headless run has none without it);
 //! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one.
 
+mod connect;
 mod actions;
 mod board;
 mod botpage;
@@ -607,7 +608,7 @@ impl Host {
                         Some("settings") => self.open_settings(),
                         Some(tab) if tab.starts_with("settings:") => {
                             self.open_settings();
-                            self.settings.tab = settings::tab_named(&tab["settings:".len()..]).unwrap_or_default();
+                            self.open_tab(settings::tab_named(&tab["settings:".len()..]).unwrap_or_default());
                         }
                         Some("chats") => self.chats_menu = true,
                         Some(m) if m == "models" || m.starts_with("models:") => {
@@ -890,7 +891,12 @@ impl Host {
             panels::Screen::Tool(_) => today::read(self),
             panels::Screen::Settings => {
                 let f = &self.settings;
-                f.providers.is_some() && f.notes.is_some() && f.sessions.is_some() && (!pairing || f.pair.is_some())
+                let tab = match f.tab {
+                    panels::Tab::Connections => f.connect.list.is_some(),
+                    panels::Tab::Vault => f.connect.keys.is_some(),
+                    _ => true,
+                };
+                f.providers.is_some() && f.notes.is_some() && f.sessions.is_some() && (!pairing || f.pair.is_some()) && tab
             }
         };
         if !read && self.said.is_none() {

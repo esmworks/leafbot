@@ -78,6 +78,8 @@ pub enum Tab {
     General,
     Providers,
     Memory,
+    Connections,
+    Vault,
     Routines,
     Groups,
     People,
@@ -113,12 +115,19 @@ pub struct Settings {
     pub server_key: TextEdit,
     pub server_busy: bool,
     pub usage: crate::usage::Usage,
+    pub connect: crate::connect::Connect,
 }
 
 /// What a panel's request brought back.
 pub enum Loaded {
     Notes(Option<String>, protocol::Notes),
     Providers(Vec<protocol::Provider>),
+    Connections(protocol::Connections),
+    /// The list after a connection was added: the form closes.
+    ConnectionAdded(protocol::Connections),
+    Vault(protocol::VaultKeys),
+    /// The keys after one was kept: the form closes.
+    VaultKeyAdded(protocol::VaultKeys),
     Sessions(Vec<protocol::ServerSession>),
     Pair(protocol::account::PairCode),
     /// A line to show at the top of the panel: what was done, or why it was not.
@@ -220,6 +229,21 @@ impl Host {
                 }
             }
             Loaded::Providers(list) => self.settings.providers = Some(list),
+            Loaded::Connections(list) => self.settings.connect.list = Some(list),
+            Loaded::ConnectionAdded(list) => {
+                let f = &mut self.settings.connect;
+                f.list = Some(list);
+                f.adding = crate::connect::Adding::Nothing;
+                f.token = TextEdit::new("").secure();
+                f.client_secret = TextEdit::new("").secure();
+            }
+            Loaded::Vault(keys) => self.settings.connect.keys = Some(keys),
+            Loaded::VaultKeyAdded(keys) => {
+                let f = &mut self.settings.connect;
+                f.keys = Some(keys);
+                f.key_form = false;
+                f.key_secret = TextEdit::new("").secure();
+            }
             Loaded::Sessions(list) => self.settings.sessions = Some(list),
             Loaded::Pair(code) => {
                 let link = code.to_link();

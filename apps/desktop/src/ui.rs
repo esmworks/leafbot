@@ -90,6 +90,8 @@ pub(crate) enum YesFor {
     /// Leave the bot page without saving.
     LeaveBot,
     DeleteProvider(String),
+    DeleteConnection(String),
+    DeleteVaultKey(String),
     DeleteSkill(String, String),
     /// A bot's chats but the one written in last.
     DeleteOtherChats(String),
@@ -327,6 +329,8 @@ impl Host {
             YesFor::LeaveRoutine => self.left_routine(),
             YesFor::LeaveBot => self.left_page(),
             YesFor::DeleteProvider(id) => self.delete_provider(id),
+            YesFor::DeleteConnection(id) => self.delete_connection(id),
+            YesFor::DeleteVaultKey(id) => self.delete_vault_key(id),
             YesFor::DeleteSkill(bot, name) => self.delete_skill(bot, name),
             YesFor::DeleteOtherChats(bot) => self.act(async move {
                 let deleted = api.delete_other_chats(&bot).await?;
