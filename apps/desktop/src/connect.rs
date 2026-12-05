@@ -362,7 +362,7 @@ impl Host {
         });
     }
 
-    fn connection_sign_in(&self, id: String) {
+    pub(crate) fn connection_sign_in(&self, id: String) {
         let api = self.api.clone();
         self.job(async move {
             let url = api.connection_sign_in(&id).await?.url;
@@ -371,7 +371,7 @@ impl Host {
         });
     }
 
-    fn refresh_connection(&self, id: String) {
+    pub(crate) fn refresh_connection(&self, id: String) {
         let api = self.api.clone();
         self.job(async move {
             api.refresh_connection(&id).await?;
@@ -379,7 +379,7 @@ impl Host {
         });
     }
 
-    fn switch_tool(&self, id: String, tool: String, enabled: bool) {
+    pub(crate) fn switch_tool(&self, id: String, tool: String, enabled: bool) {
         let api = self.api.clone();
         self.job(async move {
             let change = protocol::EditConnection { tools: vec![protocol::ToolSwitch { name: tool, enabled }], ..Default::default() };
@@ -423,7 +423,7 @@ impl Host {
 }
 
 /// Opens an http(s) address in the person's browser.
-fn open_in_browser(url: &str) -> anyhow::Result<()> {
+pub(crate) fn open_in_browser(url: &str) -> anyhow::Result<()> {
     anyhow::ensure!(url.starts_with("https://") || url.starts_with("http://"), "the sign-in address is not a web address");
     std::process::Command::new("open").arg(url).spawn()?;
     Ok(())

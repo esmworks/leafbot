@@ -1,36 +1,72 @@
-//! Keşfet: the ready-made bots, each made the person's bot with one press, and the catalog's skills, each given to
-//! one of the person's bots.
+//! Keşfet over the whole window: what is set up once and looked after now and then, all of it giving bots more to
+//! work with. On the left its three parts, on the right the part picked: the services to connect
+//! (`discover_apps`), the ready-made bots (`discover_bots`) and the skills (`discover_skills`).
 
-use protocol::{Catalog, CatalogSkill, Starter};
+use std::collections::HashMap;
+
+use protocol::{Catalog, Skill};
+use rune::{Color, El, Icon, ScrollSpec, TextEdit, TextStyle, col, el, icon, row, text, text_input};
 use rune::tok::type_;
-use rune::{El, TextStyle, col, el, row, spacer, text};
-use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
-use crate::botpage::section_title;
-use crate::panels::{self, Loaded};
-use crate::text::{plural, t};
+use crate::panels::{self, Loaded, Screen};
+use crate::text::t;
 use crate::{Host, shell};
 
+const NAV_W: f32 = 240.0;
+const PAGE_W: f32 = 1120.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Tab {
+pub enum Part {
     #[default]
-    Starters,
+    Connections,
+    Bots,
     Skills,
+}
+
+impl Part {
+    const ALL: [Part; 3] = [Part::Connections, Part::Bots, Part::Skills];
+
+    fn name(self) -> &'static str {
+        match self {
+            Part::Connections => t!("discover_part_connections"),
+            Part::Bots => t!("discover_part_bots"),
+            Part::Skills => t!("discover_part_skills"),
+        }
+    }
+
+    fn icon(self) -> &'static Icon {
+        match self {
+            Part::Connections => &shell::PLUG,
+            Part::Bots => &shell::BOT,
+            Part::Skills => &shell::SPARKLES,
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Part::Connections => "connections",
+            Part::Bots => "bots",
+            Part::Skills => "skills",
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct Discover {
-    pub tab: Tab,
+    pub part: Part,
     /// The catalog as last read; it does not change while the server runs.
     pub catalog: Option<Catalog>,
-    /// The skill whose bots are shown to give it to.
-    pub giving: Option<String>,
-    /// What is being added now: a starter's id, or a skill's name.
+    /// What is being added now: a starter's id, a skill's name, or a service's id.
     pub busy: Option<String>,
     /// The names of the skills each of the person's bots has, by bot, as last read; a skill a bot has is not given
     /// again, which would write over its own copy.
-    pub have: std::collections::HashMap<String, Vec<String>>,
+    pub have: HashMap<String, Vec<String>>,
+    /// The skills themselves, by bot, as last read.
+    pub own: HashMap<String, Vec<Skill>>,
+    pub apps: crate::discover_apps::Apps,
+    pub bots: crate::discover_bots::Bots,
+    pub skills: crate::discover_skills::Skills,
 }
 
 impl Host {
@@ -42,65 +78,23 @@ impl Host {
         self.job(async move { Ok(Loaded::Catalog(api.catalog().await?)) });
     }
 
-    fn add_starter(&mut self, starter: &Starter) {
-        if self.discover.busy.is_some() {
-            return;
+    /// Opens Keşfet on one of its parts, reading what that part shows.
+    pub(crate) fn open_discover(&mut self, part: Part) {
+        self.discover.part = part;
+        self.said = None;
+        self.ask_catalog();
+        // Every part names services: the list of them comes with the connections.
+        self.load_connections();
+        if part == Part::Skills {
+            self.read_own_skills();
         }
-        self.discover.busy = Some(starter.id.clone());
-        let (api, id) = (self.api.clone(), starter.id.clone());
-        let zone = panels::local_zone();
-        self.job(async move {
-            Ok(match api.add_starter(&id, None, &zone).await {
-                Ok(made) => Loaded::StarterAdded(made),
-                Err(e) => Loaded::DiscoverFailed(t!("discover_starter_failed", error = format!("{e:#}"))),
-            })
-        });
+        self.rebuild();
     }
 
-    pub(crate) fn starter_added(&mut self, made: protocol::Created) {
-        self.discover.busy = None;
-        let (name, chat) = (made.bot.name.clone(), made.chat.id.clone());
-        self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot: made.bot });
-        self.store.apply(protocol::ServerMsg::Chat { rev: 0, chat: made.chat });
-        self.select(&chat);
-        self.say(t!("discover_starter_added", name = name), None);
-    }
-
-    fn give_skill(&mut self, skill: &CatalogSkill, bot: &protocol::Bot) {
-        if self.discover.busy.is_some() {
-            return;
-        }
-        self.discover.busy = Some(skill.name.clone());
-        let api = self.api.clone();
-        let (id, bot_name, title) = (bot.id.clone(), bot.name.clone(), skill.title.clone());
-        let (name, description, body) = (skill.name.clone(), skill.description.clone(), skill.body.clone());
-        self.job(async move {
-            Ok(match api.put_skill(&id, &name, &description, &body).await {
-                Ok(_) => Loaded::SkillGiven(t!("discover_skill_given", title = title, bot = bot_name), id.clone()),
-                Err(e) => Loaded::DiscoverFailed(t!("discover_skill_failed", error = format!("{e:#}"))),
-            })
-        });
-    }
-
-    pub(crate) fn skill_given(&mut self, words: String, bot: String) {
-        self.discover.busy = None;
-        self.discover.giving = None;
-        self.say(words, None);
-        self.load_skills(bot);
-    }
-
-    /// Opens or closes the list of bots a skill can be given to; opening reads what each bot has.
-    fn toggle_giving(&mut self, name: &str) {
-        if self.discover.giving.as_deref() == Some(name) {
-            self.discover.giving = None;
-            return;
-        }
-        self.discover.giving = Some(name.to_owned());
-        let me = self.me.as_ref().map(|m| m.id.clone());
-        let bots: Vec<String> =
-            self.store.bots().iter().filter(|b| b.archived != Some(true) && b.owner.as_deref() == me.as_deref()).map(|b| b.id.clone()).collect();
-        for bot in bots {
-            self.load_skills(bot);
+    /// Reads the skills of each of the person's own bots, for the skills part.
+    pub(crate) fn read_own_skills(&self) {
+        for bot in own_bots(self) {
+            self.load_skills(bot.id.clone());
         }
     }
 
@@ -110,161 +104,235 @@ impl Host {
     }
 }
 
-pub fn view(s: &Host, p: &Pal) -> Vec<El> {
-    let d = &s.discover;
-    let tabs = row()
-        .key("discover-tabs")
-        .gap(8.0)
-        .child(panels::choice(p, "discover-starters", t!("discover_tab_starters"), d.tab == Tab::Starters).on_press(|s: &mut Host| s.discover.tab = Tab::Starters))
-        .child(panels::choice(p, "discover-skills", t!("discover_tab_skills"), d.tab == Tab::Skills).on_press(|s: &mut Host| s.discover.tab = Tab::Skills));
-    let Some(c) = &d.catalog else {
-        return vec![tabs, panels::faint(p, t!("discover_reading"))];
-    };
-    let mut out = vec![tabs];
-    match d.tab {
-        Tab::Starters => {
-            out.push(panels::faint(p, t!("discover_starters_hint")));
-            for g in &c.starter_groups {
-                out.push(section_title(p, &format!("starter-group-{}", g.key), &g.name));
-                let mut list = col().key(format!("starters-{}", g.key)).w_full().gap(8.0);
-                for id in &g.items {
-                    if let Some(starter) = c.starters.iter().find(|x| &x.id == id) {
-                        list = list.child(starter_row(s, p, starter));
-                    }
-                }
-                out.push(list);
-            }
+/// The person's bots that they own and have not archived: the ones a skill or a connection can be given to.
+pub(crate) fn own_bots(s: &Host) -> Vec<&protocol::Bot> {
+    let me = s.me.as_ref().map(|m| m.id.as_str());
+    s.store.bots().iter().filter(|b| b.archived != Some(true) && b.owner.as_deref() == me).collect()
+}
+
+/// Lowercase with Turkish dots folded, for matching typed words against names.
+pub(crate) fn fold(s: &str) -> String {
+    // `İ` is folded before lowering, which would turn it into an `i` with a combining dot.
+    s.replace(['İ', 'I'], "i").to_lowercase().replace('ı', "i")
+}
+
+/// Whether every word of `find` is in one of `hay`.
+pub(crate) fn found(find: &str, hay: &[&str]) -> bool {
+    let all = fold(&hay.join(" "));
+    fold(find).split_whitespace().all(|w| all.contains(w))
+}
+
+pub fn window(s: &Host, p: &Pal, leading: f32) -> El {
+    row().key("discover").w_full().h_full().fill(p.bg_base).child(nav(s, p, leading)).child(page(s, p, leading))
+}
+
+fn drag_h(leading: f32) -> f32 {
+    if leading > 0.0 { 48.0 } else { 12.0 }
+}
+
+fn nav(s: &Host, p: &Pal, leading: f32) -> El {
+    let back = row()
+        .key("discover-close")
+        .role("button")
+        .label(t!("discover_back"))
+        .h(36.0)
+        .pl(8.0)
+        .pr(12.0)
+        .gap(4.0)
+        .radius(10.0)
+        .center_y()
+        .hover(p.layer2)
+        .child(icon(&shell::CHEVRON_LEFT, 20.0).color(p.text))
+        .child(text(t!("discover_title")).font(TextStyle::new(20.0, 600.0)).color(p.text))
+        .on_press(|s: &mut Host| s.leave_tool());
+    let mut list = col().key("discover-parts").w_full().px(12.0).gap(4.0);
+    for part in Part::ALL {
+        let on = s.discover.part == part;
+        list = list.child(
+            row()
+                .key(format!("discover-part-{}", part.key()))
+                .role("button")
+                .label(part.name())
+                .w_full()
+                .px(12.0)
+                .py(9.0)
+                .gap(12.0)
+                .radius(12.0)
+                .center_y()
+                .fill(if on { p.layer3 } else { Color::TRANSPARENT })
+                .hover(if on { p.layer3 } else { p.layer2 })
+                .child(icon(part.icon(), 16.0).color(if on { p.text } else { p.muted }))
+                .child(text(part.name()).font(TextStyle::new(14.0, if on { 500.0 } else { 400.0 })).color(p.text))
+                .on_press(move |s: &mut Host| s.open_discover(part)),
+        );
+    }
+    col()
+        .key("discover-nav")
+        .w(NAV_W)
+        .h_full()
+        .fill(p.bg_deep)
+        .border_sides([0.0, 1.0, 0.0, 0.0], p.border_muted)
+        .child(el().key("discover-drag").w_full().h(drag_h(leading)).window_drag())
+        .child(row().key("discover-title").px(12.0).pb(16.0).child(back))
+        .child(list)
+}
+
+/// A page's heading: its title and words under it, and what sits at its end (a count, a button).
+pub(crate) fn heading(p: &Pal, title: &str, sub: &str, end: Vec<El>) -> El {
+    row()
+        .key("discover-heading")
+        .w_full()
+        .gap(12.0)
+        .child(
+            col()
+                .key("discover-heading-words")
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(4.0)
+                .child(text(title.to_owned()).font(TextStyle::new(24.0, 600.0)).color(p.text))
+                .child(text(sub.to_owned()).color(p.muted).wrap()),
+        )
+        .children(end)
+}
+
+/// A search box across the page.
+pub(crate) fn search(p: &Pal, key: &str, value: &TextEdit, placeholder: &str, get: fn(&mut Host) -> &mut TextEdit) -> El {
+    row()
+        .key(key.to_owned())
+        .grow(1.0)
+        .min_w(0.0)
+        .h(44.0)
+        .px(16.0)
+        .gap(10.0)
+        .radius(22.0)
+        .center_y()
+        .fill(p.layer1)
+        .border(1.0, p.border_muted)
+        .child(icon(&shell::SEARCH, 16.0).color(p.muted))
+        .child(
+            text_input(value, type_::BODY)
+                .key(format!("{key}-input"))
+                .label(placeholder.to_owned())
+                .single_line()
+                .grow(1.0)
+                .min_w(0.0)
+                .color(p.text)
+                .placeholder(placeholder, p.faint)
+                .on_edit(get),
+        )
+}
+
+/// A section of a page: its title, a count beside it when given, and what is under it.
+pub(crate) fn section(p: &Pal, key: &str, title: &str, count: Option<usize>, body: El) -> El {
+    col()
+        .key(key.to_owned())
+        .w_full()
+        .gap(12.0)
+        .child(
+            row()
+                .key("section-title")
+                .gap(8.0)
+                .center_y()
+                .child(text(title.to_owned()).font(TextStyle::new(15.0, 600.0)).color(p.text))
+                .children(count.map(|n| text(n.to_string()).color(p.muted))),
+        )
+        .child(body)
+}
+
+/// Cells laid out in rows of `columns`, each the same width; the last row is filled out with empty room.
+pub(crate) fn grid(key: &str, columns: usize, gap: f32, cells: Vec<El>) -> El {
+    let mut out = col().key(key.to_owned()).w_full().gap(gap);
+    let mut cells = cells.into_iter().peekable();
+    let mut n = 0;
+    while cells.peek().is_some() {
+        let mut line = row().key(format!("{key}-row-{n}")).w_full().gap(gap);
+        for i in 0..columns {
+            let cell = cells.next().unwrap_or_else(|| el().key(format!("{key}-pad-{i}")));
+            line = line.child(el().key(format!("{key}-cell-{n}-{i}")).w(0.0).grow(1.0).min_w(0.0).child(cell));
         }
-        Tab::Skills => {
-            out.push(panels::faint(p, t!("discover_skills_hint")));
-            for g in &c.skill_groups {
-                out.push(section_title(p, &format!("skill-group-{}", g.key), &g.name));
-                let mut list = col().key(format!("skills-{}", g.key)).w_full().gap(8.0);
-                for name in &g.items {
-                    if let Some(skill) = c.skills.iter().find(|x| &x.name == name) {
-                        list = list.child(skill_row(s, p, skill));
-                    }
-                }
-                out.push(list);
-            }
-        }
+        out = out.child(line);
+        n += 1;
     }
     out
 }
 
-fn card(key: String, p: &Pal) -> El {
-    col().key(key).w_full().px(16.0).py(14.0).gap(10.0).radius(16.0).border(1.0, p.border_muted)
+/// A row that goes back to where the page came from.
+pub(crate) fn back(p: &Pal, key: &str, words: &str, then: fn(&mut Host)) -> El {
+    row()
+        .key(key.to_owned())
+        .role("button")
+        .label(words.to_owned())
+        .h(32.0)
+        .pl(4.0)
+        .pr(10.0)
+        .gap(4.0)
+        .radius(8.0)
+        .center_y()
+        .hover(p.layer2)
+        .child(icon(&shell::CHEVRON_LEFT, 16.0).color(p.muted))
+        .child(text(words.to_owned()).font(type_::LABEL).color(p.muted))
+        .on_press(then)
 }
 
-fn starter_row(s: &Host, p: &Pal, starter: &Starter) -> El {
-    let busy = s.discover.busy.as_deref() == Some(starter.id.as_str());
-    let mut brings = vec![];
-    if !starter.skills.is_empty() {
-        brings.push(plural!("discover_brings_skills", starter.skills.len()));
-    }
-    if !starter.routines.is_empty() {
-        brings.push(plural!("discover_brings_routines", starter.routines.len()));
-    }
-    if starter.manager {
-        brings.push(t!("discover_manages").to_owned());
-    }
-    let initial: String = starter.name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-    let taken = starter.clone();
-    card(format!("starter-{}", starter.id), p).child(
-        row()
-            .key("starter-head")
-            .w_full()
-            .gap(12.0)
-            .center_y()
-            .child(el().key("starter-face").w(36.0).h(36.0).radius(18.0).fill(p.layer3).center().child(text(initial).font(TextStyle::new(15.0, 600.0)).color(p.text)))
-            .child(
-                col()
-                    .key("starter-words")
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .gap(2.0)
-                    .child(text(starter.name.clone()).font(TextStyle::new(15.0, 600.0)).color(p.text).truncate())
-                    .child(text(starter.description.clone()).font(TextStyle::new(13.0, 400.0)).color(p.muted).wrap())
-                    .children((!brings.is_empty()).then(|| text(brings.join(" · ")).font(type_::LABEL).color(p.faint))),
-            )
-            .child(
-                button(p, &format!("add-starter-{}", starter.id), if busy { t!("discover_adding") } else { t!("discover_add") }, Variant::Neutral, None, s.discover.busy.is_none())
-                    .on_press(move |s: &mut Host| s.add_starter(&taken)),
-            ),
-    )
+/// A bot made from a starter, as far as drawing its face needs: its id gives the colour when it has none.
+pub(crate) fn face_of(id: &str, avatar: Option<&str>, color: Option<&str>) -> protocol::Bot {
+    protocol::Bot { id: id.to_owned(), avatar: avatar.map(str::to_owned), color: color.map(str::to_owned), ..Default::default() }
 }
 
-fn skill_row(s: &Host, p: &Pal, skill: &CatalogSkill) -> El {
-    let open = s.discover.giving.as_deref() == Some(skill.name.as_str());
-    let name = skill.name.clone();
-    let mut c = card(format!("skill-{}", skill.name), p).child(
-        row()
-            .key("skill-head")
-            .w_full()
-            .gap(12.0)
-            .center_y()
-            .child(
-                col()
-                    .key("skill-words")
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .gap(2.0)
-                    .child(text(skill.title.clone()).font(TextStyle::new(15.0, 600.0)).color(p.text).truncate())
-                    .child(text(skill.description.clone()).font(TextStyle::new(13.0, 400.0)).color(p.muted).wrap()),
-            )
-            .child(
-                button(p, &format!("give-skill-{}", skill.name), if open { t!("discover_cancel") } else { t!("discover_add") }, Variant::Neutral, None, s.discover.busy.is_none())
-                    .on_press(move |s: &mut Host| s.toggle_giving(&name)),
-            ),
-    );
-    if open {
-        let me = s.me.as_ref().map(|m| m.id.as_str());
-        let bots: Vec<&protocol::Bot> = s.store.bots().iter().filter(|b| b.archived != Some(true) && b.owner.as_deref() == me).collect();
-        let mut chips = row().key("skill-bots").w_full().gap(6.0).flex_wrap();
-        if bots.is_empty() {
-            chips = chips.child(panels::faint(p, t!("discover_first_add_bot")));
-        }
-        for bot in bots {
-            let (taken, b) = (skill.clone(), bot.clone());
-            let known = s.discover.have.get(&bot.id);
-            // Read first: until then the bot may have it, and giving it would write over its own copy.
-            let has = known.is_some_and(|have| have.contains(&skill.name));
-            if has || known.is_none() {
-                chips = chips.child(
-                    row()
-                        .key(format!("has-{}-{}", skill.name, bot.id))
-                        .label(if has { t!("discover_has_label", bot = bot.name) } else { t!("discover_reading_label", bot = bot.name) })
-                        .h(32.0)
-                        .pl(4.0)
-                        .pr(10.0)
-                        .gap(6.0)
-                        .radius(8.0)
-                        .center_y()
-                        .border(1.0, p.border_muted)
-                        .child(shell::avatar(bot, 24.0))
-                        .child(text(if has { t!("discover_has_text", bot = bot.name) } else { t!("discover_reading_text", bot = bot.name) }).font(type_::LABEL).color(p.faint)),
-                );
-                continue;
-            }
-            chips = chips.child(
-                row()
-                    .key(format!("give-{}-{}", skill.name, bot.id))
-                    .role("button")
-                    .label(t!("discover_add_to", bot = bot.name))
-                    .h(32.0)
-                    .pl(4.0)
-                    .pr(10.0)
-                    .gap(6.0)
-                    .radius(8.0)
-                    .center_y()
-                    .border(1.0, p.border_muted)
-                    .hover(shell::soft(p))
-                    .child(shell::avatar(bot, 24.0))
-                    .child(text(bot.name.clone()).font(type_::LABEL).color(p.text))
-                    .on_press(move |s: &mut Host| s.give_skill(&taken, &b)),
-            );
-        }
-        c = c.child(text(t!("discover_which_bot")).font(type_::LABEL).color(p.muted)).child(chips).child(spacer());
+fn page(s: &Host, p: &Pal, leading: f32) -> El {
+    let mut body = col().key(format!("discover-page-{}", s.discover.part.key())).w_full().max_w(PAGE_W).px(32.0).pt(8.0).pb(48.0).gap(28.0);
+    if let Some(said) = &s.said {
+        body = body.child(crate::botpage::note(p, "said", said));
     }
-    c
+    let parts = match s.discover.part {
+        Part::Connections => crate::discover_apps::view(s, p),
+        Part::Bots => crate::discover_bots::view(s, p),
+        Part::Skills => crate::discover_skills::view(s, p),
+    };
+    col()
+        .key("discover-stage")
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .child(el().key("discover-page-drag").w_full().h(drag_h(leading)).window_drag())
+        .child(
+            col()
+                .key(format!("discover-scroll-{}", s.discover.part.key()))
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(col().key("discover-center").w_full().items_center().child(body.children(parts))),
+        )
+}
+
+/// Whether Keşfet is on screen, for the window to give it the whole of itself.
+pub fn shown(s: &Host) -> bool {
+    s.screen == Screen::Tool(crate::today::Tool::Discover)
+}
+
+/// Words that fill a part until what it shows is read.
+pub(crate) fn reading(p: &Pal) -> El {
+    panels::faint(p, t!("discover_reading"))
+}
+
+/// For a headless check: `connections`, `bots` or `skills` opens that part; after it `:service:<id>`, `:custom`,
+/// `:bot:<id>`, `:skill:<name>` or `:skill-new` opens that page of it.
+pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
+    let mut words = what.splitn(3, ':');
+    let part = match words.next() {
+        Some("bots") => Part::Bots,
+        Some("skills") => Part::Skills,
+        _ => Part::Connections,
+    };
+    s.discover.part = part;
+    s.open_tool(crate::today::Tool::Discover);
+    match (words.next(), words.next()) {
+        (Some("service"), Some(id)) => s.open_service(id),
+        (Some("custom"), _) => s.open_custom(),
+        (Some("bot"), Some(id)) => s.discover.bots.open = Some(id.to_owned()),
+        (Some("skill"), Some(name)) => s.open_skill(name),
+        (Some("skill-new"), _) => s.write_skill(),
+        _ => {}
+    }
 }

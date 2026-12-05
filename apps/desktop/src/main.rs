@@ -27,6 +27,8 @@
 //! `--open connection-add:gmail`, `connection-add:<address>` and `key-add` open those forms; `--open tool:meetings`,
 //! `meeting:<title>` and `meeting-new` show the meetings page, one meeting and the form for a new one; `--table <name>`
 //! with `--open bot:<name>` opens that table of the bot, and `--open tool:boards` shows the dashboards.
+//! `--open discover:<part>` shows Keşfet on `connections`, `bots` or `skills`; see `discover::open_for_snapshot`
+//! for its pages.
 
 mod connect;
 mod notices;
@@ -36,6 +38,10 @@ mod botpage;
 mod cards;
 mod dashboards;
 mod discover;
+mod discover_apps;
+mod discover_bots;
+mod discover_skills;
+mod logos;
 mod doing;
 mod find;
 mod group;
@@ -1893,6 +1899,17 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
             .w_full()
             .h_full()
             .child(settings::window(s, p, leading))
+            .children(palette::view(s, p, cx.window_size().1))
+            .children(session_view::overlays(s, p, cx))
+            .children(ui::top(s, p));
+    }
+    if discover::shown(s) {
+        // Keşfet takes the whole window too, with its parts on the left.
+        return el()
+            .key("root")
+            .w_full()
+            .h_full()
+            .child(discover::window(s, p, leading))
             .children(palette::view(s, p, cx.window_size().1))
             .children(session_view::overlays(s, p, cx))
             .children(ui::top(s, p));

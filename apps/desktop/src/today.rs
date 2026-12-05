@@ -66,7 +66,7 @@ impl Host {
         self.screen = Screen::Tool(tool);
         match tool {
             Tool::Today => self.ask_today(),
-            Tool::Discover => self.ask_catalog(),
+            Tool::Discover => self.open_discover(self.discover.part),
             Tool::Tasks => {
                 self.board.read = false;
                 self.ask_tasks();
@@ -101,7 +101,7 @@ impl Host {
 pub(crate) fn read(s: &Host) -> bool {
     match s.screen {
         Screen::Tool(Tool::Today) => s.today.is_some(),
-        Screen::Tool(Tool::Discover) => s.discover.catalog.is_some(),
+        Screen::Tool(Tool::Discover) => s.discover.catalog.is_some() && s.settings.connect.list.is_some(),
         Screen::Tool(Tool::Tasks) => s.board.read,
         Screen::Tool(Tool::Meetings) => crate::meetings::read(s),
         Screen::Tool(Tool::Boards) => s.dashboards.read,
@@ -134,7 +134,8 @@ pub fn view(s: &Host, p: &Pal, tool: Tool) -> El {
         Tool::Today => day(s, p),
         Tool::Tasks | Tool::Meetings | Tool::Boards => vec![],
         Tool::Apps => missing(p, t!("today_apps_missing"), t!("today_apps_missing_words")),
-        Tool::Discover => crate::discover::view(s, p),
+        // Keşfet is drawn over the whole window (`discover::window`).
+        Tool::Discover => vec![],
     };
     page(s, p, header, sections)
 }

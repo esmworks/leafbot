@@ -30,7 +30,7 @@ pub struct SuggestionForm {
 }
 
 /// The server takes lowercase letters and digits joined by hyphens.
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
         && !name.starts_with('-')
@@ -47,6 +47,8 @@ impl Host {
 
     pub(crate) fn skills_loaded(&mut self, bot: String, list: Vec<Skill>) {
         self.discover.have.insert(bot.clone(), list.iter().map(|x| x.name.clone()).collect());
+        self.discover.own.insert(bot.clone(), list.clone());
+        self.read_open_skill_from(&bot);
         if self.open_bot_id() == Some(bot.as_str()) {
             self.panel_skills = Some((bot, list));
         }

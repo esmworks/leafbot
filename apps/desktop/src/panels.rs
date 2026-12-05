@@ -233,6 +233,12 @@ pub enum Loaded {
     Usage(protocol::UsageReport, protocol::ServerSettings),
     Catalog(protocol::Catalog),
     StarterAdded(protocol::Created),
+    /// A connection made from Keşfet, the list after it, and what to tell the person.
+    AppConnected(protocol::Connections, String, Option<String>),
+    /// A skill's instructions, read for its page in Keşfet.
+    SkillText(protocol::SkillText),
+    /// A new skill written into the bots picked.
+    SkillWritten(protocol::SkillText, Vec<String>),
     /// What giving a skill to a bot did, for the note at the bottom.
     /// What giving a skill did, and the bot it went to.
     SkillGiven(String, String),
@@ -399,6 +405,9 @@ impl Host {
             Loaded::ChatApp(bot, app, link) => self.chat_app_loaded(bot, app, link),
             Loaded::Catalog(c) => self.discover.catalog = Some(c),
             Loaded::StarterAdded(made) => self.starter_added(made),
+            Loaded::AppConnected(list, id, words) => self.app_connected(list, id, words),
+            Loaded::SkillText(text) => self.discover.skills.text = Some(text),
+            Loaded::SkillWritten(skill, to) => self.skill_written(skill, to),
             Loaded::SkillGiven(words, bot) => self.skill_given(words, bot),
             Loaded::DiscoverFailed(why) => self.discover_failed(why),
             Loaded::Tasks(list) => self.tasks_loaded(list),

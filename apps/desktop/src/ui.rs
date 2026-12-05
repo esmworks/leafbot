@@ -706,6 +706,7 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
             s.open_tab(crate::panels::Tab::Vault);
             s.settings.connect.key_form = true;
         }
+        "discover" => crate::discover::open_for_snapshot(s, arg),
         "search" => s.bot_search = Some(TextEdit::new(arg)),
         "unread" => s.only_unread = true,
         "shortcuts" => s.shortcuts_open = true,
