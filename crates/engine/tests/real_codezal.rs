@@ -210,7 +210,7 @@ async fn turn(driver: &mut Driver, text: &str, stop_after: Option<usize>) -> (St
             }
             Event::ToolStarted { name, .. } => tools.push(name),
             Event::ToolEnded { failed, .. } => assert!(!failed, "a tool failed"),
-            Event::Thought(_) | Event::Usage(_) => {}
+            Event::Thought(_) | Event::Usage(_) | Event::ToolTitled { .. } => {}
             Event::Ended(end) => return (said, tools, end),
         }
     }
