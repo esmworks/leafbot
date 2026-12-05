@@ -56,6 +56,11 @@ parley_engine = { git = "https://github.com/anomalyco/rune", rev = "4f4f904c1565
 naga = { git = "https://github.com/anomalyco/rune", rev = "4f4f904c15652a0467d18596cfed140c7d3291d3" }
 accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "4f4f904c15652a0467d18596cfed140c7d3291d3" }
 
+# Line tables keep file and line numbers in panics and backtraces; full debug info made every test binary several times
+# larger, and a worktree's build folder grew to tens of gigabytes.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
 debug = false
 opt-level = 1

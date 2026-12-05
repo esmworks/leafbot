@@ -582,6 +582,7 @@ async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Option<protocol
         Event::Text(t) => app.hub.text(chat, t).await,
         Event::Thought(t) => app.hub.thought(chat, t).await,
         Event::ToolStarted { id, name } => app.hub.tool(chat, id, Some(name), ToolStatus::Running).await,
+        Event::ToolTitled { id, title } => app.hub.tool_title(chat, id, title).await,
         Event::ToolEnded { id, failed } => {
             let status = if *failed { ToolStatus::Failed } else { ToolStatus::Completed };
             app.hub.tool(chat, id, None, status).await

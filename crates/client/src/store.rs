@@ -182,16 +182,22 @@ impl ChatStore {
                     }
                 }
             }
-            ServerMsg::Tool { chat, turn, id, name, status } => {
+            ServerMsg::Tool { chat, turn, id, name, status, title } => {
                 if let Some(live) = self.live.get_mut(&chat).filter(|l| l.turn == turn) {
                     close_thought(&mut live.parts);
                     let existing = live.parts.iter_mut().find_map(|p| match p {
-                        Part::Tool { id: i, status: s, .. } if *i == id => Some(s),
+                        Part::Tool { id: i, status: s, title: t, .. } if *i == id => Some((s, t)),
                         _ => None,
                     });
                     match existing {
-                        Some(s) => *s = status,
-                        None => live.parts.push(Part::Tool { id, name, status }),
+                        Some((s, t)) => {
+                            *s = status;
+                            // A title once said stays; a later word on the call's status does not take it away.
+                            if title.is_some() {
+                                *t = title;
+                            }
+                        }
+                        None => live.parts.push(Part::Tool { id, name, status, title }),
                     }
                 }
             }
@@ -290,10 +296,21 @@ mod tests {
         let mut s = ChatStore::default();
         s.apply(ServerMsg::TurnStarted { chat: "c".into(), turn: "t".into(), bot: "b".into() });
         s.apply(ServerMsg::Delta { chat: "c".into(), turn: "t".into(), text: "Mer".into() });
-        s.apply(ServerMsg::Tool { chat: "c".into(), turn: "t".into(), id: "x".into(), name: "Bash".into(), status: ToolStatus::Running });
-        s.apply(ServerMsg::Tool { chat: "c".into(), turn: "t".into(), id: "x".into(), name: "Bash".into(), status: ToolStatus::Completed });
+        let tool = |status, title: Option<&str>| ServerMsg::Tool {
+            chat: "c".into(),
+            turn: "t".into(),
+            id: "x".into(),
+            name: "Bash".into(),
+            status,
+            title: title.map(Into::into),
+        };
+        s.apply(tool(ToolStatus::Running, None));
+        s.apply(tool(ToolStatus::Running, Some("Checking the disk space")));
+        s.apply(tool(ToolStatus::Completed, None));
         s.apply(ServerMsg::Delta { chat: "c".into(), turn: "t".into(), text: "haba".into() });
         assert_eq!(s.live("c").unwrap().parts.len(), 3);
+        assert!(matches!(&s.live("c").unwrap().parts[1],
+            Part::Tool { status: ToolStatus::Completed, title: Some(t), .. } if t == "Checking the disk space"));
         s.apply(ServerMsg::Message { rev: 5, message: bot_msg("m", "t", "Merhaba", 1) });
         assert!(s.live("c").is_none());
         assert_eq!(s.messages("c").len(), 1);

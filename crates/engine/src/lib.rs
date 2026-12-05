@@ -17,6 +17,8 @@ pub enum Event {
     /// the answer, so the person sees the bot at work during the seconds before its first word.
     Thought(String),
     ToolStarted { id: String, name: String },
+    /// What the model says it does with a tool call it started ("Checking the disk space"), in its own words.
+    ToolTitled { id: String, title: String },
     ToolEnded { id: String, failed: bool },
     /// What the turn used, sent once just before it ends when the engine reports it.
     Usage(Usage),

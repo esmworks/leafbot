@@ -151,6 +151,13 @@
             "status": {
               "$ref": "#/$defs/ToolStatus"
             },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "What the bot said it does with the call (\"Checking the disk space\"), once it has said so."
+            },
             "type": {
               "type": "string",
               "const": "tool"
@@ -164,7 +171,7 @@
             "name",
             "status"
           ],
-          "description": "A tool call of the turn started or ended; carries no `rev`."
+          "description": "A tool call of the turn started or ended, or the bot said what it does with it; carries no `rev`."
         },
         {
           "type": "object",
@@ -680,6 +687,13 @@
             },
             "status": {
               "$ref": "#/$defs/ToolStatus"
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "What the bot said it does with the call, in its own words, when it said so."
             },
             "kind": {
               "type": "string",

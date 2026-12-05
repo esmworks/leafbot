@@ -1,0 +1,4 @@
+[build]
+# Every worktree of this repository, and both workspaces in it, keep their intermediate artifacts in one folder, so a
+# dependency is compiled once and not again in each worktree. Final binaries stay in each worktree's own `target/`.
+build-dir = "{cargo-cache-home}/build/openrustbot"

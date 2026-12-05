@@ -68,13 +68,16 @@ public struct ServerMsgTool: Codable, Sendable, Equatable {
     public var id: String
     public var name: String
     public var status: ToolStatus
+    /// What the bot said it does with the call ("Checking the disk space"), once it has said so.
+    public var title: String?
 
-    public init(chat: String, turn: String, id: String, name: String, status: ToolStatus) {
+    public init(chat: String, turn: String, id: String, name: String, status: ToolStatus, title: String? = nil) {
         self.chat = chat
         self.turn = turn
         self.id = id
         self.name = name
         self.status = status
+        self.title = title
     }
 }
 
@@ -247,7 +250,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     /// is an open `thought` they are added to it, otherwise a new one starts at `at`. The next `delta` or `tool`
     /// closes it.
     case thought(ServerMsgThought)
-    /// A tool call of the turn started or ended; carries no `rev`.
+    /// A tool call of the turn started or ended, or the bot said what it does with it; carries no `rev`.
     case tool(ServerMsgTool)
     /// To a client that connects while a turn runs: the parts written so far, in order.
     case turnSnapshot(ServerMsgTurnSnapshot)
@@ -431,11 +434,14 @@ public struct PartTool: Codable, Sendable, Equatable {
     public var id: String
     public var name: String
     public var status: ToolStatus
+    /// What the bot said it does with the call, in its own words, when it said so.
+    public var title: String?
 
-    public init(id: String, name: String, status: ToolStatus) {
+    public init(id: String, name: String, status: ToolStatus, title: String? = nil) {
         self.id = id
         self.name = name
         self.status = status
+        self.title = title
     }
 }
 

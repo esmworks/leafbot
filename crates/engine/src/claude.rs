@@ -445,6 +445,7 @@ impl Parser {
         match v["type"].as_str().unwrap_or("") {
             "stream_event" if top_level => self.stream_event(&v["event"]),
             "user" if top_level => tool_results(&v),
+            "assistant" if top_level => tool_titles(&v),
             "control_request" => allow(&v).into_iter().collect(),
             "system" if v["subtype"] == "init" => {
                 self.session_reported = true;
@@ -562,6 +563,21 @@ impl Parser {
             End::Failed(reason)
         }
     }
+}
+
+/// What the model says it does with each tool call of a finished message: a shell command and a sub-agent carry a
+/// short `description` of it ("Checking the disk space"), which shows while the call runs.
+fn tool_titles(v: &Value) -> Vec<Output> {
+    let Some(blocks) = v["message"]["content"].as_array() else { return vec![] };
+    blocks
+        .iter()
+        .filter(|b| b["type"] == "tool_use")
+        .filter_map(|b| {
+            let id = b["id"].as_str().filter(|i| !i.is_empty())?;
+            let title = b["input"]["description"].as_str().map(str::trim).filter(|t| !t.is_empty())?;
+            Some(Output::Event(Event::ToolTitled { id: id.into(), title: title.into() }))
+        })
+        .collect()
 }
 
 fn tool_results(v: &Value) -> Vec<Output> {
@@ -731,7 +747,7 @@ mod tests {
     fn recorded_exchange_with_stdin_replays_to_the_same_ends() {
         let recorded = include_str!("../../../fixtures/claude-2.1.336/stdio.jsonl");
         let mut p = Parser::default();
-        let (mut ends, mut tools, mut allows) = (vec![], vec![], 0);
+        let (mut ends, mut tools, mut titles, mut allows) = (vec![], vec![], vec![], 0);
         for entry in recorded.lines() {
             let entry: Value = serde_json::from_str(entry).unwrap();
             let line = &entry["line"];
@@ -746,7 +762,8 @@ mod tests {
             for out in p.feed(&line.to_string()) {
                 match out {
                     Output::Event(Event::Ended(end)) => ends.push(end),
-                    Output::Event(Event::ToolStarted { name, .. }) => tools.push(name),
+                    Output::Event(Event::ToolStarted { id, name }) => tools.push((id, name)),
+                    Output::Event(Event::ToolTitled { id, title }) => titles.push((id, title)),
                     Output::Reply(_) => allows += 1,
                     _ => {}
                 }
@@ -755,7 +772,9 @@ mod tests {
         assert_eq!(ends, [End::Done, End::Stopped, End::Done]);
         // The CLI names its session, so a later process resumes it.
         assert!(p.session_reported);
-        assert_eq!(tools, ["Bash"]);
+        assert_eq!(tools.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>(), ["Bash"]);
+        // The finished message says what the command is for, under the id the call started with.
+        assert_eq!(titles, [(tools[0].0.clone(), "Run echo orb-check once".to_owned())]);
         // The CLI let `echo` run without asking; no permission request was needed.
         assert_eq!(allows, 0);
     }
