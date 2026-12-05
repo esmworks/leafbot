@@ -2110,8 +2110,9 @@ pub struct PushRegister {
     /// The APNs device token, hex.
     pub token: String,
     pub seal_key: String,
+    /// None keeps the level the person chose for this phone before; the phone registers again on every start.
     #[serde(default)]
-    pub level: PushLevel,
+    pub level: Option<PushLevel>,
     /// The phone's name, to tell it from the person's other phones.
     #[serde(default)]
     pub name: Option<String>,

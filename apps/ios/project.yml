@@ -4,6 +4,11 @@ options:
   bundleIdPrefix: com.openrustbot
   deploymentTarget:
     iOS: "18.0"
+# The extensions must carry the app's own version to be installed with it.
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
 packages:
   OrbKit:
     path: OrbKit
@@ -14,6 +19,14 @@ targets:
     sources: [App]
     dependencies:
       - package: OrbKit
+      - target: NoticeService
+      - target: TurnWidget
+    # Notices, and the app group whose Keychain the notification extension reads the seal key from.
+    entitlements:
+      path: App/OrbPhone.entitlements
+      properties:
+        aps-environment: development
+        com.apple.security.application-groups: [group.com.openrustbot.phone]
     settings:
       base:
         SWIFT_VERSION: "6.0"
@@ -25,7 +38,44 @@ targets:
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Your openrustbot server may be on this network."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: openrustbot
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.openrustbot.phone
         # The simulator build is signed to run locally: an unsigned app has no Keychain, where the pairing key is
         # kept (-34018). A device build keeps the team's own signing.
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+  # Opens a notice's sealed words with the phone's key before the notice is shown.
+  NoticeService:
+    type: app-extension
+    platform: iOS
+    sources: [NoticeService]
+    dependencies:
+      - package: OrbKit
+    entitlements:
+      path: NoticeService/NoticeService.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.openrustbot.phone]
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: NoticeService/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: openrustbot
+        PRODUCT_BUNDLE_IDENTIFIER: com.openrustbot.phone.notices
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+  # A chat's running work on the Lock Screen and in the Dynamic Island.
+  TurnWidget:
+    type: app-extension
+    platform: iOS
+    sources: [TurnWidget]
+    dependencies:
+      - package: OrbKit
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: TurnWidget/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: openrustbot
+        PRODUCT_BUNDLE_IDENTIFIER: com.openrustbot.phone.turns
         "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"

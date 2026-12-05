@@ -179,7 +179,7 @@ public struct Api: Sendable {
 
 /// Keeps one WebSocket open, subscribing with `since` = the store's last rev, and reconnects when it drops.
 @MainActor
-public final class Connection {
+public final class Feed {
     let endpoint: Endpoint
     let store: ChatStore
     let unauthorized: @MainActor () -> Void

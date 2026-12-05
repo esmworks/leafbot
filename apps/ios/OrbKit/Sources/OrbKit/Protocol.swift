@@ -2613,6 +2613,7 @@ public struct PushRegister: Codable, Sendable, Equatable {
     /// The APNs device token, hex.
     public var token: String
     public var sealKey: String
+    /// None keeps the level the person chose for this phone before; the phone registers again on every start.
     public var level: PushLevel?
     /// The phone's name, to tell it from the person's other phones.
     public var name: String?

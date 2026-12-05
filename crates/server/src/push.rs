@@ -191,23 +191,28 @@ pub async fn register(app: &App, caller: &Caller, given: PushRegister) -> Result
     }
     let made: PushDeviceMade = resp.json().await.map_err(|e| unreachable(e.without_url()))?;
     let now = now_ms();
-    // A phone that changed hands on this server (paired anew as someone else) is the new person's now.
-    sqlx::query(
-        "INSERT INTO push_devices (id, person, session, level, seal, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (id) DO UPDATE SET person = excluded.person, session = excluded.session, level = excluded.level,
-           seal = excluded.seal, name = excluded.name",
+    // A phone that changed hands on this server (paired anew as someone else) is the new person's now, at the level
+    // it asks for; the same person's phone registering again keeps the level they chose unless it names one.
+    let row = sqlx::query(
+        "INSERT INTO push_devices (id, person, session, level, seal, name, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT (id) DO UPDATE SET
+           level = CASE WHEN push_devices.person = excluded.person AND ?8 = 0 THEN push_devices.level ELSE excluded.level END,
+           person = excluded.person, session = excluded.session, seal = excluded.seal, name = excluded.name
+         RETURNING level, created_at",
     )
     .bind(&made.device)
     .bind(&caller.person.id)
     .bind(&caller.session)
-    .bind(level_name(given.level))
+    .bind(level_name(given.level.unwrap_or_default()))
     .bind(app.secrets.seal(&B64.encode(key), &bound(&made.device, &caller.person.id)))
     .bind(&name)
     .bind(now)
-    .execute(&mut *app.hub.writer().await)
+    .bind(given.level.is_some())
+    .fetch_one(&mut *app.hub.writer().await)
     .await
     .map_err(anyhow::Error::from)?;
-    Ok(PushDevice { id: made.device, name, level: given.level, created_at: now })
+    let level = level_of(row.get::<String, _>("level").as_str());
+    Ok(PushDevice { id: made.device, name, level, created_at: row.get("created_at") })
 }
 
 fn no_device() -> Failure {
@@ -532,6 +537,13 @@ mod tests {
         assert_eq!(open(&key, &sealed).unwrap()["t"].as_str().unwrap().chars().count(), TITLE_MAX);
     }
 
+    /// The phone's own test opens this same text, so the two sides keep to one format.
+    #[test]
+    fn the_phones_vector_opens() {
+        let sealed = "Ac9NiNhb7Y87zku1TmaG2L-EzUM73KmvFCyUVxtmxg4i-JiQ2Dqhmkjh7WVVLMTFp1hDW2lbTVhKIP3ltJLnGe0hWtiOf14YnLkFAx8ljy527HnMTPSH";
+        assert_eq!(open(&[7u8; 32], sealed).unwrap(), json!({ "t": "Ada", "b": "Bitti: 3 dosya güncellendi", "c": "chat-1" }));
+    }
+
     #[test]
     fn a_message_is_told_of_once() {
         let p = Push::default();
@@ -543,3 +555,4 @@ mod tests {
         assert!(p.first("a"), "the oldest are forgotten");
     }
 }
+

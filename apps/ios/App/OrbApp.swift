@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 /// fallback. Launch arguments `-serverURL` and `-accessKey` set them too, for the simulator.
 @main
 struct OrbApp: App {
+    @UIApplicationDelegateAdaptor(PushDelegate.self) private var delegate
     @State private var credentials: Credentials? = CredentialStore.load() ?? OrbApp.fromLaunchArguments()
     @State private var pairing: String?
     /// A pair link opened while already paired waits here until the person agrees to switch.
@@ -25,6 +26,11 @@ struct OrbApp: App {
                 }
             }
             .onOpenURL { url in
+                // A notice's or a Live Activity's chat.
+                if let chat = OrbKit.chat(fromLink: url) {
+                    Notices.shared.opened = chat
+                    return
+                }
                 guard let code = PairCode(link: url.absoluteString) else { return }
                 // A link can come from anywhere; it must not move a paired phone to another server unasked.
                 if credentials == nil {
@@ -77,6 +83,8 @@ struct OrbApp: App {
     func keep(_ c: Credentials) {
         do {
             try CredentialStore.save(c)
+            // Another server, or a new session on the same one: the notices' key starts anew with it.
+            Notices.shared.forget()
             pairing = nil
             credentials = c
         } catch {
@@ -89,6 +97,7 @@ struct OrbApp: App {
             Task { try? await Api(endpoint: endpoint).signOut(session: session) }
         }
         CredentialStore.delete()
+        Notices.shared.forget()
         credentials = nil
     }
 
@@ -97,6 +106,7 @@ struct OrbApp: App {
     func forget(_ refused: Credentials) {
         guard credentials == refused else { return }
         CredentialStore.delete()
+        Notices.shared.forget()
         credentials = nil
         pairing = "Bu cihazın sunucudaki oturumu kapatıldı. Yeniden bağlanmak için yeni bir QR kodu tarayın."
     }
@@ -212,7 +222,7 @@ struct MainView: View {
     let signOut: () -> Void
     let forget: (Credentials) -> Void
     @State private var store = ChatStore()
-    @State private var connection: Connection?
+    @State private var connection: Feed?
     @State private var api: Api?
     @State private var me: Person?
     @State private var people: [PersonInfo] = []
@@ -229,10 +239,18 @@ struct MainView: View {
             Group {
                 if let api, let me {
                     BotList(store: store, me: me)
+                        // The chats' destination exists from here on, so a chat tapped before it can open now.
+                        .onAppear { openTapped() }
                         .navigationDestination(for: Route.self) { route in
                             switch route {
                             case .bot(let id): BotView(store: store, api: api, me: me, people: people, bot: id) { path.append(.chat($0)) }
-                            case .chat(let id): ChatView(store: store, api: api, me: me).onAppear { open(chat: id) }
+                            case .chat(let id):
+                                ChatView(store: store, api: api, me: me)
+                                    .onAppear {
+                                        open(chat: id)
+                                        Notices.shared.visibleChat = id
+                                    }
+                                    .onDisappear { if Notices.shared.visibleChat == id { Notices.shared.visibleChat = nil } }
                             }
                         }
                 } else {
@@ -258,6 +276,10 @@ struct MainView: View {
             }
         }
         .task { await connect() }
+        .onChange(of: Notices.shared.token) {
+            if let api { Task { await Notices.shared.register(with: api) } }
+        }
+        .onChange(of: Notices.shared.opened) { openTapped() }
         // The socket's task outlives the view; a phone paired again must not keep the old key's connection.
         .onDisappear { connection?.stop() }
     }
@@ -276,6 +298,10 @@ struct MainView: View {
                 people = state.people ?? []
                 self.api = api
                 restart()
+                Task {
+                    await Notices.shared.ask()
+                    await Notices.shared.register(with: api)
+                }
                 return
             } catch {
                 if (error as? ServerError)?.unauthorized == true {
@@ -286,6 +312,13 @@ struct MainView: View {
                 try? await Task.sleep(for: .seconds(2))
             }
         }
+    }
+
+    /// A tapped notice's chat, once the bot list is up; until then it waits.
+    func openTapped() {
+        guard api != nil, let chat = Notices.shared.opened else { return }
+        Notices.shared.opened = nil
+        path = [.chat(chat)]
     }
 
     /// A chat's history comes from the feed, from the start; so opening another chat connects again.
@@ -299,7 +332,7 @@ struct MainView: View {
         guard let endpoint = credentials.endpoint else { return }
         connection?.stop()
         let refused = credentials
-        let c = Connection(endpoint: endpoint, store: store) { forget(refused) }
+        let c = Feed(endpoint: endpoint, store: store) { forget(refused) }
         connection = c
         c.start()
     }
@@ -498,6 +531,17 @@ struct SettingsView: View {
                 Section("Sunucu") {
                     LabeledContent("Adres", value: credentials.url)
                     if let me { LabeledContent("Kişi", value: me.name) }
+                }
+                if Notices.shared.refused {
+                    Section {
+                        Button("Telefonun ayarlarını aç") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                        }
+                    } header: {
+                        Text("Bildirimler")
+                    } footer: {
+                        Text("Bildirimlere izin verilmedi. Botlar cevap verince ya da seni bekleyince haber almak için izin ver.")
+                    }
                 }
                 Section {
                     Button("Bu cihazın oturumunu kapat", role: .destructive) { signOut() }
@@ -716,6 +760,8 @@ struct ChatView: View {
                 }
                 _ = try await api.send(chat: chat, nonce: nonce, text: text, files: ids)
                 error = nil
+                let bot = store.chats.first { $0.id == chat }.flatMap { c in store.bots.first { $0.id == c.bot } }
+                TurnActivity.start(chat: chat, bot: bot?.name ?? "Bot", api: api)
             } catch {
                 store.dropPending(nonce: nonce)
                 self.error = "Mesaj gönderilemedi: \(error.localizedDescription)"

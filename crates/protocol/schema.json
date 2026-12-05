@@ -3967,8 +3967,16 @@
           "type": "string"
         },
         "level": {
-          "$ref": "#/$defs/PushLevel",
-          "default": "all"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "None keeps the level the person chose for this phone before; the phone registers again on every start.",
+          "default": null
         },
         "name": {
           "type": [
