@@ -205,5 +205,11 @@
   "computer_missing": "OPENRUSTBOT_DOCKER {path} yolunu gösteriyor, ama orada dosya yok.",
   "computer_down": "Docker kurulu ama yanıt vermiyor: {why}",
   "computer_reset_failed": "Bilgisayar sıfırlanamadı: {why}",
-  "computer_bad_image": "{image} bir imaj adı değil."
+  "computer_bad_image": "{image} bir imaj adı değil.",
+  "no_such_followup": "Böyle bir takip yok.",
+  "follow_up_note": "Takibin bir notu olmalı.",
+  "follow_up_note_long": "Takip notu en çok {max} karakter olabilir.",
+  "follow_up_past": "Bu zaman geçmişte; takip ileri bir zamana kurulmalı.",
+  "follow_up_far": "Bu zaman çok uzakta.",
+  "follow_ups_full": "Zaten {max} açık takip var; önce bazılarını kaldır."
 }

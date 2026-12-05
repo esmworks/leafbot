@@ -10,6 +10,7 @@ pub mod cards;
 pub mod connections;
 pub mod db;
 pub mod files;
+pub mod followups;
 pub mod gmail;
 pub mod hosted;
 pub mod hub;

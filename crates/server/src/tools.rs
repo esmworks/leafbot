@@ -147,6 +147,35 @@ fn always() -> Vec<Tool> {
         }),
     },
     Tool {
+        name: "followup_add",
+        description: "Keep a follow-up for yourself: at the time you give, you are woken once in this chat with your \
+                      note, to check where a thing stands and tell the person. Not a routine: it runs once. Write the \
+                      note so it stands on its own.",
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "when": { "type": "string", "description": "An ISO time (2026-12-10T09:00:00+03:00, or 2026-12-10 09:00 read in the time zone) or a relative one (in 3 days, in 2 hours, tomorrow at 09:00)." },
+                "note": { "type": "string", "description": "What to come back to, at most 1000 characters." },
+                "timezone": { "type": "string", "description": "The person's IANA time zone for a time without an offset. When left out: the zone of your routines, else UTC." }
+            },
+            "required": ["when", "note"]
+        }),
+    },
+    Tool {
+        name: "followup_list",
+        description: "List your open follow-ups, the soonest first.",
+        input_schema: json!({ "type": "object", "properties": {} }),
+    },
+    Tool {
+        name: "followup_drop",
+        description: "Drop one of your open follow-ups, because it is done or no longer needed.",
+        input_schema: json!({
+            "type": "object",
+            "properties": { "id": { "type": "string", "description": "The follow-up's id, from followup_list." } },
+            "required": ["id"]
+        }),
+    },
+    Tool {
         name: "tasks_list",
         description: "List the person's tasks: work they and their bots keep on a board. Open ones by default.",
         input_schema: json!({
@@ -311,6 +340,9 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         "routines_list" => routines_list(app, caller).await,
         "routine_create" => routine_create(app, caller, &args).await,
         "routine_delete" => routine_delete(app, caller, &args).await,
+        "followup_add" => followup_add(app, caller, &args).await,
+        "followup_list" => followup_list(app, caller).await,
+        "followup_drop" => followup_drop(app, caller, &args).await,
         "tasks_list" => tasks_list(app, caller, &args).await,
         "task_create" => task_create(app, caller, &args).await,
         "task_update" => task_update(app, caller, &args).await,
@@ -611,6 +643,36 @@ async fn routine_delete(app: &App, caller: &Caller, args: &Value) -> anyhow::Res
     };
     crate::routines::delete(app, &caller.person, &routine.id).await?;
     Ok(format!("Deleted the routine {}.", routine.name))
+}
+
+async fn followup_add(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let when = args["when"].as_str().context("when is needed")?;
+    let note = args["note"].as_str().context("note is needed")?;
+    let zone = match args["timezone"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
+        Some(tz) => tz.to_owned(),
+        None => own_routines(app, caller).await?.last().map_or_else(|| "UTC".to_owned(), |r| r.timezone.clone()),
+    };
+    let tz = crate::schedule::time_zone(&zone).map_err(|e| anyhow::anyhow!("{}", e.render(i18n::Locale::En)))?;
+    let due = crate::followups::parse_when(when, crate::now_ms(), &tz).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let made = crate::followups::add(app, &caller.person, &caller.bot, &caller.chat, note, due).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+    Ok(format!("Kept follow-up {}: you will be woken in this chat at {} (read in {zone}).", made.id, iso(made.due_at)))
+}
+
+async fn followup_list(app: &App, caller: &Caller) -> anyhow::Result<String> {
+    let lines: Vec<String> = crate::followups::list(app, &caller.person, &caller.bot)
+        .await?
+        .into_iter()
+        .map(|f| format!("- {} (id {}): {}", iso(f.due_at), f.id, f.note))
+        .collect();
+    Ok(if lines.is_empty() { "You have no open follow-ups.".into() } else { lines.join("\n") })
+}
+
+async fn followup_drop(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let id = args["id"].as_str().context("id is needed")?;
+    if !crate::followups::drop_one(app, &caller.person, Some(&caller.bot), id).await? {
+        bail!("You have no open follow-up {id}; followup_list shows them.");
+    }
+    Ok("Dropped the follow-up.".into())
 }
 
 /// A bot of the caller's person a task may be given to, by id or by name; the caller itself too.

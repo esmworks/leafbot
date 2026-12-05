@@ -2090,6 +2090,35 @@ public enum StepStatus: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET /api/bots/{bot}/followups`: the bot's open follow-ups, the soonest first.
+public struct FollowUps: Codable, Sendable, Equatable {
+    public var followUps: [FollowUp]
+
+    public init(followUps: [FollowUp]) {
+        self.followUps = followUps
+    }
+}
+
+/// Something a bot keeps for itself to come back to: at `due_at` it is woken once in the chat it was set in. It is
+/// not a routine and does not show among them.
+public struct FollowUp: Codable, Sendable, Equatable {
+    public var id: String
+    public var bot: String
+    /// What the bot wrote for itself.
+    public var note: String
+    /// When the bot is woken (Unix ms).
+    public var dueAt: Int64
+    public var createdAt: Int64
+
+    public init(id: String, bot: String, note: String, dueAt: Int64, createdAt: Int64) {
+        self.id = id
+        self.bot = bot
+        self.note = note
+        self.dueAt = dueAt
+        self.createdAt = createdAt
+    }
+}
+
 /// `GET /api/today?since=…`: the person's day, from a time the app chooses (its own midnight, since the server may
 /// keep another clock), and what waits for them now. Only the person's own chats and routines are counted.
 public struct Today: Codable, Sendable, Equatable {

@@ -273,6 +273,15 @@ impl Api {
         self.call(self.http.put(self.url(&format!("/api/people/{person}/limits"))).json(limits)).await
     }
 
+    /// The follow-ups a bot keeps for itself, the soonest first.
+    pub async fn followups(&self, bot: &str) -> anyhow::Result<protocol::FollowUps> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/followups")))).await
+    }
+
+    pub async fn drop_followup(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/followups/{id}")))).await
+    }
+
     /// The person's tasks, the newest first.
     pub async fn tasks(&self) -> anyhow::Result<protocol::Tasks> {
         self.call(self.http.get(self.url("/api/tasks"))).await

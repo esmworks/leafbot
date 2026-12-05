@@ -25,6 +25,9 @@ pub enum Command {
     Routine { prompt: String, run: String },
     /// Work on a task, its prompt already saved; the task learns how the turn ended.
     Task { prompt: String, task: String },
+    /// A bot's own follow-up came due: the bot is woken in the chat it set it in. Nobody is waiting on the turn, so
+    /// it may not ask the person anything, and nobody learns how it ended.
+    Wake { prompt: String },
     Stop,
     Continue,
     /// The bot changed (instructions, model): the agent is started again with them once no turn runs.
@@ -43,6 +46,8 @@ enum Origin {
     Routine(String),
     /// The id of the task.
     Task(String),
+    /// A follow-up waking its bot: nothing to tell.
+    Wake,
 }
 
 impl Origin {
@@ -308,6 +313,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 Some(Command::FromBot { prompt, from }) => queue.push_back((prompt, Origin::Bot(from))),
                 Some(Command::Routine { prompt, run }) => queue.push_back((prompt, Origin::Routine(run))),
                 Some(Command::Task { prompt, task }) => queue.push_back((prompt, Origin::Task(task))),
+                Some(Command::Wake { prompt }) => queue.push_back((prompt, Origin::Wake)),
                 // A second tap while the first continue waits or runs would ask the agent twice.
                 Some(Command::Continue) => {
                     if !running && queue.is_empty() {
@@ -517,7 +523,7 @@ async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: &str) -> Re
 /// Tells whoever waits on a turn how it ended, with its message when it could be saved.
 async fn ended(app: &App, chat: &ChatRow, origin: Origin, message: Option<protocol::ChatMessage>) {
     match origin {
-        Origin::Person => {}
+        Origin::Person | Origin::Wake => {}
         // Without a message the asking bot's wait ends as the sender drops.
         Origin::Bot(from) => {
             if let Some(message) = message {

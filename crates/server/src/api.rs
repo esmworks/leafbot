@@ -51,6 +51,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/routines/{routine}/run", post(run_routine))
         .route("/api/routines/{routine}/runs", get(routine_runs))
         .route("/api/routines/{routine}/health", get(routine_health))
+        .route("/api/bots/{bot}/followups", get(bot_followups))
+        .route("/api/followups/{id}", axum::routing::delete(drop_followup))
         .route("/api/today", get(today))
         .route("/api/usage", get(usage_report))
         .route("/api/settings", get(server_settings).patch(edit_server_settings))
@@ -1373,6 +1375,25 @@ async fn routine_health(
 ) -> Result<Json<protocol::RoutineHealth>, Failure> {
     own_routine(&app, &me, &id).await?;
     Ok(Json(crate::routines::health(&app, &id).await?))
+}
+
+/// `GET /api/bots/{bot}/followups`: what the person's bot keeps for itself to come back to.
+async fn bot_followups(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(bot): Path<String>,
+) -> Result<Json<protocol::FollowUps>, Failure> {
+    own_bot(&app, &me, &bot).await?;
+    Ok(Json(protocol::FollowUps { follow_ups: crate::followups::list(&app, &me.id, &bot).await? }))
+}
+
+/// `DELETE /api/followups/{id}`: the person drops an open follow-up of their own.
+async fn drop_followup(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    if crate::followups::drop_one(&app, &me.id, None, &id).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchFollowup.into()))
+    }
 }
 
 /// `GET /api/today?since=<unix ms>`: the person's day from the time the app gives, its own midnight. Without one,

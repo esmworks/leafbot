@@ -1060,6 +1060,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<NewRoutine>();
     generator.subschema_for::<EditRoutine>();
     generator.subschema_for::<RoutineRuns>();
+    generator.subschema_for::<FollowUps>();
     generator.subschema_for::<Today>();
     generator.subschema_for::<UsageReport>();
     generator.subschema_for::<ServerSettings>();
@@ -1453,6 +1454,27 @@ pub struct RoutineHealth {
 #[serde(rename_all = "camelCase")]
 pub struct RoutineRuns {
     pub runs: Vec<RoutineRun>,
+}
+
+/// Something a bot keeps for itself to come back to: at `due_at` it is woken once in the chat it was set in. It is
+/// not a routine and does not show among them.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowUp {
+    pub id: String,
+    pub bot: String,
+    /// What the bot wrote for itself.
+    pub note: String,
+    /// When the bot is woken (Unix ms).
+    pub due_at: i64,
+    pub created_at: i64,
+}
+
+/// `GET /api/bots/{bot}/followups`: the bot's open follow-ups, the soonest first.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowUps {
+    pub follow_ups: Vec<FollowUp>,
 }
 
 /// `GET /api/today?since=…`: the person's day, from a time the app chooses (its own midnight, since the server may

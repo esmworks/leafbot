@@ -1026,6 +1026,15 @@ pub fn spawn_scheduler(app: Arc<App>) -> tokio::task::JoinHandle<()> {
                     None
                 }
             };
+            // A bot's follow-ups come up from the same beat.
+            let next_follow_up = match crate::followups::tick(&app, now).await {
+                Ok(next) => next,
+                Err(e) => {
+                    tracing::error!("follow-ups: {e:#}");
+                    None
+                }
+            };
+            let next = [next, next_follow_up].into_iter().flatten().min();
             let wait = next.map_or(60_000, |n| (n - now_ms()).clamp(0, 60_000));
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_millis(wait as u64)) => {}

@@ -3078,6 +3078,53 @@
         }
       ]
     },
+    "FollowUps": {
+      "type": "object",
+      "properties": {
+        "followUps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FollowUp"
+          }
+        }
+      },
+      "required": [
+        "followUps"
+      ],
+      "description": "`GET /api/bots/{bot}/followups`: the bot's open follow-ups, the soonest first."
+    },
+    "FollowUp": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string",
+          "description": "What the bot wrote for itself."
+        },
+        "dueAt": {
+          "type": "integer",
+          "format": "int64",
+          "description": "When the bot is woken (Unix ms)."
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "bot",
+        "note",
+        "dueAt",
+        "createdAt"
+      ],
+      "description": "Something a bot keeps for itself to come back to: at `due_at` it is woken once in the chat it was set in. It is\nnot a routine and does not show among them."
+    },
     "Today": {
       "type": "object",
       "properties": {

@@ -1,0 +1,291 @@
+//! Follow-ups: things a bot keeps for itself to come back to. A bot sets one from its chat with `followup_add`; at its
+//! time the bot is woken once in that same chat with its note. A follow-up is not a routine: it runs once, has no
+//! schedule and does not show among the routines. The person sees a bot's open follow-ups on its page and may drop
+//! them.
+
+use crate::notes::Error;
+use crate::{App, new_id, now_ms};
+use i18n::Key;
+use jiff::Timestamp;
+use jiff::civil::{Date, DateTime, Time};
+use jiff::tz::TimeZone;
+use protocol::FollowUp;
+use sqlx::Row;
+
+/// The longest note, in characters.
+pub const NOTE_MAX: usize = 1_000;
+/// Open follow-ups one person may have, so a bot that keeps adding them cannot fill the schedule.
+pub const OPEN_MAX: i64 = 200;
+/// How far ahead a follow-up may be set.
+const HORIZON_MS: i64 = 2 * 366 * 86_400_000;
+/// Woken at one look at most; the rest come at the next.
+const PER_TICK: i64 = 10;
+/// A follow-up that came up or was dropped is kept this long.
+const KEEP_MS: i64 = 30 * 86_400_000;
+/// A follow-up that could not come up for this long (the server was off) is dropped rather than brought up stale.
+const STALE_MS: i64 = 7 * 86_400_000;
+/// The hour a day without a time means.
+const MORNING: i8 = 9;
+
+const MINUTE: i64 = 60_000;
+
+fn follow_up(r: &sqlx::sqlite::SqliteRow) -> FollowUp {
+    FollowUp { id: r.get(0), bot: r.get(1), note: r.get(2), due_at: r.get(3), created_at: r.get(4) }
+}
+
+/// A bot's open follow-ups of `owner`, the soonest first.
+pub async fn list(app: &App, owner: &str, bot: &str) -> anyhow::Result<Vec<FollowUp>> {
+    let rows = sqlx::query(
+        "SELECT id, bot, note, due_at, created_at FROM followups WHERE owner = ? AND bot = ? AND status = 'open' ORDER BY due_at, created_at",
+    )
+    .bind(owner)
+    .bind(bot)
+    .fetch_all(&app.hub.read)
+    .await?;
+    Ok(rows.iter().map(follow_up).collect())
+}
+
+/// Keeps a follow-up for `bot`, woken in `chat` at `due_at`.
+pub async fn add(app: &App, owner: &str, bot: &str, chat: &str, note: &str, due_at: i64) -> Result<FollowUp, Error> {
+    let note = note.trim();
+    if note.is_empty() {
+        return Err(Error::Refused(Key::FollowUpNote.into()));
+    }
+    if note.chars().count() > NOTE_MAX {
+        return Err(Error::Refused(i18n::Text::with(Key::FollowUpNoteLong, [("max", NOTE_MAX.to_string())])));
+    }
+    let now = now_ms();
+    if due_at <= now {
+        return Err(Error::Refused(Key::FollowUpPast.into()));
+    }
+    if due_at > now + HORIZON_MS {
+        return Err(Error::Refused(Key::FollowUpFar.into()));
+    }
+    let made = FollowUp { id: new_id(), bot: bot.into(), note: note.into(), due_at, created_at: now };
+    // One statement on the writer, so two adds at once cannot pass the limit together.
+    let inserted = sqlx::query(
+        "INSERT INTO followups (id, owner, bot, chat, note, due_at, created_at)
+         SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM followups WHERE owner = ? AND status = 'open') < ?",
+    )
+    .bind(&made.id)
+    .bind(owner)
+    .bind(bot)
+    .bind(chat)
+    .bind(note)
+    .bind(due_at)
+    .bind(now)
+    .bind(owner)
+    .bind(OPEN_MAX)
+    .execute(&mut *app.hub.writer().await)
+    .await
+    .map_err(anyhow::Error::from)?;
+    if inserted.rows_affected() == 0 {
+        return Err(Error::Refused(i18n::Text::with(Key::FollowUpsFull, [("max", OPEN_MAX.to_string())])));
+    }
+    app.routines_changed.notify_one();
+    Ok(made)
+}
+
+/// Drops an open follow-up of `owner`'s; whether there was one. With `bot`, only that bot's.
+pub async fn drop_one(app: &App, owner: &str, bot: Option<&str>, id: &str) -> anyhow::Result<bool> {
+    let done = sqlx::query(
+        "UPDATE followups SET status = 'dropped', closed_at = ? WHERE id = ? AND owner = ? AND status = 'open' AND (? IS NULL OR bot = ?)",
+    )
+    .bind(now_ms())
+    .bind(id)
+    .bind(owner)
+    .bind(bot)
+    .bind(bot)
+    .execute(&mut *app.hub.writer().await)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Who owns an open follow-up and which bot keeps it.
+pub async fn owner_of(app: &App, id: &str) -> anyhow::Result<Option<(String, String)>> {
+    Ok(sqlx::query_as("SELECT owner, bot FROM followups WHERE id = ? AND status = 'open'").bind(id).fetch_optional(&app.hub.read).await?)
+}
+
+/// Wakes the bots whose follow-ups are due at `now`, once each, and gives the time of the next one.
+pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
+    let due = sqlx::query(
+        "SELECT id, owner, bot, chat, note, due_at, created_at FROM followups
+         WHERE status = 'open' AND due_at <= ? AND owner NOT IN (SELECT id FROM people WHERE removed_at IS NOT NULL)
+         ORDER BY due_at LIMIT ?",
+    )
+    .bind(now)
+    .bind(PER_TICK)
+    .fetch_all(&app.hub.read)
+    .await?;
+    for row in &due {
+        let (id, owner, bot_id, chat_id, note): (String, String, String, String, String) = (row.get(0), row.get(1), row.get(2), row.get(3), row.get(4));
+        let (due_at, created_at): (i64, i64) = (row.get(5), row.get(6));
+        if let Err(e) = wake(app, now, &id, &owner, &bot_id, &chat_id, &note, due_at, created_at).await {
+            tracing::error!(followup = id, "cannot wake a bot for its follow-up: {e:#}");
+        }
+    }
+    sqlx::query("DELETE FROM followups WHERE status != 'open' AND closed_at < ?")
+        .bind(now - KEEP_MS)
+        .execute(&mut *app.hub.writer().await)
+        .await?;
+    Ok(sqlx::query_scalar("SELECT MIN(due_at) FROM followups WHERE status = 'open'").fetch_one(&app.hub.read).await?)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn wake(app: &App, now: i64, id: &str, owner: &str, bot_id: &str, chat_id: &str, note: &str, due_at: i64, created_at: i64) -> anyhow::Result<()> {
+    let Some((_, bot)) = app.hub.bot(bot_id).await? else { return close(app, id, "dropped").await };
+    // A bot put away or no longer the person's will not be woken; a paused one keeps the follow-up for when it
+    // is resumed (a week late it is dropped as stale).
+    if bot.archived == Some(true) || app.hub.use_of(owner, bot_id).is_none() || now - due_at > STALE_MS {
+        return close(app, id, "dropped").await;
+    }
+    if bot.paused == Some(true) {
+        return Ok(());
+    }
+    let Some(chat) = app.hub.chat(chat_id).await? else { return close(app, id, "dropped").await };
+    // Claimed in one write: two looks at once wake the bot once.
+    let claimed = sqlx::query("UPDATE followups SET status = 'fired', closed_at = ? WHERE id = ? AND status = 'open'")
+        .bind(now)
+        .bind(id)
+        .execute(&mut *app.hub.writer().await)
+        .await?;
+    if claimed.rows_affected() == 0 {
+        return Ok(());
+    }
+    let prompt = format!(
+        "A follow-up you set for yourself has come due. You wrote it on {} and meant to come back to it now.\n\n\
+         Follow-up: {note}\n\n\
+         Check where it stands, then tell the person briefly what it is and what they need to know or do. If it is \
+         moot (done, called off), say that in a line. Change or send nothing without asking the person. Nobody is \
+         waiting in this chat, so ask no questions with a card; put any question in your reply.",
+        local(created_at),
+        note = note.replace('\n', " "),
+    );
+    app.runners.send(&chat, crate::runner::Command::Wake { prompt }).await;
+    Ok(())
+}
+
+async fn close(app: &App, id: &str, status: &str) -> anyhow::Result<()> {
+    sqlx::query("UPDATE followups SET status = ?, closed_at = ? WHERE id = ? AND status = 'open'")
+        .bind(status)
+        .bind(now_ms())
+        .bind(id)
+        .execute(&mut *app.hub.writer().await)
+        .await?;
+    Ok(())
+}
+
+fn local(ms: i64) -> String {
+    Timestamp::from_millisecond(ms).map(|t| t.strftime("%Y-%m-%d %H:%M UTC").to_string()).unwrap_or_default()
+}
+
+/// The time a bot gave for a follow-up, as Unix ms. An ISO time with an offset (`2026-12-10T09:00:00+03:00`, `…Z`)
+/// is taken as it is; one without (`2026-12-10T09:00`, `2026-12-10 09:00`, or a day alone for 09:00) is read in `tz`.
+/// Relative times are `in 3 days`, `in 2 hours`, `in 30 minutes`, `in 1 week`, and `tomorrow` (09:00) with an
+/// optional `at 14:30`. The reason it cannot be read is for the bot to act on.
+pub fn parse_when(text: &str, now: i64, tz: &TimeZone) -> Result<i64, String> {
+    let t = text.trim();
+    let lower = t.to_lowercase();
+    if lower.is_empty() {
+        return Err("when is empty".into());
+    }
+    if let Some(at) = relative(&lower, now, tz) {
+        return at;
+    }
+    if let Ok(at) = t.parse::<Timestamp>() {
+        return Ok(at.as_millisecond());
+    }
+    // A day alone is a morning, which a date-time parse would make midnight, so it is tried first.
+    let civil: Option<DateTime> = t.parse::<Date>().ok().map(|d| d.at(MORNING, 0, 0, 0)).or_else(|| t.parse::<DateTime>().ok());
+    match civil {
+        Some(dt) => at_local(dt, tz).map_err(|e| format!("{t} does not exist in that time zone: {e}")),
+        None => Err(format!(
+            "I cannot read the time \"{t}\". Use an ISO time like 2026-12-10T09:00:00+03:00 or 2026-12-10 09:00, or a relative one like \"in 3 days\", \"in 2 hours\", \"tomorrow at 09:00\"."
+        )),
+    }
+}
+
+/// A local date and time as Unix ms; a time inside a gap of the clock is moved on.
+fn at_local(dt: DateTime, tz: &TimeZone) -> Result<i64, String> {
+    tz.to_ambiguous_timestamp(dt).compatible().map(|t| t.as_millisecond()).map_err(|e| e.to_string())
+}
+
+fn relative(lower: &str, now: i64, tz: &TimeZone) -> Option<Result<i64, String>> {
+    if let Some(rest) = lower.strip_prefix("tomorrow") {
+        let time = match rest.trim().strip_prefix("at").map(str::trim) {
+            Some(clock) => match clock.parse::<Time>() {
+                Ok(t) => t,
+                Err(_) => return Some(Err(format!("I cannot read the time of day \"{clock}\"; write it as 14:30."))),
+            },
+            None if rest.trim().is_empty() => Time::constant(MORNING, 0, 0, 0),
+            None => return None,
+        };
+        let day = Timestamp::from_millisecond(now).ok()?.to_zoned_datetime(tz.clone()).datetime().date().tomorrow().ok()?;
+        return Some(at_local(day.at(time.hour(), time.minute(), 0, 0), tz));
+    }
+    let rest = lower.strip_prefix("in ").unwrap_or(lower).trim();
+    let (number, unit) = rest.split_once(char::is_whitespace)?;
+    let n: i64 = number.parse().ok()?;
+    let unit = unit.trim();
+    let step = match unit {
+        "minute" | "minutes" | "min" | "mins" => MINUTE,
+        "hour" | "hours" | "hr" | "hrs" => 60 * MINUTE,
+        "day" | "days" => 24 * 60 * MINUTE,
+        "week" | "weeks" => 7 * 24 * 60 * MINUTE,
+        _ => return None,
+    };
+    if n <= 0 {
+        return Some(Err("a relative time counts ahead: give a number above zero".into()));
+    }
+    Some(n.checked_mul(step).map(|d| now + d).ok_or_else(|| "that is too far ahead".to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn istanbul() -> TimeZone {
+        TimeZone::get("Europe/Istanbul").unwrap()
+    }
+
+    /// 2026-12-05 12:00 UTC.
+    const NOW: i64 = 1_796_472_000_000;
+
+    #[test]
+    fn relative_times_count_from_now() {
+        let utc = TimeZone::UTC;
+        assert_eq!(parse_when("in 3 days", NOW, &utc), Ok(NOW + 3 * 86_400_000));
+        assert_eq!(parse_when("In 2 hours", NOW, &utc), Ok(NOW + 2 * 3_600_000));
+        assert_eq!(parse_when("30 minutes", NOW, &utc), Ok(NOW + 30 * 60_000));
+        assert_eq!(parse_when("in 1 week", NOW, &utc), Ok(NOW + 7 * 86_400_000));
+        assert!(parse_when("in 0 days", NOW, &utc).is_err());
+        assert!(parse_when("in a while", NOW, &utc).is_err());
+    }
+
+    #[test]
+    fn tomorrow_is_read_in_the_zone() {
+        // 15:00 in Istanbul on 2026-12-05; tomorrow 09:00 there is 06:00 UTC on the 6th.
+        let at = parse_when("tomorrow", NOW, &istanbul()).unwrap();
+        assert_eq!(at, 1_796_472_000_000 - 12 * 3_600_000 + 24 * 3_600_000 + 6 * 3_600_000);
+        let at = parse_when("tomorrow at 14:30", NOW, &istanbul()).unwrap();
+        assert_eq!(at % 86_400_000, 11 * 3_600_000 + 30 * 60_000);
+    }
+
+    #[test]
+    fn iso_times_with_an_offset_are_taken_as_they_are() {
+        let tz = istanbul();
+        assert_eq!(parse_when("2026-12-10T09:00:00+03:00", NOW, &tz), parse_when("2026-12-10T06:00:00Z", NOW, &tz));
+        assert_eq!(parse_when("2026-12-10T06:00:00Z", NOW, &tz).unwrap() % 86_400_000, 6 * 3_600_000);
+    }
+
+    #[test]
+    fn iso_times_without_an_offset_are_read_in_the_zone() {
+        let tz = istanbul();
+        let at = parse_when("2026-12-10 09:00", NOW, &tz).unwrap();
+        assert_eq!(at % 86_400_000, 6 * 3_600_000);
+        assert_eq!(parse_when("2026-12-10T09:00", NOW, &tz), Ok(at));
+        assert_eq!(parse_when("2026-12-10", NOW, &tz), Ok(at));
+        assert!(parse_when("next tuesday-ish", NOW, &tz).is_err());
+        assert!(parse_when("", NOW, &tz).is_err());
+    }
+}
