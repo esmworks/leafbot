@@ -123,5 +123,6 @@
   "person_has_no_account": "Bu kişi bir hesapla girmiyor; önce davet edin.",
   "ticket_no_device_key": "Bilette cihaz anahtarı yok.",
   "ticket_other_key": "Bilet bu sunucunun başka bir anahtarı için; yeniden giriş yapın.",
-  "ticket_revoked": "Bilet alındıktan sonra bu sunucudaki erişiminiz değişti; yenisini alın."
+  "ticket_revoked": "Bilet alındıktan sonra bu sunucudaki erişiminiz değişti; yenisini alın.",
+  "ownership_by_relink": "Sunucunun sahibi ancak yeni sahibi sunucuyu yeniden bağlayınca değişir."
 }

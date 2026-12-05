@@ -294,6 +294,11 @@ async fn a_server_claimed_on_leafbot_app_lets_its_people_in_and_out() {
     assert_eq!(as_(&s, &bob.token, "GET", "/api/people", None).await.0, 401);
     assert_eq!(a.state.lock().unwrap().member_calls.last().unwrap(), &format!("DELETE {BOB}"));
 
+    // Ownership moves only by linking again: a transfer on the account neither hands the owner over to Bob nor
+    // leaves the old owner in place as an admin.
+    assert_eq!(exchange(&s, &a.ticket(BOB, Role::Owner, |_| {})).await.0, 403);
+    assert_eq!(exchange(&s, &a.ticket(ADA, Role::Admin, |_| {})).await.0, 403);
+
     // The account forgets the server: the link goes, the server keeps its id, and a new code brings it back as itself.
     let before = a.epoch();
     a.state.lock().unwrap().host.as_mut().unwrap().token = "forgotten".into();

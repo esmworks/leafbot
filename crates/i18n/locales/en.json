@@ -123,5 +123,6 @@
   "person_has_no_account": "This person does not come in with an account; invite them first.",
   "ticket_no_device_key": "The ticket names no device key.",
   "ticket_other_key": "The ticket is for another key of this server; sign in again.",
-  "ticket_revoked": "Your access to this server changed since the ticket was made; take a new one."
+  "ticket_revoked": "Your access to this server changed since the ticket was made; take a new one.",
+  "ownership_by_relink": "The server's owner changes only when the server is linked again by the new owner."
 }

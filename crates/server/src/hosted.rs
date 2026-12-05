@@ -83,6 +83,9 @@ struct Claimed {
 
 /// Links the server with an install code: a new key each time, so a key from before an unlink is worth nothing.
 pub async fn link(app: &App, service: &str, code: &str) -> Result<LinkStatus, Failure> {
+    // Read first: once the code is redeemed it is spent, and on a server linked before the account already holds the
+    // new key, so nothing after the claim may fail for want of the keys.
+    let (jwks, text) = fetch_keys(app, service).await.map_err(|e| bad(Text::with(Key::AccountServiceKeys, [("why", e.to_string())])))?;
     let id = host_id(app).await?;
     let key = SigningKey::from_bytes(&rand::random::<[u8; 32]>());
     let signature = key.sign(claim_message(&id, code).as_bytes());
@@ -113,7 +116,6 @@ pub async fn link(app: &App, service: &str, code: &str) -> Result<LinkStatus, Fa
     if claimed.host_id != id {
         return Err(bad(Text::with(Key::AccountServiceAnswer, [("why", "it named another server".to_owned())])));
     }
-    let (jwks, text) = fetch_keys(app, service).await.map_err(|e| bad(Text::with(Key::AccountServiceKeys, [("why", e.to_string())])))?;
     {
         let mut w = app.hub.writer().await;
         let mut tx = sqlx::Connection::begin(&mut *w).await.map_err(anyhow::Error::from)?;
@@ -276,14 +278,26 @@ fn role_text(role: Role) -> &'static str {
     }
 }
 
-/// The person a ticket is for: the owner for the account's owner; whoever has the account already; the person the
-/// invite named, when they have no account yet; or someone new. Their role is the one the ticket gives.
+/// The person a ticket is for: whoever has the account already; the owner for the account the server was claimed by;
+/// the person the invite named, when they have no account yet; or someone new. Their role is the one the ticket gives.
+/// Ownership changes only by linking the server again, never by a role in a ticket: an owner account that is no longer
+/// the owner there, or another account that became it, is refused, so a transfer on the account cannot hand the owner's
+/// bots and chats to someone else here.
 async fn person_for(app: &App, claims: &TicketClaims) -> Result<String, Failure> {
     let mut w = app.hub.writer().await;
     let mut tx = sqlx::Connection::begin(&mut *w).await.map_err(anyhow::Error::from)?;
     let owner = &app.owner.id;
+    let known: Option<(String, String)> =
+        sqlx::query_as("SELECT id, role FROM people WHERE account = ?").bind(&claims.sub).fetch_optional(&mut *tx).await.map_err(anyhow::Error::from)?;
+    let is_owner = known.as_ref().is_some_and(|(_, r)| r == "owner");
+    if is_owner != (claims.role == Role::Owner) && (known.is_some() || claims.role == Role::Owner) {
+        let free: bool = sqlx::query_scalar("SELECT account IS NULL FROM people WHERE id = ?").bind(owner).fetch_one(&mut *tx).await.map_err(anyhow::Error::from)?;
+        // Only the first visit of the claiming account when the owner has none yet, which the claim normally sets.
+        if known.is_some() || !free {
+            return Err(forbidden(Key::OwnershipByRelink));
+        }
+    }
     let person = if claims.role == Role::Owner {
-        sqlx::query("UPDATE people SET account = NULL WHERE account = ? AND id != ?").bind(&claims.sub).bind(owner).execute(&mut *tx).await.map_err(anyhow::Error::from)?;
         sqlx::query("UPDATE people SET account = ?, member = ?, removed_at = NULL WHERE id = ?")
             .bind(&claims.sub)
             .bind(&claims.mid)
@@ -294,9 +308,8 @@ async fn person_for(app: &App, claims: &TicketClaims) -> Result<String, Failure>
         owner.clone()
     } else {
         let role = role_text(claims.role);
-        let known: Option<String> = sqlx::query_scalar("SELECT id FROM people WHERE account = ?").bind(&claims.sub).fetch_optional(&mut *tx).await.map_err(anyhow::Error::from)?;
-        if let Some(id) = known {
-            sqlx::query("UPDATE people SET role = CASE WHEN role = 'owner' THEN role ELSE ? END, member = ?, removed_at = NULL WHERE id = ?")
+        if let Some((id, _)) = known {
+            sqlx::query("UPDATE people SET role = ?, member = ?, removed_at = NULL WHERE id = ?")
                 .bind(role)
                 .bind(&claims.mid)
                 .bind(&id)
